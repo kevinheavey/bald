@@ -158,9 +158,10 @@ namespace bald_binary_read.endian
 def ByteOrder.BIG.default {Self : Type} (_ : ByteOrder Self) : Result Bool := fail .panic
 
 @[trait_default]
-def ByteOrder.put_at.default {Self T Bytes E : Type} (_ : ByteOrder Self)
-    (_ : bald_binary_read.endian.Int T Bytes E) (_ : Slice Std.U8) (_ : Std.Usize) (_ : T) :
-    Result (Slice Std.U8) := fail .panic
+def ByteOrder.put_at.default {Self T Bytes E Image : Type} (_ : ByteOrder Self)
+    (_ : bald_binary_read.endian.Int T Bytes E)
+    (_ : core.ops.index.IndexMut Image (core.ops.range.Range Std.Usize) (Slice Std.U8))
+    (_ : Image) (_ : Std.Usize) (_ : T) : Result Image := fail .panic
 
 def Order.Insts.CoreCloneClone.clone {BIG : Bool} (_ : Order BIG) : Result (Order BIG) := fail .panic
 def Order.Insts.Bald_binary_readEndianByteOrder.ENDIAN (_ : Bool) : Result Endian := fail .panic

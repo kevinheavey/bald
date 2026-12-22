@@ -397,3 +397,38 @@ fn gnu_discarded_relr_falls_back_to_rela() {
     assert!(case.reloc_types("out").iter().any(|t| t == "R_X86_64_RELATIVE"), "GNU writes RELATIVE in .rela.dyn");
     assert!(!case.tool("readelf", &["-dW", "out"]).contains("(RELR)"), "GNU writes no DT_RELR");
 }
+
+/// A script's outputs hold the image's relative words, whose records depend
+/// on where those outputs land. The first layout counts them on word
+/// boundaries: only an output that misses one needs a second, which would
+/// also repeat every warning the first gave.
+#[test]
+fn packed_relocations_under_a_script_lay_out_twice_only_off_a_word_boundary() {
+    let case = BinCase::assembled(
+        "a.o",
+        ".text\n.globl f\nf: ret\n.data\n.balign 8\n.quad f\n.quad f\n.section .odd,\"aw\"\n.byte 1\n",
+    );
+    for (start, aligned) in [("ALIGN(8)", true), (". + 4", false)] {
+        case.write(
+            "t.ld",
+            &format!(
+                "SECTIONS {{ . = SIZEOF_HEADERS; .text : {{ *(.text) }} .dynamic : {{ *(.dynamic) }} \
+                 .rela.dyn : {{ *(.rela.dyn) }} .relr.dyn : {{ *(.relr.dyn) }} . = ALIGN(8); . = {start}; \
+                 .data : SUBALIGN(4) {{ *(.data) }} .odd : {{ *(.odd) }} }}\n"
+            ),
+        );
+        for linker in ["ld", "ld.lld"] {
+            let out = case.run(
+                linker,
+                &["-pie", "-z", "pack-relative-relocs", "a.o", "-T", "t.ld", "-e", "missing", "-o", "out"],
+            );
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{linker} {start}: {stderr}");
+            let relative = case.reloc_types("out").iter().filter(|kind| *kind == "R_X86_64_RELATIVE").count();
+            if aligned {
+                assert_eq!(stderr.matches("missing").count(), 1, "{linker} {start}: {stderr}");
+                assert_eq!(relative, 0, "{linker} {start}: both words fit in .relr.dyn");
+            }
+        }
+    }
+}

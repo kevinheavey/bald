@@ -235,7 +235,8 @@ pub fn write(
     if let Some(iplt) = iplt {
         let (stubs, slots) = (iplt.outsecs[iplt.sections.iplt].addr, iplt.outsecs[iplt.sections.igot].addr);
         // An RV64 stub's auipc pair reaches ±2 GiB, which a script can exceed.
-        let reach = bald_riscv_encoding::stubs_reach(stubs, slots, iplt.resolvers.len() as u64);
+        let auipc = stubs + if iplt.ibt { bald_riscv_encoding::PAD_SIZE } else { 0 };
+        let reach = bald_riscv_encoding::stubs_reach(auipc, slots, iplt.resolvers.len() as u64);
         if matches!(iplt.arch, Arch::Riscv64 | Arch::Riscv64Be) && !reach {
             anyhow::bail!("the .iplt at {stubs:#x} cannot reach .igot at {slots:#x}");
         }
@@ -350,15 +351,13 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
                 layout.ppc64_power10_stubs,
             );
         } else if layout.arch.is_riscv() {
-            // auipc t3, %pcrel_hi(slot); ld t3, %pcrel_lo(slot)(t3);
-            // jalr t1, t3; nop — the same stub as a lazy PLT entry, but
-            // loading the resolver-filled .igot slot (`lw` on RV32).
-            let v = slot_addr as i64 - stub_addr as i64;
-            Le::put_at::<u32>(out, stub, 0x0000_0e17 | (((v + 0x800) >> 12) as u32 & 0xf_ffff) << 12);
-            let load = if layout.arch.is_32bit() { 0x000e_2e03 } else { 0x000e_3e03 };
-            Le::put_at::<u32>(out, stub + 4, load | ((v as u32 & 0xfff) << 20));
-            Le::put_at::<u32>(out, stub + 8, 0x000e_0367); // jalr t1, t3
-            Le::put_at::<u32>(out, stub + 12, 0x0000_0013); // nop
+            // The same stub as a lazy PLT entry, but loading the
+            // resolver-filled .igot slot (`lw` on RV32).
+            let distance = slot_addr as i64 - stub_addr as i64;
+            let words = bald_riscv_encoding::plt_entry(distance, layout.arch.is_32bit(), layout.ibt);
+            for (k, word) in words.into_iter().enumerate() {
+                Le::put_at::<u32>(out, stub + k * 4, word);
+            }
         } else if layout.arch.is_loongarch() {
             // The PLT entry's shape, loading the resolver-filled .igot slot.
             for (k, word) in

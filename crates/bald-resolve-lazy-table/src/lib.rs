@@ -75,6 +75,18 @@ struct LazyEntry {
     ordinal: NameOrdinal,
     name_len: u32,
 }
+impl LazyEntry {
+    #[inline]
+    fn matches(&self, confirm: u64, len: usize) -> bool {
+        same_name(self.confirm, self.name_len as usize, confirm, len)
+    }
+    #[inline]
+    fn fresh(confirm: u64, name_len: u32, start: usize, used: &mut usize) -> Self {
+        let ordinal = NameOrdinal::new(start + *used).expect("archive-name ordinal fits allocated slots");
+        *used += 1;
+        Self { confirm, ordinal, name_len }
+    }
+}
 const _: [(); 24] = [(); std::mem::size_of::<LazyEntry>()];
 type ProviderShard = FxHashMap<(u64, u32), Vec<Provider>>;
 /// Later definers a table build records for order-free extraction: Rust
@@ -249,8 +261,7 @@ impl LazyTable {
     }
     #[inline]
     fn probe(&self, hash: u64, confirm: u64, name_len: usize) -> Option<&LazyEntry> {
-        self.shards[(hash as usize) & self.shard_mask]
-            .find(confirm, |entry| same_name(entry.confirm, entry.name_len as usize, confirm, name_len))
+        self.shards[(hash as usize) & self.shard_mask].find(confirm, |entry| entry.matches(confirm, name_len))
     }
     #[inline]
     pub fn may_contain(&self, hash: u64) -> bool {
@@ -563,7 +574,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                     }
                     match table.entry(
                         confirm,
-                        |entry: &LazyEntry| same_name(entry.confirm, entry.name_len as usize, confirm, len as usize),
+                        |entry: &LazyEntry| entry.matches(confirm, len as usize),
                         |entry| entry.confirm,
                     ) {
                         hashbrown::hash_table::Entry::Occupied(mut occupied) => {
@@ -591,13 +602,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                         hashbrown::hash_table::Entry::Vacant(vacant) => {
                             metadata_slots[used] =
                                 Some(ProviderMetadata { any_member: member, real_member: real.then_some(member) });
-                            vacant.insert(LazyEntry {
-                                confirm,
-                                name_len: len,
-                                ordinal: NameOrdinal::new(start + used)
-                                    .expect("archive-name ordinal fits allocated slots"),
-                            });
-                            used += 1;
+                            vacant.insert(LazyEntry::fresh(confirm, len, start, &mut used));
                         }
                     }
                 }
@@ -620,9 +625,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     let lists: Vec<Vec<(usize, Box<[Provider]>)>> = (par.iter(&shards).zip(providers))
         .map(|(shard, providers)| {
             let keyed = providers.into_iter().filter_map(|((confirm, name_len), list)| {
-                let entry = shard.find(confirm, |entry| {
-                    same_name(entry.confirm, entry.name_len as usize, confirm, name_len as usize)
-                })?;
+                let entry = shard.find(confirm, |entry| entry.matches(confirm, name_len as usize))?;
                 Some((EntryRef::new(entry).key(), list.into_boxed_slice()))
             });
             keyed.collect()
@@ -735,11 +738,7 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
             let (word, bit) = LazyTable::bloom_slot(hash);
             bloom[word].fetch_or(bit, Ordering::Relaxed);
             let shard = hash as usize & mask;
-            match shards[shard].entry(
-                confirm,
-                |entry| same_name(entry.confirm, entry.name_len as usize, confirm, alias.len()),
-                |entry| entry.confirm,
-            ) {
+            match shards[shard].entry(confirm, |entry| entry.matches(confirm, alias.len()), |entry| entry.confirm) {
                 hashbrown::hash_table::Entry::Vacant(vacant) => {
                     vacant.insert(LazyEntry {
                         confirm,

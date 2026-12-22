@@ -69,7 +69,7 @@ fn main() {
             match arch {
                 X86 => write_plt_i386(&mut out, symbols, &plt, &gp, &rp, true, true).unwrap(),
                 Riscv32 | Riscv32Be | Riscv64 | Riscv64Be => {
-                    write_plt_riscv64(&mut out, arch, symbols, &plt, &gp, &rp).unwrap()
+                    write_plt_riscv64(&mut out, arch, symbols, false, &plt, &gp, &rp).unwrap()
                 }
                 LoongArch32 | LoongArch64 => write_plt_loongarch(&mut out, arch, symbols, &plt, &gp, &rp).unwrap(),
                 Aarch64 | Aarch64Be => {

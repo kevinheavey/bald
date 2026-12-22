@@ -130,7 +130,13 @@ impl StorageOwner {
     /// Retain a vector in place, allowing its elements to borrow input.
     #[inline]
     pub fn retain_copy_slice<'link, T: Copy + Send + 'link>(&'link self, rows: Vec<T>) -> &'link [T] {
-        // SAFETY: Copy elements have no destructors. Dropping the vector only frees its buffer.
+        self.retain_no_drop_slice(rows)
+    }
+    /// As [`Self::retain_copy_slice`], for elements that need no destruction.
+    #[inline]
+    pub fn retain_no_drop_slice<'link, T: Send + 'link>(&'link self, rows: Vec<T>) -> &'link [T] {
+        const { assert!(!std::mem::needs_drop::<T>()) }
+        // SAFETY: the elements have no drop glue. Dropping the vector only frees its buffer.
         unsafe { self.retain_borrowed(rows) }.as_slice()
     }
     /// Retain a value containing link-owned borrows.

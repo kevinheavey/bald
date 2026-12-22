@@ -9,8 +9,9 @@ fn selector_free_ordinary_descriptions_do_not_end_the_final_orphan_gap() {
         }
         // LLD 23.1.5 puts its own unused `.got` there: writable orphans follow it.
         check(memory, ".got", "mark = .; BYTE(1);", [false, true]);
-        // Keep unmatched selectors conservative.
-        check(memory, ".renamed", "mark = .; *(.bss)", [false, false]);
+        // LLD 23.1.5's own unused `.bss` ranks its host as writable NOBITS, which
+        // `.dynamic` sorts before; with MEMORY an orphan always follows its anchor.
+        check(memory, ".renamed", "mark = .; *(.bss)", [false, memory]);
     }
 }
 

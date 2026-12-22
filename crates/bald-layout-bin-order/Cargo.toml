@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-symbol-list.workspace = true
+bald-stable-buckets.workspace = true
+rayon.workspace = true
 bald-par.workspace = true
 bald-layout-placement.workspace = true
 bald-args-diagnostics.workspace = true

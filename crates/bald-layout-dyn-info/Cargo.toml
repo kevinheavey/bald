@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-fill-regions.workspace = true
 bald-par.workspace = true
 bald-layout-import-flags.workspace = true
 bald-dso-selection-policy.workspace = true

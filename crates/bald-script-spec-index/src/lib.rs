@@ -193,14 +193,12 @@ impl Iterator for Candidates<'_> {
 #[inline]
 pub fn name_bit(name: &[u8]) -> u64 {
     // Three bytes distinguish `.te`xt from `.ro`data from `.da`ta; fewer
-    // would put every dotted name in one bucket.
-    let n = name.len().min(3);
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for &b in &name[..n] {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x1000_0000_01b3);
-    }
-    1u64 << (h >> 58)
+    // would put every dotted name in one bucket. The product's top bits
+    // depend on all three (FNV's did not: most names shared one of 3 bits).
+    let mut key = [0; 8];
+    let head = &name[..name.len().min(3)];
+    key[..head.len()].copy_from_slice(head);
+    1u64 << (u64::from_le_bytes(key).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 58)
 }
 
 /// The bit a pattern can match, or all of them when it starts with a
@@ -216,8 +214,36 @@ pub fn pattern_bits(p: &Pattern) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpecAt, SpecIndex, SpecIndexBuilder, bucket_key, hash};
+    use super::{SpecAt, SpecIndex, SpecIndexBuilder, bucket_key, hash, name_bit};
     use bald_symbol_pattern::Pattern;
+
+    /// Scripts keep, discard and constrain a few kinds of sections, and ask
+    /// about each of the many inputs that are none of them.
+    #[test]
+    fn names_of_most_inputs_have_bits_of_their_own() {
+        let many = [".text.f", ".rodata.x", ".data.rel.ro", ".bss.y", ".debug_info"];
+        let few = [
+            ".init",
+            ".fini",
+            ".ctors",
+            ".dtors",
+            ".jcr",
+            ".note.x",
+            ".eh_frame",
+            ".gnu.lto_",
+            ".gnu_debuglink",
+            ".gcc_except_table",
+            ".exception_ranges",
+            ".preinit_array",
+            ".sframe",
+            ".comment",
+        ];
+        for (at, name) in many.iter().enumerate() {
+            let bit = name_bit(name.as_bytes());
+            assert!(few.iter().all(|other| name_bit(other.as_bytes()) != bit), "{name}");
+            assert!(many[..at].iter().all(|other| name_bit(other.as_bytes()) != bit), "{name}");
+        }
+    }
 
     #[test]
     fn exact_ranges_keep_all_hash_collisions_and_merge_in_document_order() {

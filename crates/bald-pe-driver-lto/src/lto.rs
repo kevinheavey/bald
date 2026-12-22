@@ -738,6 +738,19 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         if !self.comdats.directives.is_empty() {
             generated.push(summary_object(machine, &self.comdats.directives, &[])?);
         }
+        // The restarted extraction takes no library member whose symbols the
+        // generated objects define, and ThinLTO's drop the `/EXPORT` of an
+        // inline function whose other copy prevails: keep the members' own.
+        if roots.filter.lld {
+            for key in &self.selected {
+                let input = &self.inputs[key];
+                let view = coff::CoffObject::parse(input.name.clone(), input.empty)
+                    .map_err(bald_error_core::Error::into_anyhow)?;
+                if view.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some() {
+                    generated.push(input.empty.to_vec());
+                }
+            }
+        }
         if let Some(includes) = self.optional.object(machine)? {
             generated.push(includes);
         }

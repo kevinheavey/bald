@@ -757,3 +757,18 @@ fn print_symbol_order_lists_the_profiled_order() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("cannot open"));
 }
+
+/// Names are interned on a thread of their own from 32,768 symbols; such a
+/// link once wrote its timings to stderr.
+#[test]
+fn links_of_many_symbols_print_nothing() {
+    let Some(t) = Md::with_tools() else { return };
+    let mut source = String::from(".text\n.globl _main\n_main: ret\n");
+    for symbol in 0..1 << 15 {
+        source.push_str(&format!(".globl _f{symbol}\n_f{symbol}: ret\n"));
+    }
+    let object = t.cc("many.s", &source);
+    let (_, output) = t.link_to("many.out", &[&object], &["-static", "-e", "_main", "--threads=4"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && output.stdout.is_empty() && stderr.is_empty(), "{stderr}");
+}

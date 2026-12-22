@@ -319,6 +319,36 @@ The replay rejects both wrong offsets and the changed request. In 13
 commands it accepted 12 publications including three patches, checked
 12 installed consumers and withheld one replacement.
 
+[The startup replay](../verification/link_client_startup.py) reuses
+the same installation protocol with a raw PIE, one direct DSO and one
+transitive DSO. A preinitializer seeds a public eight-byte object,
+the transitive library adds to it and the direct library doubles it.
+Four of those bytes have a second public name. The entry reads the
+answer through a PLT or GOT call, then overwrites the object before
+exiting. The [driver proof](../verification/LinkHistoryStartupDriver.lean)
+relates the installed file to the parsed command, snapshots and
+producer, including the preceding files for both fast writers.
+
+A patch in the transitive dependency takes the untouched program's
+status from 6 to 12. Replacing one callback with two changes their
+order and the bytes visible at entry. The history exercises eager
+and lazy binding, packed callback pointers, a failed link, two
+withheld libraries and byte-for-byte undo in each tree. In 24 commands
+the replay accepted 21 publications (three patches and five null links)
+and rechecked 18 installed clients. The checker reports the full store
+values and counts writes through aliases. The native runs also use
+`LD_BIND_NOW` and `LD_BIND_NOT`.
+
+[Four negative cases](../verification/link_client_startup_controls.py)
+retain the same host exit code. They change a pre-entry value by 256,
+change the subsequent overwrite, exchange two constructors with the
+same net effect, or move only the partial alias. Two other cases
+substitute stale inputs. A separate case checks the strict packing
+comparison. With byte alignment in all three input arrays, Bald uses
+explicit RELA while the reference packs its aligned output addresses.
+The replay rejects that proposal even though both links succeed.
+The accepted packed case specifies eight-byte alignment.
+
 ## Recovering a mixed project
 
 [The dynamic guard](../verification/LinkGuardDynamic.lean) answers a

@@ -1,4 +1,4 @@
-import LinkHistoryClientsFailure
+import LinkHistoryClients
 import LinkHistoryDynamicDriver
 
 /-! Re-run the loader, constructors and raw PIE against the *current* two
@@ -8,7 +8,6 @@ namespace LinkHistoryStartup
 open LinkHistoryClients LinkDelta.Dynamic LinkReference.Dynamic
 open LinkHistoryDynamic (Project)
 open LinkReference.Dynamic.Compare
-open LinkObjects (bind_read)
 
 def recipe (r : Request) : Recipe Request :=
   ⟨r.dst,r.inputs.filterMap (fun x => match x with
@@ -105,22 +104,5 @@ theorem edit (r : Request) : (recipe r).edit policy = r.edit := by
   funext fs
   change (r.job _).map _ = _
   rw [prepare]
-
-structure Live (s : Directory Request) (r : Request) where
-  a : ByteArray
-  b : ByteArray
-  left : s.files.reference r.dst = some a
-  right : s.files.native r.dst = some b
-  fresh : rebuild s.files.reference r.edit = .ok a
-  checked : Checked r a b s.files
-
-theorem live {s : Directory Request} {r : Request}
-    (ok : Consistent policy s) (published : recipe r ∈ s.live) : Nonempty (Live s r) := by
-  obtain ⟨a,b,left,right,fresh,checked⟩ := current ok published
-  rw [edit] at fresh
-  simp only [policy] at checked
-  obtain ⟨x,_,_⟩ := bind_read checked
-  exact ⟨⟨a,b,left,right,fresh,⟨x.job,x.inputs,by rw [← prepare]; exact x.first,
-    by rw [← selection]; exact x.second,x.pair,x.file,x.application⟩⟩⟩
 
 end LinkHistoryStartup

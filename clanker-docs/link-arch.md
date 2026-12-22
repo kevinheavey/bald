@@ -1016,8 +1016,15 @@ can relay REL14 through a REL24 branch. For longer calls and NOTOC
 calls into TOC code, the stub constructs the global entry in r12,
 sets CTR and jumps with BCTR, leaving LR intact. A REL24 call into
 a function marked as clobbering r2 saves the TOC at 24(r1). The
-return path must supply a reserved NOP for the restoring LD. Unsafe
-tail calls, reserved local entries and ELFv1 descriptors still fail.
+return path must supply a reserved NOP for the restoring LD.
+The [restore check](../verification/LinkReferenceBranchInterior.lean)
+rejects alternate entries into that NOP. It accounts for the ELFv2
+local-entry offset as well as the addend and scans for branches
+resolved by the assembler without a relocation. An alternate path
+could load r2 from an unsaved stack slot. A branch that skips both
+the call and the NOP remains valid. The check declines the rewrite
+when it encounters an absolute branch or an incomplete branch field.
+Unsafe tail calls, reserved local entries and ELFv1 descriptors still fail.
 
 Both backends check the guarded stubs again after layout changes.
 If a caller cannot reach a trailing stub, the planner tries a leading

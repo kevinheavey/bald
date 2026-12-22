@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "3.0.0"
+version = "3.0.1"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -33,6 +33,7 @@ bald-macho-unwind-bound.workspace = true
 bald-macho-unwind-compressed.workspace = true
 bald-macho-discover.workspace = true
 bald-macho-exports.workspace = true
+rayon.workspace = true
 bald-macho-input.workspace = true
 bald-macho-finish.workspace = true
 bald-macho-finish-emit.workspace = true

@@ -175,37 +175,27 @@ fn build_large(
         }));
         let start = symbols.dynstr.len();
         symbols.dynstr.reserve(next - start + (64 << 10));
-        let mut bytes = &mut symbols.dynstr.spare_capacity_mut()[..next - start];
-        let mut hashes = Hashes::with_capacity(names.len());
-        let slots = &mut hashes.spare_capacity_mut()[..names.len()];
+        let mut hashes = Hashes::new();
         // Split at run boundaries only. Within a run the names are contiguous,
-        // so each worker can advance its own slice without rereading offsets.
-        let mut runs = Vec::with_capacity(names.len().div_ceil(RUN));
-        for (run, (chunk, slots)) in names.chunks(RUN).zip(slots.chunks_mut(RUN)).enumerate() {
+        // so each worker can append to its own region without rereading offsets.
+        let runs: Vec<_> = names.chunks(RUN).collect();
+        let lens = runs.iter().enumerate().map(|(run, names)| {
             let end = offsets.get((run + 1) * RUN).map_or(next, |offset| offset.index());
-            let (out, rest) = bytes.split_at_mut(end - offsets[run * RUN].index());
-            runs.push((chunk, slots, out));
-            bytes = rest;
-        }
-        assert!(bytes.is_empty());
+            (names.len(), end - offsets[run * RUN].index())
+        });
         const AHEAD: usize = 8;
-        par.iter_mut(&mut runs).for_each(|(names, slots, out)| {
-            let mut out = &mut **out;
-            for (index, (&name, slot)) in names.iter().zip(slots.iter_mut()).enumerate() {
+        bald_fill_regions::append_pair(par, (&mut hashes, &mut symbols.dynstr), lens, |run, mut hashes, mut bytes| {
+            let names = runs[run];
+            for (index, &name) in names.iter().enumerate() {
                 if let Some(ahead) = names.get(index + AHEAD) {
                     prefetch_read(*ahead);
                 }
-                out = write_name(out, name);
-                slot.write(dynamic_symbol_hashes(name, policy.hash_style).into());
+                bytes.extend_from_slice(name);
+                bytes.push(0);
+                hashes.push(dynamic_symbol_hashes(name, policy.hash_style).into());
             }
-            assert!(out.is_empty());
+            (hashes.finish(), bytes.finish())
         });
-        // SAFETY: equal-length name and hash chunks were filled together, and
-        // every run consumed its whole byte slice including the NUL terminators.
-        unsafe {
-            hashes.set_len(names.len());
-            symbols.dynstr.set_len(next);
-        }
         symbols.hashes = Some(hashes);
     };
     let first_index = symbols.dynsyms.len() as u32 + 1;
@@ -285,15 +275,6 @@ fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
 }
 
 type Hashes = Vec<DynamicSymbolHash>;
-
-#[inline]
-fn write_name<'a>(out: &'a mut [std::mem::MaybeUninit<u8>], name: &[u8]) -> &'a mut [std::mem::MaybeUninit<u8>] {
-    let (entry, tail) = out.split_at_mut(name.len() + 1);
-    let (nul, bytes) = entry.split_last_mut().unwrap();
-    bytes.write_copy_of_slice(name);
-    nul.write(0);
-    tail
-}
 
 #[cfg(test)]
 mod tests {

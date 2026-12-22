@@ -1,4 +1,5 @@
 import Decision
+import Operands
 import Scalar
 import DynOrderMir
 import Control_bald_output_reloc_order
@@ -64,6 +65,21 @@ def partition : IO Unit := do
   rejectChanges data_fn_scatter scatter [(9,"_25",step "(*_16)" 2)]
   rejectChanges data_fn_sum (fun t => total t 5 2 == some 7)
     [(0,"_8",.binary (.sub .panic) (.copy "_4" .usize) (.copy "_6" .usize))]
+
+def span (t : Table) := writes t [
+  (36,"_54",.use (.copy "(*_5)" .usize)),(36,"_55",.use (.copy "_33" .usize)),
+  (36,"_53",.construct "core::ops::range::Range<usize>" none [.move "_54" .usize,.move "_55" .usize]),
+  (36,"_51",.call "bald_parallel_write::image::{bald_parallel_write::image::ImageMut<'a>}::get_mut"
+    [.move "_52" .other,.move "_53" .other]),
+  (37,"_50",.call "core::option::{core::option::Option<T>}::and_then" [.move "_51" .other,.move "_56" .other])]
+
+def copyRuns (t : Table) := writes t [
+  (0,"_3",.use (.move "_2.0" .other)),(0,"_6",.use (.move "_1._1" .other)),
+  (0,"_7",.use (.copy "(*_1._2)" .bool)),
+  (0,"_0",.call "bald_output_record_copy::write_runs"
+    [.move "_4" .other,.move "_5" .other,.int .usize 0,.move "_6" .other,.move "_7" .bool])]
+
+theorem runSlice : span data_fn_runs && copyRuns data_fn_copyRuns := by decide +kernel
 
 def runs : IO Unit := do
   require fn_records [(4,".lld"),(5,".combine"),(9,"::partition"),(14,"::partition_point"),
@@ -140,7 +156,11 @@ def regions : IO Unit := do
     (fun b => Mir.relativeRuns (b 0) (b 1) [false] [true])
     [(29,"::write_relative",true),(47,"::put_relocation_runs",false),(69,"::write_relative",true)]
     {entry := 27,stop := [74]} [27,28,67,68]
-  require fn_runs [(33,"::write_runs")]
+  require fn_runs [(36,"::get_mut"),(37,"::and_then"),(38,"::internal_context")]
+  require fn_copyRuns [(0,"::write_runs")]
+  rejectChanges data_fn_runs span [(36,"_54",.use (.int .usize 0))]
+  rejectChanges data_fn_copyRuns copyRuns [(0,"_0",.call "bald_output_record_copy::write_runs"
+    [.move "_4" .other,.move "_5" .other,.int .usize 1,.move "_6" .other,.move "_7" .bool])]
   require fn_checkEnd [(0,"::expected_end"),(5,"::not")]
   decisions "check prefix" fn_checkEnd 2
     (fun b => [(3,residual (b 0)),(6,bit (b 1))])

@@ -30,6 +30,7 @@ import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
 import LinkWorkerScheduled
+import LinkArchiveProduction
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -154,12 +155,23 @@ run_cmd do
       ``LinkReference.Resolver.weak_read, ``LinkReference.Resolver.absolute_read, ``LinkReference.Resolver.deferred_read, ``LinkReference.Resolver.discarded_read,
       ``LinkReference.Resolver.defined, ``LinkReference.Resolver.winning, ``LinkReference.Resolver.block_read,
       ``LinkReference.Resolver.agrees, ``LinkReference.Resolver.needed_iff, ``LinkReference.Resolver.uses_resolver,
-      ``LinkReference.Resolver.row, ``LinkReference.Resolver.staged, ``LinkReference.Resolver.index_exact, ``LinkReference.Resolver.prepared,
+      ``LinkReference.Resolver.row, ``LinkReference.Batch.staged, ``LinkReference.Resolver.index_exact, ``LinkReference.Resolver.prepared,
       ``LinkReference.Resolver.serial, ``LinkReference.Resolver.parallel, ``LinkReference.Resolver.invoked,
       ``LinkReference.LocalValue.OneRow.atSlot, ``LinkReference.LocalValue.OneRow.same, ``LinkReference.LocalValue.oneRow, ``LinkReference.LocalValue.file_row,
       ``LinkReference.LocalValue.Input.Agrees.same_assignment, ``LinkReference.LocalValue.project, ``LinkReference.LocalValue.in_directory, ``LinkReference.LocalValue.same_slot,
       ``LinkReference.LocalValue.shared_visits, ``LinkReference.LocalValue.shared_assignment,
       ``LinkReference.Eager.Writes.shared,
+      ``LinkReference.Archive.vacant, ``LinkReference.Archive.Distributed.add, ``LinkReference.Archive.Distributed.covers, ``LinkReference.Archive.found,
+      ``LinkReference.Archive.Filling.next_index, ``LinkReference.Archive.Filling.Tracks.next, ``LinkReference.Archive.filled, ``LinkReference.Archive.shard_for, ``LinkReference.Archive.assembled,
+      ``LinkReference.Archive.Catalog.records_le, ``LinkReference.Archive.Catalog.rounded, ``LinkReference.Archive.Catalog.capacity_bounds, ``LinkReference.Archive.Catalog.sufficient,
+      ``LinkReference.Archive.Cache.Publication.same_file, ``LinkReference.Archive.Cache.Publication.publish_valid,
+      ``LinkReference.Archive.Cache.Publication.delivered, ``LinkReference.Archive.Cache.Publication.full_count,
+      ``LinkReference.Batch.link_assembled,
+      ``LinkReference.Archive.Catalog.Fits.read_at, ``LinkReference.Archive.access, ``LinkReference.Archive.extracted_with, ``LinkReference.Archive.shard_count,
+      ``LinkReference.Archive.base_value, ``LinkReference.Archive.single_route, ``LinkReference.Archive.single_query, ``LinkReference.Archive.same_filter, ``LinkReference.Archive.direct_fit, ``LinkReference.Archive.direct_slot,
+      ``LinkReference.Archive.one, ``LinkReference.Archive.DirectTable.read, ``LinkReference.Archive.DirectTable.access, ``LinkReference.Archive.DirectTable.off,
+      ``LinkReference.Archive.DirectTable.row, ``LinkReference.Archive.single_unkeyed, ``LinkReference.Archive.DirectTable.scanned,
+      ``LinkReference.Batch.compact_image, ``LinkReference.Batch.chosen, ``LinkReference.Batch.link_constructed,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

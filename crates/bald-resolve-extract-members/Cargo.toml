@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-fill-regions.workspace = true
 bald-resolve-name-keys.workspace = true
 bald-resolve-extract-seed-inputs.workspace = true
 bald-input-materialize.workspace = true

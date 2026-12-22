@@ -2,6 +2,7 @@ pub mod opening;
 use anyhow::{Context, Result};
 pub mod memory;
 use bald_args_values::{parse_remap_bytes, parse_remap_bytes_for};
+use bald_symbol_list::SymbolList;
 use std::path::{Path, PathBuf};
 pub mod named;
 
@@ -45,9 +46,13 @@ fn list_space(byte: &u8) -> bool {
 /// Trim the ASCII separators used by LLD's text input files, including VT.
 #[inline]
 pub fn trim_list_line(line: &[u8]) -> &[u8] {
+    &line[trimmed(line)]
+}
+
+#[inline]
+fn trimmed(line: &[u8]) -> std::ops::Range<usize> {
     let start = line.iter().position(|byte| !list_space(byte)).unwrap_or(line.len());
-    let end = line.iter().rposition(|byte| !list_space(byte)).map_or(start, |i| i + 1);
-    &line[start..end]
+    start..line.iter().rposition(|byte| !list_space(byte)).map_or(start, |i| i + 1)
 }
 
 /// Read LLD line-based symbol/section lists, or GNU retain-file tokens.
@@ -63,12 +68,26 @@ pub fn read_symbol_list(
     if gnu_tokens {
         return Ok(text.split(list_space).filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect());
     }
-    Ok(text
-        .split(|&b| b == b'\n')
-        .map(trim_list_line)
-        .filter(|name| !name.is_empty() && !name.starts_with(b"#"))
-        .map(<[u8]>::to_vec)
-        .collect())
+    let lines = text.split(|&b| b == b'\n').map(|line| &line[listed_name(line)]);
+    Ok(lines.filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect())
+}
+
+/// Where the name is on a line of an LLD list: nowhere on a blank line or a comment.
+fn listed_name(line: &[u8]) -> std::ops::Range<usize> {
+    let name = trimmed(line);
+    if line[name.clone()].starts_with(b"#") { 0..0 } else { name }
+}
+
+/// [`read_symbol_list`]'s line-based form, for lists as long as a program.
+pub fn read_symbol_order(
+    aux_files: &mut Vec<PathBuf>,
+    root: Option<&Path>,
+    path: &str,
+    aux_hash: &mut u64,
+) -> Result<SymbolList> {
+    let text =
+        read_aux_file::<9>(aux_files, root, path, aux_hash).with_context(|| format!("reading symbol list {path}"))?;
+    SymbolList::from_lines(text, listed_name).with_context(|| format!("symbol list {path} is larger than 4 GiB"))
 }
 
 pub fn read_remap_file(

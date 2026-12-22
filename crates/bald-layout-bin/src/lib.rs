@@ -30,7 +30,7 @@ pub struct BinFinishOptions<'a> {
     pub no_warn_mismatch: bool,
     pub script: Option<&'a bald_script_sections::Sections>,
     pub build_id: Option<&'a bald_args_elf::BuildId>,
-    pub symbol_order: &'a [Vec<u8>],
+    pub symbol_order: &'a bald_symbol_list::SymbolList,
     pub section_ordering: &'a [Vec<u8>],
     pub section_ordering_script: Option<&'a bald_script_sections::Sections>,
     pub warn_symbol_ordering: bool,
@@ -161,6 +161,7 @@ pub fn bin_finish<'link>(
         ordering::gnu_text::sort(files, deletions, &mut outsecs, &mut placements, incremental);
     }
     ordering::apply_section_ordering(
+        par,
         files,
         (relocatable, opts.script),
         (opts.section_ordering, opts.section_ordering_script),
@@ -207,15 +208,15 @@ pub fn bin_finish<'link>(
     let symbol_order_after_graph = opts.lld && !opts.symbol_order.is_empty();
     let combine_prefix =
         symbol_order_after_graph && !scripted && script_plans.is_empty() && !opts.balanced_order.enabled();
-    let prefix = if combine_prefix && !relocatable { code_order.symbols(&placements) } else { Vec::new() };
+    let prefix = if combine_prefix && !relocatable { code_order.symbols(par, &placements) } else { Vec::new() };
     if !opts.balanced_order.enabled() && !symbol_order_after_graph {
-        code_order.apply_symbols(&mut script_plans, &mut outsecs, &mut placements)?;
+        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, &mut placements)?;
     }
     if !opts.balanced_order.orders_code() {
         code_order.apply_call_graph(par, &mut script_plans, prefix, &mut outsecs, &mut placements)?;
     }
     if symbol_order_after_graph && !opts.balanced_order.enabled() && !combine_prefix {
-        code_order.apply_symbols(&mut script_plans, &mut outsecs, &mut placements)?;
+        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, &mut placements)?;
     }
     if !early_shuffle {
         let script_controls_order = if matches!(
@@ -251,6 +252,7 @@ pub fn bin_finish<'link>(
             },
         )?;
         bald_balanced_order::placement::place(
+            par,
             &mut order,
             files,
             deletions,
@@ -265,7 +267,7 @@ pub fn bin_finish<'link>(
         }
     }
     if opts.balanced_order.enabled() {
-        code_order.apply_symbols(&mut script_plans, &mut outsecs, &mut placements)?;
+        code_order.apply_symbols(par, &mut script_plans, &mut outsecs, &mut placements)?;
     }
     let link_order_targets = ordering::apply_link_order(
         par,
@@ -553,6 +555,10 @@ pub fn bin_finish<'link>(
         ))
     } else if opts.arch.is_x86_family() {
         Some((bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND, bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_IBT))
+    } else if opts.arch.is_riscv() {
+        // Zicfilp's pads, unlabeled or by function signature: the PLT's
+        // `lpad 0` accepts any label.
+        Some((0xc000_0000, 1 | 4))
     } else {
         None
     };

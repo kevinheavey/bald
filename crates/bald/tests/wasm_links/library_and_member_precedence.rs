@@ -185,3 +185,28 @@ fn partial_links_keep_a_weak_definition_that_hidden_code_addresses() {
         }
     }
 }
+
+/// Clang reaches thread-local variables at a module-relative address, which
+/// only the generated code shows for bitcode. An unused one cannot be imported
+/// without a shared memory. wasm-ld reads the library's as address zero.
+#[test]
+fn thread_locals_keep_a_weak_definition_after_a_library() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let threads = ["-matomics", "-mbulk-memory"];
+    let args = [PIC, &threads].concat();
+    let library = t.compile("library", "_Thread_local int t=1,u=1;", &args);
+    let library = t.link_with(Linker::Lld, &[library], &["-shared", "--experimental-pic"], "library.so");
+    let weak = "__attribute__((weak)) _Thread_local int t=3,u=5;";
+    let user = "extern _Thread_local int t; int run(void){return t;}";
+    for modes in [["", ""], ["-flto", "-flto"], ["-flto=thin", "-flto=thin"], ["", "-flto=thin"], ["-flto", ""]] {
+        let object = |name: &str, source: &str, mode: &str| {
+            let mode = (!mode.is_empty()).then_some(mode);
+            t.compile(name, source, &args.iter().copied().chain(mode).collect::<Vec<_>>())
+        };
+        let objects = [library.clone(), object("user", user, modes[0]), object("weak", weak, modes[1])];
+        for flags in [&["-Bdynamic"][..], &["-Bdynamic", "--no-gc-sections"]] {
+            let out = t.link_with(Linker::Bald, &objects, &[flags, &["--export=run"]].concat(), "out.wasm");
+            assert_eq!(execute(&out, "e.run()", "{}"), json!(3), "{modes:?} {flags:?}");
+        }
+    }
+}

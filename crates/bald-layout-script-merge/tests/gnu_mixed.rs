@@ -136,7 +136,7 @@ vector_table: .space 16
     };
     let first = string(&maps, strings[0]);
     assert_eq!(first, string(&maps, strings[1]), "the common string is still deduplicated");
-    let moved: Vec<_> = replayed.merged.iter().map(|&(id, base)| (id, base + 16)).collect();
+    let moved: Vec<_> = replayed.merged.iter().map(|&(id, output, base)| (id, output, base + 16)).collect();
     outsecs.secs[output].size += 16;
     rebase(&storage, &blocks, &moved, &outsecs.secs, &mut maps, &mut writes).unwrap();
     assert_eq!(string(&maps, strings[0]), first + 16);

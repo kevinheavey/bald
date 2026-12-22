@@ -226,10 +226,15 @@ pub fn write_plt_aarch64(
 /// auipc/ld pair, `lw` on RV32) and jumps; the slot starts pointing at PLT0
 /// so the first call resolves lazily. .got.plt reserves two loader-filled
 /// words ([0] resolver, [1] link_map); entry slots begin at [2].
+///
+/// `pads` selects the psABI's landing pad PLT, which an image with
+/// `GNU_PROPERTY_RISCV_FEATURE_1_CFI_LP_UNLABELED` must have: t2 and t3
+/// trade places, and the entry returns 4 bytes later.
 pub fn write_plt_riscv64(
     out: &mut ImageMut<'_>,
     arch: Arch,
     symbols: PltSymbols<'_>,
+    pads: bool,
     plt: &OutputSection,
     gp: &OutputSection,
     rp: &OutputSection,
@@ -239,29 +244,42 @@ pub fn write_plt_riscv64(
     // The XLEN-dependent pieces, as in mold: the loads, and PLT0's scaling of
     // the entry offset (16 bytes per entry) down to a .got.plt byte offset.
     let rv32 = arch.is_32bit();
-    let (ld_t3_t2, srli, ld_t0, ld_t3_t3) = if rv32 {
-        (0x0003_ae03, 0x0023_5313, 0x0042_a283, 0x000e_2e03)
-    } else {
-        (0x0003_be03, 0x0013_5313, 0x0082_b283, 0x000e_3e03)
-    };
+    let (srli, ld_t0) = if rv32 { (0x0023_5313, 0x0042_a283) } else { (0x0013_5313, 0x0082_b283) };
     // PLT0: derive &.got.plt PC-relatively from the first instruction.
-    let p0 = plt.offset.get() as usize;
     let v = gp.addr as i64 - plt.addr as i64;
-    Le::put_at::<u32>(out, p0, hi20(0x0000_0397, v)); // auipc t2, %pcrel_hi(.got.plt)
-    Le::put_at::<u32>(out, p0 + 4, 0x41c3_0333); // sub t1, t1, t3
-    Le::put_at::<u32>(out, p0 + 8, lo12(ld_t3_t2, v)); // ld t3, %pcrel_lo(.got.plt)(t2)
-    Le::put_at::<u32>(out, p0 + 12, 0xfd43_0313); // addi t1, t1, -44
-    Le::put_at::<u32>(out, p0 + 16, lo12(0x0003_8293, v)); // addi t0, t2, %pcrel_lo(.got.plt)
-    Le::put_at::<u32>(out, p0 + 20, srli); // srli t1, t1, 1 (2 on RV32)
-    Le::put_at::<u32>(out, p0 + 24, ld_t0); // ld t0, 8(t0) (lw t0, 4(t0) on RV32)
-    Le::put_at::<u32>(out, p0 + 28, 0x000e_0067); // jr t3
+    let header = if pads {
+        [
+            hi20(0x0000_0e17, v),                                  // auipc t3, %pcrel_hi(.got.plt)
+            0x4073_0333,                                           // sub t1, t1, t2
+            lo12(if rv32 { 0x000e_2383 } else { 0x000e_3383 }, v), // ld t2, %pcrel_lo(.got.plt)(t3)
+            0xfd03_0313,                                           // addi t1, t1, -48
+            lo12(0x000e_0293, v),                                  // addi t0, t3, %pcrel_lo(.got.plt)
+            srli,                                                  // srli t1, t1, 1 (2 on RV32)
+            ld_t0,                                                 // ld t0, 8(t0) (lw t0, 4(t0) on RV32)
+            0x0003_8067,                                           // jr t2
+        ]
+    } else {
+        [
+            hi20(0x0000_0397, v),                                  // auipc t2, %pcrel_hi(.got.plt)
+            0x41c3_0333,                                           // sub t1, t1, t3
+            lo12(if rv32 { 0x0003_ae03 } else { 0x0003_be03 }, v), // ld t3, %pcrel_lo(.got.plt)(t2)
+            0xfd43_0313,                                           // addi t1, t1, -44
+            lo12(0x0003_8293, v),                                  // addi t0, t2, %pcrel_lo(.got.plt)
+            srli,                                                  // srli t1, t1, 1 (2 on RV32)
+            ld_t0,                                                 // ld t0, 8(t0) (lw t0, 4(t0) on RV32)
+            0x000e_0067,                                           // jr t3
+        ]
+    };
+    let p0 = plt.offset.get() as usize;
+    for (i, word) in header.into_iter().enumerate() {
+        Le::put_at::<u32>(out, p0 + i * 4, word);
+    }
 
     write_lazy_entries(out, arch, symbols, [plt, gp, rp], |entry, entry_addr, slot_addr| {
-        let v = slot_addr as i64 - entry_addr as i64;
-        Le::put_at::<u32>(entry, 0, hi20(0x0000_0e17, v)); // auipc t3, %pcrel_hi(slot)
-        Le::put_at::<u32>(entry, 4, lo12(ld_t3_t3, v)); // ld t3, %pcrel_lo(slot)(t3)
-        Le::put_at::<u32>(entry, 8, 0x000e_0367); // jalr t1, t3
-        Le::put_at::<u32>(entry, 12, 0x0000_0013); // nop
+        let words = bald_riscv_encoding::plt_entry(slot_addr as i64 - entry_addr as i64, rv32, pads);
+        for (i, word) in words.into_iter().enumerate() {
+            Le::put_at::<u32>(entry, i * 4, word);
+        }
     })
 }
 

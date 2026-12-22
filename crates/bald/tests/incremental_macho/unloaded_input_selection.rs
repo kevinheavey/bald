@@ -293,6 +293,40 @@ fn unused_archive_members_can_start_defining_required_names() {
     }
 }
 
+/// A new reference to a name a later object defines loads an earlier archive's
+/// member that defines it too, whose definition then wins or is a duplicate.
+/// A patch bound the reference to the later object's without a word.
+#[test]
+fn new_references_select_members_ahead_of_the_definition() {
+    skip_unless!(have_arm64_clang());
+    for weak in [".weak_def_can_be_hidden _value\n", ""] {
+        for (archive_first, inputs) in
+            [(true, ["anchor.o", "libunused.a", "holder.o"]), (false, ["anchor.o", "holder.o", "libunused.a"])]
+        {
+            let t = Project::new();
+            t.compile("holder", "arm64", &format!(".text\n.globl _value\n{weak}_value: mov w0, #1\nret\n"));
+            t.compile("unused", "arm64", ".text\n.globl _value\n_value: mov w0, #2\nret\n");
+            t.archive();
+            for call in ["nop", "bl _value"] {
+                let anchor = format!(".text\n.globl _anchor\n_anchor: nop\n{call}\nret\n.space 32768\n");
+                t.compile("anchor", "arm64", &anchor);
+                if call != "nop" && archive_first && weak.is_empty() {
+                    for fresh in [true, false] {
+                        let output = t.link(&inputs, true, fresh);
+                        let log = String::from_utf8_lossy(&output.stderr);
+                        assert!(!output.status.success() && log.contains("duplicate symbol"), "fresh={fresh}: {log}");
+                    }
+                    continue;
+                }
+                let log = t.agrees(&inputs, true);
+                if call != "nop" && !archive_first {
+                    assert!(log.contains("patch-link"), "{log}");
+                }
+            }
+        }
+    }
+}
+
 /// A weak copy that loses to an earlier object's may share its atom with
 /// other names: an alt_entry, or anything in a section without
 /// `.subsections_via_symbols`. The full link keeps such an atom; a patch

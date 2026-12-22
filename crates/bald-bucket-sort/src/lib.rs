@@ -157,9 +157,9 @@ fn distribute<T: Copy + Send + Sync>(
     // Cache the bucket decision, not the key. A safe callback can change
     // its answer, and repeating the splitter search also costs more.
     let (mut sorted, starts) = if u16::try_from(buckets - 1).is_ok() {
-        scatter(par, items, buckets, |item| bucket(item) as u16)
+        scatter(par, items, buckets, |_, item| bucket(item) as u16)
     } else {
-        scatter(par, items, buckets, bucket)
+        scatter(par, items, buckets, |_, item| bucket(item))
     };
     let mut ranges = Vec::with_capacity(buckets);
     let mut rest = sorted.as_mut_slice();
@@ -181,6 +181,22 @@ fn distribute<T: Copy + Send + Sync>(
     sorted
 }
 
+/// `items` in ascending order of `bucket`, which is given each item's index
+/// too, and each bucket's start in them, with the end last. Items of one
+/// bucket keep their order.
+///
+/// # Panics
+///
+/// If `bucket` returns `buckets` or more.
+pub fn distribute_stable<T: Copy + Send + Sync>(
+    par: &Par,
+    items: &[T],
+    buckets: usize,
+    bucket: impl Fn(usize, &T) -> u16 + Sync,
+) -> (Vec<T>, Vec<usize>) {
+    scatter(par, items, buckets, bucket)
+}
+
 /// # Safety
 /// A saved ID must always convert to the same index. Scatter relies
 /// on this when it replays the decisions made by the counting pass.
@@ -197,12 +213,13 @@ struct Plan<B> {
 }
 
 impl<B: BucketId> Plan<B> {
-    fn count<T>(items: &[T], buckets: usize, bucket: impl Fn(&T) -> B) -> Self {
+    fn count<T>(items: &[T], first: usize, buckets: usize, bucket: impl Fn(usize, &T) -> B) -> Self {
         let mut cursors = vec![0; buckets];
         let ids = items
             .iter()
-            .map(|item| {
-                let id = bucket(item);
+            .enumerate()
+            .map(|(at, item)| {
+                let id = bucket(first + at, item);
                 cursors[id.into()] += 1;
                 id
             })
@@ -240,11 +257,13 @@ fn scatter<T: Copy + Send + Sync, B: BucketId>(
     par: &Par,
     items: &[T],
     buckets: usize,
-    bucket: impl Fn(&T) -> B + Sync,
+    bucket: impl Fn(usize, &T) -> B + Sync,
 ) -> (std::vec::Vec<T>, Vec<usize>) {
     let n = items.len();
-    let chunk = n.div_ceil(rayon::current_num_threads() * 4);
-    let mut plans: Vec<_> = par.chunks(items, chunk).map(|part| Plan::count(part, buckets, &bucket)).collect();
+    let chunk = n.div_ceil(rayon::current_num_threads() * 4).max(1);
+    let mut plans: Vec<_> = (par.chunks(items, chunk).enumerate())
+        .map(|(index, part)| Plan::count(part, index * chunk, buckets, &bucket))
+        .collect();
     let (starts, positioned) = prefixes(&mut plans, buckets);
     let mut sorted = std::vec::Vec::<T>::with_capacity(n);
     let destination = sorted.as_mut_ptr() as usize;
@@ -297,7 +316,7 @@ fn scatter_regions() {
 #[kani::unwind(5)]
 fn scatter_visits_every_slot_once() {
     let ids: [bool; 4] = kani::any();
-    let plan = |part: &[bool]| Plan::count(part, 2, |&right| u16::from(right));
+    let plan = |part: &[bool]| Plan::count(part, 0, 2, |_, &right| u16::from(right));
     let mut plans = [plan(&ids[..2]), plan(&ids[2..])];
     let (starts, Positioned(plans)) = prefixes(&mut plans, 2);
     let mut written = [false; 4];
@@ -354,6 +373,32 @@ mod tests {
         });
         assert_eq!(items, expected);
         assert!(reads.load(Ordering::Relaxed) >= 3 * count);
+    }
+
+    #[test]
+    fn distribution_is_stable_and_passes_each_index() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        for count in [0u32, 1, 11, 12, 13, 5000] {
+            let items: Vec<u32> = (0..count).map(|i| i.wrapping_mul(0x9e37_79b9)).collect();
+            let (sorted, starts) = install(&pool, |par| {
+                distribute_stable(par, &items, 7, |index, &item| {
+                    assert_eq!(items[index], item);
+                    (item % 7) as u16
+                })
+            });
+            let mut expected = items.clone();
+            expected.sort_by_key(|item| item % 7);
+            assert_eq!(sorted, expected);
+            let wanted: Vec<usize> = (0..=7).map(|b| expected.partition_point(|item| item % 7 < b)).collect();
+            assert_eq!(starts, wanted);
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn distribution_rejects_a_bucket_past_the_last() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+        install(&pool, |par| distribute_stable(par, &[1u8, 2], 2, |_, &item| item.into()));
     }
 
     #[test]

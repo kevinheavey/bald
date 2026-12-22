@@ -150,6 +150,59 @@ _start:
     audit_damage(args.ref, opts, image, [at(image, x) for x in (pc, pc+4, stub, stub+28)])
     reject(args.ref, "restore NOP", "--extend-branches",
            obj("no-nop", source.replace("nop", "li 3,0")), target)
+    restore_entries(args, obj, check, target)
+
+
+def restore_entries(args, obj, check, target):
+    # The assembler resolves numeric labels without retaining any
+    # corresponding symbol or relocation. An extra path to the NOP
+    # would restore r2 from a slot the caller never populated.
+    code = """
+.globl _start
+.type _start, @function
+_start:
+  addis 2, 12, .TOC.-_start@ha
+  addi 2, 2, .TOC.-_start@l
+.localentry _start, .-_start
+  stdu 1,-64(1)
+  li 2,0
+  std 2,24(1)
+  li 2,42
+  b 1f
+  bl overwrite
+1:
+  nop
+2:
+  mr 3,2
+  li 0,1
+  sc
+"""
+    # The relocated branch skips the eight-byte global entry. Its
+    # addend alone points at the branch itself.
+    relocated = ".reloc ., R_PPC64_REL24, _start+24\n  .long 0x48000000"
+    half = ".reloc ., R_PPC64_ADDR16_LO, _start\n  .long 0x48000000"
+    for name, body in [
+        ("forward", code),
+        ("conditional", code.replace("b 1f", "beq 1f")),
+        ("backward", code.replace("b 1f", "nop") + "  bne 1b\n"),
+        ("link", code.replace("b 1f", "bl 1f")),
+        ("relocated", code.replace("b 1f", relocated)),
+        ("partial-branch", code.replace("b 1f", half)),
+        ("absolute", code.replace("b 1f", "ba 4")),
+        ("local-entry", code.replace("b 1f", """.globl alternate
+.type alternate, @function
+alternate:
+.localentry alternate, 4""")),
+    ]:
+        reject(args.ref, "unsafe PowerPC TOC restore", "--extend-branches",
+               obj("restore-" + name, body), target)
+
+    # Skipping both words is safe. Exercise the return path as well.
+    for name, jump in [("skip", "b 2f"), ("call", "nop"),
+                       ("skip-relocated", relocated.replace("+24", "+28"))]:
+        opts = ["--extend-branches", obj("restore-" + name, code.replace("b 1f", jump)), target]
+        image, syms = check("restore-" + name, opts, external=False)
+        require(word(image, syms["_start"]+32) == 0xe8410018, "missing TOC restore")
 
 
 def interior_stubs(args, obj, check, *, power):

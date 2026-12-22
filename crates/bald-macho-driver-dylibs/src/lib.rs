@@ -701,8 +701,15 @@ fn keep_imported_exports(
 ) {
     const IMPORTED: u8 = 1;
     const DEFINED: u8 = 2;
+    let hashes: Vec<Vec<u64>> = (par.iter(&*dylibs).enumerate())
+        .map_par(|par, (index, dylib)| {
+            let names = if is_stub.get(index) == Some(&true) { &dylib.exports[..] } else { &[] };
+            par.iter(names).with_min_len(1 << 9).map(|name| bald_name_table::hash_bytes(name)).collect()
+        })
+        .collect();
     // Each distinct stub export, and each stub export's distinct id.
-    let mut table: hashbrown::HashTable<(u64, usize, usize)> = hashbrown::HashTable::new();
+    let mut table: hashbrown::HashTable<(u64, usize, usize)> =
+        hashbrown::HashTable::with_capacity(hashes.iter().map(Vec::len).sum());
     let mut ids: Vec<Vec<u32>> = Vec::with_capacity(dylibs.len());
     let mut distinct = 0u32;
     // An alias of an earlier stub's file, given no exports of its own,
@@ -720,7 +727,7 @@ fn keep_imported_exports(
         }
         let mut row = Vec::with_capacity(dylib.exports.len());
         for (export, name) in dylib.exports.iter().enumerate() {
-            let hash = bald_name_table::hash_bytes(name);
+            let hash = hashes[index][export];
             let found = table.find(hash, |&(_, d, e)| dylibs[d].exports[e] == *name);
             let id = match found {
                 // A stub may list a name twice; its row is still being built.

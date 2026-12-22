@@ -11,10 +11,9 @@ use bald_layout_script_input_order::{
     init_priority_of, sort_gnu_contributions, sort_pattern_contributions, tree_order,
 };
 use bald_layout_script_replay::replay_script_section;
-use bald_layout_script_types::output_description;
 use bald_layout_script_types::{
     LinkerMade, OutSecs, ReplayOut, ScriptInputKey, ScriptItem, ScriptOrderGroup, ScriptSecPlan, SortedInputs,
-    header_align,
+    header_align, output_description,
 };
 use bald_script_claim::Claim;
 use bald_script_linker_made::LINKER_MADE;
@@ -768,9 +767,9 @@ pub fn apply_backend_inputs(
         if let Some(flags) = flags {
             outsecs[plan.out_sec].flags = flags;
         } else if let Some(description) = output_description(sc, &outsecs[plan.out_sec]) {
+            let flags = bald_layout_script_flags::unused_backend_flags(sc, description, outsecs, plan.out_sec);
             let output = &mut outsecs[plan.out_sec];
-            let name_flags = name_flags(&output.name, lld, false);
-            output.flags = script_only_flags(description, name_flags);
+            output.flags = flags;
             if relocatable
                 && output.size == 0
                 && !plan.items.iter().any(|item| {

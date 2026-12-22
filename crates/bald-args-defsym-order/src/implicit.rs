@@ -104,6 +104,12 @@ fn unchanged_numeric(
 #[derive(Clone, Copy, Default)]
 struct Emitted(usize);
 struct Source(usize);
+/// Where appending the layouts puts one's commands and input pattern ranks.
+#[derive(Clone, Copy, Default)]
+struct Base {
+    command: usize,
+    rank: usize,
+}
 #[derive(Clone, Copy, Default)]
 struct Boundary {
     next_start: Emitted,
@@ -284,6 +290,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
             CliScriptEvent::Defsym(_) | CliScriptEvent::Absolute(_) | CliScriptEvent::Frozen(_) => {}
         }
     }
+    let order_ranks = order.original_sections.as_ref().map_or(0, |sections| sections.spec_count());
     let mut events = order.events.into_iter().peekable();
     let original = order.original_sections.as_ref().map(|s| s.commands().as_slice()).unwrap_or_default();
     let mut start = 0;
@@ -294,11 +301,12 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
     // script/defsym events. Positional layouts are still appended after the
     // explicit layout below, without moving their assignment-only neighbours.
     let mut layout_bases = rustc_hash::FxHashMap::default();
-    let mut layout_base = original_len;
+    let mut layout_base = Base { command: original_len, rank: order_ranks };
     for script in scripts {
         if let Some(layout) = &script.sections {
             layout_bases.insert((script.path.as_str(), script.position.0), layout_base);
-            layout_base += layout.commands().len();
+            layout_base.command += layout.commands().len();
+            layout_base.rank += layout.spec_count();
         }
         while events.peek().is_some_and(|(position, _)| *position <= script.position.0) {
             let (position, event) = events.next().unwrap();
@@ -309,11 +317,14 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
             if script.applied_fragment {
                 let range = &deferred[&script.position.0];
                 let start = range.start + start;
-                ordered.extend(&original[start..start + commands.len()], true, start, script.position.0);
+                let base = Base { command: start, rank: 0 };
+                ordered.extend(&original[start..start + commands.len()], true, base, script.position.0);
                 continue;
             }
             let base = layout_bases.get(&(script.path.as_str(), script.position.0)).copied();
-            ordered.extend(commands, base.is_some(), base.unwrap_or(0) + start, script.position.0);
+            let Base { command, rank } = base.unwrap_or_default();
+            let at = Base { command: command + start, rank };
+            ordered.extend(commands, base.is_some(), at, script.position.0);
         } else if let Some(layout) = &script.sections {
             // ASSERT makes a parsed script a command program, but does not
             // make its outer statements a layout appended after every -T.
@@ -340,7 +351,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
     for (position, event) in events {
         ordered.event::<true>(event, original, &numbers, &mut start, position)?;
     }
-    ordered.extend(&original[start..], true, start, usize::MAX);
+    ordered.extend(&original[start..], true, Base { command: start, rank: 0 }, usize::MAX);
     if !ordered.lld && original_len != 0 {
         for script in scripts {
             if let Some(layout) = &script.sections
@@ -359,8 +370,10 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
 }
 
 impl OrderedCommands {
-    fn extend(&mut self, commands: &[Command], source: bool, start: usize, position: usize) {
-        self.append(position, source.then_some(Source(start)), commands.iter().cloned());
+    fn extend(&mut self, commands: &[Command], source: bool, base: Base, position: usize) {
+        let first = self.commands.len();
+        self.append(position, source.then_some(Source(base.command)), commands.iter().cloned());
+        self.commands[first..].iter_mut().for_each(|command| command.shift_ranks(base.rank));
     }
 
     fn append(&mut self, position: usize, source: Option<Source>, commands: impl ExactSizeIterator<Item = Command>) {
@@ -387,7 +400,7 @@ impl OrderedCommands {
     ) -> Result<()> {
         let assign = match event {
             CliScriptEvent::Script(end) => {
-                self.extend(&original[*start..end], SOURCE, *start, position);
+                self.extend(&original[*start..end], SOURCE, Base { command: *start, rank: 0 }, position);
                 *start = end;
                 return Ok(());
             }
@@ -474,12 +487,17 @@ pub fn finish(
     if !sections.lld && sections.default_precedes && sections.inserts.iter().all(|i| i.anchor().is_none()) {
         ordered.cli_defined.move_commands_first(&mut ordered.commands);
     }
+    // References to a class share its patterns' ranks, which `extend` already
+    // moved to where appending the layouts put them.
+    let classes = sections.classes.is_some();
     let mut next = 0;
     let mut flags = Vec::new();
     let mut next_data = 0;
     let mut renumber_input = |input: &mut bald_script_sections::InputSpec| {
-        input.rank = bald_script_sections::InputSpecId::from_usize_unchecked(flags.len());
-        flags.push((input.keep, input.sort, input.file_sort));
+        if !classes {
+            input.rank = bald_script_sections::InputSpecId::from_usize_unchecked(flags.len());
+            flags.push((input.keep, input.sort, input.file_sort));
+        }
     };
     let mut renumber = |assign: &mut Assign| {
         assign.id = AssignId::from_u32(next);
@@ -504,7 +522,9 @@ pub fn finish(
             Command::Assert(..) => {}
         }
     }
-    sections.replace_spec_flags(flags);
+    if !classes {
+        sections.replace_spec_flags(flags);
+    }
     sections.replace_commands(ordered.commands);
     sections.cli_defined = ordered.cli_defined;
     if let Some(positions) = ordered.positions {

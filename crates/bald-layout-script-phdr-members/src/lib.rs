@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_elf_types::{PT_GNU_EH_FRAME, PT_INTERP, PT_LOAD, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_script_types::{ScriptItem, ScriptSecPlan, SectionNames};
 use bald_script_sections::{Command, Sections};
 
 /// PT_ARM_EXIDX, and PT_X86_64_UNWIND, as a `PHDRS` type number.
@@ -204,10 +205,15 @@ fn collect_for<const LLD: bool>(
         // LLD adds each kept description to its headers too: an empty
         // `.tdata` still starts the thread block and gives it its alignment.
         // LLD discards a description holding only input patterns once its
-        // empty linker-made sections are gone (`isDiscardable`).
+        // empty linker-made sections are gone (`isDiscardable`). `FILL` is no
+        // command to it. A `PROVIDE` places no bytes, needed or not.
         let kept = output.inputs.any()
             || own.is_some_and(|os| {
-                !LLD || os.body.iter().any(|item| !matches!(item, bald_script_sections::SecCommand::Input(_)))
+                !LLD || os.body.iter().any(|item| match item {
+                    bald_script_sections::SecCommand::Input(_) | bald_script_sections::SecCommand::Fill(_) => false,
+                    bald_script_sections::SecCommand::Assign(assignment) => !assignment.provide,
+                    bald_script_sections::SecCommand::Data(_) => true,
+                })
             });
         if (output.size == 0 && !(include_empty && LLD && kept) || unassigned_noload)
             && (LLD || unassigned_noload || !gnu_empty_member(output, own))
@@ -469,4 +475,38 @@ pub fn apply_note_types(
         }
     }
     Ok(())
+}
+
+/// Whether one distance separates address from load address in every section
+/// that holds anything.
+pub fn one_load_distance(outsecs: &[OutputSection], sections: &[usize]) -> bool {
+    let mut distances = sections
+        .iter()
+        .map(|&index| &outsecs[index])
+        .filter(|section| section.size != 0)
+        .map(|section| section.lma.get().wrapping_sub(section.addr));
+    distances.next().is_none_or(|first| distances.all(|distance| distance == first))
+}
+
+/// A generated or input interpreter must contain bytes, even when a script
+/// has not assigned its provisional size yet. Empty input sections do not count.
+pub fn interpreter_section(
+    sections: &[OutputSection],
+    names: &SectionNames,
+    plans: &[ScriptSecPlan],
+    generated: Option<OutputSectionId>,
+) -> Option<OutputSectionId> {
+    let id = generated.or_else(|| names.get(b".interp".as_slice()).copied())?;
+    let output = &sections[id.index()];
+    (output.flags & SHF_ALLOC != 0 && (output.size > 0 || plans.iter().any(|p| p.out_sec == id && has_input_bytes(p))))
+        .then_some(id)
+}
+
+/// Input bytes whose provisional output size is not assigned yet.
+fn has_input_bytes(plan: &ScriptSecPlan) -> bool {
+    plan.items.iter().any(|item| {
+        matches!(item, ScriptItem::Input { advance, .. } if *advance > 0)
+            || matches!(item, ScriptItem::DynamicRelocations { size, .. } if *size > 0)
+            || matches!(item, ScriptItem::Data { size, .. } if *size > 0)
+    })
 }

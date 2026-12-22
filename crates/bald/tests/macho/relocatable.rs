@@ -813,3 +813,50 @@ fn relocatable_output_is_arm64e_when_an_input_is() {
         assert_eq!(Le::get_at::<u32>(&header, 8), arm64e, "{name}");
     }
 }
+
+/// An FDE in `__debug_frame` names its CIE by a plain offset, which `-r` has
+/// to move with the object's part of the section.
+#[test]
+fn r_keeps_each_debug_frame_entry_on_its_own_cie() {
+    let Some(t) = Md::with_tools() else { return };
+    for target in ["arm64-apple-macos12", "x86_64-apple-macos12"] {
+        let object = |name: &str| {
+            let function = |f: &str| format!(".globl _{name}{f}\n_{name}{f}:\n.cfi_startproc\nret\n.cfi_endproc\n");
+            t.compile(
+                &["clang", "-target", target],
+                &format!("{name}.s"),
+                &format!(".cfi_sections .debug_frame\n.text\n{}{}", function("f"), function("g")),
+                &[],
+            )
+        };
+        let objects = [object("dfa"), object("dfb"), object("dfc")];
+        let arch = target.split('-').next().unwrap();
+        let inputs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
+        let platform = ["-r", "-arch", arch, "-platform_version", "macos", "12.0", "12.0"];
+        let out = t.link_to_ok("df.o", &inputs, &platform);
+        let dump = llvm_tool("llvm-dwarfdump").arg("--debug-frame").arg(&out).output().unwrap();
+        let text = String::from_utf8_lossy(&dump.stdout);
+        let (mut cies, mut fdes) = (Vec::new(), 0);
+        for line in text.lines() {
+            if line.ends_with(" CIE") {
+                cies.push(line.split(' ').next().unwrap().to_owned());
+            } else if let Some((_, rest)) = line.split_once(" FDE cie=") {
+                fdes += 1;
+                assert_eq!(rest.split(' ').next(), cies.last().map(String::as_str), "{target}:\n{text}");
+            }
+        }
+        assert_eq!((cies.len(), fdes), (3, 6), "{target}:\n{text}");
+    }
+}
+
+/// Zig's own backend leaves the debug sections it reserves zeroed. A `-r` of
+/// one object moves none of its debug offsets, so it needs none of them.
+#[test]
+fn r_of_one_object_does_not_need_readable_dwarf() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = ".text\n.globl _f\n_f:\nret\n.section __DWARF,__debug_info,regular,debug\n.zero 64\n";
+    let input = t.compile(&["clang", "-target", "arm64-apple-macos12"], "zeroed.s", source, &[]);
+    let platform = ["-r", "-arch", "arm64", "-platform_version", "macos", "12.0", "12.0"];
+    let out = t.link_to_ok("zeroed-r.o", &[&input], &platform);
+    assert_eq!(section(&std::fs::read(&out).unwrap(), "__debug_info").unwrap().size, 64);
+}

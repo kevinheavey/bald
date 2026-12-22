@@ -122,15 +122,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   not in any piece"). This check applies with and without `--eh-frame-hdr`.
   Without a header, an unknown CIE augmentation such as g++ 2.95's `eh`
   leaves the FDE encoding unknown. Bald still checks record boundaries and
-  relocation ownership throughout the section. GNU mode reads the section up to the
-  terminator and drops the relocation, so the output table stays valid and
-  `--gc-sections` collects its target. GNU ld (2.42 to 2.47) instead warns
-  that it cannot parse the section, keeps it and its targets, and writes the
-  relocated bytes (a record length of an address, which unwinders cannot
-  walk). GCC's `gcc_cv_ld_eh_gc_sections` probe, whose whole `.eh_frame` is
-  `.long .L0`, thus answers "no" with Bald in both modes and with LLD, and
-  "yes" with GNU ld; "no" only makes GCC put every LSDA in one
-  `.gcc_except_table`.
+  relocation ownership throughout the section. GNU mode stops
+  at the terminator and preserves a valid zero word. Garbage collection
+  follows real relocations in that word from a retained table. It ignores
+  records after the terminator. GNU ld (2.42 to 2.47) warns and copies the
+  whole section, which can put an address in the record length field.
+  GCC's `gcc_cv_ld_eh_gc_sections` probe checks for a surviving exception
+  table referenced by `.long .L0` in an otherwise empty `.eh_frame`. Losing
+  this table made GCC 16 disable separate LSDAs and fail six assembly checks
+  in `g++.dg/eh/pr119507.C`. Both the ordinary and `.text.startup` probes
+  now give the GNU answer in GNU mode.
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each
@@ -211,9 +212,17 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   causes: code built without -fPIC, or an explicit local-exec TLS model.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as
   lld does (GNU ld 2.44 sets no DF_STATIC_TLS on AArch64).
-- APX (`R_X86_64_CODE_4_*`, `CODE_5_*`, `CODE_6_*`): REX2 `mov` forms relax
-  like legacy ones; EVEX forms keep their GOT slots, and an EVEX TLS
-  descriptor in an executable is refused, as in mold.
+- APX REX2 `mov` forms relax like legacy ones. For a local TLS symbol in
+  an executable, `R_X86_64_CODE_6_GOTTPOFF` on either operand order of
+  an EVEX three-operand `addq` becomes an immediate add. This enables
+  GCC's `gcc_cv_as_x86_64_code_6_gottpoff` check. Both drivers preserve
+  all five source register bits as GNU ld 2.47 does. On this input LLD
+  23.1.6 rewrites `%r24` through `%r31` to `%r16` through `%r23`.
+  Other EVEX GOT references keep their slots. An EVEX TLS descriptor
+  in an executable is refused, as in mold.
+- For an empty i386 TLS block, the relaxed local-dynamic sequence ends
+  with GNU ld's padding. GCC's `gcc_cv_as_ix86_tlsldm` checks for the
+  `nop` after the thread pointer load.
 - A TLS reference resolved to a non-TLS definition, or the reverse, fails the
   link on every target, as in GNU ld ("TLS reference in a.o mismatches
   non-TLS definition"); lld accepts it. Merging TLS and non-TLS input sections
@@ -413,7 +422,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-z pack-relative-relocs` sizes `.relr.dyn` as lld does (it never shrinks
   during layout; spare words are padding).
 - LLD 23's `-z memtag-*` options work in LLD mode (LLD 23 itself crashes
-  writing a dynamic executable's tags); GNU mode ignores them.
+  writing a dynamic executable's tags); GNU mode ignores them. As in LLD, a
+  global is tagged only if every object that mentions it records it: code
+  built without `-fsanitize=memtag-globals` reaches globals untagged. LLD
+  also tags common symbols, which Bald leaves untagged.
 - LLD mode's `-z wxneeded` and `-z nobtcfi` write LLD's section-less
   PT_OPENBSD_WXNEEDED and PT_OPENBSD_NOBTCFI headers (PF_X, all else 0,
   after PT_GNU_STACK) on every target; GNU mode warns that they are ignored,
@@ -462,6 +474,14 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   inflate that table or wrap the location counter at high kernel addresses.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
+- `.tbss` takes no room in a `MEMORY` region, as in GNU ld, so the next
+  section can share its address. LLD (23.1.5) moves the region past it, though
+  not the location counter without regions (LLD #80336). A bare-metal script
+  whose startup code uses the memory at `ADDR(.tbss)` as the first thread's
+  live TLS block must reserve it: LLD's layout did so implicitly, and here
+  `.bss` would silently overlap it. picolibc's GNU script does this with a
+  `.tbss_space` section after `.tbss`:
+  `.tbss_space (NOLOAD) : { . = ADDR(.tbss); . = . + SIZEOF(.tbss); }`.
 - A script splitting RELRO into several runs gets one PT_GNU_RELRO (lld 23
   writes one per run); only the first run is protected unless only read-only
   data separates them.
@@ -478,9 +498,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
 - In LLD mode a section that only moves `.` is NOBITS, as in GNU ld (ld.lld
-  writes PROGBITS zeros), except behind another section when it is read-only:
-  loaders cannot zero the end of a read-only segment, and qemu refuses one.
-  A `PHDRS` script's stays NOBITS there too (LLD #81657).
+  writes PROGBITS zeros), except when it is read-only: loaders cannot zero
+  the end of a read-only segment, and qemu refuses one. It stays NOBITS there
+  too in firmware: under `PHDRS` that load no ELF headers (LLD #81657), or as
+  the script's first section when nothing gives it an address (LLD #108482).
 - GNU mode reads the `SIZEOF` of an unused backend table (`.got.plt`, `.plt`,
   `.dynbss`, ...) as 0 in a dynamic link or once there is a `.got`, on every
   target. In other links the section is undefined, as in GNU ld.
@@ -545,7 +566,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - LLD mode without `--image-base` moves the image base (and the headers)
   just below the lowest `--section-start`/`-T<section>` address when that is
   below the default base or more than 64 KiB above it; LLD refuses the
-  first and pads the file up to the second. `-Ttext-segment` is refused in
+  first and pads the file up to the second. Assignments (a computed
+  `--defsym` or a script without SECTIONS) and INSERT keep this default
+  layout, segments included, as in LLD. `-Ttext-segment` is refused in
   LLD mode with LLD's message, which points to `--image-base`.
 - `-n` gives one LOAD segment in both modes, as GNU ld does (LLD's separate
   R, R E and RW LOADs share pages, so the code loses execute permission).
@@ -630,6 +653,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   LTO inputs are accepted unapplied, as in mold. GNU numeric options use
   pre-C23 `strtoul` (GNU `0b` is not promised); LLVM integer options accept
   `0b` and `0o` but not leading spaces or `+`.
+- Under the names `ld.mold`, `mold` and a prefixed `*-ld.gold`, Mach-O options
+  (`-arch`, `-preload`, `--icf=safe_thunks`) are refused, as mold and gold
+  refuse them, so those names do not link Mach-O. The automatic `bald` driver
+  takes them, and prints their warnings whatever format it links.
 - mold spellings `-nopie`/`--nopie`, `--no-build-id`, `--dc`, `--dp` work.
   `--warn-once`, `--warn-constructors`, `-nodefaultlibs`, `-z nocombreloc`,
   `--warn-ifunc-textrel`, `--no-mmap-output-file`,
@@ -938,6 +965,12 @@ prefix and takes three bytes when replaced by a NOP.
   A script `OUTPUT_FORMAT(elf32-i386)` without `-m` also links i386 inputs
   (GNU ld 2.42 keeps the elf_x86_64 architecture and refuses them).
 
+- A 16-byte reset vector at `0xfffffff0` fills the last bytes of
+  the ELF32 address space. GNU script expressions see the location counter
+  reach `0x100000000`. A section that follows by alignment, such as the
+  assembler's `.note.gnu.property`, can start at zero in a separate LOAD.
+  Bald still checks for overlap, explicit out-of-range addresses and
+  sections crossing the boundary.
 - TLS: `R_386_TLS_LE`/`LE_32` are refused in a shared library, as by lld, and
   an executable's local-exec reference to a shared library's thread-local is
   refused in both modes (LLD 23 accepts it). `R_386_TLS_LDO_32` against
@@ -1572,6 +1605,11 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 - In a position-dependent GNU-mode executable, an undefined weak whose
   address code takes is zero in its GOT slot too, with no dynamic
   relocation (GNU ld PR 32983).
+- An output that keeps a Zicfilp landing-pad property has the psABI's landing
+  pad PLT and IFUNC stubs, as in LLD and newer GNU ld. LLD and GNU ld write it
+  for the unlabeled scheme only; bald does for function signatures too (its
+  `lpad 0` accepts any label). Like them, bald leaves lazy binding, which the
+  psABI rules out with this PLT, to `-z now` and the loader.
 - RELA dynamic relocation places are left zero, as GNU ld and mold do;
   `--apply-dynamic-relocs` writes link-time values.
 - Static images carry module ID 1 in a GD `tls_index` instead of `DTPMOD`.

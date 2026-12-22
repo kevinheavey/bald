@@ -8,48 +8,39 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
     let (regions, aliases) = (memory.regions, memory.aliases);
     let mut phdrs = before.phdrs().to_vec();
     phdrs.extend_from_slice(after.phdrs());
-    let classes = before
-        .commands()
-        .iter()
-        .chain(after.commands().iter())
-        .filter_map(Command::output)
-        .any(|output| output.class_reference);
-    let mut ranks = Vec::new();
-    let mut flags = Vec::new();
-    for source in [&before, &after] {
-        if !classes {
-            flags.extend(
-                source
-                    .commands()
-                    .iter()
-                    .flat_map(Command::input_specs)
-                    .map(|spec| (spec.keep, source.sort_kind(spec.rank), source.file_sort(spec.rank))),
-            );
-            continue;
+    // A class's patterns keep one rank at every reference and in its
+    // definition: ranks stay as they are, `after`'s behind all of `before`'s.
+    // `after` may know classes of `before`, whose ranks it then takes over.
+    let classes = before.classes.is_some() || after.classes.is_some();
+    let rank_offset = before.spec_flags().len();
+    let mut shared = rustc_hash::FxHashMap::default();
+    let flags: Vec<_> = if classes {
+        if let (Some(known), Some(added)) = (before.classes.as_deref(), after.classes.as_deref()) {
+            for (name, class) in added {
+                let inputs = known.get(name).map(|class| class.inputs.as_slice()).unwrap_or_default();
+                shared.extend(class.inputs.iter().zip(inputs).map(|(new, old)| (new.rank, old.rank)));
+            }
         }
-        let mut inputs: Vec<_> = source.commands().iter().flat_map(Command::input_specs).collect();
-        if classes {
-            inputs.sort_by_key(|input| input.rank);
-        }
-        let mut map = Vec::new();
-        for spec in inputs {
-            map.push((spec.rank, InputSpecId::from_usize_unchecked(flags.len())));
-            flags.push((spec.keep, source.sort_kind(spec.rank), source.file_sort(spec.rank)));
-        }
-        ranks.push(map);
-    }
+        before.spec_flags().iter().chain(after.spec_flags()).copied().collect()
+    } else {
+        [&before, &after]
+            .into_iter()
+            .flat_map(|source| source.commands().iter().flat_map(Command::input_specs).map(move |spec| (source, spec)))
+            .map(|(source, spec)| (spec.keep, source.sort_kind(spec.rank), source.file_sort(spec.rank)))
+            .collect()
+    };
     let offset = before.commands().len();
     let mut commands = before.edit_commands(std::mem::take);
     commands.append(&mut after.edit_commands(std::mem::take));
     let mut selection = bald_script_assignments::parsed::Parsed::default();
     let (mut assignment, mut data, mut spec) = (0, 0, 0);
     let mut renumber_spec = |input: &mut InputSpec, source: usize| {
-        input.rank = if classes {
-            let at = ranks[source].binary_search_by_key(&input.rank, |&(old, _)| old).unwrap();
-            ranks[source][at].1
-        } else {
-            InputSpecId::from_u32(spec)
-        };
+        if !classes {
+            input.rank = InputSpecId::from_u32(spec);
+        } else if source == 1 {
+            let moved = || InputSpecId::from_usize_unchecked(rank_offset + input.rank.index());
+            input.rank = shared.get(&input.rank).copied().unwrap_or_else(moved);
+        }
         spec += 1;
     };
     for (index, command) in commands.iter_mut().enumerate() {
@@ -80,6 +71,9 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
             Command::Discard(inputs) => inputs.iter_mut().for_each(|input| renumber_spec(input, source)),
             Command::Assert(..) => {}
         }
+    }
+    if let Some(classes) = after.classes.as_deref_mut() {
+        classes.values_mut().flat_map(|class| &mut class.inputs).for_each(|input| renumber_spec(input, 1));
     }
     let mut inserts = std::mem::take(&mut before.inserts);
     let previous_end = inserts.last().map_or(offset, |insert| insert.commands.end);

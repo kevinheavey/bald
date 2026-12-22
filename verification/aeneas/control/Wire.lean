@@ -28,23 +28,26 @@ def frame (t : Table) (pc : Nat) (dest : String) (n : Int) :=
       (some 0) [size n])]
 
 def cursor (t : Table) := writes t [
-  (5,"_26",.call "bald_elf_abi::put_reloc32" [.move "_27" .other,.move "_33" .other,.bool true]),
-  (8,"_38",.binary (.add .panic) (.copy "(*_4)" .usize) (.copy "_24" .usize)),
-  (8,"(*_4)",.use (.move "_38" .usize)),
-  (14,"_54",inc "_53" 8),(17,"_59",inc "(*_4)" 8),
-  (17,"(*_4)",.use (.move "_59" .usize)),
+  (4,"_32",.use (.copy "(*_4)" .usize)),(4,"_34",.use (.copy "(*_4)" .usize)),
+  (4,"_35",inc "_34" 12),(4,"_33",.use (.move "_35" .usize)),
+  (4,"_31",.construct "core::ops::range::Range<usize>" none [.move "_32" .usize,.move "_33" .usize]),
+  (5,"_26",.call "bald_elf_abi::put_reloc32" [.move "_27" .other,.move "_36" .other,.bool true]),
+  (8,"_41",.binary (.add .panic) (.copy "(*_4)" .usize) (.copy "_24" .usize)),
+  (8,"(*_4)",.use (.move "_41" .usize)),
+  (14,"_57",inc "_56" 8),(17,"_62",inc "(*_4)" 8),
+  (17,"(*_4)",.use (.move "_62" .usize)),
   (43,"_16",inc "_15" 24),(46,"_21",inc "(*_4)" 24),
   (46,"(*_4)",.use (.move "_21" .usize))]
 
 def late (t : Table) := writes t [
-  (17,"_61",.use (.copy "_5.r_addend" .i64)),
-  (17,"_60",.binary .ne (.move "_61" .i64) (.int .i64 0)),
-  (22,"_65",.binary .eq (.move "_66" .u32) (.read "bald_elf_types::R_386_PC32" .u32)),
-  (25,"_72",.use (.copy "_5.r_offset" .u64)),
-  (30,"_78",.binary .eq (.move "_82" .u32) (.read "bald_elf_types::R_386_TLS_DESC" .u32)),
-  (31,"_78",.use (.bool false)),(33,"_84",.binary (.mul .panic) (size 4) (.copy "_77" .usize)),
-  (33,"_85",.binary (.add .panic) (.copy "_75" .usize) (.copy "_76" .usize)),
-  (33,"_89",.other "&_74"),(33,"_90",.other "&_5")]
+  (17,"_64",.use (.copy "_5.r_addend" .i64)),
+  (17,"_63",.binary .ne (.move "_64" .i64) (.int .i64 0)),
+  (22,"_68",.binary .eq (.move "_69" .u32) (.read "bald_elf_types::R_386_PC32" .u32)),
+  (25,"_75",.use (.copy "_5.r_offset" .u64)),
+  (30,"_81",.binary .eq (.move "_85" .u32) (.read "bald_elf_types::R_386_TLS_DESC" .u32)),
+  (31,"_81",.use (.bool false)),(33,"_87",.binary (.mul .panic) (size 4) (.copy "_80" .usize)),
+  (33,"_88",.binary (.add .panic) (.copy "_78" .usize) (.copy "_79" .usize)),
+  (33,"_92",.other "&_77"),(33,"_93",.other "&_5")]
 
 def delayedWord (t : Table) := writes t [
   (0,"_6",.use (.copy "(*_1._0)" .usize)),(0,"_8",.use (.copy "(*_1._1).r_addend" .i64)),
@@ -99,9 +102,9 @@ def checkSink : IO Unit := do
     {entry := 11,stop := [19]} [12]
   rejectChanges data_fn_narrow (fun t => frame t 4 "_16" 12 && frame t 13 "_32" 8)
     [(7,"_0",.use (size 8)),(13,"_32",.construct "core::ops::range::RangeTo<usize>" none [size 12])]
-  rejectChanges data_fn_writeRel cursor [(17,"_59",inc "(*_4)" 12),(46,"_21",inc "(*_4)" 8)]
-  rejectChanges data_fn_writeRel late [(17,"_60",.binary .eq (.move "_61" .i64) (.int .i64 0)),
-    (33,"_84",.binary (.mul .panic) (size 8) (.copy "_77" .usize))]
+  rejectChanges data_fn_writeRel cursor [(4,"_35",inc "_34" 8),(17,"_62",inc "(*_4)" 12),(46,"_21",inc "(*_4)" 8)]
+  rejectChanges data_fn_writeRel late [(17,"_63",.binary .eq (.move "_64" .i64) (.int .i64 0)),
+    (33,"_87",.binary (.mul .panic) (size 8) (.copy "_80" .usize))]
   rejectChanges data_fn_mapped delayedWord [(0,"_7",.cast .u64 (.move "_8" .i64))]
   rejectChanges data_fn_storeRel patch [(11,"_18",inc "_17" 8)]
   IO.println "REL and RELA dispatch, copy order, cursor and delayed stores checked"

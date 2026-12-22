@@ -543,63 +543,51 @@ impl<'a> Reader<'a> {
             let group = GROUP_BYTES / self.block_size.0;
             if let Some(source) = &self.source {
                 let bs = self.block_size.0;
-                let failed = std::sync::atomic::AtomicBool::new(false);
-                par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * bs)
-                    .zip(par.chunks(pages, group))
-                    .for_each(|(chunk, pages)| {
-                        chunk.fill(std::mem::MaybeUninit::new(0));
-                        // SAFETY: the fill initialized the entire destination.
-                        let chunk = unsafe { chunk.assume_init_mut() };
-                        let mut first = 0;
-                        while first < pages.len() {
-                            let mut end = first + 1;
-                            while end < pages.len() && pages[end] == pages[end - 1] + 1 {
-                                end += 1;
-                            }
-                            let start = first * bs;
-                            let len = (end * bs).min(chunk.len()) - start;
-                            let at = pages[first] as u64 * bs as u64;
-                            if source.read(at, &mut chunk[start..start + len]).is_err() {
-                                failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                                return;
-                            }
-                            for (k, &page) in pages[first..end].iter().enumerate() {
-                                if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
-                                    source.note(page as usize, whole);
-                                }
-                            }
-                            first = end;
+                let lens = bald_fill_regions::chunk_lens(*size, group * bs);
+                bald_fill_regions::append(par, &mut out, lens, |index, mut chunk| {
+                    let pages = pages.chunks(group).nth(index).expect("a group of pages for each chunk");
+                    chunk.extend_with(chunk.remaining(), 0);
+                    let mut chunk = chunk.finish();
+                    let mut first = 0;
+                    while first < pages.len() {
+                        let mut end = first + 1;
+                        while end < pages.len() && pages[end] == pages[end - 1] + 1 {
+                            end += 1;
                         }
-                    });
-                ensure!(!failed.into_inner(), "cannot read PDB stream {index}");
+                        let start = first * bs;
+                        let len = (end * bs).min(chunk.len()) - start;
+                        let at = pages[first] as u64 * bs as u64;
+                        if source.read(at, &mut chunk[start..start + len]).is_err() {
+                            return Err(());
+                        }
+                        for (k, &page) in pages[first..end].iter().enumerate() {
+                            if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
+                                source.note(page as usize, whole);
+                            }
+                        }
+                        first = end;
+                    }
+                    Ok((chunk, ()))
+                })
+                .map_err(|()| anyhow::anyhow!("cannot read PDB stream {index}"))?;
             } else {
-                par.chunks_mut(&mut out.spare_capacity_mut()[..*size], group * self.block_size.0)
-                    .zip(par.chunks(pages, group))
-                    .for_each(|(chunk, pages)| {
-                        let mut start = 0;
-                        let mut first = 0;
-                        while first < pages.len() {
-                            let mut end = first + 1;
-                            while end < pages.len() && pages[end] == pages[end - 1] + 1 {
-                                end += 1;
-                            }
-                            #[cfg(kani)]
-                            assert_eq!(start, first * self.block_size.0);
-                            let stop = (end * self.block_size.0).min(chunk.len());
-                            let at = pages[first] as usize * self.block_size.0;
-                            let destination = &mut chunk[start..stop];
-                            destination.write_copy_of_slice(&self.bytes[at..at + destination.len()]);
-                            start = stop;
-                            first = end;
+                let lens = bald_fill_regions::chunk_lens(*size, group * self.block_size.0);
+                let Ok(_) = bald_fill_regions::append(par, &mut out, lens, |index, mut chunk| {
+                    let pages = pages.chunks(group).nth(index).expect("a group of pages for each chunk");
+                    let mut first = 0;
+                    while first < pages.len() {
+                        let mut end = first + 1;
+                        while end < pages.len() && pages[end] == pages[end - 1] + 1 {
+                            end += 1;
                         }
-                        #[cfg(kani)]
-                        assert_eq!(start, chunk.len());
-                    });
+                        let len = ((end - first) * self.block_size.0).min(chunk.remaining());
+                        let at = pages[first] as usize * self.block_size.0;
+                        chunk.extend_from_slice(&self.bytes[at..at + len]);
+                        first = end;
+                    }
+                    Ok::<_, std::convert::Infallible>((chunk.finish(), ()))
+                });
             }
-            // SAFETY: the stream has exactly ceil(size/block_size) pages.
-            // The joined jobs filled every chunk by reading or copying its
-            // page runs. A failed read returned before publication.
-            unsafe { out.set_len(*size) };
             return Ok(Some(out));
         }
         let mut out = Vec::with_capacity(capacity);

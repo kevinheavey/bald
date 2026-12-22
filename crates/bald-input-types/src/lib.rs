@@ -669,9 +669,7 @@ impl<'link> ObjectFile<'link> {
     /// A non-allocated section's CREL table is decoded and kept on first use.
     pub fn relas_for(&self, idx: usize) -> Result<&'link Relocations<'link>> {
         match self.lazy_relas_for(idx) {
-            Some(lazy) => {
-                lazy.decoded(self.storage).map_err(|e| context_error(e, format!("{}: section {idx}", self.name)))
-            }
+            Some(lazy) => lazy.decoded().map_err(|e| context_error(e, format!("{}: section {idx}", self.name))),
             None => Ok(self.relas.get(idx)),
         }
     }

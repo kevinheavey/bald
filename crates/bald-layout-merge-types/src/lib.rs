@@ -363,7 +363,8 @@ impl<'link> MergeWritePlan<'link> {
     }
 
     /// Append one stream, already at its final offsets (a script's merged
-    /// block), to a finished plan. Returns the group's index.
+    /// block), to a finished plan. Returns the group's index. Check the
+    /// result with [`Self::check_overlaps`].
     pub fn push_group(
         &mut self,
         outsec: OutputSectionId,
@@ -371,39 +372,34 @@ impl<'link> MergeWritePlan<'link> {
         section_size: u64,
     ) -> Result<usize> {
         let group = validated(outsec, writes, 0, section_size)?;
-        self.place(None, group)
+        self.groups.push(group);
+        Ok(self.groups.len() - 1)
     }
 
-    /// Move group `index` so its first write starts at `first`, keeping the
-    /// spacing of its writes.
-    pub fn move_group(&mut self, index: usize, first: u32, section_size: u64) -> Result<()> {
+    /// Move group `index` into `output` so its first write starts at `first`,
+    /// keeping the spacing of its writes.
+    pub fn move_group(&mut self, index: usize, output: OutputSectionId, first: u32, section_size: u64) -> Result<()> {
         let group = self.groups.get(index).internal_context("internal error: moved merge group is missing")?;
         let from = group.writes[0].out_off;
         let writes = group.writes.iter().map(|w| MergeWrite { out_off: w.out_off - from, ..*w }).collect();
-        let moved = validated(group.outsec, writes, first, section_size)?;
-        self.place(Some(index), moved).map(drop)
+        self.groups[index] = validated(output, writes, first, section_size)?;
+        Ok(())
     }
 
-    /// Put `group` at `index`, or after the others, if it overlaps none of
-    /// the others in its section.
-    fn place(&mut self, index: Option<usize>, group: MergeWriteGroup<'link>) -> Result<usize> {
-        let range = |g: &MergeWriteGroup<'_>| {
-            let (first, last) = g.first_and_last();
-            (first.out_off, last.out_off + last.len.get())
-        };
-        let (start, end) = range(&group);
-        let overlaps = self.groups.iter().enumerate().any(|(i, other)| {
-            let (from, to) = range(other);
-            Some(i) != index && other.outsec == group.outsec && from < end && start < to
-        });
-        if overlaps {
+    /// Check, once every group is where it belongs, that none overlaps
+    /// another in its section.
+    pub fn check_overlaps(&self) -> Result<()> {
+        let mut ranges: Vec<_> = (self.groups.iter())
+            .map(|group| {
+                let (first, last) = group.first_and_last();
+                (group.outsec, first.out_off, last.out_off + last.len.get())
+            })
+            .collect();
+        ranges.sort_unstable();
+        if ranges.array_windows().any(|[(section, _, end), (next, start, _)]| section == next && start < end) {
             return Err(bald_error::internal("internal error: retained merge write ranges overlap"));
         }
-        match index {
-            Some(index) => self.groups[index] = group,
-            None => self.groups.push(group),
-        }
-        Ok(index.unwrap_or(self.groups.len() - 1))
+        Ok(())
     }
 }
 

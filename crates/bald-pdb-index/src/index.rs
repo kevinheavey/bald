@@ -164,33 +164,7 @@ fn sort_hash_records(par: &bald_par::Par, order: &mut [(u32, &Entry<'_>, bool)])
 /// parallel, then each bucket sorted (a comparison sort of millions of
 /// records took Chromium's globals 50 ms, much of it serial).
 fn bucket_sort<'e>(par: &bald_par::Par, order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<'e>, bool)> {
-    let chunk = order.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
-    let counts: Vec<Vec<usize>> = (par.chunks(order, chunk))
-        .map(|part| {
-            let mut counts = vec![0; 4096];
-            part.iter().for_each(|&(bucket, _, _)| counts[bucket as usize] += 1);
-            counts
-        })
-        .collect();
-    let mut starts = vec![vec![0; 4096]; counts.len()];
-    let mut total = 0;
-    for bucket in 0..4096 {
-        for (part, counts) in counts.iter().enumerate() {
-            starts[part][bucket] = total;
-            total += counts[bucket];
-        }
-    }
-    let mut sorted = order.to_vec();
-    let shared = SharedMut::new(&mut sorted);
-    par.chunks(order, chunk).zip(starts).for_each(|(part, mut next)| {
-        for &record in part {
-            let at = &mut next[record.0 as usize];
-            // SAFETY: the prefix sums give each part's records of a bucket
-            // their own slots; every slot is written once.
-            unsafe { shared.write(*at, record) };
-            *at += 1;
-        }
-    });
+    let (mut sorted, _) = bald_bucket_sort::distribute_stable(par, order, 4096, |_, record| record.0 as u16);
     par.chunk_by_mut(&mut sorted, |a, b| a.0 == b.0).for_each(|bucket| bucket.sort_unstable_by(compare_hash_records));
     sorted
 }

@@ -259,7 +259,7 @@ pub struct LayoutArgs {
     /// `--symbol-ordering-file=FILE`: the sections defining these symbols go
     /// first in their output section, in this order — how a profile-driven
     /// build puts the hot code together.
-    pub symbol_order: Vec<Vec<u8>>,
+    pub symbol_order: bald_symbol_list::SymbolList,
     pub symbol_order_file: bool,
     /// gold's `--section-ordering-file=FILE`: input section names (globs),
     /// whose sections follow the unlisted ones in their output section.

@@ -15,6 +15,28 @@ use bald_relink_reuse::Session;
 use facts::{bindings, definitions, eligible, fixed, key};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
+/// How the full link chooses between competing nonsection definitions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub allow_multiple: bool,
+    /// GNU ld's rule: an absolute definition replaces a COMMON. LLD keeps the COMMON.
+    pub absolute_replaces_common: bool,
+}
+impl Policy {
+    fn encode(self) -> u8 {
+        u8::from(self.allow_multiple) | u8::from(self.absolute_replaces_common) << 1
+    }
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            &[flags @ 0..=3] => Some(Self { allow_multiple: flags & 1 != 0, absolute_replaces_common: flags & 2 != 0 }),
+            _ => None,
+        }
+    }
+    /// Whether `rows` (without a section definition) select a COMMON.
+    fn selects_common(self, rows: &[codec::Definer]) -> bool {
+        rows.iter().any(|row| row.kind == 3) && !(self.absolute_replaces_common && rows.iter().any(|row| row.kind == 1))
+    }
+}
 /// Called during a full link in the already-open PE derived session.
 pub fn record(
     par: &bald_par::Par,
@@ -23,10 +45,10 @@ pub fn record(
     objects: &[CoffObject<'_>],
     states: &[bald_pe_incr_model::ObjectState],
     view: View<'_>,
-    allow_multiple: bool,
+    policy: Policy,
 ) -> Option<()> {
     let managed = view.aliases().rows().map(|alias| alias.source).collect();
-    record_managed(par, session, generation, objects, states, &managed, allow_multiple)
+    record_managed(par, session, generation, objects, states, &managed, policy)
 }
 /// Retain native COMMON providers even when auto-imports are disabled.
 pub fn record_common(
@@ -36,7 +58,7 @@ pub fn record_common(
     objects: &[CoffObject<'_>],
     states: &[bald_pe_incr_model::ObjectState],
     prepared: &bald_pe_write_prepare::Prepared<'_>,
-    allow_multiple: bool,
+    policy: Policy,
 ) -> Option<()> {
     let managed: BTreeSet<_> = objects
         .iter()
@@ -53,7 +75,7 @@ pub fn record_common(
     }
     let bytes: Vec<_> = managed.iter().flat_map(|key| key.to_le_bytes()).collect();
     session.record_owned(key(generation, b"common-managed", 0), bytes);
-    record_managed(par, session, generation, objects, states, &managed, allow_multiple)?;
+    record_managed(par, session, generation, objects, states, &managed, policy)?;
     bald_pe_incr_common::record(session, generation, prepared)
 }
 fn record_managed(
@@ -63,7 +85,7 @@ fn record_managed(
     objects: &[CoffObject<'_>],
     states: &[bald_pe_incr_model::ObjectState],
     managed: &BTreeSet<u128>,
-    allow_multiple: bool,
+    policy: Policy,
 ) -> Option<()> {
     if managed.is_empty() {
         return Some(());
@@ -112,7 +134,7 @@ fn record_managed(
             ),
         );
     }
-    session.record(key(generation, b"policy", 0), &[u8::from(allow_multiple)]);
+    session.record(key(generation, b"policy", 0), &[policy.encode()]);
     Some(())
 }
 /// One object's provider facts. Only an owner (one with bindings or
@@ -239,11 +261,7 @@ pub(crate) fn prepare(
         return Ok(Prepared::default());
     }
     let policy = session.retained(key(state.generation.0, b"policy", 0)).ok_or("missing absolute selection policy")?;
-    let allow_multiple = match policy.as_ref() {
-        [0] => false,
-        [1] => true,
-        _ => return Err("unreadable absolute selection policy".into()),
-    };
+    let policy = Policy::decode(&policy).ok_or("unreadable absolute selection policy")?;
     let mut values = Vec::new();
     let mut common = Vec::new();
     let mut common_changes = Vec::new();
@@ -296,7 +314,7 @@ pub(crate) fn prepare(
         }
         aligners.sort_unstable_by_key(|row| row.owner);
         let alignment = if selection.alignment == 0 { 0 } else { aligners.iter().map(|a| a.value).max().unwrap_or(1) };
-        let before = if definers.iter().any(|r| r.kind == 3) && !definers.iter().any(|r| r.kind == 2) {
+        let before = if policy.selects_common(&definers) && !definers.iter().any(|r| r.kind == 2) {
             match state.resolve_key(name) {
                 Some(Resolved::Defined { rva, out }) => Some(bald_pe_incr_common::Span {
                     rva,
@@ -361,12 +379,12 @@ pub(crate) fn prepare(
             ));
             continue;
         }
-        // Like the full PE resolver, a section definition wins over COMMON,
-        // which wins over ABS. Conflicting ABS records still diagnose even
+        // Like the full PE resolver, a section definition wins over the
+        // others, and `policy` orders COMMON and ABS. Conflicting ABS records still diagnose even
         // when a COMMON supplies the selected address.
         let mut absolute = definers.iter().filter(|r| r.kind == 1);
         if let Some(first) = absolute.next()
-            && !allow_multiple
+            && !policy.allow_multiple
             && absolute.any(|r| r.value != first.value)
         {
             return Err("conflicting absolute symbol requires the full diagnostic".into());
@@ -374,7 +392,7 @@ pub(crate) fn prepare(
         if definers.iter().any(|row| row.kind == 2) {
             return Err("mixed strong/absolute/COMMON selection needs its complete placement proof".into());
         }
-        if definers.iter().any(|r| r.kind == 3) {
+        if policy.selects_common(&definers) {
             if alignment == 0 {
                 return Err("COMMON alignment policy requires the full diagnostic".into());
             }
@@ -407,7 +425,8 @@ pub(crate) fn prepare(
                 before,
             });
         } else {
-            values.push((name, definers.first().map_or(Resolved::Gone, |r| Resolved::Absolute(u64::from(r.value)))));
+            let absolute = definers.iter().find(|r| r.kind == 1);
+            values.push((name, absolute.map_or(Resolved::Gone, |r| Resolved::Absolute(u64::from(r.value)))));
             if let Some(before) = before {
                 common_changes.push(bald_pe_incr_common::Change::Removed(before));
             }

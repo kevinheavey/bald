@@ -154,7 +154,7 @@ pub(super) fn target_names<'link>(
     // target takes the first name in symbol order: function globals, then
     // function locals by file, then other globals. Each candidate's rank
     // says where it is in that order, and the least rank names its target.
-    let globals: Vec<(usize, u64, &'link [u8])> = (par.iter(&resolution.globals).enumerate())
+    let globals: Vec<(usize, u64)> = (par.iter(&resolution.globals).enumerate())
         .filter_map(|(index, global)| {
             // The few target addresses rule out nearly every global before
             // its (scattered) input symbol is read for its type.
@@ -174,35 +174,39 @@ pub(super) fn target_names<'link>(
             // Both oracles name a veneer after any typed or untyped target,
             // a function one taking precedence.
             let class = if function(kind) { 0 } else { 2 };
-            matches!(kind, STT_NOTYPE | STT_OBJECT | STT_FUNC | STT_GNU_IFUNC).then_some((
-                slot,
-                (class << 62) | index as u64,
-                global.name(),
-            ))
+            matches!(kind, STT_NOTYPE | STT_OBJECT | STT_FUNC | STT_GNU_IFUNC)
+                .then_some((slot, (class << 62) | index as u64))
         })
         .collect();
     // Original input locals remain available even under -x or a retain file.
-    let locals: Vec<Vec<(usize, u64, &'link [u8])>> = (par.iter(files).enumerate())
+    let locals: Vec<Vec<(usize, u64)>> = (par.iter(files).enumerate())
         .map(|(file, object)| {
             (object.symbols[..object.first_global].iter().enumerate())
                 .filter_map(|(index, symbol)| {
                     let slot = slot(layout.symbols.values[file][index].resolved_value() & !1)?;
                     (function(symbol.sym_type())
                         && layout.symbols.symbol_flags[file][index] & bald_input_types::symbol_flags::DISCARDED == 0)
-                        .then(|| (slot, (1 << 62) | ((file as u64) << 32) | index as u64, object.sym_name(symbol)))
+                        .then_some((slot, (1 << 62) | ((file as u64) << 32) | index as u64))
                 })
                 .collect()
         })
         .collect();
     let candidates = || par.iter(&globals).chain(par.iter(&locals).flatten());
     let best: Vec<AtomicU64> = par.into_iter(0..targets.keys.len()).map(|_| AtomicU64::new(u64::MAX)).collect();
-    candidates().for_each(|&(slot, rank, _)| {
+    candidates().for_each(|&(slot, rank)| {
         best[slot].fetch_min(rank, Ordering::Relaxed);
     });
-    let names = bald_parallel_write::SharedMut::new(&mut targets.names);
-    candidates().filter(|&&(slot, rank, _)| best[slot].load(Ordering::Relaxed) == rank).for_each(|&(slot, _, name)| {
-        // SAFETY: ranks are distinct, so one candidate wins each slot.
-        unsafe { names.write(slot, Some(name)) };
+    // The least rank says which symbol it came from.
+    par.iter_mut(&mut targets.names).zip(best).for_each(|(name, best)| {
+        let rank = best.into_inner();
+        *name = match rank >> 62 {
+            0 | 2 => Some(resolution.globals[(rank & !(3 << 62)) as usize].name()),
+            1 => {
+                let object = files[(rank >> 32 & 0x3fff_ffff) as usize];
+                Some(object.sym_name(&object.symbols[rank as u32 as usize]))
+            }
+            _ => None,
+        };
     });
     if let Some(dynamic) = &layout.dynamic.info
         && let Some(plt) = dynamic.layout.plt.entries()

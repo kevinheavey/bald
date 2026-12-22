@@ -85,3 +85,24 @@ fn merged_parser_seed_avoids_cold_lookahead_after_id_renumbering() {
     assert!(merged.commands().effective(assignments).count() < count);
     assert_eq!(visits.get(), count);
 }
+
+/// A class finds its members by its patterns' ranks, which must stay those of
+/// the merged script's patterns.
+#[test]
+fn classes_keep_the_ranks_of_their_patterns() {
+    let plain = "SECTIONS { .p : { *(.p) } }";
+    let classes = "SECTIONS { .q : { *(.q) } CLASS(k) { *(.k) } .a : { CLASS(k) } }";
+    for (before, after) in [(plain, classes), (classes, plain)] {
+        let [before, after] = [before, after]
+            .map(|text| bald_script_parse::parse_linking_for(text, None, false, true).unwrap().sections.unwrap());
+        let merged = append(before, after);
+        let class = merged.classes.as_ref().unwrap().values().next().unwrap();
+        let member = class.inputs[0].rank;
+        assert!(matches!(merged.place("e.o", b".k", 2), Some(Place::Into { name: b".a", rank, .. }) if rank == member));
+        for (section, output) in [(b".p", b".p".as_slice()), (b".q", b".q")] {
+            let Some(Place::Into { name, rank, .. }) = merged.place("e.o", section, 2) else { panic!("{section:?}") };
+            assert_eq!(name, output);
+            assert_ne!(rank, member);
+        }
+    }
+}

@@ -1,4 +1,9 @@
 use bald_binary_read::read_u32_le as rd_u32;
+
+// Revision seven records edges and frame pins for relocated terminators.
+// Recompute older GC graphs while continuing to use their raw input tables.
+const REVISION: u32 = 7;
+
 /// The gc precompute's per-file tables, all pure functions of the input
 /// file (edges are fi-free, FDEs a flat u32 stream). Cached as one blob
 /// per entry; served back as slices into the cache mmap.
@@ -19,10 +24,7 @@ impl<'link> GcPreParts<'link> {
     /// rank u32[nrefw+1], pinned u32*, fdes u32*, personality symbol indices u32*. The u64 array comes
     /// first so an 8-aligned blob keeps it aligned.
     pub fn decode(blob: &'link [u8], want_nsec: usize, want_nrefw: usize) -> Option<Self> {
-        // Revision six stores one-word (u32) edges; revision five also kept
-        // local CIE pointers conditional in GNU mode. Earlier GC graphs are
-        // recomputed; raw input-table records stay usable.
-        if blob.len() < 24 || rd_u32(blob, 20)? != 6 || !(blob.as_ptr() as usize).is_multiple_of(8) {
+        if blob.len() < 24 || rd_u32(blob, 20)? != REVISION || !(blob.as_ptr() as usize).is_multiple_of(8) {
             return None;
         }
         let nsec = rd_u32(blob, 0)? as usize;
@@ -123,7 +125,7 @@ impl GcPreEncodePlan<'_> {
         buf.get_mut(8..12)?.copy_from_slice(&self.referenced_count.to_le_bytes());
         buf.get_mut(12..16)?.copy_from_slice(&self.pinned_count.to_le_bytes());
         buf.get_mut(16..20)?.copy_from_slice(&self.fde_word_count.to_le_bytes());
-        buf.get_mut(20..24)?.copy_from_slice(&6u32.to_le_bytes());
+        buf.get_mut(20..24)?.copy_from_slice(&REVISION.to_le_bytes());
         let mut off = 24usize;
         let mut put = |bytes: &[u8], buf: &mut [u8]| -> Option<()> {
             let end = off.checked_add(bytes.len())?;

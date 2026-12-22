@@ -10,7 +10,9 @@ use bald_elf_types::{SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_REL, SHT_RELA};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
+use bald_par::Par;
 use bald_resolve_types::Resolution;
+use rayon::prelude::*;
 
 /// ICF endpoints used by explicitly requested ordering passes.
 pub fn folded_sections(folds: &[bald_input_types::SectionFold]) -> FxHashMap<InputSectionId, InputSectionId> {
@@ -28,6 +30,7 @@ enum PlacementOrder {
 /// `--symbol-ordering-file` and the call-graph sort end here: they differ
 /// only in how the list is arrived at.
 pub fn place_first(
+    par: &Par,
     wanted: &[InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
@@ -35,7 +38,7 @@ pub fn place_first(
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) {
-    place(wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
+    place(par, wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
 }
 
 /// Ordinary placements in file and section order. The caller chooses
@@ -72,6 +75,7 @@ pub fn ranked_orphans(
 /// Move the sections in `wanted` behind the rest of their output sections,
 /// in the order given (gold's `--section-ordering-file`).
 pub fn place_last(
+    par: &Par,
     wanted: &[InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
@@ -79,11 +83,12 @@ pub fn place_last(
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) {
-    place(wanted, PlacementOrder::Last, files, deletions, (placements, outsecs), incremental);
+    place(par, wanted, PlacementOrder::Last, files, deletions, (placements, outsecs), incremental);
 }
 
 /// Order LLD constructor arrays while retaining numeric priority precedence.
 pub fn place_arrays(
+    par: &Par,
     wanted: &[InputSectionId],
     files: &[FileRef],
     deletions: &Deletions,
@@ -91,10 +96,14 @@ pub fn place_arrays(
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) {
-    place(wanted, PlacementOrder::Arrays, files, deletions, (placements, outsecs), incremental);
+    place(par, wanted, PlacementOrder::Arrays, files, deletions, (placements, outsecs), incremental);
 }
 
+/// Inputs worth sharing between workers.
+const PARALLEL: usize = 1 << 12;
+
 fn place(
+    par: &Par,
     wanted: &[InputSectionId],
     order: PlacementOrder,
     files: &[FileRef],
@@ -104,55 +113,106 @@ fn place(
 ) {
     let first = !matches!(order, PlacementOrder::Last);
     let arrays = matches!(order, PlacementOrder::Arrays);
-    let mut rank: FxHashMap<InputSectionId, usize> = FxHashMap::default();
-    let mut touched: Vec<OutputSectionId> = Vec::new();
-    for (i, &section) in wanted.iter().enumerate() {
+    const NONE: u32 = u32::MAX;
+    // Each output the list names, and its place in `touched`.
+    let mut slots = vec![NONE; outsecs.len()];
+    let mut touched: Vec<(OutputSectionId, Vec<InputSectionId>)> = Vec::new();
+    let mut named = FxHashSet::with_capacity_and_hasher(wanted.len(), Default::default());
+    // An input listed twice takes its last place.
+    for &section in wanted.iter().rev() {
         let p = &placements[section.file().index()][section.section().index()];
         let Some(output_section) = p.out_sec.output_section() else {
             continue;
         };
         let name = outsecs[output_section].name.as_ref();
         let array = matches!(name, b".init_array" | b".fini_array" | b".ctors" | b".dtors");
-        if matches!(name, b".init" | b".fini") || array != arrays {
+        if matches!(name, b".init" | b".fini") || array != arrays || !named.insert(section) {
             continue;
         }
-        rank.insert(section, i);
-        if !touched.contains(&output_section) {
-            touched.push(output_section);
+        let slot = &mut slots[output_section.index()];
+        if *slot == NONE {
+            *slot = touched.len() as u32;
+            touched.push((output_section, Vec::new()));
         }
+        touched[*slot as usize].1.push(section);
     }
     if touched.is_empty() {
         return;
     }
-    // Every contribution to those sections, in the order they have now: one
-    // pass over the placements, taken only for a link that asked for this.
-    let mut members: FxHashMap<OutputSectionId, Vec<(u64, InputSectionId)>> =
-        touched.iter().map(|&s| (s, Vec::new())).collect();
-    for (output, offset, input) in placed_inputs(placements) {
-        if let Some(list) = members.get_mut(&output) {
-            list.push((offset, input));
+    // Every other contribution to those sections: one pass over the
+    // placements, taken only for a link that asked for this.
+    let others: Vec<Vec<(u64, InputSectionId, u32)>> = par
+        .iter(&*placements)
+        .enumerate()
+        .map(|(file, rows)| {
+            let rows = rows.iter().enumerate().filter_map(|(section, row)| {
+                let slot = slots[row.out_sec.output_section()?.index()];
+                let input = InputSectionId::from_usize_unchecked(file, section);
+                (slot != NONE && !named.contains(&input)).then_some((row.offset, input, slot))
+            });
+            rows.collect()
+        })
+        .collect();
+    let mut others = bald_stable_buckets::group(par, &others, touched.len(), |&(.., slot)| slot as usize)
+        .expect("fewer inputs than input section numbers, each with its output's slot");
+    for (slot, (output, mut inputs)) in touched.into_iter().enumerate() {
+        inputs.reverse();
+        // What the list does not name stays exactly as it was.
+        let range = others.range(slot);
+        let rest = &mut others.items[range];
+        if !rest.is_sorted() {
+            par.sort_unstable(rest);
         }
-    }
-    for out_idx in touched {
-        let mut list = members.remove(&out_idx).unwrap();
-        // Named sections first in the requested order, then everything else
-        // exactly as it was.
-        list.sort_by_cached_key(|&(off, section)| {
-            let requested = rank.get(&section).copied();
-            (requested.is_none() == first, requested.unwrap_or_default(), off, section)
-        });
+        let rest = rest.iter().map(|&(_, input, _)| input);
+        if first {
+            inputs.extend(rest);
+        } else {
+            inputs.splice(0..0, rest);
+        }
+        let output = &mut outsecs[output];
         if arrays {
-            list.sort_by_key(|&(_, section)| {
+            inputs.sort_by_key(|section| {
                 let file = files[section.file().index()];
                 bald_layout_bin_names::init_priority(
                     file.section_name(&file.sections[section.section().index()]),
-                    &outsecs[out_idx].name,
+                    &output.name,
                     true,
                 )
             });
         }
-        lay_out_reordered(files, deletions, placements, &mut outsecs[out_idx], &list, incremental);
+        let slot_name = incremental.then_some(&*output.name);
+        // Reading the headers is the slow part; the offsets just add up.
+        let geometry = |&section: &InputSectionId| input_geometry(files, deletions, section, slot_name);
+        let geometry: Vec<(u64, u64)> = if inputs.len() < PARALLEL {
+            inputs.iter().map(geometry).collect()
+        } else {
+            par.iter(&inputs).with_min_len(PARALLEL / 8).map(geometry).collect()
+        };
+        output.size = 0;
+        for (section, (advance, align)) in inputs.into_iter().zip(geometry) {
+            let offset = align_up(output.size, align);
+            placements[section.file().index()][section.section().index()].offset = offset;
+            output.size = offset + advance;
+        }
     }
+}
+
+/// How far `section` advances its output, and its alignment. `slots` is as
+/// for [`lay_out`].
+fn input_geometry(
+    files: &[FileRef],
+    deletions: &Deletions,
+    section: InputSectionId,
+    slots: Option<&[u8]>,
+) -> (u64, u64) {
+    let file = &files[section.file().index()];
+    let (size, align) = file.section_geometry(section.section().index());
+    let size = size - deletions.total(section);
+    let advance = slots.map_or(size, |name| {
+        let header = &file.sections[section.section().index()];
+        slot_advance(header.sh_type, header.sh_flags, name, size)
+    });
+    (advance, align)
 }
 
 /// Apply a sorted list of (old offset, input) pairs. Preserve the original
@@ -187,18 +247,10 @@ pub fn lay_out(
 ) -> u64 {
     let mut size = 0u64;
     for section in sections {
-        let file = &files[section.file().index()];
-        let (sec_size, a) = file.section_geometry(section.section().index());
-        let sec_size = sec_size - deletions.total(section);
-        size = align_up(size, a);
+        let (advance, align) = input_geometry(files, deletions, section, slots);
+        size = align_up(size, align);
         placements[section.file().index()][section.section().index()].offset = size;
-        size += match slots {
-            Some(name) => {
-                let header = &file.sections[section.section().index()];
-                slot_advance(header.sh_type, header.sh_flags, name, sec_size)
-            }
-            None => sec_size,
-        };
+        size += advance;
     }
     size
 }
@@ -231,7 +283,9 @@ const _: [(); std::mem::size_of::<(InputSectionId, InputSectionId, u64)>()] =
 /// caller and callee through a pair of relocations against it — an encoding
 /// that costs the compiler no symbol table of its own and costs the linker
 /// nothing to read, since the relocation already says which symbol it means.
+#[expect(clippy::too_many_arguments, reason = "the link's state and the Par its name search runs on")]
 pub fn collect_call_graph(
+    par: &Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     resolution: &Resolution,
@@ -272,14 +326,22 @@ pub fn collect_call_graph(
     // objects can write it by hand or generate it from a profile.
     let mut named_sections = FxHashMap::default();
     if !text_edges.is_empty() {
-        for (fi, obj) in files.iter().enumerate() {
-            for (si, symbol) in obj.symbols.iter().enumerate() {
-                if let Some(section) = obj.sym_real_section(si) {
-                    named_sections
-                        .insert(obj.sym_name(symbol), InputSectionId::from_usize_unchecked(fi, section.index()));
-                }
-            }
-        }
+        let wanted: FxHashSet<&[u8]> =
+            text_edges.iter().flat_map(|edge| [edge.caller.as_bytes(), edge.callee.as_bytes()]).collect();
+        let found: Vec<(&[u8], InputSectionId)> = par
+            .iter(files)
+            .enumerate()
+            .flat_map_iter(|(fi, obj)| {
+                let wanted = &wanted;
+                obj.symbols.iter().enumerate().filter_map(move |(si, symbol)| {
+                    let section = obj.sym_real_section(si)?;
+                    let name = wanted.get(obj.sym_name(symbol))?;
+                    Some((*name, InputSectionId::from_usize_unchecked(fi, section.index())))
+                })
+            })
+            .collect();
+        // The last symbol of a name wins, as in lld.
+        named_sections.extend(found);
     }
     for edge in text_edges {
         let lookup = |name: &[u8]| named_sections.get(name).copied();
@@ -401,7 +463,7 @@ pub fn sort_commons(
     commons: &mut [(bald_input_types::GlobalId, u64, u64)],
     files: &[FileRef],
     resolution: &Resolution,
-    wanted: &[Vec<u8>],
+    wanted: &bald_symbol_list::SymbolList,
 ) {
     if commons.len() < 2 {
         return;
@@ -415,8 +477,7 @@ pub fn sort_commons(
             }
         }
     }
-    let rank: FxHashMap<&[u8], usize> =
-        wanted.iter().enumerate().rev().map(|(index, name)| (name.as_slice(), index)).collect();
+    let rank: FxHashMap<&[u8], usize> = wanted.iter().enumerate().rev().map(|(index, name)| (name, index)).collect();
     commons.sort_by_key(|&(id, _, _)| {
         (
             rank.get(resolution.globals[id.index()].name()).copied().unwrap_or(usize::MAX),

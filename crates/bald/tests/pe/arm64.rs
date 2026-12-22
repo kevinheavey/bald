@@ -1231,3 +1231,38 @@ fn arm64ec_delay_load_helper_may_be_defined_by_its_ec_name() {
         .args([&code, &config, &helper, &library]));
     assert_ne!(pe_data_directory(&exe, 13).1, 0, "no delay import directory");
 }
+
+/// A library with an ARM64EC and an x64 body of one function (`#f` and `f`
+/// in two members) gives an x64 reference to `f` only the ARM64EC member, as
+/// in lld-link. Bald also loaded the x64 one, so the image held both and
+/// x64 and ARM64EC callers reached different copies.
+#[test]
+fn arm64ec_library_with_both_bodies_of_a_function_provides_one() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        return;
+    }
+    let main = t.assemble("main", "x86_64-windows", ".globl start\nstart:\n call f\n ret\n");
+    let ec = t.assemble(
+        "ec",
+        "arm64ec-windows",
+        ".section .text,\"xr\",discard,\"#f\"\n.globl \"#f\"\n.p2align 2\n\"#f\":\nmov w0, #0x1ec\nret\n\
+         .weak_anti_dep f\n.set f, \"#f\"\n",
+    );
+    let x64 = t.assemble(
+        "x64",
+        "x86_64-windows",
+        ".section .text,\"xr\",discard,f\n.globl f\nf:\n movl $0x64646464, %eax\n ret\n",
+    );
+    for (name, members) in [("ab", [&ec, &x64]), ("ba", [&x64, &ec])] {
+        let library = t.path(&format!("{name}.lib"));
+        run(Command::new("llvm-lib").arg("/machine:arm64ec").arg(format!("/out:{}", library.display())).args(members));
+        let exe = t.path(&format!("{name}.exe"));
+        run(bald_msvc("start", &exe).arg("/machine:arm64ec").args([&main, &library]));
+        let image = std::fs::read(&exe).unwrap();
+        let holds = |word: u32| image.windows(4).any(|bytes| bytes == word.to_le_bytes());
+        // `mov w0, #0x1ec`, and the x64 body's constant.
+        assert!(holds(0x5280_3d80), "{name}: no ARM64EC body");
+        assert!(!holds(0x6464_6464), "{name}: the x64 body was loaded too");
+    }
+}

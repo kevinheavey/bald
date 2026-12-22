@@ -1,23 +1,28 @@
 //! LLD's diagnostics for symbol-ordering names with no surviving input section.
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_placement::Placement;
+use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution};
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+
+#[expect(clippy::too_many_arguments, reason = "the link's state and the Par its lookups run on")]
 pub fn collect(
+    par: &Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     resolution: &Resolution,
     (lld, dsos, placements): (bool, &[bald_dynamic::SharedObject], &[&mut [Placement]]),
-    symbol_order: &[Vec<u8>],
+    symbol_order: &bald_symbol_list::SymbolList,
     folded: &FxHashMap<InputSectionId, InputSectionId>,
     warn_missing: bool,
 ) -> Vec<InputSectionId> {
     // lld reads each name once, at its first line, warning about repeats
     // under --warn-symbol-ordering.
-    let mut rank: FxHashMap<&[u8], usize> = FxHashMap::default();
+    let mut rank: FxHashMap<&[u8], usize> = FxHashMap::with_capacity_and_hasher(symbol_order.len(), Default::default());
     let mut names: Vec<&[u8]> = Vec::with_capacity(symbol_order.len());
-    for name in symbol_order {
-        if rank.contains_key(name.as_slice()) {
+    for name in symbol_order.iter() {
+        if rank.contains_key(name) {
             if lld && warn_missing {
                 diagnostics.warn(format_args!("duplicate ordered symbol: {}", String::from_utf8_lossy(name)));
             }
@@ -31,44 +36,55 @@ pub fn collect(
     };
     let mut ranked: Vec<(usize, InputSectionId)> = Vec::with_capacity(names.len());
     let mut found = vec![false; names.len()];
-    for (at, &name) in names.iter().enumerate() {
-        if lld && resolution.lookup(name).is_some_and(|g| matches!(g.def, Definition::Common { .. })) {
-            found[at] = true;
-        }
-        if let Some(g) = resolution.lookup(name)
-            && let Definition::Section(r) = g.def
-            && let Some(shndx) = files[r.file.index()].sym_real_section(r.sym.index())
-        {
-            let input = InputSectionId::new(r.file, shndx);
-            let input = folded.get(&input).copied().unwrap_or(input);
-            if !lld || live(input) {
-                ranked.push((at, input));
-                found[at] = true;
-            }
-        }
+    // What a name's winning global gives: whether it is a COMMON, and its
+    // section. A long list looks up names all over the link's tables.
+    let globals: Vec<(bool, Option<InputSectionId>)> = par
+        .iter(&names)
+        .with_min_len(64)
+        .map(|name| {
+            let Some(global) = resolution.lookup(name) else {
+                return (false, None);
+            };
+            let section = global.def.section().and_then(|r| {
+                let shndx = files[r.file.index()].sym_real_section(r.sym.index())?;
+                let input = InputSectionId::new(r.file, shndx);
+                Some(folded.get(&input).copied().unwrap_or(input)).filter(|&input| !lld || live(input))
+            });
+            (matches!(global.def, Definition::Common { .. }), section)
+        })
+        .collect();
+    for (at, (common, section)) in globals.into_iter().enumerate() {
+        found[at] = lld && common || section.is_some();
+        ranked.extend(section.map(|input| (at, input)));
     }
-    let mut discarded_locals = Vec::new();
-    for (fi, obj) in files.iter().enumerate() {
-        for (si, sym) in obj.symbols[..obj.first_global].iter().enumerate().skip(1) {
-            if sym.st_name != 0
-                && let Some(&at) = rank.get(obj.sym_name(sym))
-                && let Some(shndx) = obj.sym_real_section(si)
-            {
-                let input = InputSectionId::from_usize_unchecked(fi, shndx.index());
-                let input = folded.get(&input).copied().unwrap_or(input);
-                if !lld || live(input) {
-                    ranked.push((at, input));
-                    found[at] = true;
-                } else {
-                    // A local in a discarded section is there, unplaceable.
-                    discarded_locals.push((obj.name, obj.sym_name(sym)));
-                    found[at] = true;
+    let locals: Vec<(usize, InputSectionId, usize)> = par
+        .iter(files)
+        .enumerate()
+        .flat_map_iter(|(fi, obj)| {
+            let rank = &rank;
+            obj.symbols[..obj.first_global].iter().enumerate().skip(1).filter_map(move |(si, sym)| {
+                if sym.st_name == 0 {
+                    return None;
                 }
-            }
+                let at = *rank.get(obj.sym_name(sym))?;
+                Some((at, InputSectionId::from_usize_unchecked(fi, obj.sym_real_section(si)?.index()), si))
+            })
+        })
+        .collect();
+    let mut discarded_locals = Vec::new();
+    for (at, input, symbol) in locals {
+        found[at] = true;
+        let obj = &files[input.file().index()];
+        let input = folded.get(&input).copied().unwrap_or(input);
+        if !lld || live(input) {
+            ranked.push((at, input));
+        } else {
+            // A local in a discarded section is there, unplaceable.
+            discarded_locals.push((obj.name, obj.sym_name(&obj.symbols[symbol])));
         }
     }
-    ranked.sort_by_key(|&(at, _)| at);
-    let mut seen = FxHashSet::default();
+    par.sort_by_key(&mut ranked, |&(at, _)| at);
+    let mut seen = FxHashSet::with_capacity_and_hasher(ranked.len(), Default::default());
     let wanted = (ranked.into_iter()).filter_map(|(_, section)| seen.insert(section).then_some(section)).collect();
     if warn_missing {
         for (name, &found) in names.iter().zip(&found).filter(|(_, found)| !**found) {

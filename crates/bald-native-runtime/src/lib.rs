@@ -377,6 +377,7 @@ fn run(
         failure_cleanup.commit();
         return Err(error.into());
     }
+    bald_driver_reports::warn_macho_options(&diagnostics, &parsed, input_format);
     // Automatic Wasm detection already handed off above. Keep wrong-target
     // and option diagnostics ahead of rejection of a non-native frontend.
     let Some(native_format) = bald_native_types::NativeFormat::from_input(input_format) else {

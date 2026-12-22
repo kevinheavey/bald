@@ -32,9 +32,9 @@ fn same_sized_sources_stay_with_their_maps_through_duplication_and_rebasing() {
         merge.duplicate(par, &storage)
     });
     assert_eq!(render(&copy), render(&merge));
-    copy.rebase(&storage, 2, 24, 16).unwrap();
+    copy.rebase(&storage, 2, output, (24, 16)).unwrap();
     assert_eq!(&render(&copy)[8..20], b"AAAABBBBCCCC");
     assert_eq!(&render(&merge)[24..], b"CCCC");
-    assert!(copy.rebase(&storage, 2, 0, u32::MAX).is_none());
+    assert!(copy.rebase(&storage, 2, output, (0, u32::MAX)).is_none());
     assert_eq!(&render(&copy)[8..20], b"AAAABBBBCCCC");
 }

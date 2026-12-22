@@ -344,7 +344,7 @@ pub struct DynamicLayout {
     pub gnu_flags_1: u64,
     /// How many R_*_RELATIVE entries lead `.rela.dyn` (DT_RELACOUNT).
     pub relacount: u64,
-    pub address_dependent: bool,
+    pub address_dependent: bald_layout_address_dependence::AddressDependence,
     /// A read-only section's dynamic relocation names an IFUNC.
     pub ifunc_textrel: bool,
     pub android_reloc_count: u64,

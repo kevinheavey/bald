@@ -318,20 +318,70 @@ fn lld_mode_checks_relocations_after_an_unknown_augmentation() {
     assert!(!out.status.success() && stderr.contains("relocation is not in any piece"), "{stderr}");
 }
 
-/// GNU mode reads the probe's `.eh_frame` as a bare terminator and drops its
-/// relocation with `.gcc_except_table.foo`: the output's `.eh_frame` is a
-/// valid, empty table. GNU ld instead fails to parse the section, keeps it
-/// and its target, and writes the word relocated (a record length of the
-/// table's address), which GCC's probe reads as "yes".
+/// Both GCC probes inspect the output section table. If the LSDA disappears
+/// GCC disables per-function exception tables, even for COMDAT functions.
+/// GNU ld keeps the target but also relocates the length word to its address.
+/// Preserve the zero terminator so an unwinder can still walk the result.
 #[test]
-fn gnu_mode_reads_a_relocated_terminator_as_an_empty_table() {
+fn gnu_gc_keeps_relocated_terminator_targets_without_corrupting_the_table() {
+    for text in [".text.foo", ".text.startup.foo"] {
+        let Some(mut t) = TestDir::x86_64() else { return };
+        t.add_source("conftest.s", &GCC_EH_GC_PROBE.replace(".text.foo", text));
+        for extra in [&[][..], &["--eh-frame-hdr"]] {
+            let args = [&["--entry=_start", "--gc-sections"][..], extra].concat();
+            let exe = t.link_ok(&args);
+            assert_eq!(section(&exe, ".gcc_except_table").1, 4);
+            assert_eq!(section(&exe, ".eh_frame").1, 4);
+            assert!(readelf_stdout(&["-wf"], &exe).contains("ZERO terminator"));
+        }
+        // A partial link copies the input record. It needs a real relocation
+        // against the retained section, not an R_X86_64_NONE tombstone.
+        let obj = t.link_ok(&["-r", "--entry=_start", "--gc-sections"]);
+        assert_eq!(section(&obj, ".gcc_except_table.foo").1, 4);
+        let relocs = readelf_stdout(&["-rW"], &obj);
+        assert!(relocs.lines().any(|l| l.contains("R_X86_64_32 ") && l.contains(".gcc_except_table.foo")), "{relocs}");
+    }
+}
+
+#[test]
+fn gnu_gc_follows_only_real_relocations_in_the_terminator() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "frame.s",
+        ".text\n.globl _start\n_start: ret\n.section .eh_frame,\"a\",@progbits\n\
+         .reloc ., R_X86_64_NONE, unused\n.long target\n.long after\n",
+    );
+    t.add_source(
+        "tables.s",
+        ".globl target, unused, after\n.section .table,\"a\"\ntarget: .long 1\n\
+         .section .unused,\"a\"\nunused: .long 2\n.section .after,\"a\"\nafter: .long 3\n",
+    );
+    let (exe, out) = t.link(&["--gc-sections", "--why-live=target"]);
+    assert_success(&out);
+    let explanation = String::from_utf8_lossy(&out.stdout);
+    assert!(explanation.contains(".eh_frame"), "{explanation}");
+    assert_eq!(section(&exe, ".table").1, 4);
+    let sections = readelf_stdout(&["-SW"], &exe);
+    assert!(!sections.contains(".unused") && !sections.contains(".after"), "{sections}");
+}
+
+#[test]
+fn replacing_script_controls_whether_the_frame_keeps_its_target() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("conftest.s", GCC_EH_GC_PROBE);
-    let (exe, out) = t.link(&["--entry=_start", "--gc-sections"]);
-    assert_success(&out);
-    assert_eq!(section(&exe, ".eh_frame").1, 4);
-    assert!(readelf_stdout(&["-wf"], &exe).contains("ZERO terminator"));
-    assert!(!readelf_stdout(&["-SW"], &exe).contains("gcc_except_table"));
+    for (spec, keep) in [("*(.eh_frame)", false), ("KEEP(*(.eh_frame))", true)] {
+        let script = t.write(
+            "frame.ld",
+            format!(
+                "SECTIONS {{ . = 0x401000; .text : {{ *(.text*) }} .eh_frame : {{ {spec} }} \
+                     .gcc_except_table : {{ *(.gcc_except_table*) }} }}"
+            ),
+        );
+        let exe = t.link_ok(&["--gc-sections", "--entry=_start", "-T", script.to_str().unwrap()]);
+        let sections = readelf_stdout(&["-SW"], &exe);
+        assert_eq!(sections.contains(".eh_frame"), keep, "{sections}");
+        assert_eq!(sections.contains(".gcc_except_table"), keep, "{sections}");
+    }
 }
 
 /// GNU ld's own default script with its `.eh_frame` description replaced.

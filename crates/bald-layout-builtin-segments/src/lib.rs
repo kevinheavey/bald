@@ -280,7 +280,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     let (initial_vaddr, initial_off) = (*vaddr, *off);
     let aligned_headers = pages.wrapping_align_up(initial_off);
     let named_low = (!headerless && magic == Magic::Normal && !low.contains(&true))
-        .then(|| user_placement::named_low_segment(&placed, &detached, *base))
+        .then(|| user_placement::named_low_segment(&placed, &detached, *base, control.ld_lld))
         .flatten()
         .filter(|&(addr, _)| aligned_headers + pages.offset(addr) <= addr)
         .map(|(_, i)| i);
@@ -436,7 +436,10 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 }
                 if delta > 0 && delta <= *base {
                     user_placement::lower(outsecs, order, &mut segments[..seg_idx], delta, relro_start, relro_end);
-                    *base -= delta;
+                    // Headers led by a segment below the image base stay with it.
+                    if visits[0] < seg_idx {
+                        *base -= delta;
+                    }
                 }
             }
             let shared_offset = placed_addr
@@ -554,7 +557,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                         off,
                     )?;
                 }
-                if (address_first || !control.ld_lld && magic != Magic::Normal)
+                // GNU ld drops an empty section together with its address.
+                if (address_first || !control.ld_lld && magic != Magic::Normal && outsecs[sec].size != 0)
                     && position > seg.first
                     && let Some(address) = section_start
                         .iter()
@@ -765,11 +769,12 @@ pub fn headers_apart(
     let name = |seg: &Segment| &outsecs[order[seg.first].index()].name;
     let inherited =
         if scriptless && !control.ld_lld { empty_starts(section_start, outsecs, order) } else { Vec::new() };
-    let placed: Vec<Option<u64>> = (segments.iter())
-        .map(|seg| {
-            (section_start.iter()).find_map(|(n, addr)| (n.as_bytes() == name(seg).as_ref()).then_some(*addr)).or_else(
-                || inherited.iter().find_map(|&(position, address)| (position == seg.first).then_some(address)),
-            )
+    let placed: Vec<Option<u64>> = (segments.iter().enumerate())
+        .map(|(i, seg)| {
+            (section_start.iter())
+                .find_map(|(n, addr)| (n.as_bytes() == name(seg).as_ref()).then_some(*addr))
+                .or_else(|| inherited.iter().find_map(|&(position, addr)| (position == seg.first).then_some(addr)))
+                .or_else(|| requested.iter().find_map(|&(index, addr, _)| (index == i).then_some(addr)))
         })
         .collect();
     let detached: Vec<bool> = (segments.iter().enumerate())
@@ -789,7 +794,7 @@ pub fn headers_apart(
     {
         return !control.ld_lld && segments[index].flags & PF_X != 0 && placed[index].unwrap() & !(page - 1) >= page;
     }
-    let Some((addr, index)) = user_placement::named_low_segment(&placed, &detached, base)
+    let Some((addr, index)) = user_placement::named_low_segment(&placed, &detached, base, control.ld_lld)
         .or_else(|| Some((placed.first().copied().flatten()?, 0)))
     else {
         return segments.first().is_some_and(|segment| segment.flags & PF_X != 0);

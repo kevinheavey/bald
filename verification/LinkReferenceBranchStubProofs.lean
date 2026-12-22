@@ -18,6 +18,23 @@ theorem loong_roundtrip (x : Nat) (fits : x < 2^64) :
   simp [loongWords,loongTarget]
   omega
 
+/-- The restore check excludes the destination of every relative
+PowerPC branch, including conditional and linking forms. -/
+theorem restore_disjoint {code inst delta w pc off}
+    (ok : PPC64.branch code inst delta = .ok w) (safe : avoidsRestore off pc w) :
+    (pc : Int) + delta ≠ off := by
+  obtain ⟨_,top,_,target⟩ := PPC64.branch_read ok
+  obtain ⟨_,opcode,_⟩ := LinkObjects.bind_read ok
+  have op := LinkObjects.checked opcode
+  simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at op
+  have kind : w / 67108864 = if code = 11 then 16 else 18 := by
+    simp only [PPC64.bound,beq_iff_eq] at top
+    split at top <;> rename_i h <;> simp [h] at op ⊢ <;> omega
+  rw [← target]
+  by_cases h : code = 11 <;>
+    simp [avoidsRestore,kind,h,PPC64.branchDelta,PPC64.bound] at safe ⊢ <;>
+    exact safe.2
+
 /-- The guard skips all padding and the complete transfer. The body
 begins four bytes into the reservation, before the original test. -/
 theorem guarded {power : Bool} {align width inst : Nat} (positive : 0 < align)

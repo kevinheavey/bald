@@ -13,12 +13,16 @@ mod tests;
 /// Only genuinely new definitions need this unchanged-input proof.
 pub fn added<'s>(
     par: &bald_par::Par,
-    names: &FxHashSet<Vec<u8>>,
+    (names, strong): (&FxHashSet<Vec<u8>>, &FxHashSet<Vec<u8>>),
     changed: &[Changed<'_>],
     shelf: &'s Shelf<'_, '_, '_>,
     tables: &OnceCell<Tables<'s>>,
 ) -> Result<(), String> {
-    if names.is_empty() || !named::may_reference(par, shelf, names) {
+    if names.is_empty() || !named::may_meet(par, shelf, names, strong) {
+        return Ok(());
+    }
+    duplicated(par, strong, changed, shelf)?;
+    if !named::may_reference(par, shelf, names) {
         return Ok(());
     }
     let skip = changed.iter().map(|c| c.object.identity).collect();
@@ -30,6 +34,24 @@ pub fn added<'s>(
         return Err(format!("{} was unresolved in unchanged code", String::from_utf8_lossy(name)));
     }
     Ok(())
+}
+/// Fail where an unchanged object defines one of `strong`, names changed
+/// objects newly define strongly: the image lacks a definition nothing
+/// used, which a full link still finds twice.
+pub fn duplicated(
+    par: &bald_par::Par,
+    strong: &FxHashSet<Vec<u8>>,
+    changed: &[Changed<'_>],
+    shelf: &Shelf<'_, '_, '_>,
+) -> Result<(), String> {
+    if strong.is_empty() {
+        return Ok(());
+    }
+    let keys = changed.iter().map(|c| c.key.as_str()).collect();
+    match shelf.defined_strongly(par, strong, &keys) {
+        Some(name) => Err(format!("{} is defined in unchanged code too", String::from_utf8_lossy(name))),
+        None => Ok(()),
+    }
 }
 /// Each versioned import's name as an object may spell a reference to
 /// it: `name@VERSION`.

@@ -117,7 +117,7 @@ pub(crate) fn addends<'a>(
 #[cfg(test)]
 mod tests {
     use super::retained;
-    use crate::lazy::{LazyRelocations, ScratchRelocations};
+    use crate::lazy::{LazyEncoding, LazyRelocations, ScratchRelocations};
     use bald_elf_abi::Rela;
     use bald_input_storage::LinkStorage;
     fn leb(bytes: &mut Vec<u8>, mut value: u64, signed: bool) {
@@ -192,14 +192,15 @@ mod tests {
             assert_eq!(view.is_compact(), expected_compact);
             assert_eq!(view.storage_bytes(), if expected_compact { 12 } else { 24 });
             assert_eq!(fields(view.at(0)), fields(row));
-            let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(&bytes).unwrap());
+            let lazy =
+                LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(&bytes).unwrap()));
             for _ in 0..2 {
                 let scratch = lazy.scratch().unwrap();
                 assert_eq!(scratch.view().is_compact(), expected_compact);
                 assert_eq!(fields(scratch.view().at(0)), fields(row));
                 assert!(matches!(scratch, ScratchRelocations::Compact(_) | ScratchRelocations::Scratch(_)));
             }
-            let kept = lazy.decoded(&storage).unwrap();
+            let kept = lazy.decoded().unwrap();
             assert_eq!(kept.is_compact(), expected_compact);
             assert_eq!(fields(kept.at(0)), fields(row));
             assert!(matches!(lazy.scratch().unwrap(), ScratchRelocations::Kept(rows) if std::ptr::eq(rows, kept)));
@@ -216,9 +217,10 @@ mod tests {
         for bytes in [&trailing, &later] {
             let storage = LinkStorage::new();
             assert!(retained(&storage, bald_elf_crel::CrelTable::parse(bytes).unwrap()).is_err());
-            let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(bytes).unwrap());
+            let lazy =
+                LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(bytes).unwrap()));
             assert!(lazy.scratch().is_err());
-            assert!(lazy.decoded(&storage).is_err());
+            assert!(lazy.decoded().is_err());
             assert!(lazy.scratch().is_err());
         }
     }
@@ -226,12 +228,13 @@ mod tests {
     fn concurrent_first_retained_users_publish_one_stable_arena_view() {
         let storage = LinkStorage::new();
         let bytes = table(Rela { r_offset: 123, r_info: 42, r_addend: -8 });
-        let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(&bytes).unwrap());
+        let lazy =
+            LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(&bytes).unwrap()));
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..8)
                 .map(|_| {
                     scope.spawn(|| {
-                        let rows = lazy.decoded(&storage).unwrap();
+                        let rows = lazy.decoded().unwrap();
                         assert_eq!(fields(rows.at(0)), (123, 42, -8));
                         std::ptr::from_ref(rows) as usize
                     })

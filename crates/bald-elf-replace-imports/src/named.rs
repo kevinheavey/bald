@@ -9,6 +9,21 @@ pub(crate) fn may_reference(
     }) || shelf.may_use(par, names)
 }
 
+/// [`may_reference`], or whether an object may define one of `strong` strongly.
+pub(crate) fn may_meet(
+    par: &bald_par::Par,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    names: &rustc_hash::FxHashSet<Vec<u8>>,
+    strong: &rustc_hash::FxHashSet<Vec<u8>>,
+) -> bool {
+    shelf.state.is_some_and(|state| {
+        state.objects.iter().any(|object| {
+            object.undefined.iter().any(|name| names.contains(name))
+                || object.names.iter().any(|name| !name.weak && strong.contains(&name.name))
+        })
+    }) || shelf.may_use_or_define(par, names, strong)
+}
+
 /// `previously_named` (`bald_elf_replace_complete`) for any of `keys`: the objects' names gathered once.
 pub fn named_before<'k>(
     par: &bald_par::Par,

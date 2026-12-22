@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-input-load.workspace = true
 bald-lto-profile.workspace = true
+bald-pe-command-symbols.workspace = true
 bald-sha256.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

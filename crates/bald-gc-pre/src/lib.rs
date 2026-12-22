@@ -64,8 +64,12 @@ pub fn script_keep_roots(
         .filter(|(_, c)| matches!(c, Command::Output(_) | Command::Discard(_)))
         .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
         .collect();
+    let names = bald_script_claim::NameFilter::of(keeps.iter().copied());
     let keeps_section = |obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
         let (file, name) = (obj.origin.source(obj.name), obj.section_name(shdr));
+        if !names.may_match(name) {
+            return false;
+        }
         match sc.place(file, name, shdr.sh_flags) {
             Some(Place::Into { keep, .. }) => keep || keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags)),
             None => keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags)),

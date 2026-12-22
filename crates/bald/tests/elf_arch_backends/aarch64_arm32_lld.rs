@@ -127,3 +127,51 @@ fn lld_aarch64_memtag_globals_get_dynamic_descriptors() {
         assert_eq!(memtag_globals(&bald), descriptors, "{case}: the descriptors must describe the same tagged globals");
     }
 }
+
+/// An object built without `-fsanitize=memtag-globals` reaches globals by
+/// untagged addresses, which fault once the global is tagged: LLD tags only
+/// the globals every object that mentions them agrees on. bald tagged them if
+/// any object did, and refused the link where the definition was untagged.
+#[test]
+fn lld_aarch64_memtag_globals_need_every_object_to_agree() {
+    skip_unless!(tools_available(&["clang", "readelf", "llvm-readelf"]));
+    let dir = tempfile::tempdir().expect("temp dir");
+    let dir = dir.path();
+    let sources = [
+        ("def", "int g[4] = {1}; int h[4] = {2}; int only[4] = {3}; int *p = &g[2];\n"),
+        (
+            "use",
+            "extern int g[4]; extern int h[4]; int own[4] = {4}; int use(int i) { return g[i] + h[i] + own[i]; }\n",
+        ),
+    ];
+    for (name, text) in sources {
+        let source = write(dir, &format!("{name}.c"), text);
+        for (suffix, flags) in [("tagged", &["-fsanitize=memtag-globals"][..]), ("plain", &[])] {
+            let compiled = Command::new("clang")
+                .args(["--target=aarch64-linux-android34", "-march=armv8.5a+memtag", "-fPIC", "-O2", "-c"])
+                .args(flags)
+                .input_output(&source, dir.join(format!("{name}-{suffix}.o")))
+                .output()
+                .expect("run clang");
+            skip_unless!(compiled.status.success(), "skipping: clang cannot build memtag-globals objects");
+        }
+    }
+    let relr = &["-z", "pack-relative-relocs"][..];
+    for (inputs, expected) in [
+        (["def-tagged.o", "use-tagged.o"], &["g", "h", "only", "own", "p"][..]),
+        (["def-tagged.o", "use-plain.o"], &["only", "p"]),
+        (["use-plain.o", "def-tagged.o"], &["only", "p"]),
+        (["def-plain.o", "use-tagged.o"], &["own"]),
+        (["use-tagged.o", "def-plain.o"], &["own"]),
+    ] {
+        for flags in [&[][..], relr] {
+            let args = [&["-shared", "-z", "memtag-mode=sync"][..], flags, &inputs[..]].concat();
+            lld_ok(dir, &[&args[..], &["-o", "reference.so"]].concat());
+            bald_ok(dir, "ld.lld", &[&args[..], &["-o", "bald.so"]].concat());
+            let tagged = memtag_globals(&dir.join("bald.so"));
+            let names: Vec<&str> = tagged.iter().map(|(name, _)| name.as_str()).collect();
+            assert_eq!(names, expected, "{inputs:?} {flags:?}");
+            assert_eq!(tagged, memtag_globals(&dir.join("reference.so")), "{inputs:?} {flags:?}");
+        }
+    }
+}

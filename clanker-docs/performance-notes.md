@@ -8432,12 +8432,111 @@ giant links still beats this (4-byte results, compact maps, scans beside
 archive parsing); using it here needs merge maps relative to a block a script
 moves, and is worth another 0.3-0.4 s on debug Clang.
 
+With `-z pack-relative-relocs`, every script link laid the image out twice
+(140 of Firefox release's 510 ms). A script's outputs may leave a relative
+word off a word boundary, which changes how it is recorded, so the first
+layout's count was only kept once a second one had seen the first one's
+addresses. The first count already assumes word boundaries: it now stands
+when each output that holds such words got one. The second layout also
+repeated the first one's warnings.
+
+Several passes asked the script where each section goes, only to learn that
+it is not in `/DISCARD/`, not a KEEP root or not in an ONLY_IF output. They
+now test the name's first bytes against those patterns first
+(`bald_script_claim::NameFilter`). That filter's hash used to put nearly
+every section name in three of its 64 bits; it spreads them now, which also
+lets orphans skip the search. And one object with a versioned name made
+the PROVIDE pass search every global's name for `@@` (30 ms on Firefox); it
+reads the names of such objects only.
+
+| link with GNU's script | before | after |
+|---|---:|---:|
+| Clang release, `--gc-sections`, RELR | 236.5 ms | 174.8 ms |
+| Blender release | 235.4 ms | 229.7 ms |
+| Firefox release (RELR) | 513.6 ms | 300.2 ms |
+| Firefox debug (RELR) | 3.10 s | 2.05 s |
+
+What is left on Firefox against 177 ms without a script is mostly matching:
+two full searches per section, on all workers but with a serial tail where
+one file holds many sections.
+
 Still serial, a few ms each: `replay_script_section` (3.6 ms, two walks that
 write every placement) and parts of the string merge.
 
 Left alone: `--verbose` runs on one worker to report file opens in order
 (500 ms); `--trace-symbol` (+80 ms) and `--why-live` replay the link's
 decisions serially for a person to read.
+
+### Symbol order files (`--symbol-ordering-file`)
+
+Even a list of 1,000 names cost Clang's release link 17 ms: every input of
+the outputs it named was hashed, sorted by a cached key and then laid out by
+reading its header, on one thread. The named inputs now go first and the
+others follow in the order they had, gathered per file in parallel and
+seldom needing a sort; the headers are read on the pool too. Compression and
+call-graph orders are placed by the same code.
+
+A list of all 145,000 functions doubled the link. Its names are looked up on
+the pool now, and the list keeps the file's text with ranges into it
+(`bald-symbol-list`): a vector per name took 30 ms to fill, clone with the
+arguments and free. `--call-graph-ordering-file` indexed every symbol of the
+link by name to find its few; it searches for those names instead.
+
+| link | order | before | after |
+|---|---|---:|---:|
+| Clang release (102 ms) | 1,000 names | 119.1 ms | 109.0 ms |
+| Clang release | 145,000 names | 197.3 ms | 136.7 ms |
+| Godot release (90 ms) | 145,000 of Clang's names | 146.7 ms | 112.9 ms |
+| Clang release | 50,000 call-graph edges | 235.9 ms | 206.7 ms |
+
+About 45 ms of the last is the clustering itself (`cdsort`).
+
+### Debug options (`--debug-names`, `--compress-sections`)
+
+A sweep of 30 options over Godot's debug link (575 ms) found two outliers.
+
+`--debug-names` read the whole output back into memory, 1.1 GB, before
+looking for a `.debug_names` section, which DWARF 4 inputs do not make. It
+maps the output now, as splitting off a debug file already did.
+
+`--compress-sections=.debug_str=zstd` expanded the fragment tables of the
+merged strings one after another. A giant link leaves them unexpanded until
+something reads them, normally the parallel write. They are expanded on the
+pool now and the strings still copied by one thread: gathering and sorting
+the 1.3 million fragments to copy them in parallel as well saved another 2%
+here but cost `--compress-debug-sections`, whose other sections keep the
+pool busy meanwhile, 1.2%.
+
+| link | option | before | after |
+|---|---|---:|---:|
+| Godot debug | `--debug-names` | 1056 ms | 576 ms |
+| Clang debug | `--debug-names` | 3.75 s | 2.04 s |
+| Godot debug | `--compress-sections=.debug_str=zstd` | 943 ms | 668 ms |
+| Clang debug | `--compress-sections=.debug_str=zstd` | 3.44 s | 2.38 s |
+
+## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
+
+32 Clang release links, all started together or a few at a time (seconds for
+all 32, best of 3):
+
+| at once | Bald | Wild | Mold | LLD 23 |
+|---:|---:|---:|---:|---:|
+| 1 | 4.40 | 5.81 | 8.04 | 12.71 |
+| 4 | 2.84 | 2.96 | 5.36 | 4.67 |
+| 16 | 2.74 | 2.53 | 4.81 | 3.35 |
+| 32 | 2.95 | 2.51 | 5.08 | 3.38 |
+
+From 8 links up the machine is bound by memory: both linkers move about
+42 GB/s through DRAM, and a link that takes 1.3 CPU seconds alone takes 2.4.
+Bald reads and writes 3.9 GB per link, Wild 3.3 GB, for a 224 MB output.
+Bald's extra is spread over layout and resolution; the largest single costs,
+zeroing, copying and hashing the output, are Wild's too.
+
+Not kept: letting the output write use every CPU when other programs are
+busy (`enter_output_placement` narrows it to the large-cache die, so the end
+of a batch leaves the other die idle). It raised use from 27 to 32 CPUs and
+CPU time by 16%, but 32 links ended only 2% sooner and 8 or 16 no sooner.
+Only moving fewer bytes helps here.
 
 ## Static bald-elf (Ryzen 9 7950X3D, 2026-12-18)
 
@@ -8787,6 +8886,34 @@ before. The wait is gone. A quiet run of the prototype took 0.975
 the limit the extra threads take cores from the split: typst was 1.019 (1.010-1.026), clang-21
 1.008. Checking for `section$` names in the numbering pass read every name's
 bytes again and took half of it, so the inserting threads check.
+
+**Swift executables: one alias read every definition.** SwiftPM passes
+`-alias _<module>_main _main` for each executable, and choosing an alias's
+definition first made a map of every definition in every object, serially.
+Now the objects are scanned in parallel for the aliases' names alone, by the
+hashes the parse kept, and the hashes of the stubs' exports are computed in
+parallel too. swift-format debug: 0.915 (0.881-0.958), 24 of 60 rounds kept.
+
+What is left there is `Foundation.tbd` (5.6 MB): its parse takes 5 ms alone
+and 8 ms in the link, about 3 ms after every other stub is done, and
+`libswiftFoundation` then waits for it. Reading its longest list (5 MB, 41,000
+names) from four threads took 3.9 ms alone and gained nothing in the link:
+0.927 with it, 0.915 without. Splitting atoms meanwhile cannot hide this wait:
+archive extraction asks which names the dylibs export, so the objects are not
+final before it ends. It could hide only the later dylib phase, 3 ms here.
+
+A profile with `--no-fork` over an existing output ends with some 40 ms in
+`unlink`, freeing the old file. By default the forked child does that after
+the linker has returned, and the fastest links over an existing output take
+as long as those without one.
+
+**Page faults on mapped inputs.** In a C program over rust-analyzer's 885 MB
+of inputs, touching a page took 0.56 us with one thread and 1.7 us of CPU with
+eight, which contend. `MADV_WILLNEED` takes as long with eight threads as with
+one (26 ms), and `pread` twice that. After other work had evicted the files
+from memory a touch took 10-100 us, so a profile with much time in `memchr`
+or in parsing at one core may be of a link whose inputs were read from disk:
+read the inputs once before profiling.
 
 **Sleeping workers are notified after the unlock.** Rayon notifies while it
 holds the worker's lock, so on macOS the worker woke only to block on it. The

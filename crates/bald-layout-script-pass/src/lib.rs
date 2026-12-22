@@ -68,7 +68,10 @@ pub fn assign_refined(
         // Each spill moves an input one output on: a class list without repeats settles within this.
         let inputs_placed: usize = plans
             .iter()
-            .map(|plan| plan.items.iter().filter(|item| matches!(item, ScriptItem::Input { .. })).count())
+            .map(|plan| {
+                let member = |item: &&ScriptItem| matches!(item, ScriptItem::Input { .. } | ScriptItem::Merged { .. });
+                plan.items.iter().filter(member).count()
+            })
             .sum();
         let longest = classes.values().map(|class| class.outputs.len()).max().unwrap_or(0);
         let mut spills = inputs_placed.saturating_mul(longest).saturating_add(1);

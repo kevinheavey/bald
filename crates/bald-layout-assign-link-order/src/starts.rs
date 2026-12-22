@@ -9,7 +9,11 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
     let mut padding = Vec::new();
     for (name, address) in starts {
         for (index, section) in bin.outsecs.secs.iter_mut().enumerate() {
-            if section.name.as_ref() != name.as_bytes() || section.backend_metadata.produced() {
+            // A description's own replay pads its inputs.
+            if section.name.as_ref() != name.as_bytes()
+                || section.backend_metadata.produced()
+                || section.script_index().is_some()
+            {
                 continue;
             }
             if section.size == 0 {
@@ -28,7 +32,10 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
                     .size
                     .checked_add(pad)
                     .ok_or_else(|| anyhow::anyhow!("section input padding overflows size"))?;
-                padding.push((index, pad));
+                // A planned output's replay at its address moves the inputs.
+                if !bin.script_plans.iter().any(|plan| plan.out_sec.index() == index) {
+                    padding.push((index, pad));
+                }
             }
         }
     }
@@ -45,10 +52,10 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
         }
     }
     for index in 0..bin.merge.len() {
-        let output = bin.merge[index].outsec.index();
-        if let Some(&(_, pad)) = padding.iter().find(|&&(id, _)| id == output) {
+        let output = bin.merge[index].outsec;
+        if let Some(&(_, pad)) = padding.iter().find(|&&(id, _)| id == output.index()) {
             bin.merge
-                .rebase(storage, index, 0, u32::try_from(pad)?)
+                .rebase(storage, index, output, (0, u32::try_from(pad)?))
                 .ok_or_else(|| anyhow::anyhow!("merged input padding overflows"))?;
         }
     }
@@ -56,10 +63,12 @@ pub fn pad<'link>(storage: &'link LinkStorage, bin: &mut Bin<'link>, starts: &[(
         let writes = &bin.merge_writes.groups()[group];
         if let Some(&(_, pad)) = padding.iter().find(|&&(index, _)| index == writes.outsec.index()) {
             let first = u64::from(writes.first_and_last().0.out_off) + pad;
-            let size = bin.outsecs.secs[writes.outsec].size;
-            bin.merge_writes.move_group(group, u32::try_from(first)?, size)?;
+            let output = writes.outsec;
+            let size = bin.outsecs.secs[output].size;
+            bin.merge_writes.move_group(group, output, u32::try_from(first)?, size)?;
         }
     }
+    bin.merge_writes.check_overlaps()?;
     if let Some(common) = bin.common_sec
         && let Some(&(_, pad)) = padding.iter().find(|&&(index, _)| index == common.index())
     {

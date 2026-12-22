@@ -62,7 +62,7 @@ fn wrapped_weak_symbols_preserve_trailing_payload_and_absolute_fallback() {
 }
 
 #[test]
-fn gnu_defsym_redirects_undefined_names_and_preserves_defined_records_and_lld_policy() {
+fn gnu_defsym_redirects_undefined_and_defined_names_and_preserves_lld_policy() {
     let aliases = [("t".into(), "target_function".into())];
     let gnu = Renames::new(&[], false, false, &aliases);
     let lld = Renames::new(&[], false, true, &aliases);
@@ -75,7 +75,14 @@ fn gnu_defsym_redirects_undefined_names_and_preserves_defined_records_and_lld_po
         assert!(lld.rewrite(&bytes).is_none());
     }
     let mut strong = absolute_object(0x8664, &[("t".into(), 0)]).unwrap();
-    assert!(gnu.rewrite(&strong).is_none());
+    // The definition keeps its name, and references would use the new symbol.
+    let rewritten = gnu.rewrite(&strong).unwrap();
+    let object = CoffObject::parse("strong.obj", &rewritten).unwrap();
+    assert_eq!(object.symbol_name(&object.symbols[0]), b"t");
+    assert_eq!(object.symbols[0].section_number, -1);
+    assert_eq!(object.symbol_name(&object.symbols[1]), b"target_function");
+    assert_eq!(object.symbols[1].section_number, 0);
+    assert!(lld.rewrite(&strong).is_none());
     strong[32..34].fill(0);
     let rewritten = gnu.rewrite(&strong).unwrap();
     let object = CoffObject::parse("strong-alias.obj", &rewritten).unwrap();

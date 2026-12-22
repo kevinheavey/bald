@@ -102,6 +102,28 @@ fn mold_and_gold_spellings_follow_those_linkers_or_lld() {
     }
 }
 
+/// Automatic `bald` takes every format's options. A Mach-O option it ignores
+/// or changes once warned only in a Mach-O link; mold refuses such options.
+#[test]
+fn automatic_elf_links_report_macho_option_warnings() {
+    let Some(t) = setup() else { return };
+    let bald = bald_test_support_base::bald_executable();
+    let mold = bald_test_support_base::bald_as(&t.path(""), "ld.mold");
+    for (flag, warning) in [
+        ("-preload", "option -preload is ignored by bald"),
+        ("--icf=safe_thunks", "--icf=safe_thunks uses safe ICF without address-taken thunks"),
+    ] {
+        let output = t.run(&bald, &[flag, "a.o", "-o", "a.out"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{flag}: {stderr}");
+        assert_eq!(stderr.matches(warning).count(), 1, "{flag}: {stderr}");
+        assert!(!t.run(&bald, &[flag, "--fatal-warnings", "a.o", "-o", "a.out"]).status.success(), "{flag}");
+        assert!(!t.run(&mold, &[flag, "a.o", "-o", "a.out"]).status.success(), "{flag}");
+    }
+    let quiet = t.run(&bald, &["--icf=safe", "a.o", "-o", "a.out"]);
+    assert!(quiet.status.success() && quiet.stderr.is_empty(), "{}", String::from_utf8_lossy(&quiet.stderr));
+}
+
 #[test]
 fn a_hex_call_nop_prefix_pads_the_relaxed_call_as_gnu_ld_does() {
     let Some(t) = setup() else { return };

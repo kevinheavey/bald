@@ -32,7 +32,7 @@ def addresses (got plt : Nat) (ibt := false) : Env :=
   else [("(*_8).addr",got), ("(*_7).addr",plt)]
 
 def classicPath : Trace :=
-  [(21,[96,100,99,101,98,102,97,103,95,105,109,108,110,107,111,106,112,104])]
+  [(25,[104,108,107,109,106,110,105,111,103,113,117,116,118,115,119,114,120,112])]
 
 def ibtPath : Trace :=
   [(24,[117,118,116,121,120,122,119,123,115,125,129,128,130,127,131,126,132,124])]
@@ -42,8 +42,8 @@ def jump (s : Sources) (got i sym plt : Nat) (ibt marked : Bool) : Option (List 
       (s.ibt,41,221,113,ibtPath ++
         (if marked then [(39,[219,218,220,216])] else [(40,[216])]) ++ [(41,[225,226])])
     else
-      (s.classic,32,186,93,classicPath ++
-        (if marked then [(30,[185,183])] else [(31,[183])]) ++ [(32,[190,191])])
+      (s.classic,40,202,101,classicPath ++
+        (if marked then [(38,[201,199])] else [(39,[199])]) ++ [(40,[206,207])])
   let e ← trace t ((reg idx,i) :: addresses got plt ibt) path
   let .call "bald_output_plt::{bald_output_plt::PltSymbols<'_0>}::jump_slot" [_,_,_,site,addend] ←
     at? t pc (reg dest) | none
@@ -60,8 +60,8 @@ def gotWord (s : Sources) (got plt i : Nat) (ibt : Bool) : Option (Nat × Nat) :
     put s.ibt (← trace s.ibt (("_113",i) :: e)
       [(35,[208,212,211,213,210,214,209,207]), (36,[206]), (37,[205,215])]) 37 203
   else
-    put s.classic (← trace s.classic (("_93",i) :: e)
-      (classicPath ++ [(26,[173,177,176,178,175,179,174,172]), (27,[171]), (28,[170,181,182,180])])) 28 168
+    put s.classic (← trace s.classic (("_101",i) :: e)
+      (classicPath ++ [(34,[189,193,192,194,191,195,190,188]), (35,[187]), (36,[186,197,198,196])])) 36 184
 
 theorem slot (got plt i : Nat) (ibt : Bool) :
     gotWord {} got plt i ibt = some (Mir.gotWord got plt i ibt) := by

@@ -8,11 +8,11 @@ use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
 use bald_elf_crel::{CompactDecode, CrelTable};
 use bald_input_storage::LinkStorage;
-use bald_par::Once;
 use bald_reloc_records::{CompactRela, Relocations};
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicPtr, Ordering};
 #[derive(Clone, Copy)]
-enum LazyEncoding<'a> {
+pub(crate) enum LazyEncoding<'a> {
     Crel(CrelTable<'a>),
     Profile(&'a [u8], NonZeroU32),
     Wire { bytes: &'a [u8], count: usize, wire: bald_reloc_wire::Wire, machine: u16, target: &'a [u8] },
@@ -20,13 +20,25 @@ enum LazyEncoding<'a> {
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<LazyRelocations>() <= 72);
 /// A non-allocated section's CREL or profile REL table, size-checked at parse.
-#[derive(Clone)]
 pub struct LazyRelocations<'link> {
     target: u32,
     encoding: LazyEncoding<'link>,
-    // An arena-owned view's address, without a lifetime: ObjectFile remains
-    // covariant in 'link.
-    decoded: Once<usize>,
+    /// Holds the decoded rows. The table keeps it, rather than taking one from
+    /// each caller, because `decoded` names rows in it at any later 'link.
+    storage: &'link LinkStorage,
+    /// A `Relocations` in `storage`, or null, without a lifetime: ObjectFile
+    /// remains covariant in 'link.
+    decoded: AtomicPtr<()>,
+}
+impl Clone for LazyRelocations<'_> {
+    fn clone(&self) -> Self {
+        Self {
+            target: self.target,
+            encoding: self.encoding,
+            storage: self.storage,
+            decoded: AtomicPtr::new(self.decoded.load(Ordering::Acquire)),
+        }
+    }
 }
 impl<'link> LazyRelocations<'link> {
     /// The section whose bytes were captured when this table was registered.
@@ -35,19 +47,8 @@ impl<'link> LazyRelocations<'link> {
         self.target
     }
 
-    pub(crate) fn new(target: u32, table: CrelTable<'link>) -> Self {
-        Self { target, encoding: LazyEncoding::Crel(table), decoded: Once::new() }
-    }
-    pub(crate) fn profile(target: u32, bytes: &'link [u8], symbols: NonZeroU32) -> Self {
-        Self { target, encoding: LazyEncoding::Profile(bytes, symbols), decoded: Once::new() }
-    }
-    pub(crate) fn wire(
-        id: u32,
-        bytes: &'link [u8],
-        count: usize,
-        (wire, machine, target): (bald_reloc_wire::Wire, u16, &'link [u8]),
-    ) -> Self {
-        Self { target: id, encoding: LazyEncoding::Wire { bytes, count, wire, machine, target }, decoded: Once::new() }
+    pub(crate) fn new(storage: &'link LinkStorage, target: u32, encoding: LazyEncoding<'link>) -> Self {
+        Self { target, encoding, storage, decoded: AtomicPtr::default() }
     }
     pub fn count(&self) -> usize {
         match self.encoding {
@@ -56,10 +57,11 @@ impl<'link> LazyRelocations<'link> {
             LazyEncoding::Wire { count, .. } => count,
         }
     }
-    pub fn decoded(&self, storage: &'link LinkStorage) -> Result<&'link Relocations<'link>> {
+    pub fn decoded(&self) -> Result<&'link Relocations<'link>> {
         if let Some(decoded) = self.kept() {
             return Ok(decoded);
         }
+        let storage = self.storage;
         let rows = match self.encoding {
             LazyEncoding::Wire { wire, machine, target, bytes, .. } => {
                 let mut rows = Vec::new();
@@ -73,14 +75,15 @@ impl<'link> LazyRelocations<'link> {
         };
         let decoded: &'link Relocations<'link> = storage.with_arena(|arena| &arena.copy_slice(&[rows])[0]);
         // Concurrent first users may produce equivalent copies.
-        let address = std::ptr::from_ref(decoded) as usize;
-        self.decoded.get_or_init(move || address);
+        let address = std::ptr::from_ref(decoded).cast_mut().cast();
+        let _ = self.decoded.compare_exchange(std::ptr::null_mut(), address, Ordering::AcqRel, Ordering::Acquire);
         Ok(self.kept().unwrap_or(decoded))
     }
     fn kept(&self) -> Option<&'link Relocations<'link>> {
-        // SAFETY: the address names an initialized arena-owned view whose
-        // correctly typed rows and metadata both outlive all 'link borrows.
-        self.decoded.get().map(|&address| unsafe { &*(address as *const Relocations<'link>) })
+        // SAFETY: a non-null address names an initialized view in `storage`,
+        // which is borrowed for the 'link this table was made with, and so for
+        // any it is viewed at. The rows borrow only that and the input.
+        unsafe { self.decoded.load(Ordering::Acquire).cast::<Relocations<'link>>().as_ref() }
     }
     pub fn scratch(&self) -> Result<ScratchRelocations<'link>> {
         if let Some(decoded) = self.kept() {
@@ -195,7 +198,7 @@ impl Drop for ScratchRelocations<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use super::LazyRelocations;
+    use super::{LazyEncoding, LazyRelocations};
     use bald_input_storage::LinkStorage;
     use bald_reloc_records::Relocations;
     const TABLE: &[u8] = &[30, 7, 2, 4, 0x7c, 9, 0x7f, 0x8e, 1, 0x7d, 8];
@@ -204,13 +207,14 @@ mod tests {
     }
     #[test]
     fn profile_lazy_rows_decode_their_records() {
+        let storage = LinkStorage::new();
         let mut bytes = [0u8; 16];
         bytes[12] = 1;
-        let table = LazyRelocations::profile(3, &bytes, std::num::NonZeroU32::new(2).unwrap());
+        let table =
+            LazyRelocations::new(&storage, 3, LazyEncoding::Profile(&bytes, std::num::NonZeroU32::new(2).unwrap()));
         assert_eq!(table.count(), 1);
         assert_eq!(table.scratch().unwrap().iter().next().unwrap().sym(), 1);
-        let storage = bald_input_storage::LinkStorage::new();
-        assert_eq!(table.decoded(&storage).unwrap().iter().next().unwrap().sym(), 1);
+        assert_eq!(table.decoded().unwrap().iter().next().unwrap().sym(), 1);
     }
     #[test]
     fn implicit_addend_stays_with_its_target() {
@@ -219,24 +223,28 @@ mod tests {
         let bytes = [0, 0, 0, 0, 1, 1, 0, 0];
         let target = (-19i32).to_le_bytes();
         let wire = bald_reloc_wire::Wire::Rel32 { big: false };
-        let lazy = LazyRelocations::wire(7, &bytes, 1, (wire, bald_elf_types::EM_386, &target));
+        let lazy = LazyRelocations::new(
+            &storage,
+            7,
+            LazyEncoding::Wire { bytes: &bytes, count: 1, wire, machine: bald_elf_types::EM_386, target: &target },
+        );
         assert_eq!(lazy.target(), 7);
         assert_eq!(fields(lazy.scratch().unwrap().view()), [(0, 1, 1, -19)]);
-        assert_eq!(fields(*lazy.decoded(&storage).unwrap()), [(0, 1, 1, -19)]);
+        assert_eq!(fields(*lazy.decoded().unwrap()), [(0, 1, 1, -19)]);
         assert_eq!(lazy.target(), 7);
     }
 
     #[test]
     fn scratch_and_retained_decodes_agree() {
         let storage = LinkStorage::new();
-        let lazy = LazyRelocations::new(3, super::CrelTable::parse(TABLE).unwrap());
+        let lazy = LazyRelocations::new(&storage, 3, LazyEncoding::Crel(super::CrelTable::parse(TABLE).unwrap()));
         let expected = [(0, 2, 4, -4), (4, 1, 4, -4), (72, 1, 1, 4)];
         // Scratch decoding leaves nothing retained, and repeats identically.
         assert_eq!(fields(lazy.scratch().unwrap().view()), expected);
         assert_eq!(fields(lazy.scratch().unwrap().view()), expected);
-        let kept = lazy.decoded(&storage).unwrap();
+        let kept = lazy.decoded().unwrap();
         assert_eq!(fields(*kept), expected);
-        assert!(std::ptr::eq(lazy.decoded(&storage).unwrap(), kept));
+        assert!(std::ptr::eq(lazy.decoded().unwrap(), kept));
         assert!(matches!(
             lazy.scratch().unwrap(),
             super::ScratchRelocations::Kept(relas) if std::ptr::eq(relas, kept)
@@ -245,8 +253,9 @@ mod tests {
     #[test]
     fn malformed_tables_fail_on_use() {
         let storage = LinkStorage::new();
-        let lazy = LazyRelocations::new(3, super::CrelTable::parse(&[12, 7, 0x80]).unwrap());
+        let lazy =
+            LazyRelocations::new(&storage, 3, LazyEncoding::Crel(super::CrelTable::parse(&[12, 7, 0x80]).unwrap()));
         assert!(lazy.scratch().is_err());
-        assert!(lazy.decoded(&storage).is_err());
+        assert!(lazy.decoded().is_err());
     }
 }

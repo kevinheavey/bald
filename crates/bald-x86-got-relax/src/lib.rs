@@ -1,6 +1,27 @@
 //! Shared x86 GOT instruction classification, reach and rewriting.
 #![forbid(unsafe_code)]
 use bald_elf_types::{R_X86_64_CODE_4_GOTPCRELX, R_X86_64_GOTPCREL, R_X86_64_GOTPCRELX, R_X86_64_REX_GOTPCRELX};
+
+/// Replace the memory operand in an APX NDD addq with the signed TP offset.
+/// Both source orders give the same sum. Only CODE_6_GOTTPOFF specifies
+/// these six instruction bytes before the displacement.
+#[inline]
+pub fn evex_gottpoff_add(sec: &[u8], offset: u64, addend: i64) -> Option<[u8; 6]> {
+    let off = usize::try_from(offset).ok()?;
+    let &[0x62, p0, p1, p2, 0x01 | 0x03, mode, _, _, _, _] = sec.get(off.checked_sub(6)?..off.checked_add(4)?)? else {
+        return None;
+    };
+    // EVEX map 4, W=1, no mandatory prefix, NDD, optional NF,
+    // RIP-relative ModRM with no base/index extension.
+    if addend != -4 || p0 & 0x6f != 0x64 || p1 & 0x87 != 0x84 || p2 & 0xf3 != 0x10 || mode & 0xc7 != 5 {
+        return None;
+    }
+    // Move the register source from reg to r/m. R3 and B3 are inverted,
+    // R4 is inverted but B4 is not. Preserve the destination and NF.
+    let base = 0xd4 | ((p0 & 0x80) >> 2) | ((!p0 & 0x10) >> 1);
+    Some([0x62, base, p1, p2, 0x81, 0xc0 | ((mode >> 3) & 7)])
+}
+
 /// Instruction-relaxation decision for GOT-relative relocations.
 /// Must be a pure function of the input bytes so the scan pass (deciding GOT
 /// slot allocation) and the apply pass agree.

@@ -70,7 +70,8 @@ fn a_writable_orphan_follows_the_scripts_got_plt() {
 
 /// Loaders cannot zero the end of a read-only segment (qemu refuses one), so
 /// the space has bytes in the file. A writable section's stays NOBITS, and so
-/// does `NOLOAD` space (LLD #108482) and that of a `PHDRS` script (LLD #81657).
+/// does `NOLOAD` space (LLD #108482) and that of a `PHDRS` script which loads no
+/// ELF headers (LLD #81657).
 #[test]
 fn reserved_read_only_space_has_file_bytes() {
     let script = "SECTIONS { . = 0x400000; .text : { *(.text) } . = ALIGN(0x1000);
@@ -83,6 +84,58 @@ fn reserved_read_only_space_has_file_bytes() {
         [Some("PROGBITS"), Some("NOBITS"), Some("NOBITS")],
         "{sections:x?}"
     );
+}
+
+/// The first section's space has file bytes too, also under the name of a table
+/// this link does not need (such a section became writable and NOBITS, which put
+/// an unloadable segment over the ELF headers) and under hosted `PHDRS`.
+#[test]
+fn reserved_read_only_space_may_come_first_or_have_a_linker_name() {
+    let headers = "PHDRS { r PT_LOAD FILEHDR PHDRS; w PT_LOAD; }";
+    for name in [".gap", ".interp", ".dynsym", ".eh_frame", ".dynamic", ".data.rel.ro"] {
+        for (headers, to_r, to_w) in [("", "", ""), (headers, " :r", " :w")] {
+            let script = format!(
+                "{headers} SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; {name} : {{ *({name}) . += 0x40; }}{to_r}
+                 .text : {{ *(.text .rodata .except .note*) }}{to_r} . = ALIGN(0x1000);
+                 .data : {{ *(.data .one .two) }}{to_w} .plt : {{ *(.plt) . += 0x40; }}{to_w} }}"
+            );
+            let Some(sections) = sections(&script) else { return };
+            let kind = |name: &str| sections.iter().find(|section| section.0 == name).map(|section| section.1.as_str());
+            assert_eq!([kind(name), kind(".plt")], [Some("PROGBITS"), Some("NOBITS")], "{script}: {sections:x?}");
+        }
+    }
+}
+
+/// Where a script's section has no contents, LLD 23.1.5 places orphans by what
+/// its patterns name: a class with members or a linker-made section attracts
+/// them, a pattern that matched nothing does not. The orphan then takes the region of the section before it.
+#[test]
+fn orphans_follow_the_sections_that_lld_populated() {
+    for (body, attracts) in [("CLASS(k)", true), ("CLASS(none)", false), ("*(.nope) x = .;", false)] {
+        let script = format!(
+            "MEMORY {{ one : ORIGIN = 0x1000, LENGTH = 0x1000 two : ORIGIN = 0x2000, LENGTH = 0x1000 }}
+             SECTIONS {{ CLASS(k) {{ *(.except) }} CLASS(none) {{ *(.nothing) }}
+             .first : {{ *(.rodata) CLASS(k) CLASS(none) }} >one .kept : {{ {body} }} >two
+             .text : {{ *(.text) }} >one .data : {{ *(.data .one .two) }} >one }}"
+        );
+        let Some(sections) = sections(&script) else { return };
+        let note = sections.iter().find(|section| section.0 == ".note.a").expect(".note.a");
+        assert_eq!(note.2 >= 0x2000, attracts, "{body}: {sections:x?}");
+    }
+}
+
+/// An `OVERWRITE_SECTIONS` description that `SECTIONS` does not mention is an
+/// orphan, and continues the region before it. It was refused: "no memory
+/// region specified for loadable section `.except`".
+#[test]
+fn an_overwritten_orphan_continues_the_region_before_it() {
+    let script = "MEMORY { one : ORIGIN = 0x1000, LENGTH = 0x1000 two : ORIGIN = 0x2000, LENGTH = 0x1000 }
+        SECTIONS { .rodata : { *(.rodata .note*) } >two .text : { *(.text) } >one .data : { *(.data .one .two) } >one }
+        OVERWRITE_SECTIONS { .except : { *(.except) } }";
+    let Some(sections) = sections(script) else { return };
+    let at = |name: &str| sections.iter().find(|section| section.0 == name).expect(name);
+    assert_eq!(at(".except").2, at(".rodata").2 + at(".rodata").3, "{sections:x?}");
+    assert_eq!(at(".text").2, 0x1000, "{sections:x?}");
 }
 
 /// An overlay without `>region` takes the region its attributes select, and

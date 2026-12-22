@@ -148,14 +148,19 @@ fn apply_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>, 
 #[inline(always)]
 fn apply_got_tp_offset<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> Result<()> {
     let ApplyInput { layout, src, rela, off, rtype, addend, place, .. } = input;
-    if !layout.shared
-        && !imported(input)
-        && let Some(rewrite) = bald_reloc_scan::gottpoff_relaxable(rtype, src, rela.r_offset)
-    {
-        let apx = rtype == bald_elf_types::R_X86_64_CODE_4_GOTTPOFF;
-        bald_reloc_scan::rewrite_gottpoff(dst, off, src, rela.r_offset as usize, rewrite, apx);
-        let offset = local_offset(input);
-        return put_i32::<INSPECT>(dst, input, offset, "TP offset out of range");
+    if !layout.shared && !imported(input) {
+        if rtype == bald_elf_types::R_X86_64_CODE_6_GOTTPOFF {
+            if let Some(prefix) = bald_x86_got_relax::evex_gottpoff_add(src, rela.r_offset, addend) {
+                dst[off - 6..off].copy_from_slice(&prefix);
+                return put_i32::<INSPECT>(dst, input, local_offset(input), "TP offset out of range");
+            }
+        } else if matches!(rtype, bald_elf_types::R_X86_64_GOTTPOFF | bald_elf_types::R_X86_64_CODE_4_GOTTPOFF)
+            && let Some(rewrite) = bald_reloc_scan::gottpoff_relaxable(rtype, src, rela.r_offset)
+        {
+            let apx = rtype == bald_elf_types::R_X86_64_CODE_4_GOTTPOFF;
+            bald_reloc_scan::rewrite_gottpoff(dst, off, src, rela.r_offset as usize, rewrite, apx);
+            return put_i32::<INSPECT>(dst, input, local_offset(input), "TP offset out of range");
+        }
     }
     if addend != -4 {
         return Err(reloc_err(

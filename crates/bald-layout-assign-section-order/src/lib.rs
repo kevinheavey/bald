@@ -30,6 +30,8 @@ pub struct OrderOptions<'a> {
     pub now: bool,
     /// In LLD mode, which empty descriptions the script keeps.
     pub retention: Option<&'a bald_script_empty_policy::Retention>,
+    /// The output that holds this link's common symbols.
+    pub commons: Option<OutputSectionId>,
 }
 
 pub type SectionOrder = (Vec<OutputSectionId>, Vec<i64>, Option<(OutputSectionId, u64)>);
@@ -100,7 +102,10 @@ pub fn order_sections(
     let mut script_anchors = Vec::new();
     match script {
         Some(sc) if sc.insert().is_none() => {
-            let fed = fed_sections(outsecs, placements);
+            let mut fed = fed_sections(outsecs, placements);
+            if let Some(commons) = opts.commons.filter(|_| opts.lld) {
+                fed[commons.index()] = true;
+            }
             bald_layout_orphan_diagnostics::report(diagnostics, sc, outsecs, &fed, opts.orphan_diagnostics)?;
             let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.retention, input_types, input_writable);
             script_anchors = anchors(&keys);

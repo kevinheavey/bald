@@ -135,7 +135,9 @@ pub fn sort_small_data(
     inputs.sort_by_key(|&(ordinary, section)| (ordinary, section));
     outputs.secs[id].size = lay_out(files, deletions, placements, inputs.into_iter().map(|(_, section)| section), None);
 }
+#[expect(clippy::too_many_arguments, reason = "the placement state and the Par its pass runs on")]
 pub fn apply_section_ordering(
+    par: &bald_par::Par,
     files: &[FileRef],
     (relocatable, base): (bool, Option<&bald_script_sections::Sections>),
     (lines, fragment): (&[Vec<u8>], Option<&bald_script_sections::Sections>),
@@ -145,7 +147,7 @@ pub fn apply_section_ordering(
     incremental: bool,
 ) -> Result<()> {
     if !relocatable && let Some(fragment) = fragment {
-        return section_order::fragment(files, fragment, deletions, outsecs, placements, incremental, base);
+        return section_order::fragment(par, files, fragment, deletions, outsecs, placements, incremental, base);
     }
     if lines.is_empty() || relocatable || base.is_some() {
         return Ok(());
@@ -166,7 +168,15 @@ pub fn apply_section_ordering(
     }
     wanted.sort_by_key(|&(line, _)| line);
     let wanted: Vec<InputSectionId> = wanted.into_iter().map(|(_, section)| section).collect();
-    bald_layout_bin_order::place_last(&wanted, files, deletions, &mut placements[..], &mut outsecs.secs, incremental);
+    bald_layout_bin_order::place_last(
+        par,
+        &wanted,
+        files,
+        deletions,
+        &mut placements[..],
+        &mut outsecs.secs,
+        incremental,
+    );
     Ok(())
 }
 /// Symbol lists and call-graph profiles rank the same input sections.
@@ -182,7 +192,7 @@ pub struct CodeOrder<'a, 'link> {
     pub folded: &'a FxHashMap<InputSectionId, InputSectionId>,
     pub deletions: &'a Deletions,
     pub incremental: bool,
-    pub symbol_order: &'a [Vec<u8>],
+    pub symbol_order: &'a bald_symbol_list::SymbolList,
     pub warn_missing: bool,
     pub profile_sort: CallGraphProfileSort,
     pub text_edges: &'a [NamedCallGraphEdge],
@@ -190,8 +200,9 @@ pub struct CodeOrder<'a, 'link> {
 }
 
 impl CodeOrder<'_, '_> {
-    pub fn symbols(&self, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
+    pub fn symbols(&self, par: &bald_par::Par, placements: &[&mut [Placement]]) -> Vec<InputSectionId> {
         bald_symbol_order::collect(
+            par,
             self.diagnostics,
             self.files,
             self.resolution,
@@ -209,6 +220,7 @@ impl CodeOrder<'_, '_> {
 
     pub fn apply_symbols(
         &self,
+        par: &bald_par::Par,
         plans: &mut [ScriptSecPlan],
         outsecs: &mut OutSecs,
         placements: &mut [&mut [Placement]],
@@ -217,10 +229,11 @@ impl CodeOrder<'_, '_> {
             && let Some(plans) = self.plans(plans)
         {
             let Self { files, deletions, incremental, .. } = *self;
-            let wanted = self.symbols(placements);
-            place_ranked(&wanted, plans, files, deletions, placements, &mut outsecs.secs, incremental)?;
+            let wanted = self.symbols(par, placements);
+            place_ranked(par, &wanted, plans, files, deletions, placements, &mut outsecs.secs, incremental)?;
             if self.lld && !self.scripted {
                 bald_layout_bin_order::place_arrays(
+                    par,
                     &wanted,
                     files,
                     deletions,
@@ -256,6 +269,7 @@ impl CodeOrder<'_, '_> {
         let mut order = Vec::new();
         if profile_work {
             let edges = collect_call_graph(
+                par,
                 self.diagnostics,
                 files,
                 resolution,
@@ -308,10 +322,11 @@ impl CodeOrder<'_, '_> {
             order = prefix;
         }
         if !order.is_empty() {
-            place_ranked(&order, plans, files, deletions, &mut placements[..], &mut outsecs.secs, incremental)?;
+            place_ranked(par, &order, plans, files, deletions, &mut placements[..], &mut outsecs.secs, incremental)?;
         }
         if prefix_len != 0 {
             bald_layout_bin_order::place_arrays(
+                par,
                 &order[..prefix_len],
                 files,
                 deletions,
@@ -663,7 +678,9 @@ pub fn link_order_inputs(files: &[FileRef]) -> Vec<InputSectionId> {
         .collect()
 }
 
+#[expect(clippy::too_many_arguments, reason = "the placement state and the Par its passes run on")]
 fn place_ranked(
+    par: &bald_par::Par,
     wanted: &[InputSectionId],
     plans: &mut [ScriptSecPlan],
     files: &[FileRef],
@@ -673,7 +690,7 @@ fn place_ranked(
     incremental: bool,
 ) -> Result<()> {
     if plans.is_empty() {
-        place_first(wanted, files, deletions, placements, outsecs, incremental);
+        place_first(par, wanted, files, deletions, placements, outsecs, incremental);
         return Ok(());
     }
     let ranks = wanted.iter().copied().enumerate().map(|(rank, id)| (id, rank)).collect();
@@ -683,7 +700,7 @@ fn place_ranked(
         !matches!(file.section_name(&file.sections[id.section().index()]), b".init" | b".fini")
     })?;
     let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
-    place_first(&orphans, files, deletions, placements, outsecs, incremental);
+    place_first(par, &orphans, files, deletions, placements, outsecs, incremental);
     Ok(())
 }
 /// An all-input group can be ordered in place. In a mixed group, keep

@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 pub mod imports;
 pub mod order;
+mod recompile;
 pub mod shared;
 pub mod stubs;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_inputs::inputs::ArchivePool;
 use bald_wasm_lto::lto::Lto;
@@ -258,7 +259,6 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         );
     }
     let generated = lto.compile(
-        par,
         opts,
         // Reuse this link's bounded archive-pool policy, including its
         // environment override. Direct-only links use the common
@@ -298,6 +298,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
     // never retain speculative roots or pre-codegen references here.
 
     if opts.lto_adapter.index_only.enabled() {
+        save_objects(par, opts, lto, generated.iter().map(Vec::as_slice))?;
         return Ok(Action::IndexOnly);
     }
     for (index, bytes) in generated.into_iter().enumerate() {
@@ -317,7 +318,27 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         objects.push(object);
         active.push(true);
     }
+    recompile::check(opts, lto, objects, active, shared_weak);
     Ok(Action::Generated)
+}
+
+/// Writes `--lto-obj-path`'s files once no input will be compiled again.
+pub fn save_generated(par: &bald_par::Par, opts: &Options, lto: &Lto<'_>, objects: &[Object<'_>]) -> Result<()> {
+    save_objects(par, opts, lto, lto.generated.iter().map(|&object| objects[object].file))
+}
+
+fn save_objects<'b>(
+    par: &bald_par::Par,
+    opts: &Options,
+    lto: &Lto<'_>,
+    generated: impl Iterator<Item = &'b [u8]>,
+) -> Result<()> {
+    let Some(path) = &opts.lto_object else { return Ok(()) };
+    for (task, bytes) in lto.tasks.iter().zip(generated) {
+        let path = task.wasm_path(path);
+        opts.write_report(par, &path, bytes).with_context(|| format!("writing LTO object {}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// Selected lazy members are indexed by archive ordinal, never by display name.

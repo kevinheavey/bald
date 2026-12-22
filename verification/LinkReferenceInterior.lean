@@ -7,9 +7,11 @@ namespace LinkReference.Arch.Interior
 open LinkObjects LinkPlan Relr.Elf
 
 /-- Scan complete little-endian instructions outside relocation
-fields. A halfword relocation or truncated word leaves the scanner
-without a complete instruction, so decline the cut in that case. -/
-def foldWords {α : Type} (part : Part) (init : α) (step : α → Nat → Nat → Option α) :
+fields. By default, a halfword relocation prevents a cut. A caller
+that only needs the opcode may explicitly check the upper half of
+a word whose low immediate has a relocation. -/
+def foldWords {α : Type} (part : Part) (init : α) (step : α → Nat → Nat → Option α)
+    (upper : Nat → Nat → Bool := fun _ _ => false) :
     Option α := do
   let mut state := init
   let mut start := 0
@@ -18,10 +20,14 @@ def foldWords {α : Type} (part : Part) (init : α) (step : α → Nat → Nat �
   for s in part.block.sites do
     if s.kind == .literal then
       if count == 0 then start := s.offset
-      guard (start%4 == 0 && s.offset == start+count)
+      guard (start%2 == 0 && s.offset == start+count)
       bytes := bytes + s.addend.toNat*256^count
       count := count+1
-      if count == 4 then
+      if start%4 == 2 && count == 2 then
+        guard (upper (start-2) bytes)
+        count := 0
+        bytes := 0
+      else if count == 4 then
         state ← step state start bytes
         count := 0
         bytes := 0
@@ -37,8 +43,9 @@ def foldWords {α : Type} (part : Part) (init : α) (step : α → Nat → Nat �
   guard (count == 0)
   return state
 
-def words (part : Part) (test : Nat → Nat → Bool) :=
-  (foldWords part () fun _ pc w => guard (test pc w)).isSome
+def words (part : Part) (test : Nat → Nat → Bool)
+    (upper : Nat → Nat → Bool := fun _ _ => false) :=
+  (foldWords part () (fun _ pc w => guard (test pc w)) upper).isSome
 
 def fixedDelta (size cut pc : Nat) (delta : Int) :=
   let dest := (pc : Int) + delta

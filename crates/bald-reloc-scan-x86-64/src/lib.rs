@@ -30,7 +30,7 @@ use bald_reloc_scan_x86_64_classes::{
     RC_ABS64, RC_FULL, RC_KNOWN, RC_PIE_ABS, RC_SYMBOL, RCLASS, RK_ABSDIRECT, RK_ABSREF, RK_DIRECT, RK_DTPOFF_SH,
     RK_MASK, RK_PLTCALL, RK_SHIFT, RK_SIZE, RK_TLSERR,
 };
-use bald_x86_got_relax::{GotUse, classify_gotpcrel_for};
+use bald_x86_got_relax::{GotUse, classify_gotpcrel_for, evex_gottpoff_add};
 use rayon::prelude::*;
 #[derive(Clone, Copy)]
 struct X86<'a> {
@@ -631,6 +631,10 @@ impl X86<'_> {
                 if !shared
                     && !interposable
                     && gottpoff_relaxable(s.rtype, section.bytes, relocation.r_offset).is_some() => {}
+            R_X86_64_CODE_6_GOTTPOFF
+                if !shared
+                    && !interposable
+                    && evex_gottpoff_add(section.bytes, relocation.r_offset, relocation.r_addend).is_some() => {}
             R_X86_64_GOTTPOFF | R_X86_64_CODE_4_GOTTPOFF | R_X86_64_CODE_5_GOTTPOFF | R_X86_64_CODE_6_GOTTPOFF => {
                 out.got.push(GotEntry::TpOff(s.got_target()))
             }

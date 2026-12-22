@@ -16,9 +16,7 @@ def fits (power : Bool) (j : Job) (r : Fixup) :=
 /-- ELFv2 reserves the instruction after a TOC call for restoring r2.
 Change only an unrelocated NOP, preserving adjacent packed bytes. -/
 def restore (p : InputPlan) (part : Part) (off : Nat) : ResultOf Part := do
-  let id := part.block.id
-  need (off+4 ≤ part.size && !RiscV.alternateEntry p.job p.rows id off &&
-    !part.labels.any (fun s => off ≤ s.value && s.value < off+4)) "unsafe PowerPC TOC restore"
+  need (restoreAllowed p part off) "unsafe PowerPC TOC restore"
   let mut seen := 0
   let mut sites := []
   for s in part.block.sites do

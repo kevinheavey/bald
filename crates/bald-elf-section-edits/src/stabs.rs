@@ -153,8 +153,7 @@ pub fn discard<'link>(
             edited.decompressed = Some(unsafe { storage.retain_borrowed(contents) });
             edited.relas = original.relas.replaced(storage, original.sections.len(), si, &rows);
             let lazy: Vec<_> = original.lazy_relas.iter().filter(|r| r.target() as usize != si).cloned().collect();
-            // SAFETY: dropping the lazy tables does not read the borrowed input.
-            edited.lazy_relas = unsafe { storage.retain_borrowed(lazy) }.as_slice();
+            edited.lazy_relas = storage.retain_no_drop_slice(lazy);
             files[fi] = storage.retain_no_drop(edited);
             changed = true;
         }

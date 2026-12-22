@@ -197,11 +197,13 @@ impl Selection {
 
     /// In an ARM64EC link, whether a library at `slot` may not offer a
     /// function whose other spelling is `pair` (lld-link's `checkLazyECPair`):
-    /// something defines that spelling, or another library offers it.
+    /// something defines that spelling, another library offers it, or this
+    /// one's member for it is being fetched.
     #[cold]
     fn pair_taken(&self, pair: usize, slot: usize) -> bool {
         pair != usize::MAX
-            && (self.state.is_defined(pair) || self.provider(pair).is_some_and(|(library, _)| library != slot))
+            && (self.state.is_defined(pair)
+                || self.provider(pair).is_some_and(|(library, _)| library != slot || self.settled(pair)))
     }
 
     fn alternate_target(&self, id: usize) -> bool {

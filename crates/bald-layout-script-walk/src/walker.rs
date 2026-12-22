@@ -7,12 +7,12 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::Placement;
 use bald_layout_script_body_index::data::{needs_capture, needs_lma};
 use bald_layout_script_defaults::provide;
-use bald_layout_script_empty::{EmptySections, removed_dot};
+use bald_layout_script_empty::{EmptySections, dropped::drops_load, removed_dot};
 use bald_layout_script_order::events::{events, section_events};
 use bald_layout_script_output::{is_tbss, pass, place_absorbed};
 use bald_layout_script_phdr::LldLoadLmas as Lmas;
 use bald_layout_script_regions::{
-    RegionChecks, bind_value, declared_in, insert_dot, insert_entry, needs_region, orphan_in, replay, started_orphan_in,
+    RegionChecks, bind_value, insert_dot, insert_entry, needs_region, orphan_in, region_in, replay, started_orphan_in,
 };
 use bald_layout_script_state::{Event, PassInputs, PassResult, Replayed};
 use bald_layout_script_types::{ReplayOut, ScriptSecPlan, region_slot};
@@ -329,23 +329,13 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     .iter()
                     .filter_map(|command| command.assign().filter(|a| !a.is_dot() && !inputs.unused_provide(a)));
                 let region = bald_layout_script_regions::absent_region(inputs, &self.regions, output)?;
-                let default_region = !inputs.lld
-                    && !self.regions.is_empty()
-                    && region.is_none()
-                    && output.addr.is_none()
-                    && assigns.clone().next().is_some();
-                let start = if output.overlay.is_some() && output.overlay == self.overlay.group {
-                    self.overlay.vma
-                } else if default_region {
-                    self.empty.default_region_dot
-                } else if output.overwrite_orphan && output.nonalloc {
-                    0
-                } else if let Some(index) = region {
-                    self.regions[index].cursor
-                } else {
-                    self.dot
-                };
                 let has_assignments = assigns.clone().next().is_some();
+                let (start, default_region) = bald_layout_script_regions::absent_start(
+                    output,
+                    (&self.regions, region),
+                    &self.overlay,
+                    (self.dot, (!inputs.lld && has_assignments).then_some(self.empty.default_region_dot)),
+                );
                 let (body_dot, align, at, raw) = pass::absent_header(
                     output,
                     start,
@@ -390,12 +380,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     self.define(&assignment.name, result, Some(&section));
                 }
                 if let Some(group) = output.overlay.filter(|&g| !inputs.lld || self.overlay.group == Some(g)) {
-                    let last = &mut self.loads.last[region_slot(region)];
-                    let leads = self.overlay.group != Some(group);
-                    self.dot = pass::absent_overlay_member(&mut self.overlay, last, group, (body_dot, load));
-                    if leads {
-                        self.loads.last_end[region_slot(region)] = Some(self.overlay.lma);
-                    }
+                    let loads = (&mut self.loads, region_slot(region));
+                    self.dot = pass::absent_overlay_member(&mut self.overlay, loads, group, (body_dot, load));
                     return Ok(());
                 }
                 (self.dot, self.ignored_dot) = bald_layout_script_empty::absent_dot(
@@ -511,7 +497,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 && bald_layout_script_regions::gnu_default(inputs, &self.regions, output, &self.outsecs[section])
                 && self.plan(section).is_some_and(ScriptSecPlan::flagless);
             let fixed_address = output.addr.is_some() || start.is_some();
-            let explicit_region = declared_in(inputs, &self.regions, output)?;
+            let explicit_region =
+                region_in(inputs, (&self.regions, self.outsecs, self.current_region), section, Some(output))?;
             let implicit_region = if !default_region && explicit_region.is_none() && (!fixed_address || inputs.lld) {
                 self.implicit_region(section)?
             } else {
@@ -800,10 +787,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             .and_then(|o| o.at.as_ref())
             .map(|e| self.eval(e, if inputs.lld { address } else { 0 }))
             .transpose()?;
-        let declared = match output {
-            Some(output) => declared_in(inputs, &self.regions, output)?,
-            None => orphan_in(inputs, (&self.regions, self.outsecs), (section.index(), self.current_region, None))?,
-        };
+        let declared = region_in(inputs, (&self.regions, self.outsecs, self.current_region), section, output)?;
         let stated = inputs.lld || output.is_some() || inputs.anchors.get(section.index()).is_some();
         let (tracking_region, lma_region) = bald_layout_script_regions::load_region(
             output.filter(|_| !inputs.relocatable || !inputs.lld),
@@ -850,6 +834,16 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             (vma_region, tracking_region, lma_region),
             proposed,
         );
+        let leads = overlay_group.is_some() && !in_overlay;
+        let dropped = !inputs.lld && size == 0 && {
+            let addressed = overlay_group.is_none() && inputs.removed_addressed_output(section, outsec);
+            let lead = leads.then_some((at_value.is_some(), lma_region.is_some()));
+            drops_load(plan, inputs.linker_made, lead, addressed)
+        };
+        if dropped && let Some(group) = overlay_group {
+            let loads = (&mut self.loads, region_slot(vma_region));
+            pass::absent_overlay_member(&mut self.overlay, loads, group, (address, at_value));
+        }
         if !(inputs.lld && overlay_group.is_some())
             && inputs
                 .restore_empty_cursor((section.index(), plan), outsec, |id| !self.body_assignments.contains_key(&id))
@@ -870,11 +864,12 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             return Ok(());
         }
         let tracked = allocated
+            && !dropped
             && (inputs.lld || !is_tbss(outsec))
             && (size != 0
                 || inputs.lld
                 || last.map_or(address != proposed.lma.get(), |last| address >= last.vma)
-                || (overlay_group.is_some() && !in_overlay));
+                || leads);
         if tracked && (inputs.lld || lma_region.is_none()) {
             self.loads.last[region_slot(vma_region)] = Some(proposed);
             self.loads.last_end[region_slot(vma_region)] = Some(proposed.lma.wrapping_add(size).get());
@@ -896,7 +891,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         );
         self.current_region = vma_region;
         self.region_checks.assigned(&mut self.regions, vma_region, outsec, script.lld, overlay_group.is_some())?;
-        if overlay_group.is_some() && !in_overlay {
+        if leads {
             self.overlay.explicit_lma = at_value.is_some() || output.is_some_and(|o| o.lma_region.is_some());
         }
         bald_layout_script_output::advance_cursor(

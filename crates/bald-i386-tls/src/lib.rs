@@ -134,6 +134,16 @@ pub(crate) fn gd_to_ie_positive(dst: &mut [u8], off: usize, call: Call, got_offs
 pub fn ld_to_le(dst: &mut [u8], off: usize, call: Call, block_size: u32) {
     let start = off - 2;
     dst[start..start + 6].copy_from_slice(&LOAD_TP);
+    if block_size == 0 {
+        // The thread pointer already is the block start. GNU ld uses
+        // this padding, and GCC's direct-call probe looks for the nop.
+        let pad: &[u8] = match call {
+            Call::Direct | Call::DirectNop => &[0x90, 0x8d, 0x74, 0x26, 0],
+            Call::Indirect => &[0x8d, 0xb6, 0, 0, 0, 0],
+        };
+        dst[start + 6..start + 6 + pad.len()].copy_from_slice(pad);
+        return;
+    }
     match call {
         // sub $imm32, %eax (short form): 11 bytes in all.
         Call::Direct | Call::DirectNop => {
