@@ -610,8 +610,25 @@ global_assignment() {
     cp "$src"/GlobalFast/{TypesExternal,FunsExternal}.lean GlobalFast/
 }
 
-# The target proofs import the freshly checked x86-64 writers, but the
-# independent Rust translations can start before any of those proofs.
+compile_target_modules() {
+    # Keep the staged proof sources and the checked module list in sync.
+    # The translated crates and their adapters are already in place.
+    local m modules=("$@") sources=()
+    for m in "${modules[@]}"; do
+        case "$m" in
+            LinkComdat) sources+=("$v/$m.lean") ;;
+            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
+        esac
+    done
+    cp "${sources[@]}" .
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the replacement resolver refinement" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}"
+}
+
 target_extract() (
     cd "$out/fresh"
     slot_assignment
@@ -624,21 +641,17 @@ target_extract() (
     occurrence_data
     local_assignment
     global_assignment
-)
 
-target_check() (
-    cd "$out/fresh"
-    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
+    # These imports use only the translations above and the common octet
+    # modules. Check them while the x86-64 dispatcher is still translating.
+    export LEAN_PATH="$PWD:$out:$libs"
     local modules=(GlobalSlot/{TypesExternal,Types,FunsExternal,Funs}
         LocalValue/{TypesExternal,Types,FunsExternal,Funs}
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
-        Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
-        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
-        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkLocalRead LinkLocalPhysical LinkLocalTable
-        LinkLocalCells LinkLocalFind LinkLocalVisit LinkLocalPrefix
-        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
-        LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
-        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
+        Contribution OutputIndex LegacyOffset SourceId CommonPack ComdatMask LinkComdatMask
+        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkGlobalMetadata LinkGlobalFast
+        LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotWrites LinkSlotIter LinkSlotLoop
+        MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept
         KeyBitmap LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyNumbering LinkKeyTable LinkKeyRange
         KeyPrefix LinkKeyPrefix LinkKeyBases
         LinkKeyExtra LinkKeyIntern LinkKeyOrder LinkKeyMapped
@@ -652,24 +665,38 @@ target_check() (
         OccData/{TypesExternal,Types,FunsExternal,Funs} LinkOccLength LinkOccCheck LinkOccIdentity LinkOccWord LinkOccStore
         LinkScatterRows LinkScatterOffsets LinkScatterCounts LinkScatterStore LinkScatterWalk LinkScatterRanges
         LinkScatterMask LinkScatterSkip
+        LinkReadyBit LinkReadyWord LinkReadyState
+        LinkReadyRegion LinkReadyWalk LinkReadyFinish
+        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery)
+    compile_target_modules "${modules[@]}"
+)
+
+target_check() (
+    cd "$out/fresh"
+    export LEAN_PATH="$PWD:$out:$out/reference:$libs"
+    local modules=(LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
+        LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
+        LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalCells LinkLocalFind LinkLocalVisit LinkLocalPrefix
+        LinkSlotContext LinkSlotBase LinkSlotArrays LinkSlotPrefix LinkSlotVisitor
+        LinkSlotRows LinkSlotSingle LinkSlotInput LinkKeyRows
         LinkTarget LinkTargetLookup LinkTargetWeak LinkTargetImports LinkTargetSource
         LinkTargetReserved LinkTargetBounds LinkTargetWrite LinkTargetRefines LinkTargetRead LinkTargetInput
         LinkTargetRow LinkTargetExtended LinkTargetPhysical LinkTargetLocal LinkTargetExports
         LinkTargetEligible LinkTargetImage LinkTargetIndexed LinkTargetSearch LinkTargetScan LinkTargetZero
         LinkTargetRela LinkTargetRecord LinkTargetPatch LinkTargetApplied LinkTargetProofs
-        ComdatMask LinkComdatMask LinkComdatRows LinkComdatSelect
+        LinkComdatRows LinkComdatSelect
         LinkComdat LinkComdatOwners LinkComdatShards LinkComdatWriters
         LinkSelectionState LinkSelectionTable LinkSelectionCommon LinkSelectionArchive
         LinkSelectionUpdate LinkSelectionReplay LinkSelectionKinds LinkSelectionRaw LinkBindingStrict LinkSelectionStrict
         LinkBindingCommon LinkCommonFold LinkCommonTarget LinkCommonKinds LinkCommonRefines LinkCommonBatch LinkCommonProofs
-        CommonPack LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
+        LinkStorageStep LinkStorageLoop LinkStorageValues LinkStorageBlock LinkStorageAddress
         LinkBatchRead LinkBatchRoutes LinkBatchLookup LinkBatchSymbols LinkBatchWeak LinkBatchNames
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
-        LegacyOffset LinkLegacyOffset LinkLegacyDecode LinkBatchLoop LinkLegacyCopy
+        LinkLegacyOffset LinkLegacyDecode LinkBatchLoop LinkLegacyCopy
         LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
-        LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
+        LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained LinkBatchGuard
         LinkBatchActive LinkBatchUsed LinkBatchMetadata LinkBatchCollected
@@ -680,14 +707,12 @@ target_check() (
         LinkBatchPack LinkBatchRecords LinkBatchPackedFile LinkBatchPackedRanges LinkBatchPacked
         LinkBatchCarry LinkBatchLocal LinkBatchPackedWorkers LinkBatchPackedWalk
         LinkBatchPublish LinkBatchPublication LinkBatchPublished
-        LinkReadyBit LinkReadyWord LinkReadyState
-        LinkReadyRegion LinkReadyWalk LinkReadyFinish
         LinkGlobalUndefined
         LinkReadyBorrow LinkReadySpelling LinkReadyOriginal
         LinkReadySource LinkReadyVisit LinkReadyVisits LinkReadyCover LinkReadyNames LinkReadyImage
         LinkReadyParts LinkReadyJoin LinkReadyGlobal LinkReadyOrder
         LinkReadyQuery LinkReadySeed LinkReadyTarget LinkReadyFields LinkReadyTable
-        SourceId LinkDefiningFiles LinkDefiningId LinkDefiningHeader LinkDefiningRows LinkDefiningWinner
+        LinkDefiningFiles LinkDefiningId LinkDefiningHeader LinkDefiningRows LinkDefiningWinner
         LinkDefiningState LinkDefiningPolicies LinkDefiningReplay
         LinkDefiningSymbol LinkDefiningView LinkDefiningSize
         LinkDefiningGlobals LinkDefiningIds LinkDefiningUse LinkDefiningReader LinkDefiningImage
@@ -703,29 +728,17 @@ target_check() (
         LinkEagerValues LinkEagerInstall LinkEagerBound
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
-        LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
         LinkArchiveCapture LinkArchiveStorage LinkArchiveRetrieve
         LinkArchiveCount LinkArchiveDispatch LinkArchiveSelected
         LinkBatchProofs)
-    # Keep the staged proof sources and the checked module list in sync.
-    # The translated crates and their adapters are already in place.
-    local m sources=()
-    for m in "${modules[@]}"; do
-        case "$m" in
-            LinkComdat) sources+=("$v/$m.lean") ;;
-            Link*|MarkHot|MarkMask) sources+=("$src/$m.lean") ;;
-        esac
-    done
-    cp "${sources[@]}" .
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
-        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "${modules[@]/%/.lean}"; then
+        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
     fi
-    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
-        --flag=-DwarningAsError=true "${modules[@]}"
+    compile_target_modules "${modules[@]}"
     echo "ELF symbol and RELA readers, image eligibility, replacement targets and whole section writes verified"
 )
 
@@ -1642,7 +1655,7 @@ wire_and_backend() {
 reference_suite() {
     # Start the long dispatcher and symbol translations first. They write
     # disjoint files under fresh/ and share Cargo's locked target directory.
-    # Join all producers before any proof imports their generated modules.
+    # Join both groups before checking the proofs that combine their results.
     mkdir "$out/fresh"
     run_wave fresh_extract target_extract reference_patches repair "$@" \
         binding target_readers target_lookup target_relocations
