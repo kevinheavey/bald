@@ -6618,7 +6618,6 @@ dependencies = [
  "bald-test-support-base",
  "bald-x86-features",
  "bytemuck",
- "crossbeam-utils",
  "fearless_simd",
  "getrandom",
  "libc",

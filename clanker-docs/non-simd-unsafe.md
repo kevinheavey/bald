@@ -297,3 +297,18 @@ first. Veneer binning could use `distribute_stable` only by first copying
 every call into one flat list. Filling resolver shards with placeholder
 globals would remove three blocks but write each 48-byte global twice.
 Neither was timed.
+
+**Miri.** Running crates' tests under Miri with tree borrows found two places
+that read a pointer back from an integer, losing its provenance:
+`bald-dso-definitions` kept record addresses as `usize`, and `bald-input-name`
+kept a function pointer in crossbeam's `AtomicCell`. Both now use `AtomicPtr`;
+the NUL scanners compile to the same instructions as before. A CPU level in an
+`AtomicU8` with direct calls would save a block there, but was up to 11% slower
+on short names in a noisy run, so it was not kept.
+
+`bald-bumpalloc` passes, except the test that starts child processes, with
+these edits in a scratch copy: a 256 MiB region instead of `getrlimit`, no
+`MAP_NORESERVE`, no `madvise`, and tests that check every 4,099th byte. Miri
+cannot start processes, and has no tests to run on Linux for
+`bald-alloc-pages` or `bald-output-early-map`. Its report in
+`bald-thread-reservoir`'s tests is about `nix`'s `prctl` getter.

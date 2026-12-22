@@ -22,7 +22,7 @@ use rustc_hash::FxHashMap;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 
 /// DSO parsing indexes a versioned definition twice: once by its base name
 /// (when it is the default version) and once by a synthetic `base@version`
@@ -113,9 +113,10 @@ fn readonly(sections: &[Shdr], relro: &[(u64, u64)], sym: &Sym) -> bool {
         || relro.iter().any(|&(start, size)| sym.st_value >= start && sym.st_value - start < size)
 }
 
-/// Record addresses, held as integers so `Definitions` stays covariant in
-/// 'link. Each is written once, before its state becomes 2.
-struct Addresses(Box<[std::cell::UnsafeCell<MaybeUninit<usize>>]>);
+/// Record addresses, with their type erased so `Definitions` stays covariant
+/// in 'link. They stay pointers: a reference read back from an integer would
+/// have no provenance. Each is written once, before its state becomes 2.
+struct Addresses(Box<[std::cell::UnsafeCell<MaybeUninit<AtomicPtr<()>>>]>);
 // SAFETY: an address is written by the one thread that moved its state from
 // 0 to 1, and read only after the state is 2 (release/acquire).
 unsafe impl Sync for Addresses {}
@@ -277,7 +278,7 @@ impl<'link> Source<'link> {
                 unsafe {
                     let place = self.records.0.add(index);
                     place.write(record);
-                    (*address).write(place.as_ptr() as usize);
+                    (*address).write(AtomicPtr::new(place.as_ptr().cast()));
                 }
                 state.store(2, Ordering::Release);
             } else {
@@ -287,7 +288,7 @@ impl<'link> Source<'link> {
             }
         }
         // SAFETY: state 2 means the record and its address are written, and
-        // neither changes again; an address has the layout of a reference.
+        // neither changes again; an `AtomicPtr` has the layout of a reference.
         unsafe { &*address.cast::<&'link DsoSym<'link>>() }
     }
 

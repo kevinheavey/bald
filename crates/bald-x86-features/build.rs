@@ -5,6 +5,10 @@ fn main() {
     if std::env::var("TARGET").as_deref() != Ok("x86_64-unknown-linux-gnu") {
         return;
     }
+    // Miri cannot call the C shim.
+    if std::env::var_os("CARGO_CFG_MIRI").is_some() {
+        return;
+    }
     // Optional public SDK API. Missing headers/toolchains retain the fallback;
     // no private libc layout is reproduced here.
     if cc::Build::new().file("src/glibc-cpu.c").try_compile("bald_cached_cpu_features").is_ok() {

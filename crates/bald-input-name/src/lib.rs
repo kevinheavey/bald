@@ -1,14 +1,14 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 #[cfg(target_arch = "x86_64")]
-use crossbeam_utils::atomic::AtomicCell;
+use std::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
 #[cfg(target_arch = "x86_64")]
 type NulLenFn = unsafe fn(&[u8]) -> usize;
 
+/// A `NulLenFn`, replaced by the one for this CPU on the first call. It is
+/// stored as a pointer: an integer would lose the function's provenance.
 #[cfg(target_arch = "x86_64")]
-static NUL_LEN_IMPL: AtomicCell<NulLenFn> = AtomicCell::new(nul_len_resolve);
-#[cfg(target_arch = "x86_64")]
-const _: () = assert!(AtomicCell::<NulLenFn>::is_lock_free());
+static NUL_LEN_IMPL: AtomicPtr<()> = AtomicPtr::new(nul_len_resolve as NulLenFn as *mut ());
 
 // Subtracting one from each byte flags the first zero in the high
 // bit of its byte. A borrow can flag later bytes equal to one as well,
@@ -23,10 +23,9 @@ fn nul_mask(word: u64) -> u64 {
 fn nul_len(rest: &[u8]) -> usize {
     #[cfg(target_arch = "x86_64")]
     {
-        let implementation = NUL_LEN_IMPL.load();
-        // SAFETY: the resolver selects an implementation supported by this
-        // CPU, and both implementations bound their loads by rest.len().
-        unsafe { implementation(rest) }
+        // SAFETY: only `NulLenFn`s are stored. The resolver selects one this
+        // CPU supports, and all of them bound their loads by rest.len().
+        unsafe { std::mem::transmute::<*mut (), NulLenFn>(NUL_LEN_IMPL.load(Relaxed))(rest) }
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
@@ -44,7 +43,7 @@ fn nul_len_resolve(rest: &[u8]) -> usize {
     } else {
         nul_len_sse2
     };
-    NUL_LEN_IMPL.store(implementation);
+    NUL_LEN_IMPL.store(implementation as *mut (), Relaxed);
     // SAFETY: the check above covers the AVX2 entry. SSE2 is baseline on x86-64.
     unsafe { implementation(rest) }
 }
