@@ -58,6 +58,7 @@ mod lld_script_relro;
 mod lld_script_relro_layouts;
 mod lld_script_sections;
 mod load_address_last_byte_limits;
+mod load_region_after_unallocated_sections;
 mod loadaddr_context;
 mod memory_aliases_across_scripts;
 mod memory_counters_of_unloaded_kinds;

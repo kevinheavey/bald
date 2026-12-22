@@ -386,3 +386,11 @@ pub fn cell_checkpoint<'a, A: Copy + 'a, B: Copy + 'a, C: Copy + 'a>(
         c.set(cv);
     })
 }
+
+/// GNU ld's backends make these tables for a dynamic link, and some for the
+/// first GOT reference, before anything needs them: their size reads as zero.
+pub fn empty_backend_table(env: &dyn Env, name: &[u8]) -> bool {
+    matches!(name, b".got.plt" | b".igot.plt" | b".iplt" | b".rela.dyn") && env.section_exists(b".got")
+        || matches!(name, b".got" | b".got.plt" | b".plt" | b".rela.dyn" | b".dynbss" | b".data.rel.ro")
+            && env.section_exists(b".dynamic")
+}

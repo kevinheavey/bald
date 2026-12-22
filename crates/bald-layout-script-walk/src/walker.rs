@@ -879,7 +879,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             self.loads.last[region_slot(vma_region)] = Some(proposed);
             self.loads.last_end[region_slot(vma_region)] = Some(proposed.lma.wrapping_add(size).get());
         }
-        if allocated || script.lld || output.is_some_and(|o| !o.nonalloc) {
+        if allocated || script.lld || output.is_some() {
             self.loads.previous = Some((tracking_region, lma_region));
         }
         if inputs.empty_backend_orphan(outsec) {

@@ -477,6 +477,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+- GNU mode reads the `SIZEOF` of an unused backend table (`.got.plt`, `.plt`,
+  `.dynbss`, ...) as 0 in a dynamic link or once there is a `.got`, on every
+  target. In other links the section is undefined, as in GNU ld.
 - In GNU mode an `OVERLAY` member always loads after the previous one unless
   the overlay has an `AT`. When any later section, even an empty one, sits
   above the member, GNU ld loads it at its run address instead, on top of the
