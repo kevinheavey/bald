@@ -56,7 +56,7 @@ def prepare (s : Spec) (x : ScriptFrames.Input) : ResultOf Image := do
     "invalid runtime program header assignment"
   let frames ← ScriptFrames.render os (Scripted.layoutAt j os) x.records
   let out := image s j p.groups frames
-  need (out.dir.shnum < 0xff00 && out.dir.size ≤ Relr.Mapping.limit) "runtime image too large"
+  need (out.dir.shnum < 2^32 && out.dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return out
 
 def matchesImage (j : Job) (x : Image) (b : ByteArray) :=

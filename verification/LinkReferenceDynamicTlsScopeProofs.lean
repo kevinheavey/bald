@@ -60,11 +60,12 @@ theorem application (c : Certificate x b) {r : Record} (row : r ∈ requests x)
 
 /-- A code-bearing TLS provider can import a system service or an
 ordinary definition from the application scope. Every undefined row
-has an external ABI match or a successful, type-correct hash lookup. -/
+has an external ABI match, a checked optional CRT hook or a successful,
+type-correct hash lookup. -/
 theorem providerAbi (c : Certificate x b) {o : Object} (member : o ∈ c.scope.libs)
     (provider : o.dir.soname ∈ names x) {d : DynSym} (row : o.raw[i]? = some d)
     (nonzero : i ≠ 0) (undef : d.shndx = 0) :
-    external x o i = true ∨
+    external x o i = true ∨ TlsCrt.hook o i d = true ∨
     ∃ ref winner, Runtime.atIndex o i = some ref ∧ winner ∈ Runtime.entries (c.obj::c.scope.libs) ∧
       SelectedWith false ((Runtime.entries (c.obj::c.scope.libs)).map Entry.sym) ref.sym winner.sym ∧
       winner.raw.info % 16 = ref.raw.info % 16 := by
@@ -75,8 +76,10 @@ theorem providerAbi (c : Certificate x b) {o : Object} (member : o ∈ c.scope.l
   have entry := List.all_eq_true.mp valid.2 (i,d) (List.mk_mem_indexed_iff_getElem?.mpr row)
   simp [nonzero,undef] at entry
   rcases entry with h | h
-  · exact .inl h
-  right
+  · simp only [delegated,row,Option.any_some,present,Bool.true_and,Bool.and_eq_true,
+      Bool.or_eq_true] at h
+    exact h.2.imp_right Or.inl
+  refine Or.inr (Or.inr ?_)
   cases here : Runtime.atIndex o i with
   | none => simp [resolved,here] at h
   | some ref =>

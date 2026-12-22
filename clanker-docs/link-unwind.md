@@ -380,7 +380,8 @@ python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynami
 ```
 
 [This comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean)
-includes [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
+includes [startup callbacks](link-tls.md#comparing-startup-callbacks)
+and [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
 on the same images. With TLS imports, `--against` can supply the
 candidate's direct libraries. It locates each retained input function
 separately, so functions can move relative to one another. When several
@@ -787,9 +788,15 @@ Rust and C++ personalities in a PIC library on two threads. Supply the
 same `--rust-std PATH` when linking that client so its checks cover
 the DSO's imports. Only the library needs a direct libstd dependency.
 GNU ld and Bald supply independent clients and control libraries in
-a separate search directory with the same SONAME. The replay compares
-the loaded libraries and exercises the reopened dependency, version,
-CIE, LSDA, personality and RTTI checks.
+a separate search directory with the same SONAME. Each native library
+is compared on its own. The native client is also compared against
+the Lean link with `--against native/library.so` to check its actual
+dependency graph. Lean links a fresh client directly against the
+native library and runs it in all three binding modes. These tests
+cover the reopened dependency, version, startup callback, CIE, LSDA,
+personality and RTTI checks. [Virtual base catches](../verification/link_libc_virtual.py)
+also exercise both sides of the shared library boundary with GCC and
+Clang on opposite sides.
 
 ## Rust panics in a PIE
 

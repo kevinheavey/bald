@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeEntry
+import LinkReferenceDynamicRuntimeCallbacks
 
 /-! Compare a variant-II executable TLS template as the loader sees
 it. A zero-filled suffix does not consume file bytes and can overlap

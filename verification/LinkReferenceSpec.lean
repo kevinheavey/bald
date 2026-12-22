@@ -201,7 +201,7 @@ private theorem after_header (j : Job) : headerBase j + beginAt j ≤ endAt j :=
 
 private theorem fits (j : Job) : fileEnd j ≤ (directory j).size := by
   have room : fileEnd j ≤ (outputTables j).symoff := Nat.le_trans (Nat.le_add_right ..) (outputTables j).space
-  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.shstr,OutputTables.str]
+  simp only [Directory.size,directory,OutputTables.shoff,OutputTables.indexStart,OutputTables.shstr,OutputTables.str]
   omega
 
 private theorem note_programs (j : Job) (size table : Nat) (l : Layout) :

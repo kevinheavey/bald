@@ -9,7 +9,9 @@ open LinkPlan LinkObjects
 namespace LinkReference.Native
 set_option maxHeartbeats 2000000
 
-def SectionMap.addresses (t : SectionMap) := t.bases.take 0xff00 ++ [0]
+/-- Leave the shared zero entry below the first reserved u32 output index.
+The four mandatory directory records already reserve enough space. -/
+def SectionMap.addresses (t : SectionMap) := t.bases.take 0xfffffffb ++ [0]
 
 def SectionMap.entry (t : SectionMap) (l : Layout) (file i : Nat) : Entry :=
   let id := i + LinkIndex.stride * file
@@ -17,7 +19,7 @@ def SectionMap.entry (t : SectionMap) (l : Layout) (file i : Nat) : Entry :=
   | some e => e
   | none => ⟨id,t.bases.length,(atId l id).address⟩
 
-theorem width (t : SectionMap) : t.addresses.length ≤ 0xff00+1 := by
+theorem width (t : SectionMap) : t.addresses.length ≤ 0xfffffffc := by
   simp [SectionMap.addresses]
 
 theorem lookup {t : SectionMap} {l : Layout} (valid : t.Valid l) (file i : Nat) :
@@ -25,7 +27,7 @@ theorem lookup {t : SectionMap} {l : Layout} (valid : t.Valid l) (file i : Nat) 
     ∃ addr, t.addresses[e.output]? = some addr ∧
       addr + e.offset = (atId l (i + LinkIndex.stride * file)).address := by
   dsimp only [SectionMap.entry,SectionMap.addresses]
-  rw [List.take_of_length_le valid.1.le]
+  rw [List.take_of_length_le valid.1]
   cases found : t.entries.find? (fun e => e.id == i + LinkIndex.stride * file) with
   | none =>
     refine ⟨0,?_,?_⟩ <;> simp

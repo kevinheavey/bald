@@ -22,7 +22,7 @@ theorem abi_length : (t.abi j machine).symbols.length = t.symbols.length := by
   split <;> simp
 
 theorem abi_shoff : (t.abi j machine).shoff = t.shoff := by
-  unfold shoff shstr str
+  unfold shoff indexStart shstr str
   rw [abi_names,abi_length]
   rfl
 
@@ -47,7 +47,7 @@ symbol table at the common string-table and symbol-table offsets. -/
 theorem abi_symbol {i s b} (ok : Present b (t.abi j machine).cells) (space : t.shoff ≤ b.size)
     (slot : t.symbols[i]? = some s) (mem : s.name ∈ t.names ∨ s.name = []) (clean : 0 ∉ s.name) :
     let row := if machine == 21 then withEntry j (slots j) s else s
-    Objects.readSymbol b 8 t.st t.strings i = .ok row.decoded ∧
+    Objects.readSymbol b 8 t.st t.strings i = .ok row.raw ∧
       number b (t.symoff+i*24+5) 1 = row.other := by
   intro row
   have name : row.name = s.name := by

@@ -20,7 +20,7 @@ private theorem programs_written {j : Job} {entry dyn size} {b : ByteArray}
       [Program.linear ⟨2,dyn.file,dyn.address,size,size⟩ 6 8] := by
   let t := outputTables j (noteStart j + 56)
   exact read_programs_as (kind := 3) (machine := 62) (flags := 0) (osabi := t.osabi)
-    (entryPoint := entry) (off := t.shoff) (count := t.allocated.length+4) fun c m =>
+    (entryPoint := entry) (off := t.shoff) (count := t.count) fun c m =>
       file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
 theorem property_written {j : Job} {entry dyn size} {b : ByteArray}

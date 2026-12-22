@@ -45,7 +45,7 @@ theorem readback {j : Job} {gs : List Packing.Group} {frames : ScriptFrames.Data
   let os := outputs s gs
   let t := Scripted.tablesAt j os (size s.decls) (endOf s (allocatedFor s gs))
   apply read_programs (osabi := t.osabi) (entryPoint := target (Scripted.layoutAt j os) j.start)
-    (off := t.shoff) (count := t.allocated.length+4) (machine := 62) (flags := 0)
+    (off := t.shoff) (count := t.count) (machine := 62) (flags := 0)
   exact fun c m => ok.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
 theorem link_checked (ok : link s x = .ok b) : check s x b := by

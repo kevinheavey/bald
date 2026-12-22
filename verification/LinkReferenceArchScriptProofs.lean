@@ -67,7 +67,7 @@ theorem published {arch j b xs a} (file : (image arch j).encode = some b)
     lookup j.source.input (key a.name.bytes) = some a.defn ∧
     ∃ i, (outputTables j).firstGlobal ≤ i ∧
       Relr.Elf.Objects.readSymbol b 8 (outputTables j).st (outputTables j).strings i =
-        .ok (assignedLabel j a).decoded := by
+        .ok (assignedLabel j a).raw := by
   obtain ⟨member,win⟩ := bound _ m
   obtain ⟨x,mx,e⟩ := List.mem_map.mp member
   cases unique e
@@ -96,7 +96,7 @@ theorem linked {b} (ok : Target.resolve ⟨none,false⟩ opt build = .ok result)
       ∀ a ∈ xs, lookup j.source.input (key a.name.bytes) = some a.defn ∧
         ∃ i, (outputTables j).firstGlobal ≤ i ∧
           Relr.Elf.Objects.readSymbol b 8 (outputTables j).st (outputTables j).strings i =
-            .ok (assignedLabel j a).decoded := by
+            .ok (assignedLabel j a).raw := by
   obtain ⟨_,prior,xs,j,_,_,_,_,observed,bound,fixed⟩ := resolved ok decl active
   obtain ⟨final,done,_,file,_,memory⟩ := Arch.linked out
   change result.finish = .ok j at observed

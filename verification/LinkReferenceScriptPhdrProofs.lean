@@ -46,7 +46,7 @@ theorem readback {ps : List Program}
     (ok : (image s j ps machine flags).dir.Present b) : loads b = ps := by
   let t := tables s j
   apply read_programs (osabi := t.osabi) (entryPoint := target (placement s j) j.start) (off := t.shoff)
-    (count := t.allocated.length+4) (machine := machine) (flags := flags)
+    (count := t.count) (machine := machine) (flags := flags)
   intro c m
   exact ok.2 c (List.mem_append_left _ m)
 

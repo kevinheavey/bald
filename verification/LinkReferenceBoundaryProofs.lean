@@ -72,7 +72,7 @@ theorem published (ok : resolve r none = .ok p) (file : Executable p.job out)
     {s : Symbol} (mem : s ∈ p.supplied) :
     let t := outputTables p.job
     ∃ i sym, readInfoAs 8 2 out = .ok t.decoded ∧ t.decoded.symbols[i]? = some sym ∧
-      t.firstGlobal ≤ i ∧ sym.name = s.name.bytes ∧ sym.sect = shnAbs ∧
+      t.firstGlobal ≤ i ∧ sym.name = s.name.bytes ∧ sym.sect = inputAbs ∧
       sym.value = value (loads out) s.kind ∧ sym.size = 0 := by
   obtain ⟨ps,parsed,claims⟩ := resolved ok
   have assigned : assignment ps s ∈ (supply r p.supplied ps).options.definitions :=

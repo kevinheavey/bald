@@ -433,7 +433,25 @@ IE or TLSDESC and use a private module tuple. Its ordinary imports
 must resolve in the application scope or match the supplied system
 ABI, including the versioned GD resolver in the interpreter. A TLS
 provider can therefore call a versioned function in a separate
-ordinary DSO passed via `--runtime`. Keep callback arrays in the client.
+ordinary DSO passed via `--runtime`.
+
+A provider linked with the GNU startup objects can have its own
+initialization and finalization routines. [The reader](../verification/LinkReferenceDynamicTlsCrt.lean)
+requires executable, file-backed targets for DT_INIT, DT_FINI and
+the entries of both arrays. The arrays must be disjoint, have matching
+size tags and use relative relocations, including packed RELR. Preinit
+belongs to the executable. The [proofs](../verification/LinkReferenceDynamicTlsCrtProofs.lean)
+follow the records in the actual dependency order, recover each
+installed callback address at the assigned load bias and show that
+it survives other compatible writes and lazy calls. This checks the
+loader's destination. The effects of running the callbacks are external.
+
+The weak startup hooks for profiling, TM clone registration and
+finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also
+have a JUMP_SLOT. Its version is GLIBC_2.2.5 when the library needs
+libc. A weak requirement for this version is allowed only if every
+user is the weak finalizer. GNU ld and Bald can assign different
+version indices to unversioned weak hooks.
 
 Using `own.so` from the [example above](#public-tls-in-a-shared-library),
 
@@ -466,7 +484,11 @@ provider with Lean, GNU ld and Bald and links clients against each.
 It checks both dependency orders, retention through a function alone,
 a zero-only provider, callbacks, a pthread, and access from the main
 thread. Negative cases change the helper version, symbol sizes,
-permissions, slot destinations, addends and GD pairing.
+permissions, slot destinations, addends and GD pairing. A second
+case removes the section headers from a library with packed
+callbacks. Two constructors change the initial thread's value from
+1 to 42. A new pthread still sees 1. The destructor checks the
+initial thread again at process exit.
 
 ### Ordinary dependencies alongside TLS
 
@@ -638,6 +660,42 @@ load bias and any history with the recorded destinations and widths.
 The loader supplies the actual glibc address. This comparison covers
 process entry through the glibc call. Code inside `main` is outside
 the startup observation.
+
+### Comparing startup callbacks
+
+The [callback comparison](../verification/LinkReferenceDynamicRuntimeCallbacks.lean)
+runs as part of `--compare-startup`, `--compare-tls` and `--compare-unwind`
+for a glibc PIE and the runtime comparisons for shared libraries.
+It reads DT_PREINIT_ARRAY, DT_INIT_ARRAY and DT_FINI_ARRAY with their
+sizes, requires disjoint tables and follows their actual relocation
+records. Each application entry must select the original local function,
+the same imported function or the same interposable definition.
+For local code, the checker identifies the function independently of
+the callback pointer. A stripped image with ambiguous definitions
+fails the check.
+
+GNU startup objects can add DT_INIT, DT_FINI and one entry each to
+the init and fini arrays. [The decoder](../verification/LinkReferenceDynamicRuntimeCrt.lean)
+recognizes the x86-64 routines by their instructions, branches and
+hook slots. It checks the completion flag, finalizer and private handle
+and supports an empty transaction clone table. Other startup sequences
+require their own checks.
+
+[The proofs](../verification/LinkReferenceDynamicRuntimeCallbackProofs.lean)
+account for every installed word, including the extra startup entry.
+Under the loader's binding rules, both images visit application
+initializers in the same priority order and finalizers in the same
+reverse order. Callback effects are tested by execution.
+[The replay](../verification/link_libc_callbacks.py) exercises all three
+tables after GC, explicit and packed relocations, stripped executables
+and interposition through `LD_PRELOAD`. It swaps pointers, duplicates
+a startup routine and changes a table's size, address or code.
+
+```sh
+python3 verification/link_libc_callbacks.py "$ref" --bald target/debug/bald-elf --clang clang
+```
+
+### Glibc imports and runtime checks
 
 The supported glibc calls are `pthread_create`, `pthread_join`,
 `dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and

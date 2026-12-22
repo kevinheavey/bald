@@ -60,8 +60,22 @@ private theorem programsAt (j : Job) :
   exact ((header _ _ _ _ _).append rows (by decide)).append
     (literals (noteStart j) j.propertyBytes) (Nat.le_refl _)
 
+private theorem indexWords (t : OutputTables) :
+    Interval t.indexStart t.shoff t.indexCells := by
+  have word (p : Nat) (s : Symbol) :
+      Interval p (p+4) [⟨p,4,sectionWord s.shndx⟩] := by simp [Interval,Cell.stop]
+  unfold OutputTables.indexCells OutputTables.shoff
+  split
+  · have cells := table (fun p s => [⟨p,4,sectionWord s.shndx⟩]) 4 word t.symbols t.indexStart
+    have pad : Interval (t.indexStart+t.symbols.length*4)
+        (t.indexStart+(t.symbols.length*4+7)/8*8) [] := by
+      simp [Interval]
+      omega
+    simpa only [List.append_nil,List.map_eq_flatMap] using cells.append pad (Nat.le_refl _)
+  · simp [Interval]
+
 private theorem tablesAt (t : OutputTables) :
-    Interval t.start (t.shoff+(t.allocated.length+4)*64) t.cells := by
+    Interval t.start (t.shoff+t.count*64) t.cells := by
   have symbol (p s) : Interval p (p+24) (symbolCells t.names p s) := by
     simp [Interval,symbolCells,symbolRow,Cell.stop,Cell.follows,List.pairwise_cons]
   have sectionHeader (p : Nat) (s : SectionHeader) :
@@ -71,8 +85,12 @@ private theorem tablesAt (t : OutputTables) :
   have rows := table (fun p (s : SectionHeader) => s.cells t.nameList p) 64 sectionHeader t.headers t.shoff
   rw [t.header_count] at rows
   have content := (literals t.start t.attributes).append syms t.space
-  exact (((content.append (literals t.str (pool t.names)) (Nat.le_refl _)).append
-    (literals t.shstr (pool t.nameList)) (Nat.le_refl _)).append rows t.table_space)
+  have names := (content.append (literals t.str (pool t.names)) (Nat.le_refl _)).append
+    (literals t.shstr (pool t.nameList)) (Nat.le_refl _)
+  have room : t.shstr + (pool t.nameList).length ≤ t.indexStart := by
+    unfold OutputTables.indexStart
+    omega
+  exact (names.append (indexWords t) room).append rows (Nat.le_refl _)
 
 /-- Containment comes from input decoding. The layout lookup is exact
 because successful resolution excludes repeated block IDs. -/

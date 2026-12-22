@@ -49,7 +49,7 @@ def published (j : Job) (b : ByteArray) (s : Edge) (h : Packing.OutputSection) :
     alignment % max 1 h.row.alignment == 0 && (h.row.zeroFill ||
       row.size == 0 || Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
     "invalid named section extent"
-  need (sym.sect == outputAbs f || sym.sect == row.index) "wrong section for boundary"
+  need (sym.sect == outputAbs b || sym.sect == row.index) "wrong section for boundary"
   return base
 
 def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=

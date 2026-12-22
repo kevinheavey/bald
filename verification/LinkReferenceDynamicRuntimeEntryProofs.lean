@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeEntry
+import LinkReferenceDynamicRuntimeCallbacks
 
 /-! Both calls reach the selected glibc slot after relocating the image
 at any load bias. Ordinary binding, TLS writes and lazy calls can be

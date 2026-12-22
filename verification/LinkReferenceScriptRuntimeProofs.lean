@@ -27,14 +27,14 @@ theorem accepted (ok : place j src rs = .ok x) :
 theorem headers (encoded : (image j p frames).encode = some b) :
     loads b = programs j p := by
   apply read_programs (osabi := (tables j p).osabi) (entryPoint := target (layout j p) j.start)
-    (off := (tables j p).shoff) (count := (tables j p).allocated.length+4)
+    (off := (tables j p).shoff) (count := (tables j p).count)
     (machine := 62) (flags := 0)
   exact fun c m => (Image.correct encoded).1.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
 theorem actual_size (ok : Valid j p) (encoded : (image j p frames).encode = some b) :
     ScriptLayout.tableSize b = size j p := by
   have read {c : Cell} (m : c ∈ elfHeader (tables j p).osabi (target (layout j p) j.start) (programs j p).length
-      (tables j p).shoff ((tables j p).allocated.length+4)) : number b c.pos c.width = c.val :=
+      (tables j p).shoff ((tables j p).count)) : number b c.pos c.width = c.val :=
     (Image.correct encoded).1.2 c (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ m)))
   have eh : number b 52 2 = 64 := read (c := ⟨52,2,64⟩) (by simp [elfHeader])
   have ent : number b 54 2 = 56 := read (c := ⟨54,2,56⟩) (by simp [elfHeader])

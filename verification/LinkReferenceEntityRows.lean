@@ -50,7 +50,7 @@ theorem label_row (distinct : (j.parts.map (·.block.id)).Nodup) (part : p ∈ j
     let t := tables j xs
     let addr := (atId (placement j xs) p.block.id).address + sym.value
     ∃ s ∈ slots (physical j xs), ∃ i, readSymbol out 8 t.st t.strings i =
-      .ok ⟨sym.name,s.index+1,sym.info,j.other sym.name sym.info,addr,sym.size⟩ := by
+      .ok ⟨sym.name,sectionField (s.index+1),sym.info,j.other sym.name sym.info,addr,sym.size⟩ := by
   intro xs t addr
   by_cases copied : p.block.id ∈ xs.map (·.part.block.id)
   · obtain ⟨a,shared,eq⟩ := List.mem_map.mp copied
@@ -95,7 +95,7 @@ theorem local_row (safe : Safe j es)
     let t := tables q xs
     let addr := (atId (placement q xs) e.id).address + (sym.value-e.span.start)
     ∃ s ∈ slots (physical q xs), ∃ i, readSymbol out 8 t.st t.strings i =
-      .ok ⟨sym.name,s.index+1,sym.info,0,addr,sym.size⟩ := by
+      .ok ⟨sym.name,sectionField (s.index+1),sym.info,0,addr,sym.size⟩ := by
   intro q xs t addr
   let fields := p.block.sites.map (move (oracle j.source.input) es)
   have chunk : e.part p fields ∈ q.parts := by

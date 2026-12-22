@@ -61,7 +61,7 @@ theorem matching_host (ready : Ready j xs) {a : Alias} (m : a ∈ xs) :
 theorem programs_read (file : (image j xs).dir.Present b) :
     loads b = programs (physical j xs) :=
   read_programs (osabi := (tables j xs).osabi) (machine := 62) (flags := 0) (entryPoint := target (placement j xs) j.start) (off := (tables j xs).shoff)
-    (count := (tables j xs).allocated.length+4) fun c m => file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
+    (count := (tables j xs).count) fun c m => file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
 
 theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
     (valid : ValidAt (image j xs).source (image j xs).placement b) :
@@ -73,7 +73,7 @@ theorem verified (ready : Ready j xs) (file : (image j xs).dir.Present b)
   let l := placement j xs
   let t := tables j xs
   have head {x : Cell}
-      (m : x ∈ elfHeader t.osabi (target l j.start) (programs c).length t.shoff (t.allocated.length+4)) :=
+      (m : x ∈ elfHeader t.osabi (target l j.start) (programs c).length t.shoff (t.count)) :=
     file.2 x (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ m)))
   have ident : number b 0 8 = elfIdent t.osabi :=
     head (x := ⟨0,8,elfIdent t.osabi⟩) (by simp [elfHeader])

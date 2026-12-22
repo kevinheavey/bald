@@ -1,6 +1,7 @@
 import LinkReferenceDynamic
 import DynTlsElf
 import LinkReferenceDynamicTlsStub
+import LinkReferenceDynamicTlsCrt
 
 /-! Read TLS storage and ordinary exports from a direct x86-64
 dependency. TLS symbol values are module offsets. Functions and data
@@ -75,7 +76,8 @@ def Exported (o : ObjectImage) (i : Nat) (d : DynSym) :=
 resolved application definition for each ordinary import. -/
 def Entry (o : ObjectImage) (i : Nat) (d : DynSym) :=
   (d.shndx = 0 ∧ d.visibility = 0 ∧ d.value = 0 ∧ d.name ≠ [] ∧
-    (d.info = 0x11 ∨ d.info = 0x12) ∧ o.size i = 0 ∧ i ∉ o.ver.locals ∧
+    (((d.info = 0x11 ∨ d.info = 0x12) ∧ i ∉ o.ver.locals) ∨ TlsCrt.hook o i d = true) ∧
+    o.size i = 0 ∧
     (d.name = resolverName → d = helper ∧
       o.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩))) ∨ Exported o i d
 
@@ -84,6 +86,10 @@ def localTuple (r : Record) := r.kind == 16 && r.index == 0
 def extent (r : Record) := if localTuple r then 16 else width r
 
 def Ordinary (o : ObjectImage) (r : Record) (d : DynSym) :=
+  if d.shndx = 0 ∧ d.info / 16 = 2 then
+    TlsCrt.hook o r.index d = true ∧ r.addend = 0 ∧
+    (r.kind = 6 ∨ (r.kind = 7 ∧ r.plt = true ∧ d.name = TlsCrt.finalize))
+  else
   (d.info % 16 = 1 ∨ d.info % 16 = 2) ∧
   ((r.kind = 6 ∧ r.addend = 0) ∨
    (r.kind = 7 ∧ r.plt = true ∧ d.info % 16 = 2 ∧ r.addend = 0) ∨
@@ -119,11 +125,11 @@ def Dependencies (o : ObjectImage) (rs : List Record) :=
   (o.dir.ss.any (·.kind == 3)) = false ∧
   TlsStub.Valid o rs extent ∧
   ((o.dir.ts.lookup 0x6ffffffb).getD 0).testBit 27 = false ∧
-  (o.dir.ts.all fun t => ![12,13,16,25,26,27,28,32,33].contains t.1) = true ∧
+  o.dir.ts.lookup 16 = none ∧ TlsCrt.Valid o rs ∧
   ((o.dir.ts.lookup 30).getD 0).testBit 1 = false ∧
   o.dir.needed.Nodup ∧ o.dir.needed.contains loader = gd ∧
   o.ver.requirements.contains (loader,ascii "GLIBC_2.3") = gd ∧
-  o.ver.definitions = [] ∧ o.ver.weakRequirements = []
+  o.ver.definitions = []
 
 def Valid (b : ByteArray) (id delta : Nat) (o : ObjectImage) (rs : List Record) :=
   let gd := o.raw.contains helper
@@ -139,8 +145,12 @@ instance (o i d) : Decidable (Entry o i d) := by
   unfold Entry Exported
   infer_instance
 
+instance (o r d) : Decidable (Ordinary o r d) := by
+  unfold Ordinary
+  split <;> infer_instance
+
 instance (o rs r) : Decidable (Relocation o rs r) := by
-  unfold Relocation Ordinary
+  unfold Relocation
   infer_instance
 
 instance (b id delta o rs) : Decidable (Valid b id delta o rs) := by

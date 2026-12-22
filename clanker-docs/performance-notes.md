@@ -105,7 +105,7 @@ per build and 16 pairs. Both builds produced identical files.
 | Blender release | +3.96% [+3.01%, +4.91%] | −0.64% [−1.14%, −0.14%] |
 | Godot debug | +1.76% [+1.00%, +2.53%] | −0.75% [−1.75%, +0.27%] |
 
-### Initializing merge results (i9-14900K, 2026-12-22)
+### Initializing merge results (Ryzen 9 7950X3D, 2026-12-22)
 
 Mold debug took 5.3 ms longer with retained relocations on the checked
 linker than on `98c6e7d3d4`. Changing just the relocation writer had

@@ -1,15 +1,16 @@
 import LinkPicPropertyProofs
+import LinkReferenceIndexWords
 import LinkReferenceArrayProofs
 
 /-! Check the links between the allocated dynamic sections directly in
-the ELF section directory. Its last three rows are the removable static
-symbol table, its strings and the section name table. -/
+the ELF section directory. The removable static symbol table, its strings,
+any extended indices and the section name table follow them. -/
 namespace LinkReference.Pic
 open LinkObjects LinkPlan Packing Relr.Elf Relr.Elf.Objects
 
 def LookupLinked (b : ByteArray) :=
   let read := fun i => readSection b 8 i (number b 40 8 + i*64)
-  let inside := fun i => 0 < i ∧ i + 3 < number b 60 2
+  let inside := fun i => 0 < i ∧ i + 3 < sectionCount b
   ∃ str sym dyn hash, inside str ∧ inside sym ∧ inside dyn ∧ inside hash ∧
     (read str).kind = 3 ∧ (read sym).kind = 11 ∧ (read sym).link = str ∧
     (read dyn).kind = 6 ∧ (read dyn).link = str ∧
@@ -47,7 +48,7 @@ private theorem row (file : Present b (t.cellsWithHeaders (pieHeaders t))) {i s}
 private theorem found (file : Present b (t.cellsWithHeaders (pieHeaders t))) {name : String}
     (mem : LinkReserved.ascii name ∈ t.allocated.map AllocSection.name) :
     let i := pieIndex t name
-    (0 < i ∧ i + 3 < t.allocated.length + 4) ∧
+    (0 < i ∧ i + 3 < t.count) ∧
       ∃ s, s.name = LinkReserved.ascii name ∧ readSection b 8 i (t.shoff+i*64) =
         (pieHeader (pieIndex t ".dynstr") (pieIndex t ".dynsym") s).sectionAt i := by
   have lt := List.idxOf_lt_length_iff.mpr mem
@@ -55,7 +56,7 @@ private theorem found (file : Present b (t.cellsWithHeaders (pieHeaders t))) {na
   rw [List.getElem?_map,Option.map_eq_some_iff] at atName
   obtain ⟨s,slot,n⟩ := atName
   simp only [List.length_map] at lt
-  exact ⟨by unfold pieIndex; omega,s,n,row file slot⟩
+  exact ⟨by unfold pieIndex OutputTables.count; omega,s,n,row file slot⟩
 
 private theorem rela (s : AllocSection) (str sym : Nat) :
     (pieHeader str sym s).kind = 4 → (pieHeader str sym s).link = sym := by
@@ -77,9 +78,10 @@ private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = non
   let t := outputTables j (noteStart j + 56)
   have header := (Present.append (Present.append (Present.append file.2).1).1).1
   have off : number b 40 8 = t.shoff := header ⟨40,8,t.shoff⟩ (by simp [elfHeader,t])
-  have count : number b 60 2 = t.allocated.length + 4 :=
-    header ⟨60,2,t.allocated.length + 4⟩ (by simp [elfHeader,t])
+  have raw : number b 60 2 = countField t.count :=
+    header ⟨60,2,countField t.count⟩ (by simp [elfHeader,t])
   have cells : Present b (t.cellsWithHeaders (pieHeaders t)) := (Present.append file.2).2
+  have count := OutputTables.section_count cells (by rfl) off raw
   obtain ⟨str,_,ns,rs⟩ := found cells (allocated plain parts (name := ".dynstr") (by simp))
   obtain ⟨sym,_,ny,ry⟩ := found cells (allocated plain parts (name := ".dynsym") (by simp))
   obtain ⟨dyn,_,nd,rd⟩ := found cells (allocated plain parts (name := ".dynamic") (by simp))
@@ -93,8 +95,17 @@ private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = non
   refine ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,?_⟩
   rintro (_ | i) ⟨pos,lt⟩
   · exact (Nat.lt_irrefl 0 pos).elim
-  rw [row cells (List.getElem?_eq_getElem (by omega : i < t.allocated.length))]
-  exact rela _ _ _
+  by_cases inRows : i < t.allocated.length
+  · rw [row cells (List.getElem?_eq_getElem inRows)]
+    exact rela _ _ _
+  have idx : i = t.allocated.length := by
+    unfold OutputTables.count at lt
+    cases h : t.wide <;> simp [h] at lt <;> omega
+  subst i
+  have slot : (pieHeaders t)[t.allocated.length+1]? = some t.symtab := by
+    simp [pieHeaders]
+  rw [(OutputTables.rowWith cells slot).1]
+  exact fun h => nomatch h
 
 /-- The dynamic directory and dynamic symbol table link to the allocated
 strings. The hash table and every RELA section link to the dynamic symbols. -/

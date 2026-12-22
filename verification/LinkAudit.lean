@@ -166,15 +166,16 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
     let some addr ← labelBase j p out hint | throw "no unambiguous section label"
     return addr
 
-/-- Only a large output directory needs the internal reserved-index tags. -/
-def outputAbs (f : FileInfo) := if f.sections.size ≥ 0xff00 then inputAbs else shnAbs
+/-- Static executables and relocatables share logical section indices.
+The ET_DYN reader returns the raw field. -/
+def outputAbs (b : ByteArray) := if number b 16 2 == 2 then inputAbs else shnAbs
 
 /-- Replay the association by output name and virtual address. The
 candidate is free to insert unrelated section directory rows. -/
 def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignment) :
     ResultOf Unit := do
-  let some owner := d.owner | return ← need (a.sect == outputAbs f) "stale absolute assignment"
-  if owner.region && a.sect == outputAbs f then return ()
+  let some owner := d.owner | return ← need (a.sect == outputAbs b) "stale absolute assignment"
+  if owner.region && a.sect == outputAbs b then return ()
   let some row := f.sections[a.sect]? | throw "missing script symbol section"
   let some names := f.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
@@ -214,7 +215,7 @@ def placeParts (j : Job) (b : ByteArray)
       need (a.kind == 0 && a.binding ≤ 1 &&
         (a.other == other || (array && a.binding == 0 && a.other == 0) ||
           (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
-        (a.sect == outputAbs f || (a.sect > 0 && a.sect < f.sections.size)) &&
+        (a.sect == outputAbs b || (a.sect > 0 && a.sect < f.sections.size)) &&
         a.value == defn.value && a.size == 0) "stale linker-defined symbol"
       continue
     -- GNU localizes HIDDEN script names and clears st_other.
@@ -231,7 +232,7 @@ def placeParts (j : Job) (b : ByteArray)
     if sym.name.isEmpty then continue
     let other := j.other sym.name sym.info
     let choices := f.symbols.toList.filter (fun s =>
-      s.name == sym.name && s.sect == outputAbs f && (s.binding == sym.binding || localized other s ||
+      s.name == sym.name && s.sect == outputAbs b && (s.binding == sym.binding || localized other s ||
         scriptLocal j other s))
     if sym.binding == 0 then
       -- GNU ld may discard local absolute labels with a file's last section.

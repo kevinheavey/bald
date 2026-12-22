@@ -72,7 +72,7 @@ theorem published (ok : resolve r none = .ok p) {b : ByteArray} (file : Executab
     (m : emptySymbol z ∈ p.supplied) :
     let t := outputTables p.job
     ∃ i sym, Relr.Elf.Objects.readInfoAs 8 2 b = .ok t.decoded ∧ t.decoded.symbols[i]? = some sym ∧
-      t.firstGlobal ≤ i ∧ sym.name = z.family.marker z.stop ∧ sym.sect = shnAbs ∧
+      t.firstGlobal ≤ i ∧ sym.name = z.family.marker z.stop ∧ sym.sect = inputAbs ∧
       sym.value = value (loads b) z ∧ sym.size = 0 ∧ number b (t.st.start+i*24+5) 1 = 2 := by
   obtain ⟨_,parsed,_⟩ := resolved ok
   obtain ⟨i,sym,read,slot,global,name,sect,addr,size⟩ := Boundaries.published ok file m

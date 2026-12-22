@@ -413,9 +413,20 @@ link the same call through both short and extended directories. Each
 input also contains an absolute symbol and a COMMON allocation. The
 audit checks both complete and stripped outputs from each linker.
 
-Full audits can read a producer that retains all these extra directory
-rows. The output writer still uses ordinary numbering,
-so the packed output directory must contain fewer than `0xff00` rows.
+The [static writer](../verification/LinkReferenceElf.lean) chooses
+the escape fields independently. Once allocated section indices reach
+`0xff00`, it also writes `.symtab_shndx`. Each symbol gets one word,
+including a zero word for every ordinary or absolute symbol.
+[The directory proofs](../verification/LinkReferenceDirectory.lean)
+account for the additional table. [The symbol proofs](../verification/LinkReferenceIndexWords.lean)
+recover the same physical index from the two fields.
+
+[The boundary test](../verification/LinkReferenceExtendedOutput.lean)
+checks the count, name index, and symbol thresholds separately. An
+end-to-end test with 65,540 distinct data sections and a reference to
+the last one produced 65,546 directory entries. GNU `readelf` recovered
+that data symbol in section 65,540, the entry in section 65,541 and an
+absolute symbol with value 42. The executable returned 42.
 
 ## Allocated ELF notes
 
@@ -2923,6 +2934,9 @@ indices map to the MERGE, EH_FRAME and DROPPED sentinels. The output
 table contains the packed bases and one zero base for inputs absent
 from the plan. Its length is independent of the input section count,
 so even a 32-bit input section number can use a small output index.
+The 32-bit section count includes at least four rows outside this
+table. That leaves room for the shared zero base below the three
+reserved indices even when the output uses an extended directory.
 Every selected contribution in the reference layout uses its packed
 entry.
 
