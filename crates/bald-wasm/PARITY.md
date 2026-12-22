@@ -417,6 +417,11 @@ as well as numeric diagnostics and information requests.
   function's `R_WASM_TABLE_INDEX_REL_*` relocation, which compilers emit only
   for hidden symbols, wasm-ld writes a null address or reports an error; Bald
   gives the imported function a slot in the module's own table.
+- **Order of imported functions after garbage collection.** wasm-ld 23
+  imports a function where any input object first names it, even in collected
+  code. Bald's executables order imports by the first live reference, which
+  avoids scanning every object's symbols. Imports bind by name, so only
+  indices and bytes differ.
 - **Order of imported tables and globals in final links.** wasm-ld 23 lists
   imported tables other than the indirect function table, and imported
   globals other than the loader's bases and the GOT, among the function and
