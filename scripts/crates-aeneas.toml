@@ -171,3 +171,23 @@ roots = ["crate::place_alias"]
 include = ["bald_pe_write_plan::OutSec"]
 cases = "DirectoryAliasCases"
 modules = { Straight = [], DirectoryAlias = ["placed"] }
+
+[merge-radix]
+roots = [
+    "crate::OrderedRadix::new",
+    "crate::OrderedRadix::push",
+    "crate::OrderedRadix::complete",
+    "crate::OrderedRadix::assign",
+]
+cases = "RadixSlotsCases"
+modules = { Straight = [], RadixSlots = ["table"] }
+
+[arm-a8]
+roots = ["crate::decode", "crate::encode", "crate::scan", "crate::thumb32"]
+cases = "PageBranchCases"
+modules = { Straight = [], PageBranch = ["encoded", "decoded"], PageScan = ["word_run", "scanned"] }
+
+[coff-tail-merge]
+roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
+cases = "TailPackCases"
+modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }

@@ -254,6 +254,7 @@ theorem minusI128 (x y : Std.I128) (lo : -2 ^ 127 ≤ x.val - y.val) (hi : x.val
 
 theorem bvAnd {t} (x y : UScalar t) : (x &&& y).bv = x.bv &&& y.bv := rfl
 theorem bvOr {t} (x y : UScalar t) : (x ||| y).bv = x.bv ||| y.bv := rfl
+theorem bvXor {t} (x y : UScalar t) : (x ^^^ y).bv = x.bv ^^^ y.bv := rfl
 theorem bvNot {t} (x : UScalar t) : (~~~x).bv = ~~~x.bv := rfl
 theorem bvMk {t} (x : BitVec t.numBits) : (UScalar.mk x : UScalar t).bv = x := rfl
 theorem bvMkI {t} (x : BitVec t.numBits) : (IScalar.mk x : IScalar t).bv = x := rfl

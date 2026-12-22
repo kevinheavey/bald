@@ -1198,10 +1198,9 @@ diagnostic byte failed the corresponding assertions in separate runs.
   Check both signed routes and decode the emitted instructions for aligned
   i32 addends and u32 destinations. Omitting addend compensation changes
   the branch destination. Reservation planning and diagnostics are external.
-  ELF6 covers a five-halfword stream in either endian mode and every aligned
-  page residue with every byte truncation. Stepping through a
-  wide instruction as two halfwords changes the hit list. Target decoding
-  is outside this check.
+  ELF6 now has a [Lean proof](../verification/aeneas/PageScan.lean) for code
+  of any length. Stepping through a wide instruction as two halfwords
+  changes the hit list. Target decoding is outside this check.
 
 - Based on `7ed225bd0f`, Kani 0.68.0. INIT23 checks every import filter slot on enable and re-enable using distinct
   36-bit keys, then observes the published import demands through a disabled
@@ -1385,11 +1384,11 @@ the fraction of all bugs ruled out.
 | ELF3 | S | Lean | [riscv-encoding::set_branch](../crates/bald-riscv-encoding/src/lib.rs#L93) | [fits_branch_iff](../verification/aeneas/RiscvBranch.lean#L78) · [set_branch_field](../verification/aeneas/RiscvBranch.lean#L142) · [set_jal_field](../verification/aeneas/RiscvBranch.lean#L152) · [set_rvc_branch_field](../verification/aeneas/RiscvBranch.lean#L162) · [set_rvc_jump_field](../verification/aeneas/RiscvBranch.lean#L172) · [pair_reaches](../verification/aeneas/RiscvBranch.lean#L215) | Stub displacement evidence leaves branch fields open. Decode the production branch, JAL and compressed forms for every representable even displacement. Check opcode and register bits, and compare reach guards with signed limits including adjacent failures. |
 | ELF4 | S | Sufficient | [aarch64-memtag::encode_descriptor](../crates/bald-aarch64-memtag/src/lib.rs#L138) | [descriptor_fields_round_trip](../crates/bald-aarch64-memtag/src/proofs.rs#L3) · [all_descriptor_widths_match_wide_endpoints](../crates/bald-aarch64-memtag/src/proofs.rs#L120) | Remove the byte-sized gap and length restriction. Split by ULEB width with aligned u64 cursors. A wide decoder must recover valid ranges and reject impossible ends. Include a multibyte gap, an extended size and a failed update with unchanged cursor. |
 | ELF5 | S | Sufficient | [aarch64-memtag::encode_descriptors](../crates/bald-aarch64-memtag/src/lib.rs#L106) | [restart_discards_partial_fast_path](../crates/bald-aarch64-memtag/src/proofs.rs#L66) · [late_restart_with_extended_fields_matches_fresh_bytes](../crates/bald-aarch64-memtag/src/proofs.rs#L173) | The restart harness substitutes a one-byte encoder. Repeat a late restart using actual multibyte descriptors, one duplicate and a distinct overlap. Compare bytes with a fresh sorted stream and reject overlaps. |
-| ELF6 | A | Sufficient | [arm-a8::scan](../crates/bald-arm-a8/src/lib.rs#L90) | [only_real_page_edge_branches](../crates/bald-arm-a8/src/proofs.rs#L37) · [page_edge_hits_follow_instruction_boundaries](../crates/bald-arm-a8/src/proofs.rs#L71) | Vary page residue and the width of the preceding instruction. A halfword at a page edge may be the tail of a wide instruction. Compare hits with a width-aware walk for both endian modes and a truncated final halfword. |
+| ELF6 | A | Lean | [arm-a8::scan](../crates/bald-arm-a8/src/lib.rs#L90) | [scanned](../verification/aeneas/PageScan.lean#L308) | For Thumb code of any length and address in either byte order, compare the hits and their order with a walk over whole instructions. A halfword at a page edge may be the tail of a wide instruction. Includes a truncated final instruction. |
 | ELF7 | A | Open | [veneer-bins::between](../crates/bald-veneer-bins/src/lib.rs#L289) | — | With two bin boundaries and three calls, compare with a linear filter on overlapping bins for nonempty queries. Include equal offsets and the upper boundary. Allow extra calls from the boundary bins but never omit a call inside the requested interval. |
 | ELF8 | A | Lean | [aarch64-auth-relr::next_hints](../crates/bald-aarch64-auth-relr/src/lib.rs#L26) | [reservationRebound](../verification/aeneas/RelrAuthRetry.lean#L55) | Two successive arbitrary-width reservation decisions. Shrinking the packed count forces permanent fallback and zero reservation. Check exact settlement and a rebound. |
 | ELF9 | A | Lean | [elf-loongarch::merge_eflags](../crates/bald-elf-loongarch/src/lib.rs#L159) | [merge_eflags_consensus](../verification/aeneas/LoongPage.lean#L339) | For any number of arbitrary words in any order check unknown bits and pairwise ABI agreement. Valid inputs preserve the union of version and modifier bits. |
-| ELF10 | A | Sufficient | [arm-a8::encode](../crates/bald-arm-a8/src/lib.rs#L136) | [thumb_branch_roundtrip](../crates/bald-arm-a8/src/proofs.rs#L3) | Round trip the selected Thumb branch forms for legal conditions and aligned addresses in both byte orders. Require exact signed reach including the BLX PC rule. |
+| ELF10 | A | Lean | [arm-a8::encode](../crates/bald-arm-a8/src/lib.rs#L136) | [encoded](../verification/aeneas/PageBranch.lean#L196) · [decoded](../verification/aeneas/PageBranch.lean#L369) · [word_run](../verification/aeneas/PageScan.lean#L55) | Compare every bit of the four Thumb branch forms with the architecture's formats, for any legal condition. A branch is refused exactly when its target is out of signed reach, with the BLX PC rule. Decoding returns the same kind and target. Words are read in both byte orders. |
 
 ## PE, COFF and PDB
 

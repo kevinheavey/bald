@@ -100,3 +100,21 @@ DrainStop	lto-session-wire	src/lib.rs	let frame = frame?;	if result.is_err() { b
 DrainClaims	lto-session-wire	src/lib.rs	if result.is_ok() {	if result.is_ok() || result.is_err() {	some 2	some 0	SessionDrain	drained
 AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
 AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
+RadixEdge	merge-radix	src/lib.rs	< u64::from(in_off) {	<= u64::from(in_off) {	[some 0, some 1, some 1, some 1]	[some 0, some 0, some 1, some 1]	RadixSlots	table
+RadixLast	merge-radix	src/lib.rs	while self.next_bucket <= (in_off	while self.next_bucket < (in_off	[some 0, some 1]	[some 0, none]	RadixSlots	table
+RadixBase	merge-radix	src/lib.rs	self.base = fragment;	self.base = fragment.min(0);	[some 0, some 1, some 1, some 1]	[some 0, some 1, some 1, some 2]	RadixSlots	table
+A8Sign	arm-a8	src/lib.rs	((raw << 7) as i32 >> 7) as i64	((raw << 7) >> 7) as i64	some (some 4096)	some (some 33558528)	PageBranch	decoded
+A8Cond	arm-a8	src/lib.rs	insn & 0x0380_0000 != 0x0380_0000	insn & 0x0300_0000 != 0x0300_0000	some (some 4096)	some (some 0)	PageBranch	decoded
+A8Reach	arm-a8	src/lib.rs	!(-(1 << 20)..1 << 20).contains(&offset)	!(-(1 << 20)..=1 << 20).contains(&offset)	some none	some (some 18446744073708544002)	PageBranch	encoded
+A8Edge	arm-a8	src/lib.rs	& 0xfff == 0xffe &&	& 0xfff == 0xffc &&	true	false	PageScan	scanned
+A8Prior	arm-a8	src/lib.rs	previous == Previous::Wide {	previous != Previous::Narrow {	false	true	PageScan	scanned
+ELF6	arm-a8	src/lib.rs	at += if wide { 4 } else { 2 };	at += 2;	true	false	PageScan	scanned
+A8Short	arm-a8	src/lib.rs	is_32bit(first) && at + 4 <= end;	is_32bit(first) && at + 3 <= end;	false	true	PageScan	scanned
+ELF10	arm-a8	src/lib.rs	j1 << 13 | j2 << 11	j2 << 13 | j1 << 11	some (some 4235266)	some (some 8429570)	PageBranch	encoded
+TailRest	coff-tail-merge	src/lib.rs	(a, b) = (a_rest, b_rest)	(a, b) = (b_rest, a_rest)	some 1	some (-1)	TailOrder	reversed
+TailFill	coff-tail-merge	src/lib.rs	word[8 - tail.len()..]	word[..tail.len()]	some 1	some (-1)	TailOrder	reversed
+TailLength	coff-tail-merge	src/lib.rs	a.len().cmp(&b.len())	b.len().cmp(&a.len())	some (-1)	some 1	TailOrder	reversed
+TailKey	coff-tail-merge	src/lib.rs	&name[name.len() - kept..]	&name[..kept]	some (650777868590383874, 3, 10, 5)	some (506097522914232577, 3, 10, 5)	TailOrder	keyed
+TailTurn	coff-tail-merge	src/lib.rs	reversed_cmp(b, a)	reversed_cmp(a, b)	some (-1)	some 1	TailOrder	compared
+TailOffset	coff-tail-merge	src/lib.rs	start + previous.len() - name.len()	start	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [4, 15, 4])	TailPack	packed
+TailNul	coff-tail-merge	src/lib.rs	strings.push(0)	strings.push(1)	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 9, 1], [11, 15, 4])	TailPack	packed

@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 48 Kani harnesses:
+The suite replaced 55 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -174,6 +174,19 @@ The suite replaced 48 Kani harnesses:
   after its first refusal.
 - [DirectoryAlias](../verification/aeneas/DirectoryAlias.lean): a merged PE
   directory section keeps the raw bytes that the directory has for it.
+- [RadixSlots](../verification/aeneas/RadixSlots.lean): the wide and the compact
+  index name the last fragment which starts by each window, for any number of
+  fragments.
+- [PageBranch](../verification/aeneas/PageBranch.lean): each Thumb branch form
+  round trips, and encoding refuses exactly the targets out of reach.
+  [PageScan](../verification/aeneas/PageScan.lean): the Cortex-A8 scan steps
+  over whole instructions in code of any length, in either byte order.
+- [TailOrder](../verification/aeneas/TailOrder.lean): long COFF names of any
+  length sort by their reversed bytes, whether by the word kept with them or by
+  the rest. [TailPack](../verification/aeneas/TailPack.lean): every name of any
+  number reads back at its offset, and in sorted order the table holds exactly
+  the names which no earlier name ends with. It does not show that equal names
+  get equal offsets, which Kani checked for three names.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

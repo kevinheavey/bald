@@ -80,7 +80,6 @@ bald-args-parse-pe = 95
 bald-args-native = 75
 bald-layout-dyn-strings = 120
 # Two checked map slots and a separate memcmp bound for X196.
-bald-coff-tail-merge = 90
 bald-elf-replace-eh = 150
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
@@ -374,7 +373,6 @@ optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
 ordinary_amd64_rel32_writes_only_representable_displacements = 70
 page_claims_preserve_multiplicity = 15
-page_edge_hits_follow_instruction_boundaries = 5
 partial_words_equal_the_zero_padded_suffix = 10
 patch_body_and_row = 15
 populated_first_matches_the_wire_image = 15
@@ -416,7 +414,6 @@ terminal_prefix_lookup_follows_only_the_requested_offsets = 90
 three_claims_preserve_the_exact_disjoint_set = 50
 three_pieces_tile_the_suffix_or_decline = 20
 three_runs_preserve_base_and_versioned_owners = 30
-thumb_branch_roundtrip = 5
 torn_append_selects_the_latest_sealed_record = 40
 total_score_order = 5
 trace_name_round_trips = 20
