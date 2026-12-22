@@ -25,6 +25,7 @@ def permits (d : Domain) (bit p n : Nat) : Bool :=
 the first three words of the loader's GOT, even during eager binding. -/
 def unsealed (d : Domain) (p : Nat) : Bool :=
   d.images.all fun o =>
+    Runtime.outsideRelro o p 8 &&
     (o.dir.ts.lookup 3).all (fun got =>
       p+8 ≤ o.src.bias+got || o.src.bias+got+24 ≤ p) &&
     o.dir.ss.all fun s =>
@@ -533,6 +534,28 @@ theorem reserved (path : Path d s es t) (c : Runtime.Cell) (mem : c ∈ d.cells)
   rw [len]
   have h := List.all_eq_true.mp (Bool.and_eq_true _ _ |>.mp good).2 c mem
   simpa using h
+
+/-- Neither a resolver nor a lifecycle callback can change the bytes
+of a complete protected page. -/
+theorem relro (path : Path d s es t) {o : Image} (image : o ∈ d.images)
+    {seg : Segment} (mem : seg ∈ o.dir.ss) (kind : seg.kind = 0x6474e552) :
+    let (p,n) := Lazy.protectedPages o.src.bias seg
+    read t.mem (o.src.bias+p) n = read s.mem (o.src.bias+p) n := by
+  rw [(effects path).2.1]
+  generalize h : Lazy.protectedPages o.src.bias seg = r
+  obtain ⟨p,n⟩ := r
+  by_cases empty : n = 0
+  · simp [empty,Store.read]
+  apply read_frame
+  intro w hw
+  obtain ⟨len,good⟩ := (effects path).2.2 _ hw
+  rw [len]
+  have safe := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp good).1).2
+  have check := List.all_eq_true.mp safe o image
+  have openPage := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp check).1).1
+  have gap := Runtime.unprotected openPage mem kind
+  rw [h] at gap
+  exact gap.resolve_left empty
 
 /-- Recover the exact instruction at any step of a completed trace
 from the entry memory and the writes before this step. -/

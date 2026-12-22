@@ -82,9 +82,12 @@ private theorem valid_shape (cs : List Runtime.Cell) :
     Runtime.valid (cs.map shape) = Runtime.valid cs := by
   simp [Runtime.valid,List.all_map,Function.comp_def,shape_site,shape_size]
 
+private theorem shape_deferred (c : Runtime.Cell) : Runtime.deferred (shape c) = Runtime.deferred c := by
+  cases c with | mk _ a => cases a <;> rfl
+
 private theorem protects_shape (os : List Mixed.Image) (cs : List Runtime.Cell) :
     Runtime.protects os (cs.map shape) = Runtime.protects os cs := by
-  simp [Runtime.protects,List.all_map,Function.comp_def,shape_site,shape_reservation]
+  simp [Runtime.protects,List.all_map,Function.comp_def,shape_site,shape_reservation,shape_deferred]
 
 /-- A successful structural check supplies a safe group for every
 resolver return function with the same decoded objects in the same order. -/

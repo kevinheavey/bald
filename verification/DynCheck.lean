@@ -20,6 +20,7 @@ import DynIfuncElf
 import DynCopy
 import DynMixedElf
 import DynRuntimeEffects
+import DynRuntimeRelro
 import DynLifetimeRuntime
 import DynConcurrentGroup
 import DynRuntimeTls
@@ -284,6 +285,7 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.Execution.history,
     ``LinkReference.Dynamic.Resolver.Execution.uncached,
     ``LinkReference.Dynamic.Resolver.Execution.noInstalls,
+    ``LinkReference.Dynamic.Resolver.Execution.stablePages,
     ``LinkReference.Dynamic.Resolver.Execution.uncachedAt,
     ``LinkReference.Dynamic.Resolver.Execution.loaded,
     ``LinkReference.Dynamic.Resolver.Execution.hostWord,
@@ -1356,6 +1358,7 @@ run_cmd do
     ``Dynamic.Machine.effects,
     ``Dynamic.Machine.outside,
     ``Dynamic.Machine.reserved,
+    ``Dynamic.Machine.relro,
     ``Dynamic.Machine.prefix_fetch,
     ``Dynamic.Machine.hooks_iff,
     ``Dynamic.Machine.hooks_reserved,
@@ -1504,6 +1507,9 @@ run_cmd do
     ``Dynamic.Special.indirect_reach,
     ``Dynamic.Runtime.scheduled,
     ``Dynamic.Runtime.effect,
+    ``Dynamic.Runtime.unprotected,
+    ``Dynamic.Runtime.jumpOutside,
+    ``Dynamic.Runtime.relro,
     ``Dynamic.Runtime.preserved,
     ``Dynamic.Runtime.provider,
     ``Dynamic.Runtime.copied,

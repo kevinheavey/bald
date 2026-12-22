@@ -131,7 +131,7 @@ def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := d
     "invalid mixed application import"
   let ⟨batches,lowered⟩ ← Extended.witness (os.mapM (batch x root libs))
   let ⟨safe⟩ ← Extended.require (Runtime.valid batches.flatten) "overlapping application writes"
-  let ⟨reserved⟩ ← Extended.require (Runtime.protects os batches.flatten) "reserved application slot"
+  let ⟨reserved⟩ ← Extended.require (Runtime.protects os batches.flatten) "reserved application slot or protected lazy slot"
   let ⟨copies⟩ ← Extended.require (∀ p ∈ x.job.copies.indexed,
     Copies.Actual x.job root libs batches.flatten p.1 p.2 (dest x p.2))
     "invalid mixed COPY source or destination"

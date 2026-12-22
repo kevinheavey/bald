@@ -859,6 +859,15 @@ checks the actual glibc mappings and observes which slots change on the
 first call. It also exercises a protected pointer array spanning two
 pages, mutable data, callbacks and dynamic TLS access.
 
+For mixed groups, the [page proof](../verification/DynRuntimeRelro.lean)
+also covers dependencies with an unaligned PT_GNU_RELRO start. Glibc
+rounds both ends down to a page boundary. Deferred PLT writes must
+miss all protected pages, even the bytes before the declared start.
+A slot on an incomplete final page can remain writable. The
+[resolver tests](../verification/link_dynamic_resolver_pages.py)
+compare both boundaries with glibc mappings, without issuing any
+native store to a read-only page.
+
 ### Binding and proof scope
 
 Use `-z now` to request eager binding.

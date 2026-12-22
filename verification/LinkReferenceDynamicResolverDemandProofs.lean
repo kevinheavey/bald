@@ -155,4 +155,36 @@ theorem loaded {g : Extended.Group j main root initial ctx} {sites : List Nat} {
   · exact noInstalls ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps
   · simpa [Report.loaderCalls] using history (h := []) ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps
 
+/-- Machine writes and the implicit loader write on a cache miss
+both preserve the bytes that glibc seals after startup. -/
+theorem stablePages {cache : Bool} (steps : Steps (domain g) fuel cache s es t)
+    {o : Mixed.Image} (image : o ∈ scope g)
+    {seg : Relr.Mapping.Segment} (mem : seg ∈ o.dir.ss) (kind : seg.kind = 0x6474e552) :
+    let (p,n) := Lazy.protectedPages o.src.bias seg
+    read t.mem (o.src.bias+p) n = read s.mem (o.src.bias+p) n := by
+  generalize h : Lazy.protectedPages o.src.bias seg = r
+  obtain ⟨p,n⟩ := r
+  by_cases empty : n = 0
+  · simp [empty,Relr.Store.read]
+  induction steps with
+  | nil => rfl
+  | @cons s x w xs u step _ ih =>
+    apply Eq.trans ih
+    cases cold : s.cached x.site with
+    | true =>
+      have eq := Option.some.inj (step.bound.symm.trans (Machine.cache_hit step.found cold))
+      rw [(Prod.mk.inj eq).2]
+    | false =>
+      obtain ⟨_,_,last,_,path,_,_,pub⟩ := Machine.cache_miss cold step.bound
+      have same := Machine.relro path image mem kind
+      obtain ⟨stub,cell⟩ := Machine.resolver_cell step.found
+      have gap := Runtime.unprotected (jumpOutside g.reserved image cell rfl) mem kind
+      rw [h] at same gap
+      rw [pub]
+      cases cache
+      · exact same
+      apply Eq.trans _ same
+      apply read_disjoint
+      simpa only [Runtime.width] using gap.resolve_left empty
+
 end LinkReference.Dynamic.Resolver.Execution

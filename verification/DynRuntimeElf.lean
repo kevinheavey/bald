@@ -1,5 +1,6 @@
 import IndexedList
 import DynRuntime
+import DynRelro
 import DynLifecycle
 
 /-! Mixed x86-64 relocation batches over a breadth-first, versioned scope.
@@ -237,12 +238,41 @@ def reservation (c : Cell) := match c.action with
   | .copy _ n _ => n
   | _ => c.size
 
+/-- Stores after relocation must avoid every page sealed by the loader,
+including bytes preceding an unaligned PT_GNU_RELRO start. -/
+def outsideRelro (o : Image) (site n : Nat) :=
+  o.dir.ss.all fun s =>
+    let (p,len) := Lazy.protectedPages o.src.bias s
+    let start := o.src.bias+p
+    s.kind != 0x6474e552 || len == 0 || site+n ≤ start || start+len ≤ site
+
+def deferred (c : Cell) :=
+  match c.action with
+  | .jump .. => true
+  | _ => false
+
 def protects (os : List Image) (cs : List Cell) :=
   cs.all fun c =>
     (cs.all fun d => c.site == d.site || c.site + reservation c ≤ d.site ||
       d.site + reservation d ≤ c.site) &&
-    os.all fun o => (o.dir.ts.lookup 3).all fun got =>
-      c.site + reservation c ≤ o.src.bias + got || o.src.bias + got + 24 ≤ c.site
+    os.all fun o =>
+      (!deferred c || outsideRelro o c.site 8) &&
+      (o.dir.ts.lookup 3).all fun got =>
+        c.site + reservation c ≤ o.src.bias + got || o.src.bias + got + 24 ≤ c.site
+
+theorem unprotected {o : Image} {s : Segment} {site n : Nat} (ok : outsideRelro o site n)
+    (seg : s ∈ o.dir.ss) (kind : s.kind = 0x6474e552) :
+    let (p,len) := Lazy.protectedPages o.src.bias s
+    len = 0 ∨ site+n ≤ o.src.bias+p ∨ o.src.bias+p+len ≤ site := by
+  have h := List.all_eq_true.mp ok s seg
+  simpa [kind,or_assoc] using h
+
+theorem jumpOutside {os : List Image} {cs : List Cell} {o : Image} {c : Cell}
+    (safe : protects os cs) (image : o ∈ os) (cell : c ∈ cs) (jump : deferred c) :
+    outsideRelro o c.site 8 := by
+  have all := (Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp safe c cell)).2
+  have openSite := (Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp all o image)).1
+  simpa [jump] using openSite
 
 structure Group (cfg : Config) (root : Image) (files : List Image) where
   names : List NameBytes
@@ -281,7 +311,7 @@ def check (cfg : Config) (root : Image) (files : List Image) :
   let ⟨ts,hm⟩ ← witness (os.mapM (moduleOf cfg))
   let ⟨ht⟩ ← certifyTest (Tls.layout (ts.reduceOption.map Prod.snd)) "invalid TLS layout"
   let ⟨batches,hb⟩ ← witness (os.mapM (batch cfg os ts.reduceOption))
-  let ⟨hp⟩ ← certifyTest (protects os batches.flatten) "overlapping reserved storage"
+  let ⟨hp⟩ ← certifyTest (protects os batches.flatten) "overlapping reserved storage or protected lazy slot"
   let ⟨hs⟩ ← certifyTest (valid batches.flatten) "conflicting runtime cells"
   return ⟨names,os,ts,batches,hd,rfl,ho,ha,hm,ht,hb,hs,hp,hdso⟩
 
