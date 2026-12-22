@@ -171,11 +171,14 @@ separate all mapped bytes. The [history proofs](../verification/DynNamespaceWorl
 show that an interval without a successful operation in a namespace
 preserves its entire state. The
 [native observer](../verification/dyn_namespace_world_native.py) uses
-`dlinfo` to read the glibc namespace ID and link map. The
+`dlinfo` to read the glibc namespace ID and link map. After the last
+handle closes, it checks the previous load addresses against the file
+devices and inodes in `/proc/self/maps`. This distinguishes pinned copies
+of the same library without opening another handle. The
 [comparison](../verification/dyn_namespace_world.py) checks shared
-library identities, actual symbol addresses and relocation words in
-simultaneous groups, including reuse, capacity and independent unique
-definitions.
+library identities, actual symbol addresses, call targets and relocation
+words in simultaneous groups. It exercises namespace reuse, capacity,
+independent unique definitions and calls after the last handle closes.
 
 ## Replay guarantees
 

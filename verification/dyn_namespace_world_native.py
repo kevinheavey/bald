@@ -46,6 +46,25 @@ def mappings(handle, images):
     return result
 
 
+def retained(bases):
+    # A namespace without handles can still own NODELETE mappings. Its
+    # previous biases identify the right copies even when another namespace
+    # loaded the same files. All fixtures map file offset zero at the bias.
+    mapped = {}
+    for row in Path("/proc/self/maps").read_text().splitlines():
+        span, _, offset, device, inode, *_ = row.split()
+        if int(offset, 16) == 0 and inode != "0":
+            base = int(span.split("-")[0], 16)
+            major, minor = (int(v, 16) for v in device.split(":"))
+            mapped[base] = (os.makedev(major, minor), int(inode))
+    result = {}
+    for name, base in bases.items():
+        info = os.stat(name)
+        if mapped.get(base) == (info.st_dev, info.st_ino):
+            result[name] = base
+    return result
+
+
 def main():
     manifest = json.loads(Path(sys.argv[1]).read_text())
     images = manifest["images"]
@@ -85,15 +104,19 @@ def main():
         else:
             raise ValueError(op)
 
-        # These histories keep a direct observation handle while any
-        # NODELETE or unique object is live. A fully released group is
-        # checked separately by reusing its now-free namespace number.
-        spaces = {}
+        # Avoid reopening objects for observation. Even RTLD_NOLOAD can
+        # change the scopes under test, and closed handles are invalid.
+        previous, spaces = spaces, {}
         for number, roots in handles.items():
             live = [h for group in roots.values() for h in group]
-            if not live:
+            if live:
+                bases = mappings(live[0], images)
+            elif number in previous:
+                bases = retained(previous[number]["bases"])
+            else:
                 continue
-            bases = mappings(live[0], images)
+            if not bases:
+                continue
             words = {name: {p: c.c_uint64.from_address(base+int(p)).value
                             for p in images[name]["sites"]} for name, base in bases.items()}
             spaces[number] = dict(bases=bases, words=words)

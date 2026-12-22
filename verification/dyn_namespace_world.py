@@ -61,6 +61,16 @@ def compare(files, ops, answers=()):
                 require(words == observed["words"][name], (ctx, space, observed))
             if number == ns and native["event"] in ("found", "missing"):
                 require(absolute(snap["target"]) == native["result"], (ctx, snap, native))
+                if snap["event"] == "found":
+                    require(bases[snap["owner"]]+snap["target"]%BIASES == native["result"],
+                            (ctx, snap, native))
+            if number == ns and native["event"] == "called":
+                # These histories use normal caching. Compare the returned
+                # target with the native caller's actual JUMP_SLOT as well
+                # as the result code and complete relocation snapshots.
+                caller, _, site = ops[i][-3:]
+                require(absolute(snap["target"]) == observed["words"][caller][site],
+                        (ctx, snap, native))
         if snap["event"] == "called":
             calls.append(native["result"])
         previous = spaces
@@ -167,6 +177,30 @@ def exercise(files):
            first(load("red", "no-load")), first(query("handle", "red", 2))]
     trace = compare(files, ops)
     require(trace[4]["event"] == "failed" and trace[-1]["owner"] == "red.so", trace[-1])
+
+    # A pin retains the namespace even after its last direct handle
+    # closes. Call a pending slot, reopen the pinned mapping and reuse
+    # the other namespace number without disturbing the cached word.
+    ops = [create("hub", "no-delete"), first(close("hub", 1)), create("hub"),
+           first(call(files, "hub", 1, 0)), second(close("hub", 1)),
+           first(load("hub", "no-load")), first(close("hub", 1)), create("hub"),
+           first(call(files, "hub", 1, 0)), second(close("hub", 2))]
+    trace = compare(files, ops, [41, 41])
+    require([trace[i]["namespace"] for i in (2, 7)] == [2, 2], trace)
+    require(trace[3]["target"] == trace[8]["target"] and trace[3]["pending"] and
+            not trace[8]["pending"], trace)
+    retained, = trace[-1]["spaces"]
+    require(retained["namespace"] == 1 and not retained["handles"], retained)
+
+    # An unused unique definition lets the slot retire. Looking it up
+    # first pins its owner and prevents reuse of that namespace.
+    ops = [create("first"), first(close("first", 1)), create("first"),
+           first(query("handle", "first", 2, "uniq")), first(close("first", 2)),
+           create("first"), first(load("first", "no-load")),
+           first(query("handle", "first", 2, "uniq")), second(close("first", 1))]
+    trace = compare(files, ops)
+    require(not trace[1]["spaces"] and trace[2]["namespace"] == 1 and
+            trace[5]["namespace"] == 2 and trace[3]["target"] == trace[7]["target"], trace)
 
     trace = compare(files, [create("caller")]*16)
     require([s["namespace"] for s in trace] == [*range(1, 16), None] and
