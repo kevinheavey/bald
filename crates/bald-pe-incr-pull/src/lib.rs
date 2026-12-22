@@ -20,12 +20,9 @@ pub fn fresh_owner(name: String, digest: [u8; 16], origin: ObjectOrigin) -> Obje
         contents_comdats: 0,
         has_directives: false,
         private_weak: false,
+        no_pdb_module: false,
         section_flags: Default::default(),
-        detail: Some(bald_pe_incr_model::ObjectDetail {
-            sections: Vec::new(),
-            pinned: Vec::new(),
-            pdb_state: Vec::new(),
-        }),
+        detail: Some(Default::default()),
         ranges: Vec::new(),
     }
 }

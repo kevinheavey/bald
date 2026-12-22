@@ -1067,3 +1067,38 @@ fn fat_object_ir_with_transitive_bitcode_edits_matches_fresh_links() {
         }
     }
 }
+
+/// lld-link's PDB has no module for a bitcode input. A patch counted one, so
+/// an edited native object's symbols replaced the next object's.
+#[test]
+fn native_edits_beside_bitcode_update_their_own_pdb_module() {
+    let Some(library) = library() else { return };
+    let target = "x86_64-pc-windows-msvc";
+    for replace in ["1", "0"] {
+        let t = P::new();
+        let ir = cc(&t, "ir", "int from_ir(void){return 1;}", target, "-flto");
+        let edited = |value| cc(&t, "edited", &format!("int edited(void){{return {value};}}"), target, "-fno-lto");
+        let first = edited(20);
+        let entry = cc(
+            &t,
+            "entry",
+            "int from_ir(void); int edited(void); int entry(void){return from_ir()+edited();}",
+            target,
+            "-fno-lto",
+        );
+        let mut cmd = command(&t, &library, "x64");
+        cmd.args([&ir, &first, &entry])
+            .env("BALD_CACHE", t.path("cache"))
+            .env("BALD_INTERNAL_TEST_PE_REPLACE", replace);
+        run(&mut cmd);
+        edited(41);
+        let log = link_log(&mut cmd);
+        assert!(log.contains("patch-link"), "{replace}: {log}");
+        let symbols = pdbutil(&["dump", "-symbols"], &t.path("app.pdb"));
+        for name in ["`from_ir`", "`edited`", "`entry`"] {
+            let procedures = symbols.lines().filter(|line| line.contains("S_GPROC32") && line.contains(name)).count();
+            assert_eq!(procedures, 1, "{replace} {name}: {symbols}");
+        }
+        assert_runs_42(&t.path("app.exe"));
+    }
+}

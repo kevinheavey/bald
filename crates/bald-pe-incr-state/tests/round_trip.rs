@@ -59,6 +59,7 @@ fn fixture() -> State<'static> {
                 contents_comdats: 0x9abc,
                 has_directives: true,
                 private_weak: false,
+                no_pdb_module: true,
                 section_flags: bald_pe_incr_refs::policy::section_flags(
                     [(0, 0x6000_0020), (1, 0xc000_0040)].into_iter(),
                 ),
@@ -84,6 +85,7 @@ fn fixture() -> State<'static> {
                 contents_comdats: 0,
                 has_directives: false,
                 private_weak: false,
+                no_pdb_module: false,
                 section_flags: Default::default(),
                 detail: None,
                 ranges: vec![(0, 0x100, 0x40), (1, 8, 16)],

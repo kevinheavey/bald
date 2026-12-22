@@ -331,15 +331,28 @@ pub fn update(
     // Names the changed objects stopped defining lose their public symbols.
     let retire = |name: &[u8]| retired.contains(&name_key(name));
     let retire = (!retired.is_empty()).then_some(&retire as bald_pdb_globals::globals::Retired<'_>);
-    // Object `index`'s PDB module is the object module `index - hidden`.
+    // Each changed object's PDB module: those before it have one each, but
+    // for the linker's own objects, which lead, and bitcode inputs.
     let hidden = bald_pe_write_types::pdb_hidden_objects(state.objects.iter().map(|o| o.name.as_str()));
-    if objects.iter().any(|(index, _)| *index < hidden) {
-        return Err("a patch changed one of the linker's own objects".into());
+    let mut numbered: rustc_hash::FxHashMap<usize, usize> = objects.iter().map(|(index, _)| (*index, 0)).collect();
+    let listed = (state.objects.iter().enumerate().skip(hidden)).filter(|(_, object)| !object.no_pdb_module);
+    let mut placed = 0;
+    for (module, (index, _)) in listed.enumerate() {
+        if placed == numbered.len() {
+            break;
+        }
+        if let Some(slot) = numbered.get_mut(&index) {
+            *slot = module;
+            placed += 1;
+        }
+    }
+    if placed != numbered.len() {
+        return Err("a patch changed an object the PDB has no module for".into());
     }
     let changes: Vec<_> = modules
         .into_iter()
         .map(|(index, input, contributions, publics)| bald_pdb_incremental::incremental::Change {
-            module: index - hidden,
+            module: numbered[&index],
             input,
             state: detail_state(index),
             sizes: Vec::new(),
@@ -388,7 +401,7 @@ pub fn update(
     let advanced: Vec<(usize, Vec<u8>)> = objects
         .iter()
         .map(|(index, object)| {
-            let next = match new_states.remove(&(index - hidden)) {
+            let next = match new_states.remove(&numbered[index]) {
                 Some(next) => next,
                 None if detail_state(*index).is_empty() => Vec::new(),
                 None => bald_pdb_incremental_state::state::advance_state(

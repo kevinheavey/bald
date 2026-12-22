@@ -286,6 +286,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
+                no_pdb_module: object.lto_summary && !inputs.options.gnu_symbols,
                 discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
                     par,
                     object,

@@ -114,6 +114,8 @@ pub struct ObjectState {
     pub has_directives: bool,
     /// Any private weak fallback, including a losing declaration.
     pub private_weak: bool,
+    /// A bitcode input's directives, which lld-link's PDB has no module for.
+    pub no_pdb_module: bool,
     pub section_flags: bald_pe_incr_refs::policy::SectionFlags,
     /// Only for hot objects: a patch may lay these out again.
     pub detail: Option<ObjectDetail>,
@@ -148,6 +150,7 @@ impl ObjectState {
     }
 }
 
+#[derive(Default)]
 pub struct ObjectDetail {
     pub sections: Vec<SectionState>,
     pub pinned: Vec<Pinned>,
