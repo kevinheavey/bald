@@ -1,4 +1,4 @@
-import Std
+import LinkReferenceDynamicVersionScript
 
 /-! The command line that gcc, g++ and clang pass to an ELF linker.
 Options which change the program are recorded. Those which only affect
@@ -37,6 +37,10 @@ inductive Symbolic where
   | none | functions | all
   deriving DecidableEq, Repr
 
+/-- Patterns with a version for each name that they match. A dynamic list
+has the same syntax without versions. -/
+abbrev VersionScript := LinkReference.Dynamic.VersionScript
+
 structure Options where
   output : String := "a.out"
   kind : Output := .exec
@@ -66,6 +70,13 @@ structure Options where
   exportDynamic : Bool := false
   symbolic : Symbolic := .none
   defs : Bool := false
+  /-- Files to read before the link, and what they hold. -/
+  versionFile : Option String := none
+  listFiles : List String := []
+  versions : VersionScript := {}
+  dynamicList : VersionScript := {}
+  /-- Each name that the version script spells out must be defined. -/
+  versionsDefined : Bool := false
   /-- Whether libraries may keep unresolved references. By default only
   a shared object allows them. -/
   loose : Option Bool := none
@@ -75,7 +86,7 @@ structure Options where
   flags1 : Nat := 0
   origin : Bool := false
   items : List Item := []
-  deriving Repr, Inhabited
+  deriving Inhabited
 
 /-- A program without a loader. Its startup code relocates it. -/
 def Options.alone (o : Options) : Bool := o.kind == .pie && o.interp.isNone
@@ -150,7 +161,7 @@ private def hashStyle (o : Options) : String → Result Options
 GNU ld also accepts a single dash. -/
 private def valued : List String :=
   ["output", "dynamic-linker", "soname", "entry", "init", "fini", "undefined", "library-path",
-   "library", "rpath", "rpath-link", "hash-style", "sysroot", "plugin", "z"]
+   "library", "rpath", "rpath-link", "hash-style", "sysroot", "plugin", "z", "version-script", "dynamic-list"]
 
 private def assign (o : Options) (mode : Mode) (name value : String) : Result (Options × Option Item) := do
   let only := fun (o : Options) => (pure (o,none) : Result _)
@@ -166,6 +177,10 @@ private def assign (o : Options) (mode : Mode) (name value : String) : Result (O
   | "library" => pure (o,some (.library value mode))
   | "rpath" => only (if o.runpaths.contains value then o else {o with runpaths := o.runpaths ++ [value]})
   | "sysroot" => only {o with sysroot := if value == "/" then "" else value}
+  | "version-script" => do
+    require o.versionFile.isNone "more than one version script"
+    only {o with versionFile := some value}
+  | "dynamic-list" => only {o with listFiles := o.listFiles ++ [value]}
   | "hash-style" => do only (← hashStyle o value)
   | "z" => do only (← keyword o value)
   -- Dependencies of shared inputs are not searched, and LTO is rejected.
@@ -184,6 +199,8 @@ private def bare (o : Options) : String → Option Options
   | "--no-gc-sections" => some {o with gc := false}
   | "-E" | "--export-dynamic" | "-export-dynamic" => some {o with exportDynamic := true}
   | "--no-export-dynamic" => some {o with exportDynamic := false}
+  | "--no-undefined-version" => some {o with versionsDefined := true}
+  | "--undefined-version" => some {o with versionsDefined := false}
   | "--no-undefined" => some {o with defs := true}
   | "--allow-shlib-undefined" => some {o with loose := some true}
   | "--no-allow-shlib-undefined" => some {o with loose := some false}

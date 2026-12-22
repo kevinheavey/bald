@@ -180,6 +180,7 @@ prepare_images() {
 check_dynamic_libc() {
     local linker=$1 clang=$2
     python3 verification/system_link.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_languages.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

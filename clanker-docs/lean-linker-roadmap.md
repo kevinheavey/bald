@@ -90,8 +90,8 @@ output and static PIE. Its stages and audit are a starting point for the shared 
 - Retire the synthesized glibc startup stub and the fixed import list in
   `LinkReferenceDynamicLibcInput.lean`. System links need neither, but the
   C++, Rust and TLS proofs and tests of the old command still use them.
-- Give system links the features that only the old dynamic command has,
-  such as version scripts, before moving its tests over.
+- Give system links the features that only the old dynamic command has
+  before moving its tests over.
 - Keep the comparison and audit tools out of the linker's own modules.
 - Accept every option in the link commands of `gcc`, `g++`, `clang` and
   `rustc`, such as `-m elf_x86_64`, `-plugin` and `--eh-frame-hdr`. Follow
@@ -155,13 +155,11 @@ and [dynamic TLS](link-tls.md).
 **Now:** focused C++ exception, RTTI and TLS cases, Rust panics and threads
 with a shared `libstd`, and a Rust `staticlib` called from C.
 
-[System links](system-link.md) already run C++ programs with iostreams,
-containers, exceptions and threads through the `g++` command in CI.
+[System links](system-link.md#language-runtimes) run through the `g++`,
+`clang++` and `rustc` commands themselves in CI, with static and shared
+language runtimes.
 
 **Next**
-- Test the exact `rustc` command the same way, for a default binary and
-  one with a shared `libstd`. Both kinds have linked and run by hand with
-  `HashMap`, threads and panics, but nothing in CI covers them.
 - Read FDEs with 8-byte PC fields, which `clang -mcmodel=large` emits. Static
   links fail with "unsupported allocated section type, flags or unwind record".
 - Parse CIEs, LSDAs and RTTI by their formats. Replace lists of

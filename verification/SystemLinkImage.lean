@@ -175,7 +175,9 @@ def dynamic : List (Nat × Nat) :=
       when (!o.relr && relative != 0) [(0x6ffffff9,relative)]) ++
     when (has ".relr.dyn") [(36,l.addr ".relr.dyn"),(35,l.size ".relr.dyn"),(37,8)] ++
     when (flags != 0) [(30,flags)] ++ when (flags1 != 0) [(0x6ffffffb,flags1)] ++
-    when (has ".gnu.version_r") [(0x6ffffff0,l.addr ".gnu.version"),(0x6ffffffe,l.addr ".gnu.version_r"),
+    when (has ".gnu.version") [(0x6ffffff0,l.addr ".gnu.version")] ++
+    when (has ".gnu.version_d") [(0x6ffffffc,l.addr ".gnu.version_d"),(0x6ffffffd,x.tables.defCount)] ++
+    when (has ".gnu.version_r") [(0x6ffffffe,l.addr ".gnu.version_r"),
       (0x6fffffff,x.tables.needCount)] ++ [(0,0)]
 
 end Image
@@ -209,7 +211,8 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when o.gnuHash (lead ".gnu.hash" 0x6ffffff6 0 t.gnu.size 2) ++
   when o.sysvHash (lead ".hash" 5 4 t.sysv.size 2) ++
   #[lead ".dynsym" 11 24 (24*t.rows.size) 3,generated ".dynstr" 3 2 1 t.strings.size 0 .headers 4] ++
-  when (t.needCount != 0) (lead ".gnu.version" 0x6fffffff 2 t.versions.size 5) ++
+  when (t.needCount+t.defCount != 0) (lead ".gnu.version" 0x6fffffff 2 t.versions.size 5) ++
+  when (t.defCount != 0) (lead ".gnu.version_d" 0x6ffffffd 0 t.defs.size 6) ++
   when (t.needCount != 0) (lead ".gnu.version_r" 0x6ffffffe 0 t.needs.size 6) ++
   when (explicit != 0) (lead ".rela.dyn" 4 24 (24*explicit) 7) ++
   when (packs p) (lead ".relr.dyn" 19 8 (8*relr) 8) ++

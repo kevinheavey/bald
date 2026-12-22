@@ -85,6 +85,7 @@ def syntheticData (name : String) : Option ByteArray :=
   | ".dynsym" => some x.symbols
   | ".dynstr" => some x.tables.strings
   | ".gnu.version" => some x.tables.versions
+  | ".gnu.version_d" => some x.tables.defs
   | ".gnu.version_r" => some x.tables.needs
   | ".rela.dyn" => some (rela x.explicit)
   | ".relr.dyn" =>
@@ -119,6 +120,52 @@ def fields : Array Field := Id.run do
       if let some rule := rule r.code then out := out.push (x.fieldOf i r rule)
   return out
 
+/-- Joined contents that stay out of memory. -/
+structure Unloaded where
+  name : String
+  kind : Nat
+  flags : Nat
+  align : Nat
+  stride : Nat
+  data : ByteArray
+  deriving Inhabited
+
+/-- Join the unloaded sections of each name in input order, and apply
+their relocations. A reference to discarded contents becomes zero. -/
+def unloaded : Result (Array Unloaded) := do
+  let r := x.plan.link.source
+  let mut out : Array Unloaded := #[]
+  let mut at_ : HashMap String Nat := {}
+  let mut seen : HashSet (String × ByteArray) := {}
+  for f in [:r.files.size] do
+    for c in r.files[f]!.sections do
+      if !SystemLink.unloaded c.name c.kind c.flags || r.dropped[f]!.contains c.index || c.data.isEmpty then continue
+      -- Every object repeats the name of its compiler.
+      if c.flags &&& 0x30 == 0x30 then
+        if seen.contains (c.name,c.data) then continue
+        seen := seen.insert (c.name,c.data)
+      let mut data := c.data
+      for q in c.relocs do
+        let some rule := rule q.code | throw s!"unsupported relocation type {q.code} in {c.name}"
+        require (rule.value == .address && q.offset+rule.width ≤ c.size) s!"unsupported relocation in {c.name}"
+        let k := x.plan.link.key f q.symbol
+        let gone := match x.plan.place k with
+          | .inside g n _ => !x.layout.located.contains (g,n)
+          | _ => false
+        let v := if gone then 0 else x.symbol k + q.addend
+        require (rule.fit.holds rule.width v) s!"relocation in {c.name} is out of range"
+        data := (le rule.width (rule.word v)).copySlice 0 data q.offset rule.width
+      let n := (at_[c.name]?).getD out.size
+      if n == out.size then
+        at_ := at_.insert c.name n
+        out := out.push ⟨c.name,c.kind,c.flags &&& 0x30,c.align,c.stride,.empty⟩
+      out := out.modify n fun u =>
+        let start := alignUp u.data.size c.align
+        {u with flags := u.flags &&& c.flags, align := max u.align c.align
+                stride := if u.stride == c.stride then u.stride else 0
+                data := u.data ++ ⟨Array.replicate (start-u.data.size) 0⟩ ++ data}
+  return out
+
 private def segmentTable : ByteArray :=
   join (x.layout.segments.toList.map fun s =>
     join [le 4 s.kind,le 4 s.flags,le 8 s.offset,le 8 s.addr,le 8 s.addr,le 8 s.filesz,le 8 s.memsz,le 8 s.align])
@@ -128,14 +175,16 @@ private def link (name : String) : Nat × Nat :=
   match name with
   | ".dynsym" => (find ".dynstr",1)
   | ".gnu.hash" | ".hash" | ".gnu.version" | ".rela.dyn" => (find ".dynsym",0)
+  | ".gnu.version_d" => (find ".dynstr",x.tables.defCount)
   | ".gnu.version_r" => (find ".dynstr",x.tables.needCount)
   | ".dynamic" => (find ".dynstr",0)
   | ".rela.plt" => (find ".dynsym",find ".got.plt")
   | _ => (0,0)
 
 /-- Section names and headers follow the loaded part of the file. -/
-private def directory : ByteArray × Nat := Id.run do
+private def directory (others : Array Unloaded) : ByteArray × Nat := Id.run do
   let mut names := le 1 0
+  let mut body := ByteArray.empty
   let mut rows := [le 64 0]
   for s in x.layout.sections do
     let (link,info) := x.link s.name
@@ -143,14 +192,20 @@ private def directory : ByteArray × Nat := Id.run do
     rows := join [le 4 names.size,le 4 s.kind,le 8 flags,le 8 s.addr,le 8 (s.addr-x.layout.base),
       le 8 s.size,le 4 link,le 4 info,le 8 s.align,le 8 s.stride] :: rows
     names := (names ++ plain s.name).push 0
-  let at_ := x.layout.fileEnd
+  for u in others do
+    let start := alignUp (x.layout.fileEnd+body.size) u.align
+    body := body ++ ⟨Array.replicate (start-x.layout.fileEnd-body.size) 0⟩ ++ u.data
+    rows := join [le 4 names.size,le 4 u.kind,le 8 u.flags,le 8 0,le 8 start,le 8 u.data.size,le 4 0,le 4 0,
+      le 8 u.align,le 8 u.stride] :: rows
+    names := (names ++ plain u.name).push 0
+  let at_ := x.layout.fileEnd+body.size
   rows := join [le 4 names.size,le 4 3,le 8 0,le 8 0,le 8 at_,le 8 (names.size+10),le 4 0,le 4 0,le 8 1,le 8 0] :: rows
   names := (names ++ plain ".shstrtab").push 0
   let pad := alignUp (at_+names.size) 8 - (at_+names.size)
-  return (names ++ join (List.replicate pad (le 1 0)) ++ join rows.reverse,at_+names.size+pad)
+  return (body ++ names ++ join (List.replicate pad (le 1 0)) ++ join rows.reverse,at_+names.size+pad)
 
-private def fileHeader (sections : Nat) : ByteArray :=
-  let n := x.layout.sections.size+2
+private def fileHeader (sections others : Nat) : ByteArray :=
+  let n := x.layout.sections.size+others+2
   -- Unique symbols and indirect functions are GNU extensions.
   let gnu := x.tables.rows.any fun r => r.binding == 10 || r.kind == 10
   join [⟨#[0x7f,0x45,0x4c,0x46,2,1,1,if gnu || !x.plan.resolvers.isEmpty then 3 else 0]⟩,le 8 0,
@@ -184,17 +239,20 @@ private def body : Result ByteArray := do
     b := put b (f.addr-l.base) (le f.rule.width (f.rule.word f.value))
   return b
 
-/-- The search table is sorted by code address. Offsets are relative to it. -/
+/-- The search table is sorted by code address. Offsets are relative to
+it. A search takes the last of several rows for one address, so records
+of empty functions come first. -/
 def frameHeader (b : ByteArray) : Result ByteArray := do
   let l := x.layout
   let some s := l.find? ".eh_frame" | throw "missing .eh_frame"
   let start := l.addr ".eh_frame_hdr"
   let rows ← Frames.index b (s.addr-l.base) s.addr s.size
-  let rows := rows.toList.mergeSort fun a b => decide (a.1 ≤ b.1)
+  let rows := rows.toList.mergeSort fun a b =>
+    decide (a.code < b.code || a.code == b.code && (a.size == 0 || b.size != 0))
   let rel := fun (a base : Nat) => le 4 (((a : Int)-base) % 2^32).toNat
-  require (rows.all fun (a,_) => Fit.signed.holds 4 ((a : Int)-start)) "code is too far from .eh_frame_hdr"
+  require (rows.all fun r => Fit.signed.holds 4 ((r.code : Int)-start)) "code is too far from .eh_frame_hdr"
   return join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel s.addr (start+4),le 4 rows.length] ++
-    rows.map fun (pc,fde) => rel pc start ++ rel fde start)
+    rows.map fun r => rel r.code start ++ rel r.record start)
 
 /-- The complete file. The build ID covers everything else in it. -/
 def write : Result ByteArray := do
@@ -204,8 +262,9 @@ def write : Result ByteArray := do
     let data ← x.frameHeader b
     require (data.size == s.size) "wrong size of .eh_frame_hdr"
     b := put b (s.addr-l.base) data
-  let (tail,at_) := x.directory
-  b := put b 0 (x.fileHeader at_ ++ x.segmentTable)
+  let others ← x.unloaded
+  let (tail,at_) := x.directory others
+  b := put b 0 (x.fileHeader at_ others.size ++ x.segmentTable)
   b := b ++ tail
   if let some s := l.find? ".note.gnu.build-id" then
     b := put b (s.addr-l.base+16) (Sha1.digest b)

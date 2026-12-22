@@ -58,6 +58,13 @@ def splitVersion (name : String) : String × Option String :=
   | [base,v] | [base,"",v] => (base,some v)
   | _ => (name,none)
 
+/-- The names that a definition answers to. The default version
+`name@@VERSION` is also the plain name. -/
+def definedNames (name : String) : List String :=
+  match name.splitOn "@" with
+  | [base,"",v] => [base,base ++ "@" ++ v]
+  | _ => [name]
+
 /-- Names given by the layout unless an object defines them. Shared
 libraries can export their own `_end`, which must not be used. -/
 def layoutNames : List String :=
@@ -121,7 +128,8 @@ def addObject (r : Resolved) (file : ObjectFile) : Result Resolved := do
     if i == 0 || s.binding == 0 then
       names := names.push none
       continue
-    let (r',k) := r.intern s.name
+    let answers := if s.location == .undefined then [s.name] else definedNames s.name
+    let (r',k) := r.intern (answers.headD s.name)
     r := r'
     names := names.push (some k)
     let lost := match s.location with
@@ -131,14 +139,17 @@ def addObject (r : Resolved) (file : ObjectFile) : Result Resolved := do
       | .undefined => .undefined
       | .common => .common s.size s.value
       | _ => if lost then .undefined else .regular id i
-    require (owner == .undefined || !s.name.contains '@')
-      s!"{file.path}: definition of {s.name} needs a version script"
     let g := r.globals[k]!
     let g := {g with regular := true, visibility := strict g.visibility s.visibility}
     let g ← if owner == .undefined then
         pure {g with strong := g.strong || (s.binding != 2 && !lost)}
       else define file.path g owner (s.binding == 2)
     r := {r with globals := r.globals.set! k g}
+    if owner != .undefined then
+      for name in answers.drop 1 do
+        let (r',k) := r.intern name
+        let g ← define file.path r'.globals[k]! owner (s.binding == 2)
+        r := {r' with globals := r'.globals.set! k {g with visibility := strict g.visibility s.visibility}}
   return {r with files := r.files.push file, names := r.names.push names, dropped := r.dropped.push dropped}
 
 /-- A reference that an archive member should satisfy. -/
@@ -146,7 +157,7 @@ def Global.missing (g : Global) := g.owner == .undefined && (g.strong || g.wante
 
 def answers (r : Resolved) (file : ObjectFile) : Bool :=
   file.symbols.any fun s => s.binding != 0 && s.location != .undefined &&
-    (r.index[s.name]?).any fun k => Global.missing r.globals[k]!
+    (definedNames s.name).any fun n => (r.index[n]?).any fun k => Global.missing r.globals[k]!
 
 /-- Repeat passes over the archive until no member is needed. -/
 private def extract (members : Array ObjectFile) : Nat → Resolved → HashSet Nat → Result Resolved
@@ -247,6 +258,35 @@ def complete (r : Resolved) : Result Unit := do
       if s.defined || s.binding == 2 then continue
       if let some k := r.index[s.name]? then
         require (r.globals[k]!.owner != .undefined) s!"{lib.path}: undefined reference to `{s.name}'"
+
+/-- Whether an object defines the name. -/
+def Global.own (g : Global) : Bool :=
+  match g.owner with
+  | .regular .. | .common .. => true
+  | _ => false
+
+/-- Hide the definitions that a version script makes local. For a name
+with a version, only the node of that version counts, as in GNU ld. -/
+def localize (r : Resolved) (o : Options) : Result Resolved := do
+  let script := o.versions
+  if !script.active then return r
+  if o.versionsDefined then
+    -- This includes symbols of unloaded sections, such as Rust metadata.
+    let defined : HashSet String := r.files.foldl (init := {}) fun set f =>
+      f.symbols.foldl (init := set) fun set s =>
+        if s.binding != 0 && s.location != .undefined then set.insert (splitVersion s.name).1 else set
+    for rule in script.rules do
+      if let .literal name := rule.pattern then
+        require (rule.hidden || defined.contains (spell name))
+          s!"version script names {spell name}, which is not defined"
+  return {r with globals := r.globals.map fun g =>
+    if !Global.own g then g else
+      let written := match g.owner with
+        | .regular f i => (r.files[f]!.symbols[i]!).name
+        | _ => g.name
+      let version := (splitVersion written).2.map fun v => ⟨letters v,(definedNames written).length == 1,none⟩
+      if (script.select (letters (splitVersion written).1) version).any (·.hidden) then
+        {g with visibility := strict g.visibility 2} else g}
 
 /-- Only a C identifier has automatic `__start_` and `__stop_` symbols. -/
 def identifier (s : String) : Bool :=

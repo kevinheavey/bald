@@ -88,7 +88,7 @@ private def region (relro : Bool) (name : String) (c : Contribution) : Region ×
 /-- Names of the sections that the linker makes. Contents from an input
 would have to be merged with them. -/
 def reserved : List String :=
-  [".interp",".gnu.hash",".hash",".dynsym",".dynstr",".gnu.version",".gnu.version_r",".rela.dyn",".relr.dyn",
+  [".interp",".gnu.hash",".hash",".dynsym",".dynstr",".gnu.version",".gnu.version_d",".gnu.version_r",".rela.dyn",".relr.dyn",
    ".rela.plt",".plt",".plt.sec",".eh_frame_hdr",".dynamic",".got",".got.plt",".dynrelro",".dynbss",".shstrtab"]
 
 /-- Group the contributions by output name, permission and TLS use. -/

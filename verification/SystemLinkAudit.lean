@@ -1,4 +1,5 @@
 import SystemLinkWrite
+import SystemLinkUnwind
 import DynHash
 
 /-! What a finished file has to mean. A `View` holds what the loader
@@ -23,6 +24,10 @@ structure View where
   sites : HashMap Nat Entry
   /-- Library and version names by version index. -/
   versions : List (Nat × List Nat × List Nat)
+  /-- The versions that the file defines, by index. -/
+  own : List (Nat × List Nat)
+  /-- Name, position and size of the sections that are not loaded. -/
+  others : List (List Nat × Nat × Nat)
 
 namespace View
 
@@ -61,6 +66,20 @@ private def needs (b : ByteArray) (ss : List Mapping.Segment) (strings first cou
       out := (number b (m+6) 2,library,name) :: out
       q := q+number b (m+12) 4
     p := p+number b (n+12) 4
+  return out
+
+/-- The defined versions. The first record names the file. -/
+private def defs (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
+    Result (List (Nat × List Nat)) := do
+  let mut out := []
+  let mut p := first
+  for i in [:count] do
+    let some n := mapRange ss b.size p 28 | throw "unmapped version definitions"
+    let name := text b (strings+number b (n+number b (n+12) 4) 4)
+    require (number b n 2 == 1 && number b (n+4) 2 == i+1 && (number b (n+2) 2 % 2 == 1) == (i == 0) &&
+      number b (n+8) 4 == Dynamic.HashIndex.sysvHash name) "invalid version definition"
+    if i != 0 then out := (i+1,name) :: out
+    p := p+number b (n+16) 4
   return out
 
 /-- The dynamic tags up to DT_NULL. DT_NEEDED can repeat. -/
@@ -107,9 +126,23 @@ def read (b : ByteArray) : Result View := do
       let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
       needs b ss strings p n
     | _, _, _ => throw "incomplete version tags"
+  let own ← match ts.lookup 0x6ffffffc, ts.lookup 0x6ffffffd, ts.lookup 5 with
+    | none, none, _ => pure []
+    | some p, some n, some s =>
+      let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
+      defs b ss strings p n
+    | _, _, _ => throw "incomplete version tags"
+  let sections := number b 40 8
+  let rows := number b 60 2
+  require (rows > 0 && sections+64*rows ≤ b.size) "truncated section headers"
+  let names := number b (sections+64*number b 62 2+24) 8
+  let others := (List.range rows).filterMap fun i =>
+    let p := sections+64*i
+    if number b (p+8) 8 &&& 2 == 0 && i != 0 then
+      some (text b (names+number b p 4),number b (p+24) 8,number b (p+32) 8) else none
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
   return {kind := number b 16 2, start := number b 24 8, segments := ss, access, tags := ts, interp, entries
-          sites := entries.foldl (fun m e => m.insert e.site e) {}, versions}
+          sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, own, others}
 
 variable (v : View) (b : ByteArray)
 
@@ -124,7 +157,11 @@ structure Symbol where
   name : List Nat
   defined : Bool
   value : Nat
+  /-- The library and version that a reference asks for. -/
   version : Option (List Nat × List Nat)
+  /-- The version of a definition in this file, and whether a reference
+  has to name it. -/
+  tag : Option (List Nat × Bool)
   deriving DecidableEq, Repr
 
 def symbol (i : Nat) : Option Symbol := do
@@ -133,7 +170,8 @@ def symbol (i : Nat) : Option Symbol := do
   let index ← match v.tags.lookup 0x6ffffff0 with
     | none => pure 0
     | some t => (v.offset b (t+2*i) 2).map fun p => number b p 2
-  return ⟨name,number b (p+6) 2 != 0,number b (p+8) 8,v.versions.lookup index⟩
+  return ⟨name,number b (p+6) 2 != 0,number b (p+8) 8,v.versions.lookup index,
+    (v.own.lookup (index%0x8000)).map (·,index ≥ 0x8000)⟩
 
 /-- The value which an eight-byte word has once the loader is done,
 when that is an address or a constant. -/
@@ -144,18 +182,31 @@ inductive Word where
   | moved (value : Nat)
   /-- The definition that the loader finds for a symbol row. -/
   | found (row addend : Nat)
+  /-- The TLS module of a symbol row. Row zero is this file. -/
+  | module (row : Nat)
+  /-- The offset of a symbol in the TLS block of its module. -/
+  | block (row addend : Nat)
+  /-- An offset from the thread pointer. For row zero it counts from the
+  start of this file's block. -/
+  | thread (row addend : Nat)
   deriving DecidableEq, Repr
 
 /-- The loader's choices: where it puts the file, and the run-time
-address of each symbol row. -/
+address of each symbol row, or its thread-local module and offsets. -/
 structure Choice where
   bias : Nat
   find : Nat → Nat
+  module : Nat → Nat
+  block : Nat → Nat
+  thread : Nat → Nat
 
 def Word.eval (c : Choice) : Word → Nat
   | .fixed n => n % 2^64
   | .moved n => (c.bias+n) % 2^64
   | .found row addend => (c.find row+addend) % 2^64
+  | .module row => c.module row % 2^64
+  | .block row addend => (c.block row+addend) % 2^64
+  | .thread row addend => (c.thread row+addend) % 2^64
 
 /-- Apply the psABI formula of the relocation at this address, if any. -/
 def word (a : Nat) : Option Word :=
@@ -166,11 +217,22 @@ def word (a : Nat) : Option Word :=
     | 8 => some (.moved e.addend)
     | 1 => some (.found e.row e.addend)
     | 6 | 7 => some (.found e.row 0)
+    | 16 => some (.module e.row)
+    | 17 => some (.block e.row e.addend)
+    | 18 => some (.thread e.row e.addend)
     | _ => none
 
 /-- The span lies in one load segment with these permissions. -/
 def allows (flags a n : Nat) : Bool :=
   v.access.any fun (s,f,_) => s.kind == 1 && f &&& flags == flags && s.vaddr ≤ a && a+n ≤ s.vaddr+s.memsz
+
+/-- How many bytes a relocation writes. A copy has the size of its symbol,
+and a TLS descriptor is a pair of words. -/
+def written (e : Entry) : Nat :=
+  match e.code with
+  | 5 => (do return number b ((← v.offset b ((← v.tags.lookup 6)+24*e.row) 24)+16) 8).getD 0
+  | 36 => 16
+  | _ => 8
 
 /-- The loader clears this span, or the file stores zeros there. -/
 def zeros (a n : Nat) : Bool :=
@@ -182,6 +244,17 @@ def zeros (a n : Nat) : Bool :=
 /-- The TLS template, as address, stored size, total size and alignment. -/
 def template : Option (Nat × Nat × Nat × Nat) :=
   (v.access.find? (·.1.kind == 7)).map fun (s,_,a) => (s.vaddr,s.filesz,s.memsz,a)
+
+/-- The table for unwinding: the address of `.eh_frame`, then rows with
+absolute addresses. Entries are 4-byte offsets from the table. -/
+def unwind : Option (Nat × Array Unwind.Row) := do
+  let s ← v.segments.find? (·.kind == 0x6474e550)
+  let p ← v.offset b s.vaddr s.filesz
+  let far := fun (base q : Nat) => (base+number b q 4+if number b q 4 < 2^31 then 0 else 2^64-2^32) % 2^64
+  -- Version 1, a PC-relative pointer, a 4-byte count and offsets from the table.
+  if s.filesz < 12 || number b p 4 != 0x3b031b01 || s.filesz != 12+8*number b (p+8) 4 then none
+  return (far (s.vaddr+4) (p+4),(Array.range (number b (p+8) 4)).map fun i =>
+    (far s.vaddr (p+12+8*i),far s.vaddr (p+16+8*i)))
 
 end View
 
@@ -220,6 +293,49 @@ def denotes (w : Option View.Word) (k : Key) (addend : Int) : Prop :=
 instance (w : Option View.Word) (k : Key) (addend : Int) : Decidable (x.denotes w k addend) := by
   unfold denotes; infer_instance
 
+/-- What the words of a thread-local GOT entry stand for. The program
+itself is module one, and its own offsets are known in advance. -/
+def threadWords (s : Slot) (k : Key) : List View.Word :=
+  let row := (x.tables.rowOf[k]?).getD 0
+  let inBlock := (((x.symbol k : Int)-x.layout.template) % 2^64).toNat
+  let self := if x.plan.shared then View.Word.module 0 else .fixed 1
+  match s with
+  | .threadOffset =>
+    [if x.plan.dynamic k then .thread row 0 else if x.plan.shared then .thread 0 inBlock
+      else .fixed (((x.symbol k : Int)-x.layout.thread) % 2^64).toNat]
+  | .general => if x.plan.dynamic k then [.module row,.block row 0] else [self,.fixed inBlock]
+  | .module => [self,.fixed 0]
+  | _ => []
+
+/-- The request that the loader finds for a TLS descriptor. -/
+def descriptor (k : Key) (n : Nat) : Entry :=
+  if x.plan.dynamic k then ⟨x.word n,36,(x.tables.rowOf[k]?).getD 0,0⟩
+  else ⟨x.word n,36,0,(((x.symbol k : Int)-x.layout.template) % 2^64).toNat⟩
+
+/-- Each frame description in the inputs, with the final address of the
+code that it names. -/
+def frames : Result (Array Frames.Row) := do
+  let mut out := #[]
+  for i in [:x.plan.atoms.size] do
+    let a := x.plan.atoms[i]!
+    if !Frames.named a.data then continue
+    for r in ← Frames.records a.data do
+      let some cie := r.cie | continue
+      let s ← r.subject
+      let code := (((x.symbol (x.plan.link.key a.file s.symbol) : Int)+s.addend) % 2^64).toNat
+      let size ← Frames.extent a.data.data (← Frames.encoding a.data.data cie) (r.start+8)
+      out := out.push ⟨code,size,x.layout.atoms[i]!+r.start⟩
+  return out
+
+/-- Searching for the start of each function that is not empty finds a
+record of it. -/
+def findable (rows : Array Unwind.Row) (fs : Array Frames.Row) : Bool :=
+  let known : HashMap Nat Nat := fs.zipIdx.foldl (fun m (f,i) => m.insert f.record i) {}
+  fs.all fun f => f.size == 0 ||
+    let hit := Unwind.lookup rows f.code
+    hit.1 == f.code && ((known[hit.2]?).bind (fs[·]?)).any fun g =>
+      g.code == f.code && g.size != 0 && g.record == hit.2
+
 def fieldKey (f : Field) : Key := x.plan.link.key (x.plan.atoms[f.atom]!).file f.reloc.symbol
 
 /-- The version that a name must have in the output. -/
@@ -244,7 +360,11 @@ def wantedSymbol (k : Key) : View.Symbol :=
     | .shared l i => (x.plan.copyAt.contains (l,x.plan.link.source.libraries[l]!.symbols[i]!.value)) &&
         x.plan.kind k ≤ 1
     | _ => false
-  ⟨letters (splitVersion (x.plan.label k)).1,regular,x.published k,x.wantedVersion k⟩
+  ⟨letters (splitVersion (x.plan.label k)).1,regular,x.published k,x.wantedVersion k,
+    -- Other names, such as library copies, never have a version of ours.
+    match x.plan.place k with
+      | .inside .. | .absolute _ => (ownVersion x.plan k).map fun (v,hidden) => (letters v,hidden)
+      | _ => none⟩
 
 /-- All memory with contents of its own, apart from the headers. -/
 def spans : List (Nat × Nat) :=
@@ -259,7 +379,7 @@ end Image
 /-- A definition chosen for a name really has that name. -/
 def Global.honest (r : Resolved) (g : Global) : Prop :=
   match g.owner with
-  | .regular f i => r.files[f]!.symbols[i]!.name = g.name ∧ r.files[f]!.symbols[i]!.location ≠ .undefined
+  | .regular f i => g.name ∈ definedNames r.files[f]!.symbols[i]!.name ∧ r.files[f]!.symbols[i]!.location ≠ .undefined
   | .shared l i =>
     let s := r.libraries[l]!.symbols[i]!
     let (base,version) := splitVersion g.name
@@ -318,6 +438,16 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
         (f.rule.value ∈ [.branch,.branchFromTable] ∧ x.callAt.contains k = true)
   /-- Address entries of the GOT mean the symbol that they stand for. -/
   slots : ∀ s ∈ x.plan.slots.toList, s.1 = .address → x.denotes (v.word b (x.word s.2.2)) s.2.1 0
+  /-- Thread-local GOT entries hold the module and offsets of their symbol. -/
+  threads : ∀ s ∈ x.plan.slots.toList, s.1 ≠ .address → s.1 ≠ .descriptor →
+    (s.1 ≠ .module → x.plan.dynamic s.2.1 = true → (x.tables.rowOf[s.2.1]?).isSome = true) ∧
+      ∀ w ∈ (x.threadWords s.1 s.2.1).zipIdx, v.word b (x.word (s.2.2+w.2)) = some w.1
+  descriptors : ∀ s ∈ x.plan.slots.toList, s.1 = .descriptor →
+    (x.plan.dynamic s.2.1 = true → (x.tables.rowOf[s.2.1]?).isSome = true) ∧
+      v.sites[x.word s.2.2]? = some (x.descriptor s.2.1 s.2.2)
+  /-- The unwinder finds the record of each function in the inputs. -/
+  unwind : (x.layout.find? ".eh_frame_hdr").isSome = true → ∃ t ∈ v.unwind b, ∃ fs ∈ x.frames.toOption,
+    t.1 = x.layout.addr ".eh_frame" ∧ t.2.size ≠ 0 ∧ Unwind.sorted t.2 = true ∧ Image.findable t.2 fs = true
   /-- The jump slot of a PLT entry receives the function's address,
   never the address of the entry itself. -/
   jumps : ∀ s ∈ x.plan.calls.toList.zipIdx, x.plan.dynamic s.1 = true ∧ (x.tables.rowOf[s.1]?).isSome = true ∧
@@ -326,7 +456,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   own writable place. -/
   planned : ∀ e ∈ (x.entries ++ x.jumps).toList, v.sites[e.site]? = some e
   once : v.entries.length = x.entries.size+x.jumps.size ∧ v.sites.size = v.entries.length
-  writable : ∀ e ∈ v.entries, v.allows 2 e.site 8 = true
+  writable : ∀ e ∈ v.entries, v.allows 2 e.site (v.written b e) = true
   /-- Each loader-bound name asks for its own library and version. -/
   symbols : ∀ r ∈ x.tables.rowOf.toList, v.symbol b r.2 = some (x.wantedSymbol r.1)
   owners : ∀ g ∈ x.plan.link.source.globals.toList, g.honest x.plan.link.source
@@ -340,6 +470,9 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   and call resolvers. It never looks for a symbol or a library. -/
   alone : x.plan.options.alone = true → v.interp = none ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧
     ∀ e ∈ v.entries, (e.code = 8 ∨ e.code = 37) ∧ e.row = 0
+  /-- Tools find the unloaded contents of the inputs by section name. -/
+  unloaded : ∃ us ∈ x.unloaded.toOption, ∀ u ∈ us.toList, ∃ s ∈ v.others,
+    s.1 = letters u.name ∧ (b.extract s.2.1 (s.2.1+s.2.2)).data = u.data.data
 
 def Sound (x : Image) (b : ByteArray) : Prop := ∃ v, View.read b = .ok v ∧ Facts x b v
 
@@ -363,6 +496,9 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let narrow ← need _ "short address"
     let near ← need _ "distance"
     let slots ← need _ "GOT"
+    let threads ← need _ "thread-local GOT"
+    let descriptors ← need _ "TLS descriptor"
+    let unwind ← need _ "unwind table"
     let jumps ← need _ "PLT"
     let planned ← need _ "dynamic relocation"
     let once ← need _ "relocation count"
@@ -373,8 +509,9 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let hashed ← need _ "hash table"
     let directory ← need _ "dynamic section"
     let alone ← need _ "startup relocation"
+    let unloaded ← need _ "unloaded section"
     return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,relro.down,fields.down,thread.down,
-      words.down,narrow.down,near.down,slots.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
-      needed.down,hashed.down,directory.down,alone.down⟩⟩
+      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,unwind.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
+      needed.down,hashed.down,directory.down,alone.down,unloaded.down⟩⟩
 
 end SystemLink

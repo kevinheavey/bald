@@ -121,6 +121,20 @@ private def publish (path : String) (b : ByteArray) : IO Unit := do
     try IO.FS.removeFile part catch _ => pure ()
     throw e
 
+/-- Read the version script and dynamic lists. -/
+private def withScripts (o : Options) : IO Options := do
+  let read := fun (path : String) => do
+    located path (LinkReference.Dynamic.VersionScript.parse (← IO.FS.readFile path))
+  let versions ← match o.versionFile with
+    | some path => read path
+    | none => pure {}
+  let mut lists : VersionScript := {}
+  for path in o.listFiles do
+    let s ← read path
+    if !s.nodes.isEmpty then throw (IO.userError s!"{path}: a dynamic list has no versions")
+    lists := {s with rules := lists.rules ++ s.rules}
+  return {o with versions, dynamicList := lists}
+
 def main (args : List String) : IO UInt32 := do
   try
     let args ← responses args
@@ -128,6 +142,7 @@ def main (args : List String) : IO UInt32 := do
       IO.println "Lean reference linker for Bald (compatible with GNU ld)"
       return 0
     let o ← located "" (Options.parse args)
+    let o ← withScripts o
     let inputs ← o.items.flatMapM (openItem o none 8)
     if inputs.isEmpty then throw (IO.userError "no input files")
     publish o.output (← located "" (link o inputs))

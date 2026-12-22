@@ -51,6 +51,31 @@ structure Copy where
   key : Key
   deriving Inhabited, Repr
 
+/-- Whether a dynamic list, if there is one, has the name. -/
+def listed (o : Options) (name : String) : Bool :=
+  !o.dynamicList.active || (o.dynamicList.select (letters (splitVersion name).1) none).isSome
+
+/-- Library symbols that the executable has to publish, whether to
+satisfy a reference or to take the place of a library definition. -/
+def mentioned (r : Resolved) : HashSet String :=
+  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s => set.insert s.name) set) {}
+
+/-- Regular definitions in the dynamic symbol table. -/
+def exported (o : Options) (l : Linkage) : List Key :=
+  let used := mentioned l.source
+  (List.range l.source.globals.size).filter fun k =>
+    let g := l.source.globals[k]!
+    (g.visibility == 0 || g.visibility == 3) &&
+      (match l.place k with
+        | .inside .. | .absolute _ => true
+        | _ => false) &&
+      -- `x@@V` has one row, under its plain name.
+      (!g.name.contains '@' || match l.definition k with
+        | some (_,s) => s.name == g.name
+        | none => true) &&
+      (o.kind == .shared || o.exportDynamic || used.contains (splitVersion g.name).1 ||
+        o.dynamicList.active && listed o g.name)
+
 structure Plan where
   options : Options
   link : Linkage
@@ -101,7 +126,7 @@ def dynamic (k : Key) : Bool :=
     | .shared .. => true
     | .missing => p.visibility k == 0 && !p.options.alone
     | .layout => false
-    | _ => p.shared && p.visibility k == 0 &&
+    | _ => p.shared && p.visibility k == 0 && listed p.options (p.label k) &&
       match p.options.symbolic with
       | .none => true
       | .all => false
@@ -214,6 +239,8 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result Plan := do
 
 def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan := do
   let mut p : Plan := {options, link, atoms}
+  -- An indirect function that other modules see is published as its PLT entry.
+  for k in exported options link do p := p.addResolver k
   for i in [:atoms.size] do
     let a := atoms[i]!
     for r in a.data.relocs do p ← p.relocation i a r
@@ -257,21 +284,5 @@ def jumps : Array Action :=
     p.resolvers.mapIdx fun i k => ⟨.jump (p.calls.size+i),37,none,.resolver k⟩
 
 end Plan
-
-/-- Library symbols that the executable has to publish, whether to
-satisfy a reference or to take the place of a library definition. -/
-def mentioned (r : Resolved) : HashSet String :=
-  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s => set.insert s.name) set) {}
-
-/-- Regular definitions in the dynamic symbol table. -/
-def exported (o : Options) (l : Linkage) : List Key :=
-  let used := mentioned l.source
-  (List.range l.source.globals.size).filter fun k =>
-    let g := l.source.globals[k]!
-    (g.visibility == 0 || g.visibility == 3) &&
-      (match l.place k with
-        | .inside .. | .absolute _ => true
-        | _ => false) &&
-      (o.kind == .shared || o.exportDynamic || used.contains g.name)
 
 end SystemLink

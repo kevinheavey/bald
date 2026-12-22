@@ -192,4 +192,82 @@ theorem alone_closed {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     (e.code = 8 ∨ e.code = 37) ∧ e.row = 0 ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧ v.interp = none :=
   ⟨((h.alone alone).2.2 e mem).1,((h.alone alone).2.2 e mem).2,(h.alone alone).2.1,(h.alone alone).1⟩
 
+/-- Where each thread-local symbol lives at run time, in agreement with
+the loader: its module, its offset in the block of that module, and its
+offset from the thread pointer if the block is at a fixed distance. -/
+structure Threaded (x : Image) (c : View.Choice) (module block thread : Key → Nat) : Prop where
+  own : ∀ k, x.plan.dynamic k = false →
+    module k = (if x.plan.shared then c.module 0 else 1) ∧
+    (block k : Int) = ((x.symbol k : Int)-x.layout.template) % 2^64 ∧
+    (thread k : Int) % 2^64 = (if x.plan.shared then (c.thread 0 : Int)+((x.symbol k : Int)-x.layout.template)
+      else (x.symbol k : Int)-x.layout.thread) % 2^64
+  found : ∀ k row, x.plan.dynamic k = true → x.tables.rowOf[k]? = some row →
+    module k = c.module row ∧ block k = c.block row ∧ thread k = c.thread row
+
+/-- The argument of `__tls_get_addr` names the module and offset of the
+symbol, whichever module defines it. -/
+theorem general_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {c : View.Choice}
+    {module block thread : Key → Nat} (ok : Threaded x c module block thread) {k : Key} {n : Nat}
+    (mem : (Slot.general,k,n) ∈ x.plan.slots) :
+    ∃ m o, v.word b (x.word n) = some m ∧ v.word b (x.word (n+1)) = some o ∧
+      m.eval c = module k % 2^64 ∧ o.eval c = block k % 2^64 := by
+  obtain ⟨row,words⟩ := h.threads _ (Array.mem_toList_iff.mpr mem) (by simp) (by simp)
+  simp only at row words
+  cases d : x.plan.dynamic k with
+  | true =>
+    obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp (row (by simp) d)
+    obtain ⟨hm,hb,_⟩ := ok.found k i d hi
+    simp only [Image.threadWords,d,ite_true,hi,Option.getD_some,List.zipIdx_cons,List.zipIdx_nil,List.forall_mem_cons] at words
+    exact ⟨_,_,words.1,words.2.1,by simp [View.Word.eval,hm],by simp [View.Word.eval,hb]⟩
+  | false =>
+    obtain ⟨hm,hb,_⟩ := ok.own k d
+    simp only [Image.threadWords,d,Bool.false_eq_true,ite_false,List.zipIdx_cons,List.zipIdx_nil,List.forall_mem_cons] at words
+    refine ⟨_,_,words.1,words.2.1,?_,?_⟩
+    · rw [hm]
+      cases x.plan.shared <;> simp [View.Word.eval]
+    · simp only [View.Word.eval]
+      omega
+
+/-- An initial-exec entry holds the distance of the symbol from the
+thread pointer. -/
+theorem thread_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {c : View.Choice}
+    {module block thread : Key → Nat} (ok : Threaded x c module block thread) {k : Key} {n : Nat}
+    (mem : (Slot.threadOffset,k,n) ∈ x.plan.slots) :
+    ∃ w, v.word b (x.word n) = some w ∧ w.eval c = thread k % 2^64 := by
+  obtain ⟨row,words⟩ := h.threads _ (Array.mem_toList_iff.mpr mem) (by simp) (by simp)
+  simp only [Image.threadWords,List.zipIdx_cons,List.zipIdx_nil,List.forall_mem_cons] at row words
+  refine ⟨_,words.1,?_⟩
+  cases d : x.plan.dynamic k with
+  | true =>
+    obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp (row (by simp) d)
+    simp [View.Word.eval,hi,(ok.found k i d hi).2.2]
+  | false =>
+    have ht := (ok.own k d).2.2
+    cases s : x.plan.shared <;>
+      simp only [s,Bool.false_eq_true,ite_false,ite_true] at ht ⊢ <;> simp only [View.Word.eval] <;> omega
+
+/-- An unwinder stopped anywhere from the start of a function up to the
+next one in the table finds a frame description from the inputs for
+that function. -/
+theorem unwind_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
+    (made : (x.layout.find? ".eh_frame_hdr").isSome = true) :
+    ∃ t fs, v.unwind b = some t ∧ x.frames = .ok fs ∧ t.1 = x.layout.addr ".eh_frame" ∧
+      ∀ f ∈ fs, f.size ≠ 0 → ∀ pc, f.code ≤ pc → (∀ row ∈ t.2, row.1 ≤ f.code ∨ pc < row.1) →
+        ∃ g ∈ fs, g.code = f.code ∧ g.size ≠ 0 ∧ Unwind.lookup t.2 pc = (g.code,g.record) := by
+  obtain ⟨t,ht,fs,hf,start,some_,order,all⟩ := h.unwind made
+  refine ⟨t,fs,ht,?_,start,?_⟩
+  · cases e : x.frames with
+    | error => simp [e,Except.toOption] at hf
+    | ok a =>
+      simp only [e,Except.toOption,Option.mem_def,Option.some.injEq] at hf
+      rw [hf]
+  · intro f mem size pc le near
+    have hit := Array.all_eq_true'.mp all f mem
+    simp only [beq_iff_eq,Bool.or_eq_true,size,false_or,Bool.and_eq_true,Option.any_eq_true,bne_iff_ne,
+      Option.bind_eq_some_iff] at hit
+    obtain ⟨first,g,⟨_,_,at_⟩,⟨code,big⟩,same⟩ := hit
+    refine ⟨g,Array.mem_of_getElem? at_,code,big,?_⟩
+    rw [Unwind.lookup_spec order some_ first le near]
+    exact Prod.ext (first.trans code.symm) same.symm
+
 end SystemLink

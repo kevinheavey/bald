@@ -18,6 +18,7 @@ def prepare (o : Options) (inputs : List Input) : Result Image := do
   if !o.loose.getD (o.kind == .shared) then r.complete
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
+  let r ← r.localize o
   let l := Linkage.make r
   let index := fun (name : String) => r.index[name]?
   let roots := (entry ++ o.undefined ++ [o.init,o.fini]).filterMap index

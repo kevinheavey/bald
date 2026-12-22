@@ -125,9 +125,20 @@ def address (b : ByteArray) (enc p at_ : Nat) : Result Nat := do
   | 1 => return (value+at_)%2^64
   | _ => throw "unsupported frame address encoding"
 
-/-- Each frame description in the finished section, as the address of
-its code and of the record itself. -/
-def index (b : ByteArray) (off addr size : Nat) : Result (Array (Nat × Nat)) := do
+/-- The size of the described code, which follows its address. -/
+def extent (b : ByteArray) (enc p : Nat) : Result Nat := do
+  let some n := pointerSize enc | throw "unsupported frame address encoding"
+  return number b (p+n) n
+
+/-- A frame description by address. -/
+structure Row where
+  code : Nat
+  size : Nat
+  record : Nat
+  deriving Inhabited, DecidableEq, Repr
+
+/-- Each frame description in the finished section. -/
+def index (b : ByteArray) (off addr size : Nat) : Result (Array Row) := do
   let mut out := #[]
   let mut p := off
   while p+8 ≤ off+size do
@@ -136,7 +147,7 @@ def index (b : ByteArray) (off addr size : Nat) : Result (Array (Nat × Nat)) :=
     let id := number b (p+4) 4
     if id != 0 then
       let enc ← encoding b (p+4-id)
-      out := out.push (← address b enc (p+8) (addr+(p+8-off)),addr+(p-off))
+      out := out.push ⟨← address b enc (p+8) (addr+(p+8-off)),← extent b enc (p+8),addr+(p-off)⟩
     p := p+4+len
   return out
 
