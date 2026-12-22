@@ -8440,6 +8440,26 @@ Clang debug 1,573 -> 1,551, Firefox debug 979 -> 967, Godot debug 456 -> 449.
 Of 15 larger links only Firefox release was slower beyond its interval
 (+1.8% +-1.4), as it is in `bald`.
 
+### The same on release links
+
+Chrome's `--icf=all` spent about 25 ms on one thread around class refinement:
+9 ms filling the section-to-candidate table (one entry per input section, all
+fresh pages), 4 ms compacting fingerprints, 6 ms marking folded sections.
+ClickHouse links with `--wrap`, whose debug sections read a second copy of the
+value tables of files that refer to a wrapped name: 5 ms of serial copies,
+each made twice. LLD mode also looked at every global for COMMONs (2 ms). All
+run on the pool now. Medians of 14 rounds, ms: Chrome 866 -> 851 (-1.3%
++-1.3), ClickHouse 560 -> 552 (-1.4% +-1.2), Chrome arm64 1,053 -> 1,039
+(-0.7% +-1.1).
+
+Still serial there: the membership lists of ICF refinement (~4 ms), the first
+partition of the link-order sort (~4 ms on ClickHouse), response file
+expansion (4 ms on Chrome).
+
+A trap in reading frame-pointer profiles: a leaf without a frame (`memmove`, a
+page fault inside it) hides its caller, so its time shows at the call site
+one level up.
+
 ## Costs of single ELF options (Ryzen 9 7950X3D, 2026-12-22)
 
 A sweep of about 90 options over the README Clang release link (100 ms, about

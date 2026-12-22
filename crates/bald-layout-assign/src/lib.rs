@@ -848,7 +848,7 @@ pub fn assign_addresses<'link>(
             local_idxs.push(&[]);
         }
     }
-    let debug = bald_layout_debug_unwrap::tables(&file_symbol_context, &values, &symbol_flags);
+    let debug = bald_layout_debug_unwrap::tables(par, &file_symbol_context, &values, &symbol_flags);
     let origins = if prep.record_origins {
         Some(
             bald_layout_types::SymOrigins::new(local_idxs, global_origins, local_chunks.len(), global_syms.len())

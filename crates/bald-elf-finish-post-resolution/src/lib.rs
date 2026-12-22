@@ -204,18 +204,13 @@ fn compute_icf(
             .and_then(|()| stdout.flush())
             .context("cannot write --print-icf-sections report")?;
     }
-    for fold in &folds {
-        let removed = fold.removed();
-        discarded[removed.file().index()]
-            .get_or_insert_with(|| vec![false; files[removed.file().index()].sections.len()])
-            [removed.section().index()] = true;
-    }
-    discard_link_order_dependents(par, files, &folds, discarded, arch);
+    discard_folded(par, files, &folds, discarded, arch);
     Ok(folds)
 }
 
-/// SHF_LINK_ORDER and `.ARM.exidx` dependents follow the representative of a folded section.
-fn discard_link_order_dependents(
+/// Discard the folded sections. SHF_LINK_ORDER and `.ARM.exidx` dependents
+/// follow the representative of a folded section.
+fn discard_folded(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     folds: &[SectionFold],
@@ -224,8 +219,8 @@ fn discard_link_order_dependents(
 ) {
     const SHT_ARM_EXIDX: u32 = 0x7000_0001;
     use rayon::prelude::*;
-    let mut removed: Vec<InputSectionId> = folds.iter().map(|fold| fold.removed()).collect();
-    removed.sort_unstable();
+    let mut removed: Vec<InputSectionId> = par.iter(folds).map(|fold| fold.removed()).collect();
+    par.sort_unstable(&mut removed);
     // Each input's folded sections; inputs are independent, so walk them in parallel.
     let mut by_file: Vec<&[InputSectionId]> = vec![&[]; files.len()];
     for chunk in removed.chunk_by(|a, b| a.file() == b.file()) {
@@ -235,13 +230,12 @@ fn discard_link_order_dependents(
         if chunk.is_empty() {
             return;
         }
+        let gone = gone.get_or_insert_with(|| vec![false; file.sections.len()]);
         let mut folded = vec![false; file.sections.len()];
         for id in chunk {
             folded[id.section().index()] = true;
+            gone[id.section().index()] = true;
         }
-        let Some(gone) = gone.as_mut() else {
-            return;
-        };
         // Skip without reading the header: sections already gone, and linker
         // metadata (relocations, symbol and string tables, groups), whose
         // sh_link names a table ICF never folds.

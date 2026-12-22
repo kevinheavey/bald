@@ -364,7 +364,8 @@ pub fn collect_candidates<'link>(
         slots += obj.sections.len();
         candidates += secs.len();
     }
-    let mut ids = vec![u32::MAX; slots];
+    // One entry per input section: filling it on one thread took Chrome 9 ms.
+    let mut ids: Vec<u32> = par.into_iter(0..slots).with_min_len(1 << 16).map(|_| u32::MAX).collect();
     let mut rest = ids.as_mut_slice();
     let mut file_slots = Vec::with_capacity(files.len());
     for obj in files {

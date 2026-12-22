@@ -8313,6 +8313,8 @@ dependencies = [
  "bald-input-types",
  "bald-layout-assign-locals",
  "bald-layout-types",
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -21375,6 +21377,7 @@ dependencies = [
  "bald-layout-dyn-select",
  "bald-lto-abi",
  "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
 ]

@@ -9,11 +9,13 @@
 use bald_input_types::SymbolValue;
 use bald_layout_assign_locals::{FileSymbolContext, global_slot};
 use bald_layout_types::DebugTables;
+use rayon::iter::ParallelIterator;
 
 /// Copies of the per-file `values` and `symbol_flags` tables with every
 /// slot in `resolution.debug_unwraps` resolved to the unwrapped global, or
 /// None when there are none.
 pub fn tables<'link>(
+    par: &bald_par::Par,
     context: &FileSymbolContext<'_, 'link, '_>,
     values: &[&'link [SymbolValue]],
     symbol_flags: &[&'link [u8]],
@@ -24,33 +26,40 @@ pub fn tables<'link>(
     }
     let wide =
         context.prep.arch == bald_elf_types::Arch::X86_64 && !context.layout.synthetic.got.no_relaxable_addresses;
-    let (mut debug_values, mut debug_flags) = (values.to_vec(), symbol_flags.to_vec());
-    for file_unwraps in unwraps.chunk_by(|a, b| a.file == b.file) {
-        let file_index = file_unwraps[0].file as usize;
-        let object = context.files[file_index];
-        let mut file_values = values[file_index].to_vec();
-        let mut file_flags = symbol_flags[file_index].to_vec();
-        for unwrap in file_unwraps {
-            let index = object.first_global + unwrap.offset as usize;
-            let (value, flags) = match unwrap.real {
-                Some(real) => {
-                    let symbol_type = object.symbols[index].sym_type();
-                    let slot = (file_index, object);
-                    if wide {
-                        global_slot::<true, true>(context, slot, index, real, (symbol_type, false))
-                    } else {
-                        global_slot::<false, true>(context, slot, index, real, (symbol_type, false))
+    let files: Vec<_> = unwraps.chunk_by(|a, b| a.file == b.file).collect();
+    // Each file's tables are copied whole for a few changed slots.
+    let copies: Vec<(usize, &'link [SymbolValue], &'link [u8])> = (par.iter(&files))
+        .map(|file_unwraps| {
+            let file_index = file_unwraps[0].file as usize;
+            let object = context.files[file_index];
+            let file_values = context.storage.with_arena(|arena| arena.copy_slice(values[file_index]));
+            let file_flags = context.storage.with_arena(|arena| arena.copy_slice(symbol_flags[file_index]));
+            for unwrap in *file_unwraps {
+                let index = object.first_global + unwrap.offset as usize;
+                let (value, flags) = match unwrap.real {
+                    Some(real) => {
+                        let symbol_type = object.symbols[index].sym_type();
+                        let slot = (file_index, object);
+                        if wide {
+                            global_slot::<true, true>(context, slot, index, real, (symbol_type, false))
+                        } else {
+                            global_slot::<false, true>(context, slot, index, real, (symbol_type, false))
+                        }
                     }
-                }
-                // Nothing defines or names the real symbol: an undefined
-                // reference, written as zero.
-                None => (SymbolValue::ZERO, bald_input_types::symbol_flags::UNBOUND_IMPORT),
-            };
-            file_values[index] = value;
-            file_flags[index] = flags;
-        }
-        debug_values[file_index] = context.storage.with_arena(|arena| &*arena.copy_slice(&file_values));
-        debug_flags[file_index] = context.storage.with_arena(|arena| &*arena.copy_slice(&file_flags));
+                    // Nothing defines or names the real symbol: an undefined
+                    // reference, written as zero.
+                    None => (SymbolValue::ZERO, bald_input_types::symbol_flags::UNBOUND_IMPORT),
+                };
+                file_values[index] = value;
+                file_flags[index] = flags;
+            }
+            (file_index, &*file_values, &*file_flags)
+        })
+        .collect();
+    let (mut debug_values, mut debug_flags) = (values.to_vec(), symbol_flags.to_vec());
+    for (file, values, flags) in copies {
+        debug_values[file] = values;
+        debug_flags[file] = flags;
     }
     Some(Box::new(DebugTables { values: debug_values, symbol_flags: debug_flags }))
 }

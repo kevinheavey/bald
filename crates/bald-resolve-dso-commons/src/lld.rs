@@ -3,6 +3,7 @@ use bald_dynamic::SharedObject;
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum Event {
@@ -17,6 +18,7 @@ enum State {
     Common(u64),
 }
 pub fn grow(
+    par: &bald_par::Par,
     resolution: &mut Resolution<'_>,
     dsos: &[SharedObject<'_>],
     files: &[FileRef<'_>],
@@ -31,7 +33,13 @@ pub fn grow(
         }
     }
     let mut bound = Vec::new();
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    // Few of millions of globals are COMMON.
+    let commons: Vec<usize> = (par.iter(&resolution.globals).enumerate().with_min_len(1 << 14))
+        .filter(|(_, global)| matches!(global.def, Definition::Common { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    for index in commons {
+        let global = &mut resolution.globals[index];
         let name = global.name();
         let Definition::Common { size, align } = &mut global.def else {
             continue;
