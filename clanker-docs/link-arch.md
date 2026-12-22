@@ -540,14 +540,16 @@ Use an unrelaxable sequence for that initialization. The default is
 A group needs matching hinted integer loads, stores, ADDI or ADDIW
 and a final use that overwrites the high register. A store cannot
 use the high value as its data. All anchored PC-relative lows must
-participate. Only independent stack saves (SW, SD, C.SWSP or C.SDSP)
-can separate the fields. The base must be sp and neither store operand
-can read the high register. The auditor locates the first rebased low
-past those unchanged instructions. The entry point, a function definition
-or an incoming reference into a low or a stack save prevents rebasing. Such
+participate. Stack saves (SW, SD, C.SWSP or C.SDSP) may separate the
+fields if the base is sp and neither operand reads the high register.
+[Integer additions, subtractions and moves](../verification/LinkReferenceRiscVArithmetic.lean)
+may also intervene if they neither read nor overwrite the high register
+and leave gp intact. The auditor locates the first rebased low past these
+unchanged instructions. The entry point, a function definition or an
+incoming reference into a low or an intervening instruction prevents rebasing. Such
 a path could enter with its own register value. The
 [group proof](../verification/LinkReferenceRiscVBaseProofs.lean)
-checks the stack operands and excludes incoming references to each low.
+checks the operands of these instructions and excludes incoming references to each low.
 A checked SET/SUB pair that advances the CFA program in read-only
 `.eh_frame` measures the distance between labels. The linker updates that
 distance as instructions shrink. FDE ranges and analogous pairs in

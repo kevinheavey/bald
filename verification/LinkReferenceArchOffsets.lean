@@ -39,10 +39,13 @@ def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
   let op := if r.code == 26 then 0x6001 else 0xa001
   if (e.kept == 2 || RiscV.compressible r) && w &&& 0xe003 == op then return 2
   if e.kept == 0 && [3,0x13,0x1b,0x23].contains (w%128) then return 0
-  -- A deleted high may expose a compressed stack save instead of
-  -- its first low. All intervening bytes remain literal checks.
-  if e.kept == 0 && w % 4 == 2 && e.lows.min?.any (· > r.offset+4) &&
-      RiscV.stackSave (r.flags % 2 == 1) (r.original / 128 % 32) w then return 0
+  -- A deleted high can expose a save or arithmetic instead of
+  -- the first low. The auditor still checks every literal byte.
+  if e.kept == 0 && e.lows.min?.any (· > r.offset+4) then
+    let inst ← v.read pc (if w % 4 == 3 then 4 else 2)
+    let c := r.flags % 2 == 1
+    let rd := r.original / 128 % 32
+    if RiscV.stackSave c rd inst || RiscV.Arithmetic.independent c rd inst then return 0
   if r.width == 8 && w%128 == 0x6f then return 4
   guard (w%4096 == r.original%4096)
   return r.width

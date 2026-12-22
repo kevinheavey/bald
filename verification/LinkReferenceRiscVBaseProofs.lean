@@ -55,6 +55,21 @@ theorem stack_operands {j rs hi off inst} (ok : independent j rs hi off inst)
   · exact .inl ⟨op,base,size,same _ src⟩
   exact .inr ⟨flag,op,size,same _ src⟩
 
+/-- The same integer operation can run before and after dropping
+the upper. Both decoded inputs agree, the destination is distinct
+from the high register, and neither operation overwrites gp. -/
+theorem arithmetic_operands {compressed rd inst}
+    (ok : Arithmetic.independent compressed rd inst) (before after : Nat → Nat)
+    (same : ∀ r, r ≠ rd → before r = after r) :
+    ∃ r, Arithmetic.decode compressed inst = some r ∧ r.dest ≠ rd ∧ r.dest ≠ 3 ∧
+      before r.left = after r.left ∧ before r.right = after r.right := by
+  cases dec : Arithmetic.decode compressed inst with
+  | none => simp [Arithmetic.independent,dec] at ok
+  | some r =>
+    simp [Arithmetic.independent,dec] at ok
+    obtain ⟨⟨⟨⟨_,gp⟩,dest⟩,left⟩,right⟩ := ok
+    exact ⟨r,rfl,dest,gp,same _ left,same _ right⟩
+
 def signed12 (x : Nat) : Int := if x < 2048 then ↑x else ↑x - 4096
 
 def offset12 (store : Bool) (w : Nat) : Int :=
