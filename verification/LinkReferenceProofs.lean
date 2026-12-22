@@ -30,6 +30,7 @@ import LinkReferencePhysicalProofs
 import LinkReferenceScriptPriority
 import LinkReferenceLoongArchOutput
 import LinkReferenceBranchStubProofs
+import LinkReferenceGotReachProofs
 import LinkReferencePPC64Proofs
 import LinkReferencePPC64SetupProofs
 import LinkReferencePPC64OmitProofs
@@ -131,6 +132,8 @@ run_cmd do
       ``RiscV.fixed_edges, ``RiscV.candidate_saving, ``RiscV.GotRelax.fixed_size,
       ``RiscV.GotRelax.rows_bounded, ``RiscV.GotRelax.minimum_size,
       ``RiscV.GotRelax.preserves, ``RiscV.GotRelax.loads_bounded,
+      ``Arch.GotReach.resident, ``Arch.GotReach.auipc, ``Arch.GotReach.page, ``Arch.GotReach.pcaddi,
+      ``RiscV.GotRelax.retained_mono, ``RiscV.anchoredRows_indexed, ``RiscV.refersTo_indexed,
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,

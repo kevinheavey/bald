@@ -1,3 +1,4 @@
+import LinkReferenceGotReach
 import LinkReferenceRiscVOptimize
 
 /-! RV64 GOT load relaxation. A full pair keeps its anchor and swaps
@@ -23,7 +24,7 @@ def pair (j : Job) (rs : List Fixup) (r : Fixup) : Option Fixup := do
   guard (hi.relax && hi.addend == 0 && hi.width == 4 && hi.original%128 == 0x17)
   let rd := hi.original/128%32
   guard (rd != 0 && rd != 3)
-  let [lo] := rs.filter (anchored j hi) | none
+  let [lo] := anchoredRows j rs hi | none
   guard (lo.owner == hi.owner && lo.offset == off+4 && lo.code == 24 && lo.relax &&
     lo.addend == 0 && lo.width == 4 && lo.original%1048576 == 0x3003 + rd*32896)
   guard (r.offset == off || r.offset == lo.offset)
@@ -47,6 +48,16 @@ def rows (j : Job) (rs : List Fixup) (use : Fixup → Bool) (audit := false) :=
 def outsideTable (j : Job) :=
   ((j.parts.filter (·.block.id != Got.owner j)).map Part.size).sum
 
+def chosenAt (xs : List Fixup) (hi : Fixup) :=
+  xs.any fun r => r.owner == hi.owner && r.offset == hi.offset
+
+/-- Count slots, not users. An unconverted load or GOT32_PCREL
+operand keeps its original key live. Ignore the table header. -/
+def retainedBytes (j : Job) (rs : List Fixup) (use : Fixup → Bool) :=
+  let entries := (j.parts.filter (·.block.id == Got.owner j)).flatMap (·.block.sites)
+  let keys := (rs.filter fun r => r.code == 41 || (r.code == 20 && !use r)).filterMap Fixup.key
+  8 * (entries.filter fun s => s.key.any (keys.contains ·)).length
+
 /-- A direct pair may share a symbol with an indirect pair or a
 GOT32_PCREL word. Keep a slot while any such user remains. -/
 def direct (j : Job) (rs : List Fixup) (use : Fixup → Bool) : ResultOf (Job × List Fixup) := do
@@ -54,14 +65,16 @@ def direct (j : Job) (rs : List Fixup) (use : Fixup → Bool) : ResultOf (Job ×
   let changed := rows j rs use
   let keys ← (changed.filter fun r => r.code == 20 || r.code == 41).mapM Fixup.gotKey
   let next ← Got.rebuild j keys false
-  need (outsideTable j ≤ footprint next) "GOT rebuild lost live input bytes"
+  need (outsideTable j + retainedBytes j rs use ≤ footprint next)
+    "GOT rebuild lost live input bytes or required slots"
   return (next,changed)
 
 /-- Each matched pair can independently retain its load. Relocation
 table order does not decide between layouts with the same score. -/
 def sites (base : Backend) (j : Job) (rs : List Fixup) : List Fixup :=
   if base.mayRelax then
-    (rs.filter (fun r => r.code == 20 && (pair j rs r).isSome)).mergeSort fun a b =>
+    let pairs := rs.filter (fun r => r.code == 20 && (pair j rs r).isSome)
+    (GotReach.filter true j rs pairs).mergeSort fun a b =>
       a.owner < b.owner || (a.owner == b.owner && a.offset ≤ b.offset)
   else []
 
@@ -69,7 +82,7 @@ def alternatives (hi : Fixup) : List (Option Fixup) := [some hi,none]
 
 def select (j : Job) (rs chosen : List Fixup) : ResultOf (Job × List Fixup) :=
   if chosen.isEmpty then .ok (j,rs)
-  else direct j rs (fun hi => chosen.any fun r => r.owner == hi.owner && r.offset == hi.offset)
+  else direct j rs (chosenAt chosen)
 
 def attempt (base : Backend) (j : Job) (rs chosen : List Fixup) : ResultOf Job := do
   let (selected,changed) ← select j rs chosen
@@ -82,21 +95,29 @@ def capacity (r : Fixup) :=
 
 /-- Each row has either its original form or its all-direct form,
 independently of which other loads change. Use the larger capacity
-per row and assume the entire table can disappear. -/
+per row when bounding all subsets of a group of bypasses. -/
 def allowance (j : Job) (rs : List Fixup) (r : Fixup) :=
   max (capacity r) (capacity (convert j rs (fun _ => true) false r))
 
-def minimumSize (j : Job) (rs : List Fixup) :=
-  outsideTable j - (rs.map (allowance j rs)).sum
+/-- A search branch can only convert loads among the already
+chosen and still undecided sites. Reserve every slot required even
+if it converts all of them. Use the original size if no rebuild
+takes place. -/
+def beforeEdits (j : Job) (rs available : List Fixup) :=
+  min (footprint j) (outsideTable j + retainedBytes j rs (chosenAt available))
 
 /-- Include the space for any remaining GOT entries. Prefer more direct
 loads at equal size, even if a shared slot cannot be removed. -/
 def loads (base : Backend) (j : Job) (rs : List Fixup) : Problem Fixup (List Fixup × Job) :=
-  let floor := minimumSize j rs
+  -- The per-row allowances require pair and entry checks. Compute
+  -- them once for the whole search, outside the per-branch limit.
+  let savings := (rs.map (allowance j rs)).sum
   { options := alternatives
     run := fun chosen => (attempt base j rs chosen).toOption.map (chosen,·)
     score := fun result => (-(footprint result.2 : Int), result.1.length)
-    limit := fun remaining acc => some (-(floor : Int), remaining.length + acc.length) }
+    limit := fun remaining acc =>
+      let floor := beforeEdits j rs (remaining ++ acc) - savings
+      some (-(floor : Int), remaining.length + acc.length) }
 
 def best (base : Backend) (j : Job) (rs : List Fixup) : ResultOf Job :=
   match (loads base j rs).maximize (sites base j rs) with

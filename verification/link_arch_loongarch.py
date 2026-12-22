@@ -114,10 +114,16 @@ skip:
         require(word(image, pc) >> 25 == (42 if short else 15), "wrong call width")
         audit_damage(args.ref, opts, image, [at(image, pc), at(image, pc+4)])
     mixed = obj("mixed", """
-.globl _start
+.globl _start, nearby, last
 _start:
+  .rept 16
   la.global $a1, high
+  .endr
+nearby:
+  .rept 16
   la.global $a0, total
+  .endr
+last:
   ld.w $a0, $a0, 0
   addi.d $a0, $a0, 10
   addi.d $a7, $zero, 93
@@ -132,9 +138,12 @@ _start:
         slot, size = struct.unpack_from("<QQ", image, got + 24)
         require(size == 8 and struct.unpack_from("<Q", image, slot)[0] == 1 << 32,
                 "retain only the distant GOT entry")
-        require(word(image, pc+4) >> 22 == 163 and word(image, pc+8) >> 25 == 12,
-                "mixed indirect load and PCADDI")
-        audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, pc+8)])
+        require(s["nearby"] == pc+16*8 and s["last"] == s["nearby"]+16*4,
+                "mixed indirect load and PCADDI widths")
+        for i in range(16):
+            require(word(image, pc+i*8+4) >> 22 == 163 and
+                    word(image, s["nearby"]+i*4) >> 25 == 12, "mixed GOT instructions")
+        audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, s["nearby"])])
     # The high field must round up for a low operand of -2048.
     Path("la.ld").write_text("""
 OUTPUT_ARCH(loongarch)

@@ -542,13 +542,24 @@ A remaining indirect user or GOT32_PCREL word keeps its slot.
 The linker considers each eligible pair independently. Each choice
 of direct loads gets its own table and its own instruction search.
 At equal total size, it prefers more direct loads. The
-[size bound](../verification/LinkReferenceRiscVLoadBound.lean) assumes
-the entire table disappears. For each field it takes the larger
-possible saving between the original and all-direct forms. The
-[instruction proof](../verification/LinkReferenceRiscVSavingProofs.lean)
+[size bound](../verification/LinkReferenceRiscVLoadBound.lean) reserves
+one slot per key still needed if every undecided load becomes direct.
+Keeping an undecided load cannot reduce that count. For each field
+it takes the larger possible saving between the original and
+all-direct forms. The [instruction proof](../verification/LinkReferenceRiscVSavingProofs.lean)
 bounds the sum even with mixed choices, shortened calls, compressed
 immediates and ALIGN. When a complete plan attains this bound with
 every eligible load converted, no other subset can improve it.
+
+RV64 and LoongArch64 share a [range check](../verification/LinkReferenceGotReach.lean)
+for direct loads. They bound addresses twice, once with a table
+of variable size and once without the table. They drop a bypass
+only when both intervals miss the range of a direct address sequence.
+The [proofs](../verification/LinkReferenceGotReachProofs.lean) include
+the rounding of AUIPC and PCALAU12I. The check leaves potential gp
+and x0 loads, nonzero addends, GC and size-dependent scripts to the
+full encoder. On RV64 the compiler shares the symbol index across
+each scan for matching low relocations and alternate entries.
 
 The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
 check pair eligibility, solver selection and the original calls
@@ -594,10 +605,11 @@ The [search](../verification/LinkReferenceRelaxSearch.lean) keeps the
 best complete layout and skips branches that cannot beat it. The
 [alignment proof](../verification/LinkReferenceRiscVBound.lean)
 shows that using the shortest remaining instructions gives an upper
-bound on savings even when rounding requires more NOPs. The automatic
-layout starts at 0x400000, so a live section address without an addend
-cannot use x0 or C.LUI. Scripts and possible gp bases still require
-range checks. For a jump inside one contribution the base cancels.
+bound on savings even when rounding requires more NOPs. The checked
+load allocator starts at 0x400000 even for a script without a
+declared file header. A live section address without an addend
+cannot use x0 or C.LUI. Possible gp bases still require range checks.
+For a jump inside one contribution the base cancels.
 The producer bounds movement inside each input by all hinted field
 widths plus ALIGN reservations. For cross-input jumps and absolute
 destinations, it packs the current GOT configuration at both unchanged

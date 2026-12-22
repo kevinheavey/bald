@@ -179,12 +179,12 @@ private def propose (floor : Nat) (j : Job) (rs : List Fixup) (gp : Bool) (r : F
   else if r.code == 24 && !immediateLow j rs r then none
   else some {site := r, kept := n}
 
-/-- In the automatic executable layout a live input starts at or
+/-- In a checked executable layout a live input starts at or
 above 0x400000 and ends below 2^47. With no addend and no gp it
 cannot use x0 addressing or the signed six-bit C.LUI high part.
 External images can have a different base and still need auditing. -/
 def ordinaryAddress (j : Job) (r : Fixup) : Bool :=
-  j.options.script.isNone && !j.options.declaredFileHdr && r.addend == 0 &&
+  !j.options.declaredFileHdr && r.addend == 0 &&
     (lookup j.source.input gpKey).isNone &&
     (r.winner j).any fun d => !j.absoluteIds.contains d.sectionId &&
       j.parts.any fun p => p.block.id == d.sectionId && d.value ≤ p.size

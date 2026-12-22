@@ -1,3 +1,4 @@
+import LinkReferenceGotReach
 import LinkReferenceLoongArchFields
 import LinkReferenceBranchStub
 import LinkReferenceRiscVOptimize
@@ -162,13 +163,14 @@ def bypasses (j : Job) (rs : List Fixup) : RelaxSearch.Problem Fixup (Nat × Job
   score := fun result => (0,result.1)
   limit := fun remaining acc => some (0,remaining.length + acc.length)
 
-def eligible (rs : List Fixup) :=
-  (rs.filter fun r => r.code == gotPair && r.relax).mergeSort fun a b =>
+def eligible (j : Job) (rs : List Fixup) :=
+  let pairs := rs.filter fun r => r.code == gotPair && r.relax
+  (GotReach.filter false j rs pairs).mergeSort fun a b =>
     a.owner < b.owner || (a.owner == b.owner && a.offset ≤ b.offset)
 
 def relocate (relax : Bool) (j : Job) (rs : List Fixup) : ResultOf Job := do
   if relax then
-    if let some (_,out) := (bypasses j rs).maximize (eligible rs) then return out
+    if let some (_,out) := (bypasses j rs).maximize (eligible j rs) then return out
   run relax j rs
 
 /-- GNU as marks its temporary FDE and CFA endpoints L0 followed
