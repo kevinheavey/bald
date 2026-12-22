@@ -33,7 +33,7 @@ private def res (s : Symbols) (r : Direct.bald_resolve_types.Resolution) :=
   { r with
     file_globals := ⟨one s.row⟩
     globals := ⟨s.byGlobal s.winner⟩
-    discarded_dynamic_sizes := ⟨0⟩
+    discarded_dynamic_sizes := ⟨[]⟩
     defsym_aliases := ⟨0,.nil,Nat.zero_le _⟩ }
 
 def configure (s : Symbols) (x : ApplyInput) : ApplyInput :=
@@ -87,7 +87,6 @@ def prepared (x : ApplyInput) (tag : Std.U32) (hit : s.rows[n.val]? = some (some
   have atRow : Entry (s.owner x.obj) ⟨0#u32,n⟩ t.size := by
     refine ⟨symbol t,?_,rfl⟩
     simpa [owner,index] using entry symbol hit
-  let _ := queries
   by_cases gl : s.firstGlobal.val ≤ n.val
   · obtain ⟨m,ownerId,chosen⟩ := s.preserves hit gl
     refine .fromGlobal (global x hit gl ownerId) ?_ rfl ⟨0#u8,?_,by decide⟩

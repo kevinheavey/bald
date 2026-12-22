@@ -8,8 +8,6 @@ namespace LinkReference.Dispatch
 set_option maxRecDepth 16384
 set_option maxHeartbeats 9000000
 set_option linter.concreteInstances false
-variable [Direct.Calls]
-
 theorem pc32Body (i : ApplyInput) (s : Buffer) (a base off : Std.U64)
     (value : i.symbol = UScalar.hcast .I64 a)
     (place : i.place = UScalar.hcast .I64 (core.num.U64.wrapping_add base off))

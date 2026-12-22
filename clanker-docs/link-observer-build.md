@@ -238,10 +238,9 @@ The [Aeneas reference job](../scripts/check-aeneas.sh) translates
 the explicit and regular window counts, and
 [`equal_gap`](../verification/aeneas/LinkDecisionEqual.lean). The
 equality proof covers the eight-byte array path and the general
-slice path. The pinned fork cannot translate either borrowed iterator
-loop as a function. Its `lean-fixes` branch can since `ceb739ea` and
-`7a8ce2ca`, so a later pin could replace the control check with proofs
-about the translated functions. [The control checker](../verification/aeneas/LinkDecisionControl.lean)
+slice path. The pinned fork can now translate both borrowed iterator
+loops as functions, so proofs about the translated functions could
+replace the control check. That has not been done. [The control checker](../verification/aeneas/LinkDecisionControl.lean)
 follows their normal branches from successful slice lookup through
 each back edge and return. It checks both operands of equality, the
 cursor update, the sentinel, the accumulator and all three fields of

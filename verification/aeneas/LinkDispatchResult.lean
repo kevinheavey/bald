@@ -37,7 +37,7 @@ theorem respond64 (s : Buffer) (i : Std.Usize) (x : Std.I64) :
       ok (.Ok false,dst)) := by
   simp only [respond,put64,Std.bind_assoc,bind_ok,reply]
 
-theorem gate [Direct.Calls] (k : Kind) (ordinary : k ≠ .literal) (s : Buffer) (i : Direct.ApplyInput)
+theorem gate (k : Kind) (ordinary : k ≠ .literal) (s : Buffer) (i : Direct.ApplyInput)
     (tag : i.rtype = code k) (base off : Std.U64) (t : bald_elf_replace_reloc.Target)
     {b : Bool} (test : field_fits s i.off (code k) = ok b)
     (handler : b → Direct.basic.apply false s i (route k) =

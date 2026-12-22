@@ -70,12 +70,11 @@ commands remain trusted.
 
 ## Extracted copy coordinates
 
-The pinned Aeneas fork rejects the direct functional translation of
-[the gap planner](../crates/bald-input-patch-spans/src/lib.rs) because
-of the nested loop's outer continuation. The fork's `lean-fixes` branch
-translates it since `7a8ce2ca`. The reference check uses
-the fork's normal control and typed data projections of that same
-function. [Symbolic execution](../verification/aeneas/LinkCutOperands.lean)
+The reference check does not use a functional translation of
+[the gap planner](../crates/bald-input-patch-spans/src/lib.rs). Earlier
+Aeneas pins rejected its nested loop. The current one translates it, but
+the proofs still use the fork's normal control and typed data
+projections of that same function. [Symbolic execution](../verification/aeneas/LinkCutOperands.lean)
 recovers the three fields actually passed to the vector push.
 [The control check](../verification/aeneas/LinkCutControl.lean) follows
 both back edges, the sentinel, the checked subtraction and addition,

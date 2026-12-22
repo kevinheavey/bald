@@ -8,8 +8,6 @@ namespace LinkReference.Dispatch
 set_option maxRecDepth 16384
 set_option maxHeartbeats 9000000
 set_option linter.concreteInstances false
-variable [Direct.Calls]
-
 theorem signed32 (i : Direct.ApplyInput) (s : Buffer) (a : Std.U64)
     (value : i.symbol = UScalar.hcast .I64 a) :
     Direct.basic.apply false s i .Signed32 =

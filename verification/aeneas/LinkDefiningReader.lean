@@ -21,8 +21,8 @@ def setup (lld : Bool) (r : Request) (j : Job) (addr : NameAddress) (ps : List N
 def ReadsSize (r : Request) (j : Job) (addr : NameAddress) (fs : Slice ObjectFile)
     (res : NativeTable) (x : InputRow) (gi : GlobalId) :=
   ∃ id obj word g, Use r j addr fs res x gi id obj word g ∧
-    ∀ ds : Deletions, ds.map.size = 0 →
-      @Direct.bald_reloc.symbol_size queries fs obj res (direct id) (some ds) =
+    ∀ ds : Deletions, ds.map.entries = [] →
+      Direct.bald_reloc.symbol_size fs obj res (direct id) (some ds) =
         ok (selectedSize (lookup j.source.input (key x.spelling.bytes)))
 
 structure Reader (lld : Bool) (r : Request) (j : Job) (addr : NameAddress) (ps : List NamePart)
@@ -32,7 +32,7 @@ structure Reader (lld : Bool) (r : Request) (j : Job) (addr : NameAddress) (ps :
   files : Loaded seed r j fs
   slots : Indexed ss route r j res.file_globals.slice
   bindings : Resolved lld r j addr ps total res.globals.slice
-  empty : res.discarded_dynamic_sizes.size = 0
+  empty : res.discarded_dynamic_sizes.entries = []
   aliases : res.defsym_aliases.val = []
   use : ∀ x ∈ activeRows r j, ReadsSize r j addr fs res x (Keys.idFor ss (route x.spelling.bytes))
 

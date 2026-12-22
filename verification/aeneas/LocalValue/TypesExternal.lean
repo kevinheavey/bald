@@ -6,7 +6,6 @@ public import Aeneas
 The other external types below pass through unchanged. -/
 namespace Locals
 
-structure std.collections.hash.map.HashMap (K : Type) (V : Type) (S : Type) (A : Type) where size : Aeneas.Std.Usize
 structure alloc.rcs.arc.Arc (T : Type) where token : Nat
 structure anyhow.Error where token : Nat
 structure bald_address_domains.Lma where token : Nat

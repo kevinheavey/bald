@@ -55,7 +55,7 @@ def install (res : NativeTable) (gs : Slice Global) (ids : Vectors) : NativeTabl
   { res with
     globals := ⟨gs⟩
     file_globals := ⟨ids⟩
-    discarded_dynamic_sizes := ⟨0⟩
+    discarded_dynamic_sizes := ⟨[]⟩
     defsym_aliases := ⟨0,.nil,Nat.zero_le _⟩ }
 
 theorem active_file {x : InputRow} (mem : x ∈ activeRows r j) : x.file ∈ files j := by

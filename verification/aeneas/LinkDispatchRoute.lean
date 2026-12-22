@@ -42,7 +42,7 @@ private theorem finish_eq (m : Result Response) : (m >>= propagate) = m := by
   rw [eq]
   exact Std.bind_pure m
 
-theorem dispatch [Direct.Calls] (k : Kind) (ordinary : k ≠ .literal) (s : Buffer)
+theorem dispatch (k : Kind) (ordinary : k ≠ .literal) (s : Buffer)
     (i : Direct.ApplyInput) (tag : i.rtype = code k) (inspect : Bool)
     (b : Bool) (test : bald_output_apply_util.field_fits s i.off (code k) = ok b) :
     Direct.apply inspect s i =

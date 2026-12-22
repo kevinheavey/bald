@@ -7,10 +7,6 @@ open Aeneas Aeneas.Std Result
 
 namespace Globals
 
-def U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from
-    (n : Std.U32) :
-    Result (core.result.Result Std.U16 core.num.error.TryFromIntError) := core.num.tryFromUScalar .U16 n
-
 /-- Model the checked conversion of the byte count and keep the
 original borrowed slice in place of its live, immutable pointer. -/
 def bald_global_name.NamePtr.impl.new

@@ -41,7 +41,7 @@ def layout (l : RelocationLayout) (o : ObjectFile) (z : Std.U64) :=
     arch := .X86_64, lld := false, shared := false, pie := false, dynamic := none, unapplied := none
     files := one (owner o z)
     global_flags := one 0#u8
-    deletions := { l.deletions with «map» := ⟨0⟩ } }
+    deletions := { l.deletions with «map» := ⟨[]⟩ } }
 
 private theorem zero : (index 0#u32).val = 0 := by unfold index; scalar_tac
 
@@ -51,7 +51,7 @@ theorem site (l : RelocationLayout) (o : ObjectFile) (z : Std.U64) (n : Std.U32)
   change [header][(index 0#u32).val]? = _
   rw [zero]; rfl
 
-theorem tables [Calls] (l : RelocationLayout) (o : ObjectFile) (r : Resolution)
+theorem tables (l : RelocationLayout) (o : ObjectFile) (r : Resolution)
     (n : Std.U32) (z : Std.U64) :
     Tables (layout l o z) (source o n) (resolution r) ⟨0#u32,n⟩ z := by
   refine .fromGlobal (gi := 0#u32) (g := selectedGlobal) ?_ ?_ rfl ?_
