@@ -2430,6 +2430,16 @@ placements from the entry and relocation graph alone.
    Both rebase and write through the same file handle and index.
    The check rejects six branch reversals and 34 operand mutations.
 
+   At the [binding call](../verification/aeneas/control/ShardBinding.lean),
+   Rust passes the **absolute symbol index** with the compact file
+   number. The checker distinguishes this from the suffix index used
+   for publication. It checks the duplicate policy, extraction-order
+   test and closure arguments, and the separate COMMON size, alignment
+   and type. It follows the section cache write when the slot exists
+   and the selected source matches. Five reversed branches and 22
+   changed operands must be rejected. The closure bodies and cache
+   encoding remain outside this check.
+
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of
    keyed and unkeyed counts, even for an uneven partition. The
