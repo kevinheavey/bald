@@ -9,7 +9,8 @@
 //! ld does. Every moved instruction is a load/store with an unsigned
 //! immediate or a multiply-accumulate: neither is PC-relative, and any
 //! relocation on it is absolute, so the relocated word can be copied into
-//! the stub as it stands.
+//! the stub as it stands. The exception is a GOT load relaxed to an ADR:
+//! no longer the access the erratum needs, it stays where it is.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -34,9 +35,14 @@ fn word(bytes: &[u8], at: usize) -> u32 {
 }
 
 /// Rewrite relocated output: `site` and `stub` are the file offsets of
-/// `patch.site` and `patch.stub`.
+/// `patch.site` and `patch.stub`. A site relaxed to an ADR needs no stub,
+/// and would compute another address from one: its stub is zeroed instead.
 pub fn write(out: &mut [u8], site: usize, stub: usize, patch: Patch) {
     let moved = word(out, site);
+    if is_adr(moved) {
+        out[stub..stub + STUB_SIZE as usize].fill(0);
+        return;
+    }
     Le::put_at::<u32>(out, stub, moved);
     let back = branch(patch.stub + 4, patch.site + 4);
     Le::put_at::<u32>(out, stub + 4, back);
@@ -88,6 +94,10 @@ pub fn mapping_symbol(name: &[u8]) -> Option<bool> {
 
 const fn is_adrp(insn: u32) -> bool {
     insn & 0x9f00_0000 == 0x9000_0000
+}
+
+const fn is_adr(insn: u32) -> bool {
+    insn & 0x9f00_0000 == 0x1000_0000
 }
 
 const fn is_load_store_class(insn: u32) -> bool {
