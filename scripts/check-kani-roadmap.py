@@ -150,7 +150,11 @@ def audit():
                     raise ValueError(f"missing Kani evidence for {key}")
             else:
                 for link in evidence.split(" · "):
-                    check_source(link, True)
+                    # A row that no proof can settle may still cite Lean.
+                    if LEAN_LINK.fullmatch(link):
+                        check_lean(link, audited_names("crates"))
+                    else:
+                        check_source(link, True)
             rows[key] = (tier, state, target.split("]")[0][1:])
         except (ValueError, OSError) as error:
             raise SystemExit(f"{DOC.name} line {number} — {error}") from error

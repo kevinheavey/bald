@@ -71,3 +71,14 @@ modules = { Straight = [], ArchiveBrackets = ["advance_moves"] }
 roots = ["crate::exceeded"]
 cases = "LazyBudgetCases"
 modules = { LazyBudget = ["exceeded_u64", "unscanned_u64", "exceeded_usize", "unscanned_usize"] }
+
+[veneer-ranges]
+roots = ["crate::isolated", "crate::AllocatedRanges::local_target_offset"]
+include = ["bald_elf_types::SHF_ALLOC", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_"]
+cases = "VeneerOwnerCases"
+modules = { Straight = [], VeneerOwner = ["isolated_alone", "unique_count", "local_target"] }
+
+[pool-policy]
+roots = ["crate::PRODUCTION", "crate::RoutingPolicy::automatic_route", "crate::LatePostRoute::applies", "crate::RoutingPolicy::cap_default_workers", "crate::RoutingPolicy::single_workers", "crate::RoutingPolicy::expanded_refinement", "crate::RoutingPolicy::explicit_wide_route"]
+cases = "PoolRouteCases"
+modules = { Straight = [], PoolRoutes = ["automatic", "single", "refinement", "explicit"] }

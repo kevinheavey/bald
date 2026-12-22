@@ -39,3 +39,11 @@ BracketInnerEnd	args-brackets	src/lib.rs	EndGroup => *depth -= 1,	EndGroup => *d
 BudgetSmaller	elf-replace-budget	src/lib.rs	native.min(rust)	native.max(rust)	some (some 4)	some none	LazyBudget	exceeded_u64
 BudgetScan	elf-replace-budget	src/lib.rs	native != rust && is_rust()	is_rust()	some (some 4)	none	LazyBudget	unscanned_u64
 BracketInnerLib	args-brackets	src/lib.rs	Grouping::Gnu { depth } => depth != 0,	Grouping::Gnu { depth } => depth > 1,	some (1, 3, true)	some (1, 4, true)	ArchiveBrackets	advance_moves
+VeneerReach	veneer-ranges	src/lib.rs	reach = reach.max(end);	reach = end;	some [false, false, false]	some [false, false, true]	VeneerOwner	isolated_alone
+VeneerEnd	veneer-ranges	src/lib.rs	|&end| end <= target	|&end| end < target	some false	some true	VeneerOwner	unique_count
+VeneerShared	veneer-ranges	src/lib.rs	|| self.unique(target)	|| !self.unique(target)	some (some 4)	some none	VeneerOwner	local_target
+PoolCapacity	pool-policy	src/lib.rs	if capacity < self.widths.wide {	if capacity <= self.widths.wide {	some (some (8, 12))	some none	PoolRoutes	automatic
+PoolLate	pool-policy	src/lib.rs	expanded_units >= self.min_expanded_units	expanded_units > self.min_expanded_units	some true	some false	PoolRoutes	automatic
+PoolBudget	pool-policy	src/lib.rs	(workers > current_workers).then_some(workers)	(workers > current_workers).then_some(workers + 1)	some (some 4)	some (some 5)	PoolRoutes	refinement
+PoolExplicit	pool-policy	src/lib.rs	if requested_workers <= transition_floor {	if requested_workers < transition_floor {	some false	some true	PoolRoutes	explicit
+PoolPair	pool-policy	src/lib.rs	return 2.min(full);	return 2;	some 1	some 2	PoolRoutes	single

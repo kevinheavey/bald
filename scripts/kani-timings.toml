@@ -261,14 +261,12 @@ version_memo_cannot_change_a_rewritten_symtab_binding = 10
 # for groups off by at least a minute and 20%. Divide by the number
 # of edits plus one baseline as above. The revised X159 uses the default.
 a_rejected_store_exposes_exactly_the_completed_prefix = 20
-automatic_expansion_respects_capacity_and_volume = 5
 block_hints_partition_actual_records = 75
 cancellation_returns_the_exact_bytes = 15
 disjoint_patch_preview_matches_application_and_fresh_bytes = 300
 drain_after_first_claim_error = 10
 driver_roots_respect_definition_and_input_kind = 75
 exchange_or_fallback_publishes_once_and_cleans_up = 5
-fallback_and_explicit_widths_stay_within_budget = 5
 indexed_llvm_keeps_the_list_and_selects_regular_output = 30
 instruction_cuts_preserve_the_live_prefix_and_latest_call = 5
 legacy_permutation_preserves_relr_coordinates = 5

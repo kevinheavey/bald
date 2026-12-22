@@ -92,7 +92,7 @@ SHARED_RUN = {
     "bald-resolve-binding", "bald-validate-bindings", "bald-validate-dispatch",
     "bald-validate-merge", "bald-validate-pool", "bald-validate-provider",
     "bald-validate-replacement", "bald-validate-slots", "bald-validate-startup",
-    "bald-validate-tls-slots", "bald-veneer-ranges", "bald-x86-retpoline",
+    "bald-validate-tls-slots", "bald-x86-retpoline",
 }
 
 
