@@ -3,7 +3,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_args_elf::Magic::{NMagic, OMagic};
 use bald_elf_types::{Arch, PT_TLS, SHF_ALLOC, SHF_TLS, SHF_WRITE};
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, SectionFold};
 use bald_layout_assign_addresses::{AddressInputs, AssignedAddresses, assign_addresses};
 use bald_layout_assign_section_order::{OrderOptions, order_sections};
 use bald_layout_assign_state::{Prepared, PreparedImage, PreparedLayout, PreparedScript, PreparedSymbols};
@@ -123,7 +123,7 @@ pub fn prepare<'link>(
     bin: Bin<'link>,
     shape: DynShape,
     opts: SectionOptions<'_>,
-    (deletions, folded): (&Deletions, &bald_folded_sections::FoldedSections),
+    (deletions, folded, folds): (&Deletions, &bald_folded_sections::FoldedSections, &[SectionFold]),
 ) -> Result<Prepared<'link>> {
     let arch = opts.target.arch;
     let (pie, relro, shared, page_size) = (opts.image.pie, opts.relro, opts.image.shared, opts.target.page_size);
@@ -398,6 +398,12 @@ pub fn prepare<'link>(
     }
     for symbol in script_objsyms.values_mut() {
         if let bald_layout_script_state::ObjSym::Sec { input, val, off, .. } = symbol {
+            // The script moves the copy ICF kept, not the folded one.
+            if folded.contains(input)
+                && let Some(fold) = folds.iter().find(|fold| fold.removed() == *input)
+            {
+                *input = fold.representative();
+            }
             let relaxed = deletions.remap(*input, (*val).into()).get();
             *off = off.wrapping_sub(*val).wrapping_add(relaxed);
             *val = relaxed;
@@ -669,6 +675,11 @@ pub fn prepare<'link>(
             script_fills,
         )?,
     };
+    // A script's body, replayed at its section's address, places afresh the
+    // inputs it lays out; the ones ICF folded follow the copies kept.
+    if opts.script.is_some() {
+        bald_layout_placement::apply_folds(par, &mut placements, folds);
+    }
     if let Some((first, alignment)) = restore_tls_align {
         outsecs[first].align = alignment;
     }

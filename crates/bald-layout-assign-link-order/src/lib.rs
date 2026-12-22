@@ -2,7 +2,7 @@ mod starts;
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileRef, InputSectionId};
+use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_layout_assign_sections::{SectionOptions, prepare as prepare_once};
 use bald_layout_assign_state::Prepared;
 use bald_layout_bin_types::Bin;
@@ -19,7 +19,7 @@ pub fn prepare<'link>(
     mut bin: Bin<'link>,
     shape: DynShape,
     options: SectionOptions<'_>,
-    (deletions, folded): (&Deletions, &bald_folded_sections::FoldedSections),
+    (deletions, folded, folds): (&Deletions, &bald_folded_sections::FoldedSections, &[SectionFold]),
 ) -> Result<Prepared<'link>> {
     if !options.lld && options.script.is_none() && !options.section_start.is_empty() {
         starts::pad(storage, &mut bin, options.section_start)?;
@@ -31,12 +31,13 @@ pub fn prepare<'link>(
         .windows(2)
         .any(|pair| pair[0].section == pair[0].target && pair[0].section == pair[1].section);
     if !mixed {
-        return prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded));
+        return prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded, folds));
     }
     if let Some((inputs, outputs)) = fixed_inputs(files, &bin, &shape, options, deletions) {
         // Whole aligned slots can move without changing any section geometry.
         bin.link_order_targets.retain(|target| !outputs[target.section.index()]);
-        let mut prepared = prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded))?;
+        let mut prepared =
+            prepare_once(par, diagnostics, files, resolution, bin, shape, options, (deletions, folded, folds))?;
         let sections = &mut prepared.layout.sections;
         let mut ranks: Vec<_> = sections.outsecs.iter().map(|section| section.addr).collect();
         for (rank, section) in sections.order.iter().enumerate() {
@@ -66,7 +67,7 @@ pub fn prepare<'link>(
             bin.duplicate(par, storage),
             shape.clone(),
             options,
-            (deletions, folded),
+            (deletions, folded, folds),
         )?;
         // GNU ld sorts by the linked section's load address, ld.lld by its
         // run-time address; both break ties by output order.

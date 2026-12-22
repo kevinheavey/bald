@@ -62,8 +62,17 @@ pub fn assign_addresses<'link>(
     let target = options.sections.target;
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
-    let Prepared { mut layout, mut symbols, emit_reloc_secs } =
-        prepare(par, diagnostics, storage, files, resolution, bin, shape, options.sections, (&deletions, &icf_folded))?;
+    let Prepared { mut layout, mut symbols, emit_reloc_secs } = prepare(
+        par,
+        diagnostics,
+        storage,
+        files,
+        resolution,
+        bin,
+        shape,
+        options.sections,
+        (&deletions, &icf_folded, folds),
+    )?;
     if options.sections.lld && options.sections.script.is_some() {
         for section in &layout.sections.outsecs {
             if section.addr % section.align.max(1) != 0 {

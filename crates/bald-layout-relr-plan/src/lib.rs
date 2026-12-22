@@ -70,7 +70,7 @@ impl<'a, 'link> Planner<'a, 'link> {
             bin,
             shape,
             sections,
-            (&deletions, &folded),
+            (&deletions, &folded, folds),
         )?;
         let dynamic = layout.dyn_info.as_ref().filter(|info| info.layout.memtag_globals.is_none());
         let Some(dynamic) = dynamic else {
