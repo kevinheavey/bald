@@ -5,7 +5,7 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
-use super::target_harness::{Personality, TARGETS, check_output};
+use super::target_harness::{Personality, TARGETS, check_output, each_target};
 
 /// Exits with 42 when the spilled code runs, and finds its strings and data.
 const PROGRAM: &str = r#".globl _start
@@ -156,4 +156,94 @@ fn spilled_members_reach_each_other_through_thunks() {
             check_output(&TARGETS[1..2], Personality::Lld, &[("a.c", &source), ("s.ld", &script)], &args, "");
         }
     }
+}
+
+/// Calls `hot`, reads `table`, and exits with 0 when `CHECK` holds too.
+const SELF_CHECKING: &str = r#"
+    extern const char a[], b[];
+    __attribute__((section(".text.hot"), noinline)) int hot(int x) { __asm__("" : "+r"(x)); return x + 1; }
+    __attribute__((section(".data.table"))) volatile int table = 41;
+    __attribute__((section(".text.start"))) void _start(void) {
+        long bad = !(hot(table) == 42 && (CHECK));
+        __asm__ volatile("syscall" : : "a"(60L), "D"(bad));
+        __builtin_unreachable();
+    }"#;
+
+fn check_classes(script: &str, check: &str) {
+    let check = format!("-DCHECK={check}");
+    let args = ["-O1", "-static", "-nostdlib", "-ffreestanding", "-fno-pic", "-no-pie", &check, "-T", "s.ld", "a.c"];
+    let files = [("a.c", SELF_CHECKING), ("s.ld", script)];
+    check_output(&TARGETS[..1], Personality::Lld, &files, &args, "");
+}
+
+/// An output that only lists a class was dropped when a pattern of the script
+/// also matches its name, as `.text` with `*(.text .text.*)`: code spilled to
+/// it was at address 0, and the data the script writes there vanished.
+#[test]
+fn class_outputs_named_like_their_members_stay() {
+    for spill in [".text", ".text.slow", ".slow"] {
+        for near in [1, 16, 4096] {
+            check_classes(
+                &format!(
+                    "ENTRY(_start) MEMORY {{ FAST : ORIGIN = 0x400000, LENGTH = {near} SLOW : ORIGIN = 0x500000, LENGTH = 1M }}
+                     SECTIONS {{ CLASS(code) {{ *(.text .text.*) }} .fast : {{ CLASS(code) }} >FAST
+                     {spill} : {{ a = .; CLASS(code) }} >SLOW .data ALIGN(0x1000) : {{ *(.data .data.*) }} >SLOW
+                     /DISCARD/ : {{ *(.comment .note* .eh_frame) }} }}"
+                ),
+                "(long)a == 0x500000",
+            );
+        }
+    }
+    check_classes(
+        "ENTRY(_start) SECTIONS { . = 0x400000 + SIZEOF_HEADERS; CLASS(tables) { *(.data.table*) }
+         .text : { *(.text*) } . = ALIGN(0x1000); .ram : { CLASS(tables) }
+         .data.tables : { CLASS(tables) a = .; LONG(0x12345678) } }",
+        "*(const int *)a == 0x12345678",
+    );
+}
+
+/// `OVERWRITE_SECTIONS` beside classes failed with "script input-spec rank 2
+/// has no command". Its patterns are tried in the order written there, not
+/// in that of the descriptions they replace: `.text.hot` came out empty.
+#[test]
+fn overwrite_sections_patterns_match_in_their_own_order() {
+    const MAIN: &str = "ENTRY(_start) SECTIONS { . = 0x400000 + SIZEOF_HEADERS; CLASS";
+    const DATA: &str = ". = ALIGN(0x1000); .data : { *(.data .data.*) } }";
+    check_classes(
+        &format!(
+            "{MAIN}(hot) {{ *(.text.hot) }} .text : {{ CLASS(hot) *(.text .text.*) }} {DATA}
+             OVERWRITE_SECTIONS {{ .data : {{ a = .; *(.data .data.*) b = .; }} }}"
+        ),
+        "(long)a <= (long)&table && (long)&table < (long)b",
+    );
+    for described in ["", ".text.hot : { *(.text.hot) }"] {
+        for before in ["", described] {
+            let after = if before.is_empty() { described } else { "" };
+            check_classes(
+                &format!(
+                    "ENTRY(_start) SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; {before} .text : {{ *(.text .text.*) }} {after} {DATA}
+                     OVERWRITE_SECTIONS {{ .text.hot : {{ a = .; *(.text.hot) b = .; }} .text : {{ *(.text .text.*) }} }}"
+                ),
+                "(long)a <= (long)hot && (long)hot < (long)b",
+            );
+        }
+    }
+}
+
+/// A class that no output lists is an error only when it has members.
+#[test]
+fn unlisted_classes_may_be_empty() {
+    let script = |pattern| {
+        format!(
+            "ENTRY(_start) SECTIONS {{ . = 0x400000 + SIZEOF_HEADERS; CLASS(none) {{ *({pattern}) }}
+             .text : {{ *(.text .text.*) }} . = ALIGN(0x1000); .data : {{ *(.data .data.*) }} }}"
+        )
+    };
+    check_classes(&script(".absent"), "1");
+    let files = [("a.c", SELF_CHECKING), ("s.ld", &script(".text.hot"))];
+    let args = ["-static", "-nostdlib", "-no-pie", "-DCHECK=1", "-T", "s.ld", "a.c"];
+    each_target(&TARGETS[..1], Personality::Lld, &files, &args, |_, reference, bald| {
+        assert!(reference.is_none_or(|r| r.is_err_and(|e| e.contains("unreferenced"))));
+        assert!(bald.is_err_and(|e| e.contains("section class 'none' is unreferenced")));
+    });
 }

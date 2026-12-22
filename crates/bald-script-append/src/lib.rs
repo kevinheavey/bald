@@ -11,10 +11,12 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
     // A class's patterns keep one rank at every reference and in its
     // definition: ranks stay as they are, `after`'s behind all of `before`'s.
     // `after` may know classes of `before`, whose ranks it then takes over.
-    let classes = before.classes.is_some() || after.classes.is_some();
+    // So do OVERWRITE_SECTIONS patterns, which match in that order.
+    let overwrites = |sections: &Sections| sections.commands().iter().any(|c| c.output().is_some_and(|o| o.overwrite));
+    let keep_ranks = before.classes.is_some() || after.classes.is_some() || overwrites(&before) || overwrites(&after);
     let rank_offset = before.spec_flags().len();
     let mut shared = rustc_hash::FxHashMap::default();
-    let flags: Vec<_> = if classes {
+    let flags: Vec<_> = if keep_ranks {
         if let (Some(known), Some(added)) = (before.classes.as_deref(), after.classes.as_deref()) {
             for (name, class) in added {
                 let inputs = known.get(name).map(|class| class.inputs.as_slice()).unwrap_or_default();
@@ -35,7 +37,7 @@ pub fn append(mut before: Sections, mut after: Sections) -> Sections {
     let mut selection = bald_script_assignments::parsed::Parsed::default();
     let (mut assignment, mut data, mut spec) = (0, 0, 0);
     let mut renumber_spec = |input: &mut InputSpec, source: usize| {
-        if !classes {
+        if !keep_ranks {
             input.rank = InputSpecId::from_u32(spec);
         } else if source == 1 {
             let moved = || InputSpecId::from_usize_unchecked(rank_offset + input.rank.index());

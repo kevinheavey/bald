@@ -141,8 +141,8 @@ impl Acc {
         }
         let seed_unchanged = self.overwrite.is_empty();
         let command_count = self.commands.len();
-        self.apply_overwrite(&mut st.spec_flags, st.lld, !st.classes.is_empty())?;
-        self.keep_secure_plt_descriptions(&mut st.spec_flags);
+        self.apply_overwrite(&mut st.spec_flags, st.lld, &mut st.classes)?;
+        self.keep_secure_plt_descriptions(&mut st.spec_flags, &mut st.classes);
         let seed_unchanged = seed_unchanged && command_count == self.commands.len();
         // INSERT address constraints depend on the actual output allocation
         // flags. Layout validates them once inputs have been binned.
@@ -245,7 +245,7 @@ impl Acc {
         &mut self,
         spec_flags: &mut Vec<(bool, SortKind, FileSort)>,
         lld: bool,
-        classes: bool,
+        classes: &mut bald_script_sections::Classes,
     ) -> Result<()> {
         if self.overwrite.is_empty() {
             return Ok(());
@@ -254,19 +254,19 @@ impl Acc {
             return Err("OVERWRITE_SECTIONS cannot be combined with INSERT".into());
         }
         bald_script_overwrite::apply(&mut self.commands, std::mem::take(&mut self.overwrite), self.sections.any());
-        // The replaced descriptions' specs are gone and the new ones were
-        // numbered after everything: number them again in document order. A
-        // class's patterns keep the one number all its references share.
-        if !classes {
-            self.renumber_specs(spec_flags);
-        }
+        // The replaced descriptions' specs are gone.
+        self.renumber_specs(spec_flags, classes);
         Ok(())
     }
 
     /// GNU's ppc32 scripts describe `.got` and `.plt` twice as `SPECIAL`,
     /// once for each PLT ABI, and ld drops the pair the link does not use.
     /// bald links the secure PLT, whose pair comes first.
-    fn keep_secure_plt_descriptions(&mut self, spec_flags: &mut Vec<(bool, SortKind, FileSort)>) {
+    fn keep_secure_plt_descriptions(
+        &mut self,
+        spec_flags: &mut Vec<(bool, SortKind, FileSort)>,
+        classes: &mut bald_script_sections::Classes,
+    ) {
         let mut seen: Vec<bald_script_name::Name> = Vec::new();
         let before = self.commands.len();
         self.commands.retain(|command| match command {
@@ -278,29 +278,48 @@ impl Acc {
             Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => true,
         });
         if self.commands.len() != before {
-            self.renumber_specs(spec_flags);
+            self.renumber_specs(spec_flags, classes);
         }
     }
 
-    fn renumber_specs(&mut self, spec_flags: &mut Vec<(bool, SortKind, FileSort)>) {
-        let old = std::mem::take(spec_flags);
-        let mut renumber = |spec: &mut InputSpec| {
-            spec_flags.push(old[spec.rank.index()]);
-            spec.rank = InputSpecId::from_usize_unchecked(spec_flags.len() - 1);
-        };
+    /// Close the gaps that removed specs leave, keeping the order the script
+    /// gave the rest in: OVERWRITE_SECTIONS patterns are tried in it. All
+    /// references to a class share its patterns' numbers.
+    fn renumber_specs(
+        &mut self,
+        spec_flags: &mut Vec<(bool, SortKind, FileSort)>,
+        classes: &mut bald_script_sections::Classes,
+    ) {
+        let mut live = vec![false; spec_flags.len()];
+        self.each_spec(classes, |spec| live[spec.rank.index()] = true);
+        let mut kept = 0;
+        let moved: Vec<usize> = live
+            .iter()
+            .map(|&live| {
+                kept += usize::from(live);
+                kept.wrapping_sub(1)
+            })
+            .collect();
+        self.each_spec(classes, |spec| spec.rank = InputSpecId::from_usize_unchecked(moved[spec.rank.index()]));
+        let mut live = live.into_iter();
+        spec_flags.retain(|_| live.next().unwrap_or(true));
+    }
+
+    fn each_spec(&mut self, classes: &mut bald_script_sections::Classes, mut visit: impl FnMut(&mut InputSpec)) {
         for command in &mut self.commands {
             match command {
                 Command::Output(output) => {
                     for item in &mut output.body {
                         if let SecCommand::Input(spec) = item {
-                            renumber(spec);
+                            visit(spec);
                         }
                     }
                 }
-                Command::Discard(specs) => specs.iter_mut().for_each(&mut renumber),
+                Command::Discard(specs) => specs.iter_mut().for_each(&mut visit),
                 Command::Assign(_) | Command::Assert(..) => {}
             }
         }
+        classes.values_mut().flat_map(|class| &mut class.inputs).for_each(visit);
     }
 }
 

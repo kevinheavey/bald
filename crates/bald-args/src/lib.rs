@@ -475,7 +475,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         );
     }
     bald_script_wrap::rename_references(sections, &mut dynamic.args.defsym_aliases, &dynamic.args.wrap);
-    bald_args_script::validate_classes(state.script.script_sections.as_ref())?;
     bald_args_script::apply_address_overrides(state);
     if ignored_style {
         diagnostics.warn(format_args!("unrecognized --build-id style ignored"));

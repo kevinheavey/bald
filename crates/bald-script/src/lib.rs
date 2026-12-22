@@ -431,14 +431,14 @@ mod tests {
         let names: Vec<_> = sec.names().collect();
         assert_eq!(names, [&b".text"[..], b".foo", b".data"]);
         assert!(sec.insert().is_none());
-        // Ranks follow document order again, and KEEP went with its spec.
+        // Ranks stay in the order written, without gaps, and KEEP goes with its spec.
         let rank = |name: &[u8]| match sec.place("a.o", name, 0x2) {
             Some(Place::Into { rank, keep, .. }) => (rank.get(), keep),
             other => panic!("{other:?}"),
         };
         assert_eq!(
             [rank(b".text"), rank(b".bar"), rank(b".foo"), rank(b".data")],
-            [(0, false), (1, true), (2, false), (3, false)]
+            [(0, false), (2, true), (3, false), (1, false)]
         );
         assert_eq!(sec.spec_count(), 4);
 

@@ -75,7 +75,7 @@ impl Claim for Sections {
         if !self.claim_state().has_common || self.default_precedes && !self.common_before_default {
             return None;
         }
-        let mut candidates = self.commands().iter().enumerate().flat_map(|(ci, command)| {
+        let candidates = self.commands().iter().enumerate().flat_map(|(ci, command)| {
             command.input_specs().filter_map(move |spec| {
                 if !spec.common || file.is_some_and(|file| !spec.matches_common_file(file)) {
                     return None;
@@ -92,15 +92,15 @@ impl Claim for Sections {
                     },
                     Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => return None,
                 };
-                Some((spec.rank, place))
+                Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))
             })
         });
         if self.classes.is_some() || self.match_source_order {
-            candidates.min_by_key(|(rank, _)| *rank)
+            candidates.min_by_key(|&(ordinary, rank, _)| (ordinary, rank))
         } else {
-            candidates.next()
+            candidates.min_by_key(|&(ordinary, ..)| ordinary)
         }
-        .map(|(_, place)| place)
+        .map(|(.., place)| place)
     }
 }
 
@@ -271,7 +271,9 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
             if dedup && !unconditional.insert((overwrite, spec.rank, spec.want_flags, spec.reject_flags)) {
                 continue;
             }
-            let priority = if classes || source_order { spec.rank.index() } else { ci };
+            // lld tries OVERWRITE_SECTIONS descriptions first, in the order
+            // written there, wherever the ones they replace stood.
+            let priority = if classes || source_order || overwrite { spec.rank.index() } else { ci };
             index.add(SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index }, spec.sections());
         }
     }

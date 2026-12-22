@@ -144,6 +144,12 @@ fn validate_script_specs(sc: &bald_script_sections::Sections) -> Result<()> {
             Command::Assign(_) | Command::Assert(..) => {}
         }
     }
+    // Nothing need list a class without members.
+    for spec in sc.classes.iter().flat_map(|classes| classes.values()).flat_map(|class| &class.inputs) {
+        if let Some(slot) = seen.get_mut(spec.rank.index()) {
+            *slot = true;
+        }
+    }
     if let Some(missing) = seen.iter().position(|present| !present) {
         return Err(bald_error::internal(format!("internal error: script input-spec rank {missing} has no command")));
     }
@@ -203,11 +209,10 @@ pub fn apply_script_order(
             }
         }
     }
-    bald_layout_section_init::classes::collect(
-        sc,
-        files,
-        contribs.iter().flatten().filter_map(|c| Some((c.rank.spec()?, c.section, c.align))),
-    );
+    let members = contribs.iter().flatten().map(|c| (c.rank.spec(), c.section, c.align));
+    if let Some(class) = bald_layout_section_init::classes::collect(sc, files, members) {
+        return Err(bald_error::invalid_invocation(format!("section class '{class}' is unreferenced")));
+    }
     // One bucket per input description, then one per output for its orphans.
     let (nspecs, noutputs) = (sc.spec_count(), outsecs.secs.len());
     let mut buckets = bald_stable_buckets::group(par, &contribs, nspecs + noutputs, |c| match c.rank.spec() {

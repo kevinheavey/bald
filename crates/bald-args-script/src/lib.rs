@@ -179,7 +179,10 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>, binary:
     let path = mapped.as_deref().unwrap_or(&found);
     let text = bald_args_script_files::read_aux_file::<9>(state.aux_files, root, path, state.aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read linker script {path}")))?;
-    let dirs = state.lib_dirs.as_slice();
+    // LLD reads `SEARCH_DIR` for libraries later, but an INCLUDE finds files
+    // in the directories of every script before it at once.
+    let earlier = state.search_dirs.0.iter().filter(|_| state.lld).map(PathBuf::from);
+    let dirs: Vec<PathBuf> = state.lib_dirs.iter().cloned().chain(earlier).collect();
     let parsed_dirs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let replay = std::cell::RefCell::new(Vec::<Vec<u8>>::new().into_iter());
     let texts = std::cell::RefCell::new(Vec::<Vec<u8>>::new());
@@ -888,15 +891,6 @@ pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>) {
             *name = bald_args_values::expand_sysroot_path(Path::new(name.as_str()), sysroot).to_string_lossy().into();
         }
     }
-}
-/// Class definitions may be referenced by a later explicit script.
-pub fn validate_classes(sections: Option<&Sections>) -> Result<()> {
-    if let Some(classes) = sections.and_then(|s| s.classes.as_deref())
-        && let Some((name, _)) = classes.iter().find(|(_, class)| !class.used)
-    {
-        return Err(message(format!("section class '{name}' is unreferenced")));
-    }
-    Ok(())
 }
 
 pub struct SectionOrderingFile {

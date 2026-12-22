@@ -124,6 +124,12 @@ fn lld_input_library_before_search_dir_is_not_found() {
     let out = case.run("ld.lld", &["m.o", "-T", "read.ld", "-T", "search.ld", "-o", "out"]);
     assert!(!out.status.success(), "a later script supplied an earlier INPUT directory");
     case.link("ld.lld", &["m.o", "-T", "search.ld", "-T", "read.ld", "-o", "out"]);
+    // INCLUDE searches the same directories.
+    case.write("B/part.ld", "ENTRY(_start)\n");
+    case.write("include.ld", "INCLUDE part.ld\n");
+    case.link("ld.lld", &["m.o", "B/f.o", "-T", "search.ld", "-T", "include.ld", "-o", "out"]);
+    let out = case.run("ld.lld", &["m.o", "B/f.o", "-T", "include.ld", "-T", "search.ld", "-o", "out"]);
+    assert!(!out.status.success(), "a later script supplied an earlier INCLUDE directory");
     // Nested INPUT scripts mutate the same search path in actual parse order.
     for (dir, marker) in [("B", "winner_b"), ("C", "winner_c")] {
         let object = format!("{dir}/f.o");
