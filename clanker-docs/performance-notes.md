@@ -7961,6 +7961,73 @@ Warm relinks, 2026-12-17:
   full arm 0.979, incremental 0.990; rust-analyzer's (whose 634 MB
   incremental image had four) level.
 
+## ThinLTO jobs on a hybrid notebook (Core i9-13900HX, 2026-12-21)
+
+On this laptop LLVMgold 18 started 24 backend workers for 8 performance
+cores with SMT and 16 efficiency cores. Giving it all 32 logical CPUs
+reduced the time and package energy of the large C++ link under sustained
+load. The four-thread linker setting in the scorecard did not set the
+number of LLVMgold jobs. Count in the isolated plugin process, whose
+affinity can be wider than the linker's own worker pool.
+
+The change applies only to ordinary ELF ThinLTO compilation on Linux x86-64 hybrid
+notebooks with SMT, 16–32 online CPUs and the entire CPU budget available.
+Keep explicit plugin jobs, BALD_THREADS, build jobservers, cached or
+index-only links and unfamiliar options on their original paths. This is
+a scheduling choice. It does not depend on reading temperature sensors.
+
+Plain release builds against 7b176389ea on Linux 6.14, Clang 18.1.3, AC
+performance mode, cache off and fresh ext4 outputs. Two warm-ups per
+build followed by 12 order-balanced pairs per case, back to back. The inputs were
+the scorecard's C++ fixture, a smaller variant closing the same call
+chain at 64 units and a Zstandard 1.5.7 compression round trip (31 C
+units). Mean foreground milliseconds and Intel RAPL package joules
+through descendant exit. Changes use paired geometric means.
+
+| Input | Wall ms | Change | Package J | Change |
+| --- | ---: | ---: | ---: | ---: |
+| C++ 300, auto | 1,354.8 → 1,293.5 | -4.5% | 102.4 → 96.5 | -5.8% |
+| C++ 300, four linker threads | 1,416.0 → 1,346.9 | -4.9% | 99.6 → 94.5 | -5.1% |
+| Zstandard, auto | 1,958.0 → 1,965.5 | +0.4% | 71.6 → 72.1 | +0.7% |
+| C++ 64, auto | 337.0 → 320.8 | -4.8% | 26.2 → 24.0 | -8.1% |
+
+Both improvements on each C++ case cleared a 1% margin with Holm
+correction at 5% across both directions of all eight comparisons.
+Zstandard was inconclusive (individual 95% intervals of −0.8% to +1.5%
+for time and −0.3% to +1.7% for energy). All 20 scorecard outputs and
+seven additional comparisons were byte-identical. Traces confirmed
+unchanged worker counts for explicit jobs, restricted affinity,
+BALD_THREADS, a Make jobserver and full LTO.
+
+The C++ links used about 20% more aggregate CPU time. RAPL covers the
+whole package and includes background work. The CPU still throttled.
+Energy measurements cover this laptop only. Exploratory 16-, 20- and
+24-CPU trials with explicit LLVM jobs used affinity masks on the same
+chip.
+
+### Desktop worker counts (Ryzen 9 7950X3D, 2026-12-21)
+
+Applied the scheduling change to b6b18378cf and compared separate plain
+release builds on Linux 6.8 with all 32 CPUs available. The scorecard's
+C++ links used LLVMgold 18, no Bald cache, fresh outputs, two warmups
+per build and alternating paired order. Times are geometric means.
+The brackets give individual 95% Student intervals on paired log ratios.
+
+| Link | Pairs | Wall ms | Change |
+| --- | ---: | ---: | ---: |
+| ThinLTO, auto | 16 | 1,077.2 → 1,079.0 | +0.17% [−0.22%, +0.56%] |
+| ThinLTO, four linker threads | 16 | 1,082.3 → 1,085.3 | +0.28% [−0.04%, +0.61%] |
+| Full LTO, auto | 16 | 2,677.1 → 2,685.0 | +0.30% [−1.60%, +2.23%] |
+| Full LTO, repeat | 36 | 2,677.3 → 2,681.9 | +0.17% [−0.89%, +1.24%] |
+
+Both ThinLTO intervals fall within the 1% margin. The full LTO
+results are inconclusive at that margin. Every output matched byte
+for byte and ran successfully.
+
+Separate `strace -f` runs counted threads created by the process loading
+`LLVMgold.so`. Both builds started 16 backend threads in each timed
+ThinLTO configuration, two with explicit `jobs=2` and none for full LTO.
+
 ## LTO plugin loading in ELF links (Ryzen 9 7950X3D, 2026-12-18)
 
 Issue #48 asked how much of an ELF LTO link loading accounts for. Inputs:

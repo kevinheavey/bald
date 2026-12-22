@@ -202,7 +202,11 @@ the compiled code. The metadata objects occupy physical slots even when
 they export no symbols. [The Rust cases](../verification/link_reference_rust_archive.py)
 link an actual `no_std` library both lazily and as a whole archive, check
 the result with and without symbols and verify that excluded metadata
-and embedded LLVM bitcode stay out of the image.
+and embedded LLVM bitcode stay out of the image. GNU ld 2.42 treats
+the missing `.note.GNU-stack` in the metadata members as a request for
+an executable stack when every member is included. That GNU whole-archive
+fixture requests `-z noexecstack`. Both audits reject a copy with the
+execute bit set on `PT_GNU_STACK`.
 
 ## BSD archives
 

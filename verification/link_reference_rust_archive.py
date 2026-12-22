@@ -3,7 +3,7 @@
 from pathlib import Path
 import struct
 
-from link_reference_properties import FEATURE, annotated, inspect, section
+from link_reference_properties import FEATURE, annotated, inspect, program_rows, section
 from link_reference_sections import stripped
 from link_reference_static import images
 from link_reference_tools import assemble, named_sections, require, run, symbols
@@ -60,7 +60,10 @@ def check_rust_archive(ref, producers):
         ("whole", [entry, "--whole-archive", library, "--no-whole-archive"]),
         ("gc", ["--gc-sections", entry, library]),
     ]:
-        for _, path in images(ref, producers, "rlib-"+case, inputs, 42):
+        # GNU ld 2.42 infers an executable stack from the missing
+        # .note.GNU-stack in rustc's metadata members under --whole-archive.
+        flags = ("-z", "noexecstack") if case == "whole" else ()
+        for tool, path in images(ref, producers, "rlib-"+case, inputs, 42, bfd_flags=flags):
             data = path.read_bytes()
             names = symbols(path)
             require("answer" in names and "EXTRA" in names, path)
@@ -68,4 +71,12 @@ def check_rust_archive(ref, producers):
                 require(not list(named_sections(data, name)), (name, path))
             inspect(path, [])
             stripped(ref, path, inputs)
+            if case == "whole" and tool == "ld.bfd":
+                stack, = program_rows(data, 0x6474e551)
+                changed = bytearray(data)
+                changed[stack+4] |= 1
+                bad = Path("rlib-execstack")
+                bad.write_bytes(changed)
+                run(ref, "--audit", bad, *inputs, failure="observed bytes or load map")
+                stripped(ref, bad, inputs, failure="observed bytes or load map")
     print("Rust rlib extraction, whole archives and non-allocated GNU property checks passed")

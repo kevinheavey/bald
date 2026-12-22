@@ -23,7 +23,7 @@ def symbol_position(data, name):
     return positions[0]
 
 
-def images(ref, producers, case, inputs, code):
+def images(ref, producers, case, inputs, code, *, bfd_flags=()):
     outputs = []
     for index, tool in enumerate([ref, *producers]):
         path = Path(f"static-{case}-{index}")
@@ -31,7 +31,7 @@ def images(ref, producers, case, inputs, code):
             run(ref, "-o", path, *inputs)
             run(ref, "--check", path, *inputs)
         else:
-            mode = [] if tool == "ld.bfd" else ["--no-incremental"]
+            mode = bfd_flags if tool == "ld.bfd" else ["--no-incremental"]
             run(tool, *mode, "-static", "--build-id=none", "-o", path, *inputs)
         execute(path, code)
         run(ref, "--audit", path, *inputs)

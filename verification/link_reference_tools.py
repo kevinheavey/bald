@@ -14,7 +14,7 @@ def run(*args, source=None, failure=None):
     # Keep shared fixtures reproducible across distribution GCC defaults,
     # including the expected program header counts. Property tests pass
     # explicit protection flags, which take precedence over these defaults.
-    if source is not None and args[0] in ("gcc", "g++") and "-c" in args:
+    if source is not None and args[0] in ("gcc", "g++") and ("-c" in args or "-S" in args):
         args = (args[0], "-fcf-protection=none", "-fno-stack-protector", "-U_FORTIFY_SOURCE", *args[1:])
     p = subprocess.run(args, input=source, text=True, capture_output=True, timeout=60)
     if failure is not None:
