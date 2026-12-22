@@ -209,6 +209,7 @@ import LinkReferenceDynamicRuntimeOperandProofs
 import LinkReferenceDynamicRuntimeRegistrationProofs
 import LinkReferenceDynamicRuntimeVtableProofs
 import LinkReferenceDynamicRuntimeCallbackProofs
+import LinkReferenceDynamicRuntimeStartupCallProofs
 import LinkReferenceDynamicRuntimeInitializerProofs
 import LinkReferenceDynamicRuntimeReplacementProofs
 import LinkReferenceDynamicRuntimeLibraryProofs
@@ -383,6 +384,9 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Startup.direction,
     ``LinkReference.Dynamic.RuntimeCompare.Startup.covered,
     ``LinkReference.Dynamic.RuntimeCompare.Startup.sameCallbacks,
+    ``LinkReference.Dynamic.RuntimeCompare.Crt.ordered,
+    ``LinkReference.Dynamic.RuntimeCompare.Crt.frame,
+    ``LinkReference.Dynamic.RuntimeCompare.Startup.sameCalls,
     ``LinkReference.Dynamic.RuntimeCompare.invokes, ``LinkReference.Dynamic.RuntimeCompare.localDynamic,
     ``LinkReference.Dynamic.RuntimeCompare.sameTemplate, ``LinkReference.Dynamic.RuntimeCompare.sameOffset,
     ``LinkReference.Dynamic.RuntimeCompare.initialized, ``LinkReference.Dynamic.RuntimeCompare.service,

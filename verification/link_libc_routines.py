@@ -10,7 +10,9 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_libc import ARGS
+from link_libc_callbacks import MODES
 from link_libc_throw import execute
+from link_reference_frame_audit import without_sections
 from link_reference_tools import assemble, at, rela_entries, require, run
 
 
@@ -29,14 +31,14 @@ HIDDEN void times_three(void) { state *= 3; }
 void plus_four(void) { state += 4; }
 HIDDEN void twice(void) { state *= 2; }
 __attribute__((constructor(130))) static void after(void) { state = state * 2 + 2; }
-__attribute__((destructor(130))) static void second(void) { state *= 2; }
-__attribute__((destructor(200))) static void first(void) { state += 4; }
+__attribute__((destructor(130))) static void second(void) { state *= 4; }
+__attribute__((destructor(200))) static void first(void) { state += 6; }
 HIDDEN void half(void) { state /= 2; }
 HIDDEN void plus_seven(void) { state += 7; }
 HIDDEN void verify(void) {
-    if (state != 53 && state != 37) __builtin_trap();
+    if (state != 103 && state != 71) __builtin_trap();
 }
-HIDDEN void unused(void) { __builtin_trap(); }
+HIDDEN void unused(void) { state += 101; }
 """
 
 FIRST = """
@@ -84,6 +86,52 @@ def inspect(ref, out, options):
             run(ref, "--check", "changed", *options, failure="uncaught exception")
 
 
+def corrupt(ref, data, options, shared):
+    # Compute addresses from the ABI and the input alignment requests,
+    # independently of section names or symbols in the compared file.
+    entries = tags(data)
+    for tag in (12, 13):
+        address, = struct.unpack_from("<Q", data, entries[tag])
+        q = address + (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, address)) else 0)
+        start = q+4
+        system = tag == 12 and data.startswith(b"\x48\x8b\x05", at(data, start))
+        if system:
+            start += 14
+        if tag == 12:
+            pcs = [start, start+5, (start+25) & ~15]
+        else:
+            first = (start+7) & ~7
+            second = (first+20) & ~15
+            pcs = [first, second, second+5]
+        require(all(data[at(data, pc)] == 0xe8 for pc in pcs), ("unexpected calls", pcs))
+
+        def reject(changes, modes=MODES[1:2] if shared else MODES[:1]):
+            bad = without_sections(data)
+            for off, fmt, value in changes:
+                require(struct.unpack_from("<"+fmt, bad, off)[0] != value, ("unchanged", off))
+                struct.pack_into("<"+fmt, bad, off, value)
+            Path("bad-routine").write_bytes(bad)
+            for mode in modes:
+                run(ref, mode, "bad-routine", *options, failure="different startup callbacks")
+
+        reject([(entries[tag], "Q", address+1)])
+        reject([(at(data, q+3), "B", 16)])
+        reject([(at(data, pcs[0]), "B", 0xe9)])
+        reject([(at(data, pcs[-1]+9), "B", 0x90)])
+        if system:
+            reject([(at(data, q+15), "B", 1)])
+        for p, end in zip([start, pcs[0]+5, pcs[1]+5], pcs):
+            if p < end:
+                reject([(at(data, p), "B", 0x91)])
+                break
+        # Exchange actual destinations, leaving all opcodes, frame sizes
+        # and the symbol table intact. In a DSO one call uses the PLT.
+        a, b = pcs[:2]
+        x, y = [pc+5+struct.unpack_from("<i", data, at(data, pc+1))[0] for pc in (a, b)]
+        reject([(at(data, a+1), "i", y-a-5), (at(data, b+1), "i", x-b-5)],
+               MODES[1:] if shared else MODES)
+
+
 def malformed(ref, objects):
     data = Path("first.o").read_bytes()
     sec = sections(data)
@@ -125,6 +173,12 @@ def exercise(ref, drivers, cc, shared, collect):
         else:
             link(ref, out, options)
             inspect(ref, out, options)
+        if collect and cc == "gcc":
+            corrupt(ref, out.read_bytes(), options, shared)
+        if collect:
+            out.write_bytes(without_sections(out.read_bytes()))
+        for mode in (MODES[1:] if shared else MODES):
+            run(ref, mode, out, *options)
         if shared:
             load(out)
         else:
@@ -134,7 +188,8 @@ def exercise(ref, drivers, cc, shared, collect):
 def single(ref, drivers):
     # A local assembler function can use PC32 with a section-symbol
     # addend. Keep its call even when the other routine is absent.
-    run("gcc", "-fPIE", "-c", "-x", "c", "-o", "plain.o", "-", source="int main(void) {return 42;}")
+    run("gcc", "-fPIE", "-c", "-x", "c", "-o", "plain.o", "-",
+        source="__thread volatile int answer = 42; int main(void) {return answer;}")
     for kind, tag, missing in [("init", 12, 13), ("fini", 13, 12)]:
         obj = assemble(kind, f"""
 .section .text.handler,"ax",@progbits
@@ -161,6 +216,59 @@ local_handler:
                 entries = tags(out.read_bytes())
                 require(tag in entries and missing not in entries, entries)
             execute(out, [42])
+            for mode in MODES:
+                run(ref, mode, out, *options)
+
+
+def language(ref, drivers, cc):
+    # A call through a provider PLT precedes a local throwing function
+    # in the same routine. Unwind a cleanup before main first reads TLS.
+    obj = assemble("entry", """
+.section .init,"ax",@progbits
+  call imported@PLT
+  call local_start
+.section .fini,"ax",@progbits
+  call check_exit@PLT
+""")
+    run(cc, "-fPIC", "-O2", "-ftls-model=initial-exec", "-c", "-x", "c", "-o", "provider.o",
+        "-", source="""
+__thread volatile int state = 1;
+void imported(void) { state *= 4; }
+void check_exit(void) { if (state != 42) __builtin_trap(); }
+""")
+    run("ld.bfd", "-shared", "--eh-frame-hdr", "-soname", "state.so", "-o", "state.so", "provider.o")
+    cxx = "g++" if cc == "gcc" else cc
+    run(cxx, "-O2", "-fPIE", "-ffunction-sections", "-fdata-sections", "-x", "c++",
+        "-c", "-o", "throw.o", "-", source="""
+extern "C" __thread volatile int state;
+struct Guard { ~Guard() { state *= 5; } };
+extern "C" __attribute__((visibility("hidden"))) void local_start() {
+    try { Guard g; throw 22; } catch (int n) { state += n; }
+}
+int main() { return state; }
+""")
+    inputs = [obj, "throw.o", "state.so"]
+    options = ["--gc-sections", "-rpath", "$ORIGIN", *ARGS, *inputs]
+    for i, driver in enumerate(drivers):
+        out = Path(f"throw-{Path(cc).name}-{i}")
+        if driver:
+            run("g++", driver, "-Wl,--gc-sections,-rpath,$ORIGIN", "-pie", "-o", out, *inputs)
+        else:
+            link(ref, out, options)
+        execute(out, [42])
+        for mode in MODES:
+            run(ref, mode, out, *options)
+        data = out.read_bytes()
+        entries = tags(data)
+        start, stop = [struct.unpack_from("<Q", data, entries[t])[0] for t in (12, 13)]
+        start += (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, start)) else 0) + (18 if driver else 4)
+        stop += (4 if data.startswith(b"\xf3\x0f\x1e\xfa", at(data, stop)) else 0) + 4
+        require(data[at(data, start)] == data[at(data, stop)] == 0xe8, "missing provider call")
+        other = stop+5+struct.unpack_from("<i", data, at(data, stop+1))[0]
+        bad = without_sections(data)
+        struct.pack_into("<i", bad, at(data, start+1), other-start-5)
+        Path("wrong-import").write_bytes(bad)
+        run(ref, "--compare-unwind", "wrong-import", *options, failure="different startup callbacks")
 
 
 def main():
@@ -183,6 +291,7 @@ def main():
         run("gcc", "-fPIC", "-c", "-x", "c", "-o", "override.o", "-", source="void plus_four(void) {}")
         run("ld.bfd", "-shared", "-o", "override.so", "override.o")
         for cc in ["gcc", args.clang]:
+            language(ref, drivers, cc)
             for shared in (False, True):
                 for collect in (False, True):
                     exercise(ref, drivers, cc, shared, collect)

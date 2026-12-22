@@ -841,8 +841,23 @@ GNU startup objects can add DT_INIT, DT_FINI and one entry each to
 the init and fini arrays. [The decoder](../verification/LinkReferenceDynamicRuntimeCrt.lean)
 recognizes the x86-64 routines by their instructions, branches and
 hook slots. It checks the completion flag, finalizer and private handle
-and supports an empty transaction clone table. Other startup sequences
-require their own checks.
+and supports an empty transaction clone table. [Split calls](#split-startup-calls)
+can follow the optional profiling hook. The
+[direct routine comparison](../verification/LinkReferenceDynamicRuntimeStartupCalls.lean)
+walks the machine code starting at each tag. It accounts for every
+call and accepts only complete NOP instructions in alignment gaps.
+The two images can have different padding, prefixes and PLT slots.
+A missing, repeated or reordered call fails the check.
+
+[The direct call proofs](../verification/LinkReferenceDynamicRuntimeStartupCallProofs.lean)
+follow the corresponding rel32 transfer at any load bias. Local calls
+reach the identified function entry. Imported and interposable calls
+reach the checked dynamic request through the PLT. The
+[wrapper proofs](../verification/LinkReferenceDynamicRuntimeFragmentProofs.lean)
+cover stack adjustments, padding and the return under loader writes.
+The replay includes a call into a TLS provider followed by a C++
+throw, cleanup and catch before main. It also redirects the provider
+call and corrupts the stack adjustment, padding and return.
 
 [The proofs](../verification/LinkReferenceDynamicRuntimeCallbackProofs.lean)
 account for every installed word, including the extra startup entry.

@@ -1,6 +1,4 @@
-import LinkReferenceDynamicRuntimeCode
-import LinkReferenceDynamicRuntimeCrt
-import LinkReferenceDynamicArrays
+import LinkReferenceDynamicRuntimeStartupCalls
 
 /-! The three callback arrays are independently placed. Match their
 application entries in input priority order. The system startup files
@@ -51,11 +49,6 @@ def Separate (s : Scan x b) :=
 
 instance (s : Scan x b) : Decidable (Separate s) := by unfold Separate; infer_instance
 
-inductive Request where
-  | relative (l : RuntimeLabel)
-  | imported (a : Import)
-  | symbolic (l : RuntimeLabel) (e : Export)
-
 /-- Identify the requested function before reading either pointer.
 A section-symbol relocation must land on a function entry. -/
 def source (x : Subject) (k : Family) (i : Nat) : Option Request := do
@@ -67,14 +60,8 @@ def source (x : Subject) (k : Family) (i : Nat) : Option Request := do
     let l ← x.labels.find? fun f => f.kind == 2 && f.label == r.label && f.offset == r.addend
     return .relative l
   | [], [r] =>
-    guard (0 < r.sym && r.addend == 0)
-    if let some a := x.job.imports[r.sym-1]? then
-      guard (a.kind == 2)
-      return .imported a
-    let e ← x.job.exports[r.sym-x.job.imports.length-1]?
-    guard (e.kind == 2)
-    let l ← x.labels.find? fun f => f.kind == 2 && f.name == e.name && f.offset == e.value
-    return .symbolic l e
+    guard (r.addend == 0)
+    named x r.sym
   | _, _ => none
 
 def Installed (s : Scan x b) (ref : Bool) (p : Nat) : Request → Prop
@@ -99,7 +86,7 @@ def slot (s : Scan x b) (k : Family) (gap : Option Nat) (i : Nat) :=
   base s k + 8*offset gap i
 
 def gaps (s : Scan x b) (k : Family) : List (Option Nat) :=
-  if k != .preinit && (s.obj.dir.ts.lookup 12).isSome then
+  if k != .preinit && Crt.system (Crt.view s) then
     (List.range (count x k+1)).map some
   else [none]
 
@@ -114,8 +101,8 @@ def Agreement (l : Scan x b) (r : Scan x d) (k : Family) (gap : Option Nat) :=
     Installed l true (slot l k none i) u ∧ Installed r false (slot r k gap i) u
 
 def Matches (l : Scan x b) (r : Scan x d) :=
-  l.obj.dir.ts.lookup 12 = none ∧ l.obj.dir.ts.lookup 13 = none ∧
-  Crt.direct (Crt.view r) = true ∧ Separate l ∧ Separate r ∧
+  DirectCalls l r 12 ∧ DirectCalls l r 13 ∧
+  Crt.system (Crt.view l) = false ∧ Separate l ∧ Separate r ∧
   ∀ k ∈ families, ∃ g ∈ gaps r k, Agreement l r k g
 
 instance (l : Scan x b) (r : Scan x d) : Decidable (Matches l r) := by
