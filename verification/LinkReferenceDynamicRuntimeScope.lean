@@ -35,7 +35,9 @@ def supply (x : Subject) (libs : List ByteArray) : Except String TlsUse.Image :=
   need (ds.modules.map (·.name) == app.modules.map (·.name)) "different TLS module order"
   let extra ← replaceRuntime (runtimeOnly app) (libs.drop app.direct.length)
   let files := snapshots ds.ordinary extra
-  return {app with modules := ds.modules, job := {app.job with libraries := files}}
+  let job := {app.job with libraries := files}
+  return {app with
+    modules := ds.modules, job, placed := TlsUse.place job app.sites app.localSites app.staticSites}
 
 structure Group (app : TlsUse.Image) (root : Image) extends Graph app root where
   batches : List (List Runtime.Cell)

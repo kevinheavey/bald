@@ -171,6 +171,26 @@ def needed (names : List Name) (j : Job) :=
     i.kind != 6 && i != service && !i.provider.isEmpty && !names.contains i.provider
   (abi.map Import.provider).eraseDups ++ names ++ if j.imports.contains service then [loader] else []
 
+def requestRows (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) (m : Map) : List Record :=
+  ordinaryRows j m ++ (relocations j us).map (row m) ++
+    ((moduleRows j us ls).map (row m) ++ (staticRows j us ls ss m).map (row m) ++
+      j.copyRows.map (row m) ++ jumps j m)
+
+/-- The layout and relocations of an image, which its checks read once
+or more for every row. -/
+structure Placed (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) where
+  layout : Layout
+  rows : List Record
+  layout_eq : layout = TlsUse.layout us ls ss j
+  rows_eq : rows = requestRows j us ls ss layout.spots
+
+def place (j : Job) (us : List Use) (ls : List TlsLocal.Access)
+    (ss : List TlsLocal.StaticAccess) : Placed j us ls ss :=
+  let l := layout us ls ss j
+  ⟨l,requestRows j us ls ss l.spots,rfl,rfl⟩
+
 structure Image where
   job : Job
   sites : List Use
@@ -179,6 +199,7 @@ structure Image where
   staticSites : List TlsLocal.StaticAccess
   direct : List Name
   abi : List Import
+  placed : Placed job sites localSites staticSites
 
 def Image.width (x : Image) (r : Record) :=
   if r.kind == 5 then
@@ -187,12 +208,24 @@ def Image.width (x : Image) (r : Record) :=
 
 def Image.layout (x : Image) := TlsUse.layout x.sites x.localSites x.staticSites x.job
 
+private def Image.placedLayout (x : Image) := x.placed.layout
+
+@[csimp] theorem Image.layout_eq : Image.layout = Image.placedLayout :=
+  funext fun x => x.placed.layout_eq.symm
+
 def requests (x : Image) :=
   let m := x.layout.spots
   ordinaryRows x.job m ++ (relocations x.job x.sites).map (row m) ++
     ((moduleRows x.job x.sites x.localSites).map (row m) ++
       (staticRows x.job x.sites x.localSites x.staticSites m).map (row m) ++
       x.job.copyRows.map (row m) ++ jumps x.job m)
+
+private def placedRequests (x : Image) := x.placed.rows
+
+@[csimp] theorem requests_eq : requests = placedRequests := by
+  funext x
+  rw [placedRequests,x.placed.rows_eq,x.placed.layout_eq]
+  rfl
 
 /-- GNU ld can place descriptors in DT_JMPREL. The reference emits
 them in DT_RELA. Both contain the same 16-byte request. -/
@@ -245,8 +278,8 @@ def assemble (soname : Name) (objects libs : List ByteArray)
   let j ← FrameIndex.attach (layout us ls ss) j (files.flatMap Batch.ObjectFile.frames) x.bases
   let m := (layout us ls ss j).spots
   need (inRange m ls ss) "DTPOFF32 overflow"
-  return (⟨{j with pieces := j.pieces.map (patchLocal m j us ls ss)},
-    us,ds.modules,ls,ss,ds.direct,[service]⟩,x)
+  let j := {j with pieces := j.pieces.map (patchLocal m j us ls ss)}
+  return (⟨j,us,ds.modules,ls,ss,ds.direct,[service],place j us ls ss⟩,x)
 
 def prepare (soname : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)

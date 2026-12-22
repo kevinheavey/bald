@@ -51,7 +51,7 @@ def finish (loader : Name) (now : Bool) (runpath : Option Name) (output : Output
   let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
   let (expected,descriptors) ← p.place x l.spots
   return {
-    consumer := ⟨j,us,modules,[],[],direct,abi std⟩
+    consumer := ⟨j,us,modules,[],[],direct,abi std,TlsUse.place j us [] []⟩
     main := addr l.spots ".text"+offset
     tls := x.tls, exceptions := expected, classes := descriptors
     handle := x.handle, labels := x.labels, helpers := p.helpers}
