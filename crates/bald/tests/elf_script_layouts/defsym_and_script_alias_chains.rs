@@ -175,3 +175,32 @@ fn seeded_alias_cycles_keep_gnu_assignment_order_and_unseeded_cycles_fail() {
         assert!(stderr.contains("undefined or cyclic"), "{stderr}");
     }
 }
+
+/// `--defsym heap=end --defsym top=heap+0x1000`, as embedded links set up a
+/// heap. GNU ld evaluates the options in order; ld.lld declares them all first.
+#[test]
+fn a_defsym_expression_reads_an_alias_of_a_linker_made_or_common_symbol() {
+    let t = bald_test_support_host_tools::asm_links::AsmLinks::new();
+    let object = t.obj("o", ".globl _start\n_start: ret\n.comm shared,16,8\n.data\n.quad 1\n.bss\n.zero 8\n");
+    let value = |name: &str| {
+        let symbols = t.readelf("-sW");
+        let line = symbols.lines().find(|line| line.split_whitespace().last() == Some(name)).unwrap();
+        u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap()
+    };
+    for driver in ["ld.bfd", "ld.lld"] {
+        for target in ["end", "shared", "__bss_start"] {
+            let alias = format!("--defsym=heap={target}");
+            for expression in ["heap+0x1000", "DEFINED(heap) ? heap+0x1000 : 5"] {
+                let top = format!("--defsym=top={expression}");
+                t.link_ok(&t.bald(driver), &[&alias, &top, &object]);
+                assert_eq!(value("top"), value("heap") + 0x1000, "{driver} {target} {expression}");
+                if target == "shared" {
+                    assert_eq!(value("heap"), value("shared"), "{driver}");
+                }
+            }
+            // Read before it is assigned.
+            t.link_ok(&t.bald(driver), &["--defsym=top=DEFINED(heap) ? 7 : 5", &alias, &object]);
+            assert_eq!(value("top"), if driver == "ld.bfd" { 5 } else { 7 }, "{driver} {target}");
+        }
+    }
+}
