@@ -5,8 +5,10 @@ use bald_args_common::{Input, InputKind};
 use bald_input as input;
 use bald_input_load::InputContext;
 use bald_input_types::{ExpandedInputs, RawInput};
+use bald_par::ParIteratorExt;
 use bald_resolve_defsym::JustSymbol;
 use bald_resolve_types as resolve;
+use rayon::iter::ParallelIterator;
 use std::io::Write as _;
 
 /// GNU's leading static switch also selects static executable output, unless
@@ -110,6 +112,7 @@ fn parse_just_symbols(path: &str, data: &[u8], lld: bool) -> Result<Vec<JustSymb
 /// DT_NEEDED entry is on the line too, which is all LLD checks, and any
 /// library on the line answers their references.
 pub fn check_shlib_undefined<'link>(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     dynamic_linker: &str,
     libraries: (&[bald_dynamic::SharedObject<'link>], &[&bald_dynamic::SharedObject<'link>], bool),
@@ -120,6 +123,7 @@ pub fn check_shlib_undefined<'link>(
     let action = if warn { bald_args_elf::UndefAction::Warn } else { bald_args_elf::UndefAction::Fail };
     let (dsos, kept, lld) = libraries;
     check_shlib_undefined_with_action(
+        par,
         diagnostics,
         dynamic_linker,
         (dsos, kept, None, lld),
@@ -141,6 +145,7 @@ pub type Loaded<'a> = Option<&'a rustc_hash::FxHashSet<&'a [u8]>>;
 /// of them). Under LLD a weak undefined still hides the strong references
 /// of a library the output does not load, which cannot fail at run time.
 pub fn check_shlib_undefined_with_action<'link>(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     dynamic_linker: &str,
     (dsos, kept, loaded, lld): (
@@ -153,13 +158,11 @@ pub fn check_shlib_undefined_with_action<'link>(
     (gc_sections, ignore_regular, weak_ir, ir_definitions): (bool, bool, &[Vec<u8>], &[Vec<u8>]),
     (action, wrap): (bald_args_elf::UndefAction, &[String]),
 ) -> Result<()> {
-    use std::path::Path;
-
     // GCC's libc linker script commonly lists the ELF interpreter as an
     // AS_NEEDED input. Positional selection correctly omits a duplicate
     // DT_NEEDED entry, but the interpreter is still in the process-wide
     // lookup scope and satisfies libc's private `_dl_*` imports.
-    let interpreter_soname = Path::new(dynamic_linker).file_name().map(|name| name.as_encoded_bytes());
+    let interpreter_soname = std::path::Path::new(dynamic_linker).file_name().map(|name| name.as_encoded_bytes());
     let interpreter = (dsos.iter())
         .filter(|dso| interpreter_soname == Some(dso.soname.as_slice()))
         .filter(|dso| !kept.iter().any(|kept| std::ptr::eq(*kept, *dso)));
@@ -167,8 +170,8 @@ pub fn check_shlib_undefined_with_action<'link>(
     let providers: Vec<_> = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
 
     // Build an index only when an unresolved DSO use needs a deleted IR name.
-    let original_weak = std::cell::OnceCell::<rustc_hash::FxHashSet<&[u8]>>::new();
-    let original_definitions = std::cell::OnceCell::<rustc_hash::FxHashSet<&[u8]>>::new();
+    let original_weak = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
+    let original_definitions = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
     let is_satisfied = |name: &[u8], loaded: bool| {
         resolution.lookup(name).is_some_and(|g| {
             !matches!(
@@ -237,35 +240,31 @@ pub fn check_shlib_undefined_with_action<'link>(
             || defined(&[name, b"@@", version].concat());
         (!found).then_some(key)
     };
-    let mut open: Vec<(std::borrow::Cow<'link, [u8]>, &str)> = Vec::new();
-    for dso in kept {
-        let loaded = loaded.is_none_or(|loaded| loaded.contains(dso.soname.as_slice()));
-        for &(name, version) in &dso.strong_undefs {
-            match version {
-                // LLD 23 reads a version only from a library on the line
-                // named as `.gnu.version_r` names it, and checks nothing
-                // else: the reference may bind to any `name` at run time.
-                Some(version) if lld && !dsos.iter().any(|d| d.soname.as_slice() == version.file) => {}
-                Some(version) => {
-                    if let Some(key) = versioned(name, version.name) {
-                        open.push((key.into(), &dso.name));
-                    }
-                }
-                None if lld
-                    && !wrap.is_empty()
-                    && name.strip_prefix(b"__real_").is_some_and(|real| {
-                        wrap.iter().any(|wrapped| wrapped.as_bytes() == real) && is_satisfied(real, loaded)
-                    }) => {}
-                None if !is_satisfied(name, loaded)
-                    && !(wrap.iter().any(|wrapped| wrapped.as_bytes() == name)
-                        && is_satisfied(&[b"__wrap_", name].concat(), loaded)) =>
-                {
-                    open.push((name.into(), &dso.name))
-                }
-                None => {}
-            }
+    let wraps = |name: &[u8]| wrap.iter().any(|wrapped| wrapped.as_bytes() == name);
+    let unanswered = |loaded: bool, &(name, version): &(&'link [u8], Option<bald_dynamic::NeededVersion>)| match version
+    {
+        // LLD 23 reads a version only from a library on the line named as
+        // `.gnu.version_r` names it, and checks nothing else: the reference
+        // may bind to any `name` at run time.
+        Some(version) if lld && !dsos.iter().any(|dso| dso.soname == version.file) => None,
+        Some(version) => versioned(name, version.name).map(std::borrow::Cow::from),
+        None => {
+            let real = name.strip_prefix(b"__real_").filter(|real| lld && wraps(real));
+            let answered = real.is_some_and(|real| is_satisfied(real, loaded))
+                || is_satisfied(name, loaded)
+                || wraps(name) && is_satisfied(&[b"__wrap_", name].concat(), loaded);
+            (!answered).then_some(name.into())
         }
-    }
+    };
+    // Every reference asks each provider, and a desktop application's
+    // libraries make a hundred thousand of them.
+    let open = (par.iter(kept))
+        .flat_map_iter_par(|par, dso| {
+            let loaded = loaded.is_none_or(|loaded| loaded.contains(dso.soname.as_slice()));
+            let open = |reference| Some((unanswered(loaded, reference)?, dso.name.as_str()));
+            par.iter(&dso.strong_undefs).filter_map(open).collect::<Vec<_>>()
+        })
+        .collect();
     report_shlib_undefined(diagnostics, open, action, lld)
 }
 

@@ -2611,6 +2611,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
+ "bald-rayon",
  "bald-resolve-defsym",
  "bald-resolve-extract",
  "bald-resolve-extract-globs",
@@ -2708,6 +2709,8 @@ dependencies = [
  "bald-dynamic",
  "bald-input-types",
  "bald-layout-dyn-common",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -8674,9 +8677,12 @@ version = "15.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
+ "bald-dso-definitions",
  "bald-dynamic",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
  "bald-test-support-par",
  "rustc-hash",

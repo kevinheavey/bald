@@ -239,6 +239,7 @@ pub fn check<'link>(
         bald_gnu_link_warnings::report_dso(dsos, resolution, diagnostics);
     }
     check_shared_objects(
+        par,
         diagnostics,
         post_layout.shared_objects,
         (files, dsos, needed),
@@ -496,7 +497,16 @@ pub fn partial_warnings(
 ) -> Result<()> {
     if !args.elf.linking.ld_lld {
         let entry = if args.common.entry.requested() { args.common.entry.as_bytes() } else { &[] };
-        bald_gnu_link_warnings::report(par, files, warnings, resolution, entry, args.elf.layout.gc_sections, None, diagnostics)?;
+        bald_gnu_link_warnings::report(
+            par,
+            files,
+            warnings,
+            resolution,
+            entry,
+            args.elf.layout.gc_sections,
+            None,
+            diagnostics,
+        )?;
     }
     if bald_args_diagnostics::warnings_block_output(
         args.common.fatal_warnings,
@@ -510,6 +520,7 @@ pub fn partial_warnings(
 }
 
 fn check_shared_objects<'link>(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     options: SharedObjectOptions<'_>,
     (files, dsos, needed): (&[FileRef<'link>], &[SharedObject<'link>], &NeededLibraries<'link>),
@@ -574,6 +585,7 @@ fn check_shared_objects<'link>(
         return Ok(());
     }
     check_shlib_undefined_with_action(
+        par,
         diagnostics,
         options.dynamic_linker,
         (dsos, &kept, retained.as_ref(), options.ld_lld),

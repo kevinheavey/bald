@@ -10,9 +10,12 @@ rust-version.workspace = true
 
 [dependencies]
 bald-binary-read.workspace = true
+bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-input-types.workspace = true
+bald-par.workspace = true
 bald-resolve-types.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]
