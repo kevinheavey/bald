@@ -2196,6 +2196,7 @@ dependencies = [
  "bald-elf-frontend",
  "bald-input-decompress",
  "bald-lto",
+ "bald-memory-advice",
  "bald-native-process",
  "bald-par",
 ]

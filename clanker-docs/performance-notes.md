@@ -4084,7 +4084,8 @@ The x86-64 `bald` launcher disables transparent huge pages for the heap.
 It temporarily lifts that process restriction while reading and resolving
 ELF inputs (1722ad9a5c). Restoring it before layout also blocked the
 benefit of the writer's existing `MADV_HUGEPAGE`, even though the syscall
-succeeded. Standalone `bald-elf` did not install this policy.
+succeeded. Standalone `bald-elf` did not install this policy (it does since
+2026-12-22).
 
 Lift the restriction for mapping and parallel writes of outputs at least
 2 MiB on large-folio ext4 (Linux 6.16 or later). The process flag must
@@ -8432,9 +8433,12 @@ Multi-format `bald`, medians of 10 rounds, ms, fresh ext4 outputs:
 
 Release Chrome, ClickHouse, Firefox, Godot and Clang are level.
 
-`bald` beats `bald-elf` by 1-4% on 9 of 14 links here (Clang and PyTorch,
-debug and release, by 3-4%), as its heap keeps huge pages off after
-resolution. The ELF-only binary does not install that policy.
+`bald` beat `bald-elf` by 1-4% on 9 of 14 links here: only `bald` turned huge
+pages off for its heap on x86-64. `bald-elf` does too now (8-12 rounds):
+Clang release 98 -> 94 ms, PyTorch release 124 -> 120, Godot release 89 -> 86,
+Clang debug 1,573 -> 1,551, Firefox debug 979 -> 967, Godot debug 456 -> 449.
+Of 15 larger links only Firefox release was slower beyond its interval
+(+1.8% +-1.4), as it is in `bald`.
 
 ## Costs of single ELF options (Ryzen 9 7950X3D, 2026-12-22)
 
