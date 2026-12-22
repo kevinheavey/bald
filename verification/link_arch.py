@@ -349,6 +349,61 @@ def cross_clang():
     raise RuntimeError("set CLANG to a Clang with AArch64 and RISC-V support")
 
 
+CHECKS = (
+    aarch64,
+    veneers,
+    returns,
+    continuations,
+    islands,
+    leading,
+    detours,
+    aligned_fallthrough,
+    literals,
+    immediates,
+    loongarch64,
+    powerpc64le,
+    riscv,
+    weak_calls,
+    control,
+    rv_ranges,
+    rv_frame_ranges,
+    rv_returns,
+    addresses,
+    differences,
+    compiler,
+    alignment,
+    offsets,
+    regions,
+    attributes,
+    metadata,
+    widths,
+    bases,
+    cascade,
+    optimize,
+    global_choices,
+    implicit_jumps,
+    freestanding,
+    frames,
+    script_frames,
+    gnu_frames,
+    gnu_cross,
+    frame_padding,
+    archives,
+    extended,
+    static_got,
+    rv_got_pairs,
+    got_offsets,
+    tables,
+    patches,
+    pairs,
+    audits,
+    empty_loads,
+    packed_archives,
+    script_data,
+    resized,
+)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -360,58 +415,10 @@ def main():
     args.ref = args.ref.resolve()
     if args.bald:
         args.bald = args.bald.resolve()
-    with tempfile.TemporaryDirectory() as directory, chdir(directory):
-        aarch64(args)
-        veneers(args)
-        returns(args)
-        continuations(args)
-        islands(args)
-        leading(args)
-        detours(args)
-        aligned_fallthrough(args)
-        literals(args)
-        immediates(args)
-        loongarch64(args)
-        powerpc64le(args)
-        riscv(args)
-        weak_calls(args)
-        control(args)
-        rv_ranges(args)
-        rv_frame_ranges(args)
-        rv_returns(args)
-        addresses(args)
-        differences(args)
-        compiler(args)
-        alignment(args)
-        offsets(args)
-        regions(args)
-        attributes(args)
-        metadata(args)
-        widths(args)
-        bases(args)
-        cascade(args)
-        optimize(args)
-        global_choices(args)
-        implicit_jumps(args)
-        freestanding(args)
-        frames(args)
-        script_frames(args)
-        gnu_frames(args)
-        gnu_cross(args)
-        frame_padding(args)
-        archives(args)
-        extended(args)
-        static_got(args)
-        rv_got_pairs(args)
-        got_offsets(args)
-        tables(args)
-        patches(args)
-        pairs(args)
-        audits(args)
-        empty_loads(args)
-        packed_archives(args)
-        script_data(args)
-        resized(args)
+    # Groups reuse short input and output names. The linker refuses to overwrite a file.
+    for check in CHECKS:
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            check(args)
 
 
 if __name__ == "__main__":
