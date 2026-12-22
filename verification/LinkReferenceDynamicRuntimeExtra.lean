@@ -60,23 +60,10 @@ instance (f o rs) : Decidable (Split f o rs) := by
   dsimp only
   split <;> infer_instance
 
-def EntryAt (o : Image) (q dst : Nat) :=
-  let m := initial o
-  peek 4 m q = 0xfa1e0ff3 ∧ peek 2 m (q+4) = 0x25ff ∧
-  Target o (q+6) dst ∧ read m (q+10) 6 = [102,15,31,68,0,0]
-
 def BoundEntries (f : Frame) (o : Image) (rs : List Record) :=
-  let p := f.row.span.start
-  let js := Ibt.jumps rs
-  f.ops = [] ∧ p%16 = 0 ∧ f.row.span.size%16 = 0 ∧
-    ((f.row.span.size = 16*js.length ∧
-      ∀ e ∈ js.indexed, EntryAt o (p+16*e.1) e.2.offset) ∨
-     ∀ i ∈ List.range (f.row.span.size/16), ∃ r ∈ rs,
-       r.kind = 6 ∧ EntryAt o (p+16*i) r.offset)
+  f.ops = [] ∧ Ibt.Bound o rs f.row.span.start f.row.span.size
 
-instance (f o rs) : Decidable (BoundEntries f o rs) := by
-  unfold BoundEntries EntryAt
-  infer_instance
+instance (f o rs) : Decidable (BoundEntries f o rs) := by unfold BoundEntries; infer_instance
 
 variable {x : Subject} {b : ByteArray}
 

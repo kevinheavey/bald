@@ -12,6 +12,7 @@ from link_arch_cross import RUST_WORKER, program, worker_source
 from link_arch_frames import rust_compiler
 from link_arch_gnu64 import LOONG, POWER
 from link_arch_schedule import scheduled_guards
+from link_arch_virtual import virtual_objects
 from link_arch_weak import GUARD, GUARD_START, PRESENT
 from link_reference_tools import require, run
 
@@ -59,7 +60,16 @@ def matrix(args, arch, target, machine, suite):
             compare(name + "-defined", [*files, "present.o"], expected=37)
         return links
 
-    run(gcc, "-x", "assembler", "-c", "-", "-o", "start.o", source=POWER if machine == 21 else LOONG)
+    entry = {21: POWER, 258: LOONG,
+             183: ".globl _start\n_start: bl worker\nmov x8,#93\nsvc #0\n",
+             243: ".globl _start\n_start: call worker\nli a7,93\necall\n"}
+    run(gcc, "-x", "assembler", "-c", "-", "-o", "start.o", source=entry[machine])
+    if suite == "virtual":
+        for pic, hidden in product([False, True], repeat=2):
+            objects = virtual_objects(args.clang, arch, pic, hidden)
+            compare(f"virtual-{pic}-{hidden}", ["--gc-sections", "start.o", *objects])
+        return links
+
     files = ["start.o", "worker.o"]
     if suite == "rust":
         triple = arch + "-unknown-linux-gnu"
@@ -91,7 +101,8 @@ def main():
     parser.add_argument("--bald", type=Path, default=Path("target/debug/bald-elf"))
     parser.add_argument("--lld", default="ld.lld")
     parser.add_argument("--clang", default=os.getenv("CLANG") or shutil.which("clang-22") or "clang")
-    parser.add_argument("--suite", choices=["weak", "schedule", "workers", "rust", "all"], default="all")
+    parser.add_argument("--suite", default="all",
+                        choices=["weak", "schedule", "workers", "rust", "virtual", "all"])
     args = parser.parse_args()
     args.ref, args.bald = tool(args.ref.resolve()), tool(args.bald.resolve())
     args.lld = tool(args.lld)
@@ -100,8 +111,10 @@ def main():
 
     rv = [("riscv64", "riscv64", 243)]
     others = [("loongarch64", "loongarch64", 258), ("powerpc64le", "ppc64le", 21)]
+    all_arches = rv + others + [("aarch64", "aarch64", 183)]
     for suite, arches, expected in [("weak", rv, 576), ("schedule", rv, 1536),
-                                    ("workers", others, 576), ("rust", others, 64)]:
+                                    ("workers", others, 576), ("rust", others, 64),
+                                    ("virtual", all_arches, 32)]:
         if args.suite not in ("all", suite):
             continue
         for arch, target, machine in arches:

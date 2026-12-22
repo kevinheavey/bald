@@ -60,6 +60,39 @@ def application(ref, producers, cc):
             run(ref, mode, "bad-application", *args, failure="observed bytes")
 
 
+def large_code(ref, producers, cc):
+    # Always exercise SHF_X86_64_LARGE on code, even with a compiler
+    # that uses .text for the large code model.
+    main = assemble("large-code-start", """
+        .section .ltext,"axl",@progbits
+        .global _start
+        _start: mov $127,%edi
+                movabs $compute,%rax
+                call *%rax
+                mov %eax,%edi
+                mov $60,%eax
+                syscall
+    """)
+    run(cc, "-x", "c", "-O2", "-ffreestanding", "-fno-pic", "-fno-pie", "-mcmodel=large",
+        "-fno-asynchronous-unwind-tables", "-fno-unwind-tables", "-c", "-o", "large-code.o", "-",
+        source="""
+        static const unsigned char table[129] = { [127] = 24 };
+        unsigned char input[129] = { [127] = 18 };
+        int compute(int i) { return table[i] + input[i]; }
+    """)
+    run("ar", "rcs", "large-code.a", "large-code.o")
+    args = ["--gc-sections", main, "large-code.a"]
+    for tool, path in images(ref, producers, cc + "-large-code", args, 42):
+        stripped(ref, path, args)
+        data = path.read_bytes()
+        row = check_row(data, "_start", ".ltext", 1, 0x10000006)
+        if tool == ref:
+            damaged = bytearray(data)
+            damaged[row+11] ^= 0x10
+            Path("missing-large-code").write_bytes(damaged)
+            run(ref, "--check", "missing-large-code", *args, failure="image does not satisfy")
+
+
 def large_data(ref, producers):
     main = assemble("large-start", """
         .global _start
@@ -100,6 +133,7 @@ def check_ordinary(ref, producers):
     for cc in ["gcc", "clang"]:
         if cc == "gcc" or shutil.which(cc):
             application(ref, producers, cc)
+            large_code(ref, producers, cc)
     large_data(ref, producers)
     for name, flags, kind in [(".private", "awx", "progbits"), (".scratch", "ax", "nobits"),
                               (".eh_frame", "aw", "progbits"), (".rela.text", "a", "progbits")]:

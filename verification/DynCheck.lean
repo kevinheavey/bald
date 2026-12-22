@@ -207,6 +207,8 @@ import LinkReferenceDynamicRuntimeRegistrationProofs
 import LinkReferenceDynamicRuntimeVtableProofs
 import LinkReferenceDynamicRuntimeCallbackProofs
 import LinkReferenceDynamicRuntimeInitializerProofs
+import LinkReferenceDynamicRuntimeReplacementProofs
+import LinkReferenceDynamicRuntimeLibraryProofs
 import LinkReferenceDynamicRuntimeRoutineProofs
 
 open Relr
@@ -392,6 +394,9 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.descriptorStub, ``LinkReference.Dynamic.RuntimeCompare.Leaf.equivalent,
     ``LinkReference.Dynamic.RuntimeCompare.Shared.sameNamed, ``LinkReference.Dynamic.RuntimeCompare.Shared.privateGD,
     ``LinkReference.Dynamic.RuntimeCompare.Shared.privateLD,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.runtimeReplaced,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Library.sameImports,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.Library.accounted,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Routines.sameProvider,
@@ -477,12 +482,14 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.basePath, ``LinkReference.Dynamic.Libc.handlerPath,
     ``LinkReference.Dynamic.Libc.typeAgreement, ``LinkReference.Dynamic.Libc.importedAddress,
     ``LinkReference.Dynamic.FrameIndex.lookup,
-    ``LinkReference.Dynamic.Properties.enabled, ``LinkReference.Dynamic.Properties.unmarked,
+    ``LinkReference.Dynamic.Properties.runtimeLimits, ``LinkReference.Dynamic.Properties.baselineOther,
+    ``LinkReference.Dynamic.Properties.startupUsed, ``LinkReference.Dynamic.Properties.enabled, ``LinkReference.Dynamic.Properties.unmarked,
     ``LinkReference.Dynamic.Properties.collected, ``LinkReference.Dynamic.Properties.published,
     ``LinkReference.Dynamic.Properties.dispatchTls,
     ``LinkReference.Dynamic.Compare.Unwind.headerRow,
     ``LinkReference.Dynamic.Compare.Unwind.splitProgram, ``LinkReference.Dynamic.Compare.Unwind.splitRow,
     ``LinkReference.Dynamic.Compare.Unwind.pltProgram, ``LinkReference.Dynamic.Compare.Unwind.pltExpression,
+    ``LinkReference.Dynamic.Compare.Unwind.Scan.splitRule,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.pltCfa, ``LinkReference.Dynamic.Compare.Unwind.Scan.pltCaller,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.unchanged,
     ``LinkReference.Dynamic.Compare.Unwind.Scan.coverage,

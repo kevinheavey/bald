@@ -1,10 +1,28 @@
 import LinkHistory
+import LinkDefinitionIndex
 
 /-! Look up owners and resolved targets in a single pass over the layout.
 The list specification is first-match, including for duplicate IDs.
 Validation still rejects duplicate IDs, even if no site uses them. -/
 namespace LinkPlan
 open LinkLayout LinkResolve Std
+
+/-- The independent validator searches each bucket for its first
+strong candidate. The emitter still folds the binding rules. -/
+def oracleTable (i : Input) : Winners := ⟨oracle i⟩
+
+private def indexedOracle (i : Input) : Winners :=
+  let t := LinkBuckets.build Defn.key (surviving i)
+  ⟨fun k =>
+    let ds := LinkBuckets.get t k
+    (strong ds).head?.or ds.head?⟩
+
+@[csimp] theorem oracle_exact : oracleTable = indexedOracle := by
+  funext i
+  unfold oracleTable indexedOracle
+  congr 1
+  funext k
+  simp only [oracle,candidates,LinkBuckets.exact_rows]
 
 namespace AddressIndex
 
@@ -75,7 +93,7 @@ def fields (s : Source) (l : Layout) (r : Resolve) :=
 
 def checked (s : Source) (l : Layout) :=
   let t := build l
-  let r := oracle s.input
+  let r := (oracleTable s.input).find
   t.unique && (sites s r).all fun a =>
     t.rows.contains a.owner && match a.key with
       | none => !a.weakUndef
@@ -86,7 +104,7 @@ def checked (s : Source) (l : Layout) :=
 
 @[csimp] theorem covered_checked : covered = checked := by
   funext s l
-  simp only [covered,covers,checked,distinct,member]
+  simp only [covered,covers,checked,oracleTable,distinct,member]
   rfl
 
 end AddressIndex

@@ -8,6 +8,9 @@ from link_reference_sections import stripped
 from link_reference_static import images
 from link_reference_tools import assemble, at, execute, named_sections, require, run
 
+STACK_SIZE = 1
+NO_COPY = 2
+ABI_NEEDED = 0xb0008000
 FEATURE = 0xc0000002
 NEEDED = (0xc0008001, 0xc0008002)
 USED = (0xc0010001, 0xc0010002)
@@ -33,6 +36,14 @@ def section(data):
     return rows[0] if rows else None
 
 
+def descriptor(code, value):
+    if code == STACK_SIZE:
+        return struct.pack("<IIQ", code, 8, value)
+    if code == NO_COPY:
+        return struct.pack("<II", code, 0)
+    return struct.pack("<4I", code, 4, value, 0)
+
+
 def inspect(path, rows):
     data = path.read_bytes()
     ph = program_rows(data, 0x6474e553)
@@ -42,7 +53,7 @@ def inspect(path, rows):
         return
     require(len(ph) == 1 and sh is not None, (path, "absent or duplicate property"))
     flags, off, addr, _, size, mem, align = struct.unpack_from("<I6Q", data, ph[0]+4)
-    body = b"".join(struct.pack("<4I", k, 4, v, 0) for k, v in rows)
+    body = b"".join(descriptor(k, v) for k, v in rows)
     expected = struct.pack("<III4s", 4, len(body), 5, b"GNU\0") + body
     require((flags, size, mem, align) == (4, len(expected), len(expected), 8), path)
     require(at(data, addr) == off and addr % 8 == 0 and off % 8 == 0, path)
@@ -53,14 +64,24 @@ def inspect(path, rows):
 
 
 def annotated(name, body, rows):
-    entries = "\n".join(f".long {k},4,{value},0" for k, value in rows)
+    entries = []
+    for k, value in rows:
+        if k == STACK_SIZE:
+            entries.append(f".long {k},8\n.quad {value}")
+        elif k == NO_COPY:
+            entries.append(f".long {k},0")
+        else:
+            entries.append(f".long {k},4,{value},0")
+    entries = "\n".join(entries)
     return assemble(name, f"""
         {body}
         .section .note.gnu.property,"a",@note
         .balign 8
-        .long 4,{len(rows)*16},5
+        .long 4,2f-1f,5
         .asciz "GNU"
+        1:
         {entries}
+        2:
     """)
 
 
@@ -145,7 +166,69 @@ def placement(ref, inputs, expected):
     stripped(ref, "identified", inputs)
 
 
+def generic_properties(ref):
+    # GNU ld keeps ABI properties and older ISA encodings. LLD and
+    # Bald drop those notes in these static images.
+    body = ".global _start\n_start: mov $60,%eax; mov $42,%edi; syscall"
+    large = (1 << 36) + 8192
+    rows = [(STACK_SIZE, large), (NO_COPY, 0), (ABI_NEEDED, 1)]
+    first = annotated("limits", body, rows)
+    other = annotated("smaller", ".global requested\nrequested: ret", [(STACK_SIZE, 65536)])
+    empty = annotated("zero-limit", body, [(STACK_SIZE, 0)])
+    marker = annotated("marker-only", body, [(NO_COPY, 0)])
+    plain = assemble("plain-limit", body)
+    caller = assemble("call-limit", body.replace("_start:", "_start: call requested;"))
+    run("ar", "rcsT", "limits.a", other)
+    for name, inputs, expected in [
+        ("zero", [empty], [(STACK_SIZE, 0)]),
+        ("no-copy", [marker], [(NO_COPY, 0)]),
+        ("max", ["--gc-sections", first, other], rows),
+        ("reverse", ["--gc-sections", other, first], rows),
+        ("dormant", [plain, "limits.a"], []),
+        ("selected", ["--gc-sections", caller, "limits.a"], [(STACK_SIZE, 65536)]),
+    ]:
+        for tool, path in images(ref, ["ld.bfd"], "generic-"+name, inputs, 42):
+            inspect(path, expected)
+            stripped(ref, path, inputs)
+            if tool == ref and name == "max":
+                original = path.read_bytes()
+                pos, = struct.unpack_from("<Q", original, section(original)+24)
+                # The upper half of STACK_SIZE is data. NO_COPY has no
+                # value, so the next property starts eight bytes later.
+                for offset, reason in [(28, "mismatch"), (36, "entry"), (48, "mismatch")]:
+                    data = bytearray(original)
+                    data[pos+offset] ^= 1
+                    Path("bad-generic-property").write_bytes(data)
+                    for mode in ("--audit", "--audit-stripped"):
+                        run(ref, mode, "bad-generic-property", *inputs, failure=reason)
+
+    # The two older x86 ISA families use different type numbers but
+    # the same USED and NEEDED rules.
+    used = (0xc0000000, 0xc0010000)
+    needed = (0xc0000001, 0xc0008000)
+    keys = sorted(used + needed)
+    left = annotated("legacy-isa", body, [(k, 1) for k in keys])
+    right = annotated("legacy-more", ".global isa2\nisa2: ret", [(k, 2) for k in keys])
+    for name, inputs, expected in [
+        ("either", ["--gc-sections", left, right], [(k, 3) for k in keys]),
+        ("missing", ["--gc-sections", left, other], [(STACK_SIZE, 65536)] + [(k, 1) for k in needed]),
+    ]:
+        for _, path in images(ref, ["ld.bfd"], "compat-isa-"+name, inputs, 42):
+            inspect(path, expected)
+            stripped(ref, path, inputs)
+
+    wrong = Path("invalid-size.o")
+    for obj, width in [(marker, 4), (empty, 0), (first, 4)]:
+        data = bytearray(Path(obj).read_bytes())
+        pos, = struct.unpack_from("<Q", data, section(data)+24)
+        struct.pack_into("<I", data, pos+20, width)
+        wrong.write_bytes(data)
+        run(ref, "-o", "wrong-size", wrong, failure="property entry")
+    require(not Path("wrong-size").exists(), "bad property length left an output")
+
+
 def check_properties(ref, producers):
+    generic_properties(ref)
     start = """
         extern int answer(void);
         void _start(void) {

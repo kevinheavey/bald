@@ -189,8 +189,21 @@ members. A whole archive selects every member.
 This lets a freestanding program use a division helper from `libgcc.a`
 even if another member has relocations outside the static profile.
 Requesting that other member still triggers the relocation error.
-[Tests](../verification/link_reference_lazy.py) check both outcomes,
-group rescans and damage to an unused index entry.
+The [tests](../verification/link_reference_lazy.py) compile 128-bit
+division with GCC, link against the installed archive and run the
+result from Lean, GNU ld and Bald. They also check group rescans,
+an unsupported relocation in a dormant member and damage to an
+unused index entry.
+
+For ordinary extraction, [the queue](../verification/LinkArchiveQueue.lean)
+keeps strong references in demand order and finds the first file
+defining each name as needed. Once a member is selected, each name it defines
+is supplied. This includes names whose first archive provider is
+a different file. The [selection proof](../verification/LinkResolve.lean)
+shows that the queue gives the same ordered list as removing each
+member and restarting the search. The two COMMON upgrade policies
+still search in archive order. They filter out satisfied requests
+using the live definitions for each key.
 
 [Loading](../verification/LinkReferenceLoading.lean) proves that
 selection sees the same objects before and after decoding. Every selected
@@ -408,6 +421,13 @@ A later discarded copy cannot supply a different matching symbol set.
 keys back to the original input rows and check where each discarded
 section came from.
 
+[First-match tables](../verification/LinkFirst.lean) locate a companion
+by its full section name and a COMDAT by the first file with its
+signature. [The selection proofs](../verification/LinkResolve.lean)
+show that these lookups produce the same claims as an ordered scan,
+and that tracking signatures in a set preserves the order and
+multiplicity of discarded section IDs.
+
 [Tests](../verification/link_reference_linkonce.py) compare GNU ld
 and Bald in GNU mode in both orders, with GC, thin archives and
 incompatible definitions. LLD and Bald in LLD mode diagnose duplicate
@@ -486,7 +506,8 @@ outside this profile.
 ## GNU x86 properties
 
 The [reader](../verification/LinkProperty.lean) accepts a
-`.note.gnu.property` with sorted, unique x86 word descriptors.
+`.note.gnu.property` with sorted, unique descriptors. The ELF64
+reader checks each payload width and its eight-byte padding.
 The section can have `SHF_ALLOC` or zero flags. Rust archive metadata
 members such as `lib.rmeta` can carry the latter form. Both forms must
 pass the same descriptor and alignment checks. The
@@ -496,12 +517,18 @@ Linker-defined symbols and generated script data cannot change the result.
 
 * `GNU_PROPERTY_X86_FEATURE_1_AND` keeps a bit such as IBT or SHSTK
   only when every selected file sets it.
-* `FEATURE_2_NEEDED` and `ISA_1_NEEDED` keep every requested bit.
+* `GNU_PROPERTY_STACK_SIZE` keeps the largest 64-bit request.
+  An explicit zero still publishes a descriptor. This note leaves
+  `PT_GNU_STACK` permissions unchanged.
+* `GNU_PROPERTY_NO_COPY_ON_PROTECTED` has a zero-length payload.
+  The descriptor survives if any selected file supplies it.
+* `GNU_PROPERTY_1_NEEDED`, `FEATURE_2_NEEDED` and `ISA_1_NEEDED` keep
+  every requested bit.
 * `FEATURE_2_USED` and `ISA_1_USED` combine bits only when every file
-  has the descriptor. These four descriptors follow GNU ld. Some other
-  linkers omit them.
+  has the descriptor. Both earlier x86 compatibility encodings for
+  ISA requirements and usage follow the same NEEDED and USED rules.
 
-The linker omits zero words and an empty note. With a nonempty result
+As in GNU ld, the linker omits zero bitmasks and an empty note. With a nonempty result
 the generated program table includes `PT_NOTE` and `PT_GNU_PROPERTY`
 for the same read-only bytes. A script with explicit `PHDRS` cannot
 yet describe this mapping. The [audit](../verification/LinkReferencePropertyAudit.lean)
@@ -512,7 +539,9 @@ The [proofs](../verification/LinkReferencePropertyProofs.lean) relate
 selected files to their inputs, characterize the merge bit by bit and
 read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
 use GCC and Clang control-flow protection, thin archives, script data
-and damaged notes.
+and damaged notes. The tests compare the stack maximum in both input
+orders and check the upper 32 bits independently. GNU ld provides
+the comparison images for descriptors that LLD and Bald omit.
 
 ## Tentative definitions
 
@@ -943,11 +972,19 @@ enables the compiler to substitute the indexed implementation.
 The [definition index](../verification/LinkDefinitionIndex.lean)
 groups candidates by name after selection, group removal and COMMON
 allocation. Each lookup sees the original order of definitions.
+The writer folds the binding rules over each bucket. The
+[validator](../verification/LinkPlanIndex.lean) independently searches
+for the first strong definition and falls back to the first candidate.
+It builds the buckets once per plan. The equality proofs compare both
+lookups with the original list searches.
 [Output labels](../verification/LinkReferenceElf.lean) keep every
 local row. For equal global rows the [deduplication proof](../verification/LinkUnique.lean)
 shows that a set used for membership preserves the first occurrence.
 The [audit](../verification/LinkAudit.lean) indexes candidate labels
 by name while retaining every row for the ambiguity and offset checks.
+It computes archive selection once for all labels. The
+[`forLabels` proof](../verification/LinkAudit.lean) shows that the same
+definitions, visibility and symbol lookup apply to every row.
 
 [Runs](../verification/LinkReferenceRuns.lean) group sections by load
 permissions, putting initialized data before NOBITS. A load ends its file
@@ -1370,12 +1407,15 @@ by type and flags. Only C identifier names request automatic
 and `.init_array` still require their own formats.
 
 GCC's medium code model can mark read-only data, initialized data and
-BSS with `SHF_X86_64_LARGE`. The reference keeps that bit in the
+BSS with `SHF_X86_64_LARGE`. Clang also sets it on code in `.ltext`
+with `-mcmodel=large`, including non-PIC objects. The reference keeps
+that bit in the
 [output section header](../verification/LinkReferencePackedProofs.lean)
 and keeps large and ordinary inputs in separate sections. The flag
 does not change load permissions or relax relocation range checks.
 [Compiler tests](../verification/link_reference_ordinary.py) exercise
-both forms with GNU ld and Bald.
+both code models with GNU ld and Bald, including absolute references
+to code and data in an archive member under section GC.
 
 Scripts can select custom input names. For instance, `.tables : { *(.lookup*) }`
 can collect read-only lookup tables from a regular object and a library.

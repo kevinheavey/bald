@@ -51,7 +51,7 @@ theorem selected (j : Job) (rs : List Record) (r : Record) :
 private theorem kept_all {gc opt mode i ps abs placed}
     (ok : selectParts gc opt mode i ps abs = .ok placed)
     (count : placed.parts.length = ps.length) : placed.parts = ps := by
-  unfold selectParts at ok
+  dsimp only [selectParts,LinkResolve.winners] at ok
   split at ok
   case h_2 => cases ok
   obtain ⟨_,_,more⟩ := bind_read ok

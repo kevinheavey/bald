@@ -1,6 +1,7 @@
 import LinkReferenceArchInfer
 import LinkReferenceArchFrameExtent
 import LinkReferencePPC64Omit
+import LinkReferencePPC64Short
 import LinkReferenceRiscVAttributeAudit
 import LinkReferenceRiscVReturn
 
@@ -142,6 +143,7 @@ def measured (p : InputPlan) (v : View) : ResultOf (InputPlan × Addresses) := d
   let b := v.file
   let (shape,known) ← recover (frameOrder v p) v (p.job.parts.length+1)
   let (shape,known) := PowerOmit.reduce {v with known} shape
+  let shape := PowerShort.shape {v with known} shape
   let j := gotFlags shape.job b known
   -- Count contiguous veneers even when the output following the code
   -- starts at a fixed address. Its placement alone cannot reveal growth.

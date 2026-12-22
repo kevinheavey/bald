@@ -1,4 +1,5 @@
 import LinkReferenceDynamicTlsRuntime
+import LinkReferenceDynamicRuntimeMapping
 
 /-! Locate each exported function independently. Compare all its bytes
 outside the input TLS sequences, then decode each sequence and its
@@ -12,8 +13,6 @@ open Relr.Dynamic.Runtime (Record permission)
 open Relr.Dynamic.PltX86 (rip disp fits)
 open TlsUse (Use Model RowsAt viaGot resolverName loader)
 
-def initial (o : Image) := memory o.src o.dir
-
 def Code (o : Image) (rs : List Record) (p n : Nat) :=
   permission o p n 0 = true ∧ permission o p n 1 = false ∧ p+n < 2^64 ∧
   (Relr.Mapping.mapRange o.dir.ss o.src.bytes.size p n).isSome = true ∧
@@ -22,9 +21,6 @@ def Code (o : Image) (rs : List Record) (p n : Nat) :=
 instance (o rs p n) : Decidable (Code o rs p n) := by
   unfold Code
   infer_instance
-
-def Target (o : Image) (p dst : Nat) :=
-  fits dst (p+4) ∧ peek 4 (initial o) p = disp dst (p+4)
 
 def Service (o : Image) (i : Nat) :=
   o.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧

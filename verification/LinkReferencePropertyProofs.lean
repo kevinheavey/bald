@@ -23,38 +23,90 @@ private theorem or_bits (os : List Object) (k bit acc : Nat) :
   | nil => simp
   | cons o os ih => simp [ih,Nat.testBit_or,or_assoc]
 
+/-- The descriptor reader can walk the supported keys just once. -/
+theorem ordered : kinds.Pairwise (· < ·) := by decide
+
+private theorem maximum (os : List Object) (acc n : Nat) :
+    os.foldl (fun a x => max a (word stackSize x)) acc ≤ n ↔
+      acc ≤ n ∧ ∀ o ∈ os, word stackSize o ≤ n := by
+  induction os generalizing acc with
+  | nil => simp
+  | cons o os ih => simp [ih,Nat.max_le,and_assoc]
+
+theorem stack_limit (os : List Object) (n : Nat) :
+    value stackSize os ≤ n ↔ ∀ o ∈ os, word stackSize o ≤ n := by
+  simp [value,maximum]
+
 theorem feature (os : List Object) (bit : Nat) :
     (value feature1 os).testBit bit = true ↔
       os ≠ [] ∧ ∀ o ∈ os, (word feature1 o).testBit bit = true := by
-  cases os <;> simp [value,and_bits]
+  cases os <;> simp [value,show feature1 ≠ stackSize by decide,and_bits]
 
-theorem needed (os : List Object) (bit : Nat) {k : Nat} (kind : k = needed2 ∨ k = isaNeeded) :
+theorem needed (os : List Object) (bit : Nat) {k : Nat} (kind : k ∈ neededKinds) :
     (value k os).testBit bit = true ↔ ∃ o ∈ os, (word k o).testBit bit = true := by
-  rcases kind with rfl | rfl <;>
-    simp [value,feature1,needed2,isaNeeded,used2,isaUsed,or_bits]
+  have independent : ∀ n ∈ neededKinds, n ≠ stackSize ∧ n ≠ feature1 ∧ n ∉ usedKinds := by decide
+  obtain ⟨size,feature,used⟩ := independent k kind
+  simp [value,size,feature,used,or_bits]
 
-theorem used (os : List Object) (bit : Nat) {k : Nat} (kind : k = used2 ∨ k = isaUsed) :
+theorem used (os : List Object) (bit : Nat) {k : Nat} (kind : k ∈ usedKinds) :
     (value k os).testBit bit = true ↔
       (∀ o ∈ os, (o.properties.lookup k).isSome) ∧
       ∃ o ∈ os, (word k o).testBit bit = true := by
-  have different : k ≠ feature1 := by rcases kind with rfl | rfl <;> decide
-  have both : (k == used2 || k == isaUsed) = true := by simp [kind]
+  have independent : ∀ n ∈ usedKinds, n ≠ stackSize ∧ n ≠ feature1 := by decide
+  obtain ⟨size,feature⟩ := independent k kind
   rw [← List.all_eq_true]
   cases present : os.all (fun o => (o.properties.lookup k).isSome) <;>
-    simp [value,different,both,or_bits,present]
+    simp [value,size,feature,kind,or_bits,present]
 
 theorem listed (i : Input) (k bits : Nat) :
-    (k,bits) ∈ merged i ↔ k ∈ kinds ∧ value k (files i) = bits ∧ bits ≠ 0 := by
+    (k,bits) ∈ merged i ↔ k ∈ kinds ∧ value k (files i) = bits ∧ retain k (files i) bits := by
   rw [merged,List.mem_filterMap]
   constructor
   · rintro ⟨code,mem,eq⟩
     dsimp only at eq
     split at eq
-    · contradiction
-    cases eq
-    exact ⟨mem,rfl,fun zero => by simp_all⟩
-  rintro ⟨mem,rfl,nz⟩
-  exact ⟨_,mem,by simp [nz]⟩
+    · cases eq
+      exact ⟨mem,rfl,by assumption⟩
+    contradiction
+  rintro ⟨mem,rfl,keep⟩
+  exact ⟨_,mem,by simp [keep]⟩
+
+private theorem fold_missing (k : Nat) (f : Nat → Nat → Nat) (zero : f 0 0 = 0)
+    {os : List Object} (missing : ∀ o ∈ os, o.properties.lookup k = none) :
+    os.foldl (fun acc x => f acc (word k x)) 0 = 0 := by
+  induction os with
+  | nil => rfl
+  | cons o os ih =>
+    obtain ⟨absent,tail⟩ := List.forall_mem_cons.mp missing
+    have head : word k o = 0 := by simp [word,absent]
+    rw [List.foldl_cons,head,zero,ih tail]
+
+/-- Presence-based descriptors can preserve a zero. A nonzero result
+still guarantees an emitted row for every supported kind. -/
+theorem keep_nonzero (k : Nat) (os : List Object) (nz : value k os ≠ 0) :
+    retain k os (value k os) = true := by
+  unfold retain
+  split
+  · rename_i special
+    apply Classical.byContradiction
+    intro absent
+    have missing : ∀ o ∈ os, o.properties.lookup k = none := by
+      intro o h
+      cases hit : o.properties.lookup k with
+      | none => rfl
+      | some bits => exact False.elim (absent (List.any_eq_true.mpr ⟨o,h,by simp [hit]⟩))
+    apply nz
+    simp only [Bool.or_eq_true,beq_iff_eq] at special
+    rcases special with rfl | rfl
+    · exact fold_missing stackSize max rfl missing
+    · exact fold_missing noCopy (· ||| ·) rfl missing
+  · simp [nz]
+
+theorem requested (i : Input) {k : Nat} (tag : k = stackSize ∨ k = noCopy) :
+    (∃ bits, (k,bits) ∈ merged i) ↔ ∃ o ∈ files i, (o.properties.lookup k).isSome := by
+  have mem : k ∈ kinds := by rcases tag with rfl | rfl <;> decide
+  have special : (k == stackSize || k == noCopy) = true := by simp [tag]
+  simp [listed,mem,retain,special]
 
 end LinkProperty
 

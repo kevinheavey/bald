@@ -29,6 +29,7 @@ import LinkReferenceLoongArchOutput
 import LinkReferencePPC64Proofs
 import LinkReferencePPC64SetupProofs
 import LinkReferencePPC64OmitProofs
+import LinkReferencePPC64ShortProofs
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
@@ -139,6 +140,8 @@ run_cmd do
       ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,
       ``OutputTables.abi_symbol, ``PPC64.branch_read, ``PPC64.prefix_read,
       ``Arch.Infer.PowerOmit.empty_load, ``Arch.Infer.PowerOmit.only_pointer,
+      ``Arch.Infer.PowerOmit.relro_anchor, ``Arch.Infer.PowerShort.independent_operands,
+      ``Arch.Infer.PowerShort.observed, ``Arch.Infer.PowerShort.signed_address,
       ``Arch.Infer.PowerSetup.observed, ``Arch.Infer.PowerSetup.unchanged,
       ``PPC64.halves_read, ``PPC64.branch_image, ``PPC64.prefix_image, ``PPC64.entry_byte,
       ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
@@ -247,6 +250,7 @@ run_cmd do
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkBuckets.exact_rows, ``LinkObjects.readParts_indexed, ``containedSites_iff,
+      ``LinkPlan.oracle_exact, ``LinkReference.observed_indexed,
       ``LinkPlan.AddressIndex.atBase_build, ``LinkPlan.AddressIndex.plan_fields,
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
       ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
@@ -256,6 +260,12 @@ run_cmd do
       ``LinkResolve.valid_indexed, ``LinkResolve.winners_exact, ``LinkUnique.first_eq,
       ``uniqueGlobals_exact, ``LinkPlan.selectBy_eq,
       ``Mapping.readonly_zero,
+      ``LinkProperty.ordered, ``LinkProperty.stack_limit, ``LinkProperty.requested,
+      ``LinkProperty.keep_nonzero,
+      ``LinkFirst.exact, ``LinkFirst.owners_exact,
+      ``LinkResolve.competing_indexed, ``LinkResolve.losers_indexed,
+      ``LinkObjects.Job.forLabels_exact,
+      ``LinkResolve.choose_indexed, ``LinkResolve.select_indexed, ``LinkArchiveQueue.exact,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

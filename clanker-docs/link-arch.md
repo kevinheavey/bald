@@ -41,8 +41,9 @@ The test reports when it uses an assembly callee for a missing target.
 The [compiler matrix](../verification/link_arch_matrix.py) compares
 Lean, Bald, LLD and GNU ld. It requires Clang, GNU cross GCC and
 binutils, QEMU and the relevant Rust targets. The default runs all
-four suites with Bald at `target/debug/bald-elf`. Select a suite with
-`--suite weak`, `--suite schedule`, `--suite workers` or `--suite rust`.
+five suites with Bald at `target/debug/bald-elf`. Select a suite with
+`--suite weak`, `--suite schedule`, `--suite workers`, `--suite rust` or
+`--suite virtual`.
 
 ```sh
 python3 scripts/test-subreaper.py python3 verification/link_arch_matrix.py "$LEAN_PATH/LinkReferenceMain"
@@ -52,9 +53,13 @@ The weak suite compiles the optional RV64 call for RV64IM and RV64GC,
 with PIC, medlow and medany addressing. The schedule suite compares
 eight GCC callers on RV64G and RV64GC, including arithmetic between
 address fields and a loop with an optional call. It tests three optimization
-levels with and without unwind tables. The other suites exercise
+levels with and without unwind tables. The worker and Rust suites exercise
 LoongArch64 and little-endian PowerPC64 with six C optimization levels,
 public and hidden data, and static and PIC Rust with and without GC.
+The [virtual call](../verification/link_arch_virtual.py) crosses C++
+translation units on all four targets. It uses a static vtable and
+a separate dispatch function with public and hidden symbols, with
+and without PIC. It needs no C++ runtime.
 Each variant runs with and without relaxation. The tests execute all
 four linkers' outputs and audit the named images. When an unwind
 table does not require the section directory, they also test a copy
@@ -828,11 +833,24 @@ relates the observed value to both register fields, the loaded words
 and the two input relocations.
 
 GNU ld can also delete a [fully bypassed pointer](../verification/LinkReferencePPC64Omit.lean).
-This requires a matching empty writable load at the TOC origin minus
-32 KiB. The [eligibility proof](../verification/LinkReferencePPC64OmitProofs.lean)
+The [eligibility proof](../verification/LinkReferencePPC64OmitProofs.lean)
 requires one anonymous ADDR64 word, no other content and no remaining
-relocation that targets its section. Both audits still check the
-prologues, direct address calculations and target data.
+relocation that targets its section. The TOC origin minus 32 KiB can
+mark an empty writable load or the 256-byte-aligned end of a RELRO
+load. With no input table, GNU ld can place this base on the 256-byte
+boundary at or just before RELRO. Both RELRO cases require an initialized
+`.data.rel.ro` contribution covering the exact file and memory extent
+of the writable load and its matching PT_GNU_RELRO header.
+
+For a signed 16-bit TOC displacement, GNU ld can replace ADDIS and
+ADDI with NOP and ADDI from r2. The [audit](../verification/LinkReferencePPC64Short.lean)
+checks the original instructions, their common target and register,
+any intervening constant loads and stack stores, and the final address.
+It rejects a second entry into the sequence through a label or relocation.
+The [proofs](../verification/LinkReferencePPC64ShortProofs.lean) relate
+the scheduled instructions to their operands and show that the signed
+displacement has zero adjusted high half. The C++ tests check a vtable
+pointer in RELRO and damage the address fields, headers and pointer.
 
 The [ABI table proofs](../verification/LinkReferenceAbiTables.lean)
 keep string and section offsets stable. The

@@ -1,5 +1,6 @@
 import LinkReferenceDynamicRuntimeIndex
 import LinkReferenceDynamicIbt
+import LinkReferenceDynamicTlsCompareCode
 
 /-! Recover program coordinates afresh for a glibc PIE or a language
 DSO. Only ABI names, the selected inputs and sizes come from the source

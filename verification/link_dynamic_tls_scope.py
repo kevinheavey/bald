@@ -5,6 +5,7 @@ from contextlib import chdir
 from pathlib import Path
 import shutil
 import struct
+import sys
 import tempfile
 
 from link_dynamic import sections
@@ -131,6 +132,74 @@ def competition(ref, tool, driver):
     run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
 
 
+def indirect_objects(ref, cc):
+    library(ref, cc, "left", "int pick(void){return 5;} int left(void){return 0;}")
+    library(ref, cc, "right", "int pick(void){return 5;} int right(void){return 0;}")
+    build(cc, "nopick.o", [], "int left(void){return 0;}")
+    source = """
+        extern int pick(void), left(void), right(void);
+        int add(void) { return pick()+left()+right(); }
+    """
+    library(ref, cc, "relay", source, "left.so", "right.so")
+    build(cc, "indirect.o", ["-fno-plt"], source)
+    build(cc, "relay-lib.o", ["-ftls-model=initial-exec"], """
+        extern __thread int state;
+        extern int add(void);
+        int answer(void) { return state + add() + 7; }
+    """)
+    build(cc, "relay-main.o", ["-fPIE"], """
+        extern __thread int state;
+        extern int add(void);
+        int main(void) { return state + add() + 7; }
+    """)
+
+
+def indirect(ref, tool, driver):
+    # The direct providers and the two second-level libraries are all
+    # independently linked. Discover the latter through the relay.
+    files = ["state.so", "relay.so", "--runtime", "left.so", "right.so"]
+    out, opts = reference(ref, f"relay-{Path(tool).name}", *ARGS, "relay-main.o", *files)
+    execute(out, 42)
+    soname = f"consumer-{Path(tool).name}.so"
+    _, shared = reference(ref, soname, "-shared", "-soname", soname, "-z", "now",
+                          "relay-lib.o", *files)
+    peers = ["peer/"+name+".so" for name in ["state", "relay", "left", "right"]]
+    for name in ["state", "left", "right"]:
+        run(tool, "-shared", "-soname", name+".so", name+".o", "-o", "peer/"+name+".so")
+    for obj in ["relay.o", "indirect.o"]:
+        run(tool, "-shared", "-soname", "relay.so", "-rpath", "$ORIGIN", obj,
+            *peers[2:], "-o", peers[1])
+        run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN,-rpath-link,peer", "-o", "peer/app",
+            "relay-main.o", *peers[:2])
+        execute(Path("peer/app"), 42)
+        run(tool, "--eh-frame-hdr", "-shared", "-soname", soname, "-z", "now", "-rpath",
+            "$ORIGIN", "-o", "peer/consumer.so", "relay-lib.o", *peers[:2])
+        run(sys.executable, "-c",
+            "import ctypes; assert ctypes.CDLL('./peer/consumer.so').answer() == 42")
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, "peer/consumer.so", *shared, "--against", *peers)
+            for suffix in [[], peers[2:], peers[2:][::-1]]:
+                run(ref, mode, "peer/app", *opts, "--against", *peers[:2], *suffix)
+            for suffix in [peers[2:3], [peers[2]]*2, [peers[0], peers[3]]]:
+                run(ref, mode, "peer/app", *opts, "--against", *peers[:2], *suffix,
+                    failure="different runtime-only dependencies")
+    # A redundant edge can keep the same breadth-first discovery order.
+    run(tool, "-shared", "-soname", "right.so", "right.o", "--no-as-needed", peers[2],
+        "-o", peers[3])
+    execute(Path("peer/app"), 42)
+    run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers,
+        failure="different application dependency edges")
+    run(tool, "-shared", "-soname", "right.so", "right.o", "-o", peers[3])
+    # Remove the first definition. The next library returns the same
+    # value and every dependency name and edge stays the same.
+    run(tool, "-shared", "-soname", "left.so", "nopick.o", "-o", peers[2])
+    execute(Path("peer/app"), 42)
+    for mode in ["--compare-tls", "--compare-unwind"]:
+        for app, options in [("peer/app", opts), ("peer/consumer.so", shared)]:
+            run(ref, mode, app, *options, "--against", *peers,
+                failure="different library import binding")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -164,10 +233,12 @@ def main():
                 extern int value(void), tag(void);
                 int main(void) {return token + value() + tag();}
                 """)
+            indirect_objects(ref, cc)
             for tool, driver in tools:
+                indirect(ref, tool, driver)
                 application(ref, cc, tool, driver)
                 competition(ref, tool, driver)
-    print("Independent mixed scopes passed versioned COPY, GOT, zero-fill and competing provider checks")
+    print("Mixed scopes passed independent relay bindings, versioned COPY, GOT and competing providers")
 
 
 if __name__ == "__main__":

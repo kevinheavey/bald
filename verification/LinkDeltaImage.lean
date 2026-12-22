@@ -84,7 +84,7 @@ theorem prepare_exact (old : ByteArray) (c : Cache) (s : Source) (l : Layout) (d
   have resolve : LinkComdat.cachedMir s.input c = oracle s.input := by
     rw [LinkComdat.cached_eq,LinkBindingRepair.cached_eq,cached_exact,lookup_oracle]
   simp only [prepare,resolve,LinkComdat.accepted_eq,
-    LinkBinding.accepted_eq LinkBindingRepair.policy rfl,full,LinkReference.emit,lookup_oracle,covered]
+    LinkBinding.accepted_eq LinkBindingRepair.policy rfl,full,LinkReference.emit,LinkResolve.winners,lookup_oracle,covered]
   generalize plan s l (oracle s.input) = fs
   by_cases sep : d.Protected fs
   · by_cases ready : Cell.ready d.size 0 d.cells

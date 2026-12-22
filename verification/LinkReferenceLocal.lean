@@ -21,7 +21,7 @@ private theorem retains_use (ok : prepare r = .ok j) {p : Part} (mem : p ∈ j.p
   obtain ⟨ms,_,input⟩ := prepared_inputs ok
   have parts := (parse_origin input).1
   obtain ⟨⟨i,ps,abs⟩,_,rest⟩ := bind_read input
-  dsimp only [selectParts] at rest
+  dsimp only [selectParts,LinkResolve.winners] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,checkedTargets,extra⟩ := bind_read next

@@ -1,4 +1,5 @@
 import LinkResolve
+import LinkFirst
 import LinkBuckets
 import LinkReserved
 import RelrObjects
@@ -42,14 +43,14 @@ private def symbols (t : LinkBuckets.Table Symbol) (n : Nat) :=
 
 /-- A read-only table loses with the copy of the function it refers
 to. Preserve its own name as an independent deduplication key. -/
-def companions (rs : List Row) (name : List Nat) :=
+def companions (names : LinkFirst.Index (List Nat) Row) (name : List Nat) :=
   if (ascii ".gnu.linkonce.t.").isPrefixOf name then
-    (rs.find? fun r => r.1 == ascii ".gnu.linkonce.r." ++ suffix name).toList
+    (names.find (ascii ".gnu.linkonce.r." ++ suffix name)).toList
   else []
 
 def entry (key : List Nat → Nat) (file : Nat) (t : LinkBuckets.Table Symbol)
-    (rs : List Row) (r : Row) : LinkOnceEntry :=
-  let ids := (r :: companions rs r.1).map (fun m => m.2.index + LinkIndex.stride * file)
+    (names : LinkFirst.Index (List Nat) Row) (r : Row) : LinkOnceEntry :=
+  let ids := (r :: companions names r.1).map (fun m => m.2.index + LinkIndex.stride * file)
   -- A real ELF signature cannot start with a NUL byte.
   ⟨key (0 :: r.1),ids,⟨key (suffix r.1),r.2.kind,symbols t r.2.index⟩⟩
 
@@ -64,6 +65,7 @@ def read (key : List Nat → Nat) (file : Nat) (b : ByteArray) (f : FileInfo)
   let rs := rows b f strings
   if rs.isEmpty && gs.isEmpty then {} else
   let t := LinkBuckets.build Symbol.sect f.symbols.toList
-  ⟨rs.map (entry key file t rs),gs.filterMap (single f t)⟩
+  let names := LinkFirst.build Prod.fst rs
+  ⟨rs.map (entry key file t names),gs.filterMap (single f t)⟩
 
 end LinkResolve.LinkOnce

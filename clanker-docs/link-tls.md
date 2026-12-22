@@ -320,6 +320,7 @@ TLS requests. `--compare-unwind` includes these checks and checks the
 indexed frames. Use `--eh-frame-hdr` in the independent link for the
 latter. Supply the same SONAME and binding options. To use different
 direct libraries, list their paths in dependency order after `--against`.
+You can also [replace the runtime-only libraries](#independent-runtime-dependencies).
 This example reuses `read.o` and links a second copy of `vars.so`.
 
 ```sh
@@ -389,8 +390,8 @@ rejection of damaged tags, instructions, GOT words and a shortened FDE.
 
 ### GNU properties and protected TLS calls
 
-TLS libraries and glibc PIEs accept the five [x86-64 property
-words](link-reference.md#gnu-x86-properties). The
+TLS libraries, ordinary helper DSOs and glibc PIEs accept the
+[GNU ELF64 descriptors](link-reference.md#gnu-x86-properties). The
 [merge](../verification/LinkReferenceDynamicProperties.lean) uses
 all selected files before section GC. FEATURE_1_AND intersects
 the bits for indirect branch tracking (IBT) and shadow stacks.
@@ -405,6 +406,14 @@ model the generated stub. On Ubuntu 24.04 all five startup
 objects can carry IBT. The shared libraries still use their
 original inputs so both forms of the PLT are exercised.
 
+The linker keeps the largest 64-bit stack request, including an
+explicit request for zero. A single selected file can contribute the
+payload-free NO_COPY_ON_PROTECTED descriptor. The
+[proofs](../verification/LinkReferenceDynamicPropertyProofs.lean)
+show that these properties survive the glibc entry object's baseline
+ISA adjustment. The generated entry also clears USED descriptors
+in both legacy ISA encodings.
+
 A nonempty result occupies one read-only, eight-byte-aligned note.
 [Readback](../verification/LinkReferenceDynamicProtection.lean)
 checks the mapping, the PT_NOTE and PT_GNU_PROPERTY extents and
@@ -418,8 +427,10 @@ bytes at arbitrary load bias.
 
 The [replay](../verification/link_dynamic_tls_properties.py) links
 GCC and Clang objects with branch, return and full protection.
-It checks all five property words against GNU ld, exercises GD,
-IE and TLSDESC libraries with GNU ld and Bald, and retries a
+It checks the properties against GNU ld, including the upper half
+of a stack request and the difference between collected code and
+an unextracted archive member. It exercises GD, IE and TLSDESC
+libraries with GNU ld and Bald and retries a
 throwing C++ thread-local initializer on a worker thread. The
 programs run with lazy, immediate and repeated binding. The tests
 check the ELF contract and execution, without assuming hardware
@@ -437,6 +448,14 @@ the [two kinds of PLT frame](link-unwind.md#split-plt-frames).
 The [mixed TLS replay](../verification/link_dynamic_tls_compare.py)
 also compares callers using a combination of GD, IE, TLSDESC and
 GOT-indirect resolver calls with and without CET.
+
+An ordinary helper can also call another library through a protected
+PLT. [The ordinary checker](../verification/LinkReferenceDynamicCompare.lean)
+follows the call through the bound entry to its slot, then decodes
+the slot's initial cold path. The [mixed test](../verification/link_dynamic_tls_properties.py)
+links a PIE against a TLS definition and a two-library call chain.
+It checks the helpers independently, including their property notes
+and unwind rows after removing section headers.
 
 ## Public TLS in a shared library
 
@@ -611,12 +630,30 @@ missing runtime dependency and a function-only caller. Another client
 retains a TLS provider solely for its array. The DSO and the executable
 must agree on the address and updated value of its last element.
 
+### Independent runtime dependencies
+
 [The comparison](../verification/LinkReferenceDynamicRuntimeBindings.lean)
 rebuilds the dependency graph for each image. Both `--compare-tls` and
 `--compare-unwind` accept an independent set of direct libraries after
-`--against`. Runtime-only files still come from `--runtime`. The same
-name, type, version and SONAME must win the ordinary lookup alongside
-the TLS requests. For COPY the provider must also find the executable
+`--against`. List the direct providers first, in dependency order.
+To replace the runtime-only files as well, append one alternative for
+every file after `--runtime`. These may appear in any order. Omitting
+this last group reuses the original runtime-only files.
+
+```sh
+"$ref" --compare-unwind other/app -rpath '$ORIGIN' -pie \
+  --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc \
+  relay-main.o state.so relay.so --runtime left.so right.so \
+  --against other/state.so other/relay.so other/right.so other/left.so
+```
+
+[The replacement proof](../verification/LinkReferenceDynamicRuntimeReplacementProofs.lean)
+identifies the exact files in the second graph. Their SONAMEs must
+match, and runtime-only libraries cannot acquire direct TLS module
+numbers. Both graphs must agree on the application dependency edges
+and the loader's breadth-first order. The same name, type, version
+and SONAME must win the ordinary lookup alongside the TLS requests.
+For COPY the provider must also find the executable
 definition on the reverse lookup. The source section and symbol offset
 determine alignment. A source without section headers uses the
 conservative alignment implied by its address up to one page.
@@ -630,6 +667,19 @@ external. [The replay](../verification/link_dynamic_tls_scope.py)
 substitutes libraries with the same SONAME and changes one property
 at a time, including which library provides a function with an
 unchanged return value.
+
+For each dependency's own undefined ordinary imports, [the reader](../verification/LinkReferenceDynamicRuntimeLibrary.lean)
+compares the requested version, weak binding, addend and winning
+definition. A GOT slot can replace a lazy PLT entry. The
+[proof](../verification/LinkReferenceDynamicRuntimeLibraryProofs.lean)
+follows each hash search to the selected symbol or unresolved weak
+reference and checks the actual loader write or lazy binding plan.
+Four weak GNU startup hooks can be absent from one ordinary DSO.
+They must be unresolved and match the checked initialization,
+frame registration and finalization code. The replay replaces both
+indirect providers of a relay and then removes the first definition.
+The application still exits 42, but both comparisons reject the new
+winner.
 
 [The operand decoder](../verification/LinkReferenceDynamicRuntimeOperands.lean)
 ties each ordinary data reference in a checked caller to the same

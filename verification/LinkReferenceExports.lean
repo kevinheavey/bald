@@ -61,8 +61,9 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
       List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
         ⟨t,slot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
       name.trans id,by change (17:Nat) / 16 ≠ 0; decide,by change (17:Nat) % 16 ≤ 2; decide,?_,rfl⟩
-    · have test : labelMatchesBy (winners j.source.input).find t.part sym := by
+    · have test : labelMatchesBy (winners j.forLabels.source.input).find t.part sym := by
         unfold labelMatchesBy winners
+        rw [j.forLabels_exact.2.1]
         rw [same]
         simp [sym,Objects.Symbol.binding,Objects.Symbol.kind,name,id,win,commonPart,Common.defn]
       simp only [test,ite_true]
@@ -108,7 +109,8 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨t,slot,List.mem_filterMap.mpr ⟨sym,label,?_⟩⟩)),
     id,global,kind,?_,rfl⟩
-  · simp [winners,labelMatchesBy,id,win,part,fromSymbol,regular]
+  · simp [winners,labelMatchesBy,j.forLabels_exact.2.1,id,win,part,fromSymbol,regular]
+    rfl
   · change t.base.address + sym.value = (atId (layout j) (sym.sect + LinkIndex.stride * idx)).address+sym.value
     rw [← part,address file.2.placed slot]
 

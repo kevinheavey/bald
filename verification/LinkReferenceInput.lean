@@ -27,7 +27,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
     "expected global COMMON declaration"
   let some strings := f.sections[sectionNames b]? | throw "no section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad section names"
-  let mut members : List Nat := []
+  let mut members : Std.HashSet Nat := {}
   for s in f.sections do
     let atHeader := number b 40 8 + s.index*64
     let name ← nameAt b strings (number b atHeader 4)
@@ -39,7 +39,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
         let id := number b (s.start+i*4) 4
         let some t := f.sections[id]? | throw "bad member"
         need (id > s.index && t.flags &&& 0x200 != 0 && !members.contains id) "invalid group membership"
-        members := id :: members
+        members := members.insert id
     if name == LinkProperty.name then need (s.kind == 7) "invalid GNU property section"
     if LinkProperty.note s name then
       let _ ← LinkProperty.read b f strings

@@ -45,7 +45,7 @@ def offset (a : Site) (d : Defn) : Option Nat := do
   return i.toNat
 
 def references (j : Job) :=
-  let resolve := oracle j.source.input
+  let resolve := (oracleTable j.source.input).find
   (sites j.source resolve).filterMap fun a => do
     if a.kind.isSize then return ← none
     let d ← a.key.bind resolve

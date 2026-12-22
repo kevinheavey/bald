@@ -72,7 +72,7 @@ private theorem input_options {r : Request} {j : Job} (ok : input r = .ok j) :
     j.options = r.options := by
   obtain ⟨_,_,parsed,_⟩ := inspected_inputs ok
   obtain ⟨⟨_,_,_⟩,_,rest⟩ := bind_read parsed
-  dsimp only [selectParts] at rest
+  dsimp only [selectParts,LinkResolve.winners] at rest
   split at rest <;> try contradiction
   obtain ⟨_,_,rest⟩ := bind_read rest
   obtain ⟨_,_,rest⟩ := bind_read rest

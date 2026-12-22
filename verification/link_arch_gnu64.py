@@ -7,6 +7,7 @@ import struct
 from link_arch_audit import audit_damage, stripped
 from link_arch_cross import program, worker, worker_source
 from link_arch_frames import frame_section
+from link_arch_virtual import power_virtual
 from link_reference_tools import at, run, symbols
 
 
@@ -91,6 +92,41 @@ def toc_pointer(args, gcc, ld, start):
                 run(args.ref, mode, path, flag, start, "ppc-gnu-extra.o", failure="uncaught exception")
 
 
+def aligned_relro(args, gcc, ld, start):
+    # At the signed low limit the TOC base minus 32 KiB can be
+    # the first data byte. That byte must still be checked as data.
+    obj = "ppc-aligned.o"
+    run(gcc, "-x", "assembler", "-c", "-", "-o", obj, source="""
+.abiversion 2
+.globl worker, answer
+.type worker,@function
+worker:
+  addis 2,12,.TOC.-worker@ha
+  addi 2,2,.TOC.-worker@l
+.localentry worker,.-worker
+  addis 5,2,answer@toc@ha
+  nop
+  addi 5,5,answer@toc@l
+  lwz 3,0(5)
+  blr
+.section .data.rel.ro.answer,"aw",@progbits
+.balign 8
+answer:
+  .long 42
+  .space 252
+""")
+    opts = ["--gc-sections", start, obj]
+    name = "ppc-aligned-relro"
+    program(args, "ppc64le", 21, name, opts, gnu=ld)
+    out = Path(name + ".gnu")
+    data = out.read_bytes()
+    labels = symbols(out)
+    addr = labels["answer"][0]
+    worker_pc = labels["worker"][0]
+    audit_damage(args.ref, opts, data, [at(data, a) for a in
+                 [addr, addr+7, addr+255, worker_pc+8, worker_pc+16, worker_pc+18]])
+
+
 def gnu_cross(args):
     for target, qemu, machine, entry in [
         ("powerpc64le", "ppc64le", 21, POWER),
@@ -106,7 +142,10 @@ def gnu_cross(args):
         run(gcc, "-c", "-x", "assembler", "-", "-o", start, source=entry)
         if machine == 21:
             toc_pointer(args, gcc, ld, start)
+            aligned_relro(args, gcc, ld, start)
         if qemu in run(args.clang, "--print-targets"):
+            if machine == 21:
+                power_virtual(args, ld, start)
             clang_code = worker(args.clang, target, True)
             program(args, qemu, machine, target+"-gnu-clang-frame",
                     ["--gc-sections", start, clang_code], frame=True, gnu=ld)

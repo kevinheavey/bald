@@ -1,4 +1,5 @@
 import LinkBuckets
+import LinkDefinitionIndex
 import LinkOnce
 import IndexedList
 import DynScriptInsert
@@ -502,8 +503,8 @@ def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
 
 private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
   let base := if mode == .runtime then 0x2006b7 else 0x2002b7
-  -- Clang also marks .ltext with SHF_X86_64_LARGE in large-model PIC.
-  let code := mode == .pic && sec.kind == 1 && sec.flags &&& 0x407 == 6
+  -- Clang uses SHF_X86_64_LARGE for .ltext with and without PIC.
+  let code := sec.kind == 1 && sec.flags &&& 0x407 == 6
   if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && (sec.flags &&& 0x404 == 0 || code) then
     base ||| 0x10000000
   else base
@@ -853,16 +854,17 @@ def retainedRoots (s : Source) :=
 
 def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     (parts : List Part) (absolute : List Absolute) : ResultOf Job := do
-  let some d := lookup i (key opt.start.bytes) | throw "entry missing"
+  let index := winners i
+  let some d := index.find (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
   let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc,opt.excluded i parts⟩
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
-  let ids := (kept s (lookup i)).map Block.id
+  let ids := (kept s index.find).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
-  let active := keptBy s (lookup i) Part.block parts
+  let active := keptBy s index.find Part.block parts
   let targets (available owner : Nat → Bool) :=
     let targetPlaced := fun k weak =>
-      match lookup i k with
+      match index.find k with
       | some t => available t.sectionId
       | none => mode != .certificate && weak && weakOnly i k
     active.all fun p =>

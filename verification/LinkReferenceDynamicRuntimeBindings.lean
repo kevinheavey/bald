@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeValues
+import LinkReferenceDynamicRuntimeLibrary
 import LinkReferenceDynamicRuntimeRoutines
 
 /-! A mixed application can refer to an ordinary function or object
@@ -131,10 +132,13 @@ structure Agreement (p : Pair x b) where
   left : Group (original x) p.left.obj
   right : Group other p.right.obj
   order : left.order = right.order
+  edges : left.libs.map (TlsUse.Dependencies.node (original x)) =
+    right.libs.map (TlsUse.Dependencies.node other)
   same : ∀ r ∈ requests x, Matches p left.libs right.libs r
   callbacks : Initializers.Same left right
   routines : Routines.Same left right
   properties : Ibt.Same left.libs right.libs
+  imports : Library.Covers left right ∧ Library.Covers right left
 
 def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p) := do
   let ⟨other,supplied⟩ ← Extended.witness (supply x inputs)
@@ -146,6 +150,10 @@ def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p)
   let ⟨callbacks⟩ ← Extended.require (Initializers.Same l r) "different TLS library callback binding"
   let ⟨routines⟩ ← Extended.require (Routines.Same l r) "different TLS library callback sequence"
   let ⟨properties⟩ ← Extended.require (Ibt.Same l.libs r.libs) "different dependency GNU properties or split PLT"
-  return ⟨inputs,other,supplied,l,r,order,same,callbacks,routines,properties⟩
+  let ⟨edges⟩ ← Extended.require (l.libs.map (TlsUse.Dependencies.node (original x)) =
+    r.libs.map (TlsUse.Dependencies.node other)) "different application dependency edges"
+  let ⟨imports⟩ ← Extended.require (Library.Covers l r ∧ Library.Covers r l)
+    "different library import binding"
+  return ⟨inputs,other,supplied,l,r,order,edges,same,callbacks,routines,properties,imports⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application

@@ -6,6 +6,18 @@ import LinkOrderAudit
 namespace LinkObjects
 open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
 
+/-- For label lookup, the order of selected objects determines both
+the winning definitions and their visibility. Close the search once
+before walking the symbol rows. Physical file slots are unchanged. -/
+def Job.forLabels (j : Job) : Job :=
+  let input := { j.source.input with regular := select j.source.input, archive := [] }
+  { j with source := { j.source with input } }
+
+theorem Job.forLabels_exact (j : Job) :
+    select j.forLabels.source.input = select j.source.input ∧
+    lookup j.forLabels.source.input = lookup j.source.input ∧
+    j.forLabels.other = j.other := ⟨rfl,rfl,rfl⟩
+
 def labelMatchesBy (find : Resolve) (p : Part) (sym : Symbol) : Bool :=
   if sym.binding == 0 then true else
   -- Two weak definitions can share a spelling and an input section.
@@ -154,7 +166,8 @@ recovered address. -/
 private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
     (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
     (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
-  let find := winners j.source.input
+  let labels := j.forLabels
+  let find := winners labels.source.input
   let rows := byName out
   let mut seeds := []
   let mut complete := true
@@ -164,7 +177,7 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
     if p.block.unwind then frame := frame+1
-    match ← labelBaseWith j find.find rows p out hint with
+    match ← labelBaseWith labels find.find rows p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds
     | none => complete := false
   let ordered := j.parts.any LinkReference.Packing.isOrderedPart
@@ -177,7 +190,7 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
   let headers := SectionAudit.index b out
   return fun p => do
     let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p
-    let some addr ← labelBaseWith j find.find rows p out hint | throw "no unambiguous section label"
+    let some addr ← labelBaseWith labels find.find rows p out hint | throw "no unambiguous section label"
     return addr
 
 /-- Static executables and relocatables share logical section indices.
