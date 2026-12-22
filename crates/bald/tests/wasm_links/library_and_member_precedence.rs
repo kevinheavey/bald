@@ -163,3 +163,25 @@ fn hidden_references_keep_a_weak_definition_after_a_library() {
         }
     }
 }
+
+/// `-r` output has one symbol for a hidden reference and the default weak
+/// definition it met, but still reaches it at a module-relative address.
+#[test]
+fn partial_links_keep_a_weak_definition_that_hidden_code_addresses() {
+    let Some(t) = Scratch::new(&["clang"], true) else { return };
+    let library = library(&t, "int f(void){return 0;} int d=1;");
+    let weak = "__attribute__((weak,noinline)) int f(void){return 4;} __attribute__((weak)) int d=3;";
+    let weak = t.compile("weak", weak, PIC);
+    let hidden = "__attribute__((visibility(\"hidden\"))) extern int f(void),d;";
+    for (name, body, value) in [("address", "int(*volatile p)(void)=f; return p();", 4), ("data", "return d;", 3)] {
+        let user = t.compile(name, &format!("{hidden} int run(void){{{body}}}"), PIC);
+        for linker in LINKERS {
+            for objects in [[user.clone(), weak.clone()], [weak.clone(), user.clone()]] {
+                let partial = t.link_with(linker, &objects, &["-r"], "partial.o");
+                let objects = [library.clone(), partial];
+                let out = t.link_with(Linker::Bald, &objects, &["-Bdynamic", "--export=run"], "out.wasm");
+                assert_eq!(execute(&out, "e.run()", "{}"), json!(value), "{linker:?} {name}");
+            }
+        }
+    }
+}

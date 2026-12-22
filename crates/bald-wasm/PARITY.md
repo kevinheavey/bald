@@ -439,7 +439,9 @@ as well as numeric diagnostics and information requests.
   variable under `-fvisibility=hidden`), whose module-relative address it
   then writes as null. Bald keeps the hidden definition, as both linkers do
   when the library comes last, and any weak definition that another object
-  or bitcode file refers to as hidden.
+  or bitcode file refers to as hidden, or that `-r` output reaches at a
+  module-relative address. A hidden reference that only calls the function
+  leaves no trace in `-r` output, so there both use the library's.
 - **Import attributes of a library's function.** wasm-ld 23 rejects
   references that disagree on an import module or name if it meets both
   before the shared library that defines the function. Bald imports the

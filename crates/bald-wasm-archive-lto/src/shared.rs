@@ -1,28 +1,47 @@
 //! Preserve a shared definition encountered before a weak regular definition,
-//! unless a definition or reference is hidden: such code reaches the symbol
-//! at a module-relative address, so the module must keep its own.
+//! unless a definition or reference is hidden, or in `-r` output was before
+//! symbols merged: such code reaches the symbol at a module-relative address,
+//! so the module must keep its own.
 use anyhow::Result;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::{Import, Object};
 use hashbrown::HashSet;
 
 /// The names among `candidates` that an active native object or a bitcode
-/// input defines or refers to as hidden. LTO's merged symbol can lose that.
-fn hidden_in(
+/// input defines or refers to as hidden, or reaches at a module-relative
+/// address. LTO's merged symbol can lose the visibility, and so can `-r`'s.
+fn module_bound(
     lto: &bald_wasm_lto::lto::Lto<'_>,
     objects: &[Object<'_>],
     active: &[bool],
     candidates: &HashSet<&str>,
 ) -> HashSet<String> {
-    let native = (objects.iter().zip(active))
-        .filter(|(_, active)| **active)
-        .flat_map(|(object, _)| &object.symbols)
-        .filter(|symbol| symbol.flags & 4 != 0 && !symbol.local())
-        .map(|symbol| symbol.name);
-    let bitcode = (lto.input_symbols().flatten())
+    let mut bound: HashSet<String> = (lto.input_symbols().flatten())
         .filter(|(_, flags)| flags & 0x3800 == 0x1000)
-        .filter_map(|(name, _)| std::str::from_utf8(name).ok());
-    native.chain(bitcode).filter(|name| candidates.contains(name)).map(str::to_owned).collect()
+        .filter_map(|(name, _)| std::str::from_utf8(name).ok())
+        .filter(|name| candidates.contains(name))
+        .map(str::to_owned)
+        .collect();
+    for (object, _) in objects.iter().zip(active).filter(|(_, active)| **active) {
+        let mut open = HashSet::new();
+        for (si, symbol) in object.symbols.iter().enumerate() {
+            if !symbol.local() && candidates.contains(symbol.name) && !bound.contains(symbol.name) {
+                if symbol.flags & 4 != 0 {
+                    bound.insert(symbol.name.to_owned());
+                } else {
+                    open.insert(si);
+                }
+            }
+        }
+        if !open.is_empty() {
+            object.relocations.each_module_relative(|index| {
+                if open.remove(&(index as usize)) {
+                    bound.insert(object.symbols[index as usize].name.to_owned());
+                }
+            });
+        }
+    }
+    bound
 }
 
 /// The names of the weak bitcode definitions among `shared_weak` (files, the
@@ -44,8 +63,8 @@ pub fn bitcode_names(
     if names.is_empty() {
         return names;
     }
-    let hidden = hidden_in(lto, objects, active, &names.iter().map(String::as_str).collect());
-    names.retain(|name| !hidden.contains(name));
+    let bound = module_bound(lto, objects, active, &names.iter().map(String::as_str).collect());
+    names.retain(|name| !bound.contains(name));
     names
 }
 
@@ -63,7 +82,7 @@ pub fn resolve<'a>(
     if candidates.is_empty() {
         return Ok(());
     }
-    let hidden = hidden_in(lto, objects, active, &candidates);
+    let bound = module_bound(lto, objects, active, &candidates);
     for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
         if object.shared_weak.is_empty() {
             continue;
@@ -76,7 +95,7 @@ pub fn resolve<'a>(
         };
         for &si in &object.shared_weak {
             let symbol = &object.symbols[si];
-            if defs.get(symbol.name) != Some(&(oi, si)) || !symbol.weak() || hidden.contains(symbol.name) {
+            if defs.get(symbol.name) != Some(&(oi, si)) || !symbol.weak() || bound.contains(symbol.name) {
                 continue;
             }
             let mut imported = symbol.clone();
