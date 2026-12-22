@@ -102,9 +102,6 @@ Link static x86-64 executables against the system's `libc.a`.
 COMMON, merging, visibility, versions and GC. See [the reference](link-reference.md).
 
 **Next**
-- Read the `.note.gnu.property` sections in glibc's startup files and
-  `libc.a`. Extracting `getpid`, `memcpy` or `printf` currently fails with
-  "malformed GNU property note".
 - Accept `crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o` and `crtn.o`.
   `crt1.o` and `crtbeginT.o` fail with "unsupported allocated section type,
   flags or unwind record". `.init` and `.fini` are only accepted as call fragments.

@@ -55,6 +55,36 @@ def decode (b : ByteArray) (p n : Nat) : Except String Rows := do
   need (off == p+n) "invalid GNU property entry"
   return rows.reverse
 
+/-- An assembler can append several notes to one section. Their sizes
+partition its bytes exactly, with every note checked on its own. -/
+def decodeAll (b : ByteArray) (p n : Nat) : Except String (List Rows) :=
+  go (n/24+1) p n
+where
+  go : Nat → Nat → Nat → Except String (List Rows)
+    | 0, _, _ => .error "malformed GNU property note"
+    | fuel+1, p, n => do
+      need (24 ≤ n && p+n ≤ b.size) "malformed GNU property note"
+      let size := 16 + number b (p+4) 4
+      need (size ≤ n) "malformed GNU property note"
+      let rows ← decode b p size
+      if size == n then return [rows]
+      return rows :: (← go fuel (p+size) (n-size))
+
+/-- One file supplies one value for each property. A later stack size
+replaces an earlier one. Words are united, FEATURE_1_AND included: its
+intersection only applies between files. -/
+def entry (k : Nat) (xs : List Rows) : Option Nat :=
+  xs.foldl step none
+where
+  step (acc : Option Nat) (rows : Rows) : Option Nat :=
+    match rows.lookup k with
+    | none => acc
+    | some v => some (if k == stackSize then v else acc.getD 0 ||| v)
+
+def join : List Rows → Rows
+  | [rows] => rows
+  | xs => kinds.filterMap fun k => (entry k xs).map (k,·)
+
 def read (b : ByteArray) (f : FileInfo) (strings : Section) : Except String Rows := do
   let notes ← f.sections.toList.filterM fun s => do
     if s.kind != 7 then return false
@@ -70,7 +100,7 @@ def read (b : ByteArray) (f : FileInfo) (strings : Section) : Except String Rows
   need (!f.symbols.any (fun sym => sym.sect == s.index && (sym.binding != 0 || sym.kind != 3)) &&
     !f.sections.any (fun t => t.relocations && t.info == s.index))
     "addressable GNU property note"
-  decode b s.start s.size
+  return join (← decodeAll b s.start s.size)
 
 def files (i : Input) := (select i).filter fun o => o.fileSlot.isSome
 

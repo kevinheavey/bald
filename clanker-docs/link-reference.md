@@ -637,7 +637,10 @@ The [reader](../verification/LinkProperty.lean) accepts a
 reader checks each payload width and its eight-byte padding.
 The section can have `SHF_ALLOC` or zero flags. Rust archive metadata
 members such as `lib.rmeta` can carry the latter form. Both forms must
-pass the same descriptor and alignment checks. The
+pass the same descriptor and alignment checks. One section can hold
+several complete notes, as in some `libc.a` members. As in GNU ld, a
+file unites the words of its own notes, `FEATURE_1_AND` included, and
+its last stack size wins. The
 linker merges the notes of regular objects and extracted archive
 members before section GC. A file whose code is collected still counts.
 Linker-defined symbols and generated script data cannot change the result.
@@ -663,8 +666,8 @@ checks both headers, the load mapping and the merged words even when
 stripped. A full audit also matches the named `SHT_NOTE` section.
 
 The [proofs](../verification/LinkReferencePropertyProofs.lean) relate
-selected files to their inputs, characterize the merge bit by bit and
-read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
+selected files to their inputs, characterize the merge bit by bit
+within and between files, and read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
 use GCC and Clang control-flow protection, thin archives, script data
 and damaged notes. The tests compare the stack maximum in both input
 orders and check the upper 32 bits independently. GNU ld provides
