@@ -76,6 +76,13 @@ def reject(ref, obj, damaged):
     off, size = struct.unpack_from("<QQ", original, pos+24)
     edits = [(pos+56, struct.pack("<Q", n)) for n in (0, size+1, 2**64-1)]
     edits.extend((off+size-delta, b"\x01") for delta in damaged)
+    # A custom section name admits either code or data. Exercise the
+    # string rules directly, without failing a .rodata name check first.
+    flags = original[pos+8]
+    if flags & 1:
+        edits.append((pos+8, bytes([flags | 0x10])))  # writable and mergeable
+    else:
+        edits.append((pos+8, bytes([flags | 4])))  # executable strings
     for start, replacement in edits:
         data = bytearray(original)
         data[start:start+len(replacement)] = replacement

@@ -1651,12 +1651,15 @@ def check(ref, producers):
     def last(pos):
         off, length = struct.unpack_from("<QQ", good, pos+24)
         return off+length-1
-    for pos, replacement in [(string+8, 38), (storage+56, 0), (storage+56, 3),
+    for pos, replacement in [(string+8, 0x26), (storage+56, 0), (storage+56, 3),
                              (last(string), 97), (last(wide), 97), (last(wide)-1, 97)]:
         bad = bytearray(good)
         bad[pos] = replacement
         Path("bad-merge.o").write_bytes(bad)
-        run(ref, "-o", "rejected", "bad-merge.o", failure="unsupported allocated")
+        # .rodata rejects SHF_EXECINSTR before the string payload is checked.
+        reason = "expected ordinary code" if pos == string+8 else "unsupported allocated"
+        run(ref, "-o", "rejected", "bad-merge.o", failure=reason)
+        require(not Path("rejected").exists(), "malformed merge input produced output")
         rejected += 1
     # A COMMON symbol's value is an alignment, never a section offset.
     good = Path(common_large).read_bytes()
