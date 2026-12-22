@@ -26,6 +26,15 @@ private def number (s : String) : Except String Nat :=
   | some n => .ok n
   | none => .error "expected decimal generation or relocation address"
 
+private def query (mode key gen name : String) (version : Option String) :
+    Except String Namespace.Op := do
+  let kind ← match mode with
+    | "handle" => pure Lookup.Mode.handle
+    | "RTLD_DEFAULT" => pure Lookup.Mode.defaultScope
+    | "RTLD_NEXT" => pure Lookup.Mode.next
+    | _ => throw "expected handle, RTLD_DEFAULT or RTLD_NEXT"
+  return .lookup ⟨kind,bytes key,← number gen,bytes name,version.map bytes⟩
+
 private def operation : List String → Except String Namespace.Op
   | "startup"::name::args => do
     flags args ["now"]
@@ -36,6 +45,8 @@ private def operation : List String → Except String Namespace.Op
       args.contains "no-load",args.contains "no-delete"⟩
   | ["close",name,gen] => do return .release (bytes name) (← number gen)
   | ["call",name,gen,site] => do return .invoke (bytes name) (← number gen) (← number site)
+  | ["dlsym",mode,key,gen,name] => query mode key gen name none
+  | ["dlvsym",mode,key,gen,name,v] => query mode key gen name (some v)
   | _ => .error "bad namespace operation"
 
 private def outcome : Event → List (String × Json)
@@ -43,6 +54,10 @@ private def outcome : Event → List (String × Json)
   | .opened => [("event",toJson "opened")]
   | .failed e => [("event",toJson "failed"),("reason",toJson e)]
   | .closed => [("event",toJson "closed")]
+  | .looked scope hit =>
+    [("event",toJson (if hit.isSome then "found" else "missing")),("search",toJson (scope.map label)),
+     ("target",toJson (hit.map (·.addr))),("owner",toJson (hit.map (label ·.owner))),
+     ("version",toJson (hit.bind fun s => s.versionName.map label))]
   | .called pending target =>
     [("event",toJson "called"),("pending",toJson pending),("target",toJson target)]
 
@@ -55,7 +70,7 @@ private def view {c : Catalog} (st : Namespace.State c) (f : Frame c) : Json :=
   Json.mkObj [("name",toJson (label f.key)),("generation",toJson f.generation),
     ("base",toJson f.obj.src.bias),("initial",toJson (f.initial.map label)),
     ("groups",toJson (f.locals.map (label ·.key))),("scope",toJson ((f.scope st.globals).map label)),
-    ("pins",toJson (f.image.pins.map label)),("slots",toJson slots)]
+    ("pins",toJson (f.image.pins.map label)),("lookups",toJson (f.lookups.map label)),("slots",toJson slots)]
 
 private def snapshot {c : Catalog} (r : Event × Namespace.State c) :=
   let st := r.2

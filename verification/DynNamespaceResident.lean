@@ -7,6 +7,7 @@ namespace Relr.Dynamic.Namespace
 
 structure State (c : Catalog) where
   serial : Nat := 0
+  startup : Option NameBytes := none
   globals : Names := []
   handles : Names := []
   permanent : Names := []

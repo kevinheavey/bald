@@ -56,6 +56,44 @@ selection use the [ordinary resolution rules](dyn-group.md).
   can terminate the process. `LD_BIND_NOT` suppresses the lazy write
   while keeping the lookup dependency.
 
+## Explicit symbol lookup
+
+A [query](../verification/DynNamespaceLookup.lean) takes a mode, a
+mapping name, its generation, and a symbol spelling. `dlvsym` also
+takes a version. For example, after a first load of `plugin.so`,
+these operations use the direct handle and then the caller's scopes.
+
+```json
+[
+  ["dlsym", "handle", "plugin.so", "1", "answer"],
+  ["dlvsym", "RTLD_DEFAULT", "plugin.so", "1", "answer", "V1"],
+  ["dlsym", "RTLD_NEXT", "plugin.so", "1", "answer"]
+]
+```
+
+* `handle` requires an open direct handle and searches the named
+  object and its breadth-first dependency group.
+* `RTLD_DEFAULT` searches the calling mapping's global and local
+  lists. A selection outside the usual dependencies adds a lifetime
+  edge, shown in the frame's `lookups` field.
+* `RTLD_NEXT` starts just after the caller in the original loading
+  group's list. A dependency can act as caller without its own handle.
+
+The result reports `found` or `missing`, the search order, owner, version
+and address. Missing names leave the state unchanged. An invalid handle
+or stale generation fails the replay. The [selection proofs](../verification/DynNamespaceLookupProofs.lean)
+recover the actual hash-table index and distinguish the public version
+requested by `dlsym` from the index-2 compatibility rule used by
+unversioned relocations. `dlvsym` can specify a non-default version.
+A file without version metadata can interpose on a versioned lookup.
+
+The [lifetime proofs](../verification/DynNamespaceLookupLifetime.lean)
+cover the caller's search order, unique registration and a provider's
+survival while the caller retains its generation. The
+[glibc replay](../verification/dyn_namespace_lookup.py) calls through a
+wrapper inside each caller, checks the returned addresses, then inspects
+the mapped files and relocation words after closes and repeated calls.
+
 ## GNU unique data
 
 Each namespace has its own [table](../verification/DynNamespaceUnique.lean).
@@ -94,9 +132,10 @@ the reference linker from the repository root.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe DynNamespaceReplay --exe LinkReferenceDynamicMain DynNamespaceHistory)
+    --exe DynNamespaceReplay --exe LinkReferenceDynamicMain DynNamespaceLookupLifetime)
 export BALD_LEAN_BIN="$LEAN_PATH"
 python3 verification/dyn_namespace.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+python3 verification/dyn_namespace_lookup.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 "$LEAN_PATH/DynNamespaceReplay" path/to/namespace.json
 ```
 

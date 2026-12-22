@@ -1,4 +1,4 @@
-import DynNamespaceResident
+import DynNamespaceLookup
 
 /-! A serial history of loader operations and PLT demands. A failed
 admission leaves the old namespace intact. Generations distinguish stale
@@ -16,6 +16,7 @@ inductive Op where
   | load (key : NameBytes) (flags : Flags)
   | release (key : NameBytes) (generation : Nat)
   | invoke (key : NameBytes) (generation site : Nat)
+  | lookup (query : Lookup.Query)
 
 inductive Event where
   | started
@@ -23,6 +24,7 @@ inductive Event where
   | failed (reason : String)
   | closed
   | called (pending : Bool) (target : Option Nat)
+  | looked (path : Names) (target : Option Symbol)
   deriving Repr, DecidableEq
 
 variable {c : Catalog}
@@ -60,6 +62,7 @@ def State.add (st : State c) (g : Group c) (flags : Flags) (boot : Bool)
     (added : List (Frame c)) : State c :=
   let unique := st.register g flags.now
   {serial := st.serial+1
+   startup := if boot then some g.key else st.startup
    unique
    globals := if flags.publish then promote st.globals g.order else st.globals
    handles := if boot then st.handles else g.key::st.handles
@@ -130,6 +133,11 @@ def advance (st : State c) : Op → Except String (Event × State c)
     | .ok next => .ok (.opened,next)
   | .release k gen => do return (.closed,← st.release k gen)
   | .invoke k gen site => st.invoke k gen site
+  | .lookup q => do
+    let f ← st.check q.key q.generation
+    if !Lookup.allowed st q then throw "invalid lookup name, version or direct handle"
+    let target := Lookup.answer st f q
+    return (.looked (Lookup.path st f q.mode) target,Lookup.commit st q target)
 
 def step (st : State c) (op : Op) : Except String (Event × State c) := do
   let result ← advance st op

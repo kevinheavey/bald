@@ -152,6 +152,12 @@ def compare(files, ops, policy, answers, fault=False):
                     owner, offset = identify(value)
                     value = bases[owner]+offset
                 require(words[str(slot["site"])] == value, (ctx, frame, words, bases))
+        if lean["event"] == "found":
+            owner, offset = identify(lean["target"])
+            require(lean["owner"] == owner and actual["result"] == bases[owner]+offset,
+                    (ctx, lean, actual))
+        if lean["event"] == "missing":
+            require(lean["target"] is None and actual["result"] == 0, (ctx, lean, actual))
         if lean["event"] == "called":
             owner, offset = identify(lean["target"])
             symbol, = [k for k, v in files[owner]["syms"].items() if v == offset]

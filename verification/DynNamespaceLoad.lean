@@ -194,7 +194,7 @@ theorem Valid.groupLive (v : Valid st) (present : g.key ∈ st.keys) :
     have same := Catalog.uniqueObject x.home.present member eq
     apply (v.listed.2.2.2 x hx).2.2.1
     rw [← same] at needed
-    exact List.mem_append_left _ needed
+    exact List.mem_append_left _ (List.mem_append_left _ needed)
 
 theorem Added.reopen (h : Added st g added flags boot next)
     (v : Valid st) (present : g.key ∈ st.keys) :

@@ -310,6 +310,7 @@ check_dynamic_images() {
     python3 verification/link_dynamic_unique.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_common.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/dyn_namespace_unique.py "$out/LinkReferenceDynamicMain" --bald "$linker"
+    python3 verification/dyn_namespace_lookup.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/dyn_lifecycle.py --linker "$linker"
     python3 verification/dyn_tls.py --linker "$linker"
     python3 verification/dyn_tls.py --reference "$out/LinkReferenceDynamicMain"

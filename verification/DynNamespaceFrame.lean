@@ -18,6 +18,7 @@ structure Frame (c : Catalog) where
   redirected : Unique.Agrees (c.config.policy now) unique (c.symbols initial) home.root
   image : Binding
   calls : List Call
+  lookups : Names
   trace : Trace (c.config.policy now) c.config.bindNot home.root (Unique.scope unique (c.symbols initial)) calls image
 
 variable {c : Catalog}
@@ -27,7 +28,7 @@ def Frame.symbols (f : Frame c) := Unique.scope f.unique (c.symbols f.initial)
 def Frame.key (f : Frame c) := f.home.key
 def Frame.obj (f : Frame c) := f.home.root
 def Frame.policy (f : Frame c) := c.config.policy f.now
-def Frame.node (f : Frame c) : Node := ⟨f.key,f.obj.node.needed ++ f.image.pins⟩
+def Frame.node (f : Frame c) : Node := ⟨f.key,f.obj.node.needed ++ f.lookups ++ f.image.pins⟩
 
 def Frame.scope (f : Frame c) (globals : Names) :=
   (globals ++ f.locals.flatMap Group.order).eraseDups
@@ -62,7 +63,7 @@ def Frame.start (home root : Group c) (generation : Nat) (globals : Names) (now 
   if ok : Lazy.acceptable p [] os home.root then
     let syms := Unique.scope unique (scopeOf os)
     if checked : Unique.Agrees p unique (scopeOf os) home.root ∧ Lazy.ready p syms home.root then
-      return ⟨home,generation,[root],initial,now,ok,unique,checked.1,launch p syms home.root,[],.start checked.2⟩
+      return ⟨home,generation,[root],initial,now,ok,unique,checked.1,launch p syms home.root,[],[],.start checked.2⟩
     throw "inconsistent GNU unique binding"
   if !needsMet p.strict [] os home.root then throw "missing provider version"
   if !Lazy.respectsRelro p home.root then throw "lazy slot overlaps GNU_RELRO"
