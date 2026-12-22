@@ -57,12 +57,18 @@ variable (l : Linkage)
 def key (file symbol : Nat) : Key :=
   (l.source.names[file]![symbol]!).getD (l.bases[file]!+symbol)
 
+/-- Halve a range of files, keeping `low` at or before the key. -/
+private def search (k : Key) : Nat → Nat → Nat → Nat
+  | 0, low, _ => low
+  | fuel+1, low, high =>
+    if high ≤ low+1 then low else
+      let mid := (low+high)/2
+      if l.bases[mid]! ≤ k then search k fuel mid high else search k fuel low mid
+
 /-- The file and index of a key above the globals. -/
-def origin (k : Key) : Nat × Nat := Id.run do
-  for f in [:l.bases.size] do
-    let base := l.bases[f]!
-    if base ≤ k && k < base+l.source.files[f]!.symbols.size then return (f,k-base)
-  return (0,0)
+def origin (k : Key) : Nat × Nat :=
+  let f := l.search k (l.bases.size.log2+2) 0 l.bases.size
+  (f,k-l.bases[f]!)
 
 def isGlobal (k : Key) : Bool := k < l.source.globals.size
 

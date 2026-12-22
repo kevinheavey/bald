@@ -128,8 +128,6 @@ def main (args : List String) : IO UInt32 := do
       IO.println "Lean reference linker for Bald (compatible with GNU ld)"
       return 0
     let o ← located "" (Options.parse args)
-    if o.kind != .shared && o.interp.isNone then
-      throw (IO.userError "expected -shared or --dynamic-linker")
     let inputs ← o.items.flatMapM (openItem o none 8)
     if inputs.isEmpty then throw (IO.userError "no input files")
     publish o.output (← located "" (link o inputs))

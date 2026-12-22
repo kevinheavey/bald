@@ -1,4 +1,5 @@
 import SystemLink
+import SystemLinkLowerProofs
 
 /-! What follows from a successful link. The audit reads the finished
 bytes, so none of these results assumes anything about the writer. -/
@@ -183,5 +184,12 @@ theorem call_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     ∃ w, v.word b (x.jumpSlot n) = some w ∧ (w.eval c : Int) = (address k+0) % 2^64 := by
   obtain ⟨_,row,eq⟩ := h.jumps _ mem
   exact ⟨_,eq,target_exact ok (fun _ => row) 0⟩
+
+/-- A program without a loader imports nothing, and its startup code
+meets only relative and indirect-function relocations. -/
+theorem alone_closed {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
+    (alone : x.plan.options.alone = true) {e : Entry} (mem : e ∈ v.entries) :
+    (e.code = 8 ∨ e.code = 37) ∧ e.row = 0 ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧ v.interp = none :=
+  ⟨((h.alone alone).2.2 e mem).1,((h.alone alone).2.2 e mem).2,(h.alone alone).2.1,(h.alone alone).1⟩
 
 end SystemLink

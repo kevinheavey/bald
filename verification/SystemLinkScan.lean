@@ -94,12 +94,12 @@ def kind (k : Key) : Nat :=
   | _, _ => 0
 
 /-- Whether the loader chooses the definition. This includes weak
-names which no input defines. -/
+names which no input defines, unless there is no loader. -/
 def dynamic (k : Key) : Bool :=
   p.link.isGlobal k &&
     match p.place k with
     | .shared .. => true
-    | .missing => p.visibility k == 0
+    | .missing => p.visibility k == 0 && !p.options.alone
     | .layout => false
     | _ => p.shared && p.visibility k == 0 &&
       match p.options.symbolic with

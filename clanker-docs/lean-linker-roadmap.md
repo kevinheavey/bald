@@ -76,7 +76,7 @@ profiles, such as TLS provider, TLS consumer, glibc startup and language
 library. Valid inputs can fail because no profile fits the combination.
 [`SystemLinkMain`](system-link.md) is a third command. It has no profiles
 and takes the options of compiler drivers, but only writes dynamic x86-64
-output. Its stages and audit are a starting point for the shared pipeline.
+output and static PIE. Its stages and audit are a starting point for the shared pipeline.
 
 **Next**
 - Define one job type covering the output kind, machine, inputs and options.
@@ -110,6 +110,8 @@ Link static x86-64 executables against the system's `libc.a`.
 COMMON, merging, visibility, versions and GC. See [the reference](link-reference.md).
 
 **Next**
+- System links already read the startup files and `libc.a` for
+  `-static-pie`, including IFUNC. Extending them to `-static` may be the shortest way.
 - Accept `crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o` and `crtn.o`.
   `crt1.o` and `crtbeginT.o` fail with "unsupported allocated section type,
   flags or unwind record". `.init` and `.fini` are only accepted as call fragments.
@@ -125,10 +127,10 @@ threads run, from the same inputs `gcc -static` passes.
 Own [x86-64 GOT addressing](link-pic.md), relaxation and TLS code sequences.
 
 **Now:** shared GOT slots, relaxation, RELR and freestanding static PIE.
-Every TLS access model relaxes to local-exec.
+Every TLS access model relaxes to local-exec. [System links](system-link.md#static-pie)
+take the `gcc -static-pie` command, and CI runs C and C++ programs linked that way.
 
 **Next**
-- Link a static PIE from `rcrt1.o` and `libc.a`, using stream 2's IFUNC support.
 - Audit independently linked static PIEs with TLS or unwind tables. Only
   `--check` works for them today.
 

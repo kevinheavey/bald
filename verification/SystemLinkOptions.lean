@@ -41,6 +41,8 @@ structure Options where
   output : String := "a.out"
   kind : Output := .exec
   interp : Option String := none
+  /-- Set by -static or --no-dynamic-linker. -/
+  static : Bool := false
   soname : Option String := none
   entry : Option String := none
   init : String := "_init"
@@ -74,6 +76,9 @@ structure Options where
   origin : Bool := false
   items : List Item := []
   deriving Repr, Inhabited
+
+/-- A program without a loader. Its startup code relocates it. -/
+def Options.alone (o : Options) : Bool := o.kind == .pie && o.interp.isNone
 
 /-- No effect on the linked program. Threads, statistics and the
 plugin only change how the work is scheduled. LTO inputs are rejected
@@ -187,6 +192,7 @@ private def bare (o : Options) : String → Option Options
   | "-Bsymbolic" => some {o with symbolic := .all}
   | "-Bsymbolic-functions" => some {o with symbolic := .functions}
   | "-Bno-symbolic" => some {o with symbolic := .none}
+  | "--no-dynamic-linker" | "-no-dynamic-linker" => some {o with interp := none, static := true}
   | "-nostdlib" => some {o with builtin := false}
   -- The output has no static symbols or debug sections to strip.
   | "-s" | "--strip-all" | "-S" | "--strip-debug" | "-x" | "--discard-all" | "-X" | "--discard-locals" => some o
@@ -220,8 +226,9 @@ private def State.add (s : State) (r : Options × Option Item) : State :=
 /-- One option and the arguments left after it. -/
 private def step (s : State) (arg : String) (rest : List String) : Result (State × List String) := do
   if let some o := bare s.opts arg then return ({s with opts := o},rest)
-  if arg == "-static" then throw "unsupported option -static in a dynamic link"
-  if let some m := switch s.mode arg then return ({s with mode := m},rest)
+  if let some m := switch s.mode arg then
+    let opts := if arg == "-static" then {s.opts with static := true} else s.opts
+    return ({s with mode := m, opts},rest)
   match arg with
   | "--push-state" => return ({s with saved := s.mode :: s.saved},rest)
   | "--pop-state" =>
@@ -271,6 +278,12 @@ private partial def loop (s : State) : List String → Result State
 def Options.parse (args : List String) : Result Options := do
   let s ← loop {} args
   require s.outer.isNone "missing --end-group"
-  return {s.opts with items := s.items.reverse}
+  let o := s.opts
+  if o.static then
+    require (o.kind == .pie) "unsupported option -static without -pie"
+    require o.interp.isNone "-static conflicts with --dynamic-linker"
+  else
+    require (o.kind == .shared || o.interp.isSome) "expected -shared, --dynamic-linker or -static"
+  return {o with items := s.items.reverse}
 
 end SystemLink

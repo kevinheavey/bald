@@ -336,6 +336,10 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   hashed : Dynamic.checkHashes b v.segments v.tags (x.tables.rows.toList.map fun r => letters r.name)
     ((List.range x.tables.rows.size).filter fun i => x.tables.rows[i]!.defined) = true
   directory : v.tags = x.dynamic.dropLast
+  /-- Without a loader, the startup code only has to add the load address
+  and call resolvers. It never looks for a symbol or a library. -/
+  alone : x.plan.options.alone = true → v.interp = none ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧
+    ∀ e ∈ v.entries, (e.code = 8 ∨ e.code = 37) ∧ e.row = 0
 
 def Sound (x : Image) (b : ByteArray) : Prop := ∃ v, View.read b = .ok v ∧ Facts x b v
 
@@ -368,8 +372,9 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let needed ← need _ "library list"
     let hashed ← need _ "hash table"
     let directory ← need _ "dynamic section"
+    let alone ← need _ "startup relocation"
     return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,relro.down,fields.down,thread.down,
       words.down,narrow.down,near.down,slots.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
-      needed.down,hashed.down,directory.down⟩⟩
+      needed.down,hashed.down,directory.down,alone.down⟩⟩
 
 end SystemLink

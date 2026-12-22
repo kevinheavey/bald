@@ -2,9 +2,10 @@
 
 [SystemLinkMain](../verification/SystemLinkMain.lean) takes the arguments
 that `gcc`, `g++` or `clang` passes to `ld` and writes a dynamic Linux
-x86-64 executable (PIE or not) or shared object. It reads the installed
+x86-64 executable (PIE or not), a shared object or a static PIE. It reads the installed
 `libc.so.6` and other libraries, the C startup files (`Scrt1.o`, `crti.o`,
 `crtbeginS.o` and so on), archives and library scripts such as `libc.so`.
+For `-static-pie` it takes `rcrt1.o` and `libc.a` instead.
 There are no profiles for particular programs or section names.
 
 ## Run it
@@ -21,7 +22,8 @@ cargo build --locked -p bald-elf --no-default-features
 python3 verification/system_link.py "$LEAN_PATH/SystemLinkMain" --bald target/debug/bald-elf
 ```
 
-A small C program links in about half a second. [The test](../verification/system_link.py)
+A small C program links in about half a second, and a static one in
+about three. [The test](../verification/system_link.py)
 gets the exact linker arguments from `gcc -###` or `clang -###`. It links
 each program with this linker, GNU ld, LLD and Bald, then compares output
 and exit status. `--only NAME` selects cases.
@@ -34,6 +36,7 @@ and exit status. `--only NAME` selects cases.
 | `SystemLinkInput` | Read objects, shared libraries and archives |
 | `SystemLinkResolve` | Choose the definition of each name, in input order |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
+| `SystemLinkLower` | Make GOT and TLS code of a static PIE direct |
 | `SystemLinkReloc` | The ABI formula, width and range of each relocation type |
 | `SystemLinkScan` | Decide on GOT and PLT entries, copies and dynamic relocations |
 | `SystemLinkLayout`, `SystemLinkTables`, `SystemLinkImage` | Place sections, build symbol tables and settle addresses |
@@ -60,6 +63,8 @@ assuming that the writer is right. In particular:
   that was chosen, and DT_NEEDED lists those libraries in order.
 - Each hash table finds exactly the defined rows of a name (`lookup_exact`).
 - The RELRO range can be protected and holds no data that stays writable.
+- A static PIE has no interpreter and no DT_NEEDED. All its dynamic
+  relocations are RELATIVE or IRELATIVE and name no symbol (`alone_closed`).
 
 The three pointer theorems assume that the loader follows the ELF rules for
 bias and symbol search, with the executable first (`Bound`).
@@ -74,6 +79,29 @@ them by comparing programs with the other linkers:
 - the words and relocations of TLS entries, which are only checked against the plan
 - the search table for unwinding
 
+## Static PIE
+
+No loader runs. `_dl_relocate_static_pie` in `libc.a` finds `_DYNAMIC` and
+applies the relocations, with IRELATIVE last, in `.rela.plt`. This leaves
+three jobs to the [linker](../verification/SystemLinkLower.lean):
+
+- `_start` reads `main` and `__libc_start_main` through the GOT before that
+  code has run. The program crashes unless GOTPCRELX loads, calls and jumps
+  become direct, so this relaxation is not optional. It applies to symbols
+  that move with the image. Others, such as an absent weak function, keep
+  a slot that needs no relocation.
+- That code cannot process TLS relocations. Each access in code becomes
+  local-exec with the [shared forms](link-pic.md#relaxed-tls-access). A descriptor or
+  local-dynamic access in an unknown form is an error. A general-dynamic
+  or initial-exec one keeps GOT words that the linker fills in.
+- `__rela_iplt_start` and `__rela_iplt_end` are equal, because the
+  resolvers have already been called when `libc.a` looks there.
+
+The audit compares the output with the rewritten sections, so
+`byte_exact` is about those. `run_shape` proves that rewriting keeps the
+size and attributes of each section, and `direct_forms` lists the GOT
+replacements. `LinkTlsLowerProofs` runs the TLS forms on a small machine model.
+
 ## Behavior worth knowing
 
 - `--as-needed` keeps a library when it defines a name that is strongly
@@ -87,7 +115,7 @@ them by comparing programs with the other linkers:
 - An executable link checks a library's own undefined references when all
   its dependencies are part of the link, as in LLD.
 - `.ctors` and `.dtors` become `.init_array` and `.fini_array`, as in GNU ld.
-- TLS and GOT accesses are not relaxed, which only costs speed.
+- Only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
 - An input section with the name of a linker-made one, such as `.got` or
   `.interp`, is an error.
 
@@ -95,7 +123,7 @@ them by comparing programs with the other linkers:
 
 These fail with an error, except where noted.
 
-- `-static` and `-static-pie`, targets other than x86-64, LTO objects that
+- `-static` without `-pie`, targets other than x86-64, LTO objects that
   still need compiling, and compressed allocated sections.
 - Version scripts and versioned definitions in objects. The
   [older dynamic command](link-dynamic.md#version-definitions-and-imports) has them.

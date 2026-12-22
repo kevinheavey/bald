@@ -282,6 +282,17 @@ def programs(clang):
             [*l, "-Wl,--gc-sections"], [{}]
         yield f"cxx-{tag}", "g++", [CXX], c, l, [{}]
         yield f"cxx-O2-{tag}", "g++", [CXX], ["-O2", *c], l, [{}]
+    # rcrt1.o and libc.a relocate the program without a loader.
+    static = ["-static-pie"]
+    for cc in ("gcc", clang):
+        yield f"static-stdio-{'clang' if cc == clang else cc}", cc, finish, ["-fPIE", "-O2"], [*static, "-lm", "-pthread"], [{}]
+    yield "static-start", "gcc", [START], ["-fcommon", "-fPIE"], static, [{}]
+    yield "static-jumps", "gcc", [JUMPS], ["-O2", "-fPIE", "-fno-plt"], [*static, "-lm"], [{}]
+    yield "static-relr", "gcc", finish, ["-O2", "-fPIE"], [*static, "-Wl,-z,pack-relative-relocs", "-lm"], [{}]
+    yield "static-gc", "gcc", [USES, UNUSED], ["-ffunction-sections", "-fPIE"], [*static, "-Wl,--gc-sections"], [{}]
+    yield "static-cxx", "g++", [CXX], ["-O2", "-fPIE"], static, [{}]
+    for model in ("-ftls-model=global-dynamic", "-ftls-model=local-dynamic", "-mtls-dialect=gnu2"):
+        yield f"static{model}", "gcc", [START], ["-fcommon", "-fPIC", "-O2", model], static, [{}]
     yield "alignment", "gcc", [START.replace("aligned(4096)", "aligned(65536)")], ["-fcommon"], [], [{}]
     yield "pages", "gcc", finish, ["-O2"], ["-Wl,-z,max-page-size=65536", "-lm"], [{}]
     yield "ctors", "gcc", [OLD], [], [], [{}]
@@ -388,7 +399,13 @@ def refusals(bench, where):
     out.unlink()
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
-    refuse("-static", "gcc", "-static", *good)
+    refuse("-static without -pie", "gcc", "-static", *good)
+    refuse("shared library in a static", "gcc", "-static-pie", *good, str(where/"libopen.so"))
+    # The code around a TLS descriptor has to be one of the known forms.
+    odd = where/"odd"
+    odd.mkdir()
+    code = "__thread int t; __asm__(\".text\\n.globl odd\\nodd: movq t@tlsdesc(%rip), %rax\\nret\");"
+    refuse("unrecognized TLS instruction sequence", "gcc", "-static-pie", *good, *compile_all("gcc", [code], ["-fPIC"], odd))
     (where/"libbad.so").write_text("SECTIONS { }")
     refuse("SECTIONS", "gcc", *good, f"-L{where}", "-lbad")
     # Damaged objects may be refused or linked, but never crash the linker.
