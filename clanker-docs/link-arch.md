@@ -775,7 +775,9 @@ CFA programs must decode to the same instructions. The
 [proofs](../verification/LinkReferenceArchFrameExtentProofs.lean)
 preserve each code interval and require every location update to fit.
 The [tests](../verification/link_arch_frame_padding.py) distinguish
-trailing NOPs from a zero operand of DW_CFA_def_cfa_offset.
+trailing NOPs from a zero operand of DW_CFA_def_cfa_offset. They
+also move the section name table to index 65,536. Frame and RV64
+attribute checks use the extended index in section zero to locate it.
 
 ### Scripted frame placement
 
