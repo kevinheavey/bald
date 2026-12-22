@@ -1,4 +1,4 @@
-import LinkPatchPreflight
+import LinkPatchIndexed
 import LinkReferenceRuntimeImage
 import LinkReferenceSpec
 
@@ -67,7 +67,7 @@ def predict (previous : ByteArray) (before now : List ByteArray) (hashed : Bool)
   let j ← parseInputs now [] false none
   let l ← placements j previous
   let bs ← bodies before now j l hashed
-  need (preflight previous bs j l) "incompatible retained relocation or literal"
+  need (indexedCheck previous bs j l) "incompatible retained relocation or literal"
   predecessor before previous
   let some out := Relr.ByteStore.batch previous (requests (bytes previous) bs) |
     throw "invalid predicted write"

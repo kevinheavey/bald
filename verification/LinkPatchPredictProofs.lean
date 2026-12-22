@@ -58,6 +58,7 @@ theorem sound (made : predict previous before now hashed = .ok pred) :
   obtain ⟨_,ok,rest⟩ := bind_read rest
   obtain ⟨_,prior,rest⟩ := bind_read rest
   have pass := LinkObjects.checked ok
+  rw [indexed_eq] at pass
   obtain ⟨out,valid⟩ := repair pass
   rw [valid.wrote] at rest
   obtain ⟨after,found,rest⟩ := bind_read rest

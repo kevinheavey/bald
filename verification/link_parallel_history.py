@@ -42,8 +42,11 @@ def generate(work, revision):
                 .text
                 .globl target{i}
                 .type target{i},@function
-                target{i}: mov ${73+i},%eax
+                target{i}:
+                .cfi_startproc
+                mov ${73+i},%eax
                 ret
+                .cfi_endproc
                 .size target{i},.-target{i}
             """)
         assemble(work, f"item{i}", f"""
@@ -137,9 +140,16 @@ def replay(work, plan, failure=None, *, branch=()):
         require(result.returncode > 0 and failure in result.stderr, f"expected {failure}: {result}")
 
 
-def controls(work, plan, previous):
+def controls(work, plan, previous, forecast):
     damaged = work / "damaged"
     replay(work, work / "obs-patch-plan", "different parallel decision", branch=("4", "false"))
+    # This byte is under the protected pointer. It cannot change the
+    # output, but the predicted raw operation must still reject it.
+    hidden = bytearray(plan)
+    hidden[16+24+SIDE] ^= 1
+    damaged.write_bytes(hidden)
+    replay(work, damaged)
+    replay(work, damaged, "different window queue", branch=("4", "true", forecast))
     overlap = bytearray(plan)
     # Two destination slices now alias, even though each fits the file.
     struct.pack_into("<Q", overlap, 16 + 24 + LENGTH + 16, struct.unpack_from("<Q", plan, 16)[0])
@@ -161,6 +171,18 @@ def controls(work, plan, previous):
     finally:
         (work / "previous").write_bytes(previous)
         (work / "obs-patch-before").write_bytes(previous)
+
+
+def predict(root):
+    before = root / "ordinary-1"
+    old = before / "out"
+    for name in ("ordinary-4", "observed-1", "observed-4"):
+        require(old.read_bytes() == (root / name / "out").read_bytes(), "different predecessors")
+        for file in INPUTS:
+            require((before / file).read_bytes() == (root / name / file).read_bytes(),
+                    ("different original object", name, file))
+    subprocess.run([*lean_command("LinkPatchBulk"), old, before, root, root / "predicted",
+                    root / "forecast", *INPUTS], check=True, timeout=900)
 
 
 def step(root, threads, linker, observer, revision, expected, first):
@@ -191,20 +213,25 @@ def step(root, threads, linker, observer, revision, expected, first):
     require(records == ([] if first else [want]), f"unexpected window branch: {records}")
     if not first:
         plan = inspect(observed, previous, revision)
-        replay(observed, observed / "obs-patch-plan", branch=(str(threads), records[0].split()[1]))
+        require((root / "predicted").read_bytes() == (ordinary / "out").read_bytes(),
+                "different predicted patch")
+        replay(observed, observed / "obs-patch-plan",
+               branch=(str(threads), records[0].split()[1], root / "forecast"))
         if threads > 1 and revision == 1:
-            controls(observed, plan, previous)
+            controls(observed, plan, previous, root / "forecast")
 
 
 def parallel(root, linker, observer):
     root.mkdir()
     for index, revision in enumerate((0, 1, 0)):
         expected = generate(root, revision)
+        if index:
+            predict(root)
         for threads in (1, 4):
             step(root, threads, linker, observer, revision, expected, index == 0)
         path = root / f"reference-{index}"
         subprocess.run([*lean_command("LinkReferenceMain"), "-o", path, *INPUTS],
                        cwd=root, check=True)
         audit(path, revision, expected)
-    print(f"Replayed serial and parallel edits and undo across {COUNT} copies, "
-          f"{2*SIDE*COUNT} copied bytes per edit, five rejected controls", flush=True)
+    print(f"Predicted serial and parallel edits and undo across {COUNT} copies, "
+          f"{2*SIDE*COUNT} copied bytes per edit, six rejected controls", flush=True)

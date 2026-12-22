@@ -1,6 +1,6 @@
 import Lean
 import LinkPatchEvidence
-import LinkPatchLaunch
+import LinkPatchQueue
 
 open LinkPatch
 
@@ -26,6 +26,14 @@ open LinkPatch
 #guard Partition.work [⟨0,[1,2,3,4,5],[⟨1,3⟩,⟨3,4⟩]⟩] == 2
 #guard Partition.neighbors [⟨0,[1,2],[]⟩,⟨2,[3],[]⟩]
 #guard !Partition.neighbors [⟨1,[1,2],[]⟩,⟨2,[3],[]⟩]
+
+-- A protected byte does not participate in the final file, but the
+-- prediction still accounts for its input and position.
+private def ordered : List Copy := [⟨1,[2,3],[⟨0,1⟩]⟩,⟨4,[7,8],[]⟩]
+#guard Queue.same ordered.reverse ordered
+#guard (Queue.verify 6 ordered.reverse (Queue.encode 6 ordered)).toOption.isSome
+#guard !(Queue.same ordered [⟨1,[8,3],[⟨0,1⟩]⟩,⟨4,[7,8],[]⟩])
+#guard !(Queue.same ordered [⟨1,[2,3],[⟨1,2⟩]⟩,⟨4,[7,8],[]⟩])
 
 -- Nine one-byte writes, with the last after the final window.
 private def sample (code : Bool) : Decision.Source :=
@@ -59,6 +67,7 @@ run_cmd do
       ``Parallel.Result.outside, ``Parallel.Result.byte,
       ``Decision.unchanged_iff, ``Decision.limited, ``Decision.trimmed, ``Decision.exact_queue,
       ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
+      ``Selection.indexed_eq, ``Queue.permutation, ``Queue.branch, ``Queue.transfer, ``Queue.applied,
       ``Launch.selected, ``Launch.safe, ``Launch.submitted, ``Launch.count,
       ``Predict.extent, ``Predict.coverage, ``Predict.sound, ``Predict.fresh,
       ``Decision.exact, ``Decision.sound, ``Decision.Verified.byte, ``Decision.publication,

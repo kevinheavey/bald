@@ -511,10 +511,23 @@ the raw inputs, the protected ranges and the preceding publication.
 It compares the complete files of the ordinary and instrumented runs.
 Fresh Lean, cold Bald and both incremental files must contain every
 expected byte at their respective addresses and execute all 32 calls.
-Lean independently predicts the branch from the worker count and
-the validated window program. Controls supply an incorrect branch,
-introduce an overlap, truncate a protected range, change the predecessor
-and then change both copies of the predecessor.
+Before invoking either native linker for each edit or undo,
+[the forecast](../verification/LinkPatchBulk.lean) reads the previous
+executable and the two object lists. It emits the complete candidate
+file and a binary queue of raw contributions and protected intervals.
+[Indexed lookup](../verification/LinkPatchIndexed.lean) avoids a list
+scan per literal byte and provably computes the original field check.
+[The comparison](../verification/LinkPatchQueue.lean) permits different
+enumeration orders and proves preservation of the branch decision and
+the entire file under a matching permutation. In this fixture it
+accounts for 4,194,368 copied bytes and 32 retained addresses per edit.
+
+The probe also checks the actual branch against the worker count and
+operation list. Controls supply an incorrect branch, introduce an
+overlap, truncate a protected range, change the predecessor and then
+change both copies of the predecessor. A sixth control corrupts an
+input byte hidden under a relocation. It passes the publication check
+and fails the queue comparison.
 
 [The cross-language frame history](link-unwind.md#frame-replacement-on-aarch64-and-risc-v)
 uses the same observed stores to check replacements with retired FDEs
@@ -537,11 +550,11 @@ TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald
 ```
 
 The image suite also runs the parallel history. To include it here,
-build the additional replay and add `--parallel` to the command
+build the forecast and replay and add `--parallel` to the command
 above.
 
 ```sh
-(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay)
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkPatchBulk)
 ```
 
 These observations concern this test build. The inserted I/O, extra
