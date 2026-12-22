@@ -271,6 +271,30 @@ These control checks use normal returns and standard iterator and
 collection behavior. The copy branch covers equal slots without
 deletions. Deferred work and resize have other branches.
 
+### From changed files to publication
+
+[The candidate proof](../verification/aeneas/LinkCandidateFiles.lean)
+takes the before and after object files, a lookup of predecessor
+blobs, and the decoder, fingerprint and aggregate functions. It
+checks the file guards and enumerates every section of every changed
+object in order. A [row](../verification/aeneas/LinkCandidatePrepare.lean)
+must either justify a skip from the old record and new fingerprint
+alone or supply a placed, unrelaxed ordinary section. In particular a
+matching output comparison still has to read the old mapping.
+
+[The audit](../verification/aeneas/LinkCandidateReplay.lean) checks that
+these inputs reproduce the independent forecast's bodies. This includes
+the exact source bytes, windows, executable bits and hash comparisons.
+Success establishes the input encoding for the translated Rust functions
+and every ordered store. Every permutation of split writes gives the
+forecast file. For a nonempty window-only program,
+[the direct theorem](../verification/aeneas/LinkCandidateDirect.lean)
+also derives acceptance by the validator and the unique publication
+result for each choice of service outcomes. It allows the two sorts
+to differ. The proof assumes the blob and fingerprint services, the
+host capacity bound and successful forecast. It needs no observed
+section decisions, validation result, queue or successor file.
+
 ### From the Rust comparison to the published fields
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates

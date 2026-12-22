@@ -2,6 +2,7 @@ import Lean
 import LinkPatchEvidence
 import LinkPatchReceipt
 import LinkPatchValidate
+import LinkPatchBodies
 
 open LinkPatch
 
@@ -65,6 +66,13 @@ private def body (used : Bool) : Selection.Body :=
   ⟨⟨⟨0,[1,0,3],[⟨1,2⟩]⟩,false⟩,.hashed used⟩
 private def other : Selection.Body := ⟨⟨⟨3,[7,5],[]⟩,true⟩,.output⟩
 
+#guard Selection.same [body true,other] [body true,other]
+#guard !(Selection.same [body true,other] [other,body true])
+#guard !(Selection.same [body true] [body false])
+#guard !(Selection.same [body true] [⟨⟨⟨0,[1,0,3],[⟨1,2⟩]⟩,true⟩,.hashed true⟩])
+#guard !(Selection.same [body true] [⟨⟨⟨0,[1,9,3],[⟨1,2⟩]⟩,false⟩,.hashed true⟩])
+#guard !(Selection.same [body true] [⟨⟨⟨0,[1,0,3],[⟨2,3⟩]⟩,false⟩,.hashed true⟩])
+
 #guard Selection.ready old [body true,other]
 #guard !(Selection.ready old [{other with policy := .hashed true}])
 #guard (Selection.requests (Relr.Elf.bytes old) [body true,other]).map Relr.Store.Write.offset == [3]
@@ -79,7 +87,7 @@ run_cmd do
       ``Parallel.total, ``Parallel.sound, ``Parallel.Result.produced, ``Parallel.Result.schedule,
       ``Parallel.Result.outside, ``Parallel.Result.byte,
       ``Decision.unchanged_iff, ``Decision.limited, ``Decision.trimmed, ``Decision.exact_queue,
-      ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
+      ``Selection.same_iff, ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
       ``Selection.indexed_eq, ``Queue.permutation, ``Queue.branch, ``Queue.transfer, ``Queue.applied,
       ``Launch.selected, ``Launch.safe, ``Launch.submitted, ``Launch.count,
       ``Validation.checked_iff, ``Validation.end_eq, ``Validation.scan_eq, ``Validation.verified,

@@ -778,7 +778,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchReceipt LinkPatchValidate LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchReceipt LinkPatchValidate LinkPatchBodies LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -1144,6 +1144,30 @@ patch_validation() (
     echo "Checked Rust patch construction, window validation and trace-independent execution"
 )
 
+patch_candidates() (
+    mkdir "$out/candidates"
+    cd "$out/candidates"
+    export LEAN_PATH="$PWD:$out/storage:$out/validation:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
+    cp "$src"/LinkBuilderUnion.lean "$src"/LinkCandidate*.lean .
+    local modules=(LinkBuilderUnion LinkCandidateRow LinkCandidatePrepare LinkCandidateIssue
+        LinkCandidateFiles LinkCandidateReplay LinkCandidateDirect)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch candidate proof" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee candidates.log
+    local thm
+    for thm in viewed counted Row.skipped Row.admitted Row.chosen Row.selected Row.admittedAll \
+        checked fields windows callbacks decoded certified stores direct; do
+        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" candidates.log
+    done
+    for thm in enumerated complete; do
+        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Quot.sound]" candidates.log
+    done
+    echo "Checked file candidates, ordered writes and the validated mutation route"
+)
+
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
@@ -1153,6 +1177,7 @@ reference_patches() {
     patch_windows
     patch_mutation
     patch_validation
+    patch_candidates
     patch_cuts
 }
 
