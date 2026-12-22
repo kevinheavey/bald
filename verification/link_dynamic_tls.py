@@ -10,6 +10,7 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_needed import needed
 from link_reference import require, run
+from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
 from link_reference_tools import symbol_name
 
@@ -60,6 +61,26 @@ with futures.ThreadPoolExecutor(max_workers=2) as pool:
 """
 
 
+def compare(ref, out, args):
+    run(ref, "--compare-tls", out, *args)
+    data = out.read_bytes()
+    Path("stripped.so").write_bytes(without_sections(data))
+    run(ref, "--compare-tls", "stripped.so", *args)
+    sec = sections(data)
+    start, size = sec[".dynsym"]
+    # Keep a positive extent within the template and the same hash.
+    bad = bytearray(data)
+    struct.pack_into("<Q", bad, start+24+16, 3)
+    Path("wrong.so").write_bytes(without_sections(bad))
+    run(ref, "--compare-tls", "wrong.so", *args, failure="different TLS export or offset")
+    if size >= 72:
+        bad = bytearray(data)
+        a, b = start+32, start+56
+        bad[a:a+8], bad[b:b+8] = bad[b:b+8], bad[a:a+8]
+        Path("wrong.so").write_bytes(bad)
+        run(ref, "--compare-tls", "wrong.so", *args, failure="different TLS export or offset")
+
+
 def verify(ref, bald, case, declarations, expected):
     obj = case+".o"
     run("gcc", "-fPIC", "-c", "-x", "c", "-o", obj, "-", source=declarations)
@@ -67,6 +88,7 @@ def verify(ref, bald, case, declarations, expected):
     for linker in [ref, "ld.bfd"] + ([bald] if bald else []):
         out = Path(case+"-"+Path(linker).name+".so")
         run(linker, "-o", out, *args)
+        compare(ref, out, args)
         if len(expected) == 2:
             run("gcc", "-shared", "-fPIC", "-nostdlib", "-o", "consumer.so", "-x", "c", "-",
                 "-x", "none", out, source="""
@@ -93,6 +115,7 @@ def verify(ref, bald, case, declarations, expected):
             bad[pos] ^= 1
             Path("bad.so").write_bytes(bad)
             run(ref, "--check", "bad.so", *args, failure="uncaught exception")
+            run(ref, "--compare-tls", "bad.so", *args, failure="uncaught exception")
 
 
 def packed(ref, bald, clang):
@@ -119,6 +142,7 @@ def packed(ref, bald, clang):
         for linker in [ref, "ld.bfd"] + ([bald] if bald else []):
             out = Path(f"many-{k}-{Path(linker).name}.so")
             run(linker, "-o", out, *args)
+            compare(ref, out, args)
             run(sys.executable, "-c", PROBE, out.resolve(), *expected)
             if linker != ref:
                 continue
@@ -149,7 +173,9 @@ def packed(ref, bald, clang):
                 broken[pos] ^= 1
                 Path("bad.so").write_bytes(broken)
                 run(ref, "--check", "bad.so", *args, failure="uncaught exception")
+                run(ref, "--compare-tls", "bad.so", *args, failure="uncaught exception")
             run(ref, "--check", out, *args[:-3], *reversed(order), failure="uncaught exception")
+            run(ref, "--compare-tls", out, *args[:-3], *reversed(order), failure="uncaught exception")
     run(ref, "-o", "duplicate.so", "-shared", "-soname", "bad.so", "a.o", "b.o", "a.o",
         failure="duplicate TLS exports")
     require(not Path("duplicate.so").exists(), "published duplicate TLS definitions")
@@ -163,6 +189,7 @@ def dependencies(ref):
     out = Path("also.so")
     run(ref, "-o", out, *args)
     run(ref, "--check", out, *args)
+    run(ref, "--compare-tls", out, *args)
     require(needed(out) == ["vars.so"], "wrong direct TLS dependency")
     require(tls_header(out.read_bytes())[2:] == (4, 68, 64), "wrong local TLS template")
     run(sys.executable, "-c", """
@@ -204,6 +231,8 @@ def main():
         verify(ref, bald, "zero", y, ["y,0,64"])
         verify(ref, bald, "mixed", y+x, ["x,42,4", "y,0,64"])
         dependencies(ref)
+        run(ref, "--compare-tls", "init-ld.bfd.so", "-shared", "-soname", "vars.so",
+            "init.o", "--against", "zero-ld.bfd.so", failure="leaf TLS modules have no dependencies")
     print("Lean TLS providers passed dlopen, global-dynamic, thread and mutation checks")
 
 

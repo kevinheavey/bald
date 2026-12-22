@@ -161,8 +161,21 @@ to every initialized and zero-filled byte. The [packing proofs](../verification/
 trace each byte and symbol back to its file and input section, including
 the padding before an aligned contribution.
 
+To compare a storage-only DSO directly, use `--compare-tls` with the
+same inputs. [The reader](../verification/LinkReferenceDynamicRuntimeLeaf.lean)
+allows a different segment address, file offset and symbol order.
+It checks the complete template and each exported name, size and
+module-relative offset using the dynamic index, including when the
+file has no section headers. [The proof](../verification/LinkReferenceDynamicRuntimeLeafProofs.lean)
+allows the two loaders to choose different IDs and TP distances.
+It gives the initial byte and isolation from writes in other blocks
+for every byte of every published object.
+
 ```sh
 (cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceDynamicMain LinkReferenceDynamicProofs)
+echo '__thread int x = 42;' | gcc -O2 -fPIC -x c -c -o vars.o -
+ld.bfd -shared -soname vars.so -o other.so vars.o
+"$LEAN_PATH/LinkReferenceDynamicMain" --compare-tls other.so -shared -soname vars.so vars.o
 python3 verification/link_dynamic_tls.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 

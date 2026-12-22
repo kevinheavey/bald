@@ -13,6 +13,7 @@ import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicTlsStartup
 import LinkReferenceDynamicRuntimeHandlers
+import LinkReferenceDynamicRuntimeLeaf
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -343,6 +344,10 @@ def main (args : List String) : IO Unit := do
     else prepareMany (ascii name) version interp (obj::more) others extra now runpath script binding output
       (allowHost := interp.isNone && !defs) (exportDynamic := exportDynamic))
   IO.ofExcept (Selection.check files j.needed)
+  if tls && mode == "--compare-tls" then
+    if !alternatives.isEmpty then throw (IO.userError "leaf TLS modules have no dependencies")
+    discard <| IO.ofExcept (RuntimeCompare.Leaf.compare j (← IO.FS.readBinFile path))
+    return ()
   if host.isSome || Host.requested j then return ← withPlugin run prior host mode path j
   if j.extended || mode == "--check-resolvers" then return ← withExtended run prior mode path j none
   match mode with
