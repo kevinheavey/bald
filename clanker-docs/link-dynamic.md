@@ -9,6 +9,12 @@ For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-prov
 Linux x86-64 shared objects and dynamic position-independent executables
 from one or more ELF relocatable objects and an ordered list of shared libraries.
 Supply a SONAME and optionally a default symbol version for a library.
+An ET_DYN file with DF_1_PIE set can serve as an executable or
+`--host`. The [admission checks](../verification/LinkReferenceDynamicAdmission.lean)
+reject it as a shared dependency even with a SONAME and exported
+functions. The [replay](../verification/link_dynamic_admission.py)
+replaces a working DSO with such a PIE and checks direct, transitive
+and repaired links against glibc.
 For a PIE, supply an interpreter and define _start in .text or select
 [glibc startup](link-tls.md#glibc-startup) for a C main,
 [C++ exception handling](link-unwind.md#c-exceptions-in-a-pie) or

@@ -32,7 +32,7 @@ private def permitted := [4,5,6,10,11,14,30,0x6ffffef5,0x6ffffffb]
 
 def provider (b : ByteArray) (id delta : Nat) : Except String Module := do
   let d ← readDir b
-  need (d.ts.all fun t => permitted.contains t.1) "expected leaf TLS module"
+  need (!d.pie && d.ts.all fun t => permitted.contains t.1) "expected leaf TLS module"
   let [(i,s)] := d.ss.indexed.filter (fun x => x.2.kind == 7) | throw "expected one PT_TLS"
   let align := number b (number b 32 8 + i*56 + 48) 8
   need (align > 0 && 2^align.log2 == align &&

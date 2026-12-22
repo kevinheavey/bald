@@ -299,6 +299,46 @@ choice of input records and output placement, the outer file loop,
 the host filesystem and actual mapping of the result are separate
 obligations.
 
+### Predicting native stores before either link
+
+[The predictor](../verification/LinkPatchPredict.lean) reads the
+previous ELF and two ordered lists of x86-64 relocatables. For every
+changed object it recovers the ordinary live contributions by file and
+section index. It derives the protection intervals from the current
+relocations, looks up their file positions in the old executable and
+checks the retained bytes before executing the selected writes.
+It rejects a mismatch between the old inputs and the old file.
+[The proof](../verification/LinkPatchPredictProofs.lean) accounts for
+every such contribution in both directions. It checks the load mapping,
+preservation of the placement metadata and agreement with a separately
+placed fresh runtime link. It checks active unwind records against
+each image's own functions, including functions sharing one CIE.
+
+[The representation proof](../verification/aeneas/LinkDecisionEncoding.lean)
+constructs typed calls to the translated Rust decisions for every
+successful prediction on a host that can hold the file. This uses the
+[section length and window count bounds](../verification/LinkPatchPredictBounds.lean).
+All eligible calls projecting to those sections, policies and file
+bytes produce the same ordered stores. The witnesses use representative
+fingerprints. This proves independence from the particular encoding,
+conditional on the projections matching. It does not reconstruct the
+native cache.
+
+[The driver](../verification/link_patch_forecast.py) runs before either
+Bald invocation. The ordinary-cache fixture predicts 45 writes over six
+edits. The incremental fixture predicts 35 writes over seven edits,
+including changing both callers and the provider together, then no
+writes on a null hit. For both cache modes the entire file must match
+both production builds. The ordered offsets and bytes must match an
+independent expansion of the validated native plan. Four controls
+supply an incorrect input history, stale relocated or literal bytes,
+or an edit inside a protected operand.
+
+This is a same-size body predictor for the direct static commands in
+the two fixtures. It uses byte equality as the expected cache hit for
+a hashed section. It neither computes the native hash nor predicts
+route selection, general metadata writes or the full cache state.
+
 ### A section that shrinks during relaxation
 
 [The RV64 replay](link-relaxed-history.md) follows the other branch of
@@ -421,8 +461,17 @@ each uncovered byte comes from the new input, and every byte outside
 the destinations stays unchanged. [The extraction proof](../verification/aeneas/LinkWindowSchedule.lean)
 connects this result to the projected Rust loop and all live fields,
 including forwarding entries. This assumes immutable inputs and that
-the workers perform each specified copy once. It does not verify the
-Rayon scheduler, the slice splitter or the streaming copy primitive.
+the workers perform each specified copy once.
+
+[Aeneas translates the byte accounting and cutoff](../verification/aeneas/LinkWindowBudget.lean)
+directly from Rust, including both saturating operations. The minimum is
+32 nonempty ranges and 4 MiB outside the holes. [The splitter proof](../verification/aeneas/LinkWindowSplit.lean)
+covers both checked subtractions and both mutable slice splits for one
+sorted, in-bounds range. It proves that the worker gets precisely its
+range and later workers get its suffix. Returning any same-length
+updates puts them back in those positions, preserving the gap in front.
+This leaves the outer loop, the Rayon scheduler and the streaming copy
+primitive outside that theorem.
 
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32
@@ -451,7 +500,7 @@ export BALD_LEAN_BIN="$LEAN_PATH"
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     LinkGuardRuntimeProofs LinkHistoryNativeProofs LinkAdoption LinkAllocation LinkFold \
     LinkDiscovery LinkByteScan RelrObjects --exe LinkClosureReplay --exe LinkGuardReplay \
-    --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay \
+    --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay --exe LinkPatchForecast \
     --exe LinkReferenceMain --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay)
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
 ```

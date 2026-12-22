@@ -33,6 +33,7 @@ def read (src : Source) : Except String Library := do
   | .error e =>
     need (src.machine == 62 && src.elfType == 3) "expected x86-64 shared library"
     let o ← Mixed.image src
+    need (!o.dir.pie) "executable dependency"
     let rs ← Runtime.records o
     need (o.raw.any (·.info%16 == 10) || rs.any (·.kind == 37)) e
     immutableLookup src o.dir o.raw.length

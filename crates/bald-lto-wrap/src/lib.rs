@@ -466,6 +466,39 @@ pub fn redirect_wrapped_references(data: &[u8], wrap: &[String]) -> Option<Vec<u
     Some(out)
 }
 
+/// The `--wrap` names one IR file defines and another references, with the
+/// first definer: a plugin that cannot keep them out of optimization (GCC's
+/// has no get_wrap_symbols hook) may bind or inline those calls, so they
+/// bypass `__wrap_`. Each file yields its symbols as (name, is_definition).
+#[cold]
+pub fn ir_bypassed_wraps<'w, 'f, S>(
+    wrap: &'w [String],
+    files: impl Iterator<Item = (&'f str, S)>,
+) -> Vec<(&'w str, &'f str)>
+where
+    S: Iterator<Item = (&'f [u8], bool)>,
+{
+    let mut definer: Vec<Option<(usize, &'f str)>> = vec![None; wrap.len()];
+    let mut referrers: Vec<Vec<usize>> = vec![Vec::new(); wrap.len()];
+    for (file, (name, symbols)) in files.enumerate() {
+        for (symbol, defined) in symbols {
+            let Some(index) = wrap.iter().position(|w| w.as_bytes() == symbol) else { continue };
+            if defined {
+                definer[index].get_or_insert((file, name));
+            } else {
+                referrers[index].push(file);
+            }
+        }
+    }
+    let found = definer.iter().zip(&referrers).zip(wrap);
+    found
+        .filter_map(|((definer, referrers), name)| {
+            let (file, definer) = (*definer)?;
+            referrers.iter().any(|&r| r != file).then_some((name.as_str(), definer))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Field, Layout, constrain_visibility, has_groups, redirect_wrapped_references, strengthen_references};
@@ -592,5 +625,18 @@ mod tests {
         assert_eq!(rewritten[symbols + 24 + 5], 0x82);
         original[symbols + 24 + 5] = 0x82;
         assert_eq!(rewritten, original);
+    }
+
+    #[test]
+    fn ir_bypassed_wraps_needs_another_files_reference() {
+        let wrap = ["foo".to_owned(), "bar".to_owned(), "baz".to_owned()];
+        type Symbols<'a> = &'a [(&'a [u8], bool)];
+        let files: [(&str, Symbols<'_>); 3] = [
+            ("d.o", &[(b"foo", true), (b"baz", true), (b"baz", false)]),
+            ("m.o", &[(b"foo", false), (b"bar", false)]),
+            ("e.o", &[(b"foo", true)]),
+        ];
+        let found = super::ir_bypassed_wraps(&wrap, files.iter().map(|(name, syms)| (*name, syms.iter().copied())));
+        assert_eq!(found, [("foo", "d.o")]);
     }
 }

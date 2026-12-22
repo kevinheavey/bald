@@ -8,7 +8,7 @@ use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_import_names::synthetic::synthetic_global;
 use bald_wasm_import_names::{
-    check_tls_signature, import_names, reached_absolutely, signature_conflicts, spelling, undefined_function_traits,
+    check_tls_signature, import_names_from_libraries, reached_absolutely, signature_conflicts, spelling, undefined_function_traits,
 };
 use bald_wasm_metadata::metadata::display_name;
 use bald_wasm_object::object::Object;
@@ -89,7 +89,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let mut import_ids = HashMap::new();
     let mut symbols = live_symbols.into_sorted_positions();
     let mut import_symbols = bald_wasm_import_identities::FunctionImports::new(&symbols);
-    let import_names = import_names(objects, active, defs)?;
+    let import_names = import_names_from_libraries(objects, active, defs, |name| {
+        shared_definitions.contains_key(output_name(opts, name))
+    })?;
     let mut tls_base_functions = HashSet::new();
     if let Some(get_type) = get_tls_base_type.filter(|_| !opts.relocatable()) {
         for (name, ty) in [("__wasm_set_tls_base", tls_type), ("__wasm_get_tls_base", get_type)] {
@@ -431,8 +433,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             // policy or shared provider binds calls to the import instead.
             (0, _)
                 if (weak(s) && shared.is_none() && (!opts.pic() || s.flags & 4 != 0))
-                    || ((((opts.ignore_undefined() || opts.warns_unresolved()) && shared.is_none())
-                        || warn_unresolved)
+                    || ((opts.ignore_undefined() || opts.warns_unresolved())
+                        && shared.is_none()
                         && !(opts.pic() && weak(s))
                         && !opts.unresolved.import_undefined
                         && !allowed()

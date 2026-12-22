@@ -6,7 +6,7 @@ import struct
 
 from link_arch_audit import audit_damage, stripped
 from link_arch_islands import via
-from link_arch_tools import assemble, damage, execute, reference, reject, word
+from link_arch_tools import assemble, damage, execute, reference, reject, signed, word
 from link_arch_veneers import target
 from link_reference_tools import at, require, run
 
@@ -201,6 +201,35 @@ second:
         audit_damage(args.ref, inputs, raw, [at(raw, a) for a in damage_at])
         if qemu := shutil.which("qemu-aarch64"):
             execute(qemu, name, 42)
+    # No raw edge crosses either test. A local reservation is smaller
+    # than the two-way dispatcher and needs no B to a section boundary.
+    safe = assemble(args.clang, "aarch64", "leading-private", """
+    .space 32768
+.globl _start,site,second
+_start:
+    mov w0,#42
+site:
+    tbz w0,#1,finish
+second:
+    tbnz w0,#1,finish
+    brk #0
+    .space 32768
+""")
+    script(0x10000000)
+    inputs = [*options, safe, dest]
+    raw, labels = reference(args.ref, "leading-private", 183, inputs)
+    Path("private-stripped").write_bytes(stripped(raw))
+    run(args.ref, "--audit-stripped", "private-stripped", *inputs)
+    for label in ("site", "second"):
+        pc = labels[label]
+        body = pc + signed(word(raw, pc) >> 5 & 0x3fff, 14)*4
+        require(target(raw, pc-32) == pc and body == pc//8*8-16,
+                "interior guard or conditional target")
+        require(struct.unpack_from("<IIQ", raw, at(raw, body)) ==
+                (0x58000050, 0xd61f0200, 0x10000000), "interior absolute target")
+        audit_damage(args.ref, inputs, raw, [at(raw, x) for x in (pc-32, pc, body, body+8)])
+    if qemu := shutil.which("qemu-aarch64"):
+        execute(qemu, "leading-private", 42)
     print("AArch64 interior tests, conditional returns and long transfers passed")
 
 

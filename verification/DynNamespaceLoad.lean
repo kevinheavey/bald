@@ -63,6 +63,7 @@ structure Added (st : State c) (g : Group c) (fs : List (Frame c)) (flags : Flag
   order : fs.map Frame.key = st.fresh g
   born : ∀ x ∈ fs, New st g flags.now x
   noLoad : flags.noLoad → g.key ∈ st.keys
+  admitted : st.admits g boot
 
 theorem loaded (ok : st.load key flags boot = .ok next) :
     ∃ g : Group c, g.key = key ∧ ∃ fs, Added st g fs flags boot next := by
@@ -70,10 +71,23 @@ theorem loaded (ok : st.load key flags boot = .ok next) :
   split at ok <;> try contradiction
   rename_i yes
   obtain ⟨⟨g,named⟩,_,ok⟩ := Dir.bound ok
+  dsimp only at ok
+  split at ok <;> try contradiction
+  rename_i allowed
   obtain ⟨fs,read,ok⟩ := Dir.bound ok
   cases ok
   obtain ⟨eq,all⟩ := mapped read
-  exact ⟨g,named,fs,rfl,eq,all,by simpa [named] using yes⟩
+  exact ⟨g,named,fs,rfl,eq,all,by simpa [named] using yes,by simpa using allowed⟩
+
+theorem Added.executable (h : Added st g added flags boot next)
+    {o : Dso} (present : o ∈ c.files) (fresh : o.node.soname ∉ st.keys)
+    (linked : Reach g.root.node (c.others g.root) o.node.soname) (pie : o.dir.pie) :
+    boot = true ∧ o = g.root := by
+  have mem : o ∈ c.objects (st.fresh g) :=
+    c.inScope.mpr ⟨present,by simp [State.fresh,g.exact.exact,linked,fresh]⟩
+  have valid := List.all_eq_true.mp h.admitted o mem
+  simp [pie] at valid
+  exact ⟨valid.1,Catalog.uniqueObject present g.present valid.2⟩
 
 theorem Added.keys (h : Added st g added flags boot next) :
     next.keys = promote st.keys g.order := by

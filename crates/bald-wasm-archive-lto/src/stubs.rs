@@ -8,7 +8,7 @@ use hashbrown::{HashMap, HashSet};
 pub fn activate(
     stubs: &mut HashMap<String, Vec<String>>,
     wrapped: &[String],
-    weak: &HashSet<usize>,
+    (weak, lto, shared): (&HashSet<usize>, &bald_wasm_lto::lto::Lto<'_>, &HashMap<String, usize>),
     roots: &mut Vec<String>,
     names: &mut Names<'_>,
     native: &IdState,
@@ -24,7 +24,10 @@ pub fn activate(
         // stays undefined: one an archive member can still define is left
         // to extraction.
         let pending = needed.iter().filter(|&&id| extraction.first_unselected_provider(&id).is_none());
-        for &id in pending.chain(weak.iter().filter(|&&id| !native.is_defined(id))) {
+        let weak = weak.iter().chain(lto.weak_references()).filter(|&&id| {
+            !native.is_defined(id) && !lto.has_extraction_definition(id) && !shared.contains_key(names.get(id))
+        });
+        for &id in pending.chain(weak) {
             let name = names.get(id);
             let name = name
                 .strip_prefix("__real_")
@@ -40,7 +43,7 @@ pub fn activate(
                 roots.push(name.clone());
             }
             let id = names.intern(&name);
-            if !native.is_defined(id) && needed.insert(id) {
+            if !native.is_defined(id) && !lto.has_extraction_definition(id) && needed.insert(id) {
                 queue.push(extraction, id);
                 changed = true;
             }

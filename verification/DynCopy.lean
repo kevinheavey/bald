@@ -143,6 +143,7 @@ private def row (b : ByteArray) (start kind : Nat) (raw : List DynSym) :
 object. Its only other relocation is a call through an eager PLT slot. -/
 def inspect (exe : ByteArray) (provider : Source) : Except String Plan := do
   let ⟨lib,_⟩ ← readObject provider
+  need (provider.library lib.dir) "executable dependency"
   let ⟨d,hd⟩ ← (show Except String {d // readDirExe exe fallback = .ok d} from
     match _h : readDirExe exe fallback with
     | .error e => .error e

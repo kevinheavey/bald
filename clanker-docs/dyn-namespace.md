@@ -9,14 +9,17 @@ unmap it. A live consumer can still hold its address.
 ## From ELF files to an operation history
 
 The [catalog](../verification/DynNamespaceGroup.lean) reads ordinary
-x86-64 shared objects using the [lazy object reader](dyn-lazy.md). It
+x86-64 ET_DYN files using the [lazy object reader](dyn-lazy.md). It
 associates one snapshot and model load bias with each SONAME. Only
 loaded files participate in lookup. The reader checks the dynamic
 directory, symbol and version rows, hash tables and relocation sites.
 Each local group has its own breadth-first order from DT_NEEDED.
 
 The [namespace](../verification/DynNamespace.lean) starts empty. An
-optional startup command installs a permanent global group. Every
+optional startup command installs a permanent global group.
+Only the startup root may introduce a new mapping with DF_1_PIE.
+An explicit load that would map an executable, including through a
+dependency, fails before any handle or binding changes. Every
 successful load adds a direct handle. A group brought in with
 `RTLD_LOCAL` is visible to its members. The search order is the
 global list followed by the requester's local groups, skipping repeated

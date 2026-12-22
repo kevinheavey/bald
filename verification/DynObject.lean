@@ -23,6 +23,8 @@ structure Source where
 def Source.machine (src : Source) := number src.bytes 18 2
 def Source.elfType (src : Source) := number src.bytes 16 2
 
+def Source.library (src : Source) (d : DynDir) := src.elfType == 3 && !d.pie
+
 def Source.abi (src : Source) :=
   if src.machine == 21 && number src.bytes 48 4 % 4 != 2 then none
   else Abi.target src.machine 8 false (number src.bytes 48 4)
