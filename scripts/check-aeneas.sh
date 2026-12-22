@@ -929,9 +929,8 @@ patch_storage() (
     mkdir PatchCache
     "$aeneas" -backend lean -no-progress-bar -sequential -abort-on-error -checks -strict-joins \
         -split-files -impl-namespace -namespace PatchCache -dest PatchCache patch_cache.llbc
-    cp "$src/PatchCache/"*External.lean PatchCache/
     cp "$src"/LinkBuilder{Cache,Offsets,Previous}.lean .
-    local modules=(PatchCache/{TypesExternal,Types,FunsExternal,Funs}
+    local modules=(PatchCache/{Types,Funs}
         LinkBuilderCache LinkBuilderOffsets LinkBuilderPrevious)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch cache proof" >&2

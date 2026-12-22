@@ -93,15 +93,13 @@ theorem fields (left : p.sechash_slot.val[s.val]? = some a)
   obtain ⟨first,call,x⟩ := sec fits
   obtain ⟨second,done,y⟩ := win room
   refine ⟨⟨first,second⟩,?_,x,y⟩
-  have size : core.mem.size_of Std.U64 = ok 8#usize := by simp [core.mem.size_of]
-  simp only [PatchBlobView.impl.hash_field_offsets,size,bald_input_types.SectionId.impl.index,
+  simp only [PatchBlobView.impl.hash_field_offsets,bald_input_types.SectionId.impl.index,
     bind_ok,core.slice.Slice.get,core.slice.index.Usize.get,slot,left,right,core.option.Try.branch,
     call,done]
 
 theorem missing (absent : p.sechash_slot.val[s.val]? = none) :
     PatchBlobView.impl.hash_field_offsets p s = ok none := by
-  have size : core.mem.size_of Std.U64 = ok 8#usize := by simp [core.mem.size_of]
-  simp only [PatchBlobView.impl.hash_field_offsets,size,bald_input_types.SectionId.impl.index,
+  simp only [PatchBlobView.impl.hash_field_offsets,bald_input_types.SectionId.impl.index,
     bind_ok,core.slice.Slice.get,core.slice.index.Usize.get,slot,absent,core.option.Try.branch,
     core.option.FromResidual.from_residual]
 
@@ -109,8 +107,7 @@ theorem incomplete (left : p.sechash_slot.val[s.val]? = some a) (fits : Fits p.s
     (absent : p.window_slot.val[s.val]? = none) :
     PatchBlobView.impl.hash_field_offsets p s = ok none := by
   obtain ⟨_,call,_⟩ := sec fits
-  have size : core.mem.size_of Std.U64 = ok 8#usize := by simp [core.mem.size_of]
-  simp only [PatchBlobView.impl.hash_field_offsets,size,bald_input_types.SectionId.impl.index,
+  simp only [PatchBlobView.impl.hash_field_offsets,bald_input_types.SectionId.impl.index,
     bind_ok,core.slice.Slice.get,core.slice.index.Usize.get,slot,left,absent,
     core.option.Try.branch,call,core.option.FromResidual.from_residual]
 
