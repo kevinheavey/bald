@@ -192,7 +192,7 @@ pub fn check<'link>(
         post_layout.shared_objects.wrap,
     );
     print_memory_usage(layout.script_regions, post_layout.print_memory_usage)?;
-    check_exec_stack(files, layout.stack_exec, post_layout.exec_stack, diagnostics)?;
+    check_exec_stack(par, files, layout.stack_exec, post_layout.exec_stack, diagnostics)?;
     // The LOADs the image declares: a script's PHDRS replaces the table.
     let loads: Vec<(u32, u64)> = match layout.script_phdrs {
         Some(phdrs) => (phdrs.iter())
@@ -376,6 +376,7 @@ fn human_size(bytes: u64) -> String {
 /// This warning depends only on the command, even if the set of input objects changes.
 pub const EXPLICIT_EXECSTACK: &str = "enabling an executable stack because of -z execstack command line option";
 fn check_exec_stack(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     executable: bool,
     options: ExecStackOptions<'_>,
@@ -384,8 +385,9 @@ fn check_exec_stack(
     if !executable || !options.warn || (options.requested == Some(true) && !options.explicit) {
         return Ok(());
     }
-    let culprits: Vec<&str> = files
-        .iter()
+    use rayon::prelude::*;
+    let culprits: Vec<&str> = par
+        .iter(files)
         .filter(|obj| {
             obj.sections.iter().any(|section| {
                 section.sh_flags & bald_elf_types::SHF_EXECINSTR != 0 && obj.section_name(section) == b".note.GNU-stack"
@@ -463,12 +465,14 @@ fn warn_unloaded_sections(
 /// warnings and applies the same fatal-warning policy before publication.
 /// GNU's relocatable output retains the executable-stack warning policy.
 pub fn check_partial_stack(
+    par: &bald_par::Par,
     args: &bald_args_elf::LinkArgs<'_, '_>,
     files: &[FileRef<'_>],
     (executable, missing): (Option<bool>, Option<&str>),
     diagnostics: &Diagnostics,
 ) -> Result<()> {
     check_exec_stack(
+        par,
         files,
         executable.unwrap_or(false),
         ExecStackOptions {

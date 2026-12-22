@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
+rayon.workspace = true
 bald-layout-options.workspace = true
 bald-dynamic.workspace = true
 bald-ppc64-save-restore.workspace = true

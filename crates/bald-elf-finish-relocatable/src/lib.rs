@@ -178,7 +178,7 @@ pub fn finish<'link>(
     };
     script_warnings.flush();
     let stack = (opts.image.execstack, opts.image.missing_stack_note);
-    bald_elf_diagnostics::check_partial_stack(args, files, stack, diagnostics)?;
+    bald_elf_diagnostics::check_partial_stack(par, args, files, stack, diagnostics)?;
     partial_warnings(par, args, files, &bin.link_warnings, &*resolution, diagnostics)?;
     if let Some(native) = object_only_native {
         bald_elf_partial_policy::object_only::append(args, native, files, &mut bin, &mut script_data, write_native)?;

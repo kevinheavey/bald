@@ -150,3 +150,74 @@ fn gnu_group_symbol_attributes_and_linkonce_names() {
         }
     }
 }
+
+#[test]
+fn a_pooled_index_matches_the_serial_one() {
+    if Command::new("clang").arg("--version").output().is_err() {
+        eprintln!("skipping: clang required for COMDAT fixtures");
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let mut data = Vec::new();
+    for file in 0..3 {
+        // Past the pool threshold in all, each file starting elsewhere, so
+        // every file keeps some groups first.
+        let mut source = String::new();
+        for group in file * 700..file * 700 + 2000 {
+            let size = if file == 2 && group % 5 == 0 { 2 } else { 1 };
+            source.push_str(&format!(".section .text.f{group},\"axG\",@progbits,f{group},comdat\n"));
+            source.push_str(&format!(".weak f{group}\nf{group}: .zero {size}\n"));
+            match (group % 7, file) {
+                // One symbol in some copies and several in others.
+                (0, 1) | (1, _) => source.push_str(&format!(".weak g{group}\ng{group}:\n")),
+                // The same number of symbols with another name or type.
+                (2, _) => source.push_str(&format!(".weak h{group}_{file}\nh{group}_{file}:\n")),
+                (3, 2) => source.push_str(&format!(".type f{group},@function\n")),
+                _ => {}
+            }
+        }
+        let input = temp.path().join(format!("{file}.s"));
+        let output = temp.path().join(format!("{file}.o"));
+        fs::write(&input, source).unwrap();
+        let mut clang = Command::new("clang");
+        clang.args(["--target=x86_64-linux-gnu", "-c"]).arg(&input).arg("-o").arg(&output);
+        assert!(clang.status().unwrap().success());
+        data.push(fs::read(output).unwrap());
+    }
+    let storage = LinkStorage::new();
+    let files: Vec<FileRef<'_>> = data
+        .iter()
+        .map(|bytes| &*bald_test_support_par::par(|par| parse_object(par, &storage, "test", bytes)).unwrap())
+        .collect();
+    // Drop every copy of a group but the first, as an election does.
+    let mut seen = std::collections::HashSet::new();
+    let mut discarded = std::collections::HashSet::new();
+    for (index, file) in files.iter().enumerate() {
+        for group in file.comdat_groups {
+            if !seen.insert((group.confirm, group.sig_len)) {
+                discarded.extend(group.members.iter().map(|member| (index, member.index())));
+            }
+        }
+    }
+    let dropped = |file, section| discarded.contains(&(file, section));
+    for lld in [false, true] {
+        let wanted = |object: FileRef<'_>, section: usize| {
+            let header = &object.sections[section];
+            debug_twin_candidate(lld, header.sh_type, header.sh_flags)
+        };
+        let eager = twins(lld, &files, wanted, dropped);
+        assert_eq!(eager.is_empty(), lld);
+        assert!(lld || eager.len() < discarded.len(), "some copies differ");
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let pooled = bald_test_support_par::install(&pool, |par| TwinIndex::build(par, &files, lld, dropped));
+        for index in [TwinIndex::new(&files, lld, dropped), pooled] {
+            for (file, object) in files.iter().enumerate() {
+                for section in 0..object.sections.len() {
+                    let key = InputSectionId::from_usize_unchecked(file, section);
+                    assert_eq!(index.get(&key), eager.get(&key), "{key:?}, lld={lld}");
+                }
+            }
+            assert_eq!(index.len(), eager.len());
+        }
+    }
+}

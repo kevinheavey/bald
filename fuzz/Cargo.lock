@@ -1169,12 +1169,13 @@ dependencies = [
 
 [[package]]
 name = "bald-comdat-twins"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-placement",
  "bald-par",
+ "bald-rayon",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]

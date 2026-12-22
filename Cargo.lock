@@ -1722,7 +1722,7 @@ dependencies = [
 
 [[package]]
 name = "bald-comdat-twins"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-parse",
@@ -1730,6 +1730,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
@@ -2520,6 +2521,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-prepopulate",
  "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
  "bald-script-decls",
  "bald-script-name",
@@ -7338,7 +7340,9 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-records",
  "bald-layout-types",
+ "bald-par",
  "bald-ppc64-save-restore",
+ "bald-rayon",
  "bald-resolve-types",
  "rustc-hash",
 ]

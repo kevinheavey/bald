@@ -267,7 +267,7 @@ pub struct DynamicMetadata {
     /// symbolic R_X86_64_64 in a shared library).
     pub abs_imports: Vec<GlobalId>,
     /// gidx per dynsym entry (dynsym index = position + 1).
-    pub dynsyms: Vec<GlobalId>,
+    pub dynsyms: std::sync::Arc<Vec<GlobalId>>,
     /// SPARC application-register ABI entries, including nameless scratch reservations.
     pub sparc_registers: Vec<(DynamicSymbolId, Sym)>,
     pub unaligned_base: Option<(DynamicSymbolId, DynStringOffset)>,
@@ -276,12 +276,14 @@ pub struct DynamicMetadata {
     pub dynsym_undef_overrides: FxHashMap<GlobalId, (u16, u64)>,
     /// Optional (SysV ELF hash, GNU hash) cache per non-null dynsym entry, including copy aliases.
     /// Large export tables build it while appending dynstr; ordinary dynamic links leave it empty.
-    pub dynsym_hashes: Vec<DynamicSymbolHash>,
+    pub dynsym_hashes: std::sync::Arc<Vec<DynamicSymbolHash>>,
     /// Dynsym index by global index. Ordinary links retain the sparse map; huge export tables use a
     /// dense vector to avoid building a second six-figure hash table.
     pub dynsym_map: DynsymMap,
-    pub dynstr: Vec<u8>,
-    pub dynsym_name_offs: Vec<DynStringOffset>,
+    /// Shared, like the other tables with a row per dynamic symbol: layout
+    /// may keep a copy of this state to replay, and seldom changes them.
+    pub dynstr: std::sync::Arc<Vec<u8>>,
+    pub dynsym_name_offs: std::sync::Arc<Vec<DynStringOffset>>,
     /// dynstr offsets of DT_NEEDED sonames.
     pub needed_off: Vec<DynStringOffset>,
     /// Extra dynsym entries for DSO-side aliases of copy-relocated symbols

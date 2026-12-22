@@ -140,6 +140,9 @@ pub fn compress_sections_with_sources<'link>(
     ) else {
         return Ok(Vec::new());
     };
+    if !all_jobs.is_empty() {
+        layout.relocation.prepare_twins(par);
+    }
     // Index the spans by output section so each candidate can find its jobs.
     let mut span_of: Vec<(usize, usize)> = vec![(0, 0); layout.relocation.outsecs.len()];
     for &span in &spans {

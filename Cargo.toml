@@ -171,7 +171,7 @@ bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", ver
 bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0", features = ["simd"] }
 bald-coff-tail-merge = { path = "crates/bald-coff-tail-merge", version = "3.0.0" }
 bald-coff-types = { path = "crates/bald-coff-types", version = "4.2.0" }
-bald-comdat-twins = { path = "crates/bald-comdat-twins", version = "17.0.0" }
+bald-comdat-twins = { path = "crates/bald-comdat-twins", version = "18.0.0" }
 bald-ctf-dedup = { path = "crates/bald-ctf-dedup", version = "2.0.0" }
 bald-ctf-link = { path = "crates/bald-ctf-link", version = "1.0.2" }
 bald-ctf-read = { path = "crates/bald-ctf-read", version = "1.0.1" }

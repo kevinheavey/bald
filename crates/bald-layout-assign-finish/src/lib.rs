@@ -55,7 +55,7 @@ pub struct FinishInputs<'a, 'link> {
     pub script_syms: &'a FxHashMap<Vec<u8>, u64>,
 }
 
-pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
+pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     let FinishInputs {
         diagnostics,
         objects: (files, dsos),
@@ -266,12 +266,10 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         if gnu { bald_elf_types::ELFOSABI_GNU } else { 0 }
     } else {
         use bald_elf_types::{STB_GNU_UNIQUE, STT_GNU_IFUNC};
-        let static_gnu = symtab
-            .local_chunks
-            .iter()
-            .flat_map(|chunk| chunk.iter())
-            .chain(symtab.global_syms.iter())
-            .any(|(sym, _)| sym.sym_type() == STT_GNU_IFUNC || sym.binding() == STB_GNU_UNIQUE);
+        use rayon::prelude::*;
+        let gnu = |(sym, _): &(Sym, &[u8])| sym.sym_type() == STT_GNU_IFUNC || sym.binding() == STB_GNU_UNIQUE;
+        let static_gnu = par.iter(&symtab.global_syms[..]).with_min_len(4096).any(gnu)
+            || par.iter(&symtab.local_chunks).any(|chunk| chunk.iter().any(gnu));
         // .dynsym may retain an exported IFUNC resolver after .symtab was
         // canonicalized to its callable stub (notably GCC LTO on AArch64).
         let dynamic_gnu = !static_gnu

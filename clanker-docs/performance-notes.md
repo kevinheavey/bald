@@ -8514,6 +8514,43 @@ pool busy meanwhile, 1.2%.
 | Godot debug | `--compress-sections=.debug_str=zstd` | 943 ms | 668 ms |
 | Clang debug | `--compress-sections=.debug_str=zstd` | 3.44 s | 2.38 s |
 
+### GNU mode (`--flavor ld.bfd`)
+
+GNU mode does work that LLD mode does not. Medians before this change, one
+binary, page cache warm (ms):
+
+| Link | LLD mode | GNU mode |
+|---|---:|---:|
+| Clang debug | 1967 | 2399 |
+| ClickHouse release | 662 | 988 |
+| Godot debug | 571 | 684 |
+
+The largest extra cost was the kept twin of a discarded COMDAT section, which
+GNU follows for `.debug_*` references into code and LLD does not. On Clang debug
+it took about 3 s of CPU time and held up the write for 47 ms:
+
+- The first relocation job to ask built the index of kept groups while the
+  others waited. `RelocationLayout::prepare_twins` now builds it on the
+  pool first, when the output has 8 MiB of `.debug_info`. Checking the inputs
+  for debug sections instead cost Firefox 4.7 ms, more than the index does.
+- Each file's twins were a hash map, and the comparison of the two copies'
+  symbols collected and sorted every group member's names. A table by section
+  replaces the map. Most members define one symbol, so its index is kept and
+  the parser's name hashes are compared, without reading the names.
+
+Smaller serial scans now use the pool or read parse-time facts: exports against
+shared libraries (15 ms on Godot debug), the executable-stack check (17 ms on
+ClickHouse), common-symbol warnings and the search for GNU symbol types. The
+copy of the layout kept for a second `.eh_frame_hdr` count shares the dynamic
+symbol tables; Godot debug exports 36 MB of names.
+
+Result against the binary before: Clang debug -5.0%, ClickHouse release -5.4%,
+Godot debug -7.5%; Clang, Godot, Blender and Firefox release unchanged within
+noise or slightly faster. LLD mode is unchanged.
+
+What is left: the `--as-needed` extraction order (ClickHouse, about 130 ms), GC
+(30 ms) and layout (Clang debug, about 90 ms).
+
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
 32 Clang release links, all started together or a few at a time (seconds for
