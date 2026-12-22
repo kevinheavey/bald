@@ -127,10 +127,9 @@ impl TestDir {
     fn compile_with(&mut self, cc: &str, name: &str, source: &str, flags: &[&str], extra: &[&str]) -> PathBuf {
         let src = self.write(name, source);
         let obj = src.with_extension("o");
-        output_ok(
-            Command::new(cc).arg("-c").args(flags).args(extra).arg("-o").arg(&obj).arg(&src),
-            &format!("{cc} for {name}"),
-        );
+        let mut cmd = Command::new(cc);
+        cmd.arg("-c").args(bald_test_support_lld::assembly_option(cc, name));
+        output_ok(cmd.args(flags).args(extra).arg("-o").arg(&obj).arg(&src), &format!("{cc} for {name}"));
         self.objects.push(obj.clone());
         obj
     }

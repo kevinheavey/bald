@@ -215,6 +215,29 @@ pub fn take_elf_flavor<'a>(command: &mut std::process::Command, args: &'a [&'a s
     [&args[..index], &args[index + 2..]].concat()
 }
 
+/// Keep hand-written ELF fixtures independent of gas's default for
+/// .note.gnu.property. A note in the source or a later explicit
+/// -Wa,-mx86-used-note=yes still takes effect.
+pub fn assembly_option(driver: &str, name: &str) -> Option<&'static str> {
+    if !cfg!(all(target_os = "linux", any(target_arch = "x86", target_arch = "x86_64")))
+        || driver != "cc"
+        || !(name.ends_with(".s") || name.ends_with(".S"))
+    {
+        return None;
+    }
+    // Probe through cc once. Clang's integrated assembler rejects the flag.
+    const FLAG: &str = "-Wa,-mx86-used-note=no";
+    static SUPPORTED: bald_par::Once<bool> = bald_par::Once::new();
+    SUPPORTED
+        .get_or_init(|| {
+            Command::new("cc")
+                .args(["-c", "-x", "assembler", FLAG, "-o", "/dev/null", "-"])
+                .output()
+                .is_ok_and(|out| out.status.success())
+        })
+        .then_some(FLAG)
+}
+
 /// Run a host tool's `--version` probe. Some tools reject the flag, so
 /// callers can distinguish a nonzero exit from a missing program.
 pub fn tool_version_status(program: &str) -> Option<ExitStatus> {
