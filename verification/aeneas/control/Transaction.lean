@@ -30,17 +30,17 @@ open Control_bald_native_runtime Control_bald_link_outcome in
 private def completion : IO Unit := do
   -- A failed complete_link constructs Err. The success arm forwards
   -- the discriminant returned by commit through map and map_err.
-  require fn_runtime [(438, "::map"), (439, "::map_err"), (454, "_633 = core::result::Result::Err"),
-    (719, "::write_failure_reports")]
+  require fn_runtime [(430, "::map"), (431, "::map_err"), (446, "_634 = core::result::Result::Err"),
+    (712, "::write_failure_reports")]
   verify "runtime" fn_runtime Mir.runtime
-    [(898, "::from_residual", .earlyError), (422, "::record_cached_dependencies", .dependencies),
-     (434, "::complete_link", .complete), (437, "::commit", .commit),
-     (669, "::rollback_output_reporting", .rollback), (671, "::disown_failed_commit", .abandon),
-     (673, "Result::Err", .failure), (542, "::finish", .finish), (620, "Result::Ok", .success),
-     (711, "::rollback_output_reporting", .rollback), (713, "::disown_failed_commit", .abandon),
-     (726, "Result::Err", .failure), (787, "Result::Err", .failure)]
-    [result 416 .linked .backendError, result 436 .ok .err, result 457 .accepted .refused]
-    { choices := [[(436, "Ok")], [(436, "Err"), (457, "Err")]] } [416, 436, 457]
+    [(893, "::from_residual", .earlyError), (414, "::record_cached_dependencies", .dependencies),
+     (426, "::complete_link", .complete), (429, "::commit", .commit),
+     (662, "::rollback_output_reporting", .rollback), (664, "::disown_failed_commit", .abandon),
+     (666, "Result::Err", .failure), (534, "::finish", .finish), (612, "Result::Ok", .success),
+     (704, "::rollback_output_reporting", .rollback), (706, "::disown_failed_commit", .abandon),
+     (719, "Result::Err", .failure), (780, "Result::Err", .failure)]
+    [result 408 .linked .backendError, result 428 .ok .err, result 449 .accepted .refused]
+    { choices := [[(428, "Ok")], [(428, "Err"), (449, "Err")]] } [408, 428, 449]
   verify "complete" fn_complete Mir.complete
     ([(0, "::validate_recording", .validate), (5, "::write_side_reports", .reports),
       (24, "::write_dependency_file_for_link", .dependency), (47, "Result::Err", .failure),
