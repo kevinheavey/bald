@@ -2,8 +2,8 @@
 # Generate Lean from the workspace with the fork, then verify the contracts
 # also used by the standalone Lean proofs and native replay probes.
 set -euo pipefail
-if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --reference ) ]]; then
-    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli|--reference]" >&2
+if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-} != --reference ) ]]; then
+    echo "usage: $0 PATH_TO_BUILT_AENEAS_FORK [--cli|--control|--reference]" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -1578,7 +1578,9 @@ fi
 # The independent Cargo invocations share the workspace MIR cache.
 (
     octets
-    cli
+    if [[ ${2-} != --control ]]; then
+        cli
+    fi
 ) >"$out/wave-setup.log" 2>&1 &
 setup_pid=$!
 # Calling control_extract on the left of || disables errexit throughout
@@ -1596,8 +1598,14 @@ fi
 if (( setup_status != 0 )); then
     exit "$setup_status"
 fi
-run_wave wire_and_backend plt_arch repair requirements placement merge_sections \
-    archive_selection hash_index spans_proofs tls_layout provider_order \
-    retention selection movement binding script_parser reference_model target_readers target_lookup target_relocations
-reference_check
+# The reference suite supplies its own placement, archive and COMDAT prerequisites.
+proofs=(wire_and_backend plt_arch requirements placement merge_sections
+    archive_selection hash_index spans_proofs tls_layout provider_order
+    retention selection movement script_parser)
+if [[ ${2-} == --control ]]; then
+    run_wave "${proofs[@]}"
+else
+    run_wave repair "${proofs[@]}" binding reference_model target_readers target_lookup target_relocations
+    reference_check
+fi
 control_check
