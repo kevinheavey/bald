@@ -1,0 +1,49 @@
+# Mach-O programs
+
+`verification/macho_link_programs.py` builds real programs through `clang`,
+`clang++` and `rustc` and compares what they do. Every program is built once
+per linker, for arm64 and x86-64, and must print the expected output and exit
+with the expected status. The sources are in `verification/macho_link_programs/`.
+
+```sh
+python3 verification/macho_link_programs.py            # LLD and Bald, and Apple's ld on a Mac
+python3 verification/macho_link_programs.py --linker lean=PATH --only '^c-'
+python3 verification/macho_link_programs.py --list
+```
+
+The programs cover fixup formats, archives, dylibs that pass on other dylibs,
+weak symbols, constructors, thread-locals, export lists, bundles, C++
+exceptions within and between images, Objective-C classes and categories, and
+Rust programs, dylibs and static libraries. Two links must fail.
+
+## Linux and Mac
+
+| | Linux | Mac |
+| --- | --- | --- |
+| Libraries and headers | A few, in `macho_link_programs/sdk` | The real SDK |
+| Programs run in | `scripts/macho_dyld_emulator.py` | macOS, with Rosetta for x86-64 |
+| Finished files read by | `llvm-objdump` | `codesign` and `dyld_info` |
+| CI | The `formats` job of `kani.yml` | `macho-programs.yml` |
+
+Linux only links the Objective-C and Rust programs, because the emulator does
+not have the libraries that they call. Programs which need the C or C++
+standard library, `dlopen` or Foundation are left to a Mac.
+
+## Captured commands
+
+The driver calls a script which saves each link and then runs the linker.
+With `--keep DIR`, the files stay in `DIR/PROGRAM/ARCH-LINKER/`. Each
+`link-N/args` there is a response file, and the inputs it names are next to
+it. To repeat a link, run `ld64.lld @link-1/args` in that directory.
+
+Drivers pass these options besides inputs, `-o`, `-L` and `-l`:
+
+- For any link: `-demangle`, `-dynamic`, `-arch`, `-syslibroot` and either
+  `-platform_version` or, for an older linker, `-macosx_version_min`.
+- For images: `-dylib`, `-bundle`, `-bundle_loader`, `-dylib_install_name`,
+  `-dylib_current_version` and `-dylib_compatibility_version`.
+- Only for speed or LTO: `-mllvm`, `-lto_library` and `-no_deduplicate`.
+- From `rustc`: `-dead_strip` and `-exported_symbols_list`.
+
+Bald is tested both as LLD and under the name `ld`, since drivers pass
+different options to each.

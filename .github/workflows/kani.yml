@@ -145,6 +145,13 @@ jobs:
             rm -f lean.tar.zst
           fi
           echo "$RUNNER_TEMP/bald-lean/bin" >> "$GITHUB_PATH"
+      # Mach-O programs run in an emulator that uv fetches.
+      - name: Install uv
+        if: matrix.suite == 'formats'
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
       - name: Check the Lean linkers and proofs against linked files
         env:
           CLANG: /usr/bin/clang
