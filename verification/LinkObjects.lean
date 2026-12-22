@@ -27,6 +27,8 @@ inductive ReadMode where
   /-- Preserve GOT field widths and symbol dependencies through GC.
   The PIC planner redirects the field to a slot or relaxes it. -/
   | pic
+  /-- Preserve GOT uses while lowering local-exec TLS and compacting live FDEs. -/
+  | picRuntime
   deriving BEq
 
 -- A local reference is identified by its input symbol table slot, even
@@ -176,7 +178,7 @@ def readMarkers (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : FileInfo)
     (sec : Section) (ps : List Nat) : ResultOf (List Ref) :=
   match mode with
   | .certificate => .ok []
-  | .reference | .runtime | .pic => (markersIn b sec ps).mapM (readMarker idx b f)
+  | .reference | .runtime | .pic | .picRuntime => (markersIn b sec ps).mapM (readMarker idx b f)
 
 /-- Symbol table slot zero is reserved. Also check st_name itself,
 since a nonzero string offset can still decode to an empty name. -/
@@ -302,6 +304,16 @@ def indexedSites (b : ByteArray) (sec : Section) (id : Nat)
     apply Bool.eq_iff_iff.mpr
     simp [Std.HashSet.contains_ofList, coversByte]
 
+/-- Only plain data and function addresses can use ordinary GOT slots.
+Local-exec fields and TLS declaration checks belong to the runtime reader. -/
+def picRuntimeRow (idx : Nat) (b : ByteArray) (file : FileInfo)
+    (sec : Section) (id p : Nat) : ResultOf RelocRow := do
+  if (gotKind (number b (p+8) 4)).isNone then return ← runtimeRow idx b file sec id p
+  let some sym := file.symbols[number b (p+12) 4]? | throw "bad GOT symbol index"
+  need (sym.kind != 6 && !file.sections[sym.sect]?.any (fun s => isTls s.flags))
+    "expected TLS relocation"
+  picRow idx b file sec id p
+
 def readSites (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat)
     (tables : List Section) (ps : List Nat) : ResultOf (List Site × List SizeSite) := do
   if sec.kind == 8 then
@@ -310,10 +322,11 @@ def readSites (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (s
   need (tables.all fun t => t.kind == 4 && t.stride == 24 &&
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
   let positions := match mode with
-    | .reference | .runtime | .pic => activeRows b sec ps
+    | .reference | .runtime | .pic | .picRuntime => activeRows b sec ps
     | .certificate => ps
   let row := match mode with
     | .pic => picRow idx b file sec id
+    | .picRuntime => picRuntimeRow idx b file sec id
     | .runtime => runtimeRow idx b file sec id
     | _ => readRow mode idx b file sec id
   let rows ← positions.mapM row
@@ -491,7 +504,7 @@ def catalogue (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) :=
     | .reference => indexDeclaration idx f
     | .pic => fun row =>
       if gotDeclaration row.2 then pure (none,none) else indexDeclaration idx f row
-    | .runtime => fun row =>
+    | .runtime | .picRuntime => fun row =>
       if runtimeKind row.2 then runtimeDeclaration idx f row else indexDeclaration idx f row)
 
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
@@ -500,13 +513,13 @@ def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     let read := match mode with
       | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
           else readDeclaration idx .reference f row
-      | .runtime => runtimeDeclaration idx f
+      | .runtime | .picRuntime => runtimeDeclaration idx f
       | _ => readDeclaration idx mode f
     return ← declarationTable idx b mode f (resolverDeclaration idx f read)
   let md ← catalogue idx b mode f
   need ((mode != .reference && mode != .pic) || f.symbols.toList.all ordinaryKind)
     "unsupported external symbol or visibility"
-  need (mode != .runtime || f.symbols.toList.all runtimeKind)
+  need ((mode != .runtime && mode != .picRuntime) || f.symbols.toList.all runtimeKind)
     "unsupported TLS binding or visibility or GNU IFUNC definition"
   return md
 
@@ -537,7 +550,7 @@ def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
       (owner.kind == 1 || owner.kind == 8))
 
 private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
-  let base := if mode == .runtime then 0x2006b7 else 0x2002b7
+  let base := if mode == .runtime || mode == .picRuntime then 0x2006b7 else 0x2002b7
   -- Clang uses SHF_X86_64_LARGE for .ltext with and without PIC.
   let code := sec.kind == 1 && sec.flags &&& 0x407 == 6
   if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && (sec.flags &&& 0x404 == 0 || code) then
@@ -549,7 +562,7 @@ pooling. A writable string section must keep all of its own bytes. -/
 def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) (tables : List Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
-  | .reference | .runtime | .pic =>
+  | .reference | .runtime | .pic | .picRuntime =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
     let data := if merge then sec.flags &&& 7 == 2 else sec.flags &&& 0x404 == 0
@@ -594,7 +607,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec ||
       (sec.kind == 7 && sec.flags == 2 && specialNote b f sec))) ||
       (sec.size == 0 &&
-      !((mode == .reference || mode == .pic) && emptyAnchor b md.strings f sec)) then return none
+      !((mode == .reference || mode == .pic || mode == .picRuntime) && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)
   if isUnwind name && mode == .certificate then
@@ -604,7 +617,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
     (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
       LinkNote.valid b sec && tables.isEmpty) ||
-    ((mode == .runtime || mode == .pic) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
+    ((mode == .runtime || mode == .pic || mode == .picRuntime) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
       LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
@@ -613,7 +626,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let id := sec.index + LinkIndex.stride * idx
   let (sites,extra) ← readSites mode idx b f sec id tables offsets
   let markers ← readMarkers mode idx b f sec offsets
-  let got := if mode == .pic then gotEntries b offsets else []
+  let got := if mode == .pic || mode == .picRuntime then gotEntries b offsets else []
   let legacy := mode != .certificate && (LinkArrays.legacy name).isSome
   let hook := mode != .certificate && startup name sec.flags && number b 18 2 == 62
   return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy || hook,isUnwind name,markers,orderedOwner idx sec⟩,
@@ -756,7 +769,7 @@ def LinkOptions.command (opt : LinkOptions) : Object :=
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
-  | .reference | .runtime | .pic => [opt.command]
+  | .reference | .runtime | .pic | .picRuntime => [opt.command]
   | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[],[],{}⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
@@ -945,7 +958,7 @@ def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     active.all fun p =>
       p.block.linkOrder.all owner && p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
       -- Runtime links compact a mixed frame section after code GC.
-      ((mode == .runtime && p.block.unwind) ||
+      (((mode == .runtime || mode == .picRuntime) && p.block.unwind) ||
         p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))
   let ready := ids.contains d.sectionId && !active.isEmpty && s.roots.all placed && targets placed ids.contains
   -- Only on failure, distinguish a live unbound reference from an

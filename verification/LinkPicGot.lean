@@ -12,7 +12,7 @@ abbrev Key := Option Nat
 script can later attach an assignment to an output. This keeps the
 GOT size stable while the script resolves its own assignments. -/
 def relaxable (j : Job) (k : Key) : Bool :=
-  (k.bind (lookup j.source.input)).any fun d => !j.absoluteIds.contains d.sectionId
+  (k.bind (lookup j.source.input)).any fun d => d.kind != 6 && !j.absoluteIds.contains d.sectionId
 
 def moving (j : Job) (k : Key) : Bool :=
   relaxable j k || (k.bind (lookup j.source.input)).any fun d =>

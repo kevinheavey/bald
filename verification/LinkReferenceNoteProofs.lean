@@ -55,7 +55,8 @@ theorem source (src : Origin inputs p idx b f s) (kind : s.kind = 7) :
   have choice := ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp allowed.1).1).1
   simp [kind,LinkArrays.valid,LinkArrays.isArray,
     show (ReadMode.reference == ReadMode.runtime) = false by rfl,
-    show (ReadMode.reference == ReadMode.pic) = false by rfl] at choice
+    show (ReadMode.reference == ReadMode.pic) = false by rfl,
+    show (ReadMode.reference == ReadMode.picRuntime) = false by rfl] at choice
   exact ⟨LinkNote.records ((Bool.and_eq_true _ _).mp choice.1.2).2,by simp [choice.2]⟩
 
 theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)

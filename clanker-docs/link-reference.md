@@ -315,6 +315,12 @@ also accept independently linked images. With `-T`, the template and
 code must obey the script at the candidate's header size. The executable
 must install FS before accessing TLS.
 
+When the same link uses GOT references or `-static-pie`, the
+[combined PIC planner](link-pic.md#local-exec-tls-and-unwind-indexes)
+can also compact frames and build the unwind index. Use `--check` or
+`--repair` for this combination. The TLS and unwind audits currently
+cover the ordinary runtime layout.
+
 ## Static visibility
 
 Internal, hidden and protected globals resolve by name across regular

@@ -100,10 +100,42 @@ nonempty contribution and every retained slot.
   section GC in selected objects. Each moving pointer gets the same
   relative relocation as a data pointer. The caller supplies its own
   labels and dispatches the arrays after the bootstrap.
-* PIC links retain ordinary GCC and Clang `.eh_frame` contributions
-  intact, including Clang's SHT_X86_64_UNWIND sections. They do not
-  support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
-  `--eh-frame-hdr` or synthetic load boundary symbols.
+* PIC links can retain ordinary GCC and Clang `.eh_frame` contributions
+  intact, including Clang's SHT_X86_64_UNWIND sections. Use the runtime
+  profile below for compaction. Explicit PHDRS, constant pooling and
+  synthetic load boundary symbols remain unsupported.
+
+## Local-exec TLS and unwind indexes
+
+The [combined planner](../verification/LinkPicRuntime.lean) handles
+GOT references and static PIE together with `--runtime` or
+`--eh-frame-hdr`. It also runs for selected TLS objects and when
+GC or a script needs live frame records. It shares the runtime
+planner's TLS template, variant-II thread-pointer calculation, frame
+reader, FDE compaction and checked binary search index. Its default
+placement uses the standard SECTIONS anchors. A custom script can
+place the TLS template and each unwind section explicitly. The
+combined profile currently excludes ordinary allocated notes.
+GNU property notes still have both program-header views.
+
+R_X86_64_TPOFF32 and R_X86_64_TPOFF64 stay fixed at load time.
+A pointer to ordinary data inside `.tdata` gets a relative relocation
+before the caller copies the template. Freestanding startup still
+installs the thread pointer. The [runtime fixture](../verification/link_pic_runtime.py)
+locates PT_TLS through AT_PHDR, installs two independent copies, then
+switches back to the first one. It checks a live and a discarded FDE
+in assembly and in objects from GCC and Clang. A comparison through the
+GOT keeps its slot even when a load of the same address can be relaxed.
+
+[Pic.Combined.linked](../verification/LinkPicRuntimeProofs.lean)
+connects the chosen script layout and the bootstrap trace to the linked
+PIE. `header_views` reads the TLS and unwind program headers back from
+the file. `local_exec` recovers the addressed byte for an installed
+thread pointer, and `lookup_frames` checks coverage of the retained PC
+ranges. `equivalent` relates repair to a fresh combined link.
+
+Use `--check` and `--repair` for combined images. External alternate-layout
+audits do not yet cover this combination.
 
 ## Scripted PIE
 
@@ -398,7 +430,7 @@ every byte of each store against the code and both tables, including
 unaligned sites and rebased ranges that wrap. The final near jump
 reaches the selected user entry at the given bias with the original
 stack pointer and %rdx. An image without relative relocations goes
-directly to that entry.
+directly to that entry. The combined runtime path uses the same check.
 
 The model covers these instructions, the flags used by their branches
 and the mapped, word-indexed memory above. It assumes ordinary readable
@@ -423,6 +455,7 @@ python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_repair.py "$ref"
 python3 verification/link_pic_alignment.py "$ref"
 python3 verification/link_pic_script.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_pic_runtime.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code

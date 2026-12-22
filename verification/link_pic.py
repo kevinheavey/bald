@@ -367,7 +367,7 @@ def at_bias(data, bias):
     count, = struct.unpack_from("<H", data, 56)
     for i in range(count):
         off = phoff + 56*i
-        if struct.unpack_from("<I", data, off)[0] in (1, 2, 4, 0x6474e553):
+        if struct.unpack_from("<I", data, off)[0] in (1, 2, 4, 7, 0x6474e550, 0x6474e553):
             addr, = struct.unpack_from("<Q", data, off+16)
             struct.pack_into("<QQ", image, off+16, addr+bias, addr+bias)
     path = Path("biased")
@@ -513,7 +513,7 @@ def static_pie(ref, others):
     at_bias(data, 0x2000000000)
     run(ref, "--audit", "simple", "-static-pie", simple)
     no_labels(ref, data, ["-static-pie", simple], [16, 24])
-    run(ref, "-o", "failed", "--runtime", "-static-pie", simple, failure="combined runtime")
+    link(ref, "simple-runtime", ["--runtime", "-static-pie", simple], 42)
     Path("script.ld").write_text("SECTIONS { .text 0x450000 : { *(.text) } }")
     _, labels = link(ref, "script-plain", ["-T", "script.ld", "-static-pie", simple], 42)
     require(labels["_start"][0] == 0x450000, "scripted PIE entry")
@@ -560,7 +560,9 @@ def compiler(ref, others, cc):
     require(any(int(lo, 16) == syms["calculate"][0] < int(hi, 16) for lo, hi in ranges),
             "relocated frame does not cover calculate")
     require(len(decode_relr(data)) == 2, "missing compiler pointer")
-    run(ref, "-o", "failed", "--eh-frame-hdr", "-static-pie", *args, failure="combined runtime")
+    indexed, _ = link(ref, cc + "-indexed", ["--eh-frame-hdr", "-static-pie", *args], 42)
+    require(section(indexed, ".eh_frame_hdr")[2] == 20, "wrong number of live FDEs")
+    at_bias(indexed, -0x200000)
     at_bias(data, 0x100000000)
 
 

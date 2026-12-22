@@ -104,6 +104,7 @@ private theorem part_origin {idx b f md s p} (rules : List Relr.Dynamic.Script.C
   obtain ⟨rfl,rfl⟩ := h
   have ht := checked types
   simp [show (ReadMode.reference == .runtime) = false by rfl,
+    show (ReadMode.reference == .picRuntime) = false by rfl,
     show (ReadMode.reference == .pic) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
   refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,rules,_,original,rfl⟩,read⟩
   simp [LinkArrays.initialized]

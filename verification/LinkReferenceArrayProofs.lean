@@ -59,6 +59,7 @@ private theorem raw_source {md} (read : readPart idx b .reference f md s = .ok (
   have file : s.kind ≠ 8 := by omega
   have ok := checked types
   simp [LinkArrays.valid,array,other,file,show (ReadMode.reference == .runtime) = false by rfl,
+    show (ReadMode.reference == .picRuntime) = false by rfl,
     show (ReadMode.reference == .pic) = false by rfl,
     show (ReadMode.reference == .certificate) = false by rfl,Option.any_eq_true] at ok
   simp [file,array]

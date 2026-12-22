@@ -9,7 +9,7 @@ import LinkPicRepair
 import LinkPicTableProofs
 import LinkPicOperandProofs
 import LinkPicOffsetProofs
-import LinkPicMachineProofs
+import LinkPicRuntimeProofs
 import LinkReferenceEmptyProofs
 import LinkReferenceIpltProofs
 import LinkReferenceHandleProofs
@@ -352,6 +352,9 @@ run_cmd do
       ``common_unique, ``common_wins, ``common_part, ``common_requirement, ``common_storage,
       ``Mapping.extent, ``Placement.load, ``Placement.aligned,
       ``Pic.link_correct, ``Pic.link_fields, ``Pic.write_correct, ``Pic.check_iff, ``Pic.key_iff, ``Pic.slot_iff,
+      ``Pic.Combined.link_correct, ``Pic.Combined.equivalent, ``Pic.Combined.header_views, ``Pic.Combined.fields_included,
+      ``Pic.Combined.tpoff_field, ``Pic.Combined.local_exec, ``Pic.Combined.tls_fixed, ``Pic.Combined.bootstrap,
+      ``Pic.Combined.machine, ``Pic.Combined.linked, ``Pic.Combined.lookup_frames,
       ``Pic.Aligned.bias, ``Pic.Aligned.rebased, ``Pic.pie_aligned, ``Pic.link_placement,
       ``Pic.inspected_inputs, ``Pic.property_written, ``Pic.link_property, ``Pic.link_notes, ``Pic.link_tables,
       ``Pic.Repair.pending_exact, ``Pic.Repair.equivalent, ``Pic.Repair.installed,

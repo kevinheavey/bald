@@ -6,7 +6,7 @@ import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
 import LinkReferenceAArch64Interior
 import LinkReferenceBranchRange
-import LinkPicScript
+import LinkPicRuntime
 import LinkPicRepair
 import LinkPicAuditPie
 import LinkReferenceEmptyAudit
@@ -30,7 +30,7 @@ open LinkReference.ScriptSource (Argument Item)
 private def usage :=
   "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
   "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--relax-fast|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] [--optimize-layout] " ++
-  "[--runtime|--eh-frame-hdr|-static-pie] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[--runtime|--eh-frame-hdr] [-static-pie] [--gc-sections] [--defsym=NAME=VALUE] " ++
   "[-z pack-relative-relocs|nopack-relative-relocs] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
@@ -214,6 +214,7 @@ private def needsRuntimeObject (script compact : Bool) (b : ByteArray) : Bool :=
 private inductive Mode where
   | ordinary | runtime
   | pic (options : Pic.Options)
+  | combined (options : Pic.Options)
 
 private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
 
@@ -283,12 +284,12 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
   let selected := (Sequence.profileFiles opt [] stages).toOption
   let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)
-  -- A PIC link can keep an intact LLVM frame contribution. Explicit
-  -- requests for compaction still belong to the runtime profile.
+  -- A script needs frame reservations up front. In an ordinary PIC
+  -- layout defer the decision until the live code sections are known.
   let runtime := a.runtime || selected.any
-    (fun files => files.any (needsRuntimeObject script.isSome !pic))
-  if runtime && pic then throw (IO.userError "combined runtime and PIC links are unsupported")
-  let profile := if runtime then ReadMode.runtime else if pic then .pic else .reference
+    (fun files => files.any (needsRuntimeObject script.isSome (!pic || script.isSome)))
+  let profile := if runtime && pic then ReadMode.picRuntime else
+    if runtime then .runtime else if pic then .pic else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
   let runtimeView := Frames.Audit.Script.observe target.file
   let observe := if runtime then runtimeView else
@@ -303,9 +304,16 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
     let r ← ScriptPhdr.Property.attach draft r
     ScriptData.prepare r external observe
   if pic then
-    let (r,opts) ← IO.ofExcept (Pic.scripted opt external lower
-      { pie := a.pie, relax := a.relax.getD true, pack := a.pack })
+    let opts : Pic.Options := { pie := a.pie, relax := a.relax.getD true, pack := a.pack }
+    if runtime then
+      let (r,chosen) ← IO.ofExcept (Pic.Combined.scripted opt external lower opts)
+      if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.Combined.input r)).job
+      return .inl (r,.combined chosen)
+    let (r,opts) ← IO.ofExcept (Pic.scripted opt external lower opts)
     if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.input r))
+    if a.gc && script.isNone && selected.any (fun fs => fs.any (needsRuntimeObject true true)) &&
+        Pic.Combined.needsCompaction r then
+      return .inl (r,.combined opts)
     return .inl (r,.pic opts)
   let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
   if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (observe r))
@@ -346,7 +354,7 @@ private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch
   match request with
   | .inr p => declaredStatic draft (.inr p) target checking name prior
   | .inl (r,.ordinary) => declaredStatic draft (.inl r) target checking name prior
-  | .inl (_,.pic _) => throw (IO.userError "explicit PHDRS are unsupported for PIC links")
+  | .inl (_,.pic _) | .inl (_,.combined _) => throw (IO.userError "explicit PHDRS are unsupported for PIC links")
   | .inl (r,.runtime) =>
     let spec ← IO.ofExcept (ScriptPhdr.describe draft r.options true)
     if let some b := target.file then
@@ -385,6 +393,8 @@ def main (args : List String) : IO Unit := do
     let b ← match request with
       | .inl (r,.pic opts) =>
         LinkDelta.materialize prior () Pic.Repair.repair Pic.Repair.fresh (opts,r)
+      | .inl (r,.combined opts) =>
+        LinkDelta.materialize prior () Pic.Combined.repair Pic.Combined.fresh (opts,r)
       | .inl (r,.runtime) => LinkDelta.Frontend.materialize prior (.regular r .runtime)
       | .inl (r,.ordinary) => LinkDelta.Frontend.materialize prior (.regular r .ordinary)
       | .inr x => LinkDelta.Frontend.materialize prior (.arch x)
@@ -392,6 +402,7 @@ def main (args : List String) : IO Unit := do
   | "--check" =>
     let verify ← match request with
       | .inl (r,.pic opts) => pure (Pic.check opts r)
+      | .inl (r,.combined opts) => pure (Pic.Combined.check opts r)
       | .inl (r,.runtime) => pure (Runtime.check r)
       | .inl (r,.ordinary) => pure (Entities.check r)
       | .inr x => do pure (← IO.ofExcept x.image).check
@@ -401,6 +412,8 @@ def main (args : List String) : IO Unit := do
     let some b := candidate | throw (IO.userError usage)
     let stripped := mode == "--audit-stripped"
     match request with
+    | .inl (_,.combined _) =>
+      throw (IO.userError "external runtime PIC audit is unsupported, use --check for the reference image")
     | .inl (r,.pic opts) =>
       let j ← IO.ofExcept (Pic.input r)
       if opts.pie then
