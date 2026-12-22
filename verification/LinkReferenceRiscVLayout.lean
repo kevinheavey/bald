@@ -22,7 +22,7 @@ def loads (base : Backend) (j : Job) (rs : List Fixup) : Problem Fixup Job where
   options := GotRelax.alternatives
   run := fun chosen => do
     let (k,fields) ← (GotRelax.select j rs chosen).toOption
-    let es := if base.mayRelax then fields.filterMap (candidate k fields base.mayUseGP) else []
+    let es := if base.mayRelax then candidates k fields base.mayUseGP else []
     (widths base k fields).maximize (ordered es)
   score := score
 

@@ -151,7 +151,7 @@ def backend (flags : Nat) (relax : Bool) (gp : Bool := false) : Backend where
   original code b start n := if code == 43 then 0 else Relr.Elf.number b start n
   relaxHint := fun code hint => [17,18,19,20,23,24,25,26,27,28].contains code && hint == 51
   relocate j rs := do
-    let choices := if relax then rs.filterMap (candidate j rs gp) else []
+    let choices := if relax then candidates j rs gp else []
     settle (if flags % 2 == 1 then 2 else 4) j rs choices
 
 /-- Lazy members are decoded before selection. Only extracted files

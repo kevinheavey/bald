@@ -14,7 +14,7 @@ theorem initial_savings (j : Job) (rs : List Fixup) (relax gp : Bool) :
   intro e mem
   split at mem
   · obtain ⟨_,_,picked⟩ := List.mem_filterMap.mp mem
-    unfold candidate at picked
+    unfold candidate eligible at picked
     split at picked <;> try contradiction
     exact of_decide_eq_true (Option.filter_eq_some_iff.mp picked).2
   cases mem

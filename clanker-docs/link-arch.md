@@ -595,11 +595,19 @@ bound on savings even when rounding requires more NOPs. The automatic
 layout starts at 0x400000, so a live section address without an addend
 cannot use x0 or C.LUI. Scripts and possible gp bases still require
 range checks. For a jump inside one contribution the base cancels.
-The producer bounds movement of both endpoints by all hinted field
-widths plus ALIGN reservations. It drops a short form only when the
-whole displacement interval misses the signed range. The worst case
-remains exponential. The
-[tests](../verification/link_arch_global.py) compare the results with
+The producer bounds movement inside each input by all hinted field
+widths plus ALIGN reservations. For cross-input jumps in automatic
+layouts, it packs the current GOT configuration at both unchanged
+sizes and sizes reduced by those bounds. Both placements use the
+same section order and alignments. It shares these bounds across
+the relocation scan and drops a short form only when the entire
+displacement interval misses the signed range. The [proofs](../verification/LinkReferenceRiscVFastProofs.lean)
+cover monotonic packing within a group and the signed endpoint
+checks. The [range tests](../verification/link_arch_optimize.py)
+exercise 64 distant transfers in each direction and both endpoints
+of C.J reach. The worst case remains exponential.
+
+The [tests](../verification/link_arch_global.py) compare the results with
 independent enumeration, including simultaneous edits, mixed GOT
 references, fixed branches and reversed relocation groups. In one
 case 22 bytes of instructions need an eight-byte slot. A 24-byte
