@@ -250,6 +250,7 @@ run_cmd do
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
       ``LinkBuckets.exact_rows, ``LinkObjects.readParts_indexed, ``containedSites_iff,
+      ``LinkPlan.oracle_exact, ``LinkReference.observed_indexed,
       ``LinkPlan.AddressIndex.atBase_build, ``LinkPlan.AddressIndex.plan_fields,
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
       ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,

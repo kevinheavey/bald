@@ -972,6 +972,11 @@ enables the compiler to substitute the indexed implementation.
 The [definition index](../verification/LinkDefinitionIndex.lean)
 groups candidates by name after selection, group removal and COMMON
 allocation. Each lookup sees the original order of definitions.
+The writer folds the binding rules over each bucket. The
+[validator](../verification/LinkPlanIndex.lean) independently searches
+for the first strong definition and falls back to the first candidate.
+It builds the buckets once per plan. The equality proofs compare both
+lookups with the original list searches.
 [Output labels](../verification/LinkReferenceElf.lean) keep every
 local row. For equal global rows the [deduplication proof](../verification/LinkUnique.lean)
 shows that a set used for membership preserves the first occurrence.

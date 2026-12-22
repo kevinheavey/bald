@@ -150,7 +150,7 @@ theorem placed_sharing (l : Layout) (ps : List Part) :
 
 instance (j : Job) (xs : List Alias) (l : Layout) : Decidable (Preserves j xs l) := by
   unfold Preserves
-  rw [← containsFields_iff]
+  rw [← containsFields_iff,show oracle j.source.input = (oracleTable j.source.input).find from rfl]
   -- Disjoint ranges never need a sharing witness. Use the full test
   -- only when the sorted interval check finds an actual overlap.
   by_cases clear : apart l j.parts
