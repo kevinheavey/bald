@@ -685,7 +685,7 @@ reader retains the access bit as well as the virtual bit.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.
 The reader checks every branch of the hierarchy and rejects cycles
-and ambiguous repeated non-virtual bases.
+and overlapping copies of the same base subobject type.
 
 The [physical check](../verification/LinkReferenceDynamicRttiImage.lean)
 requires one definition for each descriptor and name. A class vptr
@@ -757,8 +757,18 @@ path. The personality routine chooses the path. Private and protected
 edges contribute to layout. [The path check](../verification/LinkReferenceDynamicVirtualPath.lean)
 decodes the access bit from the loaded descriptor and rejects a
 conversion through any nonpublic edge. Another path to the same
-virtual base can still be public. Ambiguous repeated bases and external
-user-defined RTTI imports remain outside this profile.
+virtual base can still be public. External user-defined RTTI imports
+remain outside this profile.
+
+[Repeated bases](../verification/LinkReferenceDynamicRtti.lean) retain
+their enclosing subobject identities until a virtual edge starts a
+shared identity. The low hierarchy bit records distinct copies of one
+type, including a fixed and a virtual copy. The diamond bit also covers
+a virtual edge inherited through multiple copies of its owner.
+[Fixed paths](../verification/LinkReferenceDynamicRttiProofs.lean) to
+different subobjects of the same type must have different sums of
+offsets, even when the class has no vtable. For classes with vtables the
+same separation check includes the signed virtual adjustments.
 
 The [vtable reader](../verification/LinkReferenceDynamicVtables.lean)
 checks GCC's grouped complete, construction and VTT objects and Clang's
@@ -767,8 +777,8 @@ past an RTTI field. Secondary vptrs use the offset to top to locate the
 enclosing subobject. Construction displacements are checked against
 its position in the complete object, including negative adjustments.
 The [layout proof](../verification/LinkReferenceDynamicVtableProofs.lean)
-shows that every pair of paths to a shared base gives the same byte
-position. Repeated virtual targets require the diamond bit. Clang can
+shows that every pair of paths to the same subobject gives the same
+byte position. Repeated virtual targets require the diamond bit. Clang can
 also mark a repeated ordinary ancestor within that shared base.
 
 For independently placed programs the [table comparison](../verification/LinkReferenceDynamicRuntimeVtables.lean)
@@ -868,6 +878,12 @@ Clang on opposite sides. Catches skip a private virtual base and a
 protected fixed base, but succeed through a second public arm of a
 diamond. The replay rejects a conflicting access bit in another
 translation unit and a changed access bit in a linked image.
+
+[Repeated-base tests](../verification/link_libc_repeated.py) cover
+multiple nonvirtual copies, virtual and fixed copies of one type,
+shared diamonds, and a class whose primary dynamic base is declared
+after an earlier base. They also reject overlapping object offsets and
+construction tables assigned to the wrong repeated subobject.
 
 ## Rust panics in a PIE
 
