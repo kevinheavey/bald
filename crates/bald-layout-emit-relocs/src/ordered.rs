@@ -94,14 +94,15 @@ pub fn tables(
         .collect())
 }
 
-/// Small tables do not justify another pass or a mapping. At 16 MiB
-/// the Linux binary's allocator can supply fresh zero pages directly.
+/// Below 256 KiB a mapping or an extra pass costs too much. A busy
+/// allocator can still clear 22–28 MiB tables on the calling thread
+/// (see the Blender and Godot profiles in performance-notes.md).
 fn zeroed_table(par: &Par, total: usize, largest: usize) -> Option<Relocations> {
     use bytemuck::Zeroable;
 
     let bytes = std::alloc::Layout::array::<Rela>(total).ok()?.size();
     if cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
-        && (256 << 10..16 << 20).contains(&bytes)
+        && (256 << 10..32 << 20).contains(&bytes)
     {
         // When one file owns most of the table, one worker may take
         // most of the page faults. Spread them out before it starts.

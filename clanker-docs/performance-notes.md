@@ -50,8 +50,9 @@ allocated contents, symbols and 21,394,333 relocations against GNU ld.
 With `--emit-relocs`, 64 objects of 8,192 data relocations each leave
 a 12 MiB table. Zeroing it on the caller before parallel writes caused
 over 3,000 minor page faults on that thread in a separate profile.
-At 24, 48 and 96 MiB the zeroing step caused at most 25 faults. Large
-mimalloc allocations can use fresh zero pages.
+At 24, 48 and 96 MiB the same synthetic case caused at most 25 faults
+in the zeroing step. Large mimalloc allocations can use fresh zero
+pages, but the result depends on the allocations that precede them.
 
 Compared release builds on `b6b18378cf` with the other changes in
 PR #68 held constant. Used the uninitialized writer as the control,
@@ -67,7 +68,7 @@ Student intervals on paired log ratios. Every output matched.
 | Parallel initialization prototype | 32 | +0.49% [−1.93%, +2.97%] |
 
 A separate parallel pass still cost 6.74% on 64 objects with
-unrestricted CPU affinity. For tables from 256 KiB up to 16 MiB on
+unrestricted CPU affinity. For tables from 256 KiB to just under 32 MiB on
 64-bit GNU/Linux, use the per-file counts already needed to split
 the output slices. If one file contributes over half the records
 and multiple workers are available, initialize a reserved vector in
@@ -86,6 +87,23 @@ especially when one input owns the table.
 | 64 objects | −1.84% [−3.87%, +0.23%] | +0.53% [−0.38%, +1.44%] |
 | 128 Clang debug objects | +0.33% [−0.77%, +1.44%] | −0.64% [−1.65%, +0.38%] |
 | One object | −6.34% [−7.59%, −5.06%] | +2.47% [+1.20%, +3.75%] |
+
+Large application links exposed the cost of stopping at 16 MiB.
+Blender release has a 25 MiB debug info relocation table. Godot
+debug has four tables of 22–28 MiB. Sampling every 37th minor page
+fault without forking, the 16 MiB limit gave 390 samples in memset
+on Blender and 1,261 on Godot. Raising the limit to 32 MiB reduced
+these to 189 and 573, close to the original writer's 209 and 558.
+
+With automatic worker counts and `--emit-relocs`, compared each
+limit against the uninitialized writer on `bc49d94d48`, holding the
+other changes in PR #68 constant. Each comparison used two warmups
+per build and 16 pairs. Both builds produced identical files.
+
+| Input | 16 MiB limit | 32 MiB limit |
+| --- | ---: | ---: |
+| Blender release | +3.96% [+3.01%, +4.91%] | −0.64% [−1.14%, −0.14%] |
+| Godot debug | +1.76% [+1.00%, +2.53%] | −0.75% [−1.75%, +0.27%] |
 
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
