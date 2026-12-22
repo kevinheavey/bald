@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arena-core"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "allocator-api2",
  "bald-arena-counter",
@@ -278,7 +278,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-arena-stock"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-execution",
  "bald-memory-advice",
@@ -350,7 +350,7 @@ version = "2.3.0"
 
 [[package]]
 name = "bald-args-build-elf"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-build-id"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-args-elf-formats",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-coff-error-limit"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-defsym-order"
-version = "29.0.0"
+version = "30.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-elf"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-aarch64-errata-types",
  "bald-args-common",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-implicit-directives"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-incremental"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-state",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-lto"
-version = "29.0.0"
+version = "30.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe-compat",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-ordering-fragment"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-output-mode"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-args-elf",
 ]
@@ -657,7 +657,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-macho"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-pe"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "31.0.0"
+version = "32.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-conflicts"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -764,7 +764,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-defaults"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-mingw"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "anyhow",
  "bald-args-state",
@@ -902,7 +902,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-aliases"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-sections",
@@ -927,7 +927,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-script-files"
-version = "12.1.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -954,7 +954,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-startup"
-version = "29.0.0"
+version = "30.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -1007,7 +1007,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -1018,14 +1018,14 @@ dependencies = [
 
 [[package]]
 name = "bald-args-unresolved"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-args-elf",
 ]
 
 [[package]]
 name = "bald-args-values"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -1050,7 +1050,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-arm-a8"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-parallel-write",
 ]
@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-errata"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-arm-a8",
  "bald-binary-read",
@@ -6857,7 +6857,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-script"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -7099,7 +7099,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-cache-placement",
@@ -8303,7 +8303,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-control"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -9711,7 +9711,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-phdr-expr"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-error",
@@ -10270,7 +10270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-libm"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-dynamic-library",
  "bald-par",
@@ -11042,7 +11042,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-saved-objects"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-irsymtab",
@@ -11997,7 +11997,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-chain-pages"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-chain-encoding",
@@ -12506,7 +12506,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-weak-stubs"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-incr-image",
@@ -12719,7 +12719,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-literal-fold"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
@@ -13594,7 +13594,7 @@ dependencies = [
 
 [[package]]
 name = "bald-memory-advice"
-version = "1.5.0"
+version = "2.0.0"
 dependencies = [
  "bald-par",
  "libc",
@@ -15998,7 +15998,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -16654,7 +16654,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-command-symbols"
-version = "16.1.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17633,7 +17633,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-icf-targets"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
@@ -19092,7 +19092,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-input-policy"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -19631,7 +19631,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-section-gc"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22399,7 +22399,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-error-core",
  "bald-input-origin",
@@ -22426,7 +22426,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-append"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-script-assignments",
  "bald-script-claim",
@@ -22456,7 +22456,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-claim"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-input-origin",
@@ -22532,7 +22532,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-dot-offset"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-error-core",
  "bald-script-env",
@@ -22545,7 +22545,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-early"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -22558,7 +22558,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-empty-policy"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-par",
  "bald-script-env",
@@ -22608,7 +22608,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-fill-eval"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-error",
  "bald-script-decls",
@@ -22644,7 +22644,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-inserts"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-error",
  "bald-gnu-default-order",
@@ -22664,7 +22664,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-locations"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-expr",
  "bald-script-name",
@@ -22676,7 +22676,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-memory"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -22726,7 +22726,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-overwrite"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-sections",
 ]
@@ -22745,7 +22745,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -22767,7 +22767,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-class"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-class-state",
  "bald-script-parse-expr",
@@ -22776,7 +22776,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-directives"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-clause-policy",
  "bald-script-decls",
@@ -22792,7 +22792,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-expr"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-args-spelling",
  "bald-script-clause-policy",
@@ -22815,7 +22815,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-overlay"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-clause-policy",
  "bald-script-expr",
@@ -22838,7 +22838,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-selectors"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-script-file-match",
  "bald-script-name",
@@ -22849,7 +22849,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-state"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -22871,7 +22871,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-parse-top"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -22893,7 +22893,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-pattern-order"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-input-origin",
  "bald-script-parse",
@@ -22936,7 +22936,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-script-sections"
-version = "14.2.0"
+version = "15.0.0"
 dependencies = [
  "bald-id",
  "bald-input-origin",
@@ -22972,7 +22972,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-sort-section"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-script-parse",
  "bald-script-sections",
@@ -23017,7 +23017,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-text"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "bald-chroot",
 ]
@@ -23041,7 +23041,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-types"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",
@@ -23054,7 +23054,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-wrap"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-input-script",
  "bald-script",
@@ -25476,7 +25476,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-ir-positions"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-wasm-load-order-types",
  "bald-wasm-lto",
@@ -26023,7 +26023,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replay-variants"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-load-order-types",
