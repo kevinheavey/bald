@@ -49,7 +49,7 @@ fn earlier_graphs_without_note_edges_are_recomputed_instead_of_reused() {
 }
 
 #[test]
-fn prior_cache_revisions_cannot_replay_the_combined_personality_graph() {
+fn only_the_current_revision_can_replay_the_unwind_graph() {
     let parts = GcPreParts {
         edges: &[],
         offsets: &[0],
@@ -63,7 +63,7 @@ fn prior_cache_revisions_cannot_replay_the_combined_personality_graph() {
     let mut bytes = vec![0; plan.encoded_len()];
     plan.encode_into(&mut bytes).unwrap();
     assert!(GcPreParts::decode(&bytes, 0, 0).is_some());
-    for revision in [0u32, 1, 2, 3, 4, 5, 7, u32::MAX] {
+    for revision in [0u32, 1, 2, 3, 4, 5, 6, 8, u32::MAX] {
         Le::put_at::<u32>(&mut bytes, 20, revision);
         assert!(GcPreParts::decode(&bytes, 0, 0).is_none());
     }
@@ -83,7 +83,7 @@ fn direct_personalities_and_conditional_dependencies_survive_cached_gc_precomput
     let plan = parts.encode_plan().unwrap();
     let mut bytes = vec![0; plan.encoded_len()];
     plan.encode_into(&mut bytes).unwrap();
-    assert_eq!(&bytes[20..24], &6u32.to_le_bytes());
+    assert_eq!(&bytes[20..24], &7u32.to_le_bytes());
     let decoded = GcPreParts::decode(&bytes, 0, 0).unwrap();
     assert_eq!(decoded.personalities, &[17, 42]);
     assert_eq!(decoded.fdes, &[3, 1, 17, 42]);

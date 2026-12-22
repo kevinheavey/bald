@@ -210,29 +210,25 @@ pub fn unlinked_patchable_entries(name: &[u8], shdr: &Shdr) -> bool {
     shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER == 0 && name == b"__patchable_function_entries"
 }
 
-/// Whether a link of this flavour keeps a section GC pinned: one pinned by
-/// its name or type if `is_pinned_for` says so, one a CIE pins (the
-/// personality pointer) always.
+/// A relocated terminator adds a pin for its frame table. GNU's default
+/// script retains the table. A replacement script supplies its own KEEP
+/// roots. Explicit flags and notes remain intrinsic in either case.
 pub fn keeps_pin(name: &[u8], shdr: &Shdr, lld: bool, replacing: bool) -> bool {
-    if replacing && !lld && is_pinned(name, shdr) {
+    if !is_pinned(name, shdr) {
+        let frame = name == b".eh_frame" || name.starts_with(b".eh_frame.");
+        return !frame || (!lld && !replacing);
+    }
+    if replacing && !lld {
         return shdr.sh_flags & SHF_GNU_RETAIN != 0
             || unlinked_patchable_entries(name, shdr)
             || shdr.sh_type == bald_elf_types::SHT_NOTE
                 && shdr.sh_flags & (bald_elf_types::SHF_GROUP | bald_elf_types::SHF_LINK_ORDER) == 0;
     }
-    !is_pinned(name, shdr) || is_pinned_for(name, shdr, lld)
+    is_pinned_for(name, shdr, lld)
 }
 
-/// A replacing GNU script supplies its own KEEP roots; flags and notes stay intrinsic.
 pub fn keeps_pin_with_script(name: &[u8], shdr: &Shdr, lld: bool, builtin: bool) -> bool {
-    if lld || builtin {
-        return keeps_pin(name, shdr, lld, !builtin);
-    }
-    !is_pinned(name, shdr)
-        || shdr.sh_flags & SHF_GNU_RETAIN != 0
-        || unlinked_patchable_entries(name, shdr)
-        || shdr.sh_type == bald_elf_types::SHT_NOTE
-            && shdr.sh_flags & (bald_elf_types::SHF_GROUP | bald_elf_types::SHF_LINK_ORDER) == 0
+    keeps_pin(name, shdr, lld, !builtin)
 }
 
 /// SystemTap/USDT probe notes (`<sys/sdt.h>`). Non-allocated, but they hold
@@ -303,6 +299,8 @@ mod tests {
         for (name, lld_keeps) in [
             (b".ctors".as_slice(), true),
             (b".init".as_slice(), true),
+            (b".eh_frame".as_slice(), false),
+            (b".eh_frame.part".as_slice(), false),
             // LLD retains constructor arrays by type; this PROGBITS name alone is not a root.
             (b".fini_array".as_slice(), false),
         ] {

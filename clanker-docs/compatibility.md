@@ -122,15 +122,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   not in any piece"). This check applies with and without `--eh-frame-hdr`.
   Without a header, an unknown CIE augmentation such as g++ 2.95's `eh`
   leaves the FDE encoding unknown. Bald still checks record boundaries and
-  relocation ownership throughout the section. GNU mode reads the section up to the
-  terminator and drops the relocation, so the output table stays valid and
-  `--gc-sections` collects its target. GNU ld (2.42 to 2.47) instead warns
-  that it cannot parse the section, keeps it and its targets, and writes the
-  relocated bytes (a record length of an address, which unwinders cannot
-  walk). GCC's `gcc_cv_ld_eh_gc_sections` probe, whose whole `.eh_frame` is
-  `.long .L0`, thus answers "no" with Bald in both modes and with LLD, and
-  "yes" with GNU ld; "no" only makes GCC put every LSDA in one
-  `.gcc_except_table`.
+  relocation ownership throughout the section. GNU mode stops
+  at the terminator and preserves a valid zero word. Garbage collection
+  follows real relocations in that word from a retained table. It ignores
+  records after the terminator. GNU ld (2.42 to 2.47) warns and copies the
+  whole section, which can put an address in the record length field.
+  GCC's `gcc_cv_ld_eh_gc_sections` probe checks for a surviving exception
+  table referenced by `.long .L0` in an otherwise empty `.eh_frame`. Losing
+  this table made GCC 16 disable separate LSDAs and fail six assembly checks
+  in `g++.dg/eh/pr119507.C`. Both the ordinary and `.text.startup` probes
+  now give the GNU answer in GNU mode.
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each

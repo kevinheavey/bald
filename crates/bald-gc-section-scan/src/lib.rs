@@ -161,9 +161,9 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
         sink.collectable(si);
     }
     if is_eh_frame {
-        // FDE structure: no ordinary reachability edges (the
-        // fixpoint applies FDE edges conditionally), just the
-        // parsed skeleton. Local merge-root records below share
+        // The fixpoint applies FDE edges conditionally. Only
+        // a relocation in a zero terminator adds an ordinary
+        // retaining edge. Local merge-root records below share
         // this edge slice only so the persistent cache retains
         // them; their container mark is harmless because merge
         // sections are never swept as whole sections.
@@ -195,18 +195,17 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
         // A tool may reorder relocations. Sort that rare
         // stream once: partitioning an unsorted view can
         // attach another FDE's edges and retain dead code.
-        let mut reordered;
-        let relas = if relas.is_sorted_by_key(|r| r.r_offset) {
-            *relas
-        } else {
-            reordered = relas.to_vec();
-            reordered.sort_by_key(|r| r.r_offset);
-            Relocations::Full(&reordered)
-        };
+        let mut reordered = Vec::new();
+        let relas = relas.in_offset_order(&mut reordered);
         let mut cursor = 0usize;
         let mut cie_personalities: std::collections::BTreeMap<usize, Vec<u32>> = Default::default();
         for entry in bald_eh_frame_read::records(data, if obj.big_endian { Endian::Big } else { Endian::Little }) {
             let Ok(bald_eh_frame_read::Entry::Record(record)) = entry else {
+                if let Ok(bald_eh_frame_read::Entry::Terminator { offset }) = entry
+                    && cursor < relas.len()
+                {
+                    terminator_edges(obj, si, offset, &relas.slice(cursor..), sink);
+                }
                 break;
             };
             if record.format() != bald_eh_frame_read::Format::Dwarf32 {
@@ -305,6 +304,38 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     }
     let walked = if class.alloc() { scan_relas!(false) } else { scan_relas!(true) };
     Ok(Some(walked))
+}
+
+/// GNU ld conservatively retains the targets of a relocated zero length
+/// word. GCC checks this when deciding whether to emit separate LSDAs.
+/// The output still has a zero terminator. Do not follow records after it:
+/// even a live table must not resurrect the code those FDEs describe.
+#[cold]
+fn terminator_edges(obj: &ObjectFile<'_>, section: usize, offset: usize, rest: &Relocations<'_>, sink: &mut impl Sink) {
+    let mut pinned = false;
+    for r in rest {
+        if r.r_offset >= (offset + 4) as u64 {
+            break;
+        }
+        let symbol = SymbolId::from_u32(r.sym());
+        if r.rtype() == 0 || symbol.index() >= obj.symbols.len() {
+            continue;
+        }
+        if symbol.index() >= obj.first_global {
+            sink.referenced(symbol.index());
+            sink.edge(GcEdge::global_symbol(symbol));
+        } else if let Some(target) = obj.sym_real_section(symbol.index()) {
+            sink.edge(GcEdge::local(target));
+        } else {
+            continue;
+        }
+        if !pinned {
+            // Pin the source, not its targets. A replacement script can
+            // discard the whole table, and the cache serves both drivers.
+            sink.pin(section as u32);
+            pinned = true;
+        }
+    }
 }
 
 #[test]
