@@ -1817,8 +1817,12 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   at that descriptor. GCC's virtual thunks jump with `b .opd+N` and no
   `nop`; bound to a preemptible global in a shared library, the jump went
   through a PLT stub that overwrote the TOC pointer the thunk's caller had
-  saved. An object whose other tables number symbols (`SHT_REL`, `SHT_CREL`,
-  address significance, call graph profile) keeps its `.opd` whole instead.
+  saved. An object whose other tables number symbols (`SHT_REL`, address
+  significance, call graph profile) keeps its `.opd` whole instead.
+- **CREL.** Tables of an object with `.opd`, and those with a symbol-less
+  `R_PPC64_TOC` (ppc64le too), are expanded to RELA first, so they get the
+  same rewrites. Such a table without explicit addends is refused. SH-4
+  objects with CREL are refused: their fields hold part of the addend.
 - **IFUNC.** Addresses are `.igot` descriptor slots filled via
   `R_PPC64_JMP_IREL`. An IFUNC a library exports and calls is bound locally
   (GNU ld leaves it preemptible).

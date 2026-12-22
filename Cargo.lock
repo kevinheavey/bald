@@ -6754,6 +6754,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-elf-abi",
+ "bald-elf-crel",
  "bald-elf-ppc64-abi",
  "bald-elf-types",
  "bald-input-storage",
