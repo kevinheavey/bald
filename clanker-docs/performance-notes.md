@@ -9399,3 +9399,41 @@ of it sorts a million names that are nearly in order.
 **Comparing replays.** Outputs can differ between two passes when one binary
 rests after refused patches, which depends on measured times, and links in
 full. Compare them only where both took the same route.
+
+## Smaller unwind tables in incremental Mach-O images (Apple M4, 2026-12-23)
+
+An incremental image's `__unwind_info` was four times a full link's: 9.2 MB
+of rust-analyzer's 194.7 MB against 2.3 MB, plus a quarter more kept for
+patches. Now it is 2.4 MB and the image 186.3 MB (-8.5 MB, 4.4%).
+
+- **Ends.** The room after each function's code made each function's end an
+  entry of its own (608,695 entries for 304,323 functions). A function that
+  fills its atom now ends where the next atom starts, whose entry replaces
+  that end: only padding lies between (304,379 entries). An atom with branch
+  thunks after its code keeps its real end.
+- **Reserve.** The section was sized for two entries for each compact record
+  and two for each FDE, though a DWARF-mode record and its FDE are one
+  function. `bald-macho-unwind-scan` counts them once, and an end only where
+  the next atom does not start with a function. Images with 100 MB of
+  `__TEXT`, which may get thunks, keep room for every end.
+- **Patches** put an encoding-0 entry at the start of each range they free.
+  Without it the function before would lend its frame to a thunk or a
+  function without unwind information put there. A changed object's own
+  functions hide the mistake: test with an unchanged object before the range.
+
+Link times: 90 cold incremental links of rust-analyzer are level (paired ratio
+0.996, a second copy of the old binary 0.998), and 14 patched links take 3%
+less together (789 -> 762 ms, medians of 8 passes). At first full links got
+slower: ends at the next function's start, listed before it, left the entries
+out of order for a sort that is fast on sorted ones. Ends the next entry
+replaces are now dropped as they are met.
+
+Checked on 17 commits, each patched or linked in full: every function's first
+and last instruction find the same encoding, personality and LSDA as in a
+`--no-incremental` link of the same inputs, whose own bytes did not change.
+
+**What is left of the difference** to a `--no-incremental` image (173.3 MB):
+8.8 MB of code slots, which let patches grow functions in place, about 1 MB of
+frame slack and the room at the sections' ends. The debug map holds no spare
+entry: its 1,024,000 symbols are each a function's symbol, its start and end
+stabs, or a file or static.

@@ -1,12 +1,11 @@
 pub mod far_got;
-use bald_binary_read::endian::Endian;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_core::{Arch, Def, ImportRef, import_ref_kind, is_tlvp_reloc};
 use bald_macho_ids::{
-    AtomId, DylibOrdinal, InputSectionId, InputSymbolId, LocalGotSlotId, ObjectId, PersonalityId, SymbolId, TlvpSlotId,
+    AtomId, DylibOrdinal, InputSymbolId, LocalGotSlotId, ObjectId, PersonalityId, SymbolId, TlvpSlotId,
 };
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames, SymbolKey};
@@ -125,13 +124,6 @@ fn section_def(obj: &MachoObject, object_id: ObjectId, symbol_id: SymbolId) -> O
         sect: obj.sym_sect[symbol_id.index()],
         value: sym.n_value,
     })
-}
-
-fn fde_count(bytes: &[u8]) -> usize {
-    bald_eh_frame_read::records(bytes, Endian::Little)
-        .map_while(Result::ok)
-        .filter(|entry| matches!(entry, bald_eh_frame_read::Entry::Record(record) if record.is_fde()))
-        .count()
 }
 
 pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Discovery, &'static str> {
@@ -464,94 +456,20 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
     // Each object's live compact-unwind records, counted, and the
     // personalities they name, first uses in order, found in parallel; the
     // personalities are then merged in object order.
-    // (live records, LSDAs, personalities)
-    type UnwindScan = (usize, usize, Vec<(NameId, SymbolId)>);
-    let unwind_scans: Vec<UnwindScan> = par
+    let unwind_scans: Vec<bald_macho_unwind_scan::Scan> = par
         .iter(objects)
         .enumerate()
         .map(|(oi, obj)| {
-            let object_id = ObjectId::from_usize_unchecked(oi);
-            let mut entries = 0usize;
-            let mut lsdas = 0usize;
-            let mut personalities: Vec<(NameId, SymbolId)> = Vec::new();
-            let mut pointer_symbol = obj.pointer_symbols();
-            for sec in &obj.sections {
-                if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
-                    // A function with only an FDE gets a DWARF-mode entry,
-                    // and its end an encoding-0 one.
-                    entries += 2 * fde_count(obj.section_bytes(sec));
-                }
-                if !sec.is_section(bald_macho_types::SectionKind::CompactUnwind) {
-                    continue;
-                }
-                let record_count = (sec.size / 32) as usize;
-                // Each record's function relocation, the first in the list.
-                let mut function = vec![None; record_count];
-                for r in sec.relocs.iter().rev() {
-                    let at = r.r_address as u64;
-                    if at.is_multiple_of(32) && ((at / 32) as usize) < record_count {
-                        function[(at / 32) as usize] = Some(r);
-                    }
-                }
-                let record_live = |record: usize| -> bool {
-                    let Some(live) = live else {
-                        return true;
-                    };
-                    let Some(r) = function[record] else {
-                        return true;
-                    };
-                    let target_section = if r.is_extern() {
-                        let symbol_id = SymbolId::from_raw(r.symbolnum());
-                        let Some(sym) = obj.symbols.get(symbol_id.index()) else {
-                            return true;
-                        };
-                        if !sym.is_defined_sect() {
-                            return true;
-                        }
-                        let Some(&section) = obj.sym_sect.get(symbol_id.index()) else {
-                            return true;
-                        };
-                        section
-                    } else {
-                        match InputSectionId::from_macho_ordinal(r.symbolnum()) {
-                            Some(section) => section,
-                            None => return true,
-                        }
-                    };
-                    live.get(AtomId::new(object_id, target_section)).unwrap_or(true)
-                };
-                let live_records: Vec<bool> = (0..record_count).map(record_live).collect();
-                // Each record's entry, and the encoding-0 entry its
-                // function's end starts.
-                entries += 2 * live_records.iter().filter(|&&live| live).count();
-                for r in &sec.relocs {
-                    let within = (r.r_address as u64) % 32;
-                    let record = ((r.r_address as u64) / 32) as usize;
-                    if record >= record_count || !live_records[record] {
-                        continue;
-                    }
-                    if within == 24 {
-                        lsdas += 1; // lsda field
-                    } else if within == 16
-                        && let Some(symbol_id) = pointer_symbol(obj.section_bytes(sec), r)
-                    {
-                        // A personality defined in this object may be named
-                        // by section, by its address.
-                        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        if !personalities.iter().any(|&(known, _)| known == name) {
-                            personalities.push((name, symbol_id));
-                        }
-                    }
-                }
-            }
-            (entries, lsdas, personalities)
+            let object = ObjectId::from_usize_unchecked(oi);
+            bald_macho_unwind_scan::object(obj, object, arch, live, object_names)
         })
         .collect();
-    for (oi, (entries, lsdas, personalities)) in unwind_scans.into_iter().enumerate() {
-        unwind.add_object(entries, lsdas)?;
+    for (oi, scan) in unwind_scans.into_iter().enumerate() {
+        unwind.add_object(scan.entries, scan.lsdas)?;
+        unwind.add_slotted(scan.slotted);
         let obj = &objects[oi];
         let object_id = ObjectId::from_usize_unchecked(oi);
-        for (name, symbol_id) in personalities {
+        for (name, symbol_id) in scan.personalities {
             // personality field: a personality function referenced
             // through the GOT (imported, or flat for a dylib).
             let sym = &obj.symbols[symbol_id.index()];
@@ -601,6 +519,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_macho_ids::InputSectionId;
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_macho_input::{MachoSection, parse_bytes};
     use bald_macho_names::ObjectNamesBuilder;
@@ -803,7 +722,7 @@ mod tests {
 
     #[test]
     fn compact_unwind_counts_follow_function_liveness() {
-        let mut header = [0u8; 32];
+        let mut header = [0u8; 128];
         Le::put_at::<u32>(&mut header, 0, MH_MAGIC_64);
         Le::put_at(&mut header, 4, CPU_TYPE_ARM64);
         Le::put_at::<u32>(&mut header, 12, MH_OBJECT);

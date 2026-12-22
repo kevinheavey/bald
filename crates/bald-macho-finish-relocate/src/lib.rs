@@ -360,6 +360,19 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         })
         .transpose()?
         .unwrap_or_default();
+    // An incremental image keeps room after each function: up to the next
+    // atom, but for the branch thunks right after some.
+    let islands: FxHashSet<AtomId> = input.thunks.islands().collect();
+    let ordered: Vec<bool> = (input.sections.iter())
+        .map(|section| !compressed && section.parts.is_sorted_by_key(|&(_, offset)| offset))
+        .collect();
+    let room_end = |atom: AtomId| {
+        let placement = input.placements.get(atom).filter(|placement| ordered[placement.out_sec.index()])?;
+        let section = &input.sections[placement.out_sec.index()];
+        let next = section.parts.partition_point(|&(_, offset)| offset <= placement.offset);
+        let &(_, offset) = section.parts.get(next).filter(|_| !islands.contains(&atom))?;
+        section.addr.checked_add(offset)
+    };
     bald_macho_unwind_write::write_unwind_info(
         par,
         input.output,
@@ -377,6 +390,7 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             base,
             folds: Some(input.folds),
             compressed,
+            room_end: (!compressed).then_some(&room_end),
         },
     )
 }

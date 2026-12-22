@@ -11337,7 +11337,6 @@ name = "bald-macho-discover"
 version = "7.0.0"
 dependencies = [
  "bald-binary-read",
- "bald-eh-frame-read",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
@@ -11348,6 +11347,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-section-name",
  "bald-macho-types",
+ "bald-macho-unwind-scan",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
@@ -13461,7 +13461,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-unwind"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13512,6 +13512,20 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-unwind-scan"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-eh-frame-read",
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-live-state",
+ "bald-macho-names",
+ "bald-macho-types",
 ]
 
 [[package]]

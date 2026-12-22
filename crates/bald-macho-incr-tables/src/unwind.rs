@@ -1,60 +1,11 @@
-use bald_binary_read::{read_u16_le, read_u32_le, read_u64_le};
-use bald_macho_ids::{InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
+use bald_binary_read::{read_u32_le, read_u64_le};
+use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::Overlay;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_names::SymbolKey;
 use bald_macho_unwind::{Fde, UnwindEntry};
 use rustc_hash::{FxHashMap, FxHashSet};
-
-const REGULAR_PAGE: u32 = 2;
-const HAS_LSDA: u32 = 0x4000_0000;
-
-/// The entries, personality array and end offset of an `__unwind_info`
-/// section bald wrote: regular second-level pages, no common encodings.
-fn decode(section: &[u8]) -> Option<(Vec<UnwindEntry>, Vec<u32>, u32)> {
-    if read_u32_le(section, 0)? != 1 || read_u32_le(section, 8)? != 0 {
-        return None;
-    }
-    let personality_at = read_u32_le(section, 12)? as usize;
-    let personalities = (0..read_u32_le(section, 16)? as usize)
-        .map(|index| read_u32_le(section, personality_at + index * 4))
-        .collect::<Option<Vec<u32>>>()?;
-    let index_at = read_u32_le(section, 20)? as usize;
-    let index_count = read_u32_le(section, 24)? as usize;
-    let sentinel = index_at + (index_count.checked_sub(1)?) * 12;
-    let end_off = read_u32_le(section, sentinel)?;
-    let (lsda_start, lsda_end) =
-        (read_u32_le(section, index_at + 8)? as usize, read_u32_le(section, sentinel + 8)? as usize);
-    // The LSDA array follows the entries' order.
-    let lsdas = section.get(lsda_start..lsda_end)?.as_chunks::<8>().0;
-    let mut lsdas = (lsdas.iter())
-        .map(|lsda| {
-            let (func, lsda) = lsda.split_at(4);
-            (
-                u32::from_le_bytes(func.try_into().unwrap_or_default()),
-                u32::from_le_bytes(lsda.try_into().unwrap_or_default()),
-            )
-        })
-        .peekable();
-    let mut entries = Vec::with_capacity(section.len() / 8);
-    for page in 0..index_count - 1 {
-        let at = read_u32_le(section, index_at + page * 12 + 4)? as usize;
-        if read_u32_le(section, at)? != REGULAR_PAGE {
-            return None;
-        }
-        let first = at + usize::from(read_u16_le(section, at + 4)?);
-        for entry in 0..usize::from(read_u16_le(section, at + 6)?) {
-            let func_off = read_u32_le(section, first + entry * 8)?;
-            let encoding = read_u32_le(section, first + entry * 8 + 4)?;
-            while lsdas.next_if(|&(at, _)| at < func_off).is_some() {}
-            let lsda_off = lsdas.next_if(|&(at, _)| at == func_off).map(|(_, lsda)| lsda);
-            let lsda_off = lsda_off.filter(|_| encoding & HAS_LSDA != 0);
-            entries.push(UnwindEntry { func_off, encoding, lsda_off });
-        }
-    }
-    Some((entries, personalities, end_off))
-}
 
 pub fn rewrite(
     par: &bald_par::Par,
@@ -80,13 +31,13 @@ pub fn rewrite(
     // old file's map where the patch has not changed them.
     let (at, len) = (u64::from(section.offset), section.extent.allocated() as usize);
     let decoded = match overlay.map().filter(|_| overlay.untouched(at, len)) {
-        Some(map) => map.get(at as usize..at as usize + len).and_then(decode),
-        None => decode(&overlay.peek(at, len).ok_or("__unwind_info lies outside the file")?),
+        Some(map) => map.get(at as usize..at as usize + len).and_then(bald_macho_unwind::decode),
+        None => bald_macho_unwind::decode(&overlay.peek(at, len).ok_or("__unwind_info lies outside the file")?),
     };
     let (mut entries, personalities, end_off) = decoded.ok_or("__unwind_info is not one bald wrote")?;
     let base = image.base();
-    let freed = bald_macho_incr_ranges::Ranges::new(&mini.old_ranges);
-    let mut freed = freed.ascending();
+    let ranges = bald_macho_incr_ranges::Ranges::new(&mini.old_ranges);
+    let mut freed = ranges.ascending();
     entries.retain(|entry| !freed(base + u64::from(entry.func_off)));
     // The changed objects' personalities, by the GOT slot the array names.
     let mut personality_indices: FxHashMap<SymbolKey, PersonalityId> = FxHashMap::default();
@@ -151,6 +102,16 @@ pub fn rewrite(
     fde_offsets.sort_by_key(|fde| fde.address);
     fde_offsets.dedup_by_key(|fde| fde.address);
     let arch = image.head.arch64();
+    // The last slot has nothing after it to end its function, and past a
+    // branch's reach a slot may hold a thunk after its code.
+    let slots: FxHashMap<AtomId, u64> = (mini.placed.iter())
+        .filter(|(_, _, new)| {
+            let out = &mini.out_secs[new.out_sec as usize];
+            out.extent.allocated() < bald_macho_types::ARM64_BRANCH_SPAN
+                && new.addr + new.slot < out.addr + mini.cursors[new.out_sec as usize]
+        })
+        .map(|(object, atom, new)| (AtomId::from_indices_unchecked(*object, *atom), new.addr + new.slot))
+        .collect();
     let inputs = bald_macho_unwind_write::UnwindInfoInputs {
         arch,
         unwind_sec: OutputSectionId::from_usize_unchecked(out),
@@ -165,8 +126,13 @@ pub fn rewrite(
         base,
         folds: None,
         compressed: false,
+        room_end: Some(&|atom| slots.get(&atom).copied()),
     };
-    let (mut added, mut end) = (Vec::new(), end_off);
+    // What a patch leaves in the room it freed (nothing, or a thunk) has no
+    // unwind information, nor has the function before it any to lend.
+    let vacated = ranges.bounds().filter_map(|(from, _)| u32::try_from(from.checked_sub(base)?).ok());
+    let mut added: Vec<_> = vacated.map(|func_off| UnwindEntry { func_off, encoding: 0, lsda_off: None }).collect();
+    let mut end = end_off;
     for object in 0..mini.objects.len() {
         let (entries, object_end) =
             bald_macho_unwind_write::object_entries(&inputs, object).map_err(|error| error.to_string())?;

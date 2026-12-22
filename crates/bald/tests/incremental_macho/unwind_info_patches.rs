@@ -90,3 +90,74 @@ fn patched_unwind_tables_advertise_their_size() {
         }
     }
 }
+
+/// An incremental image ends a function's entry where the next one starts,
+/// so nothing of its own marks the end. A patch that puts a function without
+/// unwind information in the next slot, or leaves the slot empty, must say
+/// so there: the function before would else lend its frame to that code.
+#[test]
+fn functions_without_unwind_info_inherit_none_from_the_slot_before() {
+    if !have_tools() {
+        return;
+    }
+    let function = |name: &str, body: &str, framed: bool| {
+        let (start, end) = if framed {
+            (
+                ".cfi_startproc\nstp x29, x30, [sp, #-16]!\nmov x29, sp\n.cfi_def_cfa w29, 16\n.cfi_offset w30, -8\n.cfi_offset w29, -16",
+                "ldp x29, x30, [sp], #16\nret\n.cfi_endproc",
+            )
+        } else {
+            ("nop", "ret")
+        };
+        format!(".globl {name}\n.p2align 2\n{name}:\n{start}\n{body}\n{end}\n")
+    };
+    let nops = "nop\n".repeat(200);
+    let stages = [
+        ("nop", true),
+        ("nop", false),
+        ("nop\nnop", true),
+        // Too large for its slot: it leaves it, and a thunk there.
+        (nops.as_str(), true),
+        (nops.as_str(), false),
+    ];
+    let t = Md::new();
+    let mut slot = 0;
+    let compile = |name: &str, body: &str, framed: bool| {
+        let source = function(name, body, framed) + ".subsections_via_symbols\n";
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], &format!("{name}.s"), &source, &[])
+    };
+    // Objects of their own: a patch writes a changed object's ends anew.
+    let (first, last) = (compile("_first", "nop", true), compile("_last", "nop", true));
+    for (step, &(body, frame)) in stages.iter().enumerate() {
+        let middle = compile("_middle", body, frame);
+        let result = bald_test_support_macho::macho::link_command()
+            .args(["--no-fork", "--threads=1", "--stats", "--incremental", "-dylib", "-arch", "arm64"])
+            .args(["-platform_version", "macos", "11", "11", "-install_name", "/unwind"])
+            .args([&first, &middle, &last])
+            .arg("-o")
+            .arg(t.path("out"))
+            .env("BALD_CACHE", t.path("cache"))
+            .output()
+            .unwrap();
+        assert_success(&result, "unwind patch link");
+        let log = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(log.contains("patch-link:"), step > 0, "step {step}: {log}");
+        let image = std::fs::read(t.path("out")).unwrap();
+        let entries = bald_test_support_macho_decode::unwind::entries(&image).unwrap();
+        let encoding = |at: u64| {
+            entries.iter().rev().find(|entry| u64::from(entry.function) <= at).map_or(0, |entry| entry.encoding)
+        };
+        let address = |name: &str| symbol_table(&image).iter().find(|symbol| symbol.name == name).unwrap().n_value;
+        let framed = |name: &str| encoding(address(name)) != 0;
+        assert!(framed("_first") && framed("_last"), "step {step}: {entries:x?}");
+        assert_eq!(framed("_middle"), frame, "step {step}: {entries:x?}");
+        if step == 0 {
+            slot = address("_middle");
+            // One entry each: no end of its own but the last's.
+            assert!(entries.len() <= 4, "{entries:x?}");
+        }
+        if address("_middle") != slot {
+            assert_eq!(encoding(slot), 0, "step {step}: {entries:x?}");
+        }
+    }
+}

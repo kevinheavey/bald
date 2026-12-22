@@ -39,6 +39,16 @@ impl CuResolver<'_> {
         }
     }
 
+    /// The atom of the function a record names, if it ends at `end`, the
+    /// image offset the function does.
+    fn fills(&self, field_off: usize, end: u64) -> Option<bald_macho_ids::AtomId> {
+        let atom = self.atom(field_off)?;
+        let size = self.objects[self.object_index.index()].sections.get(atom.index())?.size;
+        let start = section_out_addr(self.out_secs, self.placements, self.object_index, atom)?;
+        (start.checked_add(size)?.checked_sub(self.base)? == end)
+            .then_some(bald_macho_ids::AtomId::new(self.object_index, atom))
+    }
+
     fn resolve(&self, field_off: usize) -> Option<u64> {
         let obj = &self.objects[self.object_index.index()];
         let field_off_i64 = i64::try_from(field_off).ok()?;
@@ -137,6 +147,11 @@ pub struct UnwindInfoInputs<'a> {
     /// Fold runs and write compressed pages, as `bald_macho_unwind_bound::counts` sizes the
     /// section for; regular pages otherwise, which a patch can read back.
     pub compressed: bool,
+    /// Where the room of an atom ends, in an image that keeps some after
+    /// its code: only padding lies between, so a function that fills its
+    /// atom ends there, which the next function's start replaces. `None`
+    /// where something else may follow the code.
+    pub room_end: Option<&'a (dyn Fn(bald_macho_ids::AtomId) -> Option<u64> + Sync)>,
 }
 
 /// Build and write the `__unwind_info` section from every object's
@@ -150,7 +165,11 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
     let per_object =
         par.iter(objects).enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
     let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
-    let entries: Vec<UnwindEntry> = per_object.into_iter().flat_map(|(entries, _)| entries).collect();
+    let mut entries: Vec<UnwindEntry> = Vec::with_capacity(per_object.iter().map(|(entries, _)| entries.len()).sum());
+    for (object, _) in per_object {
+        drop_met_end(&mut entries, object.first());
+        entries.extend(object);
+    }
     let (entries, end_off) = complete_entries(par, inputs, entries, end_off);
     let blob = if inputs.compressed {
         bald_macho_unwind_compressed::encode(&entries, &personalities, end_off, inputs.arch == Arch64::X86_64)?
@@ -174,6 +193,18 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
 /// unwind information", what the end of a function starts.
 fn is_empty(entry: &UnwindEntry) -> bool {
     entry.encoding == 0 && entry.lsda_off.is_none()
+}
+
+/// Drop the end `entries` stops with where `next` starts: its entry would
+/// replace that end. In layout order, the entries then stay sorted.
+fn drop_met_end(entries: &mut Vec<UnwindEntry>, next: Option<&UnwindEntry>) {
+    if let (Some(last), Some(next)) = (entries.last(), next)
+        && last.func_off == next.func_off
+        && is_empty(last)
+        && !is_empty(next)
+    {
+        entries.pop();
+    }
 }
 
 fn entry_key(entry: &UnwindEntry) -> u64 {
@@ -247,6 +278,9 @@ fn complete_entries(
 /// added function covers has no unwind info, which an encoding-0 entry
 /// says once entries follow it. An added function that starts before it
 /// and grows or moves past it keeps its own encoding across it.
+///
+/// `added` starts with an encoding-0 entry at each range the patch freed:
+/// the function before one may end there only by the entry it replaced.
 pub fn complete_added(
     par: &bald_par::Par,
     inputs: &UnwindInfoInputs<'_>,
@@ -339,10 +373,10 @@ fn keep(entry: &UnwindEntry, end_off: u32) -> bool {
     entry.func_off < end_off || !is_empty(entry)
 }
 
-/// Sorted `entries`, one per address, the first of each; nothing past the
-/// last function.
+/// Sorted `entries`, one per address, the first of each, and one for each
+/// run without unwind information; nothing past the last function.
 fn finish(mut entries: Vec<UnwindEntry>, end_off: u32) -> (Vec<UnwindEntry>, u32) {
-    entries.dedup_by_key(|entry| entry.func_off);
+    entries.dedup_by(|entry, last| entry.func_off == last.func_off || is_empty(entry) && is_empty(last));
     entries.retain(|entry| keep(entry, end_off));
     (entries, end_off)
 }
@@ -492,10 +526,17 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             }
             let func_off = u32::try_from(func_off)
                 .map_err(|error| int_context(error, "Mach-O compact-unwind function offset exceeds u32"))?;
-            let [entry, boundary] = UnwindEntry { func_off, encoding, lsda_off }
+            let [entry, mut boundary] = UnwindEntry { func_off, encoding, lsda_off }
                 .with_end(length)
                 .context("Mach-O compact-unwind function end exceeds u32")?;
+            if let Some(room_end) = inputs.room_end
+                && let Some(end) = resolver.fills(bebase, u64::from(boundary.func_off)).and_then(room_end)
+                && let Some(end) = end.checked_sub(base).and_then(|end| u32::try_from(end).ok())
+            {
+                boundary.func_off = boundary.func_off.max(end);
+            }
             end_off = end_off.max(boundary.func_off);
+            drop_met_end(&mut entries, Some(&entry));
             entries.push(entry);
             entries.push(boundary);
         }

@@ -8,6 +8,7 @@
 
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::Endian;
+use bald_binary_read::{read_u16_le, read_u32_le};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
 use bald_macho_types::UNWIND_SECOND_LEVEL_REGULAR;
 
@@ -152,6 +153,52 @@ pub fn encode(entries: &[UnwindEntry], personalities: &[u32], end_off: u32) -> R
         bail!("Mach-O compact-unwind plan reserved {} bytes, but encoding produced {}", layout.total, out.len());
     }
     Ok(out)
+}
+
+/// The entries, personality array and end offset of an `__unwind_info`
+/// section [`encode`] wrote: regular second-level pages, no common encodings.
+pub fn decode(section: &[u8]) -> Option<(Vec<UnwindEntry>, Vec<u32>, u32)> {
+    if read_u32_le(section, 0)? != 1 || read_u32_le(section, 8)? != 0 {
+        return None;
+    }
+    let personality_at = read_u32_le(section, 12)? as usize;
+    let personalities = (0..read_u32_le(section, 16)? as usize)
+        .map(|index| read_u32_le(section, personality_at + index * 4))
+        .collect::<Option<Vec<u32>>>()?;
+    let index_at = read_u32_le(section, 20)? as usize;
+    let index_count = read_u32_le(section, 24)? as usize;
+    let sentinel = index_at + (index_count.checked_sub(1)?) * 12;
+    let end_off = read_u32_le(section, sentinel)?;
+    let (lsda_start, lsda_end) =
+        (read_u32_le(section, index_at + 8)? as usize, read_u32_le(section, sentinel + 8)? as usize);
+    // The LSDA array follows the entries' order.
+    let lsdas = section.get(lsda_start..lsda_end)?.as_chunks::<8>().0;
+    let mut lsdas = (lsdas.iter())
+        .map(|lsda| {
+            let (func, lsda) = lsda.split_at(4);
+            (
+                u32::from_le_bytes(func.try_into().unwrap_or_default()),
+                u32::from_le_bytes(lsda.try_into().unwrap_or_default()),
+            )
+        })
+        .peekable();
+    let mut entries = Vec::with_capacity(section.len() / 8);
+    for page in 0..index_count - 1 {
+        let at = read_u32_le(section, index_at + page * 12 + 4)? as usize;
+        if read_u32_le(section, at)? != UNWIND_SECOND_LEVEL_REGULAR {
+            return None;
+        }
+        let first = at + usize::from(read_u16_le(section, at + 4)?);
+        for entry in 0..usize::from(read_u16_le(section, at + 6)?) {
+            let func_off = read_u32_le(section, first + entry * 8)?;
+            let encoding = read_u32_le(section, first + entry * 8 + 4)?;
+            while lsdas.next_if(|&(at, _)| at < func_off).is_some() {}
+            let lsda_off = lsdas.next_if(|&(at, _)| at == func_off).map(|(_, lsda)| lsda);
+            let lsda_off = lsda_off.filter(|_| encoding & bald_macho_types::UNWIND_HAS_LSDA != 0);
+            entries.push(UnwindEntry { func_off, encoding, lsda_off });
+        }
+    }
+    Some((entries, personalities, end_off))
 }
 
 struct UnwindLayout {

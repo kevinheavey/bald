@@ -85,6 +85,11 @@ pub struct BranchThunks {
 }
 
 impl BranchThunks {
+    /// The atoms that thunks lie right after.
+    pub fn islands(&self) -> impl Iterator<Item = AtomId> + '_ {
+        self.sites.iter().filter(|(_, slot)| slot.writes).map(|(&(atom, _), _)| atom)
+    }
+
     #[cfg(test)]
     /// Routing dependencies in relocation order, including shared slots.
     fn dependencies(&self, atom: AtomId, relocations: usize) -> Vec<(u32, OutputSectionId, u64, bool)> {

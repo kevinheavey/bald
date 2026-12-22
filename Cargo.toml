@@ -859,10 +859,11 @@ bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.0.
 bald-macho-tbd-syntax = { path = "crates/bald-macho-tbd-syntax", version = "2.0.0" }
 bald-macho-thunks = { path = "crates/bald-macho-thunks", version = "7.0.0" }
 bald-macho-types = { path = "crates/bald-macho-types", version = "4.0.0" }
-bald-macho-unwind = { path = "crates/bald-macho-unwind", version = "4.0.0" }
+bald-macho-unwind = { path = "crates/bald-macho-unwind", version = "4.1.0" }
 bald-macho-unwind-graph = { path = "crates/bald-macho-unwind-graph", version = "8.0.0" }
 bald-macho-unwind-bound = { path = "crates/bald-macho-unwind-bound", version = "4.0.0" }
 bald-macho-unwind-compressed = { path = "crates/bald-macho-unwind-compressed", version = "2.0.0" }
+bald-macho-unwind-scan = { path = "crates/bald-macho-unwind-scan", version = "1.0.0" }
 bald-macho-unwind-write = { path = "crates/bald-macho-unwind-write", version = "8.0.0" }
 bald-macho-why-live = { path = "crates/bald-macho-why-live", version = "6.0.0" }
 bald-macho-write = { path = "crates/bald-macho-write", version = "6.0.0" }

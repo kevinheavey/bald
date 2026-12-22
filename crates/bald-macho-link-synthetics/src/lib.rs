@@ -100,6 +100,7 @@ impl LocalGot {
 #[derive(Default)]
 pub struct UnwindCounts {
     entries: usize,
+    slotted: usize,
     lsdas: usize,
 }
 impl UnwindCounts {
@@ -113,8 +114,25 @@ impl UnwindCounts {
         self.lsdas += lsdas;
         Ok(())
     }
+    /// Fold in an object's bound for an incremental image, whose function
+    /// ends mostly meet the next function.
+    pub fn add_slotted(&mut self, entries: usize) {
+        self.slotted = self.slotted.saturating_add(entries);
+    }
     pub fn entries(&self) -> usize {
         self.entries
+    }
+    /// The entries to keep room for in an image of `sections`. Branch
+    /// islands, which only a large arm64 image has, keep the ends before
+    /// them.
+    fn reserve(&self, incremental: bool, sections: &[OutSec]) -> usize {
+        let text = sections.iter().filter(|section| section.segname == "__TEXT");
+        let size = text.fold(0u64, |size, section| size.saturating_add(section.extent.allocated()));
+        if incremental && size < 100 << 20 {
+            self.entries.min(self.slotted.saturating_add(sections.len()))
+        } else {
+            self.entries
+        }
     }
     pub fn lsdas(&self) -> usize {
         self.lsdas
@@ -240,12 +258,13 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
         interwork_size,
         arch,
         got_const,
-        unwind: UnwindCounts { entries: cu_entry_count, lsdas: cu_lsda_count },
+        unwind: unwind_counts,
         personality_count,
         no_unwind_info,
         incremental,
         header,
     } = request;
+    let (cu_entry_count, cu_lsda_count) = (unwind_counts.reserve(incremental, out_secs), unwind_counts.lsdas);
     let routing = bald_macho_section_renames::Routing::new(header)?;
     let section = |segment: &str, name: &str, flags, align, size| {
         let (segment, name) = routing.synthetic(segment, name);
