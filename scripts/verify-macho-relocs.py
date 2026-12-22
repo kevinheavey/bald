@@ -200,7 +200,7 @@ class Output:
         if self.chained:
             imports = self.wide_imports()
             for line in dump("--dyld-info").splitlines():
-                f = line.split()
+                f = line.removesuffix(" (weak import)").split()
                 if len(f) >= 6 and f[2].startswith("0x") and f[4] in ("rebase", "bind"):
                     addr = int(f[2], 16)
                     self.fixups[addr] = (("rebase", int(f[5], 16)) if f[4] == "rebase"
@@ -216,7 +216,7 @@ class Output:
                     addr = int(f[2], 16)
                     self.fixups[addr] = ("rebase", self.u64(addr))
             for line in dump("--bind", "--weak-bind", "--lazy-bind").splitlines():
-                f = line.split()
+                f = line.removesuffix(" (weak_import)").split()
                 if len(f) >= 5 and f[2].startswith("0x"):
                     addend = int(f[4]) if len(f) >= 6 and re.fullmatch(r"-?\d+", f[4]) else 0
                     self.fixups[int(f[2], 16)] = ("bind", f[-1], addend)
