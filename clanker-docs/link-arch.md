@@ -26,11 +26,12 @@ and LLD links when supplied or installed. With `qemu-aarch64`,
 `qemu-riscv64`, `qemu-loongarch64` and `qemu-ppc64le` on PATH the suite
 executes the corresponding images. It reports missing LoongArch or
 PowerPC targets in Clang and requests a Power10 CPU for PCREL34 code.
-Each linker chooses its own layout. To include Rust in the C++ frame
-test, install its cross targets in the repository toolchain.
+Each linker chooses its own layout. To run the Rust frame tests,
+install the cross targets in the repository toolchain.
 
 ```sh
 rustup target add aarch64-unknown-linux-gnu riscv64gc-unknown-linux-gnu
+rustup target add loongarch64-unknown-linux-gnu powerpc64le-unknown-linux-gnu
 ```
 
 The test reports when it uses an assembly callee for a missing target.
@@ -705,8 +706,7 @@ PC read from a loaded field.
 
 RISC-V ADD32/SUB32 ranges and SET/SUB advances track the edited code
 labels. A fixed range prevents optional shortening inside it and
-conflicts with mandatory ALIGN there. The rest of the CFA program is
-copied without interpreting its instructions. This profile excludes
+conflicts with mandatory ALIGN there. The producer copies the remaining CFA program verbatim. This profile excludes
 exception tables requiring personality routines or LSDA pointers.
 An audit usually needs the section directory to locate the frames.
 
@@ -718,13 +718,26 @@ of damaged records. The [mixed compiler tests](../verification/link_arch_gnu.py)
 use `aarch64-linux-gnu-gcc` and `riscv64-linux-gnu-gcc` when on PATH.
 Otherwise they assemble the same GNU CIE conventions directly.
 
+The [LoongArch and PowerPC tests](../verification/link_arch_cross.py)
+also call a PIC Rust function from assembly and read its frame range
+after section GC. The Rust code loads a global and calls back into the
+entry object.
+
 The [GNU cross tests](../verification/link_arch_gnu64.py) use the
 LoongArch64 and PowerPC64LE GCC and binutils cross tools when available.
 The LoongArch assembler can mark its local frame endpoints hidden.
 These labels still determine the FDE range even if the final linker
-discards their names. Named audits on these two targets also accept
-a standalone frame section ending exactly at the last FDE. On PowerPC
-the input and output can request four-byte frame alignment.
+discards their names. PowerPC inputs and outputs can request four-byte
+frame alignment.
+
+On all four targets the [named audit](../verification/LinkReferenceArchFrameExtent.lean)
+accepts a standalone frame section ending at its last FDE. GNU ld can
+also change an FDE by one word of alignment NOPs. In that case both
+CFA programs must decode to the same instructions. The
+[proofs](../verification/LinkReferenceArchFrameExtentProofs.lean)
+preserve each code interval and require every location update to fit.
+The [tests](../verification/link_arch_frame_padding.py) distinguish
+trailing NOPs from a zero operand of DW_CFA_def_cfa_offset.
 
 ### Scripted frame placement
 

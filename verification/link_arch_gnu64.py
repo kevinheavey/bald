@@ -5,7 +5,7 @@ import shutil
 import struct
 
 from link_arch_audit import audit_damage, stripped
-from link_arch_cross import program
+from link_arch_cross import program, worker
 from link_arch_frames import frame_section
 from link_reference_tools import at, run, symbols
 
@@ -113,6 +113,10 @@ def gnu_cross(args):
         run(gcc, "-c", "-x", "assembler", "-", "-o", start, source=entry)
         if machine == 21:
             toc_pointer(args, gcc, ld, start)
+        if qemu in run(args.clang, "--print-targets"):
+            clang_code = worker(args.clang, target, True)
+            program(args, qemu, machine, target+"-gnu-clang-frame",
+                    ["--gc-sections", start, clang_code], frame=True, gnu=ld)
         for variant in ["pic", "no-pic", "frame"]:
             frame = variant == "frame"
             stem = target + "-gnu-" + variant

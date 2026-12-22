@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 
 from link_arch_audit import audit_damage
-from link_arch_cross import program, section, worker
+from link_arch_cross import program, rust_worker, section, worker
 from link_arch_tools import assemble, distant, reject, signed, word
 from link_reference_tools import at, named_sections, require, run
 
@@ -83,6 +83,7 @@ skip:
   addi.d $a7, $zero, 93
   syscall 0
 """)
+    rust_worker(target, start, check)
     for frame in [False, True]:
         code = worker(args.clang, target, frame)
         for flag in ["--no-relax", "--relax"]:

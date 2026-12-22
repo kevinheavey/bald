@@ -6,7 +6,7 @@ import struct
 import subprocess
 
 from link_arch_audit import stripped
-from link_arch_frames import functions, read_frames
+from link_arch_frames import functions, read_frames, rust_compiler
 from link_arch_tools import execute, reference
 from link_reference_tools import named_sections, require, run
 
@@ -34,6 +34,32 @@ extern int add(int);
 int worker(void) { return add(answer) + 1; }
 """)
     return name
+
+
+def rust_worker(target, start, check):
+    triple = target + "-unknown-linux-gnu"
+    rustc = rust_compiler(triple)
+    if not rustc:
+        print("Skipping Rust worker without", triple)
+        return
+    path = target + "-rust.o"
+    run(rustc, "--target", triple, "--edition=2021", "--crate-type=lib", "--emit=obj",
+        "-Copt-level=2", "-Cpanic=abort", "-Cforce-unwind-tables=yes", "-Crelocation-model=pic",
+        "-o", path, "-", source="""
+#![no_std]
+extern "C" { fn add(x: i32) -> i32; }
+
+#[no_mangle]
+pub static answer: i32 = 39;
+
+#[no_mangle]
+pub unsafe extern "C" fn worker() -> i32 {
+    add(core::ptr::read_volatile(&answer)) + 1
+}
+""")
+    check("rust-frame", ["--gc-sections", start, path], frame=True,
+          gnu=shutil.which(target + "-linux-gnu-ld"))
+    print(target, "no_std Rust frame, PIC load and external call passed")
 
 
 def program(args, target, machine, name, inputs, *, frame=False, external=True, cpu=None, gnu=None):

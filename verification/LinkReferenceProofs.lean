@@ -46,6 +46,7 @@ import LinkReferenceAArch64ReturnProofs
 import LinkReferenceAArch64GotProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
+import LinkReferenceArchFrameExtentProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
@@ -91,6 +92,7 @@ run_cmd do
       ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``WideBss.owner, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
       ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
+      ``Arch.Frame.Extent.preserved, ``Arch.Frame.Extent.decode,
       ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,
       ``Arch.Frame.contained, ``Arch.Frame.cie_sites, ``Arch.Frame.header_sites,
       ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,

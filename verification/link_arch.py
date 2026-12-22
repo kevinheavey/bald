@@ -18,6 +18,7 @@ from link_arch_empty import empty_loads
 from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
+from link_arch_frame_padding import frame_padding
 from link_arch_gnu64 import gnu_cross
 from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
@@ -388,6 +389,7 @@ def main():
         script_frames(args)
         gnu_frames(args)
         gnu_cross(args)
+        frame_padding(args)
         archives(args)
         static_got(args)
         rv_got_pairs(args)

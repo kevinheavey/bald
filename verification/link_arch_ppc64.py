@@ -4,7 +4,7 @@ from pathlib import Path
 import struct
 
 from link_arch_audit import audit_damage, symbol_row
-from link_arch_cross import program, section, worker
+from link_arch_cross import program, rust_worker, section, worker
 from link_arch_tools import assemble, distant, reject, signed, word
 from link_reference_tools import at, require, run
 
@@ -44,6 +44,7 @@ _start:
 pointer:
   .quad worker
 """ + add)
+    rust_worker(target, start, check)
     plain = worker(args.clang, target, False)
     pic = worker(args.clang, target, False, pic=True)
     for name, flags, code, frame in [
