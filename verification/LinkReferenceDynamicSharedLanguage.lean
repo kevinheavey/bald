@@ -9,7 +9,8 @@ open Relr.Elf Relr.Elf.Objects
 def requested (files : List FileInfo) : Bool :=
   files.any fun f => f.symbols.any fun s =>
     s.sect == 0 && s.binding != 0 &&
-      (s.name == Batch.Handle.name || Cxx.imports.any (·.name == s.name))
+      (s.name == Batch.Handle.name || Cxx.imports.any (·.name == s.name) ||
+       Libc.checks.any (·.name == s.name))
 
 def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
     (runpath : Option Name) (output : OutputOptions) (rust : Option ByteArray)

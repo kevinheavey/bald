@@ -833,9 +833,10 @@ python3 verification/link_libc_callbacks.py "$ref" --bald target/debug/bald-elf 
 
 ### Glibc imports and runtime checks
 
-The supported glibc calls are `pthread_create`, `pthread_join`,
+The [versioned glibc imports](../verification/LinkReferenceDynamicLibcInput.lean)
+include `pthread_create`, `pthread_join`,
 `dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and
-`puts`, `printf`, `getenv`, `getpid`, `backtrace`,
+`puts`, `printf`, `snprintf`, `vsnprintf`, `getenv`, `getpid`, `backtrace`,
 `write`, `exit`, `_Exit`, `abort` and `__cxa_atexit` at GLIBC_2.2.5.
 For calls to other libraries, see
 [application dependencies](link-dynamic.md#calling-the-library-from-c).
@@ -880,6 +881,32 @@ positive and negative addends and a 64-byte-aligned zero tail. A separate
 example checks two caller PCs with backtrace. The replay damages the
 startup code, both offset widths, template, headers and dynamic tables
 and checks rejection.
+
+### Stack guards and fortified calls
+
+The x86-64 glibc stack guard lives at `%fs:0x28` in the thread control
+block, separate from the application's TLS template. The compiler can
+generate a call to `__stack_chk_fail` at GLIBC_2.4. The linker also
+recognizes the GLIBC_2.3.4 checked forms of `memcpy`, `memmove`,
+`memset`, `printf`, `vprintf`, `snprintf` and `vsnprintf`. A reference
+to one of these checks can select the runtime path for a shared
+library even without a C++ personality.
+
+[The proofs](../verification/LinkReferenceDynamicGuardProofs.lean)
+show that a matched caller retains each input guard load or subtraction
+outside rewrite ranges, including after PLT calls. For a strong call,
+both images reach a slot with the specified name, provider and version.
+The interpreter supplies the thread control block and initializes
+the guard value. The proofs leave the checks inside glibc to glibc.
+
+[The replay](../verification/link_libc_guard.py) uses GCC and Clang
+with `-fstack-protector-strong -D_FORTIFY_SOURCE=3 -fcf-protection=full`.
+It checks memory and formatting operations on TLS, independent threads
+using a guarded shared library, and a C++ cleanup on both return and
+throw. The native shared links use `-nostartfiles` to preserve the
+inputs' control-flow properties. Each expected GOT or PLT slot comes
+from the compiler's actual call relocation. The comparison rejects
+changes to the guard displacement and the symbol version.
 
 ## Rust threads and TLS destruction
 

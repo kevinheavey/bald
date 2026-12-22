@@ -148,6 +148,7 @@ import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicPltCfa
 import LinkReferenceDynamicPropertyProofs
 import LinkReferenceDynamicRuntimeIbtProofs
+import LinkReferenceDynamicGuardProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainEffects
 import LinkReferenceDynamicCopyStorage
@@ -391,6 +392,8 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.headerCaller,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.splitCaller, ``LinkReference.Dynamic.RuntimeCompare.Unwind.boundCaller,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.covered, ``LinkReference.Dynamic.RuntimeCompare.Unwind.rulesAt,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameGuard, ``LinkReference.Dynamic.RuntimeCompare.Unwind.checkedABI,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.versionedCalls,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameRequest, ``LinkReference.Dynamic.RuntimeCompare.Unwind.localField,
     ``LinkReference.Dynamic.RuntimeCompare.unsizedEntry, ``LinkReference.Dynamic.RuntimeCompare.unsizedExtent,
     ``LinkReference.Dynamic.RuntimeCompare.descriptorStub, ``LinkReference.Dynamic.RuntimeCompare.Leaf.equivalent,
