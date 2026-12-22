@@ -73,7 +73,7 @@ fn provide_and_hidden_keep_their_separate_assignment_grammar() {
                 assert!(parse_linking_for(&text, None, false, lld).is_ok(), "lld={lld}: {text}");
             }
             if lld {
-                for statement in ["PROVIDE(foo=7);", "HIDDEN(foo=7);"] {
+                for statement in ["PROVIDE(foo=7);", "HIDDEN(foo=7);", "PROVIDE(foo= 7);", "PROVIDE_HIDDEN(foo=.);"] {
                     let text = source(statement, inside);
                     assert!(parse_linking_for(&text, None, false, lld).is_ok(), "{text}");
                 }
@@ -119,6 +119,19 @@ fn output_section_assignments_follow_the_filename_lexer() {
             let defined = parse_linking_for(&text, None, false, frontend)
                 .is_ok_and(|script| script.sections.unwrap().symbols().iter().any(|symbol| symbol.0 == b"foo"));
             assert_eq!(defined, assigns, "lld={frontend}: {text}");
+        }
+    }
+}
+
+/// LLD 23 reads the name in an output section's `PROVIDE(name=value)` up to
+/// the `=`; GNU ld 2.44 takes the filename token `name=value` and refuses it.
+#[test]
+fn output_section_provides_need_no_space_before_equals_in_lld() {
+    for kind in ["PROVIDE", "HIDDEN", "PROVIDE_HIDDEN"] {
+        for (assignment, gnu) in [("foo=.", false), ("foo= .", false), ("foo =.", false), ("foo = .", true)] {
+            let text = format!("SECTIONS {{ .data : {{ *(.data) {kind}({assignment}); }} }}");
+            assert_eq!(parse_linking_for(&text, None, false, false).is_ok(), gnu, "GNU: {text}");
+            assert!(parse_linking_for(&text, None, false, true).is_ok(), "LLD: {text}");
         }
     }
 }

@@ -614,7 +614,10 @@ impl<'a> ExprParser for Parser<'a> {
     }
     fn provide_call_for(&mut self, kind: ProvideKind, wild: bool) -> Result<Assign> {
         self.expect("(")?;
-        let name = if wild {
+        self.skip_ws();
+        // LLD reads a lone `*` or `?` as a name, but ends any other at `=`.
+        let lone = matches!(self.src.get(self.pos), Some(b'*' | b'?'));
+        let name = if wild && (!self.st.lld || lone) {
             self.wild_slice()?.into()
         } else if self.st.lld {
             self.symbol_name()?
