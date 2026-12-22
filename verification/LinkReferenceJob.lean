@@ -14,21 +14,24 @@ machine starts from this job and passes through the same stages:
 6. write: emit the ELF file, then reopen it and check that a loader
    would see the planned contents before publishing it
 
-LinkReferenceStaticLink and LinkReferenceDynamicLink carry out stages 2
-to 5 for images without and with a dynamic loader. -/
+LinkReferenceStaticLink carries out stages 2 to 5 for programs at a
+fixed address without a dynamic loader, and SystemLink for all others. -/
 namespace LinkReference.Command
 open LinkObjects LinkResolve
 
 inductive Kind where
   /-- At a fixed address, without a dynamic loader. -/
   | executable
+  /-- At a fixed address, with a dynamic loader. -/
+  | dynamic
   | staticPie
   | pie
   | shared
   deriving DecidableEq, Repr
 
 def Kind.describe : Kind → String
-  | .executable => "a fixed-address executable"
+  | .executable => "a static executable"
+  | .dynamic => "a dynamic executable"
   | .staticPie => "a static PIE"
   | .pie => "a dynamic PIE"
   | .shared => "a shared object"
@@ -45,17 +48,29 @@ structure Relaxation where
 structure Loading where
   interpreter : Option String := none
   soname : Option String := none
+  init : String := "_init"
+  fini : String := "_fini"
   /-- Attached to each export that has no version of its own. -/
   defaultVersion : Option String := none
   versionScript : Option String := none
   /-- Names that the version script makes public must have a definition. -/
   strictVersions : Bool := false
+  dynamicLists : List String := []
   now : Bool := false
   binding : Dynamic.LocalBinding := .ordinary
   output : Dynamic.OutputOptions := {}
   rpaths : List String := []
   exportDynamic : Bool := false
   noUndefined : Bool := false
+  /-- Whether libraries may keep unresolved references. By default only
+  a shared object allows them. -/
+  openLibraries : Option Bool := none
+  executableStack : Bool := false
+  pageSize : Nat := 4096
+  initFirst : Bool := false
+  interpose : Bool := false
+  noDefaultLibraries : Bool := false
+  buildId : Bool := false
   host : Option String := none
   /-- Bind to the fixed table of glibc functions instead of a file. -/
   glibc : Bool := false
@@ -68,6 +83,12 @@ structure Job where
   machine : Option Nat := none
   inputs : List ScriptSource.Item := []
   dirs : List String := []
+  sysroot : String := ""
+  /-- Whether -l also searches the directories of the installed system. -/
+  systemDirs : Bool := true
+  /-- Where the image goes. GNU ld names the base version of a shared
+  object after this file. -/
+  output : String := "a.out"
   options : LinkOptions := {}
   explicitEntry : Bool := false
   gc : Bool := false
@@ -76,8 +97,22 @@ structure Job where
   relaxation : Relaxation := {}
   loading : Loading := {}
   /-- Every option that was present, under its full name. A producer
-  refuses those it would otherwise have to ignore. -/
+  refuses those it would otherwise have to ignore. Keywords of -z have
+  their own entries. -/
   given : List String := []
+
+/-- Searched after every -L, as by GNU ld on Debian and Ubuntu. -/
+def standardDirs : List String :=
+  ["=/usr/local/lib/x86_64-linux-gnu","=/lib/x86_64-linux-gnu","=/usr/lib/x86_64-linux-gnu",
+   "=/usr/local/lib64","=/lib64","=/usr/lib64","=/usr/local/lib","=/lib","=/usr/lib"]
+
+def Job.searchDirs (j : Job) : List String :=
+  (j.dirs ++ if j.systemDirs then standardDirs else []).map (ScriptSource.rooted j.sysroot)
+
+/-- Settings of a dynamic image that only the SystemLink stages apply. -/
+def loaderSettings := ["--init","--fini","--dynamic-list","--allow-shlib-undefined",
+  "--no-allow-shlib-undefined","--discard-all","--discard-locals","-z execstack","-z max-page-size",
+  "-z initfirst","-z interpose","-z nodefaultlib"]
 
 /-- Refuse an option rather than drop its effect. -/
 def Job.refuse (j : Job) (options : List String) : ResultOf Unit := do

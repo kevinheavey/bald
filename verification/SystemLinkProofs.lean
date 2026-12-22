@@ -6,24 +6,19 @@ bytes, so none of these results assumes anything about the writer. -/
 namespace SystemLink
 open Std Relr Relr.Elf
 
-/-- Every successful link has the meaning stated by `Facts`. -/
-theorem link_sound {o : Options} {inputs : List Input} {b : ByteArray} (ok : link o inputs = .ok b) :
-    ∃ x, prepare o inputs = .ok x ∧ Sound x b := by
-  unfold link at ok
-  cases px : prepare o inputs with
-  | error => simp [px,Bind.bind,Except.bind] at ok
-  | ok x =>
-    simp only [px,Bind.bind,Except.bind] at ok
-    cases pw : x.write with
-    | error => simp [pw] at ok
-    | ok out =>
-      simp only [pw] at ok
-      cases pa : x.audit out with
-      | error => simp [pa] at ok
-      | ok sound =>
-        simp only [pa,pure,Except.pure,Except.ok.injEq] at ok
-        subst ok
-        exact ⟨x,rfl,sound.down⟩
+/-- Every written image has the meaning stated by `Facts`. -/
+theorem link_sound {x : Image} {b : ByteArray} (ok : x.emit = .ok b) : Sound x b := by
+  unfold Image.emit at ok
+  cases pw : x.write with
+  | error => simp [pw,Bind.bind,Except.bind] at ok
+  | ok out =>
+    simp only [pw,Bind.bind,Except.bind] at ok
+    cases pa : x.audit out with
+    | error => simp [pa] at ok
+    | ok sound =>
+      simp only [pa,pure,Except.pure,Except.ok.injEq] at ok
+      subst ok
+      exact sound.down
 
 /-- A byte that some relocation of the section writes. -/
 def Relocated (rs : List Reloc) (j : Nat) : Prop :=

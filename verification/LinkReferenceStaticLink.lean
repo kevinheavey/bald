@@ -246,7 +246,7 @@ private def dynamicOnly := ["--default-version","--host","--rust-std","--glibc",
   "--strip-all"]
 
 def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
-  Disk.lift (job.refuse dynamicOnly)
+  Disk.lift (job.refuse (dynamicOnly ++ Command.loaderSettings))
   let (src,source) ← job.read
   let (roots,source) ← Disk.lift (ScriptRoots.parse symbol source)
   let (source,inserts) ← Disk.lift (ScriptSource.combine source)
@@ -263,6 +263,9 @@ def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
   if src.files.isEmpty then Disk.fail ("no input files\n" ++ usage)
   let inputs ← src.files.mapM (readBundle (job.options.archiveMode == .gnu))
   let (input,warnings) ← Disk.lift (settle job src inputs roots script view draft)
+  let warnings := if job.loading.buildId then
+      "--build-id is not supported for a static executable, so the output has no build ID"::warnings
+    else warnings
   return {input,draft,overlays,warnings}
 
 /-- What the writers of stages 5 and 6 accept. -/

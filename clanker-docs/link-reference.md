@@ -7,10 +7,11 @@ participates.
 
 This document covers the command and static x86-64 output. For the rest, see
 
-* [x86-64 PIC](link-pic.md) for GOTPCREL, relaxation and static PIE
-* [dynamic ELF output](link-dynamic.md) for shared objects and PIEs
-* [system links](system-link.md) against the installed libc with the ordinary `gcc` command
-* [glibc startup](link-tls.md#glibc-startup) for a PIE with a C main and pthread TLS
+* [system links](system-link.md) for dynamic executables, shared objects and
+  static PIEs, including ordinary `gcc`, `g++` and `rustc` programs
+* [x86-64 PIC](link-pic.md) for GOTPCREL and relaxation in static output
+* [dynamic ELF output](link-dynamic.md) and [glibc startup](link-tls.md#glibc-startup)
+  for the older dynamic command, whose proofs cover execution as well
 * [instruction relocations and audits](link-arch.md) for static AArch64, RV64,
   LoongArch64 and PowerPC64 ELFv2
 * [the roadmap](lean-linker-roadmap.md) for what is missing
@@ -26,16 +27,16 @@ export LEAN_PATH=$(mktemp -d)
 mkdir -p tools
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$LEAN_PATH/LinkReferenceLinker" > tools/ld
 chmod +x tools/ld
-gcc -B$PWD/tools -nostdlib -static start.c functions.c -o program
+gcc -B$PWD/tools main.c functions.c -o program
 ```
 
-Full `gcc` commands still fail on some startup files and on libc,
-which the roadmap covers.
+Ordinary dynamic and static PIE programs work. A full `gcc -static` command
+still fails on some startup files and on libc, which the roadmap covers.
 
 `-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
-as does a PIE with `--no-dynamic-linker`. Without one the output is a
-static executable. A fixed-address executable cannot use shared
-libraries yet. The output file is replaced when the link succeeds, so
+as does a PIE with `--no-dynamic-linker`. Without one, `--dynamic-linker`
+makes a dynamic executable at a fixed address, and otherwise the output is a
+static executable. The output file is replaced when the link succeeds, so
 a failed link or a running program keeps the old one.
 
 [LinkReferenceOptions](../verification/LinkReferenceOptions.lean) has the
@@ -49,8 +50,8 @@ only option parser. Each option belongs to one of these groups:
   does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
   and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
   objects and LLVM bitcode are rejected when read.
-* Accepted with a warning. Only `--build-id`, which GCC and Clang can pass by
-  default. The output has no build ID until stream 6 adds one.
+* Accepted with a warning. Only `--build-id` for a static executable, as GCC
+  and Clang can pass it by default. That output has no build ID until stream 6 adds one.
 
 Any other option is an error, printed with the usage line.
 [The driver test](../verification/link_reference_driver.py) captures the
@@ -62,8 +63,10 @@ drivers and compares them with GNU ld, LLD and Bald.
 python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
-`LinkReferenceMain` and `LinkReferenceDynamicMain` are older front ends
-for the same code. They keep the shorter command lines the other tests
+`LinkReferenceMain` and `LinkReferenceDynamicMain` are older front ends with
+the same parser. The first runs the same static stages. The second has
+[stages of its own](link-dynamic.md), which the command no longer uses.
+They keep the shorter command lines the other tests
 use, refuse to overwrite a file, and add the modes that check
 or compare images from other linkers. New tests should use
 `LinkReferenceLinker` unless they need an audit.
@@ -73,18 +76,17 @@ or compare images from other linkers. New tests should use
 A link is one [Job](../verification/LinkReferenceJob.lean): output kind,
 machine, ordered inputs and options. It passes through six stages.
 
-| Stage | What happens | Where |
-| --- | --- | --- |
-| Read | Expand response files, find `-l` names, open scripts, groups and archives | [Reader](../verification/LinkReferenceReader.lean) |
-| Select | Extract archive members, choose COMDAT groups and needed libraries, bind names | `Sequence.lower` (static), [Archives](../verification/LinkReferenceDynamicArchives.lean) and [Selection](../verification/LinkReferenceDynamicSelection.lean) (dynamic) |
-| Collect | Keep what the roots reach with `--gc-sections` | `LinkObjects.reachable` (static), [GcOrdinary](../verification/LinkReferenceDynamicGcOrdinary.lean) and [GcRuntime](../verification/LinkReferenceDynamicGcRuntime.lean) (dynamic) |
-| Place | Pack sections and generated tables, assign addresses | [Script](../verification/LinkReferenceScript.lean) with or without a user script (static), [Layout](../verification/LinkReferenceDynamicLayout.lean) (dynamic) |
-| Relocate | Compute each field at its final address | [Entities](../verification/LinkReferenceEntityLink.lean), [PIC](link-pic.md), [Dynamic](../verification/LinkReferenceDynamic.lean) |
-| Write | Emit the file and reopen it to check the planned contents | [LinkDelta](link-history.md#incremental-elf-writes-in-lean) |
+| Stage | What happens | Static executable | Other output |
+| --- | --- | --- | --- |
+| Read | Expand response files, find `-l` names, open scripts, groups and archives | [Reader](../verification/LinkReferenceReader.lean) | [System](../verification/LinkReferenceSystem.lean) |
+| Select | Extract archive members, choose COMDAT groups and needed libraries, bind names | `Sequence.lower` | [Resolve](../verification/SystemLinkResolve.lean) |
+| Collect | Keep what the roots reach with `--gc-sections` | `LinkObjects.reachable` | [Live](../verification/SystemLinkLive.lean) |
+| Place | Pack sections and generated tables, assign addresses | [Script](../verification/LinkReferenceScript.lean), with or without a user script | [Scan](../verification/SystemLinkScan.lean), [Layout](../verification/SystemLinkLayout.lean), [Image](../verification/SystemLinkImage.lean) |
+| Relocate | Compute each field at its final address | [Entities](../verification/LinkReferenceEntityLink.lean), [PIC](link-pic.md) | [Reloc](../verification/SystemLinkReloc.lean) |
+| Write | Emit the file and reopen it to check the planned contents | [LinkDelta](link-history.md#incremental-elf-writes-in-lean) | [Write](../verification/SystemLinkWrite.lean), [Audit](../verification/SystemLinkAudit.lean) |
 
 [StaticLink](../verification/LinkReferenceStaticLink.lean) and
-[DynamicLink](../verification/LinkReferenceDynamicLink.lean) run stages two
-to five for images without and with a dynamic loader. Checks of an existing
+[System](../verification/LinkReferenceSystem.lean) run these stages. Checks of an existing
 file live in [StaticAudit](../verification/LinkReferenceStaticAudit.lean) and
 [DynamicAudit](../verification/LinkReferenceDynamicAudit.lean). They import the
 producers and not the other way round. A placement script can depend on

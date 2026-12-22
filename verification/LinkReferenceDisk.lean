@@ -21,7 +21,7 @@ def text [Disk m] (path : String) : m String := do
   return s
 
 instance : Disk IO where
-  present path := System.FilePath.pathExists path
+  present path := return (← System.FilePath.pathExists path) && !(← System.FilePath.isDir path)
   read path := IO.FS.readBinFile path
   canonical path := toString <$> IO.FS.realPath path
   fail e := throw (IO.userError e)

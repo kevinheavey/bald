@@ -53,7 +53,7 @@ private def staticOnly := ["--script","--entry","--undefined","--defsym","--orph
   "--archive-mode"]
 
 def read [Disk m] (job : Command.Job) : m Input := do
-  Disk.lift (job.refuse staticOnly)
+  Disk.lift (job.refuse (staticOnly ++ Command.loaderSettings))
   let l := job.loading
   let order : Selection.Order := if job.options.flavor == some .lld then .lld else .gnu
   let paths := match order with

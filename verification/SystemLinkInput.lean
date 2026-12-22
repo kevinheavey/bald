@@ -1,6 +1,7 @@
 import SystemLinkOptions
 import RelrObjects
 import RelrNumber
+import LinkReferenceThin
 
 /-! Relocatable objects and shared libraries as the linker sees them.
 Section names, types and flags are kept as found, without a list of
@@ -244,7 +245,8 @@ private def versionNeeds (b : ByteArray) (strings s : Section) : Result (List (N
     p := p + number b (p+12) 4
   return out
 
-def SharedFile.read (path : String) (b : ByteArray) : Result SharedFile := label path do
+/-- `name` is recorded for a library without a SONAME. -/
+def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
   let f ← readInfoFor 8 3 62 b 11
   let find := fun kind => f.sections.toList.find? (·.kind == kind)
   let some dyn := find 6 | throw "missing dynamic section"
@@ -292,18 +294,15 @@ def SharedFile.read (path : String) (b : ByteArray) : Result SharedFile := label
     if kind == 0x6474e552 || (kind == 1 && number b (p+4) 4 &&& 2 == 0) then
       let start := number b (p+16) 8
       readonly := (start,start+number b (p+40) 8) :: readonly
-  let name := ((path.splitOn "/").getLast?).getD path
   return ⟨path,soname.getD name,needed.reverse,symbols,defs.map (·.2),readonly⟩
 
-/-- The members of a GNU archive in file order. A thin archive gives
+/-- The members of an archive in file order. A thin archive gives
 the path of each member instead of its bytes. -/
 inductive Member where
   | bytes (name : String) (data : ByteArray)
   | external (path : String)
 
 def isElf (b : ByteArray) : Bool := number b 0 4 == 0x464c457f
-def isRegular (b : ByteArray) : Bool := (b.extract 0 8).data == "!<arch>\n".toUTF8.data
-def isThin (b : ByteArray) : Bool := (b.extract 0 8).data == "!<thin>\n".toUTF8.data
 
 private def decimal (b : ByteArray) (p n : Nat) : Result Nat := do
   let word := (spell ((List.range n).map fun i => bytes b (p+i))).trimAscii.toString
@@ -319,7 +318,11 @@ private def upTo (b : ByteArray) (p stop : Nat) (last : Nat) : String := Id.run 
   return out
 
 def archive (path : String) (b : ByteArray) : Result (Array Member) := label path do
-  let thin := isThin b
+  if LinkReference.Bsd.recognizes b then
+    let d ← LinkReference.Bsd.directory b true
+    return ((← LinkReference.Bsd.rows b d).map fun h =>
+      .bytes (spell (h.label.data.toList.map UInt8.toNat)) h.data).toArray
+  let thin := LinkReference.Thin.magic b
   let mut long : Option (Nat × Nat) := none
   let mut out := #[]
   let mut p := 8
@@ -339,9 +342,7 @@ def archive (path : String) (b : ByteArray) : Result (Array Member) := label pat
           let some off := digits.toString.toNat? | throw "invalid long archive name"
           let text := upTo b (first+off) stop 10
           pure (text.dropSuffix "/").toString
-        | none =>
-          require (!raw.startsWith "#1/") "BSD archives are unsupported here"
-          pure (raw.dropSuffix "/").toString
+        | none => pure (raw.dropSuffix "/").toString
       out := out.push (if thin then .external name else .bytes name (b.extract start (start+size)))
     p := start + if inside then size+size%2 else 0
   return out

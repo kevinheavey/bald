@@ -74,8 +74,9 @@ def main (args : List String) : IO Unit := do
       unless independent.contains mode && !libs.isEmpty do throw (IO.userError synopsis)
       pure (rest,← libs.mapM fun (lib : String) => return InputFile.mk (← IO.FS.readBinFile lib) (some (ascii lib)))
     | _ => throw (IO.userError synopsis)
-  let s ← IO.ofExcept (parse {} (flavor ++ modern false rest) >>= State.finish)
+  let s ← IO.ofExcept (parse {job.systemDirs := false} (flavor ++ modern false rest) >>= State.finish)
   unless [.pie,.shared].contains s.job.kind do throw (IO.userError synopsis)
   if mode == "-o" then
-    writeImage path (← s.job.build prior) (s.job.kind == .pie)
+    let p ← DynamicLink.plan s.job
+    writeImage path (← LinkDelta.Dynamic.materialize prior p.target) (s.job.kind == .pie)
   else DynamicAudit.run {r with against} s.job path

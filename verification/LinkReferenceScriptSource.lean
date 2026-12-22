@@ -90,15 +90,18 @@ def locate [Disk m] (dirs : List String) (name : String) (library : Bool) : m St
 /-- Each directory offers its shared library before its archive. A
 later directory is consulted only when an earlier one has neither. -/
 def library [Disk m] (dirs : List String) (name : String) (static : Bool) : m String := do
+  if let some file := name.dropPrefix? ":" then return ← locate dirs file.toString true
   unless static do
     for d in dirs do
       for ext in [".so",".a"] do
         let path := System.FilePath.mk d / s!"lib{name}{ext}"
         if ← Disk.present path.toString then return path.toString
-  locate dirs s!"lib{name}.a" true
+  for d in dirs do
+    let path := System.FilePath.mk d / s!"lib{name}.a"
+    if ← Disk.present path.toString then return path.toString
+  Disk.fail s!"cannot find -l{name}"
 
 def inputPath [Disk m] (dirs : List String) (name : String) (static fromScript : Bool) : m String := do
-  if name.startsWith "-l:" then return ← locate dirs (name.drop 3).toString true
   if name.startsWith "-l" && name.length > 2 then
     return ← library dirs (name.drop 2).toString static
   if fromScript then return ← locate dirs name false
@@ -273,8 +276,8 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
       if ts.head? == some ";" then ts := ts.tail
     return (s,out.toList)
 
-def read [Disk m] (dirs : List String) (items : List Item) : m (State × Option String) := do
-  let mut s : State := {dirs}
+def read [Disk m] (dirs : List String) (sysroot : String) (items : List Item) : m (State × Option String) := do
+  let mut s : State := {dirs,sysroot}
   let mut src := #[]
   for item in items do
     match item with

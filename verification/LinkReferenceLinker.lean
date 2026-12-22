@@ -12,7 +12,7 @@ def run (args : List String) : IO Unit := do
   let s ← interpret (args.filter (· != "-v"))
   warn s.warnings
   let b ← s.job.build s.repair
-  replaceImage (s.output.getD "a.out") b (s.job.kind != .shared)
+  replaceImage s.job.output b (s.job.kind != .shared)
 
 end LinkReference.Command
 

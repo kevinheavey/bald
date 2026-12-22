@@ -1,5 +1,5 @@
 import LinkReferenceStaticLink
-import LinkReferenceDynamicLink
+import LinkReferenceSystem
 
 /-! One link from its arguments to its output. The command runs this
 in IO. In a Snapshot it is a function of the arguments and the files,
@@ -16,16 +16,18 @@ def defaults : State :=
 /-- A planned image, before its bytes exist. -/
 inductive Image where
   | static (target : StaticLink.Target)
-  | dynamic (target : LinkDelta.Dynamic.Target)
+  | system (image : SystemLink.Image)
 
 def Image.fresh : Image → ResultOf ByteArray
   | .static t => t.fresh
-  | .dynamic t => t.fresh
+  | .system x => x.emit
 
 /-- Start from an earlier image, if one is given. -/
 def Image.write (prior : Option String) : Image → IO ByteArray
   | .static t => t.write prior
-  | .dynamic t => LinkDelta.Dynamic.materialize prior t
+  | .system x => do
+    if prior.isSome then throw (IO.userError "--repair requires a static executable")
+    IO.ofExcept x.emit
 
 theorem Image.write_none (x : Image) : x.write none = IO.ofExcept x.fresh := by
   cases x
@@ -33,14 +35,14 @@ theorem Image.write_none (x : Image) : x.write none = IO.ofExcept x.fresh := by
   · rfl
 
 /-- Run the stages up to placement. The result includes any warnings.
-Fixed-address output is static for now: a shared library among its
-inputs is refused while reading. -/
+A shared library among the inputs of a static executable is refused
+while reading. -/
 def Job.prepare [Disk m] (j : Job) : m (Image × List String) := do
   match j.kind with
-  | .executable | .staticPie =>
+  | .executable =>
     let p ← StaticLink.plan j
     return (.static (← Disk.lift p.target),p.warnings)
-  | .pie | .shared => return (.dynamic (← DynamicLink.plan j).target,[])
+  | .dynamic | .staticPie | .pie | .shared => return (.system (← System.plan j),[])
 
 def interpret [Disk m] (args : List String) : m State := do
   Disk.lift (parse defaults (← expandResponses 16 args) >>= State.finish)

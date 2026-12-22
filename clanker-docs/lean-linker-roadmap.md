@@ -81,20 +81,17 @@ Until then, keep the existing proofs passing.
 Give the reference one command and one pipeline. Own shared structure and
 the options compiler drivers pass. Leave linking features to the other streams.
 
-**Now:** [one command](link-reference.md#the-command) and
-[one job type](link-reference.md#from-inputs-to-output) cover every output
-kind, and the options of `gcc`, `g++`, `clang` and `rustc` are accepted.
-Static and dynamic links still select, collect and place sections with
-separate code. Dynamic links then pick among special
+**Now:** [one command](link-reference.md#the-command) covers every output
+kind, with one parser, one [job type](link-reference.md#from-inputs-to-output)
+and no profiles. Static executables still select, collect and place
+sections with separate code from [all other output](system-link.md).
+The older dynamic command keeps its own stages and picks among special
 profiles, such as TLS provider, TLS consumer, glibc startup and language
-library. Valid inputs can fail because no profile fits the combination.
-[`SystemLinkMain`](system-link.md) is a third command. It has no profiles
-and takes the options of compiler drivers, but only writes dynamic x86-64
-output and static PIE. Its stages and audit are a starting point for the shared pipeline.
+library. Only its tests, audits and proofs use them.
 
 **Next**
-- Share symbol resolution, GC and section placement between static, PIC
-  and dynamic output.
+- Share symbol resolution, GC and section placement between static
+  executables and the system link stages.
 - Turn the dynamic profiles into features of one job, one at a time. Retire
   each profile once the general path passes its tests.
 - Retire the synthesized glibc startup stub and the fixed import list in
@@ -102,12 +99,6 @@ output and static PIE. Its stages and audit are a starting point for the shared 
   C++, Rust and TLS proofs and tests of the old command still use them.
 - Give system links the features that only the old dynamic command has
   before moving its tests over.
-- Accept `-static` in system links, or route it to the
-  [static library planner](link-reference.md#static-c-library-programs) that
-  `LinkReferenceMain` uses. Both now read `libc.a` and handle IFUNC.
-  That planner needs `--eh-frame-hdr` for `clang -static`.
-- Give the one command the system link pipeline, then drop `SystemLinkMain`
-  with its option parser and input reader.
 - Move the tests off the two older front ends, `LinkReferenceMain` and
   `LinkReferenceDynamicMain`, except where they audit another linker's output.
 

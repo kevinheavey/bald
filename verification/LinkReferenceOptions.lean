@@ -39,7 +39,6 @@ private def definition (raw : String) : ResultOf Assignment := do
 
 structure State where
   job : Job := {}
-  output : Option String := none
   /-- An earlier image to update instead of starting from nothing. -/
   repair : Option String := none
   flags : Flags := {}
@@ -71,14 +70,29 @@ def State.add (s : State) (path : String) : State := s.addInput (.file path s.fl
 this linker always does. Debug sections are never copied, the stack is
 never executable and text is never relocated by the loader. -/
 def inert := ["no-pie-warning","threads","no-threads","fork","no-fork","stats","no-stats",
-  "no-keep-memory","reduce-memory-overheads","nostdlib","strip-debug","fatal-warnings",
-  "no-fatal-warnings","no-warn-mismatch"]
+  "no-keep-memory","reduce-memory-overheads","no-map-whole-files","strip-debug","fatal-warnings",
+  "no-fatal-warnings","no-warn-mismatch","warn-execstack","no-warn-execstack","no-warn-rwx-segments",
+  "warn-common","no-warn-common","warn-once","color-diagnostics","sort-common","no-add-needed",
+  "no-copy-dt-needed-entries","no-ld-generated-unwind-info"]
 
-def inertValue := ["plugin","plugin-opt","threads","thread-count","sort-common"]
+/-- Libraries behind the shared inputs are not searched, so -rpath-link
+has nothing to do. -/
+def inertValue := ["plugin","plugin-opt","threads","thread-count","sort-common","rpath-link",
+  "hash-size","color-diagnostics"]
 
 /-- Loader settings of -z. Kernel and page layout tuning has no effect
 on a correct program, and the layout may differ from GNU ld's. -/
 def keyword (s : State) (word : String) : ResultOf State := do
+  let name::value := word.splitOn "=" | invalid s!"unknown keyword -z {word}"
+  let s := s.link fun j => {j with given := j.given ++ ["-z " ++ name]}
+  if !value.isEmpty then
+    match name with
+    | "max-page-size" =>
+      let size ← number ("=".intercalate value)
+      unless 4096 ≤ size && size ≤ 2^30 && 2^size.log2 == size do invalid s!"invalid page size {size}"
+      return s.loading ({· with pageSize := size})
+    | "common-page-size" => return s
+    | _ => invalid s!"unknown keyword -z {word}"
   match word with
   | "now" => return s.loading ({· with now := true})
   | "lazy" => return s.loading ({· with now := false})
@@ -89,10 +103,14 @@ def keyword (s : State) (word : String) : ResultOf State := do
   | "origin" => return s.loader ({· with origin := true})
   | "nodelete" => return s.loader ({· with noDelete := true})
   | "nodlopen" => return s.loader ({· with noOpen := true})
+  | "initfirst" => return s.loading ({· with initFirst := true})
+  | "interpose" => return s.loading ({· with interpose := true})
+  | "nodefaultlib" => return s.loading ({· with noDefaultLibraries := true})
   | "pack-relative-relocs" => return s.link ({· with packRelative := some true})
   | "nopack-relative-relocs" => return s.link ({· with packRelative := some false})
-  | "noexecstack" | "text" | "separate-code" | "noseparate-code" | "combreloc" | "nocombreloc" => return s
-  | "execstack" => invalid "an executable stack is not supported"
+  | "execstack" => return s.loading ({· with executableStack := true})
+  | "noexecstack" => return s.loading ({· with executableStack := false})
+  | "text" | "separate-code" | "noseparate-code" | "combreloc" | "nocombreloc" | "ibtplt" => return s
   | _ => invalid s!"unknown keyword -z {word}"
 
 def emulations : List (String × Nat) :=
@@ -105,7 +123,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   match name with
   | "shared" | "Bshareable" => flag (·.kind .shared)
   | "pie" | "pic-executable" => flag (·.kind .pie)
-  | "no-pie" => flag (·.kind .executable)
+  | "no-pie" | "no-pic-executable" => flag (·.kind .executable)
   | "static-pie" => flag fun s => {s.kind .staticPie with flags.static := true}
   | "static" | "Bstatic" | "dn" | "non_shared" => flag ({· with flags.static := true})
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
@@ -127,6 +145,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "fortran-common" => flag (·.options ({· with archiveMode := .fortran}))
   | "no-fortran-common" => flag (·.options ({· with archiveMode := .lazy}))
   | "eh-frame-hdr" => flag (·.link ({· with frameHeader := true}))
+  | "no-eh-frame-hdr" => flag (·.link ({· with frameHeader := false}))
+  | "nostdlib" => flag (·.link ({· with systemDirs := false}))
   | "gc-sections" => flag (·.link ({· with gc := true}))
   | "no-gc-sections" => flag (·.link ({· with gc := false}))
   | "optimize-layout" => flag (·.relaxation ({· with optimizeLayout := true}))
@@ -137,6 +157,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "relax" => flag (·.relaxation ({· with relax := some true, fast := false}))
   | "no-relax" => flag (·.relaxation ({· with relax := some false, fast := false}))
   | "no-undefined" => flag (·.loading ({· with noUndefined := true}))
+  | "allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some true}))
+  | "no-allow-shlib-undefined" => flag (·.loading ({· with openLibraries := some false}))
   | "undefined-version" => flag (·.loading ({· with strictVersions := false}))
   | "no-undefined-version" => flag (·.loading ({· with strictVersions := true}))
   | "export-dynamic" => flag (·.loading ({· with exportDynamic := true}))
@@ -147,16 +169,15 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "Bsymbolic-functions" => flag (·.loading ({· with binding := .functions}))
   | "Bno-symbolic" => flag (·.loading ({· with binding := .ordinary}))
   | "glibc" => flag (·.loading ({· with glibc := true}))
-  | "strip-all" => flag id
-  | "build-id" => flag fun s => {s with warnings := s.warnings ++
-      ["--build-id is not supported, so the output has no build ID"]}
+  | "strip-all" | "discard-all" | "discard-locals" => flag id
+  | "build-id" => flag (·.loading ({· with buildId := true}))
   | _ => if inert.contains name then flag id else none
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
   if inertValue.contains name then some fun s _ => pure s else
   match name with
-  | "output" => some fun s x => pure {s with output := some x}
+  | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
   | "entry" => some fun s x => do
     let start ← symbol x
@@ -167,6 +188,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "defsym" => some fun s x => do
     let d ← definition x
     return s.options fun o => {o with definitions := o.definitions ++ [d]}
+  | "init" => some fun s x => pure (s.loading ({· with init := x}))
+  | "fini" => some fun s x => pure (s.loading ({· with fini := x}))
+  | "sysroot" => some fun s x => pure (s.link ({· with sysroot := if x == "/" then "" else x}))
   | "library-path" => some fun s x => pure (s.link fun j => {j with dirs := j.dirs ++ [x]})
   | "library" => some fun s x => pure (s.add ("-l" ++ x))
   | "script" => some fun s x => do
@@ -202,6 +226,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "version-script" => some fun s x => do
     if s.job.loading.versionScript.isSome then invalid "only one version script is supported"
     return s.loading ({· with versionScript := some x})
+  | "dynamic-list" => some fun s x => pure (s.loading fun l => {l with dynamicLists := l.dynamicLists ++ [x]})
   | "hash-style" => some fun s x => do
     let hashStyle : Dynamic.HashStyle ← match x with
       | "sysv" => pure .sysv
@@ -216,8 +241,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | "none" => return s.output' ({· with packRelative := false})
     | _ => invalid "expected relr or none for --pack-dyn-relocs"
   | "build-id" => some fun s x => do
-    if x == "none" then return s
-    return {s with warnings := s.warnings ++ ["--build-id is not supported, so the output has no build ID"]}
+    unless ["none","sha1"].contains x do invalid "expected none or sha1 for --build-id"
+    return s.loading ({· with buildId := x == "sha1"})
   | "default-version" => some fun s x => pure (s.loading ({· with defaultVersion := some x}))
   | "host" => some fun s x => pure (s.loading ({· with host := some x}))
   | "rust-std" => some fun s x => pure (s.loading ({· with rustStd := some x}))
@@ -225,15 +250,15 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | _ => none
 
 /-- Options whose argument is present only after "=". -/
-def optionalValue := ["build-id","threads"]
+def optionalValue := ["build-id","threads","color-diagnostics","sort-common"]
 
 def short : List (Char × String) :=
   [('o',"output"),('e',"entry"),('u',"undefined"),('T',"script"),('L',"library-path"),
-   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker")]
+   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"rpath")]
 
 def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
-   ("-S","strip-debug")]
+   ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals")]
 
 /-- A long name can follow one dash, except where GNU ld reads the
 first letter as a short option with an attached argument. -/
@@ -285,6 +310,9 @@ def parse (s : State) : List String → ResultOf State
 without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
   if s.job.kind == .pie && !s.dynamicLinker then return s.kind .staticPie
+  if s.job.kind == .executable && s.dynamicLinker && s.job.loading.interpreter.isSome then
+    if s.job.given.contains "--static" then invalid "-static conflicts with --dynamic-linker"
+    return s.kind .dynamic
   if s.job.kind == .pie && s.job.loading.interpreter.isNone then
     invalid "a PIE needs --dynamic-linker PATH or --no-dynamic-linker"
   return s

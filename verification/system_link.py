@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 
+from link_reference_bsd import library
 from link_reference_tools import require, run
 
 SORT = r"""
@@ -368,6 +369,18 @@ def searches(bench, where):
         require(needed == ["libc.so.6"], needed)
 
 
+def bsd(bench, where):
+    """Archives with inline names, as made by the ar of BSD systems. GNU ld
+    does not read their symbol index."""
+    objects = compile_all("gcc", [USES, "int live(void) {return 5;}"], [], where)
+    for width in (4, 8):
+        here = where/str(width)
+        here.mkdir()
+        (here/"liblive.a").write_bytes(library([(objects[1], "live")], width))
+        out = compare(bench, here, lambda who, out: bench.link(who, out, "gcc", objects[0], f"-L{here}", "-llive"), skip=("gnu",))
+        require(observe(out)[1] == b"5\n", width)
+
+
 def refusals(bench, where):
     out = where/"out"
     good = compile_all("gcc", [USES, "int live(void){return 1;}"], [], where)
@@ -399,7 +412,7 @@ def refusals(bench, where):
     out.unlink()
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
-    refuse("-static without -pie", "gcc", "-static", *good)
+    refuse("-static conflicts with --dynamic-linker", "gcc", "-static", "-Wl,--dynamic-linker=/lib/ld.so", *good)
     refuse("shared library in a static", "gcc", "-static-pie", *good, str(where/"libopen.so"))
     # The code around a TLS descriptor has to be one of the known forms.
     odd = where/"odd"
@@ -417,7 +430,7 @@ def refusals(bench, where):
         for b in (data[:i], data[:i]+b"\xff"*8+data[i+8:]):
             broken.write_bytes(b)
             p = subprocess.run([bench.linkers["reference"], *argv], text=True, capture_output=True, timeout=30)
-            require(p.returncode in (0, 1) and (p.returncode == 0 or p.stderr.startswith("system-link:")), (i, p))
+            require(p.returncode in (0, 1) and (p.returncode == 0 or p.stderr.startswith("link-reference:")), (i, p))
 
 
 def main():
@@ -429,7 +442,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     options = parser.parse_args()
     bench = Bench(options.reference.resolve(), options.bald.resolve())
-    cases = {f.__name__: f for f in (libraries, plugins, searches, refusals)}
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
             objects = compile_all(cc, sources, flags, where)

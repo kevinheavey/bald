@@ -70,11 +70,15 @@ inductive Content where
   | shared (b : ByteArray)
   | archive (a : Archive)
 
+/-- Only a compiler can turn these files into machine code. -/
+def compiled [Disk m] (path : String) (b : ByteArray) : m Unit := do
+  if isBitcode b || slim b then
+    Disk.fail s!"{path} needs link-time compilation (LTO), which is not supported"
+
 def openInput [Disk m] (path : String) (whole : Bool) : m Content := do
   let b ← Disk.read path
   if isArchive b || Thin.magic b then return .archive (← Archive.snapshot path b whole)
-  if isBitcode b || slim b then
-    Disk.fail s!"{path} needs link-time compilation, which is not supported"
+  compiled path b
   -- Objects of any architecture pass here. Their own readers report
   -- malformed files with more context than this classification has.
   if b.size ≥ 64 && number b 0 4 == 0x464c457f && number b 16 2 == 3 then return .shared b
@@ -83,7 +87,7 @@ def openInput [Disk m] (path : String) (whole : Bool) : m Content := do
 /-- Open the inputs in link order, expanding scripts and -l names. The
 script text still has to be interpreted by the placement stage. -/
 def Job.read [Disk m] (j : Job) : m (ScriptSource.State × Option String) := do
-  let (s,script) ← ScriptSource.read j.dirs j.inputs
+  let (s,script) ← ScriptSource.read j.searchDirs j.sysroot j.inputs
   if let some m := j.machine then
     unless s.machine.all (· == m) do Disk.fail "script target disagrees with -m"
   return ({s with machine := s.machine <|> j.machine},script)
