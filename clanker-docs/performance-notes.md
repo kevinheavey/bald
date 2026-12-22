@@ -9201,3 +9201,29 @@ the rule above. So do panic backtraces, `dladdr`, `lldb` breakpoints, and
 executables linked to Rust dylibs (`-C prefer-dynamic`). `-x` would save more
 (rust-analyzer 71 MB) but loses the program's names and lines in debug
 backtraces.
+
+**What is left in a debug image, and was not cut.**
+
+- Symbol names (80.5 MB of rust-analyzer's 168 MB): each string is stored once,
+  merging shared endings would save nothing, and 78.6 MB are the function names
+  the debug map's `N_FUN` entries need. `-x` is smaller because it drops them.
+- `__eh_frame` (13.5 MB; ruff 3.4 MB): each of the 259,413 entries belongs to a
+  function whose compact entry says to use DWARF, as with Apple's `ld` and lld.
+  rustc asks for unwinding that is exact at every instruction, epilogues too,
+  which compact unwind cannot say. About 94% of the entries follow one frame
+  pointer pattern that a compact entry could describe in the body. Converting
+  them would save about 14 MB (an estimated 80 ms of first run), but a profiler
+  or signal handler that stops in a prologue or epilogue could lose a frame.
+
+**Both changes on rust-analyzer's commits.** Over 50 commits the build before
+them and the build after both patched the same 37 links. Relinks took 10.64 s
+instead of 12.01 s (0.886) and full links 14.86 s instead of 17.04 s (0.872).
+
+**Refused patches are not worth more work (typst).** In the series a refused
+link took about 100 ms longer than the full link beside it. With the inputs of
+four real commits kept and in memory, it is far less: a full link takes 165 ms,
+a resting one 150-190 ms and a refused attempt 180-220 ms. The rest is reading
+files that the compile pushed out of memory: a `--no-incremental` link that runs
+first after a compile also parses in 33-41 ms instead of 20 ms. Compare arms of
+a series at the same place in the order. `--stats` counts a check that ends in
+"link in full" under `parse`.
