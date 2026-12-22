@@ -43,7 +43,7 @@ def host (exe : Option ByteArray) (files : List Image) :
     let hs := o::ds
     let ⟨names⟩ ← Extended.require (hs.map (·.dir.soname) = order) "invalid host order"
     let ⟨vers⟩ ← Extended.require (hs.all (compatible hs)) "unmet host version requirement"
-    need (ds.all (fun d => d.src.machine == 62 && d.src.elfType == 3 && !system d.dir.soname))
+    need (ds.all (fun d => d.src.machine == 62 && d.src.library d.dir && !system d.dir.soname))
       "expected application startup libraries"
     return ⟨hs,by
       rw [h]

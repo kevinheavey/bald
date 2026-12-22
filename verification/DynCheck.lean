@@ -190,6 +190,7 @@ import LinkReferenceDynamicGcRuntimeProofs
 import LinkReferenceDynamicPieExportProofs
 import LinkReferenceDynamicGcOrdinaryProofs
 import LinkReferenceDynamicArchivesProofs
+import LinkReferenceDynamicAdmission
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsPublicProofs
@@ -334,6 +335,7 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.sameTarget, ``LinkReference.Dynamic.Compare.sameData,
     ``LinkReference.Dynamic.Batch.Index.lookup_eq, ``LinkReference.Dynamic.Batch.filled_eq,
     ``LinkReference.Dynamic.Fixups.fields_eq, ``LinkReference.Dynamic.dynamicDisplacements_eq,
+    ``LinkReference.Dynamic.sharedLibrary, ``LinkReference.Dynamic.Provider.admitted,
     ``LinkReference.Dynamic.Archives.indexed, ``LinkReference.Dynamic.Archives.physical,
     ``LinkReference.Dynamic.Archives.memberInput, ``LinkReference.Dynamic.Archives.selectedInput,
     ``LinkReference.Dynamic.Archives.drain_eq, ``LinkReference.Dynamic.Archives.extracted,
@@ -1681,6 +1683,7 @@ run_cmd do
     ``Dynamic.Abi.word_exact,
     ``Dynamic.Abi.table_exact,
     ``Dynamic.relocate_compiled, ``Dynamic.Lazy.start_compiled,
+    ``Dynamic.Program.shared, ``Dynamic.Lazy.Group.shared,
     ``Dynamic.Lazy.group_sound,
     ``Dynamic.Lazy.eager_resolved,
     ``Dynamic.Lazy.invoke_sound,
@@ -1730,6 +1733,7 @@ run_cmd do
     ``Dynamic.Namespace.promoted,
     ``Dynamic.Namespace.reused,
     ``Dynamic.Namespace.loaded,
+    ``Dynamic.Namespace.Added.executable,
     ``Dynamic.Namespace.Added.keys,
     ``Dynamic.Namespace.Added.globalOrder,
     ``Dynamic.Namespace.Added.reference,

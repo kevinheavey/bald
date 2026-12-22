@@ -100,7 +100,7 @@ structure Group (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Ret
   libs : List Image
   ordered : libs = ctx.localFiles (Runtime.ordered files order)
   exactOrder : (root::Runtime.ordered files order).map (·.dir.soname) = order
-  compatible : libs.all fun d => d.src.elfType == 3 && !system main d.dir.soname &&
+  compatible : libs.all fun d => d.src.library d.dir && !system main d.dir.soname &&
     Runtime.supported (ctx.hosts ++ root::libs) d
   requirements : satisfied main (ctx.hosts ++ root::libs) root
   separate : Runtime.separate (ctx.hosts ++ root::libs)
@@ -125,7 +125,7 @@ def groupFrom (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Retur
   let libs := ctx.localFiles ordered
   let os := ctx.hosts ++ root::libs
   let ⟨ho⟩ ← require ((root::ordered).map (·.dir.soname) = order) "inconsistent object order"
-  let ⟨hc⟩ ← require (libs.all fun d => d.src.elfType == 3 && !system main d.dir.soname &&
+  let ⟨hc⟩ ← require (libs.all fun d => d.src.library d.dir && !system main d.dir.soname &&
     Runtime.supported os d) "incompatible dependency"
   let ⟨hr⟩ ← require (satisfied main os root) "unmet version requirement"
   let ⟨hs⟩ ← require (Runtime.separate os) "overlapping images"
