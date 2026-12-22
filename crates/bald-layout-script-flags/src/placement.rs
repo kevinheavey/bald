@@ -1,11 +1,13 @@
 //! BFD flag matching for GNU orphan insertion anchors.
-use bald_elf_types::{SHT_NOBITS, SHT_NOTE, SHT_REL, SHT_RELA};
+use bald_elf_types::{SHT_NOTE, SHT_REL, SHT_RELA};
 const CONTENTS: u32 = 1 << 0;
 const ALLOC: u32 = 1 << 1;
 const LOAD: u32 = 1 << 2;
 const READONLY: u32 = 1 << 3;
 const CODE: u32 = 1 << 4;
 const TLS: u32 = 1 << 5;
+/// Only an unused `.sdata` description has it: ordinary contents never follow that one.
+pub const SMALL: u32 = 1 << 6;
 pub fn find<T: Copy>(
     list: &[T],
     statement_of: &impl Fn(T) -> Option<(u32, Option<u32>)>,
@@ -22,16 +24,11 @@ pub fn find<T: Copy>(
             // Otherwise notes have their own insertion cursor and are no
             // read-only anchor for ordinary contents (GNU ld 2.44 puts an
             // orphan .eh_frame before an orphan note read earlier).
-            if !relocation_fallback && sh_type != SHT_NOTE && statement_type == Some(SHT_NOTE) {
+            if !relocation_fallback && flags & CONTENTS != 0 && sh_type != SHT_NOTE && statement_type == Some(SHT_NOTE)
+            {
                 return None;
             }
-            // An untyped statement that loads contents (an empty x86 GOT
-            // placeholder) is PROGBITS by then: no NOBITS orphan follows it.
-            if typed
-                && (statement_type.is_some_and(|t| t != sh_type)
-                    || flags & (CONTENTS | LOAD | TLS) == 0 && (statement_flags ^ flags) & READONLY != 0
-                    || sh_type == SHT_NOBITS && statement_type.is_none() && statement_flags & LOAD != 0)
-            {
+            if typed && statement_type.is_some_and(|t| t != sh_type) {
                 return None;
             }
             Some((entry, statement_flags))
@@ -44,18 +41,15 @@ pub fn find<T: Copy>(
         // early and changes the inherited AT history of later code outputs.
         return last(CONTENTS | ALLOC | LOAD | READONLY | TLS);
     }
-    if flags & (ALLOC | CONTENTS | LOAD | TLS) == ALLOC {
-        return last(CONTENTS | ALLOC | LOAD | READONLY | CODE | TLS).or_else(|| last(ALLOC));
-    }
-    if let Some(found) = last(CONTENTS | ALLOC | LOAD | READONLY | CODE | TLS) {
+    if let Some(found) = last(CONTENTS | ALLOC | LOAD | READONLY | CODE | SMALL | TLS) {
         return Some(found);
     }
     if flags & CODE != 0 && flags & ALLOC != 0 {
         // A writable code section will do.
-        last(CONTENTS | ALLOC | LOAD | CODE | TLS)
+        last(CONTENTS | ALLOC | LOAD | CODE | SMALL | TLS)
     } else if flags & READONLY != 0 && flags & ALLOC != 0 {
         // `.rodata` can go after `.text`.
-        last(CONTENTS | ALLOC | LOAD | READONLY)
+        last(CONTENTS | ALLOC | LOAD | READONLY | SMALL)
     } else if flags & TLS != 0 && flags & ALLOC != 0 {
         // `.tdata` after `.data`, `.tbss` after `.tdata`, and the two stay
         // together in that order.
@@ -78,7 +72,7 @@ pub fn find<T: Copy>(
         found
     } else if flags & CONTENTS != 0 && flags & ALLOC != 0 {
         // `.data` after `.rodata`.
-        last(CONTENTS | ALLOC | LOAD | TLS)
+        last(CONTENTS | ALLOC | LOAD | SMALL | TLS)
     } else if flags & ALLOC != 0 {
         // `.bss` after any allocated section.
         last(ALLOC)
