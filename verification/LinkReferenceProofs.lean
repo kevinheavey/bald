@@ -113,6 +113,8 @@ run_cmd do
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
       ``RiscV.no_incoming, ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.immediate16_read, ``RiscV.GotRelax.matched, ``RiscV.GotRelax.selected,
+      ``RiscV.candidate_saving, ``RiscV.GotRelax.fixed_size,
+      ``RiscV.GotRelax.rows_bounded, ``RiscV.GotRelax.minimum_size,
       ``RiscV.GotRelax.preserves, ``RiscV.GotRelax.loads_bounded,
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,

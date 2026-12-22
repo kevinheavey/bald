@@ -468,9 +468,14 @@ x0, or C.LI for a signed six-bit value when compression is permitted.
 A remaining indirect user or GOT32_PCREL word keeps its slot.
 The linker considers each eligible pair independently. Each choice
 of direct loads gets its own table and its own instruction search.
-At equal total size, it prefers more direct loads. When both forms
-of every load have fixed width, the [size bound](../verification/LinkReferenceRiscVLoadBound.lean)
-rules out subsets that cannot improve on the current result.
+At equal total size, it prefers more direct loads. The
+[size bound](../verification/LinkReferenceRiscVLoadBound.lean) assumes
+the entire table disappears. For each field it takes the larger
+possible saving between the original and all-direct forms. The
+[instruction proof](../verification/LinkReferenceRiscVSavingProofs.lean)
+bounds the sum even with mixed choices, shortened calls, compressed
+immediates and ALIGN. When a complete plan attains this bound with
+every eligible load converted, no other subset can improve it.
 
 The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
 check pair eligibility, solver selection and the original calls
