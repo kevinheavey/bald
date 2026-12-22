@@ -2941,6 +2941,15 @@ placements from the entry and relocation graph alone.
    including both physical indices or both COMMON fields. Dynamic and
    deferred variants fail the projection.
 
+   The [local visitor](../crates/bald-layout-local-value/src/eager.rs)
+   used without IFUNCs or symbol-moving deletions shares its address
+   calculation with the thunk planner. The [translated evaluation](../verification/aeneas/LinkLocalCases.lean)
+   covers undefined, absolute, discarded and ordinary symbols, including
+   missing sections and extended input indices. For these placements,
+   [the Rust store](../verification/aeneas/LinkLocalFlags.lean) writes
+   the planner value and sets the discard, TLS and wide bits according
+   to the physical row and address. No merge lookup is needed.
+
    The [shared eager context](../verification/aeneas/LinkEagerContext.lean)
    evaluates the selected addresses in global ID order, copies the
    SIZE reader's file-global vectors and uses an empty GC bitmap.

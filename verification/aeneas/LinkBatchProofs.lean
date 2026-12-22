@@ -35,6 +35,7 @@ import LinkDefiningImage
 import LinkDefiningLocal
 import LinkDefiningOutputs
 import LinkSlotStatic
+import LinkLocalFlags
 import LinkEagerGlobals
 import LinkEagerInput
 import LinkEagerImage
@@ -61,6 +62,11 @@ run_cmd do
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
       ``LinkReference.Binding.SectionField.physical, ``LinkReference.Binding.SectionField.transfer,
+      ``LinkReference.LocalValue.undefined_eval, ``LinkReference.LocalValue.evaluatedAt,
+      ``LinkReference.LocalValue.droppedAt, ``LinkReference.LocalValue.absolute_eval,
+      ``LinkReference.LocalValue.no_target, ``LinkReference.LocalValue.no_cell,
+      ``LinkReference.LocalValue.section_eval, ``LinkReference.LocalValue.evaluate_all,
+      ``LinkReference.LocalValue.flags, ``LinkReference.LocalValue.visit,
       ``LinkReference.LocalValue.sectionAt, ``LinkReference.LocalValue.assignedAt,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,

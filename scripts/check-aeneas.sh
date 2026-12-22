@@ -502,7 +502,9 @@ contribution_placement() {
 # The planner and serial assignment use the same local values. The
 # absolute case enters section_sym_value before touching deletion maps.
 local_assignment() {
-    frontend --start-from crate::value --start-from crate::ordinary_address --include crate::LocalLayout \
+    frontend --start-from crate::value --start-from crate::eager::visit --include crate::evaluate \
+        --include 'bald_input_types::_::resolved' --include 'bald_elf_abi::_::sym_type' \
+        --start-from crate::ordinary_address --include crate::LocalLayout \
         --start-from crate::eager::assign --start-from crate::eager::flags \
         --start-from crate::eager::single_flags --start-from crate::eager::single_values \
         --include crate::eager::SingleValues --include 'bald_input_types::_::ZERO' \
@@ -607,7 +609,7 @@ target_check() (
         GlobalFast/{TypesExternal,Types,FunsExternal,Funs}
         Contribution OutputIndex LinkNativeAlign LinkNativeCursor LinkNativeGroup LinkNativeOutput
         LinkNativeRun LinkNativeLoads LinkNativeMap LinkNativeSections
-        LinkLocalLookup LinkLocalAbsolute LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
+        LinkLocalLookup LinkLocalAbsolute LinkLocalCases LinkLocalRead LinkLocalPhysical LinkLocalTable LinkLocalFind
         LinkSlotLookup LinkSlotMask LinkSlotRefines LinkSlotContext LinkSlotBase LinkSlotWrites LinkSlotArrays
         LinkSlotPrefix LinkSlotVisitor LinkSlotIter LinkSlotLoop LinkSlotRows LinkSlotSingle LinkSlotInput
         MarkHot MarkMask KeyNumbers LinkKeyRank LinkKeyLookup LinkKeyRebase LinkKeyChoice LinkKeyAccept LinkKeyRows
@@ -663,7 +665,7 @@ target_check() (
         LinkDefiningGlobals LinkDefiningIds LinkDefiningUse LinkDefiningReader LinkDefiningImage
         LinkDefiningSite LinkDefiningLocal
         LinkDefiningGlobal LinkDefiningSupply LinkDefiningWriters LinkDefiningOutputs
-        LinkSlotInspect LinkSlotStatic
+        LinkSlotInspect LinkSlotStatic LinkLocalFlags
         LinkDefiningPlain LinkEagerFiles LinkEagerDefinition LinkEagerGlobals
         LinkEagerContext LinkEagerLive LinkEagerFile
         LinkEagerRows LinkEagerArrays LinkEagerInput
