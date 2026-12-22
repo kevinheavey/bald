@@ -5,7 +5,7 @@ import struct
 
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, named_sections, require, run, symbols
+from link_reference_tools import assemble, at, named_sections, require, run, symbols
 
 
 def check_lazy(ref, producers):
@@ -117,3 +117,12 @@ def check_chain(ref, producers):
         require("extra" in table and "weak_hook" not in table, "spare member extracted")
         require(all(f"step{n}" in table for n in range(24)), "missing archive member")
         stripped(ref, path, inputs)
+        # The final call points back into an already located member.
+        # It cannot supply a new address, but its field still has to match.
+        data = bytearray(path.read_bytes())
+        pos = at(data, table["step23"][0])
+        require(data[pos] == 0xe8, "expected a direct call")
+        data[pos+1] ^= 1
+        stale = Path("chain-stale")
+        stale.write_bytes(data)
+        stripped(ref, stale, inputs, failure="observed bytes")

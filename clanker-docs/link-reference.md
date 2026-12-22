@@ -132,6 +132,13 @@ through script symbols. The stripped audit cannot check published names.
 The regular audit never switches to stripped mode on missing or damaged
 metadata.
 
+Long archive chains can reveal just one new address per round.
+[Address recovery](../verification/LinkHints.lean) shares the live
+relocations and resolved symbols across rounds and indexes the addresses
+known at each step. The proof preserves the order of inferred addresses
+even if two uses disagree. The audit still checks every field, including
+a [call back into an already located member](../verification/link_reference_lazy.py).
+
 ## Objects without symbols
 
 GNU `as` can produce a data-only relocatable with no symbol table.

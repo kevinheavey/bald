@@ -168,24 +168,24 @@ theorem path {id a n : Nat}
       let xs := propagate j b (segments b) n (seed j b)
       change follow j b (segments b) xs s = some (id,a) at found
       cases key : s.key with
-      | none => simp [follow,key] at found
+      | none => simp [follow,followFrom,key] at found
       | some k =>
         cases win : LinkResolve.lookup j.source.input k with
-        | none => simp [follow,key,win] at found
+        | none => simp [follow,followFrom,key,win] at found
         | some d =>
           cases old : xs.lookup d.sectionId with
-          | some _ => simp [follow,key,win,old] at found
+          | some _ => simp [follow,followFrom,key,win,old] at found
           | none =>
             cases read : xs.lookup s.owner with
-            | none => simp [follow,key,read] at found
+            | none => simp [follow,followFrom,key,read] at found
             | some addr =>
               cases size : s.kind.isSize with
-              | true => simp [follow,key,read,recover,size] at found
+              | true => simp [follow,followFrom,key,read,recover,size] at found
               | false =>
                 cases value : recover b (segments b) s addr d.value with
-                | none => simp [follow,key,win,old,read,value] at found
+                | none => simp [follow,followFrom,key,win,old,read,value] at found
                 | some _ =>
-                  simp [follow,key,win,old,read,value] at found
+                  simp [follow,followFrom,key,win,old,read,value] at found
                   rw [← found.1]
                   exact .edge (ih (entry_of_lookup read)) live key win size
     · exact extend (ih prev)
