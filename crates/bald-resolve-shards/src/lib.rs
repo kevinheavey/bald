@@ -129,9 +129,9 @@ pub fn resolve_phase1<'link>(
     let rowed: usize = file_keys.iter().flatten().map(|rows| rows.len()).sum();
     let ranges = table
         .filter(|table| !table.filters_definitions())
-        .filter(|_| keyed_numbering && (occurrences - rowed.min(occurrences)) * 8 <= occurrences)
+        .filter(|_| bald_resolve_name_keys::use_partition(keyed_numbering, occurrences, rowed))
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
-        .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
+        .filter(|ranges| bald_resolve_name_keys::valid_partition(ranges, NSHARDS));
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
     let marks: Vec<_> = if partition_end == 0 {
         Vec::new()

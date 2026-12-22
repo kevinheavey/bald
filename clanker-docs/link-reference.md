@@ -2663,6 +2663,13 @@ placements from the entry and relocation graph alone.
    and the reserved tag. Computing the hashes, gathering archive routes
    and deciding provider flags remain separate steps.
 
+   The [Rust reuse checks](../verification/aeneas/LinkArchivePolicy.lean)
+   require the stored length to match and the number of ranges to
+   be a power of two at least as large as the shard count. When
+   keyed numbering is enabled, at most one eighth of occurrences
+   may lack retained rows. Dividing the total by eight keeps the
+   comparison exact up to the largest host count.
+
    Within each file the [bucket proof](../verification/aeneas/LinkScatterRows.lean)
    gives each row a position from its shard and the number of earlier
    rows in that shard. The sixteen ranges are disjoint and cover the

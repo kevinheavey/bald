@@ -445,6 +445,9 @@ archive_probe() {
         -abort-on-error -split-files -impl-namespace -checks -namespace ArchiveProbe -no-name-hints \
         -max-heartbeats 12000000 -max-recdepth 16384 -dest ArchiveProbe archive_probe.llbc
     cp "$src"/ArchiveProbe/{TypesExternal,FunsExternal}.lean ArchiveProbe/
+    frontend --start-from crate::matching --start-from crate::use_partition --start-from crate::valid_partition \
+        --dest-file "$PWD/name_keys.llbc" -- --locked -p bald-resolve-name-keys --lib --no-default-features
+    extract name_keys -impl-namespace -checks -no-name-hints -namespace NameKeys
 }
 
 key_numbers() {
@@ -701,7 +704,7 @@ target_check() (
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
         LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery
-        LinkArchiveNames LinkArchiveImage
+        LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.

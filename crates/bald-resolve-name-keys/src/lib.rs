@@ -73,6 +73,26 @@ pub fn publish_rows<'link, 'table>(
     rows
 }
 
+/// Permit at most one missing row per eight occurrences. Compare
+/// against the quotient so even a full-width count cannot wrap.
+#[inline]
+pub fn use_partition(enabled: bool, occurrences: usize, rowed: usize) -> bool {
+    enabled && occurrences.saturating_sub(rowed) <= occurrences / 8
+}
+
+/// A shard owns whole ranges. The last boundary is the exclusive end.
+#[inline]
+pub fn valid_partition(ranges: &[usize], shards: usize) -> bool {
+    ranges.len() > shards && (ranges.len() - 1).is_power_of_two()
+}
+
+fn matching(found: Option<(usize, usize)>, count: usize) -> Option<(usize, usize)> {
+    match found {
+        Some((rows, len)) if len == count => Some((rows, len)),
+        _ => None,
+    }
+}
+
 /// Each `(metadata address, row count)`'s published key words (each row's
 /// key is its word shifted right by two, zero for none), and the key bound
 /// they share; None when nothing is published. A member whose metadata is
@@ -86,10 +106,8 @@ pub fn rows(
         if keys.members.is_empty() {
             return None;
         }
-        let found: Vec<Option<(usize, usize)>> = metadata
-            .iter()
-            .map(|&(address, count)| keys.members.get(&address).copied().filter(|&(_, len)| len == count))
-            .collect();
+        let found: Vec<Option<(usize, usize)>> =
+            metadata.iter().map(|&(address, count)| matching(keys.members.get(&address).copied(), count)).collect();
         Some((keys.key_bound, found))
     })?;
     let rows = found
@@ -103,4 +121,37 @@ pub fn rows(
         })
         .collect();
     Some((key_bound, rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{matching, use_partition, valid_partition};
+
+    #[test]
+    fn reuse_requires_the_published_length() {
+        assert_eq!(matching(None, 2), None);
+        assert_eq!(matching(Some((4, 3)), 2), None);
+        assert_eq!(matching(Some((4, 2)), 2), Some((4, 2)));
+    }
+
+    #[test]
+    fn one_eighth_of_the_rows_may_miss() {
+        for n in 0..=128 {
+            for kept in 0..=129 {
+                assert_eq!(use_partition(true, n, kept), (n - n.min(kept)) * 8 <= n);
+                assert!(!use_partition(false, n, kept));
+            }
+        }
+        let n = usize::MAX;
+        assert!(!use_partition(true, n, 0));
+        assert!(use_partition(true, n, n - n / 8));
+        assert!(!use_partition(true, n, n - n / 8 - 1));
+    }
+
+    #[test]
+    fn partition_needs_the_final_boundary_and_complete_shards() {
+        for count in 0..=34 {
+            assert_eq!(valid_partition(&[0; 34][..count], 16), count == 17 || count == 33);
+        }
+    }
 }

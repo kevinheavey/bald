@@ -29,6 +29,7 @@ import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
+import LinkArchivePolicy
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -95,6 +96,8 @@ run_cmd do
       ``LinkReference.Archive.Catalog.Fits.ranged, ``LinkReference.Archive.Catalog.Fits.unique,
       ``LinkReference.Archive.Catalog.Fits.fresh, ``LinkReference.Archive.Catalog.Fits.faithful,
       ``LinkReference.Archive.Catalog.Fits.scanned,
+      ``LinkReference.Archive.Cache.coverage, ``LinkReference.Archive.Cache.shape,
+      ``LinkReference.Archive.Cache.complete, ``LinkReference.Archive.Cache.matching,
       ``NameInputs.directory, ``NameInputs.selected, ``link_archive,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
