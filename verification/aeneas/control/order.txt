@@ -186,7 +186,7 @@ layout-dyn-strings buildRequirements1Once build_requirements::{impl * for *::{cl
 dso-definitions +importType DsoSym<*>}::import_type
 dynamic +defaultVersion SharedObject<*>}::default_version
 dynamic +separator default_version::{closure}::{promoted_const}
-dynamic defaultVersion0Mut default_version::{impl * for *::{closure}<*>}::call_mut
+dynamic +defaultVersion0Mut default_version::{impl * for *::{closure}<*>}::call_mut
 dynamic defaultVersion0Once default_version::{impl * for *::{closure}<*>}::call_once
 dynamic +definition SharedObject<*>}::definition
 dynamic definition0Once SharedObject<*>}::definition::{impl * for *::{closure}<*>}::call_once

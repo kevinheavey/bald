@@ -33,9 +33,9 @@ def forget (t : Table) := writes t [
   (2,"_9",.call "alloc::vec::{alloc::vec::Vec<T>}::truncate" [.move "_10" .other,.move "_11" .usize])]
 
 def pass (t : Table) := writes t [
-  (134,"_317",.use (.copy "_293" .bool)),(135,"_319",.use (.copy "_91" .u32)),
-  (135,"_318",.construct "core::option::Option<u32>" (some 1) [.move "_319" .u32]),
-  (136,"(*_320)",.use (.move "_318" .other)),(136,"_23",.use (.bool true))]
+  (136,"_321",.use (.copy "_294" .bool)),(137,"_323",.use (.copy "_92" .u32)),
+  (137,"_322",.construct "core::option::Option<u32>" (some 1) [.move "_323" .u32]),
+  (138,"(*_324)",.use (.move "_322" .other)),(138,"_23",.use (.bool true))]
 
 def owner (t : Table) := writes t [
   (349,"_765",.call "bald_resolve_extract_worklist::initial_choice" [.move "_771" .bool,.move "_772" .bool]),
@@ -79,13 +79,13 @@ def report : IO Unit := do
   require fn_reset [(0,"::iter"),(1,"::for_each")]
   rejectChanges data_fn_forget forget [(2,"_9",.call "alloc::vec::Vec::clear" [.move "_10" .other])]
   rejectChanges data_fn_store stores [(0,"_4",clear "_5" "_6" 1),(1,"_7",clear "_8" "_9" 1)]
-  rejectChanges data_fn_update pass [(135,"_318",.construct "core::option::Option<u32>" (some 0) [])]
-  sequences "kept group" fn_update 1 (fun b => [(134,bit (b 0))]) (fun b => if b 0 then [true] else [])
-    [(135,"::Some",true)] {entry := 134,stop := [141]} [134]
+  rejectChanges data_fn_update pass [(137,"_322",.construct "core::option::Option<u32>" (some 0) [])]
+  sequences "kept group" fn_update 1 (fun b => [(136,bit (b 0))]) (fun b => if b 0 then [true] else [])
+    [(137,"::Some",true)] {entry := 136,stop := [143]} [136]
   sequences "group already seen" fn_update 3
-    (fun b => [(59,bit (b 0)),(62,bit (b 1)),(65,bit (b 2))])
+    (fun b => [(61,bit (b 0)),(64,bit (b 1)),(67,bit (b 2))])
     (fun b => if !b 0 && b 1 && !b 2 then [1] else [])
-    [(68,"::group_pass",1)] {entry := 59,stop := [54,69]} [59,62,65]
+    [(70,"::group_pass",1)] {entry := 61,stop := [56,71]} [61,64,67]
 
 def watch : IO Unit := do
   require fn_pick [(0,"::lld_watch"),(3,"::is_some_and"),(6,".lld_conflict"),
