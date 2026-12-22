@@ -2997,6 +2997,20 @@ placements from the entry and relocation graph alone.
    connects this construction to the fresh image. The same argument
    applies to ordinary and stripped audits through `EagerImage.bound`.
 
+   For a fresh link, [`link_placed`](../verification/aeneas/LinkEagerPlaced.lean)
+   builds those placement slices from the same files and output plan.
+   [The directory](../verification/aeneas/LinkEagerDirectory.lean)
+   uses the compact file number after extraction and the full input
+   section number within that file. It has one entry per section header.
+   [A retained contribution](../verification/aeneas/LinkEagerPlacement.lean)
+   decodes to its packed output index and its byte offset from that
+   output's base. An absent contribution gets the DROPPED sentinel.
+   [The translated discard checks](../verification/aeneas/LinkEagerDiscard.lean)
+   therefore agree with membership in the plan for every real section.
+   A defined symbol uses the winner's file. An undefined weak reference
+   checks the referring file. Foreign and stripped audits can use
+   different grouping and keep the more general placement interface.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

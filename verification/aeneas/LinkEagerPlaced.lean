@@ -1,0 +1,53 @@
+import LinkEagerBound
+import LinkEagerDiscard
+
+/-! Use the output plan to construct every placement row in the
+eager context of a fresh image. The same resolution supplies the
+file IDs, physical SIZE reads and all initialized writers. -/
+open Aeneas Aeneas.Std Result LinkObjects LinkLayout LinkPlan LinkResolve
+namespace LinkReference.Batch
+open Defining
+set_option maxHeartbeats 3700000
+set_option maxRecDepth 8192
+
+def PlacedImage (strict : Bool) (d : NameData) (n : Std.Usize) (ns : Keys.Widths)
+    (flags : InputRow → Std.U32) (mode : GlobalValue.Mode) (r : Request) (j : Job)
+    (out : ByteArray) :=
+  let l := layout j
+  let ss := (workers d n ns r j).map Keys.Work.shard
+  let choose := Eager.selector strict mode r
+  ∃ total ps, TargetTables d n ns flags choose r j l out total ps ∧
+    ∀ addr seed base, ∃ fs res,
+      Reader strict r j addr ps ss (d.route n) total seed base fs res ∧
+      StaticFlags res (plainFlags res) ∧
+      let place := Eager.forFiles j fs
+      ∀ b, ∃ c, Eager.fromResolution mode r j l ps fs res b place = ok c ∧
+        Eager.Tables b place fs res ps choose r j l addr c ∧
+        Eager.Directory r j c ∧ Eager.Writes choose r j l out seed fs res b c
+
+variable {d : NameData} {n : Std.Usize} {ns : Keys.Widths} {r : Request} {j : Job}
+    {out : ByteArray} {flags : InputRow → Std.U32} {strict : Bool}
+    {mode : GlobalValue.Mode}
+
+theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (layout j) out)
+    (h : BoundImage strict d n ns flags mode r j (layout j) out) :
+    PlacedImage strict d n ns flags mode r j out := by
+  obtain ⟨total,ps,targets,read⟩ := h
+  refine ⟨total,ps,targets,?_⟩
+  intro addr seed base
+  obtain ⟨fs,res,reader,static,build⟩ := read addr seed base
+  refine ⟨fs,res,reader,static,?_⟩
+  intro _ b
+  obtain ⟨c,run,tables,writes⟩ := build b (Eager.forFiles j fs)
+  exact ⟨c,run,tables,tables.directory ready image reader.files,writes⟩
+
+theorem link_placed (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
+    ∃ j, prepare r = .ok j ∧ (FitsFiles j → ∀ d n ns flags, NameTable d n ns r j →
+      LengthsChecked d flags r j → FitsShards d r j →
+      PlacedImage false d n ns flags mode r j out) := by
+  obtain ⟨j,ready,image⟩ := linked ok
+  exact ⟨j,ready,fun files _ _ _ _ data checked fits =>
+    (selected_eager mode ready image host data checked fits files (strict := false)
+      (by simp)).bound.placed ready image⟩
+
+end LinkReference.Batch
