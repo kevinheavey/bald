@@ -289,7 +289,8 @@ link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
 **Now:** the [PE reader and table writers](link-pe.md), the [checker for PE runtime
-tables](pe-runtime.md) and the [Mach-O reader](macho-link.md) are finished. For
+tables](pe-runtime.md), the [Mach-O reader](macho-link.md) and the writers of
+[WebAssembly](link-wasm.md) and [Mach-O tables](macho-tables.md) are finished. For
 the rest, only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The other input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
@@ -398,7 +399,7 @@ runner, so 31 should prepare tests that run there in one command.
 | 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | Load commands, segments, chained fixups, older dyld opcodes, export trie, symbol table | As 15 |
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | As 15, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | Formula and encoding of each type on arm64 and x86-64, with paired records and GOT relaxation | As 17 |
-| 30 Tables | `MachoLinkTables*` | Write chained fixups, the export trie, stubs, unwind info and an ad-hoc signature | As 24 |
+| 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
 | 31 Programs | `macho_link_programs*` | Capture `clang` and `rustc` commands. Link with `ld64.lld` and Bald, and run on a Mac | A corpus from C to C++ exceptions, Objective-C and dylibs, with output compared |
 
 ### Streams 32 to 34: basic linkers
