@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-debug-split-contents.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 crc32fast.workspace = true

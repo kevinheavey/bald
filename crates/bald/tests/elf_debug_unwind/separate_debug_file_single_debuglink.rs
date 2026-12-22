@@ -71,6 +71,35 @@ fn parallel_and_serial_debug_files_match_across_unaligned_sections() {
     assert!(serial_debug == parallel_debug);
 }
 
+/// GNU ld's layout puts `.note.ABI-tag` after the code. The debug file kept it
+/// at that offset, and with it a hole as large as the program.
+#[test]
+fn a_note_after_the_code_does_not_keep_the_programs_extent() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let input = t.object(
+        "note.s",
+        ".text\n.globl _start\n_start: ret\n.fill 4000000,1,0x90\n\
+         .section .rodata,\"a\",@progbits\n.fill 4000000,1,7\n\
+         .section .note.ABI-tag,\"a\",@note\n.p2align 2\n.long 4,16,1\n.asciz \"GNU\"\n.long 0,3,2,0\n\
+         .section .debug_info,\"\",@progbits\n.fill 100,1,41\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let program = t.path("prog");
+    uncached(bald_bfd_executable())
+        .args(["-flavor", "ld.bfd", "--build-id=sha1", "--separate-debug-file", "-o"])
+        .arg(&program)
+        .arg(&input)
+        .checked_output();
+    let debug = t.path("prog.dbg");
+    assert!(std::fs::metadata(&debug).unwrap().len() < 200_000);
+    let notes = |file: &Path| {
+        let text = readelf_stdout(&["-nW"], file);
+        assert!(text.contains("ABI: 3.2.0") && text.contains("Build ID:"), "{text}");
+        text.lines().filter(|line| line.contains("Build ID:")).map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(notes(&program), notes(&debug));
+}
+
 /// Options that rewrite the finished image must leave the program's segments
 /// alone. They cut each one off at its last section, so an incremental
 /// layout's reserved room became a read-only segment with a `.bss`, which

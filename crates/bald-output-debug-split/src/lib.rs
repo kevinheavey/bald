@@ -11,11 +11,12 @@
 //! its partner and carrying its CRC.
 
 use anyhow::{Context, Result, bail};
-use bald_binary_read::endian::Endian;
 use bald_binary_read::slice_u64;
 use bald_elf_section_table::{Image, Numbering, Shdr, WireShdr, parse, write_trailing_shdrs};
 use bald_elf_types::{SHF_ALLOC, SHT_GROUP, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA};
 use bald_error::implementation::integer_context as int_context;
+
+use bald_output_debug_split_contents::{debuglink_body, is_debug_name, plan, shift};
 
 mod symtab;
 
@@ -27,14 +28,6 @@ enum Verdict {
     /// Keep the header, drop the bytes, become `SHT_NOBITS`.
     NoBits,
     Drop,
-}
-
-/// bfd's debugging sections, which `objcopy --strip-debug` removes.
-fn is_debug_name(name: &[u8]) -> bool {
-    [b".debug".as_slice(), b".zdebug", b".line", b".stab", b".gnu.linkonce.wi.", b".gnu.debuglto_.debug_"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
-        || name == b".gdb_index"
 }
 
 /// Rebuild an ELF from `data`, keeping each section as `verdict` says and
@@ -123,7 +116,7 @@ fn rewrite<'a>(
     u32::try_from(shstrtab.len()).map_err(|e| int_context(e, "ELF section-name table exceeds u32"))?;
 
     // Everything ALLOCATED that survives keeps the file offset it already
-    // has. That is what makes the program headers copyable verbatim — a
+    // has, but for a debug file's far notes (`bald-output-debug-split-contents`). That is what makes the program headers copyable verbatim — a
     // segment's file range still holds exactly what it held — and it is why
     // this rewriter never has to reason about page congruence or about which
     // section a PT_LOAD happens to cover. Only the non-allocated sections
@@ -136,19 +129,26 @@ fn rewrite<'a>(
         .map(|end| end.max(image.ehdr.len()))
         .context("ELF header range overflows usize")?;
     let mut prefix_end = u64::try_from(header_end).map_err(|e| int_context(e, "ELF header range exceeds u64"))?;
-    for &i in &kept {
+    let loaded = |i: usize| {
         let sh = &image.shdrs[i];
-        if verdicts[i] == Verdict::Content && sh.sh_type != SHT_NOBITS && sh.sh_flags & SHF_ALLOC != 0 {
-            let end = sh.sh_offset.checked_add(sh.sh_size).context("allocated ELF section range overflows u64")?;
-            prefix_end = prefix_end.max(end);
-        }
+        verdicts[i] == Verdict::Content && sh.sh_type != SHT_NOBITS && sh.sh_flags & SHF_ALLOC != 0
+    };
+    let mut allocated = Vec::new();
+    for &i in kept.iter().filter(|&&i| loaded(i)) {
+        let sh = &image.shdrs[i];
+        let end = sh.sh_offset.checked_add(sh.sh_size).context("allocated ELF section range overflows u64")?;
+        allocated.push(sh.sh_offset..end);
     }
     // A program keeps its contents, so its segments keep their sizes too:
     // an incremental layout reserves room in them that no section covers.
     let keeps_contents = !verdicts.contains(&Verdict::NoBits);
+    let mut moved = Vec::new();
     if keeps_contents {
-        prefix_end = prefix_end.max(image.loaded_end()?);
+        prefix_end = allocated.iter().map(|range| range.end).fold(prefix_end.max(image.loaded_end()?), u64::max);
+    } else {
+        moved = plan(&mut prefix_end, allocated);
     }
+    let shift = |offset: u64| shift(&moved, offset);
     let prefix_end = usize::try_from(prefix_end).map_err(|e| int_context(e, "ELF content prefix exceeds usize"))?;
     if prefix_end > data.len() {
         bail!("allocated ELF content prefix exceeds the image");
@@ -188,6 +188,13 @@ fn rewrite<'a>(
         .context("rewritten ELF capacity overflows usize")?;
     let mut out: Vec<u8> = Vec::with_capacity(capacity);
     out.extend_from_slice(&data[..prefix]);
+    for run in &moved {
+        let body = slice_u64(data, run.old.start, run.old.end - run.old.start);
+        let start =
+            usize::try_from(run.old.start - run.shift).map_err(|e| int_context(e, "moved ELF offset exceeds usize"))?;
+        out.resize(start, 0);
+        out.extend_from_slice(body.context("allocated ELF content exceeds the image")?);
+    }
 
     let align_to = |out: &mut Vec<u8>, align: u64, gap: usize| -> Result<()> {
         let align = usize::try_from(align.max(1)).map_err(|e| int_context(e, "ELF alignment exceeds usize"))?;
@@ -207,7 +214,7 @@ fn rewrite<'a>(
             continue;
         }
         if sh.sh_flags & SHF_ALLOC != 0 {
-            new_offset[i] = sh.sh_offset;
+            new_offset[i] = sh.sh_offset - shift(sh.sh_offset);
             continue;
         }
         align_to(&mut out, sh.sh_addralign, gap)?;
@@ -300,9 +307,9 @@ fn rewrite<'a>(
     };
     write_trailing_shdrs(format, &mut out, appended, (shstrtab_name_off, shstrtab_offset, shstrtab.len()))?;
 
-    // Program headers. Allocated content did not move, so all that can be
-    // wrong for it is the file size of a segment whose content became NOBITS,
-    // in a debug file. What survives in a segment is the headers (if it
+    // Program headers. Allocated content did not move, or moved with the
+    // segment that describes it, so all else that can be wrong is the file
+    // size of a segment whose content became NOBITS, in a debug file. What survives in a segment is the headers (if it
     // starts at zero) plus the allocated sections still carrying content.
     for (pi, ph) in image.phdrs.iter().enumerate() {
         // A segment that describes a non-allocated section, such as
@@ -334,33 +341,21 @@ fn rewrite<'a>(
             }
             let section_end =
                 sh.sh_offset.checked_add(sh.sh_size).context("allocated ELF section range overflows u64")?;
-            if sh.sh_offset >= ph.p_offset && section_end <= segment_limit {
+            // Moved content belongs only to a segment that moves with it.
+            if sh.sh_offset >= ph.p_offset && section_end <= segment_limit && shift(sh.sh_offset) == shift(ph.p_offset)
+            {
                 end = end.max(section_end);
             }
         }
         let p_filesz = end.saturating_sub(ph.p_offset);
-        format.patch_segment(&mut out, image.phoff, pi, ph.p_offset, p_filesz)?;
+        let p_offset = if p_filesz == 0 { ph.p_offset } else { ph.p_offset - shift(ph.p_offset) };
+        format.patch_segment(&mut out, image.phoff, pi, p_offset, p_filesz)?;
     }
 
     // Finally the ELF header's own pointers. Only the section header table
     // moved.
     format.patch_header(&mut out, shoff, numbering.e_shnum, numbering.e_shstrndx)?;
     Ok(out)
-}
-
-/// The `.gnu_debuglink` payload: the debug file's name, NUL-terminated and
-/// padded to a four-byte boundary, then the CRC of its contents.
-fn debuglink_body(name: &[u8], crc: u32, endian: Endian) -> Result<Vec<u8>> {
-    if name.contains(&0) {
-        bail!("debuglink file name contains a NUL byte");
-    }
-    let mut body = name.to_vec();
-    body.push(0);
-    while !body.len().is_multiple_of(4) {
-        body.push(0);
-    }
-    body.extend_from_slice(&endian.bytes32(crc));
-    Ok(body)
 }
 
 /// The CRC-32 gdb checks a debug file against: the zlib/gzip polynomial,
@@ -738,6 +733,7 @@ fn split_impl<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_binary_read::endian::Endian;
 
     #[test]
     fn crc_combines_uneven_parts_after_a_prefix() {
@@ -803,14 +799,5 @@ mod tests {
         assert_eq!(crc32(b""), 0);
         assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
         assert_eq!(crc32(b"The quick brown fox"), 0xB74574DE);
-    }
-
-    #[test]
-    fn debuglink_body_is_padded_then_crc() {
-        let body = debuglink_body(b"prog.dbg", 0x1234_5678, Endian::Little).unwrap();
-        assert_eq!(body.len(), 16);
-        assert_eq!(&body[..9], b"prog.dbg\0");
-        assert_eq!(&body[12..], &0x1234_5678u32.to_le_bytes());
-        assert!(debuglink_body(b"bad\0name", 0, Endian::Little).is_err());
     }
 }

@@ -928,6 +928,7 @@ bald-output-content-tables = { path = "crates/bald-output-content-tables", versi
 bald-output-content-validate = { path = "crates/bald-output-content-validate", version = "6.0.0" }
 bald-output-debug-names = { path = "crates/bald-output-debug-names", version = "3.0.0" }
 bald-output-debug-relocs = { path = "crates/bald-output-debug-relocs", version = "7.0.0" }
+bald-output-debug-split-contents = { path = "crates/bald-output-debug-split-contents", version = "1.0.0" }
 bald-output-debug-split = { path = "crates/bald-output-debug-split", version = "6.0.0" }
 bald-output-digest = { path = "crates/bald-output-digest", version = "3.0.0" }
 bald-output-dyn = { path = "crates/bald-output-dyn", version = "2.0.0" }
