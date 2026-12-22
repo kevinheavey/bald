@@ -2446,6 +2446,18 @@ placements from the entry and relocation graph alone.
    the link. Its [external model](../verification/aeneas/GlobalFast/FunsExternal.lean)
    checks the length and assumes the unsafe borrow is valid.
 
+   The [compiled record collector](../verification/aeneas/control/GlobalRecords.lean)
+   pairs mutable global and value chunks. It takes a prefix of the
+   values of exactly the global count. The
+   [operand proof](../verification/aeneas/control/GlobalRecordInputs.lean)
+   recovers the minimum run of 1,024 and the 64-bit swept bitmap.
+   It checks both uses of the absolute row number and the separate
+   in-chunk indices of the two mutable references. Record boundaries
+   use saturating multiplication followed by a clamp to the total.
+   The control check follows the prefetch, swept, success and error
+   paths through collection and the error join. It rejects eleven
+   reversed branches and 39 changed operands.
+
    The [translated constructor](../verification/aeneas/LinkGlobalUndefined.lean)
    starts a global with a weak undefined definition, undefined rank,
    no strong reference and cleared flags. Splitting a name into its

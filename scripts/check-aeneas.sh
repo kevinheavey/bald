@@ -130,7 +130,23 @@ control_shard_guards() {
     "$lean" -DwarningAsError=true --run ShardPaths.lean
 }
 
+# Share the compiled collector with the fresh assignment proof.
+# A focused reference run has no preceding control extraction.
+global_record_inputs() {
+    if [[ -f GlobalRecordInputs.olean ]]; then return 0; fi
+    if [[ ! -f Control_bald_layout_assign_symbols.olean ]]; then
+        frontend --ullbc --dest-file "$out/bald_layout_assign_symbols.ullbc" \
+            -- --locked --no-default-features --lib -p bald-layout-assign-symbols
+        control_program "$aeneas" "$src/control/global-records.txt" bald-layout-assign-symbols
+        compile Control_bald_layout_assign_symbols.lean
+    fi
+    cp "$src/control/"{Operands,GlobalRecordInputs}.lean .
+    local modules=(Operands GlobalRecordInputs)
+    audit_modules GlobalRecords projected
+}
+
 control_check() {
+    global_record_inputs
     local jobs=${LEAN_NUM_THREADS:-3}
     # Link{Adoption,Comdat,Prefilter,Allocation}Mir were already compiled by
     # movement, selection, and allocation in the main wave.
@@ -140,7 +156,7 @@ control_check() {
     cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,PltX86Mir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true \
-        Decision BooleanChanges Operands Scalar ByteCases \
+        Decision BooleanChanges Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
         ElfExpr PltFields RelaFields DynHeadersRust HeaderOrder DynScratchMir
     local modules=(DemandCache)
@@ -159,7 +175,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding GlobalRecords \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
@@ -333,6 +349,7 @@ target_readers() {
 # Reuse the rustc layout from the full control pass. The focused job
 # only needs the ELF64 struct, with no control-flow functions.
 target_relocations() {
+    global_record_inputs
     if [[ ! -f Control_bald_elf_abi.olean ]]; then
         frontend --ullbc --start-from crate::Rela --dest-file "$out/rela_layout.ullbc" \
             -- --locked -p bald-elf-abi --lib --no-default-features
