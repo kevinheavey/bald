@@ -210,7 +210,7 @@ fn orphan_region(
     (current, implicit): (Option<usize>, Option<usize>),
 ) -> Result<Option<usize>> {
     let Some(anchor) = anchor else {
-        return Ok(if script.lld && script.insert().is_some() { current.or(implicit) } else { implicit.or(current) });
+        return Ok(implicit.or(current));
     };
     let Ok(anchor) = usize::try_from(anchor) else {
         // GNU groups a loaded note orphan ahead of a first note statement
@@ -499,6 +499,26 @@ fn separate_page(
         .ok_or_else(|| bald_error::invalid_invocation("page-separated LOAD overflows the address space"))
 }
 
+/// The region a section of LLD's default layout continues: one a description
+/// before it names. LLD passes on no region it chose by a section's flags.
+fn default_hint(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    (regions, outputs): (&[Region], &[bald_layout_merge_types::OutputSection]),
+    section: usize,
+) -> Result<Option<usize>> {
+    let after = inputs.layout.order.iter().rev().skip_while(|id| id.index() != section);
+    for output in after.skip(1).filter_map(|id| outputs.get(id.index())) {
+        let Some(description) = bald_layout_script_types::output_description(inputs.layout.sections, output) else {
+            continue;
+        };
+        let declared = declared_in(inputs, regions, description)?;
+        if declared.is_some() || !description.overwrite_orphan {
+            return Ok(declared);
+        }
+    }
+    Ok(None)
+}
+
 /// Resolve an orphan using its pass anchor and current region cursor.
 pub fn orphan_in(
     inputs: &bald_layout_script_state::PassInputs<'_>,
@@ -509,6 +529,9 @@ pub fn orphan_in(
         return Ok(None);
     }
     let script = inputs.layout.sections;
+    if script.lld && script.insert().is_some() {
+        return Ok(default_hint(inputs, (regions, outputs), section)?.or(implicit));
+    }
     // LLD's orphan continues the region of the last section it kept: an
     // empty description of input patterns alone is discarded (`isDiscardable`),
     // but not one a section class can still spill into.

@@ -174,11 +174,13 @@ impl Acc {
         }
         // MEMORY without SECTIONS lays the image out as an empty SECTIONS
         // command would: every section an orphan, placed in the regions by
-        // their attributes, as GNU ld does.
+        // their attributes, as GNU ld does. LLD keeps its default layout and
+        // fits that into the regions.
         let saw_sections = self.sections.any();
-        let memory_only = !saw_sections && !self.regions.is_empty();
+        let memory_only = !st.lld && !saw_sections && !self.regions.is_empty();
+        let regions_only = st.lld && !saw_sections && !self.regions.is_empty();
         let deferred_phdrs = (st.defer_inserts || st.defer_phdrs) && !self.phdrs.is_empty();
-        if saw_sections || memory_only || !self.commands.is_empty() || deferred_phdrs {
+        if saw_sections || memory_only || regions_only || !self.commands.is_empty() || deferred_phdrs {
             // Assignments without SECTIONS: a script that only defines
             // symbols. Nothing is placed, so it behaves like an INSERT with
             // no anchor — the layout is the linker's, and the values come
