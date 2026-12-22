@@ -60,28 +60,31 @@ pub(crate) fn implicit<'a>(
     let bytes = bald_binary_read::slice_u64(data, table.sh_offset, table.sh_size)
         .ok_or_else(|| anyhow::anyhow!("REL table outside file"))?;
     anyhow::ensure!(bytes.len().is_multiple_of(16), "truncated REL record");
+    let rows = bytes.as_chunks::<16>().0.iter().map(|b| profile_row(b, symbols)).collect::<Result<_>>()?;
+    addends(storage, data, target, machine, rows).map(|(rows, _)| rows)
+}
+/// Both REL and CREL without the addend bit store A in the target.
+pub(crate) fn addends<'a>(
+    storage: &'a LinkStorage,
+    data: &[u8],
+    target: &bald_elf_abi::Shdr,
+    machine: u16,
+    mut rows: Vec<Rela>,
+) -> Result<(Relocations<'a>, u32)> {
+    anyhow::ensure!(
+        rows.is_empty() || target.sh_flags & bald_elf_types::SHF_COMPRESSED == 0,
+        "implicit addends in compressed section"
+    );
     let contents = if target.sh_type == bald_elf_types::SHT_NOBITS {
         &[][..]
     } else {
         bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size)
             .ok_or_else(|| anyhow::anyhow!("REL target outside file"))?
     };
-    let mut rows = Vec::with_capacity(bytes.len() / 16);
-    for bytes in bytes.as_chunks::<16>().0 {
-        let mut row = profile_row(bytes, symbols)?;
-        let (width, skip) = if machine != 62 {
-            crate::implicit::field(machine, row.rtype())?
-        } else {
-            match row.rtype() {
-                0 | 7 | 35 => (0, 0),
-                1 | 6 | 8 | 16 | 17 | 18 | 24 | 25 | 27 | 28 | 29 | 30 | 31 | 33 | 37 | 38 => (8, 0),
-                2 | 3 | 4 | 9 | 10 | 11 | 19 | 20 | 21 | 22 | 23 | 26 | 32 | 34 | 41 | 42 | 43 | 44 | 50 => (4, 0),
-                12 | 13 => (2, 0),
-                14 | 15 => (1, 0),
-                36 => (8, 8),
-                other => anyhow::bail!("unsupported x86-64 implicit addend relocation {other}"),
-            }
-        };
+    let mut maximum = 0;
+    for row in &mut rows {
+        maximum = maximum.max(row.sym());
+        let (width, skip) = crate::implicit::field(machine, row.rtype())?;
         anyhow::ensure!(
             row.r_offset <= target.sh_size && width + skip <= target.sh_size - row.r_offset,
             "REL field outside target section"
@@ -108,9 +111,8 @@ pub(crate) fn implicit<'a>(
                 if machine == 22 && matches!(row.rtype(), 17 | 19) { value << 1 } else { value }
             };
         }
-        rows.push(row);
     }
-    Ok(Relocations::Full(storage.retain(rows).as_slice()))
+    Ok((Relocations::Full(storage.retain(rows).as_slice()), maximum))
 }
 #[cfg(test)]
 mod tests {

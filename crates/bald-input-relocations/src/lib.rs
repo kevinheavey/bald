@@ -1,4 +1,3 @@
-use bald_binary_read::endian::{ByteOrder, Le};
 mod decoded;
 mod implicit;
 pub mod lazy;
@@ -12,7 +11,7 @@ use bald_reloc_records::Relocations;
 use lazy::LazyRelocations;
 use rayon::iter::IndexedParallelIterator;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
-/// and non-allocated CREL/profile REL tables left encoded
+/// and non-allocated explicit CREL/profile REL tables left encoded
 /// (sorted by target; their `relas` slot is empty).
 pub struct Parsed<'link> {
     pub relas: RelaTables<'link>,
@@ -181,9 +180,8 @@ fn parse_impl<'link, const LLD: bool>(
     let mut deferred_any = false;
     // The normalized ELF header is little-endian. Only these relaxers need
     // ordered records, so other targets retain the vectorized maxima pass.
-    let mut allocated_ordered = data.get(18..20).is_some_and(|machine| {
-        matches!(u16::from_le_bytes([machine[0], machine[1]]), bald_elf_types::EM_RISCV | bald_elf_types::EM_LOONGARCH)
-    });
+    let machine = data.get(18..20).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
+    let mut allocated_ordered = matches!(machine, bald_elf_types::EM_RISCV | bald_elf_types::EM_LOONGARCH);
     // A huge object's allocated tables (a fat-LTO crate's) are checked in
     // parallel once every header is read. A header error is reported only
     // after the earlier tables' checks pass, as a serial pass would.
@@ -191,7 +189,6 @@ fn parse_impl<'link, const LLD: bool>(
     let mut deferred: Vec<(Relocations<'link>, bool, u64)> = Vec::new();
     // A transcoded image keeps some tables in its input's form.
     let kind = bald_reloc_wire::image_kind(data);
-    let machine = data.get(18..20).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
     let wire_form = |shdr: &Shdr| bald_reloc_wire::form(kind, shdr.sh_type, shdr.sh_entsize);
     let mut header_pass = || -> Result<()> {
         for shdr in sections {
@@ -246,8 +243,7 @@ fn parse_impl<'link, const LLD: bool>(
             }
             if shdr.sh_type == SHT_REL {
                 if storage.lld_input_validation() && target_header.sh_type != SHT_LLVM_CALL_GRAPH_PROFILE {
-                    let rows =
-                        decoded::implicit(storage, data, shdr, target_header, nsyms, Le::get_at::<u16>(data, 18))?;
+                    let rows = decoded::implicit(storage, data, shdr, target_header, nsyms, machine)?;
                     if graph_source {
                         alloc_rela_count += rows.len();
                     }
@@ -300,16 +296,19 @@ fn parse_impl<'link, const LLD: bool>(
                     let table = bald_elf_crel::CrelTable::parse(bytes).with_context(invalid)?;
                     let count = table.count();
                     let elf32 = data.get(bald_elf_types::EI_WIDENED_ELF32) == Some(&bald_elf_types::ELFCLASS32);
-                    if count > 0 && !graph_source && !elf32 {
-                        // Non-allocated targets skip symbol validation (see
-                        // above), so nothing needs the records before use.
+                    let (decoded, max_symbol) = if elf32 {
+                        decoded::retained32(storage, bytes)
+                    } else if table.explicit().is_none() {
+                        table.decode().and_then(|rows| decoded::addends(storage, data, target_header, machine, rows))
+                    } else if count > 0 && !graph_source {
+                        // Only explicit CREL is independent of the target's bytes.
                         tables.install(slots, vacant, Relocations::Full(&[]));
                         lazy.push(LazyRelocations::new(target as u32, table));
                         continue;
+                    } else {
+                        decoded::retained(storage, table)
                     }
-                    let (decoded, max_symbol) =
-                        if elf32 { decoded::retained32(storage, bytes) } else { decoded::retained(storage, table) }
-                            .with_context(invalid)?;
+                    .with_context(invalid)?;
                     if count > 0 && max_symbol >= nsyms && target_header.sh_flags & SHF_ALLOC != 0 {
                         return Err(msg(format!(
                             "{name}: relocation references symbol {} but the table has {}",
