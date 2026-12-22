@@ -1,1 +1,1 @@
-int registered;
+int registered = 0;
