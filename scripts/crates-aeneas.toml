@@ -82,3 +82,44 @@ modules = { Straight = [], VeneerOwner = ["isolated_alone", "unique_count", "loc
 roots = ["crate::PRODUCTION", "crate::RoutingPolicy::automatic_route", "crate::LatePostRoute::applies", "crate::RoutingPolicy::cap_default_workers", "crate::RoutingPolicy::single_workers", "crate::RoutingPolicy::expanded_refinement", "crate::RoutingPolicy::explicit_wide_route"]
 cases = "PoolRouteCases"
 modules = { Straight = [], PoolRoutes = ["automatic", "single", "refinement", "explicit"] }
+
+[validate-dispatch]
+roots = ["crate::decode"]
+cases = "DispatchStubCases"
+modules = { Straight = [], StubBytes = [], DispatchStub = ["decoded"] }
+
+[validate-startup]
+roots = ["crate::ifunc::stub_targets"]
+cases = "IpltStubCases"
+modules = { Straight = [], StubBytes = [], IpltStub = ["accepted"] }
+
+[validate-tls-slots]
+roots = ["crate::resolver_stub"]
+cases = "ResolverStubCases"
+modules = { Straight = [], StubBytes = [], ResolverStub = ["accepted"] }
+
+[validate-merge]
+roots = ["crate::prior::classify"]
+cases = "MergeSpanCases"
+modules = { MergeSpan = ["classified"] }
+
+[validate-bindings]
+roots = ["crate::select"]
+cases = "BindingChoiceCases"
+modules = { BindingChoice = ["first", "chosen"] }
+
+[validate-replacement]
+roots = ["crate::anchor::Field::base"]
+cases = "ReplacementBaseCases"
+modules = { Straight = [], StubBytes = [], ReplacementBase = ["solved"] }
+
+[validate-provider]
+roots = ["crate::lookup::select"]
+include = ["object::elf::VERSYM_HIDDEN", "object::elf::VERSYM_VERSION"]
+cases = "VersionChoiceCases"
+modules = { Straight = [], VersionChoice = ["selected"] }
+
+[icf-partition]
+roots = ["crate::representative"]
+cases = "IcfClassesCases"
+modules = { Straight = [], IcfClasses = ["walked", "partitioned"] }

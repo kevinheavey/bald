@@ -82,26 +82,6 @@ fn stub_targets(stub: &[u8; 16], address: u64, slot: u64, ibt: bool) -> bool {
     jump[..2] == [0xff, 0x25] && next.and_then(|pc| pc.checked_add_signed(i64::from(displacement))) == Some(slot)
 }
 
-#[cfg(kani)]
-#[kani::proof]
-fn iplt_displacement_reaches_exactly_one_word_without_wraparound() {
-    let (address, slot, delta): (u64, u64, i32) = kani::any();
-    let ibt: bool = kani::any();
-    let mut stub = [0x90; 16];
-    let start = if ibt { 4 } else { 0 };
-    if ibt {
-        stub[..4].copy_from_slice(&ENDBR64);
-    }
-    stub[start..start + 2].copy_from_slice(&[0xff, 0x25]);
-    stub[start + 2..start + 6].copy_from_slice(&delta.to_le_bytes());
-    let next = i128::from(address) + if ibt { 10 } else { 6 };
-    let target = next + i128::from(delta);
-    let valid = stub_targets(&stub, address, slot, ibt);
-    assert_eq!(valid, next <= i128::from(u64::MAX) && target == i128::from(slot));
-    kani::cover!(valid && delta < 0, "negative displacement reaches its word");
-    kani::cover!(valid && delta > 0, "positive displacement reaches its word");
-}
-
 impl Table {
     fn slots(
         &mut self,

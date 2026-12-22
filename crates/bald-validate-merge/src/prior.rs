@@ -20,25 +20,3 @@ pub fn classify(old: &[u8], current: &[u8], bytes: &[u8]) -> Span {
         Span::Corrupt
     }
 }
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(8)]
-fn inactive_prefix_is_exclusive_complete_and_nonempty() {
-    // All byte values, lengths 0..=4, 0..=6 and 0..=8. Compare
-    // independently by index, including truncated output slices.
-    let (a, b, c): ([u8; 4], [u8; 6], [u8; 8]) = kani::any();
-    let (m, n, p): (usize, usize, usize) = kani::any();
-    kani::assume(m <= 4 && n <= 6 && p <= 8);
-    let result = classify(&a[..m], &b[..n], &c[..p]);
-    let intact = (0..m).all(|i| i < p && a[i] == c[i]);
-    let live = (0..n).all(|i| i < p && b[i] == c[i]);
-    assert_eq!(result == Span::CheckLive, m == 0 || n <= m || live);
-    assert_eq!(result == Span::Corrupt, m > 0 && n > m && !live && !intact);
-    if let Span::Inactive(length) = result {
-        assert!(length == m && 0 < length && length <= p && intact && !live);
-    }
-    kani::cover!(result == Span::Inactive(4) && p == 4, "exactly one old section");
-    kani::cover!(result == Span::Corrupt && m == 4 && p == 3 && a[..3] == c[..3], "missing last byte");
-    kani::cover!(m == 4 && n == 6 && intact && live, "live data extends the same prefix");
-}

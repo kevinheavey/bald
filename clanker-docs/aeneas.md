@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 26 Kani harnesses:
+The suite replaced 34 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -128,6 +128,24 @@ The suite replaced 26 Kani harnesses:
   not covered, because the fork gives tuple sorting no behaviour.
 - [PoolRoutes](../verification/aeneas/PoolRoutes.lean): the worker-routing
   policy for any workload and any capacity (Kani stopped at 4,096).
+- [DispatchStub](../verification/aeneas/DispatchStub.lean),
+  [IpltStub](../verification/aeneas/IpltStub.lean) and
+  [ResolverStub](../verification/aeneas/ResolverStub.lean): the output validator
+  accepts a lazy PLT entry, an IRELATIVE stub or the TLS descriptor resolver
+  exactly when its opcodes match and its displacements reach their words, for
+  any bytes. [StubBytes](../verification/aeneas/StubBytes.lean) reads the fields.
+- [MergeSpan](../verification/aeneas/MergeSpan.lean): a merged span is live,
+  inactive or corrupt for sections of any length (Kani stopped at eight bytes).
+- [BindingChoice](../verification/aeneas/BindingChoice.lean): the only strong
+  definition wins, otherwise the first weak one, for any number of definitions
+  (Kani checked three).
+- [ReplacementBase](../verification/aeneas/ReplacementBase.lean): a recovered
+  section base is the unique unwrapped solution of the relocation expression.
+- [VersionChoice](../verification/aeneas/VersionChoice.lean): an unversioned
+  lookup over any list of candidates (Kani checked two).
+- [IcfClasses](../verification/aeneas/IcfClasses.lean): every item joins the
+  earliest equal item, whatever the hash, for any number of items (Kani checked
+  four).
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

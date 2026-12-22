@@ -950,10 +950,9 @@ obligations or explicit unsupported outcomes.
 | Q4 | Failure triage | Reproduce with frozen inputs. Separate bad output, checker bug, unsupported semantics and capture error. Minimize to a checked-in reproducer. Preserve the failing revision and require the fixed revision to pass. |
 | Q5 | CI and independence | Check Cargo dependencies in both directions. Run small positive and negative cases on relevant changes, full histories in deep validation, and pinned external captures on provisioned hosts. Missing prerequisites never produce a green coverage result. |
 
-The bounded [whole-string check](../crates/bald-validate-merge/src/prior.rs)
-uses Kani to compare the live, inactive and corrupt classifications
-against indexed byte comparisons for lengths up to 4, 6 and 8 bytes
-respectively for old, current and output slices. It does not prove
+The [span classification](../crates/bald-validate-merge/src/prior.rs) is
+[proved in Lean](../verification/aeneas/MergeSpan.lean) to separate live,
+inactive and corrupt spans for sections of any length. It does not prove
 which section owns a string. Separate fixed-register tests exhaust
 the AArch64 ADR displacement, ARM and Thumb MOVW/MOVT immediates,
 and RV64 J, B, CJ and CB displacements. The RV64 edit test checks

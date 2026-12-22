@@ -151,11 +151,7 @@ bald-pe-write-validate = 50
 bald-range-index = 10
 bald-reproduce = 45
 bald-section-hints = 50
-bald-validate-merge = 5
-bald-validate-replacement = 10
 bald-validate-slots = 10
-bald-validate-startup = 10
-bald-validate-tls-slots = 5
 bald-x86-retpoline = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
@@ -166,7 +162,6 @@ bald-elf-replace-first = 8
 bald-elf-replace-reloc-aarch64 = 8
 bald-elf-replace-reloc-riscv64 = 8
 bald-gc-edges = 8
-bald-icf-partition = 8
 bald-input-cache-check = 8
 bald-input-cache-format = 8
 bald-input-facts = 8

@@ -553,23 +553,6 @@ fn check_split(
     Ok(())
 }
 
-#[cfg(kani)]
-#[kani::proof]
-fn decoded_stub_recovers_both_relative_targets_and_the_resolver_index() {
-    let (entry, header, bytes): (u64, u64, [u8; 16]) = kani::any();
-    let result = decode(&bytes, entry, header);
-    let load = |i: usize| u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
-    let end = i128::from(entry) + 16;
-    let branch = end + i128::from(load(12) as i32);
-    let slot = i128::from(entry) + 6 + i128::from(load(2) as i32);
-    let opcodes = (bytes[0], bytes[1], bytes[6], bytes[11]) == (0xff, 0x25, 0x68, 0xe9);
-    assert!(result.is_some() == (opcodes && end <= i128::from(u64::MAX) && branch as u64 == header));
-    if let Some((address, pushed)) = result {
-        assert!(address == slot as u64 && pushed == load(7) as usize);
-    }
-    kani::cover!(result.is_some() && header < entry && slot > end, "backward resolver and forward slot");
-}
-
 #[test]
 fn negative_displacements_and_wrong_resolver() {
     // At VA 0x2010 the jump goes through 0x1000 and the fallback

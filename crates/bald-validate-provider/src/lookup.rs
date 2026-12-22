@@ -126,19 +126,3 @@ fn select<T>(candidates: impl Iterator<Item = (T, Option<u16>)>) -> Result<Optio
     }
     Ok(immediate.or(fallback))
 }
-
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(4)]
-fn nondefault_compatibility_and_default_in_either_order() {
-    let (old, new): (u16, u16) = kani::any();
-    kani::assume((2..0x8000).contains(&old) && (2..0x8000).contains(&new) && old != new);
-    let hidden = (1, Some(old | 0x8000));
-    let current = (2, Some(new));
-    let expected = if old == 2 { 1 } else { 2 };
-    assert_eq!(select([hidden, current].into_iter()), Ok(Some(expected)));
-    assert_eq!(select([current, hidden].into_iter()), Ok(Some(expected)));
-    assert_eq!(select([hidden].into_iter()), Ok((old == 2).then_some(1)));
-    kani::cover!(old == 2, "compatibility version selected");
-    kani::cover!(new == 2, "non-default version ignored");
-}

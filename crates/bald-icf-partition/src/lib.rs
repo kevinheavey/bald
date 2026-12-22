@@ -620,9 +620,6 @@ mod tests {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
 fn empty_single_and_shared_classes() {
     let links = [Member::at(1), Member::END];
