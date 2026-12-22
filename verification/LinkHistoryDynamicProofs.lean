@@ -1,5 +1,6 @@
 import Lean
 import LinkHistoryDynamicExit
+import LinkHistoryStartupProofs
 
 namespace LinkHistoryDynamic
 

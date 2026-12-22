@@ -252,6 +252,30 @@ These are lookup and storage guarantees. A later link still needs its
 own checks for instructions, relocations, startup and callbacks. They
 do not predict the behavior of arbitrary future machine code.
 
+### State at the raw entry point
+
+For freestanding PIEs, [the startup policy](../verification/LinkHistoryStartup.lean)
+takes the original objects and command, then selects direct and runtime
+libraries again in each directory. Restricting those reads to the
+recipe's dependency keys gives exactly the unrestricted job. Each pair
+must agree on the dependency graph, bindings, constructor events, all
+observed calls, returns, reads, writes and exit status. The comparison
+infers the status anew. An edit can legitimately change it.
+
+[The history theorem](../verification/LinkHistoryStartupProofs.lean)
+keeps the two executable files installed across arbitrary edits to
+other paths, including refused replacements. It relates two points in
+each accepted execution. At the ELF entry, the last startup write to
+each named byte is visible through every alias at that layout's actual
+writable address. At exit the same result holds for all writes. This
+includes programs that overwrite a constructor's result in the entry
+code. The trace and status are unique for any terminating execution
+of the checked machine, independent of the instruction budget and
+prior binding histories. The checker uses the bounded x86-64 chain
+interpreter and requires an imported call. Startup here covers PIE
+preinitializers and dependency initialization before raw entry. The
+glibc histories below cover application initialization and finalization.
+
 ### Executable histories
 
 The [client replay](../verification/link_client_project.py) keeps two
