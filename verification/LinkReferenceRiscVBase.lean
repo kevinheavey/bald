@@ -1,8 +1,10 @@
+import LinkReferenceRiscVStream
 import LinkReferenceRiscVFields
 
 /-! RISC-V zero-page and global-pointer relaxation. Remove an upper
-instruction only for a contiguous group of hinted consumers ending
-in an instruction that overwrites the scratch register. -/
+instruction only for a group of hinted consumers ending in an
+instruction that overwrites the scratch register. Compiler stack
+saves between the fields must not depend on that register. -/
 namespace LinkReference.RiscV
 open Arch LinkObjects LinkResolve LinkPlan Relr.Elf
 
@@ -34,7 +36,48 @@ def partner (j : Job) (hi lo : Fixup) :=
 
 def isStore (code : Nat) := code == 25 || code == 28
 
-/-- An unrelocated gap could read or overwrite the high register.
+/-- The checked SET/SUB operands of a CFA advance measure a code
+interval. They move with the labels and do not take their addresses.
+Keep FDE ranges and identical relocation types in other sections. -/
+def frameAdvance (j : Job) (r : Fixup) :=
+  ((r.code == 53 && r.more.map Term.code == [52]) ||
+    (54 ≤ r.code && r.code ≤ 56 && r.more.map Term.code == [r.code-17])) &&
+    j.parts.any fun p => p.block.id == r.owner && partPermissions p == 4 && isUnwind p.name
+
+def incoming (j : Job) (rs : List Fixup) :=
+  (rs.filter fun r => !frameAdvance j r).flatMap Fixup.terms
+
+/-- A separate entry into a low instruction can supply a different
+register value. Check the entry, function definitions and all live
+operands, including section symbols with an explicit addend. For a
+GOT32_PCREL operand, A displaces the slot, not the pointer in it. -/
+def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) : Bool :=
+  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + 4)
+  inside j.start.sectionId j.start.value ||
+    (j.source.input.regular.any fun o => o.defs.any fun d =>
+      d.kind == 2 && inside d.sectionId d.value) ||
+    (incoming j rs).any fun t => (t.winner j).any fun d =>
+      inside d.sectionId (↑d.value + if t.code == 41 then 0 else t.addend)
+
+/-- GCC can schedule saves of ra and callee-saved registers after
+a LUI and before the matching ADDI. SW, SD, C.SWSP and C.SDSP all
+leave the integer registers unchanged. Neither the base nor the
+stored value may depend on the upper instruction. -/
+def stackSave (compressed : Bool) (rd inst : Nat) :=
+  rd != 2 && ((inst % 128 == 0x23 && inst / 32768 % 32 == 2 &&
+    (inst / 4096 % 8 == 2 || inst / 4096 % 8 == 3) && inst / 1048576 % 32 != rd) ||
+    (compressed && inst % 4 == 2 && (inst / 8192 % 8 == 6 || inst / 8192 % 8 == 7) &&
+      inst / 4 % 32 != rd))
+
+def independent (j : Job) (rs : List Fixup) (hi : Fixup) (off inst : Nat) :=
+  stackSave (hi.flags % 2 == 1) (hi.original / 128 % 32) inst &&
+    !alternateEntry j rs hi.owner off
+
+private def savesOnly (j : Job) (rs : List Fixup) (hi : Fixup) (start stop : Nat) : Bool :=
+  start == stop || (j.parts.find? (·.block.id == hi.owner)).any fun p =>
+    Stream.scan p rs start stop (fun _ => false) (independent j rs hi)
+
+/-- Intervening instructions must pass the register and entry checks.
 A store cannot use the high register as the value being stored.
 PC-relative lows naming the same anchor must all participate. -/
 private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) := do
@@ -50,9 +93,9 @@ private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List
     let inst := lo.original
     let op := inst % 128
     let sub := inst / 4096 % 8
-    guard (lo.offset == next && lo.relax && lo.width == 4 && partner j hi lo &&
-      inst / 32768 % 32 == rd)
-    next := next + 4
+    guard (lo.relax && lo.width == 4 && partner j hi lo &&
+      inst / 32768 % 32 == rd && savesOnly j rs hi next lo.offset)
+    next := lo.offset + 4
     offsets := lo.offset :: offsets
     if isStore lo.code then
       guard (op == 0x23 && sub < 4 && inst / 2^20 % 32 != rd)
@@ -68,18 +111,6 @@ private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List
     guard (rs.all fun lo => !anchored j hi lo ||
       (lo.owner == hi.owner && offsets.contains lo.offset))
   return offsets
-
-/-- A separate entry into a low instruction can supply a different
-register value. Check the entry, function definitions and all live
-operands, including section symbols with an explicit addend. For a
-GOT32_PCREL operand, A displaces the slot, not the pointer in it. -/
-def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) : Bool :=
-  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + 4)
-  inside j.start.sectionId j.start.value ||
-    (j.source.input.regular.any fun o => o.defs.any fun d =>
-      d.kind == 2 && inside d.sectionId d.value) ||
-    (rs.flatMap Fixup.terms).any fun t => (t.winner j).any fun d =>
-      inside d.sectionId (↑d.value + if t.code == 41 then 0 else t.addend)
 
 def consumers (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List Nat) :=
   (matchingLows j rs hi).filter fun lows =>
