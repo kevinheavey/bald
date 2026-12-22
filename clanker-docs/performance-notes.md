@@ -8689,3 +8689,52 @@ worker, intern beside the split as before. Medians of 37-40 rounds, ms:
 two binaries measured 0.995 with intervals 5% wide over 30 rounds. Waiting
 until no `cargo`, `rustc` or linker runs, and dropping a round in which one
 appeared, gave the table above.
+
+**Sleeping workers are notified after the unlock.** Rayon notifies while it
+holds the worker's lock, so on macOS the worker woke only to block on it. The
+fork now unlocks first. Up to 100 rounds with a second copy of the old binary
+as control: ruff debug 0.973 (0.965-0.980; control 0.998), a release
+rust-analyzer 0.974 (0.947-1.022), ripgrep debug 0.998 (0.947-1.058).
+
+**Writing the output has a floor.** In a C program on the internal SSD, 256 MB
+in 1 MB `pwrite`s took, ms:
+
+| | write | `close` | total, with a clone |
+|---|---:|---:|---:|
+| in file order | 42 | 1 | 45 |
+| four threads, a quarter each | 17 | 40 | 59 |
+| shared mapping, 1 or 4 threads | 22 | 40 | 66 |
+| `F_NOCACHE` | 55 | 0 | 55 |
+
+Setting the length first did not help the out-of-order writes. So writes must
+be in file order, about 0.165 ms a MB, and a change that shortens `pwrite` may
+only have moved the time into `close`, which no phase timer covers. Leaving
+the file open until the process exits moves it once more, to whoever clones
+the output next: the link alone became 0.96, the link with a clone 1.06. A
+rust-analyzer debug image is 202 MB, 132 of them link-edit data, so about
+33 ms of its cold link is this write.
+
+**Tried on the link's end and not kept.**
+
+- Placing the string table's names without copying them, then copying,
+  hashing and writing it in 1 MB blocks: 1.03 with each worker writing its own
+  block (out of order), 1.00 with one thread writing them in order.
+- The same, with the symbol table placed beside relocation: 1.00, and 1.02
+  with the image and link-edit data as one ordered stream. After relocation
+  the link then waited for the write alone (34-38 ms on rust-analyzer), and
+  relocation, sharing the cores, took longer. What is left is to write the
+  image while it is relocated.
+
+**Tried on interning and not kept** (both before it had its own thread and
+before the filter below, so within a noise of 2-3%): a name table that
+prefetches its slots, 0.99; the shelved parallel interner, 1.03.
+
+**Idle search length.** 12, 32 and 128 rounds before a worker sleeps are level
+on the Mac (0.99-1.00); 4 costs 3% and 512 costs 9%.
+
+**Benchmarking beside other work.** Waiting for a quiet moment fails when the
+other job never stops. Reading the system's CPU ticks around each link
+(`host_statistics`) and dropping runs a fifth above the binary's own floor
+kept a third to two thirds of the runs. With 10-25 runs left the intervals are
+still 2-5% wide, so a gain under 3% needs 100 rounds and a control copy.
+

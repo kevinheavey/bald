@@ -469,6 +469,9 @@ impl Sleep {
         let mut is_blocked = sleep_state.is_blocked.lock().unwrap();
         if *is_blocked {
             *is_blocked = false;
+            // Notified while this held the lock, the worker would wake only
+            // to block on it.
+            drop(is_blocked);
             sleep_state.condvar.notify_one();
 
             // When the thread went to sleep, it will have incremented

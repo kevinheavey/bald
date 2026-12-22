@@ -4371,7 +4371,7 @@ dependencies = [
 
 [[package]]
 name = "bald-rayon-core"
-version = "1.16.0"
+version = "1.16.1"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
