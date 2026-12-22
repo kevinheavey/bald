@@ -1,4 +1,4 @@
-import LinkPicAuditPie
+import LinkPicScriptAudit
 import LinkPicLoadProofs
 
 /-! The same loaded-pointer property as the reference PIE, for each
@@ -28,6 +28,23 @@ theorem pie_loaded (ok : pie j b relax pack stripped = .ok x) :
   | error => simp [verifyRelative,parsed] at valid
   | ok e => exact ⟨fs,e,spec,rfl,relative_correct valid parsed⟩
 
+theorem pie_script (ok : pie j b relax pack stripped = .ok x) : ScriptMapping j b x relax :=
+  (pie_loaded ok).1.2.2.2.1.2
+
+/-- A scripted external audit must recover a complete placement for
+the tables selected by the script. Section headers are optional. -/
+theorem pie_tables {src : String} (script : j.options.script = some src)
+    (ok : pie j b relax pack stripped = .ok x) :
+    ∃ empty rows, Tables.read j b x relax src empty = .ok rows ∧ Tables.Placed j b x rows := by
+  have h := pie_script ok
+  unfold ScriptMapping at h
+  rw [script] at h
+  obtain ⟨empty,_,rows,read,done⟩ := h
+  refine ⟨empty,rows,?_,done⟩
+  cases e : Tables.read j b x relax src empty with
+  | error _ => simp [e,Except.toOption] at read
+  | ok _ => simpa [e,Except.toOption] using read
+
 theorem pie_slot (ok : pie j b relax pack stripped = .ok x) {k : Key}
     (member : k ∈ gotKeys j relax) {e : Parsed} (parsed : Relr.Elf.parse b = .ok e)
     (bias : Nat) (ops : List Relr.Mixed.Action) (order : ops.Perm e.ops) :
@@ -46,5 +63,31 @@ theorem pie_slot (ok : pie j b relax pack stripped = .ok x) {k : Key}
     exact List.mem_append_right _ (List.mem_map_of_mem member)
   have h := loaded_pointer valid ptr rfl rfl declared (exactLoad bias ops order)
   simpa only [pointer,List.idxOf_nil,Nat.mul_zero,Nat.add_zero] using h
+
+/-- Both audit routes require their own request and relaxation mode.
+The reference route checks the generated entry and relocation code.
+The external route checks the observed placement and relative words. -/
+theorem scripted_checked {opt : LinkOptions} {lower : LinkOptions → ResultOf Request}
+    {opts : Options} {b : ByteArray} {stripped : Bool} {r : Request}
+    (ok : scripted opt lower opts b stripped = .ok r) :
+    (∃ selected, Pic.scripted opt none lower opts = .ok (r,selected) ∧
+      bootstrap selected r b stripped) ∨
+    (∃ selected j x, Pic.scripted opt (some (Packing.ScriptLayout.tableSize b)) lower opts =
+      .ok (r,selected) ∧ input r = .ok j ∧ pie j b selected.relax selected.pack stripped = .ok x) := by
+  unfold scripted at ok
+  split at ok
+  split at ok
+  split at ok
+  · simp only [pure,Except.pure,Except.ok.injEq] at ok
+    subst r
+    left
+    exact ⟨_,by assumption,by assumption⟩
+  all_goals
+    obtain ⟨⟨r',selected⟩,request,rest⟩ := bind_read ok
+    obtain ⟨j,read,rest⟩ := bind_read rest
+    obtain ⟨x,layout,done⟩ := bind_read rest
+    simp only [pure,Except.pure,Except.ok.injEq] at done
+    subst r
+    exact .inr ⟨selected,j,x,request,read,layout⟩
 
 end LinkReference.Pic.Audit

@@ -12,6 +12,7 @@ from link_reference_empty_sections import check_empty
 from link_reference_fill import check_fill
 from link_reference_subalign import check_subalign
 from link_reference_declared_notes import check_declared_notes
+from link_reference_overlay import check_overlay
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
 from link_reference_common_rules import check_common_rules
@@ -801,10 +802,12 @@ def check(ref, bald):
     wide, wide_mutations = check_wide(ref, linkers, loads)
     fills, fill_mutations = check_fill(ref, gnu)
     subaligned, sub_mutations = check_subalign(ref, gnu)
-    note_links, note_mutations = check_declared_notes(ref, gnu)
+    note_links, note_mutations = check_declared_notes(ref, gnu, linkers)
     extra += segments + packed + vacant + wide + fills + subaligned + note_links
     segment_mutations += packed_mutations + vacant_mutations + wide_mutations + fill_mutations
-    segment_mutations += sub_mutations + note_mutations
+    overlays, overlay_mutations = check_overlay(ref, gnu)
+    extra += overlays
+    segment_mutations += sub_mutations + note_mutations + overlay_mutations
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)

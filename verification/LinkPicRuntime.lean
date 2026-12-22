@@ -95,7 +95,7 @@ def relocate (opts : Options) (j : Job) (l : Layout) (id : Nat)
     let dyn := atId l (id+3)
     let n := (dynamicBytes 0 wire.length 0 rows.length 0 0 0).length
     return ⟨x.entry,x.code ++ x.metadata,
-      [Program.linear ⟨2,dyn.file,dyn.address,n,n⟩ 6 8],some fs⟩
+      [dynamicView os dyn n],some fs⟩
   return {start := target l j.start}
 
 @[inline] def Stage.alignment (s : Stage) (opts : Options) :=
@@ -139,7 +139,8 @@ def directory (opts : Options) (s : Stage) (x : Extra) : ResultOf Directory := d
   let t := s.tables opts x
   need (56*ph.length ≤ 65536 && off == 64+56*ph.length && off+j.propertyBytes.length ≤ body &&
     t.encodable && Scripted.endAt j p < 2^47) "runtime PIC headers or loads exceed bounds"
-  need (!opts.pie || decide (Aligned j (Scripted.layout j p) ph)) "invalid runtime PIE alignment"
+  need (!opts.pie || decide (Aligned j (Scripted.layout j p) ph ∧ DynamicMapped ph))
+    "invalid runtime PIE alignment or dynamic mapping"
   let header := elfHeader t.osabi x.start ph.length t.shoff t.count (if opts.pie then 3 else 2)
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   let tail := if opts.pie then t.cellsWithHeaders (pieHeaders t) else t.cells

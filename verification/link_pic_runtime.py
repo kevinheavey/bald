@@ -8,8 +8,9 @@ import shutil
 import struct
 import tempfile
 
-from link_pic import at_bias, damage, decode_relr, section
+from link_pic import at_bias, damage, decode_relr, section, without_tables
 from link_pic_alignment import first_load, property_views
+from link_pic_script_pie import dynamic_views, verify
 from link_reference_notes import CET
 from link_reference_unwind import index
 from link_reference_tls import START, rows, tls_header
@@ -99,6 +100,8 @@ def inspect(ref, out, opts, pie, relaxed, packed):
     damage(ref, opts, data, pos+32, start, header+12, off, section(data, ".eh_frame")[1])
     if not pie:
         return
+    if "-T" in opts:
+        verify(ref, opts, out, data, without_tables)
     sites = [section(data, ".tdata")[0]]
     if relaxed:
         require(not list(named_sections(data, ".got")), "unexpected slot")
@@ -188,6 +191,20 @@ def tls_direct(ref):
         at_bias(data, 0x2000000000)
         h.edit(["--runtime", *args], same=True)
 
+        # No startup code or unwind stream is required. Even the
+        # all-zero template has a fixed position in the script.
+        script = Path("direct.ld")
+        script.write_text(SCRIPT.replace(".tbss :", ".tbss 0x540000 :") if zero else SCRIPT)
+        placed = ["-T", script, *args]
+        path = h.edit(placed)
+        execute(path, 42)
+        raw = path.read_bytes()
+        pos = tls_header(raw)[0]
+        require(struct.unpack_from("<Q", raw, pos+16)[0] == 0x540000, "direct TLS position")
+        verify(ref, placed, path, raw, without_tables)
+        script.write_text(script.read_text().replace("0x540000", "0x548000"))
+        verify(ref, placed, path, raw, without_tables, reject=True)
+
 
 def compiled_tls(ref, others, cc):
     fixed = assemble("compiler-fixed", START + CET)
@@ -248,6 +265,47 @@ def compiled_tls(ref, others, cc):
         at_bias(data, 0x2000000000)
 
 
+def rom_dynamic(ref, common, entry):
+    script = Path("mixed-rom.ld")
+    layout = SCRIPT.replace("\n}", "\n    .dynamic 0x580000 : AT(0x680000) { *(.dynamic) }\n}")
+    script.write_text(layout)
+    args = ["-T", script, *common, "--no-relax", "-static-pie", entry, "libtest.a"]
+    image = Path("mixed-rom")
+    run(ref, "-o", image, *args)
+    run(ref, "--check", image, *args)
+    execute(image, 42)
+    raw = image.read_bytes()
+    verify(ref, args, image, raw, without_tables)
+    view, load, lma = dynamic_views(raw, None)
+    require(section(raw, ".dynamic")[0] == 0x580000 and lma == 0x680000,
+            "scripted runtime PIE lost the load address")
+    tls, start, *_ = tls_header(raw)
+    header = section(raw, ".eh_frame_hdr")[1]
+    frame = section(raw, ".eh_frame")[1]
+    broken = Path("mixed-broken")
+    for pos in (view+24, load+24, tls+32, start, header+12, frame+32):
+        bad = bytearray(raw)
+        bad[pos] ^= 1
+        broken.write_bytes(bad)
+        verify(ref, args, broken, bad, without_tables, reject=True)
+        repaired = Path(f"mixed-fixed-{pos}")
+        run(ref, "--repair", broken, "-o", repaired, *args)
+        require(repaired.read_bytes() == raw, ("runtime PIE repair", pos))
+
+    # Agreement between the two headers alone cannot justify a new AT.
+    script.write_text(layout.replace("0x680000", "0x690000"))
+    verify(ref, args, image, raw, without_tables, reject=True)
+    moved = Path("mixed-moved")
+    run(ref, "--repair", image, "-o", moved, *args)
+    fresh = Path("mixed-fresh")
+    run(ref, "-o", fresh, *args)
+    changed = moved.read_bytes()
+    require(raw != changed == fresh.read_bytes(), "stale dynamic load address")
+    require(dynamic_views(changed, None)[2] == 0x690000, "failed to move runtime PIE")
+    verify(ref, args, moved, changed, without_tables)
+    execute(moved, 42)
+
+
 def exercise(ref, others):
     tls_direct(ref)
     for cc in ("gcc", "clang"):
@@ -280,6 +338,7 @@ def exercise(ref, others):
                 inspect(ref, path, opts, pie, relaxed, packed)
                 implicit = [x for x in opts if x != "--eh-frame-hdr"]
                 h.edit(implicit, same=True)
+    rom_dynamic(ref, common, entry)
     # The type on an undefined reference is checked against the winner.
     bad = assemble("inconsistent", """
         .globl _start

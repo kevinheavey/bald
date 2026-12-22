@@ -133,12 +133,15 @@ private theorem remaining {ps : List Part} {gs : List Group}
         Group.parts,List.map_cons,List.sum_cons,cost]
       omega
 
-/-- Every default load stores at most the initialized input bytes
-plus 65,535 bytes per such input. No assumption on input alignments
-beyond ELF power-of-two alignment is needed. -/
-theorem file_bound {j : Job} (ok : Supported j) (plain : j.options.script = none)
-    {r : Region} (m : r ∈ regions j) :
-    r.fileStop ≤ r.file + ((r.run.groups.flatMap Group.parts).map fileBudget).sum := by
+private def Budgeted (r : Region) :=
+  r.run.first.requested = none ∧ r.run.first.align ∣ maxAlignment ∧
+  r.fileStop + (if r.run.first.zero then 0 else fileAlignment-1) ≤
+    r.file + ((r.run.groups.flatMap Group.parts).map fileBudget).sum
+
+/-- The first initialized contribution in a run has no internal
+alignment gap. Keep its allowance for rounding the load's end. -/
+private theorem budgeted {j : Job} (ok : Supported j) (plain : j.options.script = none)
+    {r : Region} (m : r ∈ regions j) : Budgeted r := by
   have run := List.mem_map_of_mem (f := Region.run) m
   simp only [regions,inventory,batches,design,proposed,plain] at run
   let ps := arrangedInputs j.parts
@@ -151,11 +154,15 @@ theorem file_bound {j : Job} (ok : Supported j) (plain : j.options.script = none
   have fit := followers (gs := ordinary j.parts)
     (fun _ h => (default_group ((List.mergeSort_perm _ _).mem_iff.mp h)).1) _ run
   have m₀ := subset _ List.mem_cons_self
-  have stop := section_bound m₀ (fun p h =>
-    powers p ((gathered ps).mem_iff.mp (List.mem_flatMap.mpr ⟨_,m₀,h⟩)))
+  have firstDiv (p) (h : p ∈ r.run.first.parts) :=
+    powers p ((gathered ps).mem_iff.mp (List.mem_flatMap.mpr ⟨_,m₀,h⟩))
+  refine ⟨(default_group m₀).1,?_,?_⟩
+  · rw [Group.align,(default_group m₀).2.2.1,Nat.pow_zero]
+    exact natural_divides firstDiv
+  have stop := section_bound m₀ firstDiv
   have last := remaining (fun g mg => subset g (List.mem_cons_of_mem _ mg)) powers fit
     (locate r.cursor r.run.first).stop
-  rw [Region.fileStop,Nat.add_le_add_iff_left,Region.backed,Region.sections,Run.groups,arrange,limit]
+  rw [Region.fileStop,Nat.add_assoc,Nat.add_le_add_iff_left,Region.backed,Region.sections,Run.groups,arrange,limit]
   cases file : r.run.first.zero with
   | true => simp [locate,file]
   | false =>
@@ -166,5 +173,83 @@ theorem file_bound {j : Job} (ok : Supported j) (plain : j.options.script = none
       file,Bool.and_false,Bool.false_eq_true,↓reduceIte,List.flatMap_cons,
       List.map_append,List.sum_append,Group.parts,List.map_cons,List.sum_cons,cost]
     omega
+
+/-- Every default load stores at most the initialized input bytes
+plus 65,535 bytes per such input. No assumption on input alignments
+beyond ELF power-of-two alignment is needed. -/
+theorem file_bound {j : Job} (ok : Supported j) (plain : j.options.script = none)
+    {r : Region} (m : r ∈ regions j) :
+    r.fileStop ≤ r.file + ((r.run.groups.flatMap Group.parts).map fileBudget).sum := by
+  exact Nat.le_trans (Nat.le_add_right ..) (budgeted ok plain m).2.2
+
+private theorem aligned_start {r : Region} (shape : Budgeted r)
+    (ram : r.cursor % page = 0) (disk : r.disk % page = 0) : r.file = r.disk := by
+  have pageDiv : page ∣ maxAlignment := by decide
+  have base : r.addr % page = 0 := by
+    rcases Nat.le_total r.run.first.align page with small | large
+    · have div := alignment_divides shape.2.1 pageDiv small
+      have round := fixed r.run.first.positive (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero ram))
+      simpa [Region.addr,locate,shape.1,round] using ram
+    have div := alignment_divides pageDiv shape.2.1 large
+    exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero (locate_spec ..).2))
+  simp [Region.file,disk,base]
+
+private theorem rounded_end {r : Region} (shape : Budgeted r)
+    (ram : r.cursor % page = 0) (disk : r.disk % page = 0) :
+    up r.fileStop ≤ r.disk + ((r.run.groups.flatMap Group.parts).map fileBudget).sum := by
+  have start := aligned_start shape ram disk
+  cases zero : r.run.first.zero with
+  | true =>
+    have empty : r.fileStop = r.disk := by
+      simp [Region.fileStop,Region.backed,Region.sections,Run.groups,arrange,limit,locate,zero,start]
+    rw [empty]
+    have := up_spec r.disk
+    unfold page at disk this
+    omega
+  | false =>
+    have limit := shape.2.2
+    simp only [zero,Bool.false_eq_true,↓reduceIte,start] at limit
+    have gap := (up_spec r.fileStop).2.1
+    have : page ≤ fileAlignment := by decide
+    omega
+
+private theorem total_bound (n f : Nat) (as : List Run)
+    (ram : n % page = 0) (disk : f % page = 0)
+    (shape : ∀ r ∈ allocate n f as, Budgeted r) :
+    extent true n f as ≤ f + (((as.flatMap Run.groups).flatMap Group.parts).map fileBudget).sum := by
+  induction as generalizing n f with
+  | nil => simp [extent]
+  | cons a as ih =>
+    let r : Region := ⟨a,n,f⟩
+    rw [allocate] at shape
+    obtain ⟨head,tail⟩ := List.forall_mem_cons.mp shape
+    have next : r.resume as = (up r.stop,up r.fileStop) := by
+      cases as with
+      | nil => rfl
+      | cons a as =>
+        rw [allocate] at tail
+        have req : a.first.requested = none := (tail _ List.mem_cons_self).1
+        simp [Region.resume,req]
+    change ∀ x ∈ allocate (r.resume as).1 (r.resume as).2 as, Budgeted x at tail
+    rw [next] at tail
+    have rest := ih (up r.stop) (up r.fileStop) (up_spec _).2.2 (up_spec _).2.2 tail
+    have first : up r.fileStop ≤ f + ((a.groups.flatMap Group.parts).map fileBudget).sum :=
+      rounded_end head ram disk
+    rw [extent]
+    change extent true (r.resume as).1 (r.resume as).2 as ≤ _
+    rw [next,List.flatMap_cons,List.flatMap_append,List.map_append,List.sum_append,← Nat.add_assoc]
+    exact Nat.le_trans rest (Nat.add_le_add_right first _)
+
+/-- A bound on the whole payload area, including all inter-load
+alignment and trailing page rounding. Zero-fill costs no file space. -/
+theorem file_end_bound {j : Job} (ok : Supported j) (plain : j.options.script = none) :
+    fileEnd j ≤ beginAt j + (j.parts.map fileBudget).sum := by
+  have disk : beginAt j % page = 0 := (up_spec _).2.2
+  have ram : (headerBase j + beginAt j) % page = 0 := by
+    simp [Nat.add_mod,headerBase_aligned,disk]
+  have cap := total_bound _ _ (batches j) ram disk (fun _ m => budgeted ok plain m)
+  unfold batches at cap
+  rw [grouped,((design j).perm.map fileBudget).sum_nat] at cap
+  exact cap
 
 end LinkReference.Packing

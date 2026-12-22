@@ -1,4 +1,4 @@
-import LinkPicAudit
+import LinkPicScriptTables
 import LinkPicPie
 
 /-! Check the file a static PIE runtime would relocate before entering
@@ -11,7 +11,7 @@ open LinkObjects LinkPlan LinkLayout Relr.Elf
 def PieMapping (j : Job) (b : ByteArray) (x : Placement) (relax : Bool) :=
   Stripped.bounded b ∧ b.size ≤ Relr.Mapping.limit ∧
   number b 24 8 = target x.layout j.start ∧
-  (Aligned j x.layout (loads b) ∧ Positioned j x.layout (Packing.ScriptLayout.tableSize b)) ∧
+  (Aligned j x.layout (loads b) ∧ ScriptMapping j b x relax) ∧
   (∀ h ∈ loads b, h.segment.kind = 2 ∨ Static b.size h j x.layout (Packing.ScriptLayout.tableSize b)) ∧
   (loads b).Pairwise NextLoad ∧
   (∀ p ∈ j.parts, LinkReference.Placement (loads b) p (atId x.layout p.block.id)) ∧
@@ -33,8 +33,8 @@ def relativeWords (j : Job) (x : Placement) (relax pack : Bool) : ResultOf Manif
 
 def pie (j : Job) (b : ByteArray) (relax pack : Bool) (stripped := false) : ResultOf Placement := do
   need (Stripped.bounded b) "PHDR extent"
-  need (j.options.script.isNone && (!stripped || pcOnly j) && decide (Supported j))
-    "expected ordinary static PIE layout and recoverable GOT uses"
+  need ((!stripped || pcOnly j) && decide (Supported j))
+    "expected valid static PIE layout and recoverable GOT uses"
   PropertyAudit.verify j b stripped 3
   let l ← (if stripped then fromEntry j b relax else fromLabels j [] b relax true)
   let base ← tableBase j b true

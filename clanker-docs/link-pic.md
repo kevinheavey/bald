@@ -134,8 +134,14 @@ the file. `local_exec` recovers the addressed byte for an installed
 thread pointer, and `lookup_frames` checks coverage of the retained PC
 ranges. `equivalent` relates repair to a fresh combined link.
 
-Use `--check` and `--repair` for combined images. External alternate-layout
-audits do not yet cover this combination.
+For a scripted runtime PIE, `--audit` and `--audit-stripped` replay the
+chosen layout, including GOT retries and the load address of `.dynamic`.
+PT_DYNAMIC must name the same file, virtual and physical bytes as the
+covering PT_LOAD. The [audit](../verification/LinkPicScriptAudit.lean)
+reads the unwind index through PT_GNU_EH_FRAME and checks the retained
+PC ranges even after the section table is removed. Combined images with
+other layouts still require `--check` or `--repair`. The runtime audit
+accepts the reference layout only.
 
 ## Scripted PIE
 
@@ -174,8 +180,56 @@ image. GOT accesses to such assignments retain a slot so that calculating
 the assignment cannot change the size of the GOT. A command-line
 constant stays fixed. Data directives such as LONG and QUAD write
 link-time values. Use an input relocation for a pointer that needs the
-load bias. Check scripted PIEs with `--check`. External PIE audits still
-expect an ordinary layout and an unmodified entry.
+load bias.
+
+### Load addresses and audits
+
+For example, `.dynamic 0x450000 : AT(0x550000) { *(.dynamic) }`
+puts the table at a different load address. The [program header proof](../verification/LinkPicPropertyProofs.lean)
+shows that the writable load and `PT_DYNAMIC` describe the same
+file bytes at the same physical address. An external audit replays
+explicit placement with the observed table size. Changing both headers
+together still fails if the new address disagrees with the script.
+
+Use `--check` for the exact reference image. Both `--audit` and
+`--audit-stripped` support a scripted static PIE. The
+[bootstrap audit](../verification/LinkPicScriptAudit.lean) checks
+the generated entry, program table, initialized extents, fill and
+relocation fields. It repeats the assignment and GOT range decisions
+that determined the final tables. The [audit proof](../verification/LinkPicAuditPieProofs.lean)
+identifies the request and relaxation mode used on each path.
+The [readback proof](../verification/LinkReferenceLoad.lean) recovers
+the program table without reading the four fields erased by stripping.
+On both paths through the [bootstrap check](../verification/LinkPicScriptAuditProofs.lean),
+the selected placement determines the script header size, the dynamic
+load address, the relocation manifest and the destination reached by
+the startup code. For a runtime PIE, the index recovered from the
+program table must also cover exactly the PC ranges from the chosen
+frame compaction.
+An [external PIE](../verification/LinkPicAuditPie.lean)
+can start at the user entry instead. Its audit checks the script at the
+observed header size, including load addresses and fill bytes.
+
+The [external table reader](../verification/LinkPicScriptTables.lean)
+reconstructs each selected table from the dynamic tags, hash table
+dimensions and observed GOT uses. A GOT can order keys differently,
+but it must cover the dense range of recovered slots. A selected
+`.got.plt` must contain the address of the dynamic directory and two
+zero words. Relaxing the last GOT access can leave an empty `.got`
+in LLD or remove it entirely in Bald. Either choice must reproduce
+the actual addresses of the other tables. Both audits use the same
+placement, load and fill checks on those tables and the original
+contributions. Moving just the `.dynstr`, `.got` or relocation table
+in the script invalidates an old image even after stripping.
+The tests exchange two slots in a packed PIE and update both
+PC-relative displacements. The same RELR sites still work. Restoring
+just one of the slot values causes both audits to reject the image.
+
+The [tests](../verification/link_pic_script_pie.py) exercise both
+audits with Bald and LLD. LLD needs `--apply-dynamic-relocs` to
+initialize explicit RELA words. GNU ld can produce an ET_EXEC at fixed
+addresses, so its output serves as a layout comparison. The tests also
+move the reference image to four load biases and repair damaged bytes.
 
 ## Alignment after loading
 

@@ -161,7 +161,7 @@ def archiveGroup (base : Nat) : List Archive → optParam ReadMode .reference �
 def Request.members (r : Request) : ResultOf (List ByteArray) :=
   archiveGroup r.regular.length r.archives
 
-private def decode (r : Request) : ResultOf Job := do
+def decodedJob (r : Request) : ResultOf Job := do
   need (r.options.definitions.all fun a =>
     a.value < 2^64 && a.index == r.options.assignmentIndex a.defn.key) "invalid assignment"
   let members ← r.members
@@ -172,13 +172,13 @@ private def decode (r : Request) : ResultOf Job := do
   return j
 
 def prepare (r : Request) : ResultOf Job := do
-  let j ← decode r
+  let j ← decodedJob r
   if Supported j then return j
   else throw (if r.options.script.isSome then "unsupported script or invalid executable placement"
               else "invalid executable entry or load limit")
 
 theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j := by
-  cases h : decode r with
+  cases h : decodedJob r with
   | error => simp [prepare,h,Bind.bind,Except.bind] at ok
   | ok job =>
     simp only [prepare,h,Bind.bind,Except.bind,pure,Except.pure] at ok

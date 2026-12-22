@@ -18,6 +18,7 @@ inductive Command where
   | arch (x : Arch.InputPlan)
   | declared (spec : ScriptPhdr.Spec) (j : Job) (machine flags : Nat)
   | declaredRuntime (spec : ScriptPhdr.Spec) (x : Runtime.ScriptFrames.Input)
+  | overlay (x : Runtime.Image)
 
 def ofInput : (Request × Mode) ⊕ Arch.InputPlan → Command
   | .inl (r,m) => .regular r m
@@ -29,6 +30,9 @@ def fresh : Command → ResultOf ByteArray
   | .arch x => x.link
   | .declared spec j machine flags => ScriptPhdr.link spec j machine flags
   | .declaredRuntime spec x => ScriptPhdr.Metadata.link spec x
+  | .overlay x => do
+    let some b := x.encode | throw "unrepresentable overlay image or relocation"
+    return b
 
 variable (s : LinkDelta.State Cache) (extra : Cache)
 
@@ -55,6 +59,7 @@ def repair : Command → Answer s
     let x ← ScriptPhdr.prepare spec j machine flags
     image s extra x "unrepresentable declared load or relocation" fun b =>
       need (decide (Mapping j (ScriptPhdr.placement spec j) b machine)) "invalid declared load map"
+  | .overlay x => image s extra x "unrepresentable overlay image or relocation"
   | .declaredRuntime spec x => do
     let im ← ScriptPhdr.Metadata.prepare spec x
     image s extra im "unrepresentable declared runtime layout or relocation" fun b =>
@@ -87,6 +92,9 @@ theorem equivalent (cmd : Command) : result (repair s extra cmd) = fresh cmd := 
     rfl
   | .declared spec j machine flags =>
     simp only [repair,fresh,ScriptPhdr.link,result_bind,image_exact]
+    rfl
+  | .overlay x =>
+    simp only [repair,fresh,image_exact]
     rfl
   | .declaredRuntime spec x =>
     simp only [repair,fresh,ScriptPhdr.Metadata.link,result_bind,image_exact]
@@ -123,6 +131,7 @@ theorem planned {cmd : Command} (ok : repair s extra cmd = .ok u) : Planned extr
   | .regular r .ordinary =>
     obtain ⟨_,_,done⟩ := bind_read ok
     exact merge_plan done
+  | .overlay _ => exact image_plan ok
   | .arch _ | .declared .. | .declaredRuntime .. =>
     rw [repair] at ok
     obtain ⟨_,_,done⟩ := bind_read ok

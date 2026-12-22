@@ -2,8 +2,20 @@ import LinkPicRuntime
 import LinkPicMachineProofs
 
 /-! Readback and runtime contracts for the joint PIC and TLS planner. -/
-namespace LinkReference.Pic.Combined
+namespace LinkReference.Pic
 open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf LinkReference.Runtime
+
+/-- A verified startup trace depends on the action manifest and
+resident code. There is no dependency on the section directory. -/
+theorem Output.verified_machine {b : ByteArray} {out : Output} {fs : Manifest}
+    (valid : out.verified b) (spec : out.relative = some fs) :
+    ∃ e, Relr.Elf.parse b = .ok e ∧ X86.Correct b e fs out.plan.userEntry := by
+  simp only [Output.verified,spec,Option.all_some,Bool.and_eq_true] at valid
+  cases parsed : Relr.Elf.parse b with
+  | error => simp [verifyRelative,parsed] at valid
+  | ok e => exact ⟨e,rfl,X86.correct valid.1 parsed valid.2⟩
+
+namespace Combined
 
 theorem link_correct {opts : Options} {r : Request} {b : ByteArray}
     (ok : link opts r = .ok b) : check opts r b = true := by
@@ -31,10 +43,10 @@ def Views (s : Stage) (b : ByteArray) :=
 
 /-- Both the TLS template used to compute TPOFF and the unwind index
 are present at their planned addresses in the emitted program table. -/
-theorem header_views {opts : Options} {s : Stage} {x : Extra} {dir : Directory} {b : ByteArray}
-    (made : directory opts s x = .ok dir) (file : dir.Present b) :
+theorem runtime_headers {opts : Options} {s : Stage} {x : Extra} {dir : Directory} {b : ByteArray}
+    (made : directory opts s x = .ok dir) (file : dir.RuntimeHeader b) :
     Views s b ∧ s.noteOffset x = 64+56*(loads b).length ∧
-      (opts.pie → Aligned s.job (Scripted.layout s.job s.plan) (loads b)) := by
+      (opts.pie → Aligned s.job (Scripted.layout s.job s.plan) (loads b) ∧ DynamicMapped (loads b)) := by
   obtain ⟨_,bounds,more⟩ := bind_read made
   obtain ⟨_,aligned,more⟩ := bind_read more
   obtain ⟨_,_,last⟩ := bind_read more
@@ -42,9 +54,9 @@ theorem header_views {opts : Options} {s : Stage} {x : Extra} {dir : Directory} 
   subst dir
   let t := s.tables opts x
   have read : loads b = s.programs opts x :=
-    read_programs_as (kind := if opts.pie then 3 else 2) (machine := 62) (flags := 0)
+    read_resident_programs_as (kind := if opts.pie then 3 else 2) (machine := 62) (flags := 0)
       (osabi := t.osabi) (entryPoint := x.start) (off := t.shoff) (count := t.count)
-      fun c m => file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
+      fun c m => file c (List.mem_append_left _ m)
   have ok := checked bounds
   simp only [Bool.and_eq_true,beq_iff_eq] at ok
   unfold Views
@@ -59,6 +71,12 @@ theorem header_views {opts : Options} {s : Stage} {x : Extra} {dir : Directory} 
   · intro pie
     simpa [pie] using checked aligned
 
+theorem header_views {opts : Options} {s : Stage} {x : Extra} {dir : Directory} {b : ByteArray}
+    (made : directory opts s x = .ok dir) (file : dir.Present b) :
+    Views s b ∧ s.noteOffset x = 64+56*(loads b).length ∧
+      (opts.pie → Aligned s.job (Scripted.layout s.job s.plan) (loads b) ∧ DynamicMapped (loads b)) :=
+  runtime_headers made file.runtimeHeader
+
 theorem fields_included {opts : Options} {src : ScriptFrames.Input} {x : Image}
     (ok : build opts src = .ok x) :
     ∃ s data extra, place opts src.job = .ok s ∧
@@ -69,7 +87,8 @@ theorem fields_included {opts : Options} {src : ScriptFrames.Input} {x : Image}
       relocate opts (lower src.job os data) l (freshId src.job) s.sizes os = .ok extra ∧
       directory opts s extra = .ok x.image.plan.dir ∧
       (opts.pie → PieScript.Replayed src.job.options.script s.job l (Scripted.size s.job s.plan + 56)) ∧
-      x.image.relative = extra.relative ∧ x.image.plan.userEntry = target l src.job.start := by
+      x.image.relative = extra.relative ∧ x.image.plan.userEntry = target l src.job.start ∧
+      x.ranges = data.ranges := by
   obtain ⟨s,placed,more⟩ := bind_read ok
   obtain ⟨_,valid,more⟩ := bind_read more
   obtain ⟨data,rendered,more⟩ := bind_read more
@@ -80,7 +99,7 @@ theorem fields_included {opts : Options} {src : ScriptFrames.Input} {x : Image}
   simp only [pure,Except.pure,Except.ok.injEq] at last
   subst x
   refine ⟨s,data,extra,placed,of_decide_eq_true (checked valid),rendered,
-    fun _ m => List.mem_append_left _ m,moved,written,?_,rfl,rfl⟩
+    fun _ m => List.mem_append_left _ m,moved,written,?_,rfl,rfl,rfl⟩
   intro pie
   simpa [pie] using checked replayed
 
@@ -177,9 +196,54 @@ theorem machine (ready : prepare opts r = .ok x) (made : link opts r = .ok b)
     {fs : Manifest} (spec : x.image.relative = some fs) :
     ∃ e, Relr.Elf.parse b = .ok e ∧ X86.Correct b e fs x.image.plan.userEntry := by
   have valid := link_correct made
-  simp only [check,ready,Image.verified,Output.verified,spec,Option.all_some,Bool.and_eq_true] at valid
-  obtain ⟨e,parsed,_⟩ := bootstrap ready made spec
-  exact ⟨e,parsed,X86.correct valid.2.1.1 parsed valid.2.1.2⟩
+  simp only [check,ready,Image.verified,Bool.and_eq_true] at valid
+  exact Output.verified_machine valid.2.1 spec
+
+theorem selected {opts : Options} {r : Request} {out : Image}
+    (ready : prepare opts r = .ok out) :
+    ∃ src relax, input r = .ok src ∧ (relax = opts.relax ∨ relax = false) ∧
+      build {opts with relax} src = .ok out := by
+  obtain ⟨src,inputs,more⟩ := bind_read ready
+  obtain ⟨first,built,choice⟩ := bind_read more
+  dsimp only at choice
+  split at choice
+  · exact ⟨src,false,inputs,.inr rfl,choice⟩
+  · simp only [pure,Except.pure,Except.ok.injEq] at choice
+    subst first
+    exact ⟨src,opts.relax,inputs,.inl rfl,built⟩
+
+/-- The placement, startup and dynamic mapping can be recovered
+from the resident image. Tie the caller's PC ranges to the actual
+compacted frames produced by this particular placement. -/
+def Placed (opts : Options) (r : Request) (b : ByteArray) (ranges : List Unwind.Span) :=
+  ∃ src relax s data fs e, input r = .ok src ∧ (relax = opts.relax ∨ relax = false) ∧
+    place {opts with relax} src.job = .ok s ∧
+    let l := Scripted.layout s.job s.plan
+    let os := Scripted.outputs s.job s.plan
+    Scripted.Valid s.job s.plan ∧ ScriptFrames.render os l src.records = .ok data ∧
+    Views s b ∧ Aligned s.job l (loads b) ∧
+    PieScript.Replayed src.job.options.script s.job l (64+56*(loads b).length) ∧
+    manifest (lower src.job os data) l (atId l (freshId src.job)) relax opts.pack = .ok fs ∧
+    Relr.Elf.parse b = .ok e ∧ X86.Correct b e fs (target l src.job.start) ∧
+    DynamicMapped (loads b) ∧ ranges = data.ranges
+
+theorem verified_placement (pie : opts.pie) (ready : prepare opts r = .ok x)
+    (file : x.image.plan.dir.RuntimeHeader b) (verified : x.image.verified b) :
+    Placed opts r b x.ranges := by
+  obtain ⟨src,relax,inputs,mode,actual⟩ := selected ready
+  obtain ⟨s,data,extra,placed,valid,rendered,_,moved,dir,replay,relative,entry,ranges⟩ := fields_included actual
+  obtain ⟨views,off,align⟩ := runtime_headers dir file
+  simp only [relocate,pie,ite_true] at moved
+  obtain ⟨fs,spec,more⟩ := bind_read moved
+  obtain ⟨_,_,done⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq] at done
+  subst extra
+  obtain ⟨e,parsed,trace⟩ := Output.verified_machine verified (fs := fs) relative
+  rw [entry] at trace
+  refine ⟨src,relax,s,data,fs,e,inputs,mode,placed,valid,rendered,views,
+    (align pie).1,?_,spec,parsed,trace,(align pie).2,ranges⟩
+  rw [← off]
+  exact replay pie
 
 /-- Recover the actual post-GC frame reservation and the selected
 user entry from a successful combined link. The manifest here is
@@ -193,33 +257,16 @@ theorem linked (pie : opts.pie) (made : link opts r = .ok b) :
       Views s b ∧ Aligned s.job l (loads b) ∧
       PieScript.Replayed src.job.options.script s.job l (64+56*(loads b).length) ∧
       manifest (lower src.job os data) l (atId l (freshId src.job)) relax opts.pack = .ok fs ∧
-      Relr.Elf.parse b = .ok e ∧ X86.Correct b e fs (target l src.job.start) := by
+      Relr.Elf.parse b = .ok e ∧ X86.Correct b e fs (target l src.job.start) ∧
+      DynamicMapped (loads b) := by
   obtain ⟨out,ready,_⟩ := bind_read made
-  obtain ⟨src,inputs,more⟩ := bind_read ready
-  obtain ⟨first,built,choice⟩ := bind_read more
-  have chosen : ∃ relax, (relax = opts.relax ∨ relax = false) ∧
-      build {opts with relax} src = .ok out := by
-    dsimp only at choice
-    split at choice
-    · exact ⟨false,.inr rfl,choice⟩
-    · simp only [pure,Except.pure,Except.ok.injEq] at choice
-      subst first
-      exact ⟨opts.relax,.inl rfl,built⟩
-  obtain ⟨relax,mode,actual⟩ := chosen
-  obtain ⟨s,data,extra,placed,valid,rendered,_,moved,dir,replay,relative,entry⟩ := fields_included actual
   have cert := link_correct made
-  simp only [check,ready,Bool.and_eq_true] at cert
-  obtain ⟨views,off,align⟩ := header_views dir ((check_iff ..).mp cert.1).1
-  simp only [relocate,pie,ite_true] at moved
-  obtain ⟨fs,spec,more⟩ := bind_read moved
-  obtain ⟨_,_,done⟩ := bind_read more
-  simp only [pure,Except.pure,Except.ok.injEq] at done
-  subst extra
-  obtain ⟨e,parsed,trace⟩ := machine ready made (fs := fs) relative
-  rw [entry] at trace
-  refine ⟨src,relax,s,data,fs,e,inputs,mode,placed,valid,rendered,views,align pie,?_,spec,parsed,trace⟩
-  rw [← off]
-  exact replay pie
+  simp only [check,ready,Image.verified,Bool.and_eq_true] at cert
+  have file := ((check_iff ..).mp cert.1).1.runtimeHeader
+  obtain ⟨src,relax,s,data,fs,e,inputs,mode,placed,valid,rendered,views,alignment,
+    replay,spec,parsed,trace,dynamic,_⟩ := verified_placement pie ready file cert.2.1
+  exact ⟨src,relax,s,data,fs,e,inputs,mode,placed,valid,rendered,views,alignment,
+    replay,spec,parsed,trace,dynamic⟩
 
 open LinkObjects.Unwind in
 theorem lookup_frames (ready : prepare opts r = .ok x) (made : link opts r = .ok b)
@@ -236,4 +283,5 @@ theorem lookup_frames (ready : prepare opts r = .ok x) (made : link opts r = .ok
     have cert : Consistent x.ranges t := by simpa [Frames.check,read,present] using frames
     exact ⟨t,rfl,cert,cert.coverage⟩
 
-end LinkReference.Pic.Combined
+end Combined
+end LinkReference.Pic

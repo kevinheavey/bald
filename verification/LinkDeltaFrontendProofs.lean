@@ -1,5 +1,6 @@
 import Lean
 import LinkDeltaFrontend
+import LinkReferenceOverlayProofs
 import LinkReferenceArchLoad
 import LinkReferenceEntityImage
 import LinkReferenceScriptPhdrRuntimeProofs
@@ -36,6 +37,23 @@ def Accepted : Command → ByteArray → Prop
       Arch.Loaded x.arch j (layout j) b
   | .declared spec j machine flags, b => ScriptPhdr.check spec j machine flags b
   | .declaredRuntime spec x, b => ScriptPhdr.Metadata.check spec x b
+  | .overlay x, b => x.check b
+
+private theorem overlay_encoded {x : Runtime.Image}
+    (ok : repair s extra (.overlay x) = .ok u) : x.encode = some u.file := by
+  have done := (installed ok).1
+  simp only [fresh] at done
+  split at done <;> try contradiction
+  cases done
+  assumption
+
+/-- Repair of a prepared ROM preserves the same live inputs, physical
+program rows and relocated contents as fresh emission. -/
+theorem overlay_installed {xs : List Overlay.Spec} {j : Job} {x : Runtime.Image}
+    (ready : Overlay.prepare xs j = .ok x) (ok : repair s extra (.overlay x) = .ok u) :
+    ∃ rs, Overlay.Valid xs j rs ∧ ((Overlay.slots rs).map Slot.part).Perm j.parts ∧
+      loads u.file = Overlay.programs rs ∧ ValidAt j.source (Overlay.placement j rs) u.file :=
+  Overlay.linked ready (overlay_encoded ok)
 
 theorem accepted (ok : repair s extra cmd = .ok u) : Accepted cmd u.file := by
   have done := (installed ok).1
@@ -47,6 +65,7 @@ theorem accepted (ok : repair s extra cmd = .ok u) : Accepted cmd u.file := by
     exact ⟨j,finish,check,loaded⟩
   | .declared .. => exact ScriptPhdr.link_checked done
   | .declaredRuntime .. => exact ScriptPhdr.Metadata.link_checked done
+  | .overlay x => exact Runtime.Image.roundTrip (overlay_encoded ok)
 
 theorem resume (same : s.file = some u.file) (ok : repair s extra cmd = .ok u) :
     u.patch.writes = [] := by
@@ -56,7 +75,7 @@ theorem resume (same : s.file = some u.file) (ok : repair s extra cmd = .ok u) :
   exact u.wrote.trans (congrArg some prev.symm)
 
 run_cmd do
-  for name in [``equivalent,``edits,``planned,``installed,``accepted,``resume] do
+  for name in [``equivalent,``edits,``planned,``installed,``overlay_installed,``accepted,``resume] do
     for ax in ← Lean.collectAxioms name do
       unless [``propext,``Classical.choice,``Quot.sound].contains ax do
         throwError "unexpected axiom {ax} in {name}"

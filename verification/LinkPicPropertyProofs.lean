@@ -16,12 +16,12 @@ def PropertyMapped (data : List Nat) (b : ByteArray) :=
   ∀ i x, data[i]? = some x → bytes b (pos+i) = x
 
 private theorem programs_written {j : Job} {entry dyn size} {b : ByteArray}
-    (file : (pieDirectory j entry dyn size).Present b) :
+    (file : (pieDirectory j entry dyn size).RuntimeHeader b) :
     loads b = piePrograms j dyn size := by
   let t := pieOutputTables j
-  exact read_programs_as (kind := 3) (machine := 62) (flags := 0) (osabi := t.osabi)
+  exact read_resident_programs_as (kind := 3) (machine := 62) (flags := 0) (osabi := t.osabi)
     (entryPoint := entry) (off := t.shoff) (count := t.count) fun c m =>
-      file.2 c (List.mem_append_left _ (List.mem_append_left _ m))
+      file c (List.mem_append_left _ m)
 
 private theorem header_size (j : Job) (dyn : LinkPlan.Base) (size : Nat) :
     64 + 56 * (piePrograms j dyn size).length = noteStart j + 56 := by
@@ -35,12 +35,14 @@ def Placed (j : Job) (relax pack : Bool) (plan : Plan) (fs : Manifest) (b : Byte
     let l := layout out
     manifest j l (LinkPlan.atId l (freshId j)) relax pack = .ok fs ∧
     fields j l (LinkPlan.atId l (freshId j)) relax ⊆ plan.fields ∧
-    Aligned j l (loads b) ∧ PieScript.Replayed j.options.script out l (64 + 56*(loads b).length)
+    plan.userEntry = LinkPlan.target l j.start ∧
+    Aligned j l (loads b) ∧ PieScript.Replayed j.options.script out l (64 + 56*(loads b).length) ∧
+    DynamicMapped (loads b)
 
 /-- Read both the alignment and the header dimensions used to replay
 the original SECTIONS expressions from the emitted program headers. -/
-theorem pie_aligned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest} {b : ByteArray}
-    (ok : piePlan j relax pack = .ok (plan,fs)) (file : plan.ValidFile b) :
+theorem pie_header_layout {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest} {b : ByteArray}
+    (ok : piePlan j relax pack = .ok (plan,fs)) (file : plan.dir.RuntimeHeader b) :
     Placed j relax pack plan fs b := by
   obtain ⟨_,_,more⟩ := bind_read ok
   obtain ⟨shape,sizes,more⟩ := bind_read more
@@ -50,9 +52,14 @@ theorem pie_aligned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest} 
   obtain ⟨_,aligned,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last
-  refine ⟨shape,sizes,spec,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),?_⟩
-  rw [programs_written file.1,header_size]
+  refine ⟨shape,sizes,spec,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),rfl,?_⟩
+  rw [programs_written file,header_size]
   exact of_decide_eq_true (checked aligned)
+
+theorem pie_aligned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest} {b : ByteArray}
+    (ok : piePlan j relax pack = .ok (plan,fs)) (file : plan.ValidFile b) :
+    Placed j relax pack plan fs b :=
+  pie_header_layout ok file.1.runtimeHeader
 
 /-- Use the same layout for the emitted fields, script expressions and
 rebasing guarantee, including a retry without relaxation. -/
@@ -70,11 +77,20 @@ theorem link_placement {opts : Options} {r : Request} {b : ByteArray}
   obtain ⟨file,_⟩ := link_loaded ready ok
   exact ⟨j,relax,plan,fs,inputs,mode,ready,file,pie_aligned p file⟩
 
+/-- Both program headers refer to the same file and physical bytes,
+including when a script gives .dynamic a separate load address. -/
+theorem link_dynamic {opts : Options} {r : Request} {b : ByteArray}
+    (ok : link opts r = .ok b) (pie : opts.pie = true) :
+    ∃ d ∈ loads b, ∃ p ∈ loads b, DynamicLoad d p := by
+  obtain ⟨_,_,_,_,_,_,_,_,placed⟩ := link_placement ok pie
+  obtain ⟨_,_,_,_,_,_,_,mapped⟩ := placed
+  exact mapped
+
 theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
     (file : (pieDirectory j entry dyn size).Present b)
     (nonempty : j.propertyBytes.isEmpty = false) : PropertyMapped j.propertyBytes b := by
   let pos := noteStart j + 56
-  have ph := programs_written file
+  have ph := programs_written file.runtimeHeader
   have off : 64 + 56 * (loads b).length = pos := by
     rw [ph,header_size]
   unfold PropertyMapped
@@ -156,7 +172,7 @@ theorem link_notes {opts : Options} {r : Request} {b : ByteArray}
       ⟨sectionMem,(Packing.Group.note_eq (slot_member mem)).trans note⟩)
   have load : s.output.region.program ∈ (regions out).map Packing.Region.program :=
     List.mem_map_of_mem (output_mem sectionMem).1
-  rw [programs_written valid]
+  rw [programs_written valid.runtimeHeader]
   simp only [piePrograms,List.mem_append]
   exact ⟨s,mem,rfl,.inl (.inr (.inl (.inr view))),.inl (.inl (.inl (.inr load)))⟩
 

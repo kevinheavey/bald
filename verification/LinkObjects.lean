@@ -759,6 +759,8 @@ structure LinkOptions where
   script : Option String := none
   /-- Explicit NOTE declarations provide the mapped views of script notes. -/
   noteHeaders : Bool := false
+  /-- Only later members of a parsed ROM overlay may revisit its VMA. -/
+  overlayMembers : List String := []
   declaredFileHdr : Bool := false
   markers : List SectionMarker := []
   hidden : List (List Nat) := []

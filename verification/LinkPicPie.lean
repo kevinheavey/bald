@@ -160,7 +160,8 @@ def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
   need (wire.length == size && rows.length == n && decide (TableLayout out))
     "invalid static PIE table layout or unstable relative relocation size"
   need (decide (Aligned j l (piePrograms out dyn dynSize) ∧
-    PieScript.Replayed j.options.script out l (noteStart out + 56)))
+    PieScript.Replayed j.options.script out l (noteStart out + 56) ∧
+    DynamicMapped (piePrograms out dyn dynSize)))
     "invalid static PIE load alignment or script replay"
   let image := piePayload j l id wire rows
   return (⟨pieDirectory out image.entry dyn dynSize,

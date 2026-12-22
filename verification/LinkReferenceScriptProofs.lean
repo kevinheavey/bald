@@ -110,7 +110,7 @@ inductive Execution (ctx : Globals) : Script.Env → List Part → List Script.C
           dot := a, body := some c.name
           sections := (c.name,⟨a,target.lma,0,g.align⟩)::e.sections} #[] s.events =
         some (g.fills.flatMap writes))
-      (used : Script.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
+      (used : ctx.spend e (attributes c g) a (finish a g.parts g.padding) = some mem)
       (charged : Script.Load.charge target (finish a g.parts g.padding-a) (g.zero && !e.lld) mem = some banks)
       (stored : Script.Load.store e.loads target (finish a g.parts g.padding-a) g.zero ctx.surveying = some loads)
       (rest : let stop := finish a g.parts g.padding

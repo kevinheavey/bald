@@ -40,7 +40,7 @@ private theorem earlier {ms : Banks} {n : String} {v : Nat} {cs g}
   obtain ⟨b,mb,rfl⟩ := List.mem_map.mp mem
   refine ⟨b,mb,?_,a,p,req,lma,?_⟩ <;> split at id <;> simp_all
 
-private theorem taken {e : Script.Env} {c : Script.Command} {a stop : Nat} {bs : Banks}
+private theorem normal {e : Script.Env} {c : Script.Command} {a stop : Nat} {bs : Banks}
     (active : e.banks ≠ []) (gnu : e.lld = false)
     (ok : Script.spend e c a stop = some bs) :
     ∃ m ∈ e.banks, Script.selection e c = some (some m) ∧ m.bank.origin ≤ a ∧ stop ≤ m.bank.stop ∧
@@ -53,6 +53,25 @@ private theorem taken {e : Script.Env} {c : Script.Command} {a stop : Nat} {bs :
   obtain ⟨m,selected,rfl⟩ := Option.map_eq_some_iff.mp yes
   obtain ⟨_,_,hi,lo,_,spent⟩ := Script.spent hit ok
   exact ⟨m,(Relr.Dynamic.Region.chosen selected).1,hit,lo gnu,hi,spent⟩
+
+private theorem taken {ctx : Globals} {e : Script.Env} {c : Script.Command} {a stop : Nat} {bs : Banks}
+    (active : e.banks ≠ []) (gnu : e.lld = false)
+    (ok : ctx.spend e c a stop = some bs) :
+    ∃ m ∈ e.banks, Script.selection e c = some (some m) ∧ m.bank.origin ≤ a ∧ stop ≤ m.bank.stop ∧
+      ∃ next, bs = Relr.Dynamic.Region.assign e.banks m.name next := by
+  unfold Globals.spend at ok
+  split at ok
+  · obtain ⟨m,mem,hit,lo,hi,same⟩ := normal active gnu (by simpa using ok)
+    exact ⟨m,mem,hit,lo,hi,_,same⟩
+  obtain ⟨opt,hit,rest⟩ := Script.bind_ok.mp ok
+  have yes : Option.map some (Relr.Dynamic.Region.choose e.banks c.bank c.attr e.lld) = some opt := by
+    simpa [Script.selection,active] using hit
+  obtain ⟨m,selected,rfl⟩ := Option.map_eq_some_iff.mp yes
+  obtain ⟨_,test,rest⟩ := Script.bind_ok.mp rest
+  cases rest
+  have h := Script.guard_ok test
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at h
+  exact ⟨m,(Relr.Dynamic.Region.chosen selected).1,hit,h.1.1.1.2,h.1.2,_,rfl⟩
 
 private theorem top_state {e f : Script.Env} {n t} (ok : Script.top e n t = some f) :
     f.lld = e.lld ∧ f.banks = e.banks := by
@@ -115,7 +134,7 @@ theorem contained {ctx : Globals} {e : Script.Env} {ps cs gs syms}
     apply prepend
     simpa only [banks] using ih (banks.symm ▸ active) (mode.trans gnu) g mg
   | output _ _ _ name _ _ _ _ req src physical _ _ used charged _ _ ih =>
-    obtain ⟨m,mem,region,lo,hi,spent⟩ := taken active gnu used
+    obtain ⟨m,mem,region,lo,hi,_,spent⟩ := taken active gnu used
     subst_vars
     intro g mg
     rcases List.mem_cons.mp mg with rfl | tail
