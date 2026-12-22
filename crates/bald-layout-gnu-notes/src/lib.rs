@@ -130,6 +130,27 @@ pub fn place(
     }
 }
 
+/// With an explicit text address, a lone property note ahead of the code
+/// would anchor the header LOAD at the default base. GNU ld 2.47 names
+/// .note.gnu.property in its read-only data block, so even a distant
+/// .text can still reach __ehdr_start. Leave hand placement and other
+/// sections that anchor the headers alone.
+pub fn move_property_after_text(outsecs: &[OutputSection], order: &mut [OutputSectionId]) {
+    let [first, text, ..] = order else { return };
+    let note = &outsecs[*first];
+    if note.sh_type == SHT_NOTE
+        && note.rank != HAND_PLACED
+        && note.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC
+        && note.name.as_ref() == b".note.gnu.property"
+        && outsecs[*text].name.as_ref() == b".text"
+    {
+        let end = position(outsecs, order, Place::ReadOnlyEnd, 0, &[]);
+        if end > 1 {
+            order[..end].rotate_left(1);
+        }
+    }
+}
+
 /// Each place's notes, in order.
 fn plan(notes: &[Note], shared: bool) -> Vec<(Place, Vec<OutputSectionId>)> {
     let build_id = notes.iter().find(|n| n.kind == Kind::BuildId);

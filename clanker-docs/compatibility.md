@@ -572,6 +572,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   target's default page separates only code from other LOADs, and one
   above 64 KiB ends RELRO on a 64 KiB boundary, so huge pages add no
   megabytes of file padding.
+- In GNU mode with the built-in layout and an explicit `.text` address, a
+  lone `.note.gnu.property` ahead of the code moves to the end of the
+  read-only data as in GNU ld 2.47. This keeps `__ehdr_start` within reach
+  of the code even when the assembler emits the note by default. An
+  explicit address on the note still wins.
 - LLD mode without `--image-base` moves the image base (and the headers)
   just below the lowest `--section-start`/`-T<section>` address when that is
   below the default base or more than 64 KiB above it; LLD refuses the
