@@ -48,8 +48,7 @@ theorem prepared {opts : Options} {r : Request} {x : Output}
     (ready : prepare opts r = .ok x) :
     ∃ j relax, input r = .ok j ∧ (relax = opts.relax ∨ relax = false) ∧
       produce j { opts with relax } = .ok x := by
-  obtain ⟨_,_,more⟩ := bind_read ready
-  obtain ⟨j,inputs,more⟩ := bind_read more
+  obtain ⟨j,inputs,more⟩ := bind_read ready
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨y,first,choice⟩ := bind_read more
   split at choice

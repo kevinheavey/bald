@@ -1,5 +1,4 @@
-import LinkPicGot
-import LinkPicStartup
+import LinkPicPlacement
 import LinkPicAlignment
 
 /-! A static PIE uses the same virtual places and fields as a static
@@ -61,15 +60,6 @@ def relaBytes (fs : Manifest) :=
 and one chain entry, for the null symbol at index zero. -/
 private def emptyHash := Relr.serialize 4 false [1,1,0,0]
 
-def dynamicBytes (table size rela n str sym hash : Nat) :=
-  let tags := if size == 0 then [] else [36,table,35,size,37,8]
-  -- DT_RELA, DT_RELASZ, DT_RELAENT and DT_RELACOUNT.
-  let rest := if n == 0 then [] else [7,rela,8,n,9,24,0x6ffffff9,n/24]
-  -- DT_STRTAB, DT_STRSZ, DT_SYMTAB, DT_SYMENT and DT_HASH.
-  let lookup := [5,str,10,1,6,sym,11,24,4,hash]
-  -- DT_FLAGS_1 = DF_1_PIE, DT_NULL
-  Relr.serialize 8 false (tags ++ rest ++ lookup ++ [0x6ffffffb,0x08000000,0,0])
-
 def pieHeader (str sym : Nat) (s : AllocSection) : SectionHeader :=
   let h := OutputTables.allocatedHeader s
   if s.name == LinkReserved.ascii ".relr.dyn" then { h with kind := 19, stride := 8 }
@@ -102,33 +92,34 @@ def pieDirectory (j : Job) (entry : Nat) (dyn : Base) (size : Nat) : Directory :
   let hdr := elfHeader t.osabi entry ph.length t.shoff count 3
   let rows := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨beginAt j,t.start,t.shoff,count,hdr ++ rows ++ literalCells off j.propertyBytes,
-    t.cellsWithHeaders (pieHeaders t),Startup.padding (slots j)⟩
+    t.cellsWithHeaders (pieHeaders t),ScriptFill.padding (outputs j) (slots j)⟩
 
-/-- Size both tables before adding them and the startup code.
-They shift the writable run as a unit. Re-encode the final addresses
-and check the size before emitting a single byte. -/
-def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
-  need (!j.parts.any fun p => p.name == LinkReserved.ascii ".hash") "reserved static PIE section .hash"
-  let base := withGot j relax
-  let id := freshId j
-  let initial ← manifest j (layout base) (atId (layout base) id) relax pack
-  let size := 8 * (Relr.encode 8 (packedSites initial)).length
-  let n := 24 * (residual initial).length
-  let extra := if size + n == 0 then [] else
-    [synthetic j (id+1) ".pic.start" (startupSize size n) 6 16] ++
-    (if size == 0 then [] else [synthetic j (id+2) ".relr.dyn" size 2 8]) ++
-    (if n == 0 then [] else [synthetic j (id+4) ".rela.dyn" n 2 8])
-  let dynSize := (dynamicBytes 0 size 0 n 0 0 0).length
-  let out := { base with parts := base.parts ++ extra ++
-    [synthetic j (id+3) ".dynamic" dynSize 3 8,
-     synthetic j (id+5) ".dynstr" 1 2 1,
-     synthetic j (id+6) ".dynsym" 24 2 8,
-     synthetic j (id+7) ".hash" emptyHash.length 2 4] }
-  let l := layout out
-  need (decide (Supported out) && covered j.source l &&
-    56*(phCount out+1) ≤ 65536 && headerEnd out + 56 ≤ beginAt out)
-    "invalid static PIE placement"
-  let got := atId l id
+def LookupParts (j : Job) :=
+  ∀ name ∈ [".dynamic",".dynstr",".dynsym",".hash"],
+    LinkReserved.ascii name ∈ (pieOutputTables j).allocated.map AllocSection.name
+
+instance (j : Job) : Decidable (LookupParts j) := by
+  unfold LookupParts
+  infer_instance
+
+def TableLayout (j : Job) : Prop :=
+  LookupParts j ∧ (∀ p ∈ j.parts, p.note = true → j.options.script = none) ∧
+  intactTables (outputs j) = true
+
+instance (j : Job) : Decidable (TableLayout j) := by
+  unfold TableLayout
+  infer_instance
+
+structure Payload where
+  entry : Nat
+  code : List Field
+  metadata : List Field
+
+/-- Both plain and runtime PIEs use exactly the same bootstrap, table
+addresses and dynamic directory, independent of the layout engine. -/
+def piePayload (j : Job) (l : Layout) (id : Nat) (wire rows : List Nat) : Payload :=
+  let size := wire.length
+  let n := rows.length
   let stub := atId l (id+1)
   let table := atId l (id+2)
   let dyn := atId l (id+3)
@@ -136,11 +127,6 @@ def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
   let str := atId l (id+5)
   let sym := atId l (id+6)
   let hash := atId l (id+7)
-  let fs ← manifest j l got relax pack
-  let wire := Relr.emit 8 false (packedSites fs) 0
-  let rows := relaBytes fs
-  need (wire.length == size && rows.length == n) "unstable relative relocation size"
-  need (decide (Aligned j l (piePrograms out dyn dynSize))) "invalid static PIE load alignment"
   let entry := target l j.start
   let start := if size + n == 0 then entry else stub.address
   let code := if size + n == 0 then [] else
@@ -148,6 +134,34 @@ def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
   let metadata := literals table 0 wire ++ literals rela 0 rows ++
     literals str 0 [0] ++ literals sym 0 (List.replicate 24 0) ++ literals hash 0 emptyHash ++
     literals dyn 0 (dynamicBytes table.address size rela.address n str.address sym.address hash.address)
-  return (⟨pieDirectory out start dyn dynSize,fields j l got relax ++ code ++ metadata⟩,fs)
+  ⟨start,code,metadata⟩
+
+/-- Recheck the final addresses, sizes and table extents before writing. -/
+def piePlan (j : Job) (relax pack : Bool) : ResultOf (Plan × Manifest) := do
+  let reserved := reservedInput j
+  need reserved.isNone ("reserved static PIE section " ++ reserved.getD "")
+  let shape ← placement j relax pack
+  let id := freshId j
+  let size := shape.sizes.relr
+  let n := shape.sizes.rela
+  let dynSize := (dynamicBytes 0 size 0 n 0 0 0).length
+  let out := extend j relax shape
+  let l := layout out
+  need (decide (Supported out) && covered j.source l &&
+    56*(phCount out+1) ≤ 65536 && headerEnd out + 56 ≤ beginAt out)
+    "invalid static PIE placement"
+  let got := atId l id
+  let dyn := atId l (id+3)
+  let fs ← manifest j l got relax pack
+  let wire := Relr.emit 8 false (packedSites fs) 0
+  let rows := relaBytes fs
+  need (wire.length == size && rows.length == n && decide (TableLayout out))
+    "invalid static PIE table layout or unstable relative relocation size"
+  need (decide (Aligned j l (piePrograms out dyn dynSize) ∧
+    PieScript.Replayed j.options.script out l (noteStart out + 56)))
+    "invalid static PIE load alignment or script replay"
+  let image := piePayload j l id wire rows
+  return (⟨pieDirectory out image.entry dyn dynSize,
+    fields j l got relax ++ image.code ++ image.metadata⟩,fs)
 
 end LinkReference.Pic

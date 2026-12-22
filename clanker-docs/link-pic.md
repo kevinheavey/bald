@@ -91,11 +91,10 @@ nonempty contribution and every retained slot.
   disabled. A displacement that still does not fit fails the link.
 * In a [static PIE](../verification/LinkPicPie.lean), GOT slots and
   absolute 64-bit fields targeting image definitions need the bias.
-  Absolute symbols, command assignments, absent weak values and
+  Absolute symbols, command-line constants, absent weak values and
   symbol sizes stay fixed. Direct PC fields can only target moving
   definitions. The linker rejects narrow absolute addresses of moving
-  definitions and relative pointers in read-only loads. Static PIE
-  currently requires the default layout.
+  definitions and relative pointers in read-only loads.
 * The [function pointer arrays](../verification/LinkArrays.lean)
   for preinitialization, initialization and finalization survive
   section GC in selected objects. Each moving pointer gets the same
@@ -105,6 +104,46 @@ nonempty contribution and every retained slot.
   intact, including Clang's SHT_X86_64_UNWIND sections. They do not
   support explicit PHDRS, constant pooling, local-exec TLS, frame compaction,
   `--eh-frame-hdr` or synthetic load boundary symbols.
+
+## Scripted PIE
+
+A static PIE accepts `-T` and the same SECTIONS placement rules as
+fixed GOT links. Start the first output on a page after the ELF headers.
+For example, use this script with the object above.
+
+```ld
+SECTIONS {
+  .text 0x440000 : { *(.text) }
+  . = 0x450000;
+  .got : { *(.got) }
+  .data : { *(.data) }
+}
+```
+
+Assigning the location counter before the GOT keeps the data on a
+separate page even if relaxation removes the entire table. An address
+on an empty output section can be ignored.
+
+[Placement](../verification/LinkPicPlacement.lean) supplies missing
+outputs for the bootstrap, GOT and dynamic tables. A script may include
+`*(.pic.start)` in its text. Keep `.dynstr`, `.dynsym`, `.hash`,
+`.dynamic`, `.relr.dyn` and `.rela.dyn` in their own unpadded outputs
+with matching names. The linker accounts for PT_DYNAMIC in
+`SIZEOF_HEADERS`, measures both relocation tables after placement and
+rejects sizes that fail to settle in 16 passes. It replays the original
+expressions at the emitted header size. If assigning a symbol to an
+output adds the first relative pointer, the linker recalculates the
+header count and the assignment together. A range retry repeats
+script resolution. Fill patterns apply to gaps in the output, including
+after a repair.
+
+An input pointer to an assignment with an output section follows the
+image. GOT accesses to such assignments retain a slot so that calculating
+the assignment cannot change the size of the GOT. A command-line
+constant stays fixed. Data directives such as LONG and QUAD write
+link-time values. Use an input relocation for a pointer that needs the
+load bias. Check scripted PIEs with `--check`. External PIE audits still
+expect an ordinary layout and an unmodified entry.
 
 ## Alignment after loading
 
@@ -134,12 +173,11 @@ packed C structs. Pass `-z nopack-relative-relocs` to use explicit
 addends for every moving pointer. The last packing flag wins, so
 `-z pack-relative-relocs` restores the default.
 
-The linker measures both tables on the ordinary packed layout. It adds
-the startup code, read-only tables and writable dynamic directory, then
-encodes the final addresses and checks the sizes. A single writable run
-can move as a unit without changing bitmap distances. The output has
-no interpreter or dependencies. The
-[entry routine](../verification/LinkPicStartup.lean) subtracts a
+The linker measures both tables after placing the startup code,
+read-only tables and writable dynamic directory. If placement changes
+the number of bitmap words, it repeats the calculation and checks the
+final sizes before publication. The output has no interpreter or
+dependencies. The [entry routine](../verification/LinkPicStartup.lean) subtracts a
 link-time RIP from the corresponding runtime RIP, walks direct words
 and 63-bit windows, then installs the explicit addends with the
 same bias. It omits loops for empty tables and jumps to the requested
@@ -349,6 +387,7 @@ offset and addend of each 24-byte RELA record from the mapped table.
 At every bias and for any initial cursor, the stores reach exactly
 the rebased sites and leave the intended words there. The proof uses
 the loader's word-indexed memory and wraps addresses modulo 2^64.
+
 The kernel and execution of the x86 instruction stream are tested separately.
 For all three table combinations, an assembly test sets %rdx to the
 initial stack pointer and %r8 to an invalid cursor, then jumps to the
@@ -367,6 +406,7 @@ python3 verification/link_pic_languages.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_arrays.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_pic_repair.py "$ref"
 python3 verification/link_pic_alignment.py "$ref"
+python3 verification/link_pic_script.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [fixtures](../verification/link_pic.py) run assembly and PIC code
@@ -422,6 +462,13 @@ Clang constructor between two assembly entries. They run preinitializers
 and constructors in forward order and finalizers in reverse order. The
 test checks the exact pointer sequence and relocation sites, including
 the compiler's GOT slot when relaxation is disabled.
+
+The [script tests](../verification/link_pic_script.py) move a pointer
+past the last bit of a RELR bitmap. In one layout the table grows and
+the addresses settle. Another layout would shrink the table again.
+Both fresh and repair links reject this cycle. The test also moves
+a GOT target beyond the reach of a direct displacement and checks
+that the retry restores the slot and updates the generated words.
 
 The [repair history](../verification/link_pic_repair.py) changes a weak
 winner, switches from fixed to position-independent code, corrupts the

@@ -514,8 +514,9 @@ def static_pie(ref, others):
     run(ref, "--audit", "simple", "-static-pie", simple)
     no_labels(ref, data, ["-static-pie", simple], [16, 24])
     run(ref, "-o", "failed", "--runtime", "-static-pie", simple, failure="combined runtime")
-    Path("script.ld").write_text("SECTIONS { .text : { *(.text) } }")
-    run(ref, "-o", "failed", "-T", "script.ld", "-static-pie", simple, failure="PIE with scripts")
+    Path("script.ld").write_text("SECTIONS { .text 0x450000 : { *(.text) } }")
+    _, labels = link(ref, "script-plain", ["-T", "script.ld", "-static-pie", simple], 42)
+    require(labels["_start"][0] == 0x450000, "scripted PIE entry")
     for source, reason in [
         (".long value", "absolute 32-bit"),
         (".quad value", "writable pointer"),

@@ -29,31 +29,38 @@ private theorem header_size (j : Job) (dyn : LinkPlan.Base) (size : Nat) :
     simp [piePrograms,pieProperty,attributePrograms,h,prop,noteStart,phCount,
       Job.extraHeaders,Job.propertyCount,region_count,section_note_count] <;> omega
 
+def Placed (j : Job) (relax pack : Bool) (plan : Plan) (fs : Manifest) (b : ByteArray) :=
+  ∃ shape, placement j relax pack = .ok shape ∧
+    let out := extend j relax shape
+    let l := layout out
+    manifest j l (LinkPlan.atId l (freshId j)) relax pack = .ok fs ∧
+    fields j l (LinkPlan.atId l (freshId j)) relax ⊆ plan.fields ∧
+    Aligned j l (loads b) ∧ PieScript.Replayed j.options.script out l (64 + 56*(loads b).length)
+
+/-- Read both the alignment and the header dimensions used to replay
+the original SECTIONS expressions from the emitted program headers. -/
 theorem pie_aligned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest} {b : ByteArray}
     (ok : piePlan j relax pack = .ok (plan,fs)) (file : plan.ValidFile b) :
-    ∃ l, manifest j l (LinkPlan.atId l (freshId j)) relax pack = .ok fs ∧
-      fields j l (LinkPlan.atId l (freshId j)) relax ⊆ plan.fields ∧
-      Aligned j l (loads b) := by
+    Placed j relax pack plan fs b := by
   obtain ⟨_,_,more⟩ := bind_read ok
-  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨shape,sizes,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,spec,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,aligned,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last
-  refine ⟨_,spec,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),?_⟩
-  rw [programs_written file.1]
+  refine ⟨shape,sizes,spec,fun _ m => List.mem_append_left _ (List.mem_append_left _ m),?_⟩
+  rw [programs_written file.1,header_size]
   exact of_decide_eq_true (checked aligned)
 
-/-- The rebasing guarantee is for the same layout as the emitted fields,
-including a retry without relaxation. Read the alignment from the file. -/
+/-- Use the same layout for the emitted fields, script expressions and
+rebasing guarantee, including a retry without relaxation. -/
 theorem link_placement {opts : Options} {r : Request} {b : ByteArray}
     (ok : link opts r = .ok b) (pie : opts.pie = true) :
-    ∃ j l relax plan fs, input r = .ok j ∧ (relax = opts.relax ∨ relax = false) ∧
+    ∃ j relax plan fs, input r = .ok j ∧ (relax = opts.relax ∨ relax = false) ∧
       prepare opts r = .ok ⟨plan,some fs⟩ ∧ plan.ValidFile b ∧
-      manifest j l (LinkPlan.atId l (freshId j)) relax opts.pack = .ok fs ∧
-      fields j l (LinkPlan.atId l (freshId j)) relax ⊆ plan.fields ∧ Aligned j l (loads b) := by
+      Placed j relax opts.pack plan fs b := by
   obtain ⟨x,ready,_⟩ := bind_read ok
   obtain ⟨j,relax,inputs,mode,made⟩ := prepared ready
   simp only [produce,pie,ite_true] at made
@@ -61,8 +68,7 @@ theorem link_placement {opts : Options} {r : Request} {b : ByteArray}
   simp only [pure,Except.pure,Except.ok.injEq] at done
   subst x
   obtain ⟨file,_⟩ := link_loaded ready ok
-  obtain ⟨l,spec,included,aligned⟩ := pie_aligned p file
-  exact ⟨j,l,relax,plan,fs,inputs,mode,ready,file,spec,included,aligned⟩
+  exact ⟨j,relax,plan,fs,inputs,mode,ready,file,pie_aligned p file⟩
 
 theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
     (file : (pieDirectory j entry dyn size).Present b)
@@ -80,50 +86,32 @@ theorem property_written {j : Job} {entry dyn size} {b : ByteArray}
   · simp [piePrograms,pieProperty,nonempty,pos]
   exact fun _ _ atByte => literal_read (Present.append (Present.append file.2).1).2 atByte
 
-def LookupParts (j : Job) :=
-  [".dynamic",".dynstr",".dynsym",".hash"].map LinkReserved.ascii ⊆ j.parts.map Part.name
-
 private theorem planned {j : Job} {relax pack : Bool} {plan : Plan} {fs : Manifest}
     (ok : piePlan j relax pack = .ok (plan,fs)) :
     ∃ out e d n, plan.dir = pieDirectory out e d n ∧ out.source = j.source ∧
-      out.options = j.options ∧ j.parts ⊆ out.parts ∧ LookupParts out := by
+      j.parts ⊆ out.parts ∧ TableLayout out := by
   obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨shape,_,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,more⟩ := bind_read more
-  obtain ⟨_,_,more⟩ := bind_read more
-  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,tables,more⟩ := bind_read more
   obtain ⟨_,_,last⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last
-  have base : (withGot j relax).source = j.source ∧ (withGot j relax).options = j.options ∧
-      j.parts ⊆ (withGot j relax).parts := by
+  have base : (withGot j relax).source = j.source ∧ j.parts ⊆ (withGot j relax).parts := by
     unfold withGot
     dsimp only
     split
-    · exact ⟨rfl,rfl,List.Subset.refl _⟩
-    · exact ⟨rfl,rfl,fun _ m => List.mem_cons_of_mem _ m⟩
-  refine ⟨_,_,_,_,rfl,base.1,base.2.1,
-    fun _ m => List.mem_append_left _ (List.mem_append_left _ (base.2.2 m)),?_⟩
-  unfold LookupParts
-  rw [List.map_append]
-  exact fun _ m => List.mem_append_right _ m
-
-private theorem input_options {r : Request} {j : Job} (ok : input r = .ok j) :
-    j.options = r.options := by
-  obtain ⟨_,_,parsed,_⟩ := inspected_inputs ok
-  obtain ⟨⟨_,_,_⟩,_,rest⟩ := bind_read parsed
-  dsimp only [selectParts,LinkResolve.winners] at rest
-  split at rest <;> try contradiction
-  obtain ⟨_,_,rest⟩ := bind_read rest
-  obtain ⟨_,_,rest⟩ := bind_read rest
-  obtain ⟨_,_,last⟩ := bind_read rest
-  cases last
-  rfl
+    · exact ⟨rfl,List.Subset.refl _⟩
+    · exact ⟨rfl,fun _ m => List.mem_cons_of_mem _ m⟩
+  exact ⟨extend j relax shape,_,_,_,rfl,base.1,
+    fun _ m => List.mem_append_left _ (List.mem_append_left _ (base.2 m)),
+    of_decide_eq_true (Bool.and_eq_true_iff.mp (checked tables)).2⟩
 
 theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
     (ok : link opts r = .ok b) (pie : opts.pie = true) :
-    ∃ j out e d n, input r = .ok j ∧ out.source = j.source ∧ out.options.script = none ∧
-      j.parts ⊆ out.parts ∧ LookupParts out ∧ (pieDirectory out e d n).Present b := by
+    ∃ j out e d n, input r = .ok j ∧ out.source = j.source ∧
+      j.parts ⊆ out.parts ∧ TableLayout out ∧ (pieDirectory out e d n).Present b := by
   obtain ⟨x,ready,_⟩ := bind_read ok
   have verified := link_correct ok
   simp only [check,ready,Bool.and_eq_true] at verified
@@ -133,18 +121,15 @@ theorem linked_directory {opts : Options} {r : Request} {b : ByteArray}
   obtain ⟨⟨plan,fs⟩,p,done⟩ := bind_read made
   simp only [pure,Except.pure,Except.ok.injEq] at done
   subst x
-  obtain ⟨out,entry,dyn,n,dir,source,options,parts,lookup⟩ := planned p
+  obtain ⟨out,entry,dyn,n,dir,source,parts,tables⟩ := planned p
   change plan.dir.Present b at valid
   rw [dir] at valid
-  refine ⟨j,out,entry,dyn,n,inputs,source,?_,parts,lookup,valid⟩
-  rw [options,input_options inputs]
-  obtain ⟨_,scripts,_⟩ := bind_read ready
-  simpa [pie] using checked scripts
+  exact ⟨j,out,entry,dyn,n,inputs,source,parts,tables,valid⟩
 
 theorem link_property {opts : Options} {r : Request} {b : ByteArray}
     (ok : link opts r = .ok b) (pie : opts.pie = true) :
     ∃ j, input r = .ok j ∧ (j.propertyBytes.isEmpty = false → PropertyMapped j.propertyBytes b) := by
-  obtain ⟨j,out,_,_,_,inputs,source,_,_,_,valid⟩ := linked_directory ok pie
+  obtain ⟨j,out,_,_,_,inputs,source,_,_,valid⟩ := linked_directory ok pie
   refine ⟨j,inputs,?_⟩
   have same : out.propertyBytes = j.propertyBytes :=
     congrArg (fun s : LinkPlan.Source => LinkProperty.encode (LinkProperty.merged s.input)) source
@@ -159,9 +144,10 @@ theorem link_notes {opts : Options} {r : Request} {b : ByteArray}
       ∀ p ∈ j.parts, p.note = true →
         ∃ s ∈ slots out, s.part = p ∧ noteProgram s.output ∈ loads b ∧
           s.output.region.program ∈ loads b := by
-  obtain ⟨j,out,_,_,_,inputs,_,plain,parts,_,valid⟩ := linked_directory ok pie
+  obtain ⟨j,out,_,_,_,inputs,_,parts,tables,valid⟩ := linked_directory ok pie
   refine ⟨j,out,_,_,_,inputs,valid,?_⟩
   intro p m note
+  have plain := tables.2.1 p (parts m) note
   obtain ⟨s,mem,rfl⟩ := slot_for (parts m)
   have sectionMem := List.mem_of_getElem? (slot_section mem).1
   have view : noteProgram s.output ∈ sectionNotes out := by

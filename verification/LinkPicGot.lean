@@ -8,8 +8,16 @@ open LinkLayout LinkPlan LinkObjects LinkResolve Relr.Elf
 
 abbrev Key := Option Nat
 
-def moving (j : Job) (k : Key) : Bool :=
+/-- Relax only definitions whose input section is known, even when a
+script can later attach an assignment to an output. This keeps the
+GOT size stable while the script resolves its own assignments. -/
+def relaxable (j : Job) (k : Key) : Bool :=
   (k.bind (lookup j.source.input)).any fun d => !j.absoluteIds.contains d.sectionId
+
+def moving (j : Job) (k : Key) : Bool :=
+  relaxable j k || (k.bind (lookup j.source.input)).any fun d =>
+    d.sectionId == 0 && j.options.definitions.any fun a =>
+      a.owner.isSome && some a.defn.key == k
 
 def symbolValue (j : Job) (l : Layout) (k : Key) :=
   ((k.bind (lookup j.source.input)).map (target l)).getD 0
@@ -78,7 +86,7 @@ def uses (j : Job) (relax : Bool) (p : Part) : List Use :=
   p.block.sites.filterMap fun a => do
     let code ← p.got.lookup a.offset
     guard (!needsBase code)
-    let edits := if relax && moving j a.key then relaxAt p a code else []
+    let edits := if relax && relaxable j a.key then relaxAt p a code else []
     return ⟨a,edits⟩
 
 /-- Select by the original site, including its key and addend. -/
@@ -124,8 +132,12 @@ def fields (j : Job) (l : Layout) (got : Base) (relax : Bool) : List Field :=
     p.block.sites.map (lowerSite j l got keys p (uses j relax p))
   body ++ (keys ++ anchor j keys).map (pointer j l got keys)
 
-/-- Distinct synthetic section IDs also avoid all absolute pseudo-bases. -/
-def freshId (j : Job) := ((layout j).map Base.id).foldl max 0 + 1
+/-- Include the original blocks as well as live parts. Compaction can
+remove a frame section entirely. A stale reference to its ID must not
+start pointing to a newly allocated GOT or dynamic table. -/
+def freshId (j : Job) :=
+  let last := j.source.blocks.foldl (fun n b => max n b.id) 0
+  ((j.parts.map (·.block.id)) ++ j.absoluteIds).foldl max last + 1
 
 def synthetic (j : Job) (id : Nat) (name : String) (size flags align : Nat) : Part :=
   ⟨⟨j.options.command,id,[],false,false,[],none⟩,size,flags,false,LinkReserved.ascii name,align,[],0,[],false,none⟩

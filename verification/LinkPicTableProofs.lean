@@ -17,23 +17,6 @@ def LookupLinked (b : ByteArray) :=
     (read hash).kind = 5 ∧ (read hash).link = sym ∧
     ∀ i, inside i → (read i).kind = 4 → (read i).link = sym
 
-private theorem allocated {j : Job} (plain : j.options.script = none)
-    (parts : LookupParts j) {name : String} (key : name ∈ [".dynamic",".dynstr",".dynsym",".hash"]) :
-    LinkReserved.ascii name ∈ (pieOutputTables j).allocated.map AllocSection.name := by
-  obtain ⟨p,mem,n⟩ := List.mem_map.mp (parts (List.mem_map_of_mem key))
-  obtain ⟨s,m,rfl⟩ := slot_for mem
-  have output := List.mem_of_getElem? (slot_section m).1
-  have group : s.output.placed.group ∈ (design j).groups := by
-    rw [← output_groups]
-    exact List.mem_map_of_mem output
-  simp only [design,proposed,plain,ordinary] at group
-  have canonical := (Arrays.group ((List.mergeSort_perm _ _).mem_iff.mp group)).2.2 _ (slot_member m)
-  refine List.mem_map.mpr ⟨linkedRow (outputs j) 0 s.output,
-    List.mem_append_left _ (List.mem_map_of_mem output),canonical.symm.trans ?_⟩
-  rw [n]
-  simp only [List.mem_cons,List.not_mem_nil,or_false] at key
-  rcases key with rfl | rfl | rfl | rfl <;> decide
-
 variable {b : ByteArray} {t : OutputTables}
 
 private theorem row (file : Present b (t.cellsWithHeaders (pieHeaders t))) {i s}
@@ -73,7 +56,7 @@ private theorem rela (s : AllocSection) (str sym : Nat) :
   repeat' split
   all_goals simp [basic]
 
-private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = none)
+private theorem lookup_written {j : Job} {e d n}
     (parts : LookupParts j) (file : (pieDirectory j e d n).Present b) : LookupLinked b := by
   let t := pieOutputTables j
   have header := (Present.append (Present.append (Present.append file.2).1).1).1
@@ -82,10 +65,10 @@ private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = non
     header ⟨60,2,countField t.count⟩ (by simp [elfHeader,t])
   have cells : Present b (t.cellsWithHeaders (pieHeaders t)) := file.read_tail
   have count := OutputTables.section_count cells (by rfl) off raw
-  obtain ⟨str,_,ns,rs⟩ := found cells (allocated plain parts (name := ".dynstr") (by simp))
-  obtain ⟨sym,_,ny,ry⟩ := found cells (allocated plain parts (name := ".dynsym") (by simp))
-  obtain ⟨dyn,_,nd,rd⟩ := found cells (allocated plain parts (name := ".dynamic") (by simp))
-  obtain ⟨hash,_,nh,rh⟩ := found cells (allocated plain parts (name := ".hash") (by simp))
+  obtain ⟨str,_,ns,rs⟩ := found cells (parts ".dynstr" (by simp))
+  obtain ⟨sym,_,ny,ry⟩ := found cells (parts ".dynsym" (by simp))
+  obtain ⟨dyn,_,nd,rd⟩ := found cells (parts ".dynamic" (by simp))
+  obtain ⟨hash,_,nh,rh⟩ := found cells (parts ".hash" (by simp))
   unfold LookupLinked
   rw [off,count]
   refine ⟨_,_,_,_,str,sym,dyn,hash,?_⟩
@@ -111,7 +94,7 @@ private theorem lookup_written {j : Job} {e d n} (plain : j.options.script = non
 strings. The hash table and every RELA section link to the dynamic symbols. -/
 theorem link_tables {opts : Options} {r : Request}
     (ok : link opts r = .ok b) (pie : opts.pie = true) : LookupLinked b := by
-  obtain ⟨_,_,_,_,_,_,_,plain,_,parts,file⟩ := linked_directory ok pie
-  exact lookup_written plain parts file
+  obtain ⟨_,_,_,_,_,_,_,_,tables,file⟩ := linked_directory ok pie
+  exact lookup_written tables.1 file
 
 end LinkReference.Pic
