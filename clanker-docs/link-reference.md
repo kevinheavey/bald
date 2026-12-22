@@ -408,6 +408,13 @@ A later discarded copy cannot supply a different matching symbol set.
 keys back to the original input rows and check where each discarded
 section came from.
 
+[First-match tables](../verification/LinkFirst.lean) locate a companion
+by its full section name and a COMDAT by the first file with its
+signature. [The selection proofs](../verification/LinkResolve.lean)
+show that these lookups produce the same claims as an ordered scan,
+and that tracking signatures in a set preserves the order and
+multiplicity of discarded section IDs.
+
 [Tests](../verification/link_reference_linkonce.py) compare GNU ld
 and Bald in GNU mode in both orders, with GC, thin archives and
 incompatible definitions. LLD and Bald in LLD mode diagnose duplicate

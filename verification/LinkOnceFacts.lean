@@ -32,7 +32,7 @@ theorem claims {x : LinkOnceEntry} (m : g ∈ x.claims os) :
       g.signature = x.shape.signature ∧ ∃ o ∈ os, ∃ y ∈ o.linkonce.singles,
         x.shape.signature = y.signature ∧ x.shape.kind = y.kind ∧
         x.shape.symbols ≠ [] ∧ x.shape.symbols.isPerm y.symbols) := by
-  unfold LinkOnceEntry.claims at m
+  unfold LinkOnceEntry.claims LinkOnceEntry.keys at m
   split at m
   · rename_i shared
     rcases List.mem_cons.mp m with rfl|m
@@ -54,7 +54,7 @@ theorem first_legacy {x : LinkOnceEntry} (shared : x.shared os) :
 theorem source {gs : List Group} {x : LinkOnceEntry}
     (m : x ∈ (read key file b f strings gs).entries) :
     ∃ r ∈ rows b f strings, x = entry key file (LinkBuckets.build Symbol.sect f.symbols.toList)
-        (rows b f strings) r := by
+        (LinkFirst.build Prod.fst (rows b f strings)) r := by
   unfold read at m
   split at m
   · contradiction
@@ -65,8 +65,8 @@ theorem source {gs : List Group} {x : LinkOnceEntry}
   exact ⟨_,mem,rfl⟩
 
 theorem companion_rows {rs : List Row} {name : List Nat} :
-    (companions rs name).length ≤ 1 ∧ companions rs name ⊆ rs := by
-  unfold companions
+    (companions (LinkFirst.build Prod.fst rs) name).length ≤ 1 ∧ companions (LinkFirst.build Prod.fst rs) name ⊆ rs := by
+  simp only [companions,LinkFirst.exact]
   split
   · constructor
     · exact Option.length_toList_le ..
@@ -76,7 +76,7 @@ theorem companion_rows {rs : List Row} {name : List Nat} :
 
 def fromRow (key : List Nat → Nat) (file : Nat) (b : ByteArray) (f : FileInfo)
     (strings : Section) (r : Row) :=
-  entry key file (LinkBuckets.build Symbol.sect f.symbols.toList) (rows b f strings) r
+  entry key file (LinkBuckets.build Symbol.sect f.symbols.toList) (LinkFirst.build Prod.fst (rows b f strings)) r
 
 theorem members (atRow : r ∈ rows b f strings)
     (claim : g ∈ (fromRow key file b f strings r).claims os) :

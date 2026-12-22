@@ -261,6 +261,8 @@ run_cmd do
       ``Mapping.readonly_zero,
       ``LinkProperty.ordered, ``LinkProperty.stack_limit, ``LinkProperty.requested,
       ``LinkProperty.keep_nonzero,
+      ``LinkFirst.exact, ``LinkFirst.owners_exact,
+      ``LinkResolve.competing_indexed, ``LinkResolve.losers_indexed,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

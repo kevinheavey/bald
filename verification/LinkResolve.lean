@@ -1,5 +1,6 @@
 import Std
 import LinkIndex
+import LinkFirst
 
 /-!
 Ordinary ELF names, regular files followed by one indexed archive.
@@ -175,29 +176,86 @@ def losers : List Nat → List Group → List Nat
     if g.signature ∈ seen then g.sections ++ losers seen rest
     else losers (g.signature :: seen) rest
 
+private def maskedRows (seen : Std.HashSet Nat) (acc : List Nat) : List Group → List Nat
+  | [] => acc.reverse
+  | g :: gs =>
+    if g.signature ∈ seen then maskedRows seen (g.sections.reverse ++ acc) gs
+    else maskedRows (seen.insert g.signature) acc gs
+
+private theorem maskedRows_eq (gs : List Group) (acc keys : List Nat) (seen : Std.HashSet Nat)
+    (same : ∀ k, k ∈ seen ↔ k ∈ keys) :
+    maskedRows seen acc gs = acc.reverse ++ losers keys gs := by
+  induction gs generalizing acc keys seen with
+  | nil => simp [maskedRows,losers]
+  | cons g gs ih =>
+    rw [maskedRows,losers]
+    by_cases hit : g.signature ∈ keys
+    · rw [ite_eq_left ((same _).mpr hit),ite_eq_left hit,ih _ _ _ same]
+      simp
+    · rw [ite_eq_right (mt (same _).mp hit),ite_eq_right hit]
+      apply ih
+      intro k
+      simp [same]
+      exact or_congr eq_comm Iff.rfl
+
+def indexedLosers (seen : List Nat) (gs : List Group) :=
+  maskedRows (Std.HashSet.ofList seen) [] gs
+
+/-- Preserve every masked section ID and the order in which the
+file and group walks encounter it, including repeated IDs. -/
+@[csimp] theorem losers_indexed : losers = indexedLosers := by
+  funext seen gs
+  exact (maskedRows_eq gs [] seen _ (by simp)).symm
+
 /-- A losing copy cannot claim another key. Compare the first legacy
 section of this name with the first group signed by the suffix. In
 particular a second, better matching group cannot replace its winner. -/
+def LinkOnceEntry.related (x : LinkOnceEntry) (first : Option LinkOnceEntry) (owner : Option Object) :=
+  first == some x && owner.any fun o =>
+    (o.groups.find? fun g => g.signature == x.shape.signature).any (fun g => g.sections.length == 1) &&
+      (o.linkonce.singles.find? fun y => y.signature == x.shape.signature).any (x.shape.matches ·)
+
 def LinkOnceEntry.shared (os : List Object) (x : LinkOnceEntry) : Bool :=
   let sections := os.flatMap (fun o => o.linkonce.entries)
-  let first := sections.find? fun y => y.name == x.name
-  let group := fun g : Group => g.signature == x.shape.signature
-  let owner := os.find? fun o => o.groups.any group
-  first == some x && owner.any fun o =>
-    (o.groups.find? group).any (fun g => g.sections.length == 1) &&
-      (o.linkonce.singles.find? fun y => y.signature == x.shape.signature).any (x.shape.matches ·)
+  x.related (sections.find? fun y => y.name == x.name)
+    (os.find? fun o => o.groups.any fun g => g.signature == x.shape.signature)
 
 /-- Keep the physical SHT_GROUP rows separate from the deduplication
 keys. A companion read-only table can be discarded with a legacy
 function without forming a group for garbage collection. -/
-def LinkOnceEntry.claims (os : List Object) (x : LinkOnceEntry) : List Group :=
+def LinkOnceEntry.keys (x : LinkOnceEntry) (extra : Bool) : List Group :=
   let full : Group := ⟨x.name,x.members⟩
-  if x.shared os then
-    [full,⟨x.shape.signature,x.members⟩]
-  else [full]
+  if extra then [full,⟨x.shape.signature,x.members⟩] else [full]
+
+def LinkOnceEntry.claims (os : List Object) (x : LinkOnceEntry) := x.keys (x.shared os)
 
 def competing (os : List Object) :=
   os.flatMap fun o => o.groups ++ o.linkonce.entries.flatMap (LinkOnceEntry.claims os)
+
+/-- Build both lookup tables once for the selected files. Jobs with
+only physical groups do not need either table. -/
+private def indexedCompeting (os : List Object) :=
+  let entries := os.flatMap (fun o => o.linkonce.entries)
+  if entries.isEmpty then os.flatMap Object.groups else
+  let names := LinkFirst.build LinkOnceEntry.name entries
+  let owners := LinkFirst.owners Object.groups Group.signature os
+  os.flatMap fun o => o.groups ++ o.linkonce.entries.flatMap fun x =>
+    x.keys (x.related (names.find x.name) (owners.find x.shape.signature))
+
+@[csimp] theorem competing_indexed : competing = indexedCompeting := by
+  funext os
+  unfold competing indexedCompeting
+  dsimp only
+  split
+  · rename_i missing
+    simp only [List.isEmpty_iff,List.flatMap_eq_nil_iff] at missing
+    rw [List.flatMap_def,List.flatMap_def]
+    apply congrArg List.flatten
+    apply List.map_congr_left
+    intro o m
+    simp [missing o m]
+  · simp only [LinkFirst.exact,LinkFirst.owners_exact]
+    rfl
 
 def discarded (i : Input) : List Nat :=
   losers [] (competing (select i))
