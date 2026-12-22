@@ -8443,7 +8443,9 @@ repeated the first one's warnings.
 Several passes asked the script where each section goes, only to learn that
 it is not in `/DISCARD/`, not a KEEP root or not in an ONLY_IF output. They
 now test the name's first bytes against those patterns first
-(`bald_script_claim::NameFilter`). And one object with a versioned name made
+(`bald_script_claim::NameFilter`). That filter's hash used to put nearly
+every section name in three of its 64 bits; it spreads them now, which also
+lets orphans skip the search. And one object with a versioned name made
 the PROVIDE pass search every global's name for `@@` (30 ms on Firefox); it
 reads the names of such objects only.
 
@@ -8451,12 +8453,12 @@ reads the names of such objects only.
 |---|---:|---:|
 | Clang release, `--gc-sections`, RELR | 236.5 ms | 174.8 ms |
 | Blender release | 235.4 ms | 229.7 ms |
-| Firefox release (RELR) | 513.6 ms | 342.5 ms |
+| Firefox release (RELR) | 513.6 ms | 300.2 ms |
 | Firefox debug (RELR) | 3.10 s | 2.05 s |
 
 What is left on Firefox against 177 ms without a script is mostly matching:
-two or three full searches per section, on all workers but with a serial
-tail where one file holds many sections.
+two full searches per section, on all workers but with a serial tail where
+one file holds many sections.
 
 Still serial, a few ms each: `replay_script_section` (3.6 ms, two walks that
 write every placement) and parts of the string merge.
