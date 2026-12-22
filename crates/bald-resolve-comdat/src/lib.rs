@@ -13,18 +13,25 @@ use bald_resolve_types::{NSHARDS, same_name};
 /// COMDAT group deduplication: for each GRP_COMDAT signature, the first file
 /// in link order owns the group; other files' members are discarded. Runs
 /// after archive extraction: only live files can own a group.
-pub fn dedup_comdats<'link>(
+///
+/// `beside` runs on the workers the shards leave free, and its result is
+/// returned too. The shards are queued ahead of it: there are few of them, so
+/// one that waits for another to finish holds the next phase up by its whole
+/// length, while the work beside them is in small pieces.
+pub fn dedup_comdats<'link, R: Send>(
     par: &Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     lld: bool,
-) -> Result<Discards> {
+    beside: impl FnOnce(&Par) -> R + Send,
+) -> (Result<Discards>, R) {
     // Plain-C links have no COMDAT groups; skip all three passes.
     if files.iter().all(|o| o.comdat_groups.is_empty()) {
+        let beside = beside(par);
         let masks = dedup_linkonce(par, storage, files, (0..files.len()).map(|_| None).collect(), lld);
         let mut dropped = vec![None; files.len()];
         let masks = drop_link_order_dependents(par, files, masks, &mut dropped);
-        return Ok(Discards { masks, dropped_bytes: dropped });
+        return (Ok(Discards { masks, dropped_bytes: dropped }), beside);
     }
 
     // Sharded by name route: a signature's occurrences all land in one shard
@@ -38,53 +45,66 @@ pub fn dedup_comdats<'link>(
     let reordered_prefetch: Option<Vec<FileRef<'link>>> =
         read_order.as_ref().filter(|_| prefetch).map(|order| order.iter().map(|&file| files[file]).collect());
     let prefetch_files = reordered_prefetch.as_deref().unwrap_or(files);
-    let losers: Vec<Vec<LostGroup<'link>>> = par
-        .into_iter(0..NSHARDS)
-        .map(|sh| {
-            // Size once from the shard's occurrence count to avoid rehashing. C++
-            // links repeat each signature about three times, so half the bound still
-            // avoids rehashing while faulting in half the pages. The loser list
-            // reserves the full bound: untouched capacity costs no faults.
-            let cap: usize = files.iter().map(|o| (o.comdat_offsets[sh + 1] - o.comdat_offsets[sh]) as usize).sum();
-            let mut table: hashbrown::HashTable<(u64, u32), ArenaAlloc> =
-                hashbrown::HashTable::with_capacity_in(cap / 2, ArenaAlloc::new(storage));
-            let mut lost = Vec::with_capacity(cap);
-            let mut ahead = prefetch.then(|| Lookahead::new(prefetch_files, sh));
-            for ordinal in 0..files.len() {
-                let fi = read_order.as_ref().map_or(ordinal, |order| order[ordinal]);
-                let obj = files[fi];
-                let file = FileId::from_usize_unchecked(fi);
-                let (order, offsets) = (obj.comdat_order, obj.comdat_offsets);
-                for &gi in &order[offsets[sh] as usize..offsets[sh + 1] as usize] {
-                    if let Some(ahead) = &mut ahead {
-                        ahead.step();
+    let shard = |sh: usize| {
+        // Size once from the shard's occurrence count to avoid rehashing. C++
+        // links repeat each signature about three times, so half the bound still
+        // avoids rehashing while faulting in half the pages. The loser list
+        // reserves the full bound: untouched capacity costs no faults.
+        let cap: usize = files.iter().map(|o| (o.comdat_offsets[sh + 1] - o.comdat_offsets[sh]) as usize).sum();
+        let mut table: hashbrown::HashTable<(u64, u32), ArenaAlloc> =
+            hashbrown::HashTable::with_capacity_in(cap / 2, ArenaAlloc::new(storage));
+        let mut lost = Vec::with_capacity(cap);
+        let mut ahead = prefetch.then(|| Lookahead::new(prefetch_files, sh));
+        for ordinal in 0..files.len() {
+            let fi = read_order.as_ref().map_or(ordinal, |order| order[ordinal]);
+            let obj = files[fi];
+            let file = FileId::from_usize_unchecked(fi);
+            let (order, offsets) = (obj.comdat_order, obj.comdat_offsets);
+            for &gi in &order[offsets[sh] as usize..offsets[sh + 1] as usize] {
+                if let Some(ahead) = &mut ahead {
+                    ahead.step();
+                }
+                let g = &obj.comdat_groups[gi.index()];
+                if !g.comdat {
+                    continue;
+                }
+                match table.entry(g.confirm, |e| same_name(e.0, e.1 as usize, g.confirm, g.sig_len as usize), |e| e.0) {
+                    hashbrown::hash_table::Entry::Occupied(_) => {
+                        let bytes = obj.comdat_bytes.get(gi.index()).copied().unwrap_or(COMDAT_BYTES_UNKNOWN);
+                        lost.push(LostGroup { file, bytes, members: g.members });
                     }
-                    let g = &obj.comdat_groups[gi.index()];
-                    if !g.comdat {
-                        continue;
-                    }
-                    match table.entry(
-                        g.confirm,
-                        |e| same_name(e.0, e.1 as usize, g.confirm, g.sig_len as usize),
-                        |e| e.0,
-                    ) {
-                        hashbrown::hash_table::Entry::Occupied(_) => {
-                            let bytes = obj.comdat_bytes.get(gi.index()).copied().unwrap_or(COMDAT_BYTES_UNKNOWN);
-                            lost.push(LostGroup { file, bytes, members: g.members });
-                        }
-                        hashbrown::hash_table::Entry::Vacant(v) => {
-                            v.insert((g.confirm, g.sig_len));
-                        }
+                    hashbrown::hash_table::Entry::Vacant(v) => {
+                        v.insert((g.confirm, g.sig_len));
                     }
                 }
             }
-            if read_order.is_some() {
-                lost.sort_unstable_by_key(|group| group.file);
-            }
-            lost
-        })
-        .collect();
+        }
+        if read_order.is_some() {
+            lost.sort_unstable_by_key(|group| group.file);
+        }
+        lost
+    };
+    let mut losers: Vec<Vec<LostGroup<'link>>> = (0..NSHARDS).map(|_| Vec::new()).collect();
+    let mut other = None;
+    par.in_place_scope_fifo(|_, scope| {
+        for (sh, lost) in losers.iter_mut().enumerate() {
+            let shard = &shard;
+            scope.spawn_fifo(move |_, _| *lost = shard(sh));
+        }
+        scope.spawn_fifo(|par, _| other = Some(beside(par)));
+    });
+    let beside = other.expect("the scope ran it");
+    (discards(par, storage, files, &losers, lld), beside)
+}
 
+/// The masks of the losing groups' members, filled per file.
+fn discards<'link>(
+    par: &Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    losers: &[Vec<LostGroup<'link>>],
+    lld: bool,
+) -> Result<Discards> {
     // Every shard's losers are already in file order, so a file finds its own
     // by binary search. Member indices are validated for losing groups only.
     let filled = par_collect_ok(
@@ -93,7 +113,7 @@ pub fn dedup_comdats<'link>(
             let file = FileId::from_usize_unchecked(fi);
             let mut mask: Option<Vec<bool>> = None;
             let mut dropped = Some(0u64);
-            for shard in &losers {
+            for shard in losers {
                 let start = shard.partition_point(|lost| lost.file < file);
                 for lost in shard[start..].iter().take_while(|lost| lost.file == file) {
                     dropped = dropped.filter(|_| lost.bytes != COMDAT_BYTES_UNKNOWN).map(|d| d + u64::from(lost.bytes));

@@ -6,7 +6,7 @@ use bald_input_types::{DynamicSymbolId, FileRef, GlobalId};
 use bald_layout_dyn_select::DynamicSelection;
 use bald_layout_dyn_strings::{base, strings, versions};
 use bald_layout_script_types::OutSecs;
-use bald_layout_types::{DynamicMetadata, GlobalSet};
+use bald_layout_types::{DynamicMetadata, GlobalSet, PltSlotId};
 use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -126,220 +126,238 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         import_order,
         &effective_dynamic,
     )?;
-    if let Some(sites) = &mut direct_sites {
-        let recovered: rustc_hash::FxHashSet<_> = imports.recovered_direct.iter().copied().collect();
-        sites.retain(|site| recovered.contains(&site.global));
-        if sites.rows().is_empty() {
-            direct_sites = None;
+    // Large libraries have huge PLTs. Nothing below asks for a slot: fill the map beside it.
+    let plt_syms = std::mem::take(&mut imports.plt_syms);
+    let rest = |par: &bald_par::Par| -> Result<DynamicMetadata> {
+        if let Some(sites) = &mut direct_sites {
+            let recovered: rustc_hash::FxHashSet<_> = imports.recovered_direct.iter().copied().collect();
+            sites.retain(|site| recovered.contains(&site.global));
+            if sites.rows().is_empty() {
+                direct_sites = None;
+            }
         }
-    }
-    u32::try_from(imports.copies.len()).map_err(|error| integer_context(error, "COPY relocation count exceeds u32"))?;
-    let mut dynstr = vec![0];
-    let mut definitions = versions::build_definitions(
-        &mut dynstr,
-        options.version_script,
-        options.soname.unwrap_or(options.output_basename),
-        exports,
-        &explicit_ver,
-        !options.lld && !options.shared,
-    )?;
-    if let Some(script) = options.version_script {
-        versions::mark_empty_definitions(
-            &mut definitions,
-            script,
-            resolution.globals.iter().filter_map(|global| {
-                matches!(
-                    global.def,
-                    bald_resolve_types::Definition::Section(_)
-                        | bald_resolve_types::Definition::Common { .. }
-                        | bald_resolve_types::Definition::Absolute { .. }
-                        | bald_resolve_types::Definition::LinkerDefined
-                )
-                .then_some(global.name())
-            }),
+        u32::try_from(imports.copies.len())
+            .map_err(|error| integer_context(error, "COPY relocation count exceeds u32"))?;
+        let mut dynstr = vec![0];
+        let mut definitions = versions::build_definitions(
+            &mut dynstr,
+            options.version_script,
+            options.soname.unwrap_or(options.output_basename),
+            exports,
+            &explicit_ver,
+            !options.lld && !options.shared,
+        )?;
+        if let Some(script) = options.version_script {
+            versions::mark_empty_definitions(
+                &mut definitions,
+                script,
+                resolution.globals.iter().filter_map(|global| {
+                    matches!(
+                        global.def,
+                        bald_resolve_types::Definition::Section(_)
+                            | bald_resolve_types::Definition::Common { .. }
+                            | bald_resolve_types::Definition::Absolute { .. }
+                            | bald_resolve_types::Definition::LinkerDefined
+                    )
+                    .then_some(global.name())
+                }),
+            );
+        }
+        let mut symbols = dynsym::build(
+            par,
+            dynstr,
+            resolution,
+            dsos,
+            dynsym::DynsymPolicy {
+                scripted: options.script.is_some(),
+                lld: options.lld,
+                shared: options.shared,
+                export_dynamic: options.export_dynamic,
+                hash_style: options.hash_style,
+            },
+            dynsym::DynsymInputs {
+                copies: &imports.copies,
+                exports: &definitions.exports,
+                canonical_plts: &imports.canonical_plts,
+                import_order,
+                participating_naked: &participating_naked,
+                explicit_versions: &explicit_ver,
+            },
+        )?;
+        if matches!(options.arch, bald_elf_types::Arch::Ppc64 | bald_elf_types::Arch::Ppc64Be) {
+            base::ppc64_local_entries(
+                dsos,
+                resolution,
+                &effective_dynamic,
+                &symbols.dynsyms,
+                &mut dynsym_undef_overrides,
+            );
+        }
+        let loader = strings::append_loader_strings(
+            &mut symbols.dynstr,
+            dsos,
+            &used_dsos,
+            &dso_identities,
+            strings::LoaderStrings {
+                archive_order: archive_order.as_deref(),
+                shared: options.shared,
+                soname: options.soname,
+                rpath: options.rpath,
+                audit: options.audit,
+                depaudit: options.depaudit,
+                filter: options.filter,
+                auxiliary: options.auxiliary,
+            },
+        )?;
+        let displaced = bald_layout_dyn_copies::displaced_commons(&imports.copies, resolution);
+        let aliases = bald_layout_dyn_aliases::build_copy_aliases(
+            par,
+            &imports.copies,
+            bald_layout_dyn_aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: symbols.hashes.as_mut() },
+            dsos,
+            resolution,
+            &effective_dynamic,
+            bald_layout_dyn_aliases::AliasPolicy {
+                allow_protected: options.lld && options.ignore_data_address_equality,
+                lld: options.lld,
+                hash_style: options.hash_style,
+                retained_dsos: &retained_dsos,
+                dso_name_globals,
+                displaced: &displaced,
+            },
+        )?;
+        let defined = imports
+            .copies
+            .len()
+            .checked_add(definitions.exports.len() - symbols.unhashed_exports)
+            .and_then(|count| count.checked_add(symbols.canonical_dynsyms as usize))
+            .ok_or_else(|| missing("defined dynamic-symbol count overflows usize"))?;
+        let gnu_hash_nexports =
+            defined.checked_add(aliases.len()).ok_or_else(|| missing("GNU hash export count overflows usize"))?;
+        let total_dynamic_symbols = symbols
+            .dynsyms
+            .len()
+            .checked_add(aliases.len())
+            .and_then(|count| count.checked_add(1))
+            .ok_or_else(|| missing("dynamic-symbol count overflows usize"))?;
+        u32::try_from(total_dynamic_symbols)
+            .map_err(|error| integer_context(error, "dynamic-symbol count exceeds u32"))?;
+        let gnu_hash_symoffset = symbols
+            .dynsyms
+            .len()
+            .checked_sub(defined)
+            .and_then(|count| count.checked_add(1))
+            .ok_or_else(|| missing("defined dynamic-symbol count exceeds the dynamic table"))?;
+        let gnu_hash_symoffset = DynamicSymbolId::from_u32(
+            u32::try_from(gnu_hash_symoffset)
+                .map_err(|error| integer_context(error, "dynamic-symbol offset exceeds u32"))?,
         );
-    }
-    let mut symbols = dynsym::build(
-        par,
-        dynstr,
-        resolution,
-        dsos,
-        dynsym::DynsymPolicy {
-            scripted: options.script.is_some(),
+        let gnu_hash_nexports = u32::try_from(gnu_hash_nexports)
+            .map_err(|error| integer_context(error, "GNU hash export count exceeds u32"))?;
+        let mut requirements = versions::build_requirements(
+            par,
+            &mut symbols.dynstr,
+            dsos,
+            resolution,
+            &effective_dynamic,
+            versions::RequirementInputs {
+                lld: options.lld,
+                needed_names: if options.lld { &loader.needed } else { &[] },
+                dynsyms: &symbols.dynsyms,
+                verdefs: &definitions.records,
+                definitions: &definitions,
+                export_node: &export_node,
+                aliases,
+                relr_glibc,
+                mark_plt,
+            },
+        )?;
+        let mut copy_aliases = requirements.copy_aliases;
+        let mut generated = Vec::new();
+        bald_layout_dyn_gnu_order::order(
+            par,
+            bald_layout_dyn_gnu_order::DynsymTables {
+                dynstr: &symbols.dynstr,
+                dynsyms: &mut symbols.dynsyms,
+                name_offsets: &mut symbols.name_offsets,
+                hashes: symbols.hashes.as_mut().unwrap_or(&mut generated),
+                map: &mut symbols.map,
+                aliases: &mut copy_aliases,
+                versym: &mut requirements.symbols,
+                symoffset: gnu_hash_symoffset,
+            },
+            options.hash_style != bald_args_elf::HashStyle::Sysv,
+            options.hash_style != bald_args_elf::HashStyle::Gnu,
+        );
+        // GNU ordering may populate a cache even on the small-table path.
+        if !generated.is_empty() {
+            symbols.hashes = Some(generated);
+        }
+        bald_layout_dyn_copies::allocate(
+            (&mut imports.copies, &mut copy_aliases),
+            &displaced,
+            dsos,
+            resolution,
+            outsecs,
+            &effective_dynamic,
+            options.lld,
+        )?;
+        let sparc_registers = if options.arch == bald_elf_types::Arch::Sparc64 {
+            registers::build(files, resolution, &mut symbols, copy_aliases.len(), dsos, &retained_dsos)?
+        } else {
+            Vec::new()
+        };
+        if let Some((index, _)) = sparc_registers.last()
+            && !requirements.symbols.is_empty()
+        {
+            requirements.symbols.resize(requirements.symbols.len().max(index.index() + 1), 1);
+        }
+        Ok(DynamicMetadata {
+            gnu_hidden_calls: None,
+            gnu_local_calls: Vec::new(),
+            recovered_direct: direct_sites,
+            no_combreloc: options.no_combreloc,
+            script_dso_definitions,
             lld: options.lld,
+            arch: options.arch,
             shared: options.shared,
-            export_dynamic: options.export_dynamic,
-            hash_style: options.hash_style,
-        },
-        dynsym::DynsymInputs {
-            copies: &imports.copies,
-            exports: &definitions.exports,
-            canonical_plts: &imports.canonical_plts,
-            import_order,
-            participating_naked: &participating_naked,
-            explicit_versions: &explicit_ver,
-        },
-    )?;
-    if matches!(options.arch, bald_elf_types::Arch::Ppc64 | bald_elf_types::Arch::Ppc64Be) {
-        base::ppc64_local_entries(dsos, resolution, &effective_dynamic, &symbols.dynsyms, &mut dynsym_undef_overrides);
-    }
-    let loader = strings::append_loader_strings(
-        &mut symbols.dynstr,
-        dsos,
-        &used_dsos,
-        &dso_identities,
-        strings::LoaderStrings {
-            archive_order: archive_order.as_deref(),
-            shared: options.shared,
-            soname: options.soname,
-            rpath: options.rpath,
-            audit: options.audit,
-            depaudit: options.depaudit,
-            filter: options.filter,
-            auxiliary: options.auxiliary,
-        },
-    )?;
-    let displaced = bald_layout_dyn_copies::displaced_commons(&imports.copies, resolution);
-    let aliases = bald_layout_dyn_aliases::build_copy_aliases(
-        par,
-        &imports.copies,
-        bald_layout_dyn_aliases::AliasTables { dynstr: &mut symbols.dynstr, hashes: symbols.hashes.as_mut() },
-        dsos,
-        resolution,
-        &effective_dynamic,
-        bald_layout_dyn_aliases::AliasPolicy {
-            allow_protected: options.lld && options.ignore_data_address_equality,
-            lld: options.lld,
-            hash_style: options.hash_style,
-            retained_dsos: &retained_dsos,
-            dso_name_globals,
-            displaced: &displaced,
-        },
-    )?;
-    let defined = imports
-        .copies
-        .len()
-        .checked_add(definitions.exports.len() - symbols.unhashed_exports)
-        .and_then(|count| count.checked_add(symbols.canonical_dynsyms as usize))
-        .ok_or_else(|| missing("defined dynamic-symbol count overflows usize"))?;
-    let gnu_hash_nexports =
-        defined.checked_add(aliases.len()).ok_or_else(|| missing("GNU hash export count overflows usize"))?;
-    let total_dynamic_symbols = symbols
-        .dynsyms
-        .len()
-        .checked_add(aliases.len())
-        .and_then(|count| count.checked_add(1))
-        .ok_or_else(|| missing("dynamic-symbol count overflows usize"))?;
-    u32::try_from(total_dynamic_symbols).map_err(|error| integer_context(error, "dynamic-symbol count exceeds u32"))?;
-    let gnu_hash_symoffset = symbols
-        .dynsyms
-        .len()
-        .checked_sub(defined)
-        .and_then(|count| count.checked_add(1))
-        .ok_or_else(|| missing("defined dynamic-symbol count exceeds the dynamic table"))?;
-    let gnu_hash_symoffset = DynamicSymbolId::from_u32(
-        u32::try_from(gnu_hash_symoffset)
-            .map_err(|error| integer_context(error, "dynamic-symbol offset exceeds u32"))?,
-    );
-    let gnu_hash_nexports = u32::try_from(gnu_hash_nexports)
-        .map_err(|error| integer_context(error, "GNU hash export count exceeds u32"))?;
-    let mut requirements = versions::build_requirements(
-        par,
-        &mut symbols.dynstr,
-        dsos,
-        resolution,
-        &effective_dynamic,
-        versions::RequirementInputs {
-            lld: options.lld,
-            needed_names: if options.lld { &loader.needed } else { &[] },
-            dynsyms: &symbols.dynsyms,
-            verdefs: &definitions.records,
-            definitions: &definitions,
-            export_node: &export_node,
-            aliases,
-            relr_glibc,
-            mark_plt,
-        },
-    )?;
-    let mut copy_aliases = requirements.copy_aliases;
-    let mut generated = Vec::new();
-    bald_layout_dyn_gnu_order::order(
-        par,
-        bald_layout_dyn_gnu_order::DynsymTables {
-            dynstr: &symbols.dynstr,
-            dynsyms: &mut symbols.dynsyms,
-            name_offsets: &mut symbols.name_offsets,
-            hashes: symbols.hashes.as_mut().unwrap_or(&mut generated),
-            map: &mut symbols.map,
-            aliases: &mut copy_aliases,
-            versym: &mut requirements.symbols,
-            symoffset: gnu_hash_symoffset,
-        },
-        options.hash_style != bald_args_elf::HashStyle::Sysv,
-        options.hash_style != bald_args_elf::HashStyle::Gnu,
-    );
-    // GNU ordering may populate a cache even on the small-table path.
-    if !generated.is_empty() {
-        symbols.hashes = Some(generated);
-    }
-    bald_layout_dyn_copies::allocate(
-        (&mut imports.copies, &mut copy_aliases),
-        &displaced,
-        dsos,
-        resolution,
-        outsecs,
-        &effective_dynamic,
-        options.lld,
-    )?;
-    let sparc_registers = if options.arch == bald_elf_types::Arch::Sparc64 {
-        registers::build(files, resolution, &mut symbols, copy_aliases.len(), dsos, &retained_dsos)?
-    } else {
-        Vec::new()
+            preemptible,
+            plt_syms: Vec::new(),
+            plt_map: FxHashMap::default(),
+            canonical_plts: imports.canonical_plts,
+            glob_dat: imports.glob_dat,
+            copies: imports.copies,
+            exports: definitions.exports,
+            abs_imports: imports.abs_imports,
+            dynsyms: symbols.dynsyms.into(),
+            sparc_registers,
+            unaligned_base: None,
+            dynsym_undef_overrides,
+            dynsym_hashes: symbols.hashes.unwrap_or_default().into(),
+            dynsym_map: symbols.map,
+            dynstr: symbols.dynstr.into(),
+            dynsym_name_offs: symbols.name_offsets.into(),
+            needed_off: loader.needed,
+            copy_aliases,
+            soname_off: loader.soname,
+            runpath_off: loader.runpath,
+            legacy_rpath: options.legacy_rpath,
+            audit_off: loader.audit,
+            depaudit_off: loader.depaudit,
+            filter_offs: loader.filters,
+            auxiliary_offs: loader.auxiliaries,
+            gnu_hash_symoffset,
+            gnu_hash_nexports,
+            versym: requirements.symbols,
+            verneeds: requirements.needed,
+            verdefs: definitions.records,
+            ppc64_multi_toc: false,
+        })
     };
-    if let Some((index, _)) = sparc_registers.last()
-        && !requirements.symbols.is_empty()
-    {
-        requirements.symbols.resize(requirements.symbols.len().max(index.index() + 1), 1);
-    }
-    Ok(DynamicMetadata {
-        gnu_hidden_calls: None,
-        gnu_local_calls: Vec::new(),
-        recovered_direct: direct_sites,
-        no_combreloc: options.no_combreloc,
-        script_dso_definitions,
-        lld: options.lld,
-        arch: options.arch,
-        shared: options.shared,
-        preemptible,
-        plt_syms: imports.plt_syms,
-        plt_map: imports.plt_map,
-        canonical_plts: imports.canonical_plts,
-        glob_dat: imports.glob_dat,
-        copies: imports.copies,
-        exports: definitions.exports,
-        abs_imports: imports.abs_imports,
-        dynsyms: symbols.dynsyms.into(),
-        sparc_registers,
-        unaligned_base: None,
-        dynsym_undef_overrides,
-        dynsym_hashes: symbols.hashes.unwrap_or_default().into(),
-        dynsym_map: symbols.map,
-        dynstr: symbols.dynstr.into(),
-        dynsym_name_offs: symbols.name_offsets.into(),
-        needed_off: loader.needed,
-        copy_aliases,
-        soname_off: loader.soname,
-        runpath_off: loader.runpath,
-        legacy_rpath: options.legacy_rpath,
-        audit_off: loader.audit,
-        depaudit_off: loader.depaudit,
-        filter_offs: loader.filters,
-        auxiliary_offs: loader.auxiliaries,
-        gnu_hash_symoffset,
-        gnu_hash_nexports,
-        versym: requirements.symbols,
-        verneeds: requirements.needed,
-        verdefs: definitions.records,
-        ppc64_multi_toc: false,
-    })
+    let (metadata, plt_map) = par.join(rest, |_| {
+        let mut map = FxHashMap::with_capacity_and_hasher(plt_syms.len(), Default::default());
+        map.extend(plt_syms.iter().enumerate().map(|(slot, &global)| (global, PltSlotId::from_usize_unchecked(slot))));
+        map
+    });
+    Ok(DynamicMetadata { plt_syms, plt_map, ..metadata? })
 }

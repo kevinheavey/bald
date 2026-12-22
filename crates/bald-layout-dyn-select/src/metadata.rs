@@ -16,9 +16,15 @@ pub(super) fn effective_dynamic(
     use rayon::prelude::*;
     // Each import's metadata is its own; judge them in parallel and insert in
     // import order, so the map is built as a walk would build it.
-    let mut first = rustc_hash::FxHashSet::default();
+    let mut seen = vec![0u64; resolution.globals.len().div_ceil(64)];
+    let mut first = |global: &GlobalId| {
+        let (word, bit) = (&mut seen[global.index() / 64], 1 << (global.index() % 64));
+        let new = *word & bit == 0;
+        *word |= bit;
+        new
+    };
     let imports: Vec<GlobalId> =
-        import_order.iter().chain(naked_dynamic_imports).copied().filter(|&global| first.insert(global)).collect();
+        import_order.iter().chain(naked_dynamic_imports).copied().filter(|global| first(global)).collect();
     let judged: Vec<Option<EffectiveDynamic>> = (par.iter(&imports))
         .with_min_len(256)
         .map(|&global_index| {

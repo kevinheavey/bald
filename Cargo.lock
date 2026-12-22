@@ -3426,6 +3426,7 @@ dependencies = [
  "bald-output-prepopulate",
  "bald-output-unmap",
  "bald-par",
+ "bald-process-lifetime",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-resolve-types",

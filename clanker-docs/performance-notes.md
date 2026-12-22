@@ -8710,6 +8710,44 @@ What is left against LLD mode: the `--as-needed` extraction order (ClickHouse,
 about 130 ms), GC (25 ms), layout (Clang debug, about 65 ms) and the twins
 themselves in the write (Clang debug, about 60 ms).
 
+## Serial tails in the README links (Ryzen 9 7950X3D, 2026-12-22)
+
+Each link was profiled with warm inputs, counting wall time with at most three
+busy threads. Warm them first: with 75 GB of inputs, one link evicts another's,
+and a first run showed 50 ms of input pricing that was disk reads.
+
+- **COMDAT shards start first.** Deduplication has 16 shards for 16 workers. The
+  worker that took `resolve_phase1`, joined beside it, left the last shard to
+  start after another had finished: 26 ms on Clang debug and 124 ms on Chrome
+  debug where one round takes about 14 and 90. The shards are now queued ahead of
+  that work in a FIFO scope. More shards had been tried and lost (32 or 48).
+- **`.gdb_index` leaves its image mapped.** Unmapping the finished image took
+  about 40 ms on one thread for Chrome debug. The mapping now comes from a
+  read-only descriptor, which does not stop the output from executing, so a
+  one-shot link leaves it to exit.
+- **Dynamic symbols.** The PLT map is filled beside the rest of the dynamic
+  metadata, imports are deduplicated with a bitmap, and flags of a dense
+  preemptible set are finished on the pool.
+
+By phase, against main with 1a36785a71 (interleaved medians): TensorFlow release
+layout 177 to 169 ms; TensorFlow debug resolution 447 to 425 and layout 1614 to
+1590; Chrome debug's index step 565 to 536. Resolution was level on Chrome
+debug. Over the whole link only Chrome x86-64 debug is outside the noise, at
+-1.2% [-2.9, -0.6]; ten other README links were level.
+
+Not kept:
+
+| Candidate | Observation |
+|---|---|
+| `--threads` 8, 12, 14, 16, 20, 32 on seven release links | the automatic width was best or level on each |
+| `MIMALLOC_PURGE_DELAY=-1` | freed memory is returned in calls of up to 576 MB (25 ms on one thread), but turning that off was level on 11 links |
+| `MADV_POPULATE_WRITE` for the merge tables, 64 KiB to 64 MiB at a time | level: the cost is allocating and clearing pages, not the faults |
+
+Page faults remain the largest cost: 34-48% of a link's CPU time is in the
+kernel. On Clang debug the merge scan's tables (28 bytes a fragment, 3.6 GB
+resident by the end of extraction) take about 1.7 s of its 28 s to fault in.
+Smaller records are the next thing to try there.
+
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
 32 Clang release links, all started together or a few at a time (seconds for

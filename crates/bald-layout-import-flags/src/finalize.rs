@@ -1,11 +1,12 @@
 //! Final base-relative classifications after dynamic selection.
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, GlobalId};
 use bald_layout_types::GlobalSet;
 use bald_reloc::BaseRelativeDynamic;
 use bald_reloc_scan::GF_BASE_REL;
 use bald_resolve_types::{Definition, Resolution};
 
 pub fn finalize_global_flags(
+    par: &bald_par::Par,
     _files: &[FileRef],
     resolution: &Resolution,
     dynamic: Option<BaseRelativeDynamic<'_>>,
@@ -27,23 +28,34 @@ pub fn finalize_global_flags(
     // With .dynamic discarded there is no loader choosing an interposed
     // address. Keep the scan's locally bound, base-relative classification.
     if dynamic.is_some() {
-        for gidx in preemptible.iter() {
+        use rayon::prelude::*;
+        let protected_object = |gidx: GlobalId| {
             let global = &resolution.globals[gidx.index()];
-            let protected_object = global.visibility() == 3
+            global.visibility() == 3
                 && global.def.section().is_some_and(|r| {
                     let file = &_files[r.file.index()];
                     let kind = file.symbols[r.sym.index()].sym_type();
                     kind == bald_elf_types::STT_OBJECT
                         || kind == bald_elf_types::STT_FUNC
                             && matches!(file.e_machine, bald_elf_types::EM_386 | bald_elf_types::EM_X86_64)
-                });
-            if !protected_object {
-                global_flags[gidx.index()] &= !GF_BASE_REL;
+                })
+        };
+        match preemptible {
+            GlobalSet::Sparse(set) => {
+                for &gidx in set.iter().filter(|&&gidx| !protected_object(gidx)) {
+                    global_flags[gidx.index()] &= !GF_BASE_REL;
+                }
             }
+            GlobalSet::Dense(members) => (par.iter_mut(global_flags).zip(&members[..]).enumerate())
+                .with_min_len(1 << 13)
+                .filter(|(index, (_, member))| {
+                    **member != 0 && !protected_object(GlobalId::from_usize_unchecked(*index))
+                })
+                .for_each(|(_, (flags, _))| *flags &= !GF_BASE_REL),
         }
     }
     #[cfg(debug_assertions)]
-    for gidx in (0..resolution.globals.len()).map(bald_input_types::GlobalId::from_usize_unchecked) {
+    for gidx in (0..resolution.globals.len()).map(GlobalId::from_usize_unchecked) {
         debug_assert_eq!(
             global_flags[gidx.index()] & GF_BASE_REL != 0,
             bald_reloc::base_relative_global(_files, resolution, dynamic, gidx),
