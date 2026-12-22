@@ -288,7 +288,8 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** apart from the [PE reader](link-pe.md), only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
+**Now:** apart from the [PE reader](link-pe.md) and the [checker for PE runtime
+tables](pe-runtime.md), only shared types exist, in `CoreLink.lean`, `PeLink*.lean`,
 `WasmLink*.lean` and `MachoLink*.lean` under `verification/`. The input types
 were tried on 2026-12-22 with throwaway readers on Clang 18 objects: PE for
 x64, ARM64 and i386, Mach-O for arm64 and x86-64, and wasm32 and wasm64.
@@ -370,8 +371,8 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
 | 14 Reader | `PeLinkInput`, `PeLinkRead*` | [Objects and import libraries](link-pe.md) | Finished |
-| 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations | A proved check accepts LLD and Bald images and rejects damaged ones |
-| 16 Runtime checker | `PeLinkRuntime*` | Exception directory and unwind records, TLS, load configuration, resources | As 15 |
+| 15 Image checker | `PeLinkView`, `PeLinkImage*` | Headers, sections, imports, delayed imports, exports, base relocations. Give the `Memory` of [stream 16](pe-runtime.md) from a checked `View`, and remove `PeLinkRuntimeFile` | A proved check accepts LLD and Bald images and rejects damaged ones |
+| 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
 | 17 Relocations | `PeLinkReloc*` | Formula, range and encoding of each IMAGE_REL type on x64, ARM64 and i386 | Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
 | 18 Tables | `PeLinkTables*` | Write import, export, base relocation and exception tables, and import thunks | Decoding each written table is proved to give back its contents |
 | 19 Programs | `pe_link_programs*` | Capture `clang` and MinGW `gcc` link commands. Link with LLD and Bald, then run under Wine | A corpus from a C program without a CRT to C++ exceptions and DLLs, with output compared |
