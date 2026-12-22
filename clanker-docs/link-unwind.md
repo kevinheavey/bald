@@ -868,6 +868,11 @@ Clang on opposite sides. Catches skip a private virtual base and a
 protected fixed base, but succeed through a second public arm of a
 diamond. The replay rejects a conflicting access bit in another
 translation unit and a changed access bit in a linked image.
+ [Repeated-base tests](../verification/link_libc_repeated.py) cover
+multiple nonvirtual copies, virtual and fixed copies of one type,
+shared diamonds, and a class whose primary dynamic base is declared
+after an earlier base. They also reject overlapping object offsets and
+construction tables assigned to the wrong repeated subobject.
 
 ## Rust panics in a PIE
 

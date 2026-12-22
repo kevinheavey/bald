@@ -484,6 +484,7 @@ run_cmd do
     ``LinkReference.Dynamic.Rtti.Loaded.basePath, ``LinkReference.Dynamic.Rtti.Loaded.decodeBase,
     ``LinkReference.Dynamic.Rtti.Loaded.access, ``LinkReference.Dynamic.Rtti.Loaded.inaccessible,
     ``LinkReference.Dynamic.Vtables.closed, ``LinkReference.Dynamic.Vtables.diamond,
+    ``LinkReference.Dynamic.Vtables.distinct, ``LinkReference.Dynamic.Vtables.shared,
     ``LinkReference.Dynamic.Rtti.diamond, ``LinkReference.Dynamic.Rtti.Subobject.advanceAt,
     ``LinkReference.Dynamic.Rtti.Loaded.objectPath, ``LinkReference.Dynamic.Libc.virtualHandler,
     ``LinkReference.Dynamic.TlsStartup.virtualHandler,
