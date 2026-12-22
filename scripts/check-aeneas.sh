@@ -778,7 +778,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchReceipt LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchReceipt LinkPatchValidate LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -1072,6 +1072,36 @@ patch_mutation() (
     echo "Checked Rust patch entry, staging, writes, early publication and completion replay"
 )
 
+patch_validation() (
+    mkdir "$out/validation"
+    cd "$out/validation"
+    export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
+    local crate thm
+    for crate in bald-output-patch-validate bald-input-cache-patch; do
+        frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
+            -- --locked --no-default-features --lib -p "$crate"
+        control_program "$aeneas" "$src/control/patch-validation.manifest" "$crate"
+    done
+    cp "$src"/LinkValidation*.lean .
+    local modules=(Control_bald_output_patch_validate Control_bald_input_cache_patch
+        LinkValidationRangeValues LinkValidationRanges LinkValidationFiles
+        LinkValidationWindowValues LinkValidationWindow
+        LinkValidationDriverValues LinkValidationDriver
+        LinkValidationChecks LinkValidationAssembly LinkValidationPlan)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch validation proof" >&2
+        exit 1
+    fi
+    # Both kernel checks inspect the 900-block validation graph.
+    # Avoid holding both reductions in memory at the same time.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log
+    for thm in Bounds.decoded Files.decoded Window.decoded Driver.decoded selects assembled planned direct; do
+        grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
+    done
+    echo "Checked Rust window validation and trace-independent execution"
+)
+
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
@@ -1079,6 +1109,7 @@ reference_patches() {
     patch_comparisons
     patch_windows
     patch_mutation
+    patch_validation
     patch_cuts
 }
 

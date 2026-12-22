@@ -1,6 +1,7 @@
 import Lean
 import LinkPatchEvidence
 import LinkPatchReceipt
+import LinkPatchValidate
 
 open LinkPatch
 
@@ -26,6 +27,18 @@ open LinkPatch
 #guard Partition.work [⟨0,[1,2,3,4,5],[⟨1,3⟩,⟨3,4⟩]⟩] == 2
 #guard Partition.neighbors [⟨0,[1,2],[]⟩,⟨2,[3],[]⟩]
 #guard !Partition.neighbors [⟨1,[1,2],[]⟩,⟨2,[3],[]⟩]
+
+-- Empty destinations are legal. A copied interval includes all its
+-- protected holes when checking conflicts with another section.
+private def candidate : Validation.Proposal := ⟨2,4,[7,4,8,3,6],1,[⟨1,3⟩]⟩
+#guard ((candidate.check 6 6).map Copy.input) == some [4,8,3,6]
+#guard (({candidate with src := 2} : Validation.Proposal).check 6 6).isNone
+#guard (({candidate with base := 3} : Validation.Proposal).check 6 6).isNone
+#guard (candidate.check 5 5).isNone
+#guard (({candidate with windows := [⟨1,3⟩,⟨2,4⟩]} : Validation.Proposal).check 6 6).isNone
+#guard (({candidate with windows := [⟨3,2⟩]} : Validation.Proposal).check 6 6).isNone
+#guard (Validation.finishPlan Partition.arrange [candidate.copy,⟨3,[8],[]⟩]).isNone
+#guard (Validation.finishPlan Partition.arrange [⟨6,[8],[]⟩,candidate.copy,⟨3,[],[]⟩]).isSome
 
 -- A protected byte does not participate in the final file, but the
 -- prediction still accounts for its input and position.
@@ -69,6 +82,8 @@ run_cmd do
       ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
       ``Selection.indexed_eq, ``Queue.permutation, ``Queue.branch, ``Queue.transfer, ``Queue.applied,
       ``Launch.selected, ``Launch.safe, ``Launch.submitted, ``Launch.count,
+      ``Validation.checked_iff, ``Validation.end_eq, ``Validation.scan_eq, ``Validation.verified,
+      ``Validation.ready, ``Validation.neighbors_eq, ``Validation.accepted,
       ``Completion.dispatch, ``Completion.success, ``Completion.accepted, ``Completion.rollback,
       ``Completion.dependency, ``Settlement.publication, ``Settlement.committed, ``Settlement.aborted,
       ``Settlement.declined, ``Settlement.attempted, ``Settlement.withdrawal, ``Settlement.withdrawn,

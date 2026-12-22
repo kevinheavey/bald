@@ -497,10 +497,27 @@ the number of submitted jobs fits the host because every submitted
 section owns at least one byte and destinations are disjoint.
 [The combined result](../verification/aeneas/LinkWindowDecision.lean)
 connects the translated Rust section decisions to the driver, the
-mutable borrows and the serial file without a supplied plan. It applies
-when validation preserves the selected windows with no slot extension.
-It assumes the normal iterator, destructor, sort and Rayon contracts,
-immutable inputs, available memory and the streaming copy primitive.
+mutable borrows and the serial file without a supplied plan. It assumes
+the normal iterator, destructor, sort and Rayon contracts, immutable
+inputs, available memory and the streaming copy primitive.
+
+[Validation](../verification/LinkPatchValidate.lean) checks both file
+limits, the reserved slot, the order and ends of the protected ranges,
+and overlap after sorting the nonempty destinations. For ordinary
+same-size edits, [the constructor proof](../verification/aeneas/LinkValidationAssembly.lean)
+starts with the result of Rust's section decision and reads the offsets,
+size and borrowed intervals from its actual `OutputPatch`.
+[The validator projection](../verification/aeneas/LinkValidationDriver.lean)
+checks the nested loops, the [Window path](../verification/aeneas/LinkValidationWindow.lean),
+the sort and comparison callbacks, and return of the original operation
+order. This path has no auxiliary writes, loader changes, build ID or
+slot extension. It assumes successful preliminary guards.
+[The direct theorem](../verification/aeneas/LinkValidationPlan.lean)
+derives acceptance, disjointness and the unique commit effect from a
+successful forecast and any grouping and enumeration of its admitted
+Rust inputs. The destination and worker sorts can break ties independently.
+[22 controls](../verification/aeneas/LinkValidationChecks.lean) change
+operands and branches in the extracted program.
 
 [The commit proof](../verification/aeneas/LinkMutationQueue.lean)
 follows the caller of `parallel_windows` inside Rust's
@@ -602,10 +619,11 @@ lease refusal and corrupting one key after withdrawal.
 [Settlement](../verification/LinkPatchSettlement.lean) also accounts for
 a foreign file taking the name, a later sibling or commit failure, and
 independent short writes to each cache key. The observed late failures
-use full key writes. These results depend on the validator preserving
-the offered window program, the extracted normal control paths, and
-the contracts for file identity, coherent mappings and successful
-system calls. The histories check the operating system's actual
+use full key writes. The receipt comparison checks that the native
+queue is a permutation of the prediction. The direct proof above
+derives this for the ordinary validator path. Both depend on the
+extracted normal control paths and the contracts for file identity,
+coherent mappings and successful system calls. The histories check the operating system's actual
 responses on these runs. They assume no concurrent path substitution
 between an identity check and the corresponding system call. They
 make no guarantee about power loss or successful cleanup on every
