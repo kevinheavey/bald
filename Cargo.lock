@@ -2424,6 +2424,7 @@ version = "16.0.0"
 dependencies = [
  "bald-demangle",
  "bald-dynamic",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-file-name",
  "bald-input-storage",
@@ -2432,7 +2433,6 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-wrap-rename",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 

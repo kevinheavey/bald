@@ -8798,6 +8798,9 @@ all outputs and reports are byte-identical except where noted.
 | Firefox release, GNU mode, `--sort-section=name` | 462 | 242 | |
 | Clang release, `--cref` | 168 | 131 | |
 | Godot debug, `--cref` | 727 | 583 | |
+| Clang release, GNU mode, `--cref` | 241 | 183 | |
+| Godot debug, GNU mode, `--cref` | 859 | 638 | |
+| Firefox release, GNU mode, `--cref` | 484 | 351 | |
 
 - **SHA-256 build IDs** hashed the whole file on one thread. Files over 1 MiB
   now hash as SHA-256 of their 1 MiB pieces' digests and the length, **so the
@@ -8813,9 +8816,9 @@ all outputs and reports are byte-identical except where noted.
 - **Sorting by section name** looked up two cold section headers for each
   comparison. The names are now looked up once, in parallel. The sort of GNU
   mode's text groups shares the code, but plain GNU links stayed level.
-- **`--cref`** filled one hash table and one buffer serially. lld's table is
-  now built in 64 shards by name and printed in parts. GNU mode's own table
-  is still serial.
+- **`--cref`** filled one hash table and one buffer serially. Both modes'
+  tables are now built in 64 shards by name and printed in parts. In GNU mode
+  the shared libraries' names are still added on one thread.
 
 **Left.** `-y` in ld.lld mode replays symbol resolution serially to print in
 LLD's order (218 ms for Clang). A plain Godot debug link gains nothing here.

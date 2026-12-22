@@ -1,5 +1,6 @@
 #![forbid(clippy::pub_use)]
 use bald_dynamic::{DsoRefKind, SharedObject};
+use bald_elf_abi::Sym;
 use bald_input_types::FileRef;
 use std::borrow::Cow;
 use std::io::Write;
@@ -51,35 +52,11 @@ pub fn render(
     }
     let storage = bald_input_storage::LinkStorage::new();
     let rename = bald_wrap_rename::build_wrap_rename(&storage, wrap);
-    let (names, ids) = if cref && !lld { file_names(files, dsos) } else { (Vec::new(), Vec::new()) };
-    let traced: rustc_hash::FxHashSet<&[u8]> = trace.iter().map(|s| s.as_bytes()).collect();
-    let mut table: rustc_hash::FxHashMap<Cow<'_, [u8]>, Uses> = rustc_hash::FxHashMap::default();
-    for (index, obj) in files.iter().enumerate() {
-        for symbol in &obj.symbols[obj.first_global..] {
-            let name = obj.sym_name(symbol);
-            if name.is_empty() {
-                continue;
-            }
-            let defines = !symbol.is_undef();
-            let name = if !defines && !lld { rename.get(name).copied().unwrap_or(name) } else { name };
-            if traced.contains(name) {
-                let what = if defines { "definition of" } else { "reference to" };
-                let _ = writeln!(std::io::stderr(), "bald: {}: {what} {}", obj.name, String::from_utf8_lossy(name));
-            }
-            if cref && !lld {
-                let entry = table.entry(Cow::Borrowed(name)).or_default();
-                let file = ids[index];
-                if defines {
-                    let score = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
-                    if entry.winner.is_none_or(|(_, old)| score > old) {
-                        entry.winner = Some((file, score));
-                    }
-                    append(&mut entry.definitions, file);
-                } else {
-                    append(&mut entry.references, file);
-                }
-            }
-        }
+    let used_name = |symbol: &Sym, name| {
+        if symbol.is_undef() && !lld { rename.get(name).copied().unwrap_or(name) } else { name }
+    };
+    if !trace.is_empty() {
+        print_trace(files, trace, used_name);
     }
     if !cref {
         return Vec::new();
@@ -87,12 +64,30 @@ pub fn render(
     if lld {
         return lld_table(par, files, dsos, demangle);
     }
+    let (names, ids) = file_names(files, dsos);
+    let mut table = GnuTable(by_shard(par, files, used_name, |uses| {
+        let mut table: Shard = rustc_hash::FxHashMap::default();
+        for (index, symbol, _, name) in uses {
+            let entry = table.entry(Cow::Borrowed(name)).or_default();
+            let file = ids[index];
+            if symbol.is_undef() {
+                append(&mut entry.references, file);
+                continue;
+            }
+            let score = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
+            if entry.winner.is_none_or(|(_, old)| score > old) {
+                entry.winner = Some((file, score));
+            }
+            append(&mut entry.definitions, file);
+        }
+        vec![table]
+    }));
     // GNU's kept DSOs also reference other providers; LLD's table is rooted
     // in regular-input uses. DT_NEEDED records are filenames, not symbols.
     for (&dso, &file) in dsos.iter().zip(&ids[files.len()..]) {
         for reference in &dso.refs {
             if reference.kind != DsoRefKind::Needed {
-                append(&mut table.entry(Cow::Borrowed(reference.name)).or_default().references, file);
+                append(&mut table.uses(Cow::Borrowed(reference.name)).references, file);
             }
         }
     }
@@ -100,10 +95,10 @@ pub fn render(
         for (&name, &symbol) in dso.defs.iter(par) {
             let version_node =
                 symbol.is_absolute() && symbol.version == Some(name) && symbol.value == 0 && symbol.size == 0;
-            if !table.contains_key(name) && !version_node {
+            if !table.contains(name) && !version_node {
                 continue;
             }
-            append(&mut table.entry(Cow::Borrowed(name)).or_default().definitions, file);
+            append(&mut table.uses(Cow::Borrowed(name)).definitions, file);
             if version_node {
                 continue;
             }
@@ -115,45 +110,120 @@ pub fn render(
                 // GNU exposes both spellings of a selected default version.
                 // Unreferenced exports and compat-only definitions add none.
                 for alias in [[base, b"@", version].concat(), [base, b"@@", version].concat()] {
-                    append(&mut table.entry(Cow::Owned(alias)).or_default().definitions, file);
+                    append(&mut table.uses(Cow::Owned(alias)).definitions, file);
                 }
             }
         }
     }
-    let mut out = HEADER.to_vec();
     // Sort by the original symbol bytes before applying GNU demangling.
-    let mut rows: Vec<_> = table.into_iter().collect();
-    if rows.len() >= 16_384 {
-        par.sort_unstable_by(&mut rows, |a, b| a.0.cmp(&b.0));
-    } else {
-        rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let mut rows: Vec<_> = table.0.into_iter().flatten().collect();
+    par.sort_unstable_by(&mut rows, |a, b| a.0.cmp(&b.0));
+    print_rows(par, &rows, |rows, out| {
+        for (name, Uses { definitions, references, winner }) in rows {
+            // The definition the link kept comes first.
+            let kept = winner.and_then(|(file, _)| definitions.iter().position(|&at| at == file)).unwrap_or(0);
+            let (before, from) = definitions.split_at(kept);
+            let (kept, after) = from.split_at(from.len().min(1));
+            let mut users = [kept, before, after, references].into_iter().flatten().copied();
+            let Some(first) = users.next() else { continue };
+            let demangled = demangle.then(|| bald_demangle::gnu(name)).flatten();
+            push_line(out, demangled.as_ref().map_or(name.as_ref(), |s| s.as_bytes()), &names[first]);
+            for file in users {
+                push_line(out, b"", &names[file]);
+            }
+        }
+    })
+}
+
+/// Say on stderr which objects define or use a traced symbol.
+fn print_trace<'a>(files: &'a [FileRef], trace: &[String], used_name: impl Fn(&Sym, &'a [u8]) -> &'a [u8]) {
+    let traced: rustc_hash::FxHashSet<&[u8]> = trace.iter().map(|s| s.as_bytes()).collect();
+    for obj in files {
+        for symbol in &obj.symbols[obj.first_global..] {
+            let name = used_name(symbol, obj.sym_name(symbol));
+            if !name.is_empty() && traced.contains(name) {
+                let what = if symbol.is_undef() { "reference to" } else { "definition of" };
+                let _ = writeln!(std::io::stderr(), "bald: {}: {what} {}", obj.name, String::from_utf8_lossy(name));
+            }
+        }
     }
-    visit_rows(
-        par,
-        &mut rows,
-        demangle,
-        |(name, _)| demangle.then(|| bald_demangle::gnu(name)).flatten(),
-        |_, (name, Uses { definitions, references, winner }), demangled| {
-            if definitions.len() > 1
-                && let Some((winner, _)) = *winner
-                && let Some(at) = definitions.iter().position(|&i| i == winner)
-            {
-                definitions[..=at].rotate_right(1);
-            }
-            for (i, &file) in definitions.iter().chain(references.iter()).enumerate() {
-                if i == 0 {
-                    let display = demangled.as_ref().map_or(name.as_ref(), |s| s.as_bytes());
-                    out.extend_from_slice(display);
-                    out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
-                } else {
-                    out.extend_from_slice(&[b' '; 50]);
+}
+
+const SHARDS: usize = 64;
+
+fn shard_of(name: &[u8]) -> usize {
+    use std::hash::BuildHasher;
+    (rustc_hash::FxBuildHasher.hash_one(name) >> 32) as usize % SHARDS
+}
+
+type Shard<'a> = rustc_hash::FxHashMap<Cow<'a, [u8]>, Uses>;
+
+/// GNU ld's table, by the shard of the name.
+struct GnuTable<'a>(Vec<Shard<'a>>);
+
+impl<'a> GnuTable<'a> {
+    fn uses(&mut self, name: Cow<'a, [u8]>) -> &mut Uses {
+        self.0[shard_of(&name)].entry(name).or_default()
+    }
+    fn contains(&self, name: &[u8]) -> bool {
+        self.0[shard_of(name)].contains_key(name)
+    }
+}
+
+/// One use of a global symbol: its object, itself, its index and its name.
+type SymbolUse<'a> = (usize, &'a Sym, usize, &'a [u8]);
+
+/// Give `collect` the uses of each shard's names in input order, and join
+/// what it returns in the order of the shards.
+fn by_shard<'a, T: Send>(
+    par: &bald_par::Par,
+    files: &'a [FileRef],
+    used_name: impl Fn(&Sym, &'a [u8]) -> &'a [u8] + Sync,
+    collect: impl Fn(&mut dyn Iterator<Item = SymbolUse<'a>>) -> Vec<T> + Sync,
+) -> Vec<T> {
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    // Each object's symbols and their names, by shard.
+    let split: Vec<_> = (par.iter(files).with_max_len(8))
+        .map(|obj| {
+            let mut shards = vec![Vec::<(usize, &[u8])>::new(); SHARDS];
+            for (at, symbol) in obj.symbols.iter().enumerate().skip(obj.first_global) {
+                let name = used_name(symbol, obj.sym_name(symbol));
+                if !name.is_empty() {
+                    shards[shard_of(name)].push((at, name));
                 }
-                out.extend_from_slice(&names[file]);
-                out.push(b'\n');
             }
-        },
-    );
-    out
+            shards
+        })
+        .collect();
+    let shards: Vec<usize> = (0..SHARDS).collect();
+    (par.iter(&shards).with_max_len(1))
+        .flat_map_iter(|&shard| {
+            collect(&mut files.iter().zip(&split).enumerate().flat_map(|(index, (obj, split))| {
+                split[shard].iter().map(move |&(at, name)| (index, &obj.symbols[at], at, name))
+            }))
+        })
+        .collect()
+}
+
+/// Print runs of rows in parallel, below the table's heading.
+fn print_rows<T: Sync>(par: &bald_par::Par, rows: &[T], print: impl Fn(&[T], &mut Vec<u8>) + Sync) -> Vec<u8> {
+    use rayon::iter::ParallelIterator;
+    let mut parts: Vec<Vec<u8>> = (par.chunks(rows, 4096))
+        .map(|rows| {
+            let mut out = Vec::new();
+            print(rows, &mut out);
+            out
+        })
+        .collect();
+    parts.insert(0, HEADER.to_vec());
+    bald_parallel_write::par_flatten(par, parts)
+}
+
+fn push_line(out: &mut Vec<u8>, symbol: &[u8], file: &[u8]) {
+    out.extend_from_slice(symbol);
+    out.resize(out.len() + 50usize.saturating_sub(symbol.len()), b' ');
+    out.extend_from_slice(file);
+    out.push(b'\n');
 }
 
 type Rank = (bool, bool, u64);
@@ -173,62 +243,36 @@ struct Row<'a> {
 
 /// The rows of lld's table, in the order the objects name them.
 fn lld_rows<'a>(par: &bald_par::Par, files: &'a [FileRef]) -> Vec<Row<'a>> {
-    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-    use std::hash::BuildHasher;
-    const SHARDS: usize = 64;
-    // Each object's names by shard, so that a shard's rows see every use of
-    // their names in input order.
-    let split: Vec<Vec<Vec<(u64, u32)>>> = (par.iter(files).with_max_len(8))
-        .map(|obj| {
-            let mut shards = vec![Vec::new(); SHARDS];
-            for (at, symbol) in obj.symbols.iter().enumerate().skip(obj.first_global) {
-                let name = obj.sym_name(symbol);
-                if !name.is_empty() {
-                    let hash = rustc_hash::FxBuildHasher.hash_one(name);
-                    shards[(hash >> 32) as usize % SHARDS].push((hash, at as u32));
-                }
-            }
-            shards
-        })
-        .collect();
-    let shards: Vec<usize> = (0..SHARDS).collect();
-    let mut rows: Vec<Row> = (par.iter(&shards).with_max_len(1))
-        .flat_map_iter(|&shard| {
+    let mut rows = by_shard(
+        par,
+        files,
+        |_, name| name,
+        |uses| {
             let mut rows: Vec<Row> = Vec::new();
-            let mut table: hashbrown::HashTable<(u64, usize)> = hashbrown::HashTable::new();
-            for (index, (obj, split)) in files.iter().zip(&split).enumerate() {
-                for &(hash, at) in &split[shard] {
-                    let symbol = &obj.symbols[at as usize];
-                    let name = obj.sym_name(symbol);
-                    let same = |&(other, row): &(u64, usize)| other == hash && rows[row].name == name;
-                    let pos = match table.find(hash, same) {
-                        Some(&(_, row)) => row,
-                        None => {
-                            table.insert_unique(hash, (hash, rows.len()), |&(hash, _)| hash);
-                            let place = (index, at as usize);
-                            rows.push(Row { place, name, local: false, definer: None, others: Vec::new() });
-                            rows.len() - 1
-                        }
-                    };
-                    let row = &mut rows[pos];
-                    row.local |= matches!(symbol.st_other & 3, 1 | 2);
-                    if row.local {
-                        continue;
+            let mut table = rustc_hash::FxHashMap::default();
+            for (index, symbol, at, name) in uses {
+                let pos = *table.entry(name).or_insert_with(|| {
+                    rows.push(Row { place: (index, at), name, local: false, definer: None, others: Vec::new() });
+                    rows.len() - 1
+                });
+                let row = &mut rows[pos];
+                row.local |= matches!(symbol.st_other & 3, 1 | 2);
+                if row.local {
+                    continue;
+                }
+                if !symbol.is_undef() {
+                    let rank = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
+                    if row.definer.is_none_or(|(_, old)| rank > old) {
+                        row.definer = Some((index, rank));
                     }
-                    if !symbol.is_undef() {
-                        let rank = rank(symbol.binding(), symbol.st_shndx, symbol.st_size);
-                        if row.definer.is_none_or(|(_, old)| rank > old) {
-                            row.definer = Some((index, rank));
-                        }
-                    }
-                    if index != row.place.0 && row.others.last() != Some(&index) {
-                        row.others.push(index);
-                    }
+                }
+                if index != row.place.0 && row.others.last() != Some(&index) {
+                    row.others.push(index);
                 }
             }
             rows
-        })
-        .collect();
+        },
+    );
     par.sort_unstable_by(&mut rows, |a, b| a.place.cmp(&b.place));
     rows
 }
@@ -237,73 +281,32 @@ fn lld_rows<'a>(par: &bald_par::Par, files: &'a [FileRef]) -> Vec<Row<'a>> {
 /// definer and then every other object naming it; only definitions that
 /// stay global (not hidden or internal), or shared ones.
 fn lld_table(par: &bald_par::Par, files: &[FileRef], dsos: &[&SharedObject], demangle: bool) -> Vec<u8> {
-    use rayon::iter::ParallelIterator;
     let rows = lld_rows(par, files);
     let (names, ids) = file_names(files, dsos);
-    let mut parts: Vec<Vec<u8>> = (par.chunks(&rows, 4096))
-        .map(|rows| {
-            // The last row to print each file.
-            let mut seen = vec![usize::MAX; names.len()];
-            let mut out = Vec::new();
-            for (i, row) in rows.iter().enumerate() {
-                let name = row.name;
-                if row.local {
-                    continue;
-                }
-                let shared = || dsos.iter().position(|dso| dso.definition(name).is_some());
-                let Some(definer) = row.definer.map(|(index, _)| index).or_else(|| Some(files.len() + shared()?))
-                else {
-                    continue;
-                };
-                let demangled = demangle.then(|| bald_demangle::llvm(name)).flatten();
-                let display = demangled.as_ref().map_or(name, |s| s.as_bytes());
-                out.extend_from_slice(display);
-                out.resize(out.len() + 50usize.saturating_sub(display.len()), b' ');
-                out.extend_from_slice(&names[definer]);
-                out.push(b'\n');
-                seen[ids[definer]] = i;
-                // A per-file row number keeps this linear when every object uses
-                // the same symbol. The definer may occur anywhere in that list.
-                for user in std::iter::once(row.place.0).chain(row.others.iter().copied()) {
-                    let file = ids[user];
-                    if seen[file] != i {
-                        seen[file] = i;
-                        out.extend_from_slice(&[b' '; 50]);
-                        out.extend_from_slice(&names[file]);
-                        out.push(b'\n');
-                    }
+    print_rows(par, &rows, |rows, out| {
+        // The last row to print each file.
+        let mut seen = vec![usize::MAX; names.len()];
+        for (i, row) in rows.iter().enumerate() {
+            let name = row.name;
+            if row.local {
+                continue;
+            }
+            let shared = || dsos.iter().position(|dso| dso.definition(name).is_some());
+            let Some(definer) = row.definer.map(|(index, _)| index).or_else(|| Some(files.len() + shared()?)) else {
+                continue;
+            };
+            let demangled = demangle.then(|| bald_demangle::llvm(name)).flatten();
+            push_line(out, demangled.as_ref().map_or(name, |s| s.as_bytes()), &names[definer]);
+            seen[ids[definer]] = i;
+            // A per-file row number keeps this linear when every object uses
+            // the same symbol. The definer may occur anywhere in that list.
+            for user in std::iter::once(row.place.0).chain(row.others.iter().copied()) {
+                let file = ids[user];
+                if seen[file] != i {
+                    seen[file] = i;
+                    push_line(out, b"", &names[file]);
                 }
             }
-            out
-        })
-        .collect();
-    parts.insert(0, HEADER.to_vec());
-    bald_parallel_write::par_flatten(par, parts)
-}
-
-/// Keep a bounded batch of demangled names in flight. Emit the rows
-/// in order, even when several workers prepare their labels.
-fn visit_rows<T: Sync, D: Send>(
-    par: &bald_par::Par,
-    rows: &mut [T],
-    demangle: bool,
-    label: impl Fn(&T) -> D + Sync,
-    mut emit: impl FnMut(usize, &mut T, D),
-) {
-    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-    const BATCH: usize = 16_384;
-    if !demangle || rows.len() < 2048 || rayon::current_num_threads() < 2 {
-        for (i, row) in rows.iter_mut().enumerate() {
-            let text = label(row);
-            emit(i, row, text);
         }
-        return;
-    }
-    let mut labels = Vec::new();
-    for (batch, part) in rows.chunks_mut(BATCH).enumerate() {
-        par.iter(&*part).map(&label).collect_into_vec(&mut labels);
-        for (i, (row, text)) in part.iter_mut().zip(labels.drain(..)).enumerate() {
-            emit(batch * BATCH + i, row, text);
-        }
-    }
+    })
 }

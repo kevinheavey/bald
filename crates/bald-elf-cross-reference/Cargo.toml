@@ -11,11 +11,11 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-parallel-write.workspace = true
-hashbrown.workspace = true
 bald-wrap-rename.workspace = true
 bald-input-storage.workspace = true
 bald-demangle.workspace = true
 bald-dynamic.workspace = true
+bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-input-file-name.workspace = true
