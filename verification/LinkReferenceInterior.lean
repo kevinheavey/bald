@@ -6,6 +6,31 @@ The target-specific scanner must also check implicit PC-relative edges. -/
 namespace LinkReference.Arch.Interior
 open LinkObjects LinkPlan Relr.Elf
 
+/-- Scan complete little-endian instructions outside relocation
+fields. A halfword relocation or truncated word leaves the scanner
+without a complete instruction, so decline the cut in that case. -/
+def words (part : Part) (test : Nat → Nat → Bool) : Bool := Id.run do
+  let mut start := 0
+  let mut bytes := 0
+  let mut count := 0
+  for s in part.block.sites do
+    if s.kind == .literal then
+      if count == 0 then start := s.offset
+      if start%4 != 0 || s.offset != start+count then return false
+      bytes := bytes + s.addend.toNat*256^count
+      count := count+1
+      if count == 4 then
+        if !test (s.offset-3) bytes then return false
+        count := 0
+        bytes := 0
+    else if count != 0 || s.offset%4 != 0 then return false
+    else if s.kind == .abs64 && s.key.isNone then
+      let w := Literals.unpack s.addend
+      if !test s.offset (w%2^32) || !test (s.offset+4) (w/2^32) then return false
+    else if s.kind != .abs32 || s.key.isSome || !test s.offset s.addend.toNat then
+      return false
+  return count == 0
+
 structure Gap where
   owner : Nat
   cut : Nat

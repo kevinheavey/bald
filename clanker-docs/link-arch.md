@@ -891,7 +891,8 @@ excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
 checks every final instruction and retained slot. With `--extend-branches`,
 a distant B16, B21, B26, CALL30 or CALL36 can reach a guarded stub
-at either end of its input. A B preserves registers within B26 range.
+at either end of its input or beside the branch. A B preserves
+registers within B26 range.
 For longer transfers, a call or a jump to a function entry can
 construct the 64-bit address in t8 and jump without linking.
 The original instruction still decides the condition and writes
@@ -938,8 +939,22 @@ If a caller cannot reach a trailing stub, the planner tries a leading
 reservation aligned to the input. It moves the original instructions
 together and keeps trailing bodies for sites that still need them.
 A guard at each occupied end preserves sequential execution.
+
+If neither end is reachable, the [interior planner](../verification/LinkReferenceBranchInterior.lean)
+can put a guard and transfer just before the branch. It tries later
+sites first and can combine these reservations with edge stubs.
+The [shared scanner](../verification/LinkReferenceInterior.lean) checks
+complete literal instructions. It rejects cuts across fixed branch
+displacements, frame ranges and ELFv2 entry sequences. Unrelocated
+Power prefixes, LoongArch PC-relative upper words and incomplete
+instructions also prevent insertion. For example, two adjacent
+conditional tests in the middle of a 256 KiB LoongArch input can
+each reach a stub 28 bytes behind the test. The original execution
+path skips the reservation before testing the branch condition.
 The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
-recover all 64 target bits. The [execution tests](../verification/link_arch_branch_stubs.py)
+recover all 64 target bits, check the guard destination and show
+that accepted raw branch displacements survive the cut.
+The [execution tests](../verification/link_arch_branch_stubs.py)
 cover both TOC directions, partial-range hops, distant calls and
 damage to the generated fields in named and stripped images.
 

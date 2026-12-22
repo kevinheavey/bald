@@ -160,6 +160,7 @@ run_cmd do
       ``Arch.Infer.PowerShort.observed, ``Arch.Infer.PowerShort.signed_address,
       ``Arch.Infer.PowerSetup.observed, ``Arch.Infer.PowerSetup.unchanged,
       ``PPC64.halves_read, ``PPC64.branch_image, ``PPC64.prefix_image, ``PPC64.entry_byte,
+      ``Arch.BranchStub.guarded, ``Arch.BranchStub.fixed_delta,
       ``Arch.BranchStub.power_roundtrip, ``Arch.BranchStub.loong_roundtrip, ``LoongArch.bypass_bound,
       ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
       ``LoongArch.page_read, ``LoongArch.forecasts, ``LoongArch.settled,

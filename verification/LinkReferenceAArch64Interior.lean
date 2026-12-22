@@ -21,24 +21,8 @@ def safeWord (cut pc w : Nat) : Bool := Id.run do
     else 0
   return decide (pc < cut) == decide (↑pc + d < ↑cut)
 
-def safe (part : Part) (cut : Nat) : Bool := Id.run do
-  let mut bytes := 0
-  let mut count := 0
-  for s in part.block.sites do
-    if s.kind == .literal then
-      if s.offset%4 != count then return false
-      bytes := bytes + s.addend.toNat*256^count
-      count := count+1
-      if count == 4 then
-        if !safeWord cut (s.offset-3) bytes then return false
-        count := 0
-        bytes := 0
-    else if s.kind == .abs64 && s.key.isNone then
-      let w := Literals.unpack s.addend
-      if !safeWord cut s.offset (w%2^32) || !safeWord cut (s.offset+4) (w/2^32) then return false
-    else if s.kind != .abs32 || s.key.isSome || !safeWord cut s.offset s.addend.toNat then
-      return false
-  return count == 0
+def safe (part : Part) (cut : Nat) :=
+  Arch.Interior.words part (safeWord cut)
 
 def insert (p : InputPlan) (r : Fixup) (edges : List (Nat × Nat)) : ResultOf InputPlan := do
   let some part := p.job.parts.find? (·.block.id == r.owner) | throw "missing AArch64 caller"

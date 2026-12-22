@@ -6,6 +6,7 @@ from link_reference_tools import at, require
 
 
 def loong_stubs(args, obj, check):
+    interior_stubs(args, obj, check, power=False)
     caller = obj("stub-source", """
 .globl _start
 _start:
@@ -60,6 +61,7 @@ exit:
 
 
 def power_stubs(args, obj, check, modern, plain, caller, callee):
+    interior_stubs(args, obj, check, power=True)
     opts = ["--extend-branches", modern, plain]
     image, s = check("notoc-stub", opts, external=False)
     pc = s["_start"]
@@ -148,3 +150,77 @@ _start:
     audit_damage(args.ref, opts, image, [at(image, x) for x in (pc, pc+4, stub, stub+28)])
     reject(args.ref, "restore NOP", "--extend-branches",
            obj("no-nop", source.replace("nop", "li 3,0")), target)
+
+
+def interior_stubs(args, obj, check, *, power):
+    # Both boundaries miss both tests. Fall through the first guard
+    # and the untaken test, then take the second transfer.
+    side = 32768 if power else 131072
+    setup = "li 3,42\n  cmpdi 3,42" if power else "addi.d $a0,$zero,42"
+    tests = ("bne stop", "beq stop", "trap") if power else (
+        "beq $a0,$zero,stop", "bne $a0,$zero,stop", "break 1")
+    source = f"""
+.globl _start,first,site
+.p2align 5
+.space {side}
+_start:
+  {setup}
+first:
+  {tests[0]}
+site:
+  {tests[1]}
+  {tests[2]}
+  .space {side}
+"""
+    if power:
+        # This third test needs a leading stub in the same input.
+        source = source.replace(".space 32768", ".globl edge\nedge: beq stop\n.space 32764", 1)
+    caller = obj("middle", source)
+    stop = obj("stop", """
+.globl stop
+.type stop,@function
+stop:
+  li 0,1
+  sc
+""" if power else """
+.globl stop
+.type stop,%function
+stop:
+  addi.d $a7,$zero,93
+  syscall 0
+""")
+    for far in (False, True):
+        target = distant(stop, 1 << 33) if far else stop
+        opts = ["--extend-branches", caller, target]
+        image, labels = check(f"middle-{far}", opts, external=False)
+        require(labels["site"] == labels["first"]+36, "overlapping interior stubs")
+        if power:
+            pc = labels["edge"]
+            require(signed(word(image, pc) & 0xfffc, 16) == -28 and
+                    word(image, pc-32) == 0x48000020, "lost leading stub during interior placement")
+        for label in ("first", "site"):
+            pc = labels[label]
+            encoded = word(image, pc)
+            delta = signed(encoded & 0xfffc, 16) if power else 4*signed(encoded >> 10 & 65535, 16)
+            stub = pc+delta
+            require(delta == -28 and word(image, stub-4) == (0x48000020 if power else 0x50002000),
+                    "misplaced guard or interior branch")
+            body = word(image, stub)
+            if far:
+                offset, op = (24, 0x4e800420) if power else (16, 0x4c000280)
+                require(word(image, stub+offset) == op, "missing non-linking long transfer")
+            else:
+                hop = signed(body & 0x3fffffc, 26) if power else 4*signed(
+                    (body & 1023) << 16 | body >> 10 & 65535, 26)
+                require(stub+hop == labels["stop"], "bad register-preserving interior hop")
+        damaged = [labels["first"]-32] if not far else [labels["first"], labels["site"]-28]
+        audit_damage(args.ref, opts, image, [at(image, pc) for pc in damaged])
+
+    # An unrelocated branch jumps across both tests to the trap.
+    # Neither cut can preserve its displacement.
+    raw = ".long 0x4800000c" if power else ".word 0x50000c00"
+    unsafe = obj("crossed", source.replace("first:", raw + "\nfirst:"))
+    reject(args.ref, "distant", "--extend-branches", unsafe, stop)
+    if power:
+        entry = source.replace("_start:", ".type _start,@function\n_start:\n.localentry _start,8")
+        reject(args.ref, "distant", "--extend-branches", obj("entry-cut", entry), stop)
