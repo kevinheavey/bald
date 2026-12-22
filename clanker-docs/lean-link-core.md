@@ -9,6 +9,8 @@ a format, and `scripts/check-lean-formats.py --imports` checks what they import.
 | [`CoreLink`](../verification/CoreLink.lean) | Errors, byte fields, names and the types that formats share | `plain_spell`: a name keeps every byte |
 | [`CoreLinkDisk`](../verification/CoreLinkDisk.lean) | File access, in IO or on a fixed set of files | |
 | [`CoreLinkArchive`](../verification/CoreLinkArchive.lean) | Archive files | `read_exact`: members are parts of the file that share no bytes |
+| [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
+| [`CoreLinkSearch`](../verification/CoreLinkSearch.lean) | Which archive members and optional libraries take part | `settle_exact`: nothing left in a group is wanted, and what was loaded was wanted at the time. `run_exact`: nothing is loaded twice |
 
 `CoreLinkReplay` runs these parts by themselves. The tests named
 `verification/core_link_*.py` compare it with the usual tools.
@@ -32,3 +34,25 @@ is skipped, as in LLD's ELF linker. A linker reads the members' own symbols.
   padded with NULs. Darwin's `ar` pads contents too, and that padding stays.
 - Thin archives inside thin archives, which GNU `ar` writes as `/POSITION:OFFSET`,
   are an error.
+
+## Names and files
+
+A format describes each file by a `Summary`: the names it offers and demands.
+`Table.add` enters it, and the format's `Join` decides between two definitions
+of a name. The claims that `Join` compares belong to the format. ELF's say weak,
+tentative or shared, and PE needs COMDAT selections. A format combines
+anything else, such as ELF visibility, by reading the files again at the end.
+
+`Search` has two parts that the format supplies: when a candidate is wanted, and
+what loading it does to the state. `Table.wants` is the usual answer for an
+archive member. A file that must be linked is always wanted, so objects,
+`--whole-archive`, optional libraries and archives need no separate cases.
+
+- A command line is a list of groups. A group is a list of pools, each one an
+  archive's members or a single file. An archive outside `--start-group` is a
+  group by itself. LLD never leaves an archive behind, so a linker that
+  follows it puts all inputs in one group.
+- A pool is searched until a whole pass loads nothing before the next pool
+  is looked at. A group repeats its pools until a round loads nothing.
+- Groups do not nest, as in GNU ld.
+- Candidates keep their summaries, since a big archive is looked through often.
