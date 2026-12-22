@@ -1,0 +1,116 @@
+import CoreLink
+
+/-! What a COFF object or import library member says, as the linker sees
+it. Readers produce these values. Numbers keep their COFF meaning, and
+flags the linker does not know are kept as found. -/
+namespace PeLink
+open CoreLink
+
+inductive Machine where
+  | i386 | x64 | arm64
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `kind` is IMAGE_REL_*, whose meaning depends on the machine. `target`
+is a position in `ObjectFile.symbols`. IMAGE_REL_*_PAIR records are
+folded into the relocation before them, as its addend. -/
+abbrev Fixup := CoreLink.Fixup Nat Nat
+
+/-- IMAGE_COMDAT_SELECT_*. -/
+inductive Selection where
+  | noDuplicates | any | sameSize | exactMatch | largest | newest
+  /-- Kept exactly when this section of the same file is kept. -/
+  | associative (index : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+structure Comdat where
+  selection : Selection
+  /-- The symbol whose name identifies the group. Associative sections
+  have none. -/
+  leader : Option Nat
+  checksum : Nat
+  deriving Repr, Inhabited
+
+structure Section where
+  /-- The full name, with its `$` suffix. -/
+  name : String
+  /-- IMAGE_SCN_*, without the alignment bits. -/
+  flags : Nat
+  align : Nat
+  /-- In memory. Exceeds `data.size` only for uninitialized data. -/
+  size : Nat
+  data : ByteArray
+  fixups : Array Fixup
+  comdat : Option Comdat
+  deriving Inhabited
+
+inductive Location where
+  | undefined
+  | absolute
+  /-- Tentative storage. The symbol's value is its size. -/
+  | common
+  | debug
+  /-- A position in `ObjectFile.sections`, counted from zero. -/
+  | inside (index : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A weak external, which falls back to another symbol. -/
+structure Weak where
+  /-- Position of the fallback in `ObjectFile.symbols`. -/
+  fallback : Nat
+  /-- IMAGE_WEAK_EXTERN_*. -/
+  search : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+structure Symbol where
+  name : String
+  location : Location
+  value : Nat
+  /-- IMAGE_SYM_CLASS_*. -/
+  storage : Nat
+  /-- IMAGE_SYM_DTYPE_FUNCTION in the type field. -/
+  function : Bool
+  weak : Option Weak
+  deriving Repr, Inhabited
+
+structure ObjectFile where
+  path : String
+  machine : Machine
+  sections : Array Section
+  /-- Without auxiliary rows. The reader renumbers every reference. -/
+  symbols : Array Symbol
+  /-- The text of each `.drectve` section. -/
+  directives : List String
+  /-- The value of `@feat.00`, zero when absent. -/
+  features : Nat
+  deriving Inhabited
+
+/-- How the loader finds an imported symbol in its DLL. -/
+inductive ImportName where
+  | ordinal (n : Nat)
+  | named (name : String) (hint : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+inductive ImportKind where
+  | code | data | const
+  deriving DecidableEq, Repr, Inhabited
+
+/-- One short import record from an import library. -/
+structure ImportFile where
+  path : String
+  machine : Machine
+  library : String
+  /-- The name that objects use, before any `__imp_` prefix. -/
+  symbol : String
+  kind : ImportKind
+  /-- What the DLL exports, after applying the record's name type. -/
+  source : ImportName
+  deriving Repr, Inhabited
+
+inductive Input where
+  | object (file : ObjectFile)
+  | import (file : ImportFile)
+  /-- `whole` is /wholearchive. -/
+  | archive (path : String) (members : Array Input) (whole : Bool)
+  deriving Inhabited
+
+end PeLink
