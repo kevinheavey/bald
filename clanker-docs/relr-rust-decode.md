@@ -363,8 +363,9 @@ request. A failed Rust call can still have writes in its temporary queue.
   the [compaction plan](../verification/RelrSparsePlan.lean) in order.
   No donor lookup fails. The proof establishes that the indices are
   strictly increasing, as required by the trusted `usize` binary search.
-  The first two loops use `for` because Aeneas cannot yet translate
-  `for_each` borrowing a writer that already holds a mutable borrow.
+  The first two loops use `for` because the pinned Aeneas cannot translate
+  `for_each` borrowing a writer that already holds a mutable borrow. The
+  fork's `lean-fixes` branch can since `df4b9883`.
 * [sparseStageInto](../verification/aeneas/RelrSparseWrite.lean) applies
   the log and the serialized tail to Rust's `Writes` and checks capacity.
   [stageSliceEq and routeEq](../verification/aeneas/RelrSparseRoute.lean)

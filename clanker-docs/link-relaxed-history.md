@@ -72,7 +72,8 @@ commands remain trusted.
 
 The pinned Aeneas fork rejects the direct functional translation of
 [the gap planner](../crates/bald-input-patch-spans/src/lib.rs) because
-of the nested loop's outer continuation. The reference check uses
+of the nested loop's outer continuation. The fork's `lean-fixes` branch
+translates it since `7a8ce2ca`. The reference check uses
 the fork's normal control and typed data projections of that same
 function. [Symbolic execution](../verification/aeneas/LinkCutOperands.lean)
 recovers the three fields actually passed to the vector push.
