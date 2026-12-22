@@ -836,13 +836,13 @@ page can keep its indirect load while nearby addresses use PCADDI.
 `--no-relax` keeps the input instruction widths while still removing
 excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
-checks every final instruction and retained slot. With `--extend-branches`, a distant
-B16, B21, B26, CALL30 or CALL36 can reach a guarded stub at the end
-of its input.
-A B preserves registers within B26 range. Beyond that, a call or
-transfer to a function entry can construct the 64-bit address in
-t8 and jump without linking. The original instruction still decides
-the condition and writes the return address. A stub must be within
+checks every final instruction and retained slot. With `--extend-branches`,
+a distant B16, B21, B26, CALL30 or CALL36 can reach a guarded stub
+at either end of its input. A B preserves registers within B26 range.
+For longer transfers, a call or a jump to a function entry can
+construct the 64-bit address in t8 and jump without linking.
+The original instruction still decides the condition and writes
+the return address. A stub must be within
 reach of the original instruction. Older stack-machine relocations
 remain unsupported.
 
@@ -881,6 +881,10 @@ return path must supply a reserved NOP for the restoring LD. Unsafe
 tail calls, reserved local entries and ELFv1 descriptors still fail.
 
 Both backends check the guarded stubs again after layout changes.
+If a caller cannot reach a trailing stub, the planner tries a leading
+reservation aligned to the input. It moves the original instructions
+together and keeps trailing bodies for sites that still need them.
+A guard at each occupied end preserves sequential execution.
 The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
 recover all 64 target bits. The [execution tests](../verification/link_arch_branch_stubs.py)
 cover both TOC directions, partial-range hops, distant calls and
