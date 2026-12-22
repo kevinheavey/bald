@@ -133,21 +133,29 @@ control_shard_guards() {
 # Share the record collector and caller with the fresh assignment proof.
 # A focused reference run has no preceding control extraction.
 global_record_inputs() {
-    if [[ -f GlobalRecordPolicy.olean ]]; then return 0; fi
+    if [[ -f GlobalProgress.olean ]]; then return 0; fi
     if [[ ! -f Control_bald_layout_assign.olean ]]; then
         local crate
         frontend --ullbc --dest "$out" -- --locked --no-default-features --lib \
-            -p bald-layout-assign-symbols -p bald-layout-assign -p bald-performance-policy
+            -p bald-layout-assign-symbols -p bald-layout-assign -p bald-performance-policy \
+            -p bald-layout-assign-values
         for crate in bald-layout-assign-symbols bald-layout-assign bald-performance-policy; do
             control_program "$aeneas" "$src/control/global-records.txt" "$crate"
             compile "Control_${crate//-/_}.lean"
         done
+        control_program "$aeneas" "$src/control/global-values.txt" bald-layout-assign-values
+        compile Control_bald_layout_assign_values.lean
     fi
     cp "$src/control/"{Operands,GlobalRecordInputs,GlobalRecordMode,GlobalRecordCalls,GlobalRecordPolicy}.lean .
     local modules=(Operands GlobalRecordInputs)
     audit_modules GlobalRecords projected
     modules=(GlobalRecordMode GlobalRecordCalls GlobalRecordPolicy)
     audit_modules GlobalRecords.Mode projected chosen
+    cp "$src/control/"{ControlChunks,ControlContract,ControlProjection,ControlProgress}.lean .
+    cp "$src/control/"{GlobalEffects,GlobalGraph,GlobalProof,GlobalProgress}.lean .
+    modules=(ControlChunks ControlContract ControlProjection ControlProgress
+        GlobalEffects GlobalGraph GlobalProof GlobalProgress)
+    audit_modules GlobalEffects verified replay equivalent run
 }
 
 control_check() {
@@ -180,7 +188,7 @@ control_check() {
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding GlobalRecords GlobalRecordRoutes \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding GlobalRecords GlobalRecordRoutes GlobalEffectsChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }

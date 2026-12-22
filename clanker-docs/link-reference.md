@@ -2532,8 +2532,21 @@ placements from the entry and relocation graph alone.
    use the translated block-relative address calculation in both modes.
    Every retained COMMON winner has a packed output row on the reference
    layout. An independent image can use its observed contribution bases.
-   Command-line assignments use the plan. The remaining branches
-   of `resolve_general` are outside this proof.
+   Command-line assignments use the plan.
+
+   For all eight definitions, the [control proof](../verification/aeneas/control/GlobalProof.lean)
+   checks the compiled `resolve_general` at every block position.
+   [Its graph](../verification/aeneas/control/GlobalGraph.lean) keeps
+   writes to the value, definition and result, and the calls that
+   supply values. The [termination proof](../verification/aeneas/control/GlobalProgress.lean)
+   shows that each choice of test results yields the same trace in
+   both directions, including on error. The
+   [negative tests](../verification/aeneas/control/GlobalEffectsChecks.lean)
+   remove each observed write, exchange branch destinations and try
+   self-loops. These results describe normal control flow given the
+   predicates and outcomes of calls. They leave memory validity,
+   calculations inside calls and the contents of optional records
+   to separate proofs.
 
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per physical symbol slot, including the null entry
