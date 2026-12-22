@@ -71,24 +71,13 @@ def typeUses (x : Subject) := x.job.fixups.indirect.filterMap fun r => do
   | .conditional rex modrm z => return TypeUse.mk r.offset a.name rex modrm (some z)
   | _ => none
 
-/-- The compact startup reader has already applied its PC fields to
-the input code. Keep their coordinates when comparing that code with
-a linker that can order the original sections differently. -/
-def compact (x : Subject) : List LinkLayout.Field :=
-  match x.input with
-  | .executable e => if e.job.direct.isEmpty then
-      e.fields.filter fun f => [.pc32,.plt32,.pc64].contains f.kind
-    else []
-  | .mixed .. => []
-
 def Subject.movable (x : Subject) :=
   let j := x.job
   let fixed := j.fixups.fixed
   let directs := j.direct.filter (·.source == ".text")
   let positions := directs.map (·.offset) ++ j.calls.map (·.offset) ++
     j.fixups.indirect.map (·.offset) ++ fixed.map (·.offset)
-  let extra := (compact x).map fun f => (f.file-x.text,f.file-x.text+f.width)
-  extra ++ positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
+  positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
     (typeUses x).map (fun u => (u.offset-u.encoding.length,u.offset+4)) ++
     x.privateSites.map (fun u => if u.gd then (u.start,u.stop) else (u.field,u.field+4)) ++
     x.staticSites.map (fun u => (u.start,u.stop)) ++
@@ -126,13 +115,7 @@ def Body (x : Subject) (p : Position) (mem : File) := Content x p mem x.movable
 instance (x p mem) : Decidable (Body x p mem) := by unfold Body; infer_instance
 
 def codeFields (x : Subject) :=
-  let regular := x.job.direct.filter fun r => r.source == ".text" && r.label == ".text"
-  let n := ((x.job.pieces.find? (·.label == ".text")).map (·.content.length)).getD 0
-  let more := (compact x).filterMap fun f =>
-    if f.width == 4 && x.text ≤ f.target && f.target < x.text+n && x.text ≤ f.place then
-      some (Direct.mk ".text" (f.place-x.text) ".text" (f.target-x.text) f.addend (f.kind == .plt32))
-    else none
-  regular ++ more
+  x.job.direct.filter fun r => r.source == ".text" && r.label == ".text"
 
 /-- Distinct object files can carry byte-identical local functions of
 the same name. Use incoming rel32 fields in uniquely placed callers as

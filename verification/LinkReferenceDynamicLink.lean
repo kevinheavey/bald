@@ -162,10 +162,8 @@ def Input.plan (x : Input) (host : Option ByteArray) : Except String Plan := do
       let x ← TlsStartup.prepare loader files.objects others now runpath output rust extra live
       Selection.check files x.consumer.direct
       return .mixed x
-    -- The compact C startup path only publishes main.
-    let x ← if gcRuntime || (exportDynamic && rust.isNone) then do
-        Libc.ordinary loader files.objects files.direct files.runtime now runpath output (← rust.mapM RustStd.read) live
-      else Libc.prepareMany loader obj more now rust runpath files.direct files.runtime output
+    let x ← Libc.ordinary loader files.objects files.direct files.runtime now runpath output
+      (← rust.mapM RustStd.read) live
     Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n)
     if !x.job.extended then return .startup x
     if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then

@@ -34,40 +34,6 @@ def threadPointer (l : Layout) :=
   ((l.phdrs.find? (·.segment.kind == 7)).map fun h =>
     alignTo (h.segment.vaddr+h.segment.memsz) h.align).getD 0
 
-def branches (j : Job) (base : Nat) : List Field :=
-  j.calls.flatMap fun r =>
-    [⟨.literal,base+r.offset-1,base+r.offset-1,0,0⟩,
-     ⟨.plt32,base+r.offset,base+r.offset,0,0⟩]
-
-def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
-    (rust : Option ByteArray := none) (runpath : Option Name := none)
-    (libs runtime : List ByteArray := []) (output : OutputOptions := {}) : Except String Image := do
-  let std ← rust.mapM RustStd.read
-  let x ← read loader b now std runpath libs runtime output
-  let l := x.fixups.layout x.initial
-  let base := addr l.spots ".text"
-  let locations := x.groups.flatMap (Group.bases l.spots)
-  let direct := x.internal.map fun a =>
-    LinkPlan.place locations x.resolve (LinkReference.Tls.lower x.resolve (threadPointer l) a)
-  let fields := direct ++ x.fixups.fields l.spots
-  need (decide (LinkLayout.Allowed l.size fields) &&
-    decide ((fields ++ branches x.initial base ++ x.fixups.opcodes base).Pairwise Field.apart))
-    "overlapping or out-of-range PIE fields"
-  let pieces := x.initial.pieces.map fun p =>
-    if p.label != ".text" && p.label != ".gcc_except_table" then p else
-    let start := addr l.spots p.label
-    let patches := fields.filterMap fun f =>
-      if start ≤ f.file && f.file < start+p.content.length then
-        some {f.write with offset := f.file-start} else none
-    let ws := if p.label == ".text" then ⟨0,stub x.entry⟩ :: patches else patches
-    {p with content := patched p.content ws}
-  let j := {x.initial with pieces := pieces}
-  let final := x.fixups.layout j
-  need (locations == x.groups.flatMap (Group.bases final.spots) &&
-    x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
-  let exceptions ← x.exceptions.toList.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
-  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,← x.localTls,[],none,x.labels,[]⟩
-
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
 

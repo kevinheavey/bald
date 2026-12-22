@@ -91,36 +91,5 @@ def ordinary (loader : Name) (objects : List ByteArray) (libs runtime : List Inp
   let (expected,descriptors) ← p.place x m
   return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle,x.labels,p.helpers⟩
 
-/-- Use ordinary packing for C++ exception groups and when a C
-object needs GOT operands, zero-fill or dynamic pointers. -/
-def needsBatch (b : ByteArray) : Except String Bool := do
-  let f ← readInfoAs 8 1 b
-  let some strings := f.sections[sectionNames b]? | throw "missing section names"
-  need (strings.kind == 3) "expected section name table"
-  let mut ordinary := f.symbols.any (fun s => s.kind == 10 || s.binding == 2 || s.other != 0 ||
-    LinkIndex.isCommon s.sect || s.name == Batch.Handle.name)
-  for s in f.sections do
-    if s.flags &&& 2 == 0 || s.size == 0 then continue
-    let name ← nameAt b strings (number b (number b 40 8+64*s.index) 4)
-    if LinkObjects.startup name s.flags || isExceptionTable name || LinkProperty.note s name then return true
-    if LinkObjects.isTls s.flags then continue
-    let rows := LinkObjects.rowOffsets f s
-    if LinkArrays.isArray s.kind || s.kind == 8 || (s.flags &&& 1 != 0 && !rows.isEmpty) ||
-        rows.any (fun p => gotKind (number b (p+8) 4) || [19,20,21,22,34,35].contains (number b (p+8) 4) ||
-          Batch.conditionalAt b s (number b p 8) (number b (p+8) 4) (number b (p+16) 8) ||
-          (number b (p+8) 4 == 2 && f.symbols[number b (p+12) 4]?.any (·.sect == 0))) then
-      ordinary := true
-  return ordinary
-
-def prepareMany (loader : Name) (b : ByteArray) (more : List ByteArray) (now : Bool)
-    (rust : Option ByteArray) (runpath : Option Name) (libs runtime : List InputFile)
-    (output : OutputOptions := {}) : Except String Image := do
-  let plain := libs.map InputFile.bytes
-  let extra := runtime.map InputFile.bytes
-  if rust.isSome || !more.isEmpty || (← needsBatch b) ||
-      (snapshots plain extra).any (fun s => (readLibrary s).toOption.isNone) then
-    return ← ordinary loader (b::more) libs runtime now runpath output (← rust.mapM RustStd.read)
-  prepare loader b now rust runpath plain extra output
-
 end Libc
 end LinkReference.Dynamic

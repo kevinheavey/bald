@@ -46,34 +46,4 @@ def read (b : ByteArray) : ResultOf Library := do
   need (abi.any (·.name == personality)) "missing Rust personality"
   return ⟨d.soname,abi⟩
 
-structure Use where
-  owner : Nat
-  offset : Nat
-  name : Name
-  operand : GotOperand
-
-/-- LLVM issues an indirect call or tail jump or loads a
-function pointer for reuse with MOV r64,[rip+disp32]. Keep the
-register bits in the opcode for the physical audit. -/
-def text (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Section) (name : Name) :
-    ResultOf (Part × List Use) := do
-  need (s.flags == 6 && s.kind == 1 && (tablesFor f s).all fun t =>
-    t.kind == 4 && t.stride == 24 && t.size%24 == 0 && t.link == f.table) "invalid Rust text"
-  let mut direct := []
-  let mut uses := []
-  for p in rowOffsets f s do
-    if number b (p+8) 4 == 9 then
-      let offset := number b p 8
-      let some sym := f.symbols[number b (p+12) 4]? | throw "unknown GOT symbol"
-      need (sym.sect == 0 && sym.binding == 1) "invalid Rust GOTPCREL symbol"
-      let operand ← gotOperand b s p
-      uses := Use.mk s.index offset sym.name operand :: uses
-    else
-      let .inl r ← runtimeRow 0 b f s s.index p | throw "unsupported Rust relocation"
-      direct := r :: direct
-  let labels := f.symbols.toList.filter fun sym => sym.sect == s.index && !sym.name.isEmpty
-  let block : LinkPlan.Block := ⟨md.object,s.index,direct.reverse,false,false,[],none⟩
-  let align := number b (number b 40 8 + s.index*64 + 48) 8
-  return (⟨block,s.size,s.flags,false,name,align,labels,s.stride,[],false,none⟩,uses.reverse)
-
 end LinkReference.Dynamic.RustStd

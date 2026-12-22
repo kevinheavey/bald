@@ -38,9 +38,9 @@ private theorem mapAt {α β : Type} {f : α → Except String β} {xs : List α
 /-- The physical position of an exception record depends only on
 the preceding groups' extent and earlier records of this language.
 Its references still identify the original code and table. -/
-theorem groupedRecord {lang : Language} {uses : List RustStd.Use} {slots : List Slot}
+theorem groupedRecord {lang : Language} {slots : List Slot}
     {plain : List Frames.Record} {start base ordinal : Nat} {e : Expected}
-    (ok : place (grouped lang uses slots plain rs start) base bases ordinal = .ok e)
+    (ok : place (grouped lang slots plain rs start) base bases ordinal = .ok e)
     (input : rs[k]? = some r) :
     ∃ out code data, e.records[k]? = some out ∧ Frames.retain bases r.frame = some code ∧
       bases.find? (·.id == r.table) = some data ∧
