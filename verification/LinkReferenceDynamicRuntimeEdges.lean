@@ -52,20 +52,36 @@ def codeFields (x : Subject) :=
     else none
   regular ++ more
 
-def Landing (o : Image) (p : Position) (vs : List Visit) (r : Direct) :=
-  let off := (r.value : Int) + r.addend + 4
-  0 ≤ off ∧ ∃ v ∈ vs, covers v.caller.label off.toNat 1 = true ∧
-    Target o (p.pc r.offset) (v.caller.pc off.toNat)
-
-instance (o p vs r) : Decidable (Landing o p vs r) := by unfold Landing; infer_instance
-
 variable {x : Subject} {b : ByteArray}
 
-def Edges (s : Scan x b) (vs : List Visit) :=
+/-- The callee may be a sized assembly routine without CFI. Require
+its entire body in lieu of a frame. A covered target must still use
+the exact address paired by the frame alignment. -/
+def Destination (s : Scan x b) (ref : Bool) (vs : List Visit) (k : Nat) (w : Position) :=
+  w ∈ vs.map Visit.caller ∨
+  ((∀ v ∈ vs, covers v.caller.label k 1 = false) ∧ Caller s ref w)
+
+def landings (s : Scan x b) (ref : Bool) (vs : List Visit) (k : Nat) :=
+  let covered := (vs.map Visit.caller).filter fun p => covers p.label k 1
+  if !covered.isEmpty then covered else
+    (x.labels.filter fun f => covers f k 1).filterMap fun f =>
+      (position x s.obj (symbols s.obj) ref f).toOption
+
+def Landing (s : Scan x b) (ref : Bool) (p : Position) (vs : List Visit) (r : Direct) :=
+  let off := (r.value : Int) + r.addend + 4
+  0 ≤ off ∧ ∃ w ∈ landings s ref vs off.toNat,
+    Destination s ref vs off.toNat w ∧ covers w.label off.toNat 1 = true ∧
+    Target s.obj (p.pc r.offset) (w.pc off.toNat)
+
+instance (s : Scan x b) (ref p vs r) : Decidable (Landing s ref p vs r) := by
+  unfold Landing Destination
+  infer_instance
+
+def Edges (s : Scan x b) (ref : Bool) (vs : List Visit) :=
   ∀ v ∈ vs,
     (∀ r ∈ calls x, covers v.caller.label r.offset 4 = true → r.Bound x s.obj s.rows v.caller) ∧
-    (∀ r ∈ codeFields x, covers v.caller.label r.offset 4 = true → Landing s.obj v.caller vs r)
+    (∀ r ∈ codeFields x, covers v.caller.label r.offset 4 = true → Landing s ref v.caller vs r)
 
-instance (s : Scan x b) (vs) : Decidable (Edges s vs) := by unfold Edges; infer_instance
+instance (s : Scan x b) (ref vs) : Decidable (Edges s ref vs) := by unfold Edges; infer_instance
 
 end LinkReference.Dynamic.RuntimeCompare.Unwind

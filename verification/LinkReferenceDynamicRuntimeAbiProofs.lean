@@ -18,6 +18,10 @@ structure Bindings (s : Scan x b) (mem : File) (bias : Nat) (address : Import �
     (Record.mk p 1 i 0 false ∈ s.rows ∨ Record.mk p 6 i 0 false ∈ s.rows) →
     peek 8 mem p = address a
   copy : ∀ {name p}, Copy s.obj s.rows name p → bias+p = address (typeImport name)
+  destination : ∀ {name p slot}, Copy s.obj s.rows name p →
+    let i := s.obj.raw.findIdx (·.name == name)
+    (Record.mk slot 1 i 0 false ∈ s.rows ∨ Record.mk slot 6 i 0 false ∈ s.rows) →
+    peek 8 mem slot = bias+p
   relative : ∀ {p q}, Record.mk p 8 0 q false ∈ s.rows → peek 8 mem p = bias+q
 
 def TypeUse.execute (u : TypeUse) (mem : File) (bias : Nat) (p : Position) :=
@@ -37,7 +41,10 @@ theorem materialized (t : Schedule s) (calls : List Call) (bias : Nat) {address 
   dsimp only [TypeUse.execute]
   rw [pre,hit,Nat.add_sub_cancel_left]
   rcases path with ⟨op,imp,row⟩ | ⟨op,copy⟩
-  · rw [op,ite_eq_left rfl,bindings.external imp (.inr row)]
+  · rw [op,ite_eq_left rfl]
+    rcases imp with ext | ⟨d,_,copy⟩
+    · rw [bindings.external ext (.inr row)]
+    · rw [bindings.destination copy (.inr row),bindings.copy copy]
   · rw [op,ite_eq_right (by simp),ite_eq_left rfl,bindings.copy copy]
 
 end LinkReference.Dynamic.RuntimeCompare

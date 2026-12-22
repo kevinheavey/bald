@@ -11,8 +11,11 @@ open Relr.Dynamic.Runtime (Record)
 open TlsCompare (initial)
 
 def fixedCode (x : Subject) :=
-  x.job.fixups.fixed.filter (fun r => r.anchor.label == ".text" &&
-    (r.operand.branch || match r.operand with | .load .. => true | _ => false))
+  x.job.fixups.fixed.filter fun r =>
+    (r.anchor.label == ".text" && r.operand.branch) ||
+    (match r.operand with
+     | .load .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro"
+     | _ => false)
 
 def extent (r : FixedAccess) := (r.offset-r.operand.opcode.length,r.offset+4)
 

@@ -399,6 +399,29 @@ if the two FDEs have different amounts of NOP padding. The
 after GC with and without section headers. It changes the register
 rules, retargets calls and moves an FDE and its index key together.
 
+For a zPLR frame the [handler comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
+follows the CIE's indirect personality request and the FDE's LSDA address.
+Each LSDA belongs to one input range. Its control bytes must match, including
+the landing pads, action links, zero catch-all fields and Rust exception
+specification. Only nonzero type indirections can move. The checker follows
+each one to a versioned import, a COPY destination or a
+[checked class descriptor](../verification/LinkReferenceDynamicRuntimeClasses.lean).
+It preserves weak interposition names and can handle both a direct LEA and
+a GOT load of a copied type. A sized assembly callee without a frame must
+retain its code and checked operands.
+
+[The proofs](../verification/LinkReferenceDynamicRuntimeHandlerProofs.lean)
+pair every input LSDA and select the same call site and CFA rule at
+each original PC offset. They cover arbitrary schedules of the decoded
+loader writes. The [resolver contract](../verification/LinkReferenceDynamicRuntimeClassProofs.lean)
+states how system ABI requests bind, including interposition and COPY.
+It leaves personality execution to the runtime. The
+[stripped-image replay](../verification/link_libc_exception_compare.py)
+runs real throws and catches after removing section headers. It rejects
+changed action records, landing pads, type requests and LSDA aliases in
+Lean, GNU ld and Bald output. The mixed Rust and C++ replay also tests
+crossed personalities.
+
 ## C++ exceptions in a PIE
 
 The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC

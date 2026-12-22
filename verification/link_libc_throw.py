@@ -67,6 +67,7 @@ def compare(ref, bald, path, args, inputs, expected):
     for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("g++", "-pie", option, "-o", "other", *inputs)
         execute(Path("other"), expected)
+        run(ref, "--compare-unwind", "other", *args)
 
 
 def inspect(ref, path, args):

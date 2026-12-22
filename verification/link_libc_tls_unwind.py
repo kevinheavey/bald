@@ -68,7 +68,7 @@ def corrupt(ref, out, args):
 
 
 def compare_types(ref, out, args):
-    run(ref, "--compare-tls", out, *args)
+    run(ref, "--compare-unwind", out, *args)
     data = out.read_bytes()
     syms, rows = evidence(data)
     if (b"_ZTIi", 5) in rows:
@@ -196,7 +196,7 @@ def classes(ref, clang, drivers):
     for driver in drivers:
         run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *files)
         statuses(Path("other"), expected)
-        run(ref, "--compare-tls", "other", *opts)
+        run(ref, "--compare-unwind", "other", *opts)
 
 
 def main():

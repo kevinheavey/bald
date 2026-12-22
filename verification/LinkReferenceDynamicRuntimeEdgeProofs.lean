@@ -17,7 +17,7 @@ def Reaches (t : Schedule s) (history : List Call) (bias : Nat) (p : Position) (
     follow (t.mem history) bias (p.pc r.offset) r.indirect = bias+slot ∧
     (Record.mk slot 7 i 0 true ∈ s.rows ∨ Record.mk slot 6 i 0 false ∈ s.rows)
 
-theorem follows (edges : Edges s vs) (member : v ∈ vs) (call : r ∈ calls x)
+theorem follows {ref : Bool} (edges : Edges s ref vs) (member : v ∈ vs) (call : r ∈ calls x)
     (hit : covers v.caller.label r.offset 4 = true)
     (t : Schedule s) (history : List Call) (bias : Nat) : Reaches t history bias v.caller r := by
   obtain ⟨sym,path⟩ := (edges v member).1 r call hit
@@ -32,15 +32,15 @@ theorem sameRequest (p : Program x b) (live : m ∈ p.ranges.hits) (call : r ∈
   rw [← (p.ranges.equal m live).1]
   exact hit
 
-theorem localField (edges : Edges s vs) (member : v ∈ vs) {ref : Bool}
+theorem localField {ref : Bool} (edges : Edges s ref vs) (member : v ∈ vs)
     (caller : Caller s ref v.caller) {a : Direct} (field : a ∈ codeFields x)
     (hit : covers v.caller.label a.offset 4 = true)
     (t : Schedule s) (history : List Call) (bias : Nat) :
     let q := v.caller.pc a.offset
     let k := ((a.value : Int)+a.addend+4).toNat
-    ∃ w ∈ vs, covers w.caller.label k 1 = true ∧
-      rip (bias+(q+4)) (peek 4 (t.mem history) q) = bias+w.caller.pc k := by
-  obtain ⟨_,w,hw,inside,target⟩ := (edges v member).2 a field hit
+    ∃ w, Destination s ref vs k w ∧ covers w.label k 1 = true ∧
+      rip (bias+(q+4)) (peek 4 (t.mem history) q) = bias+w.pc k := by
+  obtain ⟨_,w,_,hw,inside,target⟩ := (edges v member).2 a field hit
   have stable := caller.1.2.2.2.1.2.2.2.2
   simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at hit
   exact ⟨w,hw,inside,relative t history bias stable
