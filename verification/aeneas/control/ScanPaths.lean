@@ -46,15 +46,47 @@ theorem gotCodes : Wire.all.all fun a => match code a with
     | some t => writes t [(0,"_0",.use (.int .u32 (Scan.Mir.gotCode a)))]
     | none => a == .M68k := by decide +kernel
 
+-- Unloaded input words remain unallocated even in a loaded output.
+def allocation (t : Table) := writes t [
+  (8,"_24",.use (.copy "_20" .usize)),
+  (8,"_22",.call "bald_layout_placement::{bald_layout_placement::ScanTargets<'a>}::get"
+    [.move "_23" .other,.move "_24" .usize]),
+  (9,"_21",.call "core::option::{core::option::Option<T>}::unwrap" [.move "_22" .other]),
+  (36,"_46",.use (.copy "_21" .other)),
+  (36,"_45",.call "bald_layout_placement::{bald_layout_placement::PlacementTarget}::output_index"
+    [.move "_46" .other]),
+  (37,"_44",.use (.copy "(*(*(*_2).common).section_flags)[copy _45]" .u64)),
+  (37,"_48",.use (.copy "_20" .usize)),
+  (37,"_47",.use (.copy "(*(*(*_2).obj).sections)[copy _48].sh_flags" .u64)),
+  (37,"_43",.binary .and (.move "_44" .u64) (.move "_47" .u64)),
+  (37,"_51",.use (.copy "_43" .u64)),
+  (37,"_50",.binary .and (.move "_51" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
+  (37,"_49",.binary .ne (.move "_50" .u64) (.int .u64 0)),
+  (38,"_53",.use (.copy "_49" .bool)),(39,"_58",.use (.copy "_20" .usize))]
+
+private theorem allocated (flags : Nat) : (flags &&& 2 != 0) = flags.testBit 1 := by
+  have mask : flags &&& 2 = if flags.testBit 1 then 2 else 0 := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    have two : Nat.testBit 2 i = decide (1 = i) := Nat.testBit_two_pow (n := 1)
+    by_cases same : 1 = i
+    · subst i
+      cases bit : flags.testBit 1 <;> simp [bit,two]
+    · split <;> simp [two,same]
+  rw [mask]
+  cases flags.testBit 1 <;> rfl
+
+theorem both_allocated (input output : Nat) :
+    ((output &&& input) &&& 2 != 0) = ((output &&& 2 != 0) && (input &&& 2 != 0)) := by
+  simp only [allocated,Nat.testBit_and]
+
 theorem inputs :
     writes data_fn_gather [
       (41,"_59",.use (.copy "_7.prepare.binding.lld" .bool)),
       (41,"_58",.construct "()<bool, bool>" none [.move "_59" .bool,.move "_60" .bool]),
       (41,"_56",.use (.copy "_58.0" .bool)), (41,"_63",.use (.copy "_56" .bool)),
       (47,"_66",.use (.copy "_56" .bool)), (53,"_69",.use (.copy "_56" .bool))] &&
-    writes data_fn_sections [
-      (37,"_44",.binary .and (.move "_45" .u64) (.read "bald_elf_types::SHF_ALLOC" .u64)),
-      (37,"_43",.binary .ne (.move "_44" .u64) (.int .u64 0)), (38,"_49",.use (.copy "_43" .bool))] &&
+    allocation data_fn_sections &&
     writes data_fn_relocs [
       (29,"_63",.use (.copy "_5" .bool)), (65,"_110",.use (.copy "_5" .bool)),
       (70,"_119",.use (.copy "_5" .bool))] &&
@@ -133,9 +165,17 @@ def sections : IO Unit := do
   require fn_ehFrame [(0,"::EH_FRAME_SEC")]
   require fn_sections [(8,"::get"),(9,"::unwrap"),(10,"::{promoted_const#2}"),
     (13,"::{promoted_const#1}"),(17,"::{promoted_const}"),(37,"::DEBUG")]
-  decisions "section" fn_sections 5
-    (fun b => [(11,bit (b 0)),(14,bit (b 1)),(18,bit (b 2)),(37,bit (b 3)),(38,bit (b 4))])
-    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4))
+  rejectChanges data_fn_sections allocation [
+    (37,"_43",.binary .or (.move "_44" .u64) (.move "_47" .u64)),
+    (37,"_48",.use (.copy "_45" .usize)),(37,"_51",.use (.copy "_44" .u64)),
+    (37,"_51",.use (.copy "_47" .u64))]
+  decisions "section" fn_sections 6
+    (fun b =>
+      let output : Nat := if b 4 then 3 else 1
+      let input : Nat := if b 5 then 6 else 4
+      [(11,bit (b 0)),(14,bit (b 1)),(18,bit (b 2)),(37,bit (b 3)),
+       (38,bit ((output &&& input) &&& 2 != 0))])
+    (fun b => Scan.Mir.sectionRoute (b 0) (b 1) (b 2) (b 3) (b 4 && b 5))
     [(5,"::next",0),(19,"::eh_frame",1),(39,"::relas_for",2)]
     {entry := 8,stop := [5,19,39]} [11,14,18,37,38]
   require fn_relocs [(6,"::sym"),(7,"::len"),(8," >= "),(28,"::DEBUG"),(30,"::absolute")]
