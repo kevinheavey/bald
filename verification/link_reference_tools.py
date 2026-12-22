@@ -113,3 +113,15 @@ def sym64(path):
         out.extend(struct.pack(">Q", offset+delta))
     out.extend(src[68+delta:])
     return out
+
+
+def static_producers(bald):
+    """Compare both native policies and worker counts to GNU ld."""
+    producers = {"gnu": ["ld.bfd"]}
+    if bald:
+        for flavor in ("ld.lld", "ld.bfd"):
+            for workers in (1, 4):
+                producers[f"{flavor}-{workers}"] = [
+                    bald, "--flavor", flavor, "--no-incremental", "--no-fork", f"--threads={workers}",
+                ]
+    return producers

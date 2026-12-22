@@ -2533,6 +2533,16 @@ enter the reconstruction proof.
    stripped audit. The LLD variant changes the binding policy only,
    keeping the static GNU dispatch profile and excluding GNU unique rows.
 
+   The [physical SIZE fixture](../verification/link_reference_defining.py)
+   places two uses and their winning definition at three distinct
+   symbol indices. One link starts with a weak definition and extracts
+   the strong one through a backward archive reference. The other
+   presents the strong definition first. Both check the resulting sizes
+   and addresses for local, absolute, merged COMMON and unresolved
+   symbols. The fixture compares one and four workers in each native
+   mode and checks that the byte audits reject altered fields with
+   and without section headers.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
