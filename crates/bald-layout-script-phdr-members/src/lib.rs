@@ -477,6 +477,43 @@ pub fn apply_note_types(
     Ok(())
 }
 
+/// BFD's checks of a script's segments that have sections: no headers in a
+/// segment other than a LOAD or a PHDR (PR 17512), and `.dynamic` first in
+/// a PT_DYNAMIC.
+#[cold]
+pub fn gnu_segment_checks(
+    index: usize,
+    (p_type, headers): (u32, bool),
+    secs: &[usize],
+    outsecs: &[OutputSection],
+) -> anyhow::Result<()> {
+    let Some(&first) = secs.first() else { return Ok(()) };
+    if headers && p_type != PT_LOAD && p_type != bald_elf_types::PT_PHDR {
+        return Err(bald_error::implementation::message(format!(
+            "non-load segment {index} includes file header and/or program header"
+        )));
+    }
+    if p_type == bald_elf_types::PT_DYNAMIC && secs.len() > 1 && &*outsecs[first].name != b".dynamic" {
+        return Err(bald_error::implementation::literal(
+            "the first section in the PT_DYNAMIC segment is not the .dynamic section",
+        ));
+    }
+    Ok(())
+}
+
+/// An empty `.bss` gives a read-only segment no write permission. Memory up to
+/// it, past the file's bytes, would have to be zeroed, which loaders cannot do
+/// there: they refuse the image. The segment ends at its other members.
+pub fn without_empty_tail<'a>(outsecs: &[OutputSection], mut sections: &'a [usize]) -> &'a [usize] {
+    while let [rest @ .., last] = sections
+        && outsecs[*last].size == 0
+        && outsecs[*last].is_nobits()
+    {
+        sections = rest;
+    }
+    sections
+}
+
 /// Whether one distance separates address from load address in every section
 /// that holds anything.
 pub fn one_load_distance(outsecs: &[OutputSection], sections: &[usize]) -> bool {

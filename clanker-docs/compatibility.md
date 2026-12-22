@@ -524,6 +524,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page size, since glibc refuses a library otherwise. One that would share a
   page with another LOAD names the next page boundary: loaders map the whole
   page of an address inside one, over the neighbour's contents.
+- In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
+  extend its memory past its file bytes, which loaders refuse. ld.lld drops
+  the section when `--gc-sections` leaves it no input, or makes the segment
+  writable otherwise.
 - In LLD mode a section that only moves `.` is NOBITS, as in GNU ld (ld.lld
   writes PROGBITS zeros), except when it is read-only: loaders cannot zero
   the end of a read-only segment, and qemu refuses one. It stays NOBITS there

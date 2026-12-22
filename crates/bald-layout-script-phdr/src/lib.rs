@@ -6,7 +6,7 @@ use bald_script_symbol_types::snapshots::LoadAnchor;
 
 use anyhow::Result;
 use bald_elf_abi::Phdr;
-use bald_elf_types::{PF_R, PT_DYNAMIC, PT_LOAD, PT_PHDR, PT_TLS, SHF_ALLOC, SHF_TLS};
+use bald_elf_types::{PF_R, PF_W, PT_LOAD, PT_PHDR, PT_TLS, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
@@ -269,7 +269,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
     for (di, d) in decls.iter().enumerate() {
         let secs = &members[di];
         if !lld {
-            gnu_segment_checks(di, (d.p_type, d.filehdr || d.phdrs), secs, outsecs)?;
+            bald_layout_script_phdr_members::gnu_segment_checks(di, (d.p_type, d.filehdr || d.phdrs), secs, outsecs)?;
         }
         let mut vaddr: Option<u64> = None;
         let mut paddr: Option<u64> = None;
@@ -308,7 +308,14 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             }
             align = align.max(o.align);
         }
-        if lld && let (Some(&first), Some(&last)) = (secs.first(), secs.last()) {
+        let mut spanned = secs.as_slice();
+        if lld && sized && d.flags.is_none() && flags & PF_W == 0 {
+            spanned = bald_layout_script_phdr_members::without_empty_tail(outsecs, secs);
+            if spanned.len() != secs.len() {
+                mem_end = spanned.iter().map(|&si| outsecs[si].addr + outsecs[si].size).max().unwrap_or(0);
+            }
+        }
+        if lld && let (Some(&first), Some(&last)) = (spanned.first(), spanned.last()) {
             // LLD spans the first and last member offsets, including bytes
             // of interleaved sections even when the last member is NOBITS.
             offset = Some(outsecs[first].offset.get());
@@ -622,30 +629,6 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
     // empty, as GNU ld does: LLD dropped it (LLD #94668).
     out.extend(implicit_phdrs(sc, outsecs, order, arch));
     Ok((out, warnings.into_inner()))
-}
-
-/// BFD's checks of a script's segments that have sections: no headers in a
-/// segment other than a LOAD or a PHDR (PR 17512), and `.dynamic` first in
-/// a PT_DYNAMIC.
-#[cold]
-fn gnu_segment_checks(
-    index: usize,
-    (p_type, headers): (u32, bool),
-    secs: &[usize],
-    outsecs: &[OutputSection],
-) -> Result<()> {
-    let Some(&first) = secs.first() else { return Ok(()) };
-    if headers && p_type != PT_LOAD && p_type != PT_PHDR {
-        return Err(bald_error::implementation::message(format!(
-            "non-load segment {index} includes file header and/or program header"
-        )));
-    }
-    if p_type == PT_DYNAMIC && secs.len() > 1 && &*outsecs[first].name != b".dynamic" {
-        return Err(bald_error::implementation::literal(
-            "the first section in the PT_DYNAMIC segment is not the .dynamic section",
-        ));
-    }
-    Ok(())
 }
 
 /// A LOAD maps its file bytes linearly from p_vaddr. A member whose address
