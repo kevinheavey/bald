@@ -1039,7 +1039,7 @@ patch_mutation() (
     for crate in bald-output-patch bald-output-io bald-fast-relink; do
         frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
             -- --locked --no-default-features --lib -p "$crate"
-        control_program "$aeneas" "$src/control/patch-commit.txt" "$crate"
+        control_program "$aeneas" "$src/control/patch-commit.manifest" "$crate"
     done
     cp "$src"/LinkMutation*.lean .
     local modules=(Control_bald_output_patch LinkMutationMachine LinkMutationValues
