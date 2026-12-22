@@ -13,7 +13,7 @@ from link_libc import ARGS
 from link_libc_callbacks import MODES
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, rela_entries, require, run
+from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
 
 
 PROGRAM = """
@@ -159,6 +159,46 @@ def load(path):
             require(int(value) == (26 if override else 42), (path, override, value))
 
 
+def replacement(ref, cc, original, lib, data):
+    # The same glibc PIE uses only the reader exported from this DSO.
+    # Its constructor and finalizer access private TLS through local calls.
+    args = ["-rpath", "$ORIGIN", *ARGS, "observer.o"]
+    exe = Path("observe-"+Path(cc).name)
+    active = Path("calls.so")
+    active.write_bytes(lib.read_bytes())
+    if original == lib:
+        run("gcc", "-fPIE", "-c", "-x", "c", "-o", "observer.o", "-",
+            source="int value(void); int main(void) {return value();}")
+        link(ref, exe, [*args, active])
+    execute(exe, [42])
+    if original == lib:
+        return
+    for mode in MODES:
+        run(ref, mode, exe, *args, original, "--against", active)
+        run(ref, mode, exe, *args, active, "--against", original)
+    if cc != "gcc":
+        return
+
+    # GNU ld can place verify.cold far from verify. The branch must
+    # keep its condition and reach the actual UD2 at the new address.
+    sec = sections(data)
+    start, length = sec[".symtab"]
+    [entry] = [struct.unpack_from("<Q", data, start+24*i+8)[0] for i in range(length//24)
+               if symbol_name(data, sec, i, False) == b"verify"]
+    pc = at(data, entry)
+    field = data.index(b"\x0f\x85", pc, pc+36)+2
+    dest = entry+(field-pc)+4+struct.unpack_from("<i", data, field)[0]
+    target = at(data, dest)
+    require(data[target:target+2] == b"\x0f\x0b", "expected split guard in finalizer")
+    require(data[field+4] == 0xc3, "expected fallthrough to ret")
+    for off, val in [(field-1, b"\x84"), (field, bytes(4)), (target, b"\x90\x90")]:
+        bad = without_sections(data)
+        bad[off:off+len(val)] = val
+        active.write_bytes(bad)
+        run(ref, "--compare-unwind", exe, *args, original, "--against", active,
+            failure="different library callback sequence")
+
+
 def exercise(ref, drivers, cc, shared, collect, private=False):
     config = ["-fPIC", "-DSHARED", "-ftls-model=initial-exec"] if shared else ["-fPIE"]
     if private:
@@ -179,10 +219,15 @@ def exercise(ref, drivers, cc, shared, collect, private=False):
         else:
             link(ref, out, options)
             inspect(ref, out, options)
+        data = out.read_bytes()
         if collect and cc == "gcc":
-            corrupt(ref, out.read_bytes(), options, shared)
+            corrupt(ref, data, options, shared)
         if collect:
-            out.write_bytes(without_sections(out.read_bytes()))
+            out.write_bytes(without_sections(data))
+        if shared and private:
+            if i == 0:
+                original = out
+            replacement(ref, cc, original, out, data)
         for mode in (MODES[1:] if shared else MODES):
             run(ref, mode, out, *options)
         if shared:

@@ -577,8 +577,14 @@ both sides or, when a symbol is absent, a unique indexed body with
 matching instructions. The [instruction decoder](../verification/LinkReferenceDynamicRuntimeRoutineAccess.lean)
 starts at the entry, follows ENDBR64, stack and frame setup and a
 bounded set of register operations. It stops at an unknown instruction.
-A stripped body keeps every byte outside checked requests, including
-the arithmetic between two calls and any remaining suffix.
+GCC can split a conditional trap into a cold function. A JE or JNE
+displacement can move if the condition stays the same and both
+targets contain UD2 in executable memory free of relocation writes.
+A stripped body keeps every other byte outside checked requests,
+including the arithmetic between two calls and any remaining suffix.
+[The startup replay](../verification/link_libc_routines.py) replaces
+a library with private TLS and changes the guard, its destination
+and the trap bytes independently.
 
 An initial-exec, general-dynamic or TLSDESC access can move when the
 relocations identify the same named definition and size or the same

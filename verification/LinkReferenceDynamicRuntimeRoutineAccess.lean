@@ -79,7 +79,7 @@ def decode (s : View) (q : Nat) : Option Encoding := do
 /-- Skip only complete instructions with known lengths. In particular,
 do not look inside immediates or displacements for another operation.
 The bytes skipped here still have to compare exactly in indexed bodies. -/
-def step (s : View) (p : Nat) : Nat :=
+def step (s : View) (p stop : Nat) : Nat :=
   let m := initial s.obj
   let op := m p
   let b := m (p+1)
@@ -87,8 +87,12 @@ def step (s : View) (p : Nat) : Nat :=
   else if peek 3 m p == 0xe58948 then 3
   else if peek 3 m p == 0xec8348 then 4
   else if [0x0b0f0274,0x0b0f0275].contains (peek 4 m p) then 4 -- je/jne over ud2
+  else if (op == 0x74 || op == 0x75) && b < 128 && p+2+b < stop && m (p+2+b) == 0xc3 then 2
+  else if op == 0x64 && b == 0x8b && m (p+2) < 0x40 && ![4,5].contains (m (p+2) &&& 7) then 3
+  else if op == 0x64 && Crt.bytesAt s p [0x64,0x48,3,4,0x25,0,0,0,0] then 9
+  else if op == 0x8b && b &&& 0xc7 == 0x80 then 6
   else if op == 0x8b && b &&& 0xc7 == 0 then 2
-  else if [1,0x29,0x89,0x8b,0x31,0xd1].contains op && b ≥ 0xc0 then 2
+  else if [1,0x29,0x85,0x89,0x8b,0x31,0xd1].contains op && b ≥ 0xc0 then 2
   else if [0x83,0xc1,0x6b].contains op && b ≥ 0xc0 then 3
   else if op == 0x8d && b &&& 0xc0 == 0x40 && b &&& 7 != 4 then 3
   else if op == 0x8d && b &&& 0xc7 == 4 && m (p+2) &&& 7 != 5 then 3
@@ -102,19 +106,51 @@ structure Site where
 def Site.field (a : Site) := a.start+a.code.displacement
 def Site.stop (a : Site) := a.start+a.code.width
 
-def scan (s : View) (p n : Nat) : Nat → Nat → List Site → List Site
-  | 0,_,acc => acc.reverse
+/-- GCC can move the exceptional path of a guard to a separate
+two-byte UD2 function. Record the branch condition and position,
+checking the executable destination before abstracting the disp32. -/
+structure Trap where
+  start : Nat
+  opcode : Nat
+  deriving DecidableEq
+
+def Trap.Valid (a : Trap) (s : View) (p n : Nat) :=
+  let q := p+a.start
+  let dst := dest s.obj (q+2)
+  a.start+6 ≤ n ∧ (a.opcode = 0x840f ∨ a.opcode = 0x850f) ∧
+  Code s.obj s.rows q 6 ∧ peek 2 (initial s.obj) q = a.opcode ∧
+  Target s.obj (q+2) dst ∧ Code s.obj s.rows dst 2 ∧ peek 2 (initial s.obj) dst = 0x0b0f
+
+instance (a : Trap) (s p n) : Decidable (a.Valid s p n) := by unfold Trap.Valid; infer_instance
+
+structure Prefix where
+  sites : List Site := []
+  traps : List Trap := []
+
+def scan (s : View) (p n : Nat) : Nat → Nat → Prefix → Prefix
+  | 0,_,acc => acc
   | fuel+1,i,acc =>
-    if i ≥ n then acc.reverse else
+    if i ≥ n then acc else
     match decode s (p+i) with
     | some e =>
       let a : Site := ⟨i,e⟩
-      if a.stop ≤ n then scan s p n fuel a.stop (a::acc) else acc.reverse
+      if a.stop ≤ n then scan s p n fuel a.stop {acc with sites := a::acc.sites} else acc
     | none =>
-      let k := step s (p+i)
-      if k == 0 then acc.reverse else scan s p n fuel (i+k) acc
+      let a : Trap := ⟨i,peek 2 (initial s.obj) (p+i)⟩
+      if decide (a.Valid s p n) then scan s p n fuel (i+6) {acc with traps := a::acc.traps}
+      else
+        let k := step s (p+i) (p+n)
+        if k == 0 then acc else scan s p n fuel (i+k) acc
 
-def sites (s : View) (p n : Nat) := scan s p n n (Crt.skip s p-p) []
+def decoded (s : View) (p n : Nat) := scan s p n n (Crt.skip s p-p) {}
+
+def sites (s : View) (p n : Nat) := (decoded s p n).sites.reverse
+
+def traps (s : View) (p n : Nat) := (decoded s p n).traps.reverse
+
+def trap (s : View) (p n : Nat) : Nat → Option Trap :=
+  let guards := traps s p n
+  fun i => guards.find? fun a => a.start+2 ≤ i && i < a.start+6
 
 inductive Binding where
   | address (name : Name) (size : Nat)
@@ -203,7 +239,8 @@ def operations (s : View) (p n : Nat) :=
 def Operation.key (a : Operation) :=
   (a.site.start,a.site.stop,a.site.code.form,a.target)
 
-def requests (s : View) (p n : Nat) := (operations s p n).map Operation.key
+def requests (s : View) (p n : Nat) :=
+  ((operations s p n).map Operation.key,traps s p n)
 
 def Operation.covers (a : Operation) (i : Nat) :=
   a.site.start ≤ i && i < a.site.stop
@@ -212,12 +249,19 @@ def access (s : View) (p n : Nat) : Nat → Option Operation :=
   let ops := operations s p n
   fun i => ops.find? (·.covers i)
 
-abbrev Token := Nat ⊕ (Nat × Nat × PrivateTls.Form × Binding)
+def plain (s : View) (p n : Nat) : Nat → Nat ⊕ Trap :=
+  let edge := trap s p n
+  fun i => match edge i with
+  | some t => .inr t
+  | none => .inl (initial s.obj (p+i))
+
+abbrev Token := (Nat ⊕ Trap) ⊕ (Nat × Nat × PrivateTls.Form × Binding)
 
 def token (s : View) (p n : Nat) : Nat → Token :=
   let atByte := access s p n
+  let other := plain s p n
   fun i => match atByte i with
-  | none => .inl (initial s.obj (p+i))
+  | none => .inl (other i)
   | some a => .inr a.key
 
 def body (s : View) (p n : Nat) := (List.range n).map (token s p n)
