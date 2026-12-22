@@ -2578,6 +2578,19 @@ placements from the entry and relocation graph alone.
    a compact record. The tests cover all 2,048 combinations of
    definition and flags, 69 deletions and 14 substitutions.
 
+   [Each definition](../verification/aeneas/control/GlobalDefinitionRoutes.lean)
+   has a unique trace for given test results. The [interpreter](../verification/aeneas/control/GlobalStored.lean)
+   identifies the last value stored, including a prior value left
+   intact by a COMMON read or an early failure. Record construction
+   can fail after a write. [The combined invocation](../verification/aeneas/control/GlobalInvocation.lean)
+   connects the fast caller's result test to the general call.
+   Only a weak undefined symbol can redirect. Its linker-defined
+   retry uses the same mutable pair and cannot redirect again.
+   [Examples](../verification/aeneas/control/GlobalInvocationChecks.lean)
+   replay the extracted programs, including both retry outcomes.
+   These proofs classify the source of a value. Numeric results
+   still depend on the computations supplying that source.
+
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per physical symbol slot, including the null entry
    of a present table. [A symbol-free input](../verification/aeneas/LinkBatchLoop.lean)

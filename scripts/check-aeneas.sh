@@ -133,7 +133,7 @@ control_shard_guards() {
 # Share the record collector and caller with the fresh assignment proof.
 # A focused reference run has no preceding control extraction.
 global_record_inputs() {
-    if [[ -f GlobalFallback.olean ]]; then return 0; fi
+    if [[ -f GlobalInvocation.olean ]]; then return 0; fi
     if [[ ! -f Control_bald_layout_assign.olean ]]; then
         local crate
         frontend --ullbc --dest "$out" -- --locked --no-default-features --lib \
@@ -162,6 +162,10 @@ global_record_inputs() {
     cp "$src/control/"{GlobalBranches,GlobalFallbackGraph,GlobalFallback}.lean .
     modules=(GlobalBranches GlobalFallbackGraph GlobalFallback)
     audit_modules GlobalEffects.Fast projected equivalent traced_iff
+    cp "$src/control/"{GlobalSectionRoute,GlobalDynamicRoute,GlobalDefinitionRoutes}.lean .
+    cp "$src/control/"{GlobalStored,GlobalAssigned,GlobalInvocation}.lean .
+    modules=(GlobalSectionRoute GlobalDynamicRoute GlobalDefinitionRoutes GlobalStored GlobalAssigned GlobalInvocation)
+    audit_modules GlobalEffects traced_iff stored onlyWeak Call.routed_iff validated
 }
 
 control_check() {
@@ -195,7 +199,7 @@ control_check() {
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
         Records Headers Wire WireSwap MergeNames MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
-        GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks \
+        GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
