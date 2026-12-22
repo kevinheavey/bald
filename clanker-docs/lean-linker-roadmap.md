@@ -333,10 +333,11 @@ core, with ELF as its first user.
 
 **Now:** [the core](lean-link-core.md) has byte readers, names, file access,
 archives, the table of global names, the archive search loop, the search for
-live code, layout and patching.
+live code, layout, patching and response files. The ELF system linker uses all
+of it.
 
-**Next**, in this order, since other streams wait for the first items
-- Response files and command line splitting.
+**Next**
+- Link a small PE program with every core module, to find what still assumes ELF.
 
 Streams 1 to 6 edit the same ELF files. Read their recent commits first and move one
 piece per commit. The ELF tests and proofs must pass after each one.

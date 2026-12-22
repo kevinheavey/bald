@@ -14,6 +14,7 @@ a format, and `scripts/check-lean-formats.py --imports` checks what they import.
 | [`CoreLinkLive`](../verification/CoreLinkLive.lean) | Which pieces of the inputs are needed | `needed_exact`: exactly those that a root leads to |
 | [`CoreLinkLayout`](../verification/CoreLinkLayout.lean) | Alignment, placing pieces in order, and checking that spans are apart | `place_separate`, `place_exact`: spans are aligned, have the size asked for and do not overlap. `separate_apart`: what the check means |
 | [`CoreLinkPatch`](../verification/CoreLinkPatch.lean) | Encode a relocated value and write it into contents | `puts_exact`: every piece arrives and other bytes stay. `wipe_outside`: clearing fields leaves the rest. `signed_exact`: sign extension gives back a value that fits |
+| [`CoreLinkCommand`](../verification/CoreLinkCommand.lean) | Response files, and splitting text into arguments | `splitGnu_quote`, `splitWindows_quote`: any list of arguments can be written so that it reads back the same |
 
 `CoreLinkReplay` runs these parts by themselves. The tests named
 `verification/core_link_*.py` compare it with the usual tools.
@@ -80,3 +81,14 @@ fixup, checks it with `Fit.holds` and writes the bytes of `Patch.word`. Fields
 that pack bits into an instruction, or LEB numbers, need the format's own
 encoding, and `put` writes the result. To check copied contents, compare both
 sides after `Patch.wipe` has cleared the fields.
+
+## Response files
+
+`Command.expand` replaces `@FILE` arguments, also inside other response files. A
+name that cannot be opened stays an argument, and then the linker reports it as a
+missing input. Options that change how response files are read, such as
+`--rsp-quoting`, belong to the format.
+
+`Command.splitWindows` also suits the text of a `.drectve` section. Windows
+response files can be UTF-16. LLD's Unix linkers treat a form feed or vertical
+tab as part of a word, where GNU ld and the core separate words.

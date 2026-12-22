@@ -7,48 +7,6 @@ namespace LinkReference.Command
 open CoreLink (Disk)
 open Relr.Elf
 
-/-- Split a response file as GNU ld does: whitespace separates words,
-quotes group them and a backslash takes the next character literally. -/
-def splitWords (s : String) : List String := Id.run do
-  let mut words := #[]
-  let mut word := ""
-  let mut started := false
-  let mut quote : Option Char := none
-  let mut escaped := false
-  for c in s.toList do
-    if escaped then
-      word := word.push c
-      escaped := false
-    else if c == '\\' then
-      started := true
-      escaped := true
-    else if quote.isSome then
-      if quote == some c then quote := none else word := word.push c
-    else if c == '"' || c == '\'' then
-      started := true
-      quote := some c
-    else if c.isWhitespace || c == '\x0b' || c == '\x0c' then
-      if started then words := words.push word
-      word := ""
-      started := false
-    else
-      started := true
-      word := word.push c
-  if started then words := words.push word
-  return words.toList
-
-/-- As in GNU ld, a name that cannot be opened stays an ordinary
-argument. The depth bound stops a file that includes itself. -/
-def expandResponses [Disk m] : Nat → List String → m (List String)
-  | 0,_ => Disk.fail "response files are nested too deeply"
-  | fuel+1,args => do
-    let parts ← args.mapM fun arg => do
-      let path := (arg.drop 1).toString
-      if arg.startsWith "@" && (← Disk.present path) then
-        expandResponses fuel (splitWords (← Disk.text path))
-      else pure [arg]
-    return parts.flatten
-
 /-- GCC marks an object holding only intermediate code in the header of
 its .gnu.lto_.lto section. Objects that also hold machine code link as
 usual, without their .gnu.lto_ sections. -/
