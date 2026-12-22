@@ -90,7 +90,11 @@ fn pr_16710_shared_library_ignores_dynamic_linker_as_the_references_do() {
 #[test]
 fn shared_library_keeps_its_own_interp_input() {
     let Some(t) = TestDir::x86_64_quiet() else { return };
-    let object = native_asm(&t, "lib.s", ".section .interp,\"a\"\n.asciz \"/lib/own.so\"\n.text\n.globl f\nf: ret\n");
+    let object = native_asm(
+        &t,
+        "lib.s",
+        ".section .interp,\"a\"\n.asciz \"/lib/own.so\"\n.text\n.globl f\nf: ret\n",
+    );
     for lld in [false, true] {
         let linker = if lld { Command::new(personality_linker(&t, true)) } else { gnu() };
         let lib = t.path(&format!("own-{lld}.so"));

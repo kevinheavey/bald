@@ -1336,11 +1336,8 @@ fn a_unit_a_patch_added_follows_data_that_moves() {
     let inputs = build("aaaaaaa", &[main, ("unita", &first)]);
     expect_route(link(&t, &inputs, false).1, "full");
     // `fc` moves to a unit that is new, which holds g8's address.
-    let c = (
-        "unitc",
-        "#include <stdio.h>\nextern long g8;\nconst long *g25 = &g8;\n\
-                       void fc(void) { printf(\"g25 %ld\\n\", *g25); }\n",
-    );
+    let c = ("unitc", "#include <stdio.h>\nextern long g8;\nconst long *g25 = &g8;\n\
+                       void fc(void) { printf(\"g25 %ld\\n\", *g25); }\n");
     let inputs = build("bbbbbbb", &[main, ("unita", &a("", "")), c]);
     relink_and_compare(&t, &inputs, "replace");
     // g8's section grows, and moves.
@@ -1363,9 +1360,7 @@ fn rlibs_that_change_order_keep_their_initializers_in_link_order() {
         let _ = std::fs::remove_file(t.path("cache"));
         let ctor = |word: &str| {
             if ctors {
-                format!(
-                    "#include <stdio.h>\n__attribute__((constructor)) static void init(void) {{ puts(\"{word}\"); }}\n"
-                )
+                format!("#include <stdio.h>\n__attribute__((constructor)) static void init(void) {{ puts(\"{word}\"); }}\n")
             } else {
                 String::new()
             }

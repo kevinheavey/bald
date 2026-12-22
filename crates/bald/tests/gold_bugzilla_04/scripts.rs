@@ -98,7 +98,8 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 #[test]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
-    let links: [(Link, _); 2] = [(|f, args| f.bfd_ok(args), (5, 1)), (|f, args| f.gold_ok(args), (1, 1))];
+    let links: [(Link, _); 2] =
+        [(|f, args| f.bfd_ok(args), (5, 1)), (|f, args| f.gold_ok(args), (1, 1))];
     for (link, expected) in links {
         link_rom_as(&f, link);
         let headers = f.readelf(&["-l"], "bios.elf");

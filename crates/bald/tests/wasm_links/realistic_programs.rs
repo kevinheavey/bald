@@ -200,10 +200,10 @@ fn a_collected_symbol_sharing_an_import_does_not_order_it() {
         &["-O1"],
     );
     let library = archive(dir, "liblate.a", &[late]);
-    for (gc, order) in
-        [("--gc-sections", ["host.first", "host.late"]), ("--no-gc-sections", ["host.late", "host.first"])]
+    for (gc, order) in [("--gc-sections", ["host.first", "host.late"]), ("--no-gc-sections", ["host.late", "host.first"])]
     {
-        let (reference, bald) = link_both(dir, &["--no-entry", gc], &[early.clone(), main.clone(), library.clone()]);
+        let (reference, bald) =
+            link_both(dir, &["--no-entry", gc], &[early.clone(), main.clone(), library.clone()]);
         assert_eq!(imports(&reference), order, "{gc}");
         assert_eq!(imports(&bald), order, "{gc}");
         assert!(reference == bald, "output differs with {gc}");

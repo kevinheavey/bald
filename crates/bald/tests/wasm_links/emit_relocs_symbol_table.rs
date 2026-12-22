@@ -186,12 +186,10 @@ fn emit_relocs_section_symbols_follow_section_order() {
     let Some(temp) = wasm_setup() else { return };
     let dir = temp.path();
     let objects = [
-        wasm_compile_o2(
-            dir,
-            "a",
-            "int helper(int x) { return x * 3; }\nint run(int y) { return helper(y) + 1; }\n",
-            &["-g", "-gdwarf-5"],
-        ),
+        wasm_compile_o2(dir, "a", "int helper(int x) { return x * 3; }\nint run(int y) { return helper(y) + 1; }\n", &[
+            "-g",
+            "-gdwarf-5",
+        ]),
         wasm_compile_o2(dir, "b", "int other(int x) { return x - 3; }\n", &["-g", "-gdwarf-4"]),
     ];
     let args = ["--emit-relocs", "--no-entry", "--no-gc-sections", "--export=run", "--export=other"];
@@ -305,7 +303,8 @@ fn emit_relocs_lists_a_mismatched_definition_where_its_call_named_it() {
         &[],
     );
     let definition = wasm_compile_o2(dir, "definition", "int f(int x) { return x + 7; }\n", &[]);
-    let (reference, bald) = link_both(dir, &["--emit-relocs", "--no-entry", "--export-all"], &[caller, definition]);
+    let (reference, bald) =
+        link_both(dir, &["--emit-relocs", "--no-entry", "--export-all"], &[caller, definition]);
     let expected = linking_symbols(&reference);
     let position = |name: &str| expected.iter().position(|s| s.ends_with(&format!(" {name}")));
     assert!(position("f") < position("last"), "{expected:?}");

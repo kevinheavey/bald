@@ -112,14 +112,16 @@ fn gnu_import_library_members_merged_into_rdata_keep_patches() {
 /// members' tables keep their order, and the patch the import table.
 #[test]
 fn gnu_import_library_members_are_not_reordered_by_a_patch() {
-    gnu_import_library_relinks(|value| {
-        let rows: String = (0..value % 4).map(|i| format!("A(\".fz$b\") const int row{i} = {i};")).collect();
-        format!(
-            "#pragma section(\".fz$a\", read)\n#pragma section(\".fz$b\", read)\n#pragma section(\".fz$z\", read)\n\
+    gnu_import_library_relinks(
+        |value| {
+            let rows: String = (0..value % 4).map(|i| format!("A(\".fz$b\") const int row{i} = {i};")).collect();
+            format!(
+                "#pragma section(\".fz$a\", read)\n#pragma section(\".fz$b\", read)\n#pragma section(\".fz$z\", read)\n\
                  #define A(s) __declspec(allocate(s))\nA(\".fz$a\") const int first = 0; {rows} A(\".fz$z\") const int last = 0;\n\
                  int entry(void){{int s=0; for (const int *p=&first+1; p<&last; ++p) s+=*p; return imported(s);}}"
-        )
-    });
+            )
+        },
+    );
 }
 
 fn gnu_import_library_relinks(code: impl Fn(u32) -> String) {
@@ -190,8 +192,7 @@ fn gnu_import_tables_keep_their_order_when_another_table_grows() {
         String::from_utf8(output.stdout).unwrap().lines().skip(2).collect::<Vec<_>>().join("\n")
     };
     for step in 1..4 {
-        let rows: String =
-            (0..step).map(|i| format!(".section .data$g{i},\"dw\"\n.globl g{i}\ng{i}: .long {i}\n")).collect();
+        let rows: String = (0..step).map(|i| format!(".section .data$g{i},\"dw\"\n.globl g{i}\ng{i}: .long {i}\n")).collect();
         let changed = t.assemble("changed", "x86_64-w64-windows-gnu", &format!(".text\n.globl f\nf: retq\n{rows}"));
         for fresh in [false, true] {
             let output = Command::new(bald_executable())

@@ -223,7 +223,8 @@ fn undefined_wrap_and_defsym_options_apply_to_pe() {
         let error = gcc_bald(&gcc, t.dir.path(), &["e.o", "-Wl,--defsym,x=main+1", "-o", "x.exe"]).output().unwrap();
         assert!(!error.status.success(), "PE --defsym must reject arithmetic expressions");
         assert!(
-            String::from_utf8_lossy(&error.stderr).contains("--defsym takes only numeric assignments or a symbol name"),
+            String::from_utf8_lossy(&error.stderr)
+                .contains("--defsym takes only numeric assignments or a symbol name"),
             "{error:?}"
         );
     }
@@ -1422,8 +1423,7 @@ fn x86_64_stdcall_fixups_are_silent() {
         assert_ok(&out);
         assert!(!stderr(&out).contains("sfun"), "{fixup:?}: {}", stderr(&out));
     }
-    let out =
-        mingw_gnu_link(&t, &["m.o", "fx.def", "--shared", "-e", "start", "-o", "fx.dll", "--disable-stdcall-fixup"]);
+    let out = mingw_gnu_link(&t, &["m.o", "fx.def", "--shared", "-e", "start", "-o", "fx.dll", "--disable-stdcall-fixup"]);
     assert!(!out.status.success(), "{}", stderr(&out));
 }
 

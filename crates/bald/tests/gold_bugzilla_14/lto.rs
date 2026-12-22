@@ -129,12 +129,7 @@ fn an_llvm_bitcode_member_no_plugin_claims_is_refused_not_skipped() {
     let native = f.gcc("g.c", "int f(int x) { return x * 100; }\n", &["-O2"]);
     let main = f.gcc("m.c", "int f(int);\nint main(void) { return f(4) == 12 ? 0 : 1; }\n", &["-O2"]);
     let (libf, libg) = (f.archive("libf.a", &[&bitcode]), f.archive("libg.a", &[&native]));
-    let out =
-        f.driver_link_bfd("gcc", &[main.as_os_str(), libf.as_os_str(), libg.as_os_str(), "-o".as_ref(), "m".as_ref()]);
+    let out = f.driver_link_bfd("gcc", &[main.as_os_str(), libf.as_os_str(), libg.as_os_str(), "-o".as_ref(), "m".as_ref()]);
     assert!(!out.status.success(), "linked without the bitcode member");
-    assert!(
-        stderr(&out).contains("libf.a(f.o): LLVM bitcode (LTO) object, but no linker plugin claimed it"),
-        "{}",
-        stderr(&out)
-    );
+    assert!(stderr(&out).contains("libf.a(f.o): LLVM bitcode (LTO) object, but no linker plugin claimed it"), "{}", stderr(&out));
 }
