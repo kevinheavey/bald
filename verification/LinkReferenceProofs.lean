@@ -344,7 +344,7 @@ run_cmd do
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
       ``Stripped.complete, ``Stripped.link_complete, ``Stripped.path, ``Stripped.necessary, ``Stripped.audit_link_iff,
-      ``LinkObjects.byName_exact, ``LinkObjects.Hints.propagate_indexed,
+      ``LinkObjects.byName_exact, ``LinkObjects.Hints.propagate_indexed, ``Pic.Audit.discover_indexed,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
       ``fieldByte, ``Replays.empty, ``Replays.cons, ``Replays.store, ``Replays.complete,
       ``Selector.append, ``Selector.pending_iff, ``Selector.allocation, ``Selector.storage,
