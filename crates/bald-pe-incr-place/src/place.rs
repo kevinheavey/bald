@@ -325,6 +325,12 @@ pub fn place(
     let born = state.objects[oi].is_unrecorded() && object.name.ends_with(".rcgu.o)");
     let keep =
         bald_pe_incr_select::selection(par, (object, born), &roles, &keys, &old, &own, state, Some(&leader_keys))?;
+    if let Some(name) =
+        bald_pe_incr_select::discards::policy_change(par, state, object, (&roles, &symbol_keys), &keep, &own)
+    {
+        let name = String::from_utf8_lossy(name);
+        return Err(format!("{} changes the COMDAT selection of `{name}`", object.name).into());
+    }
     // A COMDAT kept by comparing contents might now select another copy,
     // unless the object's copies are as they were (`comdat_selection_digest`).
     let comdats = bald_pe_incr_refs::policy::comdat_digests(par, object, &roles, |si| keep[si] == Some(false));

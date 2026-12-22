@@ -18,13 +18,18 @@ const X64: &str = "x86_64-pc-windows-msvc";
 
 /// An incremental link of `objects` to `<name>.exe`, re-placing allowed.
 fn link_to(t: &P, name: &str, objects: &[&Path], extra: &[&str]) -> Output {
-    Command::new(bald_executable())
+    link_command(t, name, objects, extra).checked_output()
+}
+
+fn link_command(t: &P, name: &str, objects: &[&Path], extra: &[&str]) -> Command {
+    let mut command = Command::new(bald_executable());
+    command
         .args(["--no-fork", "--stats", "/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"])
         .arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()))
         .args(extra)
         .args(objects)
-        .env_remove("BALD_CACHE")
-        .checked_output()
+        .env_remove("BALD_CACHE");
+    command
 }
 
 fn link(t: &P, objects: &[&Path]) -> Output {
@@ -1362,3 +1367,48 @@ fn edits_may_add_failifmismatch_pairs_the_image_agrees_on() {
     assert_full(&link(&t, &objects), "a key the image lacks", "does not already agree on");
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-mismatch"), 210);
 }
+
+/// An object that kept a shared COMDAT and now defines the name under
+/// another rule needs every copy compared again: a relink accepted what a
+/// full link refuses. Editing a copy whose rule stays is still patched.
+#[test]
+fn a_shared_comdats_changed_rule_takes_a_full_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let copy = |name: &str, rule: &str, body: &str| {
+        let comdat = if rule.is_empty() { String::new() } else { format!(",{rule},v") };
+        let entry = if name == "a" { ".globl entry\nentry: call v\ncall mb\nret\n" } else { "" };
+        cc(
+            &t,
+            &format!("{name}.s"),
+            &format!(
+                ".text\n.globl m{name}\nm{name}: call v\n{body}ret\n{entry}.section .text$x,\"xr\"{comdat}\n.globl v\nv: movl $5, %eax\nret\n"
+            ),
+        )
+    };
+    for (rule, new, error) in [
+        ("discard", "", "duplicate symbol `v`"),
+        ("same_contents", "", "duplicate symbol `v`"),
+        ("same_contents", "discard", "conflicting COMDAT selection for `v`"),
+    ] {
+        let (a, b) = (copy("a", rule, ""), copy("b", rule, ""));
+        link(&t, &[&a, &b]);
+        copy("a", rule, "nop\n");
+        assert_patched(&link(&t, &[&a, &b]), rule);
+        copy("a", new, "nop\n");
+        let out = link_command(&t, "app", &[&a, &b], &[]).output().unwrap();
+        assert!(!out.status.success(), "{rule} to `{new}`: {}", stderr(&out));
+        assert!(stderr(&out).contains(error), "{rule} to `{new}`: {}", stderr(&out));
+    }
+    // A copy selected as ANY beside a LARGEST one is compared by its size,
+    // even the one the image leaves out.
+    let (a, b) = (copy("a", "discard", ""), cc(&t, "b.s", LARGER));
+    link(&t, &[&a, &b]);
+    let grown = fs::read_to_string(t.path("a.s")).unwrap().replace("v: ", &format!("v: {}", "nop\n".repeat(64)));
+    cc(&t, "a.s", &grown);
+    let out = link(&t, &[&a, &b]);
+    assert_full(&out, "grown ANY copy", "changes the COMDAT selection of `v`");
+}
+
+/// `mb`, and a LARGEST copy of `v`.
+const LARGER: &str = ".text\n.globl mb\nmb: call v\nret\n.section .text$x,\"xr\",largest,v\n.globl v\nv: .fill 32, 1, 0x90\n\
+                      movl $5, %eax\nret\n";
