@@ -3,7 +3,7 @@ import LinkReferenceRiscVRange
 import LinkReferenceArchArchive
 import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
-import LinkReferenceAArch64Dispatch
+import LinkReferenceAArch64Interior
 import LinkReferenceBranchRange
 import LinkPicScript
 import LinkPicRepair
@@ -257,7 +257,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
           if arch.machine == 243 then
             if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
           else if !a.extend then pure plan
-          else if arch.machine == 183 then AArch64.Dispatch.prepare plan
+          else if arch.machine == 183 then AArch64.Interior.prepare plan
           else Arch.BranchStub.prepare plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))

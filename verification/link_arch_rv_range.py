@@ -154,6 +154,31 @@ endcode:
         require(word(raw, orig) == 0x1463 and orig+8 == names["after"], "moved implicit edge")
         audit_damage(args.ref, inputs, raw, [at(raw, a) for a in [orig, pc, guard, island]])
 
+    # The implicit edge spans the relocated branch. Neither end of this
+    # contribution fits B-type reach. A guard outside the edge preserves
+    # its displacement and the original condition on the relocated site.
+    interior = rv_object(args, "range-interior", """
+.globl _start,finish,implicit,site,after
+    .space 8192
+_start: li a0,42
+implicit:
+    .word 0x1463
+site:
+    .reloc ., R_RISCV_BRANCH, finish
+    .word 0x63
+after:
+    ebreak
+    .space 8192
+""")
+    raw, names, inputs = check("rv-interior", 0x820000, interior, finish)
+    pc, orig = names["site"], names["implicit"]
+    island = pc + b_delta(word(raw, pc))
+    require(orig+8 == names["after"] and word(raw, orig) == 0x1463, "changed raw edge")
+    require((island+4 <= orig or island-4 > names["after"]) and
+            target(raw, island-4, 0, 0, 4) == island+4 and
+            target(raw, island, 0, 0, 4) == names["finish"], "bad interior route")
+    audit_damage(args.ref, inputs, raw, [at(raw, a) for a in [island-4, island, orig, pc]])
+
     mixed = rv_object(args, "range-mixed", """
 .globl _start,begin,back,worker,aligned,saved
 _start:

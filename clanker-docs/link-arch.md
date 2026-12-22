@@ -431,6 +431,17 @@ changes flags or needs a scratch register. The original contribution
 stays contiguous. Both B instructions must fit their signed 26-bit
 word displacements.
 
+When a dispatch branch would overflow, a [local reservation](../verification/LinkReferenceAArch64Interior.lean)
+can put the island immediately before the original test. It is also
+preferred when it saves space over a two-way dispatch. A guard skips
+the reservation on fallthrough. The test stays within 20 bytes of the
+targeting instruction even hundreds of MiB into the section. The
+[proof](../verification/LinkReferenceInteriorProofs.lean) is independent
+of the section size. Reject cuts across literal PC-relative edges,
+unresolved page-relative operands, frames, packed fields or fixed
+addends. Keep the original dispatch for inputs with crossing edges
+when its branches fit.
+
 The [proofs](../verification/LinkReferenceAArch64PrefixProofs.lean)
 cover the retry candidates, preservation of all relocation rows during
 sorting, body extents, original offsets and bytes, and the entry guard
@@ -716,6 +727,13 @@ When an unrelocated PC-relative reference could cross the insertion,
 a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
 at a section edge can keep the original instructions together. The
 caller and island offsets follow subsequent width changes.
+
+If neither end fits, the [interior planner](../verification/LinkReferenceRiscVInterior.lean)
+tries instruction boundaries around the site, implicit branches and
+frame endpoints. It checks the old raw displacements, relocation
+extents, section alignment and fixed references before inserting a
+guarded transfer. Every layout still passes the complete encoder.
+A site with no safe cut or scratch register can still fail.
 
 A transfer inside a fixed unwind range must also use an island. A
 different call in the same contribution can grow in place. The planner
