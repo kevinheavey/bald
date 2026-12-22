@@ -1,4 +1,4 @@
-import LinkMutationIteration
+import LinkMutationGaps
 
 /-! A timestamp error after closing the mapping is still a patch
 failure. It cannot return the completed dirty list. -/
@@ -27,12 +27,16 @@ def ready (c f : Code) : Option Unit := do
   choose c
   parallel c
   sequential c
+  gaps c
+  stream c
+  exhausted c
   equalSlot f
   rewrites c
   finish c
 
 theorem decoded : ready commit fill = some () := by
-  simp only [ready,starts,stages,submits,chooses,skips,copies,noFill,preserves,finishes]
+  simp only [ready,starts,stages,submits,chooses,skips,copies,enters,streams,exhausts,
+    noFill,preserves,finishes]
   rfl
 
 end LinkPatch.Mutation.Commit

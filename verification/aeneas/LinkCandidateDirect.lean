@@ -13,7 +13,7 @@ noncomputable def validatedWith (graph : Option Unit) (api : Api) (cache : Blobs
   match graph with
   | none => fail .panic
   | some () => do
-    let candidates ← run api cache before now prior (Validation.operation size)
+    let candidates ← run api cache before now prior (withData (Validation.operation size))
     ok (candidates.bind (Validation.finishPlan order))
 
 noncomputable def validated := validatedWith Validation.projection

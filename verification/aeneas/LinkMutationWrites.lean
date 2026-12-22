@@ -18,12 +18,16 @@ def serial (handled : Bool) (ops : List Copy) : Option (List Write × Ranges) :=
   let batches ← ops.mapM (fun c => if handled then some [] else Extracted.project c)
   return (batches.flatten,dirty ops)
 
-structure Writes (here : Bool) (threads : Nat) (ops : List Copy) (sort : List Copy → List Copy)
+structure Execution {α : Type} (submit : List α → List Driver.Operation)
+    (fallback : Bool → List α → Option (List Write × Ranges))
+    (here : Bool) (threads : Nat) (ops : List α) (sort : List Copy → List Copy)
     (input : Field.Buffer) (used : Bool) (output : Field.Buffer) (ranges : Ranges) : Prop where
   capacity : ops.length * 2 + 1 ≤ Std.Usize.max
   effect : ∃ mid ws,
-    Driver.execute (Driver.project Driver.driver) here threads (Launch.program ops) sort input =
-      ok (used,mid) ∧ serial used ops = some (ws,ranges) ∧ Field.Steps mid ws output
+    Driver.execute (Driver.project Driver.driver) here threads (submit ops) sort input =
+      ok (used,mid) ∧ fallback used ops = some (ws,ranges) ∧ Field.Steps mid ws output
+
+abbrev Writes := @Execution Copy Launch.program serial
 
 variable {n : Nat} {ops : List Copy} {old out : ByteArray}
     {sort : List Copy → List Copy} {here : Bool} {threads : Nat}
@@ -47,9 +51,11 @@ theorem loop (safe : Parallel.prepare n ops) (handled : Bool) :
   rw [rows]
   cases handled <;> simp [List.flatMap_def]
 
-theorem unique {input a b : Field.Buffer} {used used' : Bool} {rs rs' : Ranges}
-    (l : Writes here threads ops sort input used a rs)
-    (r : Writes here threads ops sort input used' b rs') :
+theorem Execution.unique {α : Type} {submit : List α → List Driver.Operation}
+    {fallback : Bool → List α → Option (List Write × Ranges)} {xs : List α}
+    {input a b : Field.Buffer} {used used' : Bool} {rs rs' : Ranges}
+    (l : Execution submit fallback here threads xs sort input used a rs)
+    (r : Execution submit fallback here threads xs sort input used' b rs') :
     used = used' ∧ a = b ∧ rs = rs' := by
   obtain ⟨m,ws,u,s,x⟩ := l.effect
   obtain ⟨m',ws',v,t,y⟩ := r.effect
@@ -65,6 +71,11 @@ theorem unique {input a b : Field.Buffer} {used used' : Bool} {rs rs' : Ranges}
   apply UScalar.eq_of_val_eq
   simpa only [Field.memory,List.getElem?_eq_getElem h,List.getElem?_eq_getElem k,
     Option.map_some,Option.getD_some] using congrFun same i
+
+theorem unique {input a b : Field.Buffer} {used used' : Bool} {rs rs' : Ranges}
+    (l : Writes here threads ops sort input used a rs)
+    (r : Writes here threads ops sort input used' b rs') :
+    used = used' ∧ a = b ∧ rs = rs' := Execution.unique l r
 
 theorem execute (host : old.size ≤ Std.Usize.max)
     (room : ops.length * 2 + 1 ≤ Std.Usize.max)

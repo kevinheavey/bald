@@ -3,7 +3,7 @@ import LinkMutationStage
 import LinkMutationPublish
 import LinkMutationQueue
 
-/-! Compose the checked call boundaries for a nonempty window plan.
+/-! Compose the checked call boundaries for nonempty plans.
 Observations of operating-system and validator return values are
 parameters. The mapping, worker selection and dirty ranges are outputs
 of Writes. Discard is a request and may itself fail. A failed timestamp
@@ -97,16 +97,22 @@ theorem controls : decoded = some () := by
 
 /-- A refusal does not evaluate Writes. The stage and commit programs
 are linked at the checked call operand for the original map. -/
-inductive Run (s : Services) (here : Bool) (threads : Nat) (ops : List Copy)
-    (sort : List Copy → List Copy) (old : Field.Buffer) : Effect Field.Buffer → Prop where
+inductive Path {α : Type} (s : Services) (ops : List α)
+    (write : Bool → Field.Buffer → Ranges → Prop) : Effect Field.Buffer → Prop where
   | stopped (paths : decoded = some ()) (work : ops ≠ []) (deny : s.enter = none) :
-      Run s here threads ops sort old refused
+      Path s ops write refused
   | entered {used out rs loc} (paths : decoded = some ()) (work : ops ≠ [])
-      (allow : s.enter = some loc) (writes : Writes here threads ops sort old used out rs) :
-      Run s here threads ops sort old (finish s loc used out rs)
+      (allow : s.enter = some loc) (writes : write used out rs) :
+      Path s ops write (finish s loc used out rs)
 
-theorem deterministic {s here threads ops sort old x y}
-    (l : Run s here threads ops sort old x) (r : Run s here threads ops sort old y) : x = y := by
+abbrev Run (s : Services) (here : Bool) (threads : Nat) (ops : List Copy)
+    (sort : List Copy → List Copy) (old : Field.Buffer) :=
+  Path s ops (Writes here threads ops sort old)
+
+theorem Path.deterministic {α : Type} {s here threads} {ops : List α}
+    {submit fallback sort old x y}
+    (l : Path s ops (Execution submit fallback here threads ops sort old) x)
+    (r : Path s ops (Execution submit fallback here threads ops sort old) y) : x = y := by
   cases l with
   | stopped _ _ deny =>
     cases r with
@@ -117,16 +123,25 @@ theorem deterministic {s here threads ops sort old x y}
     | stopped _ _ deny => simp [deny] at allow
     | entered _ _ also right =>
       cases Option.some.inj (allow.symm.trans also)
-      obtain ⟨rfl,rfl,rfl⟩ := unique left right
+      obtain ⟨rfl,rfl,rfl⟩ := Execution.unique left right
       rfl
 
-theorem execute {here threads ops sort old used out rs} (s : Services) (nonempty : ops ≠ [])
-    (writes : Writes here threads ops sort old used out rs) :
-    Run s here threads ops sort old (result s used out rs) := by
+theorem deterministic {s here threads ops sort old x y}
+    (l : Run s here threads ops sort old x) (r : Run s here threads ops sort old y) : x = y :=
+  Path.deterministic l r
+
+theorem Path.execute {α : Type} {ops : List α} {write : Bool → Field.Buffer → Ranges → Prop} {used out rs}
+    (s : Services) (nonempty : ops ≠ []) (writes : write used out rs) :
+    Path s ops write (result s used out rs) := by
   unfold result
   cases h : s.enter with
   | none => exact .stopped controls nonempty h
   | some loc => exact .entered controls nonempty h writes
+
+theorem execute {here threads ops sort old used out rs} (s : Services) (nonempty : ops ≠ [])
+    (writes : Writes here threads ops sort old used out rs) :
+    Run s here threads ops sort old (result s used out rs) :=
+  Path.execute s nonempty writes
 
 end LinkPatch.Mutation.Route
 #print axioms LinkPatch.Mutation.Route.grants

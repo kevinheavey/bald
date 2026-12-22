@@ -59,9 +59,9 @@ structure Observed (t : Trial) (r : Record) (old : ByteArray) (used digests : Bo
   discarded : e.discard = !t.run.reuse
   final : remaining t (bytes old) e = some (r.visible.map fun x => bytes x.2)
 
-theorem matchesRecord {t id k old new prior xs r} (h : Exact t id k old new prior xs r)
+theorem corresponds {t id old new prior info r} (h : Agrees t id old new prior info r)
     (fits : new.size ≤ Std.Usize.max) (used digests : Bool) :
-    Observed t r old used digests (result (trial t digests) used (Field.buffer new fits) (dirty xs)) := by
+    Observed t r old used digests (result (trial t digests) used (Field.buffer new fits) info.intervals) := by
   have content := Field.buffer_bytes (b := new) (fits := fits)
   constructor
   · rw [h.mapped]
@@ -79,6 +79,11 @@ theorem matchesRecord {t id k old new prior xs r} (h : Exact t id k old new prio
   · rw [h.visible]
     cases t
     all_goals first | rfl | exact congrArg (fun b => some (some b)) content
+
+theorem matchesRecord {t id k old new prior xs r} (h : Exact t id k old new prior xs r)
+    (fits : new.size ≤ Std.Usize.max) (used digests : Bool) :
+    Observed t r old used digests (result (trial t digests) used (Field.buffer new fits) (dirty xs)) :=
+  corresponds h fits used digests
 
 end LinkPatch.Mutation.Route
 #print axioms LinkPatch.Mutation.Route.predict

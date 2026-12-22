@@ -1,6 +1,6 @@
 import LinkMutationMachine
 
-/-! Values for the equal-slot window branch of PatchImage::commit.
+/-! Values for the equal-slot window and selective branches of PatchImage::commit.
 Distinguish the validated output from the entire reserved slot even
 though they are the same length in this branch. -/
 namespace LinkPatch.Mutation.Commit
@@ -14,6 +14,7 @@ inductive V where
   | slice | windows | filterFn | filtered | populate | fillFn
   | mutable | handled | count | twice | capacity | dirty | iter | next | op
   | patch | output | slot | interval | reserved | indexed | copied | stop | limit
+  | gaps | copies | cursor | item | segment | target | bounds | source | chunk | streamed | noted
   | fillArgs | refill | noSlack | skip | pairOfRanges | extend
   | closed | times | now | modified | timestamp | message | contextual
   | stamped | stampOk | stampFailed | failStamp | success
@@ -35,6 +36,7 @@ def place (e : Env V) : String → Option V
   | "(_26 as variant core::ops::control_flow::ControlFlow::Break)._0" =>
     takeAs (e.lookup "_26") .staged .stageFailed
   | "(_70 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_70") .next .op
+  | "(_135 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_135") .item .segment
   | "(_249 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_249") .next .op
   | "(_342 as variant core::ops::control_flow::ControlFlow::Continue)._0" =>
     takeAs (e.lookup "_342") .stamped .stampOk

@@ -44,7 +44,7 @@ def list (limit : Nat) : List Input → Result (Option (List Copy))
 
 variable {i : Input} {limit : Nat}
 
-private theorem validInput (a : Admitted i)
+theorem validInput (a : Admitted i)
     (len : (Scan.octets i.p.prior).length = limit) :
     let raw : Proposal := ⟨i.p.region.1.val,i.p.sec.body.len.val,Scan.octets i.p.data,
       i.p.sec.body.offset.val,Scan.windows i.n i.p.view⟩
