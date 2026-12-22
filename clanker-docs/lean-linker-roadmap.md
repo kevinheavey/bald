@@ -314,6 +314,10 @@ only been compiled. Expect to correct them.
   `lean/stream-N`. End each commit message with a line `Stream: N`. Every pushed commit
   must pass `scripts/check-lean-formats.py --format F` and be ready to merge.
   Only stream 13 pushes this work to `main`. Merge `main` into your branch often.
+- **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
+  with both linkers under the same names. Its opening comment explains how. The `formats`
+  job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
+  If a test needs another, say so in the commit message.
 - **Report Bald's bugs.** Test the checkers on files from Bald as well
   as LLD, starting before there is a Lean linker. Reduce a wrong Bald output to a
   test and fix Bald in a separate commit.
@@ -350,10 +354,13 @@ module, and no core module mentions a format.
 Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 `.github/workflows/kani.yml`. Write no linker features.
 
-- Look for new commits on the streams' branches. Merge each into `main`
+- Look for new commits on the streams' branches, whatever they are called:
+  fetch all branches, then `git log --remotes --not origin/main --grep='^Stream: '`.
+  Merge each into `main`
   after the full check passes on the result. Return a broken one to its
   stream with the error, and fix only small conflicts.
-- Add the packages that tests need, such as LLD, Node and Wine, to the CI job.
+- Add the packages that tests ask for to the CI job. It has Clang, the pinned LLD,
+  MinGW, Wine, WASI libraries, Node and Rust targets, but no macOS runner.
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
 
