@@ -520,9 +520,14 @@ a byte offset into local data. The reader checks alignment, bounds and
 the relocation on that specific word. Multiple type pointers can share
 one section.
 
-The external ABI includes scalar RTTI at CXXABI_1.3 and standard
-exceptions such as `std::out_of_range`, `std::length_error`,
-`std::bad_alloc` and `std::exception` at GLIBCXX_3.4. For a direct
+The external ABI includes fundamental types, pointers to those types and
+pointer-to-const forms. The [type table](../verification/LinkReferenceDynamicClassNames.lean)
+uses CXXABI_1.3 for ordinary scalars, CXXABI_1.3.3 for `char16_t` and
+`char32_t`, CXXABI_1.3.4 for decimal floating point, CXXABI_1.3.5 for
+`nullptr_t` and 128-bit integers, CXXABI_1.3.12 for `char8_t`, and
+CXXABI_FLOAT128 for `__float128`. Each pointer form uses its pointee's
+version. Standard exceptions such as `std::out_of_range`, `std::length_error`,
+`std::bad_alloc` and `std::exception` use GLIBCXX_3.4. For a direct
 `throw`, the compiler calls `__cxa_allocate_exception` and passes a
 type pointer to `__cxa_throw`. The [mixed compiler replay](../verification/link_libc_throw.py)
 compiles separate throwers and handlers with GCC and Clang, links all
@@ -539,6 +544,16 @@ The replacement keeps the instruction length, register and frame PCs.
 `Libc.importedAddress` connects the original LEA to the physical MOV,
 its register bytes and its relocated pointer. The replay checks both
 low and high registers and rejects malformed instructions.
+
+[The pointer replay](../verification/link_libc_builtin.py) checks
+throwing an ordinary pointer into a pointer-to-const handler, a null
+pointer conversion and versioned scalar catches across GCC, Clang and
+shared-library boundaries. For a native COPY relocation the
+[ABI check](../verification/LinkReferenceDynamicRuntimeAbiProofs.lean)
+requires 32 bytes for a pointer descriptor, including its qualifier
+and pointee fields, and 16 for a fundamental type. The replay changes
+these extents, ABI versions and symbol indices independently.
+The personality handles C++ qualification and null conversions.
 
 GCC can split a function into hot and cold parts. Each FDE keeps its
 own LSDA and code range. Either partition can have an empty call-site

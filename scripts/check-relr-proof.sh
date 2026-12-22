@@ -195,6 +195,7 @@ check_dynamic_languages() {
     python3 verification/link_libc_cxx_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_exception_compare.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_throw.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_libc_builtin.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_exception_ptr.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_lifetime.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_inline.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

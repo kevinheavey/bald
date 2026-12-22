@@ -13,6 +13,20 @@ open TlsCompare (initial)
 
 variable {x : Subject} {b : ByteArray} {s : Scan x b}
 
+/-- A COPY used for a fundamental type must have both the ABI
+version and the entire descriptor extent of that exact spelling.
+For pointer types this includes the flags and pointee words. -/
+theorem builtinCopy {o : Relr.Dynamic.Mixed.Image} {rs : List Record}
+    {name version : Name} {p width : Nat}
+    (abi : Cxx.builtins.lookup name = some (version,width)) (ok : Copy o rs name p) :
+    let i := o.raw.findIdx (·.name == name)
+    o.size i = width ∧ Relr.Dynamic.Runtime.permission o p width 1 = true ∧
+      o.ver.entries[i]? = some (some ⟨version,false,some Cxx.stdlib⟩) ∧
+      Record.mk p 5 i 0 false ∈ rs := by
+  obtain ⟨_,_,_,_,v,size,region,_,row⟩ := ok
+  exact ⟨by simpa [typeSize,abi] using size,by simpa [typeSize,abi] using region,
+    by simpa [Cxx.typeVersion,abi] using v,row⟩
+
 structure Bindings (s : Scan x b) (mem : File) (bias : Nat) (address : Import → Nat) : Prop where
   external : ∀ {i p a}, Imported s.obj i a →
     (Record.mk p 1 i 0 false ∈ s.rows ∨ Record.mk p 6 i 0 false ∈ s.rows) →

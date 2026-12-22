@@ -47,7 +47,8 @@ def functions : List Import :=
    "_ZSt22__throw_overflow_errorPKc","_ZSt21__throw_runtime_errorPKc",
    "_ZSt19__throw_logic_errorPKc"].map (function · standard)
 
-def typeVersion (name : Name) := if scalars.contains name then abi else standard
+def typeVersion (name : Name) :=
+  ((builtins.lookup name).map Prod.fst).getD standard
 
 def types : List Import :=
   typeNames.map fun n => ⟨n,1,stdlib,some (typeVersion n)⟩

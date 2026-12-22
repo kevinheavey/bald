@@ -8,15 +8,25 @@ namespace LinkReference.Dynamic.Cxx
 def errors := ["11logic_error","13runtime_error","12out_of_range","12length_error","12domain_error",
   "16invalid_argument","11range_error","15underflow_error","14overflow_error"]
 
-/-- Scalar RTTI objects come from the C++ ABI. The standard exception
-classes below have version GLIBCXX_3.4 in libstdc++. -/
-def scalars : List Name :=
-  "abcdefhijlmstvwxy".toList.map fun c => ascii ("_ZTI" ++ String.singleton c)
+/-- libstdc++ exports each fundamental type, its pointer and its
+pointer to const at the same ABI version. The latter two contain
+a qualifier word and a pointee pointer after the type_info header. -/
+def builtins : List (Name × Name × Nat) :=
+  let versions := [
+    ("CXXABI_1.3","abcdefhijlmstvwxy".toList.map String.singleton),
+    ("CXXABI_1.3.3",["Ds","Di"]),
+    ("CXXABI_1.3.4",["Df","Dd","De"]),
+    ("CXXABI_1.3.5",["Dn","n","o"]),
+    ("CXXABI_1.3.12",["Du"]),
+    ("CXXABI_FLOAT128",["g"])]
+  versions.flatMap fun (version,codes) => codes.flatMap fun code =>
+    ["","P","PK"].map fun ptr =>
+      (ascii ("_ZTI" ++ ptr ++ code),ascii version,if ptr.isEmpty then 16 else 32)
 
 def classes := (["9exception","9bad_alloc","13bad_exception","8bad_cast","10bad_typeid"] ++
   errors).map fun s => ascii ("_ZTISt" ++ s)
 
-def typeNames := scalars ++ classes
+def typeNames := builtins.map Prod.fst ++ classes
 
 def imported (name : Name) := typeNames.contains name
 
