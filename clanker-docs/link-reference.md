@@ -486,7 +486,8 @@ outside this profile.
 ## GNU x86 properties
 
 The [reader](../verification/LinkProperty.lean) accepts a
-`.note.gnu.property` with sorted, unique x86 word descriptors.
+`.note.gnu.property` with sorted, unique descriptors. The ELF64
+reader checks each payload width and its eight-byte padding.
 The section can have `SHF_ALLOC` or zero flags. Rust archive metadata
 members such as `lib.rmeta` can carry the latter form. Both forms must
 pass the same descriptor and alignment checks. The
@@ -496,12 +497,18 @@ Linker-defined symbols and generated script data cannot change the result.
 
 * `GNU_PROPERTY_X86_FEATURE_1_AND` keeps a bit such as IBT or SHSTK
   only when every selected file sets it.
-* `FEATURE_2_NEEDED` and `ISA_1_NEEDED` keep every requested bit.
+* `GNU_PROPERTY_STACK_SIZE` keeps the largest 64-bit request.
+  An explicit zero still publishes a descriptor. This note leaves
+  `PT_GNU_STACK` permissions unchanged.
+* `GNU_PROPERTY_NO_COPY_ON_PROTECTED` has a zero-length payload.
+  The descriptor survives if any selected file supplies it.
+* `GNU_PROPERTY_1_NEEDED`, `FEATURE_2_NEEDED` and `ISA_1_NEEDED` keep
+  every requested bit.
 * `FEATURE_2_USED` and `ISA_1_USED` combine bits only when every file
-  has the descriptor. These four descriptors follow GNU ld. Some other
-  linkers omit them.
+  has the descriptor. Both earlier x86 compatibility encodings for
+  ISA requirements and usage follow the same NEEDED and USED rules.
 
-The linker omits zero words and an empty note. With a nonempty result
+As in GNU ld, the linker omits zero bitmasks and an empty note. With a nonempty result
 the generated program table includes `PT_NOTE` and `PT_GNU_PROPERTY`
 for the same read-only bytes. A script with explicit `PHDRS` cannot
 yet describe this mapping. The [audit](../verification/LinkReferencePropertyAudit.lean)
@@ -512,7 +519,9 @@ The [proofs](../verification/LinkReferencePropertyProofs.lean) relate
 selected files to their inputs, characterize the merge bit by bit and
 read back the emitted bytes. The [tests](../verification/link_reference_properties.py)
 use GCC and Clang control-flow protection, thin archives, script data
-and damaged notes.
+and damaged notes. The tests compare the stack maximum in both input
+orders and check the upper 32 bits independently. GNU ld provides
+the comparison images for descriptors that LLD and Bald omit.
 
 ## Tentative definitions
 

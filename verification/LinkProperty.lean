@@ -1,41 +1,58 @@
 import LinkResolve
 import RelrObjects
 
-/-! GNU x86-64 ELF properties. Each descriptor carries sorted, unique
-32-bit words, each padded to an 8-byte boundary. The merge is over the
-selected files before section collection. -/
+/-! GNU ELF64 property notes on x86-64. The descriptor list uses
+strictly increasing property types and eight-byte alignment. Merge
+only selected files, before section collection. -/
 namespace LinkProperty
 open Relr.Elf Relr.Elf.Objects LinkResolve
 
 abbrev Rows := List (Nat × Nat)
 def name := ".note.gnu.property".toList.map Char.toNat
+def stackSize := 1
+def noCopy := 2
+def abiNeeded := 0xb0008000
+def compatUsed := 0xc0000000
+def compatNeeded := 0xc0000001
 def feature1 := 0xc0000002
+def compat2Needed := 0xc0008000
 def needed2 := 0xc0008001
 def isaNeeded := 0xc0008002
+def compat2Used := 0xc0010000
 def used2 := 0xc0010001
 def isaUsed := 0xc0010002
-def kinds := [feature1,needed2,isaNeeded,used2,isaUsed]
+def kinds := [stackSize,noCopy,abiNeeded,compatUsed,compatNeeded,feature1,
+  compat2Needed,needed2,isaNeeded,compat2Used,used2,isaUsed]
+
+def width (k : Nat) := if k == stackSize then 8 else if k == noCopy then 0 else 4
+
+def usedKinds := [compatUsed,compat2Used,used2,isaUsed]
+def neededKinds := [abiNeeded,compatNeeded,compat2Needed,needed2,isaNeeded]
 
 /-- rustc emits a non-allocated property note on the ELF metadata
 members of an rlib. Other non-allocated notes carry no load contract. -/
 def note (s : Section) (label : List Nat) :=
   s.kind == 7 && label == name
 
-/-- Check lengths before reading any descriptor or iterating over it.
-This path currently understands the five x86 uint32 properties. -/
+/-- Walk the known types once in ABI order. A duplicate, an
+unknown property or an out-of-order record leaves unconsumed bytes.
+NO_COPY has only a header. Only four-byte words need padding. -/
 def decode (b : ByteArray) (p n : Nat) : Except String Rows := do
-  need (p % 8 == 0 && p+n ≤ b.size && 32 ≤ n && n ≤ 16 + 16*kinds.length && n % 16 == 0 &&
+  need (p % 8 == 0 && p+n ≤ b.size && 24 ≤ n && n ≤ 16 + 16*kinds.length && n % 8 == 0 &&
     number b p 4 == 4 && number b (p+4) 4 == n-16 &&
     number b (p+8) 4 == 5 && number b (p+12) 4 == 0x00554e47) "malformed GNU property note"
   let mut rows := []
-  let mut prev := 0
-  for i in [1:n/16] do
-    let off := p + i*16
-    let code := number b off 4
-    need (kinds.contains code && prev < code && number b (off+4) 4 == 4 &&
-      number b (off+12) 4 == 0) "invalid GNU property entry"
-    rows := (code,number b (off+8) 4) :: rows
-    prev := code
+  let mut off := p+16
+  for code in kinds do
+    if off == p+n then break
+    if number b off 4 != code then continue
+    let w := width code
+    let next := off + (if w == 0 then 8 else 16)
+    need (next ≤ p+n && number b (off+4) 4 == w &&
+      (w != 4 || number b (off+12) 4 == 0)) "invalid GNU property entry"
+    rows := (code,number b (off+8) w) :: rows
+    off := next
+  need (off == p+n) "invalid GNU property entry"
   return rows.reverse
 
 def read (b : ByteArray) (f : FileInfo) (strings : Section) : Except String Rows := do
@@ -59,24 +76,34 @@ def files (i : Input) := (select i).filter fun o => o.fileSlot.isSome
 
 def word (k : Nat) (o : Object) := (o.properties.lookup k).getD 0
 
-/-- FEATURE_1_AND is intersected. NEEDED is a union. USED also
-requires the descriptor to occur in every selected object. -/
+/-- Select the largest stack request. FEATURE_1_AND is intersected.
+NEEDED is a union. USED is a union only when every file specifies it. -/
 def value (k : Nat) (os : List Object) :=
-  if k == feature1 then
+  if k == stackSize then os.foldl (fun n x => max n (word k x)) 0
+  else if k == feature1 then
     match os with
     | [] => 0
     | o :: rest => rest.foldl (fun acc x => acc &&& word k x) (word k o)
-  else if (k == used2 || k == isaUsed) && !os.all (fun x => (x.properties.lookup k).isSome) then 0
+  else if usedKinds.contains k && !os.all (fun x => (x.properties.lookup k).isSome) then 0
   else os.foldl (fun acc x => acc ||| word k x) 0
+
+/-- An explicit zero stack size still requests a descriptor. The
+payload-free NO_COPY_ON_PROTECTED property records presence alone. -/
+def retain (k : Nat) (os : List Object) (v : Nat) :=
+  if k == stackSize || k == noCopy then os.any fun o => (o.properties.lookup k).isSome
+  else v != 0
 
 def merged (i : Input) : Rows :=
   let os := files i
   kinds.filterMap fun k =>
-    let bits := value k os
-    if bits == 0 then none else some (k,bits)
+    let v := value k os
+    if retain k os v then some (k,v) else none
 
 def fields (xs : Rows) : List Nat :=
-  xs.flatMap fun (k,v) => Relr.octets 4 k ++ Relr.octets 4 4 ++ Relr.octets 4 v ++ [0,0,0,0]
+  xs.flatMap fun (k,v) =>
+    let w := width k
+    Relr.octets 4 k ++ Relr.octets 4 w ++ Relr.octets w v ++
+      (if w == 4 then [0,0,0,0] else [])
 
 def encode (rows : Rows) : List Nat :=
   if rows.isEmpty then [] else

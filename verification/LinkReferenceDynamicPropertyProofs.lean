@@ -16,7 +16,7 @@ private theorem mergedWord (i : LinkResolve.Input) {k : Nat} (kind : k ∈ kinds
     have zero : value k (files i) = 0 := by
       apply Classical.byContradiction
       intro nz
-      have mem := (listed i k _).mpr ⟨kind,rfl,nz⟩
+      have mem := (listed i k _).mpr ⟨kind,rfl,keep_nonzero k (files i) nz⟩
       have ne := List.lookup_eq_none_iff.mp h _ mem
       simp at ne
     exact zero.symm
