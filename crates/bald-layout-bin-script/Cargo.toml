@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-class-state.workspace = true
 bald-par.workspace = true
 bald-stable-buckets.workspace = true
 rayon.workspace = true

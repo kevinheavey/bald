@@ -37,9 +37,21 @@ pub struct Retained<'link> {
     pub prepared: Option<Prepared<'link>>,
     /// Erratum passes may need it again: hand out copies.
     pub keep: bool,
+    /// The CLASS spills that the stubs are planned on.
+    pub class_spills: Vec<bald_script_class_spill_types::ClassSpill>,
 }
 
 impl<'link> Retained<'link> {
+    /// Take over the CLASS spills of `layout`. Whether it made more than were
+    /// known: room for its stubs then moved inputs they were planned around.
+    pub fn respilled(&mut self, layout: &Layout<'link>) -> bool {
+        let spills = &layout.sections.class_spills;
+        let more = spills.len() > self.class_spills.len();
+        if more {
+            self.class_spills.clone_from(spills);
+        }
+        more
+    }
     /// The state for the build replacing `replaced`, if still retained.
     /// Copies carry no merge write plan, so the replaced layout's moves in:
     /// copying every placement again for the rare shrink retry of a thunked

@@ -183,6 +183,7 @@ pub fn prepare<'link>(
         common_sec,
         tls_common_sec,
         mut link_order_targets,
+        mut class_spills,
         mut script_plans,
         script_aux,
         script_data,
@@ -525,6 +526,7 @@ pub fn prepare<'link>(
                 extra_phdrs,
                 arch,
                 (files, opts.target.arm.merge_exidx, deletions),
+                &mut class_spills,
             )?;
             for message in &assigned.warnings {
                 diagnostics.warn(format_args!("{message}"));
@@ -861,6 +863,7 @@ pub fn prepare<'link>(
                 many_merge_frags,
                 link_order_targets,
                 link_order_relinked,
+                class_spills: class_spills.made,
                 link_warnings,
                 order,
                 linker_contents: hosted

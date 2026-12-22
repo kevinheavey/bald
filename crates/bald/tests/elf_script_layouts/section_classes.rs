@@ -5,6 +5,8 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
 
+use super::target_harness::{Personality, TARGETS, check_output};
+
 /// Exits with 42 when the spilled code runs, and finds its strings and data.
 const PROGRAM: &str = r#".globl _start
 .section .text.start,"ax"
@@ -115,6 +117,43 @@ fn classes_keep_their_members_beside_other_commands() {
         assert_eq!([at(".first"), at(".a"), at(".b")], [(0x1000, 8), (0x2000, 24), (0x3000, 16)], "{extra:?}: {table}");
         if let Some((name, address)) = late {
             assert_eq!(at(name), (address, 8), "{table}");
+        }
+    }
+}
+
+/// Calls between regions out of a branch's reach need thunks, whose room can
+/// make more members spill. Thunks went where their callers were before the
+/// spill: links failed ("aarch64 branch changed its section or symbol during
+/// thunk layout", "region `R0` overflowed"), or their programs crashed. Code that
+/// spilled behind the read-only data of another class was not executable.
+#[test]
+fn spilled_members_reach_each_other_through_thunks() {
+    let mut source = String::from(
+        "typedef unsigned long U; void _start(void);
+         #define F(n, call) __attribute__((noinline, section(\".text.f\" #n))) U f##n(U a) { \\
+             __asm__(\"\" : \"+r\"(a)); a = a * 3 + n; call; __asm__(\"\" : \"+r\"(a)); return a ^ n; }
+         F(0, ) F(1, a += f0(a)) F(2, a += f1(a)) F(3, a += f0(a) + f2(a)) F(4, a += f3(a)) F(5, a += f1(a) + f4(a))
+         __attribute__((section(\".rodata.t\"))) const volatile U table[2] = {5, 7};\n",
+    );
+    source.push_str(
+        "__attribute__((section(\".start\"))) void _start(void) {
+             U bad = f5(1) + f3(2) + f0(3) + table[1] != 0x1102;
+             register U nr __asm__(\"x8\") = 93;
+             register U code __asm__(\"x0\") = bad;
+             __asm__ volatile(\"svc 0\" : : \"r\"(code), \"r\"(nr)); __builtin_unreachable(); }\n",
+    );
+    for near in [0x20, 0x40, 0x60, 0x80, 0xa0, 0xc0, 0x100, 0x140, 0x1000] {
+        let script = format!(
+            "ENTRY(_start) MEMORY {{ s : ORIGIN = 0x300000, LENGTH = 0x1000 r0 : ORIGIN = 0x400000, LENGTH = {near}
+             r1 : ORIGIN = 0x9400000, LENGTH = {near} r2 : ORIGIN = 0x12400000, LENGTH = 0x10000 }}
+             SECTIONS {{ .start : {{ *(.start) }} >s CLASS(code) {{ *(.text.f*) }}
+             .t0 : {{ CLASS(code) }} >r0 CLASS(data) {{ *(.rodata.t) }} .t1 : {{ CLASS(data) CLASS(code) }} >r1 .t2 : {{ CLASS(code) *(.text) }} >r2
+             /DISCARD/ : {{ *(.comment .note* .eh_frame) }} }}"
+        );
+        for option in ["-Wl,-O1", "-Wl,--fix-cortex-a53-843419", "-Wl,--emit-relocs"] {
+            let args =
+                ["-O1", "-static", "-nostdlib", "-ffreestanding", "-fno-pic", "-no-pie", option, "-T", "s.ld", "a.c"];
+            check_output(&TARGETS[1..2], Personality::Lld, &[("a.c", &source), ("s.ld", &script)], &args, "");
         }
     }
 }

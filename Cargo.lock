@@ -7197,6 +7197,7 @@ dependencies = [
  "bald-layout-retain",
  "bald-layout-script-merge",
  "bald-layout-script-regions",
+ "bald-layout-script-types",
  "bald-layout-settle",
  "bald-layout-shape",
  "bald-layout-types",
@@ -7211,6 +7212,8 @@ dependencies = [
  "bald-reloc-recovery",
  "bald-relr-collect",
  "bald-resolve-types",
+ "bald-script-class-spill",
+ "bald-script-class-spill-types",
  "bald-script-type-choices",
  "bald-veneer-calls",
  "bald-veneer-islands",
@@ -8079,6 +8082,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-script-claim",
+ "bald-script-class-state",
  "bald-script-dot",
  "bald-script-empty-policy",
  "bald-script-expr",
@@ -8145,6 +8149,7 @@ dependencies = [
  "bald-layout-types",
  "bald-par",
  "bald-rayon",
+ "bald-script-class-spill-types",
  "bald-script-sections",
  "bald-symbol-pattern",
 ]
@@ -9338,8 +9343,10 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-types",
  "bald-layout-dyn",
+ "bald-layout-script-types",
  "bald-layout-types",
  "bald-par",
+ "bald-script-class-spill-types",
 ]
 
 [[package]]
@@ -9621,6 +9628,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-input-types",
+ "bald-layout-bin-ordering",
  "bald-layout-bin-script",
  "bald-layout-builtin-reuse",
  "bald-layout-merge-types",
@@ -9642,6 +9650,7 @@ dependencies = [
  "bald-par",
  "bald-script-claim",
  "bald-script-class-spill",
+ "bald-script-class-spill-types",
  "bald-script-early",
  "bald-script-empty-policy",
  "bald-script-expr",
@@ -10096,6 +10105,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-reloc-recovery-records",
+ "bald-script-class-spill-types",
  "bald-sframe",
  "bald-tlsdesc-types",
  "bald-veneer-routes",
@@ -22424,13 +22434,28 @@ dependencies = [
 name = "bald-script-class-spill"
 version = "13.0.0"
 dependencies = [
+ "anyhow",
+ "bald-error",
  "bald-input-types",
  "bald-layout-bin-ordering",
+ "bald-layout-bin-script",
+ "bald-layout-bin-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-script-replay",
  "bald-layout-script-types",
  "bald-par",
+ "bald-script-class-spill-types",
  "bald-script-name",
+ "bald-script-sections",
+]
+
+[[package]]
+name = "bald-script-class-spill-types"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-layout-merge-types",
  "bald-script-sections",
 ]
 

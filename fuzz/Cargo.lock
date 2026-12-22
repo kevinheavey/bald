@@ -3263,6 +3263,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-reloc-recovery-records",
+ "bald-script-class-spill-types",
  "bald-sframe",
  "bald-tlsdesc-types",
  "bald-veneer-routes",
@@ -4671,6 +4672,15 @@ dependencies = [
  "bald-script-sort-kind",
  "bald-script-spec-index",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-script-class-spill-types"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-script-sections",
 ]
 
 [[package]]

@@ -16,7 +16,8 @@ use bald_layout_script_state::{
 use bald_layout_script_types::update_attribute_flags;
 use bald_layout_script_types::{ScriptDot, ScriptItem, ScriptSecPlan};
 use bald_script_claim::Claim;
-use bald_script_class_spill::{relink, spill};
+use bald_script_class_spill::{budget, relink, spill};
+use bald_script_class_spill_types::ClassSpills;
 use bald_script_expr::AssignId;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
@@ -61,20 +62,10 @@ pub fn assign_refined(
     extras: u64,
     arch: bald_elf_types::Arch,
     (files, merge, deletions): (&[bald_input_types::FileRef], bool, &bald_layout_placement::Deletions),
+    class_spills: &mut ClassSpills,
 ) -> Result<Assigned> {
-    if inputs.lld
-        && let Some(classes) = inputs.sections.classes.as_deref()
-    {
-        // Each spill moves an input one output on: a class list without repeats settles within this.
-        let inputs_placed: usize = plans
-            .iter()
-            .map(|plan| {
-                let member = |item: &&ScriptItem| matches!(item, ScriptItem::Input { .. } | ScriptItem::Merged { .. });
-                plan.items.iter().filter(member).count()
-            })
-            .sum();
-        let longest = classes.values().map(|class| class.outputs.len()).max().unwrap_or(0);
-        let mut spills = inputs_placed.saturating_mul(longest).saturating_add(1);
+    if inputs.lld && inputs.sections.classes.is_some() {
+        let mut spills = budget(inputs.sections, plans);
         // Measure injected tails against binning's sizes, not a walk's.
         let geometry = prepare_replay(
             (arch, inputs.segments.paging == bald_layout_placement::Paging::OMagic),
@@ -84,6 +75,9 @@ pub fn assign_refined(
             placements,
         )?;
         let mut relinked = None;
+        // Spills that binning repeated moved linked sections before this walk.
+        let known = class_spills.made.len();
+        let mut relink_due = known != 0 && !bald_layout_bin_ordering::link_order_inputs(files).is_empty();
         loop {
             let assigned = assign(
                 AssignInputs { object_symbols: std::mem::take(&mut inputs.object_symbols), ..inputs },
@@ -94,14 +88,20 @@ pub fn assign_refined(
                 extras,
                 arch,
             )?;
-            if assigned.plan.regions.iter().all(|r| r.used <= r.length) {
+            let regions = &assigned.plan.regions;
+            let fits = regions.iter().all(|r| r.used <= r.length);
+            let moved = !fits
+                && spills != 0
+                && spill(inputs.sections, regions, outsecs, plans, placements, &mut class_spills.made);
+            if !moved && !relink_due {
+                let draft = class_spills.stubs && class_spills.made.len() > known;
+                if !fits && !draft {
+                    bald_layout_script_regions::check_spent(regions)?;
+                }
                 return Ok(Assigned { link_order_targets: relinked, ..assigned });
             }
-            if spills == 0 || !spill(inputs.sections, &assigned.plan.regions, outsecs, plans, placements) {
-                bald_layout_script_regions::check_spent(&assigned.plan.regions)?;
-                return Ok(Assigned { link_order_targets: relinked, ..assigned });
-            }
-            spills -= 1;
+            relink_due = false;
+            spills = spills.saturating_sub(1);
             relinked = relink(par, (files, deletions), inputs.order, outsecs, plans, placements).or(relinked);
             for plan in plans.iter() {
                 outsecs[plan.out_sec].size = replay_script_section(plan, 0, &geometry.linker_made, placements, None)?

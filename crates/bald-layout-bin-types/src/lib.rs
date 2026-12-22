@@ -65,6 +65,8 @@ pub struct Bin<'link> {
     /// address layout gives it. A replacing script re-runs these; an INSERT
     /// script keeps the offsets binning already wrote from them.
     pub script_plans: Vec<ScriptSecPlan>,
+    /// The class spills of an earlier layout, already made in this binning.
+    pub class_spills: bald_script_class_spill_types::ClassSpills,
     /// The merged blocks of script sections, to move where layout's replay
     /// puts them.
     pub script_merge: Vec<ScriptMergeBlock>,
@@ -159,6 +161,7 @@ impl<'link> Bin<'link> {
             common_sec: self.common_sec,
             tls_common_sec: self.tls_common_sec,
             script_plans: self.script_plans.clone(),
+            class_spills: self.class_spills.clone(),
             script_merge: self.script_merge.clone(),
             script_aux: self.script_aux.clone(),
             script_data: self.script_data.clone(),

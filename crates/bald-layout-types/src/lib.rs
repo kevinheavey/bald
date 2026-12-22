@@ -737,6 +737,8 @@ pub struct SectionLayout<'link> {
     pub link_order_targets: Vec<LinkOrderTarget>,
     /// A CLASS spill sorted the links again from the outputs it settled on.
     pub link_order_relinked: bool,
+    /// Every CLASS spill this layout made, in order.
+    pub class_spills: Vec<bald_script_class_spill_types::ClassSpill>,
     /// `.gnu.warning.SYM` records found during classification.
     pub link_warnings: Vec<LinkWarning<'link>>,
     /// (section, start, end): the linker's own contents in an output

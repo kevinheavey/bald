@@ -16,6 +16,7 @@ use bald_layout_script_types::{
     header_align, output_description,
 };
 use bald_script_claim::Claim;
+use bald_script_class_state::Header;
 use bald_script_linker_made::LINKER_MADE;
 use bald_script_relocation_inputs::pool_at_spec;
 use bald_script_sections::{Command, InputSpecId, SecCommand, Sections};
@@ -471,11 +472,19 @@ pub fn apply_script_order(
                 outsecs.get_script_sec(os.name.as_bytes(), flags, if relocatable && first == b".note.gnu.property" { bald_elf_types::SHT_NOTE } else { linker_made_type(first) }, ci)
             }
         };
-        if let Some(header) = class_header
-            && !outsecs.secs[idx].backend_metadata.produced()
-        {
-            outsecs.secs[idx].backend_metadata =
-                bald_output_section_bits::BackendMetadata::metadata(header.align, false);
+        if let Some(header) = class_header {
+            let section = &mut outsecs.secs[idx];
+            // Members that a later spill can bring count too, as in ld.lld:
+            // code that spills behind an output's own data must be executable.
+            let mut own = Header { flags: section.flags, sh_type: section.sh_type, align: 1 };
+            own.merge(header);
+            if own.flags != section.flags {
+                section.entsize = 0;
+            }
+            (section.flags, section.sh_type) = (own.flags, own.sh_type);
+            if !section.backend_metadata.produced() {
+                section.backend_metadata = bald_output_section_bits::BackendMetadata::metadata(header.align, false);
+            }
         }
         outsecs.secs[idx].inputs.set_boundary(
             empty_sets.contains(os.name.as_bytes()) || retained || class_header.is_some() || synthetic_bss,

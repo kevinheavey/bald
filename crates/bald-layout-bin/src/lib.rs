@@ -721,6 +721,7 @@ pub fn bin_finish<'link>(
         placements,
         placement_candidates,
         script_plans,
+        class_spills: Default::default(),
         merge,
         merge_writes,
         many_merge_frags,

@@ -1569,6 +1569,13 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   pads take their addresses from the final placement of the input they go
   with: the body, replayed around them (`. = ALIGN(4096)`), does not move
   inputs by the inserted sizes.
+- A `CLASS` whose members spill between far-apart `MEMORY` regions gets its
+  thunks and erratum stubs after the spills settle. Room for the stubs can
+  spill more members; the stubs are then planned again on that layout. Each
+  spill made is repeated on every later binning. An output's flags include
+  those of all its classes' members, as in lld, so code that spills behind
+  read-only data is executable. lld pads some thunk sections to 4 KiB and can
+  reject a region that bald fills.
 - **PAuth.** LLD 23 rejects mixed signed and unsigned references to one
   symbol (bald keeps separate slots), lacks relocation 598 and authenticated
   IFUNCs, uses a base-relative record for fixed absolute targets, signs
