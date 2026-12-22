@@ -262,6 +262,7 @@ run_cmd do
     ``LinkReference.Dynamic.bindingMode, ``LinkReference.Dynamic.bindingInGroup,
     ``LinkReference.Dynamic.publishedVersion, ``LinkReference.Dynamic.publishedRequirement,
     ``LinkReference.Dynamic.importVersion, ``LinkReference.Dynamic.exportVersion,
+    ``LinkReference.Dynamic.VersionPattern.test_iff, ``LinkReference.Dynamic.VersionScript.matched,
     ``LinkReference.Dynamic.VersionScript.explicit, ``LinkReference.Dynamic.VersionScript.literal,
     ``LinkReference.Dynamic.hiddenGlobal,
     ``LinkReference.Dynamic.versionMap, ``LinkReference.Dynamic.Versions.record,

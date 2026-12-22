@@ -850,11 +850,21 @@ python3 verification/link_dynamic_script.py "$ref" --bald target/debug/bald-elf
 ```
 
 A map accepts one anonymous block or named blocks with previously
-declared parents. Patterns use unquoted symbol names, `?` and at most
-one `*` per pattern. Exact names take priority over wildcards. A bare
-star is a fallback. An explicit alias keeps its version, which must have
-a named node. This subset omits character classes, demangling and
-language blocks. The default GNU mode reverses the parent list on disk
+declared parents. [Patterns](../verification/LinkReferenceDynamicVersionPattern.lean)
+match whole ELF spellings byte by byte. They accept any number of
+`*` and `?` wildcards, bracket sets, ranges, negated sets, escapes and
+explicit `extern "C"` blocks. In GNU mode a quoted spelling is literal.
+LLD mode interprets wildcard syntax inside quotes and rejects unclosed
+classes and reversed ranges. An exact spelling takes priority over
+wildcards and a bare star is a fallback. Explicit aliases keep their
+versions, which must have a named node. C++ demangling and locale-specific
+POSIX character classes remain outside this reader.
+
+The [pattern proof](../verification/LinkReferenceDynamicVersionScriptProofs.lean)
+connects selection to the [glob language](../verification/DynScriptGlob.lean).
+The [tests](../verification/link_dynamic_patterns.py) compare decoded
+exports with GNU ld, LLD and Bald, including spellings containing wildcard
+characters. The default GNU mode reverses the parent list on disk
 and marks unused empty nodes weak. With `--flavor ld.lld` a node can
 have one parent, omitted in the output, and empty nodes remain strong.
 

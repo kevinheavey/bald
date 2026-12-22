@@ -17,6 +17,57 @@ theorem VersionScript.literal {s : VersionScript} {base : Name} {r : VersionRule
     s.select base none = some r := by
   simp only [select,choose,first,Option.or]
 
+namespace VersionScript
+
+private theorem last {rs : List VersionRule} {r : VersionRule} (hit : rs.getLast? = some r) : r ∈ rs := by
+  obtain ⟨_,rfl⟩ := List.getLast?_eq_some_iff.mp hit
+  simp
+
+private theorem chosen {rs : List VersionRule} {r : VersionRule} {lld : Bool}
+    (hit : choose rs lld = some r) : r ∈ rs := by
+  have glob (star : Bool) :
+      let xs := rs.filter (fun a => a.star == star)
+      (if lld then xs.getLast?.bind (fun a => xs.find? (·.version == a.version))
+       else (xs.filter (!·.hidden)).getLast?.or xs.getLast?) = some r → r ∈ rs := by
+    intro xs ok
+    suffices r ∈ xs from (List.mem_filter.mp this).1
+    split at ok
+    · obtain ⟨_,_,found⟩ := Option.bind_eq_some_iff.mp ok
+      exact List.mem_of_find?_eq_some found
+    · rcases Option.or_eq_some_iff.mp ok with found|⟨_,found⟩
+      · exact (List.mem_filter.mp (last found)).1
+      · exact last found
+  rcases Option.or_eq_some_iff.mp hit with found|⟨_,other⟩
+  · exact List.mem_of_find?_eq_some found
+  rcases Option.or_eq_some_iff.mp other with h|⟨_,h⟩
+  · exact glob false h
+  · exact glob true h
+
+/-- Every selected rule, even for an explicit alias with a hidden
+version, matches the complete base spelling in the glob language. -/
+theorem matched {s : VersionScript} {name : Name} {v : Option Relr.Dynamic.Version}
+    {r : VersionRule} (hit : s.select name v = some r) :
+    r ∈ s.rules ∧ r.pattern.Matches name := by
+  suffices r ∈ s.rules.filter (·.matchesName name) from
+    ⟨(List.mem_filter.mp this).1,(VersionPattern.test_iff _ _).mp (List.mem_filter.mp this).2⟩
+  unfold select at hit
+  dsimp only at hit
+  split at hit
+  · exact chosen hit
+  split at hit
+  · exact List.mem_of_find?_eq_some hit
+  rename_i x _
+  suffices r ∈ (s.rules.filter (·.matchesName name)).filter (·.version == x.name) from (List.mem_filter.mp this).1
+  split at hit
+  · exact chosen hit
+  rcases Option.or_eq_some_iff.mp hit with found|⟨_,first⟩
+  · exact List.mem_of_find?_eq_some found
+  · obtain ⟨_,eq⟩ := List.head?_eq_some_iff.mp first
+    rw [eq]
+    simp
+
+end VersionScript
+
 namespace Versions
 variable {v : Versions} {o : Dso} {i : Nat} {n : VersionNode}
 
