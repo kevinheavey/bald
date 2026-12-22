@@ -43,6 +43,7 @@ from link_reference_frame_end import check_frame_end
 from link_reference_got_arrays import check_got_arrays
 from link_reference_got_bounds import check_got_bounds
 from link_reference_got_merge import check_got_merge
+from link_reference_init_anchor import check_init_anchor
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
 from link_reference_sharing import check_sharing
@@ -1859,6 +1860,7 @@ def main():
             check_got_arrays(ref, producers)
             check_got_bounds(ref, producers)
             check_got_merge(ref, producers)
+            check_init_anchor(ref, producers)
             check_iplt(ref, producers)
             check_handle(ref, producers)
             check_sharing(ref, producers)

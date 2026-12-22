@@ -12,7 +12,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 an image. The writer uses code. Only the external audit tries the
 other placements when a producer emits different empty ranges. -/
 inductive ArrayAnchor where
-  | code | data | header
+  | code | data | header | afterInit
 
 structure Request where
   regular : List ByteArray

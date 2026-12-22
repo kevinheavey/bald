@@ -993,11 +993,15 @@ reversed priorities, and audit changed pointers and section metadata.
 Startup code can name all three ranges even when some are
 [empty](../verification/LinkReferenceEmpty.lean). If no contribution
 survives archive and COMDAT selection, the two generated endpoints
-are equal. Lean and Bald in LLD mode use the address of the first
-executable load. The [auditor](../verification/LinkReferenceEmptyAudit.lean)
-also accepts LLD's header address and GNU ld's convention of placing
-empty ranges at the start of writable
-data, after any earlier arrays. Without a writable load it computes
+are equal. Lean uses the first executable load. Bald in LLD mode
+can use the first byte of `.text` after a leading `.init`. The
+[auditor](../verification/LinkReferenceEmptyAudit.lean) computes the
+startup extent including alignment and checks the recovered placements
+of both sections. [Tests](../verification/link_reference_init_anchor.py)
+move all four symbol and reference values together by one byte.
+The auditor also accepts LLD's header address and GNU ld's convention
+of placing empty ranges at the start of writable data, after any
+earlier arrays. Without a writable load it computes
 the corresponding address from the ends of text and read-only data.
 One convention must account for every generated empty array and IPLT
 endpoint in the image, including in a stripped audit.

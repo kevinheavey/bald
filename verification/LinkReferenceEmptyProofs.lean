@@ -14,7 +14,7 @@ variable {r : Request} {p : Plan} {loadMap : Job → List Program} {z : Spec}
 private theorem inventory {i : Input} {parts : List Part} {s : Boundaries.Symbol}
     (mem : s ∈ available r i parts) (eq : s.kind = .empty z) :
     s = emptySymbol z ∧ r.options.script = none ∧ z.anchor = r.arrayAnchor ∧
-    z.offset = prior (SectionBounds.surviving i parts) z.family ∧
+    z.offset = offset (SectionBounds.surviving i parts) z.family r.arrayAnchor ∧
     ∀ part ∈ SectionBounds.surviving i parts, LinkArrays.family part.name ≠ some z.family := by
   rcases List.mem_append.mp mem with regular | extra
   · have plain : names.all (fun x => !(marker? x).isSome) := by decide
@@ -51,7 +51,7 @@ theorem supplied (ok : resolveWith r loadMap = .ok p) {s : Boundaries.Symbol} (m
       (select p.job.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
       lookup i (key s.name.bytes) = none ∧
       (∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes) ∧
-      z.offset = prior (SectionBounds.surviving i parts) z.family ∧
+      z.offset = offset (SectionBounds.surviving i parts) z.family r.arrayAnchor ∧
       ∀ part ∈ SectionBounds.surviving i parts, LinkArrays.family part.name ≠ some z.family := by
   obtain ⟨ms,i,ps,abs,read,input,same,member,missing,used⟩ := (winnerWith ok m).1
   obtain ⟨name,script,anchor,offset,empty⟩ := inventory member eq
@@ -94,7 +94,10 @@ theorem published (ok : resolve r none = .ok p) {b : ByteArray} (file : Executab
 theorem audited {b : ByteArray} {l : Layout} {stripped : Bool} (ok : audit r b stripped = .ok l) :
     Entities.audit r b stripped = .ok l ∨
     Entities.audit {r with arrayAnchor := .data} b stripped = .ok l ∨
-    Entities.audit {r with arrayAnchor := .header} b stripped = .ok l := by
+    Entities.audit {r with arrayAnchor := .header} b stripped = .ok l ∨
+    (Entities.audit {r with arrayAnchor := .afterInit} b stripped = .ok l ∧
+      ∃ p, Boundaries.resolve {r with arrayAnchor := .afterInit} (some (loads b)) = .ok p ∧
+        startsAtText p.job p.supplied b l) := by
   unfold audit at ok
   split at ok
   · cases ok
@@ -103,8 +106,17 @@ theorem audited {b : ByteArray} {l : Layout} {stripped : Bool} (ok : audit r b s
   split at ok
   · cases ok
     exact .inr (.inl (by assumption))
+  split at ok
+  · cases ok
+    exact .inr (.inr (.inl (by assumption)))
   split at ok <;> try contradiction
+  rename_i applied
   cases ok
-  exact .inr (.inr (by assumption))
+  obtain ⟨p,read,more⟩ := bind_read applied
+  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,check,more⟩ := bind_read more
+  obtain ⟨_,placed,last⟩ := bind_read more
+  cases last
+  exact .inr (.inr (.inr ⟨check,p,read,checked placed⟩))
 
 end LinkReference.EmptyArrays

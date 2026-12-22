@@ -55,7 +55,7 @@ def value (ps : List Program) (k : Kind) : Nat :=
   | .iplt a => ((EmptyArrays.headerLoad ps).map fun p =>
       match a with
       | .data => (p.segment.vaddr + p.segment.filesz + 7) / 8 * 8
-      | .code | .header => p.segment.vaddr).getD 0
+      | .code | .afterInit | .header => p.segment.vaddr).getD 0
   | .textEnd => loads.foldl (fun n p => if p.flags &&& 1 == 0 then n
       else max n (p.segment.vaddr+p.segment.memsz)) 0
   | .dataEnd => initialized

@@ -1,5 +1,6 @@
 import LinkPicDirectLoad
 import LinkPicSharing
+import LinkReferenceEmptyAudit
 
 /-! Match the same empty-range conventions as ordinary static ELF.
 Every attempt rechecks the declarations, loads, fields and GOT slots. -/
@@ -44,6 +45,10 @@ def audit (r : Request) (b : ByteArray) (relax stripped : Bool) : ResultOf Audit
     for anchor in [ArrayAnchor.data,.header] do
       let .ok other := attempt anchor | continue
       if let .ok x := verify other b relax stripped then return x
+    if !(EmptyArrays.initial src.job.parts).isEmpty then
+      if let .ok other := attempt .afterInit then
+        if let .ok x := verify other b relax stripped then
+          if EmptyArrays.startsAtText other.job other.supplied b x.layout then return x
     throw reason
 
 end LinkReference.Pic.Fixed
