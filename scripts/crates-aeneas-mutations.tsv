@@ -77,3 +77,11 @@ RetpolineLazy	x86-retpoline	src/lib.rs	{ 0 } else { entry + 17 }	{ 0 } else { en
 UnwindTie	macho-unwind-write	src/lib.rs	entry_key(next) < entry_key(&entry)	entry_key(next) <= entry_key(&entry)	some 2	none	UnwindMerge	prefix_run
 UnwindFirst	macho-unwind-write	src/lib.rs	u64::from(is_empty(entry))	u64::from(!is_empty(entry))	some 0	none	UnwindMerge	prefix_run
 UnwindKeep	macho-unwind-write	src/lib.rs	entry.func_off < end_off ||	entry.func_off <= end_off ||	some false	some true	UnwindMerge	keep_run
+IcfTwice	icf-prefilter	src/duplicates.rs	1 | (seen << 1)	1 | (seen >> 1)	some true	some false	IcfCounters	counted
+IcfHalf	icf-prefilter	src/duplicates.rs	.all(|index|	.any(|index|	some false	some true	IcfCounters	repeated_holds
+IcfCollide	icf-prefilter	src/duplicates.rs	self.increment(hash as usize & self.mask);	self.increment(hash as usize & self.mask / 2);	some true	some false	IcfCounters	counted
+IcfSize	icf-prefilter	src/duplicates.rs	.max(32)	.max(8)	(some (31, 2), some (63, 4))	(some (7, 0), some (63, 4))	IcfCounters	new_run
+DriftSkip	layout-relax-drift	src/align.rs	keep > max_skip	keep >= max_skip	(some (some 3), some (some 0))	(some (some 0), some (some 0))	DriftPadding	retained_run
+DriftShort	layout-relax-drift	src/align.rs	(keep <= available)	(keep < available)	(some (some 3), some none)	(some none, some none)	DriftPadding	retained_run
+DriftNext	layout-relax-drift	src/align.rs	if start + saved < end {	if start + saved <= end {	some [(7, 3)]	some [(5, 0), (7, 3)]	DriftPadding	trim
+DriftSplit	layout-relax-drift	src/align.rs	*keep -= saved;	*keep -= saved.min(1);	some [(8, 2)]	some [(9, 1)]	DriftPadding	trim

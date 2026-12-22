@@ -137,6 +137,3 @@ fn erase_tail(
     }
     Ok(())
 }
-
-#[cfg(kani)]
-mod proofs;

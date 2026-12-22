@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 38 Kani harnesses:
+The suite replaced 40 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -156,6 +156,12 @@ The suite replaced 38 Kani harnesses:
   unwind entries merge in the order of a stable sort, for any number of entries
   (Kani checked one kept and two added). The first entry at each address is a
   function if there is one.
+- [IcfCounters](../verification/aeneas/IcfCounters.lean): the duplicate filter
+  keeps a hash exactly when both of its counters are shared, so a repeated hash
+  always stays, for any table size and any number of hashes (Kani checked four).
+- [DriftPadding](../verification/aeneas/DriftPadding.lean): alignment padding
+  keeps the bytes it needs and erases every later live byte, for any sorted
+  deletions (Kani checked two within eight bytes).
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

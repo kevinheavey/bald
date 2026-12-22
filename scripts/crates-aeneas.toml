@@ -138,3 +138,13 @@ modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "u
 roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key"]
 cases = "UnwindMergeCases"
 modules = { Straight = [], UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"] }
+
+[icf-prefilter]
+roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated"]
+cases = "IcfCountersCases"
+modules = { Straight = [], IcfCounters = ["counted", "repeated_holds", "keeps", "new_run"] }
+
+[layout-relax-drift]
+roots = ["crate::align::retained", "crate::align::trim_padding"]
+cases = "DriftPaddingCases"
+modules = { Straight = [], DriftPadding = ["retained_run", "trim"] }
