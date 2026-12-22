@@ -27,6 +27,8 @@ structure Directory (α : Type) where
 
 def empty : Directory α := ⟨⟨fun _ => none,fun _ => none⟩,[]⟩
 
+def alone (s : Directory α) : Directory α := {s with live := []}
+
 structure Change (α : Type) where
   recipe : Recipe α
   kind : Kind

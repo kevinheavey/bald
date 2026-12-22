@@ -5,7 +5,7 @@ import LinkGuardDynamicProofs
 import LinkGuardProofs
 import LinkGuardRuntimeProofs
 import LinkHistoryArchProofs
-import LinkHistoryClientsProofs
+import LinkHistoryClientsPublication
 import LinkHistoryDynamicProofs
 import LinkHistoryFrameProofs
 import LinkHistoryNativeProofs
