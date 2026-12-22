@@ -302,6 +302,12 @@ as well as numeric diagnostics and information requests.
 - **Local `NO_STRIP`.** Bald retains local symbols marked `NO_STRIP` under
   garbage collection, including stripped output and partial-to-final links.
   wasm-ld drops them.
+- **Compressed addresses from 2 GiB.** With `--compress-relocations`,
+  wasm-ld 23 writes a wasm32 address of 2 GiB or more as a positive
+  `i32.const`, which is out of range, so the module does not validate. Bald
+  writes the negative constant, as uncompressed code does.
+- **Code offsets in a map file.** wasm-ld 23's map gives code offsets
+  without the code section's header; Bald's are offsets in the file.
 - **Compressed code with retained relocations.** With
   `--compress-relocations --emit-relocs`, both reference linkers emit
   unreadable relocations, in wasm32 and memory64 output alike ("relocations
