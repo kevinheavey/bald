@@ -57,7 +57,9 @@ impl Libraries {
         }
         for (input, _) in seeds.iter().enumerate().filter(|(_, seed)| seed.as_needed) {
             views[input].visible = true;
-            let needed = at_read_with_kept(par, keys, &views, input, live, result.scan.as_deref_mut().unwrap(), &kept);
+            let scan = result.scan.as_deref_mut().unwrap();
+            let needed = at_read_with_kept(par, keys, &views, input, live, scan, &kept)
+                && needed_past_archives(par, keys, (&views, input, live), lazy, scan, &kept);
             result.passes[input] = needed.then_some(0);
             kept.extend((needed && !common).then_some(input));
             views[input].visible = needed;
@@ -179,6 +181,34 @@ impl Libraries {
         }
         changed
     }
+}
+/// Whether library `input`, needed at its first read as far as the eager
+/// inputs show, is so whatever the archives before it define. If not, only
+/// a selection tells: `update` asks of each.
+fn needed_past_archives<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
+    keys: &NameHashKeys,
+    (files, input, live): (&[T], usize, &[bool]),
+    lazy: &LazyTable,
+    scan: &Option<DemandScan>,
+    kept: &[usize],
+) -> bool {
+    let ExtractionView::Dso(dso) = files[input].extraction_view() else {
+        return true;
+    };
+    let provided: Vec<(&[u8], usize, bool)> = (dso.defs.keys())
+        .filter(|name| lazy.entry_by_name(keys, name).is_some_and(|entry| entry.as_match(lazy).member.index() < input))
+        .map(|&name| (name, input, true))
+        .collect();
+    if provided.is_empty() {
+        return true;
+    }
+    let mut scan = scan.clone();
+    if let Some(scan) = &mut scan {
+        scan.unfocus();
+        scan.script_events(keys, &provided);
+    }
+    at_read_with_kept(par, keys, files, input, live, &mut scan, kept)
 }
 /// A selection's live inputs, extraction order and recorded triggers.
 type Selected<'s> = (&'s [bool], &'s [usize], Option<&'s [(usize, usize)]>);

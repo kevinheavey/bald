@@ -1,6 +1,6 @@
 use bald_input_name::{NameHashContext, NameHashKeys};
 use bald_input_types::{GsymMeta, LazyRows, LazySym};
-use bald_resolve_extract_shadows::commons::Commons;
+use bald_resolve_extract_shared_commons::Commons;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::build_lazy_table;
 

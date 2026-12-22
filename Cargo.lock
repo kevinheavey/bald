@@ -21473,7 +21473,7 @@ dependencies = [
  "bald-par",
  "bald-resolve-extract-queue",
  "bald-resolve-extract-seed-inputs",
- "bald-resolve-extract-shadows",
+ "bald-resolve-extract-shared-commons",
  "bald-resolve-extract-types",
  "bald-resolve-group-passes",
  "bald-resolve-lazy-table",
@@ -21729,18 +21729,31 @@ version = "11.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-dynamic",
- "bald-elf-types",
  "bald-input-name",
- "bald-input-origin",
  "bald-input-storage",
  "bald-input-types",
- "bald-par",
  "bald-resolve-extract-queue",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-providers",
  "bald-resolve-lazy-table",
  "bald-resolve-scan-order",
  "bald-resolve-types",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-extract-shared-commons"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-name",
+ "bald-input-origin",
+ "bald-input-types",
+ "bald-par",
+ "bald-resolve-extract-types",
+ "bald-resolve-lazy-table",
+ "bald-resolve-scan-order",
  "bald-test-support-par",
  "rustc-hash",
 ]
@@ -21849,6 +21862,7 @@ dependencies = [
  "bald-resolve-extract-queue",
  "bald-resolve-extract-seed-inputs",
  "bald-resolve-extract-shadows",
+ "bald-resolve-extract-shared-commons",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-types",

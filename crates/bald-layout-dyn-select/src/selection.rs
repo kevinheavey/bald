@@ -232,6 +232,8 @@ fn walk_occurrences<'link>(
         })
         .filter(|name| name.windows(2).any(|pair| pair == b"@@"))
         .collect();
+    // How far a group's rescan has read: to the group's end.
+    let mut read = InputBoundary::At(0);
     bald_layout_dyn_common::groups::walk(
         files,
         dsos,
@@ -240,8 +242,12 @@ fn walk_occurrences<'link>(
         |rank| lld || !resolution.has_common || required(files, dsos, resolution, order, rank),
         |event| {
             let index = match event {
-                Event::Begin => return (state.used_dsos.len(), state.dso_undefined_generation),
+                Event::Begin => {
+                    read = InputBoundary::At(0);
+                    return (state.used_dsos.len(), state.dso_undefined_generation);
+                }
                 Event::Advance(before) => {
+                    read = before;
                     apply_regular_before(par, before, dsos, state, schedule);
                     apply_definitions_before(before, dsos, resolution, state, schedule);
                     return (state.used_dsos.len(), state.dso_undefined_generation);
@@ -251,6 +257,7 @@ fn walk_occurrences<'link>(
             let dso = &dsos[index];
             let position =
                 order.dso_position(DsoId::from_usize_unchecked(index)).map_or(InputBoundary::End, InputBoundary::At);
+            let position = position.max(read);
             if order.positional {
                 apply_regular_before(par, position, dsos, state, schedule);
                 apply_definitions_before(position, dsos, resolution, state, schedule);

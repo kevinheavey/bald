@@ -43,6 +43,7 @@ pub fn grow(
                 *align = (*align).max(dso.copy_alignment(symbol));
             }
         }
+        let common = *size;
         let events = interrupted.get_mut(&GlobalId::from_usize_unchecked(index));
         if let Some(events) = events {
             for (index, dso) in dsos.iter().enumerate() {
@@ -58,11 +59,12 @@ pub fn grow(
             }
             // A shared library's initialized definition is the symbol's
             // storage, as in GNU ld and mold, rather than a COMMON copy
-            // allocated in this output (LLD #73693).
+            // allocated in this output (LLD #73693). Unless it is smaller:
+            // the objects write to all of the COMMON they were compiled for.
             if global.visibility() == 0
                 && let Some((provider, symbol)) = (dsos.iter().enumerate())
                     .find_map(|(provider, dso)| Some((provider, dso.definition(name)?)))
-                    .filter(|(provider, symbol)| dsos[*provider].displaces_common(symbol))
+                    .filter(|(provider, symbol)| symbol.size >= common && dsos[*provider].displaces_common(symbol))
             {
                 let id = GlobalId::from_usize_unchecked(index);
                 global.def = Definition::Dynamic {

@@ -49,7 +49,10 @@ pub fn walk(
             }
         }
         let (_, generation) = visit(Event::Begin);
-        for index in first..end {
+        // Those a later pass of the group kept follow what the first read.
+        let mut order: Vec<usize> = (first..end).collect();
+        order.sort_by_key(|&index| ranks.dsos.0.get(index));
+        for &index in &order {
             visit(Event::Library(index));
         }
         if dsos[first..end].iter().any(|dso| dso.as_needed && dso.grouped)

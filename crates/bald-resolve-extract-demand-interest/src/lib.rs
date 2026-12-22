@@ -91,13 +91,13 @@ impl Interest {
             .collect()
     }
     /// Whether `reference` is a strong one to a name `dso` defines that no
-    /// input before `library` was first seen defining.
+    /// input before position `from` was first seen defining.
     #[inline]
     pub fn leaves(
         &self,
         keys: &NameHashKeys,
         seen: &FirstSeen,
-        library: usize,
+        from: usize,
         dso: &SharedObject<'_>,
         reference: &DsoRef<'_>,
     ) -> bool {
@@ -106,7 +106,7 @@ impl Interest {
             && self
                 .names
                 .find(name_confirm(keys, reference.name), reference.name.len())
-                .is_none_or(|slot| seen.definition(slot) >= library)
+                .is_none_or(|slot| seen.definition(slot) >= from)
     }
 }
 

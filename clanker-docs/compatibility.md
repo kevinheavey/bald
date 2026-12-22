@@ -411,6 +411,14 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
   drop it). No `.dynsym` import is added for it in LLD mode. Under
   `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
+- GNU mode reconsiders an `--as-needed` library in a group on each of its
+  passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
+  gaps, each needing one name defined several times: of two such libraries
+  without references of their own, where only a member extracted on a later
+  pass between them refers to the name, the first is kept (GNU ld: the
+  second); and a COMMON that one library defines as a function and a later
+  one as data does not take an archive's data definition (GNU ld extracts
+  it).
 - Deliberate difference: an undefined reference ignored with
   `--unresolved-symbols` or `--noinhibit-exec` stays a dynamic import
   wherever a loader runs, so the loader binds or reports it, as LLD does;

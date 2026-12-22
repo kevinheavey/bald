@@ -1313,6 +1313,7 @@ bald-resolve-extract-queue = { path = "crates/bald-resolve-extract-queue", versi
 bald-resolve-extract-seed-inputs = { path = "crates/bald-resolve-extract-seed-inputs", version = "11.0.0" }
 bald-resolve-extract-seeds = { path = "crates/bald-resolve-extract-seeds", version = "9.0.0" }
 bald-resolve-extract-shadows = { path = "crates/bald-resolve-extract-shadows", version = "11.0.0" }
+bald-resolve-extract-shared-commons = { path = "crates/bald-resolve-extract-shared-commons", version = "1.0.0" }
 bald-resolve-extract-speculate = { path = "crates/bald-resolve-extract-speculate", version = "6.0.0" }
 bald-resolve-extract-symbols = { path = "crates/bald-resolve-extract-symbols", version = "6.0.0" }
 bald-resolve-extract-types = { path = "crates/bald-resolve-extract-types", version = "15.0.0" }

@@ -940,6 +940,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         candidates: &[usize],
     ) -> bool {
         let soname = dso.soname.as_slice();
+        let boundary = self.boundary(library);
         let referrers: Vec<(usize, &'a SharedObject<'link>)> = (candidates.iter().copied())
             .filter_map(|other| self.dso(other).map(|dso| (other, dso)))
             .filter(|(_, other)| !other.needed.contains(&soname))
@@ -952,9 +953,14 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         self.evaluate_cached(par, &unasked, scan);
         referrers.into_iter().any(|(index, other)| {
             let backward_plugin = self.plugin_rescan.is_some() && index > library;
+            // Only a rescan of the group finds this reference, once it has
+            // read the definitions of all the group's inputs.
+            let rescanned =
+                self.plugin_rescan.is_none() && (index > library || self.files[index].group_event_pass() != 0);
+            let undefined_from = if rescanned { boundary } else { library };
             self.kept(index, other)
                 && other.refs.iter().any(|reference| {
-                    scan.interest.leaves(self.name_hash_keys, &scan.seen, library, dso, reference)
+                    scan.interest.leaves(self.name_hash_keys, &scan.seen, undefined_from, dso, reference)
                         && (!backward_plugin
                             || !(settled_shared(self.files, &self.shared, &scan.kept, reference.name)
                                 || scan.seen.settled_before_plugin(

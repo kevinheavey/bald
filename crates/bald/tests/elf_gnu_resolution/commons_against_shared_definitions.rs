@@ -38,6 +38,30 @@ fn shared_definitions_size_a_common_as_the_references_do() {
     }
 }
 
+/// The objects use all of a COMMON, so ld.lld mode must not bind it to a
+/// library's smaller initialized definition: the program's copy of that would
+/// be overrun. GNU ld does bind it, and warns.
+#[test]
+fn a_smaller_shared_definition_keeps_the_storage_a_common_asks_for() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let common = t.obj("common", ".data\n.quad value\n.comm value,64,8\n");
+    for size in ["", ".size value,8\n"] {
+        let source = format!(".data\n.globl value\n.type value,@object\n{size}value: .quad 1\n");
+        let library = t.dso(&gnu_ld(), "provider", &source);
+        for as_needed in ["--no-as-needed", "--as-needed"] {
+            for mode in ["-no-pie", "-pie", "-shared"] {
+                for pair in pairs(&t) {
+                    let observe = |t: &AsmLinks| (t.symbol_size("value"), t.symbol("value")[6] == "UND");
+                    t.agree(&pair, &["entry.o", &common, mode, as_needed, &library], observe);
+                    if pair[0] == reference_lld_path(Flavor::LdLld) {
+                        assert_eq!(observe(&t), (64, false), "{size:?} {mode}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn an_as_needed_shared_definition_sizes_a_common_as_the_references_do() {
     let Some(t) = AsmLinks::ready(&[], true) else { return };

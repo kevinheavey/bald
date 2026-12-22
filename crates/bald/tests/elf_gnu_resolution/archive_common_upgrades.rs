@@ -36,6 +36,47 @@ fn only_data_archive_definitions_upgrade_a_common_symbol() {
     }
 }
 
+/// GNU ld walks an archive in order, again after each pass that extracted a
+/// member. The walk that extracts the member with the COMMON must pass over
+/// a function of that name after it: the next one finds the data definition
+/// before it. Bald took the function, and the program wrote to its code.
+#[test]
+fn a_function_after_the_member_with_a_common_does_not_upgrade_it() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let main = t.object("main.s", ".globl _start\n.text\n_start: ret\n.data\n.quad wanted\n");
+    let common = t.object("common.s", ".data\n.globl wanted\nwanted: .quad 0\n.comm shared,8,8\n");
+    let define = |kind: &str| {
+        let (section, body) = if kind == "object" { (".data", ".quad 5") } else { (".text", "ret") };
+        format!(
+            "{section}\n.globl shared, {kind}\n.type shared,@{kind}\nshared: {body}\n.size shared,.-shared\n{kind}:\n"
+        )
+    };
+    let data = t.object("data.s", &define("object"));
+    for kind in ["function", "gnu_indirect_function"] {
+        let function = t.object("function.s", &define(kind));
+        for (members, extracted) in [
+            (&[&data, &common, &function][..], true),
+            (&[&common, &function, &data], true),
+            (&[&function, &data, &common], true),
+            (&[&function, &common, &function], false),
+        ] {
+            let archive = t.path("libshared.a");
+            let _ = std::fs::remove_file(&archive);
+            Command::new("ar").arg("rcs").arg(&archive).args(members).checked_output();
+            for group in [false, true] {
+                let image = t.path("image");
+                let mut command = uncached(bald_bfd_executable());
+                command.arg("--no-fork").args(group.then_some("--start-group")).arg(&main).arg(&archive);
+                command.args(group.then_some("--end-group")).arg("-o").arg(&image).checked_as("link the archive");
+                let symbols = readelf_stdout(&["-sW"], &image);
+                assert!(sym_addr_opt(&image, "wanted").is_some(), "{symbols}");
+                assert_eq!(sym_addr_opt(&image, "object").is_some(), extracted, "{kind} {members:?}: {symbols}");
+                assert!(sym_addr_opt(&image, kind).is_none(), "{kind} {members:?}: {symbols}");
+            }
+        }
+    }
+}
+
 #[test]
 fn lld_forced_roots_are_read_before_libraries_and_late_entry_roots() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };

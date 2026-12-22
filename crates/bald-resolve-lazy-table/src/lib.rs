@@ -402,6 +402,12 @@ impl LazyTable {
         self.pick_among(entry, referrer, |provider| provider.strong)
     }
 
+    /// The first member of each archive to define a name really, where more
+    /// than one member provides it.
+    pub fn strong_providers(&self, entry: EntryRef<'_>) -> impl Iterator<Item = MemberIndex> + '_ {
+        self.providers.get(&entry.key()).into_iter().flatten().filter_map(|provider| provider.strong)
+    }
+
     /// Visit the member identifying every possible provider archive.
     pub fn for_each_provider(&self, entry: EntryRef<'_>, mut visit: impl FnMut(usize)) {
         visit(self.slots.metadata(entry.ordinal.index()).any_member.index());

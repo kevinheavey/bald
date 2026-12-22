@@ -256,7 +256,7 @@ impl History {
             for (&key, first) in providers {
                 if deferred.watched.get(key) != UNWATCHED {
                     for &provider in std::iter::once(first).chain(extra.get(&key).into_iter().flatten()) {
-                        ready.insert(key, order.read(provider.file), Event::Shared(provider));
+                        ready.insert(key, provider.read(order), Event::Shared(provider));
                     }
                 }
             }
@@ -362,8 +362,8 @@ mod tests {
         let third = second.next_group_pass();
         let fourth = order.read(1);
         for (bound, key) in [(65, 23), (5000, 4500)] {
-            let providers = FxHashMap::from_iter([(key, Provider { file: 0, conditional: false })]);
-            let extra = FxHashMap::from_iter([(key, vec![Provider { file: 1, conditional: false }])]);
+            let providers = FxHashMap::from_iter([(key, Provider { file: 0, conditional: false, pass: 0 })]);
+            let extra = FxHashMap::from_iter([(key, vec![Provider { file: 1, conditional: false, pass: 0 }])]);
             let mut outcomes = Vec::new();
             for prepare_first in [false, true] {
                 let mut watched = Heads::new(bound);

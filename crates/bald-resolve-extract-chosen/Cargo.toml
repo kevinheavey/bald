@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-resolve-extract-seed-inputs.workspace = true
-bald-resolve-extract-shadows.workspace = true
+bald-resolve-extract-shared-commons.workspace = true
 bald-script-name.workspace = true
 bald-resolve-map-walk.workspace = true
 bald-resolve-group-passes.workspace = true
