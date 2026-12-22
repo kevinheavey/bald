@@ -460,16 +460,10 @@ pub fn patch(
             delta.1 -= i64::from(!weak);
         }
     }
-    for object in 0..mini.objects.len() {
-        let (refs, weak_refs, dead_refs) = bald_macho_incr_next::mini_refs(&mini, object);
-        for name in refs {
-            if let Some(import) = state.import_index(&name) {
-                let delta = uses.entry(import).or_default();
-                delta.0 += i64::from(dead_refs.binary_search(&name).is_err());
-                let weak = weak_refs.binary_search(&name).is_ok();
-                delta.1 += i64::from(!weak);
-            }
-        }
+    for (import, live, strong) in bald_macho_incr_next::mini_import_uses(par, &mini, &state) {
+        let delta = uses.entry(import).or_default();
+        delta.0 += i64::from(live);
+        delta.1 += i64::from(strong);
     }
     let newly_used: Vec<String> = uses
         .iter()
@@ -855,7 +849,6 @@ pub fn patch(
         .and_then(|bytes| bytes.try_into().ok())
         .ok_or("the new UUID cannot be read")?;
     bald_macho_incr_churn::update_snapshot(&mut snapshot, changes, &archives, &renamed);
-    bald_macho_incr_next::replace_placed_records(&mut snapshot, &mini);
     snapshot.uuid = new_uuid;
     // The next state is built after the link: it copies every name.
     let (retained_output, retained_cache) = (request.output.to_owned(), cache_path.to_owned());
@@ -863,6 +856,7 @@ pub fn patch(
         // APFS pushes a written file's dirty pages as it closes (8 ms for
         // rust-analyzer's): close the published file after the link.
         drop(replacement);
+        bald_macho_incr_next::replace_placed_records(&mut snapshot, &mini);
         let record = move |par: &bald_par::Par| {
             let next = StateView::parse(par, &state_map).map(|state| {
                 let mut next = bald_macho_incr_next::next_state(

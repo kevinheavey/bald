@@ -24,15 +24,13 @@ pub fn repair(
         if !matches!(def, Def::Section { .. }) || mini.thunks.iter().any(|thunk| thunk.name == name) {
             continue;
         }
-        let Some(spelled) = std::str::from_utf8(mini.names.get(name)).ok() else {
-            continue;
-        };
-        let Some(old) = state.global(spelled) else {
+        let Some(old) = mini.recorded.get(name.index()).copied().flatten().map(|index| state.global_at(index as usize))
+        else {
             continue;
         };
         let address = bald_macho_reloc_target::final_addr(&mini.out_secs, &mini.placements, &mini.objects, def);
         if old.addr != 0 && old.addr != address {
-            moved.insert(spelled, (old.addr, address));
+            moved.insert(old.name, (old.addr, address));
         }
     }
     let mut replaced = Vec::new();

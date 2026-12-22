@@ -138,11 +138,13 @@ pub fn rewrite(
                 || !bald_macho_exports::is_rust_name(export.name)
                 || lookup(request.trie, export.name).flatten().is_some()
         };
+        let kept: Vec<bool> = par.iter(&collected.exports).map(kept).collect();
         let overridden = match dylib_weak {
-            Some(names) if request.state.has_weak_rust_dylib_exports && !collected.exports.iter().all(kept) => names()?,
+            Some(names) if request.state.has_weak_rust_dylib_exports && !kept.iter().all(|&kept| kept) => names()?,
             _ => FxHashSet::default(),
         };
-        collected.exports.retain(|export| kept(export) || overridden.contains(export.name));
+        let mut kept = kept.into_iter();
+        collected.exports.retain(|export| kept.next() == Some(true) || overridden.contains(export.name));
     }
     let public = bald_macho_incr_refs::public_entries(
         &mini.names,

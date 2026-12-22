@@ -225,6 +225,33 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         self.write_inner(at, bytes, None)
     }
 
+    /// As `write`, comparing and copying a long run of pages on all threads.
+    pub fn write_apart(&mut self, par: &bald_par::Par, at: u64, bytes: &[u8]) -> Option<()> {
+        use rayon::prelude::*;
+        let end = at.checked_add(bytes.len() as u64)?;
+        let (first, last) = (at.div_ceil(PAGE), end / PAGE);
+        let Some(mapped) = self.mapped.clone().filter(|_| end <= self.limit && first + 64 < last) else {
+            return self.write(at, bytes);
+        };
+        let page = |index: u64| {
+            let from = (index * PAGE - at) as usize;
+            &bytes[from..from + PAGE as usize]
+        };
+        // Pages the patch has loaded, few if any, take the write in place.
+        let loaded: Vec<u64> = self.pages.range(first..last).map(|(&index, _)| index).collect();
+        let changed: Vec<(u64, Vec<u8>)> = (par.into_iter(first..last))
+            .filter(|index| loaded.binary_search(index).is_err())
+            .filter(|&index| mapped.get((index * PAGE) as usize..((index + 1) * PAGE) as usize) != Some(page(index)))
+            .map(|index| (index, page(index).to_vec()))
+            .collect();
+        self.pages.extend(changed.into_iter().map(|(index, bytes)| (index, (None, Cow::Owned(bytes)))));
+        for index in loaded {
+            self.write(index * PAGE, page(index))?;
+        }
+        self.write(at, &bytes[..(first * PAGE - at) as usize])?;
+        self.write(last * PAGE, &bytes[(last * PAGE - at) as usize..])
+    }
+
     /// Relocated buffers remain immutable until publication. Borrow whole
     /// pages; a later table or relocation repair copies only its own page.
     pub fn write_borrowed(&mut self, at: u64, bytes: &'i [u8]) -> Option<()> {
@@ -374,6 +401,38 @@ mod tests {
             assert!(overlay.read(PAGE + 3, 1).is_none());
             assert!(overlay.into_linkedit().is_none());
         }
+    }
+
+    /// Writing on all threads leaves the pages `write` does, through a map
+    /// or not, over pages already loaded and past the file's end.
+    #[test]
+    fn writes_apart_as_it_writes() {
+        let mut file = tempfile::tempfile().unwrap();
+        let old: Vec<u8> = (0..300 * PAGE + 9).map(|at| (at / 700 % 251) as u8).collect();
+        file.write_all(&old).unwrap();
+        for (at, len) in [(5, 290 * PAGE + 3), (PAGE, 128 * PAGE), (3 * PAGE + 1, 320 * PAGE), (7, 20)] {
+            let mut new: Vec<u8> = (at..at + len).map(|at| old.get(at as usize).copied().unwrap_or(1)).collect();
+            for index in (0..new.len()).step_by(9 * PAGE as usize) {
+                new[index] ^= 0x55;
+            }
+            let map = Some(unsafe { memmap2::Mmap::map(&file) }.unwrap());
+            for mapped in [None, map] {
+                let mut overlays = [(); 2].map(|()| {
+                    let mapped = mapped.as_ref().map(|_| unsafe { memmap2::Mmap::map(&file) }.unwrap());
+                    let mut overlay = Overlay::with_map::<false>(&file, 400 * PAGE, mapped);
+                    overlay.write(20 * PAGE + 9, b"loaded").unwrap();
+                    overlay
+                });
+                overlays[0].write(at, &new).unwrap();
+                bald_test_support_par::par(|par| overlays[1].write_apart(par, at, &new)).unwrap();
+                let [plain, apart] = overlays;
+                assert!(plain.changed().eq(apart.changed()), "{at} {len}");
+            }
+        }
+        let mut short = Overlay::with_map::<false>(&file, 100 * PAGE, None);
+        assert!(
+            bald_test_support_par::par(|par| short.write_apart(par, PAGE, &vec![0; 100 * PAGE as usize])).is_none()
+        );
     }
 
     #[test]

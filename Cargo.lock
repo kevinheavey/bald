@@ -12252,6 +12252,8 @@ dependencies = [
  "bald-macho-live",
  "bald-macho-patch-snapshot",
  "bald-macho-reloc-target",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -12454,6 +12456,7 @@ dependencies = [
 name = "bald-macho-incr-symtab-stale"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-macho-aliases",
  "bald-macho-core",
  "bald-macho-ids",
@@ -12464,6 +12467,9 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

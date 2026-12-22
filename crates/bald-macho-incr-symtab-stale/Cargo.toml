@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-binary-read.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-macho-incr-ranges.workspace = true
 bald-macho-aliases.workspace = true
 bald-macho-core.workspace = true
@@ -20,6 +23,9 @@ bald-macho-link-synthetics.workspace = true
 bald-macho-names.workspace = true
 bald-macho-types.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

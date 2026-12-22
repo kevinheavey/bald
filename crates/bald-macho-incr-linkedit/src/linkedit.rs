@@ -5,10 +5,12 @@ use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{ImportSlots, NewSlots};
 use bald_macho_incr_state::StateView;
+use bald_macho_incr_symtab_stale::table::{self, Part, Symbols, Wanted};
 use bald_macho_types::{N_STAB, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::borrow::Cow;
 use std::fs::File;
 
 const N_SO: u8 = 0x64;
@@ -58,60 +60,6 @@ fn resolved(resolver: &mut bald_macho_debug::OsoPathResolver, name: &str, prefix
     name
 }
 
-/// The NUL-terminated string at file offset `at`. `old` holds the old
-/// file's bytes from `old.0` on, read once: without a map, each name read
-/// from the file was a separate read (16,000 of them for one relink).
-fn string_at(
-    file: &File,
-    overlay: &mut LinkeditOverlay<'_, '_>,
-    old: (u64, &[u8]),
-    limit: u64,
-    at: u64,
-) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut offset = at;
-    loop {
-        let len = (256u64).min(limit.checked_sub(offset)?);
-        if len == 0 {
-            return Some(out);
-        }
-        let held = (offset.checked_sub(old.0))
-            .and_then(|from| old.1.get(usize::try_from(from).ok()?..usize::try_from(from + len).ok()?));
-        // Peeked, so that reading a name loads no page into the overlay.
-        let chunk = match held {
-            Some(bytes) if overlay.untouched(offset, len as usize) => bytes.to_vec(),
-            _ if offset + len <= overlay.limit() => overlay.peek(offset, len as usize)?,
-            _ => OutputImage::read_at(file, offset, len as usize)?,
-        };
-        if let Some(end) = chunk.iter().position(|&byte| byte == 0) {
-            out.extend_from_slice(&chunk[..end]);
-            return Some(out);
-        }
-        out.extend_from_slice(&chunk);
-        offset += len;
-    }
-}
-
-fn read_string(file: &File, map: Option<&[u8]>, at: u64, limit: u64) -> Option<Vec<u8>> {
-    if let Some(bytes) = map.and_then(|map| map.get(usize::try_from(at).ok()?..usize::try_from(limit).ok()?)) {
-        let end = bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len());
-        return Some(bytes[..end].to_vec());
-    }
-    let mut out = Vec::new();
-    let mut offset = at;
-    while offset < limit {
-        let len = 256u64.min(limit - offset) as usize;
-        let chunk = OutputImage::read_at(file, offset, len)?;
-        if let Some(end) = chunk.iter().position(|&byte| byte == 0) {
-            out.extend_from_slice(&chunk[..end]);
-            return Some(out);
-        }
-        out.extend_from_slice(&chunk);
-        offset += len as u64;
-    }
-    Some(out)
-}
-
 #[expect(clippy::too_many_arguments)]
 pub fn rebuild(
     par: &bald_par::Par,
@@ -136,8 +84,7 @@ pub fn rebuild(
     let old_ranges = &mini.old_ranges;
     let changed_set: FxHashSet<usize> = mini.old.recorded().chain(&mini.removed).copied().collect();
     let changed = |object: usize| changed_set.contains(&object);
-    let freed = bald_macho_incr_symtab_stale::Freed::new(old_ranges, state, &changed);
-    let in_old = |address: u64| freed.ranges().contains(address);
+    let freed = bald_macho_incr_symtab_stale::Freed::new(par, old_ranges, state, &changed);
 
     let mapped = overlay.map();
     let map = mapped.as_deref().map(|map| &map[..]);
@@ -151,41 +98,25 @@ pub fn rebuild(
             &read
         }
     };
-    let symbols: Vec<Nlist64> = (par.iter(raw.as_chunks::<16>().0))
-        .map(|bytes| Nlist64 {
-            n_strx: u32::from_le_bytes(bytes[..4].try_into().unwrap_or_default()),
-            n_type: bytes[4],
-            n_sect: bytes[5],
-            n_desc: u16::from_le_bytes(bytes[6..8].try_into().unwrap_or_default()),
-            n_value: u64::from_le_bytes(bytes[8..].try_into().unwrap_or_default()),
-        })
-        .collect();
-    // A map serves names directly; else read the old string table once.
-    let old_strings = match map {
-        Some(_) => Vec::new(),
-        None => OutputImage::read_at(file, u64::from(symtab.stroff), symtab.strsize as usize)
-            .ok_or("the string table cannot be read")?,
-    };
+    let symbols = Symbols::new(raw);
     // The old string table as the image has it, before the patch writes:
     // what a name is read from without a read of the file for each.
-    let old_table = match map {
-        Some(map) => usize::try_from(string_end).ok().and_then(|end| map.get(symtab.stroff as usize..end)),
-        None => Some(old_strings.as_slice()),
-    };
-    let old_string = |strx: u32| -> Option<Vec<u8>> {
-        match old_table {
-            Some(table) => {
-                let bytes = table.get(strx as usize..)?;
-                Some(bytes[..bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len())].to_vec())
-            }
-            None => read_string(file, map, u64::from(symtab.stroff) + u64::from(strx), string_end),
+    let old_strings;
+    let mapped_strings =
+        map.zip(usize::try_from(string_end).ok()).and_then(|(map, end)| map.get(symtab.stroff as usize..end));
+    let old_table = match mapped_strings {
+        Some(strings) => strings,
+        None => {
+            old_strings = OutputImage::read_at(file, u64::from(symtab.stroff), symtab.strsize as usize)
+                .ok_or("the string table cannot be read")?;
+            &old_strings
         }
     };
     let used = match u32::try_from(state.strings_used) {
         Ok(used) if used != 0 && used <= symtab.strsize => used,
         _ => {
             let last = symbols.iter().map(|symbol| symbol.n_strx).max().unwrap_or(0);
-            let name = old_string(last).ok_or("the string table cannot be read")?;
+            let name = table::string(old_table, last).ok_or("the string table cannot be read")?;
             (last + name.len() as u32 + 1).min(symtab.strsize)
         }
     };
@@ -196,11 +127,21 @@ pub fn rebuild(
         (dysymtab.nlocal as usize, dysymtab.ndef as usize)
     } else {
         let nlocal = symbols.iter().position(|symbol| symbol.n_type & 0xe1 == 1).unwrap_or(symbols.len());
-        (nlocal, symbols[nlocal..].iter().take_while(|symbol| symbol.n_type & 0xe != 0).count())
+        (nlocal, symbols.iter().skip(nlocal).take_while(|symbol| symbol.n_type & 0xe != 0).count())
     };
-    let string = |overlay: &mut LinkeditOverlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
-        let old = (u64::from(symtab.stroff), old_strings.as_slice());
-        string_at(file, overlay, old, string_end, u64::from(symtab.stroff) + u64::from(strx))
+    if nlocal.checked_add(ndef).is_none_or(|end| end > symbols.len()) {
+        return Err("the symbol table's parts exceed it".into());
+    }
+    // A name as the patch leaves it: the old table's, unless a rename below
+    // wrote over it. `written` holds the ends of what one did, by its start.
+    let mut written: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+    let string = |overlay: &mut LinkeditOverlay<'_, '_>, written: &std::collections::BTreeMap<u32, u32>, strx: u32| {
+        let name = table::string(old_table, strx)?;
+        let end = strx + name.len() as u32;
+        if (written.range(..=end).next_back()).is_none_or(|(_, &written)| written < strx) {
+            return Some(Cow::Borrowed(name));
+        }
+        overlay.read(u64::from(symtab.stroff) + u64::from(strx), name.len()).map(Cow::Owned)
     };
 
     let mut resolver = bald_macho_debug::OsoPathResolver::default();
@@ -224,12 +165,13 @@ pub fn rebuild(
         .collect();
     // Each debug-map group's object path, read up front and in parallel:
     // there is one per object, and each is a separate read of the file.
-    let oso: Vec<usize> =
-        (1..nlocal).filter(|&index| symbols[index].n_type == N_OSO && symbols[index - 1].n_type == N_SO).collect();
+    let oso = symbols.matching(par, 1.min(nlocal)..nlocal, |index, symbol| {
+        symbol.n_type == N_OSO && symbols.at(index - 1).n_type == N_SO
+    });
     let oso_paths: FxHashMap<usize, Vec<u8>> = (par.iter(&oso))
         .map(|&index| {
-            let path = old_string(symbols[index].n_strx).ok_or("a debug-map path cannot be read")?;
-            Ok((index, path))
+            let path = table::string(old_table, symbols.at(index).n_strx).ok_or("a debug-map path cannot be read")?;
+            Ok((index, path.to_vec()))
         })
         .collect::<Result<_, String>>()?;
     let redeclared = (mini.objects.iter().enumerate())
@@ -241,26 +183,39 @@ pub fn rebuild(
         .collect();
     let changed_names =
         bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases, redeclared);
-    let stale = |symbol: &Nlist64, overlay: &mut LinkeditOverlay<'_, '_>| {
-        freed.stale(symbol, &changed_names, || {
-            string(overlay, symbol.n_strx).ok_or_else(|| "a name cannot be read".into())
-        })
+    let stale = |symbol: &Nlist64, name: Option<&[u8]>| {
+        freed.stale(symbol, &changed_names, || name.ok_or_else(|| "a name cannot be read".into()))
     };
-    let mut offsets: FxHashMap<Vec<u8>, u32> = FxHashMap::default();
-    let mut locals = Vec::with_capacity(nlocal);
+    // Only these can be stale: the rest are kept without a look at each.
+    let absolute = Wanted::new(changed_names.absolute.iter().copied());
+    let named = |strx: u32| absolute.find(old_table, strx).is_some();
+    let named: Option<&(dyn Fn(u32) -> bool + Sync)> =
+        if changed_names.absolute.is_empty() { None } else { Some(&named) };
+    let doubtful = |within: std::ops::Range<usize>| symbols.doubtful(par, within, freed.ranges(), named);
+    let mut offsets: FxHashMap<Cow<'_, [u8]>, u32> = FxHashMap::default();
+    let mut locals = Part::default();
     let mut dropping = false;
     // Where the changed objects' entries were (see `SymbolHole`).
     let (mut maps_hole, mut locals_hole) = (SymbolHole::default(), SymbolHole::default());
     // The common N_GSYMs of the changed objects' groups, by group path.
     let (mut owned_commons, mut group) = (Vec::new(), &[][..]);
-    for index in 0..nlocal {
-        let symbol = symbols[index];
+    let mut visits = doubtful(0..nlocal).into_iter();
+    let mut from = 0;
+    while from < nlocal {
+        // A dropped group goes entry by entry.
+        let index = if dropping { from } else { visits.find(|&at| at >= from).unwrap_or(nlocal) };
+        locals.keep(from..index);
+        if index == nlocal {
+            break;
+        }
+        from = index + 1;
+        let symbol = symbols.at(index);
         if symbol.n_type == N_SO && symbol.n_strx == 0 {
             // A group's closing N_SO, whose name is empty.
             if std::mem::take(&mut dropping) {
                 maps_hole.note(locals.len());
             } else {
-                locals.push(symbol);
+                locals.keep(index..index + 1);
             }
             continue;
         }
@@ -273,34 +228,43 @@ pub fn rebuild(
             // now names it so: its N_OSO by path, and an N_SO naming the
             // object itself when its DWARF names no source.
             if !dropping && let Some(new) = rename_path(path, &paths) {
-                let next = symbols[index + 1];
+                let next = symbols.at(index + 1);
                 write_string(overlay, u64::from(symtab.stroff) + u64::from(next.n_strx), &new)?;
-                let name = string(overlay, symbol.n_strx).ok_or("a debug-map name cannot be read")?;
-                rename(overlay, &symbol, &name, &raw_names, symtab.stroff)?;
+                written.insert(next.n_strx, next.n_strx + new.len() as u32);
+                let name = string(overlay, &written, symbol.n_strx).ok_or("a debug-map name cannot be read")?;
+                if let Some(new) = rename_path(&name, &raw_names) {
+                    write_string(overlay, u64::from(symtab.stroff) + u64::from(symbol.n_strx), &new)?;
+                    written.insert(symbol.n_strx, symbol.n_strx + new.len() as u32);
+                }
             }
         }
-        if !dropping && !(symbol.n_type & N_STAB == 0 && stale(&symbol, overlay)?) {
-            locals.push(symbol);
+        let name = string(overlay, &written, symbol.n_strx);
+        if !dropping && !(symbol.n_type & N_STAB == 0 && stale(&symbol, name.as_deref())?) {
+            locals.keep(index..index + 1);
         } else {
             if dropping { &mut maps_hole } else { &mut locals_hole }.note(locals.len());
             if dropping && symbol.n_type == N_GSYM && symbol.n_sect != 0 {
-                let name = string(overlay, symbol.n_strx).ok_or("a debug-map name cannot be read")?;
+                let name = name.clone().ok_or("a debug-map name cannot be read")?.into_owned();
                 owned_commons.push(bald_macho_incr_symtab_stale::OwnedCommon { path: group.to_vec(), name });
             }
-            offsets.entry(string(overlay, symbol.n_strx).ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
+            offsets.entry(name.ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
         }
     }
-    let mut defined = Vec::with_capacity(ndef);
+    let mut defined = Part::default();
     let mut defined_hole = SymbolHole::default();
-    for symbol in &symbols[nlocal..nlocal + ndef] {
-        if !stale(symbol, overlay)? {
-            defined.push(*symbol);
-        } else {
+    let mut from = nlocal;
+    for index in doubtful(nlocal..nlocal + ndef) {
+        let symbol = symbols.at(index);
+        let name = string(overlay, &written, symbol.n_strx);
+        if stale(&symbol, name.as_deref())? {
+            defined.keep(from..index);
+            from = index + 1;
             defined_hole.note(defined.len());
-            offsets.entry(string(overlay, symbol.n_strx).ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
+            offsets.entry(name.ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
         }
     }
-    let mut undefined = symbols[nlocal + ndef..].to_vec();
+    defined.keep(from..nlocal + ndef);
+    let mut undefined: Vec<Nlist64> = symbols.iter().skip(nlocal + ndef).collect();
 
     // The changed objects' entries, as the full link writes them, with
     // their names appended to the string table.
@@ -367,7 +331,7 @@ pub fn rebuild(
         if name.is_empty() {
             return 0;
         }
-        *offsets.entry(name).or_insert_with_key(|name| {
+        *offsets.entry(Cow::Owned(name)).or_insert_with_key(|name| {
             let offset = used + appended.len() as u32;
             appended.extend_from_slice(name);
             appended.push(0);
@@ -477,7 +441,7 @@ pub fn rebuild(
         .collect();
     if !unnamed.is_empty() || !strengths.is_empty() || slots.iter().any(|slot| slot.import().is_some()) {
         for (index, symbol) in undefined.iter_mut().enumerate() {
-            let name = string(overlay, symbol.n_strx).ok_or("an import's name cannot be read")?;
+            let name = string(overlay, &written, symbol.n_strx).ok_or("an import's name cannot be read")?.into_owned();
             if let Some(&weak) = std::str::from_utf8(&name).ok().and_then(|name| strengths.get(name)) {
                 symbol.n_desc = (symbol.n_desc & !bald_macho_types::N_WEAK_REF)
                     | if weak { bald_macho_types::N_WEAK_REF } else { 0 };
@@ -537,32 +501,31 @@ pub fn rebuild(
     // place the debug map goes first.
     let (maps_at, locals_at) = (maps_hole.place(&new_maps, locals.len()), locals_hole.place(&new_locals, locals.len()));
     if locals_at >= maps_at {
-        locals.splice(locals_at..locals_at, new_locals);
-        locals.splice(maps_at..maps_at, new_maps);
+        locals.insert(locals_at, new_locals);
+        locals.insert(maps_at, new_maps);
     } else {
-        locals.splice(maps_at..maps_at, new_maps);
-        locals.splice(locals_at..locals_at, new_locals);
+        locals.insert(maps_at, new_maps);
+        locals.insert(locals_at, new_locals);
     }
     let defined_at = defined_hole.place(&new_defined, defined.len());
-    defined.splice(defined_at..defined_at, new_defined);
+    defined.insert(defined_at, new_defined);
     let new_nlocal = locals.len() as u32;
     let new_ndef = defined.len() as u32;
-    let all: Vec<&Nlist64> = locals.iter().chain(&defined).chain(&undefined).collect();
-    let mut table = vec![0u8; all.len() * 16];
-    (par.iter_mut(table.as_chunks_mut::<16>().0)).zip(&all).for_each(|(entry, symbol)| {
-        Le::put_at::<u32>(entry, 0, symbol.n_strx);
-        (entry[4], entry[5]) = (symbol.n_type, symbol.n_sect);
-        Le::put_at::<u16>(entry, 6, symbol.n_desc);
-        entry[8..].copy_from_slice(&symbol.n_value.to_le_bytes());
-    });
+    let old_functions = freed.ranges();
+    let (table, function_starts) = par.join(
+        |par| table::write(par, symbols, [&locals, &defined], &undefined),
+        |_| function_starts(file, image, mini, old_functions),
+    );
+    let function_starts = function_starts?;
     // Flat weak bindings use ordinal -2, so their retained coalescing policy
     // comes from N_REF_TO_WEAK, not the chained weak-lookup ordinal -3.
     let retain_flat_weak = state.has_weak_dylib_exports
         && u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default()) & 0x10080 == 0x10000;
     // The first live flat weak import marks the header.
-    for symbol in if retain_flat_weak { all } else { Vec::new() } {
+    let all = locals.iter(symbols).chain(defined.iter(symbols)).chain(undefined.iter().copied());
+    for symbol in all.take(if retain_flat_weak { usize::MAX } else { 0 }) {
         if symbol.n_type & (N_TYPE | N_STAB) == 0 && symbol.n_desc & 0x80 != 0 && symbol.n_strx < used {
-            let name = string(overlay, symbol.n_strx).ok_or("a weak import's name cannot be read")?;
+            let name = string(overlay, &written, symbol.n_strx).ok_or("a weak import's name cannot be read")?;
             let live = std::str::from_utf8(&name)
                 .ok()
                 .and_then(|name| state.import_index(name))
@@ -583,12 +546,8 @@ pub fn rebuild(
             .ok_or("the indirect symbol table cannot be read")?;
     // Defined GOT entries move with their symbols too. Existing names retain
     // their string offsets, including names recycled for changed definitions.
-    let defined_indices = std::cell::LazyCell::new(|| {
-        defined
-            .iter()
-            .enumerate()
-            .map(|(index, symbol)| (symbol.n_strx, new_nlocal + index as u32))
-            .collect::<FxHashMap<_, _>>()
+    let renewed = std::cell::LazyCell::new(|| {
+        defined.added().map(|(index, symbol)| (symbol.n_strx, index)).collect::<FxHashMap<_, _>>()
     });
     let mut indirect: Vec<u32> = (indirect.as_chunks::<4>().0.iter())
         .map(|bytes| {
@@ -598,7 +557,10 @@ pub fn rebuild(
             } else if entry >= old_undef {
                 entry.checked_sub(old_undef)?.checked_add(new_undef)
             } else {
-                defined_indices.get(&symbols.get(entry as usize)?.n_strx).copied()
+                let entry = entry as usize;
+                let strx = (entry < symbols.len()).then(|| symbols.at(entry).n_strx)?;
+                let index = defined.position(entry).or_else(|| renewed.get(&strx).copied())?;
+                Some(new_nlocal + index as u32)
             }
         })
         .collect::<Option<_>>()
@@ -640,20 +602,24 @@ pub fn rebuild(
         .collect();
     if let (false, Some(section)) = (named.is_empty(), table_of("__got")) {
         let wanted: FxHashMap<&[u8], u64> = named.into_iter().collect();
-        for (index, symbol) in defined.iter().enumerate() {
-            if symbol.n_type & bald_macho_types::N_EXT == 0 {
-                continue;
-            }
+        let external = |symbol: &Nlist64| symbol.n_type & bald_macho_types::N_EXT != 0;
+        // Found in the old table at once, and named where they are now.
+        let names = Wanted::new(wanted.keys().copied());
+        let kept = symbols.matching(par, nlocal..nlocal + ndef, |_, symbol| {
+            external(symbol) && names.find(old_table, symbol.n_strx).is_some()
+        });
+        let kept = (kept.into_iter())
+            .filter_map(|old| Some((defined.position(old)?, table::string(old_table, symbols.at(old).n_strx)?)));
+        let added = defined.added().filter(|(_, symbol)| external(symbol)).filter_map(|(index, symbol)| {
             // Names the changed objects brought are still in `appended`.
             let name = match symbol.n_strx.checked_sub(used) {
-                Some(at) => appended.get(at as usize..).and_then(|rest| {
-                    let length = rest.iter().position(|&byte| byte == 0)?;
-                    Some(rest[..length].to_vec())
-                }),
-                None => string(overlay, symbol.n_strx),
+                Some(at) => table::string(&appended, at)?,
+                None => table::string(old_table, symbol.n_strx)?,
             };
-            let Some(name) = name else { continue };
-            if let Some(&address) = wanted.get(name.as_slice()) {
+            Some((index, name))
+        });
+        for (index, name) in kept.chain(added) {
+            if let Some(&address) = wanted.get(name) {
                 let entry = section.reserved1 as usize + ((address - section.addr) / 8) as usize;
                 *indirect.get_mut(entry).ok_or("a new entry lies past the indirect symbol table")? =
                     new_nlocal + index as u32;
@@ -661,50 +627,9 @@ pub fn rebuild(
         }
     }
     let indirect: Vec<u8> = indirect.iter().flat_map(|entry| entry.to_le_bytes()).collect();
-    // Function starts: the changed objects' old functions out, new ones in.
-    let blob = |data: bald_macho_incr_image::image::LinkeditData| {
-        OutputImage::read_at(file, u64::from(data.offset), data.size as usize).unwrap_or_default()
-    };
-    let starts_blob = blob(image.function_starts);
-    let mut starts = Vec::new();
-    use bald_macho_dyld::FunctionStart;
-    let (mut at, mut address) = (0, FunctionStart::default());
-    while at < starts_blob.len() {
-        let delta = bald_binary_read::leb128::read_uleb128(&starts_blob, &mut at).map_err(|_| "bad function starts")?;
-        if delta == 0 {
-            break;
-        }
-        address = address.next(delta);
-        if !in_old(base + address.offset()) {
-            starts.push(address);
-        }
-    }
-    for (object_index, object) in mini.objects.iter().enumerate() {
-        for (symbol_index, symbol) in object.symbols.iter().enumerate() {
-            if symbol.is_stab() || !symbol.is_defined_sect() || object.sym_name(symbol).starts_with(b"L") {
-                continue;
-            }
-            let atom = object.sym_sect[symbol_index];
-            let Some(placement) =
-                mini.placements.get(bald_macho_ids::AtomId::new(ObjectId::from_usize_unchecked(object_index), atom))
-            else {
-                continue;
-            };
-            let section = &mini.out_secs[placement.out_sec.index()];
-            let input = &object.sections[atom.index()];
-            // An empty atom starts no function (see the full writer's twin).
-            if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0 || input.size == 0 {
-                continue;
-            }
-            let offset = section.addr + placement.offset + (symbol.n_value - input.addr) - base;
-            starts.push(FunctionStart::for_symbol(object.cputype, symbol, offset));
-        }
-    }
-    let function_starts =
-        if image.function_starts.command == 0 { Vec::new() } else { bald_macho_dyld::encode_function_starts(starts) };
     // Keep untouched entries, then map changed inputs through their current
     // atom placements using exactly the full writer's translation.
-    let dic_blob = blob(image.data_in_code);
+    let dic_blob = linkedit_data(file, image.data_in_code);
     let old_offsets: Vec<(u64, u64)> =
         (old_ranges.iter()).map(|&(from, to)| (from.saturating_sub(base), to.saturating_sub(base))).collect();
     let old_offsets = bald_macho_incr_ranges::Ranges::new(&old_offsets);
@@ -756,6 +681,7 @@ pub fn rebuild(
         },
     };
     crate::rewrite::rebuild(
+        par,
         image,
         overlay,
         &bald_macho_linkedit::LinkeditPayload {
@@ -773,6 +699,60 @@ pub fn rebuild(
         (used as usize, &appended, new_exports.is_none()),
         [new_nlocal, new_ndef, undefined.len() as u32],
     )
+}
+
+fn linkedit_data(file: &File, data: bald_macho_incr_image::image::LinkeditData) -> Vec<u8> {
+    OutputImage::read_at(file, u64::from(data.offset), data.size as usize).unwrap_or_default()
+}
+
+/// The function starts: the changed objects' `old` functions out, new ones in.
+fn function_starts(
+    file: &File,
+    image: &OutputImage,
+    mini: &Mini,
+    old: &bald_macho_incr_ranges::Ranges,
+) -> Result<Vec<u8>, String> {
+    if image.function_starts.command == 0 {
+        return Ok(Vec::new());
+    }
+    let base = image.base();
+    let starts_blob = linkedit_data(file, image.function_starts);
+    let mut starts = Vec::new();
+    use bald_macho_dyld::FunctionStart;
+    let (mut at, mut address) = (0, FunctionStart::default());
+    let mut in_old = old.ascending();
+    while at < starts_blob.len() {
+        let delta = bald_binary_read::leb128::read_uleb128(&starts_blob, &mut at).map_err(|_| "bad function starts")?;
+        if delta == 0 {
+            break;
+        }
+        address = address.next(delta);
+        if !in_old(base + address.offset()) {
+            starts.push(address);
+        }
+    }
+    for (object_index, object) in mini.objects.iter().enumerate() {
+        for (symbol_index, symbol) in object.symbols.iter().enumerate() {
+            if symbol.is_stab() || !symbol.is_defined_sect() || object.sym_name(symbol).starts_with(b"L") {
+                continue;
+            }
+            let atom = object.sym_sect[symbol_index];
+            let Some(placement) =
+                mini.placements.get(bald_macho_ids::AtomId::new(ObjectId::from_usize_unchecked(object_index), atom))
+            else {
+                continue;
+            };
+            let section = &mini.out_secs[placement.out_sec.index()];
+            let input = &object.sections[atom.index()];
+            // An empty atom starts no function (see the full writer's twin).
+            if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0 || input.size == 0 {
+                continue;
+            }
+            let offset = section.addr + placement.offset + (symbol.n_value - input.addr) - base;
+            starts.push(FunctionStart::for_symbol(object.cputype, symbol, offset));
+        }
+    }
+    Ok(bald_macho_dyld::encode_function_starts(starts))
 }
 
 /// Where a run of the changed objects' symbols was dropped from a part of
@@ -827,20 +807,6 @@ fn rename_path(path: &[u8], renamed: &FxHashMap<Vec<u8>, Vec<u8>>) -> Option<Vec
     let at = path.iter().position(|&b| b == b'(')?;
     let new = renamed.get(&path[..at])?;
     Some([new.as_slice(), &path[at..]].concat())
-}
-
-/// Rename the raw object-name N_SO alongside its N_OSO group.
-fn rename(
-    overlay: &mut LinkeditOverlay<'_, '_>,
-    symbol: &Nlist64,
-    name: &[u8],
-    raw: &FxHashMap<Vec<u8>, Vec<u8>>,
-    stroff: u32,
-) -> Result<(), String> {
-    match rename_path(name, raw) {
-        Some(new) => write_string(overlay, u64::from(stroff) + u64::from(symbol.n_strx), &new),
-        None => Ok(()),
-    }
 }
 
 /// Rewrite a string of the old table in place, which must keep its length:

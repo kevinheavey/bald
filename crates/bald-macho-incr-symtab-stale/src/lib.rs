@@ -14,6 +14,8 @@ use bald_macho_types::{N_ABS, N_EXT, N_PEXT, N_SECT, N_TYPE, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 
+pub mod table;
+
 /// Where an old symbol lies against the changed objects' old atoms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -31,7 +33,8 @@ pub enum Place {
 pub struct Freed<'a> {
     ranges: Ranges,
     state: &'a StateView<'a>,
-    changed: &'a dyn Fn(usize) -> bool,
+    changed: &'a (dyn Fn(usize) -> bool + Sync),
+    par: &'a bald_par::Par,
     /// The range boundaries an unchanged atom also has (sorted), found on
     /// the first symbol at a boundary: most patches meet none.
     shared: OnceCell<Vec<u64>>,
@@ -40,8 +43,13 @@ pub struct Freed<'a> {
 impl<'a> Freed<'a> {
     /// `old_ranges` are the changed objects' old atoms; `changed` says
     /// which state objects are changed or removed.
-    pub fn new(old_ranges: &[(u64, u64)], state: &'a StateView<'a>, changed: &'a dyn Fn(usize) -> bool) -> Self {
-        Self { ranges: Ranges::new(old_ranges), state, changed, shared: OnceCell::new() }
+    pub fn new(
+        par: &'a bald_par::Par,
+        old_ranges: &[(u64, u64)],
+        state: &'a StateView<'a>,
+        changed: &'a (dyn Fn(usize) -> bool + Sync),
+    ) -> Self {
+        Self { ranges: Ranges::new(old_ranges), state, changed, par, shared: OnceCell::new() }
     }
 
     pub fn ranges(&self) -> &Ranges {
@@ -64,11 +72,11 @@ impl<'a> Freed<'a> {
     }
 
     /// Whether old symbol `symbol`, named `name`, is a changed object's.
-    pub fn stale(
+    pub fn stale<'n>(
         &self,
         symbol: &Nlist64,
         names: &ChangedNames<'_>,
-        name: impl FnOnce() -> Result<Vec<u8>, String>,
+        name: impl FnOnce() -> Result<&'n [u8], String>,
     ) -> Result<bool, String> {
         let global = symbol.n_type & (N_EXT | N_PEXT) != 0;
         let place = self.place(symbol.n_value);
@@ -76,27 +84,28 @@ impl<'a> Freed<'a> {
             let name = name()?;
             // A boundary can also hold a common the linker allocated beside
             // a changed atom: it stays unless a changed object declares it.
-            if names.kept_common(&name, self.state) {
+            if names.kept_common(name, self.state) {
                 return Ok(false);
             }
             return Ok(match place {
                 // A label just past a changed atom's last byte is its own.
-                Place::Changed => !self.defined_elsewhere(&name, names),
+                Place::Changed => !self.defined_elsewhere(name, names),
                 // Where an unchanged atom ends or starts, a global is that
                 // atom's unless a changed object defined the name.
-                Place::SharedStart | Place::SharedEnd | Place::Unchanged => names.defined.contains(name.as_slice()),
+                Place::SharedStart | Place::SharedEnd | Place::Unchanged => names.defined.contains(name),
             });
         }
         // Each case reads the name at most once.
         let mut name = Some(name);
-        let mut read = || name.take().map_or_else(|| Err(String::from("a symbol's name was read twice")), |name| name());
+        let mut read =
+            || name.take().map_or_else(|| Err(String::from("a symbol's name was read twice")), |name| name());
         Ok(match symbol.n_type & N_TYPE {
             N_SECT => match place {
-                Place::Changed | Place::SharedStart => !(global && self.defined_elsewhere(&read()?, names)),
+                Place::Changed | Place::SharedStart => !(global && self.defined_elsewhere(read()?, names)),
                 Place::SharedEnd => false,
-                Place::Unchanged => global && !names.absolute.is_empty() && names.absolute.contains(read()?.as_slice()),
+                Place::Unchanged => global && !names.absolute.is_empty() && names.absolute.contains(read()?),
             },
-            N_ABS if global && !names.absolute.is_empty() => names.absolute.contains(read()?.as_slice()),
+            N_ABS if global && !names.absolute.is_empty() => names.absolute.contains(read()?),
             _ => false,
         })
     }
@@ -122,22 +131,30 @@ impl<'a> Freed<'a> {
     /// from), starts at, ends at or covers.
     fn shared_boundaries(&self) -> Vec<u64> {
         use bald_macho_incr_state::GlobalState;
+        use rayon::prelude::*;
         let bounds: Vec<u64> = self.ranges.bounds().flat_map(|(from, to)| [from, to]).collect();
-        let mut shared = Vec::new();
-        let mut cover = |start: u64, end: u64| {
+        let cover = |shared: &mut Vec<u64>, start: u64, end: u64| {
             let first = bounds.partition_point(|&bound| bound < start);
             shared.extend(bounds[first..].iter().take_while(|&&bound| bound <= end));
         };
-        for object in (0..self.state.object_count()).filter(|&object| !(self.changed)(object)) {
-            for atom in self.state.atoms(object) {
-                cover(atom.addr, atom.addr.saturating_add(atom.slot.max(atom.size)));
-            }
-            for global in self.state.defines(object).map(|index| self.state.global_at(index)) {
-                if global.flags & GlobalState::THUNK != 0 {
-                    cover(global.addr, global.addr);
+        let (state, changed) = (self.state, self.changed);
+        let mut shared = (self.par.into_iter(0..state.object_count()))
+            .filter(|&object| !changed(object))
+            .fold(Vec::new, |mut shared, object| {
+                for atom in state.atoms(object) {
+                    cover(&mut shared, atom.addr, atom.addr.saturating_add(atom.slot.max(atom.size)));
                 }
-            }
-        }
+                for global in state.defines(object).map(|index| state.global_at(index)) {
+                    if global.flags & GlobalState::THUNK != 0 {
+                        cover(&mut shared, global.addr, global.addr);
+                    }
+                }
+                shared
+            })
+            .reduce(Vec::new, |mut left, mut right| {
+                left.append(&mut right);
+                left
+            });
         shared.sort_unstable();
         shared.dedup();
         shared
@@ -152,6 +169,8 @@ pub struct ChangedNames<'a> {
     /// Every one, for a global at a changed atom's end where an unchanged
     /// one starts.
     pub defined: FxHashSet<&'a [u8]>,
+    /// None of `defined` is a common: known without a lookup of each.
+    plain: bool,
     /// The tentative definitions the changed objects declare now: their
     /// symbols are written afresh.
     pub redeclared: FxHashSet<Vec<u8>>,
@@ -160,7 +179,8 @@ pub struct ChangedNames<'a> {
 impl ChangedNames<'_> {
     fn kept_common(&self, name: &[u8], state: &StateView<'_>) -> bool {
         use bald_macho_incr_state::GlobalState;
-        !self.redeclared.contains(name)
+        !(self.plain && self.defined.contains(name))
+            && !self.redeclared.contains(name)
             && std::str::from_utf8(name)
                 .ok()
                 .and_then(|name| state.global(name))
@@ -177,15 +197,19 @@ impl<'a> ChangedNames<'a> {
     ) -> Self {
         use bald_macho_incr_state::GlobalState;
         let (mut absolute, mut defined) = (FxHashSet::default(), FxHashSet::default());
+        let mut commons = false;
         for global in changed.iter().flat_map(|&object| state.defines(object)).map(|index| state.global_at(index)) {
             if global.flags & (GlobalState::ABSOLUTE | GlobalState::THUNK) != 0 {
                 absolute.insert(global.name.as_bytes());
             }
+            commons |= global.flags & GlobalState::COMMON != 0;
             defined.insert(global.name.as_bytes());
         }
+        // An alias may name a common that no changed object defines.
+        let plain = !commons && aliases.is_empty();
         bald_macho_aliases::expand_names(&mut absolute, aliases);
         bald_macho_aliases::expand_names(&mut defined, aliases);
-        Self { absolute, defined, redeclared }
+        Self { absolute, defined, plain, redeclared }
     }
 }
 

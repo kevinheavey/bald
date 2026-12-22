@@ -10,6 +10,7 @@ use std::path::Path;
 /// has them, and the names appended after them; and whether the export
 /// trie is the image's own, which stays where it is if it can.
 pub(crate) fn rebuild(
+    par: &bald_par::Par,
     image: &OutputImage,
     overlay: &mut LinkeditOverlay<'_, '_>,
     payload: &LinkeditPayload<'_>,
@@ -86,7 +87,7 @@ pub(crate) fn rebuild(
         cursor = match kept_ranges.iter().find(|&&(start, _)| start == at && bytes.is_empty()) {
             Some(&(_, end)) => end,
             None => {
-                overlay.write(at, bytes).ok_or("cannot write LINKEDIT")?;
+                overlay.write_apart(par, at, bytes).ok_or("cannot write LINKEDIT")?;
                 at + bytes.len() as u64
             }
         };
