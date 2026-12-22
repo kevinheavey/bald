@@ -87,6 +87,61 @@ def inspect(ref, library, options, symbolic):
         damaged(ref, library, options, name, 0, "uncaught exception")
 
 
+def check_provider(ref, control, options, native, expected):
+    # Check the independent client with its own dependency. Then have
+    # Lean link a fresh client directly against that same native DSO.
+    run(ref, "--compare-unwind", control, *options, "--against", native)
+    local = native.with_suffix(".client")
+    link(ref, local, [*options[:-1], native])
+    execute(local, expected)
+    local.unlink()
+
+
+def corrupt_crt(ref, native, options):
+    data = native.read_bytes()
+    sec = sections(data)
+    p, n = sec[".dynamic"]
+    tags = {struct.unpack_from("<Q", data, i)[0]: i for i in range(p, p+n, 16)}
+    init = struct.unpack_from("<Q", data, tags[25]+8)[0]
+    syms, length = sec[".dynsym"]
+    ids = {symbol_name(data, sec, i, True): i for i in range(1, length//24)}
+    rows = list(rela_entries(data, sec, ".rela.dyn"))
+    [ctor] = [p for p, target, k, _, _ in rows if target == init and k == 8]
+    gmon = ids[b"__gmon_start__"]
+    fini = ids[b"__cxa_finalize"]
+    [slot] = [p for p, _, k, i, _ in rows if k == 6 and i == gmon]
+    # The version used by pthread_create must stay strong even when
+    # the finalizer is allowed its own weak version requirement.
+    ver, _ = sec[".gnu.version_r"]
+    flags = []
+    while True:
+        _, count, _, aux, following = struct.unpack_from("<HHIII", data, ver)
+        pos = ver+aux
+        for _ in range(count):
+            _, _, _, name, step = struct.unpack_from("<IHHII", data, pos)
+            if data.startswith(b"GLIBC_2.34\0", sec[".dynstr"][0]+name):
+                flags.append(pos+4)
+            pos += step
+        if not following:
+            break
+        ver += following
+    [strong] = flags
+    for pos, fmt, value in [
+            (tags[12]+8, "Q", init), (tags[13]+8, "Q", init), (tags[25]+8, "Q", init+1),
+            (tags[26]+8, "Q", init), (tags[28]+8, "Q", 7), (tags[27], "Q", 33),
+            (ctor+16, "Q", init), (ctor+8, "I", 1), (slot+8, "I", 1),
+            (slot+12, "I", ids[b"_ITM_registerTMCloneTable"]), (syms+24*gmon+4, "B", 0x10),
+            (syms+24*fini+4, "B", 0x20), (sec[".gnu.version"][0]+2*fini, "H", 1),
+            (strong, "H", 2)]:
+        bad = bytearray(data)
+        struct.pack_into("<"+fmt, bad, pos, value)
+        Path("bad.so").write_bytes(bad)
+        run(ref, "--compare-unwind", "other", *options, "--against", "bad.so",
+            failure="uncaught exception")
+        run(ref, "-o", "invalid", *options[:-1], "bad.so", failure="uncaught exception")
+        require(not Path("invalid").exists(), ("accepted damaged provider", pos, value))
+
+
 def cpp(ref, cc, drivers):
     compile_cpp(cc, "client.o", CLIENT, "-fPIE")
     for i, flags in enumerate([[], ["-fno-plt", "-ffunction-sections"]]):
@@ -105,6 +160,7 @@ def cpp(ref, cc, drivers):
         for driver in drivers:
             run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", "client.o", lib)
             execute(Path("other"), [1, 42])
+            run(ref, "--compare-unwind", "other", *args)
             native = Path("native") / lib
             binding = ["-Wl,-Bsymbolic"] if i else []
             run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native,
@@ -114,6 +170,7 @@ def cpp(ref, cc, drivers):
                 run(ref, "--compare-unwind", native, "-Bsymbolic", *options, failure="uncaught exception")
             run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native", "-o", "control", "client.o", native)
             execute(Path("control"), [1, 42])
+            check_provider(ref, "control", args, native, [1, 42])
         if not i:
             changed = bytearray(lib.read_bytes())
             sec = sections(changed)
@@ -191,6 +248,8 @@ def tls(ref, cc, drivers):
         run("g++", flag, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native", "-o", "control",
             "tls-client.o", native)
         execute(Path("control"), [42])
+        run(ref, "--compare-unwind", "other", *options)
+        check_provider(ref, "control", options, native, [42])
     data = lib.read_bytes()
     sec = sections(data)
     rows = list(rela_entries(data, sec, ".rela.dyn"))
@@ -240,12 +299,16 @@ def rust(ref, cc, drivers):
         for flag in drivers:
             run("gcc", flag, "-o", "caller", "-Wl,-rpath,$ORIGIN", "main.o", lib)
             execute(Path("caller"), [42])
+            run(ref, "--compare-unwind", "caller", *opts)
             native = Path("native") / lib
             run("g++", flag, "-shared", "-Wl,-soname,"+lib.name, "-o", native,
                 "-Wl,-rpath,"+str(libdir), *files, runtime, "-lgcc_s", "-pthread")
             run(ref, "--compare-unwind", native, *args)
             run("gcc", flag, "-o", "other", "-Wl,-rpath,$ORIGIN/native", "main.o", native)
             execute(Path("other"), [42])
+            check_provider(ref, "other", opts, native, [42])
+            if not i and cc == "g++":
+                corrupt_crt(ref, native, opts)
 
 
 def main():

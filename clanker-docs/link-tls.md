@@ -433,7 +433,25 @@ IE or TLSDESC and use a private module tuple. Its ordinary imports
 must resolve in the application scope or match the supplied system
 ABI, including the versioned GD resolver in the interpreter. A TLS
 provider can therefore call a versioned function in a separate
-ordinary DSO passed via `--runtime`. Keep callback arrays in the client.
+ordinary DSO passed via `--runtime`.
+
+A provider linked with the GNU startup objects can have its own
+initialization and finalization routines. [The reader](../verification/LinkReferenceDynamicTlsCrt.lean)
+requires executable, file-backed targets for DT_INIT, DT_FINI and
+the entries of both arrays. The arrays must be disjoint, have matching
+size tags and use relative relocations, including packed RELR. Preinit
+belongs to the executable. The [proofs](../verification/LinkReferenceDynamicTlsCrtProofs.lean)
+follow the records in the actual dependency order, recover each
+installed callback address at the assigned load bias and show that
+it survives other compatible writes and lazy calls. This checks the
+loader's destination. The effects of running the callbacks are external.
+
+The weak startup hooks for profiling, TM clone registration and
+finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also
+have a JUMP_SLOT. Its version is GLIBC_2.2.5 when the library needs
+libc. A weak requirement for this version is allowed only if every
+user is the weak finalizer. GNU ld and Bald can assign different
+version indices to unversioned weak hooks.
 
 Using `own.so` from the [example above](#public-tls-in-a-shared-library),
 
@@ -466,7 +484,11 @@ provider with Lean, GNU ld and Bald and links clients against each.
 It checks both dependency orders, retention through a function alone,
 a zero-only provider, callbacks, a pthread, and access from the main
 thread. Negative cases change the helper version, symbol sizes,
-permissions, slot destinations, addends and GD pairing.
+permissions, slot destinations, addends and GD pairing. A second
+case removes the section headers from a library with packed
+callbacks. Two constructors change the initial thread's value from
+1 to 42. A new pthread still sees 1. The destructor checks the
+initial thread again at process exit.
 
 ### Ordinary dependencies alongside TLS
 

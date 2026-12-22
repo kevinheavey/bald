@@ -174,6 +174,7 @@ def main():
                     run(cc, "-std=c++17", "-O"+opt, "-fPIC", "-ffunction-sections",
                         "-fdata-sections", "-x", "c++", "-c", "-", "-o", f"{label}-{opt}-{side}.o",
                         source=TYPES+code)
+        Path("native").mkdir()
         malformed(ref)
         for a, b in [("gcc", "clang"), ("clang", "gcc")]:
             for opt in ["0", "2"]:
@@ -191,14 +192,21 @@ def main():
                 lib = out.with_suffix(".so")
                 shared = ["-shared", "-soname", lib, inputs[0]]
                 link(ref, lib, shared)
-                if opt == "0":
-                    for driver in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
-                        run("g++", driver, "-shared", "-Wl,-soname,"+lib.name,
-                            "-o", "native.so", inputs[0])
-                        run(ref, "--compare-unwind", "native.so", *shared)
                 client = out.with_suffix(".client")
-                link(ref, client, ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib])
+                opts = ["-rpath", "$ORIGIN", *ARGS, inputs[1], "--as-needed", lib]
+                link(ref, client, opts)
                 execute(client, EXPECTED)
+                native = Path("native") / lib
+                for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
+                    run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native, inputs[0])
+                    run(ref, "--compare-unwind", native, *shared)
+                    run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native",
+                        "-o", "control", inputs[1], native)
+                    execute(Path("control"), EXPECTED)
+                    run(ref, "--compare-unwind", "control", *opts, "--against", native)
+                    local = native.with_suffix(f".client-{i}")
+                    link(ref, local, [*opts[:-1], native])
+                    execute(local, EXPECTED)
                 packed = out.with_suffix(".packed")
                 link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])
                 execute(packed, EXPECTED)

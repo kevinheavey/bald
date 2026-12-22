@@ -160,6 +160,60 @@ int main(void) {
             exercise(folder / out, b"")
 
 
+def callbacks(ref, bald):
+    # Constructors run once in the loading thread. Threads created
+    # later must still start with the original image of the module.
+    build("gcc", "init.o", ["-ftls-model=initial-exec"], """
+__thread int state = 1;
+__attribute__((constructor(101))) static void start(void) { state += 6; }
+__attribute__((constructor(102))) static void scale(void) { state *= 6; }
+__attribute__((destructor)) static void stop(void) { if (state != 42) __builtin_trap(); }
+int *read_state(void) { return &state; }
+""")
+    build("gcc", "startup.o", ["-fPIE"], """
+#include <pthread.h>
+extern __thread int state;
+extern int *read_state(void);
+static void *worker(void *p) {
+    if (state != 1 || read_state() != &state) return 0;
+    ++state;
+    return p;
+}
+int main(void) {
+    pthread_t t;
+    void *out;
+    if (state != 42 || read_state() != &state) return 1;
+    if (pthread_create(&t, 0, worker, &t) || pthread_join(t, &out) || out != &t) return 2;
+    return state;
+}
+""")
+    opts = ["-rpath", "$ORIGIN", *ARGS, "startup.o"]
+    for i, driver in enumerate(["-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
+        lib = Path("startup.so")
+        run("gcc", driver, "-shared", "-Wl,-soname,startup.so,-z,pack-relative-relocs",
+            "-o", lib, "init.o", "-Wl,--no-as-needed", "-lc")
+        data = lib.read_bytes()
+        sec = sections(data)
+        require(".relr.dyn" in sec and sec[".init_array"][1] == 24, "expected packed callbacks")
+        run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-pthread", "-o", "native-init",
+            "startup.o", lib)
+        lib.write_bytes(without_sections(data))
+        app = Path(f"init-{i}")
+        link(ref, app, [*opts, lib])
+        exercise(app, b"")
+        exercise(Path("native-init"), b"")
+        run(ref, "--compare-unwind", "native-init", *opts, lib)
+        # A packed relative addend lives in the callback word itself.
+        for label in [".init_array", ".fini_array"]:
+            start, length = sec[label]
+            for p in range(start, start+length, 8):
+                bad = without_sections(data)
+                struct.pack_into("<Q", bad, p, 0)
+                Path("bad.so").write_bytes(bad)
+                run(ref, "-o", "invalid", *opts, "bad.so", failure="uncaught exception")
+                require(not Path("invalid").exists(), ("accepted damaged callback", label, p))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
@@ -173,6 +227,7 @@ def main():
         if bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
+        callbacks(ref, bald)
         zero_tail(ref, tools)
         build("gcc", "vars.o", [], VARS)
         build("gcc", "caller.o", ["-ftls-model=initial-exec"], CALLER)

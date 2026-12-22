@@ -31,6 +31,12 @@ def external (x : TlsUse.Image) (o : Object) (i : Nat) :=
       a.name == s.name && s.info == 0x10+a.kind && o.dir.needed.contains a.provider &&
       o.ver.entries[i]? == some (a.version.map fun v => ⟨v,false,some a.provider⟩)
 
+/-- The loader also supplies optional weak runtime hooks. A symbol
+at index zero can never name one of these services. -/
+def delegated (x : TlsUse.Image) (o : Object) (i : Nat) :=
+  i != 0 && (external x o i || ((names x).contains o.dir.soname &&
+    o.raw[i]?.any (TlsCrt.hook o i)))
+
 def compatible (x : TlsUse.Image) (os : List Object) (o : Object) :=
   if !o.dir.needed.any (system x) then Runtime.supported os o else
     !system x o.dir.soname &&
@@ -41,7 +47,7 @@ def compatible (x : TlsUse.Image) (os : List Object) (o : Object) :=
       else os.any fun d => d.dir.soname == n && d.ver.definitions.contains v)) &&
     o.ver.weakRequirements.all (fun (n,_) => o.dir.needed.contains n) &&
     o.ver.entries.indexed.all fun (i,v) =>
-      !v.any (fun a => a.provider.any (system x)) || external x o i
+      !v.any (fun a => a.provider.any (system x)) || delegated x o i
 
 def resolved (os : List Object) (o : Object) (i : Nat) :=
   (Runtime.atIndex o i).any fun ref =>
@@ -52,7 +58,7 @@ def resolved (os : List Object) (o : Object) (i : Nat) :=
 def supported (x : TlsUse.Image) (os : List Object) (o : Object) :=
   compatible x os o && (!(names x).contains o.dir.soname ||
     o.raw.indexed.all fun (i,d) =>
-      i == 0 || d.shndx != 0 || external x o i || resolved os o i)
+      i == 0 || d.shndx != 0 || delegated x o i || resolved os o i)
 
 def Correct (x : TlsUse.Image) (files : List Object) :=
   x.job.soname ∉ names x ∧ x.direct.filter (names x).contains = names x ∧
@@ -78,7 +84,7 @@ instance (x root libs k i) : Decidable (Bound x root libs k i) := by
 
 def appRow (x : TlsUse.Image) (root : Object) (o : Object) (r : Record) :=
   !r.padding && ![16,17,18,36].contains r.kind &&
-    (if o.dir.soname != root.dir.soname then !external x o r.index else
+    (if o.dir.soname != root.dir.soname then !delegated x o r.index else
       r.index == 0 || r.index > x.job.imports.length ||
       x.job.imports[r.index-1]?.any fun i => x.direct.contains i.provider)
 
@@ -96,6 +102,14 @@ def batch (x : TlsUse.Image) (root : Object) (libs : List Object) (o : Object) :
 
 def dest (x : TlsUse.Image) (s : CopySlot) := addr x.layout.spots ".bss" + s.offset
 
+/-- Check callbacks at the load bias assigned to this particular
+provider as well as when admitting its original contents. -/
+def Callbacks (x : TlsUse.Image) (libs : List Object) :=
+  ∀ o ∈ libs, o.dir.soname ∈ names x →
+    ∃ rs ∈ (Runtime.records o).toOption, TlsCrt.Valid o rs
+
+instance (x libs) : Decidable (Callbacks x libs) := by unfold Callbacks; infer_instance
+
 structure Graph (x : TlsUse.Image) (root : Object) where
   files : List Object
   snapshots : (sources x).mapM Mixed.image = .ok files
@@ -107,6 +121,7 @@ structure Graph (x : TlsUse.Image) (root : Object) where
   exactOrder : (root::libs).map (·.dir.soname) = order
   compatible : libs.all (supported x (root::libs))
   separate : Runtime.separate (root::libs)
+  callbacks : Callbacks x libs
 
 structure Scope (x : TlsUse.Image) (root : Object) extends Graph x root where
   bound : ∀ p ∈ x.job.imports.indexed, Bound x root libs p.1 p.2
@@ -129,7 +144,8 @@ def graph (x : TlsUse.Image) (root : Object) : Except String (Graph x root) := d
     (libs.all (supported x os))
     "incompatible ordinary TLS dependency"
   let ⟨separate⟩ ← Extended.require (Runtime.separate os) "overlapping dependency loads"
-  return ⟨files,read,inputs,order,queue,libs,rfl,actual,compatible,separate⟩
+  let ⟨callbacks⟩ ← Extended.require (Callbacks x libs) "invalid TLS library callbacks"
+  return ⟨files,read,inputs,order,queue,libs,rfl,actual,compatible,separate,callbacks⟩
 
 def check (x : TlsUse.Image) (root : Object) : Except String (Scope x root) := do
   let g ← graph x root
