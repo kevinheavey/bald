@@ -12,6 +12,8 @@ a format, and `scripts/check-lean-formats.py --imports` checks what they import.
 | [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
 | [`CoreLinkSearch`](../verification/CoreLinkSearch.lean) | Which archive members and optional libraries take part | `settle_exact`: nothing left in a group is wanted, and what was loaded was wanted at the time. `run_exact`: nothing is loaded twice |
 | [`CoreLinkLive`](../verification/CoreLinkLive.lean) | Which pieces of the inputs are needed | `needed_exact`: exactly those that a root leads to |
+| [`CoreLinkLayout`](../verification/CoreLinkLayout.lean) | Alignment, placing pieces in order, and checking that spans are apart | `place_separate`, `place_exact`: spans are aligned, have the size asked for and do not overlap. `separate_apart`: what the check means |
+| [`CoreLinkPatch`](../verification/CoreLinkPatch.lean) | Encode a relocated value and write it into contents | `puts_exact`: every piece arrives and other bytes stay. `wipe_outside`: clearing fields leaves the rest. `signed_exact`: sign extension gives back a value that fits |
 
 `CoreLinkReplay` runs these parts by themselves. The tests named
 `verification/core_link_*.py` compare it with the usual tools.
@@ -65,3 +67,16 @@ a function from a piece to what it needs. Every other rule becomes an edge. In
 ELF, code needs what its unwind records refer to, and the members of a section
 group need each other. PE's associative sections and Mach-O's
 `live_support` atoms fit the same way, as edges from what they belong to.
+
+## Layout and fixups
+
+The core places one run of pieces and leaves the order of sections, segments
+and pages to the format. `Layout.place` turns sizes and alignments into spans.
+`Layout.separate` is the check that an auditor should make on the finished
+image, in address order, whatever computed the addresses.
+
+`Patch.put` refuses to write past the end. A format computes the value of a
+fixup, checks it with `Fit.holds` and writes the bytes of `Patch.word`. Fields
+that pack bits into an instruction, or LEB numbers, need the format's own
+encoding, and `put` writes the result. To check copied contents, compare both
+sides after `Patch.wipe` has cleared the fields.
