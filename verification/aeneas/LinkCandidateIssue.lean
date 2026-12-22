@@ -4,13 +4,17 @@ import LinkValidationAssembly
 /-! The ordinary part of build_patch_file. Input slots are selected
 by index. Deferred edits, transplant, relaxed slots and nonempty slot
 tails are outside this projection. The emitter only sees placed
-outputs, as in PatchFile::outputs. -/
+outputs, as in PatchFile::outputs. Retain the originating input as a
+witness for the protected intervals of a Gaps reply. -/
 namespace LinkPatch.Builder
 open Aeneas Aeneas.Std Result Admission PatchPolicy
 
-abbrev Emit (α : Type) := Scan.Block → OutputPatch → Result (Option (List α))
+abbrev Emit (α : Type) := Input → OutputPatch → Result (Option (List α))
 
 variable {α : Type}
+
+def withData (f : Scan.Block → OutputPatch → Result (Option (List α))) : Emit α :=
+  fun i => f i.p.data
 
 def sectionOutput (emit : Emit α) (i : Input) : Result (Option (List α)) := do
   let edit ← inspectSection i
@@ -18,7 +22,7 @@ def sectionOutput (emit : Emit α) (i : Input) : Result (Option (List α)) := do
   | some .Skip => ok (some [])
   | some (.Restore change) =>
     let op ← PatchPolicy.restore i.p.sec i.p.region.1 i.u change
-    emit i.p.data op
+    emit i op
   | _ => ok none
 
 noncomputable def Row.emit (r : Row) (prior : Scan.Block) (sink : Emit α) :
@@ -41,7 +45,7 @@ noncomputable def Row.emit (r : Row) (prior : Scan.Block) (sink : Emit α) :
           if pair.2.val != r.sec.body.len.val then ok none
           else
             let op ← PatchPolicy.restore r.sec pair.1 r.windows change
-            sink r.data op
+            sink (r.input prior old pair) op
         | _,_ => ok none
     | _ => ok none
 
@@ -111,7 +115,7 @@ theorem checked (pass : prepare prior rs = some is) (sink : Emit α) :
         rw [evaluate,Row.offered loaded region full plain present valid,next]
         rfl
 
-theorem fields : issued Admission.decode is = batch is := by
+theorem fields : issued (withData Admission.decode) is = batch is := by
   induction is with
   | nil => rfl
   | cons i is ih =>
@@ -124,7 +128,7 @@ theorem fields : issued Admission.decode is = batch is := by
     | some v => cases v <;> rfl
 
 theorem windows (limit : Nat) :
-    issued (Validation.operation limit) is = Validation.list limit is := by
+    issued (withData (Validation.operation limit)) is = Validation.list limit is := by
   induction is with
   | nil => rfl
   | cons i is ih =>

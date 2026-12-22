@@ -27,15 +27,16 @@ theorem selected {f : File} (pure : onlyWindows f bs) :
     cases h : choose f b <;>
       simp [windows,requests,h,Choice.writes] at pure tail ⊢ <;> exact tail
 
-theorem safe (ready : Selection.ready old bs) :
-    Parallel.prepare old.size (windows (bytes old) bs) := by
-  have sub : (windows (bytes old) bs).Sublist (bs.map Body.copy) :=
-    List.Sublist.map _ (List.filter_sublist ..)
-  have tasks : (Parallel.tasks (windows (bytes old) bs)).Sublist (Parallel.tasks (bs.map Body.copy)) :=
-    sub.filter _
+theorem subset {ops : List Copy} (ready : Selection.ready old bs)
+    (sub : ops.Sublist (bs.map Body.copy)) : Parallel.prepare old.size ops := by
+  have tasks : (Parallel.tasks ops).Sublist (Parallel.tasks (bs.map Body.copy)) := sub.filter _
   simp only [Selection.ready,Parallel.prepare,Bool.and_eq_true,List.all_eq_true,
     LinkReference.Intervals.separated] at ready ⊢
   exact ⟨fun c m => ready.1.1 c (sub.subset m),ready.1.2.sublist (tasks.map _)⟩
+
+theorem safe (ready : Selection.ready old bs) :
+    Parallel.prepare old.size (windows (bytes old) bs) :=
+  subset ready (List.Sublist.map _ (List.filter_sublist ..))
 
 theorem submitted {before now hashed p} (made : Predict.predict old before now hashed = .ok p)
     (pure : onlyWindows (bytes old) p.edits) :
@@ -63,12 +64,12 @@ private theorem partLen {a p xs} (read : Predict.inputPart a p = .ok xs) :
     exact h.1.1.1.2
   · contradiction
 
-private theorem active {before now hashed p} (made : Predict.predict old before now hashed = .ok p)
-    (c : Copy) (mem : c ∈ windows (bytes old) p.edits) : c.input ≠ [] := by
-  obtain ⟨b,inFilter,rfl⟩ := List.mem_map.mp mem
+theorem active {before now hashed p} (made : Predict.predict old before now hashed = .ok p)
+    (c : Copy) (mem : c ∈ p.edits.map Body.copy) : c.input ≠ [] := by
+  obtain ⟨b,inEdits,rfl⟩ := List.mem_map.mp mem
   obtain ⟨_,_,_,read,_⟩ := Predict.sound made
   obtain ⟨pair,_,part,selected,body⟩ :=
-    (Predict.coverage read).2 b (List.mem_filter.mp inFilter).1
+    (Predict.coverage read).2 b inEdits
   have pos : part.size ≠ 0 := by
     have hit := (List.mem_filter.mp (List.mem_mergeSort.mp selected)).2
     simp only [Bool.and_eq_true,bne_iff_ne] at hit
@@ -94,21 +95,23 @@ private theorem room {cs : List Copy} {n lo}
     rw [List.length_cons]
     omega
 
-theorem count {before now hashed p} (made : Predict.predict old before now hashed = .ok p) :
-    (windows (bytes old) p.edits).length ≤ old.size := by
-  let ops := windows (bytes old) p.edits
+theorem bound {before now hashed p} (made : Predict.predict old before now hashed = .ok p)
+    {ops : List Copy} (sub : ops.Sublist (p.edits.map Body.copy)) : ops.length ≤ old.size := by
   obtain ⟨_,_,_,_,_,pass,_⟩ := Predict.sound made
   simp only [preflight,Bool.and_eq_true] at pass
-  have prep : Parallel.prepare old.size ops := safe pass.1.1.1.1
+  have prep : Parallel.prepare old.size ops := subset pass.1.1.1.1 sub
   obtain ⟨all,sep⟩ := Parallel.checked prep
   obtain ⟨perm,order⟩ := arranged ops
   have pairs := adjacent.mp ((sorted perm order).mpr sep)
   have equal : Parallel.tasks ops = ops :=
-    List.filter_eq_self.mpr (fun c m => by simp [active made c m])
+    List.filter_eq_self.mpr (fun c m => by simp [active made c (sub.subset m)])
   rw [equal] at perm
-  rw [← show (arrange ops).length = (windows (bytes old) p.edits).length from perm.length_eq,
-    ← Nat.zero_add (arrange ops).length]
+  rw [← perm.length_eq,← Nat.zero_add (arrange ops).length]
   exact room (fun c m => ⟨Nat.zero_le _,(all c (perm.mem_iff.mp m)).1,
-    active made c (perm.mem_iff.mp m)⟩) (Nat.zero_le _) pairs
+    active made c (sub.subset (perm.mem_iff.mp m))⟩) (Nat.zero_le _) pairs
+
+theorem count {before now hashed p} (made : Predict.predict old before now hashed = .ok p) :
+    (windows (bytes old) p.edits).length ≤ old.size :=
+  bound made (List.Sublist.map _ (List.filter_sublist ..))
 
 end LinkPatch.Launch

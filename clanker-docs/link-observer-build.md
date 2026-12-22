@@ -315,6 +315,18 @@ fresh link. The raw-record contract specifies the services that the
 native differential tests exercise. It leaves decoding, hashing and
 the system calls outside the theorem.
 
+[The general publication theorem](../verification/aeneas/LinkCandidateCombined.lean)
+covers every decision supported by this forecast, including mixed and
+empty plans. It derives the validator's reply from the cache and object
+files, then [passes the returned operations](../verification/aeneas/LinkValidationPublication.lean)
+to commit. It allows different sorts for validation and worker
+selection. The unique result includes the mapping if written, worker
+decision, ranges forwarded to publication and digests, discard request
+and cache commit decision. On a clean skip the old file is already
+the forecast. In each case the forecast agrees with the independently
+audited fresh Lean link. Service outcomes and allocation success
+remain assumptions. A failure after mutation can still require cleanup.
+
 ### From the Rust comparison to the published fields
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates
@@ -643,6 +655,15 @@ Both branches append the output and slot ranges to the dirty list.
 The second loop skips windows. Closing the mapping precedes the
 timestamp attempt, whose failure returns an error.
 
+[The inner loop for selective copies](../verification/aeneas/LinkMutationGaps.lean)
+checks that each call to `copy_streaming` reads the validated slice
+and writes the corresponding subrange of the same map. The dirty
+vector receives that destination before the next copy. Exhaustion
+returns to the section loop after refill and both enclosing ranges.
+Twelve additional controls cover the iterator, calls, ranges and
+back edges. The byte copy itself, including the large x86 streaming
+implementation, is a primitive of the model.
+
 [For a successful mutation](../verification/aeneas/LinkMutationWrites.lean)
 Lean derives the unique bytes, branch and ordered dirty ranges for
 each permitted enumeration of the forecast. The range vector has
@@ -684,6 +705,83 @@ and fails the queue comparison.
 [The cross-language frame history](link-unwind.md#frame-replacement-on-aarch64-and-risc-v)
 uses the same observed stores to check replacements with retired FDEs
 and in-place updates to RISC-V code.
+
+### Validating selective copies
+
+[The gap validator](../verification/LinkPatchGapValidation.lean)
+allows independent source and destination offsets. For an equal-size
+slot it succeeds exactly when the destination fits, the two sequences
+advance without overlap, and each copy fits its file and section.
+This includes empty intervals, a nonzero file offset and adjacent
+copies. For unrelaxed comparisons with the same relative offsets, it
+produces the corresponding slices of the original input file.
+
+[The Rust control check](../verification/aeneas/LinkValidationGap.lean)
+tracks the slot, file and mapping through the selective-copy arm.
+It checks the operand and failure edge of each arithmetic operation,
+both cursors across an arbitrary loop iteration, the absolute output
+coordinates, input slice, vector and operation tag. As for windows,
+the growth branch is outside the equal-slot case.
+[31 controls](../verification/aeneas/LinkValidationGapChecks.lean)
+change these operands, branches and return paths.
+
+[The mixed plan](../verification/LinkPatchMixed.lean) keeps one
+reservation per changed section. A window writes around relocation
+fields. A gap operation uses the selected slices, with the entire
+section retained as a witness of their origin. Its dirty list contains
+each destination followed by the output and slot ranges.
+[Permuting the plan](../verification/LinkPatchMixedProofs.lean)
+preserves the disjoint reservations and the complete file. This also
+holds for arbitrary permutations of the split writes. The eight-copy
+limit gives at most ten dirty intervals per operation.
+
+[The combined proof](../verification/aeneas/LinkValidationMixed.lean)
+uses the [actual vector](../verification/aeneas/LinkDecisionPolicy.lean)
+from the translated comparison. It proves that filtering the intervening
+ranges preserves their order. The [constructor and validator](../verification/aeneas/LinkValidationGapAssembly.lean)
+then agree on every coordinate, even when different source slices
+contain the same bytes. For any grouping of the admitted files and any
+permitted destination sort the proof derives the ordered operations,
+validation success and forecast bytes. It allows unchanged, whole
+window and selective decisions in the same invocation.
+
+[The commit theorem](../verification/aeneas/LinkMutationBatch.lean)
+checks every tag passed to the parallel driver. A single selective
+operation makes it decline the whole batch before writing anything.
+In that case all windows use their serial loop and the selective
+operations copy their explicit slices. A pure window batch keeps
+the original eligibility rule. The proof determines the actual
+writes and dirty vector in both cases. Reserving twice the operation
+count plus one may require further vector growth for selective
+operations. Allocation success remains a service assumption.
+
+[An empty patch](../verification/aeneas/LinkMutationDelivery.lean)
+leaves the previous image intact. It bypasses staging, timestamp
+changes and all workers. Publishing can still fail. A successful
+publication forwards an empty dirty list to the digest service
+when enabled. This case concerns a patch verdict with no remaining
+operations. The distinct null verdict uses a separate cache path.
+
+[The grouped replay](../verification/LinkPatchGroupedReceipt.lean)
+adds one header per operation to the copy queue. The header records
+the operation kind, destination extent and number of copies. The
+checker accepts a permutation of whole operations and preserves copy
+order within each one. [The receipt theorem](../verification/aeneas/LinkCandidateReceipt.lean)
+lifts that permutation through skipped inputs, constructs a validator
+enumeration and relates the recorded ranges and publication to its
+unique effect. The forecast uses the old image, input pair and cache.
+The measured order is only needed to check the resulting receipt.
+
+[The mixed history](../verification/link_mixed_history.py) adds a
+22-byte section with two relocated pointers to the 32 large copies.
+Changing the literals at both ends selects two slices, leaving the
+middle bytes intact. Holding this section fixed on the following edit
+lets the large windows run in parallel. Undo takes the serial route
+again. Each revision calls both pointers and checks the relevant
+mapped bytes against a cold link and a fresh Lean image. The first
+edit also runs the publication and recovery trials at one and four
+workers. [Negative controls](../verification/link_mixed_controls.py)
+change grouping, copy order, dirty ranges, worker selection and counts.
 
 ### From a patch offer to the next invocation
 

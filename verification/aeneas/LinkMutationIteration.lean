@@ -2,11 +2,11 @@ import LinkMutationStart
 
 /-! Check every edge in one loop iteration. Both back edges preserve
 the receiver, the parallel result and both dirty interval roles. The
-second loop ignores Windows. Its only mutation arm is CodeRewrites. -/
+second loop ignores both Windows and Gaps. Its only mutation arm is CodeRewrites. -/
 namespace LinkPatch.Mutation.Commit
 open Aeneas.Control Control_bald_output_patch
 
-private def dispatch : Exit :=
+def dispatch : Exit :=
   .switch (.variant "(*_73)")
     [("bald_output_patch_validate::ValidatedPatchOperation::CodeRewrites",131),
      ("bald_output_patch_validate::ValidatedPatchOperation::Window",152),

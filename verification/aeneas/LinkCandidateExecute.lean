@@ -53,7 +53,7 @@ theorem produced (host : old.size ≤ Std.Usize.max)
       save prior ((Stored.inputs xs).map Stored.Input.base) rs = ok (some (Stored.notes xs)) ∧
       (∀ n ∈ Stored.notes xs, n.offset ≤ Std.Usize.max) ∧
       Stored.Refreshed cache es (Stored.notes xs) out) ∧
-    run api lookup before now prior Admission.decode = ok (some ws) ∧
+    run api lookup before now prior (withData Admission.decode) = ok (some ws) ∧
     ∃ fits, Field.Steps prior ws (Field.buffer p.out fits) ∧
       ∀ stride (order : List Write), order.Perm (splitAll stride ws) →
         ByteStore.batch old order = some p.out := by

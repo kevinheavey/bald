@@ -63,8 +63,8 @@ variable {i : Input}
 
 /-- Predict the edit from the section inputs. Neither the comparison
 result nor the choice of cache mode is fixed by the theorem. -/
-theorem select (a : Admitted i) :
-    ∃ c, Scan.choice (i.p.job i.n) c =
+theorem precise (a : Admitted i) :
+    ∃ c, Scan.Exact (i.p.job i.n) c ∧ Scan.choice (i.p.job i.n) c =
       Selection.choose (Scan.memory i.p.prior) i.body ∧
       inspectSection i = ok (some (match c with
         | .Unchanged => .Skip
@@ -76,20 +76,29 @@ theorem select (a : Admitted i) :
   simp only [scan,ordinary,decideEdit,gt_iff_lt,not_lt.mpr small,ite_false,a.size,decide_true,
     a.stored,ne_eq,not_true,a.stable,beq_self_eq_true,Bool.true_and] at first
   rcases a.compares with check | check
-  · obtain ⟨ans,call,choice⟩ := Scan.dispatch a.ready
-    refine ⟨ans,by simpa [Input.body,Selection.choose,check] using choice,?_⟩
+  · obtain ⟨ans,call,choice,raw⟩ := Scan.dispatchExact a.ready
+    refine ⟨ans,raw,by simpa [Input.body,Selection.choose,check] using choice,?_⟩
     unfold inspectSection scan ordinary
     rw [first]
     cases ans <;> simp only [check,ite_true,call,bind_ok,action,ite_eq_right a.eligible]
   · cases h : i.p.sec.sechash == i.old.sechash
-    · refine ⟨.Changed,by simp [Scan.choice,Input.body,Selection.choose,check,h],?_⟩
+    · refine ⟨.Changed,True.intro,by simp [Scan.choice,Input.body,Selection.choose,check,h],?_⟩
       unfold inspectSection scan ordinary
       rw [first]
       simp only [check,h,Bool.false_eq_true,ite_false,bind_ok,action,ite_true,ite_eq_right a.eligible]
-    · refine ⟨.Unchanged,by simp [Scan.choice,Input.body,Selection.choose,check,h],?_⟩
+    · refine ⟨.Unchanged,True.intro,by simp [Scan.choice,Input.body,Selection.choose,check,h],?_⟩
       unfold inspectSection scan ordinary
       rw [first]
       simp only [check,h,ite_true,bind_ok]
+
+theorem select (a : Admitted i) :
+    ∃ c, Scan.choice (i.p.job i.n) c =
+      Selection.choose (Scan.memory i.p.prior) i.body ∧
+      inspectSection i = ok (some (match c with
+        | .Unchanged => .Skip
+        | _ => .Restore c)) := by
+  obtain ⟨c,_,choice,call⟩ := precise a
+  exact ⟨c,choice,call⟩
 
 theorem stores (a : Admitted i) :
     compile i = ok (some ((Selection.choose (Scan.memory i.p.prior) i.body).writes i.body.copy)) := by
@@ -101,5 +110,6 @@ theorem stores (a : Admitted i) :
   all_goals rfl
 
 end LinkPatch.Admission
+#print axioms LinkPatch.Admission.precise
 #print axioms LinkPatch.Admission.select
 #print axioms LinkPatch.Admission.stores

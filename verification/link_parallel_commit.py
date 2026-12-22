@@ -20,12 +20,15 @@ def identity(path):
     return f"{info.st_dev} {info.st_ino}"
 
 
-def invoke(work, inputs, threads, route, fail=False):
+def invoke(work, inputs, threads, route, fail=False, *, grouped=False):
     env = dict(os.environ, BALD_CACHE=str(work / "cache"),
                BALD_INTERNAL_REPLACE_SPACING="0", DEBUGINFOD_URLS="")
     args = [work / "ld.lld", "--no-fork", f"--threads={threads}", "--stats", "-static",
             "--eh-frame-hdr", "--incremental", "--build-id=none", "-e", "_start",
             "--dependency-file=dep.d", "-o", "out", *inputs]
+    if grouped:
+        args.remove("--incremental")
+        env["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"
     result = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, timeout=60)
     log = result.stderr
     if fail:
@@ -54,10 +57,11 @@ def events(work, inputs, run, busy):
     (work / "events").write_text("".join(s + "\n" for s in rows if not s.startswith(metadata)))
 
 
-def replay(root, work, trial, threads, prior, error=None, current=None):
+def replay(root, work, trial, threads, prior, error=None, current=None, *, grouped=False):
     if current is None:
         current = identity(work / "out")
-    result = subprocess.run([*lean_command("LinkPatchReceiptReplay"), trial, work, str(threads),
+    options = ["--grouped", root / "forecast-groups"] if grouped else []
+    result = subprocess.run([*lean_command("LinkPatchReceiptReplay"), *options, trial, work, str(threads),
                              prior, current, root / "forecast", root / "predicted"],
                             capture_output=True, text=True, timeout=180)
     if error is None:
@@ -103,7 +107,10 @@ def controls(root, work, trial, threads, prior):
     replay(root, work, trial, threads, prior, "wrong surviving executable", "0 0")
 
 
-def trial_at(root, work, program, observed, inputs, threads, trial):
+def trial_at(root, work, program, observed, inputs, threads, trial, *, grouped=False):
+    def link(route, fail=False):
+        return invoke(work, inputs, threads, route, fail, grouped=grouped)
+
     (work / "ld.lld").symlink_to(program)
     seed = root / "seed"
     out, dep = work / "out", work / "dep.d"
@@ -111,7 +118,7 @@ def trial_at(root, work, program, observed, inputs, threads, trial):
     failure = trial != "accepted"
     for name in inputs:
         install(work / name, (seed / name).read_bytes())
-    invoke(work, inputs, threads, "full")
+    link("full")
     prior = identity(out)
     old = out.read_bytes()
     require(old == (seed / "out").read_bytes() and all(keys(work)), "different patch seed")
@@ -122,6 +129,10 @@ def trial_at(root, work, program, observed, inputs, threads, trial):
         (work / "previous").write_bytes(old)
         (work / "prior-cache").write_bytes(before)
         (work / "record-commit").touch()
+        if grouped:
+            (work / "record-groups").touch()
+            if denied:
+                (work / "obs-patch-groups").touch()
         if denied:
             for name in ("before", "plan", "after", "dirty", "installed", "cache"):
                 (work / f"obs-patch-{name}").touch()
@@ -134,7 +145,7 @@ def trial_at(root, work, program, observed, inputs, threads, trial):
         work.chmod(0o500)
     try:
         with out.open("rb") if busy else nullcontext():
-            run = invoke(work, inputs, threads, "full" if busy else "patch", failure)
+            run = link("full" if busy else "patch", failure)
     finally:
         if denied:
             work.chmod(0o700)
@@ -155,10 +166,16 @@ def trial_at(root, work, program, observed, inputs, threads, trial):
         require(all(keys(work)), "lost command keys")
     if observed:
         (work / "record-commit").unlink()
+        if grouped:
+            (work / "record-groups").unlink()
         events(work, inputs, run, busy)
-        replay(root, work, trial, threads, prior)
+        replay(root, work, trial, threads, prior, grouped=grouped)
         if threads > 1:
-            controls(root, work, trial, threads, prior)
+            if not grouped:
+                controls(root, work, trial, threads, prior)
+            elif trial == "accepted":
+                from link_mixed_controls import reject
+                reject(root, work, trial, threads, prior)
 
     if failure:
         dep.rmdir()
@@ -168,13 +185,13 @@ def trial_at(root, work, program, observed, inputs, threads, trial):
         if denied:
             for name in inputs:
                 install(work / name, (seed / name).read_bytes())
-        invoke(work, inputs, threads, "patch" if busy else "full")
+        link("patch" if busy else "full")
         require(out.read_bytes() == (old if denied else new) and all(keys(work)), "wrong recovery")
-    invoke(work, inputs, threads, "null")
+    link("null")
     require(out.read_bytes() == (old if denied else new) and all(keys(work)), "wrong null successor")
 
 
-def completions(root, linker, observer, inputs):
+def completions(root, linker, observer, inputs, *, grouped=False):
     trials = ["accepted", "busy", "removed"]
     with tempfile.TemporaryDirectory(dir=root) as folder:
         private = Path(folder)
@@ -191,6 +208,7 @@ def completions(root, linker, observer, inputs):
         for trial in trials:
             for observed, program in enumerate((linker, observer)):
                 with tempfile.TemporaryDirectory(dir=root) as folder:
-                    trial_at(root, Path(folder), program, observed, inputs, threads, trial)
-    print(f"Matched {2*len(trials)} serial and parallel patch completions with their recoveries "
-          "and rejected eleven damaged observations", flush=True)
+                    trial_at(root, Path(folder), program, observed, inputs, threads, trial, grouped=grouped)
+    kind = "mixed" if grouped else "window"
+    print(f"Matched {2*len(trials)} {kind} patch completions at one and four workers with their recoveries",
+          flush=True)

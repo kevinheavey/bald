@@ -49,7 +49,7 @@ theorem certified (pass : audit api cache before now prior edits) :
   · contradiction
   next is h =>
     obtain ⟨rs,found,ready⟩ := Option.bind_eq_some_iff.mp h
-    refine ⟨is,⟨(checked ready Admission.decode).1,Selection.same_iff.mp pass⟩,?_⟩
+    refine ⟨is,⟨(checked ready (withData Admission.decode)).1,Selection.same_iff.mp pass⟩,?_⟩
     intro α sink
     unfold run
     rw [decoded]
@@ -60,7 +60,7 @@ variable {old : ByteArray} {hashed : Bool} {p : Predict.Prediction} {host : old.
 theorem stores (made : Predict.predict old before now hashed = .ok p)
     (pass : audit api cache before now (Field.buffer old host) p.edits) :
     let ws := Selection.requests (bytes old) p.edits
-    run api cache before now (Field.buffer old host) Admission.decode = ok (some ws) ∧
+    run api cache before now (Field.buffer old host) (withData Admission.decode) = ok (some ws) ∧
     ∃ fits, Field.Steps (Field.buffer old host) ws (Field.buffer p.out fits) ∧
       ∀ stride (order : List Write), order.Perm (splitAll stride ws) →
         ByteStore.batch old order = some p.out := by

@@ -22,7 +22,7 @@ def values(revision, i):
     return (1 + (i + 3*revision) % 113, 129 + (3*i + revision) % 117)
 
 
-def generate(work, revision):
+def generate(work, revision, extra=()):
     entry = []
     words = []
     for i in range(COUNT):
@@ -59,6 +59,9 @@ def generate(work, revision):
             .quad target{i}
             .fill {SIDE},1,{hi}
         """)
+    for code, word in extra:
+        entry.append(code)
+        words.append(word)
     if not (work / "entry.o").exists():
         assemble(work, "entry", f"""
             .text
@@ -68,22 +71,22 @@ def generate(work, revision):
             mov $1,%edi
             mov $1,%eax
             mov %rsp,%rsi
-            mov ${8*COUNT},%edx
+            mov ${8*len(words)},%edx
             syscall
             xor %edi,%edi
             mov $60,%eax
             syscall
         """)
-    return struct.pack(f"<{COUNT}Q", *reversed(words))
+    return struct.pack(f"<{len(words)}Q", *reversed(words))
 
 
-def link(work, threads, *, fresh=False):
+def link(work, threads, *, fresh=False, inputs=INPUTS):
     mode = "--no-incremental" if fresh else "--incremental"
     name = "fresh" if fresh else "out"
     env = dict(os.environ, BALD_CACHE="0" if fresh else str(work / "cache"),
                BALD_INTERNAL_REPLACE_SPACING="0", DEBUGINFOD_URLS="")
     args = [work / "ld.lld", "--no-fork", f"--threads={threads}", "--stats", "-static",
-            "--eh-frame-hdr", mode, "--build-id=none", "-e", "_start", "-o", name, *INPUTS]
+            "--eh-frame-hdr", mode, "--build-id=none", "-e", "_start", "-o", name, *inputs]
     result = subprocess.run(args, cwd=work, env=env, capture_output=True, text=True, timeout=60)
     require(result.returncode == 0, result.stderr)
     return result.stderr

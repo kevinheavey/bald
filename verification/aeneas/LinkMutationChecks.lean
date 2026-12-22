@@ -26,6 +26,21 @@ def Code.redirect (c : Code) (pc : Nat) (exit : Exit) : Code :=
 #guard (sequential (commit.edit 163 "_107" (.other "&(*_2)"))).isNone
 #guard (sequential (commit.edit 169 "_110" (.construct "()" none
   [.move "_111" .other,.move "_118" .usize,.move "_115" .usize]))).isNone
+-- Use the wrong subrange or source, omit a streamed copy, dirty a
+-- different range, repeat a section or skip the enclosing slot.
+#guard (gaps (commit.edit 176 "_133" (.other "&_13"))).isNone
+#guard (gaps (commit.redirect 180 (casesOf "_135" 181 181))).isNone
+#guard (stream (commit.edit 193 "_145" (.other "&mut _7"))).isNone
+#guard (stream (commit.edit 194 "_148" (.other "&_130"))).isNone
+#guard (stream (commit.edit 197 "_151" (.other "&_130"))).isNone
+#guard (stream (commit.edit 198 "_149" (.other "&_140"))).isNone
+#guard (stream (commit.redirect 197 (.jump 199))).isNone
+#guard (stream (commit.edit 199 "_156" (.other "&_130"))).isNone
+#guard (stream (commit.redirect 202 (.jump 29))).isNone
+#guard (exhausted (commit.edit 186 "_159" (.construct "()" none
+  [.move "_160" .other,.move "_167" .usize,.move "_164" .usize]))).isNone
+#guard (exhausted (commit.edit 191 "_172" (.array [.move "_173" .other,.move "_173" .other]))).isNone
+#guard (exhausted (commit.redirect 192 (.jump 179))).isNone
 #guard (equalSlot (fill.edit 0 "_6" (.binary .lt (.move "_7" .usize) (.move "_8" .usize)))).isNone
 -- Rewrite a window in pass two or commit a failed timestamp update.
 #guard (rewrites (commit.redirect 129 (.jump 106))).isNone

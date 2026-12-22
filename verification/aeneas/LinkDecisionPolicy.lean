@@ -31,9 +31,16 @@ private theorem one (n : Std.Usize) : n > 1#usize ↔ 1 < n.val := by
 
 set_option maxHeartbeats 1400000
 
-theorem dispatch (r : Ready p n) :
+/-- Retain the vector itself. Its three coordinates matter to
+validation even when two different slices hold equal bytes. -/
+def Exact (j : Job) : PatchPolicy.bald_input_patch_compare.Comparison → Prop
+  | .Gaps v => ∃ small, v = vector (changes j) small
+  | _ => True
+
+theorem dispatchExact (r : Ready p n) :
     ∃ answer, run p = ok answer ∧
-      choice (p.job n) answer = Decision.decideFor (memory p.prior) (p.source n) := by
+      choice (p.job n) answer = Decision.decideFor (memory p.prior) (p.source n) ∧
+      Exact (p.job n) answer := by
   rw [model r]
   simp only [run,PatchPolicy.bald_input_patch_compare.compare_output,r.boolean,bind_ok,core.option.Option.is_none,
     Option.isNone_none,↓reduceIte,r.size,one,r.bounded]
@@ -42,9 +49,16 @@ theorem dispatch (r : Ready p n) :
       cap.trans (by scalar_tac)
     simp only [cap,pack,fit,↓reduceIte,↓reduceDIte,bind_ok,empty,decide_true,Bool.and_true]
     cases p.sec.executable <;> by_cases many : 1 < n.val <;>
-      cases (changes (p.job n)).isEmpty <;> simp [many,choice,unpack r.inside]
+      cases (changes (p.job n)).isEmpty <;> simp [many,choice,unpack r.inside,Exact,fit]
   · simp only [cap,↓reduceIte,bind_ok,decide_false,Bool.and_false]
-    cases p.sec.executable <;> cases (changes (p.job n)).isEmpty <;> simp [choice]
+    cases p.sec.executable <;> cases (changes (p.job n)).isEmpty <;> simp [choice,Exact]
+
+theorem dispatch (r : Ready p n) :
+    ∃ answer, run p = ok answer ∧
+      choice (p.job n) answer = Decision.decideFor (memory p.prior) (p.source n) := by
+  obtain ⟨answer,call,h,_⟩ := dispatchExact r
+  exact ⟨answer,call,h⟩
 
 end LinkPatch.Scan
+#print axioms LinkPatch.Scan.dispatchExact
 #print axioms LinkPatch.Scan.dispatch

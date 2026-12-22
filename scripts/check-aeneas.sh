@@ -811,7 +811,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchReceipt LinkPatchValidate LinkPatchRefreshProofs LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchGroupedReceipt LinkPatchGapValidation LinkPatchValidate LinkPatchRefreshProofs LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -881,10 +881,10 @@ patch_comparisons() (
     local thm
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}" | tee comparisons.log
-    for thm in equal dispatch realize Trace.determined trace publication; do
+    for thm in equal dispatch dispatchExact realize Trace.determined trace publication; do
         grep -Fxq "'LinkPatch.Scan.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
-    for thm in examine oversize resize placement select stores compileAll produce fresh encodable forecast; do
+    for thm in examine oversize resize placement precise select stores compileAll produce fresh encodable forecast; do
         grep -Fxq "'LinkPatch.Admission.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" comparisons.log
     done
     echo "Extracted Rust comparison decisions agree with publication replay"
@@ -1116,12 +1116,13 @@ patch_mutation() (
     done
     cp "$src"/LinkMutation*.lean .
     local modules=(Control_bald_output_patch LinkMutationMachine LinkMutationValues
-        LinkMutationCalls LinkMutationStart LinkMutationIteration LinkMutationFinish
+        LinkMutationCalls LinkMutationStart LinkMutationIteration LinkMutationGaps LinkMutationFinish
         LinkMutationChecks LinkMutationWrites LinkMutationQueue
         Control_bald_output_io Control_bald_fast_relink
         LinkMutationOpenValues LinkMutationOpen LinkMutationStageValues LinkMutationStage
         LinkMutationPublishValues LinkMutationPublish LinkMutationEntryChecks
-        LinkMutationRoute LinkMutationForecast LinkMutationVerified)
+        LinkMutationRoute LinkMutationForecast LinkMutationVerified
+        LinkMutationBatch LinkMutationDelivery)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch commit proof" >&2
         exit 1
@@ -1132,7 +1133,8 @@ patch_mutation() (
         grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Quot.sound]" mutation.log
     done
     for thm in Open.decoded Stage.decoded Publish.decoded Commit.decoded execute unique mapped \
-        Route.deterministic Route.predict Route.verified; do
+        Route.deterministic Route.predict Route.verified \
+        Batch.execute Batch.effect Batch.quiet Batch.determined; do
         grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" mutation.log
     done
     echo "Checked Rust patch entry, staging, writes, early publication and completion replay"
@@ -1158,8 +1160,10 @@ patch_validation() (
         LinkBuilderSectionValues LinkBuilderSectionCalls LinkBuilderIteration LinkBuilderChecks
         LinkValidationRangeValues LinkValidationRanges LinkValidationFiles
         LinkValidationWindowValues LinkValidationWindow
+        LinkValidationGapValues LinkValidationGap LinkValidationGapChecks
         LinkValidationDriverValues LinkValidationDriver
-        LinkValidationChecks LinkValidationAssembly LinkValidationPlan)
+        LinkValidationChecks LinkValidationAssembly LinkValidationPlan
+        LinkValidationGapAssembly LinkValidationMixed LinkValidationPublication LinkValidationEnumeration)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch validation proof" >&2
         exit 1
@@ -1168,13 +1172,15 @@ patch_validation() (
     # Keep the kernel reductions in separate processes, one at a time.
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
         --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log
-    for thm in Bounds.decoded Files.decoded Window.decoded Driver.decoded selects assembled planned direct; do
+    for thm in Bounds.decoded Files.decoded Window.decoded Gap.decoded Driver.decoded selects assembled planned direct \
+            Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
+            Combined.enumerated; do
         grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
     done
     for thm in File.decoded Callbacks.decoded Iteration.decoded; do
         grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
     done
-    echo "Checked Rust patch construction, window validation and trace-independent execution"
+    echo "Checked Rust patch construction, window and gap validation and trace-independent execution"
 )
 
 patch_candidates() (
@@ -1185,7 +1191,7 @@ patch_candidates() (
     local modules=(LinkBuilderUnion LinkCandidateRow LinkCandidatePrepare LinkCandidateIssue
         LinkCandidateFiles LinkCandidateReplay LinkCandidateDirect
         LinkCandidateProjection LinkCandidateOrdinary LinkCandidateAligned
-        LinkCandidateHashes LinkCandidateNotes LinkCandidateExecute LinkCandidatePublication)
+        LinkCandidateHashes LinkCandidateNotes LinkCandidateExecute LinkCandidatePublication LinkCandidateCombined LinkCandidateReceipt)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch candidate proof" >&2
         exit 1
@@ -1196,7 +1202,8 @@ patch_candidates() (
     for thm in viewed counted Row.skipped Row.admitted Row.chosen Row.selected Row.admittedAll \
         checked fields windows callbacks decoded certified stores direct \
         Row.skipping Row.ready_eq Row.placement Row.faithful Row.selection Aligned.prepare_eq fromCache \
-        Row.field Row.bounded Row.updated Row.quietNotes Row.notes Aligned.save_eq produced published; do
+        Row.field Row.bounded Row.updated Row.quietNotes Row.notes Aligned.save_eq produced published \
+        combined publishAll confirmed; do
         grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" candidates.log
     done
     for thm in enumerated complete Row.Bound.present; do
