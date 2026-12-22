@@ -6,15 +6,23 @@ use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::{Import, Object};
 use hashbrown::HashSet;
 
-/// The names among `candidates` that an active native object defines or
-/// refers to as hidden.
-fn hidden_in<'a>(objects: &[Object<'a>], active: &[bool], candidates: &HashSet<&str>) -> HashSet<&'a str> {
-    (objects.iter().zip(active))
+/// The names among `candidates` that an active native object or a bitcode
+/// input defines or refers to as hidden. LTO's merged symbol can lose that.
+fn hidden_in(
+    lto: &bald_wasm_lto::lto::Lto<'_>,
+    objects: &[Object<'_>],
+    active: &[bool],
+    candidates: &HashSet<&str>,
+) -> HashSet<String> {
+    let native = (objects.iter().zip(active))
         .filter(|(_, active)| **active)
         .flat_map(|(object, _)| &object.symbols)
-        .filter(|symbol| symbol.flags & 4 != 0 && !symbol.local() && candidates.contains(symbol.name))
-        .map(|symbol| symbol.name)
-        .collect()
+        .filter(|symbol| symbol.flags & 4 != 0 && !symbol.local())
+        .map(|symbol| symbol.name);
+    let bitcode = (lto.input_symbols().flatten())
+        .filter(|(_, flags)| flags & 0x3800 == 0x1000)
+        .filter_map(|(name, _)| std::str::from_utf8(name).ok());
+    native.chain(bitcode).filter(|name| candidates.contains(name)).map(str::to_owned).collect()
 }
 
 /// The names of the weak bitcode definitions among `shared_weak` (files, the
@@ -36,17 +44,17 @@ pub fn bitcode_names(
     if names.is_empty() {
         return names;
     }
-    for (name, flags) in inputs.iter().copied().flatten() {
-        if flags & 0x3800 == 0x1000 {
-            names.remove(String::from_utf8_lossy(name).as_ref());
-        }
-    }
-    let hidden = hidden_in(objects, active, &names.iter().map(String::as_str).collect());
-    names.retain(|name| !hidden.contains(name.as_str()));
+    let hidden = hidden_in(lto, objects, active, &names.iter().map(String::as_str).collect());
+    names.retain(|name| !hidden.contains(name));
     names
 }
 
-pub fn resolve<'a>(objects: &mut Vec<Object<'a>>, active: &mut Vec<bool>, defs: &mut Definitions<'a>) -> Result<()> {
+pub fn resolve<'a>(
+    lto: &bald_wasm_lto::lto::Lto<'_>,
+    objects: &mut Vec<Object<'a>>,
+    active: &mut Vec<bool>,
+    defs: &mut Definitions<'a>,
+) -> Result<()> {
     let mut imports = Vec::new();
     let candidates: HashSet<&str> = (objects.iter().zip(&*active))
         .filter(|(_, active)| **active)
@@ -55,7 +63,7 @@ pub fn resolve<'a>(objects: &mut Vec<Object<'a>>, active: &mut Vec<bool>, defs: 
     if candidates.is_empty() {
         return Ok(());
     }
-    let hidden = hidden_in(objects, active, &candidates);
+    let hidden = hidden_in(lto, objects, active, &candidates);
     for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
         if object.shared_weak.is_empty() {
             continue;

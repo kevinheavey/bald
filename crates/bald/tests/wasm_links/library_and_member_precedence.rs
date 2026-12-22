@@ -140,9 +140,25 @@ fn hidden_references_keep_a_weak_definition_after_a_library() {
         for (j, mode) in modes.iter().enumerate() {
             let user = t.compile(&format!("user{i}{j}"), &format!("{declared}\n{uses}"), &[PIC, mode].concat());
             for objects in [[&library, &weak, &user], [&library, &user, &weak], [&user, &library, &weak]] {
-                let args = ["-Bdynamic", "--export=run"];
-                let out = t.link_with(Linker::Bald, &objects.map(Clone::clone), &args, "user.wasm");
-                assert_eq!(execute(&out, "e.run()", "{}"), json!(434), "{weak_mode:?} {mode:?} {objects:?}");
+                // LLVM's merged symbol forgets that a declaration was hidden.
+                for options in [
+                    &["-Bdynamic"][..],
+                    &["-Bdynamic", "--export-dynamic"],
+                    &["-pie", "--experimental-pic", "--export-dynamic"],
+                    &["-shared", "--experimental-pic", "-Bsymbolic"],
+                ] {
+                    let args = [options, &["--export=run"]].concat();
+                    let out = t.link_with(Linker::Bald, &objects.map(Clone::clone), &args, "user.wasm");
+                    if options.contains(&"-shared") {
+                        continue; // Another module may replace a weak definition.
+                    }
+                    let environment = "{env:{memory:new WebAssembly.Memory({initial:9}),\
+                        __indirect_function_table:new WebAssembly.Table({initial:9,element:'anyfunc'}),\
+                        __memory_base:4096,__table_base:1,\
+                        __stack_pointer:new WebAssembly.Global({value:'i32',mutable:true},4096)}}";
+                    let result = execute(&out, "(e.__wasm_apply_data_relocs?.(),e.run())", environment);
+                    assert_eq!(result, json!(434), "{weak_mode:?} {mode:?} {objects:?} {options:?}");
+                }
             }
         }
     }
