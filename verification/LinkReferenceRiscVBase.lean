@@ -1,10 +1,10 @@
-import LinkReferenceRiscVStream
-import LinkReferenceRiscVFields
+import LinkReferenceRiscVImplicit
+import LinkReferenceRiscVArithmetic
 
 /-! RISC-V zero-page and global-pointer relaxation. Remove an upper
 instruction only for a group of hinted consumers ending in an
-instruction that overwrites the scratch register. Compiler stack
-saves between the fields must not depend on that register. -/
+instruction that overwrites the scratch register. Stack saves and integer arithmetic
+between the fields must not depend on that register. -/
 namespace LinkReference.RiscV
 open Arch LinkObjects LinkResolve LinkPlan Relr.Elf
 
@@ -51,8 +51,8 @@ def incoming (j : Job) (rs : List Fixup) :=
 register value. Check the entry, function definitions and all live
 operands, including section symbols with an explicit addend. For a
 GOT32_PCREL operand, A displaces the slot, not the pointer in it. -/
-def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) : Bool :=
-  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + 4)
+def alternateEntry (j : Job) (rs : List Fixup) (owner off : Nat) (width := 4) : Bool :=
+  let inside := fun id (v : Int) => id == owner && decide (↑off ≤ v ∧ v < ↑off + ↑width)
   inside j.start.sectionId j.start.value ||
     (j.source.input.regular.any fun o => o.defs.any fun d =>
       d.kind == 2 && inside d.sectionId d.value) ||
@@ -73,9 +73,14 @@ def independent (j : Job) (rs : List Fixup) (hi : Fixup) (off inst : Nat) :=
   stackSave (hi.flags % 2 == 1) (hi.original / 128 % 32) inst &&
     !alternateEntry j rs hi.owner off
 
-private def savesOnly (j : Job) (rs : List Fixup) (hi : Fixup) (start stop : Nat) : Bool :=
+def gap (j : Job) (rs : List Fixup) (hi : Fixup) (off inst : Nat) :=
+  independent j rs hi off inst ||
+    (Arithmetic.independent (hi.flags % 2 == 1) (hi.original / 128 % 32) inst &&
+      !alternateEntry j rs hi.owner off)
+
+private def independentOnly (j : Job) (rs : List Fixup) (hi : Fixup) (start stop : Nat) : Bool :=
   start == stop || (j.parts.find? (·.block.id == hi.owner)).any fun p =>
-    Stream.scan p rs start stop (fun _ => false) (independent j rs hi)
+    Stream.scan p rs start stop (fun _ => false) (gap j rs hi)
 
 /-- Intervening instructions must pass the register and entry checks.
 A store cannot use the high register as the value being stored.
@@ -94,7 +99,7 @@ private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List
     let op := inst % 128
     let sub := inst / 4096 % 8
     guard (lo.relax && lo.width == 4 && partner j hi lo &&
-      inst / 32768 % 32 == rd && savesOnly j rs hi next lo.offset)
+      inst / 32768 % 32 == rd && independentOnly j rs hi next lo.offset)
     next := lo.offset + 4
     offsets := lo.offset :: offsets
     if isStore lo.code then
@@ -106,7 +111,7 @@ private def matchingLows (j : Job) (rs : List Fixup) (hi : Fixup) : Option (List
       if dest == rd then
         closed := true
         break
-  guard closed
+  guard (closed && !Implicit.targeted j rs hi.owner (hi.offset+4) next)
   if hi.code == 23 then
     guard (rs.all fun lo => !anchored j hi lo ||
       (lo.owner == hi.owner && offsets.contains lo.offset))

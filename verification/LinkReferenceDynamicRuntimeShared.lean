@@ -58,8 +58,21 @@ def run (s : Scan x b) (v : Template) (keys : List Variable) (ms : List Module)
   return ⟨⟨⟨cells,List.Perm.of_eq widths⟩,own,v.delta,[],ms,ordered,ordinary s libs,compiled,safe,by decide⟩,
     rfl,rfl⟩
 
+/-- Keep the eager resolver-only ABI checks when an assembly caller
+has a bounded body and a zero-sized symbol in the dynamic table. -/
+def Strict (s : Scan x b) :=
+  match x.input with
+  | .mixed y true => TlsCompare.dedicated y.consumer = true →
+      TlsCompare.Typed y.consumer s.obj s.rows
+  | _ => True
+
+instance (s : Scan x b) : Decidable (Strict s) := by
+  unfold Strict
+  split <;> infer_instance
+
 structure Comparison (x : Subject) (b : ByteArray) extends Pair x b where
   shared : x.job.startup.isNone = true
+  strict : Strict left ∧ Strict right
   block : Storage toPair
   first : Sites left block.value true
   second : Sites right block.value false
@@ -77,6 +90,8 @@ def compare (x : Subject) (b : ByteArray) (libs : List ByteArray) :
     Except String (Comparison x b) := do
   let ⟨shared⟩ ← Extended.require (x.job.startup.isNone = true) "expected a DSO"
   let p ← pair x b
+  let ⟨strict⟩ ← Extended.require (Strict p.left ∧ Strict p.right)
+    "expected an eagerly bound TLS consumer with matching dependencies and disjoint requests"
   let block ← storage p
   let f ← sites p.left block.value true
   let g ← sites p.right block.value false
@@ -89,6 +104,6 @@ def compare (x : Subject) (b : ByteArray) (libs : List ByteArray) :
   let ⟨r,right,post⟩ ← run p.right block.value keys app.other.modules app.right.libs
   let ⟨assigned⟩ ← Extended.require (Application.Assigned p.left app.left.libs l.cells ∧
     Application.Assigned p.right app.right.libs r.cells) "missing shared application write"
-  return ⟨p,shared,block,f,g,keys,named,app,l,r,⟨left,right,pre,post⟩,assigned⟩
+  return ⟨p,shared,strict,block,f,g,keys,named,app,l,r,⟨left,right,pre,post⟩,assigned⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Shared

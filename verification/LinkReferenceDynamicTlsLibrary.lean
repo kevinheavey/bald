@@ -1,5 +1,6 @@
 import LinkReferenceDynamic
 import DynTlsElf
+import LinkReferenceDynamicTlsStub
 
 /-! Read TLS storage and ordinary exports from a direct x86-64
 dependency. TLS symbol values are module offsets. Functions and data
@@ -113,10 +114,10 @@ def Placement (b : ByteArray) (id delta : Nat) (o : ObjectImage) :=
   m.segment.memsz ≤ delta ∧ delta < 2^64 ∧ delta % m.align = 0 ∧
   0 < m.segment.memsz ∧ ordinary o ≠ []
 
-def Dependencies (o : ObjectImage) :=
+def Dependencies (o : ObjectImage) (rs : List Record) :=
   let gd := o.raw.contains helper
   (o.dir.ss.any (·.kind == 3)) = false ∧
-  Relr.Dynamic.validTags 62 true o.dir.ts true = true ∧
+  TlsStub.Valid o rs extent ∧
   ((o.dir.ts.lookup 0x6ffffffb).getD 0).testBit 27 = false ∧
   (o.dir.ts.all fun t => ![12,13,16,25,26,27,28,32,33].contains t.1) = true ∧
   ((o.dir.ts.lookup 30).getD 0).testBit 1 = false ∧
@@ -126,7 +127,7 @@ def Dependencies (o : ObjectImage) :=
 
 def Valid (b : ByteArray) (id delta : Nat) (o : ObjectImage) (rs : List Record) :=
   let gd := o.raw.contains helper
-  Placement b id delta o ∧ Dependencies o ∧
+  Placement b id delta o ∧ Dependencies o rs ∧
   ((o.raw.drop 1).map DynSym.name).Nodup ∧
   (∀ p ∈ o.raw.indexed, (p.1 = 0 ∧ p.2.shndx = 0) ∨ Entry o p.1 p.2) ∧
   (rs.any (·.kind == 16)) = gd ∧ (rs.any fun r =>

@@ -116,7 +116,7 @@ def Row (o : Image) (r : Record) :=
 def Valid (x : Subject) (o : Image) (rs : List Record) :=
   o.src.elfType = 3 ∧ o.dir.soname = x.job.soname ∧
   (o.dir.needed.filter (!x.system ·)) = (x.job.needed.filter (!x.system ·)) ∧
-  o.dir.needed.Nodup ∧ Relr.Dynamic.validTags 62 true o.dir.ts true = true ∧
+  o.dir.needed.Nodup ∧ TlsStub.Valid o rs (width o) ∧
   ((o.dir.ts.lookup 0x6ffffffb).getD 0).testBit 27 = x.job.startup.isSome ∧
   (∀ r ∈ rs, Row o r) ∧ rs.Pairwise fun r s =>
     r.offset+width o r ≤ s.offset ∨ s.offset+width o s ≤ r.offset
@@ -157,7 +157,12 @@ def frameAddresses (o : Image) (size : Nat) :=
 
 def candidates (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
   let named := syms.filter fun s => s.name == f.name && s.sect > 0 && s.sect < 0xff00
-  if !named.isEmpty || f.kind != 2 then
+  if f.inferred then
+    -- Keep the input extent, even for the last function in a section.
+    -- Another definition cannot occupy part of its body in this image.
+    ((named.filter fun s => s.kind == 2 && s.size == 0 &&
+      boundary s (s.value+f.size) syms == s.value+f.size).map (·.value)).eraseDups
+  else if !named.isEmpty || f.kind != 2 then
     ((named.filter fun s => s.kind == f.kind && s.size == f.size).map (·.value)).eraseDups
   else
     -- A private function may have no surviving symbol at all.

@@ -407,8 +407,9 @@ and its instruction at the wrong storage.
 
 The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
-loaded GNU index. Every input frame needs a sized function and a
-decodable CFA program. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
+loaded GNU index. Every input frame needs a matching function range
+and a decodable CFA program. A [function without a declared size](link-tls.md#assembly-functions-without-size)
+can use its bounded input extent if the FDE covers that exact interval. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
 at the startup entry, the lazy PLT or GOT stubs. A collected Rust
 staticlib can also have [private compiler helpers](#rust-panic-support-from-a-staticlib)
 retained by another linker. The

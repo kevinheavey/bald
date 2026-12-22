@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_dynamic_tls_use import PROBE
+from link_dynamic_tls_use import PROBE, compare_library
 from link_reference_tools import assemble, rela_entries, require, run, symbol_name
 
 
@@ -137,7 +137,7 @@ def main():
                 options += ["-shared", "-soname", "consumer.so", *objects, lib]
                 for tool in tools:
                     out = Path(f"{Path(cc).name}-{i}-{Path(tool).name}.so")
-                    run(tool, "-o", out, *options)
+                    compare_library(ref, tool, out, options)
                     if tool == ref:
                         run(ref, "--check", out, *options)
                         inspect(ref, out, options)

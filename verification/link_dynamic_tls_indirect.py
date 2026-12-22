@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from link_dynamic import damaged, sections
-from link_dynamic_tls_use import PROBE, SOURCE
+from link_dynamic_tls_use import PROBE, SOURCE, compare_library
 from link_reference_tools import rela_entries, require, run, symbol_name
 
 
@@ -105,7 +105,7 @@ def main():
                 link_args = ["-z", "relro", "-z", "now" if mixed else "lazy", *options, *objs, "tls.so"]
                 for tool in tools:
                     out = Path(f"uses-{i}-{int(mixed)}-{Path(tool).name}.so")
-                    run(tool, "-o", out, *link_args)
+                    compare_library(ref, tool, out, link_args)
                     if tool == ref:
                         run(ref, "--check", out, *link_args)
                         inspect(ref, out, link_args, mixed)

@@ -226,6 +226,7 @@ def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do
     e.site.owner == r.owner && e.site.offset == r.offset && e.site.code == r.code &&
       e.site.original == r.original
   let edits ← RiscV.padding j rows actual
+  need (RiscV.Implicit.stable (RiscV.Implicit.bounds j rows) edits) "RISC-V implicit transfer moved"
   let placed ← RiscV.resize edits j
   return order v {p with job := placed, rows := rows.map (RiscV.moveFixup j edits)}
 

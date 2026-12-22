@@ -10,9 +10,9 @@ namespace LinkHistoryNative.Sections
 set_option maxRecDepth 8192
 set_option maxHeartbeats 600000
 
-theorem Checked.inCore {r b ref} (x : Checked r b ref) : Batch.InCore r := by
-  intro ms members obj mem
-  exact Nat.le_trans (x.fits ms members obj mem) (show 2^32-1 ≤ Std.Usize.max by agrind)
+theorem Checked.inCore {r b ref} (x : Checked r b ref) : Batch.InCore r where
+  size ms members obj mem :=
+    Nat.le_trans (x.fits ms members obj mem) (show 2^32-1 ≤ Std.Usize.max by agrind)
 
 def Writers {r b ref} (x : Checked r b ref) :=
   ∀ mode, Batch.Agrees (Batch.resolve mode r) r x.job x.native b ∧

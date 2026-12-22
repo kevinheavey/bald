@@ -15,6 +15,23 @@ def usesGot (b : ByteArray) : Bool :=
   | .ok f => f.sections.any fun s =>
     s.flags &&& 2 != 0 && s.size > 0 && !(gotRows b f s).isEmpty
 
+/-- Profile detection uses the same per-section relocation index as
+the full reader. Ignore GOT records against non-allocated sections. -/
+def indexedGot (b : ByteArray) : Bool :=
+  match Objects.readInfoAs 8 1 b with
+  | .error _ => false
+  | .ok f =>
+    let ts := LinkBuckets.build Objects.Section.info
+      (f.sections.toList.filter fun s => s.kind == 4 || s.kind == 9)
+    f.sections.any fun s =>
+      s.flags &&& 2 != 0 && s.size > 0 &&
+        !(gotEntries b (offsetsOf (LinkBuckets.get ts s.index))).isEmpty
+
+@[csimp] theorem usesGot_indexed : usesGot = indexedGot := by
+  funext b
+  simp only [usesGot,indexedGot,LinkBuckets.exact_rows,List.filter_filter]
+  rfl
+
 structure Output where
   plan : Plan
   relative : Option Manifest

@@ -21,7 +21,7 @@ theorem part_labels {b idx f md sec p}
     (ok : readPart idx b .reference f md sec = .ok (some (p,[]))) :
     PartNames p ∧ p.labels = f.symbols.toList.filter (fun sym =>
       sym.sect == sec.index && !sym.name.isEmpty) := by
-  unfold readPart at ok
+  unfold readPart partFrom at ok
   split at ok
   · simp [pure,Except.pure] at ok
   obtain ⟨name,read,next⟩ := bind_read ok

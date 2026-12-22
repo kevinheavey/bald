@@ -105,6 +105,22 @@ per build and 16 pairs. Both builds produced identical files.
 | Blender release | +3.96% [+3.01%, +4.91%] | −0.64% [−1.14%, −0.14%] |
 | Godot debug | +1.76% [+1.00%, +2.53%] | −0.75% [−1.75%, +0.27%] |
 
+### Initializing merge results (i9-14900K, 2026-12-22)
+
+Mold debug took 5.3 ms longer with retained relocations on the checked
+linker than on `98c6e7d3d4`. Changing just the relocation writer had
+little effect. In 24 paired ordinary links, resolution took an extra
+5.6 ms on average. Sampling every 37th minor fault located 104 samples
+in `memset` under `record_and_dedup` on the checked build.
+
+The merge pass initializes the atomic results before sharding. Split
+this work across the pool on 64-bit GNU Linux for arrays from 1 MiB
+up to the 32 MiB allocator cutoff. Keep the zeroed allocation for small
+arrays, larger arrays and single-worker runs. With two warmups and 16
+pairs, changing just this initialization reduced the retained Mold link
+from 207.45 ms to 202.82 ms (−2.23% [−3.11%, −1.34%]). Output matched
+byte for byte, including all 6,119,240 retained records.
+
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
 Clang debug with `--emit-relocs` kept 210,308,981 records. In four
@@ -8438,6 +8454,36 @@ With none of the state read before the sweep it lost 1-2 ms (1.01-1.07).
 An edit of the same size that still needs the general patch (a changed load
 command) now reads the rest late: 1.00-1.02 in the 8 MB prototype. Reading
 the plain patch's output pages ahead gained nothing more.
+
+**A patch left its own state cold.** After each patch the state was replaced
+by a clone with the changed blocks written. The clone is a new inode: none
+of its pages are in memory, so the next general patch read the whole state
+from disk again, however soon it came. `replace_changed` now writes the
+blocks into the file itself, under an exclusive `flock`. A link that maps
+the state holds a shared one (`bald_output_clone::hold`), and then, or if
+the file has a second name or is no longer the one read, the clone is made
+as before. A write cut short fails the state's checksum, and the next link
+runs in full. Medians of 10 rotated rounds, ms, an edit that resizes the
+largest object:
+
+| | clone | in place |
+|---|---:|---:|
+| rust-analyzer debug | 106.2 | 75.3 |
+| typst debug | 50.2 | 37.2 |
+| ruff debug | 32.4 | 26.1 |
+| ripgrep debug | 13.5 | 12.2 |
+
+These are relinks a second apart. After a build that fills memory the state
+may have left the page cache all the same (not measured). Outputs of 7-step
+edit sequences were byte-identical. 300 rounds of two links racing on one
+cache, 36 of them with one killed, left a correct image each time.
+
+The published image has the same trouble and cannot be written in place, as
+macOS ties a signature to the inode. A rust-analyzer patch reads about
+160 MB of its tables ahead (link-edit data 137, `__eh_frame` 17,
+`__unwind_info` 9). Reading them in another order, or from a second thread
+beside the state's, only moved the waiting between phases (0.99-1.00);
+leaving them to page faults cost 4-19%.
 
 **Tried and not kept.** Building extraction's name index in 64 hash shards,
 with a definition's global position as its ID: 0-1% on large links, where

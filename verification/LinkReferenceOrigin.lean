@@ -89,7 +89,7 @@ private theorem part_origin {idx b f md s p}
       readPart idx b .reference f md s = .ok (some (p,[]))) ∧
     sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[]) := by
   have original := ok
-  unfold readPart at ok
+  unfold readPart partFrom at ok
   split at ok
   · simp [pure,Except.pure] at ok
   obtain ⟨name,_,next⟩ := bind_read ok
@@ -113,7 +113,7 @@ private theorem part_present {idx b f md s x}
     (nonempty : 0 < s.size) (allocated : s.flags &&& 2 ≠ 0)
     (included : excluded s = false) (payload : s.kind ≠ 7 ∨ s.flags ≠ 2 ∨ specialNote b f s = false) :
     ∃ p, x = some p := by
-  unfold readPart at ok
+  unfold readPart partFrom at ok
   split at ok
   · rename_i h
     rcases payload with kind | flags | ordinary <;> simp_all [Nat.ne_of_gt nonempty]

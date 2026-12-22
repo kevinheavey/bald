@@ -16,7 +16,7 @@ def Subject.handle (x : Subject) :=
   | .mixed y _ => y.handle
 
 def handleLabel (n : Nat) : RuntimeLabel :=
-  ⟨Batch.Handle.name,1,Batch.Handle.label,n,8⟩
+  ⟨Batch.Handle.name,1,Batch.Handle.label,n,8,false⟩
 
 def pointsToHandle (x : Subject) (a : Anchor) :=
   a.label == Batch.Handle.label && x.handle == some a.offset
@@ -138,6 +138,8 @@ def incoming (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : Runtime
     return Relr.Dynamic.PltX86.rip (p+4) (peek 4 (initial o) p)
 
 def matching (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
+  -- An inferred extent must be anchored at a unique named definition.
+  if f.inferred then candidates o syms f else
   let vs := if f.name == Batch.Handle.name && x.handle == some f.offset then
       handleCandidates o syms else candidates o syms f
   -- GCC and Clang can put the same weak destructor name in groups
@@ -160,10 +162,26 @@ def position (x : Subject) (o : Image) (syms : List Objects.Symbol) (reference :
   let [v] := matching x o syms f | throw s!"missing or ambiguous runtime definition {String.ofList (f.name.map Char.ofNat)}"
   return ⟨f,v⟩
 
+def Exported (o : Image) (e : Export) (v i : Nat) :=
+  0 < i ∧ i ∉ o.ver.locals ∧ o.ver.entries[i]? = some e.version ∧ o.size i = e.size ∧
+  ∃ d ∈ o.raw[i]?, d.name = e.name ∧ d.info = e.info ∧ d.visibility = e.other ∧
+    d.value = v ∧ 0 < d.shndx ∧ d.shndx < 0xff00
+
+instance (o e v i) : Decidable (Exported o e v i) := by unfold Exported; infer_instance
+
+/-- Keep a public entry tied to its dynamic definition. The static
+symbol table alone cannot establish an externally callable address. -/
+def Position.Published (p : Position) (x : Subject) (o : Image) :=
+  x.job.startup.isNone = true → ∀ e ∈ x.job.exports, e.kind = 2 → e.name = p.label.name → e.value = p.label.offset →
+    e.size = (if p.label.inferred then 0 else p.label.size) ∧
+    ∃ i ∈ List.range o.raw.length, Exported o e p.address i
+
+instance (p : Position) (x o) : Decidable (p.Published x o) := by unfold Position.Published; infer_instance
+
 def Position.Valid (p : Position) (x : Subject) (o : Image) (rs : List Record) (reference : Bool)
     (syms : List Objects.Symbol := symbols o) :=
   p.label ∈ x.labels ∧ p.label.kind = 2 ∧ p.label.label = ".text" ∧
-  Code o rs p.address p.label.size ∧
+  Code o rs p.address p.label.size ∧ p.Published x o ∧
   (if reference then p.address = x.text+p.label.offset else matching x o syms p.label = [p.address])
 
 instance (p : Position) (x o rs ref syms) : Decidable (p.Valid x o rs ref syms) := by

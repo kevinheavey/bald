@@ -15,7 +15,7 @@ theorem physical_slot (src : Origin ms p idx b f sec) :
     p.block.object.fileSlot = some (p.block.id / LinkIndex.stride) := by
   rw [origin_index src]
   obtain ⟨md,parsed,part⟩ := src.2.2.2.2.2.2.2.1
-  unfold readPart at part
+  unfold readPart partFrom at part
   split at part
   · simp [pure,Except.pure] at part
   obtain ⟨_,_,next⟩ := bind_read part

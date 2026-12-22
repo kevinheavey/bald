@@ -25,7 +25,7 @@ theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (ora
     intro h
     obtain ⟨_,_,_,_,_,_,ty,_,read⟩ := src
     simp only [h,ite_true] at ty
-    simp only [sitesOf,ty,beq_self_eq_true,ite_true] at read
+    simp only [sitesOf,readSites,ty,beq_self_eq_true,ite_true] at read
     obtain ⟨_,_,tail⟩ := bind_read read
     simp [pure,Except.pure] at tail
     simp [tail] at member

@@ -1,4 +1,4 @@
-import LinkReferenceDynamicChainStep
+import LinkReferenceDynamicChainDifference
 
 /-! One budget per execution covers the entry and all callees. A
 successful observation records a terminating run. Callers can search
@@ -86,7 +86,7 @@ def certify {libs : List ByteArray} (a : Scope.Agreement j b libs) (status fuel 
       if same : xs = ys then
         if ok : m = status ∧ n = status then
           return ⟨a,xs,calls,ok.1 ▸ l,by rw [r,same,ok.2]⟩
-      else throw "selected functions differ in calls, loads or return values"
+      else throw (difference same)
       throw "different call trace or exit status"
     throw "expected an executed imported call"
 

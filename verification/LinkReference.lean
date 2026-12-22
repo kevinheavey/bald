@@ -1,4 +1,5 @@
 import LinkBindingRepair
+import LinkPlanIndex
 import RelrByteStore
 
 /-!

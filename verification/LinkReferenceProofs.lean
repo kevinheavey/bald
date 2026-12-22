@@ -53,6 +53,7 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
@@ -111,10 +112,13 @@ run_cmd do
       ``RiscV.Attributes.agreement, ``RiscV.Attributes.permitted,
       ``RiscV.anchor_exact, ``RiscV.address_read, ``RiscV.address_image,
       ``RiscV.jal_read, ``RiscV.pair_read, ``RiscV.return_pc,
-      ``RiscV.stack_operands, ``RiscV.no_incoming, ``RiscV.incoming_advance,
+      ``RiscV.Flow.selected, ``RiscV.Flow.entry, ``RiscV.Flow.closed,
+      ``RiscV.Flow.predecessor, ``RiscV.Flow.incoming_edge,
+      ``RiscV.Flow.fixed_entry, ``RiscV.Flow.matching, ``RiscV.Flow.restores,
+      ``RiscV.arithmetic_operands, ``RiscV.stack_operands, ``RiscV.no_incoming, ``RiscV.incoming_advance,
       ``RiscV.rebased_read, ``RiscV.choice_exact, ``RiscV.relative_read, ``RiscV.relative_image,
       ``RiscV.immediate16_read, ``RiscV.GotRelax.matched, ``RiscV.GotRelax.selected,
-      ``RiscV.candidate_saving, ``RiscV.GotRelax.fixed_size,
+      ``RiscV.fixed_edges, ``RiscV.candidate_saving, ``RiscV.GotRelax.fixed_size,
       ``RiscV.GotRelax.rows_bounded, ``RiscV.GotRelax.minimum_size,
       ``RiscV.GotRelax.preserves, ``RiscV.GotRelax.loads_bounded,
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
@@ -238,6 +242,10 @@ run_cmd do
       ``Bsd.directory_index, ``Bsd.chain, ``Bsd.indexed, ``Bsd.occurrence,
       ``Thin.raw_map, ``Thin.providers, ``Thin.external_file, ``Thin.occurrence,
       ``archive_slot, ``physical_member, ``LinkObjects.Ar.indexed, ``LinkObjects.Ar.Chain.member,
+      ``LinkBuckets.exact_rows, ``LinkObjects.readParts_indexed, ``containedSites_iff,
+      ``LinkPlan.AddressIndex.atBase_build, ``LinkPlan.AddressIndex.plan_fields,
+      ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
+      ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,

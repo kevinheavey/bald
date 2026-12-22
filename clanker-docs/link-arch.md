@@ -537,29 +537,54 @@ gp and initializes it to a live definition of `__global_pointer$`.
 Use an unrelaxable sequence for that initialization. The default is
 `--no-relax-gp`. The linker does not invent a gp value.
 
-A group needs matching hinted integer loads, stores, ADDI or ADDIW
+A straight-line group needs matching hinted integer loads, stores, ADDI or ADDIW
 and a final use that overwrites the high register. A store cannot
 use the high value as its data. All anchored PC-relative lows must
-participate. Only independent stack saves (SW, SD, C.SWSP or C.SDSP)
-can separate the fields. The base must be sp and neither store operand
-can read the high register. The auditor locates the first rebased low
-past those unchanged instructions. The entry point, a function definition
-or an incoming reference into a low or a stack save prevents rebasing. Such
+participate. Stack saves (SW, SD, C.SWSP or C.SDSP) may separate the
+fields if the base is sp and neither operand reads the high register.
+[Integer additions, subtractions and moves](../verification/LinkReferenceRiscVArithmetic.lean)
+may also intervene if they neither read nor overwrite the high register
+and leave gp intact. The auditor locates the first rebased low past these
+unchanged instructions. The entry point, a function definition or an
+incoming reference into a low or an intervening instruction prevents rebasing. Such
 a path could enter with its own register value. The
 [group proof](../verification/LinkReferenceRiscVBaseProofs.lean)
-checks the stack operands and excludes incoming references to each low.
+checks the operands of these instructions and excludes incoming references to each low.
 A checked SET/SUB pair that advances the CFA program in read-only
 `.eh_frame` measures the distance between labels. The linker updates that
 distance as instructions shrink. FDE ranges and analogous pairs in
-ordinary data still count as incoming references. This check uses the
-available symbols and relocations. It cannot infer
-control flow hidden in unrelocated instruction bytes.
+ordinary data still count as incoming references. The linker also checks
+direct branches and jumps encoded without relocations. It cannot recover
+arbitrary indirect control flow.
 Out-of-range groups can regain C.LUI or the full
 upper instruction as placement changes. The
 [effective address proof](../verification/LinkReferenceRiscVBaseProofs.lean)
 reads each rebased instruction from the final ELF, proves that the opcode
 and data registers are preserved and recovers the target address modulo
 2⁶⁴ from the new base and signed immediate.
+
+GCC can also hoist a missing weak function's LUI into a saved register
+before a loop. The [control-flow check](../verification/LinkReferenceRiscVFlow.lean)
+traces both arms of each local conditional branch until the register is
+restored from the stack. The low ADDI may run repeatedly. Its incoming
+edges must come from within the checked region. An entry from elsewhere,
+a use of the register outside a matching low or an unknown exit keeps
+the upper instruction. The [proofs](../verification/LinkReferenceRiscVFlowProofs.lean)
+cover successors, fallthrough, incoming edges, load operands and the
+matching low instructions. The [tests](../verification/link_arch_schedule.py)
+exercise the loop and independent arithmetic with both instruction widths.
+
+A [fixed transfer](../verification/LinkReferenceRiscVImplicit.lean)
+without a relocation keeps the original distance between its endpoints.
+For example, Clang can invert a condition over a hinted four-byte JAL.
+Shortening that jump would skip the first instruction after it. The
+solver excludes edits crossed by a fixed transfer and checks the final
+displacements after ALIGN. An unpaired AUIPC or an undecodable instruction
+boundary prevents shortening the contribution. The
+[proof](../verification/LinkReferenceRiscVProgress.lean) relates each
+checked displacement to the moved target. The
+[tests](../verification/link_arch_implicit.py) cover forward and backward
+transfers, alternate entries and damaged named and stripped images.
 
 Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or

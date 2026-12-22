@@ -14,7 +14,8 @@ from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP, exercise
 from link_libc_tls_imports import build as program
 from link_reference_tls import tls_header
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_frame_audit import without_sections
+from link_reference_tools import at, rela_entries, require, run, symbol_name
 
 
 # The DSO supplying gd_x is retained through a function alone. The IE
@@ -57,7 +58,10 @@ def clients(ref, tools, tag):
         opts = ["-rpath", "$ORIGIN", "-shared", "-soname", "client.so", "--as-needed", "caller.o", *order]
         for tool in tools:
             out = Path(f"client-{tag}-{i}-{Path(tool).name}.so").resolve()
-            run(tool, "-o", out, *opts)
+            frames = [] if tool == ref else ["--eh-frame-hdr"]
+            run(tool, "-o", out, *frames, *opts)
+            run(ref, "--compare-tls", out, *opts)
+            run(ref, "--compare-unwind", out, *opts)
             if tool == ref:
                 run(ref, "--check", out, *opts)
             require(needed(out) == order, ("lost, repeated or reordered provider", tool, needed(out)))
@@ -71,11 +75,56 @@ def compare(ref, tools, tag):
     options = ["-shared", "-soname", "reader.so", "-z", "now", "reader.o", "vars.so"]
     for tool in tools:
         out = Path(f"reader-{tag}-{Path(tool).name}.so")
-        run(tool, "-o", out, *options)
+        frames = [] if tool == ref else ["--eh-frame-hdr"]
+        run(tool, "-o", out, *frames, *options)
         run(ref, "--compare-tls", out, *options)
+        run(ref, "--compare-unwind", out, *options)
 
 
-def zero_tail(ref):
+def trampoline(ref, data, opts):
+    sec = sections(data)
+    p, n = sec[".dynamic"]
+    tags = {struct.unpack_from("<Q", data, i)[0]: i for i in range(p, p+n, 16)}
+    code, slot = tags[0x6ffffef6], tags[0x6ffffef7]
+
+    def word(pos):
+        return struct.unpack_from("<Q", data, pos)[0]
+
+    stub = at(data, word(code+8))
+    got = at(data, word(slot+8))
+    link_map = at(data, word(tags[3]+8)+8)
+    require(data[stub:stub+6] == bytes.fromhex("f30f1efaff35"), "expected GNU trampoline")
+    for pos in [code+8, slot+8, stub, stub+6, stub+10, stub+12, got, link_map, link_map+8]:
+        bad = without_sections(data)
+        bad[pos] ^= 1
+        Path("bad.so").write_bytes(bad)
+        run(ref, "--compare-tls", "bad.so", *opts, failure="incompatible runtime image")
+        run(ref, "-o", "invalid", *ARGS, "zero-main.o", "bad.so", failure="uncaught exception")
+    # A matching tag and jump must not commandeer a PLT or TLSDESC word.
+    [(_, target, _, _, _)] = list(rela_entries(data, sec, ".rela.plt"))
+    for alias in [word(tags[3]+8)+8, target, target+8]:
+        bad = without_sections(data)
+        struct.pack_into("<Q", bad, slot+8, alias)
+        struct.pack_into("<i", bad, stub+12, alias-(word(code+8)+16))
+        Path("bad.so").write_bytes(bad)
+        run(ref, "--compare-tls", "bad.so", *opts, failure="incompatible runtime image")
+    # Dropping either tag alone must also fail, even with undamaged code.
+    for tag in [code, slot]:
+        bad = without_sections(data)
+        struct.pack_into("<Q", bad, tag, 24)  # DT_BIND_NOW
+        Path("bad.so").write_bytes(bad)
+        run(ref, "--compare-unwind", "bad.so", *opts, failure="incompatible runtime image")
+    # PLT0 and the descriptor trampoline share the first indexed FDE.
+    hdr = sec[".eh_frame_hdr"][0]
+    fde = hdr + struct.unpack_from("<i", data, hdr+16)[0]
+    require(struct.unpack_from("<I", data, fde+12)[0] == 32, "expected two PLT entries")
+    bad = without_sections(data)
+    struct.pack_into("<I", bad, fde+12, 16)
+    Path("bad.so").write_bytes(bad)
+    run(ref, "--compare-unwind", "bad.so", *opts, failure="uncaught exception")
+
+
+def zero_tail(ref, tools):
     # All storage is zero-filled. Both code paths work without the GD helper.
     build("gcc", "zero-main.o", ["-fPIE"], """
 extern __thread int z;
@@ -89,11 +138,26 @@ int main(void) {
     for name, flag in [("ie", "-ftls-model=initial-exec"), ("desc", "-mtls-dialect=gnu2")]:
         build("gcc", "zero.o", [flag], "__thread int z; int *where(void) { return &z; }")
         lib = Path(name+".so")
-        link(ref, lib, ["-shared", "-soname", lib, "zero.o"])
+        opts = ["-shared", "-soname", lib, "zero.o"]
+        link(ref, lib, opts)
         require(not needed(lib) and tls_header(lib.read_bytes())[2:4] == (0, 4), "expected zero template")
         out = Path("zero-"+name)
-        link(ref, out, ["-rpath", "$ORIGIN", *ARGS, "zero-main.o", lib])
+        args = ["-rpath", "$ORIGIN", *ARGS, "zero-main.o"]
+        link(ref, out, [*args, lib])
         exercise(out, b"")
+        for tool in tools[1:]:
+            folder = Path(Path(tool).name)
+            folder.mkdir(exist_ok=True)
+            other = folder / lib
+            run(tool, "--eh-frame-hdr", "-o", other, *opts)
+            if name == "desc" and tool == "ld.bfd":
+                trampoline(ref, other.read_bytes(), opts)
+            other.write_bytes(without_sections(other.read_bytes()))
+            run(ref, "--compare-tls", other, *opts)
+            run(ref, "--compare-unwind", other, *opts)
+            link(ref, folder / out, [*args, other])
+            run(ref, "--compare-unwind", folder / out, *args, lib, "--against", other)
+            exercise(folder / out, b"")
 
 
 def main():
@@ -109,7 +173,7 @@ def main():
         if bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
-        zero_tail(ref)
+        zero_tail(ref, tools)
         build("gcc", "vars.o", [], VARS)
         build("gcc", "caller.o", ["-ftls-model=initial-exec"], CALLER)
         build("gcc", "reader.o", ["-ftls-model=initial-exec"],
@@ -129,18 +193,22 @@ def main():
                     link(ref, lib, options)
                     damage(ref, lib)
                 else:
-                    run(tool, "-o", lib, *options, INTERP)
+                    run(tool, "--eh-frame-hdr", "-o", lib, *options, INTERP)
+                run(ref, "--compare-tls", lib, *options)
+                run(ref, "--compare-unwind", lib, *options)
                 require(needed(lib) == [Path(INTERP).name], ("expected resolver dependency", tool))
                 clients(ref, tools, tag)
                 compare(ref, tools, tag)
                 out = Path("main-"+tag)
                 flags = ["-rpath", "$ORIGIN", "-z", "now" if indirect else "lazy", "-z", "relro"]
-                link(ref, out, [*flags, *ARGS, "local.o", "main.o", "--as-needed", lib])
+                inputs = [*flags, *ARGS, "local.o", "main.o", "--as-needed", lib]
+                link(ref, out, inputs)
                 require(needed(out) == ["libc.so.6", lib.name], ("repeated dependency", needed(out)))
                 exercise(out, b"")
                 for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                     run("gcc", option, "-pie", "-o", "other", "local.o", "main.o", lib,
                         "-pthread", "-Wl,-rpath,$ORIGIN")
+                    run(ref, "--compare-unwind", "other", *inputs)
                     exercise(Path("other"), b"")
                 lib.unlink()
     print("TLS and functions from the same DSO passed PIE startup, pthreads and ordered clients")

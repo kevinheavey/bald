@@ -76,13 +76,6 @@ instance (ds : Classes s) (ref q) : Decidable (Pointee ds ref q) := by
   unfold Pointee
   infer_instance
 
-def Exported (o : Image) (e : Export) (v i : Nat) :=
-  0 < i ∧ i ∉ o.ver.locals ∧ o.ver.entries[i]? = some e.version ∧ o.size i = e.size ∧
-  ∃ d ∈ o.raw[i]?, d.name = e.name ∧ d.info = e.info ∧ d.visibility = e.other ∧
-    d.value = v ∧ 0 < d.shndx ∧ d.shndx < 0xff00
-
-instance (o e v i) : Decidable (Exported o e v i) := by unfold Exported; infer_instance
-
 def Vword.Installed (ds : Classes s) (ref : Bool) (p : Nat) : Vword → Prop
   | .constant v => Mapped s.obj s.rows p 8 ∧ peek 8 (initial s.obj) p = v
   | .relative l a =>

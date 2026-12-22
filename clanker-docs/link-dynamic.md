@@ -1196,8 +1196,12 @@ integer returns and the requested low byte of the Linux exit or exit_group
 argument. The [effects proof](../verification/LinkReferenceDynamicChainEffects.lean)
 `stateAgreement` gives final states with equal last writes for every
 named byte. `observed` identifies that byte in each modified memory.
-This comparison includes overwritten stores. It makes no claim about
-unobserved initial values.
+This comparison includes overwritten stores. On a trace mismatch,
+the checker reports the first differing event, counting from one.
+The [prefix proof](../verification/LinkReferenceDynamicChainDifference.lean)
+establishes that all earlier events agree. A changed write can differ
+in value or in the aliases that cover its bytes. The comparison makes
+no claim about unobserved initial values.
 Use `--compare-code` for literal equality of the entire selected functions.
 
 The [leaf](../verification/link_dynamic_exit.py) and

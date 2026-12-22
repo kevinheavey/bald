@@ -344,6 +344,49 @@ of their own runs. Ordinary relocations and the descriptor service
 come from the loader. Each compared image must preserve the local
 template layout and the selected TLS definitions.
 
+### Assembly functions without `.size`
+
+For handwritten assembly without a function size, the
+[input reader](../verification/LinkReferenceDynamicRuntimeLabels.lean)
+keeps the ELF size at zero. It bounds the instruction comparison by
+the next function or object in the same input section, or by the end
+of that contribution. A TLS instruction crossing this boundary fails.
+A [unique definition](../verification/LinkReferenceDynamicRuntimeLabelProofs.lean)
+must span the same interval in the other image without crossing another
+declaration. For exported DSO functions the dynamic entry must agree
+with the selected address, size, binding and version even if a static
+symbol survives. The eager check still requires disjoint requests and
+versioned resolver slots for these callers.
+
+The [assembly replay](../verification/link_dynamic_tls_use.py) exercises
+a zero-sized GD, IE and TLSDESC caller with and without section headers.
+It changes the final instruction, redirects a public address and adds a
+function boundary inside a TLS sequence. The [local-dynamic replay](../verification/link_dynamic_tls_local.py)
+compares a negative DTPOFF32 addend with and without a frame. The
+[selection replay](../verification/link_dynamic_tls_needed.py) checks
+PIEs and DSOs under both GNU and LLD as-needed policies. Its PIE exits
+with 42 or 31 according to the selected provider.
+
+### GNU descriptor trampoline
+
+With lazy binding, GNU ld can put TLSDESC records in DT_JMPREL and
+advertise one extra PLT entry through DT_TLSDESC_PLT and DT_TLSDESC_GOT.
+The [reader](../verification/LinkReferenceDynamicTlsStub.lean) checks the
+pair when admitting a dependency and when comparing the library itself.
+It checks both displacements, the executable mapping and the reserved
+writable GOT words. These words must start with their ABI values and
+stay clear of relocations, including the second word of a TLS descriptor.
+The generated PLT frame must cover the extra entry after any ordinary
+jump slots, even when their count is zero.
+
+The [instruction proof](../verification/LinkReferenceDynamicRuntimeStubProofs.lean)
+shows that invoking the loaded trampoline at any bias preserves RAX,
+pushes the loader's link-map word and jumps through the advertised slot.
+The loader supplies those word values and may resolve descriptors
+without running the trampoline. The [client replay](../verification/link_dynamic_tls_library.py)
+loads a sectionless GNU or Bald library from a Lean PIE and checks
+rejection of damaged tags, instructions, GOT words and a shortened FDE.
+
 ## Public TLS in a shared library
 
 A shared library can export strong, default-visible, unversioned TLS

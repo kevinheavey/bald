@@ -87,7 +87,7 @@ theorem anonymous_section (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 
     simp [symbolIndependent] at clean
     obtain ⟨_,_,rela,rel,_⟩ := clean
     simp [rela,rel]
-  simp [count,empty,rowOffsets,none,runRows]
+  simp [count,empty,rowOffsets,none,offsetsOf,runRows]
 
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}

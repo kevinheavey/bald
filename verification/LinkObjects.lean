@@ -1,3 +1,4 @@
+import LinkBuckets
 import IndexedList
 import DynScriptInsert
 import LinkScriptKeep
@@ -98,9 +99,12 @@ def tablesFor (file : FileInfo) (sec : Section) : List Section :=
   file.sections.toList.filter fun t =>
     t.info == sec.index && (t.kind == 4 || t.kind == 9)
 
-def rowOffsets (file : FileInfo) (sec : Section) :=
-  (tablesFor file sec).flatMap fun t =>
+def offsetsOf (tables : List Section) :=
+  tables.flatMap fun t =>
     (List.range (t.size / 24)).map fun j => t.start + j * 24
+
+def rowOffsets (file : FileInfo) (sec : Section) :=
+  offsetsOf (tablesFor file sec)
 
 /-- NONE occupies no bytes and may be at the end of the section.
 We read its symbol dependency separately from the write sites. -/
@@ -150,8 +154,11 @@ def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : 
 def weakZero (sym : Symbol) :=
   sym.binding == 2 && sym.sect == 0 && LinkReserved.ordinary sym.name
 
+def markersIn (b : ByteArray) (sec : Section) (ps : List Nat) :=
+  ps.filter fun p => skipRow b sec p && number b (p+12) 4 != 0
+
 def markerPositions (b : ByteArray) (f : FileInfo) (sec : Section) :=
-  (rowOffsets f sec).filter fun p => skipRow b sec p && number b (p+12) 4 != 0
+  markersIn b sec (rowOffsets f sec)
 
 def readMarker (idx : Nat) (b : ByteArray) (f : FileInfo) (p : Nat) : ResultOf Ref := do
   let i := number b (p+12) 4
@@ -160,10 +167,10 @@ def readMarker (idx : Nat) (b : ByteArray) (f : FileInfo) (p : Nat) : ResultOf R
   return ⟨k,weakZero sym⟩
 
 def readMarkers (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : FileInfo)
-    (sec : Section) : ResultOf (List Ref) :=
+    (sec : Section) (ps : List Nat) : ResultOf (List Ref) :=
   match mode with
   | .certificate => .ok []
-  | .reference | .runtime | .pic => (markerPositions b f sec).mapM (readMarker idx b f)
+  | .reference | .runtime | .pic => (markersIn b sec ps).mapM (readMarker idx b f)
 
 /-- Symbol table slot zero is reserved. Also check st_name itself,
 since a nonzero string offset can still decode to an empty name. -/
@@ -205,10 +212,13 @@ def gotKind : Nat → Option Kind
   | 28 | 29 => some .pc64                -- GOTPCREL64, GOTPC64
   | _ => none
 
-def gotRows (b : ByteArray) (f : FileInfo) (sec : Section) : List (Nat × Nat) :=
-  (rowOffsets f sec).filterMap fun p =>
+def gotEntries (b : ByteArray) (ps : List Nat) : List (Nat × Nat) :=
+  ps.filterMap fun p =>
     let code := number b (p+8) 4
     if (gotKind code).isSome then some (number b p 8,code) else none
+
+def gotRows (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  gotEntries b (rowOffsets f sec)
 
 def picRow (idx : Nat) (b : ByteArray) (file : FileInfo)
     (sec : Section) (id p : Nat) : ResultOf RelocRow := do
@@ -260,15 +270,13 @@ def completeSites (b : ByteArray) (sec : Section) (id : Nat)
     decide (r.offset ≤ i ∧ i < r.offset + (if r.wide then 8 else 4)))
   rs ++ ((List.range sec.size).filter gap).map (literal b sec id)
 
-def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :
-    ResultOf (List Site × List SizeSite) := do
-  let tables := tablesFor file sec
+def readSites (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat)
+    (tables : List Section) (ps : List Nat) : ResultOf (List Site × List SizeSite) := do
   if sec.kind == 8 then
     need (!tables.any fun t => t.size > 0) "relocation applied to NOBITS"
     return ([],[])
   need (tables.all fun t => t.kind == 4 && t.stride == 24 &&
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
-  let ps := rowOffsets file sec
   let positions := match mode with
     | .reference | .runtime | .pic => activeRows b sec ps
     | .certificate => ps
@@ -280,6 +288,9 @@ def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec
   let rs := rows.filterMap Sum.getLeft?
   let sizes := rows.filterMap Sum.getRight?
   return (completeSites b sec id rs sizes, sizes)
+
+def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :=
+  readSites mode idx b file sec id (tablesFor file sec) (rowOffsets file sec)
 
 structure Metadata where
   object : Object
@@ -496,7 +507,7 @@ private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
 
 /-- A final static link may keep mergeable input contributions intact.
 Accept only whole fixed-width units and terminated string sequences. -/
-def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
+def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) (tables : List Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
   | .reference | .runtime | .pic =>
@@ -505,11 +516,14 @@ def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : B
     orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
       (!strings || merge) &&
       (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
-        sec.size % sec.stride == 0 && (tablesFor f sec).isEmpty &&
+        sec.size % sec.stride == 0 && tables.isEmpty &&
         (!strings || ([1,2,4,8].contains sec.stride &&
           number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
 
 /-- Only ASCII C identifiers admit automatic section bounds. -/
+def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  validFlags mode b f sec (tablesFor f sec)
+
 def sectionIdentifier : List Nat → Bool
   | [] => false
   | c :: cs =>
@@ -536,8 +550,9 @@ def specialNote (b : ByteArray) (f : FileInfo) (sec : Section) :=
     (nameAt b strings (number b (number b 40 8 + 64*sec.index) 4)).toOption.any fun n =>
       n == LinkProperty.name || n == LinkNote.buildId
 
-def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
-    (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
+def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (md : Metadata) (sec : Section) (tables : List Section) (labels : List Symbol) :
+    ResultOf (Option (Part × List SizeSite)) := do
   if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec ||
       (sec.kind == 7 && sec.flags == 2 && specialNote b f sec))) ||
       (sec.size == 0 &&
@@ -547,28 +562,50 @@ def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   if isUnwind name && mode == .certificate then
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
+  let offsets := offsetsOf tables
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
     (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
-      LinkNote.valid b sec && (tablesFor f sec).isEmpty) ||
+      LinkNote.valid b sec && tables.isEmpty) ||
     ((mode == .runtime || mode == .pic) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind) &&
-    flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
+    validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets))
     "unsupported allocated section type, flags or unwind record"
   let id := sec.index + LinkIndex.stride * idx
-  let (sites,extra) ← sitesOf mode idx b f sec id
-  let markers ← readMarkers mode idx b f sec
-  let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  let got := if mode == .pic then gotRows b f sec else []
+  let (sites,extra) ← readSites mode idx b f sec id tables offsets
+  let markers ← readMarkers mode idx b f sec offsets
+  let got := if mode == .pic then gotEntries b offsets else []
   return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
     if LinkArrays.isArray sec.kind then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
+
+def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (md : Metadata) (sec : Section) :=
+  partFrom idx b mode f md sec (tablesFor f sec)
+    (f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty)
+
+def readParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md : Metadata) :=
+  f.sections.toList.mapM (readPart idx b mode f md)
+
+/-- Group only relocation tables and named symbols. Padding sections
+and anonymous section labels need no entries in either index. -/
+def indexedParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md : Metadata) :=
+  let sections := f.sections.toList
+  let tables := LinkBuckets.build Section.info (sections.filter fun s => s.kind == 4 || s.kind == 9)
+  let labels := LinkBuckets.build Symbol.sect (f.symbols.toList.filter fun s => !s.name.isEmpty)
+  sections.mapM fun sec => partFrom idx b mode f md sec
+    (LinkBuckets.get tables sec.index) (LinkBuckets.get labels sec.index)
+
+@[csimp] theorem readParts_indexed : readParts = indexedParts := by
+  funext idx b mode f md
+  simp only [readParts,indexedParts,LinkBuckets.exact_rows,List.filter_filter]
+  rfl
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
   let f ← readInfoAs 8 1 b
   let md ← metadata idx b mode f
-  let rows ← f.sections.toList.mapM (readPart idx b mode f md)
+  let rows ← readParts idx b mode f md
   let pairs := rows.filterMap id
   return (⟨md.object,pairs.map Prod.fst,constants idx f⟩, pairs.flatMap Prod.snd)
 

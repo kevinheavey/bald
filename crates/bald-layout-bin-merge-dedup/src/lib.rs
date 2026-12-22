@@ -618,6 +618,21 @@ impl PreDedup<'_> {
     }
 }
 
+// When the allocator clears a large recycled block on the calling thread,
+// the shard workers wait for it. Let them initialize the typed results
+// together. Larger allocations can already get demand-zero pages.
+fn initialized_results<T: bytemuck::Zeroable + Send>(par: &bald_par::Par, count: usize) -> Vec<T> {
+    let bytes = count.saturating_mul(size_of::<T>());
+    if cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
+        && (1 << 20..32 << 20).contains(&bytes)
+        && rayon::current_num_threads() > 1
+    {
+        par.into_iter(0..count).with_min_len(16_384).map(|_| T::zeroed()).collect()
+    } else {
+        bytemuck::allocation::zeroed_vec(count)
+    }
+}
+
 /// Phase 2 of SHF_MERGE dedup, minus anything that needs the outsec table:
 /// group merge inputs by canonical output name, then dedup fragments
 /// sharded by hash — each shard walks its pre-bucketed slice of every
@@ -712,8 +727,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         result_start.push(result_start.last().unwrap() + scanned[si.index()].0.len());
     }
     let total = *result_start.last().unwrap();
-    let results = bytemuck::allocation::zeroed_vec::<AtomicU32>(if long_compare { total } else { 0 });
-    let exact = bytemuck::allocation::zeroed_vec::<ExactResult>(if long_compare { 0 } else { total });
+    let results = initialized_results::<AtomicU32>(par, if long_compare { total } else { 0 });
+    let exact = initialized_results::<ExactResult>(par, if long_compare { 0 } else { total });
     let shards: Vec<ShardDedup<'link>> = par
         .into_iter(0..SHARDS)
         .map(|sh| {
@@ -869,6 +884,28 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
 mod tests {
     use super::*;
     use bald_layout_bin_merge_core::FragmentId;
+
+    #[test]
+    fn initialized_results_cover_empty_and_partial_runs() {
+        let scan = FragScan { h: 0, h2: 0, fi: FragmentId::from_usize_unchecked(0), in_off: 1, len: 2 };
+        for workers in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+            bald_par::Par::install(&pool, |par| {
+                for n in [0, 3, (1 << 18) + 1] {
+                    let compact = initialized_results::<AtomicU32>(par, n);
+                    assert_eq!(compact.len(), n);
+                    assert!(compact.into_iter().all(|v| v.into_inner() == 0));
+                    let exact = initialized_results::<ExactResult>(par, n);
+                    assert_eq!(exact.len(), n);
+                    assert!(exact.iter().all(|entry| {
+                        let f = entry.fragment(&scan, 0);
+                        f.out_off == 0 && !f.owned
+                    }));
+                }
+            });
+        }
+    }
 
     #[test]
     fn exact_results_preserve_high_offsets_and_restore_input_order() {

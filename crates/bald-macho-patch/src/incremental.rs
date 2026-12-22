@@ -122,10 +122,12 @@ pub fn keeping_state(
     changes: &ForeignChanges,
 ) -> Result<(), String> {
     let file = (request.cache.cache_path().filter(|_| changes.churn.is_none()))
-        .and_then(|cache| std::fs::File::open(bald_macho_incr_state::path_beside(cache)).ok());
-    // SAFETY: a read-only view of a state file that is only ever replaced
-    // by renaming a new one over it, which leaves this mapping intact.
-    let map = file.and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok());
+        .and_then(|cache| std::fs::File::open(bald_macho_incr_state::path_beside(cache)).ok())
+        .filter(bald_output_clone::hold);
+    // SAFETY: a read-only view of a state file that is replaced by renaming
+    // a new one over it, which leaves this mapping intact, or written in
+    // place only once no one holds it, as `file` does until this returns.
+    let map = file.as_ref().and_then(|file| unsafe { memmap2::Mmap::map(file) }.ok());
     let Some(bytes) = map.as_deref() else {
         return crate::patch::patch(par, request, changes);
     };

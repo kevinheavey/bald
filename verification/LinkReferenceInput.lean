@@ -101,9 +101,19 @@ def Contained (j : Job) :=
   ∀ a ∈ sites j.source (oracle j.source.input),
     ∃ p ∈ j.parts, p.block.id = a.owner ∧ p.zeroFill = false ∧ a.offset + a.kind.form.width ≤ p.size
 
-instance (j : Job) : Decidable (Contained j) := by
-  unfold Contained
-  infer_instance
+/-- Check only the parts with this owner ID. Keep all matches
+so the result also agrees on malformed layouts with duplicate IDs. -/
+def containedSites (j : Job) :=
+  let owners := LinkBuckets.build (fun p : Part => p.block.id) j.parts
+  (sites j.source (oracle j.source.input)).all fun a =>
+    (LinkBuckets.get owners a.owner).any fun p =>
+      !p.zeroFill && a.offset + a.kind.form.width ≤ p.size
+
+theorem containedSites_iff (j : Job) : containedSites j ↔ Contained j := by
+  simp [Contained,containedSites,LinkBuckets.exact_rows]
+
+instance (j : Job) : Decidable (Contained j) :=
+  decidable_of_iff _ (containedSites_iff j)
 
 /-- A condition on the decoded source, checked before allocating an image. -/
 def ScriptFit (j : Job) :=

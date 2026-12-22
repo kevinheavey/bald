@@ -160,6 +160,11 @@ instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Hea
   unfold Header
   infer_instance
 
+theorem all_placements (ps : List Program) (l : Layout) (parts : List Part) :
+    (∀ x ∈ withBases l parts, Placement ps x.1 x.2) ↔
+      ∀ p ∈ parts, Placement ps p (atId l p.block.id) := by
+  simp [withBases_eq,withBase]
+
 def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop :=
   Header j l b machine ∧ Positioned j l (Packing.ScriptLayout.tableSize b) ∧
   (∀ h ∈ loads b, Static b.size h j l (Packing.ScriptLayout.tableSize b)) ∧ (loads b).Pairwise (Follows b) ∧
@@ -167,6 +172,7 @@ def Mapping (j : Job) (l : Layout) (b : ByteArray) (machine : Nat := 62) : Prop 
 
 instance (j : Job) (l : Layout) (b : ByteArray) (machine : Nat) : Decidable (Mapping j l b machine) := by
   unfold Mapping
+  rw [← all_placements]
   infer_instance
 
 theorem Mapping.extent {j l b machine} (ok : Mapping j l b machine) {p : Part}
