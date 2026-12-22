@@ -698,3 +698,50 @@ fn partial_non_lazy_pointers_merge_with_an_objects() {
     let stub = system_stub(&t, "dyld_stub_binder");
     t.link_to_ok("app", &[&partial, &b, &stub], &base);
 }
+
+/// An address just past its section (`&array[N]`) or before it is, by
+/// address alone, in the object's next or previous section. Such a pointer
+/// and `movw`/`movt` pair went wherever that one was placed, and took the
+/// Thumb bit of its code.
+#[test]
+fn armv7_addresses_at_section_edges_stay_with_their_section() {
+    let Some(t) = Md::with_tools() else { return };
+    let source = "\
+.syntax unified
+.section __TEXT,__text,regular,pure_instructions
+.p2align 2
+.globl _main
+_main:
+ movw r0, :lower16:(_array+8)
+ movt r0, :upper16:(_array+8)
+ movw r0, :lower16:(_array-4)
+ movt r0, :upper16:(_array-4)
+ bx lr
+.section __DATA,__array
+.p2align 2
+_array: .long 5, 5
+Lend:
+.section __TEXT,__after,regular,pure_instructions
+.p2align 2
+.thumb
+.thumb_func _after
+_after: bx lr
+ nop
+.section __DATA,__ends
+.p2align 2
+.long Lend
+";
+    let input = t.cc_for("armv7-apple-ios9", "edges.s", source);
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    let partial = t.link_to_ok("partial.o", &[&input], &[&["-r"], &base[..]].concat());
+    for (name, input) in [("app", &input), ("from-partial", &partial)] {
+        let exe = t.link_to_ok(name, &[input], &[&["-static", "-e", "_main"], &base[..]].concat());
+        let bytes = std::fs::read(&exe).unwrap();
+        let (array, _) = section(&bytes, "__array");
+        assert_eq!(word(section(&bytes, "__ends").1, 0), array + 8, "{name}");
+        let code = section(&bytes, "__text").1;
+        let half = |at: usize| (word(code, at) >> 4 & 0xf000) | (word(code, at) & 0xfff);
+        let pair = |at: usize| half(at + 4) << 16 | half(at);
+        assert_eq!((pair(0), pair(8)), (array + 8, array - 4), "{name}");
+    }
+}

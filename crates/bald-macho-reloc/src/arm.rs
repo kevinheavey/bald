@@ -50,11 +50,25 @@ pub fn apply(
         let absolute = !r.is_extern() && !scattered && r.symbolnum() == 0;
         let s_in = sec.reloc_value(index) as u32;
         let target = || reloc_target(&target_ctx, object, r).map(|addr| addr as i64);
+        // The relocation names its section. The address alone does not: just
+        // past the section's end (`&array[N]`) or before its start, another
+        // section may lie, to be placed elsewhere. Splitting leaves a section
+        // so named whole, so its one placement covers every offset.
+        let named = InputSectionId::from_macho_ordinal(r.symbolnum())
+            .filter(|_| !r.is_extern())
+            .and_then(|id| obj.sections.get(id.index()));
         let local = |value: i64| -> Result<i64> {
-            if let Some(addr) = lookup(value as u32) {
+            if named.is_none()
+                && let Some(addr) = lookup(value as u32)
+            {
                 return Ok(addr as i64);
             }
             Ok(target()? + value - section_in_addr(ctx.objects, object, r) as i64)
+        };
+        let local_thumb = |value: u32| {
+            let value = u64::from(value);
+            named.is_none_or(|section| value >= section.addr && value - section.addr < section.size)
+                && ctx.sections.is_thumb(object, value)
         };
         // This object's own copy is Thumb, whose bit its addends then hold.
         let own_thumb = |id: SymbolId| {
@@ -110,7 +124,7 @@ pub fn apply(
                 };
                 if !r.pcrel() && kind == ARM_RELOC_VANILLA && symbol.is_none() {
                     let input = if scattered { s_in } else { old as u32 };
-                    value |= i64::from(ctx.sections.is_thumb(object, u64::from(input)));
+                    value |= i64::from(local_thumb(input));
                 }
                 if r.pcrel() {
                     value -= p;
@@ -147,10 +161,7 @@ pub fn apply(
                     } else {
                         local(i64::from(encoded))?
                     };
-                    (address as u32)
-                        | u32::from(
-                            symbol.map_or_else(|| ctx.sections.is_thumb(object, u64::from(encoded)), thumb_symbol),
-                        )
+                    (address as u32) | u32::from(symbol.map_or_else(|| local_thumb(encoded), thumb_symbol))
                 } else {
                     anyhow::bail!("{}: non-scattered ARM section difference relocation", obj.name);
                 };
