@@ -536,11 +536,12 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     break;
                 }
             }
-            // Omit deletion-empty programs; GNU also omits original empty ranges.
+            // Omit empty ranges, as GNU ld does: LLD's one row per address
+            // could name one in place of the function that starts there, whose
+            // exceptions then end the program.
             if collect_fdes
                 && !empty_fde
-                && let Some((pc, covers_nothing)) = location
-                && (!covers_nothing || layout.eh.input == bald_eh_frame_policy::Input::Lld)
+                && let Some((pc, false)) = location
             {
                 written.fdes.push((pc, frag_addr));
                 if REPLAY && !layout.lld {

@@ -65,3 +65,41 @@ fn a34_ehrun_01_gnu_static_insert_of_an_empty_eh_frame_hdr_links_and_runs() {
     }
     assert_eq!(ran, 8);
 }
+
+/// Compilers give a body that is only `__builtin_unreachable()` an unwind
+/// record of no length, at the address of the next function. RISC-V and
+/// LoongArch leave the length to relocations, so it is known only when the
+/// link writes it. LLD mode, like LLD 23, could keep that record as the one
+/// `.eh_frame_hdr` row at the address: throwing through the next function
+/// ended the program. GNU ld 2.44 gives empty records no row.
+#[test]
+fn empty_functions_do_not_hide_the_next_from_the_unwinder() {
+    const SOURCE: &str = r#"
+        __asm__(".section .text.g,\"ax\",@progbits\nempty:\n.cfi_startproc\n.cfi_endproc\n.text");
+        void h(int x);
+        __attribute__((noinline, section(".text.g"))) int g(int x) { h(x); return x + 1; }
+        void h(int x) { if (x) throw x; }
+        int main(int argc, char **) { try { g(argc + 5); } catch (int e) { return e - 6; } return 1; }
+    "#;
+    for triple in ["riscv64-linux-gnu", "loongarch64-linux-gnu"] {
+        let (cxx, qemu) = (format!("{triple}-g++"), format!("qemu-{}-static", triple.split('-').next().unwrap()));
+        if !available(&cxx) || !available(&qemu) {
+            eprintln!("skipping {triple}: toolchain or qemu missing");
+            continue;
+        }
+        let dir = scratch_dir();
+        let source = write_fixture(dir.join("a.cc"), SOURCE);
+        let tools = bald_bin(&dir, &["ld", "ld.lld"]);
+        for (flavor, driver) in [("bfd", None), ("lld", Some("-fuse-ld=lld"))] {
+            let exe = dir.join(flavor);
+            Command::new(&cxx)
+                .arg(format!("-B{}/", tools.display()))
+                .args(["-O1", "-fno-toplevel-reorder"])
+                .args(driver)
+                .input_output(&source, &exe)
+                .checked_output();
+            let run = Command::new(&qemu).args(["-L", &format!("/usr/{triple}")]).arg(&exe).output().unwrap();
+            assert_eq!(run.status.code(), Some(0), "{triple} {flavor}: {}", String::from_utf8_lossy(&run.stderr));
+        }
+    }
+}
