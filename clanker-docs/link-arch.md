@@ -783,9 +783,14 @@ page can keep its indirect load while nearby addresses use PCADDI.
 `--no-relax` keeps the input instruction widths while still removing
 excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
-checks every final instruction and retained slot. Out-of-range B16,
-B21 and B26 branches fail. The backend does not generate LoongArch
-range-extension stubs or handle the older stack-machine relocations.
+checks every final instruction and retained slot. With `--extend-branches`, a distant
+B16, B21 or B26 can reach a guarded stub at the end of its input.
+A B preserves registers within B26 range. Beyond that, a call or
+transfer to a function entry can construct the 64-bit address in
+t8 and jump without linking. The original instruction still decides
+the condition and writes the return address. A stub must be within
+reach of the original instruction. Older stack-machine relocations
+remain unsupported.
 
 The [field proofs](../verification/LinkReferenceLoongArchProofs.lean)
 recover the signed immediates and register operands. The
@@ -813,8 +818,19 @@ can skip the callee's TOC setup using the offset encoded in `st_other`.
 The linker checks the offset against the executable input and emits
 the selected function's entry bits alongside its resolved visibility.
 REL24_NOTOC and REL24_P9NOTOC can target functions that need no TOC.
-The backend rejects interworking that needs a stub, out-of-range
-branches, reserved local entries and ELFv1 function descriptors.
+With `--extend-branches`, the [planner](../verification/LinkReferenceBranchRange.lean)
+can relay REL14 through a REL24 branch. For longer calls and NOTOC
+calls into TOC code, the stub constructs the global entry in r12,
+sets CTR and jumps with BCTR, leaving LR intact. A REL24 call into
+a function marked as clobbering r2 saves the TOC at 24(r1). The
+return path must supply a reserved NOP for the restoring LD. Unsafe
+tail calls, reserved local entries and ELFv1 descriptors still fail.
+
+Both backends check the guarded stubs again after layout changes.
+The [field proofs](../verification/LinkReferenceBranchStubProofs.lean)
+recover all 64 target bits. The [execution tests](../verification/link_arch_branch_stubs.py)
+cover both TOC directions, partial-range hops, distant calls and
+damage to the generated fields in named and stripped images.
 
 The first GOT word holds the TOC base, 32 KiB past that word. Place
 input `.toc` words first in the following signed addressing window so

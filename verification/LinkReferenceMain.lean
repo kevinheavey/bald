@@ -4,6 +4,7 @@ import LinkReferenceArchArchive
 import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
 import LinkReferenceAArch64Dispatch
+import LinkReferenceBranchRange
 import LinkPicScript
 import LinkPicRepair
 import LinkPicAuditPie
@@ -240,8 +241,6 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       | 258 => some LoongArch.decoder
       | _ => none
     if let some arch := arch then
-      if a.extend && arch.machine != 183 && arch.machine != 243 then
-        throw (IO.userError "--extend-branches requires AArch64 or RISC-V")
       let arch := if a.extend && arch.machine == 183 then {arch with extend := AArch64.control} else arch
       if a.pie then throw (IO.userError "-static-pie requires x86-64")
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
@@ -258,13 +257,14 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
           if arch.machine == 243 then
             if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
           else if !a.extend then pure plan
-          else AArch64.Dispatch.prepare plan
+          else if arch.machine == 183 then AArch64.Dispatch.prepare plan
+          else Arch.BranchStub.prepare plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))
       let p ← IO.ofExcept (target.resolve opt build)
       if opt.orphanPolicy == some .warn then warnOrphans p.job
       return .inr p
-  if a.extend then throw (IO.userError "--extend-branches requires AArch64 or RISC-V")
+  if a.extend then throw (IO.userError "--extend-branches requires AArch64, RISC-V, LoongArch64 or PowerPC64")
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
   let selected := (Sequence.profileFiles opt [] stages).toOption
   let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)

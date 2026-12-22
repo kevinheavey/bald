@@ -1,4 +1,5 @@
 import LinkReferenceLoongArchFields
+import LinkReferenceBranchStub
 import LinkReferenceRiscVOptimize
 
 /-! ELF64 LoongArch static code. Use the same input-coordinate edits,
@@ -104,6 +105,10 @@ def encode (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site)
   let put2 := word r.owner (r.offset+4)
   let inst := r.original
   if control r.code then return ← transfer r pc dest
+  if r.code ≥ BranchStub.localCode then
+    return ← transfer {r with code := r.code-BranchStub.localCode} pc (↑(atId l r.owner).address+r.addend)
+  if r.code == BranchStub.body || r.code == BranchStub.save then
+    return ← BranchStub.emit r dest false
   if arithmetic r.code then return difference j r l
   if r.code == 1 then
     need (decide (-2147483648 ≤ dest ∧ dest < 4294967296)) "LoongArch word overflow"

@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 
 from link_arch_audit import audit_damage
+from link_arch_branch_stubs import loong_stubs
 from link_arch_cross import program, rust_worker, section, worker
 from link_arch_tools import assemble, distant, reject, signed, word
 from link_reference_tools import at, named_sections, require, run
@@ -182,6 +183,7 @@ entry:
     audit_damage(args.ref, [branches, back], image,
                  [at(image, pc) for pc in [s["_start"]+4, s["_start"]+8, s["entry"]+4]])
     reject(args.ref, "distant LoongArch branch", branches, far)
+    loong_stubs(args, obj, check)
     raw = bytearray(Path(branches).read_bytes())
     raw[section(raw)+7] = 0
     Path("la-invalid.o").write_bytes(raw)
