@@ -52,6 +52,18 @@ pub fn ordinary_address(
 /// Local symbol `index` of `object` (input file `file_index`), which must be
 /// `eligible`, in a layout without relaxation deletions.
 pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile<'_>, index: usize) -> u64 {
+    evaluate(layout, file_index, object, index).0
+}
+
+/// Keep the physical placement for the eager symbol record. A rebuilt
+/// frame label stays live only when the new frame table has its address.
+#[inline(always)]
+fn evaluate<'a>(
+    layout: LocalLayout<'a, '_>,
+    file_index: usize,
+    object: &ObjectFile<'_>,
+    index: usize,
+) -> (u64, Option<(SectionId, &'a Placement)>, bool) {
     let symbol = &object.symbols[index];
     let undefined = symbol.is_undef();
     let placed = if let Some(section) = object.sym_real_section(index)
@@ -64,6 +76,7 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
     let dropped =
         placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
     let mut value = 0;
+    let mut frame_label = false;
     if !undefined
         && let Some((section, placement)) = placed
         && placement.out_sec == EH_FRAME_SEC
@@ -74,8 +87,11 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
         )
     {
         value = address;
+        frame_label = true;
     }
-    if !undefined && !dropped {
+    // Without a placement only an absolute symbol can have a value.
+    // Other missing sections would yield an error discarded by unwrap_or.
+    if !undefined && !dropped && (placed.is_some() || symbol.is_abs()) {
         value = if let Some(address) = ordinary_address(layout.outsecs, placed, symbol.is_abs(), symbol.st_value) {
             address
         } else {
@@ -93,7 +109,7 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
             value &= u64::from(u32::MAX);
         }
     }
-    value
+    (value, placed, dropped && !frame_label)
 }
 
 #[cfg(test)]

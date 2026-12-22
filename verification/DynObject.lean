@@ -69,7 +69,7 @@ def validTags (machine : Nat) (allowLazy : Bool) (ts : Tags) (staticTls := false
     (machine == 21 && [0x70000000,0x70000003].contains t.1)) &&
     ([0,1,2,3,8,9,10,11].contains flags ||
       (staticTls && machine == 62 && [16,17,18,19,24,25,26,27].contains flags)) &&
-    [0,1,0x8000000,0x8000001].contains flags1 &&
+    (flags1 &&& 0x80000c9) == flags1 &&
     (allowLazy || flags.testBit 3 || flags1.testBit 0 || (ts.lookup 24).isSome || (ts.lookup 23).isNone)
 
 def publicRow (s : Symbol) : Bool := s.defined && !s.bindLocal && (s.visibility == 0 || s.visibility == 3)
@@ -83,18 +83,19 @@ def interpret (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) 
   ⟨d.soname,s.name,addr,s.shndx != 0,s.info / 16 == 2,s.visibility,
     ver.map Version.name,(ver.any Version.hidden || v.hiddenGlobals.contains i),v.legacy.contains i,(d.ts.lookup 0x6ffffff0).isNone,
     (d.ts.lookup 16).isSome || ((d.ts.lookup 30).getD 0).testBit 1,
-    s.info / 16 == 0 || (s.shndx != 0 && v.locals.contains i)⟩
+    s.info / 16 == 0 || (s.shndx != 0 && v.locals.contains i), s.info / 16 == 10⟩
 
 def validRow (src : Source) (d : DynDir) (v : Versions) (i : Nat) (s : DynSym) : Bool :=
   if i == 0 then true else
   let ver := v.entries[i]?.join
   let common := !s.name.isEmpty && [1,2].contains (s.info / 16) && (s.info % 16 ≤ 2 || (s.info % 16 == 5 && s.shndx > 0 && s.shndx < 0xff00))
+  let unique := !s.name.isEmpty && s.info == 0xa1 && s.shndx < 0xff00
   if s.shndx == 0 then
     common && s.value == 0 && s.visibility == 0 &&
       (ver.all fun a => a.provider.isSome) &&
       (!v.locals.contains i || s.info / 16 == 2)
   else
-    (common || (s.info / 16 == 0 && (s.info % 16 ≤ 2 || (s.info % 16 == 5 && s.shndx > 0 && s.shndx < 0xff00)))) && (ver.all fun a => a.provider.isNone) &&
+    (common || unique || (s.info / 16 == 0 && (s.info % 16 ≤ 2 || (s.info % 16 == 5 && s.shndx > 0 && s.shndx < 0xff00)))) && (ver.all fun a => a.provider.isNone) &&
       (s.shndx == 0xfff1 || (s.shndx < 0xff00 && s.value != 0 && src.bias+s.value < 2^64 &&
         d.ss.any (resident s.value)))
 

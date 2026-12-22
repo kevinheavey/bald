@@ -70,6 +70,17 @@ theorem Released.survivor (h : Released st key gen alive next)
   have kept := ((discover_sound h.walk).exact _).mpr reach
   exact ⟨h.members.mpr ⟨f,mem,kept,rfl⟩,rfl,rfl,rfl⟩
 
+/-- Closing the final handle retains a NODELETE mapping, including
+its generation and every already bound relocation word. -/
+theorem Released.permanent (h : Released st key gen alive next)
+    (mem : f ∈ st.frames) (kept : f.key ∈ st.permanent) :
+    f.key ∈ next.permanent ∧ f.trim alive ∈ next.frames ∧
+    (f.trim alive).image = f.image ∧ (f.trim alive).generation = f.generation ∧
+    (f.trim alive).calls = f.calls := by
+  have live : (st.dropHandle key).live f.key :=
+    ⟨f.named,.edge (n := (st.dropHandle key).root) (by simp) .start (List.mem_append_right _ kept)⟩
+  exact ⟨by rw [h.handles.2.1]; exact kept,h.survivor mem (h.remaining.mpr live)⟩
+
 /-- If the requester survives, its provider's original mapping survives
 even when this operation erases the provider's final direct handle. -/
 theorem Released.keepsPin (h : Released st key gen alive next)

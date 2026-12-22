@@ -65,7 +65,9 @@ struct Guard { ~Guard() { ++cleanup; } };
 extern "C" int guarded(int n) {
     char buf[32];
     Guard g;
-    if (snprintf(buf, sizeof buf, "code:%d", n) < 1) return 1;
+    // Some glibc headers leave the C++ Clang call unfortified. Use
+    // the same checked builtin as the level 3 wrapper in this fixture.
+    if (__builtin___snprintf_chk(buf, sizeof buf, 2, sizeof buf, "code:%d", n) < 1) return 1;
     if (n > 1) throw n + 37;
     return buf[0] == 'c' ? 38 : 2;
 }
@@ -141,7 +143,7 @@ def memory(ref, cc, drivers):
     for driver in [None, *drivers]:
         if driver:
             out = Path("other")
-            run("gcc", driver, "-pie", "memory.o", "-o", out)
+            run("gcc", driver, "-pie", "memory.o", "unmarked.o", "-o", out)
         exercise(out, b"zzzz")
         names = run("readelf", "--dyn-syms", "-W", out)
         require(all(name.decode()+"@GLIBC_2.3.4 " in names for name in calls), names)
@@ -167,7 +169,7 @@ def shared(ref, cc, drivers, flags, kind):
             "lib.o", "-o", native)
         inspect(ref, native, opts, kind, True)
         run("gcc", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native", "client.o", native,
-            "-o", "control")
+            "unmarked.o", "-o", "control")
         execute(Path("control"), [42])
         for mode in ["--compare-tls", "--compare-unwind"]:
             run(ref, mode, "control", *args, "--against", native)
@@ -183,7 +185,8 @@ def exceptions(ref, cc, drivers, flags, kind):
     execute(out, [41, 42])
     inspect(ref, out, opts, kind, False)
     for driver in drivers:
-        run("g++", driver, "-pie", "-Wl,--gc-sections,-z,pack-relative-relocs", *inputs, "-o", "other")
+        run("g++", driver, "-pie", "-Wl,--gc-sections,-z,pack-relative-relocs",
+            *inputs, "unmarked.o", "-o", "other")
         execute(Path("other"), [41, 42])
         inspect(ref, Path("other"), opts, kind, False)
 
@@ -204,6 +207,9 @@ def main():
                 Path("bin").mkdir()
                 Path("bin/ld").symlink_to(bald)
                 drivers.append("-B./bin/")
+            # Model the unmarked glibc entry even when all system CRT objects
+            # request IBT. Keep the protected library inputs unchanged.
+            build("gcc", "unmarked.o", ["-fcf-protection=none"], "")
             memory(ref, cc, drivers)
             for kind, option in [(7, "-fplt"), (6, "-fno-plt")]:
                 flags = [*FLAGS, option]

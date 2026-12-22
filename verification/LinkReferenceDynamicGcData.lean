@@ -14,7 +14,7 @@ def collect (marked : List Nat) (f : Batch.ObjectFile) : Except String Batch.Obj
   let (parts,drop) := f.parts.partition (live marked)
   need (f.frames.isEmpty && parts.all (fun p => Batch.family p == ".data"))
     "expected a collected data-only shared object"
-  return {f with parts, discarded := drop.map (fun p => p.block.id%LinkIndex.stride)}
+  return {f with parts, discarded := f.discarded ++ drop.map (fun p => p.block.id%LinkIndex.stride)}
 
 /-- Collection preserves the ET_REL snapshot and retains exactly the
 contributions reachable through this link's roots and edges. -/
@@ -50,7 +50,7 @@ def prepare (flavor : Selection.Order) (inputs : List (Bool × InputFile))
   let units ← objects.indexed.mapM fun (i,b) => Gc.readUnit b i true
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b
   let marked := Gc.mark (Gc.derive units (policy flavor))
-  let kept ← files.mapM (collect marked)
+  let kept ← (Batch.selectGroups files).mapM (collect marked)
   let order := (kept.flatMap names).eraseDups
   let keys ← order.mapM fun raw => do
     let (name,v) ← spelling raw

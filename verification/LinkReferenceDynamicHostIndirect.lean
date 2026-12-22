@@ -52,6 +52,7 @@ structure Certificate (j : Job) (b : ByteArray) (exe : Option ByteArray)
   group : Extended.Group j none root answer (context exe hosts)
   loaded : Startup exe group.files hosts
   newRoot : fresh hosts root.dir.soname
+  openable : exe.isSome → ∀ d ∈ root::group.libs, d.dir.noOpen = false
   obligations : ∀ ki ∈ j.imports.indexed,
     Obligation j root (context exe hosts) (hosts ++ root::group.libs) (ki.1+1) ki.2
 
@@ -65,11 +66,13 @@ def audit (j : Job) (b : ByteArray) (exe : Option ByteArray)
   let ⟨root⟩ ← Extended.require (fresh hs c.root.dir.soname) "plugin already in host scope"
   let ctx := context exe hs
   let g ← Extended.groupFrom j none c.root answer files hf ctx
+  let ⟨openable⟩ ← Extended.require (exe.isSome → ∀ d ∈ c.root::g.libs, d.dir.noOpen = false)
+    "shared object cannot be dlopen()ed"
   let ⟨rows⟩ ← Extended.require (∀ ki ∈ j.imports.indexed,
     Obligation j c.root ctx (hs ++ c.root::g.libs) (ki.1+1) ki.2)
     "missing or incompatible host definition"
   have same : g.files = files := Except.ok.inj (g.read.symm.trans hf)
-  return ⟨c,hs,g,by rw [same]; exact loaded,root,rows⟩
+  return ⟨c,hs,g,by rw [same]; exact loaded,root,openable,rows⟩
 
 end LinkReference.Dynamic.Host.Indirect
 

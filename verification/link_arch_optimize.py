@@ -29,12 +29,12 @@ def reversed_groups(obj):
 
 
 def optimize(args):
-    def program(name, obj, address, *extra):
+    def program(name, obj, address, *extra, entry=0x401008, expression=None):
         Path("rv-bound.ld").write_text(f"""
 SECTIONS {{
     . = 0x401000;
     .text : {{ *(.text) }}
-    . = {address};
+    . = {expression or address};
     .finish : {{ *(.finish) }}
 }}
 """)
@@ -45,7 +45,7 @@ SECTIONS {{
         run(args.ref, "--audit-stripped", bare, *inputs)
         if qemu := shutil.which("qemu-riscv64"):
             execute(qemu, name, 42)
-        require(labels["dest"] == address and labels["_start"] == 0x401008, "boundary placement")
+        require(labels["dest"] == address and labels["_start"] == entry, "boundary placement")
         return inputs, image, labels
 
     # Every optimistic C.J misses, even if all other pairs disappear.
@@ -82,8 +82,7 @@ dest: li a0,42
     li a7,93
     ecall
 """)
-    # The cross-section target is beyond both C.J and JAL. Start
-    # optimistically and widen the whole batch without subset search.
+    # The cross-section target is beyond both C.J and JAL.
     batch = rv_object(args, "fast", """
 .globl _start, last
 _start:
@@ -98,14 +97,86 @@ dest: li a0,42
     li a7,93
     ecall
 """)
-    opts = ["--relax-fast", batch, distant(remote, 1 << 24)]
-    raw, labels = reference(args.ref, "rv-fast", 243, opts)
-    require(labels["last"] - labels["_start"] == 64*8, "lost full-width tails")
-    Path("rv-fast-bare").write_bytes(stripped(raw))
-    run(args.ref, "--audit-stripped", "rv-fast-bare", *opts)
-    if qemu := shutil.which("qemu-riscv64"):
-        execute(qemu, "rv-fast", 42)
+    for direction, pair in [
+            ("forward", [batch, distant(remote, 1 << 24)]),
+            ("backward", [remote, distant(batch, 1 << 24)])]:
+        # Exact selection must also rule out both shorter forms for
+        # the whole batch, including a gap that comes from rounding.
+        exact, labels = reference(args.ref, direction, 243, pair)
+        require(labels["last"] - labels["_start"] == 64*8, "lost full-width tails")
+        opts = ["--relax-fast", *pair]
+        fast = "rv-fast-" + direction
+        raw, _ = reference(args.ref, fast, 243, opts)
+        require(raw == exact, "exact and fast distant calls differ")
+        Path("rv-fast-bare").write_bytes(stripped(raw))
+        run(args.ref, "--audit-stripped", "rv-fast-bare", *opts)
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, direction, 42)
+            execute(qemu, fast, 42)
     reject(args.ref, "conflicts", "--optimize-layout", *opts)
+    # A fixed placement can rule out every short form in the exact
+    # search. The equivalent computed address must fall back to actual
+    # widening from C.J through JAL to full pairs under the fast policy.
+    _, exact, labels = program("rv-fixed-script", batch, 1 << 24, entry=0x401000)
+    require(labels["last"] - labels["_start"] == 64*8, "shortened a far fixed call")
+    _, fast, _ = program("rv-fast-script", batch, 1 << 24, "--relax-fast", entry=0x401000,
+                         expression="0x1000000 + SIZEOF(.text) - SIZEOF(.text)")
+    require(fast == exact, "scripted widening changed the result")
+    fixed = rv_object(args, "fixed", """
+.globl _start, last
+_start:
+.rept 64
+    tail fixed_address
+.endr
+last: ret
+""")
+    inputs = ["--defsym=fixed_address=0x1000000", fixed, distant(remote, 1 << 24)]
+    _, labels = reference(args.ref, "rv-absolute-batch", 243, inputs)
+    require(labels["dest"] == 1 << 24 and labels["last"] - labels["_start"] == 64*8,
+            "absolute batch destination")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "rv-absolute-batch", 42)
+
+    # Both endpoint layouts put dest two MiB away. Only the layout
+    # with a two-byte jump and two-byte RET puts it within C.J reach.
+    variable = rv_object(args, "variable", """
+.globl _start, last
+_start: tail dest
+last: ret
+""")
+    _, raw, labels = program("rv-computed", variable, 0x401000+2046, entry=0x401000,
+                             expression="0x401000 + (SIZEOF(.text) == 4 ? 2046 : 2097152)")
+    require(labels["last"] == 0x401002 and cj_delta(half(raw, labels["_start"])) == 2046,
+            "a size-dependent script lost a feasible short jump")
+
+    # Changing the caller size moves a later section. At the original
+    # width the target is out of range. C.J itself brings it into range.
+    prefix = rv_object(args, "prefix", """
+.globl _start
+    nop
+_start: tail dest
+    .space 2044
+""")
+    before = rv_object(args, "before", """
+.globl dest
+dest: li a0,42
+    li a7,93
+    ecall
+    .space 2048 - (. - dest)
+""")
+    after = rv_object(args, "after", """
+.globl _start
+_start: tail dest
+""")
+    for delta, pair in [(2046, [prefix, remote]), (-2048, [before, after])]:
+        name = f"rv-cross-{delta}"
+        raw, labels = reference(args.ref, name, 243, pair)
+        pc = labels["_start"]
+        require(labels["dest"] == pc + delta and cj_delta(half(raw, pc)) == delta,
+                "pruned a feasible cross-section C.J")
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
     tails = rv_object(args, "revisit", """
 .globl _start, end
     tail far

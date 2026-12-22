@@ -567,8 +567,8 @@ pub fn apply_script_order(
                 bald_script_expr::eval(e, &cenv).map_err(anyhow::Error::from).and_then(|v| output_alignment(v, lld))
             })
             .transpose()?;
-        if let Some(align) = subalign {
-            outsecs.secs[idx].script_input_policy.cap_subalign(align);
+        if os.subalign.is_some() {
+            outsecs.secs[idx].script_input_policy.set_subalign(subalign);
         }
         let mut sec_align = subalign.map_or(outsecs.secs[idx].align, |_| 1);
         // `: ALIGN(n)` raises section alignment; `.name ALIGN(n) :` sets

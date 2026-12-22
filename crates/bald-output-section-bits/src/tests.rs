@@ -26,8 +26,11 @@ fn backend_metadata_keeps_alignment_and_flags_apart() {
 #[test]
 fn script_input_policy_fields_are_independent() {
     let mut policy = ScriptInputPolicy::NONE;
-    policy.cap_subalign(4);
-    policy.cap_subalign(16);
+    policy.set_subalign(Some(16));
+    assert!(policy.subaligned());
+    assert_eq!(policy.subalign(), None);
+    policy.set_subalign(Some(4));
+    policy.set_subalign(None);
     policy.restart(true);
     policy.set_input_type(Some(7));
     assert!(policy.allocated());
@@ -40,6 +43,13 @@ fn script_input_policy_fields_are_independent() {
     policy.restart(false);
     assert!(!policy.allocated());
     assert_eq!(policy.subalign(), Some(4));
+    let mut policy = ScriptInputPolicy::NONE;
+    policy.set_input_type(Some(5));
+    assert!(!policy.subaligned());
+    policy.set_subalign(None);
+    policy.set_input_type(Some(0x1234));
+    assert!(policy.subaligned() && !policy.allocated());
+    assert_eq!((policy.subalign(), policy.input_type(9)), (None, Some(9)));
 }
 
 #[test]

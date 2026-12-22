@@ -38,6 +38,9 @@ structure Fixup where
   more : List Term := []
   relativeTo : Option (Term × Bool) := none
   leading : Option Leading := none
+  -- Only private island transfers can name another host. All offsets
+  -- remain contribution-relative until the final placement.
+  islandOwner : Option Nat := none
 
 def Fixup.leadingEnd (r : Fixup) := r.leading.map Leading.stop
 

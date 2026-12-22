@@ -104,15 +104,24 @@ theorem inverse_cb {inst delta w} (enc : cb (invert inst 8192) delta = .ok w) :
   split at op <;> rename_i bit <;> simp [bit] at fields form <;>
     simp only [beq_iff_eq] at bit <;> exact ⟨by omega,by omega,dest⟩
 
-/-- After mandatory ALIGN and optional shortening, a jump to an
-island uses the shifted body and the shifted caller in the same load. -/
-theorem island_delta (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)
+/-- A relay uses the host input's remapped offset and its actual
+load address, independently of the caller's own width changes. -/
+theorem relay_target (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)
     (internal : r.code ≥ localBase) :
+    let next := localTransfer (moveFixup j edits r) l
+    let host := r.islandOwner.getD r.owner
+    branchTarget out next l = ↑(atId l host).address + (shift edits host r.addend.toNat : Int) := by
+  simp [localTransfer,branchTarget,unresolvedWeak,Fixup.destination,Fixup.winner,Fixup.key,
+    moveFixup,internal]
+
+/-- For a local island the base cancels, even if the layout changes. -/
+theorem island_delta (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)
+    (internal : r.code ≥ localBase) (same : r.islandOwner = none) :
     let next := localTransfer (moveFixup j edits r) l
     branchTarget out next l - next.place out l =
       (↑(shift edits r.owner r.addend.toNat) : Int) - shift edits r.owner r.offset := by
   simp [localTransfer,branchTarget,unresolvedWeak,Fixup.destination,Fixup.winner,Fixup.key,
-    Fixup.place,moveFixup,internal]
+    Fixup.place,moveFixup,internal,same]
   omega
 
 /-- New bytes belong to the original instruction, including any

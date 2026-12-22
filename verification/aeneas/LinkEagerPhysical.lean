@@ -25,7 +25,7 @@ theorem selected_eager (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
   have fixed := Eager.stable mode l ready image.2.resolved host.inMemory files plain
   have targets := (scan.gathered ready host data).targets ready host.inMemory data checked fits fixed
   have sizes := targets.sizes ready image host.inMemory files plain
-  exact (sizes.shared ready image host.inMemory files).eager ready host.inMemory files
+  exact (sizes.shared ready image host.inMemory files).eager ready image host.inMemory files (fun _ => rfl)
 
 theorem link_selected (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
     ∃ j, prepare r = .ok j ∧ (FitsFiles j → ∀ d n ns flags, NameTable d n ns r j →

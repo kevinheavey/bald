@@ -26,6 +26,7 @@ fn fixture() -> (Vec<u8>, Vec<u8>) {
     for (i, flags) in [1024, 0, 1024 | 8 | 16 | 1, 1024 | 32 | 2, 1024 | 2048].into_iter().enumerate() {
         put(&mut table, 100 + i * 24, 10 + i as u32);
         put(&mut table, 104 + i * 24, 1);
+        put(&mut table, 112 + i * 24, 1);
         put(&mut table, 116 + i * 24, u32::MAX);
         put(&mut table, 120 + i * 24, flags);
     }
@@ -45,6 +46,15 @@ fn preserves_module_order_flags_and_borrowed_names() {
         ]
     );
     assert!(metadata.symbols.iter().all(|(name, _)| matches!(name, Cow::Borrowed(_))));
+}
+#[test]
+fn symbols_without_an_ir_name_may_be_functions_or_data() {
+    let (mut table, strings) = fixture();
+    put(&mut table, 112, 0);
+    put(&mut table, 120, 1024 | 8192);
+    let metadata = read(&table, &strings, b"LLVM", 2).unwrap().unwrap();
+    use crate::wasm_metadata::{DATA, FUNCTION};
+    assert_eq!(metadata.symbols[0], (Cow::Borrowed(b"a".as_slice()), 0x1900 | FUNCTION | DATA));
 }
 #[test]
 fn incompatible_tables_fall_back() {

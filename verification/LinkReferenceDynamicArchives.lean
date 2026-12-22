@@ -1,3 +1,4 @@
+import LinkReferenceNames
 import LinkAr
 import LinkReferenceThin
 import LinkReferenceDynamicSelection
@@ -12,14 +13,16 @@ open Relr.Elf Relr.Elf.Objects LinkObjects LinkResolve
 def declarations (idx : Nat) (f : FileInfo) : Object :=
   let globals := f.symbols.toList.filter fun s => s.binding != 0
   let defs := (globals.filter (·.sect != 0)).map fun s =>
-    Defn.mk (key s.name) s.sect s.value s.binding s.size s.kind none
+    fromSymbol 0 0 s
   let refs := (globals.filter (·.sect == 0)).map fun s => Ref.mk (key s.name) (s.binding == 2)
   ⟨[],defs,[],some idx,[],[],[],refs,{}⟩
 
 def decode (idx : Nat) (b : ByteArray) (_ : ReadMode) : ResultOf UnitFile := do
   let f ← readInfoAs 8 1 b
   need (f.symbols.all fun s => s.binding == 0 ||
-    ([1,2,10].contains s.binding && !s.name.isEmpty && !isCommon s.sect))
+    ([1,2,10].contains s.binding && !s.name.isEmpty &&
+      (!isCommon s.sect || (s.binding == 1 && [1,5].contains s.kind && s.value > 0 &&
+        maxAlignment % s.value == 0))))
     "unsupported runtime archive symbol"
   return ⟨declarations idx f,[],[]⟩
 
@@ -38,11 +41,7 @@ def indexedMembers (a : Archive) (base : Nat) : ResultOf (List Ar.Member) := do
 
 /-- Keep the on-disk spelling in the archive index. Decode its base-257
 digits only when constructing the lookup view for extraction. -/
-def spellingOf (k : Nat) (tail : Name := []) : Name :=
-  if k = 0 then tail else
-    spellingOf (k/257) ((k%257-1) :: tail)
-termination_by k
-decreasing_by exact Nat.div_lt_self (by omega) (by decide)
+def spellingOf (k : Nat) (tail : Name := []) : Name := bytesOfKey k tail
 
 def symbolKey : Selection.Key → Nat
   | (n,none) => key n

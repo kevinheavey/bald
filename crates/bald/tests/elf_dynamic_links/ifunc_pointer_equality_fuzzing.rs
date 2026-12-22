@@ -204,3 +204,62 @@ fn x86_64_lld_pic_non_pie_exported_ifunc_got_slot_is_irelative() {
          STT_GNU_IFUNC export; bald puts the .iplt stub's address in the slot"
     );
 }
+
+/// One translation unit takes the address of its own IFUNC `f`
+/// PC-relatively (`lea f(%rip)`, `R_X86_64_PC32`: the `.iplt` stub), while
+/// a data word and the other unit's GOT load name it too. Prints whether
+/// each of those equals the first unit's `&f`, then `dlsym`'s answer.
+fn x86_64_gnu_pc_relative_ifunc(mode: &str) -> String {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let bin = bald_bin(dir.path(), &["ld"]);
+    let visibility = if mode == "protected" { "__attribute__((visibility(\"protected\"))) " } else { "" };
+    std::fs::write(
+        dir.path().join("def.c"),
+        format!(
+            "static int two(void) {{ return 2; }}\n\
+             static int (*res(void))(void) {{ return two; }}\n\
+             {visibility}int f(void) __attribute__((ifunc(\"res\")));\n\
+             int (*code(void))(void) {{ return f; }}\n\
+             int (*const word)(void) = f;\n"
+        ),
+    )
+    .expect("write def.c");
+    std::fs::write(
+        dir.path().join("main.c"),
+        "#define _GNU_SOURCE\n#include <stdio.h>\n#include <dlfcn.h>\n\
+         int f(void); int (*code(void))(void); extern int (*const word)(void);\n\
+         int (*data)(void) = f;\n\
+         int main(void) {\n\
+           int (*volatile got)(void) = f;\n\
+           void *d = dlsym(RTLD_DEFAULT, \"f\");\n\
+           printf(\"%d %d %d %d %d\\n\", code()(), got == code(), word == code(), data == code(),\n\
+                  !d || d == (void *)code());\n\
+           return 0;\n\
+         }\n",
+    )
+    .expect("write main.c");
+    let gcc = |args: &[&str]| X86_64.gcc(dir.path(), &bin).args(["-O2"]).args(args).checked_as("gcc");
+    match mode {
+        "protected" => {
+            gcc(&["-fPIC", "-shared", "def.c", "-o", "libdef.so"]);
+            gcc(&["-fPIE", "-pie", "main.c", "./libdef.so", "-Wl,-rpath,.", "-ldl", "-o", "prog"]);
+        }
+        _ => {
+            gcc(&["-fPIE", "-c", "def.c", "main.c"]);
+            gcc(&[mode, "-rdynamic", "main.o", "def.o", "-ldl", "-o", "prog"]);
+        }
+    }
+    X86_64.run(dir.path(), "prog")
+}
+
+/// In x86-64 PIC output a PC-relative address of an IFUNC is its `.iplt`
+/// stub, so GOT slots, data words and the export share the stub (as LLD,
+/// and GNU ld on RISC-V, do). GNU ld 2.44 gives the GOT slot and the words
+/// the resolver's answer (`IRELATIVE`), and `&f` compares unequal.
+#[test]
+fn x86_64_gnu_pic_pc_relative_ifunc_address_is_shared_by_got_and_words() {
+    skip_unless!(X86_64.usable());
+    for mode in ["-pie", "-static-pie", "protected"] {
+        assert_eq!(x86_64_gnu_pc_relative_ifunc(mode), "2 1 1 1 1\n", "{mode}");
+    }
+}

@@ -6,6 +6,7 @@ import LinkReferenceDynamicData
 import LinkReferenceDynamicProgram
 import LinkReferenceDynamicChainRun
 import LinkReferenceDynamicCopy
+import LinkReferenceDynamicPublicationPair
 import LinkReferenceDynamicResolverIO
 import LinkReferenceDynamicComparePointers
 import LinkReferenceDynamicCompareUnwind
@@ -19,8 +20,8 @@ import LinkReferenceDynamicRuntimeLeaf
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
 
-private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope|--compare-publication) FILE | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE ...] " ++
-  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
+private def usage := "usage: link-dynamic [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check|--compare-plt|--compare-got|--compare-tls|--compare-startup|--compare-unwind|--compare-data|--compare-pointers|--compare-code|--compare-scope) FILE | --compare-publication FILE [--max-steps N] | --compare-exit FILE STATUS [--max-steps N|--until-exit] | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE ...] " ++
+  "[--gc-sections] [-z defs|-z undefs|--no-undefined] [--host EXE] [--export-dynamic] [-z lazy|-z now] [-z origin] [-z nodelete] [-z nodlopen] [-z relro|-z norelro] [-z pack-relative-relocs|-z nopack-relative-relocs] " ++
   "[--pack-dyn-relocs=relr|none] [--hash-style=sysv|gnu|both] [--enable-new-dtags|--disable-new-dtags] [-rpath DIRS] [-Bsymbolic|-Bsymbolic-functions] [--as-needed] (-shared -soname NAME [--version NAME | --version-script FILE] [--rust-std LIBSTD] | " ++
   "-pie --dynamic-linker PATH [--glibc [--rust-std LIBSTD]]) INPUT [OBJECT | ARCHIVE | LIBRARY | --as-needed | --no-as-needed ...] [--runtime LIBRARY ...] [--against LIBRARY ...]"
 
@@ -55,6 +56,9 @@ private def flags : List String → Flags → Except String (Flags × List Strin
   | ["--host"], _ => throw usage
   | "-E"::xs, f | "--export-dynamic"::xs, f => flags xs {f with exportDynamic := true}
   | "--no-export-dynamic"::xs, f => flags xs {f with exportDynamic := false}
+  | "-z"::"origin"::xs, f => flags xs {f with output.loader.origin := true}
+  | "-z"::"nodelete"::xs, f => flags xs {f with output.loader.noDelete := true}
+  | "-z"::"nodlopen"::xs, f => flags xs {f with output.loader.noOpen := true}
   | "-z"::"now"::xs, f => flags xs {f with now := true}
   | "-z"::"lazy"::xs, f => flags xs {f with now := false}
   | "-z"::"relro"::xs, f => flags xs {f with output.relro := true}
@@ -123,7 +127,7 @@ private def withStartup (prior : Option String) (mode path : String) (x : TlsSta
   | _ => throw (IO.userError usage)
 
 private def withExtended (run : Resolver.Execution.Options) (prior : Option String)
-    (mode path : String) (j : Job) (main : Option Nat) : IO Unit := do
+    (mode path : String) (j : Job) (main : Option Nat) (against : List InputFile) : IO Unit := do
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.extended j main)) j.startup.isSome
   | "--check" =>
@@ -132,7 +136,9 @@ private def withExtended (run : Resolver.Execution.Options) (prior : Option Stri
   | "--check-resolvers" =>
     let c ← IO.ofExcept (Copies.audit j main (← IO.FS.readBinFile path))
     Resolver.Execution.observe run c.group
-  | _ => throw (IO.userError "expected -o, --check or --check-resolvers for COPY or indirect functions")
+  | "--compare-publication" =>
+    discard <| IO.ofExcept (Publication.MixedPair.compare j main (← IO.FS.readBinFile path) against run.fuel)
+  | _ => throw (IO.userError "expected -o, --check, --compare-publication or --check-resolvers for COPY or indirect functions")
 
 private def withPlugin (run : Resolver.Execution.Options) (prior host : Option String)
     (mode path : String) (j : Job) : IO Unit := do
@@ -191,6 +197,12 @@ def main (args : List String) : IO Unit := do
   if prior.isSome && mode != "-o" then throw (IO.userError usage)
   let build := LinkDelta.Dynamic.materialize prior
   let (run,opts) ← if mode == "--check-resolvers" then IO.ofExcept (Resolver.Execution.options opts)
+    else if mode == "--compare-publication" then
+      match opts with
+      | "--max-steps"::n::tail =>
+        let some fuel := n.toNat? | throw (IO.userError "expected an instruction limit")
+        pure ({fuel},tail)
+      | _ => pure ({fuel := 4096},opts)
     else pure (({} : Resolver.Execution.Options),opts)
   let (status,limit,opts) ← if mode == "--compare-exit" then do
       let value::tail := opts | throw (IO.userError usage)
@@ -221,6 +233,10 @@ def main (args : List String) : IO Unit := do
     | _ => throw (IO.userError usage)
   if host.isSome && (interp.isSome || defs || !["-o","--check","--check-resolvers"].contains mode) then
     throw (IO.userError "expected --host with an open shared link")
+  -- GNU ld emits NOOPEN and NODELETE only for a shared output.
+  let output := if interp.isSome && order == .gnu then
+      {output with loader.noDelete := false, loader.noOpen := false}
+    else output
   let (script,files) := match files with
     | "--version-script"::file::rest => (some file,rest)
     | opt::rest =>
@@ -304,7 +320,7 @@ def main (args : List String) : IO Unit := do
     if x.job.extended then
       if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then
         return ← withStartup prior mode path (← IO.ofExcept (TlsStartup.ordinary x)) alternatives
-      return ← withExtended run prior mode path x.job (some x.main)
+      return ← withExtended run prior mode path x.job (some x.main) against
     match mode with
     | "-o" => return ← publish path (← build (.startup x)) true
     | "--check" =>
@@ -367,7 +383,7 @@ def main (args : List String) : IO Unit := do
     discard <| IO.ofExcept (RuntimeCompare.Leaf.compare j (← IO.FS.readBinFile path))
     return ()
   if host.isSome || Host.requested j then return ← withPlugin run prior host mode path j
-  if j.extended || mode == "--check-resolvers" then return ← withExtended run prior mode path j none
+  if j.extended || mode == "--check-resolvers" then return ← withExtended run prior mode path j none against
   match mode with
   | "-o" =>
     let b ← build (if tls then .provider j else .ordinary j)

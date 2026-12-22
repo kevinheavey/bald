@@ -115,17 +115,24 @@ def invalid(ref, obj):
         Path("bad.o").write_bytes(changed)
         run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
         require(not Path("bad").exists(), "published invalid C++ image")
-    # The class name is valid, but the undefined descriptor has no supported
-    # import. A pointer type fails the earlier type-name check.
-    for ty, symbol, reason in [
-        ("const std::bad_array_new_length&", "_ZTISt20bad_array_new_length", "invalid exception reference"),
-        ("const int*", "_ZTIPKi", "unsupported C++ type"),
-    ]:
-        typed = SOURCE.replace("catch (...)", f"catch ({ty})")
-        run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
-        require(symbol in run("nm", "-u", "typed.o").split(), (ty, symbol))
-        run(ref, "-o", "bad", *ARGS, "typed.o", failure=reason)
-        require(not Path("bad").exists(), f"published invalid handler for {ty}")
+    # A well-formed class reference can still lack a supported import.
+    typed = SOURCE.replace("catch (...)", "catch (const std::bad_array_new_length&)")
+    run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
+    require("_ZTISt20bad_array_new_length" in run("nm", "-u", "typed.o").split(), "missing RTTI")
+    run(ref, "-o", "bad", *ARGS, "typed.o", failure="invalid exception reference")
+    require(not Path("bad").exists(), "published unresolved class handler")
+
+    # Keep the indirection and its target consistent while replacing
+    # the supported const int* with an invalid pointee encoding.
+    typed = SOURCE.replace("catch (...)", "catch (const int*)")
+    run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
+    require("_ZTIPKi" in run("nm", "-u", "typed.o").split(), "missing pointer RTTI")
+    run(ref, "-o", "pointer", *ARGS, "typed.o")
+    run(ref, "--check", "pointer", *ARGS, "typed.o")
+    data = Path("typed.o").read_bytes()
+    Path("bad.o").write_bytes(data.replace(b"_ZTIPKi", b"_ZTIPKz"))
+    run(ref, "-o", "bad", *ARGS, "bad.o", failure="unsupported C++ type")
+    require(not Path("bad").exists(), "published invalid pointer handler")
 
 
 def replay(ref, bald, name, flags, source, call):

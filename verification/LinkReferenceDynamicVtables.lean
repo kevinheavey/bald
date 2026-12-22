@@ -64,7 +64,9 @@ def points (b : ByteArray) (t : Table) (info : Name) : ResultOf (List Point) := 
   need (ps.getLast?.any fun p => p.owner == 0) "missing primary vtable"
   return ps.reverse
 
-abbrev Layout := List (Name × Int)
+open Rtti (BaseId)
+
+abbrev Layout := List (BaseId × Int)
 
 /-- A virtual edge selects a signed offset from the enclosing
 subobject's own address point. A construction table can refer back
@@ -80,33 +82,34 @@ def child (b : ByteArray) (t : Table) (ps : List Point) (pos : Int) (a : Rtti.Ba
   guard ((0 ≤ next || (construction t.name && -(2^55 : Int) < next)) && next < (2^55 : Int))
   return next
 
-/-- Visit each type once. Check every edge against the result below,
+/-- Visit each subobject once. Check every edge against the result below,
 including edges that did not discover a new type. -/
 def walk (b : ByteArray) (t : Table) (ps : List Point) (ds : List Rtti.Node) :
-    Nat → Name → Int → Layout → ResultOf Layout
+    Nat → BaseId → Int → Layout → ResultOf Layout
   | 0, _, _, _ => throw "cyclic vtable hierarchy"
-  | fuel+1, name, pos, seen => do
-    if (seen.lookup name).isSome then return seen
-    let some d := Rtti.find ds name | throw "missing vtable class"
-    let mut found := (name,pos) :: seen
+  | fuel+1, id, pos, seen => do
+    if (seen.lookup id).isSome then return seen
+    let some d := Rtti.find ds id.name | throw "missing vtable class"
+    let mut found := (id,pos) :: seen
     for a in d.parents do
       let some next := child b t ps pos a | throw "invalid virtual base slot"
-      found ← walk b t ps ds fuel a.name next found
+      found ← walk b t ps ds fuel (id.via a) next found
     return found
 
 def Closed (b : ByteArray) (t : Table) (ps : List Point) (ds : List Rtti.Node)
-    (root : Name) (l : Layout) :=
+    (root : BaseId) (l : Layout) :=
   (root,(0 : Int)) ∈ l ∧ ∀ row ∈ l, l.lookup row.1 = some row.2 ∧
-    ∃ d ∈ ds, Rtti.find ds row.1 = some d ∧
-      ∀ a ∈ d.parents, ∃ e ∈ l, e.1 = a.name ∧ child b t ps row.2 a = some e.2
+    (∀ other ∈ l, row.1.name = other.1.name → row.2 = other.2 → row.1 = other.1) ∧
+    ∃ d ∈ ds, Rtti.find ds row.1.name = some d ∧
+      ∀ a ∈ d.parents, ∃ e ∈ l, e.1 = row.1.via a ∧ child b t ps row.2 a = some e.2
 
 instance (b : ByteArray) (t : Table) (ps : List Point) (ds : List Rtti.Node)
-    (root : Name) (l : Layout) : Decidable (Closed b t ps ds root l) := by
+    (root : BaseId) (l : Layout) : Decidable (Closed b t ps ds root l) := by
   unfold Closed
   infer_instance
 
 def placed (b : ByteArray) (t : Table) (ps : List Point) (ds : List Rtti.Node)
-    (root : Name) : ResultOf Layout := do
+    (root : BaseId) : ResultOf Layout := do
   let l ← walk b t ps ds ds.length root 0 []
   need (decide (Closed b t ps ds root l)) "inconsistent virtual base position"
   return l
@@ -139,17 +142,19 @@ def validate (b : ByteArray) (f : FileInfo) (md : Metadata) (ds : List Rtti.Node
     let root := t.name.drop 4
     let info := ascii "_ZTI" ++ root
     let ps ← points b t info
-    let layout ← placed b t ps ds info
+    let layout ← placed b t ps ds ⟨info,[]⟩
     need (ps.all fun p => layout.any (·.2 == p.owner)) "invalid vtable offset to top"
     for c in ts do
       if !construction c.name || (← owner ts c) != root then continue
-      let [base] := layout.filter fun (name,off) =>
+      let [base] := layout.filter fun (id,off) =>
         let stem := ascii "_ZTC" ++ root ++ ascii (toString off ++ "_")
         stem.isPrefixOf c.name &&
-          Rtti.Mangled.constructionBase root (name.drop 4) (c.name.drop stem.length)
+          Rtti.Mangled.constructionBase root (id.name.drop 4) (c.name.drop stem.length)
         | throw "invalid construction vtable name"
-      let sub ← placed b c (← points b c base.1) ds base.1
-      need (sub.all fun (name,pos) => layout.lookup name == some (base.2+pos))
+      -- Preserve the enclosing identity for a construction table.
+      -- Its own virtual edges still select complete-object subobjects.
+      let sub ← placed b c (← points b c base.1.name) ds base.1
+      need (sub.all fun (id,pos) => layout.lookup id == some (base.2+pos))
         "invalid construction vtable displacement"
   for t in ts do
     if !vtt t.name then continue

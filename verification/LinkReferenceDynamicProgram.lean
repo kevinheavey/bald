@@ -39,7 +39,7 @@ instance (j o) : Decidable (Protects j o) := by
 
 def Options (j : Job) (o : Dso) :=
   let ts := o.dir.ts
-  Lazy.eager policy ts = j.now ∧
+  Lazy.eager policy ts = j.now ∧ j.output.loader.Matches o.dir j.startup.isSome ∧
   (ts.lookup 4).isSome = (j.output.hashStyle != .gnu) ∧
   (ts.lookup 0x6ffffef5).isSome = (j.output.hashStyle != .sysv) ∧
   ∀ k ∈ [12,13,25,26,32], ts.lookup k = none
@@ -70,7 +70,7 @@ def inspect (j : Job) (o : Dso) : Except String (Publication j o) := do
           throw "relocation without an input occurrence"
       throw "different contribution, instruction or literal"
     throw "dynamic symbols or versions differ from inputs"
-  throw "different hash style, startup hooks or binding time"
+  throw "different hash style, startup hooks or binding time or loader flags"
 
 variable {j k : Job} {b d : ByteArray} {libs : List InputFile}
 

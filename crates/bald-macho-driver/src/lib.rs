@@ -42,8 +42,10 @@ pub fn link(
     if input_context.cache_recorder().is_enabled() {
         diagnostics.retain_warnings();
     }
-    let result = link_inner(par, input_context, cache_commit, diagnostics, request, kind, timer)
-        .with_kind(ErrorKind::InvalidInput);
+    let result = std::thread::scope(|scope| {
+        link_inner((par, scope), input_context, cache_commit, diagnostics, request, kind, timer)
+    })
+    .with_kind(ErrorKind::InvalidInput);
     for text in diagnostics.take_retained_warnings() {
         if !bald_input_cache_state::fast_relink_committed(input_context.cache_read()) {
             bald_input_cache_state::note_warning(input_context.cache_recorder(), &text);
@@ -103,9 +105,9 @@ fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Re
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
-fn link_inner(
-    par: &bald_par::Par,
-    input_context: &InputContext<'_>,
+fn link_inner<'scope, 'link: 'scope>(
+    (par, scope): (&bald_par::Par, &'scope std::thread::Scope<'scope, '_>),
+    input_context: &InputContext<'link>,
     cache_commit: bald_input_cache_state::CacheCommit<'_>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     request: LinkRequest<'_, '_>,
@@ -438,6 +440,7 @@ fn link_inner(
     // Full links record fresh input notes; old notes cannot certify a replacement.
     bald_relink_artifact::forget(input_context);
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
+    let mut interned = bald_macho_names_ahead::Ahead::default();
     let LoadedInputs {
         loader_exports,
         loader_weak_exports,
@@ -458,7 +461,11 @@ fn link_inner(
         lto_emitted,
         missing_autolinks,
         foreign_objects,
-    } = load(par, input_context, load_request, diagnostics, &mut |phase| timer.phase(phase))?;
+    } = load(par, input_context, load_request, diagnostics, &mut |phase| timer.phase(phase), &mut |objects| {
+        if !relocatable {
+            interned = bald_macho_names_ahead::Ahead::start(par, scope, objects);
+        }
+    })?;
     let output_subtype = macho_args.arch.map(|arch| arch.macho().1).or(target_subtype);
     bald_macho_driver_ld64::check_x86_64_subtypes(&objects, target_cputype, output_subtype)?;
     for (path, bytes) in &lto_objects {
@@ -865,7 +872,9 @@ fn link_inner(
             .collect::<Vec<_>>()
     });
     let run = |par: &bald_par::Par| {
-        macho_layout::link(par, output, &options, objects, dylibs, &dylib_uses, &mut |phase| timer.phase(phase))
+        macho_layout::link(par, output, &options, (objects, interned), dylibs, &dylib_uses, &mut |phase| {
+            timer.phase(phase)
+        })
     };
     #[expect(clippy::disallowed_methods, reason = "a root: a large macOS link runs on the wide pool built here for it")]
     let mut linked = match &wide_pool {

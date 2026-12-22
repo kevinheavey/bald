@@ -83,13 +83,11 @@ jobs:
           echo "work=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
   relr-theorem:
-    name: relr-theorem (${{ matrix.images }})
     needs: plan
     strategy:
       fail-fast: false
       matrix:
-        # Together these run everything in check-relr-proof.sh --images.
-        images: [dynamic, static]
+        suite: [static, dynamic]
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
@@ -139,7 +137,8 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
-        run: scripts/check-relr-proof.sh "--${{ matrix.images }}"
+          SUITE: ${{ matrix.suite }}
+        run: scripts/check-relr-proof.sh "--$SUITE"
 
   kani:
     needs: plan
@@ -174,15 +173,13 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
-      - &kani_cache
-        name: Cache Kani 0.68.0
+      - name: Cache Kani 0.68.0
         id: kani-cache
         uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/kani-0.68.0
           key: kani-0.68.0-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
-      - &install_kani
-        name: Install Kani 0.68.0
+      - name: Install Kani 0.68.0
         # Keep in step with KANI_VERSION in scripts/kani.py.
         run: |
           kani_root="$RUNNER_TEMP/kani-0.68.0"

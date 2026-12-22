@@ -483,10 +483,24 @@ preserve all gaps between contributions and the whole suffix.
 derives the complete output for any such ordering of a validated plan.
 At the parallel branch a declined job returns the original buffer.
 A qualifying job returns the serial file, also obtained by any
-permutation of disjoint store pieces. This models the outer loop given
-the pool state and the check for window-only operations without slack.
-It assumes the iterator, sort and Rayon contracts, immutable sources and
-the streaming copy primitive.
+permutation of disjoint store pieces. [The outer-loop projection](../verification/aeneas/LinkWindowDriverControl.lean)
+follows the normal control-flow graph, including the no-write exits and
+both loops. It checks the arguments of all four closures, the slot and
+file limits, the two cursor updates, and the association of each mutable
+borrow with its patch. [The interpreted driver](../verification/aeneas/LinkWindowDriverApply.lean)
+rejects mixed operations, extra slack and overlaps without any update.
+[Eleven mutations](../verification/aeneas/LinkWindowDriverChecks.lean)
+change conditions or operands, including the cursor and sort key.
+
+For [predicted window programs](../verification/LinkPatchLaunch.lean),
+the number of submitted jobs fits the host because every submitted
+section owns at least one byte and destinations are disjoint.
+[The combined result](../verification/aeneas/LinkWindowDecision.lean)
+connects the translated Rust section decisions to the driver, the
+mutable borrows and the serial file without a supplied plan. It applies
+when validation preserves the selected windows with no slot extension.
+It assumes the normal iterator, destructor, sort and Rayon contracts,
+immutable inputs, available memory and the streaming copy primitive.
 
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32

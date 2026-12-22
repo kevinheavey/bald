@@ -592,6 +592,28 @@ impl Section<'_, '_, '_> {
         }
     }
 
+    /// How far into its own input section `sym + addend` lies.
+    #[inline(never)]
+    fn input_offset(&self, sym: usize, addend: i64) -> u64 {
+        let symbol = match sym.checked_sub(self.obj.first_global) {
+            None => self.obj.symbols.get(sym),
+            Some(global) => {
+                let g = self.layout.resolution.file_globals[self.file.index()][global];
+                match self.layout.resolution.globals[g.index()].def {
+                    Definition::Section(r) => self.layout.files[r.file.index()].symbols.get(r.sym.index()),
+                    Definition::Common { .. }
+                    | Definition::Dynamic { .. }
+                    | Definition::LinkerDefined
+                    | Definition::Absolute { .. }
+                    | Definition::WeakUndef
+                    | Definition::DeferredUndef
+                    | Definition::DiscardedCommon { .. } => None,
+                }
+            }
+        };
+        symbol.map_or(0, |symbol| symbol.st_value).saturating_add_signed(addend.max(0))
+    }
+
     #[inline(never)]
     fn plan(&self, relas: &Relocations<'_>, agree: &Agreement) -> Result<Option<SectionDels>> {
         let layout = self.layout;
@@ -676,14 +698,17 @@ impl Section<'_, '_, '_> {
                     }) else {
                         continue;
                     };
-                    // Growth slots keep later input bases fixed while this
-                    // call moves back by the deletions already planned here.
-                    let margin =
-                        if layout.incremental && !(base..base + obj.sections[self.shndx].sh_size).contains(&target) {
-                            margin.saturating_add(cuts.prefix.deleted)
-                        } else {
-                            margin
-                        };
+                    // Growth slots can keep every input's base in place while
+                    // the later of the two ends moves back with the code
+                    // deleted before it in its own input: this call, whose
+                    // deletions are planned already, or an earlier target,
+                    // whose are at most its whole offset.
+                    let end = base + obj.sections[self.shndx].sh_size;
+                    let margin = match layout.incremental {
+                        true if target < base => margin.saturating_add(self.input_offset(sym, rela.r_addend)),
+                        true if target >= end => margin.saturating_add(cuts.prefix.deleted),
+                        _ => margin,
+                    };
                     // Both ends where the unrelaxed layout has them: the
                     // target has not moved back by the bytes deleted before
                     // it either, and the drift bound is from there.
@@ -737,7 +762,7 @@ impl Section<'_, '_, '_> {
                         return Err(padding_error(obj.name, off, "overlapping"));
                     }
                     padding_end = off + n;
-                    if layout.outsecs[self.osec].script_input_policy.subalign().is_some() {
+                    if layout.outsecs[self.osec].script_input_policy.subaligned() {
                         continue;
                     }
                     cuts.align(base, off, padding_end, align).map_err(|reason| padding_error(obj.name, off, reason))?;

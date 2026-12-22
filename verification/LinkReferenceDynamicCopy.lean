@@ -29,12 +29,12 @@ instance (libs s n) : Decidable (SourceRange libs s n) := by
   infer_instance
 
 def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
-    (i : Nat) (x : CopySlot) (p := dest j x) :=
+    (i : Nat) (x : CopySlot) (p := dest j x) (index := j.copyIndex i) (alignment := x.align) :=
   let rows := Runtime.entries libs
   let scope := Runtime.entries (o::libs)
-  Reservation o p x.size ∧ p%x.align = 0 ∧ x.size > 0 ∧
-  Runtime.Record.mk p 5 (j.copyIndex i) 0 false ∈ (Runtime.records o).toOption.getD [] ∧
-  ∃ d ∈ (Runtime.atIndex o (j.copyIndex i)).toList,
+  Reservation o p x.size ∧ p%alignment = 0 ∧ x.size > 0 ∧
+  Runtime.Record.mk p 5 index 0 false ∈ (Runtime.records o).toOption.getD [] ∧
+  ∃ d ∈ (Runtime.atIndex o index).toList,
     d.sym.addr = p ∧ d.sym.name = x.source.name ∧ d.sym.versionName = x.source.version ∧
     d.sym.defined ∧ d.size = x.size ∧ d.raw.info = x.info ∧
   ∃ s ∈ rows,
@@ -47,7 +47,7 @@ def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
     SourceRange libs s x.size ∧
     Aliases j x p o rows scope s
 
-instance (j o libs cs i x p) : Decidable (Actual j o libs cs i x p) := by
+instance (j o libs cs i x p index alignment) : Decidable (Actual j o libs cs i x p index alignment) := by
   unfold Actual
   infer_instance
 

@@ -2,10 +2,11 @@ use super::{apply, paired};
 use crate::code::{entry_slot, stub, thunk};
 use bald_elf_replace_reloc::{Context, Dynamic, Paired, Target};
 use bald_elf_types::{
-    R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_ADD32, R_RISCV_ALIGN, R_RISCV_BRANCH, R_RISCV_CALL_PLT, R_RISCV_GOT_HI20,
-    R_RISCV_HI20, R_RISCV_JAL, R_RISCV_LO12_I, R_RISCV_PCREL_HI20, R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S,
-    R_RISCV_RELAX, R_RISCV_SET_ULEB128, R_RISCV_SET6, R_RISCV_SUB_ULEB128, R_RISCV_SUB6, R_RISCV_SUB32,
-    R_RISCV_TLS_GD_HI20, R_RISCV_TLS_GOT_HI20, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20, R_RISCV_TPREL_LO12_I,
+    R_RISCV_32, R_RISCV_32_PCREL, R_RISCV_64, R_RISCV_ADD32, R_RISCV_ALIGN, R_RISCV_BRANCH, R_RISCV_CALL_PLT,
+    R_RISCV_GOT_HI20, R_RISCV_HI20, R_RISCV_JAL, R_RISCV_LO12_I, R_RISCV_PCREL_HI20, R_RISCV_PCREL_LO12_I,
+    R_RISCV_PCREL_LO12_S, R_RISCV_RELAX, R_RISCV_SET_ULEB128, R_RISCV_SET6, R_RISCV_SUB_ULEB128, R_RISCV_SUB6,
+    R_RISCV_SUB32, R_RISCV_TLS_GD_HI20, R_RISCV_TLS_GOT_HI20, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20,
+    R_RISCV_TPREL_LO12_I,
 };
 
 fn words(words: &[u32]) -> Vec<u8> {
@@ -58,6 +59,18 @@ fn calls_reach_definitions_entries_and_the_bodies_of_their_own_moved_functions()
     // Farther than the pair reaches, a full link says so.
     assert!(apply(&mut code, 0x1000, call, &at(0x1_0000_2000), &context(true, None), &none).is_err());
     assert!(apply(&mut code[..4], 0x1000, call, &at(0x2000), &context(true, None), &none).is_err());
+}
+
+/// As in a full link, a word holds a value sign- or zero-extended only.
+#[test]
+fn an_absolute_word_refuses_a_value_it_would_truncate() {
+    let none = Paired::default();
+    let mut data = [0; 4];
+    let mut word = |address: u64, addend: i64| {
+        apply(&mut data, 0x1000, (R_RISCV_32, 0, addend), &at(address), &context(false, None), &none).is_ok()
+    };
+    assert!(word(0xffff_ffff, 0) && word(0, -1) && word(0xffff_ffff_8000_0000, 0));
+    assert!(!word(0x1_0000_0000, 0) && !word(0xffff_ffff, 1) && !word(0xffff_ffff_7fff_ffff, 0));
 }
 
 #[test]

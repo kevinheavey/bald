@@ -35,6 +35,7 @@ def atExit := function "__cxa_thread_atexit" (ascii "CXXABI_1.3.7")
 def functions : List Import :=
   captured ++ (errors.flatMap fun ty => [constructor ty,destructor ty]) ++
   [atExit,⟨personality,2,stdlib,some abi⟩,resume,
+   function "_ZdlPvm" (ascii "CXXABI_1.3.9"),function "_ZdlPv" standard,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
    "__cxa_allocate_exception","__cxa_free_exception","__dynamic_cast"].map (function · abi) ++
@@ -47,7 +48,8 @@ def functions : List Import :=
    "_ZSt22__throw_overflow_errorPKc","_ZSt21__throw_runtime_errorPKc",
    "_ZSt19__throw_logic_errorPKc"].map (function · standard)
 
-def typeVersion (name : Name) := if scalars.contains name then abi else standard
+def typeVersion (name : Name) :=
+  ((builtins.lookup name).map Prod.fst).getD standard
 
 def types : List Import :=
   typeNames.map fun n => ⟨n,1,stdlib,some (typeVersion n)⟩

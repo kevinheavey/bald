@@ -123,7 +123,15 @@ pub(super) fn read<'a>(
                 Cow::Borrowed(name),
                 attributes
                     | if word(symbol, 16)? != u32::MAX as usize { crate::wasm_metadata::COMDAT } else { 0 }
-                    | if flags & (1 << 13) != 0 { crate::wasm_metadata::FUNCTION } else { crate::wasm_metadata::DATA },
+                    | if word(symbol, 12)? == 0 {
+                        // Only file-scope assembly defines a symbol without
+                        // an IR name; LLVM calls it executable either way.
+                        crate::wasm_metadata::FUNCTION | crate::wasm_metadata::DATA
+                    } else if flags & (1 << 13) != 0 {
+                        crate::wasm_metadata::FUNCTION
+                    } else {
+                        crate::wasm_metadata::DATA
+                    },
             ));
         }
     }

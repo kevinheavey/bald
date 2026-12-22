@@ -9,7 +9,7 @@ namespace LinkReference.Slots
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 16384
 
-private theorem smallLimitLocal : symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f000000#u64 := by
+theorem smallLimitLocal : symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f000000#u64 := by
   rw [symbol_flags.SMALL_ADDRESS_LIMIT,
     show 1#u64 <<< 31#i32 = ok 0x80000000#u64 by rfl,bind_ok,
     show 16#u64 <<< 20#i32 = ok 0x1000000#u64 by rfl,bind_ok]
@@ -54,7 +54,8 @@ def localsFor (wide : Bool) (s : Symbols) :=
 
 theorem seeded {s : Symbols} (wide : Bool) (valid : Shape s) :
     localsFor wide s = ok (addresses s,flags wide s) := by
-  apply fill_prefix valid (holds := fun _ _ => True) _ () trivial
+  apply fill_prefix valid (holds := fun _ _ => True)
+    (bits := fun i => wideFlag wide (targetAt s i).address 0#u8) _ () trivial
   intro state i _ _
   refine ⟨(),trivial,?_⟩
   simp [visitor,local_flags _ _ 0#u8 none (by decide) (by simp)]

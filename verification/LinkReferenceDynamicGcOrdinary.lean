@@ -10,7 +10,7 @@ open Relr.Elf Relr.Elf.Objects
 open Relr.Dynamic.Gc (Graph mark)
 open LinkObjects
 
-/-- Leave language-specific roots, TLS, COMDAT and exception tables
+/-- Leave language-specific roots, TLS and exception tables
 to the runtime collector. Ordinary PIC code needs no startup stub. -/
 def runtime (inputs : List (Bool × InputFile)) (extra : List InputFile) :
     Except String Bool := do
@@ -18,7 +18,7 @@ def runtime (inputs : List (Bool × InputFile)) (extra : List InputFile) :
   let fs ← os.mapM fun (_,b) => readInfoAs 8 1 b.bytes
   return SharedLanguage.requested fs || (← SharedLanguage.fragments (os.map (·.2.bytes)) fs) ||
     fs.any (fun f =>
-    Tls.isProvider f || TlsUse.isConsumer f || f.sections.any (·.kind == 17)) ||
+    Tls.isProvider f || TlsUse.isConsumer f) ||
     ((ds.map Prod.snd ++ extra).map InputFile.bytes).any (fun b =>
       TlsStartup.languageDependency b || TlsUse.hasTemplate b)
 
@@ -32,8 +32,8 @@ structure Input where
 def read (objects : List ByteArray) (version : Option Name) (script : VersionScript)
     (pie publish : Bool) : Except String Input := do
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b
-  let defs ← Batch.regularDefinitions (files.indexed.flatMap fun (i,f) =>
-    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := s.sect + LinkIndex.stride * i})
+  let files := Batch.selectGroups files
+  let defs ← Batch.Common.regular files
   let refs := (files.flatMap Batch.globals).filter (·.sect == 0)
   let defs ← Batch.applyVisibility defs refs version script
   return ⟨files,defs,← exportsOf defs version script,pie,publish⟩
@@ -61,8 +61,12 @@ def links (f : Batch.ObjectFile) (p : Part) :=
   (f.info.sections[p.block.id%LinkIndex.stride]?).toList.filterMap fun s =>
     if s.flags &&& 0x80 != 0 then some (s.link + LinkIndex.stride * (p.block.id/LinkIndex.stride),p.block.id) else none
 
+def groupEdges (f : Batch.ObjectFile) (p : Part) :=
+  (f.owner.sectionGroups.filter (·.sections.contains p.block.id)).flatMap fun g =>
+    g.sections.map fun id => (p.block.id,id)
+
 def edges (es : List Export) (index : Batch.Index) (f : Batch.ObjectFile) (p : Part) :=
-  links f p ++ (rows f p).filterMap fun row => do
+  links f p ++ groupEdges f p ++ (rows f p).filterMap fun row => do
     let s ← f.info.symbols[number f.data (row+12) 4]?
     return (p.block.id,← target es index (p.block.id/LinkIndex.stride) s)
 
@@ -73,7 +77,8 @@ def graph (p : Input) (required : List Pie.Demand) : Graph :=
   ⟨defs ++ pins,p.files.flatMap fun f => f.parts.flatMap (edges p.exports index f)⟩
 
 def retained (p : Input) (required : List Pie.Demand) :=
-  p.files.map (GcRuntime.keep [] (mark (graph p required)))
+  let marked := mark (graph p required)
+  p.files.map fun f => GcRuntime.keep [] marked (Batch.Common.sweep marked f)
 
 def strong (f : Batch.ObjectFile) :=
   let live := GcData.names f

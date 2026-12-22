@@ -735,3 +735,53 @@ sym: .quad 42
         }
     }
 }
+
+/// ld.lld relaxes a GOT load to `adr`, which reaches the variable from its
+/// own place only: moved to the erratum's stub it named another address. No
+/// load any more, it stays, over a zeroed stub.
+#[test]
+fn erratum_843419_leaves_a_got_load_relaxed_to_adr_in_place() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let src = r"
+    .text
+    .balign 4096
+    .globl _start
+    .type _start, %function
+_start:
+    b 1f
+    .org 0xff8
+1:  adrp x0, value
+    ldr x1, [x0, :lo12:value]
+    adrp x0, :got:value2
+    .globl site
+site:
+    ldr x0, [x0, :got_lo12:value2]
+    ldr x0, [x0]
+    add x0, x0, x1
+    mov x8, #93
+    svc #0
+
+    .data
+    .balign 8
+    .globl value, value2
+    .hidden value2
+value: .quad 40
+value2: .quad 2
+";
+    let t = A::new();
+    let o = assemble(&t, "relaxed.s", src);
+    let exe = t.path("relaxed");
+    Command::new(bald_test_support_base::bald_as(t.path("").as_path(), "ld.lld"))
+        .args(["--no-fork", "-static", "--fix-cortex-a53-843419", "-o"])
+        .arg(&exe)
+        .arg(&o)
+        .checked_output();
+    let site = sym_addr(&exe, "site");
+    let adr = word(&exe, site);
+    assert_eq!(adr & 0x9f00_001f, 0x1000_0000, "no adr x0 at {site:#x}: {adr:#010x}");
+    let distance = (((adr >> 5) & 0x7ffff) << 2 | (adr >> 29) & 3) as u64;
+    assert_eq!(site + distance, sym_addr(&exe, "value2"));
+    if let Some(status) = run(&exe) {
+        assert_eq!(status, 42);
+    }
+}

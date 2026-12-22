@@ -96,21 +96,77 @@ def minimumWidth (r : Fixup) :=
   | 23 | 26 => 0
   | _ => r.width
 
-/-- The base cancels for an intra-contribution jump. Each endpoint moves
-left by at most the total width of the hinted fields and ALIGN rows.
-A symbol addend is either fixed or names a second moving coordinate.
-Use the whole interval so a boundary reachable only after other edits
-still participates in the exact search. -/
-def transferFloor (j : Job) (rs : List Fixup) (r : Fixup) : Nat := Id.run do
-  if r.code != 17 && r.code != 18 && r.code != 19 then return 0
+/-- Both bounds are inclusive. The negative endpoint of each signed
+range is encodable, the positive endpoint is excluded. -/
+def widthFloor (lo hi : Int) : Nat :=
+  if lo ≥ 1048576 || hi < -1048576 then 8
+  else if lo ≥ 2048 || hi < -2048 then 4
+  else 0
+
+def room (rs : List Fixup) (id : Nat) : Nat :=
+  ((rs.filter fun r => r.owner == id && (r.relax || r.code == 43)).map Fixup.width).sum
+
+structure Limits where
+  raw : List Implicit.Bounds
+  early : Layout
+  late : Layout
+
+def jumpHint (r : Fixup) :=
+  r.relax && (r.code == 17 || r.code == 18 || r.code == 19)
+
+/-- Use the script evaluator's own constant folding. Expressions that
+still read a symbol, a section size or the location counter cannot
+supply a fixed address. -/
+def constantValue (t : Relr.Dynamic.Script.Tree) : Option Nat :=
+  match Relr.Dynamic.Script.fold false t with
+  | some (.atom s) => Relr.Dynamic.Script.literal false s
+  | _ => none
+
+/-- A script with only constant addresses, constant assignments and
+plain selectors cannot invert the order of two size estimates.
+Leave expressions such as SIZEOF and assignments within a section
+to the full encoder. A failed script plan would fall back to ordinary
+packing, so require both endpoint layouts to satisfy the script. -/
+def boundedPlacement (early late : Job) : Bool := Id.run do
+  let some src := late.options.script | return true
+  let some cs := Relr.Dynamic.Script.script src | return false
+  let fixed := fun t => (constantValue t).isSome
+  return cs.all (fun c =>
+    c.banks.isEmpty && c.bank.isNone && c.load.isNone && c.loadBank.isNone &&
+    c.address.all fixed && c.assignment.all fixed && c.minimum.all fixed &&
+    c.body.all (fun a => match a with
+      | .select _ => true
+      | _ => false)) && decide (ScriptFit early ∧ ScriptFit late)
+
+/-- For a fixed set of GOT bypasses, ordinary packing only adds sizes
+and rounds up to fixed alignments. Group order and load boundaries
+depend on permissions, names and alignment, never on edited sizes.
+Packing after removing even the mandatory bytes of all hinted fields
+gives a lower bound on each base. A constant script assignment
+resets both cursors to the same address. -/
+def limits (j : Job) (rs : List Fixup) : Limits := Id.run do
+  let raw := Implicit.bounds j rs
+  if !rs.any jumpHint then return ⟨raw,[],[]⟩
+  let early := {j with parts := j.parts.map fun p =>
+    {p with size := p.size - room rs p.block.id}}
+  if !boundedPlacement early j then return ⟨raw,[],[]⟩
+  return ⟨raw,layout early,layout j⟩
+
+def transferFloor (j : Job) (rs : List Fixup) (lim : Limits) (r : Fixup) : Nat := Id.run do
+  if !jumpHint r then return 0
   let some d := r.winner j | return 0
-  if d.sectionId != r.owner then return 0
-  let room := ((rs.filter fun t => t.owner == r.owner &&
-    (t.relax || t.code == 43)).map Fixup.width).sum
   let delta := (↑d.value : Int) + r.addend - ↑r.offset
-  if delta - room ≥ 1048576 || delta + room < -1048576 then return 8
-  if delta - room ≥ 2048 || delta + room < -2048 then return 4
-  return 0
+  let src := room rs r.owner
+  -- Within an input the base cancels, even for a scripted placement.
+  if d.sectionId == r.owner then return widthFloor (delta - src) (delta + src)
+  if lim.early.isEmpty || !(j.absoluteIds.contains d.sectionId ||
+      j.parts.any (·.block.id == d.sectionId)) then return 0
+  let dst := room rs d.sectionId
+  -- A section-relative addend names a moving coordinate. A regular
+  -- symbol retains its numeric addend. Both move by at most dst.
+  let lo := delta + (atId lim.early d.sectionId).address - dst - (atId lim.late r.owner).address
+  let hi := delta + (atId lim.late d.sectionId).address + src - (atId lim.early r.owner).address
+  return widthFloor lo hi
 
 private def propose (floor : Nat) (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edit :=
   let n := max floor (minimumWidth r)
@@ -140,18 +196,26 @@ def opportunity (j : Job) (rs : List Fixup) (gp : Bool) (r : Fixup) : Option Edi
   (propose 0 j rs gp r).filter fun e => 0 < e.saving
 
 /-- Only shortening edits enter the optional worklist. -/
-def candidate (j : Job) (rs : List Fixup) (gp : Bool) : Fixup → Option Edit :=
-  let bs := Implicit.bounds j rs
-  fun r =>
-    if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) ||
-        Implicit.blocked bs r then none
-    else (propose (transferFloor j rs r) j rs gp r).filter fun e => 0 < e.saving
+def eligible (j : Job) (rs : List Fixup) (gp : Bool) (lim : Limits) (r : Fixup) : Option Edit :=
+  if fixedWidth r || ((r.code == 23 || r.code == 26) && ordinaryAddress j r) ||
+      Implicit.blocked lim.raw r then none
+  else (propose (transferFloor j rs lim r) j rs gp r).filter fun e => 0 < e.saving
+
+def candidate (j : Job) (rs : List Fixup) (gp : Bool) := eligible j rs gp (limits j rs)
+
+/-- Share the instruction scan and both bounding layouts across every
+candidate in this GOT configuration. -/
+def candidates (j : Job) (rs : List Fixup) (gp : Bool) :=
+  let lim := limits j rs
+  rs.filterMap (eligible j rs gp lim)
+
+theorem candidates_eq (j rs gp) : candidates j rs gp = rs.filterMap (candidate j rs gp) := rfl
 
 def maxEdit (r : Fixup) := if fixedWidth r then 0 else r.width - minimumWidth r
 
 theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
     e.saving ≤ maxEdit r := by
-  unfold candidate at ok
+  unfold candidate eligible at ok
   split at ok <;> try contradiction
   rename_i eligible
   have free : fixedWidth r = false := by
@@ -219,7 +283,7 @@ def remapTerm (j : Job) (move : Nat → Nat → Nat) (t : Term) : Term := Id.run
 
 def moveTerm (j : Job) (edits : List Edit) := remapTerm j (shift edits)
 
-/-- Private branch rows to a guarded island in the same contribution.
+/-- Private branch rows to a guarded island in this or another input.
 Like the site, the destination is expressed in input coordinates. -/
 def localBase := 0x20000
 
@@ -232,7 +296,7 @@ def moveFixup (j : Job) (edits : List Edit) (r : Fixup) : Fixup :=
     (moveTerm j edits ⟨e.site.code,e.site.operand,e.site.addend⟩, e.useGP)
   {r with
     relativeTo, offset := shift edits r.owner r.offset, width := (choice.map Edit.kept).getD r.width,
-    addend := if r.code ≥ localBase then ↑(shift edits r.owner r.addend.toNat) else term.addend,
+    addend := if r.code ≥ localBase then ↑(shift edits (r.islandOwner.getD r.owner) r.addend.toNat) else term.addend,
     more := r.more.map (moveTerm j edits), relax := choice.isSome}
 
 /-- Growth and relaxation use the same coordinate map for sections,

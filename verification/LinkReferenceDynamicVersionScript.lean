@@ -1,4 +1,4 @@
-import LinkReferenceDynamicImports
+import LinkReferenceDynamicVersionPattern
 
 /-! GNU ELF version maps. Keep pattern matching separate from ELF
 spelling. The same assignment is used during dependency selection,
@@ -16,24 +16,18 @@ structure VersionNode where
 structure VersionRule where
   version : Name
   hidden : Bool
-  left : Name
-  right : Option Name
+  pattern : VersionPattern
   deriving DecidableEq
 
 namespace VersionRule
 
-def exact (r : VersionRule) := r.right.isNone && !r.left.contains 63
+def exact (r : VersionRule) := match r.pattern with
+  | .literal _ => true
+  | .glob _ => false
 
-def star (r : VersionRule) := r.left.isEmpty && r.right == some []
+def star (r : VersionRule) := r.pattern == .glob [.star]
 
-def fits (pat text : Name) :=
-  pat.length == text.length && (pat.zip text).all (fun (a,b) => a == 63 || a == b)
-
-def matchesName (r : VersionRule) (name : Name) :=
-  match r.right with
-  | none => fits r.left name
-  | some tail => r.left.length+tail.length ≤ name.length &&
-      fits r.left (name.take r.left.length) && fits tail (name.drop (name.length-tail.length))
+def matchesName (r : VersionRule) (name : Name) := r.pattern.test name
 
 end VersionRule
 
@@ -52,6 +46,8 @@ private def tokenize (text : String) : Except String (List String) := do
   let mut block := false
   let mut slash := false
   let mut star := false
+  let mut quoted := false
+  let mut escaped := false
   for c in text.toList do
     if line then
       line := c != '\n'
@@ -63,6 +59,21 @@ private def tokenize (text : String) : Except String (List String) := do
       slash := false
       block := true
       star := false
+    else if escaped then
+      token := token.push c
+      escaped := false
+    else if c == '\\' then
+      token := token.push c
+      escaped := true
+    else if c == '"' then
+      need (quoted || token.isEmpty) "unexpected quote in version pattern"
+      token := token.push c
+      quoted := !quoted
+      if !quoted then
+        result := token :: result
+        token := ""
+    else if quoted then
+      token := token.push c
     else if c.isWhitespace || "{}:;#/".toList.contains c then
       if !token.isEmpty then
         result := token :: result
@@ -71,8 +82,9 @@ private def tokenize (text : String) : Except String (List String) := do
       else if c == '/' then slash := true
       else if !c.isWhitespace then result := String.singleton c :: result
     else
-      need (c.isAlphanum || "_.$-*?".toList.contains c) "unsupported version script character"
+      need (c.isAlphanum || "_.$-*?[]!^".toList.contains c) "unsupported version script character"
       token := token.push c
+  need (!quoted && !escaped) "unterminated quoted version pattern or escape"
   need (!block && !slash) "unterminated version script comment"
   if !token.isEmpty then result := token :: result
   return result.reverse
@@ -80,24 +92,39 @@ private def tokenize (text : String) : Except String (List String) := do
 private def identifier (s : String) :=
   !s.isEmpty && s.toList.all fun c => c.isAlphanum || "_.$-".toList.contains c
 
-private def pattern (v : Name) (hidden : Bool) (s : String) : Except String VersionRule := do
-  need (!s.isEmpty && s.toList.all fun c => c.isAlphanum || "_.$-*?".toList.contains c)
-    "invalid version pattern"
-  match s.splitOn "*" with
-  | [l] => return ⟨v,hidden,ascii l,none⟩
-  | [l,r] => return ⟨v,hidden,ascii l,some (ascii r)⟩
-  | _ => throw "expected at most one * in a version pattern"
+private def pattern (lld : Bool) (v : Name) (hidden : Bool) (s : String) : Except String VersionRule := do
+  need (!["{","}",":",";"].contains s) "invalid version pattern"
+  let quoted := s.startsWith "\""
+  let text := if quoted then ((s.drop 1).dropEnd 1).toString else s
+  return ⟨v,hidden,← VersionPattern.parse lld quoted (ascii text)⟩
 
-private def body (v : Name) (hidden : Bool) : List String → Except String (List VersionRule)
+/-- An explicit C linkage block uses the same raw symbol spellings.
+Remove its own delimiters before counting version nodes. -/
+private def linkage : List String → Except String (List String)
   | [] => pure []
-  | "global" :: ":" :: rest => body v false rest
-  | "local" :: ":" :: rest => body v true rest
-  | pat :: ";" :: rest => do return (← pattern v hidden pat) :: (← body v hidden rest)
-  | [pat] => do return [← pattern v hidden pat]
+  | "extern" :: lang :: "{" :: rest => do
+    need (lang == "\"C\"") "unsupported version script language"
+    let items := rest.takeWhile (· != "}")
+    need (!items.contains "{" && !items.contains ":") "invalid version script linkage block"
+    need (items.length < rest.length) "unterminated version script linkage block"
+    let tail := rest.drop (items.length+1)
+    let after := if tail.head? == some ";" then tail.tail else tail
+    let sep := if items.isEmpty || items.getLast? == some ";" then [] else [";"]
+    return items ++ sep ++ (← linkage after)
+  | x :: xs => do return x :: (← linkage xs)
+termination_by xs => xs.length
+decreasing_by all_goals simp_all <;> (split <;> simp [List.length_drop] <;> omega)
+
+private def body (lld : Bool) (v : Name) (hidden : Bool) : List String → Except String (List VersionRule)
+  | [] => pure []
+  | "global" :: ":" :: rest => body lld v false rest
+  | "local" :: ":" :: rest => body lld v true rest
+  | pat :: ";" :: rest => do return (← pattern lld v hidden pat) :: (← body lld v hidden rest)
+  | [pat] => do return [← pattern lld v hidden pat]
   | _ => throw "expected a semicolon after version pattern"
 
 def parse (text : String) (lld : Bool := false) : Except String VersionScript := do
-  let mut tokens ← tokenize text
+  let mut tokens ← linkage (← tokenize text)
   let count := tokens.count "}"
   need (count > 0 && count < 0x7fff) "invalid version script node count"
   let mut nodes := []
@@ -116,7 +143,7 @@ def parse (text : String) (lld : Bool := false) : Except String VersionScript :=
     let deps := tail.takeWhile (· != ";")
     let ";" :: after := tail.drop deps.length | throw "expected semicolon after version node"
     tokens := after
-    let entries ← body v false items
+    let entries ← body lld v false items
     if v.isEmpty then
       need deps.isEmpty "anonymous version node with parents"
     else

@@ -35,7 +35,7 @@ private def inputs (v : Invocation) : Bool → List String → Except String (Li
       else do pure (Input.library (← keyOf x) asNeeded)
     return head :: (← inputs v asNeeded rest)
 
-def Invocation.request (v : Invocation) : Except String Request := do
+def Invocation.requestStarting (v : Invocation) (first : String) : Except String Request := do
   let "--no-fork"::"--threads=1"::"--stats"::"--incremental"::"--build-id=none"::
     "--eh-frame-hdr"::"-z"::mode::"-z"::protection::hash::tags::args := v.args
     | throw "unknown dynamic invocation"
@@ -72,11 +72,14 @@ def Invocation.request (v : Invocation) : Except String Request := do
       let some text := String.fromUTF8? (← file v path) | throw "invalid version map"
       pure (← VersionScript.parse text true,rest)
     | _ => pure (({} : VersionScript),args)
-  let "-o"::"warm"::"main.o"::rest := args | throw "missing main input or output"
-  let objects ← inputs v false ("main.o"::rest)
+  let "-o"::"warm"::head::rest := args | throw "missing main input or output"
+  need (head == first) "unexpected first input"
+  let objects ← inputs v false (head::rest)
   return {
     dst,soname,inputs := objects,runtime := v.runtime,interp,now,runpath,
     script,binding,output := {hashStyle,newDtags,relro,packRelative}}
+
+def Invocation.request (v : Invocation) := v.requestStarting "main.o"
 
 def keys (r : Request) :=
   (r.inputs.filterMap fun x => match x with

@@ -292,7 +292,7 @@ fn plan_section(
                 );
             }
             padding_end = end.unwrap_or(u64::MAX);
-            if inputs.outsecs[osec].script_input_policy.subalign().is_some() {
+            if inputs.outsecs[osec].script_input_policy.subaligned() {
                 continue;
             }
             // Where the padding starts once the deletions before it are

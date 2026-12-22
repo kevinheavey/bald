@@ -22,7 +22,7 @@ decreasing_by exact _h
 /-- A fixed field can still invalidate a stable set. Try the original
 widths, then admit individual shortenings only after revalidation. -/
 def widths (base : Backend) (j : Job) (rs : List Fixup) : ResultOf Solution := do
-  let all := ordered (rs.filterMap (candidate j rs base.mayUseGP))
+  let all := ordered (candidates j rs base.mayUseGP)
   let check := solve base.ialign j rs
   if let .ok es := widenAll j rs all then
     if let .ok s := check es then return s

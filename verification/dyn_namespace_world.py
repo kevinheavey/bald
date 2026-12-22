@@ -1,0 +1,131 @@
+"""Compare simultaneous dlmopen groups, lookup scopes and binding words."""
+
+import argparse
+from contextlib import chdir
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+from dyn_namespace import BIASES, call, close, load, simulate
+from dyn_namespace_lookup import DEFAULT, NEXT, images, query
+from link_reference_tools import require, run
+
+
+NATIVE = Path(__file__).resolve().with_name("dyn_namespace_world_native.py")
+
+
+def create(tag, *flags):
+    return ["new", tag+".so", *flags]
+
+
+def within(ns, operation):
+    return ["in", str(ns), *operation]
+
+
+def compare(files, ops, answers=()):
+    path = Path("multi.json")
+    path.write_text(json.dumps(dict(images=files, operations=ops)))
+    actual = [json.loads(s) for s in run(sys.executable, NATIVE, path).splitlines()]
+    trace = simulate(files, ops)
+    require(len(trace) == len(ops) == len(actual), ops)
+    calls = []
+    previous = {}
+    for i, (snap, native) in enumerate(zip(trace, actual)):
+        ns = snap["namespace"]
+        ctx = (i, ops[i])
+        require(snap["event"] == native["event"], (ctx, snap, native))
+        if native["event"] != "failed":
+            require(ns == native["ns"], (ctx, ns, native))
+        spaces = {s["namespace"]: s for s in snap["spaces"]}
+        require(set(spaces) == set(map(int, native["spaces"])), (ctx, spaces, native))
+        native_bases = set()
+        for number, space in spaces.items():
+            if number != ns or native["event"] == "failed":
+                require(space == previous[number], (ctx, space, previous))
+            observed = native["spaces"][str(number)]
+            bases = observed["bases"]
+            require(native_bases.isdisjoint(bases.values()), (ctx, native))
+            native_bases.update(bases.values())
+            frames = {f["name"]: f for f in space["frames"]}
+            require(set(bases) == set(frames), (ctx, bases, frames))
+
+            def absolute(addr):
+                if not addr:
+                    return 0
+                owner, = [k for k, f in frames.items() if f["base"] == addr-addr%BIASES]
+                return bases[owner]+addr%BIASES
+
+            for name, frame in frames.items():
+                words = {str(s["site"]): absolute(s["word"]) for s in frame["slots"]}
+                require(words == observed["words"][name], (ctx, space, observed))
+            if number == ns and native["event"] in ("found", "missing"):
+                require(absolute(snap["target"]) == native["result"], (ctx, snap, native))
+        if snap["event"] == "called":
+            calls.append(native["result"])
+        previous = spaces
+    require(calls == list(answers), (calls, answers))
+    return trace
+
+
+def exercise(files):
+    def first(op):
+        return within(1, op)
+
+    def second(op):
+        return within(2, op)
+
+    ops = [load("blue", "global"), load("hub"), create("hub"), create("hub", "now"),
+           query(DEFAULT, "hub", 2), first(query(DEFAULT, "hub", 1)), second(query(NEXT, "red", 1)),
+           call(files, "hub", 2, 0), first(call(files, "hub", 1, 0)), second(call(files, "hub", 1, 0)),
+           first(query("handle", "hub", 1, "ns4_op", "API_1")),
+           second(query("handle", "hub", 1, "ns4_op", "API_2")),
+           first(load("blue", "no-load")), first(close("blue", 1)), first(close("hub", 1)),
+           create("hub"), first(call(files, "hub", 3, 1)), second(call(files, "hub", 1, 1)),
+           close("hub", 2), close("blue", 1), second(close("hub", 1)), first(close("hub", 3))]
+    trace = compare(files, ops, [71, 41, 41, 42, 42])
+    require([s["owner"] for s in trace[4:7]] == ["blue.so", "red.so", "blue.so"], trace[4:7])
+    require(trace[15]["namespace"] == 1 and not trace[-1]["spaces"], trace[-1])
+    simulate(files, ops[:16]+[first(query("handle", "hub", 1))], failure="stale mapping generation")
+
+    # Each namespace must establish its own canonical data address.
+    ops = [load("caller"), create("caller"), create("caller")]
+    for i, (a, b) in enumerate((("first", "second"), ("second", "first"), ("first", "second"))):
+        ops += [within(i, op) for op in [load(a), load(b), query("handle", a, 2, "uniq"),
+                query("handle", b, 3, "uniq"), close(a, 2), close(b, 3)]]
+    trace = compare(files, ops)
+    spaces = trace[-1]["spaces"]
+    require([s["unique"][0]["owner"] for s in spaces] == ["first.so", "second.so", "first.so"], spaces)
+    require(len({s["unique"][0]["address"] for s in spaces}) == 3, spaces)
+
+    ops = [load("blue", "global"), create("red", "global"), create("caller"),
+           first(query(DEFAULT, "caller", 1)), first(load("blue", "no-load")),
+           first(load("red", "global")), first(load("red")), first(query("handle", "red", 2)),
+           first(close("red", 2)), first(close("caller", 1)), first(load("blue")), close("blue", 1)]
+    trace = compare(files, ops)
+    require([i for i, s in enumerate(trace) if s["event"] == "failed"] == [1, 4, 5, 10], trace)
+
+    ops = [create("caller"), create("caller"), first(load("red", "no-delete")),
+           first(close("red", 2)), second(load("red", "no-load")),
+           first(load("red", "no-load")), first(query("handle", "red", 2))]
+    trace = compare(files, ops)
+    require(trace[4]["event"] == "failed" and trace[-1]["owner"] == "red.so", trace[-1])
+
+    trace = compare(files, [create("caller")]*16)
+    require([s["namespace"] for s in trace] == [*range(1, 16), None] and
+            trace[-1]["event"] == "failed" and trace[-1]["spaces"] == trace[-2]["spaces"], trace[-1])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path, required=True)
+    args = parser.parse_args()
+    for tool in (args.reference.resolve(), "ld.bfd", "ld.lld", args.bald.resolve()):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            exercise(images(tool))
+    print("Matched separate dlmopen mappings, addresses, words, cache states, retirement and ID reuse")
+
+
+if __name__ == "__main__":
+    main()

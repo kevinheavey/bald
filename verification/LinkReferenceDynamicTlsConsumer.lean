@@ -40,7 +40,7 @@ def Publishes (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   Resolvers x o ∧ Bindings x o ∧
   o.ver.definitions = j.versions.definitions ∧
   o.ver.requirements = j.versions.providers.flatMap (fun n => j.versions.required.filter (·.1 == n)) ∧
-  Callbacks.PublishedAt j m o.dir o.src.bytes.size
+  Callbacks.PublishedAt j m o.dir o.src.bytes.size ∧ j.output.loader.Matches o.dir j.startup.isSome
 
 instance (x : Image) (o : Relr.Dynamic.Mixed.Image) : Decidable (Publishes x o) := by
   unfold Publishes Resolvers

@@ -647,3 +647,27 @@ fn riscv_two_stage_link_keeps_alignment_past_a_smaller_leading_align() {
         assert_eq!(bsym % 64, 0, "{}:\n{syms}", exe.display());
     }
 }
+
+/// The same after code whose only relaxation is its own R_RISCV_ALIGN: the
+/// final link drops the NOPs it does not need, which moves what follows,
+/// whether that has no ALIGN (it lost its alignment) or one that relies on
+/// where its section starts (the link failed for want of padding).
+#[test]
+fn riscv_two_stage_link_keeps_alignment_after_code_with_only_an_align() {
+    let Some(t) = fixture(&["riscv64-linux-gnu-as"]) else { return };
+    let a = riscv64_asm(&t, "a.s", ".globl _start\n_start:\n  .word 0x13, 0x13\n.balign 32\n  ret\n");
+    for body in [
+        ".option norelax\n.balign 32\n.globl bsym\nbsym:\n  ret\n",
+        ".option norvc\n.balign 32\n.globl bsym\nbsym:\n  ret\n",
+    ] {
+        let b = riscv64_asm(&t, "b.s", body);
+        let single = linked(t.path("ab"), &[], &[&a, &b]);
+        let partial = linked(t.path("ab.o"), &["-r"], &[&a, &b]);
+        let two_stage = linked(t.path("ab.r"), &[], &[&partial]);
+        for exe in [&single, &two_stage] {
+            let syms = nm(&[], exe);
+            let bsym = find_nm_symbol(&syms, "bsym").expect(&syms);
+            assert_eq!(bsym % 32, 0, "{}:\n{syms}", exe.display());
+        }
+    }
+}

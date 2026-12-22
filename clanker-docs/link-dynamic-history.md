@@ -157,6 +157,130 @@ export LEAN_PATH=$(mktemp -d)
     LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs)
 ```
 
+## Clients that stay installed
+
+[Client histories](../verification/LinkHistoryClients.lean) keep the last
+successful recipe at every path in two independent directories. A recipe
+can read only its named direct and runtime libraries. A proposed edit
+first builds the native candidate from its own predecessor, then repairs
+the reference file with the sparse writer. It checks the new file and
+every installed consumer that names the changed path, including clients
+that received no link command. A failed build or comparison leaves both
+directories and every recipe intact.
+
+[The proof](../verification/LinkHistoryClientsProofs.lean) compares that
+algorithm at every prefix with rebuilding the requested file from scratch
+and revisiting **all** installed recipes. Even the first error agrees.
+Starting empty, each installed path has exactly one current recipe. An
+edit to another path preserves both files of an existing client, and
+those files still pass the comparison in the new directories. The
+reference client's bytes must match a fresh link on its current inputs.
+If an ABI change requires a new caller, this guard rejects a provider-only
+update. This is a publication policy for the replay. Bald itself does
+not keep this client registry.
+
+### Glibc clients and independent libraries
+
+[The ELF policy](../verification/LinkHistoryClientsElf.lean) prepares
+an ordinary leaf, TLS library, language library or glibc PIE using
+the current reference providers. It requires the native and reference
+runtime graphs to use all the supplied files from their own trees.
+The split between direct and runtime-only inputs is checked, as are
+the SONAME order, the full multiset of direct provider bytes and the
+ordered bytes of the runtime-only suffix. Both sides may rearrange
+code, loader slots and symbol tables.
+
+[For every surviving client](../verification/LinkHistoryClientsRuntime.lean)
+the proof recovers the two current dependency lists by path. It applies
+the [runtime comparison](link-tls.md#independent-runtime-dependencies)
+to the actual files. It preserves application bindings, the symbols
+used by callbacks, and private TLS accesses and initial bytes in both
+directions. For a replaced DSO each relative initialization or
+finalization slot has a corresponding target in the other image.
+The loader writes the two addresses at their own biases. The proof
+covers any legal subsequent lazy calls.
+
+[The driver record](../verification/LinkHistoryClientsDriver.lean)
+checks the command, startup file positions, system library snapshots,
+versioned TLS resolver, order of the application objects and providers,
+and the events for the selected route. The glibc startup code comes
+from the host toolchain and is checked through the startup and unwind
+comparison. [The publication theorem](../verification/LinkHistoryClientsPublication.lean)
+applies to any later sequence of proposals at other paths. A native
+refusal needs an independent reference failure and the preceding bytes.
+A proposal that works alone but fails with installed users has
+[a specific broken consumer](../verification/LinkHistoryClientsFailure.lean)
+that still works in the preserved directories. No step replaces a
+mapping in a running process or proves arbitrary callback machine code.
+
+### Lookups from future consumers
+
+The ELF policy also [checks each library pair](../verification/LinkHistoryLookupSignature.lean)
+before publication, including exports that nobody has used yet. After
+any sequence of edits, the `consumers` and `modules` theorems in
+[the publication proof](../verification/LinkHistoryClientsPublication.lean)
+let a new consumer put the current libraries in any order, at independent
+load addresses and TLS offsets. The images come from parsing each
+directory's own files. Both placements are unique for a given order
+and assignment of addresses. The consumer need not have been linked
+when those libraries were accepted.
+
+* [The finite test](../verification/LinkHistoryLookup.lean) compares all
+  active rows for each spelling in order, erasing virtual addresses.
+  It proves agreement of the loader's search for **every** request, with
+  either weak-symbol policy, explicit and deferred version lookup and
+  symbolic binding. Other providers can precede or follow the libraries.
+  [Resolution](../verification/LinkHistoryLookupResolution.lean) retains
+  the actual addresses of the two selected definitions and distinguishes
+  missing weak references from definitions at zero.
+* [Typed selection](../verification/LinkHistoryLookupTyped.lean) includes
+  type, size and the loader's ambiguous-row error. Publication rejects
+  duplicate symbol keys after erasing addresses. For a scope of these
+  libraries with distinct SONAMEs, [the proof](../verification/LinkHistoryLookupOwners.lean)
+  derives uniqueness for the combined tables at all placements. With
+  arbitrary extra rows, this result requires that erasing addresses
+  creates no new symbol equality within either complete scope. Search
+  itself needs no such condition.
+* [TLS selection](../verification/LinkHistoryLookupDirectory.lean) keeps
+  module numbers and byte offsets, allowing distinct distances from the
+  thread pointer. [The storage comparison](../verification/LinkHistoryLookupTls.lean)
+  covers alignment, initialized bytes and the zero-filled extent, including
+  modules with no exports. Corresponding bytes remain equal under valid
+  memory layouts and matching block-relative updates.
+
+These are lookup and storage guarantees. A later link still needs its
+own checks for instructions, relocations, startup and callbacks. They
+do not predict the behavior of arbitrary future machine code.
+
+### Executable histories
+
+The [client replay](../verification/link_client_project.py) keeps two
+glibc PIEs, a TLS DSO and its ordinary dependency in separate cold,
+incremental, observed and reference directories. It updates a single
+output at a time. One executable needs an extra symbol. A proposed DSO
+without that symbol passes on its own and with the newer caller. It
+fails against the older caller, so the proposal stays isolated. A
+duplicate definition exercises actual linker rollback followed by a
+null hit. The replay reconstructs a fast candidate before reading the
+observed publication.
+
+The fixture changes local-dynamic and general-dynamic accesses, including
+indirect resolver calls, initial-exec and TLSDESC. It edits constructor
+and destructor arrays, then switches to direct `.init` and `.fini` calls.
+The finalizers update a private TLS word and write its low byte to
+standard output. Exchanging them leaves the exit status at 59 but
+changes that byte from 6 to 5. The [negative cases](../verification/link_client_controls.py)
+also change the template, descriptor operand, glibc inputs, transitive
+snapshot, call trace, predecessor, rollback evidence and publication.
+
+`scripts/check-relr-proof.sh --dynamic` runs this history, including
+execution with ordinary binding, `LD_BIND_NOW` and `LD_BIND_NOT`.
+On Linux x86-64 the 28 commands gave 25 accepted publications, 38
+checks of already installed consumers, one linker refusal and two
+proposals withheld by the replay. The native fast paths included 10
+patches and two null hits. A separate directory executes the sparse
+reference results in the same order.
+
 ## Recovering a mixed project
 
 [The dynamic guard](../verification/LinkGuardDynamic.lean) answers a
@@ -223,11 +347,12 @@ linker's file leases.
 cargo build --locked -p bald-elf --no-default-features
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     LinkGuardDynamicProofs --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay \
-    --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay)
+    --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay)
 python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceDynamicMain" \
     --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay" \
     --tls-replay "$LEAN_PATH/LinkHistoryTlsReplay" \
-    --guard-replay "$LEAN_PATH/LinkGuardDynamicReplay"
+    --guard-replay "$LEAN_PATH/LinkGuardDynamicReplay" \
+    --client-replay "$LEAN_PATH/LinkHistoryClientsReplay"
 ```
 
 This is also part of `scripts/check-relr-proof.sh --images` and

@@ -97,7 +97,7 @@ theorem Across.states (h : Across st t) :
 theorem Across.survives (h : Across st t)
     (before : f ∈ st.frames) (later : g ∈ t.frames)
     (name : f.key = g.key) (gen : f.generation = g.generation) :
-    Carries f g ∧ ∀ x ∈ st.frames, x.key ∈ f.image.pins → ∃ y ∈ t.frames, Carries x y := by
+    Carries f g ∧ ∀ x ∈ st.frames, x.key ∈ f.node.needed → ∃ y ∈ t.frames, Carries x y := by
   induction h generalizing g with
   | refl valid =>
     have same := Option.some.inj ((valid.lookup.mpr ⟨before,name⟩).symm.trans
@@ -113,7 +113,7 @@ theorem Across.survives (h : Across st t)
     refine ⟨both,?_⟩
     intro x hx pin
     obtain ⟨y,hy,xy⟩ := held x hx pin
-    have live := ready.resident.mpr (ready.pinned later (both.dependencies pin))
+    have live := (ready.listed.2.2.2 g later).2.2.1 _ (both.needed pin)
     obtain ⟨z,hz,yz⟩ := move.forward mid hy (xy.key ▸ live)
     exact ⟨z,hz,xy.trans yz⟩
 
@@ -126,7 +126,7 @@ theorem History.cached (h : History st ops log) (ord : i ≤ j) (bound : j ≤ l
     (done : f.image.slots.pending a = false) :
     g.image.slots.pending a = false ∧
     peek 8 g.image.slots.mem a = peek 8 f.image.slots.mem a ∧
-    ∀ xs k, installed f.policy c.config.bindNot f.obj (c.symbols f.initial) f.calls a = some xs →
+    ∀ xs k, installed f.policy c.config.bindNot f.obj f.symbols f.calls a = some xs →
       provider f.policy xs s = some k →
       ∃ x ∈ (after st log i).frames, x.key = k ∧
         ∃ y ∈ (after st log j).frames, y.key = k ∧ y.generation = x.generation := by
@@ -137,7 +137,7 @@ theorem History.cached (h : History st ops log) (ord : i ≤ j) (bound : j ≤ l
   intro xs k eq win
   have pin := f.trace.boundPin jump eq win
   obtain ⟨x,mem,rfl⟩ := List.mem_map.mp (span.states.1.resident.mpr (span.states.1.pinned old pin))
-  obtain ⟨y,hy,retained⟩ := held x mem pin
+  obtain ⟨y,hy,retained⟩ := held x mem (List.mem_append_right _ pin)
   exact ⟨x,mem,rfl,y,hy,retained.key.symm,retained.generation.symm⟩
 
 end Relr.Dynamic.Namespace

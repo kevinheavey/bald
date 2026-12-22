@@ -44,8 +44,8 @@ def Base.valid (a : Base) :=
 instance (a : Base) : Decidable a.valid := by unfold Base.valid; infer_instance
 
 def shape (parents : List Base) :=
-  -- Only a public, nonvirtual single base can use __si_class_type_info.
-  if parents.length == 1 && parents.any (fun a => a.isVirtual || !a.isPublic) then 2
+  -- A new vptr can displace even a single public nonvirtual base.
+  if parents.length == 1 && parents.any (fun a => a.isVirtual || !a.isPublic || a.offset != 0) then 2
   else parents.length
 
 def pointer (count i : Nat) := if count == 1 then 16 else 24 + 16*i
@@ -98,7 +98,7 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
     md.object.groups.contains ⟨key n.name,[n.sect]⟩) "invalid class name"
   let hierarchy := if vmi then number b (info.start+16) 4 else 0
   if vmi then
-    need ((hierarchy == 0 || hierarchy == 2 || hierarchy == 3) && number b (info.start+20) 4 == count)
+    need (hierarchy < 4 && number b (info.start+20) 4 == count)
       "invalid class hierarchy header"
   let parents : List Base ← (List.range count).mapM fun i => do
     let atBase := pointer form i
@@ -111,9 +111,13 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
     need (decide a.valid && a.word == word) "invalid class base offset or flags"
     return a
   let direct : List Base := parents.filter (fun a => !a.isVirtual)
+  -- A dynamic primary base can occur later in declaration order.
+  -- It occupies offset zero even when an earlier base follows the vptr.
+  -- Without such a base, leave room for the class's own vptr.
   need (shape parents == form && decide (parents.map Base.name).Nodup &&
-    (parents.any (·.isVirtual) || direct.head?.all (·.offset == 0)) &&
-    decide (direct.Pairwise fun (a b : Base) => a.offset ≤ b.offset)) "unsupported base offsets"
+    (direct.any (·.offset == 0) || direct.all (·.offset ≥ 8)) &&
+    decide (direct.Pairwise fun (a b : Base) => a.offset ≤ b.offset ∨ b.offset = 0))
+    "unsupported base offsets"
   return ⟨s.name,parents,hierarchy,s.sect,n.sect⟩
 
 def read (b : ByteArray) (f : FileInfo) (md : Metadata) : ResultOf (List Node) := do
@@ -128,6 +132,48 @@ def read (b : ByteArray) (f : FileInfo) (md : Metadata) : ResultOf (List Node) :
 
 def find (ds : List Node) (name : Name) := ds.find? (·.name == name)
 
+/-- The most-derived object owns one subobject per virtual base.
+A fixed base belongs to a particular enclosing subobject. Retain
+the chain of owners back to the last virtual edge or the root. -/
+structure BaseId where
+  name : Name
+  owners : List Name
+  deriving DecidableEq
+
+def BaseId.via (parent : BaseId) (a : Rtti.Base) : BaseId :=
+  ⟨a.name,if a.isVirtual then [] else parent.name :: parent.owners⟩
+
+inductive Route (ds : List Node) : BaseId → List Base → BaseId → Prop
+  | here {id} : Route ds id [] id
+  | step {id d a rest target}
+      (source : find ds id.name = some d) (edge : a ∈ d.parents)
+      (tail : Route ds (id.via a) rest target) : Route ds id (a :: rest) target
+
+/-- Classes without a vtable can still contain repeated subobjects.
+Check the fixed part of every class separately. A virtual edge starts
+its own fixed layout and only a vtable can supply its actual position. -/
+abbrev FixedLayout := List (BaseId × Nat)
+
+def fixedRows : List Node → Nat → BaseId → Nat → Option FixedLayout
+  | _,0,_,_ => none
+  | ds,n+1,id,pos => do
+    let d ← find ds id.name
+    let rows ← d.parents.mapM fun a =>
+      if a.isVirtual then some [] else fixedRows ds n (id.via a) (pos+a.offset)
+    return (id,pos) :: rows.flatten
+
+def Fixed (ds : List Node) (root : BaseId) (l : FixedLayout) :=
+  (root,0) ∈ l ∧ ∀ row ∈ l,
+    (∀ other ∈ l, row.1.name = other.1.name → row.2 = other.2 → row.1 = other.1) ∧
+    ∃ d ∈ find ds row.1.name, ∀ a ∈ d.parents, a.isVirtual = false →
+      (row.1.via a,row.2+a.offset) ∈ l
+
+instance (ds root l) : Decidable (Fixed ds root l) := by unfold Fixed; infer_instance
+
+def separate (ds : List Node) (d : Node) :=
+  let root : BaseId := ⟨d.name,[]⟩
+  (fixedRows ds ds.length root 0).any fun l => decide (Fixed ds root l)
+
 /-- Retain one name per reachable type, even when two paths lead
 to a common virtual base. A repeated name on a path is a cycle. -/
 def ancestry (ds : List Node) : Nat → Name → Option (List Name)
@@ -139,15 +185,27 @@ def ancestry (ds : List Node) : Nat → Name → Option (List Name)
     guard ns.Nodup
     return ns
 
-/-- In a hierarchy without ambiguous non-virtual subobjects, a diamond
-is exactly a repeated virtual edge target. Count each declaring type
-once, including the non-virtual bases inherited via a shared subobject. -/
-def hierarchy (ds : List Node) (ns : List Name) : Option Nat := do
+/-- One representative for every virtual target and one occurrence
+for every fixed base edge. A duplicate in this list identifies a
+type with distinct subobjects, including a mixed virtual/fixed pair. -/
+def names (ds : List Node) (ns : List Name) :=
   let edges := (ns.filterMap (find ds)).flatMap (·.parents)
   let (virt,direct) := edges.partition (·.isVirtual)
   let shared := virt.map Base.name
-  guard (((direct.map Base.name) ++ shared.eraseDups).Nodup)
-  return if shared.Nodup then 0 else 2
+  (direct.map Base.name ++ shared.eraseDups,shared)
+
+/-- Two copies of a nonvirtual base can supply the same virtual edge
+twice. Inspect its ancestors for the first such edge without expanding
+every path from the most-derived class. -/
+def inherited (ds : List Node) (objects : List Name) :=
+  objects.any fun name => objects.count name > 1 &&
+    (ancestry ds ds.length name).any fun sub =>
+      (sub.filterMap (find ds)).any fun d => d.parents.any (·.isVirtual)
+
+def hierarchy (ds : List Node) (ns : List Name) :=
+  let (objects,shared) := names ds ns
+  (if objects.Nodup then 0 else 1) +
+    (if shared.Nodup ∧ inherited ds objects = false then 0 else 2)
 
 /-- Clang also marks repeated non-virtual ancestors *within* a
 shared virtual base. GCC omits that conservative extra bit. -/
@@ -158,8 +216,8 @@ def conservative (ds : List Node) (ns : List Name) :=
       (sub.filterMap (find ds)).any fun d => d.parents.any (!·.isVirtual)
 
 def compatible (ds : List Node) (ns : List Name) (flags : Nat) :=
-  hierarchy ds ns == some flags ||
-    (flags == 3 && hierarchy ds ns == some 2 && conservative ds ns)
+  let bits := hierarchy ds ns
+  bits == flags || (flags == 3 && bits == 2 && conservative ds ns)
 
 def verified (ds : List Node) (d : Node) :=
   (ancestry ds ds.length d.name).any fun ns => compatible ds ns d.flags
@@ -173,6 +231,7 @@ def validate (ds : List Node) : ResultOf (List Node) := do
     "inconsistent class definitions"
   let keep := retained ds
   need (ds.all (verified keep)) "invalid class hierarchy"
+  need (keep.all (separate keep)) "overlapping fixed base subobjects"
   return keep
 
 end Rtti

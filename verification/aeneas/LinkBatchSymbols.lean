@@ -110,6 +110,19 @@ theorem collected {r : Request} {ms : List ByteArray} {out b : ByteArray} {a : S
   · obtain ⟨t,run,target⟩ := pick live g
     exact ⟨t,by simp [collect,indexed.1,choose,here,key,decision,run],target⟩
 
+theorem local_decision (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
+    (idx : Nat) (b : ByteArray) (f : FileInfo) {n : Nat} {t : Destination}
+    (anonymous : select j l g none false = ok (.resolved Binding.nullTarget))
+    (before : n < firstNonlocal f) (inside : n < count f)
+    (found : LocalValue.find j l idx b f n = ok t)
+    (zero : n = 0 → t.address = 0#u64) :
+    ((collect select j l g idx b f).rows[n]?.join.getD Binding.nullTarget).address = t.address := by
+  by_cases z : n = 0
+  · rw [zero z]
+    subst n
+    simp [collect,inside,choose,decision,symbolAt,anonymous,Binding.nullTarget]
+  · simp [collect,inside,choose,z,before,found]
+
 theorem global_decision (select : SelectorFn) (j : Job) (l : Layout) (g : Global)
     (idx : Nat) (b : ByteArray) (f : FileInfo) {n : Nat}
     (gl : firstNonlocal f ≤ n) (inside : n < count f) :

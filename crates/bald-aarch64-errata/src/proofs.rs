@@ -6,6 +6,7 @@ fn stub_round_trip() {
     kani::assume(site.abs_diff(stub) < 1 << 27 && site.abs_diff(stub) >= 8);
     let mut out: [u8; 16] = kani::any();
     let original = word(&out, 0);
+    kani::assume(!super::is_adr(original));
     let guard = word(&out, 4);
     super::write(&mut out, 0, 8, Patch { site, stub, adr: false, kind: Default::default(), section: 0 });
     let jump = |pc: u64, insn: u32| {

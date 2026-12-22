@@ -20,6 +20,7 @@ structure Symbol where
   noVersions : Bool := false
   symbolic : Bool := false
   bindLocal : Bool := false
+  unique : Bool := false
   deriving DecidableEq, Repr
 
 /-- glibc's resolve_map treats a zero version hash as no request.
@@ -218,9 +219,8 @@ theorem fallback_unique {scope : List Symbol} {ref s : Symbol} {owner : NameByte
     · exact h.2
   · exact fun h => .inr ⟨miss,h⟩
 
-theorem selected_visible_with (dw : Bool) (scope : List Symbol) (ref s : Symbol) (h : SelectedWith dw scope ref s) :
-    s ∈ scope ∧ s.name = ref.name ∧ s.defined = true ∧
-    (s.visibility = 0 ∨ s.visibility = 3) ∧ s.bindLocal = false := by
+theorem selected_object_with (dw : Bool) (scope : List Symbol) (ref s : Symbol) (h : SelectedWith dw scope ref s) :
+    ∃ owner, pick scope ref owner = some s ∧ externalRow s := by
   have mem : s ∈ candidates scope ref := by
     rcases h with ⟨head,_⟩ | ⟨_,_,before,after,eq,_⟩
     · obtain ⟨tail,eq⟩ := List.head?_eq_some_iff.mp head
@@ -235,7 +235,12 @@ theorem selected_visible_with (dw : Bool) (scope : List Symbol) (ref s : Symbol)
       cases vis : externalRow t <;> simp [attempt, Option.filter, vis] at found
       subst t
       exact ⟨rfl,vis⟩
-  obtain ⟨picked,vis⟩ := choice
+  exact ⟨owner,choice⟩
+
+theorem selected_visible_with (dw : Bool) (scope : List Symbol) (ref s : Symbol) (h : SelectedWith dw scope ref s) :
+    s ∈ scope ∧ s.name = ref.name ∧ s.defined = true ∧
+    (s.visibility = 0 ∨ s.visibility = 3) ∧ s.bindLocal = false := by
+  obtain ⟨owner,picked,vis⟩ := selected_object_with dw scope ref s h
   simp [externalRow] at vis
   rcases (object_iff _ _ _ _).mp picked with ⟨hit,a,b,rfl,_⟩ | ⟨_,hit,a,b,rfl,_⟩ <;>
     exact ⟨by simp,hit.2.1,hit.2.2.1,vis.2,vis.1⟩

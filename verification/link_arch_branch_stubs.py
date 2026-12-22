@@ -34,6 +34,30 @@ far:
         if bits == 33:
             audit_damage(args.ref, opts, image, [at(image, stub+i) for i in (4, 8, 12, 16, 20, 36)])
 
+    large = obj("large", """
+.globl _start,site
+.p2align 5
+_start:
+  addi.d $a0, $zero, 42
+site:
+  bne $a0, $zero, exit
+  break 1
+  .space 131072
+""")
+    end = obj("exit", """
+.globl exit
+exit:
+  addi.d $a7, $zero, 93
+  syscall 0
+""")
+    opts = ["--extend-branches", large, end]
+    image, s = check("leading", opts, external=False)
+    pc = s["site"]
+    stub = pc + 4*signed(word(image, pc) >> 10 & 65535, 16)
+    require(stub == s["_start"]-28 and s["_start"] % 32 == 0 and
+            word(image, stub-4) == 0x50002000, "aligned leading B16 island")
+    audit_damage(args.ref, opts, image, [at(image, x) for x in (stub-4, stub, pc)])
+
 
 def power_stubs(args, obj, check, modern, plain, caller, callee):
     opts = ["--extend-branches", modern, plain]
@@ -68,6 +92,34 @@ remote:
     pc = s["_start"] + 8
     stub = pc + signed(word(image, pc) & 0xfffc, 16)
     require(stub + signed(word(image, stub) & 0x3fffffc, 26) == s["enter"], "REL14 to REL24")
+    large = obj("large", """
+.globl _start,finish,last
+.p2align 4
+_start:
+  li 3,0
+  cmpdi 3,0
+  beq enter
+  trap
+finish:
+  li 0,1
+  sc
+  .space 32768
+last:
+  beq enter
+  trap
+""")
+    opts = ["--extend-branches", large, distant(callee, 1 << 24)]
+    image, s = check("leading", opts, external=False)
+    pc = s["_start"] + 8
+    stub = pc + signed(word(image, pc) & 0xfffc, 16)
+    require(stub == s["_start"]-12 and word(image, stub-4) == 0x48000010,
+            "aligned leading REL14 island")
+    audit_damage(args.ref, opts, image, [at(image, x) for x in (stub-4, stub, pc)])
+    last = s["last"]
+    tail = last + signed(word(image, last) & 0xfffc, 16)
+    require(tail > last and tail + signed(word(image, tail) & 0x3fffffc, 26) == s["enter"],
+            "keep the rear REL14 island")
+    audit_damage(args.ref, opts, image, [at(image, x) for x in (tail, last)])
     target = obj("clobber", """
 .globl overwrite
 .type overwrite, @function

@@ -39,12 +39,8 @@ def chunks (j : Job) (m : Map) (extra : List Rela := []) : List Chunk :=
   let interp := j.startup.toList.map fun (path,_) =>
     Chunk.mk ".interp" 1 2 1 0 "" 0 (literalCells 0 (path ++ [0]))
   let identity := if j.startup.isSome then [(21,0)] else [(14,offset j.soname strings)]
-  -- DF_BIND_NOW and DF_1_NOW request eager resolution. Preserve DF_1_PIE.
-  let pie := if j.startup.isSome then 0x8000000 else 0
-  -- DF_SYMBOLIC, DF_STATIC_TLS and DF_BIND_NOW share DT_FLAGS.
-  let tls := if rels.any (·.kind == 18) then 16 else 0
-  let flags0 := tls + (if j.binding == .all then 2 else 0) + (if j.now then 8 else 0)
-  let flags1 := pie + (if j.now then 1 else 0)
+  let flags0 := j.output.loader.legacy j.now (j.binding == .all) (rels.any (·.kind == 18))
+  let flags1 := j.output.loader.modern j.now j.startup.isSome
   let flags := (if flags0 == 0 then [] else [(30,flags0)]) ++
     (if flags1 == 0 then [] else [(0x6ffffffb,flags1)])
   let search := j.runpath.toList.map fun p => (j.searchTag,offset p strings)
@@ -70,7 +66,7 @@ def planBy (extra : Map → List Rela) (j : Job) : Layout :=
   let prior := step []
   let positioned := if j.output.packRelative then step prior.spots else prior
   let l := step positioned.spots
-  let gnu := !j.resolvers.slots.isEmpty || j.exports.any (·.kind == 10)
+  let gnu := !j.resolvers.slots.isEmpty || j.exports.any (fun s => s.kind == 10 || s.binding == 10)
   {l with
     osabi := if gnu then 3 else 0,
     entry := (j.startup.map fun (x : Name × Nat) => addr l.spots ".text" + x.2).getD 0 }
@@ -134,7 +130,8 @@ def PublishesAt (j : Job) (o : Relr.Dynamic.Dso) (m : Map)
   Relr.Dynamic.publicIndices o.symbols = List.range' (j.imports.length+1) j.exports.length ∧
   Relr.Dynamic.Lazy.eager policy o.dir.ts = j.now ∧ SearchPath j o.src.bytes o.dir ∧
   Callbacks.Published j m o ∧ j.versions.Agrees o ∧ j.binding.Matches o ∧
-  j.output.hashStyle.Matches m o.dir.ts ∧ j.PackedMatches m o
+  j.output.hashStyle.Matches m o.dir.ts ∧ j.output.loader.Matches o.dir j.startup.isSome ∧
+  j.PackedMatches m o
 
 instance (j : Job) (o : Relr.Dynamic.Dso) (m extra) : Decidable (PublishesAt j o m extra) := by
   unfold PublishesAt

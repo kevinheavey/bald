@@ -23,6 +23,7 @@ import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
+import LinkReferenceFileBound
 import LinkReferenceScriptLoads
 import LinkReferenceScriptBanks
 import LinkReferencePhysicalProofs
@@ -60,6 +61,7 @@ import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
 import LinkReferenceRiscVFastProofs
 import LinkReferenceRiscVLayoutProofs
+import LinkReferenceRiscVOrderProofs
 import LinkReferenceArchLiteralProofs
 import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
@@ -132,7 +134,9 @@ run_cmd do
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,
       ``RiscV.GotRelax.retained, ``RiscV.control_read, ``RiscV.control_image,
       ``RiscV.GotRelax.call_image, ``RiscV.Isa.effective,
-      ``RiscV.Fast.settled, ``RiscV.Fast.unreachable, ``RiscV.LayoutSearch.minimum,
+      ``RiscV.Fast.settled, ``RiscV.packed_bound, ``RiscV.constant_dot, ``RiscV.widthFloor_valid,
+      ``RiscV.displacement_interval, ``RiscV.LayoutSearch.minimum,
+      ``RiscV.LayoutSearch.layout_minimum,
       ``RiscV.initial_savings, ``RiscV.widening, ``RiscV.progress, ``RiscV.fixed_point,
       ``RelaxSearch.Problem.optimal, ``RiscV.forecast_bound, ``RiscV.widths_bounded,
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
@@ -141,7 +145,8 @@ run_cmd do
       ``RiscV.Returns.last_resume, ``RiscV.Returns.feasible_layout,
       ``RiscV.Returns.endpoint, ``RiscV.Returns.layout_same, ``RiscV.Returns.bridge_image,
       ``RiscV.Expand.fixed_range,
-      ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
+      ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge,
+      ``RiscV.Expand.relay_target, ``RiscV.Expand.island_delta,
       ``RiscV.forecast_widths, ``RiscV.width_search,
       ``OutputTables.abi_names, ``OutputTables.abi_length, ``OutputTables.abi_shoff,
       ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,
@@ -192,11 +197,11 @@ run_cmd do
       ``Iplt.no_resolver, ``Iplt.hidden, ``Iplt.published, ``Iplt.empty_range,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
-      ``Arrays.callback_at, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
+      ``Arrays.callback_at, ``Arrays.legacy_format, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
-      ``Packing.load_order, ``Packing.zero_program_bound,
+      ``Packing.load_order, ``Packing.zero_program_bound, ``Packing.file_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
@@ -303,6 +308,7 @@ run_cmd do
       ``SectionBounds.Absent.roundtrip, ``SectionBounds.Absent.decoded,
       ``SectionBounds.Absent.missing, ``SectionBounds.Absent.undefined,
       ``SectionBounds.weak_zero, ``SectionBounds.weak_relocated,
+      ``WeakDynamic.eligible, ``WeakDynamic.undefined, ``SectionBounds.dynamic_zero,
       ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
       ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
       ``SectionBounds.run_ok, ``SectionBounds.audited, ``SectionBounds.visibility,
@@ -382,7 +388,7 @@ run_cmd do
       ``LinkIndex.split, ``LinkIndex.unique, ``LinkObjects.SymbolIndex.extended, ``LinkObjects.SymbolIndex.reserved,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,
       ``LinkObjects.string_iff, ``LinkObjects.StringBytes.small, ``LinkObjects.external_key, ``LinkObjects.local_key,
-      ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
+      ``LinkObjects.bytes_of_key, ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``Follows.disjoint, ``Follows.translation, ``Follows.shared_page, ``Follows.header_padding,
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded, ``size_bytes, ``same_size_bytes,
       ``prepared, ``LinkObjects.classify_exact, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record,

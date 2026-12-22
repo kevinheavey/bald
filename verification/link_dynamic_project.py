@@ -297,6 +297,7 @@ def main():
     parser.add_argument("--replay", required=True, type=Path)
     parser.add_argument("--tls-replay", type=Path)
     parser.add_argument("--guard-replay", type=Path)
+    parser.add_argument("--client-replay", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
@@ -321,6 +322,12 @@ def main():
         link_mutation_project.history(writer, args.replay.resolve(strict=True), replay, check_repaired)
         if guard:
             link_guard_dynamic.history(writer, guard, "mutable")
+        if args.client_replay:
+            import link_client_project
+            clients = root / "clients"
+            clients.mkdir()
+            library = Project(clients, project.bald, project.observer, project.ref)
+            link_client_project.history(library, args.client_replay.resolve(strict=True))
         if args.tls_replay:
             import link_tls_project
             tls = root / "tls"
