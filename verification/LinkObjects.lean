@@ -273,6 +273,31 @@ def completeSites (b : ByteArray) (sec : Section) (id : Nat)
     decide (r.offset ≤ i ∧ i < r.offset + (if r.wide then 8 else 4)))
   rs ++ ((List.range sec.size).filter gap).map (literal b sec id)
 
+/-- A pointer table can have a relocation at every word. Mark their
+byte positions once before copying the uncovered bytes. Preserve the
+original site list, including any overlaps for the validator to reject. -/
+def indexedSites (b : ByteArray) (sec : Section) (id : Nat)
+    (rs : List Site) (sizes : List SizeSite) :=
+  if rs.isEmpty && sizes.isEmpty then (List.range sec.size).map (literal b sec id) else
+  let marked := Std.HashSet.ofList ((rs.flatMap fun r =>
+    List.range' r.offset r.kind.form.width) ++ (sizes.flatMap fun r =>
+    List.range' r.offset (if r.wide then 8 else 4)))
+  rs ++ ((List.range sec.size).filter fun i => !marked.contains i).map (literal b sec id)
+
+@[csimp] theorem completeSites_indexed : completeSites = indexedSites := by
+  funext b sec id rs sizes
+  unfold completeSites indexedSites
+  split
+  · rename_i empty
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at empty
+    simp [empty.1, empty.2]
+    rw [List.filter_eq_self.mpr (by simp)]
+  · dsimp only
+    congr 3
+    funext i
+    apply Bool.eq_iff_iff.mpr
+    simp [Std.HashSet.contains_ofList, coversByte]
+
 def readSites (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat)
     (tables : List Section) (ps : List Nat) : ResultOf (List Site × List SizeSite) := do
   if sec.kind == 8 then

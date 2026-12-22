@@ -943,7 +943,15 @@ compilers, archive extraction, scripts, GC and corrupt associations.
 The [section reader](../verification/LinkObjects.lean) groups labels and
 relocation tables by input section. [The grouping proof](../verification/LinkBuckets.lean)
 preserves every row in file order, including multiple relocation tables
-for the same target. [The relocation plan](../verification/LinkPlanIndex.lean)
+for the same target. For a section with relocations, the reader marks
+the byte positions of the fields once and copies only the remaining
+literal bytes. The proof of `completeSites_indexed` covers ordinary
+fields and the separate SIZE records of the history checker. It keeps
+overlapping writes visible to validation. A [dense table test](../verification/link_reference_dense.py)
+checks unaligned addresses, displacements, symbol sizes and the bytes
+between them.
+
+[The relocation plan](../verification/LinkPlanIndex.lean)
 indexes section bases once per layout. Lookup still returns the first
 base for a repeated ID and the same default for a missing ID. Coverage
 checks still reject duplicate placements. These optimizations apply

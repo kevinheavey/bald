@@ -40,6 +40,7 @@ from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
+from link_reference_dense import check_dense
 from link_reference_relocated_constants import check_relocated_constants
 from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
@@ -1839,6 +1840,7 @@ def main():
             check_boundaries(ref, producers)
             check_sharing(ref, producers)
             check_pooling(ref)
+            check_dense(ref, producers)
             check_relocated_constants(ref, producers)
             check_subranges(ref, producers)
             check_sections(ref, producers)

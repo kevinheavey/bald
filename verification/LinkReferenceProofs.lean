@@ -355,6 +355,7 @@ run_cmd do
       ``absolute_target, ``absolute_bytes, ``absolute_directory, ``LinkObjects.parse_constants,
       ``LinkObjects.Sources.unique, ``LinkObjects.Sources.disjoint, ``absent_parts,
       ``LinkObjects.parsed_plan, ``command_root, ``command_row, ``entry_origin,
+      ``LinkObjects.completeSites_indexed,
       ``LinkObjects.orderedBindings_iff, ``LinkObjects.firstNonlocal_input,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,
