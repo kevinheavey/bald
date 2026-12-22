@@ -23,6 +23,7 @@ import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
 import LinkReferenceCoalescing
+import LinkReferenceFileBound
 import LinkReferenceScriptLoads
 import LinkReferenceScriptBanks
 import LinkReferencePhysicalProofs
@@ -196,7 +197,7 @@ run_cmd do
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
-      ``Packing.load_order, ``Packing.zero_program_bound,
+      ``Packing.load_order, ``Packing.zero_program_bound, ``Packing.file_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,

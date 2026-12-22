@@ -25,7 +25,9 @@ def nearby (g h : Group) :=
   (g.zero || !h.zero || h.perm != 4) &&
   match g.requested, h.requested with
   | some a, some b => decide (b < up (finish a g.parts g.padding) + page)
-  | none, none => decide (h.align ≤ page) || (g.separateZero && h.separateZero)
+  | none, none =>
+    if h.zero then decide (h.align ≤ page) || (g.separateZero && h.separateZero)
+    else decide (h.align ≤ fileAlignment)
   | _, _ => decide (h.align ≤ page)
 
 instance (g h : Group) : Decidable (Before g h) := by unfold Before; infer_instance

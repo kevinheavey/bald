@@ -1050,7 +1050,7 @@ the live input in either case, using the script plan's permutation of
 the selected inputs. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
 proves the offset is exactly `p_vaddr % p_align`, the file size is zero
 and every byte of the mapped range reads as zero. The
-[tests](../verification/link_reference_wide_bss.py) reject a later
+[tests](../verification/link_reference_wide.py) reject a later
 congruent offset, a false alignment, a missing file byte and an
 unrelated load claiming the same reservation.
 
@@ -1061,10 +1061,10 @@ except for the numeric priorities of
 [function pointer arrays](#constructor-and-destructor-arrays) and the
 owner order of [link-order metadata](#link-order-metadata).
 Other dotted names stay distinct. Frame records keep individual headers
-for the audit. File-backed inputs aligned above a page start separate
-sections to avoid materializing large gaps. Over-aligned NOBITS inputs
-with the same name and attributes form one group. They leave any
-ordinary inputs of that name together in their own group.
+for the audit. Within each class, inputs aligned above a page form
+a separate group, leaving ordinary siblings together. File-backed inputs
+aligned above 64 KiB start their own sections and fresh loads, so large
+virtual gaps consume no file space. NOBITS has no alignment cutoff.
 Each section starts at its strictest alignment and each contribution
 still gets its own aligned address and relocation base.
 
@@ -1130,8 +1130,14 @@ read-only file bytes first, then read-only zero storage, executable code
 and writable data. Including the header mapping and GNU stack,
 `program_bound` allows five headers plus one for read-only zero storage
 when present.
-When only the file-backed inputs obey that alignment bound,
+With any NOBITS alignment and file-backed alignments up to 64 KiB,
 `load_order` and `zero_program_bound` allow at most eight headers.
+Even for larger alignments,
+[`file_bound`](../verification/LinkReferenceFileBound.lean) bounds
+the file size of each default payload load by the initialized bytes
+plus at most 65,535 bytes per initialized contribution. The first
+contribution already starts aligned, so it needs no additional
+rounding after aligning its output section.
 Both bounds add one per output note section and two when
 [GNU x86 properties](#gnu-x86-properties) survive.
 For scripts with generated headers,
@@ -1723,9 +1729,11 @@ Two stress cases pack 1,172 BSS contributions into one
 output section or 1,172 distinct sections. Both share one writable load
 and run under Linux's 64 KiB program header table limit. The second
 checks each NOBITS row and reads the final zero-fill byte at runtime.
-The [over-aligned cases](../verification/link_reference_wide_bss.py)
-repeat both tests at 8 KiB alignment. A mixed case checks the ordinary
-and over-aligned groups with both image audits and repairs four
+The [over-aligned cases](../verification/link_reference_wide.py)
+repeat both tests at 8 KiB alignment with NOBITS and initialized data.
+Each initialized image checks the file offsets, data words and alignment
+gaps. A mix of 8 KiB through 1 MiB alignment tests sparse file placement,
+both audits and repair of a changed word. The BSS cases also repair
 mutations to the permissions, extent, file size and offset.
 A [scripted case](../verification/link_reference_phdr.py) places all
 1,172 names in even then odd order, repeats one selector and checks

@@ -1,58 +1,124 @@
-"""Exercise over-aligned NOBITS groups without materializing their gaps."""
+"""Pack over-aligned initialized data and zero storage into bounded LOADs."""
 
 from pathlib import Path
 import shutil
 import struct
 
 from link_reference_phdr import without_sections
-from link_reference_tools import assemble, execute, named_sections, require, run, symbols
+from link_reference_tools import assemble, at, execute, named_sections, require, run, symbols
 
 
-def many_wide(ref, linkers, loads, same):
-    # A separate LOAD per reservation would exceed the 64 KiB table limit.
+def many_wide(ref, linkers, loads, same, initialized):
+    # A separate LOAD per contribution would exceed the 64 KiB table limit.
     count = 1172
-    name = "wide-equal" if same else "wide-distinct"
-    text = """
+    prefix, kind = (".data", "progbits") if initialized else (".bss", "nobits")
+    name = "wide-" + kind + ("-equal" if same else "-distinct")
+    text = f"""
         .globl _start
         _start:
             mov final(%rip),%edi
-            add $42,%edi
+            add ${0 if initialized else 42},%edi
             mov $60,%eax
             syscall
     """
+
+    def section(i):
+        return prefix + (".arena" if same else f".slot{i}")
+
     pieces = []
     for i in range(count):
-        section = ".bss.arena" if same else f".bss.slot{i}"
-        pieces.append(f'.section {section},"aw",@nobits,unique,{i+1}\n.balign 8192\n')
-        pieces.append("final: .skip 4\n" if i == count-1 else ".skip 4\n")
+        pieces.append(f'.section {section(i)},"aw",@{kind},unique,{i+1}\n.balign 8192\n')
+        if i == count-1:
+            pieces.append("final: ")
+        pieces.append(f".long {(i+1)*42 if i+1 != count else 42}\n" if initialized else ".skip 4\n")
     obj = assemble(name, text + "".join(pieces))
     image = Path(name)
     run(ref, "-o", image, obj)
     execute(image, 42)
     run(ref, "--check", image, obj)
     raw = image.read_bytes()
-    [(_, phdr, base, disk, size)] = [load for load in loads(raw) if load[0] == 6]
+    segments = list(loads(raw))
+    require([row[0] for row in segments] == [4, 5, 6], (name, len(segments)))
+    _, phdr, base, disk, size = segments[-1]
     extent = (count-1)*8192 + 4
-    require(base % 8192 == 0 and (disk, size) == (0, extent), (name, base, disk, size))
-    require(len(raw) < 128*1024, "BSS alignment gaps consumed file space")
+    require(base % 8192 == 0 and (disk, size) == (extent if initialized else 0, extent),
+            (name, base, disk, size))
+    require(len(raw) < disk + 128*1024, "unexpected file space outside data")
     file_offset, = struct.unpack_from("<Q", raw, phdr+8)
-    first, = named_sections(raw, ".bss.arena" if same else ".bss.slot0")
-    last, = named_sections(raw, ".bss.arena" if same else f".bss.slot{count-1}")
+    first, = named_sections(raw, section(0))
+    last, = named_sections(raw, section(count-1))
     require(last == first + (0 if same else 64*(count-1)), "wrong number of section headers")
     for row in range(first, last+1, 64):
-        addr = base + (row-first)//64*8192
+        delta = (row-first)//64*8192
         fields = struct.unpack_from("<I4Q", raw, row+4)
-        require(fields == (8, 3, addr, file_offset, extent if same else 4), (name, fields))
+        off = file_offset + (delta if initialized else 0)
+        require(fields == (1 if initialized else 8, 3, base+delta, off, extent if same else 4),
+                (name, fields))
         require(struct.unpack_from("<Q", raw, row+48)[0] == 8192, (name, row))
+    if initialized:
+        for i in range(count-1):
+            pos = file_offset + i*8192
+            require(raw[pos:pos+8192] == struct.pack("<I", (i+1)*42) + bytes(8188), (name, i))
     for i, tool in enumerate(linkers):
         other = Path(f"{name}-{i}")
         run(*tool, "-o", other, obj)
         execute(other, 42)
 
 
-def check_wide_bss(ref, linkers, loads):
+def check_wide_data(ref, loads):
+    # The 64 KiB alignment can share a LOAD, but a much larger
+    # alignment must not allocate the hole on disk.
+    obj = assemble("data-order", """
+        .globl _start, first, second, third, last
+        _start:
+            mov first(%rip),%edi
+            add second(%rip),%edi
+            add third(%rip),%edi
+            add last(%rip),%edi
+            mov $60,%eax
+            syscall
+        .section .data.x,"aw",@progbits,unique,1
+        .balign 8192
+        first: .long 1
+        .section .data.x,"aw",@progbits,unique,2
+        .balign 1048576
+        last: .long 32
+        .section .data.x,"aw",@progbits,unique,3
+        .balign 16384
+        second: .long 2
+        .section .data.y,"aw",@progbits
+        .balign 65536
+        third: .long 7
+    """)
+    image = Path("wide-data")
+    run(ref, "-o", image, obj)
+    execute(image, 42)
+    run(ref, "--audit", image, obj)
+    raw = image.read_bytes()
+    run(ref, "--audit-stripped", without_sections(raw), obj)
+    names = symbols(image)
+    a, b, c, d = (names[key][0] for key in ["first", "second", "third", "last"])
+    require(a % 16384 == 0 and b == a+16384 and d % 1048576 == 0, names)
+    require(c % 65536 == 0 and d+4 < c < d+4+65536, names)
+    narrow, wide = [load for load in loads(raw) if load[0] == 6]
+    require(narrow[2:] == (a, 16388, 16388) and wide[2:] == (d, c-d+4, c-d+4), (narrow, wide))
+    require(len(raw) < 128*1024 and len(list(named_sections(raw, ".data.x"))) == 2,
+            "large alignment gap stored or wide siblings split")
+    damaged = bytearray(raw)
+    damaged[at(raw, b)] ^= 1
+    Path("wrong-data").write_bytes(damaged)
+    run(ref, "--audit", "wrong-data", obj, failure="observed bytes")
+    run(ref, "--audit-stripped", without_sections(damaged), obj, failure="observed bytes")
+    run(ref, "--repair", "wrong-data", "-o", "fixed-data", obj)
+    require(Path("fixed-data").read_bytes() == raw, "wide data repair")
+    return 1
+
+
+def check_wide(ref, linkers, loads):
     for same in (True, False):
-        many_wide(ref, linkers, loads, same)
+        for initialized in (True, False):
+            many_wide(ref, linkers, loads, same, initialized)
+    changes = check_wide_data(ref, loads)
     # Interleave two alignment classes with the same name. Keep the
     # ordinary inputs together and skip the hole before the wide load.
     obj = assemble("bss-order", """
@@ -107,7 +173,7 @@ def check_wide_bss(ref, linkers, loads):
             run("strip", "--strip-section-headers", "-o", stripped, out)
             run(ref, "--audit-stripped", stripped, obj)
             execute(stripped, 0)
-    changes = check_zero_offset(ref, obj, raw, wide)
+    changes += check_zero_offset(ref, obj, raw, wide)
     for off, fmt, value, reason in [
         (4, "I", 4, "load permissions"),
         (40, "Q", d+3-a, "unmapped zero-fill contribution"),
@@ -123,7 +189,7 @@ def check_wide_bss(ref, linkers, loads):
         run(ref, "--repair", "wide-damaged", "-o", fixed, obj)
         require(fixed.read_bytes() == raw, ("BSS header repair", off))
         changes += 1
-    return 2*len(linkers) + len(producers), changes
+    return 4*len(linkers) + len(producers), changes
 
 
 def check_zero_offset(ref, obj, raw, wide):

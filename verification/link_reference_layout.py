@@ -22,7 +22,7 @@ from link_reference_patterns import check_patterns
 from link_reference_packed_inputs import check_packed_inputs
 from link_reference_phdr import check_phdr, many_outputs, without_sections
 from link_reference_vacant import check_vacant
-from link_reference_wide_bss import check_wide_bss
+from link_reference_wide import check_wide
 from link_reference_provide import check_provide
 from link_reference_reservations import check_reservations
 from link_reference_roots import check_roots
@@ -795,7 +795,7 @@ def check(ref, bald):
     segments, segment_mutations = check_phdr(ref, linkers, loads)
     packed, packed_mutations = check_packed_inputs(ref, linkers)
     vacant, vacant_mutations = check_vacant(ref, linkers, gnu)
-    wide, wide_mutations = check_wide_bss(ref, linkers, loads)
+    wide, wide_mutations = check_wide(ref, linkers, loads)
     extra += segments + packed + vacant + wide
     segment_mutations += packed_mutations + vacant_mutations + wide_mutations
     extra += check_empty(ref, linkers)
