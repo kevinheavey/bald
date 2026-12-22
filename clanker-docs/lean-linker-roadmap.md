@@ -42,7 +42,7 @@ normally. Never force-push.
 
 ## Streams at a glance
 
-Numbers give the priority. Streams 1 to 6 can run at the same time.
+Numbers give the priority. The unfinished streams from 1 to 6 can run at the same time.
 
 | Stream | Goal | Best started |
 | --- | --- | --- |
@@ -50,8 +50,8 @@ Numbers give the priority. Streams 1 to 6 can run at the same time.
 | [1](#stream-1-one-linker) | One command and one pipeline that compiler drivers can call | Now |
 | [2](#stream-2-static-elf) | Static glibc programs | Now |
 | [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Now |
-| [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Now |
-| [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Now; whole programs need 4 |
+| [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
+| [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Now |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Now |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Static work now, the rest after 1's shared layout |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | TLS now, dynamic after 1 |
@@ -74,6 +74,9 @@ the options compiler drivers pass. Leave linking features to the other streams.
 options, input readers and layout code. Each then picks among special
 profiles, such as TLS provider, TLS consumer, glibc startup and language
 library. Valid inputs can fail because no profile fits the combination.
+[`SystemLinkMain`](system-link.md) is a third command. It has no profiles
+and takes the options of compiler drivers, but only writes dynamic x86-64
+output. Its stages and audit are a starting point for the shared pipeline.
 
 **Next**
 - Define one job type covering the output kind, machine, inputs and options.
@@ -84,6 +87,11 @@ library. Valid inputs can fail because no profile fits the combination.
   and dynamic output.
 - Turn the dynamic profiles into features of one job, one at a time. Retire
   each profile once the general path passes its tests.
+- Retire the synthesized glibc startup stub and the fixed import list in
+  `LinkReferenceDynamicLibcInput.lean`. System links need neither, but the
+  C++, Rust and TLS proofs and tests of the old command still use them.
+- Give system links the features that only the old dynamic command has,
+  such as version scripts, before moving its tests over.
 - Keep the comparison and audit tools out of the linker's own modules.
 - Accept every option in the link commands of `gcc`, `g++`, `clang` and
   `rustc`, such as `-m elf_x86_64`, `-plugin` and `--eh-frame-hdr`. Follow
@@ -138,24 +146,10 @@ Bald accepts is either supported or listed here with a reason.
 Link dynamic programs against the shared libraries installed on the system.
 Own [dynamic metadata](link-dynamic.md), runtime binding and library reading.
 
-**Now:** shared objects and PIEs with PLT, COPY, IFUNC, versions, version
-scripts and `dlopen`. A C `main` that calls `printf` runs.
-
-**Next**
-- Resolve libc imports from the real `libc.so.6`. `--glibc` uses a fixed
-  list of functions in `LinkReferenceDynamicLibcInput.lean`, so `qsort`,
-  `fopen`, `fputs` and `stdout` fail with "unresolved import". Supplying
-  `libc.so.6` as an input also fails.
-- Accept `Scrt1.o`, `crti.o`, `crtbeginS.o`, `crtendS.o` and `crtn.o`, then
-  retire the synthesized startup stub.
-- Search `-L` directories for `-l` names, including linker scripts such as
-  `libc.so` that use `GROUP` and `AS_NEEDED`.
-- Link non-PIE dynamic executables. The command requires `-pie` or `-shared`.
-- Accept general section names, flags and alignments in place of the
-  fixed set of families.
-
-**Done when** the exact link command from `gcc` for a multi-file C program
-using stdio, `qsort`, `libm` and pthreads works as PIE and non-PIE.
+**Finished.** [System links](system-link.md) take the exact link command
+from `gcc` or `clang` and use the installed libraries and startup files.
+CI runs a multi-file C program using stdio, `qsort`, `libm` and pthreads as
+PIE and non-PIE. Work that remains on the old dynamic command is in stream 1.
 
 ## Stream 5: TLS and language runtimes
 
@@ -165,13 +159,13 @@ and [dynamic TLS](link-tls.md).
 **Now:** focused C++ exception, RTTI and TLS cases, Rust panics and threads
 with a shared `libstd`, and a Rust `staticlib` called from C.
 
+[System links](system-link.md) already run C++ programs with iostreams,
+containers, exceptions and threads through the `g++` command in CI.
+
 **Next**
-- Link C++ programs using `new`, `delete` and `std::cout`. These fail
-  with "unresolved import". Read `libstdc++.so.6` and `libgcc_s.so.1`
-  through stream 4's library reader.
-- Link a Rust binary with TLS, such as one that uses `HashMap`, against a
-  shared `libstd`. It fails with "missing executable TLS definition".
-- Link a default `rustc` binary from its rlibs.
+- Test the exact `rustc` command the same way, for a default binary and
+  one with a shared `libstd`. Both kinds have linked and run by hand with
+  `HashMap`, threads and panics, but nothing in CI covers them.
 - Parse CIEs, LSDAs and RTTI by their formats. Replace lists of
   recognized compiler records where a general reader can do the job.
 

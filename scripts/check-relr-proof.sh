@@ -39,6 +39,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
         --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
+        --exe SystemLinkMain
         --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -102,7 +103,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs LinkGuardDynamicProofs \
-        LinkHistoryClientsPublication
+        LinkHistoryClientsPublication SystemLinkProofs
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -178,6 +179,7 @@ prepare_images() {
 
 check_dynamic_libc() {
     local linker=$1 clang=$2
+    python3 verification/system_link.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"

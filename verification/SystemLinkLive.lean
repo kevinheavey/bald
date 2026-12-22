@@ -1,0 +1,222 @@
+import SystemLinkResolve
+import SystemLinkFrames
+
+/-! The sections that reach the output, in input order. Without
+section collection these are all selected sections. -/
+namespace SystemLink
+open Std
+
+/-- Global symbols come first, then the symbol table of each file. -/
+abbrev Key := Nat
+
+structure Linkage where
+  source : Resolved
+  bases : Array Nat
+  deriving Inhabited
+
+inductive Place where
+  | missing
+  | absolute (value : Nat)
+  | inside (file index offset : Nat)
+  | shared (library symbol : Nat)
+  | layout
+  deriving DecidableEq, Repr, Inhabited
+
+namespace Linkage
+
+/-- Give each tentative definition its own zero-filled section in one
+extra file, so that later stages only see ordinary definitions. -/
+def allocate (r : Resolved) : Resolved := Id.run do
+  let id := r.files.size
+  let mut sections : Array Contribution := #[⟨0,"",0,0,1,0,0,0,.empty,#[]⟩]
+  let mut symbols : Array InputSymbol := #[⟨"",0,0,0,.undefined,0,0⟩]
+  let mut names : Array (Option Nat) := #[none]
+  let mut globals := r.globals
+  for k in [:r.globals.size] do
+    if let .common size align := r.globals[k]!.owner then
+      let n := sections.size
+      sections := sections.push ⟨n,".bss",8,3,align,size,0,0,.empty,#[]⟩
+      symbols := symbols.push ⟨r.globals[k]!.name,1,1,0,.inside n,0,size⟩
+      names := names.push (some k)
+      globals := globals.modify k fun g => {g with owner := .regular id n}
+  if sections.size == 1 then return r
+  return {r with globals, names := r.names.push names, dropped := r.dropped.push {}
+                 files := r.files.push ⟨"<common>",sections,symbols,[],[],3,false⟩}
+
+def make (r : Resolved) : Linkage := Id.run do
+  let source := allocate r
+  let mut bases := #[]
+  let mut n := source.globals.size
+  for f in source.files do
+    bases := bases.push n
+    n := n+f.symbols.size
+  return {source, bases}
+
+variable (l : Linkage)
+
+def key (file symbol : Nat) : Key :=
+  (l.source.names[file]![symbol]!).getD (l.bases[file]!+symbol)
+
+/-- The file and index of a key above the globals. -/
+def origin (k : Key) : Nat × Nat := Id.run do
+  for f in [:l.bases.size] do
+    let base := l.bases[f]!
+    if base ≤ k && k < base+l.source.files[f]!.symbols.size then return (f,k-base)
+  return (0,0)
+
+def isGlobal (k : Key) : Bool := k < l.source.globals.size
+
+/-- The defining row in an object, if there is one. -/
+def definition (k : Key) : Option (Nat × InputSymbol) :=
+  if l.isGlobal k then
+    match l.source.globals[k]!.owner with
+    | .regular f s => some (f,l.source.files[f]!.symbols[s]!)
+    | _ => none
+  else
+    let (f,s) := l.origin k
+    some (f,l.source.files[f]!.symbols[s]!)
+
+def place (k : Key) : Place :=
+  let own := fun (f : Nat) (s : InputSymbol) =>
+    match s.location with
+    | .absolute => .absolute s.value
+    | .inside n => .inside f n s.value
+    | _ => .missing
+  if l.isGlobal k then
+    match l.source.globals[k]!.owner with
+    | .shared a b => .shared a b
+    | .layout => .layout
+    | _ => ((l.definition k).map fun (f,s) => own f s).getD .missing
+  else ((l.definition k).map fun (f,s) => own f s).getD .missing
+
+def name (k : Key) : String :=
+  if l.isGlobal k then l.source.globals[k]!.name else
+    match l.definition k with
+    | some (f,s) =>
+      if !s.name.isEmpty then s.name else
+        match s.location with
+        | .inside n => l.source.files[f]!.sections[n]!.name
+        | _ => "local symbol"
+    | none => "local symbol"
+
+end Linkage
+
+/-- One contribution with the frames of dead code removed. -/
+structure Atom where
+  file : Nat
+  data : Contribution
+  deriving Inhabited
+
+namespace Live
+
+/-- Merged separately, or a request rather than contents. -/
+def consumed (c : Contribution) : Bool :=
+  c.kind == 7 && (c.name == propertyName || c.name == ".note.gnu.build-id")
+
+/-- Run by the loader or the startup code without being named. -/
+def implicit (c : Contribution) : Bool :=
+  c.kind == 14 || c.kind == 15 || c.kind == 16 || c.kind == 7 || c.flags &&& 0x200000 != 0 ||
+    [".init",".fini",".ctors",".dtors",".jcr"].contains c.name ||
+    c.name.startsWith ".ctors." || c.name.startsWith ".dtors." ||
+    c.name.startsWith ".init_array" || c.name.startsWith ".fini_array"
+
+private abbrev Id' := Nat × Nat
+
+private structure Graph where
+  link : Linkage
+  frames : Array (Array (Nat × Array Frames.Record))
+  /-- Sections whose name has automatic boundary symbols. -/
+  bounded : HashMap String (List Id')
+  groups : HashMap Id' (List Nat)
+  ordered : HashMap Id' (List Id')
+
+private def Graph.targets (g : Graph) (file : Nat) (r : Reloc) : List Id' :=
+  let k := g.link.key file r.symbol
+  match g.link.place k with
+  | .inside f n _ => [(f,n)]
+  | .layout =>
+    let name := g.link.name k
+    let part := (name.dropPrefix? "__start_").or (name.dropPrefix? "__stop_")
+    (part.bind fun s => g.bounded[s.toString]?).getD []
+  | _ => []
+
+private partial def mark (g : Graph) (seen : HashSet Id') : List Id' → HashSet Id'
+  | [] => seen
+  | x::rest =>
+    if seen.contains x then mark g seen rest else
+      let c := g.link.source.files[x.1]!.sections[x.2]!
+      let next := c.relocs.toList.flatMap (g.targets x.1)
+      let group := ((g.groups[x]?).getD []).map fun n => (x.1,n)
+      mark g (seen.insert x) (next ++ group ++ (g.ordered[x]?).getD [] ++ rest)
+
+/-- Live code needs its exception tables and personality routine. -/
+private partial def close (g : Graph) (seen : HashSet Id') (work : List Id') : HashSet Id' := Id.run do
+  let seen := mark g seen work
+  let mut more := []
+  for f in [:g.frames.size] do
+    for (_,rs) in g.frames[f]! do
+      for r in rs do
+        let some at_ := r.cie | continue
+        let some pc := r.relocs.find? (·.offset == r.start+8) | continue
+        if !(g.targets f pc).any seen.contains then continue
+        let extra := r.relocs ++ ((rs.find? (·.start == at_)).map (·.relocs)).getD #[]
+        more := (extra.toList.flatMap (g.targets f)).filter (!seen.contains ·) ++ more
+  return if more.isEmpty then seen else close g seen more
+
+/-- `kept` names globals which must survive collection. -/
+def select (l : Linkage) (gc : Bool) (kept : List Key) : Result (Array Atom) := do
+  let r := l.source
+  let candidate := fun (f : Nat) (c : Contribution) =>
+    c.alloc && !consumed c && !r.dropped[f]!.contains c.index
+  let mut frames := #[]
+  let mut roots := kept.filterMap fun k =>
+    match l.place k with
+    | .inside f n _ => some (f,n)
+    | _ => none
+  let mut bounded : HashMap String (List Id') := {}
+  let mut groups : HashMap Id' (List Nat) := {}
+  let mut ordered : HashMap Id' (List Id') := {}
+  for f in [:r.files.size] do
+    let file := r.files[f]!
+    let mut rows := #[]
+    for c in file.sections do
+      if !candidate f c then continue
+      if Frames.named c then
+        rows := rows.push (c.index,← (Frames.records c).mapError fun e => s!"{file.path}: {e}")
+      else
+        if implicit c then roots := (f,c.index) :: roots
+        if Resolved.identifier c.name then
+          bounded := bounded.insert c.name ((f,c.index) :: bounded.getD c.name [])
+        if c.flags &&& 0x80 != 0 then
+          ordered := ordered.insert (f,c.link) ((f,c.index) :: ordered.getD (f,c.link) [])
+    frames := frames.push rows
+    for g in file.groups do
+      for n in g do groups := groups.insert (f,n) g
+  let graph : Graph := ⟨l,frames,bounded,groups,ordered⟩
+  let live := if gc then close graph {} roots else {}
+  let present := fun (f : Nat) (n : Nat) =>
+    candidate f r.files[f]!.sections[n]! && (!gc || live.contains (f,n))
+  let mut out := #[]
+  for f in [:r.files.size] do
+    let file := r.files[f]!
+    for c in file.sections do
+      if !candidate f c then continue
+      if !Frames.named c then
+        if present f c.index then out := out.push ⟨f,c⟩
+        continue
+      let some (_,rs) := frames[f]!.find? (·.1 == c.index) | continue
+      -- Code in a losing group belongs to the object that lost it, even
+      -- when its global name now refers to the winning copy.
+      let mut alive : HashSet Nat := {}
+      for x in rs do
+        if x.cie.isNone then continue
+        let pc ← x.subject.mapError fun e => s!"{file.path}: {e}"
+        match file.symbols[pc.symbol]!.location with
+        | .inside n => if present f n then alive := alive.insert x.start
+        | _ => pure ()
+      let c := Frames.rebuild c rs fun x => alive.contains x.start
+      if c.size != 0 then out := out.push ⟨f,c⟩
+  return out
+
+end Live
+end SystemLink

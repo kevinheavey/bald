@@ -1,5 +1,9 @@
 # Dynamic ELF output from Lean
 
+This is the profile-based linker with its own small option set. To use
+the real `libc.so.6`, the C startup files and the command that `gcc`
+passes to its linker, see [system links](system-link.md).
+
 For thread-local variables, see [dynamic TLS providers](link-tls.md#dynamic-providers),
 [TLS consumers](link-tls.md#dynamic-consumers),
 [public definitions in code-bearing libraries](link-tls.md#public-tls-in-a-shared-library) and

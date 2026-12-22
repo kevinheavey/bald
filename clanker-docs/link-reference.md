@@ -10,6 +10,8 @@ witness participates in construction.
 For static AArch64, RV64, LoongArch64 and PowerPC64 ELFv2 objects, see
 [instruction relocations and audits](link-arch.md).
 For GOTPCREL, relaxation and static PIE, see [x86-64 PIC](link-pic.md).
+To link against the installed libc with the ordinary `gcc` command,
+see [system links](system-link.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
 For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
 
