@@ -169,8 +169,30 @@ def indexedChoice (mode : ArchiveMode) (live pool : List Object) :=
       o.defs.any (fun x => answers d x && (!d.upgrade || mode != .gnu || x.kind != 2))
   if mode == .lazy then ds.findSome? fun d =>
     (pool.find? (accepts d)).map (d, ·)
-  else pool.findSome? fun o =>
-    (ds.find? fun d => accepts d o).map (·, o)
+  else
+    -- Few members of a large archive define any wanted name.
+    let wanted := Std.HashSet.ofList (ds.map (·.ref.key))
+    pool.findSome? fun o =>
+      if o.defs.any (fun x => wanted.contains x.key) then
+        (ds.find? fun d => accepts d o).map (·, o)
+      else none
+
+/-- Skipping a member without a wanted name loses no demand. -/
+private theorem wanted_only (ds : List Demand) (o : Object) (p : Demand → Bool) (q : Demand → Defn → Bool) :
+    (if o.defs.any (fun x => (Std.HashSet.ofList (ds.map (·.ref.key))).contains x.key) then
+      (ds.find? fun d => p d && o.defs.any fun x => answers d x && q d x).map (·, o) else none) =
+    (ds.find? fun d => p d && o.defs.any fun x => answers d x && q d x).map (·, o) := by
+  split
+  · rfl
+  · rename_i skip
+    symm
+    rw [Option.map_eq_none_iff,List.find?_eq_none]
+    intro d hd ok
+    simp only [Bool.and_eq_true,List.any_eq_true,answers,beq_iff_eq] at ok
+    obtain ⟨_,x,hx,⟨same,_⟩,_⟩ := ok
+    apply skip
+    simp only [List.any_eq_true,Std.HashSet.contains_ofList,List.contains_iff_mem,List.mem_map]
+    exact ⟨x,hx,d,hd,same.symm⟩
 
 private theorem answers_indexed (os : List Object) (d : Demand) :
     (LinkBuckets.get (LinkBuckets.build Defn.key (os.flatMap Object.defs))
@@ -190,7 +212,7 @@ private theorem firstDemand {α β : Type} (p : α → Bool) (q : α → β → 
 
 @[csimp] theorem choose_indexed : choose = indexedChoice := by
   funext mode live pool
-  simp only [choose,indexedChoice,eligible,answers_indexed]
+  simp only [choose,indexedChoice,eligible,answers_indexed,wanted_only]
   split
   · simpa only [Bool.and_assoc] using
     firstDemand (fun d => !d.ref.weak && !(live.any fun x => x.defs.any (answers d)))

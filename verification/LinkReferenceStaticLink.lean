@@ -188,12 +188,15 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (inputs : List B
   let picked := (Sequence.profileFiles opt {} stages).toOption
   let (opt,projected) ← (StaticInputs.project opt paths stages picked)
   let selected := projected <|> picked.map (fun p => p.files.map Prod.fst)
-  if !pie && !a.frameHeader && script.isNone && draft.isNone &&
-      selected.any StaticLower.needed then
+  if !pie && script.isNone && draft.isNone &&
+      selected.any (StaticLower.needed · a.frameHeader) then
     let x ← StaticLower.lower opt (selected.getD [])
     let r : Request := ⟨x.files,[],a.gc,opt,.code⟩
     let s : Static.Input := ⟨r,x.stubs,edits.relax.getD true⟩
-    return (.inl (r,.fixed s),← orphans opt fun _ => return (← Static.prepare s).placed.job)
+    let warnings ← orphans opt fun _ => return (← Static.prepare s).placed.job
+    return (.inl (r,.fixed s),if a.frameHeader then
+      "--eh-frame-hdr is not supported with library startup files, so the output has no unwind index"::warnings
+      else warnings)
   let effective := projected.map (fun files => [Sequence.Stage.required (files.map Whole.Input.object)])
   let pic := pie || selected.any (fun files => files.any Pic.usesGot)
   -- A script needs frame reservations up front. In an ordinary PIC

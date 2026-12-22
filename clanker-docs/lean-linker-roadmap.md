@@ -97,6 +97,8 @@ library. Only its tests, audits and proofs use them.
 - Retire the synthesized glibc startup stub and the fixed import list in
   `LinkReferenceDynamicLibcInput.lean`. System links need neither, but the
   C++, Rust and TLS proofs and tests of the old command still use them.
+- Build the unwind index that `clang -static` requests for programs with
+  library startup files. The link only warns today.
 - Give system links the features that only the old dynamic command has
   before moving its tests over.
 - Move the tests off the two older front ends, `LinkReferenceMain` and
@@ -112,8 +114,8 @@ Link static x86-64 executables against the system's `libc.a`.
 **Finished.** [The static linker](link-reference.md#static-c-library-programs)
 takes the files, libraries and search paths that `gcc -static` or
 `g++ -static` passes. CI runs programs using `printf`, `malloc`, `qsort`,
-`libm`, threads and C++ exceptions linked that way. Accepting the whole
-driver command, and `--eh-frame-hdr` for `clang -static`, is in stream 1.
+`libm`, threads and C++ exceptions linked that way. The
+[linker command](link-reference.md#the-command) takes the whole driver command.
 
 ## Stream 3: x86-64 PIC
 
@@ -150,8 +152,8 @@ and [dynamic TLS](link-tls.md).
 language runtimes. The programs use iostreams, containers, exceptions,
 `HashMap`, threads and panics. Unwind records are read by their format in system links
 and in [static programs](link-reference.md#unwind-record-streams), for every code
-model. `clang -static` itself still fails, as it passes `--eh-frame-hdr`, which
-that planner lacks. This is in [stream 1](#stream-1-one-linker). The old
+model. `clang -static` passes `--eh-frame-hdr`, which that planner accepts with a
+warning until it can build the index. This is in [stream 1](#stream-1-one-linker). The old
 dynamic command still has lists of known records, which go away with its
 profiles in stream 1.
 

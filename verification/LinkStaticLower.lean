@@ -25,12 +25,13 @@ def endsRuntime (rows : List (ByteArray × FileInfo)) : Bool :=
     rows.any fun (b,f) => f.sections.any fun s => Cfi.terminator b s (tablesFor f s) &&
       ((nameAt b (f.sections[sectionNames b]?.getD s) (number b (number b 40 8 + 64*s.index) 4)).toOption.any isUnwind)
 
-/-- The other planners handle everything else that a fixed link accepts. -/
-def needed (files : List ByteArray) : Bool :=
+/-- The other planners handle everything else that a fixed link accepts.
+They can index a table with an end, which this one cannot. -/
+def needed (files : List ByteArray) (indexed : Bool) : Bool :=
   files.all (fun b => number b 18 2 == 62) && match files.mapM fun b => (readInfoAs 8 1 b).map (b,·) with
   | .error _ => false
   | .ok rows => rows.any (fun (b,f) => StaticIfunc.needed f || generalFrames b f) ||
-      StaticTls.needed (rows.map Prod.snd) || endsRuntime rows
+      StaticTls.needed (rows.map Prod.snd) || (!indexed && endsRuntime rows)
 
 structure Lowered where
   files : List ByteArray

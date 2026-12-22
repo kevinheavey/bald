@@ -30,8 +30,8 @@ chmod +x tools/ld
 gcc -B$PWD/tools main.c functions.c -o program
 ```
 
-Ordinary dynamic and static PIE programs work. A full `gcc -static` command
-still fails on some startup files and on libc, which the roadmap covers.
+Ordinary dynamic, static PIE and [static](#static-c-library-programs) programs work.
+Linking all of a static libc takes about 12 seconds.
 
 `-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
 as does a PIE with `--no-dynamic-linker`. Without one, `--dynamic-linker`
@@ -50,14 +50,17 @@ only option parser. Each option belongs to one of these groups:
   does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
   and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
   objects and LLVM bitcode are rejected when read.
-* Accepted with a warning. Only `--build-id` for a static executable, as GCC
-  and Clang can pass it by default. That output has no build ID until stream 6 adds one.
+* Accepted with a warning. Only `--build-id` for a static executable and
+  `--eh-frame-hdr` for a [static C library program](#static-c-library-programs),
+  as GCC and Clang can pass both by default. That output has no build ID until
+  stream 6 adds one, and no unwind index. libgcc finds the records through
+  the table that `crtbeginT.o` registers.
 
 Any other option is an error, printed with the usage line.
-[The driver test](../verification/link_reference_driver.py) captures the
-commands of `gcc`, `g++`, `clang` and `rustc` and checks that their options are
-accepted. It then links freestanding programs of every kind through the
-drivers and compares them with GNU ld, LLD and Bald.
+[The driver test](../verification/link_reference_driver.py) builds ordinary
+C, C++ and Rust programs through `gcc`, `g++`, `clang` and `rustc`, and compares
+their behavior with GNU ld's. It also links freestanding programs of every kind
+and compares them with GNU ld, LLD and Bald.
 
 ```sh
 python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
@@ -2500,10 +2503,10 @@ image satisfies the checked plan, and that its unwind and IFUNC tables hold
 when read from the image itself.
 
 These images support `-o` and `--check`. `--audit` and `--repair` report that
-they are unsupported. A placement script, explicit PHDRS, `--runtime`,
-`--eh-frame-hdr` or `-static-pie` selects the other planners, which still
-reject IFUNC definitions and general unwind records. `gcc -static` passes
-none of them, but `clang -static` passes `--eh-frame-hdr`.
+they are unsupported. A placement script or explicit PHDRS selects the
+other planners, which still reject IFUNC definitions and general unwind
+records. `--eh-frame-hdr` also keeps the earlier planner for a link that
+needs this one only for its unwind terminator, because that planner can build an index.
 
 ### IFUNC tables
 

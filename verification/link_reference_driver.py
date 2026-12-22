@@ -1,8 +1,7 @@
 """Run the reference linker behind the compiler drivers people use.
 
-Every option in their real link commands has to be accepted. Commands
-without startup files or libc also link, and the results run like the
-ones from GNU ld, LLD and Bald.
+Ordinary C, C++ and Rust programs run like the ones GNU ld links.
+Freestanding ones are compared with LLD and Bald as well.
 """
 
 import argparse
@@ -12,7 +11,6 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 
 from link_reference_tools import require, run
@@ -52,19 +50,6 @@ def shim(folder, linker):
     return f"-B{folder}"
 
 
-def recorder(folder):
-    """Save each command before running GNU ld, so that the driver finishes."""
-    folder.mkdir()
-    path = folder / "ld"
-    path.write_text(f"#!{sys.executable}\n"
-                    "import os, sys\n"
-                    "with open(os.environ['LINK_COMMANDS'], 'a') as f:\n"
-                    "    f.write('\\0'.join(sys.argv[1:]) + '\\n')\n"
-                    "os.execvp('ld.bfd', ['ld.bfd', *sys.argv[1:]])\n")
-    path.chmod(0o755)
-    return f"-B{folder}"
-
-
 def finish(path, output=b"linked\n", status=42):
     p = subprocess.run([Path(path).absolute()], capture_output=True, timeout=10)
     require((p.returncode, p.stdout) == (status, output), (path, p))
@@ -75,51 +60,58 @@ def refuse(message, *command):
     require(p.returncode != 0 and message in p.stderr, (command, p.returncode, p.stderr))
 
 
-def captured(record):
-    """Accept the full commands, including startup files, libc and rlibs.
-
-    Linking those inputs belongs to other parts of the roadmap. Here only
-    the option parser must not object.
-    """
-    Path("main.c").write_text("int main(void) { return 0; }\n")
-    Path("main.cc").write_text("#include <iostream>\nint main() { std::cout << 1; }\n")
+def complete(use):
+    """Whole programs, with startup files, libc and language runtimes. The
+    drivers choose the options, and each result runs as it does with GNU ld."""
+    Path("main.c").write_text('#include <stdio.h>\nint main(void) { puts("1"); return 3; }\n')
+    Path("main.cc").write_text("""
+#include <iostream>
+int main(int n, char **) {
+    try { if (n) throw n; } catch (int x) { std::cout << x; }
+}
+""")
     Path("main.rs").write_text('fn main() { println!("1"); }\n')
     Path("lib.c").write_text(ANSWER)
     commands = {}
     for cc in ("gcc", "clang"):
         for kind, flags in KINDS.items():
-            commands[f"{cc} {kind}"] = [cc, record, *flags, "main.c"]
-        commands[f"{cc} shared"] = [cc, record, "-shared", "-fPIC", "lib.c"]
-        commands[f"{cc} options"] = [cc, record, "-pthread", "-rdynamic", "-Wl,-O1,--sort-common",
+            commands[f"{cc} {kind}"] = [cc, *flags, "main.c"]
+        commands[f"{cc} shared"] = [cc, "-shared", "-fPIC", "lib.c"]
+        commands[f"{cc} options"] = [cc, "-pthread", "-rdynamic", "-Wl,-O1,--sort-common",
                                      "-Wl,-rpath,/opt/lib", "-Wl,--gc-sections", "main.c", "-lm"]
-    commands["g++"] = ["g++", record, "main.cc"]
-    commands["g++ static"] = ["g++", record, "-static", "main.cc"]
-    commands["g++ lto"] = ["g++", record, "-flto", "main.cc"]
-    commands["rustc"] = ["rustc", "-Clinker=gcc", f"-Clink-arg={record}", "main.rs"]
-    commands["rustc release"] = ["rustc", "-O", "-Clinker=gcc", f"-Clink-arg={record}", "main.rs"]
-    commands["rustc cdylib"] = ["rustc", "--crate-type=cdylib", "-Clinker=gcc", f"-Clink-arg={record}", "main.rs"]
-    commands["rustc static"] = ["rustc", "-Ctarget-feature=+crt-static", "-Clinker=gcc",
-                                f"-Clink-arg={record}", "main.rs"]
-    log = Path("commands").absolute()
-    result = {}
+    commands["g++"] = ["g++", "main.cc"]
+    commands["g++ static"] = ["g++", "-static", "main.cc"]
+    commands["clang++ static"] = ["clang++", "-static", "main.cc"]
+    commands["g++ lto"] = ["g++", "-flto", "main.cc"]
+    commands["rustc"] = ["rustc", "main.rs"]
+    commands["rustc release"] = ["rustc", "-O", "main.rs"]
+    commands["rustc cdylib"] = ["rustc", "--crate-type=cdylib", "main.rs"]
+    commands["rustc static"] = ["rustc", "-Ctarget-feature=+crt-static", "main.rs"]
+    count = 0
     for name, command in commands.items():
         if shutil.which(command[0]) is None:
             print(f"skipped {name}: no {command[0]}")
             continue
-        log.unlink(missing_ok=True)
-        p = subprocess.run([*command, "-o", "driver-output"], text=True, capture_output=True,
-                           env={**os.environ, "LINK_COMMANDS": str(log)}, timeout=120)
-        require(log.exists(), (command, p.stderr))
-        # LTO runs a partial link first. The last command makes the output.
-        result[name] = log.read_text().splitlines()[-1].split("\0")
-    return result
-
-
-def accepted(ref, commands):
-    for name, args in commands.items():
-        p = subprocess.run([ref, *args], text=True, capture_output=True, timeout=300)
-        require("usage:" not in p.stderr, (name, args, p.stderr))
-    print(f"accepted the options of {len(commands)} driver commands")
+        results = []
+        for who in ("gnu", "reference"):
+            out = f"complete-{who}"
+            flags = ["-Clinker=gcc", f"-Clink-arg={use[who]}"] if command[0] == "rustc" else [use[who]]
+            line = [command[0], *flags, *command[1:], "-o", out]
+            p = subprocess.run(line, text=True, capture_output=True, timeout=300)
+            if (name, who) == ("g++ lto", "reference"):
+                require(p.returncode != 0 and "needs link-time compilation" in p.stderr, (line, p.stderr))
+                break
+            require(p.returncode == 0, (line, p.stderr))
+            if "shared" in name or "cdylib" in name:
+                ctypes.CDLL(str(Path(out).absolute()))
+                results.append(None)
+            else:
+                p = subprocess.run([Path(out).absolute()], capture_output=True, timeout=30)
+                results.append((p.returncode, p.stdout))
+        else:
+            require(results[0] == results[1], (name, results))
+        count += 1
+    print(f"linked and ran the programs of {count} driver commands")
 
 
 def freestanding(drivers, use):
@@ -231,13 +223,12 @@ def main():
     bald = args.bald and args.bald.absolute()
     with tempfile.TemporaryDirectory() as tmp:
         os.chdir(tmp)
-        record = recorder(Path("record").absolute())
-        accepted(ref, captured(record))
         use = {"reference": shim(Path("reference").absolute(), ref),
                "gnu": shim(Path("gnu").absolute(), shutil.which("ld.bfd")),
                "lld": shim(Path("lld").absolute(), shutil.which("ld.lld"))}
         if bald:
             use["bald"] = shim(Path("bald").absolute(), f"{bald} --no-incremental")
+        complete(use)
         freestanding([cc for cc in ("gcc", "clang") if shutil.which(cc)], use)
         inputs(ref)
         os.chdir("/")
