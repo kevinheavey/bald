@@ -21,7 +21,7 @@ structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : 
 
 theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx b f s := by
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
-  unfold readPart at read
+  unfold readPart partFrom at read
   split at read
   · simp [pure,Except.pure] at read
   obtain ⟨name,_,next⟩ := bind_read read
@@ -37,14 +37,14 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
   refine ⟨rfl,rfl,rfl,((Bool.and_eq_true _ _).mp first).2,rfl,rfl,?_,markers⟩
   intro frame
   change isUnwind name = true at frame
-  simpa only [frame,Bool.not_true,Bool.false_or] using last
+  simpa only [rowOffsets,frame,Bool.not_true,Bool.false_or] using last
 
 /-- No retained part can come from an input section marked SHF_EXCLUDE.
 In particular a GNU retain bit or an array type cannot override it. -/
 theorem excluded_absent {inputs} (skip : excluded s) : ¬ Origin inputs p idx b f s := by
   intro src
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
-  simp [readPart,skip,show (ReadMode.reference != .certificate) = true by rfl,pure,Except.pure] at read
+  simp [readPart,partFrom,skip,show (ReadMode.reference != .certificate) = true by rfl,pure,Except.pure] at read
 
 theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
     (slot : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok f)
@@ -103,7 +103,7 @@ theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layo
     ∀ i < s.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
       some (bytes b (s.start+i)) := by
   have allowed := (attributes src).flags
-  simp only [flagsOk,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
+  simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.not_true,Bool.false_or,Bool.and_eq_true,
     Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
   obtain ⟨_,⟨⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,empty⟩,last⟩⟩ := allowed
   refine ⟨stride,width,?_,?_⟩
@@ -116,7 +116,7 @@ theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layo
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [parts] at live
   obtain ⟨_,extent,rs,fill,rows⟩ := exact_rows src init
-  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,empty] using rows.2.1)
+  have no : rs = [] := List.length_eq_zero_iff.mp (by simpa [activeRows,rowOffsets,offsetsOf,empty] using rows.2.1)
   intro i lt
   have site : literal b s p.block.id i ∈ sites j.source (oracle j.source.input) := by
     refine List.mem_flatMap.mpr ⟨p.block,live,?_⟩

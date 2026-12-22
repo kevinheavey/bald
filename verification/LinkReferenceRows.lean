@@ -115,7 +115,7 @@ theorem exact_rows {inputs p idx b f s}
   unfold LinkArrays.initialized at kind
   have span := (input_extent file sec (by omega)).2
   refine ⟨ty,by omega,?_⟩
-  dsimp only [sitesOf] at ok
+  dsimp only [sitesOf,readSites] at ok
   simp only [show (s.kind == 8) = false by simp; omega,Bool.false_eq_true,ite_false] at ok
   obtain ⟨_,checks,more⟩ := bind_read ok
   obtain ⟨rows,read,result⟩ := bind_read more

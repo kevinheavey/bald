@@ -1,3 +1,4 @@
+import LinkPlanIndex
 import LinkReferenceRegions
 import LinkReferenceSeparation
 import LinkReferenceScript
@@ -182,6 +183,15 @@ theorem file_exact {j : Job} {s : Slot} (m : s ∈ slots j) :
 @[inline] def layout (j : Job) : Layout :=
   let packed := (slots j).map Slot.base
   j.parts.map (fun p => atId packed p.block.id) ++ j.absoluteBases
+
+/-- Index the packed bases once, then restore input order. -/
+@[inline] def indexedLayout (j : Job) : Layout :=
+  let packed := AddressIndex.build ((slots j).map Slot.base)
+  j.parts.map (fun p => AddressIndex.atBase packed p.block.id) ++ j.absoluteBases
+
+@[csimp] theorem layout_indexed : layout = indexedLayout := by
+  funext j
+  simp only [layout,indexedLayout,AddressIndex.atBase_build]
 
 theorem id_eq (l : Layout) (id : Nat) : (atId l id).id = id := by
   unfold atId

@@ -29,7 +29,7 @@ theorem source (src : Origin inputs p idx b f s)
     ∃ k, LinkArrays.family p.name = some k ∧ k.kind = s.kind ∧
       p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& outputMask = 3 ∧ p.zeroFill = false := by
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
-  unfold readPart at read
+  unfold readPart partFrom at read
   split at read
   · simp [pure,Except.pure] at read
   obtain ⟨name,_,next⟩ := bind_read read
