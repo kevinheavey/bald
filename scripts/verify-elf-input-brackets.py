@@ -48,10 +48,6 @@ def main():
             ("lld_input_bracket_defaults", "lld_input_bracket_step"),
             ("a lazy file outside a group", "an ungrouped lazy file can rejoin a group"),
         )
-        verify_policy_harnesses(
-            ("archive_group_transition",), ("the last group ID is exhausted",),
-            package="bald-args-brackets", target="--lib",
-        )
         linker = build_linker()
     else:
         linker = args.linker.resolve(strict=True)

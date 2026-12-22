@@ -81,7 +81,7 @@ with the reachability decision separated from formatting.
 | fae925fcf2 | `ALT3.drain` | Stop reading at the first failed claim |
 | 50faaf81b1 | `arm64_stub_reaches_its_slot_from_any_address`, `x86_64_stub_reaches_its_slot_from_any_address` and the ObjC harness above | Cast page addresses to signed integers before subtraction, or compute the signed x86-64 delta with plain addition and subtraction |
 | 9680acd6bd | `automatic_bases_fit_their_field_for_any_start` | Remove the low 32-bit mask on i386 |
-| 2564c840a7 | `archive_group_transition` | Allocate an ordinal for GNU `StartLib` inside an existing group |
+| 2564c840a7 | `BracketInnerLib` in the [Lean mutations](../scripts/crates-aeneas-mutations.tsv) | Allocate an ordinal for GNU `StartLib` inside an existing group |
 | 3cfb355188 | `X17` | Consider only the current edits when deciding whether a name is still wanted |
 | 260df97560 | `backward_branch_survives_group_insertion` | Return after the first scan regardless of the group's own bytes exceeding slack. This differs from the separate X19 mutation |
 | 0d301371cf | `PE2.direct` | Suppress direct routing when a thunk is reserved |

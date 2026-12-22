@@ -124,7 +124,6 @@ bald-archive-providers = 65
 bald-args-build-elf = 50
 bald-args-pe-conflicts = 45
 bald-args-pe-mingw = 45
-bald-binary-write = 10
 bald-codeview-reindex = 5
 bald-driver-options = 55
 bald-driver-options-trie = 45
@@ -160,10 +159,8 @@ bald-validate-tls-slots = 5
 bald-x86-retpoline = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
-bald-args-brackets = 8
 bald-elf-error-policy = 8
 bald-elf-incr-route = 8
-bald-elf-replace-budget = 8
 bald-elf-replace-copies = 8
 bald-elf-replace-first = 8
 bald-elf-replace-reloc-aarch64 = 8

@@ -56,3 +56,18 @@ roots = ["crate::Renumber::place", "crate::scan_ranks"]
 types = ["std.path.PathBuf"]
 cases = "InputRankCases"
 modules = { Straight = [], InputRanks = ["scan_ranks_count", "place_least"] }
+
+[binary-write]
+roots = ["crate::write_sleb128", "crate::write_uleb128_fixed"]
+cases = "BinaryWriteCases"
+modules = { Straight = [], SignedLeb = ["write_sleb128_shortest"], UlebField = ["write_uleb128_fixed_field"] }
+
+[args-brackets]
+roots = ["crate::InputGroups::advance", "crate::InputGroups::lazy", "crate::InputGroups::group", "crate::InputGroups::operand_group", "crate::InputGroups::lld_error"]
+cases = "ArchiveBracketCases"
+modules = { Straight = [], ArchiveBrackets = ["advance_moves"] }
+
+[elf-replace-budget]
+roots = ["crate::exceeded"]
+cases = "LazyBudgetCases"
+modules = { LazyBudget = ["exceeded_u64", "unscanned_u64", "exceeded_usize", "unscanned_usize"] }

@@ -29,3 +29,13 @@ RiscvTso	riscv-eflags	src/lib.rs	merged |= next & union_mask;	merged &= next | !
 RiscvBe32	riscv-eflags	src/lib.rs	Arch::Riscv32 | Arch::Riscv32Be)	Arch::Riscv32)	some none	some (some 32)	RiscvFlags	combine_consensus
 LAY7	input-rank	src/lib.rs	self.next = last.checked_add(2)?;	self.next = last.checked_add(1)?;	some 1026	some 1025	InputRanks	place_least
 OPT6	input-rank	src/lib.rs	input.group == 0 || input.group != group	input.group != group	some [1024, 2048]	some [0, 0]	InputRanks	scan_ranks_count
+SlebSign	binary-write	src/lib.rs	(-64..64).contains(&v)	(-64..128).contains(&v)	some [192, 0]	some [64]	SignedLeb	write_sleb128_shortest
+SlebLoop	binary-write	src/lib.rs	(-8192..8192)	(-8192..16384)	some [128, 192, 0]	some [128, 64]	SignedLeb	write_sleb128_shortest
+UlebPadding	binary-write	src/lib.rs	if i + 1 < len {	if i < len {	some (true, [133, 0])	some (true, [133, 128])	UlebField	write_uleb128_fixed_field
+UlebFits	binary-write	src/lib.rs	value >> (7 * len) == 0	value >> (7 * len) <= 1	some false	some true	UlebField	write_uleb128_fixed_field
+BracketCoffLazy	args-brackets	src/lib.rs	matches!(event, StartLib | EndLib)	matches!(event, StartLib)	some (0, 3, false)	some (0, 3, true)	ArchiveBrackets	advance_moves
+BracketLibGroup	args-brackets	src/lib.rs	matches!(event, StartGroup | StartLib)	matches!(event, StartGroup)	some (0, 4, true)	some (0, 3, true)	ArchiveBrackets	advance_moves
+BracketInnerEnd	args-brackets	src/lib.rs	EndGroup => *depth -= 1,	EndGroup => *depth = 0,	some (1, 3, false)	some (0, 3, false)	ArchiveBrackets	advance_moves
+BudgetSmaller	elf-replace-budget	src/lib.rs	native.min(rust)	native.max(rust)	some (some 4)	some none	LazyBudget	exceeded_u64
+BudgetScan	elf-replace-budget	src/lib.rs	native != rust && is_rust()	is_rust()	some (some 4)	none	LazyBudget	unscanned_u64
+BracketInnerLib	args-brackets	src/lib.rs	Grouping::Gnu { depth } => depth != 0,	Grouping::Gnu { depth } => depth > 1,	some (1, 3, true)	some (1, 4, true)	ArchiveBrackets	advance_moves

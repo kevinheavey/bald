@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced eighteen Kani harnesses:
+The suite replaced 22 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -109,6 +109,18 @@ The suite replaced eighteen Kani harnesses:
 - [InputRanks](../verification/aeneas/InputRanks.lean): archive scan ranks of
   any number of inputs (Kani checked five), and the least shift past a script's
   entries from any state (Kani checked three in a row).
+- [SignedLeb](../verification/aeneas/SignedLeb.lean): signed LEB128 appends the
+  shortest encoding that decodes to the value.
+  [UlebField](../verification/aeneas/UlebField.lean): a padded unsigned field of
+  any length holds the value's low bits, and the result says whether any were
+  lost (Kani checked fields up to ten bytes).
+- [ArchiveBrackets](../verification/aeneas/ArchiveBrackets.lean): one archive
+  bracket from any state, in GNU and LLD order, with its group number, laziness
+  and first error. `bald-args-brackets` keeps `src/arbitrary.rs` because the
+  Kani proofs of `bald-args-state` start from arbitrary groups.
+- [LazyBudget](../verification/aeneas/LazyBudget.lean): the patch budget picks
+  the limit of the full driver scan, and runs that scan only when it matters.
+  Even a scan that would fail changes nothing otherwise.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

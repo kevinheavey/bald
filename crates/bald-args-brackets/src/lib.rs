@@ -228,4 +228,4 @@ impl InputGroups {
 }
 
 #[cfg(kani)]
-mod proofs;
+mod arbitrary;
