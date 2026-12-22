@@ -14,7 +14,7 @@ private theorem returned {α : Type} {m : Result α} {P : α → Prop} (h : WP.s
   cases m <;> simp_all
 
 theorem header (i : Std.U32) : ∃ n, symbol_section i = ok (n,i) := by
-  unfold symbol_section U16.Insts.CoreConvertTryFromU32TryFromIntError.try_from core.num.tryFromUScalar
+  unfold symbol_section core.convert.num.TryFromU16U32.try_from core.num.tryFromUScalar
   split <;> simp only [bind_ok] <;> repeat' first | split | exact ⟨_,rfl⟩
 
 theorem plain (x : Std.U8) (u : Bool) : ∃ b, bald_elf_types.plain_binding x u = ok b := by
