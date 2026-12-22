@@ -24,7 +24,7 @@ def HasBase (q : Query) (l : Layout) (file : Nat) (s : Sym) :=
     base.val = (atId l (s.shndx.val + LinkIndex.stride * file)).address
 
 theorem local_bytes {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat}
-    (ok : prepare r = .ok j) (file : Implements j l out) (host : InMemory r)
+    (ok : prepare r = .ok j) (file : Implements j l out) (host : InMemory r) (direct : Direct r)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
     (internal : external k = false) :
     ∃ ms p idx b f sec pos s spelling, r.members = .ok ms ∧ p ∈ j.parts ∧
@@ -48,13 +48,16 @@ theorem local_bytes {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : 
   intro bindings u q bases args fixed mode small
   refine agree q s u ?_ args fixed mode small
   rcases placed with ⟨abs,target⟩ | ⟨_,lim,range⟩
-  · have sh : s.shndx = 65521#u32 := UScalar.eq_of_val_eq (same.sect.trans abs)
+  · have sh : s.shndx = 65521#u32 := UScalar.eq_of_val_eq (same.sect.absolute abs)
     exact .absolute _ sh (same.value.trans target.symm) same.size
-  · have sh := same.sect.trans_lt lim
+  · have small := Nat.lt_trans lim
+      (direct ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩) f src.2.1)
+    have eq := same.sect.direct small
+    have sh := eq.trans_lt small
     have plain := ordinary_of_bounds sh (same.header.2.1.trans_le kind)
     have bind : bindOf s = 0#u8 := UScalar.eq_of_val_eq (same.header.1.trans loc)
     obtain ⟨base,atPos,addr⟩ := bases (by unfold shnAbs; omega)
-    rw [same.sect] at addr
+    rw [eq] at addr
     exact .sectionBase _ plain (.inl bind) base atPos addr same.value (by omega) same.size
 
 end LinkReference.Binding

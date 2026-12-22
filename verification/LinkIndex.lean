@@ -6,6 +6,11 @@ namespace LinkIndex
 
 abbrev stride : Nat := 0x200000000
 
+/-- Only the input representation needs to distinguish an absolute
+symbol or COMMON allocation from a physical section with the same number. -/
+def inputAbs := 0x10000fff1
+def inputCommon := 0x10000fff2
+
 theorem split {i s : Nat} (lt : s < stride) :
     (s + stride * i) / stride = i ∧ (s + stride * i) % stride = s := by
   unfold stride at *

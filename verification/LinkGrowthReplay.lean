@@ -28,7 +28,7 @@ structure Owner where
   payload : ByteArray
 
 private def named (b : ByteArray) (f : FileInfo) (sec : Section) : Except String String := do
-  let some names := f.sections[number b 62 2]? | throw "missing section names"
+  let some names := f.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start+names.size ≤ b.size) "bad section names"
   let n ← nameAt b names (number b (number b 40 8 + 64*sec.index) 4)
   return String.ofList (n.map Char.ofNat)

@@ -67,7 +67,7 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
-    if sym.sect == shnCommon then
+    if sym.sect == inputCommon then
       need (found.kind == 1 || found.kind == 5) "COMMON symbol type mismatch"
     need (sym.binding != 10 || found.kind == 1) "GNU unique symbol type mismatch"
     need (found.other == other || scriptLocal j other found) "symbol visibility mismatch"
@@ -91,7 +91,7 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
 corresponding output header as a hint for this usually anonymous section.
 The subsequent load and byte checks still have to validate the address. -/
 private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf Nat := do
-  let some names := out.sections[number b 62 2]? | throw "missing section names"
+  let some names := out.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
   let mut i := 0
   for sec in out.sections do
@@ -108,7 +108,7 @@ its bytes. Never infer a position inside a packed output this way. -/
 private def anonymousBase (b : ByteArray) (out : FileInfo) (ps : List Segment)
     (p : Part) : Option Nat := do
   guard (p.labels.isEmpty && p.block.object.defs.isEmpty && p.block.object.refs.isEmpty)
-  let strings ← out.sections[number b 62 2]?
+  let strings ← out.sections[sectionNames b]?
   guard (strings.kind == 3 && strings.start + strings.size ≤ b.size)
   let header := fun i => number b 40 8 + 64*i
   let [s] := out.sections.toList.filter (fun s =>
@@ -150,14 +150,17 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
     let some addr ← labelBase j p out hint | throw "no unambiguous section label"
     return addr
 
+/-- Only a large output directory needs the internal reserved-index tags. -/
+def outputAbs (f : FileInfo) := if f.sections.size ≥ 0xff00 then inputAbs else shnAbs
+
 /-- Replay the association by output name and virtual address. The
 candidate is free to insert unrelated section directory rows. -/
 def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignment) :
     ResultOf Unit := do
-  let some owner := d.owner | return ← need (a.sect == shnAbs) "stale absolute assignment"
-  if owner.region && a.sect == shnAbs then return ()
+  let some owner := d.owner | return ← need (a.sect == outputAbs f) "stale absolute assignment"
+  if owner.region && a.sect == outputAbs f then return ()
   let some row := f.sections[a.sect]? | throw "missing script symbol section"
-  let some names := f.sections[number b 62 2]? | throw "missing section names"
+  let some names := f.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
   let pos := number b 40 8 + 64*a.sect
   let name ← nameAt b names (number b pos 4)
@@ -195,7 +198,7 @@ def placeParts (j : Job) (b : ByteArray)
       need (a.kind == 0 && a.binding ≤ 1 &&
         (a.other == other || (array && a.binding == 0 && a.other == 0) ||
           (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
-        (a.sect == shnAbs || (a.sect > 0 && a.sect < f.sections.size)) &&
+        (a.sect == outputAbs f || (a.sect > 0 && a.sect < f.sections.size)) &&
         a.value == defn.value && a.size == 0) "stale linker-defined symbol"
       continue
     -- GNU localizes HIDDEN script names and clears st_other.
@@ -212,7 +215,7 @@ def placeParts (j : Job) (b : ByteArray)
     if sym.name.isEmpty then continue
     let other := j.other sym.name sym.info
     let choices := f.symbols.toList.filter (fun s =>
-      s.name == sym.name && s.sect == shnAbs && (s.binding == sym.binding || localized other s ||
+      s.name == sym.name && s.sect == outputAbs f && (s.binding == sym.binding || localized other s ||
         scriptLocal j other s))
     -- GNU ld may discard local absolute labels along with their file's last section.
     if j.source.gc && sym.binding == 0 && choices.isEmpty then continue

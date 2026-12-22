@@ -62,6 +62,6 @@ theorem winner_file (ready : prepare r = .ok j) (win : lookup j.source.input k =
       exact (LinkIndex.split bound).1
     exact List.mem_filterMap.mpr ⟨o,live,by rw [index]; exact rows.fileSlot⟩
   · simp only [Winning.physical,Common.defn,Bool.and_eq_true,bne_iff_ne] at raw
-    exact (raw.2 (LinkIndex.split (by decide : shnCommon < LinkIndex.stride)).2).elim
+    exact (raw.2 (LinkIndex.split (by decide : inputCommon < LinkIndex.stride)).2).elim
 
 end LinkReference.Defining

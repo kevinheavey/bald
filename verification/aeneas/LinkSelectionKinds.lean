@@ -18,7 +18,7 @@ def canonical (d : Defn) : Defn :=
 
 theorem canonical_symbol (file i : Nat) (s : Relr.Elf.Objects.Symbol) :
     canonical (nativeDef file i s) = fromSymbol file i s := by
-  by_cases tag : s.sect = shnCommon <;> simp [nativeDef,canonical,fromSymbol,tag]
+  by_cases tag : s.sect = inputCommon <;> simp [nativeDef,canonical,fromSymbol,tag]
 
 theorem insensitive (ds : List Defn) (k : Nat) :
     summary (ds.map canonical) k = summary ds k ∧

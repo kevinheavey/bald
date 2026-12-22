@@ -78,7 +78,7 @@ theorem boundary {b : ByteArray} (read : readInfoAs 8 1 b = .ok f)
     let first := (collect select j l g idx b f).firstGlobal.val
     first = number b (number b 40 8 + f.table*64 + 44) 4 ∧
       ∀ {i sym}, f.symbols[i]? = some sym → (i < first ↔ sym.binding = 0) := by
-  obtain ⟨_,_,_,st,_,_,_,_,limit,_,_,_,total,_⟩ := tables read
+  have extent := (tables read).symbol_bytes
   have small : firstNonlocal f ≤ Std.Usize.max := by have := partition.bound; omega
   have eq : (collect select j l g idx b f).firstGlobal.val = firstNonlocal f :=
     (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (by scalar_tac))
@@ -92,7 +92,7 @@ theorem collected {r : Request} {ms : List ByteArray} {out b : ByteArray} {a : S
     (ready : prepare r = .ok j) (image : Implements j l out) (pick : correct select j l)
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
     (read : readInfoAs 8 1 b = .ok f) (size : b.size ≤ Std.Usize.max)
-    (partition : Partitioned f) (live : a ∈ sites j.source (oracle j.source.input)) (den : x.denotes a)
+    (direct : f.sections.size < 0xff00) (partition : Partitioned f) (live : a ∈ sites j.source (oracle j.source.input)) (den : x.denotes a)
     (indexed : x.indexed idx f) (g : Global) :
     ∃ t, (collect select j l g idx b f).rows[x.row.sym.val]? = some (some t) ∧
       Addressed t a.kind (place l (oracle j.source.input) a).target := by
@@ -104,7 +104,7 @@ theorem collected {r : Request} {ms : List ByteArray} {out b : ByteArray} {a : S
     have slot := Array.getElem?_eq_getElem ix
     have binding := (partition.local_iff slot).mp here.2
     simp only [symbolAt,ite_eq_right here.1,slot,markerRef,ite_eq_left binding,Prod.mk.injEq] at key
-    obtain ⟨t,run,target⟩ := LocalValue.found ready image archive member read size
+    obtain ⟨t,run,target⟩ := LocalValue.found ready image archive member read size direct
       (n := x.row.sym) indexed.1 slot binding live key.1.symm key.2.symm
     exact ⟨t,by simp [collect,indexed.1,choose,here,run],target⟩
   · obtain ⟨t,run,target⟩ := pick live g

@@ -240,7 +240,7 @@ private def moved (ps : List Segment) (b : ByteArray) (r : Replacement) : Result
     "invalid retained jump range"
   let mut pieces := []
   for (sec,addr) in r.placed, (base,len,exec) in r.ranges do
-    need (0 < sec && sec < 65536 && base == addr) "inconsistent replacement section"
+    need (0 < sec && sec < 2^32 && base == addr) "inconsistent replacement section"
     if len == 0 then continue
     let some off := mapRange ps b.size addr len | throw "unmapped replacement"
     let some idx := ps.findIdx? (hit addr) | throw "missing replacement load"

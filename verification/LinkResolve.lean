@@ -169,7 +169,7 @@ structure Common where
   deriving Repr, DecidableEq
 
 def Common.defn (c : Common) : Defn :=
-  ⟨c.key, 0xfff2 + LinkIndex.stride * c.key, 0, 1, c.size, 1, none⟩
+  ⟨c.key, LinkIndex.inputCommon + LinkIndex.stride * c.key, 0, 1, c.size, 1, none⟩
 
 def ordinaryDefs (ds : List Defn) := ds.filter fun d => d.common.isNone
 

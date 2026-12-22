@@ -21,7 +21,7 @@ def named (rs : Rules) (name : String) : Bool :=
 
 /-- Admission precedes ordered archive extraction. Check only the name
 here and apply file guards once physical slots are assigned. -/
-theorem named_iff (opt : LinkOptions) (p : Part) (ordinary : p.block.id % LinkIndex.stride ≠ shnCommon)
+theorem named_iff (opt : LinkOptions) (p : Part) (ordinary : p.block.id % LinkIndex.stride ≠ inputCommon)
     (implicitPolicy : opt.orphanPolicy = none) :
     named (rules opt) (String.ofList (p.name.map Char.ofNat)) ↔
       ∃ src cs, opt.script = some src ∧ Script.script src = some cs ∧

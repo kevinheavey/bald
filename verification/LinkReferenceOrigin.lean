@@ -45,7 +45,7 @@ theorem input_extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.se
   obtain ⟨_,bounds,more⟩ := bind_read more
   have h := checked bounds
   simp only [show (8 == 4) = false from rfl, Bool.false_eq_true, ↓reduceIte] at more
-  suffices s ∈ ((List.range (number b 60 2)).toArray.map fun i =>
+  suffices s ∈ ((List.range (sectionCount b)).toArray.map fun i =>
       readSection b 8 i (number b 40 8+i*64)).toList by
     have test := List.all_eq_true.mp h s this
     split at test

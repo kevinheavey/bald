@@ -25,7 +25,7 @@ structure Tables where
   index : List Row
 
 private def named (b : ByteArray) (f : FileInfo) (name : String) : ResultOf (List Section) := do
-  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad section names"
   let mut result := []
   for sec in f.sections do

@@ -68,7 +68,7 @@ theorem local_winner (ok : prepare r = .ok j) {ms : List ByteArray} {idx i : Nat
     (read : readInfoAs 8 1 b = .ok f) (slot : f.symbols[i]? = some sym)
     (win : lookup j.source.input (localKey idx i) = some d) :
     d = fromSymbol idx i sym ∧ sym.binding = 0 ∧ defines f sym ∧ sym.kind ≤ 3 ∧
-      (sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) := by
+      (sym.sect = inputAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size) := by
   obtain ⟨other,loaded,_,_,_,_,rows⟩ := input_declarations ok
   rw [archive] at loaded
   cases loaded
@@ -111,7 +111,7 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     (sectionAt : f.sections[sym.sect]? = some sec) (positive : 0 < sym.sect)
     (range : sym.value + sym.size ≤ sec.size)
     (retained : Retained j (sym.sect + LinkIndex.stride * idx)) :
-    sym.sect < 0xff00 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
+    sym.sect < 0x100000000 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
       p.block.id = sym.sect + LinkIndex.stride * idx ∧
       (atId l p.block.id).address + sym.value + sym.size < 2^47 := by
   have raw := tables read
@@ -123,7 +123,7 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     rw [archive] at loaded
     cases loaded
     rcases parts p m with ⟨c,_,rfl⟩ | ⟨n,src,g,s,origin⟩
-    · simp only [commonPart,Common.defn,LinkIndex.stride] at id
+    · simp only [commonPart,Common.defn,LinkIndex.stride,inputCommon] at id
       omega
     obtain ⟨si,sectionSlot⟩ := List.mem_iff_getElem?.mp origin.2.2.1
     rw [Array.getElem?_toList] at sectionSlot
@@ -148,7 +148,7 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     omega
   · obtain ⟨⟨_,_,n,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok file m
     rw [eq] at id
-    simp only [fromSymbol,abs,shnAbs,LinkIndex.stride] at id
+    simp only [fromSymbol,abs,inputAbs,LinkIndex.stride] at id
     omega
 
 /-- The arithmetic for a physical winning row works for local and nonlocal
@@ -158,12 +158,12 @@ theorem symbol_address (ok : prepare r = .ok j) (file : Implements j l out)
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
     (read : readInfoAs 8 1 b = .ok f) (row : f.symbols[i]? = some sym)
     (defn : defines f sym) (kind : sym.kind ≤ 3)
-    (allocated : sym.sect = shnAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
+    (allocated : sym.sect = inputAbs ∨ ∃ sec, f.sections[sym.sect]? = some sec ∧ sym.value + sym.size ≤ sec.size)
     (live : a ∈ sites j.source (oracle j.source.input))
     (named : a.key = some (fromSymbol idx i sym).key)
     (win : lookup j.source.input (fromSymbol idx i sym).key = some (fromSymbol idx i sym)) :
     let d := fromSymbol idx i sym
-    (sym.sect = shnAbs ∧ target l d = sym.value) ∨
+    (sym.sect = inputAbs ∧ target l d = sym.value) ∨
     (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47) := by
   dsimp only
   rcases allocated with abs | ⟨s,atSec,range⟩
@@ -176,7 +176,7 @@ theorem symbol_address (ok : prepare r = .ok j) (file : Implements j l out)
         win⟩
     exact .inl ⟨abs,(absolute_target ok file m).2.2.1⟩
   · have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose (tables read).2.1
-    have ordinary : sym.sect ≠ shnAbs := by unfold shnAbs; omega
+    have ordinary : sym.sect ≠ inputAbs := by unfold inputAbs; omega
     simp only [defines,beq_iff_eq,ite_eq_right ordinary,Bool.and_eq_true,bne_iff_ne] at defn
     have positive := Nat.pos_of_ne_zero defn.1
     obtain ⟨_,t,_,_,eq,lt⟩ := section_target ok file archive member read atSec positive range
@@ -194,7 +194,7 @@ theorem local_address (ok : prepare r = .ok j) (file : Implements j l out)
     (named : a.key = some (localKey idx i)) (flags : a.weakUndef = weakZero sym) :
     let d := fromSymbol idx i sym
     sym.kind ≤ 3 ∧ lookup j.source.input (localKey idx i) = some d ∧
-      ((sym.sect = shnAbs ∧ target l d = sym.value) ∨
+      ((sym.sect = inputAbs ∧ target l d = sym.value) ∨
        (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47)) := by
   dsimp only
   cases win : lookup j.source.input (localKey idx i) with
@@ -221,8 +221,8 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
       k = localKey idx (number b (pos+12) 4) ∧
       let d := fromSymbol idx (number b (pos+12) 4) sym
       lookup j.source.input k = some d ∧
-      ((sym.sect = shnAbs ∧ target l d = sym.value) ∨
-       (0 < sym.sect ∧ sym.sect < 0xff00 ∧ target l d + sym.size < 2^47)) := by
+      ((sym.sect = inputAbs ∧ target l d = sym.value) ∨
+       (0 < sym.sect ∧ sym.sect < f.sections.size ∧ target l d + sym.size < 2^47)) := by
   obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,_,_,name,add,flags⟩ :=
     site_origin ok live named
   obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
@@ -241,10 +241,10 @@ theorem local_origin (ok : prepare r = .ok j) (file : Implements j l out)
   obtain ⟨kind,win,assigned⟩ :=
     local_address ok file archive src.1 src.2.1 row loc live named flags
   refine ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,loc,kind,owner,add,rfl,win,?_⟩
-  exact assigned.imp_right fun ⟨nz,inside,fit⟩ => ⟨nz,Nat.lt_trans inside table.2.1,fit⟩
+  exact assigned
 
 private theorem original_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
-    sec.index < 0xff00 ∧ f.sections[sec.index]? = some sec := by
+    sec.index < 0x100000000 ∧ f.sections[sec.index]? = some sec := by
   obtain ⟨i,row⟩ := List.mem_iff_getElem?.mp origin.2.2.1
   rw [Array.getElem?_toList] at row
   have raw := tables origin.2.1
@@ -265,7 +265,7 @@ theorem common_unique {c t : Common} (ok : prepare r = .ok j)
     (by rw [keyEq,eq];exact (allocation_iff.mp right).2.2.symm)
 
 theorem ordinary_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
-    p.block.id % LinkIndex.stride < 0xff00 := by
+    p.block.id % LinkIndex.stride < 0x100000000 := by
   have bound := (original_slot origin).1
   rw [origin.2.2.2.1,(LinkIndex.split (by unfold LinkIndex.stride; omega)).2]
   exact bound
@@ -277,11 +277,11 @@ theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
     rcases parts _ right with ⟨y,r',rfl⟩ | ⟨n,c,g,t,two⟩
   · rw [common_unique ok l r' same]
   · have := ordinary_slot two
-    simp only [commonPart,Common.defn] at same
+    simp only [commonPart,Common.defn,inputCommon] at same
     unfold LinkIndex.stride at same this
     omega
   · have := ordinary_slot one
-    simp only [commonPart,Common.defn] at same
+    simp only [commonPart,Common.defn,inputCommon] at same
     unfold LinkIndex.stride at same this
     omega
   obtain ⟨l,slot⟩ := original_slot one

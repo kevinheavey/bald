@@ -10,6 +10,7 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_extended import extended
 from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
@@ -395,6 +396,7 @@ def main():
         gnu_cross(args)
         frame_padding(args)
         archives(args)
+        extended(args)
         static_got(args)
         rv_got_pairs(args)
         got_offsets(args)

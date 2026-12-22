@@ -35,44 +35,103 @@ def SectionRow (b : ByteArray) (i : Nat) (s : Section) : Prop :=
     s.size = number b (p+32) 8 ∧ s.link = number b (p+40) 4 ∧
     s.info = number b (p+44) 4 ∧ s.stride = number b (p+56) 8
 
+private def directory (b : ByteArray) :=
+  (List.range (sectionCount b)).toArray.map fun i =>
+    let p := number b 40 8 + i*64
+    Section.mk i (number b (p+4) 4) (number b (p+8) 8) (number b (p+24) 8)
+      (number b (p+32) 8) (number b (p+40) 4) (number b (p+44) 4) (number b (p+56) 8)
+
+/-- The two-byte st_shndx of an input symbol and, for an escape,
+the exact word from the linked SHT_SYMTAB_SHNDX at the same ordinal. -/
+def SymbolIndex (b : ByteArray) (st : Section) (i raw resolved : Nat) : Prop :=
+  if indexedFile (number b 16 2) b then
+    ∃ extra, indexTable b (directory b) st = .ok extra ∧ resolveIndex b extra i raw = .ok resolved
+  else resolved = raw
+
 def SymbolRow (b : ByteArray) (st strings : Section) (i : Nat) (sym : Symbol) : Prop :=
   let p := st.start + i*24
   p+24 ≤ st.start+st.size ∧
     StringBytes b (strings.start + number b p 4) (strings.start + strings.size) sym.name ∧
-    sym.sect = number b (p+6) 2 ∧ sym.info = number b (p+4) 1 ∧ sym.other = number b (p+5) 1 ∧
+    SymbolIndex b st i (number b (p+6) 2) sym.sect ∧ sym.info = number b (p+4) 1 ∧ sym.other = number b (p+5) 1 ∧
     sym.value = number b (p+8) 8 ∧ sym.size = number b (p+16) 8
 
 /-- With no table the directory uses SHN_UNDEF and there are no
-symbol rows. The zero section then supplies both empty extents. -/
+symbol rows. The null section can still encode the directory size. -/
 def TableFormat (f : FileInfo) (st strings : Section) : Prop :=
   (st.kind = 2 ∧ st.stride = 24 ∧ strings.kind = 3) ∨
     (f.table = 0 ∧ f.symbols.size = 0 ∧ f.sections.toList.all symbolIndependent ∧ st.info = 0)
 
 def Tables (b : ByteArray) (f : FileInfo) : Prop :=
-  f.sections.size = number b 60 2 ∧ f.sections.size < 0xff00 ∧
+  f.sections.size = sectionCount b ∧ f.sections.size < 0x100000000 ∧
   (∀ i s, f.sections[i]? = some s → SectionRow b i s) ∧
   ∃ st strings, f.sections[f.table]? = some st ∧ st.index = f.table ∧ TableFormat f st strings ∧
     st.start+st.size ≤ b.size ∧ f.sections[st.link]? = some strings ∧
     strings.index = st.link ∧ strings.start+strings.size ≤ b.size ∧
-    f.symbols.size*24 = st.size ∧
+    f.symbols.size*24 = (if st.kind = 2 then st.size else 0) ∧
     ∀ i sym, f.symbols[i]? = some sym → SymbolRow b st strings i sym
 
-private theorem symbol_row {b st strings i sym}
-    (ok : readSymbol b 8 st strings i = .ok sym) (bound : i < st.size / 24) :
-    SymbolRow b st strings i sym := by
-  obtain ⟨name,read,eq⟩ := bind_read ok
-  simp only [pure,Except.pure,Except.ok.injEq] at eq
-  subst sym
-  exact ⟨by omega,string_iff.mp read,rfl,rfl,rfl,rfl,rfl⟩
+/-- Use the section rows decoded from this file to recover the physical
+index associated with a raw symbol from a second ELF reader. -/
+theorem Tables.index {b : ByteArray} {f : FileInfo} {st i raw resolved}
+    (t : Tables b f) (ok : SymbolIndex b st i raw resolved) :
+    if indexedFile (number b 16 2) b then
+      ∃ extra, indexTable b f.sections st = .ok extra ∧ resolveIndex b extra i raw = .ok resolved
+    else resolved = raw := by
+  have same : f.sections = directory b := by
+    apply Array.ext
+    · simpa [directory] using t.1
+    intro n left right
+    have row := t.2.2.1 n f.sections[n] (Array.getElem?_eq_getElem left)
+    obtain ⟨_,index,kind,flags,start,size,link,info,stride⟩ := row
+    simp only [directory,Array.getElem_map,List.getElem_toArray,List.getElem_range]
+    generalize h : f.sections[n] = s at index kind flags start size link info stride ⊢
+    rw [← kind,← flags,← start,← size,← link,← info,← stride,← index]
+  rw [same]
+  exact ok
 
-private def directory (b : ByteArray) :=
-  (List.range (number b 60 2)).toArray.map fun i =>
-    let p := number b 40 8 + i*64
-    Section.mk i (number b (p+4) 4) (number b (p+8) 8) (number b (p+24) 8)
-      (number b (p+32) 8) (number b (p+40) 4) (number b (p+44) 4) (number b (p+56) 8)
+private theorem symbol_rows {b : ByteArray} {st strings : Section} {syms : List Symbol}
+    (read : (if indexedFile (number b 16 2) b then indexedSymbols b (directory b) st strings
+      else (List.range (st.size/24)).mapM (readSymbol b 8 st strings)) = .ok syms) :
+    syms.length = st.size/24 ∧ ∀ i sym, syms[i]? = some sym → SymbolRow b st strings i sym := by
+  split at read
+  · rename_i kind
+    obtain ⟨extra,index,read⟩ := bind_read read
+    obtain ⟨size,slots⟩ := read_slots read
+    rw [List.length_range] at size
+    refine ⟨size,?_⟩
+    intro i sym row
+    have lt := (List.getElem?_eq_some_iff.mp row).choose
+    rw [size] at lt
+    obtain ⟨s,pos,decoded⟩ := slots i i (List.getElem?_range lt)
+    rw [row,Option.some.injEq] at pos
+    subst s
+    obtain ⟨raw,first,more⟩ := bind_read decoded
+    obtain ⟨name,bytes,e⟩ := bind_read first
+    obtain ⟨sec,word,h⟩ := bind_read more
+    simp only [pure,Except.pure,Except.ok.injEq] at e h
+    subst raw sym
+    refine ⟨by omega,string_iff.mp bytes,?_,rfl,rfl,rfl,rfl⟩
+    simp only [SymbolIndex,kind,ite_true]
+    exact ⟨extra,index,word⟩
+  · rename_i kind
+    obtain ⟨size,slots⟩ := read_slots read
+    rw [List.length_range] at size
+    refine ⟨size,?_⟩
+    intro i sym row
+    have lt := (List.getElem?_eq_some_iff.mp row).choose
+    rw [size] at lt
+    obtain ⟨s,pos,decoded⟩ := slots i i (List.getElem?_range lt)
+    rw [row,Option.some.injEq] at pos
+    subst s
+    obtain ⟨name,bytes,e⟩ := bind_read decoded
+    simp only [pure,Except.pure,Except.ok.injEq] at e
+    subst sym
+    refine ⟨by omega,string_iff.mp bytes,?_,rfl,rfl,rfl,rfl⟩
+    rw [SymbolIndex,ite_eq_right kind]
+    rfl
 
 private theorem section_rows {b : ByteArray}
-    (fits : number b 40 8 + 64 * number b 60 2 ≤ b.size)
+    (fits : number b 40 8 + 64 * sectionCount b ≤ b.size)
     (i : Nat) (s : Section) (atRow : (directory b)[i]? = some s) : SectionRow b i s := by
   obtain ⟨hi,_⟩ := Array.getElem?_eq_some_iff.mp atRow
   simp [directory] at hi
@@ -81,36 +140,43 @@ private theorem section_rows {b : ByteArray}
   subst s
   exact ⟨by omega,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
-private theorem no_symbols {b : ByteArray} (nonempty : 0 < number b 60 2 ∧ number b 60 2 < 0xff00)
-    (fits : number b 40 8 + 64 * number b 60 2 ≤ b.size)
+private theorem no_symbols {b : ByteArray} (nonempty : 0 < sectionCount b ∧ sectionCount b < 0x100000000)
+    (fits : number b 40 8 + 64 * sectionCount b ≤ b.size)
     (free : (directory b).toList.all symbolIndependent)
-    (empty : (number b (number b 40 8+24) 8 = 0 ∧ number b (number b 40 8+32) 8 = 0) ∧
-      number b (number b 40 8+44) 4 = 0) :
+    (empty : ((number b (number b 40 8+24) 8 = 0 ∧ number b (number b 40 8+32) 8 ≤ b.size) ∧
+      number b (number b 40 8+44) 4 = 0) ∧
+      ∃ t, (directory b)[number b (number b 40 8+40) 4]? = some t ∧ t.start+t.size ≤ b.size) :
     Tables b ⟨directory b,0,#[]⟩ := by
   have rows := section_rows fits
   have pos : 0 < (directory b).size := by simpa [directory] using nonempty.1
   let s := (directory b)[0]
   have get : (directory b)[0]? = some s := Array.getElem?_eq_getElem pos
-  obtain ⟨_,idx,_,_,start,size,_,info,_⟩ := rows _ _ get
+  obtain ⟨_,idx,_,_,start,size,link,info,_⟩ := rows _ _ get
   have ok := List.all_eq_true.mp free s (List.mem_iff_getElem?.mpr ⟨0,by simpa using get⟩)
-  have link : s.link = 0 := by simp [symbolIndependent] at ok; grind
-  have bound : s.start+s.size ≤ b.size := by simp [start,size,empty]
-  have first : s.info = 0 := by simp [info,empty]
-  refine ⟨by simp [directory],?_,rows,s,s,get,idx,.inr ⟨rfl,rfl,free,first⟩,bound,?_,
-    idx.trans link.symm,bound,?_,?_⟩
+  have kind : s.kind ≠ 2 := by simp [symbolIndependent] at ok; grind
+  obtain ⟨⟨⟨zero,length⟩,info0⟩,t,names,extent⟩ := empty
+  have bound : s.start+s.size ≤ b.size := by simpa [start,size,zero] using length
+  have first : s.info = 0 := by simp [info,info0]
+  refine ⟨by simp [directory],?_,rows,s,t,get,idx,.inr ⟨rfl,rfl,free,first⟩,bound,?_,
+    ?_,extent,?_,?_⟩
   · simp [directory]
     omega
-  · change (directory b)[s.link]? = some s
-    rw [link,get]
-  · simp [size,empty]
+  · simpa [link] using names
+  · simpa [link] using (rows _ _ names).2.1
+  · simp [kind]
   · simp
 
 theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
-  obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨_,header,more⟩ := bind_read ok
+  have fileKind : number b 16 2 = kind := by
+    have hdr := checked header
+    simp only [Bool.and_eq_true,beq_iff_eq] at hdr
+    exact hdr.1.1.1.1.2
   obtain ⟨_,limits,more⟩ := bind_read more
   simp only [show (8 == 4) = false from rfl, Bool.false_eq_true, ↓reduceIte] at more
   have lim := checked limits
   simp at lim
+  replace lim := lim.1
   have rows := section_rows (b := b) lim.2
   split at more
   case' isTrue => obtain ⟨_,_,more⟩ := bind_read more
@@ -122,7 +188,7 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
       simp only [pure,Except.pure,Except.ok.injEq] at eq
       subst f
       have empty := checked null
-      simp at empty
+      simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Option.any_eq_true] at empty
       exact no_symbols lim.1.1 lim.2 ((Bool.and_eq_true ..).mp condition).2 empty
     split at more <;> try contradiction
     rename_i st header
@@ -140,25 +206,25 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
     obtain ⟨j,slot⟩ := List.mem_iff_getElem?.mp m.1
     rw [Array.getElem?_toList] at slot
     have idx := (rows j st slot).2.1
-    have read' : (List.range (st.size/24)).mapM (readSymbol b 8 st strings) = .ok syms := read
-    obtain ⟨len,items⟩ := read_slots read'
-    rw [List.length_range] at len
+    have read' : (if indexedFile (number b 16 2) b then indexedSymbols b (directory b) st strings
+        else (List.range (st.size/24)).mapM (readSymbol b 8 st strings)) = .ok syms := by
+      rw [fileKind]
+      simp only [show (8 == 8) = true by rfl,
+        show (2 == 2) = true by rfl,Bool.true_and,Bool.and_true] at read
+      exact read
+    obtain ⟨len,items⟩ := symbol_rows read'
     change Tables b ⟨directory b,st.index,syms.toArray⟩
     refine ⟨by simp [directory],by simp [directory]; omega,rows,st,strings,?_,rfl,
       .inl ⟨beq_iff_eq.mp m.2,check.1.1.1.1,check.1.2⟩,
       check.1.1.2,found,(rows st.link strings found).2.1,check.2,?_,?_⟩
     · change (directory b)[st.index]? = some st
       rwa [idx]
-    · simp only [List.size_toArray,len]
+    · simp only [List.size_toArray,len,beq_iff_eq.mp m.2,ite_true]
       omega
     · intro i sym atRow
       change syms.toArray[i]? = some sym at atRow
       rw [List.getElem?_toArray] at atRow
-      obtain ⟨hi,_⟩ := List.getElem?_eq_some_iff.mp atRow
-      rw [len] at hi
-      obtain ⟨s,pos,exactRead⟩ := items i i (List.getElem?_range hi)
-      rw [atRow] at pos
-      exact symbol_row (Option.some.inj pos ▸ exactRead) hi
+      exact items i sym atRow
 
 theorem Tables.symbol {b f} (rows : Tables b f) {i : Nat} {sym : Symbol}
     (atRow : f.symbols[i]? = some sym) :

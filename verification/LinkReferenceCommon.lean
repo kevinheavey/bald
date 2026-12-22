@@ -23,7 +23,7 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
     obtain ⟨_,_,rfl⟩ := List.mem_map.mp m
     exact False.elim (tentative rfl)
   obtain ⟨i,sym,_,_,rfl⟩ := (table.definition d).mp m
-  have tag : sym.sect = shnCommon := by
+  have tag : sym.sect = inputCommon := by
     apply Classical.byContradiction
     intro ne
     simp [fromSymbol,ne] at tentative
@@ -31,7 +31,7 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
   simp only [Bool.not_eq_true',← Bool.not_eq_true,List.contains_iff_mem]
   intro masked
   have range := (discarded_group ok masked).2.1
-  simp only [fromSymbol,tag,shnCommon] at range
+  simp only [fromSymbol,tag,inputCommon] at range
   unfold LinkIndex.stride at *
   omega
 

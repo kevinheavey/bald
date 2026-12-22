@@ -21,7 +21,7 @@ private def temporary (s : Objects.Symbol) :=
 /-- A unique output section of the same name and size can locate an
 anonymous contribution that has no incoming references. -/
 private def named (b : ByteArray) (f : FileInfo) (p : Part) : Option Nat := do
-  let names ← f.sections[number b 62 2]?
+  let names ← f.sections[sectionNames b]?
   guard (names.kind == 3 && names.start + names.size ≤ b.size)
   let [a] := f.sections.toList.filterMap fun s => do
     guard (s.size == p.size && s.flags &&& 2 != 0)

@@ -16,12 +16,13 @@ open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_typ
 
 /-- Leave room for the fresh path's bounds check, even on a host
 whose usize is narrower than the addresses in the input. -/
-def InCore (r : Request) :=
-  ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
+structure InCore (r : Request) : Prop where
+  direct : Binding.Direct r
+  size : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
 
 theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
   intro ms archive b member
-  have := host ms archive b member
+  have := host.size ms archive b member
   omega
 
 def Agrees (select : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : ByteArray) :=
@@ -56,7 +57,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
   | false =>
     rw [ite_eq_right (by simp [z])] at part
     obtain ⟨kind,extent,rs,rows,live,read⟩ := part
-    have bound := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+    have bound := host.size ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
     have size : b.size ≤ Std.Usize.max := by omega
     have fits : sec.size ≤ Std.Usize.max := by omega
     have len := src.2.2.2.2.1
@@ -67,7 +68,8 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     intro g
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
-      archive src.1 src.2.1 (declarations parsed).partition (declarations parsed).count (by omega)
+      archive src.1 src.2.1 (host.direct ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩) f src.2.1)
+      (declarations parsed).partition (declarations parsed).count (by omega)
       g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,(result _ ⟨rfl,rfl⟩).normal,?_,length,?_⟩
@@ -97,7 +99,7 @@ theorem resolvesUsing (mode : GlobalValue.Mode) (ready : prepare r = .ok j)
     correct (withMasks mode r keep) j l := by
   intro a live
   exact resolvesWith ready file small (masked host.inMemory)
-    (GlobalValue.assigned mode ready file host.inMemory) live
+    (GlobalValue.assigned mode ready file host.inMemory host.direct) live
 
 def resolve (mode : GlobalValue.Mode) (r : Request) : SelectorFn :=
   withMasks mode r (Comdat.surviving r)

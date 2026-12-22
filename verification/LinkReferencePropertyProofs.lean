@@ -65,7 +65,7 @@ theorem selected {r : Request} {j : Job} (ok : prepare r = .ok j) {o : Object}
     (mem : o ∈ LinkProperty.files j.source.input) :
     ∃ ms idx b f strings, r.members = .ok ms ∧ o.fileSlot = some idx ∧
       (r.regular ++ ms)[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
-      f.sections[number b 62 2]? = some strings ∧ LinkProperty.read b f strings = .ok o.properties := by
+      f.sections[sectionNames b]? = some strings ∧ LinkProperty.read b f strings = .ok o.properties := by
   obtain ⟨ms,read,inputs⟩ := input_declarations ok
   obtain ⟨chosen,physical⟩ := List.mem_filter.mp mem
   rcases inputs.member ((select_exact _ _).mp rfl) chosen with cmd | ⟨idx,b,f,pos,file,_,rows⟩

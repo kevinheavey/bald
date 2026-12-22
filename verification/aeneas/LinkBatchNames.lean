@@ -61,7 +61,7 @@ private theorem declared_length (read : readInfoAs 8 1 b = .ok f)
     · rw [(anonymous_table read empty).2.1]
       omega
     exact (decl.partition empty).bound
-  obtain ⟨_,_,_,_,_,_,_,_,limit,_,_,_,total,_⟩ := tables read
+  have extent := (tables read).symbol_bytes
   simp only [count,names,List.length_map,List.length_drop,Array.length_toList]
   omega
 
@@ -80,7 +80,7 @@ theorem declared_slot (read : readInfoAs 8 1 b = .ok f)
   have nz : firstNonlocal f ≠ 0 := Nat.ne_of_gt part.nonempty
   have gl : sym.binding ≠ 0 := fun h => Nat.not_lt_of_ge (Nat.le_add_right _ _) ((part.local_iff slot).mpr h)
   obtain ⟨s,bytes,atRow,same⟩ := Binding.read_row size (tables read) slot
-  simp [readName,atRow.rowAt_ok,Binding.binding,same.spelling,same.header.1,same.sect,
+  simp [readName,atRow.rowAt_ok,Binding.binding,same.spelling,same.header.1,same.undefined,
     symbolAt,nz,slot,markerRef,Spelling.query,spelling,weakZero,gl]
 
 private theorem scan_all {xs : List Spelling} {start : Nat} {read : Nat → Result Spelling}

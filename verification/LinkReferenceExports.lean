@@ -21,18 +21,18 @@ theorem common_part (ok : prepare r = .ok j) {l} (model : Implements j l out)
     {c : Common} (live : c ∈ allocations (unmasked j.source.input)) (retained : Retained j c.defn.sectionId) :
     commonPart j.options c ∈ j.parts := by
   rcases retained with zero | ⟨p,m,id⟩ | ⟨a,m,id⟩
-  · simp [Common.defn] at zero
+  · simp [Common.defn,inputCommon] at zero
   · obtain ⟨_,_,_,_,parts⟩ := prepared ok
     rcases parts p m with ⟨x,alloc,rfl⟩ | ⟨_,_,_,_,src⟩
     · rw [← common_unique ok alloc live id]
       exact m
     have range := ordinary_slot src
-    simp only [id,Common.defn] at range
+    simp only [id,Common.defn,inputCommon] at range
     rw [(LinkIndex.split (by decide)).2] at range
     contradiction
   · obtain ⟨⟨_,_,_,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok model m
     rw [eq] at id
-    simp only [fromSymbol,abs,shnAbs,Common.defn] at id
+    simp only [fromSymbol,abs,inputAbs,Common.defn,inputCommon] at id
     have bad := (LinkIndex.unique (by decide) (by decide)).mp id
     exact False.elim (by have := bad.2; contradiction)
 
@@ -55,7 +55,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
     change c.key = k at id
     have mem := common_part ok model live retained
     obtain ⟨t,slot,same⟩ := slot_for mem
-    let sym : Objects.Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
+    let sym : Objects.Symbol := ⟨c.name,inputCommon,17,0,0,c.size⟩
     have label : sym ∈ t.part.labels := by rw [same]; exact List.mem_singleton_self _
     refine ⟨LinkReference.label j c.name 17 (t.index+1) (t.base.address+0) c.size,
       List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
@@ -94,7 +94,7 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
       id,global,kind,(absolute_target ok model m).2.2.1.symm,rfl⟩
     simp [c,name]
   have lim := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose raw.2.1
-  have ordinarySec : sym.sect ≠ shnAbs := by unfold shnAbs; omega
+  have ordinarySec : sym.sect ≠ inputAbs := by unfold inputAbs; omega
   simp only [defines,beq_iff_eq,ite_eq_right ordinarySec,Bool.and_eq_true,bne_iff_ne] at yes
   obtain ⟨_,p,mem,src,part,_⟩ := section_target ok model archive pos read atSec
     (Nat.pos_of_ne_zero yes.1) range retained
@@ -132,7 +132,7 @@ theorem external_origin (ok : prepare r = .ok j) (file : Executable j out)
     ∃ ms p idx b f sec pos sym i exported, let t := outputTables j
       r.members = .ok ms ∧ p ∈ j.parts ∧ Origin (r.regular ++ ms) p idx b f sec ∧
       Tables b f ∧ Rela b f sec pos ∧ f.symbols[number b (pos+12) 4]? = some sym ∧
-      sym.binding ≠ 0 ∧ AllowedType sym 2 ∧ (sym.sect = shnAbs ∨ sym.sect = shnCommon ∨ sym.sect < 0xff00) ∧
+      sym.binding ≠ 0 ∧ AllowedType sym 2 ∧ (sym.sect = inputAbs ∨ sym.sect = inputCommon ∨ sym.sect < 0x100000000) ∧
       a.owner = p.block.id ∧ a.addend = signed64 (number b (pos+16) 8) ∧ key sym.name = k ∧
       t.decoded.symbols[i]? = some exported ∧ t.firstGlobal ≤ i ∧ sym.name = exported.name ∧
       exported.binding ≠ 0 ∧ exported.kind ≤ 2 ∧

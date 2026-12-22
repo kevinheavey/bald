@@ -60,7 +60,7 @@ theorem command_row (ok : prepare r = .ok j) (file : Executable j out) {n : Symb
   exact ⟨d,i,sym,win,row,first,key_unique small n.small keyed,addr,size,global,defn⟩
 
 private theorem entry_section (ok : prepare r = .ok j) :
-    0 < j.start.sectionId % LinkIndex.stride ∧ j.start.sectionId % LinkIndex.stride < 0xff00 := by
+    0 < j.start.sectionId % LinkIndex.stride ∧ j.start.sectionId % LinkIndex.stride < 0x100000000 := by
   obtain ⟨p,m,id,_,init,_⟩ := (supported ok).2.2.1
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   rcases parts p m with ⟨_,_,rfl⟩ | ⟨idx,b,f,s,_,raw,atSec,slot,_,_,kind,_⟩
@@ -93,7 +93,7 @@ theorem entry_origin (ok : prepare r = .ok j) {l : Layout} (file : Implements j 
       ⟨c,_,eq⟩
   · simp [eq,Assignment.defn] at range
   case inr.inr =>
-    simp only [eq,Common.defn] at range
+    simp only [eq,Common.defn,inputCommon] at range
     unfold LinkIndex.stride at *
     omega
   have global : sym.binding ≠ 0 := by
@@ -103,7 +103,7 @@ theorem entry_origin (ok : prepare r = .ok j) {l : Layout} (file : Implements j 
   obtain ⟨_,_,_,_,_,_,_,_,small⟩ := raw.symbol row
   have keyEq : key sym.name = key r.options.start.bytes := by simpa [eq,fromSymbol,global] using id
   rcases span with abs | ⟨sec,atSec,header,within⟩
-  · simp only [eq,fromSymbol,abs,shnAbs] at range
+  · simp only [eq,fromSymbol,abs,inputAbs] at range
     unfold LinkIndex.stride at *
     omega
   have positive : sym.sect > 0 := by

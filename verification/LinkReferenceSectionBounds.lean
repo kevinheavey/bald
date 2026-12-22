@@ -18,7 +18,7 @@ def recovered (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Option 
 the symbol value. A section-relative endpoint must name that row. -/
 def published (j : Job) (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
   let f ← readInfoAs 8 2 b
-  let some strings := f.sections[number b 62 2]? | throw "missing output section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"
   let header := fun i => number b 40 8 + 64*i
   let parts ← f.sections.toList.filterM fun sec => do
@@ -49,7 +49,7 @@ def published (j : Job) (b : ByteArray) (s : Edge) (h : Packing.OutputSection) :
     alignment % max 1 h.row.alignment == 0 && (h.row.zeroFill ||
       row.size == 0 || Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
     "invalid named section extent"
-  need (sym.sect == shnAbs || sym.sect == row.index) "wrong section for boundary"
+  need (sym.sect == outputAbs f || sym.sect == row.index) "wrong section for boundary"
   return base
 
 def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=

@@ -35,7 +35,7 @@ def starts (b : ByteArray) (p : Program) : ResultOf (List Start) := do
   return rows.reverse
 
 def directory (b : ByteArray) (f : FileInfo) (g : Group) (size : Nat) : ResultOf (Nat × Nat) := do
-  let some strings := f.sections[number b 62 2]? | throw "missing note section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing note section names"
   need (strings.kind == 3 && strings.start+strings.size ≤ b.size) "invalid note section names"
   let off := fun i => number b 40 8 + 64*i
   let matchesName ← f.sections.toList.filterM fun s => do

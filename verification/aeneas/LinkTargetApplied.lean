@@ -72,7 +72,7 @@ theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host 
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,t,h,off,addr,archive,mem,src,member,ty,link,info,
     atPos,align,read,nm.symm,addrEq,?_⟩
   intro buffer normal len room
-  obtain ⟨_,_,_,st,_,_,_,_,limit,_,_,_,count,_⟩ := tables src.2.1
+  have extent := (tables src.2.1).symbol_bytes
   have small : f.symbols.size ≤ Std.Usize.max := by omega
   have valid : raw.sym.val < f.symbols.size := by
     rwa [idxEq]

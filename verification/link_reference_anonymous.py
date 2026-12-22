@@ -75,7 +75,8 @@ def check_anonymous(ref, producers):
         broken = bytearray(data)
         broken[rows(data)[0] + field] = 1
         Path("invalid-object.o").write_bytes(broken)
-        run(ref, "-o", "bad-packet", main, "invalid-object.o", failure="invalid null section")
+        reason = "section headers" if field == 32 else "invalid null section"
+        run(ref, "-o", "bad-packet", main, "invalid-object.o", failure=reason)
     for kind in (4, 9, 11, 17, 18):
         broken = bytearray(data)
         struct.pack_into("<I", broken, rows(data)[1]+4, kind)

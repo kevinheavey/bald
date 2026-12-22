@@ -381,6 +381,43 @@ out-of-file members, duplicate membership and missing `SHF_GROUP` bits
 are errors. [Tests](../verification/link_reference_groups.py) exercise
 both orders, GNU and thin archives, GC and a relocation from a sibling.
 
+## Extended section indices
+
+The [ELF64 reader](../verification/RelrObjects.lean) accepts extended
+numbering on relocatable inputs and large static executables for x86-64,
+AArch64, RISC-V, LoongArch64 and PowerPC64LE. An `e_shnum` of zero takes
+the section count from section zero's `sh_size`. An `e_shstrndx` of
+`SHN_XINDEX` takes the name-table index from its `sh_link`. Counts
+and indices must use the ELF escape encoding at and above `0xff00`.
+
+For symbols, `SHN_XINDEX` selects the corresponding 32-bit word in
+the unique `SHT_SYMTAB_SHNDX` table linked to the symbol table.
+The word must be zero for every other symbol. A real section numbered
+`0xfff1` or `0xfff2` can coexist with absolute and COMMON symbols.
+[The proofs](../verification/LinkReferenceExtended.lean) check the
+word's position and extent and prove that exactly the high physical
+indices require the escape. [File-qualified IDs](../verification/LinkIndex.lean)
+keep all physical section indices separate across inputs.
+
+[The GNU assembler fixture](../verification/link_reference_extended.py)
+links two physical sections at those reserved values and references
+code in section 65,537. It exercises archives, GC, stripped audits and
+damaged escape fields. With Clang, the
+shared name table can remain at a low index while the count escapes.
+The fixture also strips an object with more than 65,536
+sections. With GC, the reference, Bald and GNU ld retain its anonymous
+`packets` data for a live `__start_packets` reference. LLVM LLD 22.1.8
+drops the data and reports an undefined symbol with its default GC.
+
+[The cross-architecture checks](../verification/link_arch_extended.py)
+link the same call through both short and extended directories. Each
+input also contains an absolute symbol and a COMMON allocation. The
+audit checks both complete and stripped outputs from each linker.
+
+Full audits can read a producer that retains all these extra directory
+rows. The output writer still uses ordinary numbering,
+so the packed output directory must contain fewer than `0xff00` rows.
+
 ## Allocated ELF notes
 
 On x86-64 a regular object or extracted archive member can supply
@@ -2813,6 +2850,13 @@ from spellings to archive keys, concurrent file slot writes and parallel
 assignment of resolution values remain outside the proof. The catalog can contain at most
 2^64 entries and each file length plus eight must fit in the host's
 `usize`.
+[The translated symbol reader](../verification/aeneas/LinkTargetRow.lean)
+decodes the raw field. The declaration replay resolves `SHN_XINDEX`
+with the linked table using the same row number. The downstream proofs
+for physical local and global assignment still use the 16-bit section
+field directly. [Their bound](../verification/aeneas/LinkTargetPhysical.lean)
+requires fewer than `0xff00` sections per parsed input. The executable
+has no such input restriction.
 
 ### Selecting archive members
 
@@ -3165,6 +3209,7 @@ covers both generated functions and the proofs of agreement.
 ## Scope
 
 The input profile covers regular ELF64 little-endian relocatables,
+[extended section indices](#extended-section-indices),
 ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
 and [function pointer arrays](#constructor-and-destructor-arrays) on

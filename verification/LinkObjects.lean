@@ -46,7 +46,7 @@ structure Part where
   note : Bool
 
 def shnAbs := 0xfff1
-def shnCommon := 0xfff2
+export LinkIndex (inputAbs inputCommon)
 
 /-- Largest power of two with a positive multiple below the reference
 linker's exclusive virtual address bound. -/
@@ -56,8 +56,8 @@ def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
   ⟨k,sym.sect + LinkIndex.stride * file,sym.value,sym.binding,sym.size,
     -- STT_OBJECT and STT_COMMON both request object storage at SHN_COMMON.
-    if sym.sect == shnCommon then 1 else sym.kind,
-    if sym.sect == shnCommon then some sym.name else none⟩
+    if sym.sect == inputCommon then 1 else sym.kind,
+    if sym.sect == inputCommon then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
 winner selection and a zero base for address arithmetic. -/
@@ -67,7 +67,7 @@ structure Absolute where
 
 def constants (file : Nat) (f : FileInfo) :=
   f.symbols.toList.indexed.filterMap fun (i,s) =>
-    if s.sect == shnAbs && s.kind != 4 then some (Absolute.mk (fromSymbol file i s) s)
+    if s.sect == inputAbs && s.kind != 4 then some (Absolute.mk (fromSymbol file i s) s)
     else none
 
 structure UnitFile where
@@ -134,13 +134,13 @@ strong definition rules after group selection. -/
 def externalBinding (mode : ReadMode) (sym : Symbol) :=
   sym.binding == 1 || sym.binding == 2 ||
     (mode == .reference && sym.binding == 10 && sym.kind == 1 &&
-      sym.sect > 0 && sym.sect < 0xff00)
+      sym.sect > 0 && sym.sect < 0x100000000)
 
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
     ResultOf Nat :=
   if sym.binding == 0 && mode == .reference then do
     need (index != 0 && index < 2^32 && sym.sect > 0 && (sym.sect < file.sections.size ||
-      (sym.sect == shnAbs && sym.kind != 4)))
+      (sym.sect == inputAbs && sym.kind != 4)))
       "invalid local target"
     pure (localKey idx index)
   else do
@@ -291,7 +291,7 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   let (i,sym) := row
   let defn := fromSymbol idx i sym
   if sym.binding == 0 then
-    if mode == .reference && sym.sect == shnAbs then
+    if mode == .reference && sym.sect == inputAbs then
       if sym.kind == 4 then return (none,none)
       need (i > 0 && sym.kind ≤ 2 && sym.other == 0) "unsupported local absolute"
       return (some defn,none)
@@ -306,13 +306,13 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   need (externalBinding mode sym && !sym.name.isEmpty &&
     (sym.other == 0 || (mode == .reference && (sym.other == 1 || (sym.other == 2 || sym.other == 3)))) &&
     (sym.kind ≤ 2 || (mode == .reference && sym.kind == 5 &&
-      (sym.sect == shnCommon && sym.binding == 1))))
+      (sym.sect == inputCommon && sym.binding == 1))))
     "unsupported external symbol or visibility"
   let k := key sym.name
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
-  if mode == .reference && sym.sect == shnAbs then return (some defn,none)
-  if mode == .reference && sym.sect == shnCommon then
+  if mode == .reference && sym.sect == inputAbs then return (some defn,none)
+  if mode == .reference && sym.sect == inputCommon then
     need (sym.binding == 1 && (sym.kind == 1 || sym.kind == 5) &&
       sym.value > 0 && maxAlignment % sym.value == 0) "unsupported COMMON declaration"
     return (some defn,none)
@@ -327,7 +327,7 @@ def groupName (b : ByteArray) (f : FileInfo) (sym : Symbol) : ResultOf (List Nat
   need (sym.info == 3 && sym.other == 0 && sym.value == 0 && sym.size == 0 && sym.sect > 0)
     "invalid section group signature"
   let some sec := f.sections[sym.sect]? | throw "bad group signature section"
-  let some names := f.sections[number b 62 2]? | throw "missing group section names"
+  let some names := f.sections[sectionNames b]? | throw "missing group section names"
   need (names.kind == 3 && names.start+names.size ≤ b.size) "invalid group section names"
   nameAt b names (number b (number b 40 8 + 64*sec.index) 4)
 
@@ -402,7 +402,7 @@ def resolverDeclaration (idx : Nat) (f : FileInfo) (next : Nat × Symbol → Res
 in unrelated files. Their declarations participate in index validation
 and extraction. Loading the file still requires the appropriate linker. -/
 def ordinaryKind (s : Symbol) :=
-  s.sect == shnAbs || s.sect == shnCommon || (s.kind != 6 && s.kind != 10)
+  s.sect == inputAbs || s.sect == inputCommon || (s.kind != 6 && s.kind != 10)
 
 def indexDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) :
     ResultOf Declaration := do
@@ -421,7 +421,7 @@ def indexDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) :
 
 def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (read : Nat × Symbol → ResultOf Declaration) : ResultOf Metadata := do
-  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
   let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
@@ -530,7 +530,7 @@ def excluded (sec : Section) := sec.flags &&& 0x80000000 != 0
 /-- Properties are merged over selected files. Input build IDs are
 consumed without being copied to the output. -/
 def specialNote (b : ByteArray) (f : FileInfo) (sec : Section) :=
-  f.sections[number b 62 2]?.any fun strings =>
+  f.sections[sectionNames b]?.any fun strings =>
     (nameAt b strings (number b (number b 40 8 + 64*sec.index) 4)).toOption.any fun n =>
       n == LinkProperty.name || n == LinkNote.buildId
 
@@ -681,7 +681,7 @@ def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
 storage for each winning tentative definition. The reserved section
 index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
-  let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
+  let label : Symbol := ⟨c.name,inputCommon,17,0,0,c.size⟩
   ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,3,true,
     ".bss".toList.map Char.toNat,c.alignment,[label],0,[],false⟩
 
@@ -764,7 +764,7 @@ def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
   let index := p.block.id % LinkIndex.stride
-  let name := if index == shnCommon then "COMMON".toList.map Char.toNat else p.name
+  let name := if index == inputCommon then "COMMON".toList.map Char.toNat else p.name
   {file := p.block.id / LinkIndex.stride, index, name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
 

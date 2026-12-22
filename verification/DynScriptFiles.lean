@@ -1,3 +1,4 @@
+import LinkIndex
 import DynScriptPatterns
 
 /-! File patterns refer to the linker's physical input slots. The identity
@@ -32,7 +33,7 @@ def FilePattern.matchesOrigin (x : Origin) : FilePattern → Bool
 
 /-- The synthetic COMMON slot carries its symbol key in the file
 coordinate. Only its originating input can satisfy a file rule. -/
-def commonIndex : Nat := 0xfff2
+def commonIndex : Nat := LinkIndex.inputCommon
 
 structure FileFilter where
   file : FilePattern

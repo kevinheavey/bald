@@ -127,7 +127,8 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     {idx : Nat} {obj : FileInfo} (den : x.denotes a) (indexed : x.indexed idx obj)
     {ms : List ByteArray} {b : ByteArray} (archive : r.members = .ok ms)
     (member : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok obj)
-    (size : b.size ≤ Std.Usize.max) (partition : Partitioned obj) (symbols : obj.symbols.size ≤ 2^32)
+    (size : b.size ≤ Std.Usize.max) (direct : obj.sections.size < 0xff00)
+    (partition : Partitioned obj) (symbols : obj.symbols.size ≤ 2^32)
     {p : Part} (mem : p ∈ j.parts) (owner : a.owner = p.block.id)
     (g : Global) (exec : Bool) (buf : Buffer)
     (len : buf.val.length = p.size) (host : p.size + 8 ≤ Std.Usize.max) :
@@ -147,7 +148,7 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   have wordEq : (scalar (atId l p.block.id).address : Std.U64).val = (atId l p.block.id).address :=
     scalar64 (by have bound := base_fits file mem; omega)
   obtain ⟨t,hit,addressed⟩ :=
-    collected ready file pick archive member read size partition live den indexed g
+    collected ready file pick archive member read size direct partition live den indexed g
   have action := den
   have validTarget := addressed
   obtain ⟨weak,plain,val⟩ := addressed

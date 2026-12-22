@@ -11,7 +11,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 5000000
 
 theorem physical {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat}
-    (prepared : prepare r = .ok j) (image : Implements j l out) (host : Binding.InMemory r)
+    (prepared : prepare r = .ok j) (image : Implements j l out) (host : Binding.InMemory r) (direct : Binding.Direct r)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
     (internal : external k = false) :
     ∃ ms p idx b f sec pos s spelling d,
@@ -36,9 +36,11 @@ theorem physical {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Sit
   rcases placed with ⟨abs,addr⟩ | ⟨nz,lt,bound⟩
   · rw [addr]
     exact absoluteRead same cell wide abs fits small
-  · have supplied := base (by rw [same.sect]; unfold shnAbs; omega)
-    rw [same.sect] at supplied
-    exact ordinary same cell wide nz lt supplied (lt_of_le_of_lt (Nat.le_add_right _ _) bound)
+  · have small := Nat.lt_trans lt
+      (direct ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩) f src.2.1)
+    have supplied := base (by rw [same.sect.direct small]; unfold shnAbs; omega)
+    rw [same.sect.direct small] at supplied
+    exact ordinary same cell wide nz small supplied (lt_of_le_of_lt (Nat.le_add_right _ _) bound)
 
 run_cmd do
   for thm in [``Locals.value, ``bald_layout_assign_symbols.section_sym_value,

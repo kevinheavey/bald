@@ -24,7 +24,7 @@ def Record.inFile (i : Nat) (r : Record) : Record :=
     types := r.types.map fun t => {t with slot := t.slot.inFile i}}
 
 def hasTable (b : ByteArray) (f : FileInfo) : Except String Bool := do
-  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   for s in f.sections do
     if s.flags &&& 2 == 0 || s.size == 0 then continue

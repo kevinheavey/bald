@@ -69,7 +69,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
   apply agree q s u _ args fixed mode small
   obtain ⟨answer,found,index⟩ := state.table
   have regular := (bounds.1.resolve_left global).2.ordinary
-    (fun com => storage (UScalar.eq_of_val_eq (same.sect.trans com)))
+    (fun com => storage (UScalar.eq_of_val_eq (same.sect.common com)))
   cases answer with
   | none =>
     have absent : lookup j.source.input k = none := by
@@ -90,16 +90,14 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
     change lookup j.source.input (key (spelling.val.map UScalar.val)) = _ at win
     rw [← query] at win
     rw [win]
-    have limit : sym.sect < 0xff00 := by
-      by_cases zero : sym.sect = 0
-      · rw [zero]; decide
-      have defn : defines f sym := by simp [defines,global,zero]
-      rcases (bounds.2 defn).2.2 with abs | ⟨sec,atSec,_⟩ | ⟨tag,_⟩
-      · exact False.elim (ordinary (UScalar.eq_of_val_eq (same.sect.trans abs)))
-      · exact Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1
-      exact False.elim (storage (UScalar.eq_of_val_eq (same.sect.trans tag)))
     have ty := same.header.2.1.trans_le regular
-    refine .retained _ ⟨ordinary_of_bounds (same.sect.trans_lt limit) (by omega),?_,?_⟩
+    have input : Ordinary s := by
+      refine ⟨ordinary,storage,?_⟩
+      intro h
+      rw [h] at ty
+      revert ty
+      decide
+    refine .retained _ ⟨input,?_,?_⟩
       state.preempt state.own _ found state.bound normal addr size
     · intro h
       exact global (same.header.1.symm.trans (congrArg UScalar.val h))

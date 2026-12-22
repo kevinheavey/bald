@@ -50,7 +50,7 @@ def program (rows : LinkProperty.Rows) (b : ByteArray) : ResultOf (Option Segmen
 def directoryRow (b : ByteArray) (span : Option Segment) (kind : Nat := 2) : ResultOf Unit := do
   let f ← readInfoAs 8 kind b
   if span.isNone && !f.sections.any (·.kind == 7) then return ()
-  let some strings := f.sections[number b 62 2]? | throw "missing output section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"
   let off := fun i => number b 40 8 + 64 * i
   let notes ← f.sections.toList.filterM fun s => do

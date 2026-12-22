@@ -149,7 +149,7 @@ def area (b : ByteArray) : Except String Area := do
   let [sym] := f.symbols.toList.filter (fun s => s.name == "table".toList.map Char.toNat)
     | throw "missing or ambiguous table"
   let some sec := f.sections[sym.sect]? | throw "missing table section"
-  let some names := f.sections[Relr.Elf.number b 62 2]? | throw "missing section names"
+  let some names := f.sections[Relr.Elf.Objects.sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "bad string table"
   let sh := Relr.Elf.number b 40 8 + 64 * sym.sect
   let name ← nameAt b names (Relr.Elf.number b sh 4)
