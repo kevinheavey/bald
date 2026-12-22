@@ -2504,6 +2504,21 @@ placements from the entry and relocation graph alone.
    paths through collection and the error join. It rejects eleven
    reversed branches and 39 changed operands.
 
+   [Batch.link_scheduled](../verification/aeneas/LinkWorkerScheduled.lean)
+   derives the [assignment mode](../verification/aeneas/LinkWorkerPolicy.lean)
+   for fresh static x86-64 without symbol movement. The number
+   of distinct active spellings is the length of the very global
+   slice the [workers receive](../verification/aeneas/LinkWorkerCaller.lean).
+   The request supplies script presence. The remaining record
+   settings are strip-all, incremental recording, emitted relocations
+   and version script presence. With default settings and no script
+   the caller selects the unrelaxed fast callback even for one
+   global. Recording origins selects general assignment. Stripping
+   also selects general assignment and ignores the returned record.
+   In each case the request for one symbol per task becomes a run
+   of 1,024. The resulting context supports the same initialized
+   writers in every permitted worker order.
+
    The [translated constructor](../verification/aeneas/LinkGlobalUndefined.lean)
    starts a global with a weak undefined definition, undefined rank,
    no strong reference and cleared flags. Splitting a name into its
@@ -2517,9 +2532,8 @@ placements from the entry and relocation graph alone.
    use the translated block-relative address calculation in both modes.
    Every retained COMMON winner has a packed output row on the reference
    layout. An independent image can use its observed contribution bases.
-   Command-line assignments use the plan. The replay chooses the mode
-   explicitly. The production caller's choice and the remaining
-   branches of `resolve_general` are outside this proof.
+   Command-line assignments use the plan. The remaining branches
+   of `resolve_general` are outside this proof.
 
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per physical symbol slot, including the null entry

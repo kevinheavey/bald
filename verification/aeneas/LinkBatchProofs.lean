@@ -29,7 +29,7 @@ import LinkReadyImage
 import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
-import LinkArchiveChosen
+import LinkWorkerScheduled
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -137,6 +137,15 @@ run_cmd do
       ``LinkReference.Worker.Serial.collected, ``LinkReference.Worker.short, ``LinkReference.Worker.collect_all,
       ``LinkReference.Worker.paired, ``LinkReference.Worker.locations,
       ``LinkReference.Eager.serial, ``LinkReference.Eager.parallel, ``LinkReference.Eager.parallel_context,
+      ``GlobalRecords.Mode.prepared, ``GlobalRecords.Mode.identified, ``GlobalRecords.Mode.emit_eq, ``GlobalRecords.Mode.origins_eq,
+      ``GlobalRecords.Mode.relax_eq, ``GlobalRecords.Mode.static_eq, ``GlobalRecords.Mode.direct_eq,
+      ``GlobalRecords.Mode.fast_route, ``GlobalRecords.Mode.general_route, ``GlobalRecords.Mode.quiet_route,
+      ``GlobalRecords.Mode.shared, ``GlobalRecords.Mode.widths, ``GlobalRecords.Mode.fast_inputs, ``GlobalRecords.Mode.general_inputs,
+      ``GlobalRecords.Mode.quiet_inputs, ``GlobalRecords.Mode.fast_args, ``GlobalRecords.Mode.general_args, ``GlobalRecords.Mode.quiet_args,
+      ``GlobalRecords.Mode.large_eq, ``GlobalRecords.Mode.projected, ``GlobalRecords.Mode.chosen,
+      ``LinkReference.Worker.selected, ``LinkReference.Worker.launched, ``LinkReference.Worker.oneRun,
+      ``LinkReference.Worker.default_fast,
+      ``LinkReference.Eager.Concurrent.invoked, ``link_scheduled,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

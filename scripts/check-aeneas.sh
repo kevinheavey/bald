@@ -752,6 +752,7 @@ target_check() (
         LinkWorkerWrite LinkWorkerFiles LinkWorkerPlan
         LinkWorkerChunks LinkWorkerSlices LinkWorkerCallback
         LinkWorkerCollect LinkWorkerEager LinkWorkerContext
+        LinkWorkerPolicy LinkWorkerCaller
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy
@@ -759,6 +760,7 @@ target_check() (
         LinkArchiveCount LinkArchiveDispatch LinkArchiveSelected
         LinkArchiveExternal LinkArchiveInput LinkArchiveState
         LinkArchiveDemand LinkArchiveExtract LinkArchiveChosen
+        LinkWorkerScheduled
         LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \

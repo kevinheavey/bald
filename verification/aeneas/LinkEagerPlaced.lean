@@ -1,7 +1,7 @@
 import LinkEagerBound
 import LinkEagerDiscard
 import LinkWorkerPlan
-import LinkWorkerContext
+import LinkWorkerCaller
 
 /-! Use the output plan to construct every placement row in the
 eager context of a fresh image. The same resolution supplies the
@@ -28,6 +28,7 @@ def PlacedImage (strict : Bool) (d : NameData) (n : Std.Usize) (ns : Keys.Widths
       let place := Eager.forFiles j fs
       ∀ b, ∃ c, Eager.fromResolution mode r j l ps fs res b place = ok c ∧
         Eager.Concurrent mode r j l ps fs res b place c ∧
+        Eager.Invoked mode r j l ps fs res b place c ∧
         Eager.Tables b place fs res ps choose r j l addr c ∧
         Eager.Directory r j c ∧ Eager.Writes choose r j l out seed fs res b c
 
@@ -41,7 +42,7 @@ theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (lay
   obtain ⟨total,ps,targets,read⟩ := h
   obtain ⟨t,plan⟩ := targets.slots ready
   refine ⟨total,ps,targets,t,plan,?_⟩
-  obtain ⟨_,_,_,_,_,_,_,_,_,names,_⟩ := targets
+  obtain ⟨_,_,_,_,_,_,_,_,_,names,_,totalLen,_⟩ := targets
   intro addr seed base
   obtain ⟨fs,res,reader,static,build⟩ := read addr seed base
   refine ⟨fs,res,reader,plan.vectors reader.slots,static,?_⟩
@@ -49,7 +50,9 @@ theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (lay
   obtain ⟨c,run,tables,writes⟩ := build b (Eager.forFiles j fs)
   have len := tables.count
   rw [tables.values,List.length_map,nameTargets,List.length_map] at len
-  exact ⟨c,run,Eager.parallel_context names len run,tables,tables.directory ready image reader.files,writes⟩
+  have parallel := Eager.parallel_context names len run
+  exact ⟨c,run,parallel,parallel.invoked (reader.bindings.count.trans totalLen),
+    tables,tables.directory ready image reader.files,writes⟩
 
 theorem link_placed (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
     ∃ j, prepare r = .ok j ∧ (FitsFiles j → ∀ d n ns flags, NameTable d n ns r j →
