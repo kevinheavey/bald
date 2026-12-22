@@ -22,6 +22,7 @@ from link_reference_bss_load import check_bss_load
 from link_reference_notes import check_notes
 from link_reference_catalogue import check_catalogue
 from link_reference_bsd import check_bsd
+from link_reference_padding import check_padding
 from link_reference_link_order import check_link_order
 from link_reference_live import check_live
 from link_reference_rust_archive import check_rust_archive
@@ -1843,6 +1844,7 @@ def main():
             check_notes(ref, producers)
             check_catalogue(ref, producers)
             check_bsd(ref, producers)
+            check_padding(ref, producers)
             check_link_order(ref, producers)
             check_live(ref, producers)
             check_rust_archive(ref, producers)

@@ -2454,8 +2454,9 @@ exception data.
   for the count and every header offset. The width is four or eight
   bytes, respectively. The [shared decoder](../verification/DynThinIndex.lean)
   pairs consecutive words with consecutive, bounded, NUL-terminated names.
-  The static reader requires nonempty names and permits only a single
-  alignment NUL after them. A file containing only the archive magic
+  The static reader requires nonempty names and permits only alignment
+  after them, fewer than eight NUL bytes. rustc rounds an empty map to
+  eight bytes. A file containing only the archive magic
   represents an empty archive.
 * [physical_member](../verification/LinkReferenceArchive.lean) traces
   each archive input back to its file number in the group, local

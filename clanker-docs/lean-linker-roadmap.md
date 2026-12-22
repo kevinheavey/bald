@@ -174,8 +174,7 @@ with a shared `libstd`, and a Rust `staticlib` called from C.
   through stream 4's library reader.
 - Link a Rust binary with TLS, such as one that uses `HashMap`, against a
   shared `libstd`. It fails with "missing executable TLS definition".
-- Read rustc's `.rlib` indexes, which fail with "extra archive index data",
-  then link a default `rustc` binary from its rlibs.
+- Link a default `rustc` binary from its rlibs.
 - Parse CIEs, LSDAs and RTTI by their formats. Replace lists of
   recognized compiler records where a general reader can do the job.
 

@@ -7,8 +7,23 @@ namespace LinkObjects.Ar
 open Relr.Elf Relr.Dynamic
 set_option maxRecDepth 4096
 
-/-- Exactly the given number of offsets and names, including a
-possible last NUL used only to round up to an even length. -/
+/-- Only alignment follows the names: fewer than eight bytes, all zero. -/
+def ZeroTail (b : ByteArray) (pos : Nat) :=
+  pos ≤ b.size ∧ b.size < pos+8 ∧ ∀ i, pos ≤ i → i < b.size → bytes b i = 0
+
+theorem zeroTail_iff {b : ByteArray} {pos : Nat} : zeroTail b pos = true ↔ ZeroTail b pos := by
+  simp only [zeroTail,ZeroTail,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true,List.mem_range,
+    beq_iff_eq,and_assoc]
+  constructor
+  · rintro ⟨bound,short,zero⟩
+    refine ⟨bound,by omega,fun i lo hi => ?_⟩
+    have h := zero (i-pos) (by omega)
+    rwa [Nat.add_sub_cancel' lo] at h
+  · rintro ⟨bound,short,zero⟩
+    exact ⟨bound,by omega,fun i hi => zero (pos+i) (by omega) (by omega)⟩
+
+/-- Exactly the given number of offsets and names, then only NULs
+used to round up the length. -/
 theorem index_iff {b : ByteArray} {wide : Bool} {es : List Entry} :
     readIndex b wide = .ok es ↔
       ∃ rs : List Thin.Row, es = rs.map indexEntry ∧
@@ -16,8 +31,7 @@ theorem index_iff {b : ByteArray} {wide : Bool} {es : List Entry} :
         let start := (rs.length+1)*w
         Thin.be b 0 w = rs.length ∧ start ≤ b.size ∧ b.size < 2^64 ∧
         Thin.Physical b w w start rs ∧ (∀ r ∈ rs, r.2 ≠ []) ∧
-        (let stop := namesEnd rs wide
-         stop = b.size ∨ stop % 2 = 1 ∧ stop+1 = b.size ∧ bytes b stop = 0) := by
+        ZeroTail b (namesEnd rs wide) := by
   constructor
   · intro ok
     obtain ⟨rs,read,more⟩ := bind_read ok
@@ -27,13 +41,11 @@ theorem index_iff {b : ByteArray} {wide : Bool} {es : List Entry} :
     obtain ⟨count,fit,limit,rows⟩ := Thin.decoded read
     refine ⟨rs,rfl,count,fit,limit,rows,?_,?_⟩
     · simpa using checked names
-    · simpa only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,and_assoc] using checked pad
+    · exact zeroTail_iff.mp (checked pad)
   · rintro ⟨rs,rfl,count,fit,limit,rows,all,pad⟩
     have read : Thin.decode b wide = .ok rs := Thin.decode_iff.mpr ⟨count,fit,limit,rows⟩
     have names : (rs.all fun r => !r.2.isEmpty) = true := by simpa using all
-    have stop : ((namesEnd rs wide == b.size) ||
-        (namesEnd rs wide % 2 == 1 && namesEnd rs wide+1 == b.size && bytes b (namesEnd rs wide) == 0)) = true := by
-      simpa only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,and_assoc] using pad
+    have stop := zeroTail_iff.mpr pad
     simp only [readIndex,read,bind,Except.bind,need,names,stop,↓reduceIte,pure,Except.pure]
 
 /-- Every slot in the parsed directory addresses the corresponding
@@ -47,8 +59,7 @@ def MapRows (b : ByteArray) (es : List Entry) : Prop :=
     let start := (es.length+1)*w
     Thin.be table 0 w = es.length ∧ start ≤ table.size ∧ table.size < 2^64 ∧
     Thin.Physical table w w start rs ∧
-    (let stop := namesEnd rs wide
-     stop = table.size ∨ stop % 2 = 1 ∧ stop+1 = table.size ∧ bytes table stop = 0) ∧
+    ZeroTail table (namesEnd rs wide) ∧
     ∀ i e, es[i]? = some e →
       e.offset = Thin.be table (w+i*w) w ∧
       ∃ q ≥ start, ∃ n, Dir.StringAt table (Thin.table table) q n ∧

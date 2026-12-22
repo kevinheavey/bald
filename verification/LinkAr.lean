@@ -108,15 +108,19 @@ def indexEntry (r : Relr.Dynamic.Thin.Row) : Entry := ⟨r.1,key r.2⟩
 def namesEnd (rs : List Relr.Dynamic.Thin.Row) (wide : Bool) :=
   (rs.length+1)*(if wide then 8 else 4) + (rs.map fun r => r.2.length+1).sum
 
-/-- The static profile checks all names and requires an exact end or a
-single GNU NUL padding byte. The shared decoder also serves readers
+/-- Archivers round the map up with NUL bytes. GNU ar uses an even
+length. LLVM and rustc round to eight bytes, so an rlib with an empty
+map still holds four zeros after its count. -/
+def zeroTail (b : ByteArray) (pos : Nat) : Bool :=
+  pos ≤ b.size && b.size - pos < 8 && (List.range (b.size-pos)).all fun i => bytes b (pos+i) == 0
+
+/-- The static profile checks all names and permits only alignment
+padding after them. The shared decoder also serves readers
 that only consume the declared prefix of a map. -/
 def readIndex (b : ByteArray) (wide : Bool := false) : ResultOf (List Entry) := do
   let rows ← Relr.Dynamic.Thin.decode b wide
   need (rows.all fun r => !r.2.isEmpty) "bad archive index name"
-  let pos := namesEnd rows wide
-  need (pos == b.size || (pos % 2 == 1 && pos+1 == b.size && bytes b pos == 0))
-    "extra archive index data"
+  need (zeroTail b (namesEnd rows wide)) "extra archive index data"
   return rows.map indexEntry
 
 def mapHeader (wide : Bool) : NameField := if wide then .sym64 else .index
@@ -205,7 +209,10 @@ private def sample := ByteArray.mk #[0,0,0,2, 0,0,1,2, 0,0,1,2, 97,0, 98,99,0, 0
 #guard (readIndex sample).toOption = some [⟨258,key [97]⟩, ⟨258,key [98,99]⟩]
 #guard (readIndex (sample.extract 0 11)).toOption = none
 #guard (readIndex (sample.extract 0 16)).toOption = none
-#guard (readIndex (sample.push 0)).toOption = none
+#guard (readIndex (sample ++ ⟨Array.replicate 6 0⟩)).toOption = (readIndex sample).toOption
+#guard (readIndex (sample ++ ⟨Array.replicate 7 0⟩)).toOption = none
+#guard (readIndex (sample.push 1)).toOption = none
+#guard (readIndex ⟨Array.replicate 8 0⟩).toOption = some []
 
 -- Member size excludes the alignment byte. Its absence at EOF is an error.
 private def shortMember := "x.o/            0           0     0     644     1         `\nx".toUTF8
