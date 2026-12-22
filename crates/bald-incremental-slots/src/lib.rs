@@ -126,6 +126,3 @@ pub fn incremental_code_level(sizes: &[u64], arm64: bool) -> CodeLevel {
     };
     LEVELS[..3].iter().copied().find(|&level| fits(level)).unwrap_or(CodeLevel::Sixteenth)
 }
-
-#[cfg(kani)]
-mod proofs;

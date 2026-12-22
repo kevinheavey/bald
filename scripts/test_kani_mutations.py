@@ -408,19 +408,20 @@ class Mutations(unittest.TestCase):
 
     def test_lean_roadmap_requires_audited_theorems_and_mutations(self):
         roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
-        root = roadmap["ROOT"]
         replays = roadmap["lean_replays"]()
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
+            "DRV6": "crates", "ELF3": "crates", "ELF9": "crates",
             "MEM10": "dense",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
+            ("DRV6", "least_sufficient_bucket"), ("ELF3", "fits_branch_iff"), ("ELF9", "merge_eflags_consensus"),
             ("MEM10", "isolation"),
             ("WAS1", "resolve"), ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
         ):
-            runner_words = set((root / f"scripts/check-{replays[key]}-aeneas.sh").read_text().split())
+            runner_words = roadmap["audited_names"](replays[key])
             row = next(line for line in roadmap["DOC"].read_text().splitlines() if line.startswith(f"| {key} |"))
             self.assertIn("| Lean |", row)
             link = row.split("|")[5].strip().split(" · ")[0]

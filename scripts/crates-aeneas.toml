@@ -1,0 +1,40 @@
+# Workspace crates proved by scripts/check-crates-aeneas.py. Each entry names
+# the functions to extract, any foreign items they need, a module of
+# observations for the mutation checks, and the audited theorems of each
+# proof module in import order.
+
+[bumpalloc-classes]
+roots = ["crate::class_of", "crate::bucket_size"]
+cases = "ClassCases"
+modules = { Straight = [], ClassBucket = ["least_sufficient_bucket"] }
+
+[incremental-slots]
+roots = ["crate::checked_incremental_slot", "crate::checked_code_slot"]
+cases = "SlotCases"
+modules = { Straight = [], SlotRung = ["smallest_fitting_rung", "tighter_levels_align"] }
+
+[aarch64-encoding]
+roots = ["crate::patch_adr", "crate::adr_immediate", "crate::thunk::xo_words", "crate::thunk::xo_size"]
+cases = "AdrCases"
+modules = { Straight = [], AdrField = ["patch_adr_field", "patch_adr_overwrites", "adr_immediate_signed", "xo_words_reconstructs"] }
+
+[elf-loongarch]
+roots = ["crate::hi20", "crate::merge_eflags"]
+cases = "LoongCases"
+modules = { Straight = [], LoongPage = ["hi20_reaches", "merge_eflags_consensus"] }
+
+[riscv-encoding]
+roots = ["crate::fits_branch", "crate::set_branch", "crate::set_jal", "crate::set_rvc_branch", "crate::set_rvc_jump", "crate::patch_hi20", "crate::patch_lo12_i", "crate::patch_lo12_s", "crate::stubs_reach"]
+cases = "RiscvCases"
+modules = { Straight = [], RiscvBranch = ["fits_branch_iff", "set_branch_field", "set_jal_field", "set_rvc_branch_field", "set_rvc_jump_field", "pair_reaches", "stubs_reach_iff"] }
+
+[performance-policy]
+roots = ["crate::estimate::EstimatePolicy::may_be_small_dynamic", "crate::estimate::EstimatePolicy::small_dynamic_input_counts", "crate::estimate::EstimatePolicy::small_dynamic_direct_bytes", "crate::estimate::PRODUCTION"]
+cases = "EstimateCases"
+modules = { Straight = [], EstimateSmall = ["counts_need_small_input", "production_counts_need_small_input"] }
+
+[output-apply-util]
+roots = ["crate::pc32_value"]
+include = ["bald_arithmetic::signed_word32"]
+cases = "ReachCases"
+modules = { Straight = [], ReachPc32 = ["pc32_value_complete"] }

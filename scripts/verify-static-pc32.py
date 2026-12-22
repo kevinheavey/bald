@@ -152,18 +152,11 @@ def check_case(linker, work, shape, layout, addend, fits, ref, defs):
     require(actual_exit == expected_exit, f"Linux returned {actual_exit}, expected {expected_exit}")
 
 
-def verified_build():
-    root = Path(__file__).resolve().parents[1]
-    subprocess.run(["cargo", "kani", "--tests", "-p", "bald-output-apply-util", "--exact",
-                    "--harness", "pc32_represents_target_exactly"], cwd=root, check=True)
-    return build_linker()
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="only check complete links, using this bald-elf executable")
     supplied = parser.parse_args().linker
-    linker = verified_build() if supplied is None else supplied.resolve(strict=True)
+    linker = build_linker() if supplied is None else supplied.resolve(strict=True)
     accepted = rejected = 0
     with tempfile.TemporaryDirectory(prefix="bald-static-pc32-") as directory:
         root = Path(directory)

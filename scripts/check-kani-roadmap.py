@@ -8,6 +8,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "clanker-docs/kani-roadmap.md"
@@ -62,6 +63,8 @@ def check_lean(link, runner):
 
 
 def replay_source(suite, row):
+    if suite == "crates":
+        return ROOT / "crates" / f"bald-{row['crate']}" / row["file"]
     if suite == "dense":
         return ROOT / "crates/bald-ragged-table/src/dense.rs"
     if suite == "relr":
@@ -83,10 +86,13 @@ def lean_replays():
     # the specific theorems cited in the corresponding roadmap entry.
     cases = {}
     seen = set()
-    for suite in ("relr", "wasm", "wasm-reuse", "dense"):
+    for suite in ("relr", "wasm", "wasm-reuse", "dense", "crates"):
         with (ROOT / f"scripts/{suite}-aeneas-mutations.tsv").open(newline="") as stream:
             for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
                 key = row["case"]
+                family = re.fullmatch(r"([A-Z]+)[0-9]+", key.partition(".")[0])
+                if suite == "crates" and (not family or family[1] not in FAMILIES):
+                    continue
                 # These checks exercise encoders outside the fixed roadmap.
                 if key.startswith("X") or key in {
                     "PaddedCode", "PaddedData", "RoomStep", "ExactFit",
@@ -108,15 +114,19 @@ def lean_replays():
     return cases
 
 
+def audited_names(suite):
+    if suite == "crates":
+        crates = tomllib.loads((ROOT / "scripts/crates-aeneas.toml").read_text()).values()
+        return {name for crate in crates for module, theorems in crate["modules"].items() for name in (module, *theorems)}
+    return set((ROOT / f"scripts/check-{suite}-aeneas.sh").read_text().split())
+
+
 def audit():
     expected = {f"{prefix}{i}" for prefix, size in FAMILIES.items() for i in range(1, size + 1)}
     expected -= RETIRED
     rows = {}
     replays = lean_replays()
-    runners = {
-        suite: set((ROOT / f"scripts/check-{suite}-aeneas.sh").read_text().split())
-        for suite in set(replays.values())
-    }
+    runners = {suite: audited_names(suite) for suite in set(replays.values())}
     text = DOC.read_text()
     for number, line in enumerate(text.splitlines(), 1):
         if not line.startswith("|") or line.startswith(("| ID ", "| ---")):

@@ -68,6 +68,42 @@ table bytes and follow every link through the final coverage check in the
 two-symbol fixture. Both overflow modes require the theorem audits,
 clean evaluations and all [fifteen mutation checks](../scripts/validator-aeneas-mutations.tsv).
 
+### Small crates from one catalog
+
+Run `scripts/check-crates-aeneas.py /path/to/aeneas [CRATE...]` for crates
+whose functions translate without a wrapper. Charon reads the shipped crate
+through Cargo, once with overflow checks and debug assertions and once with
+neither. To add a crate, list its roots and theorems in
+[crates-aeneas.toml](../scripts/crates-aeneas.toml) and at least one edit in
+[crates-aeneas-mutations.tsv](../scripts/crates-aeneas-mutations.tsv). An edit
+must change the named observation to the predicted value and leave the named
+theorem resting on `sorryAx`, which is how Lean records a step that failed.
+[Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
+to one bitvector expression in either overflow mode.
+
+The suite replaced thirteen Kani harnesses:
+
+- [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
+  size classes, for any power-of-two limit from 2 KiB to 512 MiB.
+- [SlotRung](../verification/aeneas/SlotRung.lean): the incremental slot is
+  the smallest fitting rung, and the tighter code levels match exact arithmetic.
+- [AdrField](../verification/aeneas/AdrField.lean): AArch64 ADR patching, and
+  the target an execute-only thunk loads.
+- [LoongPage](../verification/aeneas/LoongPage.lean): the LoongArch page
+  high part, and flag merging for any number of inputs (Kani checked three).
+- [RiscvBranch](../verification/aeneas/RiscvBranch.lean): RISC-V branch reach
+  for every field width, the scattered fields, and PLT stub reach for any
+  table that fits in the address space.
+- [EstimateSmall](../verification/aeneas/EstimateSmall.lean): the input-count
+  shortcut agrees with the full small-link test under any policy.
+- [ReachPc32](../verification/aeneas/ReachPc32.lean): the PC32 calculation.
+
+Three crates that looked similar do not translate at the pinned fork.
+`bald-input-rank` hits an internal error on `Renumber::place`.
+`bald-elf-arm-pc` crashes Aeneas without overflow checks, and with them needs
+a model of `i32::unsigned_abs`. `bald-riscv-eflags` needs models of `Peekable`
+and other iterator items. They keep their Kani proofs.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`

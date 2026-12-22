@@ -1,0 +1,21 @@
+case	crate	file	before	after	clean	mutant	module	theorem
+DRV6	bumpalloc-classes	src/lib.rs	(size + 15) >> 4	(size + 16) >> 4	some 1	some 2	ClassBucket	least_sufficient_bucket
+BucketPower	bumpalloc-classes	src/lib.rs	1 << (class - 117)	1 << (class - 118)	some 4096	some 2048	ClassBucket	least_sufficient_bucket
+SlotRungEdge	incremental-slots	src/lib.rs	if need <= half_rung	if need < half_rung	some (some 96)	some (some 128)	SlotRung	smallest_fitting_rung
+SlotRoundUp	incremental-slots	src/lib.rs	(48 >> (2 * shift)) + 15	(48 >> (2 * shift)) + 14	some (some 16)	some (some 0)	SlotRung	tighter_levels_align
+AdrKept	aarch64-encoding	src/lib.rs	(instruction & 0x9f00_001f) |	(instruction & 0x9f00_001e) |	some 1	some 0	AdrField	patch_adr_field
+AdrSign	aarch64-encoding	src/lib.rs	<< 43) >> 43	<< 42) >> 42	some (-4)	some 2097148	AdrField	adr_immediate_signed
+ThunkPart	aarch64-encoding	src/thunk.rs	part * 16	part * 8	some [3531603984,4070572080,4072669200,4074766352,3592356352,3573751839,3573751839]	some [3531603984,4070580240,4072669232,4074766352,3592356352,3573751839,3573751839]	AdrField	xo_words_reconstructs
+ThunkBase	aarch64-encoding	src/thunk.rs	address.wrapping_add(16)	address.wrapping_add(12)	some [3531603984,4070572048,4072669200,4074766352,268435473,2333082160,3592356352]	some [3531604112,4070572048,4072669200,4074766352,268435473,2333082160,3592356352]	AdrField	xo_words_reconstructs
+ELF9	elf-loongarch	src/lib.rs	objabi.max(f & EF_LOONGARCH_OBJABI_MASK)	objabi.min(f & EF_LOONGARCH_OBJABI_MASK)	some (some 67)	some (some 3)	LoongPage	merge_eflags_consensus
+LoongAbi	elf-loongarch	src/lib.rs	abi != 0 && abi != this	abi != 0 && abi > this	some none	some (some 2)	LoongPage	merge_eflags_consensus
+LoongCarry	elf-loongarch	src/lib.rs	page(value.wrapping_add(0x800))	page(value.wrapping_add(0x7ff))	some 1	some 0	LoongPage	hi20_reaches
+ELF3	riscv-encoding	src/lib.rs	(b11 << 7)	(b11 << 8)	some 128	some 256	RiscvBranch	set_branch_field
+JalBit	riscv-encoding	src/lib.rs	(b11 << 20)	(b11 << 19)	some 1048576	some 524288	RiscvBranch	set_jal_field
+RvcBranchBit	riscv-encoding	src/lib.rs	(b2_1 << 1) | b5	(b2_1 << 1) | (b5 << 1)	some 4	some 8	RiscvBranch	set_rvc_branch_field
+RvcJumpBit	riscv-encoding	src/lib.rs	(b3_1 << 1) | b5	(b3_1 << 1) | (b5 << 1)	some 4	some 8	RiscvBranch	set_rvc_jump_field
+BranchEven	riscv-encoding	src/lib.rs	(1u64 << (bits + 1)) - 2)	(1u64 << (bits + 1)) - 1)	some false	some true	RiscvBranch	fits_branch_iff
+PairCarry	riscv-encoding	src/lib.rs	((value + 0x800) >> 12)	((value + 0x7ff) >> 12)	some 4096	some 0	RiscvBranch	pair_reaches
+StubEnd	riscv-encoding	src/lib.rs	count.saturating_sub(1)	count.saturating_sub(2)	some false	some true	RiscvBranch	stubs_reach_iff
+EstimateFloor	performance-policy	src/estimate.rs	(self.small_dynamic_min_direct_files + self	(1 + self.small_dynamic_min_direct_files + self	some true	some false	EstimateSmall	counts_need_small_input
+Pc32Place	output-apply-util	src/lib.rs	.wrapping_sub(place)	.wrapping_add(place)	some (some 4294967292)	some (some 4)	ReachPc32	pc32_value_complete

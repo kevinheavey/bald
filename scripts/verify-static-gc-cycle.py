@@ -535,8 +535,6 @@ def proofs():
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
     for crate, target, harnesses, covers in [
-        ("bald-performance-policy", "--tests", ["skipping_impossible_dynamic_input_counts_preserves_worker_policy"],
-         ["smallest production dynamic link still qualifies", "large command skips the name scan"]),
         ("bald-input-cache-check", "--tests", ["committed_revision_round_trips_and_rejects_a_corrupt_byte"],
          ["damaged cold marker rejects the cache", "damaged required marker rejects the cache"]),
         ("bald-input-cache-format", "--tests", ["cached_churn_identity_belongs_to_the_recorded_strict_command"],
