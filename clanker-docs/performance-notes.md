@@ -4,6 +4,82 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reading sparse ELF section names in archives (2026-12-21 and 2026-12-22)
+
+Large section-name tables can also hold symbol names. Scanning all
+tables of at least 4 KiB from the Zed debug archives once reads
+1.13 GB for 6.1 million section headers. Looking for both `.gnu` and
+`.llvm` takes two passes. On x86-64 Linux hosts with the hybrid CPU
+sets identified by `bald-pool-topology`, a table averaging at least
+128 bytes per section uses direct prefix reads with prefetches 16
+headers ahead. Other large tables keep both searches.
+An out-of-range hint is skipped. Validation and classification still
+run in header order, including names that share a suffix.
+
+To isolate archive scanning, link an x86-64 Linux `_start` that just
+exits zero with all explicit `.a` and `.rlib` inputs from each capture
+in their original order. Use `-static --gc-sections -e _start --threads=4`.
+No member needs to be selected. The i9-13900HX ran plain releases at
+`fa04d9e051` with fresh ext4 outputs, scorecard layout, cache disabled
+and performance mode on AC. After an exploratory run, the comparison
+used 20 balanced pairs of blocks of 2, 3 and 8 links per build
+respectively. Times are foreground means.
+Changes use paired geometric means. Package energy through descendant
+exit includes background activity.
+
+| Archives | Wall ms | Wall change | Through exit | CPU time | Package energy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Zed debug | 154.4 → 142.6 | −7.7% | −7.5% | −7.1% | −5.4% |
+| Bevy dylib | 77.0 → 72.9 | −5.4% | −3.8% | −4.3% | −1.9% |
+| rustc-driver | 20.3 → 18.8 | −7.1% | −6.2% | −6.8% | −9.1% |
+
+All except Bevy energy cleared the 1% margin after Holm correction
+at 5% across both directions of these 12 comparisons. The gains are
+specific to scanning. In 12 balanced pairs of full links at automatic
+width the wall changes were −0.1%, +0.3% and −0.3% respectively, all
+inconclusive. The synthetic archive-scan link was also inconclusive.
+All 20 scorecard outputs, the synthetic output and three scan outputs
+were byte-identical at four workers.
+
+### Second CPU and host selection
+
+A Ryzen 9 7950X3D running Linux 6.8 on ext4 gave the opposite result
+for plain releases at `166a9565ae` and `3e2e60254d`. With
+the same input order, four workers and 20 balanced block pairs, the
+direct reads increased foreground time by 11.5% for Zed, 17.6% for
+Bevy and 4.9% for rustc-driver. CPU time rose 13.1%, 12.7% and 4.2%.
+All six increases cleared 1% after Holm correction across both
+directions of 28 comparisons, including full links and the synthetic
+archive scan. Full links at automatic width showed no clear change.
+
+In 18 rounds rotating nine builds, distances of 8 or 32 headers,
+no hint, and cutoffs of 64 or 256 bytes per header all cost more
+CPU time on both Zed and Bevy. The two sequential searches also warm
+shared symbol names. Prefetching those names eight symbols ahead as
+well still cost 3.5% more CPU time on Bevy.
+
+Keep the direct walk on the hybrid host class measured above. The
+Ryzen retains the searches. Repeating the paired comparison against
+`e3e8f45b9a` with that restriction gave the following changes. The
+synthetic link used automatic width. Intervals are individual 95%
+Student intervals on paired log ratios.
+
+| Input | Foreground time | CPU time |
+| --- | ---: | ---: |
+| Zed archives | -6.1% [-13.2%, +1.5%] | +0.1% |
+| Bevy archives | +1.1% [-2.4%, +4.8%] | +0.4% |
+| rustc archives | -0.1% [-0.6%, +0.4%] | -0.3% |
+| Synthetic archive scan | +2.0% [-0.4%, +4.4%] | +1.4% |
+
+In separate 40-pair Zed trials confined to each cache domain, CPU
+time changed by +0.2% on the 96 MiB group and +0.3% on the 32 MiB group.
+Wall time changed by +1.3% and +1.9% respectively. Both intervals
+included zero and still allowed a small slowdown.
+Repeating the synthetic link for 60 pairs of two links per build
+gave +0.04% wall time at automatic width and -0.17% at four workers.
+All 24 four-worker comparisons produced identical bytes and passed
+their execution or load checks.
+
 ## Relocation and output copying
 
 ### Section names in partial links (2026-12-21)
