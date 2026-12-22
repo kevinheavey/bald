@@ -1,4 +1,5 @@
 import LinkReferenceDynamicTlsCallProofs
+import LinkReferenceDynamicIbt
 import LinkReferenceDynamicGcRuntime
 import LinkReferencePropertyProofs
 
@@ -24,6 +25,78 @@ private theorem mergedWord (i : LinkResolve.Input) {k : Nat} (kind : k ∈ kinds
     obtain ⟨l,r,eq,_⟩ := List.lookup_eq_some_iff.mp h
     have mem : (k,bits) ∈ merged i := by simp [eq]
     exact ((listed i k bits).mp mem).2.1.symm
+
+private theorem lookupFilter (rows : Rows) (k : Nat) (test : Nat → Bool) :
+    (rows.filter (test ·.1)).lookup k = if test k then rows.lookup k else none := by
+  induction rows with
+  | nil => simp
+  | cons p rows ih =>
+    obtain ⟨n,v⟩ := p
+    by_cases eq : k = n
+    · subst n
+      cases h : test k <;> simp [h,ih]
+    have ne := beq_eq_false_iff_ne.mpr eq
+    cases h : test n <;> simp [List.lookup_cons,ne,h,ih]
+
+/-- The entry object's optional baseline ISA request cannot change
+any other property, including a marker or an explicit zero size. -/
+theorem baselineOther (rows : Rows) {k : Nat} (other : k ≠ isaNeeded) :
+    (Ibt.baseline rows).lookup k = rows.lookup k := by
+  have ne := beq_eq_false_iff_ne.mpr other
+  unfold Ibt.baseline
+  dsimp only
+  rw [List.lookup_append,List.lookup_append,List.lookup_cons,ne,
+    lookupFilter rows k (fun n => decide (n < isaNeeded)),
+    lookupFilter rows k (fun n => decide (n > isaNeeded))]
+  rcases Nat.lt_or_gt_of_ne other with lt | gt
+  · simp [lt,Nat.not_lt_of_ge (Nat.le_of_lt lt)]
+  · simp [gt,Nat.not_lt_of_ge (Nat.le_of_lt gt)]
+
+/-- The candidate's stack size is the maximum request over the
+selected files. The startup stub contributes neither a request
+nor a NO_COPY_ON_PROTECTED marker. -/
+theorem runtimeLimits {j : Job} {b : ByteArray} {os : List LinkResolve.Object} {startup : Bool}
+    (mergeRows : j.properties = merge os startup) (ok : Ibt.Notes j b) :
+    ∃ rows, (PropertyAudit.program rows b).toOption.isSome = true ∧
+      (∀ n, (rows.lookup stackSize).getD 0 ≤ n ↔
+        ∀ o ∈ os, o.fileSlot.isSome = true → word stackSize o ≤ n) ∧
+      ∀ k, (k = stackSize ∨ k = noCopy) →
+        ((rows.lookup k).isSome = true ↔
+          ∃ o ∈ os, o.fileSlot.isSome = true ∧ (o.properties.lookup k).isSome = true) := by
+  have fixed : ∃ rows, (PropertyAudit.program rows b).toOption.isSome = true ∧
+      ∀ k, k ≠ isaNeeded → rows.lookup k = j.properties.lookup k := by
+    rcases ok with exactRows | ⟨_,base⟩
+    · exact ⟨_,exactRows,fun _ _ => rfl⟩
+    · exact ⟨_,base,fun _ ne => baselineOther _ ne⟩
+  obtain ⟨rows,read,same⟩ := fixed
+  refine ⟨rows,read,?_,?_⟩
+  · intro n
+    rw [same stackSize (by decide),mergeRows,merge,mergedWord _ (by decide : stackSize ∈ kinds),
+      stack_limit]
+    cases startup <;> simp [files,inputs,LinkResolve.select,LinkResolve.drain,LinkProperty.word,stub]
+  · intro k tag
+    have ne : k ≠ isaNeeded := by rcases tag with rfl | rfl <;> decide
+    have present (cells : Rows) : (cells.lookup k).isSome = true ↔ ∃ v, (k,v) ∈ cells := by
+      simp [List.lookup_isSome_iff,Prod.exists]
+    rw [same k ne,mergeRows,merge,present,requested _ tag]
+    cases startup <;> simp [files,inputs,LinkResolve.select,LinkResolve.drain,stub,and_assoc]
+
+/-- USED requires a descriptor in every selected object. The
+synthesized glibc entry has none, including for the legacy ISA keys. -/
+theorem startupUsed {j : Job} {os : List LinkResolve.Object}
+    (mergeRows : j.properties = merge os true) {k : Nat} (kind : k ∈ usedKinds) :
+    j.properties.lookup k = none := by
+  have distinct : ∀ n ∈ usedKinds, n ≠ stackSize ∧ n ≠ noCopy ∧ n ≠ feature1 := by decide
+  obtain ⟨size,marker,feature⟩ := distinct k kind
+  rw [mergeRows,merge,List.lookup_eq_none_iff]
+  rintro ⟨key,v⟩ mem
+  apply bne_iff_ne.mpr
+  intro eq
+  dsimp at eq
+  subst key
+  obtain ⟨_,rfl,keep⟩ := (listed ..).mp mem
+  simp [retain,value,size,marker,feature,kind,files,inputs,LinkResolve.select,
+    LinkResolve.drain,stub] at keep
 
 theorem enabled {j : Job} {os : List LinkResolve.Object} {startup : Bool}
     (mergeRows : j.properties = merge os startup) :

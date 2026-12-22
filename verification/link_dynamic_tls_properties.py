@@ -13,13 +13,22 @@ from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_properties import FEATURE, NEEDED, USED, annotated, inspect, program_rows
+from link_reference_properties import (ABI_NEEDED, FEATURE, NEEDED, NO_COPY, STACK_SIZE, USED,
+                                       annotated, inspect, program_rows)
 from link_reference_tools import at, named_sections, rela_entries, require, run
 
 
 NOTE = ".note.gnu.property"
 MODES = ["--compare-tls", "--compare-unwind"]
 FULL = "-fcf-protection=full"
+TLS_WORD = """
+    .section .tdata,"awT",@progbits
+    .balign 4
+    .globl NAME
+    .type NAME,@tls_object
+    NAME: .long 42
+    .size NAME,4
+"""
 LIB = """
 __thread int state = 1;
 __attribute__((constructor(101))) static void start(void) { state += 41; }
@@ -206,18 +215,77 @@ def providers(ref, cc, tools):
                             failure="different dependency GNU properties or split PLT")
 
 
+def limits(ref):
+    # An explicit zero still needs a descriptor. The marker consumes
+    # eight bytes, so the next property begins immediately after it.
+    large = (1 << 36) + 8192
+    used = (0xc0000000, 0xc0010000)
+    needed = (0xc0000001, 0xc0008000)
+    keys = sorted(used + needed)
+    rows = [(STACK_SIZE, large), (NO_COPY, 0), (ABI_NEEDED, 1)]
+    first = annotated("limits", TLS_WORD.replace("NAME", "first"), rows+[(k, 1) for k in keys])
+    second = annotated("small", TLS_WORD.replace("NAME", "second"),
+                       [(STACK_SIZE, 65536)]+[(k, 2) for k in keys])
+    zero = annotated("zero", TLS_WORD.replace("NAME", "none"), [(STACK_SIZE, 0)])
+    marker = annotated("marker", TLS_WORD.replace("NAME", "single"), [(NO_COPY, 0)])
+    merged = rows+[(k, 3) for k in keys]
+    for name, order, expect in [("zero", [zero], [(STACK_SIZE, 0)]),
+                                ("marker", [marker], [(NO_COPY, 0)]),
+                                ("large", [first, second], merged),
+                                ("reverse", [second, first], merged)]:
+        lib = Path(name+".so")
+        args = ["-shared", "-soname", lib, *order]
+        link(ref, lib, args)
+        run("ld.bfd", "-o", "native/"+lib.name, *args)
+        for path in [lib, Path("native")/lib]:
+            inspect(path, expect)
+            data = path.read_bytes()
+            bare = without_sections(data)
+            Path("stripped").write_bytes(bare)
+            run(ref, "--compare-tls", "stripped", *args)
+            if name == "large":
+                for offset in [28, 36, 48]:
+                    bad = bare.copy()
+                    bad[sections(data)[NOTE][0]+offset] ^= 1
+                    Path("bad").write_bytes(bad)
+                    run(ref, "--compare-tls", "bad", *args, failure="different GNU properties")
+    build("gcc", "value.o", [FULL, "-fPIE"],
+          "static __thread volatile int state=42; int main(void){ return state; }")
+    # Include baseline ISA explicitly so the expectation is independent
+    # of whether the distribution entry object also requests it.
+    isa = [(NEEDED[-1], 1)]
+    plain = annotated("collected", ".section .text.dead, \"ax\"\n.globl dead\n.hidden dead\ndead: ret",
+                      sorted(rows+[(k, 1) for k in keys]+isa))
+    # An unextracted archive member contributes neither code nor a note.
+    run("ar", "rcs", "unused.a", plain)
+    unused = [*ARGS, "--gc-sections", "value.o", "unused.a"]
+    link(ref, "dormant", unused)
+    inspect(Path("dormant"), [])
+    execute(Path("dormant"), [42])
+    args = [*ARGS, "--gc-sections", "value.o", plain]
+    link(ref, "limit-client", args)
+    for mode in MODES:
+        run(ref, mode, "dormant", *args, failure="different GNU properties")
+        run(ref, mode, "limit-client", *unused, failure="different GNU properties")
+    run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/limit-client",
+        "value.o", plain)
+    for path in [Path("limit-client"), Path("native/limit-client")]:
+        inspect(path, rows+[(k, 1) for k in needed]+isa)
+        require("dead" not in run("readelf", "-Ws", path), "retained stack request code")
+        execute(path, [42])
+        data = path.read_bytes()
+        bad = without_sections(data)
+        bad[sections(data)[NOTE][0]+28] ^= 1
+        Path("bad").write_bytes(bad)
+        for mode in MODES:
+            run(ref, mode, path, *args)
+            run(ref, mode, "bad", *args, failure="different GNU properties")
+
+
 def requirements(ref):
     # NEEDED is a union. The synthesized entry stub suppresses
     # FEATURE_1_AND and USED even if every supplied input is marked.
-    body = """
-        .section .tdata,"awT",@progbits
-        .balign 4
-        .globl NAME
-        .type NAME,@tls_object
-        NAME: .long 42
-        .size NAME,4
-    """
-    files = [annotated(name, body.replace("NAME", name),
+    files = [annotated(name, TLS_WORD.replace("NAME", name),
                        [(FEATURE, bits)] + [(k, mask) for k in NEEDED + USED])
              for name, bits, mask in [("one", 3, 1), ("two", 1, 2)]]
     args = ["-shared", "-soname", "words.so", *files]
@@ -300,6 +368,7 @@ def main():
         if args.bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(tools[-1][0])
+        limits(ref)
         requirements(ref)
         for cc in ["gcc", args.clang]:
             folder = Path("mixed-"+Path(cc).name)

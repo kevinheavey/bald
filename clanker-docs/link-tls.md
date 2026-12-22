@@ -390,8 +390,8 @@ rejection of damaged tags, instructions, GOT words and a shortened FDE.
 
 ### GNU properties and protected TLS calls
 
-TLS libraries, ordinary helper DSOs and glibc PIEs accept the five
-[x86-64 property words](link-reference.md#gnu-x86-properties). The
+TLS libraries, ordinary helper DSOs and glibc PIEs accept the
+[GNU ELF64 descriptors](link-reference.md#gnu-x86-properties). The
 [merge](../verification/LinkReferenceDynamicProperties.lean) uses
 all selected files before section GC. FEATURE_1_AND intersects
 the bits for indirect branch tracking (IBT) and shadow stacks.
@@ -399,6 +399,14 @@ NEEDED words accumulate by union. USED words also require a
 descriptor in every file. The generated glibc entry stub counts
 as unmarked code. A protected main alone cannot enable IBT or
 shadow stacks in that PIE.
+
+The linker keeps the largest 64-bit stack request, including an
+explicit request for zero. A single selected file can contribute the
+payload-free NO_COPY_ON_PROTECTED descriptor. The
+[proofs](../verification/LinkReferenceDynamicPropertyProofs.lean)
+show that these properties survive the glibc entry object's baseline
+ISA adjustment. The generated entry also clears USED descriptors
+in both legacy ISA encodings.
 
 A nonempty result occupies one read-only, eight-byte-aligned note.
 [Readback](../verification/LinkReferenceDynamicProtection.lean)
@@ -413,8 +421,10 @@ bytes at arbitrary load bias.
 
 The [replay](../verification/link_dynamic_tls_properties.py) links
 GCC and Clang objects with branch, return and full protection.
-It checks all five property words against GNU ld, exercises GD,
-IE and TLSDESC libraries with GNU ld and Bald, and retries a
+It checks the properties against GNU ld, including the upper half
+of a stack request and the difference between collected code and
+an unextracted archive member. It exercises GD, IE and TLSDESC
+libraries with GNU ld and Bald and retries a
 throwing C++ thread-local initializer on a worker thread. The
 programs run with lazy, immediate and repeated binding. The tests
 check the ELF contract and execution, without assuming hardware
