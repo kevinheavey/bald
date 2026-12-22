@@ -41,3 +41,49 @@ fn a_file_that_is_not_old_is_written_whole() {
     bald_output_clone::replace_changed(&path, &[1u8; 49_000], &[2u8; 50_000]).unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), [2u8; 50_000]);
 }
+
+/// Who holds the file keeps the bytes it read; the next replacement, with no
+/// one holding it, keeps the inode, whose pages the system has in memory.
+#[cfg(target_os = "macos")]
+#[test]
+fn writes_in_place_only_what_no_one_holds_or_shares() {
+    use std::os::unix::fs::{FileExt as _, MetadataExt as _};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state");
+    let inode = || std::fs::metadata(&path).unwrap().ino();
+    let image = |byte: u8| {
+        let mut bytes = vec![0u8; 100_000];
+        bytes[50_000] = byte;
+        bytes[99_999] = byte;
+        bytes
+    };
+    let replace = |old: u8, new: u8| {
+        bald_output_clone::replace_changed(&path, &image(old), &image(new)).unwrap();
+        assert!(std::fs::read(&path).unwrap() == image(new));
+    };
+    std::fs::write(&path, image(1)).unwrap();
+    let first = inode();
+    let held = std::fs::File::open(&path).unwrap();
+    assert!(bald_output_clone::hold(&held));
+    replace(1, 2);
+    assert_ne!(inode(), first, "a held file is replaced, not written");
+    let mut bytes = image(0);
+    held.read_exact_at(&mut bytes, 0).unwrap();
+    assert!(bytes == image(1), "who holds it reads what it read");
+
+    let second = inode();
+    replace(2, 3);
+    assert_eq!(inode(), second, "written in place");
+
+    // A second name for the file must not see its bytes change.
+    let other = directory.path().join("other");
+    std::fs::hard_link(&path, &other).unwrap();
+    replace(3, 4);
+    assert_ne!(inode(), second);
+    assert!(std::fs::read(&other).unwrap() == image(3));
+
+    // A writer at work: what it leaves until it is done is not to be read.
+    let writer = std::fs::File::open(&path).unwrap();
+    writer.try_lock().unwrap();
+    assert!(!bald_output_clone::hold(&std::fs::File::open(&path).unwrap()));
+}
