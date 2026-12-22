@@ -22,35 +22,29 @@ theorem bindings_source {flavor vs rs requests as a} (ok : bindings flavor vs rs
     obtain ⟨v,m,rfl⟩ := List.mem_map.mp h
     exact ⟨m,.inl rfl⟩
   obtain ⟨_,_,next⟩ := bind_read ok
-  split at next
-  · cases next
-    obtain ⟨v,m,row⟩ := List.mem_flatMap.mp h
-    obtain ⟨rfl,name⟩ := joined_source row
-    exact ⟨m,name⟩
   obtain ⟨_,_,last⟩ := bind_read next
   cases last
   obtain ⟨v,m,row⟩ := List.mem_flatMap.mp h
-  simp only [List.mem_cons,List.not_mem_nil,or_false] at row
-  rcases row with rfl | rfl
-  · exact ⟨m,.inl rfl⟩
-  · exact ⟨m,.inr rfl⟩
+  obtain ⟨rfl,name⟩ := joined_source row
+  exact ⟨m,name⟩
 
-/-- Without a flavor, every admitted request for a versioned name
-reaches the same definition under the GNU ld rules. It also does so
-under the LLD rules unless LLD would report it as undefined. -/
+/-- Without a flavor the linker follows GNU ld. Every admitted request
+for a versioned name reaches the same definition under the LLD rules.
+If LLD has none, joining all the spellings gives the same result. -/
 theorem bindings_agree {vs rs requests as n v} (ok : bindings none vs rs requests = .ok as)
     (wanted : n ∈ requests) (selected : v ∈ vs) (spelled : v.spells n) :
-    reached as rs n = reached (gnuAliases vs rs) rs n ∧
-      (reached (lldAliases vs) rs n = none ∨
-        reached as rs n = reached (lldAliases vs) rs n) := by
+    as = gnuAliases vs rs ∧
+      reached as rs n = if (reached (lldAliases vs) rs n).isNone then
+        reached (sharedAliases vs) rs n else reached (lldAliases vs) rs n := by
   unfold bindings at ok
   simp only [reduceCtorEq,beq_iff_eq,ite_false] at ok
   obtain ⟨_,_,next⟩ := bind_read ok
   obtain ⟨_,cert,last⟩ := bind_read next
   cases last
-  have h := List.all_eq_true.mp (checked cert) n wanted
+  have all : requests.all (agrees vs rs) = true := by simpa using checked cert
+  have h := List.all_eq_true.mp all n wanted
   have found : (vs.any fun v => v.spells n) = true := List.any_eq_true.mpr ⟨v,selected,spelled⟩
-  simpa [agrees,found] using h
+  exact ⟨rfl,by simpa [agrees,found] using h⟩
 
 theorem rewrite_checked {vs b f out} (ok : rewrite vs b f = .ok out) :
     (out = b ∧ ∀ s ∈ f.symbols.toList, spelling vs s = s.name) ∨

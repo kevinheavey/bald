@@ -203,6 +203,8 @@ def flavors(ref, producers):
             # Without a flavor, never pick a side when the linkers differ.
             neutral = outcome(ref, [], mine, args)
             require(neutral is None or set(results) == {neutral}, (args, results, neutral))
+            if len(results) == len(producers) and len(set(results)) == 1:
+                require(neutral == results[0], (args, results, neutral))
             if len(set(results)) > 1:
                 split += 1
     require(linked > 100 and split > 0, (linked, split))

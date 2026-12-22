@@ -61,6 +61,8 @@ def joined (v : Default) (s : Names) : List Alias :=
 
 def gnuAliases (vs : List Default) (rs : List Row) := vs.flatMap fun v => joined v (names v rs)
 def lldAliases (vs : List Default) : List Alias := vs.map fun v => ⟨v.base,v⟩
+
+/-- Join every spelling, regardless of the input order. -/
 def sharedAliases (vs : List Default) : List Alias := vs.flatMap fun v => [⟨v.base,v⟩,⟨v.exact,v⟩]
 
 /-- The definition reached by a name under one set of aliases. Ordinary
@@ -79,21 +81,21 @@ def ordered (v : Default) (rs : List Row) : Bool :=
     !(xs.any (·.strength == .tentative) && xs.any fun r => r.name == v.full && r.strength == .weak)
 
 /-- LLD has no definition for an explicit version supplied only by a
-default. Every other request must reach the same definition in both. -/
+default. Such a request must reach the same definition with every
+spelling joined. Any other request must agree in both linkers. -/
 def agrees (vs : List Default) (rs : List Row) (n : Name) : Bool :=
-  let here := reached (sharedAliases vs) rs n
+  let gnu := reached (gnuAliases vs rs) rs n
   let lld := reached (lldAliases vs) rs n
   !(vs.any fun v => v.spells n) ||
-    (here == reached (gnuAliases vs rs) rs n && (lld.isNone || here == lld))
+    gnu == if lld.isNone then reached (sharedAliases vs) rs n else lld
 
 def bindings (flavor : Option Flavor) (vs : List Default) (rs : List Row) (requests : List Name) :
     ResultOf (List Alias) := do
   if flavor == some .lld then return lldAliases vs
   need (vs.all fun v => ordered v rs) "unsupported mixture of versioned definitions"
-  if flavor == some .gnu then return gnuAliases vs rs
-  need (requests.all (agrees vs rs))
-    "GNU ld and LLD bind this versioned symbol differently (use --flavor)"
-  return sharedAliases vs
+  need (flavor == some .gnu || requests.all (agrees vs rs))
+    "ambiguous versioned symbol, GNU ld and LLD differ (use --flavor)"
+  return gnuAliases vs rs
 
 private def example_ : Default := ⟨[97],[86]⟩
 private def row (file : Nat) (name : Name) (strength : Strength) : Row := ⟨file,name,strength⟩

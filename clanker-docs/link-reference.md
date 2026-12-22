@@ -448,10 +448,10 @@ decides which spellings share a definition.
 * The GNU flavor also selects `--archive-mode=gnu`. It rejects a
   tentative `answer` next to a weak default, and one object that defines
   several of these spellings. GNU ld has further rules for both.
-* Without a flavor, all three names share one definition. The linker
-  rejects a request that GNU ld or LLD would bind to another definition.
-  `bindings_agree` states this for every admitted request. Requests that
-  LLD would leave undefined are still accepted.
+* Without a flavor, the linker uses the GNU rules but rejects a request
+  that LLD would bind to another definition. `bindings_agree` states this
+  for every admitted request. A request that LLD would leave undefined is
+  accepted only if joining all three names gives the same definition.
 
 On 2026-12-22 all three choices were compared with GNU ld 2.42 and LLD
 18.1.3 on 4,197 links with up to six definitions, one per object. Every
