@@ -61,14 +61,12 @@ def run (s : Scan x b) (v : Template) (keys : List Variable) (ms : List Module)
 /-- Keep the eager resolver-only ABI checks when an assembly caller
 has a bounded body and a zero-sized symbol in the dynamic table. -/
 def Strict (s : Scan x b) :=
-  match x.input with
-  | .mixed y true => TlsCompare.dedicated y.consumer = true →
-      TlsCompare.Typed y.consumer s.obj s.rows
-  | _ => True
+  x.input.shared = true → TlsCompare.dedicated x.consumer = true →
+    TlsCompare.Typed x.consumer s.obj s.rows
 
 instance (s : Scan x b) : Decidable (Strict s) := by
   unfold Strict
-  split <;> infer_instance
+  infer_instance
 
 structure Comparison (x : Subject) (b : ByteArray) extends Pair x b where
   shared : x.job.startup.isNone = true

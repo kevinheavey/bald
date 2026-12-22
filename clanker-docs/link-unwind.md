@@ -545,7 +545,7 @@ version. Standard exceptions such as `std::out_of_range`, `std::length_error`,
 type pointer to `__cxa_throw`. The [mixed compiler replay](../verification/link_libc_throw.py)
 compiles separate throwers and handlers with GCC and Clang, links all
 four combinations and checks the types, catch-all and cleanup. It uses
-`-fPIC` and initial-exec TLS. `Libc.typeAgreement` proves that when
+`-fPIC` and initial-exec TLS. [`TlsStartup.typeAgreement`](../verification/LinkReferenceDynamicImportProofs.lean) proves that when
 the thrower's GOT operand selects the handler's type, the two physical
 slots receive identical addresses under every valid relocation order.
 
@@ -554,7 +554,7 @@ relocation for an imported type address. The [conversion](../verification/LinkRe
 changes its opcode to MOV and targets the same GOT slot as an ordinary
 GOTPCREL load. This avoids copying RTTI or writing code at load time.
 The replacement keeps the instruction length, register and frame PCs.
-`Libc.importedAddress` connects the original LEA to the physical MOV,
+`TlsStartup.importedAddress` connects the original LEA to the physical MOV,
 its register bytes and its relocated pointer. The replay checks both
 low and high registers and rejects malformed instructions.
 
@@ -598,12 +598,12 @@ data to `__gxx_personality_v0@CXXABI_1.3` and each distinct RTTI object.
 The ABI also includes begin/end catch, rethrow, libstdc++'s
 out-of-range and bad-allocation throw helpers and libgcc_s's
 `_Unwind_Resume@GCC_3.0`. All dependencies carry version requirements.
-[Libc.personality and Libc.exceptionTable](../verification/LinkReferenceDynamicLibcProofs.lean)
+[`TlsStartup.reached`, `dispatch` and `exceptionTable`](../verification/LinkReferenceDynamicTlsLanguageProofs.lean)
 connect a rebased lookup to the physical frame, the original CFA program,
 the relocated LSDA and the indirect personality relocation.
 [`Libc.filters`](../verification/LinkReferenceDynamicActionProofs.lean)
 proves that every accepted call-site entry point terminates within the
-record count, with bounded filters and no edges into the type table. `Libc.catchType` connects a positive
+record count, with bounded filters and no edges into the type table. `TlsStartup.handler` connects a positive
 filter to the versioned RTTI reference and the address installed in the
 slot under any valid relocation schedule, given a resolving scope.
 The system loader, CFA interpreter and exception handling algorithm are
@@ -697,14 +697,12 @@ includes the nine standard logic and runtime error classes, their
 constructors from C strings, their complete destructors and the
 libstdc++ operations for `std::exception_ptr`. Their versions differ.
 For instance the constructors require GLIBCXX_3.4.21, while the
-destructor pointers require GLIBCXX_3.4. The [routine
-proofs](../verification/LinkReferenceDynamicLibcAbiProofs.lean)
+destructor pointers require GLIBCXX_3.4. The [import
+proofs](../verification/LinkReferenceDynamicImportProofs.lean)
 connect the import index to the physical undefined function, version
-request and provider requirement. Given successful startup in a runtime
-scope, they follow a direct call through its PLT entry or an indirect
-operand to its GOT word. Both conventions agree for the same index,
-including after different sequences of lazy bindings. The loader
-supplies the runtime definitions.
+request and provider requirement. They follow an indirect operand to
+its GOT word after any sequence of lazy bindings. The loader supplies
+the runtime definitions.
 
 [The replay](../verification/link_libc_exception_ptr.py) mixes GCC and
 Clang across three files. A worker unwinds through two guards and saves
@@ -1063,9 +1061,8 @@ allocate a GLOB_DAT slot for each distinct function used by GOTPCREL
 indirect calls, tail jumps or RIP-relative pointer loads. Pointer loads
 preserve the output register, including the REX.R bit. Vtables and panic source
 locations use RELATIVE pointers to local code and data.
-`Libc.indirectAccess` and `Libc.relocatedPointer`
-connect the instruction and dynamic requests to the words installed
-by any valid relocation schedule given a resolving symbol scope.
+[`TlsStartup.pointer`](../verification/LinkReferenceDynamicImportProofs.lean) connects the instruction and
+its dynamic request to the word that the loader installs.
 The [replay](../verification/link_libc_rust.py) also runs the objects
 with GNU ld and Bald, including immediate binding and repeated resolution.
 
@@ -1208,7 +1205,7 @@ debug relocation sections and excludes their contents from the image.
 The executable supplies a private handle even when std references
 `__dso_handle` weakly.
 
-The personality lives in executable memory. `Libc.staticDispatch` follows
+The personality lives in executable memory. `TlsStartup.staticDispatch` follows
 a frame search and the CIE indirection to its relative relocation and
 proves the rebased target for all valid loader schedules. This path
 still uses glibc and the system unwinder in `libgcc_s.so.1`. Their
@@ -1245,10 +1242,10 @@ One PC-sorted search index covers the entire stream.
 
 [`groupedLanguages`](../verification/LinkReferenceDynamicExceptionObjectProofs.lean)
 establishes one group per language and preserves its record order.
-[`Libc.dispatch`](../verification/LinkReferenceDynamicLibcProofs.lean)
-follows a rebased PC through the index, FDE backlink and CIE pointer to
-the selected runtime symbol and its version. Given a resolving scope,
-every valid relocation schedule puts that function in the slot.
+[`TlsStartup.reached` and `dispatch`](../verification/LinkReferenceDynamicTlsLanguageProofs.lean)
+follow a rebased PC through the index, FDE backlink and CIE pointer to
+the selected runtime symbol and its version. Once the loader has
+resolved that symbol, its address is in the slot.
 The C++ personality is versioned against libstdc++. The Rust personality
 comes from the supplied shared libstd.
 

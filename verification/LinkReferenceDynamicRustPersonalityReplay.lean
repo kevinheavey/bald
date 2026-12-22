@@ -1,5 +1,5 @@
 import LinkReferenceDynamicRustPersonality
-import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicTlsStartup
 
 /-! Decode the installed LSDAs of a Rust PIE and replay the
 personality for every instruction offset and supported phase. -/
@@ -35,11 +35,11 @@ def main (args : List String) : IO Unit := do
   | [image,obj,library,dir] =>
     let rust ← IO.ofExcept (RustStd.read (← IO.FS.readBinFile library))
     let objects := [← IO.FS.readBinFile obj]
-    let x ← IO.ofExcept (Libc.ordinary (ascii "/lib64/ld-linux-x86-64.so.2")
+    let x ← IO.ofExcept (TlsStartup.ordinary (ascii "/lib64/ld-linux-x86-64.so.2")
       objects [] [] false (some (ascii dir)) {} (some rust))
-    let cert ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile image))
+    let cert ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile image))
     for e in x.exceptions do
       for r in e.records do
         let a : Source := ⟨e.language,e.cie,e.slot,r⟩
-        report a (a.loaded r.lsda cert.obj.mem)
+        report a (a.loaded r.lsda (Relr.Dynamic.memory cert.tls.obj.src cert.tls.obj.dir))
   | _ => throw (IO.userError "expected PIE OBJECT LIBSTD LIBDIR or --lsda FILE SIZE")

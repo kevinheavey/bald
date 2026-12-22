@@ -1,7 +1,6 @@
 import LinkDeltaHistory
 import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
-import LinkReferenceDynamicLibc
 import LinkReferenceDynamicCopy
 import LinkReferenceDynamicHostIndirect
 import LinkReferenceDynamicTlsStartup
@@ -20,8 +19,7 @@ inductive Target where
   | extended (j : Job) (main : Option Nat)
   | provider (j : Job)
   | consumer (x : TlsUse.Image)
-  | startup (x : Libc.Image)
-  | tlsStartup (x : TlsStartup.Image)
+  | startup (x : TlsStartup.Image)
   | language (x : TlsStartup.Image)
 
 def Target.fresh : Target → Except String ByteArray
@@ -30,8 +28,7 @@ def Target.fresh : Target → Except String ByteArray
   | .extended j main => Copies.link j main
   | .provider j => Tls.link j
   | .consumer x => TlsUse.link x
-  | .startup x => Libc.link x
-  | .tlsStartup x => TlsStartup.link x
+  | .startup x => TlsStartup.link x
   | .language x => SharedLanguage.link x
 
 def Target.layout : Target → Layout
@@ -40,8 +37,7 @@ def Target.layout : Target → Layout
   | .extended j _ => plan j
   | .provider j => plan j
   | .consumer x => x.layout
-  | .startup x => x.layout
-  | .tlsStartup x | .language x => x.consumer.layout
+  | .startup x | .language x => x.consumer.layout
 
 def Target.diagnostic : Target → String
   | .ordinary _ => "invalid dynamic layout"
@@ -49,8 +45,7 @@ def Target.diagnostic : Target → String
   | .extended _ _ => "invalid dynamic layout"
   | .provider _ => "invalid TLS layout"
   | .consumer _ => "invalid TLS consumer layout"
-  | .startup _ => "invalid startup layout"
-  | .tlsStartup _ => "invalid TLS executable layout"
+  | .startup _ => "invalid TLS executable layout"
   | .language _ => "invalid language library layout"
 
 def Target.Evidence (t : Target) (b : ByteArray) : Type :=
@@ -60,8 +55,7 @@ def Target.Evidence (t : Target) (b : ByteArray) : Type :=
   | .extended j main => Copies.Certificate j main b (fun _ _ => 0)
   | .provider j => Tls.Certificate j b
   | .consumer x => TlsUse.Certificate x b
-  | .startup x => Libc.Certificate x b
-  | .tlsStartup x => TlsStartup.Certificate x b
+  | .startup x => TlsStartup.Certificate x b
   | .language x => TlsStartup.Certificate x b true
 
 def Target.check (t : Target) (b : ByteArray) : Except String (t.Evidence b) :=
@@ -71,8 +65,7 @@ def Target.check (t : Target) (b : ByteArray) : Except String (t.Evidence b) :=
   | .extended j main => Copies.audit j main b
   | .provider j => Tls.audit j b
   | .consumer x => TlsUse.audit x b
-  | .startup x => Libc.audit x b
-  | .tlsStartup x => TlsStartup.audit x b
+  | .startup x => TlsStartup.audit x b
   | .language x => SharedLanguage.audit x b
 
 def Target.validate (t : Target) (b : ByteArray) := (t.check b).map fun _ => ()

@@ -1,7 +1,6 @@
 import LinkReferenceDynamicLibcProofs
 
-/-! Descriptor selection, finite inheritance graphs, and the addresses
-that the loader installs in the class graph and handler type table. -/
+/-! Descriptor selection, finite inheritance graphs. -/
 namespace LinkReference.Dynamic
 namespace Rtti
 open Relr.Elf LinkObjects
@@ -161,69 +160,4 @@ theorem diamond (ds : List Node) (ns : List Name) :
 
 end Rtti
 
-namespace Libc
-open Relr.Dynamic Relr.Dynamic.PltX86 Relr.Elf
-
-variable {x : Image} {b : ByteArray} {d : Rtti.Entry}
-
-/-- At any bias the name points to the original type encoding and the
-vptr points 16 bytes into the selected CXXABI_1.3 vtable. -/
-theorem classDescriptor (c : Certificate x b) (member : d ∈ x.classes)
-    (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
-    {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
-    let m := relocate scope c.obj.mem c.obj.rs bias schedule
-    let text := d.name.drop 4 ++ [0]
-    Relr.Store.read (bytes b) d.text text.length = text ∧
-    peek 8 m (d.address+8) = (bias+d.text) % 2^64 ∧
-    ∃ i : Nat, ∃ s v, c.obj.raw[i]? = some ⟨d.vtable,0x11,0,0,0⟩ ∧
-      c.obj.vers.entries[i]? = some (some ⟨Cxx.abi,false,some Cxx.stdlib⟩) ∧
-      c.obj.symbols[i]? = some s ∧ ResolvedWith false scope s v ∧
-      peek 8 m d.address = (v+16) % 2^64 := by
-  obtain ⟨_,_,text,ptr,_,_,_,i,_,raw,ver,s,row,vt⟩ := c.classes d member
-  obtain ⟨v,sym,addr⟩ := ((apply_sound ok bias pm).1 _ vt).2
-  exact ⟨text,(rebaseApplied ptr ok bias pm).2,i,s,v,raw,ver,by simpa using row,sym,addr⟩
-
-theorem classHandler (c : Certificate x b) {e : Exceptions.Expected}
-    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
-    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
-    {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
-    rip (bias+r.typeField t) (number b (r.typeField t) 4) = bias+t.slot ∧
-    ∃ base ∈ x.classes, base.name = t.name ∧
-      peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) t.slot = (bias+base.address) % 2^64 := by
-  obtain ⟨_,_,_,_,rows⟩ := c.exceptions e has
-  obtain ⟨_,_,_,_,_,types,_⟩ := rows r member
-  obtain ⟨_,_,fit,field,_,installed⟩ := types t typed
-  simp only [user,Bool.false_eq_true,ite_false] at installed
-  obtain ⟨base,live,name,ptr⟩ := installed
-  rw [field]
-  exact ⟨displacement fit bias,base,live,name,(rebaseApplied ptr ok bias pm).2⟩
-
-/-- A derived descriptor and an independently emitted catch through
-its base agree on the very same object after arbitrary relocation. -/
-theorem baseHandler (c : Certificate x b) {e : Exceptions.Expected}
-    (has : e ∈ x.exceptions) {r : Exceptions.Placed} (member : r ∈ e.records)
-    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    (derived : d ∈ x.classes) {i offset : Nat} {virt access : Bool}
-    (edge : (i,Rtti.Base.mk t.name offset virt access) ∈ d.parents.indexed)
-    (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
-    {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower)) :
-    let m := relocate scope c.obj.mem c.obj.rs bias schedule
-    peek 8 m (d.slot i) = peek 8 m t.slot := by
-  obtain ⟨_,handler,mem,name,word⟩ := classHandler c has member typed user bias ok pm
-  obtain ⟨_,_,_,_,parents,_⟩ := c.classes d derived
-  obtain ⟨base,live,target,ptr⟩ := (parents.2 _ edge).1
-  have p := (c.classes base live).1
-  have q := (c.classes handler mem).1
-  rw [target] at p
-  rw [name] at q
-  have same : base.address = handler.address := by
-    have row := List.cons.inj (p.symm.trans q)
-    exact congrArg DynSym.value row.1
-  have installed : peek 8 (relocate scope c.obj.mem c.obj.rs bias schedule) (d.slot i) =
-      (bias+base.address) % 2^64 := (rebaseApplied ptr ok bias pm).2
-  rw [same] at installed
-  exact installed.trans word.symm
-
-end Libc
 end LinkReference.Dynamic

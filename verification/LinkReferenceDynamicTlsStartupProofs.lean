@@ -37,6 +37,23 @@ theorem startup (c : Certificate x b) (bias : Nat) :
     c.tls.obj.ver.entries[1]? = some (some ⟨ascii "GLIBC_2.34",false,some Libc.soname⟩) :=
   Libc.startupAt c.installed.1 c.tls.calls bias
 
+/-- The call's relocation names symbol one. In the cold state PLT0
+passes the image cookie and ordinal zero to the resolver. In the hot
+state this same entry jumps to the address cached by the loader. -/
+theorem firstSlot (c : Certificate x b) (bias : Nat) (mem : Nat → Nat) (stack : List Nat) :
+    let j := x.consumer.job
+    let v := bases x.consumer.layout.spots
+    let target := mem (bias+slot v 0)
+    Relr.Store.read (bytes b) v.rel 24 = Relr.serialize 8 false [slot v 0,2^32+7,0] ∧
+    dispatch (atFile v (bytes b) 0 j.ibt) bias (bias+entryPC v 0 j.ibt) j.ibt mem stack =
+      if target == bias+landing v 0 j.ibt then
+        some (mem (bias+v.got+16),mem (bias+v.got+8)::0::stack)
+      else some (target,stack) := by
+  have row := (startup c bias).2.2.2.1
+  have h := c.tls.calls.1 (by intro h; simp [h] at row)
+  simpa only [Nat.mul_zero,Nat.add_zero,Nat.one_mul,Bool.false_eq_true,ite_false] using
+    dispatch_exact h c.tls.calls.2.1 row bias mem stack
+
 theorem field (c : Certificate x b) (plan : TlsUse.Schedule x.consumer cs)
     (calls : List Relr.Dynamic.Runtime.Call) {f : Field}
     (mem : f ∈ ExecTls.fields x.tls x.consumer.layout.spots (Libc.threadPointer x.consumer.layout)) :

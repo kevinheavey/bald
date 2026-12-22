@@ -118,7 +118,7 @@ theorem publishedTLS {y : TlsUse.Image} {b : ByteArray} {x : Inputs} {ds : List 
     (accepted : check x (y.direct) = .ok ()) :
     let retained := (selected ds).map Library.soname
     let abi := y.job.imports.filter fun i =>
-      i.kind != 6 && i != TlsUse.service && !retained.contains i.provider
+      i.kind != 6 && i != TlsUse.service && !i.provider.isEmpty && !retained.contains i.provider
     c.obj.dir.needed = (abi.map Import.provider).eraseDups ++ retained ++
       (if y.job.imports.contains TlsUse.service then [TlsUse.loader] else []) ∧
     retained.Nodup ∧ retained.Sublist (ds.map Library.soname) := by

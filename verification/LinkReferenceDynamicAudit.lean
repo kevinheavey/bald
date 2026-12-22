@@ -88,11 +88,12 @@ def run (r : Request) (job : Command.Job) (path : String) : IO Unit := do
   let alternatives := r.against.map InputFile.bytes
   if r.mode == "--check" then return ← certify p b
   match p with
-  | .startup x => runtime r.mode b (.executable x) alternatives
-  | .mixed x => runtime r.mode b (.mixed x false) alternatives
+  | .startup x =>
+    if r.mode == "--compare-publication" && x.plain then extended r x.consumer.job (some x.main) b
+    else runtime r.mode b (.of x false) alternatives
   | .language x =>
     unless ["--compare-unwind","--compare-tls"].contains r.mode do unsupported r.mode
-    runtime r.mode b (.mixed x true) alternatives
+    runtime r.mode b (.of x true) alternatives
   | .consumer x labels =>
     unless ["--compare-unwind","--compare-tls"].contains r.mode do unsupported r.mode
     -- Unsized assembly needs the original input section boundaries
@@ -101,7 +102,7 @@ def run (r : Request) (job : Command.Job) (path : String) : IO Unit := do
         !x.job.exports.any (fun e => e.kind == 2 && e.size == 0) then
       discard <| IO.ofExcept (TlsCompare.compare x b)
       if alternatives.isEmpty then return ()
-    runtime r.mode b (.mixed ⟨x,0,[],[],[],none,labels⟩ true) alternatives
+    runtime r.mode b (.of ⟨x,0,[],[],[],none,labels,[]⟩ true) alternatives
   | .provider j =>
     unless r.mode == "--compare-tls" do return ← ordinary r j b
     if !alternatives.isEmpty then throw (IO.userError "leaf TLS modules have no dependencies")

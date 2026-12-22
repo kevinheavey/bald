@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLibcObjects
+import LinkReferenceDynamicTlsStartup
 import LinkReferenceDynamicRuntimeAbi
 import LinkReferenceDynamicSearch
 
@@ -21,7 +21,7 @@ private def render : Decision → String
 
 /-- Report each half-open call-site interval and the result for
 each requested type, using the control bytes from the audited PIE. -/
-private def search (x : Libc.Image) (mem : Relr.Store.File) (sources : List String) :
+private def search (x : TlsStartup.Image) (mem : Relr.Store.File) (sources : List String) :
     IO Unit := do
   unless !sources.isEmpty do throw (IO.userError "expected thrown types")
   for e in x.exceptions do
@@ -55,9 +55,9 @@ def main (args : List String) : IO Unit := do
   let image::thrower::catcher::handler::sources := args
     | throw (IO.userError "expected PIE THROW.o CATCH.o HANDLER THROWN...")
   let objects ← [thrower,catcher].mapM fun (file : String) => IO.FS.readBinFile file
-  let x ← IO.ofExcept (Libc.ordinary (ascii "/lib64/ld-linux-x86-64.so.2") objects [] [] false none)
-  let cert ← IO.ofExcept (Libc.audit x (← IO.FS.readBinFile image))
-  if handler == "--search" then return ← search x cert.obj.mem sources
+  let x ← IO.ofExcept (TlsStartup.ordinary (ascii "/lib64/ld-linux-x86-64.so.2") objects [] [] false none)
+  let cert ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile image))
+  if handler == "--search" then return ← search x (Relr.Dynamic.memory cert.tls.obj.src cert.tls.obj.dir) sources
   let name := ascii handler
   unless !sources.isEmpty && !Cxx.imported name && x.exceptions.any (fun e =>
       e.records.any fun r => r.types.any (·.name == name)) do

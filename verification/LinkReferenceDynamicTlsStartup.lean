@@ -1,8 +1,9 @@
 import LinkReferenceDynamicTlsLanguage
 
-/-! A glibc PIE can have both its own static TLS block and TLS symbols
-resolved in one or more direct DSOs. Only offsets into the executable
-are known at link time. Keep imported words in the loader's GOT. -/
+/-! Every PIE that starts through glibc. It can have its own static TLS
+block, TLS symbols resolved in direct DSOs, exceptions and copies. Only
+offsets into the executable are known at link time. Keep imported words
+in the loader's GOT. -/
 namespace LinkReference.Dynamic.TlsStartup
 open Relr.Elf Relr.Elf.Objects
 
@@ -28,6 +29,32 @@ structure Image where
   classes : List Rtti.Entry
   handle : Option Nat
   labels : List RuntimeLabel
+  helpers : List GcHelpers.Helper := []
+
+/-- Everything a startup image may leave to the system loader. The
+entry stub and the static Rust personality have imports of their own. -/
+def abi (std : Option RustStd.Library) :=
+  TlsUse.service :: Libc.start :: Libc.unwindFunctions ++ runtimeImports std
+
+/-- Add the entry stub, then reserve and fill the GOT. Every symbol has
+been resolved, so TLS modules and ordinary libraries need no further
+distinction here. -/
+def finish (loader : Name) (now : Bool) (runpath : Option Name) (output : OutputOptions)
+    (std : Option RustStd.Library) (p : Libc.Program) (x : Batch.Input) (direct : List Name)
+    (modules : List Relr.Dynamic.Tls.Module) : Except String Image := do
+  let us := x.imported
+  let (base,offset) ← Libc.withStub loader x now runpath output
+  let j := TlsUse.reserve {base with needed := TlsUse.needed direct base} us [] []
+  let j ← p.frames (TlsUse.layout us [] []) x j
+  let l := TlsUse.layout us [] [] j
+  let fs := ExecTls.fields x.tls l.spots (Libc.threadPointer l)
+  let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
+  let (expected,descriptors) ← p.place x l.spots
+  return {
+    consumer := ⟨j,us,modules,[],[],direct,abi std⟩
+    main := addr l.spots ".text"+offset
+    tls := x.tls, exceptions := expected, classes := descriptors
+    handle := x.handle, labels := x.labels, helpers := p.helpers}
 
 def prepare (loader : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
@@ -43,29 +70,29 @@ def prepare (loader : Name) (objects libs : List ByteArray)
     functions := p.startup.functions ++ [TlsUse.service], offers := some ds.offers,
     copySources := some ds.copyScope}
   let x ← p.assemble name none (some loader) (ds.ordinary.map InputFile.raw) (runtime.map InputFile.raw) boot
-  need (!x.job.indirectDependencies && x.job.resolvers.slots.isEmpty &&
-    !x.job.exports.any (·.kind == 10)) "unsupported indirect TLS dependency"
-  let us := x.imported
+  need (!x.job.indirect) "unsupported indirect TLS dependency"
   need ((!ds.modules.isEmpty || (libs ++ runtime).any languageDependency) && x.job.imports.all fun i =>
       (Libc.start :: boot.functions).contains i || ds.accepts i)
     "expected imports from the runtime and TLS providers"
-  let (base,offset) ← Libc.withStub loader x now runpath output
-  let j := TlsUse.reserve {base with needed := TlsUse.needed ds.direct base} us [] []
-  let j ← p.frames (TlsUse.layout us [] []) x j
-  let l := TlsUse.layout us [] [] j
-  let fs := ExecTls.fields x.tls l.spots (Libc.threadPointer l)
-  let j := {j with pieces := j.pieces.map (ExecTls.patch l.spots fs)}
-  let (expected,descriptors) ← p.place x l.spots
-  return ⟨⟨j,us,ds.modules,[],[],ds.direct,TlsUse.service :: runtimeImports std⟩,addr l.spots ".text"+offset,x.tls,expected,descriptors,x.handle,x.labels⟩
+  finish loader now runpath output std p x ds.direct ds.modules
 
-/-- A regular program with executable copies can share the application
-scope, startup and language checks even with no imported TLS fields. -/
-def ordinary (x : Libc.Image) : Except String Image := do
-  let j := x.job
-  need (!j.copies.isEmpty && !j.indirectDependencies && j.resolvers.slots.isEmpty &&
-    !j.exports.any (·.kind == 10)) "unsupported indirect function in language startup"
-  let names := j.needed.filter (!Libc.system x.rust ·)
-  return ⟨⟨j,[],[],[],[],names,runtimeImports x.rust⟩,x.main,x.tls,x.exceptions,x.classes,x.handle,x.labels⟩
+/-- A program whose dependencies have no TLS template. -/
+def ordinary (loader : Name) (objects : List ByteArray) (libs runtime : List InputFile)
+    (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
+    (std : Option RustStd.Library := none) (live : Option Libc.Program := none) :
+    Except String Image := do
+  checkPath runpath
+  let p ← match live with | some p => pure p | none => Libc.program objects std
+  let x ← p.assemble (ascii "<main>") none (some loader) libs runtime p.startup
+  need (x.imported.isEmpty) "unresolved TLS import"
+  need (x.job.needed.all fun n => !Libc.system std n) "reserved or incompatible application library"
+  finish loader now runpath output std p x x.job.needed []
+
+/-- Nothing beyond functions, data and copies. Such a program can also
+carry indirect functions and have its symbol publication compared. -/
+def Image.plain (x : Image) :=
+  x.consumer.sites.isEmpty && x.consumer.modules.isEmpty && x.tls.isEmpty &&
+    x.exceptions.isEmpty && x.classes.isEmpty
 
 def Image.fields (x : Image) :=
   let y := x.consumer
@@ -86,16 +113,29 @@ instance (x b o shared) : Decidable (Installed x b o shared) := by
   unfold Installed
   infer_instance
 
+/-- An import that no direct dependency supplies must be one the system
+ABI offers, spelled with the same version and provider. Weak imports
+can stay unsupplied. -/
+def Services (x : TlsUse.Image) :=
+  ∀ i ∈ x.job.imports, i.kind = 6 ∨ i.provider ∈ x.direct ∨ i ∈ x.abi ∨
+    (i.provider = [] ∧ i.version = none ∧ x.job.weakImports.contains i = true)
+
+instance (x) : Decidable (Services x) := by
+  unfold Services
+  infer_instance
+
 structure Certificate (x : Image) (b : ByteArray) (shared := false) where
   tls : TlsUse.Certificate x.consumer b
   installed : Installed x b tls.obj shared
+  services : Services x.consumer
   language : Language x.consumer tls.obj b x.exceptions x.classes x.handle shared
 
 def audit (x : Image) (b : ByteArray) (shared := false) : Except String (Certificate x b shared) := do
   let c ← TlsUse.audit x.consumer b
   if h : Installed x b c.obj shared then
     if lang : Language x.consumer c.obj b x.exceptions x.classes x.handle shared then
-      return ⟨c,h,lang⟩
+      if abi : Services x.consumer then return ⟨c,h,abi,lang⟩
+      throw "import outside the system ABI"
     throw (if shared then "invalid exception metadata or destructor handle in shared library"
       else "invalid exception metadata or destructor handle in TLS executable")
   throw (if shared then "invalid shared library entry or fields" else "invalid startup or executable TLS field")

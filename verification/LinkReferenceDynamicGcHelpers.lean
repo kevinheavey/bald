@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLibcDeps
+import LinkReferenceDynamicLibcInput
 
 /-! GNU ld can keep hidden weak compiler helpers when the executable
 also loads an unwinder exporting the same names. Preserve evidence

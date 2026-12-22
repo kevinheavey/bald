@@ -68,12 +68,4 @@ def Entry.Checked (d : Entry) (ds : List Entry) (m : Map) (b : ByteArray)
     o.ver.entries[i]? = some (some ⟨Cxx.abi,false,some Cxx.stdlib⟩) ∧
     ps.absolute d.address i 16
 
-def Entry.Installed (d : Entry) (ds : List Entry) (m : Map) (b : ByteArray) (o : Dso) :=
-  d.Checked ds m b (Provider.image o) (ordinary o)
-
-instance (d : Entry) (ds : List Entry) (m : Map) (b : ByteArray) (o : Dso) :
-    Decidable (d.Installed ds m b o) := by
-  dsimp only [Entry.Installed,Entry.Checked,Entry.Sized,Entry.Bases,ordinary,Constant]
-  infer_instance
-
 end LinkReference.Dynamic.Rtti

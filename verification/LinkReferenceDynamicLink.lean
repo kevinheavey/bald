@@ -98,8 +98,7 @@ def read [Disk m] (job : Command.Job) : m Input := do
 /-- The profile an input currently falls into, with the source labels
 that comparisons with another image need. -/
 inductive Plan where
-  | startup (x : Libc.Image)
-  | mixed (x : TlsStartup.Image)
+  | startup (x : TlsStartup.Image)
   | extended (j : Job) (main : Option Nat)
   | language (x : TlsStartup.Image)
   | consumer (x : TlsUse.Image) (labels : List RuntimeLabel)
@@ -109,7 +108,6 @@ inductive Plan where
 
 def Plan.target : Plan → LinkDelta.Dynamic.Target
   | .startup x => .startup x
-  | .mixed x => .tlsStartup x
   | .extended j main => .extended j main
   | .language x => .language x
   | .consumer x _ => .consumer x
@@ -118,8 +116,7 @@ def Plan.target : Plan → LinkDelta.Dynamic.Target
   | .ordinary j => .ordinary j
 
 def Plan.job : Plan → Job
-  | .startup x => x.job
-  | .mixed x | .language x => x.consumer.job
+  | .startup x | .language x => x.consumer.job
   | .consumer x _ => x.job
   | .extended j _ | .provider j | .plugin j _ | .ordinary j => j
 
@@ -161,14 +158,13 @@ def Input.plan (x : Input) (host : Option ByteArray) : Except String Plan := do
     if languageDep || tlsLibrary || (!gcRuntime && !others.isEmpty && (← TlsStartup.requested files.objects)) then
       let x ← TlsStartup.prepare loader files.objects others now runpath output rust extra live
       Selection.check files x.consumer.direct
-      return .mixed x
-    let x ← Libc.ordinary loader files.objects files.direct files.runtime now runpath output
+      return .startup x
+    let x ← TlsStartup.ordinary loader files.objects files.direct files.runtime now runpath output
       (← rust.mapM RustStd.read) live
-    Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n)
-    if !x.job.extended then return .startup x
-    if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then
-      return .mixed (← TlsStartup.ordinary x)
-    return .extended x.job (some x.main)
+    Selection.check files x.consumer.direct
+    if !x.consumer.job.indirect then return .startup x
+    unless x.plain && rust.isNone do throw "unsupported indirect function in language startup"
+    return .extended x.consumer.job (some x.main)
   let infos ← files.objects.mapM (Relr.Elf.Objects.readInfoAs 8 1)
   if interp.isNone && (gcRuntime || languageDep || rust.isSome || SharedLanguage.requested infos ||
       (← SharedLanguage.fragments files.objects infos)) then

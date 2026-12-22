@@ -65,13 +65,6 @@ theorem descriptorBase {us m tp mem p} (h : Replaced us m tp mem (.moduleDescrip
 
 end ExecTls
 
-theorem Libc.relaxed {x : Libc.Image} {b : ByteArray} {scope : List Relr.Dynamic.Symbol}
-    (c : Libc.Certificate x b) (ok : Relr.Dynamic.Lazy.ready policy scope c.obj)
-    (calls : List Relr.Dynamic.Request) {u : ExecTls.Use} (input : u ∈ x.tls) :
-    ExecTls.Replaced x.tls x.layout.spots (Libc.threadPointer x.layout)
-      (Libc.afterCalls c.obj scope calls).mem u :=
-  ExecTls.replaced c.tls c.valid (Libc.preserved c ok calls) input
-
 theorem TlsStartup.relaxed {x : TlsStartup.Image} {b : ByteArray}
     {cs : List Relr.Dynamic.Runtime.Cell}
     (c : TlsStartup.Certificate x b) (plan : TlsUse.Schedule x.consumer cs)

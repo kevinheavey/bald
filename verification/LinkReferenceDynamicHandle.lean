@@ -62,12 +62,5 @@ def Checked (opt : Option Nat) (j : Job) (m : Map) (b : ByteArray)
       let p := addr m ".text"+r.offset
       fits dest (p+4) ∧ number b p 4 = disp dest (p+4) ∧ safe p 4
 
-def Installed (opt : Option Nat) (j : Job) (m : Map) (b : ByteArray) (o : Relr.Dynamic.Dso) :=
-  Checked opt j m b o.raw (fun p v => rebaseRequest o p v ∈ o.rs) (ExecTls.Protected o b.size)
-
-instance (opt j m b o) : Decidable (Installed opt j m b o) := by
-  unfold Installed Checked fits
-  infer_instance
-
 end Handle
 end LinkReference.Dynamic.Batch

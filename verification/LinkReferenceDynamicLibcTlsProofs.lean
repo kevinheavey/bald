@@ -8,14 +8,14 @@ namespace LinkReference.Dynamic.Libc
 open Relr.Elf LinkLayout
 open Relr.Dynamic.Tls (Block Change admitted template initialMemory)
 
-variable {x : Image} {b : ByteArray}
+variable {l : Layout} {b : ByteArray}
 
-def HasTLS (x : Image) (h : Program) :=
-  x.layout.phdrs.find? (·.segment.kind == 7) = some h
+def HasTLS (l : Layout) (h : Program) :=
+  l.phdrs.find? (·.segment.kind == 7) = some h
 
 /-- The program header used to compute the offsets can be read
 back through e_phoff, e_phentsize and e_phnum in the actual PIE. -/
-theorem tlsHeader (c : Certificate x b) {h : Program} (found : HasTLS x h) :
+theorem tlsHeader (present : l.Present b) {h : Program} (found : HasTLS l h) :
     ∃ k, k < number b 56 2 ∧
       let p := number b 32 8 + number b 54 2*k
       number b p 4 = 7 ∧ number b (p+4) 4 = h.flags ∧
@@ -26,14 +26,14 @@ theorem tlsHeader (c : Certificate x b) {h : Program} (found : HasTLS x h) :
   have selected := List.find?_some found
   have kind : h.segment.kind = 7 := beq_iff_eq.mp selected
   obtain ⟨k,lt,atK⟩ := List.mem_iff_getElem.mp (List.mem_of_find?_eq_some found)
-  have hdr : ∀ a ∈ elfHeader x.layout.osabi x.layout.entry x.layout.phdrs.length x.layout.shoff
-      (x.layout.spots.length+1) 3, number b a.pos a.width = a.val := by
+  have hdr : ∀ a ∈ elfHeader l.osabi l.entry l.phdrs.length l.shoff
+      (l.spots.length+1) 3, number b a.pos a.width = a.val := by
     intro a ha
-    apply c.present.2 a
+    apply present.2 a
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ha))
   have fields : ∀ a ∈ programCells (64+56*k) h, number b a.pos a.width = a.val := by
     intro a ha
-    apply c.present.2 a
+    apply present.2 a
     have row := List.mk_mem_indexed_iff_getElem?.mpr
       (List.getElem?_eq_some_iff.mpr ⟨lt,atK⟩)
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
@@ -44,8 +44,8 @@ theorem tlsHeader (c : Certificate x b) {h : Program} (found : HasTLS x h) :
   rw [phoff,stride,count]
   exact ⟨k,lt,typ.trans kind,flags,file,va,size,mem,align⟩
 
-private theorem extent {h : Program} (found : HasTLS x h) (positive : 0 < h.align) :
-    h.segment.vaddr + h.segment.memsz ≤ threadPointer x.layout := by
+private theorem extent {h : Program} (found : HasTLS l h) (positive : 0 < h.align) :
+    h.segment.vaddr + h.segment.memsz ≤ threadPointer l := by
   have bound := (LinkReference.Tls.aligned (h.segment.vaddr+h.segment.memsz) h.align positive).1
   unfold HasTLS at found
   simp only [threadPointer,found,Option.map_some,Option.getD_some]
@@ -71,14 +71,14 @@ theorem isolated_at {xs : List Block} {w : Block} (valid : Relr.Dynamic.Tls.layo
 /-- Convert a thread-relative address equation to the physical initialized
 byte and the write-isolation guarantee for this particular thread. -/
 theorem executableByte {address : Nat} {addend delta : Int}
-    {h : Program} (header : HasTLS x h) (aligned : 0 < h.align)
+    {h : Program} (header : HasTLS l h) (aligned : 0 < h.align)
     {off : Nat} (inside : off < h.segment.memsz)
     (location : (address : Int) + addend = ↑h.segment.vaddr + ↑off)
     {xs : List Block} {w : Block} (valid : Relr.Dynamic.Tls.layout xs) (live : w ∈ xs)
-    (main : w.delta = threadPointer x.layout - h.segment.vaddr)
+    (main : w.delta = threadPointer l - h.segment.vaddr)
     (init : w.init = template b h.segment) (mem : Relr.Store.File)
     (offset : (delta+w.tp) % modulus =
-      ((w.tp : Int) + address + addend - threadPointer x.layout) % modulus) :
+      ((w.tp : Int) + address + addend - threadPointer l) % modulus) :
     let p := ((delta+w.tp) % modulus).toNat
     p = w.base + off ∧ Isolated xs w p ∧ initialMemory mem xs p =
       if off < h.segment.filesz then bytes b (h.segment.offset+off) else 0 := by

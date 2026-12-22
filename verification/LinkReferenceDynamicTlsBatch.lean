@@ -165,8 +165,10 @@ def ordinaryRows (j : Job) (m : Map) : List Record :=
 def jumps (j : Job) (m : Map) := j.jumps.indexed.map fun (i,sym) =>
   Record.mk (Relr.Dynamic.PltX86.slot (bases m) i) 7 sym 0 true
 
+/-- An optional import can lack a provider, which needs no library. -/
 def needed (names : List Name) (j : Job) :=
-  let abi := j.imports.filter fun i => i.kind != 6 && i != service && !names.contains i.provider
+  let abi := j.imports.filter fun i =>
+    i.kind != 6 && i != service && !i.provider.isEmpty && !names.contains i.provider
   (abi.map Import.provider).eraseDups ++ names ++ if j.imports.contains service then [loader] else []
 
 structure Image where

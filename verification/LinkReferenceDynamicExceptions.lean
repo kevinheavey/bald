@@ -70,20 +70,6 @@ def attach (layout : Job → Layout) (xs : List Input) (j : Job) (placement : Ma
       return Frames.Group.mk cie live
     return ⟨LinkObjects.Cfi.cie,plain⟩ :: groups
 
-def relas (o : Relr.Dynamic.Dso) := o.rs.filter fun r =>
-  match r.expr with
-  | .relr _ => false
-  | _ => true
-
-/-- Follow the CIE indirection through the decoded dynamic relocation,
-including its undefined function, provider and optional version. -/
-def Personality (lang : Language) (ordinal slot : Nat) (o : Relr.Dynamic.Dso) :=
-  lang.library ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
-    o.raw[i]? = some ⟨lang.personality,0x12,0,0,0⟩ ∧
-    o.vers.entries[i]? = some lang.version ∧
-    o.symbols[i]?.isSome = true ∧
-    (relas o)[ordinal]? = o.symbols[i]?.map (fun s => ⟨slot,.absolute s 0⟩)
-
 def physical (b : ByteArray) : List Row :=
   ((output b true true).toOption.map Tables.frames).getD []
 
@@ -104,15 +90,6 @@ def TypeEntry.Checked (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dyn
     else
       ∃ d ∈ classes, d.name = t.name ∧ ps.relative t.slot d.address
 
-def TypeEntry.Installed (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso)
-    (classes : List Rtti.Entry) :=
-  t.Checked r b (Provider.image o) classes (Rtti.ordinary o)
-
-instance (t : TypeEntry) (r : Placed) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
-    Decidable (t.Installed r b o classes) := by
-  dsimp only [TypeEntry.Installed,TypeEntry.Checked,Rtti.ordinary,fits]
-  infer_instance
-
 def Encoded (x : Expected) (b : ByteArray) (personality : Prop)
     (typed : Placed → TypeEntry → Prop) :=
   fits x.slot (x.cie+19) ∧ number b (x.cie+19) 4 = disp x.slot (x.cie+19) ∧
@@ -125,34 +102,5 @@ def Encoded (x : Expected) (b : ByteArray) (personality : Prop)
     (∀ t ∈ r.types, typed r t) ∧
     x.cie + number b (r.row.fde+4) 4 = r.row.fde+4 ∧ x.cie+32 ≤ r.row.fde ∧
     number b (x.cie+19) 4 ≠ 0 ∧ number b (r.row.fde+17) 4 ≠ 0
-
-/-- The static Rust personality must be a defined function backed by
-executable bytes. Its checked slot is relocated with the image's bias. -/
-def LocalHandler (slot : Nat) (o : Relr.Dynamic.Dso) :=
-  ∃ s ∈ o.raw, s.name = RustStd.personality ∧ s.info = 0x12 ∧ s.visibility = 0 ∧
-    0 < s.shndx ∧ s.shndx < 0xff00 ∧ rebaseRequest o slot s.value ∈ o.rs ∧
-    ∃ p ∈ o.dir.ss.indexed, Relr.Mapping.hit s.value p.2 ∧
-      (number o.src.bytes (number o.src.bytes 32 8+p.1*56+4) 4).testBit 0
-
-def HandlerBinding (x : Expected) (o : Relr.Dynamic.Dso) :=
-  if x.language = .staticRust then LocalHandler x.slot o
-  else Personality x.language x.ordinal x.slot o
-
-instance (x o) : Decidable (HandlerBinding x o) := by
-  unfold HandlerBinding
-  split
-  · unfold LocalHandler
-    infer_instance
-  · unfold Personality
-    infer_instance
-
-def Installed (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso)
-    (classes : List Rtti.Entry) :=
-  Encoded x b (HandlerBinding x o) (fun r t => t.Installed r b o classes)
-
-instance (x : Expected) (b : ByteArray) (o : Relr.Dynamic.Dso) (classes) :
-    Decidable (Installed x b o classes) := by
-  unfold Installed Encoded fits
-  infer_instance
 
 end LinkReference.Dynamic.Exceptions

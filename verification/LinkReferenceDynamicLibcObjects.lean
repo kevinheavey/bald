@@ -73,23 +73,5 @@ def Program.place (p : Program) (x : Batch.Input) (m : Map) :
   let descriptors ← p.classes.mapM (Rtti.place (x.bases m))
   return (expected,descriptors)
 
-def ordinary (loader : Name) (objects : List ByteArray) (libs runtime : List InputFile)
-    (now : Bool) (runpath : Option Name) (output : OutputOptions := {})
-    (rust : Option RustStd.Library := none) (live : Option Program := none) : Except String Image := do
-  checkPath runpath
-  let p ← match live with | some p => pure p | none => program objects rust
-  let x ← p.assemble (ascii "<main>") none (some loader) libs runtime p.startup
-  let (base,offset) ← withStub loader x now runpath output
-  let external := (x.job.imports.map Import.provider).filter (system rust)
-  let j := {base with needed := external.eraseDups ++ x.job.needed}
-  let j ← p.frames plan x j
-  let l := plan j
-  let m := l.spots
-  let tls := ExecTls.fields x.tls m (threadPointer l)
-  let fields := j.fields m ++ j.fixups.fields m ++ tls
-  let final := if tls.isEmpty then j else {j with pieces := j.pieces.map (ExecTls.patch m tls)}
-  let (expected,descriptors) ← p.place x m
-  return ⟨final,fields,addr m ".text"+offset,expected,final.fixups,rust,x.tls,descriptors,x.handle,x.labels,p.helpers⟩
-
 end Libc
 end LinkReference.Dynamic

@@ -94,29 +94,6 @@ theorem Loaded.objectPath (g : Loaded ds ps m bias) (path : ObjectPath ds mem d 
 
 end Rtti
 
-namespace Libc
-
-/-- Follow a handler through any mix of public virtual and fixed
-bases at every load bias and in any valid relocation order. -/
-theorem virtualHandler {x : Image} {b : ByteArray} (c : Certificate x b)
-    (bias : Nat) {scope} (ok : applies scope c.obj.mem c.obj.rs)
-    {schedule} (pm : List.Perm schedule (c.obj.rs.map Relr.Dynamic.Request.lower))
-    {exc : Exceptions.Expected} (has : exc ∈ x.exceptions)
-    {r : Exceptions.Placed} (member : r ∈ exc.records)
-    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    {mem d obj hops z out} (path : Rtti.ObjectPath x.classes mem d obj hops z out)
-    (matchName : z.name = t.name) :
-    let m := relocate scope c.obj.mem c.obj.rs bias schedule
-    Rtti.walk m mem bias (peek 8 m t.slot) hops ((bias+d.address) % 2^64) obj = some out := by
-  obtain ⟨_,handler,member,name,word⟩ := classHandler c has member typed user bias ok pm
-  have g := loaded c bias ok pm
-  have same := g.address member path.live.2 (name.trans matchName.symm)
-  rw [same] at word
-  dsimp only
-  rw [word]
-  exact g.objectPath path
-
-end Libc
 namespace TlsStartup
 open Relr.Dynamic.Runtime (Call Config)
 open TlsUse.Runtime (Trace)

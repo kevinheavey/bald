@@ -27,11 +27,30 @@ def pointers (y : TlsUse.Image) (o : Image) (n : Nat) (shared := false) : Rtti.P
   absolute p i a := Record.mk p 1 i a false ∈ requests y
   constant p v := number o.src.bytes p 8 = v ∧ Safe y o n p 8
 
-def Personality (y : TlsUse.Image) (o : Image) (e : Exceptions.Expected) :=
+/-- A statically linked Rust personality is an ordinary function of
+this image. Its checked slot is relocated with the image's bias. -/
+def LocalPersonality (y : TlsUse.Image) (o : Image) (slot : Nat) :=
+  ∃ s ∈ o.raw, s.name = RustStd.personality ∧ s.info = 0x12 ∧ s.visibility = 0 ∧
+    0 < s.shndx ∧ s.shndx < 0xff00 ∧ Record.mk slot 8 0 s.value false ∈ requests y ∧
+    ∃ p ∈ o.dir.ss.indexed, Relr.Mapping.hit s.value p.2 ∧
+      (number o.src.bytes (number o.src.bytes 32 8+p.1*56+4) 4).testBit 0
+
+instance (y o slot) : Decidable (LocalPersonality y o slot) := by
+  unfold LocalPersonality
+  infer_instance
+
+def ImportedPersonality (y : TlsUse.Image) (o : Image) (e : Exceptions.Expected) :=
   let l := e.language
   l.library ∈ o.dir.needed ∧ ∃ i ∈ List.range o.raw.length,
     o.raw[i]? = some ⟨l.personality,0x12,0,0,0⟩ ∧ o.ver.entries[i]? = some l.version ∧
       ((requests y).filter (·.kind == 1))[e.ordinal]? = some ⟨e.slot,1,i,0,false⟩
+
+instance (y o e) : Decidable (ImportedPersonality y o e) := by
+  unfold ImportedPersonality
+  infer_instance
+
+def Personality (y : TlsUse.Image) (o : Image) (e : Exceptions.Expected) :=
+  if e.language = .staticRust then LocalPersonality y o e.slot else ImportedPersonality y o e
 
 instance (y o e) : Decidable (Personality y o e) := by
   unfold Personality

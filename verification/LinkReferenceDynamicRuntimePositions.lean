@@ -10,10 +10,7 @@ open Relr.Dynamic.Mixed (Image)
 open Relr.Dynamic.Runtime (Record)
 open TlsCompare (initial)
 
-def Subject.handle (x : Subject) :=
-  match x.input with
-  | .executable y => y.handle
-  | .mixed y _ => y.handle
+def Subject.handle (x : Subject) := x.image.handle
 
 def handleLabel (n : Nat) : RuntimeLabel :=
   ⟨Batch.Handle.name,1,Batch.Handle.label,n,8,false⟩

@@ -118,7 +118,7 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
               throw "invalid ordinary consumer fields"
             throw "invalid TLS instruction field"
           throw "wrong dynamic TLS relocations"
-      throw "changed TLS consumer fields"
+      throw "changed ELF field or payload"
     throw (if x.localSites.isEmpty then "wrong TLS consumer publication" else "invalid local TLS publication")
 
 def link (x : Image) : Except String ByteArray := do
