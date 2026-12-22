@@ -93,6 +93,18 @@ words and a sparse zero-only template. Every placement still has to
 satisfy the byte checks.
 As for ordinary code, unreachable anonymous storage can prevent recovery.
 
+[The declared header replay](../verification/link_reference_declared_runtime.py)
+moves a zero-only template from `0x431020` to `0x430020`. The start
+and the rounded end move by the same page, preserving the offset
+from the thread pointer. Both programs exit 42. The named and stripped audits accept the
+earlier image under its own script and reject it under the original
+script. Repair must reproduce the original link byte for byte.
+
+LLD 22.1.8 placed a lone `.tbss` at that earlier address even when
+given the original script. The replay checks such an image against
+both scripts, then sets the location counter explicitly and checks
+the requested placement. LLD 23.1.1 used the requested address directly.
+
 Given a selected site and its TLS winner, the [proofs](../verification/LinkReferenceTlsAuditProofs.lean)
 relate the mapped field to the candidate TP. For a literal or zero-filled
 byte, `Tls.Audit.delivered` reads the original value at the resulting
