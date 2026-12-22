@@ -184,14 +184,21 @@ pub fn implicit_region(
     memory_eligible: bool,
 ) -> anyhow::Result<Option<usize>> {
     use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS};
+    use bald_script_decls::Contents;
     if regions.is_empty() || output.flags & SHF_ALLOC == 0 && !memory_eligible {
         return Ok(None);
     }
+    let description = || script.commands().get(output.script_index()?)?.output();
+    let made_by_data = || description().is_some_and(bald_script_sections::OutputSection::made_by_data);
     let Some(name) = script.implicit_region(
         output.flags & SHF_WRITE != 0,
         output.flags & SHF_ALLOC != 0,
         output.flags & SHF_EXECINSTR != 0,
-        output.sh_type != SHT_NOBITS,
+        match output.sh_type {
+            SHT_NOBITS => Contents::Nobits,
+            _ if !script.lld && !output.inputs.any() && made_by_data() => Contents::DataCommands,
+            _ => Contents::Initialized,
+        },
     ) else {
         return Ok(None);
     };

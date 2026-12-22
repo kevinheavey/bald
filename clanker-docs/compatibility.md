@@ -547,7 +547,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   statements (`LONG`, `BYTE`, ...) is read-only (`A`) in both modes, even
   after a symbol assignment or `FILL`, unless its name implies otherwise
   (`.data`); GNU ld 2.44 makes it writable (PR 34024). One that only
-  reserves space with assignments stays writable.
+  reserves space with assignments stays writable. The implicit `MEMORY`
+  region is still GNU ld 2.44's in GNU mode: a section that starts with a
+  data statement, `.data` included, matches `r` and not `w`; one that starts
+  with an assignment or `FILL` matches `w`. (GNU ld also makes the former
+  match `w` if an earlier statement uses its `ADDR` or `LOADADDR`; Bald does
+  not.)
 - A global defined in an input section the link drops (`/DISCARD/`,
   `--gc-sections`) stays defined to GNU-mode `DEFINED` and `PROVIDE`, as in
   GNU ld. LLD demotes it to undefined, so its `PROVIDE` of the same name

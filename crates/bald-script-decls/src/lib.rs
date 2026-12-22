@@ -48,6 +48,16 @@ const MEMORY_ALLOCATABLE: u8 = 1 << 3;
 const MEMORY_INITIALIZED: u8 = 1 << 4;
 const MEMORY_LLD_WRITABLE: u8 = 1 << 5;
 
+/// What gives an output section its contents, as a `MEMORY` filter sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Contents {
+    Nobits,
+    Initialized,
+    /// GNU ld makes a section read-only, and not data, when its first
+    /// statement is a data command and no input section is in it.
+    DataCommands,
+}
+
 /// A `MEMORY` region's `(rwxail)` filter for output sections that do not name
 /// a region explicitly. Attributes before `!` are alternatives to accept;
 /// attributes after it are alternatives to reject in GNU ld. LLD toggles the
@@ -107,12 +117,14 @@ impl MemoryAttributes {
         Self { accept: self.accept | other.accept, reject: self.reject | other.reject }
     }
 
-    fn matches(self, writable: bool, allocatable: bool, executable: bool, initialized: bool) -> bool {
+    fn matches(self, writable: bool, allocatable: bool, executable: bool, contents: Contents) -> bool {
         // `w` is BFD's SEC_DATA, which every non-code section with contents
         // has, `.rodata` included, and a writable `.bss` too: `r` is
         // SEC_READONLY, so a read-only data section answers to both.
-        let mut attributes = if writable { MEMORY_LLD_WRITABLE } else { MEMORY_READ_ONLY };
-        if !executable && (writable || initialized) {
+        let commands = contents == Contents::DataCommands;
+        let initialized = contents != Contents::Nobits;
+        let mut attributes = if writable && !commands { MEMORY_LLD_WRITABLE } else { MEMORY_READ_ONLY };
+        if !executable && !commands && (writable || initialized) {
             attributes |= MEMORY_WRITABLE;
         }
         if allocatable {
@@ -446,19 +458,19 @@ pub fn default_script_section(name: &[u8]) -> bool {
 /// The first MEMORY attribute filter accepting this output's properties.
 pub fn implicit_region(
     regions: &[MemoryRegion],
-    (writable, allocatable, executable, initialized): (bool, bool, bool, bool),
+    (writable, allocatable, executable, contents): (bool, bool, bool, Contents),
 ) -> Option<&[u8]> {
     regions.iter().find_map(|region| {
         region
             .attributes
-            .filter(|attributes| attributes.matches(writable, allocatable, executable, initialized))
+            .filter(|attributes| attributes.matches(writable, allocatable, executable, contents))
             .map(|_| region.name.as_bytes())
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{LazyWarnings, MemoryAttributes, undeclared_region};
+    use super::{Contents, LazyWarnings, MemoryAttributes, undeclared_region};
 
     #[test]
     fn lazy_warnings_keep_empty_links_unallocated_and_track_only_evaluated_defaults() {
@@ -492,13 +504,15 @@ mod tests {
     #[test]
     fn attributes_read_as_bfd_section_flags() {
         let parse = |text| MemoryAttributes::parse(text).unwrap();
-        // (writable, allocatable, executable, initialized)
-        let text = (false, true, true, true);
-        let rodata = (false, true, false, true);
-        let data = (true, true, false, true);
-        let bss = (true, true, false, false);
-        let read_only_nobits = (false, true, false, false);
-        let writable_code = (true, true, true, true);
+        // (writable, allocatable, executable, contents)
+        let text = (false, true, true, Contents::Initialized);
+        let rodata = (false, true, false, Contents::Initialized);
+        let data = (true, true, false, Contents::Initialized);
+        let bss = (true, true, false, Contents::Nobits);
+        let read_only_nobits = (false, true, false, Contents::Nobits);
+        let writable_code = (true, true, true, Contents::Initialized);
+        let commands = (false, true, false, Contents::DataCommands);
+        let commands_named_data = (true, true, false, Contents::DataCommands);
         let matches = |attributes: MemoryAttributes, (w, a, x, i)| attributes.matches(w, a, x, i);
         for (section, w) in [
             (text, false),
@@ -507,11 +521,15 @@ mod tests {
             (bss, true),
             (read_only_nobits, false),
             (writable_code, false),
+            (commands, false),
+            (commands_named_data, false),
         ] {
             assert_eq!(matches(parse("w"), section), w);
         }
         assert!(matches(parse("r"), rodata) && !matches(parse("r!w"), rodata));
         assert!(matches(parse("rx"), text) && !matches(parse("r"), bss));
+        assert!(matches(parse("r!w"), commands) && matches(parse("r"), commands_named_data));
+        assert!(matches(parse("i"), commands));
         // A second `!` leaves the rest rejected, as in GNU ld.
         assert!(!matches(parse("r!w!x"), text) && matches(parse("r!w!x"), read_only_nobits));
     }
