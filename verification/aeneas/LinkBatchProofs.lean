@@ -34,6 +34,7 @@ import LinkDefiningSize
 import LinkDefiningImage
 import LinkDefiningLocal
 import LinkDefiningOutputs
+import LinkSlotStatic
 import LinkStorageBlock
 import Lean
 
@@ -126,6 +127,10 @@ run_cmd do
       ``LinkReference.Defining.split_input, ``LinkReference.Defining.Reader.tables,
       ``LinkReference.Defining.Reader.provides, ``LinkReference.Defining.Reader.writes,
       ``SizeImage.shared, ``physical_sections, ``lld_sections, ``link_sections, ``audit_sections, ``stripped_sections,
+      ``LinkReference.Slots.section_read, ``LinkReference.Slots.weak_placement,
+      ``LinkReference.Slots.Inspect.winner, ``LinkReference.Slots.Inspect.weak,
+      ``LinkReference.Slots.StaticDefinition.resolved, ``LinkReference.Slots.StaticDefinition.flags,
+      ``LinkReference.Slots.Static.direct, ``LinkReference.Slots.static_slot,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

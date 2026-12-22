@@ -39,23 +39,23 @@ theorem published (valid : ∀ x ∈ xs, ∃ id, Numbered t x id) :
 def install (c : FileSymbolContext) (f : Std.Usize) (row : Slice GlobalId) : FileSymbolContext :=
   { c with resolution := { c.resolution with file_globals := c.resolution.file_globals.set f row } }
 
-def Supplies (wide : Bool) (c : FileSymbolContext) (o : ObjectFile) (i : Std.Usize)
+def Supplies (wide : Bool) (c : FileSymbolContext) (o : ObjectFile) (f i : Std.Usize)
     (id : GlobalId) (ty : Std.U8) (want : Pair) : Prop :=
   (swept c id = true ∧ want = (0#u64,2#u8)) ∨
-  ∃ g v flags, Live c id g v ∧ ty ≠ 6#u8 ∧ LinkReference.Slots.Static c o i g.def v flags ∧ want = (v,wideFlag wide v flags)
+  ∃ g v flags, Live c id g v ∧ ty ≠ 6#u8 ∧ LinkReference.Slots.Static c o f i g.def v flags ∧ want = (v,wideFlag wide v flags)
 
-structure Ready (wide : Bool) (t : Table) (c : FileSymbolContext) (o : ObjectFile)
+structure Ready (wide : Bool) (t : Table) (c : FileSymbolContext) (o : ObjectFile) (f : Std.Usize)
     (xs : List Occurrence) (want : Nat → Pair) : Prop where
   length : o.first_global.val + xs.length = o.symbols.val.length
   entry : ∀ (off : Nat) (x : Occurrence), xs[off]? = some x →
     ∃ a id, o.symbols.val[o.first_global.val + off]? = some a ∧
       a.st_info &&& 15#u8 ≠ 3#u8 ∧ Numbered t x id ∧
       ∀ i : Std.Usize, i.val = o.first_global.val + off →
-        Supplies wide c o i id (a.st_info &&& 15#u8) (want i.val)
+        Supplies wide c o f i id (a.st_info &&& 15#u8) (want i.val)
 
 private theorem supplied {c : FileSymbolContext} {o : ObjectFile} {wide : Bool} {i : Std.Usize}
     {id : GlobalId} {ty : Std.U8} {want : Pair} (f : Std.Usize) (row : Slice GlobalId)
-    (h : Supplies wide c o i id ty want) :
+    (h : Supplies wide c o f i id ty want) :
     global_slot wide false (install c f row) (f,o) i id (ty,false) = ok want := by
   change global_slot wide false c (f,o) i id (ty,false) = ok want
   rcases h with ⟨dead,rfl⟩ | ⟨g,v,flags,live,ty,normal,rfl⟩
@@ -63,7 +63,7 @@ private theorem supplied {c : FileSymbolContext} {o : ObjectFile} {wide : Bool} 
   · exact assign wide live ty normal
 
 theorem rows {wide : Bool} {c : FileSymbolContext} {o : ObjectFile} {f : Std.Usize}
-    {want : Nat → Pair} (ready : Ready wide t c o xs want)
+    {want : Nat → Pair} (ready : Ready wide t c o f xs want)
     (file : f.val < c.resolution.file_globals.val.length) :
     ∃ row : Slice GlobalId, xs.mapM (publish t) = ok row.val ∧
       xs.mapM (lookup t) = ok (row.val.map some) ∧ Rows wide (install c f row) f o row want := by
@@ -87,7 +87,7 @@ theorem rows {wide : Bool} {c : FileSymbolContext} {o : ObjectFile} {f : Std.Usi
   exact ⟨a,id,by rw [pos,sym],by rw [view]; exact atIdx off _ id hit num,ty,supplied f row (h i pos)⟩
 
 theorem assigned {wide : Bool} {c : FileSymbolContext} {o : ObjectFile} {f : Std.Usize}
-    {want : Nat → Pair} (ready : Ready wide t c o xs want)
+    {want : Nat → Pair} (ready : Ready wide t c o f xs want)
     (file : f.val < c.resolution.file_globals.val.length)
     (vs : Slice SymbolValue) (fs : Slice (Option Std.U8))
     (vl : vs.val.length = o.symbols.val.length) (fl : fs.val.length = o.symbols.val.length) :

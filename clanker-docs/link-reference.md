@@ -2664,6 +2664,15 @@ enter the reconstruction proof.
    mixed TLS, arena allocation and the postprocessing of merged
    sections are outside this result.
 
+   The [placement check at zero](../verification/aeneas/LinkSlotInspect.lean)
+   distinguishes the use-site file of an unresolved weak symbol from
+   the defining file of a section winner. A missing placement leaves
+   the discard bit clear. An explicit dropped placement sets it,
+   including on an unbound weak import. The [ordinary slot proof](../verification/aeneas/LinkSlotStatic.lean)
+   allows either result. Rust's two address fetch orders both need
+   the merge and deferred bits clear. The discarded, unbound and
+   wide-address bits can remain in the stored flag byte.
+
    [The single-global shortcut](../verification/aeneas/LinkSlotSingle.lean)
    is checked separately against the eager steps. Its local prefix is
    the null symbol and optionally an absolute FILE symbol. For a live,

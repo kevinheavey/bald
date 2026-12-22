@@ -95,14 +95,14 @@ private theorem source_at (b : Base) (hit : s.rows[n.val]? = some o) :
 private theorem normal (b : Base) (hit : s.rows[n.val]? = some o)
     {m : Std.U32} (chosen : s.rows[m.val]? = some o) :
     let t := o.getD Binding.nullTarget
-    Static (context b s) (source b s) (index n) (global s m).def t.address
+    Static (context b s) (source b s) 0#usize (index n) (global s m).def t.address
       (if t.address = 0#u64 then Symbols.flag t else 0#u8) := by
   intro t
   have read : (source b s).symbols.val[(index n).val]? = some (sym t) := source_at b hit
   have winner : (source b s).symbols.val[(index m).val]? = some (sym t) :=
     source_at b chosen
   rw [definition chosen]
-  change Static _ _ _ (if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,m⟩) _ _
+  change Static _ _ _ _ (if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,m⟩) _ _
   by_cases zero : t.address = 0#u64
   · rw [ite_eq_left zero,zero,Symbols.flag]
     split
