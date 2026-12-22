@@ -380,7 +380,8 @@ python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynami
 ```
 
 [This comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean)
-includes [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
+includes [startup callbacks](link-tls.md#comparing-startup-callbacks)
+and [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
 on the same images. With TLS imports, `--against` can supply the
 candidate's direct libraries. It locates each retained input function
 separately, so functions can move relative to one another. When several

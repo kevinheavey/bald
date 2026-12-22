@@ -661,6 +661,42 @@ The loader supplies the actual glibc address. This comparison covers
 process entry through the glibc call. Code inside `main` is outside
 the startup observation.
 
+### Comparing startup callbacks
+
+The [callback comparison](../verification/LinkReferenceDynamicRuntimeCallbacks.lean)
+runs as part of `--compare-startup`, `--compare-tls` and `--compare-unwind`
+for a glibc PIE and the runtime comparisons for shared libraries.
+It reads DT_PREINIT_ARRAY, DT_INIT_ARRAY and DT_FINI_ARRAY with their
+sizes, requires disjoint tables and follows their actual relocation
+records. Each application entry must select the original local function,
+the same imported function or the same interposable definition.
+For local code, the checker identifies the function independently of
+the callback pointer. A stripped image with ambiguous definitions
+fails the check.
+
+GNU startup objects can add DT_INIT, DT_FINI and one entry each to
+the init and fini arrays. [The decoder](../verification/LinkReferenceDynamicRuntimeCrt.lean)
+recognizes the x86-64 routines by their instructions, branches and
+hook slots. It checks the completion flag, finalizer and private handle
+and supports an empty transaction clone table. Other startup sequences
+require their own checks.
+
+[The proofs](../verification/LinkReferenceDynamicRuntimeCallbackProofs.lean)
+account for every installed word, including the extra startup entry.
+Under the loader's binding rules, both images visit application
+initializers in the same priority order and finalizers in the same
+reverse order. Callback effects are tested by execution.
+[The replay](../verification/link_libc_callbacks.py) exercises all three
+tables after GC, explicit and packed relocations, stripped executables
+and interposition through `LD_PRELOAD`. It swaps pointers, duplicates
+a startup routine and changes a table's size, address or code.
+
+```sh
+python3 verification/link_libc_callbacks.py "$ref" --bald target/debug/bald-elf --clang clang
+```
+
+### Glibc imports and runtime checks
+
 The supported glibc calls are `pthread_create`, `pthread_join`,
 `dlopen`, `dlclose`, `dlsym` and `dlerror` at GLIBC_2.34 and
 `puts`, `printf`, `getenv`, `getpid`, `backtrace`,

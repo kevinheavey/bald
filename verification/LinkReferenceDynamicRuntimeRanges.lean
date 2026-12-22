@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeExtra
+import LinkReferenceDynamicRuntimeCallbacks
 
 /-! Match every input PC range with a distinct FDE and its complete
 caller. The two directories can have different PC orders and the

@@ -203,6 +203,7 @@ import LinkReferenceDynamicRuntimeAbiProofs
 import LinkReferenceDynamicRuntimeOperandProofs
 import LinkReferenceDynamicRuntimeRegistrationProofs
 import LinkReferenceDynamicRuntimeVtableProofs
+import LinkReferenceDynamicRuntimeCallbackProofs
 
 open Relr
 
@@ -368,6 +369,9 @@ run_cmd do
     ``LinkReference.Dynamic.Tls.zero, ``LinkReference.Dynamic.Tls.symbol,
     ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
     ``LinkReference.Dynamic.RuntimeCompare.source, ``LinkReference.Dynamic.RuntimeCompare.entry,
+    ``LinkReference.Dynamic.RuntimeCompare.Startup.direction,
+    ``LinkReference.Dynamic.RuntimeCompare.Startup.covered,
+    ``LinkReference.Dynamic.RuntimeCompare.Startup.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.invokes, ``LinkReference.Dynamic.RuntimeCompare.localDynamic,
     ``LinkReference.Dynamic.RuntimeCompare.sameTemplate, ``LinkReference.Dynamic.RuntimeCompare.sameOffset,
     ``LinkReference.Dynamic.RuntimeCompare.initialized, ``LinkReference.Dynamic.RuntimeCompare.service,

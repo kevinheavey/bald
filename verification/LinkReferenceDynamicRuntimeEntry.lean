@@ -111,20 +111,4 @@ def checkEntry (s : Scan x b) (ref : Bool) : Except String (PLift (Started s ref
       return ⟨e,h⟩
   · exact Extended.require _ "unexpected language DSO entry"
 
-structure Pair (x : Subject) (b : ByteArray) where
-  reference : ByteArray
-  linked : x.link = .ok reference
-  left : Scan x reference
-  right : Scan x b
-  leanStart : Started left true
-  otherStart : Started right false
-
-def pair (x : Subject) (b : ByteArray) : Except String (Pair x b) := do
-  let ⟨ref,h⟩ ← Extended.witness x.link
-  let l ← scan x ref
-  let r ← scan x b
-  let ⟨hl⟩ ← checkEntry l true
-  let ⟨hr⟩ ← checkEntry r false
-  return ⟨ref,h,l,r,hl,hr⟩
-
 end LinkReference.Dynamic.RuntimeCompare
