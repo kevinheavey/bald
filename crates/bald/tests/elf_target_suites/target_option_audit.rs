@@ -86,6 +86,24 @@ fn lld_zicfilp_func_sig_report_is_enforced() {
     assert!(!out.status.success(), "linked: {}", String::from_utf8_lossy(&out.stderr));
 }
 
+/// `-z zicfilp=never` leaves the inputs' landing-pad promise out of the
+/// output, and their shadow-stack one in.
+#[test]
+fn lld_zicfilp_never_clears_the_landing_pad_property() {
+    skip_unless!(have_tools());
+    let dir = &scratch_dir();
+    let note = ".section .note.gnu.property,\"a\",@note\n.p2align 3\n.word 4, 16, 5\n.asciz \"GNU\"\n\
+                .word 0xc0000000, 4, 3, 0\n";
+    assemble(dir, "riscv64-linux-gnu", "r.o", &format!(".globl f\nf: ret\n{note}"));
+    for (option, bits) in [("now", 3), ("zicfilp=never", 2)] {
+        let out = link(dir, "ld.lld", &["-shared", "-z", option, "r.o", "-o", "out"]);
+        assert!(out.status.success(), "{option}: {}", String::from_utf8_lossy(&out.stderr));
+        let image = std::fs::read(dir.join("out")).unwrap();
+        let property = [&0xc000_0000u32.to_le_bytes()[..], &4u32.to_le_bytes(), &u32::to_le_bytes(bits)].concat();
+        assert!(image.windows(12).any(|window| window == property), "{option}");
+    }
+}
+
 /// GNU ld on AArch64 records `-z stack-size=N` as a
 /// `GNU_PROPERTY_STACK_SIZE` in `.note.gnu.property`, with `PT_NOTE` and
 /// `PT_GNU_PROPERTY`, even when no input has a property note. Bald wrote no
