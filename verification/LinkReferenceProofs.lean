@@ -388,7 +388,7 @@ run_cmd do
       ``LinkIndex.split, ``LinkIndex.unique, ``LinkObjects.SymbolIndex.extended, ``LinkObjects.SymbolIndex.reserved,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,
       ``LinkObjects.string_iff, ``LinkObjects.StringBytes.small, ``LinkObjects.external_key, ``LinkObjects.local_key,
-      ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
+      ``LinkObjects.bytes_of_key, ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``Follows.disjoint, ``Follows.translation, ``Follows.shared_page, ``Follows.header_padding,
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded, ``size_bytes, ``same_size_bytes,
       ``prepared, ``LinkObjects.classify_exact, ``LinkObjects.exact_rows, ``LinkObjects.Rows.record,

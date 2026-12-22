@@ -1,3 +1,4 @@
+import LinkReferenceNames
 import LinkAr
 import LinkReferenceThin
 import LinkReferenceDynamicSelection
@@ -40,11 +41,7 @@ def indexedMembers (a : Archive) (base : Nat) : ResultOf (List Ar.Member) := do
 
 /-- Keep the on-disk spelling in the archive index. Decode its base-257
 digits only when constructing the lookup view for extraction. -/
-def spellingOf (k : Nat) (tail : Name := []) : Name :=
-  if k = 0 then tail else
-    spellingOf (k/257) ((k%257-1) :: tail)
-termination_by k
-decreasing_by exact Nat.div_lt_self (by omega) (by decide)
+def spellingOf (k : Nat) (tail : Name := []) : Name := bytesOfKey k tail
 
 def symbolKey : Selection.Key → Nat
   | (n,none) => key n

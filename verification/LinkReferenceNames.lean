@@ -15,6 +15,28 @@ private theorem reverse_key (xs : List Nat) : key xs.reverse = digits xs := by
     rw [List.reverse_cons,digits,← ih]
     simp [key]
 
+/-- Restore the spelling used by the lazy archive name table. -/
+def bytesOfKey (k : Nat) (tail : List Nat := []) : List Nat :=
+  if k = 0 then tail else
+    bytesOfKey (k/257) ((k%257-1) :: tail)
+termination_by k
+decreasing_by exact Nat.div_lt_self (by omega) (by decide)
+
+private theorem restore (xs : List Nat) (small : ∀ x ∈ xs, x < 256) (tail : List Nat) :
+    bytesOfKey (digits xs) tail = xs.reverse ++ tail := by
+  induction xs generalizing tail with
+  | nil => rw [digits,bytesOfKey]; simp
+  | cons x xs ih =>
+    rw [List.forall_mem_cons] at small
+    rw [digits,bytesOfKey,ite_eq_right (by omega)]
+    rw [show (digits xs * 257 + x + 1) / 257 = digits xs by omega,
+        show (digits xs * 257 + x + 1) % 257 - 1 = x by omega,ih small.2]
+    simp
+
+theorem bytes_of_key {xs : List Nat} (small : ∀ x ∈ xs, x < 256) :
+    bytesOfKey (key xs) = xs := by
+  simpa [← reverse_key] using restore xs.reverse (by simpa) []
+
 private theorem digits_unique {xs ys : List Nat}
     (left : ∀ b ∈ xs, b < 256) (right : ∀ b ∈ ys, b < 256)
     (same : digits xs = digits ys) : xs = ys := by

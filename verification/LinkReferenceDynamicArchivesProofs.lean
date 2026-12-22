@@ -168,25 +168,8 @@ theorem extracted {mode live ms files} (ok : pull mode live ms = .ok files) :
   refine ⟨_,h,h.closed,material,fun other otherTrace => ?_⟩
   exact List.append_cancel_left (otherTrace.unique.trans h.unique.symm)
 
-private theorem restore (xs : Name) (small : ∀ x ∈ xs, x < 256) (tail : Name) :
-    spellingOf (key xs) tail = xs ++ tail := by
-  rw [← List.reverse_reverse xs] at small ⊢
-  generalize xs.reverse = ys at *
-  induction ys generalizing tail with
-  | nil => rw [List.reverse_nil,spellingOf]; simp [key]
-  | cons x ys ih =>
-    rw [List.reverse_cons] at small ⊢
-    let xs := ys.reverse
-    have byte := small x (by simp)
-    have smaller : ∀ b ∈ xs, b < 256 := fun b hb => small b (List.mem_append_left _ hb)
-    have step : key (xs ++ [x]) = key xs * 257 + x + 1 := by simp [key]
-    rw [step,spellingOf,ite_eq_right (by omega)]
-    rw [show (key xs * 257 + x + 1) / 257 = key xs by omega,
-        show (key xs * 257 + x + 1) % 257 - 1 = x by omega,ih _ smaller]
-    simp
-
-theorem spelling {xs : Name} (small : ∀ x ∈ xs, x < 256) : spellingOf (key xs) = xs := by
-  simpa using restore xs small []
+theorem spelling {xs : Name} (small : ∀ x ∈ xs, x < 256) : spellingOf (key xs) = xs :=
+  bytes_of_key small
 
 /-- Relate lookup keys to the exact armap entry, including GNU's
 stop at the qualified spelling and LLD's lazy default. -/
