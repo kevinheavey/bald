@@ -64,12 +64,9 @@ impl<'link> Ahead<'link> {
             let symbol_names = symbol_names(par, objects);
             return par.join(|_| intern(&symbol_names), |par| split(par, objects));
         };
-        let t = std::time::Instant::now();
         let done = split(par, objects);
-        eprintln!("LAP split {:.2}", t.elapsed().as_secs_f64() * 1e3);
-        let got = ahead.recv().expect("interning Mach-O names panicked");
-        eprintln!("LAP waited {:.2}", t.elapsed().as_secs_f64() * 1e3);
-        (got, done)
+        // Its thread stops without sending only by panicking.
+        (ahead.recv().expect("interning Mach-O names panicked"), done)
     }
 }
 
