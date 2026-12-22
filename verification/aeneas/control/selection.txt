@@ -1,12 +1,15 @@
-# Deduplication and the callbacks that compute keys, choose an owner
-# and mark every member in a losing group.
+# Deduplication, the scope that runs its shards, and the callbacks that
+# compute keys, choose an owner and mark every member in a losing group.
 resolve-comdat groups dedup_comdats
 resolve-comdat owner dedup_comdats::{impl * for *::dedup_comdats::{closure#4}<*}::call
 resolve-comdat lookup dedup_comdats::{closure#4}::{impl * for *::{closure#3}<*}::call_mut
 resolve-comdat key dedup_comdats::{closure#4}::{impl * for *::{closure#4}<*}::call
-resolve-comdat fill dedup_comdats::{impl * for *::dedup_comdats::{closure#5}<*}::call
+resolve-comdat scope dedup_comdats::{impl * for *::{closure#6}<*}::call_once
+resolve-comdat spawned dedup_comdats::{closure#6}::{impl * for *::{closure}<*}::call_once
+resolve-comdat masks discards
+resolve-comdat fill discards::{impl * for *::discards::{closure}<*}::call
 resolve-comdat mark mark_members
-resolve-comdat fresh dedup_comdats::{closure#5}::{impl * for *::{closure#4}<*}::call_once
+resolve-comdat fresh discards::{closure}::{impl * for *::{closure#4}<*}::call_once
 
 # Cache lookups, archive members, retirement and movement requests.
 elf-replace-inputs holding holding

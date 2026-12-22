@@ -10,7 +10,20 @@ open Aeneas.Control Observe
 
 open Control_bald_resolve_comdat LinkComdat.Mir in
 private def ownership : IO Unit := do
-  require fn_groups [(40, "closure#4"), (40, "::map"), (44, "closure#5"), (44, "::map")]
+  -- Each shard's task stores its losers in that shard's slot, and all are
+  -- queued before the caller's own work. The masks read every slot.
+  require fn_groups [(49, "closure#4"), (49, "end: read bald_resolve_types::NSHARDS"),
+    (51, "_0: move _72, _1: move _73, _2: move _74, _3: move _5"), (51, "_72 = &mut _64"),
+    (51, "_73 = &_58"), (51, "::in_place_scope_fifo"), (53, "&_64"), (54, "::discards")]
+  require fn_scope [(0, "&mut (*_1._0)"), (1, "::iter_mut"), (2, "::enumerate"),
+    (7, "_1: move _1._3"), (12, "_0: move _16, _1: copy _17, _2: copy _15")]
+  sequences "COMDAT shard tasks" fn_scope 1 (fun b => [(6, arm (b 0) "Some" "None")])
+    (fun b => if b 0 then [0] else [1])
+    [(12, "::spawn_fifo", 0), (7, "::spawn_fifo", 1)]
+    { entry := 5, stop := [8,13] } [6]
+  require fn_spawned [(0, "_8 = copy _1._2"), (0, "closure#4"), (0, "move _6, move _7"),
+    (2, "(*_1._0) = move _5")]
+  require fn_masks [(2, "_16 = &_4"), (2, "::map"), (3, "::par_collect_ok")]
   require fn_key [(0, "copy (*_3).0")]
   require fn_lookup [(0, ".confirm"), (0, ".sig_len"), (0, "::same_name"),
     (0, "move _4, move _5, move _7, move _8")]
