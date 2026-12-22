@@ -107,7 +107,7 @@ the agreement proofs for the replacement writer and the real ELF reader. -/
 open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
-      ``Arch.Audit.plt_alternatives,
+      ``Arch.Audit.plt_alternatives, ``Arch.weak_plt32_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
       ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``WideBss.owner, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,

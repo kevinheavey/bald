@@ -7,14 +7,15 @@ every re-encoded field from the external image's own load segments. -/
 namespace LinkReference.Arch.Audit
 open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf Relr.Mapping
 
-theorem plt_alternatives (j l r raw) :
+theorem plt_alternatives (j l) (r : Fixup) (raw) :
+    let delta := r.addend - r.place j l
     let actual := pltRow j l r raw
     actual = r ∨
       (r.code = 59 ∧ RiscV.unresolvedWeak j r ∧
-       -2147483648 ≤ r.addend ∧ r.addend < 2147483648 ∧
-       raw = (r.addend % 4294967296).toNat ∧
+       -2147483648 ≤ delta ∧ delta < 2147483648 ∧
+       raw = (delta % 4294967296).toNat ∧
        actual.place j l = r.place j l ∧
-       actual.destination j l - actual.place j l = r.addend) := by
+       actual.destination j l - actual.place j l = delta) := by
   dsimp only [pltRow]
   split
   · rename_i accepted
@@ -22,7 +23,6 @@ theorem plt_alternatives (j l r raw) :
     obtain ⟨⟨⟨code,weak⟩,lo,hi⟩,bits⟩ := accepted
     refine .inr ⟨code,weak,lo,hi,bits,rfl,?_⟩
     simp [Fixup.destination,Fixup.winner,Fixup.key,Fixup.withBase,Fixup.place]
-    omega
   exact .inl rfl
 
 theorem check_iff (p : InputPlan) (l : Layout) (b : ByteArray) (j : Job) :

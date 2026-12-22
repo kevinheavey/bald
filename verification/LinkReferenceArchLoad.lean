@@ -88,6 +88,22 @@ theorem relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
   simp [Form.bits,Form.width,Form.extend]
   split <;> omega
 
+/-- In an RV64 table produced for an absent weak function the
+signed PLT32 word is the addend, regardless of the load address. -/
+theorem weak_plt32_read {arch align rs writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
+    (kind : r.code = 59) (weak : RiscV.unresolvedWeak j r)
+    (enc : RiscV.encode align j rs r l = .ok writes)
+    (live : ∀ s ∈ writes, s ∈ sites j.source (oracle j.source.input)) :
+    let file := (atId l r.owner).file + r.offset
+    mapRange (segments b) b.size (r.place j l) 4 = some file ∧
+    Form.signed.extend (number b file 4) = r.addend := by
+  have relative : (r.withBase (r.place j l)).relative32 j l = .ok writes := by
+    simpa [RiscV.encode,kind,weak] using enc
+  obtain ⟨mapped,value⟩ := relative_read ok relative live
+  refine ⟨mapped,?_⟩
+  simp [Fixup.withBase,Fixup.destination,Fixup.winner,Fixup.key,Fixup.place] at value
+  omega
+
 /-- A checked GOTPCREL32 or GOT32_PCREL row recovers the address
 of the selected slot even when its addend points outside that slot. -/
 theorem slot_relative_read {arch writes} {r : Fixup} (ok : Audit.Accepts arch j l b)
