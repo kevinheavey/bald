@@ -12,7 +12,7 @@ import LinkReferenceDynamicTls
 import LinkReferenceDynamicTlsConsumer
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicTlsStartup
-import LinkReferenceDynamicRuntimeLoad
+import LinkReferenceDynamicRuntimeUnwind
 
 /-! Only the command front end accesses files. -/
 open LinkReference.Dynamic
@@ -98,13 +98,15 @@ private def compareRuntime (mode path : String) (x : RuntimeCompare.Subject)
   match mode with
   | "--compare-startup" => discard <| IO.ofExcept (RuntimeCompare.pair x b)
   | "--compare-tls" => discard <| IO.ofExcept (RuntimeCompare.compareTls x b alternatives)
+  | "--compare-unwind" => discard <| IO.ofExcept (RuntimeCompare.Unwind.compare x b alternatives)
   | _ => throw (IO.userError usage)
 
 private def withStartup (prior : Option String) (mode path : String) (x : TlsStartup.Image)
     (alternatives : List ByteArray) : IO Unit := do
   match mode with
   | "-o" => publish path (← LinkDelta.Dynamic.materialize prior (.tlsStartup x)) true
-  | "--compare-startup" | "--compare-tls" => compareRuntime mode path (.mixed x false) alternatives
+  | "--compare-startup" | "--compare-tls" | "--compare-unwind" =>
+    compareRuntime mode path (.mixed x false) alternatives
   | "--check" =>
     let _ ← IO.ofExcept (TlsStartup.audit x (← IO.FS.readBinFile path))
     return ()
@@ -277,7 +279,7 @@ def main (args : List String) : IO Unit := do
         Libc.ordinary loader files.objects others extra now runpath output (← rust.mapM RustStd.read) live
       else Libc.prepareMany loader obj more now rust runpath others extra output)
     IO.ofExcept (Selection.check files (x.job.needed.filter fun n => !Libc.system x.rust n))
-    if ["--compare-startup","--compare-tls"].contains mode && !x.job.extended then
+    if ["--compare-startup","--compare-tls","--compare-unwind"].contains mode && !x.job.extended then
       return ← compareRuntime mode path (.executable x) alternatives
     if x.job.extended then
       if !(x.tls.isEmpty && x.exceptions.isEmpty && x.rust.isNone && x.classes.isEmpty) then

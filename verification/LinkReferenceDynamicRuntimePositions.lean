@@ -31,13 +31,24 @@ def typeUses (x : Subject) := x.job.fixups.indirect.filterMap fun r => do
   guard (0 < r.sym && Cxx.imported a.name && a == typeImport a.name)
   return TypeUse.mk r.offset a.name rex modrm
 
+/-- The compact startup reader has already applied its PC fields to
+the input code. Keep their coordinates when comparing that code with
+a linker that can order the original sections differently. -/
+def compact (x : Subject) : List LinkLayout.Field :=
+  match x with
+  | .executable e => if e.job.direct.isEmpty then
+      e.fields.filter fun f => [.pc32,.plt32,.pc64].contains f.kind
+    else []
+  | .mixed .. => []
+
 def Subject.movable (x : Subject) :=
   let j := x.job
   let fixed := j.fixups.fixed
   let directs := j.direct.filter (·.source == ".text")
   let positions := directs.map (·.offset) ++ j.calls.map (·.offset) ++
     j.fixups.indirect.map (·.offset) ++ fixed.map (·.offset)
-  positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
+  let extra := (compact x).map fun f => (f.file-x.text,f.file-x.text+f.width)
+  extra ++ positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
     (typeUses x).map (fun u => (u.offset-3,u.offset+4)) ++
     x.tls.map (fun u => (u.start,u.stop)) ++ x.imports.map (fun u => (u.start,u.stop))
 

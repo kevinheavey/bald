@@ -72,6 +72,7 @@ def compare(ref, cc, indirect, driver, peers):
     exercise(out, b"")
     run(ref, "--compare-tls", out, *options, "--against", *peers)
     if cc == "gcc" and not indirect:
+        run(ref, "--compare-unwind", out, *options, "--against", *peers)
         damage(ref, out, options, peers)
         originals = [p.read_bytes() for p in peers]
         for peer, data in zip(peers, originals):

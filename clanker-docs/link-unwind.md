@@ -366,6 +366,39 @@ the alternatives. These sectionless objects carry DT_HASH for an
 independent dynamic symbol count. Changes to stubs, code, provider
 bytes and frame programs fail, as do coordinated key and PC changes.
 
+### Comparing a glibc PIE
+
+For an executable linked with `--glibc`, supply the original inputs
+and options alongside an independently linked result. For example,
+
+```sh
+echo 'int main(void) {return 42;}' | gcc -O2 -fPIE -fasynchronous-unwind-tables -x c -c -o main.o -
+gcc -pie -fuse-ld=bfd -o other main.o
+"$LEAN_PATH/LinkReferenceDynamicMain" --compare-unwind other -pie \
+  --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+[This comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean)
+includes [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
+on the same images. With TLS imports, `--against` can supply the
+candidate's direct libraries. It locates each retained input function
+separately, so functions can move relative to one another. It checks
+calls by their local code offset or symbolic relocation and version.
+The external binder supplies the implementation at a system ABI slot.
+
+The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
+checks each CIE, backlink, code extent and FDE boundary against the
+loaded GNU index. Every input frame needs a sized function and a
+decodable CFA program. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
+at the startup entry, the lazy PLT or GOT stubs. The
+[coverage proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
+selects the same caller rule from loaded bytes at every offset, even
+if the two FDEs have different amounts of NOP padding. The
+[replay](../verification/link_libc_unwind_compare.py) runs backtraces
+after GC with and without section headers. It changes the register
+rules, retargets calls and moves an FDE and its index key together.
+
 ## C++ exceptions in a PIE
 
 The x86-64 [glibc frontend](link-tls.md#glibc-startup) links GCC

@@ -195,6 +195,7 @@ import LinkReferenceDynamicTlsLocalRuntime
 import LinkReferenceDynamicTlsCompareProofs
 import LinkReferenceDynamicRuntimeImportProofs
 import LinkReferenceDynamicRuntimeAbiProofs
+import LinkReferenceDynamicRuntimeEdgeProofs
 
 open Relr
 
@@ -355,6 +356,10 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.sameTemplate, ``LinkReference.Dynamic.RuntimeCompare.sameOffset,
     ``LinkReference.Dynamic.RuntimeCompare.initialized, ``LinkReference.Dynamic.RuntimeCompare.service,
     ``LinkReference.Dynamic.RuntimeCompare.sameImport, ``LinkReference.Dynamic.RuntimeCompare.materialized,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedHeader, ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedRow,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedInitial, ``LinkReference.Dynamic.RuntimeCompare.Unwind.handlers,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.covered, ``LinkReference.Dynamic.RuntimeCompare.Unwind.rulesAt,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameRequest, ``LinkReference.Dynamic.RuntimeCompare.Unwind.localField,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
     ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,

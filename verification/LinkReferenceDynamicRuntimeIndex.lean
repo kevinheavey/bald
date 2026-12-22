@@ -26,9 +26,11 @@ def readonly (o : Image) (p n : Nat) : Except String Nat := do
 
 def directory (o : Image) : Except String Directory := do
   let b := o.src.bytes
-  let [h] := o.dir.ss.filter (·.kind == 0x6474e550) | throw "missing or repeated GNU unwind header"
+  let [(i,h)] := o.dir.ss.indexed.filter (·.2.kind == 0x6474e550)
+    | throw "missing or repeated GNU unwind header"
   let p ← readonly o h.vaddr h.filesz
-  need (h.offset == p && h.filesz ≥ 12 && h.memsz == h.filesz &&
+  need (number b (number b 32 8+56*i+4) 4 == 4 &&
+    h.offset == p && h.filesz ≥ 12 && h.memsz == h.filesz &&
     number b p 4 == 0x3b031b01) "unsupported runtime unwind header"
   let count := number b (p+8) 4
   need (h.filesz == 12+8*count) "wrong runtime frame count"

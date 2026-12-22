@@ -23,6 +23,7 @@ def observe(ref, path, args):
     hidden.write_bytes(without_sections(raw))
     hidden.chmod(0o700)
     run(ref, "--compare-tls", hidden, *args)
+    run(ref, "--compare-unwind", hidden, *args)
     exercise(hidden, b"")
     return raw
 
