@@ -278,6 +278,9 @@ fi
 # CI pins, read with its SHA-256 from .github/actions/nextest/action.yml.
 background nextest bash "$ROOT/scripts/install-nextest.sh"
 
+# The standalone proofs in verification/ need the Lean pinned in lean-toolchain.
+background lean bash "$ROOT/scripts/install-lean.sh"
+
 # Everything the test suite and benchmarks need beyond the base image:
 #   hyperfine        benchmark driver (scripts/bench*.sh)
 #   lld              ld.lld/wasm-ld for benchmarks and LLVM builds (the tests'

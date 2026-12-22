@@ -83,12 +83,13 @@ def lower (t : Target) (opt : LinkOptions) (gc : Bool) (reg : Named) (paths : Li
     need (more.length == labels.length) "invalid whole archive member count"
     lower t opt gc (reg ++ more.zip labels) (paths.drop xs.length) tail
   | .mixed items::tail => do
-    let labels ← origins (paths.take items.length) (items.map Sequence.Item.input)
+    let files := Sequence.inputs items
+    let labels ← origins (paths.take files.length) files
     let add := pick reg.length labels
     let more ← match t.backend with
       | some arch => Sequence.mixed opt (reg.map Prod.fst) items t.mode (Arch.reader arch opt) Arch.Got.supply add
       | none => Sequence.mixed opt (reg.map Prod.fst) items t.mode indexUnit id add
-    lower t opt gc (reg ++ more) (paths.drop items.length) tail
+    lower t opt gc (reg ++ more) (paths.drop files.length) tail
   | .group libs::tail => do
     let labels ← origins (paths.take libs.length) (libs.map Whole.Input.archive)
     let remaining := paths.drop libs.length

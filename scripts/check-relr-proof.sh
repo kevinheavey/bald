@@ -3,8 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-}
+# The linkers for the other formats share no build products with ELF.
+if [[ $# == 1 && "$mode" == --formats ]]; then
+    exec python3 scripts/check-lean-formats.py
+fi
 if (( $# > 1 )) || [[ -n "$mode" && "$mode" != --images && "$mode" != --static && "$mode" != --dynamic ]]; then
-    echo "usage: $0 [--images|--static|--dynamic]" >&2
+    echo "usage: $0 [--images|--static|--dynamic|--formats]" >&2
     exit 2
 fi
 # Image checks run thousands of links. Collect orphaned linker children
@@ -38,8 +42,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
-        --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
-        --exe SystemLinkMain
+        --exe LinkReferenceLinker --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe LinkReferenceDynamicCatchReplay --exe LinkReferenceDynamicRustPersonalityReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
@@ -103,7 +106,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryDynamicProofs LinkHistoryTlsProofs LinkGuardDynamicProofs \
-        LinkHistoryClientsPublication SystemLinkProofs
+        LinkHistoryClientsPublication LinkReferenceCommandProofs
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -179,8 +182,8 @@ prepare_images() {
 
 check_dynamic_libc() {
     local linker=$1 clang=$2
-    python3 verification/system_link.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
-    python3 verification/system_link_languages.py "$out/SystemLinkMain" --bald "$linker" --clang "$clang"
+    python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
@@ -265,6 +268,7 @@ check_dynamic_images() {
         check_dynamic_histories "$linker"
     ) &
     threads=$!
+    python3 verification/link_reference_driver.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_dynamic.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_dynamic_objects.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_got.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
@@ -596,7 +600,7 @@ check_static_images() (
     export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"

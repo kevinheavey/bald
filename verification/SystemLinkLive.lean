@@ -220,8 +220,10 @@ def select (l : Linkage) (gc : Bool) (kept : List Key) : Result (Array Atom) := 
         match file.symbols[pc.symbol]!.location with
         | .inside n => if present f n then alive := alive.insert x.start
         | _ => pure ()
+      -- An empty section carries the label for the start of the table.
+      let used := c.size == 0
       let c := Frames.rebuild c rs fun x => alive.contains x.start
-      if c.size != 0 then out := out.push ⟨f,c⟩
+      if used || c.size != 0 then out := out.push ⟨f,c⟩
   return out
 
 end Live

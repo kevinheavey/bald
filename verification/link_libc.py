@@ -219,13 +219,13 @@ def invalid(ref):
         (".globl other\nother: ret", "missing main"),
         (".globl main\nmain: ret", "invalid main"),
         (".globl main\n.type main,@function\nmain: call unknown; ret", "unresolved import"),
-        (".globl main\n.type main,@function\nmain: movabs $main,%rax; ret", "non-PIC"),
+        (".globl main\n.type main,@function\nmain: movabs $main,%rax; ret", "invalid local PC32"),
         (".globl main\n.type main,@function\nmain: .long puts@plt; ret", "PLT32"),
         (".globl main\n.type main,@function\nmain: .byte 0xe8\nhere: .long 0\n"
          ".reloc here, R_X86_64_PLT32, puts-4\n.reloc here, R_X86_64_PC32, main-4", "overlapping"),
         (".globl main\n.type main,@function\nmain: mov %fs:x@tpoff,%eax; ret\n"
          ".section .tbss,\"awT\",@nobits\n.type x,@tls_object\nx: .zero 0x80000010",
-         "out-of-range"),
+         "executable TLS field"),
     ]:
         obj = assemble("invalid", code)
         run(ref, "-o", "bad", *ARGS, obj, failure=reason)

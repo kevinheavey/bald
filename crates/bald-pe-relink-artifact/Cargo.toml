@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-file-ranges.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true
 memmap2.workspace = true

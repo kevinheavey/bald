@@ -81,7 +81,7 @@ fn fast(
     gone: &[usize],
     changed: &[Unit<'_>],
 ) -> Option<()> {
-    if (0..state.global_count())
+    if (par.into_iter(0..state.global_count()))
         .any(|index| state.global_at(index).flags & GlobalState::WEAK != 0 && state.weak_copy_counts(index).0 > 1)
     {
         return None;
@@ -136,6 +136,14 @@ fn fast(
         }
         state.global_index_bytes(name).map_or_else(|| resolve(name, None), |index| globals[index])
     };
+    // Each changed unit's, over all of them: one unit can hold most.
+    let undefined: Vec<(usize, &[u8])> =
+        (scans.iter().enumerate()).flat_map(|(at, scan)| scan.undefined.iter().map(move |&name| (at, name))).collect();
+    let led: Vec<Edge> = par.iter(&undefined).map(|&(_, name)| by_name(name)).collect();
+    let mut demands: Vec<Vec<Edge>> = vec![Vec::new(); scans.len()];
+    for ((at, _), edge) in undefined.into_iter().zip(led) {
+        demands[at].push(edge);
+    }
     let edges: Vec<Vec<usize>> = (par.into_iter(0..count))
         .map(|index| {
             let mut edges = Vec::new();
@@ -149,8 +157,8 @@ fn fast(
             };
             if !retained(index) {
             } else if let Some(at) = slot[index] {
-                for &name in &scans[at].undefined {
-                    follow(by_name(name))?;
+                for &edge in &demands[at] {
+                    follow(edge)?;
                 }
             } else {
                 for global in state.refs(index) {

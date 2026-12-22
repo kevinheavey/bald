@@ -199,14 +199,7 @@ def placedCommands (j : Job) (cs : List Script.Command) : List Script.Command :=
 
 /-- Script actions determine the final contribution order. Require
 every ordered table to follow its owners in that order. -/
-def validOrder (gs : List Group) : Bool :=
-  if !gs.any (fun g => isOrderedPart g.first) then true else
-    let ids := (gs.flatMap Group.parts).map (·.block.id)
-    gs.all fun g =>
-      let keys := g.parts.map (ownerKey ids)
-      !isOrderedPart g.first || (keys.zip keys.tail).all (fun pair => pair.1 ≤ pair.2)
-
-def validMetadata (gs : List Group) := ScriptArrays.valid gs && validOrder gs
+def validMetadata (gs : List Group) := ScriptArrays.valid gs && validOrder [] gs
 
 def plan (src : String) (j : Job) (extra : Nat := 0) (headers : Nat := j.propertyCount) :
     Option (Plan j.parts) := do

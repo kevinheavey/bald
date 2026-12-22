@@ -28,8 +28,7 @@ def prepare (o : Options) (inputs : List Input) : Result Image := do
   Image.build (← Plan.scan o l atoms)
 
 /-- Only bytes that pass the audit leave the linker. -/
-def link (o : Options) (inputs : List Input) : Result ByteArray := do
-  let x ← prepare o inputs
+def Image.emit (x : Image) : Result ByteArray := do
   let b ← x.write
   let _ ← x.audit b
   return b

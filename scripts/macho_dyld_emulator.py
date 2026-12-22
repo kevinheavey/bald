@@ -674,7 +674,7 @@ class Machine:
             self.setret(self.malloc(a(0)))
         elif name == '_calloc':
             n = a(0) * a(1); p = self.malloc(n); self.uc.mem_write(p, b'\0' * n); self.setret(p)
-        elif name in ('_free', '__ZdlPv'):
+        elif name in ('_free', '__ZdlPv', '__ZdlPvm'):
             pass
         elif name in ('_memcpy', '_memmove'):
             n = a(2)
@@ -725,6 +725,11 @@ class Machine:
             self.caught.append(a(0)); self.setret(a(0))
         elif name == '___cxa_end_catch':
             self.caught.pop()
+        elif name == '___cxa_guard_acquire':
+            # One thread, so only a finished variable needs no work.
+            self.setret(0 if self.uc.mem_read(a(0), 1)[0] else 1)
+        elif name == '___cxa_guard_release':
+            self.uc.mem_write(a(0), b'\1')
         elif name == '__ZSt9terminatev':
             raise EmuError('terminate called')
         elif name == 'dyld_stub_binder':
@@ -896,13 +901,17 @@ def run(arch, exe, dylibs=()):
             rv = m.call(ex.text_vmaddr + ex.slide + ex.entry, (0, 0, 0, 0))
             if not m.exited:
                 m.exit_code = rv & 0xff
-                for f, arg in reversed(m.atexit):
-                    m.call(f, (arg or 0,))
-                for im in m.images:
-                    for sct in im.sects:
-                        if (sct['flags'] & 0xff) == 0xa:
-                            for k in reversed(range(sct['size'] // 8)):
-                                m.call(m.r64(sct['addr'] + im.slide + 8 * k), ())
+            # Both `exit` and returning from `main` run the handlers.
+            status = m.exit_code
+            while m.atexit:
+                f, arg = m.atexit.pop()
+                m.call(f, (arg or 0,))
+            for im in m.images:
+                for sct in im.sects:
+                    if (sct['flags'] & 0xff) == 0xa:
+                        for k in reversed(range(sct['size'] // 8)):
+                            m.call(m.r64(sct['addr'] + im.slide + 8 * k), ())
+            m.exit_code = status
         res['exit'] = m.exit_code
     except EmuError as e:
         res['error'] = str(e)

@@ -59,6 +59,14 @@ impl Headers {
         usize::try_from(self.file_offset(u64::from(rva))?).ok()
     }
 
+    /// [`Self::parse`] of an image that need not be in memory.
+    pub fn read(image: &(impl bald_file_ranges::Ranges + ?Sized)) -> Option<Headers> {
+        let coff = u32::from_le_bytes(image.array(0x3c)?) as usize + 4;
+        let sections = usize::from(u16::from_le_bytes(image.array(coff + 2)?));
+        let optional = usize::from(u16::from_le_bytes(image.array(coff + 16)?));
+        Self::parse(&image.range(0, coff + 20 + optional + sections * 40)?)
+    }
+
     pub fn parse(image: &[u8]) -> Option<Headers> {
         let pe = read_u32_le(image, 0x3c)? as usize;
         if image.get(pe..pe + 4)? != b"PE\0\0" {
@@ -116,8 +124,16 @@ impl Headers {
     }
 
     pub fn directory<const INDEX: usize>(&self, image: &[u8]) -> Option<(u32, u32)> {
-        let at = self.directory_at(INDEX);
-        Some((read_u32_le(image, at)?, read_u32_le(image, at + 4)?))
+        self.directory_in::<INDEX>(image)
+    }
+
+    /// [`Self::directory`] of an image that need not be in memory.
+    pub fn directory_in<const INDEX: usize>(
+        &self,
+        image: &(impl bald_file_ranges::Ranges + ?Sized),
+    ) -> Option<(u32, u32)> {
+        let entry = image.array::<8>(self.directory_at(INDEX))?;
+        Some((read_u32_le(&entry, 0)?, read_u32_le(&entry, 4)?))
     }
 
     pub fn size_of_image_at(&self) -> usize {

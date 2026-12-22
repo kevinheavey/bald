@@ -18,7 +18,6 @@ structure Record where
 
 structure Input where
   language : Language
-  uses : List RustStd.Use
   slots : List Slot
   size : Nat
   plain : List Frames.Record
@@ -41,10 +40,10 @@ def position : Nat → List Record → List Record
 def ordinarySize (plain : List Frames.Record) :=
   if plain.isEmpty then 0 else 24+(plain.map fun r => 16+r.instructions.length).sum
 
-def grouped (lang : Language) (uses : List RustStd.Use) (slots : List Slot)
+def grouped (lang : Language) (slots : List Slot)
     (plain : List Frames.Record) (rs : List Record) (start := 0) : Input :=
   let origin := start+ordinarySize plain
-  ⟨lang,uses,slots,origin+32+(rs.map recordBytes).sum,plain,origin,position (origin+32) rs⟩
+  ⟨lang,slots,origin+32+(rs.map recordBytes).sum,plain,origin,position (origin+32) rs⟩
 
 private def exceptionRecord (lang : Language) (b : ByteArray) (f : FileInfo) (u : UnitFile)
     (eh : Section) (tables : List Part) (off origin p : Nat) : ResultOf Record := do
@@ -69,7 +68,7 @@ private def exceptionRecord (lang : Language) (b : ByteArray) (f : FileInfo) (u 
 group. Select the encoding by its actual backlink, not by adjacency.
 An ordinary record consumes one RELA, an exception record consumes
 two and its CIE consumes the personality relocation. -/
-private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArray)
+private def readFrames (lang : Language) (b : ByteArray)
     (f : FileInfo) (u : UnitFile) (eh : Section) (tables : List Part)
     (checkedGroups : Nat) : ResultOf Input := do
   let [rela] := tablesFor f eh | throw "expected exception frame RELA"
@@ -134,15 +133,14 @@ private def readFrames (lang : Language) (uses : List RustStd.Use) (b : ByteArra
   let slots := personality :: shared.eraseDups
   need (slots.length + checkedGroups == u.object.sectionGroups.length && decide (slots.map Slot.id).Nodup)
     "unexpected exception group"
-  let x := grouped lang uses slots plain.reverse records.reverse
+  let x := grouped lang slots plain.reverse records.reverse
   need (x.size == eh.size) "inconsistent frame group size"
   return x
 
-/-- Both glibc PIEs and language DSOs use this reader. Rust text also
-permits indirect calls. The runtime object reader handles ordinary
-fields and the relocation on the personality pointer. -/
-def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false)
-    (checkedGroups : Nat := 0) :
+/-- Both glibc PIEs and language DSOs use this reader. The runtime
+object reader handles ordinary fields and the relocation on the
+personality pointer. -/
+def read (lang : Language) (b : ByteArray) (f : FileInfo) (checkedGroups : Nat := 0) :
     ResultOf (UnitFile × Option Input) := do
   inspectSections b f (exceptions := true)
   let md ← metadata 0 b .runtime f
@@ -156,24 +154,18 @@ def read (lang : Language) (b : ByteArray) (f : FileInfo) (batch := false)
     return (u,none)
   let [(eh,_)] := named.filter fun x => isUnwind x.2 | throw "missing exception frame section"
   let mut parts := []
-  let mut uses := []
   for (s,name) in named do
     if s.index == eh.index || LinkProperty.note s name then continue
-    -- In a batch, defer ordinary text, data and TLS relocations to
-    -- regular resolution. The exception edges are checked here.
-    if batch && !isExceptionTable name && (s.flags &&& 0x200 == 0 || s.flags &&& 4 != 0) then
+    -- Defer ordinary text, data and TLS relocations to regular
+    -- resolution. The exception edges are checked here.
+    if !isExceptionTable name && (s.flags &&& 0x200 == 0 || s.flags &&& 4 != 0) then
       parts := (← Batch.payload 0 b f md s name) :: parts
-      continue
-    if lang.rustStd && s.flags &&& 4 != 0 then
-      let (p,calls) ← RustStd.text b f md s name
-      parts := p :: parts
-      uses := uses ++ calls
       continue
     let some (p,[]) ← readPart 0 b .runtime f md s | throw "unsupported exception contribution"
     parts := p :: parts
   let u : UnitFile := ⟨md.object,parts.reverse,constants 0 f⟩
   let tables := u.parts.filter (isExceptionTable ·.name)
-  return (u,some (← readFrames lang uses b f u eh tables checkedGroups))
+  return (u,some (← readFrames lang b f u eh tables checkedGroups))
 
 end Exceptions
 end LinkReference.Dynamic

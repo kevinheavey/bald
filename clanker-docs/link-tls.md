@@ -1021,10 +1021,12 @@ and local pointers in `.data.rel.ro.*`. A
 can run both languages' cleanups while unwinding on each pthread.
 Use `-rpath DIRS` before `-pie` to supply a RUNPATH for these programs.
 
-[The checker](../verification/LinkReferenceDynamicLibc.lean) decodes
-the executable's dynamic directory, hash tables, version requirements
-and PLT requests. It also checks the actual instruction fields and
-every planned ELF field. [The proofs](../verification/LinkReferenceDynamicLibcProofs.lean)
+Every such program has one [image type](../verification/LinkReferenceDynamicTlsStartup.lean) and one
+certificate, whether or not it uses TLS, exceptions or several objects.
+The check decodes the executable's dynamic directory, hash tables,
+version requirements and PLT requests. It also checks the actual
+instruction fields and every planned ELF field.
+[The proofs](../verification/LinkReferenceDynamicTlsStartupProofs.lean)
 connect the physical entry point to the published main and the first
 PLT slot at any load bias. They establish the slot's JUMP_SLOT record
 and its cold and hot dispatch. Resolution to a particular system libc,
@@ -1034,7 +1036,7 @@ The [PIE TLS proofs](../verification/LinkReferenceDynamicLibcTlsProofs.lean)
 connect the input sites to the final placement and recover PT_TLS
 using the ELF header's program table offset, stride and count.
 For a TPOFF32 or TPOFF64 that targets a byte inside the main TLS block,
-`Libc.localExec` reads the physical field, extends it and adds the thread
+`TlsStartup.localAddress` reads the physical field, extends it and adds the thread
 pointer. With a valid variant-II placement the result is the address of
 that thread's initialized or zero-filled byte. Filtering a sequence of
 in-bounds writes down to the same thread and module leaves the observed
@@ -1084,10 +1086,10 @@ extent inside a LOAD. This supports the shared minimum stack size
 cached by generated thread-creation code. The PIE takes its address
 from a GLOB_DAT slot shared by the caller's RIP-relative loads.
 
-[`RustStd.object` and `Libc.rustData`](../verification/LinkReferenceDynamicRustStdProofs.lean)
+[`RustStd.object`](../verification/LinkReferenceDynamicRustStdProofs.lean) and [`TlsStartup.rustData`](../verification/LinkReferenceDynamicImportProofs.lean)
 connect the object to its decoded library row, the undefined data
-symbol in the PIE and the word installed at the GOT entry after any
-sequence of lazy calls. Runtime interposition still depends on the
+symbol in the PIE. `TlsStartup.pointer` gives the word at the GOT entry
+after any sequence of lazy calls. Runtime interposition still depends on the
 loader's resolution scope.
 
 [The replay](../verification/link_libc_rust_thread.py) builds

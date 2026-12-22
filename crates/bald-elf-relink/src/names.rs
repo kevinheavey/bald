@@ -1,5 +1,6 @@
 use bald_elf_abi::layout::Layout;
 use bald_fast_relink_plan::{CacheUpdatePlan, FastPatchPlan, FastRelinkMiss, FastVerdict, NullUpdatePlan};
+use bald_file_ranges::{FileRanges, Ranges as _};
 use bald_input_cache_patch::{BuildIdDescriptor, FieldWrite, PatchPlan};
 use bald_input_cache_state::CacheRead;
 use bald_input_types::SymbolId;
@@ -78,12 +79,11 @@ fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<Fie
             return None;
         };
         if image.is_none() {
-            let file = std::fs::File::open(cache.output_path()?).ok()?;
-            // SAFETY: the fast-relink proof authenticated this read-only output.
-            image = Some(unsafe { memmap2::Mmap::map(&file) }.ok()?);
+            let output = FileRanges::open(cache.output_path()?).ok()?;
+            let table = bald_elf_image_headers::section_table_in(&output).ok()?;
+            image = Some((output, table));
         }
-        let image = image.as_ref()?;
-        let (header, sections) = bald_elf_image_headers::section_table(image).ok()?;
+        let (image, (header, sections)) = image.as_ref()?;
         let wide = header.ident[4] == bald_elf_types::ELFCLASS64;
         let little = header.ident[5] == bald_elf_types::ELFDATA2LSB;
         let symtab = sections.iter().find(|s| s.sh_type == bald_elf_types::SHT_SYMTAB)?;
@@ -93,7 +93,7 @@ fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<Fie
         let layout = Layout::of(wide);
         let width = layout.sym_size;
         let start = usize::try_from(symtab.sh_offset).ok()?.checked_add(slot.index().checked_mul(width)?)?;
-        let row = image.get(start..start.checked_add(width)?)?;
+        let row = image.range(start, width)?;
         if row[layout.st_info] != bald_elf_types::STT_FILE {
             return None;
         }
@@ -110,20 +110,26 @@ fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<Fie
         // boundary is read; no input provider is scanned.
         let table_at = usize::try_from(symtab.sh_offset).ok()?;
         let table_len = usize::try_from(symtab.sh_size).ok()?;
-        let table = image.get(table_at..table_at.checked_add(table_len)?)?;
-        if !table.len().is_multiple_of(width) || slot.index() >= table.len() / width {
+        let table_end = table_at.checked_add(table_len)?;
+        if table_end > image.size() || !table_len.is_multiple_of(width) || slot.index() >= table_len / width {
             return None;
         }
         let strings_len = usize::try_from(strings.sh_size).ok()?;
-        let limit = table
-            .chunks_exact(width)
-            .skip(slot.index().checked_add(1)?)
-            .map(|row| {
-                let word: [u8; 4] = row[..4].try_into().expect("symbol width is at least 16");
-                if little { u32::from_le_bytes(word) } else { u32::from_be_bytes(word) }
-            })
-            .find(|offset| *offset != 0)
-            .map_or(Some(strings_len), |offset| usize::try_from(offset).ok())?;
+        let mut limit = strings_len;
+        for at in (start + width..table_end).step_by(64 * width) {
+            let rows = image.range(at, (table_end - at).min(64 * width))?;
+            let next = rows
+                .chunks_exact(width)
+                .map(|row| {
+                    let word: [u8; 4] = row[..4].try_into().expect("symbol width is at least 16");
+                    if little { u32::from_le_bytes(word) } else { u32::from_be_bytes(word) }
+                })
+                .find(|offset| *offset != 0);
+            if let Some(offset) = next {
+                limit = usize::try_from(offset).ok()?;
+                break;
+            }
+        }
         if limit > strings_len
             || limit <= relative
             || before.len().checked_add(1)? > limit - relative
@@ -136,9 +142,7 @@ fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<Fie
             return None;
         }
         let start = usize::try_from(strings.sh_offset).ok()?.checked_add(relative)?;
-        if image.get(start..start.checked_add(before.len())?)? != before
-            || image.get(start.checked_add(before.len())?) != Some(&0)
-        {
+        if image.range(start, before.len() + 1)?.split_last() != Some((&0, before)) {
             return None;
         }
         repairs.extend(after.iter().copied().chain(std::iter::once(0)).enumerate().map(|(i, byte)| FieldWrite {
@@ -154,10 +158,7 @@ fn repairs(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<Vec<Fie
 /// Whether an object names its own FILE local, which the output keeps in
 /// place of a name synthesized from the object's path.
 fn names_own_file(path: &std::path::Path) -> Option<bool> {
-    let file = std::fs::File::open(path).ok()?;
-    // SAFETY: a read-only view of an input the relink proof already read.
-    let data = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-    bald_elf_image_headers::names_own_file(&data)
+    bald_elf_image_headers::names_own_file_in(&FileRanges::open(path).ok()?)
 }
 
 #[test]

@@ -109,57 +109,18 @@ theorem retained_input (ok : prepare r = .ok j) {ms} (archive : r.members = .ok 
   retained_root ok archive slot read selectedFile sec nonempty alloc included
     (by simp [retainedFlag,flag]) (.inr (.inl (by intro eq; rw [eq] at flag; contradiction)))
 
-/-- Relocations replace bytes of a fixed-width entry in place. A string
-has no such fields, so its terminating unit cannot change. -/
-def MergePayload (j : Job) (l : Layout) (out : ByteArray) (p : Part)
-    (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) :=
-  0 < s.stride ∧ s.size % s.stride = 0 ∧
-  (s.flags &&& 32 ≠ 0 → tablesFor f s = [] ∧ number b (s.start+s.size-s.stride) s.stride = 0) ∧
-  Initialized j l out p idx b f s
-
-theorem units_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
+/-- A mergeable or string section that has storage in the file is loaded
+like any other. Permission to pool never changes what a use reads. -/
+theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
     (read : ReadsFields j l out) {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (units : s.flags &&& 16 ≠ 0 ∨ s.flags &&& 32 ≠ 0) :
-    0 < s.stride ∧ s.size % s.stride = 0 ∧
-    (s.flags &&& 32 ≠ 0 → tablesFor f s = [] ∧
-      (s.size = 0 ∨ s.stride ≤ s.size ∧ number b (s.start+s.size-s.stride) s.stride = 0)) ∧
-    Initialized j l out p idx b f s := by
-  have marked : (s.flags &&& 16 != 0 || s.flags &&& 32 != 0) = true := by
-    simpa only [Bool.or_eq_true,bne_iff_ne] using units
-  have allowed := (attributes src).flags
-  simp only [flagsOk,validFlags,marked,Bool.not_true,Bool.false_or,Bool.and_eq_true,
-    Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
-  obtain ⟨_,⟨⟨⟨⟨_,kind⟩,stride⟩,width⟩,last⟩⟩ := allowed
-  refine ⟨stride,width,?_,?_⟩
-  · intro strings
-    obtain ⟨empty,term⟩ := last.resolve_left (by rw [bne_iff_ne.mpr strings];decide)
-    exact ⟨empty,(LinkStringUnits.terminated_iff b s).mp term⟩
+    (stored : s.kind ≠ 8) : Initialized j l out p idx b f s := by
   have init : p.zeroFill = false := by
     have type := src.2.2.2.2.2.2.1
-    cases h : p.zeroFill <;> simp [kind,h] at type ⊢
+    cases h : p.zeroFill <;> simp_all
   obtain ⟨_,_,parts,_,_⟩ := prepared ok
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [parts] at live
   exact initialized_of_load read live src init
-
-theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layout}
-    (read : ReadsFields j l out) {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) : MergePayload j l out p idx b f s := by
-  obtain ⟨stride,width,last,data⟩ := units_of_load ok read src mem (.inl merge)
-  refine ⟨stride,width,?_,data⟩
-  intro strings
-  obtain ⟨none,empty | ⟨_,zero⟩⟩ := last strings
-  · obtain ⟨md,_,cs,q,part,eq⟩ := src.2.2.2.2.2.2.2.1
-    have flag : s.flags &&& 0x410 ≠ 0 := by
-      intro clear
-      apply merge
-      have masked := congrArg (· &&& 16) clear
-      rw [Nat.and_assoc] at masked
-      exact masked
-    have missing : emptyAnchor b md.strings f s = false := by
-      simp [emptyAnchor,flag]
-    simp [readPart,partFrom,empty,missing,pure,Except.pure] at part
-  · exact ⟨none,zero⟩
 
 /-- In particular, every byte of a constant with no active RELA row
 still comes from the original input file, including all string units. -/
@@ -173,31 +134,19 @@ theorem Initialized.literal {out l} (payload : Initialized j l out p idx b f s)
   rw [no] at equal
   exact stored.trans (congrArg some equal)
 
-theorem MergePayload.literal {out l} (payload : MergePayload j l out p idx b f s)
-    (empty : activeRows b s (rowOffsets f s) = []) {i : Nat} (lt : i < p.size) :
-    loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
-      some (bytes b (s.start+i)) := by
-  exact payload.2.2.2.literal empty lt
-
-/-- SHF_STRINGS suffices for a full terminating unit and literal bytes.
-This result does not require permission to pool the data. -/
+/-- Every string keeps its terminating unit. No section flag matters,
+only the absence of relocations. -/
 theorem string_bytes (ok : prepare r = .ok j) {out l} (read : ReadsFields j l out)
-    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts) (strings : s.flags &&& 32 ≠ 0) :
-    0 < s.stride ∧ s.size % s.stride = 0 ∧ tablesFor f s = [] ∧
-    (0 < s.size → s.stride ≤ s.size ∧
-      ∀ i < s.stride, bytes b (s.start+s.size-s.stride+i) = 0) ∧
+    {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts) (stored : s.kind ≠ 8)
+    (plain : tablesFor f s = []) :
     ∀ i < p.size, loadedByte (segments out) (bytes out) ((atId l p.block.id).address+i) =
-      some (bytes b (s.start+i)) := by
-  have data := units_of_load ok read src mem (.inr strings)
-  obtain ⟨none,last⟩ := data.2.2.1 strings
-  refine ⟨data.1,data.2.1,none,fun h => ?_,fun _ lt => data.2.2.2.literal ?_ lt⟩
-  · obtain ⟨bound,zero⟩ := last.resolve_left (Nat.ne_of_gt h)
-    exact ⟨bound,(LinkStringUnits.number_zero_iff ..).mp zero⟩
-  · simp [rowOffsets,none,offsetsOf,activeRows]
+      some (bytes b (s.start+i)) :=
+  fun _ lt => (merge_bytes_of_load ok read src mem stored).literal
+    (by simp [rowOffsets,plain,offsetsOf,activeRows]) lt
 
 theorem merge_bytes (ok : prepare r = .ok j) {out l} (file : Implements j l out)
     {inputs} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) : MergePayload j l out p idx b f s :=
-  merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
+    (stored : s.kind ≠ 8) : Initialized j l out p idx b f s :=
+  merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem stored
 
 end LinkReference

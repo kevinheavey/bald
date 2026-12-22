@@ -164,26 +164,12 @@ end LinkReference.Dynamic.Rtti
 namespace LinkReference.Dynamic
 open Relr.Dynamic Relr.Elf Relr.Store
 
-/-- The handler pointer obtained from the audited LSDA leads to
-the chosen object, at every load bias and relocation order. -/
-theorem Libc.catchObject {x : Libc.Image} {b : ByteArray} (cert : Libc.Certificate x b)
-    (bias : Nat) {scope} (ok : applies scope cert.obj.mem cert.obj.rs)
-    {schedule} (pm : List.Perm schedule (cert.obj.rs.map Relr.Dynamic.Request.lower))
-    {exc : Exceptions.Expected} (has : exc ∈ x.exceptions)
-    {r : Exceptions.Placed} (member : r ∈ exc.records)
-    {t : Exceptions.TypeEntry} (typed : t ∈ r.types) (user : Cxx.imported t.name = false)
-    {src c mem obj out} (pick : Rtti.conversion x.classes src t.name = some (some c))
-    (seen : Rtti.Observed mem c.hops obj out) :
-    let m := relocate scope cert.obj.mem cert.obj.rs bias schedule
-    ∃ d ∈ x.classes, d.name = src ∧
-      Rtti.walk m mem bias (peek 8 m t.slot) c.hops ((bias+d.address) % 2^64) obj = some out := by
-  obtain ⟨d,_,root,target,path⟩ := Rtti.chosenPath pick seen
-  exact ⟨d,path.live.1,root,Libc.virtualHandler cert bias ok pm has member typed user path target⟩
-
 namespace TlsStartup
 open Relr.Dynamic.Runtime (Call Config)
 open TlsUse.Runtime (Trace)
 
+/-- The handler pointer obtained from the audited LSDA leads to
+the chosen object, at every load bias and call history. -/
 theorem catchObject {x : Image} {b : ByteArray} {cert : Certificate x b} {cfg : Config}
     (t : Trace cert.tls cfg) (h : List Call) {bias : Nat} (abi : Rebased t bias)
     {e : Exceptions.Expected} (has : e ∈ x.exceptions) {r : Exceptions.Placed}

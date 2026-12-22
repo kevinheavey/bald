@@ -1,5 +1,5 @@
 import LinkReferenceAbiTables
-import LinkReferenceArchScript
+import LinkReferenceArchScriptAudit
 import LinkReferenceArchLoad
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptDataProofs
@@ -88,7 +88,7 @@ theorem published {arch j b xs a} (file : (image arch j).encode = some b)
 
 /-- Connect script interpretation to the final producer and its
 symbol rows. A change of width must not leave provisional bindings. -/
-theorem linked {b} (ok : Target.resolve ⟨none,false⟩ opt build = .ok result)
+theorem linked {b} (ok : Target.resolve {} opt build = .ok result)
     (decl : declarations opt = .ok ds) (active : ds ≠ [])
     (out : result.link = .ok b) :
     ∃ prior xs j, result.finish = .ok j ∧ stable prior j ds xs none ∧
@@ -105,7 +105,7 @@ theorem linked {b} (ok : Target.resolve ⟨none,false⟩ opt build = .ok result)
   exact ⟨prior,xs,j,done,fixed,memory,fun _ m => published file bound m⟩
 
 private theorem observed_job {b stripped j rs l} (loc : Infer.locate result b stripped = .ok (j,rs,l)) :
-    Target.observe ⟨some b,stripped⟩ result = .ok j := by
+    (Target.image b stripped).observe result = .ok j := by
   obtain ⟨⟨shape,known⟩,found,ok⟩ := bind_read loc
   have eq : shape.job = j := by
     dsimp only at ok
@@ -114,11 +114,11 @@ private theorem observed_job {b stripped j rs l} (loc : Infer.locate result b st
     · obtain ⟨_,_,done⟩ := bind_read ok
       cases done
       rfl
-  simp [Target.observe,found,eq,Bind.bind,Except.bind,pure,Except.pure]
+  simp [Target.image,found,eq,Bind.bind,Except.bind,pure,Except.pure]
 
 /-- Both audit modes use the same script inputs, including the
 external program header size and observed instruction choices. -/
-theorem audited {b stripped j l} (ok : Target.resolve ⟨some b,stripped⟩ opt build = .ok result)
+theorem audited {b stripped j l} (ok : (Target.image b stripped).resolve opt build = .ok result)
     (decl : declarations opt = .ok ds) (active : ds ≠ [])
     (cert : Arch.audit result b stripped = .ok (j,l)) :
     ∃ prior xs observed rs, Infer.locate result b stripped = .ok (observed,rs,l) ∧

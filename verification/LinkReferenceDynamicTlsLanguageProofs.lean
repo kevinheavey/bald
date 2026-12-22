@@ -42,27 +42,21 @@ theorem ordinaryWord (t : Trace c.tls cfg) (h : List Call) {q : Record}
   simpa only [Trace.mem,Relr.Dynamic.Runtime.content,Relr.Dynamic.Runtime.Cell.size,
     Relr.Dynamic.Runtime.width] using effect
 
-/-- Follow the loaded FDE and CIE from an indexed PC to the versioned
-or unversioned personality symbol. A TLS descriptor cannot change
-the CIE backlink or either signed displacement. -/
-theorem dispatch (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
+/-- Follow the loaded FDE and CIE from an indexed PC to the slot of
+the personality. A TLS descriptor cannot change the CIE backlink or
+either signed displacement. -/
+theorem reached (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
     (member : r ∈ e.records) (bias pc : Nat)
     (inside : Contains ⟨bias+r.row.span.start,r.row.span.size⟩ pc) :
     let mem := t.mem h
     (∃ tab, output b true true = .ok tab ∧ search tab.index (pc-bias) = some r.row) ∧
     bias+r.row.fde+4 - peek 4 mem (r.row.fde+4) = bias+e.cie ∧
-    rip (bias+(e.cie+19)) (peek 4 mem (e.cie+19)) = bias+e.slot ∧
-    e.language.library ∈ c.tls.obj.dir.needed ∧
-    ∃ i, c.tls.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
-      c.tls.obj.ver.entries[i]? = some e.language.version ∧
-      Record.mk e.slot 1 i 0 false ∈ requests x.consumer ∧
-      ∀ v, t.other ⟨e.slot,1,i,0,false⟩ = .data (word v) → peek 8 mem e.slot = v % 2^64 := by
+    rip (bias+(e.cie+19)) (peek 4 mem (e.cie+19)) = bias+e.slot := by
   intro mem
-  obtain ⟨ranges,⟨fit,disp,⟨lib,i,_,raw,version,rel⟩,rows⟩,cie,safe⟩ := c.language.1 e has
+  obtain ⟨ranges,⟨fit,disp,_,rows⟩,cie,safe⟩ := c.language.1 e has
   obtain ⟨placed,_,_,_,_,_,back,_⟩ := rows r member
   obtain ⟨tab,parsed,ok,_⟩ := FrameIndex.lookup c.tls.frames ranges
-  have req := (List.mem_filter.mp (List.mem_of_getElem? rel)).1
-  refine ⟨⟨tab,parsed,(ok.index_exact _ _).mpr ⟨?_,?_⟩⟩,?_,?_,lib,i,raw,version,req,?_⟩
+  refine ⟨⟨tab,parsed,(ok.index_exact _ _).mpr ⟨?_,?_⟩⟩,?_,?_⟩
   · simpa [Exceptions.physical,parsed,Except.toOption] using placed
   · simp only [Contains] at inside ⊢
     omega
@@ -74,7 +68,38 @@ theorem dispatch (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions
       congrArg Relr.value (unchanged c.tls t.schedule h (part c cie 19 4 (by decide) (by decide)))
     rw [live,disp]
     exact displacement fit bias
-  · exact fun v action => ordinaryWord (q := ⟨e.slot,1,i,0,false⟩) t h req rfl action
+
+/-- The slot of an imported personality asks the loader for the
+versioned or unversioned function of the language runtime. -/
+theorem dispatch (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
+    (ext : e.language ≠ .staticRust) :
+    e.language.library ∈ c.tls.obj.dir.needed ∧
+    ∃ i, c.tls.obj.raw[i]? = some ⟨e.language.personality,0x12,0,0,0⟩ ∧
+      c.tls.obj.ver.entries[i]? = some e.language.version ∧
+      Record.mk e.slot 1 i 0 false ∈ requests x.consumer ∧
+      ∀ v, t.other ⟨e.slot,1,i,0,false⟩ = .data (word v) → peek 8 (t.mem h) e.slot = v % 2^64 := by
+  obtain ⟨_,⟨_,_,personality,_⟩,_⟩ := c.language.1 e has
+  rw [Personality,ite_eq_right ext] at personality
+  obtain ⟨lib,i,_,raw,version,rel⟩ := personality
+  have req := (List.mem_filter.mp (List.mem_of_getElem? rel)).1
+  exact ⟨lib,i,raw,version,req,fun v action => ordinaryWord (q := ⟨e.slot,1,i,0,false⟩) t h req rfl action⟩
+
+/-- For a statically linked Rust runtime there is no dynamic lookup of
+the personality. The slot holds the rebased address of the executable's
+own definition, which lies in an executable segment. -/
+theorem staticDispatch (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
+    (own : e.language = .staticRust) (bias : Nat) :
+    ∃ s ∈ c.tls.obj.raw, s.name = RustStd.personality ∧ s.info = 0x12 ∧ s.visibility = 0 ∧
+      0 < s.shndx ∧ s.shndx < 0xff00 ∧
+      (∃ p ∈ c.tls.obj.dir.ss.indexed, Relr.Mapping.hit s.value p.2 ∧
+        (number c.tls.obj.src.bytes (number c.tls.obj.src.bytes 32 8+p.1*56+4) 4).testBit 0) ∧
+      (t.other ⟨e.slot,8,0,s.value,false⟩ = .data (word (bias+s.value)) →
+        peek 8 (t.mem h) e.slot = (bias+s.value) % 2^64) := by
+  obtain ⟨_,⟨_,_,personality,_⟩,_⟩ := c.language.1 e has
+  rw [Personality,ite_eq_left own] at personality
+  obtain ⟨s,mem,name,info,vis,lo,hi,req,exec⟩ := personality
+  exact ⟨s,mem,name,info,vis,lo,hi,exec,
+    fun action => ordinaryWord (q := ⟨e.slot,8,0,s.value,false⟩) t h req rfl action⟩
 
 theorem exceptionTable (t : Trace c.tls cfg) (h : List Call) (has : e ∈ x.exceptions)
     (member : r ∈ e.records) (bias : Nat) :

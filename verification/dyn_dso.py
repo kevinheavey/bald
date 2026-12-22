@@ -13,7 +13,7 @@ def probe(tmp, image):
     names = {"bald_args_elf", "bald_args_diagnostics", "bald_dso_selection_policy", "bald_dynamic",
              "bald_layout_dyn_loader", "bald_layout_dyn_common", "bald_dso_definitions",
              "bald_input_storage", "bald_input_name", "bald_input_types", "bald_par",
-             "bald_layout_dyn_demand", "bald_resolve_types", "bald_script_name"}
+             "bald_layout_dyn_demand", "bald_resolve_types", "bald_script_name", "rayon"}
     result = subprocess.check_output(["cargo", "build", "--lib", "--locked", "-p",
                                       "bald-dso-selection-policy", "-p", "bald-layout-dyn-loader",
                                       "-p", "bald-layout-dyn-common", "--message-format=json-render-diagnostics"],
@@ -24,7 +24,7 @@ def probe(tmp, image):
     for name, path in sorted(libs.items()):
         args.extend(["--extern", name+"="+path])
     selection = (HERE.parent / "crates/bald-layout-dyn-select/src/selection.rs").read_text()
-    start = selection.index("fn apply_regular_before")
+    start = selection.index("fn defined_by_used")
     events = selection[start:selection.index("fn apply_definitions_before", start)]
     start = selection.index("let answers = |d: &Demand")
     answers = selection[start:selection.index("};", start)+2]

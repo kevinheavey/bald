@@ -203,14 +203,14 @@ end
 
 /-- Recover each selected occurrence from the concatenated physical
 rows, before files receive their new regular slots. -/
-def Interleaved (opt : LinkOptions) (reg : List ByteArray) (items : List Item) (added : List ByteArray) :=
+def Interleaved (opt : LinkOptions) (reg : List ByteArray) (items : List (Tree Item)) (added : List ByteArray) :=
   ∃ regular batches, Mixed.declarations indexUnit .reference 0 reg = .ok regular ∧
     Mixed.catalogue indexUnit .reference reg.length items = .ok batches ∧
     let initial := opt.extra .reference ++ regular
     let done := Mixed.finish opt.archiveMode initial batches
-    Copies reg.length (batches.flatMap Mixed.Batch.files) (done.live.drop initial.length) added
+    Copies reg.length (Mixed.files batches) (done.live.drop initial.length) added
 
-theorem mixed_exact {opt : LinkOptions} {reg added : List ByteArray} {items : List Item} :
+theorem mixed_exact {opt : LinkOptions} {reg added : List ByteArray} {items : List (Tree Item)} :
     mixedFiles opt reg items .reference = .ok added ↔ Interleaved opt reg items added := by
   unfold mixedFiles mixed
   constructor

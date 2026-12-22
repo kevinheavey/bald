@@ -17,6 +17,6 @@ bald-gcc-lto-policy.workspace = true
 workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-memmap2.workspace = true
+bald-file-ranges.workspace = true
 bald-pool-topology.workspace = true
 nix = { workspace = true, features = ["sched"] }

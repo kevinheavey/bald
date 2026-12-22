@@ -23,18 +23,38 @@ pub fn check(
     required: &[&str],
     candidates: bool,
 ) -> Result<bool, String> {
-    crate::check_new_references(state, inputs.1, archives, changed, parsed)?;
+    let demands = demands(par, state, parsed);
+    crate::check_new_references(state, inputs.1, archives, changed, &demands)?;
     let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some());
     // A new weak definition could make the old winning-copy proof stale.
     let weak = parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()));
     if result.is_err()
         && !weak
-        && possibly_retained(state, changed, parsed, removed, required)
+        && possibly_retained(state, changed, &demands, removed, required)
         && prove(par, state, (inputs, archives), required, &[], changed).is_some()
     {
         return Ok(false);
     }
     result.map(|()| false).or_else(|error| if candidates && !weak { Ok(true) } else { Err(error) })
+}
+
+/// The recorded globals each changed object leaves undefined, looked up at
+/// once: rustc's units name tens of thousands.
+fn demands(par: &bald_par::Par, state: &StateView<'_>, parsed: &[MachoObject<'_>]) -> Vec<Vec<usize>> {
+    use rayon::prelude::*;
+    let names: Vec<(usize, &[u8])> = (parsed.iter().enumerate())
+        .flat_map(|(index, object)| {
+            (object.symbols.iter())
+                .filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
+                .map(move |symbol| (index, object.sym_name(symbol)))
+        })
+        .collect();
+    let found: Vec<Option<usize>> = par.iter(&names).map(|(_, name)| state.global_index_bytes(name)).collect();
+    let mut demands = vec![Vec::new(); parsed.len()];
+    for ((index, _), global) in names.into_iter().zip(found) {
+        demands[index].extend(global);
+    }
+    demands
 }
 
 /// After a patch links gained members: every member it keeps still loads
@@ -187,7 +207,7 @@ fn unchanged(
 fn possibly_retained(
     state: &StateView<'_>,
     changed: &[Changed],
-    parsed: &[MachoObject<'_>],
+    demands: &[Vec<usize>],
     removed: &[usize],
     required: &[&str],
 ) -> bool {
@@ -195,7 +215,7 @@ fn possibly_retained(
         return false;
     }
     let edits: rustc_hash::FxHashMap<_, _> =
-        changed.iter().zip(parsed).map(|(changed, object)| (changed.index, object)).collect();
+        changed.iter().zip(demands).map(|(changed, demands)| (changed.index, demands)).collect();
     let mut reached = vec![false; state.object_count()];
     let mut queue: Vec<_> = (0..state.object_count())
         .filter(|&index| {
@@ -208,7 +228,7 @@ fn possibly_retained(
         if index >= reached.len() || std::mem::replace(&mut reached[index], true) {
             continue;
         }
-        let mut demand = |global| {
+        let demand = |global| {
             if let Some(definer) = state.global_at(global).definer.map(NonMaxU32::index)
                 && definer < reached.len()
                 && !reached[definer]
@@ -216,12 +236,8 @@ fn possibly_retained(
                 queue.push(definer);
             }
         };
-        if let Some(object) = edits.get(&index) {
-            for symbol in object.symbols.iter().filter(|s| !s.is_stab() && s.is_ext() && s.is_undef()) {
-                if let Some(global) = state.global_index_bytes(object.sym_name(symbol)) {
-                    demand(global);
-                }
-            }
+        if let Some(demands) = edits.get(&index) {
+            demands.iter().copied().for_each(demand);
         } else {
             state.refs(index).for_each(demand);
         }

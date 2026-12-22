@@ -384,6 +384,7 @@ def cases(clang):
         "descriptors": ["g++", "-mtls-dialect=gnu2", "-O2", "-fPIC"],
         "large": ["g++", "-mcmodel=large", "-fPIC"],
         "static-pie": ["g++", "-static-pie", "-O2"],
+        "static": ["g++", "-static", "-O2"],
         "clang": [clang],
         "clang-fixed": [clang, "-no-pie", "-O2"],
         # Its frame descriptions have 8-byte addresses.
@@ -457,6 +458,7 @@ def cases(clang):
         "default": [], "optimized": ["-O"], "dynamic": ["-Cprefer-dynamic"],
         "fixed": ["-Crelocation-model=static"], "symbols": ["-g"], "stripped": ["-Cstrip=symbols"],
         "static-pie": ["-Ctarget-feature=+crt-static"],
+        "static": ["-Ctarget-feature=+crt-static", "-Crelocation-model=static"],
     }
     library = run(["rustc", "--print", "target-libdir"]).strip()
     path = {"LD_LIBRARY_PATH": library}

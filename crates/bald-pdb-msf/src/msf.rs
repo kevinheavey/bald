@@ -3,6 +3,7 @@ use crate::types::u32_at;
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
+use bald_file_ranges::Ranges;
 use bald_par::Par;
 use rayon::prelude::*;
 
@@ -13,13 +14,75 @@ use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, block_w
 pub struct Reader<'a> {
     bytes: &'a [u8],
     block_size: BlockSize,
-    streams: Vec<Option<(usize, Vec<u32>)>>,
+    streams: Streams,
     /// The file `bytes` maps, which large streams are read from instead.
     source: Option<crate::source::Source<'a>>,
 }
 
 #[derive(Clone, Copy)]
 struct BlockSize(usize);
+type Streams = Vec<Option<(usize, Vec<u32>)>>;
+
+/// The block size of the PDB `file`, and each stream's size and blocks.
+fn streams(file: &(impl Ranges + ?Sized)) -> Result<(BlockSize, Streams)> {
+    let head = file.range(0, 56).context("unsupported type-server MSF signature")?;
+    ensure!(head.get(..32) == Some(SIGNATURE), "unsupported type-server MSF signature");
+    let block_size = u32_at(&head, 32)? as usize;
+    ensure!(BLOCK_SIZES.contains(&block_size), "invalid MSF block size");
+    let blocks = u32_at(&head, 40)? as usize;
+    ensure!(blocks.checked_mul(block_size) == Some(file.size()), "MSF file size does not match block count");
+    let size = u32_at(&head, 44)? as usize;
+    let count = size.div_ceil(block_size);
+    ensure!(count <= block_size / 4, "MSF directory block map exceeds one block");
+    let map = u32_at(&head, 52)? as usize;
+    ensure!(map < blocks, "MSF directory map block is out of range");
+    let map = file.range(map * block_size, count * 4).context("truncated MSF directory map")?;
+    let mut directory = Vec::with_capacity(size);
+    for i in 0..count {
+        let block = u32_at(&map, i * 4)? as usize;
+        ensure!(block < blocks, "MSF directory block is out of range");
+        let length = (size - directory.len()).min(block_size);
+        directory.extend_from_slice(&file.range(block * block_size, length).context("truncated MSF directory")?);
+    }
+    let streams_count = u32_at(&directory, 0)? as usize;
+    ensure!(streams_count <= directory.len().saturating_sub(4) / 4, "truncated MSF stream sizes");
+    let mut at = 4 + streams_count * 4;
+    let mut streams = Vec::with_capacity(streams_count);
+    for i in 0..streams_count {
+        let size = u32_at(&directory, 4 + i * 4)?;
+        if size == u32::MAX {
+            streams.push(None);
+            continue;
+        }
+        let count = (size as usize).div_ceil(block_size);
+        ensure!(count <= directory.len().saturating_sub(at) / 4, "truncated MSF stream block list");
+        let mut pages = Vec::with_capacity(count);
+        for _ in 0..count {
+            let block = u32_at(&directory, at)?;
+            ensure!((block as usize) < blocks, "MSF stream block is out of range");
+            pages.push(block);
+            at += 4;
+        }
+        streams.push(Some((size as usize, pages)));
+    }
+    ensure!(at == directory.len(), "unexpected MSF directory trailing bytes");
+    Ok((BlockSize(block_size), streams))
+}
+
+/// [`Reader::info_guid_offset`] of a PDB that need not be in memory.
+pub fn info_guid_offset(file: &(impl Ranges + ?Sized)) -> Option<usize> {
+    let (block_size, streams) = streams(file).ok()?;
+    guid_offset(block_size, &streams)
+}
+
+fn guid_offset(BlockSize(block_size): BlockSize, streams: &Streams) -> Option<usize> {
+    let (size, pages) = streams.get(1)?.as_ref()?;
+    if *size < 28 {
+        return None;
+    }
+    Some(*pages.first()? as usize * block_size + 12)
+}
+
 pub struct PagePatch {
     pub writes: Vec<(usize, Vec<u8>)>,
 }
@@ -383,46 +446,8 @@ impl<'a> Reader<'a> {
     }
 
     pub fn new(bytes: &'a [u8]) -> Result<Self> {
-        ensure!(bytes.get(..32) == Some(SIGNATURE), "unsupported type-server MSF signature");
-        let block_size = u32_at(bytes, 32)? as usize;
-        ensure!(BLOCK_SIZES.contains(&block_size), "invalid MSF block size");
-        let blocks = u32_at(bytes, 40)? as usize;
-        ensure!(blocks.checked_mul(block_size) == Some(bytes.len()), "MSF file size does not match block count");
-        let size = u32_at(bytes, 44)? as usize;
-        let count = size.div_ceil(block_size);
-        ensure!(count <= block_size / 4, "MSF directory block map exceeds one block");
-        let map = u32_at(bytes, 52)? as usize;
-        ensure!(map < blocks, "MSF directory map block is out of range");
-        let mut directory = Vec::with_capacity(size);
-        for i in 0..count {
-            let block = u32_at(bytes, map * block_size + i * 4)? as usize;
-            ensure!(block < blocks, "MSF directory block is out of range");
-            let length = (size - directory.len()).min(block_size);
-            directory.extend_from_slice(&bytes[block * block_size..block * block_size + length]);
-        }
-        let streams_count = u32_at(&directory, 0)? as usize;
-        ensure!(streams_count <= directory.len().saturating_sub(4) / 4, "truncated MSF stream sizes");
-        let mut at = 4 + streams_count * 4;
-        let mut streams = Vec::with_capacity(streams_count);
-        for i in 0..streams_count {
-            let size = u32_at(&directory, 4 + i * 4)?;
-            if size == u32::MAX {
-                streams.push(None);
-                continue;
-            }
-            let count = (size as usize).div_ceil(block_size);
-            ensure!(count <= directory.len().saturating_sub(at) / 4, "truncated MSF stream block list");
-            let mut pages = Vec::with_capacity(count);
-            for _ in 0..count {
-                let block = u32_at(&directory, at)?;
-                ensure!((block as usize) < blocks, "MSF stream block is out of range");
-                pages.push(block);
-                at += 4;
-            }
-            streams.push(Some((size as usize, pages)));
-        }
-        ensure!(at == directory.len(), "unexpected MSF directory trailing bytes");
-        Ok(Self { bytes, block_size: BlockSize(block_size), streams, source: None })
+        let (block_size, streams) = streams(bytes)?;
+        Ok(Self { bytes, block_size, streams, source: None })
     }
 
     pub fn stream_count(&self) -> usize {
@@ -430,11 +455,7 @@ impl<'a> Reader<'a> {
     }
 
     pub fn info_guid_offset(&self) -> Option<usize> {
-        let (size, pages) = self.streams.get(1)?.as_ref()?;
-        if *size < 28 {
-            return None;
-        }
-        Some(*pages.first()? as usize * self.block_size.0 + 12)
+        guid_offset(self.block_size, &self.streams)
     }
 
     pub fn ranges_from_end(&self, stream: usize, from_end: usize, len: usize) -> Option<Vec<(usize, usize)>> {

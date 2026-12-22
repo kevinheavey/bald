@@ -14,9 +14,9 @@ variable {r : Request} {j : Job} {p : Part} {id : Nat} {b : ByteArray}
 
 /-- Recover the physical sh_link as a file-qualified owner. -/
 theorem source {inputs idx f s} (src : Origin inputs p idx b f s)
-    (flag : s.flags &&& 0x80 ≠ 0) :
+    (flag : s.flags &&& 0x80 ≠ 0) (owned : s.link ≠ 0) :
     p.block.linkOrder = some (s.link + LinkIndex.stride * idx) := by
-  simp [(attributes src).order,orderedOwner,flag]
+  simp [(attributes src).order,orderedOwner,flag,owned]
 
 theorem owner (ok : prepare r = .ok j) (mem : p ∈ j.parts) (assoc : p.block.linkOrder = some id) :
     ∃ q ∈ j.parts, q.block.id = id := by
@@ -63,6 +63,19 @@ theorem ordered {ps : List Part} (mem : p ∈ ps) (fits : packable p) (flag : is
   refine ⟨g,inside,first,same,?_⟩
   rw [same]
   exact (sorted ps).filter _
+
+/-- In the final layout each table follows the positions of its owners,
+including owners that are themselves link-order records. -/
+theorem followed (ok : prepare r = .ok j) (plain : j.options.script = none) {g : Group}
+    (mem : g ∈ ordinary j.parts) (flag : isOrderedPart g.first) :
+    let keys := g.parts.map (ownerKey (((ordinary j.parts).flatMap Group.parts).map (·.block.id)))
+    ∀ pair ∈ keys.zip keys.tail, pair.1 ≤ pair.2 := by
+  have h := orderly ok
+  have some : (ordinary j.parts).any (fun g => isOrderedPart g.first) = true :=
+    List.any_eq_true.mpr ⟨g,mem,flag⟩
+  simp only [Packing.orderly,plain,Option.isSome_none,Bool.false_or,validOrder,some,Bool.not_true,
+    Bool.false_eq_true,ite_false,List.nil_append,List.all_eq_true] at h
+  simpa only [flag,Bool.not_true,Bool.false_or,List.all_eq_true,decide_eq_true_eq] using h g mem
 
 /-- Both section directory rows are in the emitted bytes. The index
 in the first row is one-based, even with several owners in one output. -/

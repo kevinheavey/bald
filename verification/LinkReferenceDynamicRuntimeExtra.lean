@@ -67,10 +67,7 @@ instance (f o rs) : Decidable (BoundEntries f o rs) := by unfold BoundEntries; i
 
 variable {x : Subject} {b : ByteArray}
 
-def helpers (x : Subject) : List GcHelpers.Helper :=
-  match x.input with
-  | .executable e => e.helpers
-  | .mixed .. => []
+def helpers (x : Subject) : List GcHelpers.Helper := x.image.helpers
 
 /-- This helper has no live counterpart. Its entire body must match the
 discarded input, and the symbol must still be hidden, weak and unique.

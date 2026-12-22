@@ -38,7 +38,7 @@ even when another object uses the same names. -/
 theorem placement {lang : Language} {plain : List Frames.Record} {slots : List Slot}
     {base : Nat} {bases : LinkPlan.Layout} {e : Expected} {k : Nat}
     (ok : rs.all (connected gs))
-    (made : place (grouped lang [] (chosen slots) plain
+    (made : place (grouped lang (chosen slots) plain
       ((exceptional (losers [] gs) rs).map (bindTypes slots))) base bases = .ok e)
     (input : (exceptional (losers [] gs) rs)[k]? = some r) :
     r ∈ rs ∧ ¬Masked [] gs r.frame.code ∧ ¬Masked [] gs r.table ∧

@@ -171,9 +171,13 @@ def decodedJob (r : Request) : ResultOf Job := do
   Sequence.inspectAll rs (selectedMembers r.regular.length members j.source.input)
   return j
 
+def Packing.orderly (j : Job) : Bool :=
+  j.options.script.isSome || validOrder [] (ordinary j.parts)
+
 def prepare (r : Request) : ResultOf Job := do
   let j ← decodedJob r
-  if Supported j then return j
+  if Supported j then
+    if Packing.orderly j then return j else throw "SHF_LINK_ORDER records cannot follow their owners"
   else throw (if r.options.script.isSome then "unsupported script or invalid executable placement"
               else "invalid executable entry or load limit")
 
@@ -183,9 +187,21 @@ theorem supported {r : Request} {j : Job} (ok : prepare r = .ok j) : Supported j
   | ok job =>
     simp only [prepare,h,Bind.bind,Except.bind,pure,Except.pure] at ok
     split at ok
-    · cases ok
+    · split at ok
+      · cases ok
+        assumption
+      · contradiction
+    · contradiction
+
+/-- The final layout keeps every link-order table in owner order. -/
+theorem orderly {r : Request} {j : Job} (ok : prepare r = .ok j) : Packing.orderly j := by
+  obtain ⟨job,_,next⟩ := bind_read ok
+  split at next
+  · split at next
+    · cases next
       assumption
     · contradiction
+  · contradiction
 
 theorem assignment_index {r : Request} {j : Job} (ok : prepare r = .ok j) {a : Assignment}
     (h : a ∈ r.options.definitions) : a.index = r.options.assignmentIndex a.defn.key := by
@@ -202,7 +218,8 @@ theorem inspected_inputs {r : Request} {j : Job} (ok : prepare r = .ok j) :
         inspect b (Packing.ScriptLayout.rules r.options) = .ok () := by
   obtain ⟨job,parsed,next⟩ := bind_read ok
   split at next
-  · simp only [pure,Except.pure,Except.ok.injEq] at next
+  · split at next <;> try contradiction
+    simp only [pure,Except.pure,Except.ok.injEq] at next
     subst job
     obtain ⟨_,_,more⟩ := bind_read parsed
     obtain ⟨ms,read,more⟩ := bind_read more

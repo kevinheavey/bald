@@ -11,7 +11,7 @@ validate another linker's placement.
 
 ## Run the checks
 
-Follow the [build instructions](link-reference.md#run-it) for the reference
+Follow the [build instructions](link-reference.md#static-links-and-audits) for the reference
 and Bald. From the repository root, run
 
 ```sh

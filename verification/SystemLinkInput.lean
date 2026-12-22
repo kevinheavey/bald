@@ -1,18 +1,15 @@
 import SystemLinkOptions
 import RelrObjects
 import RelrNumber
+import LinkReferenceThin
 
 /-! Relocatable objects and shared libraries as the linker sees them.
 Section names, types and flags are kept as found, without a list of
-expected families. Names are byte strings: each byte becomes the
-character with that code, so every ELF spelling has its own String. -/
+expected families. -/
 namespace SystemLink
 open Relr.Elf Relr.Elf.Objects
 
 deriving instance Inhabited for Relr.Elf.Objects.Symbol
-
-def spell (name : List Nat) : String := String.ofList (name.map Char.ofNat)
-def letters (s : String) : List Nat := s.toList.map Char.toNat
 
 structure Reloc where
   offset : Nat
@@ -77,9 +74,6 @@ structure ObjectFile where
   execStack : Bool
   deriving Inhabited
 
-private def label (path : String) (r : Except String α) : Result α :=
-  r.mapError fun e => s!"{path}: {e}"
-
 def propertyName := ".note.gnu.property"
 
 /-- Read the x86 feature word. Properties are padded to eight bytes. -/
@@ -125,7 +119,7 @@ def unloaded (name : String) (kind flags : Nat) : Bool :=
 
 private def readSection (b : ByteArray) (f : FileInfo) (names s : Section) : Result Contribution := do
   let head := number b 40 8 + 64*s.index
-  let name := spell (← nameAt b names (number b head 4))
+  let name := ofLetters (← nameAt b names (number b head 4))
   let align := max 1 (number b (head+48) 8)
   require (2^align.log2 == align && align ≤ 2^30) s!"invalid alignment of {name}"
   require (s.flags &&& 0x800 == 0 || s.flags &&& 2 == 0) s!"compressed section {name} is allocated"
@@ -145,7 +139,7 @@ private def location (raw : Nat) : Location :=
   else .inside raw
 
 private def readSymbol' (sections : Array Contribution) (i : Nat) (s : Symbol) : Result InputSymbol := do
-  let name := spell s.name
+  let name := ofLetters s.name
   let place := if i == 0 then .undefined else location s.sect
   require ([0,1,2,10].contains s.binding) s!"unsupported binding of {name}"
   require (s.kind ≤ 6 || s.kind == 10) s!"unsupported type of {name}"
@@ -217,7 +211,7 @@ structure SharedFile where
   deriving Inhabited
 
 private def text (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
-  return spell (← nameAt b table at_)
+  return ofLetters (← nameAt b table at_)
 
 /-- Follow a chain of Verdef records and keep each index and first name. -/
 private def versionDefs (b : ByteArray) (strings s : Section) : Result (List (Nat × String)) := do
@@ -244,7 +238,8 @@ private def versionNeeds (b : ByteArray) (strings s : Section) : Result (List (N
     p := p + number b (p+12) 4
   return out
 
-def SharedFile.read (path : String) (b : ByteArray) : Result SharedFile := label path do
+/-- `name` is recorded for a library without a SONAME. -/
+def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
   let f ← readInfoFor 8 3 62 b 11
   let find := fun kind => f.sections.toList.find? (·.kind == kind)
   let some dyn := find 6 | throw "missing dynamic section"
@@ -279,10 +274,10 @@ def SharedFile.read (path : String) (b : ByteArray) : Result SharedFile := label
     -- Index zero is local and index one has no version.
     if defined && idx == 0 then continue
     let version := if idx ≤ 1 then none else (if defined then defs else needs).lookup idx
-    require (idx ≤ 1 || version.isSome || !defined) s!"unknown version of {spell s.name}"
+    require (idx ≤ 1 || version.isSome || !defined) s!"unknown version of {ofLetters s.name}"
     -- The definition of a version is not a symbol of the program.
-    if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (spell s.name) then continue
-    symbols := symbols.push ⟨spell s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
+    if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (ofLetters s.name) then continue
+    symbols := symbols.push ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
       defined,s.sect == 0xfff1,s.value,s.size⟩
   let base := number b 32 8
   let mut readonly := []
@@ -292,21 +287,18 @@ def SharedFile.read (path : String) (b : ByteArray) : Result SharedFile := label
     if kind == 0x6474e552 || (kind == 1 && number b (p+4) 4 &&& 2 == 0) then
       let start := number b (p+16) 8
       readonly := (start,start+number b (p+40) 8) :: readonly
-  let name := ((path.splitOn "/").getLast?).getD path
   return ⟨path,soname.getD name,needed.reverse,symbols,defs.map (·.2),readonly⟩
 
-/-- The members of a GNU archive in file order. A thin archive gives
+/-- The members of an archive in file order. A thin archive gives
 the path of each member instead of its bytes. -/
 inductive Member where
   | bytes (name : String) (data : ByteArray)
   | external (path : String)
 
 def isElf (b : ByteArray) : Bool := number b 0 4 == 0x464c457f
-def isRegular (b : ByteArray) : Bool := (b.extract 0 8).data == "!<arch>\n".toUTF8.data
-def isThin (b : ByteArray) : Bool := (b.extract 0 8).data == "!<thin>\n".toUTF8.data
 
 private def decimal (b : ByteArray) (p n : Nat) : Result Nat := do
-  let word := (spell ((List.range n).map fun i => bytes b (p+i))).trimAscii.toString
+  let word := (ofLetters ((List.range n).map fun i => bytes b (p+i))).trimAscii.toString
   let some n := word.toNat? | throw "invalid archive header"
   return n
 
@@ -319,7 +311,11 @@ private def upTo (b : ByteArray) (p stop : Nat) (last : Nat) : String := Id.run 
   return out
 
 def archive (path : String) (b : ByteArray) : Result (Array Member) := label path do
-  let thin := isThin b
+  if LinkReference.Bsd.recognizes b then
+    let d ← LinkReference.Bsd.directory b true
+    return ((← LinkReference.Bsd.rows b d).map fun h =>
+      .bytes (spell h.label) h.data).toArray
+  let thin := LinkReference.Thin.magic b
   let mut long : Option (Nat × Nat) := none
   let mut out := #[]
   let mut p := 8
@@ -327,7 +323,7 @@ def archive (path : String) (b : ByteArray) : Result (Array Member) := label pat
     require (p+60 ≤ b.size && number b (p+58) 2 == 0x0a60) "invalid archive header"
     let size ← decimal b (p+48) 10
     let start := p+60
-    let raw := (spell ((List.range 16).map fun i => bytes b (p+i))).trimAsciiEnd.toString
+    let raw := (ofLetters ((List.range 16).map fun i => bytes b (p+i))).trimAsciiEnd.toString
     let special := raw == "/" || raw == "//" || raw == "/SYM64/"
     let inside := special || !thin
     require (!inside || start+size ≤ b.size) "truncated archive member"
@@ -339,9 +335,7 @@ def archive (path : String) (b : ByteArray) : Result (Array Member) := label pat
           let some off := digits.toString.toNat? | throw "invalid long archive name"
           let text := upTo b (first+off) stop 10
           pure (text.dropSuffix "/").toString
-        | none =>
-          require (!raw.startsWith "#1/") "BSD archives are unsupported here"
-          pure (raw.dropSuffix "/").toString
+        | none => pure (raw.dropSuffix "/").toString
       out := out.push (if thin then .external name else .bytes name (b.extract start (start+size)))
     p := start + if inside then size+size%2 else 0
   return out

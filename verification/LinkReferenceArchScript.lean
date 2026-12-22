@@ -1,4 +1,4 @@
-import LinkReferenceArchAudit
+import LinkReferenceArch
 import LinkReferenceScriptData
 
 /-! Script symbols and generated data depend on the final sizes of the
@@ -7,17 +7,12 @@ from original inputs after a change to a computed assignment. -/
 namespace LinkReference.Arch.Script
 open LinkObjects LinkResolve Relr.Elf ScriptSymbols
 
+/-- The sizes a script sees. By default the producer chooses them. An
+audit supplies those of an existing image, whose encodings can be longer. -/
 structure Target where
-  file : Option ByteArray
-  stripped : Bool
-
-def Target.headers (t : Target) := t.file.map Packing.ScriptLayout.tableSize
-
-/-- The producer chooses widths. During an audit the candidate can
-use a longer encoding. In either case the script runs on those sizes. -/
-def Target.observe (t : Target) (p : InputPlan) : ResultOf Job := do
-  let some b := t.file | return ← p.finish
-  return (← Infer.discover p b t.stripped).1.job
+  /-- The size of the ELF and program headers, unless computed here. -/
+  headers : Option Nat := none
+  observe : InputPlan → ResultOf Job := InputPlan.finish
 
 /-- An ASSERT can be true only after an instruction shrinks or a
 veneer grows. In that case try the edited sizes during reservation

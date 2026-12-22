@@ -7,15 +7,27 @@ open Relr.Dynamic
 
 variable {j : Job} {b : ByteArray} {i : Nat}
 
+theorem expectedImport {m : Map} {imp : Import} (row : j.imports[i]? = some imp) :
+    (expected j m)[i+1]? = some ⟨imp.name,(if j.weakImports.contains imp then 32 else 16)+imp.kind,0,0,0⟩ := by
+  have lt := (List.getElem?_eq_some_iff.mp row).1
+  simp only [expected,symbols,List.getElem?_map]
+  rw [List.getElem?_append_left (by simp [lt])]
+  simp [row]
+
+theorem expectedVersion {imp : Import} (row : j.imports[i]? = some imp) :
+    j.versions.entries[i+1]? =
+      some (imp.version.map fun v => Version.mk v false (some imp.provider)) := by
+  have lt := (List.getElem?_eq_some_iff.mp row).1
+  unfold Job.versions Versions.entries
+  rw [List.getElem?_append_left (by simp [lt])]
+  simp [row]
+
 theorem importRow {o : Dso} {m : Map} {extra : List (Option Request)}
     (pub : PublishesAt j o m extra) {imp : Import} (row : j.imports[i]? = some imp) :
     o.raw[i+1]? = some ⟨imp.name,(if j.weakImports.contains imp then 32 else 16)+imp.kind,0,0,0⟩ := by
   obtain ⟨_,_,raw,_⟩ := pub
-  have lt := (List.getElem?_eq_some_iff.mp row).1
   rw [raw]
-  simp only [expected,symbols,List.getElem?_map]
-  rw [List.getElem?_append_left (by simp [lt])]
-  simp [row]
+  exact expectedImport row
 
 /-- The decoded symbol at the input import's assigned index requests
 its exact version. Its requirement names the chosen provider. -/
@@ -26,14 +38,11 @@ theorem publishedVersion {o : Dso} {m : Map} {extra : List (Option Request)}
     ∃ s, o.symbols[i+1]? = some s ∧ s.defined = false ∧
       s.name = imp.name ∧ s.versionName = imp.version := by
   have ⟨_,_,_,vers,_⟩ := pub
-  have lt := (List.getElem?_eq_some_iff.mp row).1
   have r := importRow (o := o) pub row
   have v : o.vers.entries[i+1]? =
       some (imp.version.map fun v => Version.mk v false (some imp.provider)) := by
     rw [show o.vers.entries = _ from vers]
-    unfold Job.versions Versions.entries
-    rw [List.getElem?_append_left (by simp [lt])]
-    simp [row]
+    exact expectedVersion row
   refine ⟨v,?_⟩
   simp only [Dso.symbols,symbolsOf,List.getElem?_map,List.indexed,List.getElem?_indexedFrom,
     r,Option.map_some,Nat.zero_add]

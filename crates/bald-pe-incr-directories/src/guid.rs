@@ -3,13 +3,18 @@ use bald_pe_incr_tables::headers::{DIRECTORY_DEBUG, Headers};
 
 /// The file offset of the image's CodeView GUID (in its RSDS record).
 pub fn offset(image: &[u8], headers: &Headers) -> Option<usize> {
-    let (rva, size) = headers.directory::<DIRECTORY_DEBUG>(image)?;
+    offset_in(image, headers)
+}
+
+/// [`offset`] in an image that need not be in memory.
+pub fn offset_in(image: &(impl bald_file_ranges::Ranges + ?Sized), headers: &Headers) -> Option<usize> {
+    let (rva, size) = headers.directory_in::<DIRECTORY_DEBUG>(image)?;
     let base = headers.file_offset(u64::from(rva))? as usize;
     (0..size as usize / 28).find_map(|i| {
-        let entry = image.get(base + i * 28..base + i * 28 + 28)?;
+        let entry = image.array::<28>(base + i * 28)?;
         let kind = u32::from_le_bytes(entry[12..16].try_into().ok()?);
         let at = u32::from_le_bytes(entry[24..28].try_into().ok()?) as usize;
-        (kind == 2 && image.get(at..at + 4)? == b"RSDS").then_some(at + 4)
+        (kind == 2 && image.array::<4>(at)? == *b"RSDS").then_some(at + 4)
     })
 }
 

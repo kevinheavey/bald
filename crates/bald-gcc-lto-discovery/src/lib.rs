@@ -71,11 +71,7 @@ pub fn select_llvm_plugin<'a>(
 /// Only a versioned libLLVM dependency identifies the configured plugin's
 /// release. Package directories and strings elsewhere in the file do not.
 fn plugin_llvm_major(path: &Path) -> Option<u32> {
-    let file = std::fs::File::open(path).ok()?;
-    // SAFETY: like the subsequent dynamic load, the mapping requires that
-    // the plugin file is not modified in place while the linker uses it.
-    let data = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-    let dynamic = dynamic::read(&data)?;
+    let dynamic = dynamic::read(&bald_file_ranges::FileRanges::open(path).ok()?)?;
     let mut majors = dynamic.needed.iter().filter_map(|name| soname_major(name));
     let major = majors.next()?;
     majors.all(|other| other == major).then_some(major)

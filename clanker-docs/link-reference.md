@@ -1,21 +1,127 @@
-# An executable static linker in Lean
+# A linker in Lean
 
-[Entities.link](../verification/LinkReferenceEntityLink.lean) takes ordered
-object bytes, a list of archive files and link options. It returns bytes of a
-Linux x86-64 ELF executable or an error. It constructs the file from
-scratch, including the entry point, program headers, symbol and string
-tables, and section headers. No other linker, output file or placement
-witness participates in construction.
+The reference linker turns ELF objects, archives, shared libraries and
+linker scripts into an executable or shared object. It builds the file
+from scratch. No other linker, output file or placement witness
+participates.
 
-For static AArch64, RV64, LoongArch64 and PowerPC64 ELFv2 objects, see
-[instruction relocations and audits](link-arch.md).
-For GOTPCREL, relaxation and static PIE, see [x86-64 PIC](link-pic.md).
-To link against the installed libc with the ordinary `gcc` command,
-see [system links](system-link.md).
-For shared objects, see [dynamic ELF output](link-dynamic.md).
-For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
+This document covers the command and static x86-64 output. For the rest, see
 
-## Run it
+* [system links](system-link.md) for dynamic executables, shared objects,
+  static PIEs and static programs with a C library, including ordinary
+  `gcc`, `g++` and `rustc` programs
+* [x86-64 PIC](link-pic.md) for GOTPCREL and relaxation in static output
+* [dynamic ELF output](link-dynamic.md) and [glibc startup](link-tls.md#glibc-startup)
+  for the older dynamic command, whose proofs cover execution as well
+* [instruction relocations and audits](link-arch.md) for static AArch64, RV64,
+  LoongArch64 and PowerPC64 ELFv2
+* [the roadmap](lean-linker-roadmap.md) for what is missing
+
+## The command
+
+[LinkReferenceLinker](../verification/LinkReferenceLinker.lean) takes the
+arguments GNU ld takes, so a compiler driver can run it.
+
+```sh
+export LEAN_PATH=$(mktemp -d)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceLinker)
+mkdir -p tools
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$LEAN_PATH/LinkReferenceLinker" > tools/ld
+chmod +x tools/ld
+gcc -B$PWD/tools main.c functions.c -o program
+```
+
+Ordinary dynamic, static PIE and static programs work.
+
+`-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
+as does a PIE with `--no-dynamic-linker`. Without one, `--dynamic-linker`
+makes a dynamic executable at a fixed address, and otherwise the output is a
+static executable. The output file is replaced when the link succeeds, so
+a failed link or a running program keeps the old one.
+
+[LinkReferenceOptions](../verification/LinkReferenceOptions.lean) has the
+only option parser. Each option belongs to one of these groups:
+
+* Applied. It changes the job, and the link respects it.
+* Refused for some output kinds. The parser records every option
+  it saw. A producer that would have to ignore one stops with
+  "`--script` is not supported for a dynamic PIE".
+* Inert. It affects speed, diagnostics or something this linker always
+  does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
+  and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
+  objects and LLVM bitcode are rejected when read.
+* Accepted with a warning. Only `--build-id` for a freestanding static
+  executable, as GCC and Clang can pass it by default. That output has no
+  build ID until stream 6 adds one.
+
+Any other option is an error, printed with the usage line.
+[The driver test](../verification/link_reference_driver.py) builds ordinary
+C, C++ and Rust programs through `gcc`, `g++`, `clang` and `rustc`, and compares
+their behavior with GNU ld's. It also links freestanding programs of every kind
+and compares them with GNU ld, LLD and Bald.
+
+```sh
+python3 verification/link_reference_driver.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
+```
+
+`LinkReferenceMain` and `LinkReferenceDynamicMain` are older front ends with
+the same parser. The first runs the same static stages. The second has
+[stages of its own](link-dynamic.md), which the command no longer uses.
+They keep the shorter command lines the other tests
+use, refuse to overwrite a file, and add the modes that check
+or compare images from other linkers. New tests should use
+`LinkReferenceLinker` unless they need an audit.
+
+## From inputs to output
+
+A link is one [Job](../verification/LinkReferenceJob.lean): output kind,
+machine, ordered inputs and options. It passes through six stages.
+
+| Stage | What happens | Freestanding static executable | Other output |
+| --- | --- | --- | --- |
+| Read | Expand response files, find `-l` names, open scripts, groups and archives | [Reader](../verification/LinkReferenceReader.lean) | [System](../verification/LinkReferenceSystem.lean) |
+| Select | Extract archive members, choose COMDAT groups and needed libraries, bind names | `Sequence.lower` | [Resolve](../verification/SystemLinkResolve.lean) |
+| Collect | Keep what the roots reach with `--gc-sections` | `LinkObjects.reachable` | [Live](../verification/SystemLinkLive.lean) |
+| Place | Pack sections and generated tables, assign addresses | [Script](../verification/LinkReferenceScript.lean), with or without a user script | [Scan](../verification/SystemLinkScan.lean), [Layout](../verification/SystemLinkLayout.lean), [Image](../verification/SystemLinkImage.lean) |
+| Relocate | Compute each field at its final address | [Entities](../verification/LinkReferenceEntityLink.lean), [PIC](link-pic.md) | [Reloc](../verification/SystemLinkReloc.lean) |
+| Write | Emit the file and reopen it to check the planned contents | [LinkDelta](link-history.md#incremental-elf-writes-in-lean) | [Write](../verification/SystemLinkWrite.lean), [Audit](../verification/SystemLinkAudit.lean) |
+
+[StaticLink](../verification/LinkReferenceStaticLink.lean) and
+[System](../verification/LinkReferenceSystem.lean) run these stages. Checks of an existing
+file live in [StaticAudit](../verification/LinkReferenceStaticAudit.lean) and
+[DynamicAudit](../verification/LinkReferenceDynamicAudit.lean). They import the
+producers and not the other way round. A placement script can depend on
+sizes another linker chose, so the static stages take a `View` of the sizes
+to measure. The default measures the link itself.
+
+[Command](../verification/LinkReferenceCommand.lean) puts the stages together.
+Only the read stage touches files, through the
+[Disk](../verification/LinkReferenceDisk.lean) interface. The command runs it
+in `IO`. In a `Snapshot` of files the same code is a pure function from
+arguments to output bytes.
+
+## Equivalence with Bald
+
+[Equivalent](../verification/LinkReferenceEquivalence.lean) is the claim
+that Bald and the reference make the same program out of the same command.
+It runs from the arguments and input files to the output file. For every
+static x86-64 link with the default layout it says two things:
+
+* `accepts`: Bald succeeds exactly when the reference does.
+* `agrees`: each output *realizes* the request. At some placement, a loader
+  finds every live section in memory with its relocations resolved to the
+  prescribed definitions, zeros in BSS, the right permissions and the
+  requested entry point. Links with thread-local storage or a compacted
+  unwind index also supply the TLS block and one index entry for each function.
+
+Layouts can differ, so equal bytes are not required. The statement is not
+proved for Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence)
+does that. `reference_equivalent` proves it for the reference itself, which
+shows that the statement can be satisfied. `audited` proves that a file which
+passes `--audit` realizes its request, so the tests against
+other linkers check the same property on each input.
+
+## Static links and audits
 
 With Lean 4.36.0, Python 3.11+, GNU binutils and GCC on Linux x86-64,
 start at the repository root.
@@ -230,6 +336,22 @@ before rescanning `first.a`. [The reader](../verification/LinkReferenceMixedGrou
 keeps the original file slots through these searches, including for
 COMMON upgrades. File and archive-member patterns in a script still
 select the original inputs.
+
+A group can contain another group. In demand order every earlier
+library is already settled when the next input arrives, so nesting has no
+effect. In GNU mode a pass over a group reads each library in turn, and
+settles it before the next one. Passes repeat until one adds nothing. An
+inner group closes on every pass over the outer one, so the nesting can
+decide between two definitions. LLD and Bald reject a
+nested `--start-group`. In GNU mode Bald flattens a `GROUP` script inside a
+group, and can pick another definition than GNU ld.
+
+A text file among the inputs is a library script, such as glibc's
+`libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)
+replaces it by the inputs that it names with `INPUT`, `GROUP` and
+`AS_NEEDED`. It follows `SEARCH_DIR` and checks the output format and
+architecture. Its `GROUP` becomes a nested group if the script is in one.
+Any other command is an error.
 
 [The proofs](../verification/LinkReferenceMixedProofs.lean) show that
 mandatory inputs stay in order and that the live rows and unused archive
@@ -728,16 +850,21 @@ pass preserves the whole job. The [layout proof](../verification/LinkReferenceMe
 then gives the same layout and ELF directory as the core writer,
 including section indices and symbol rows.
 
+`SHF_MERGE` permits pooling and never requires it. The
+[rule](../verification/LinkReferenceSharing.lean) pools a read-only section
+with literal bytes, a positive `sh_entsize` that divides its size and,
+for strings, a zero final character. Every other section is copied whole.
+This covers writable, executable, zero-filled and thread-local sections,
+strings that contain pointers, and unterminated strings. GNU ld accepts
+all of these. LLD and Bald reject writable ones and unterminated strings.
+Executable `.rodata` is still an error.
+
 An ELF section can carry `SHF_STRINGS` on its own. GNU assembler's
 `"aS"` and `"awS"` data sections keep separate copies of equal strings,
-including writable copies. Only `SHF_MERGE` permits pooling.
-[The reader](../verification/LinkStringUnits.lean) requires a positive
-character width in `sh_entsize` and checks every byte of the final
-character. GNU as 2.42 leaves this field zero without `SHF_MERGE`.
-The byte-string fixtures set it to one and test zero as a separate
-invalid input.
+including writable copies. GNU as 2.42 leaves `sh_entsize` zero there.
 [The proof](../verification/LinkReferenceAttributes.lean) follows each
-literal byte through the load map. The [tests](../verification/link_reference_string_units.py)
+literal byte through the load map, whatever the flags. The
+[tests](../verification/link_reference_string_units.py)
 exercise 3-, 16- and 32-byte characters, corrupt the terminator and
 compare repaired images with fresh links when `SHF_MERGE` changes.
 
@@ -897,9 +1024,9 @@ entry point with each source of the handle.
 ### Empty IPLT relocations
 
 Freestanding x86-64 startup code can walk a range of indirect function
-relocations using `__rela_iplt_start` and `__rela_iplt_end`. The
+relocations using `__rela_iplt_start` and `__rela_iplt_end`. Files that
+define an indirect function use [another planner](#ifunc-tables), so the
 ordinary static linker has [no IFUNC winners](../verification/LinkReferenceIpltProofs.lean).
-Files that define an indirect function use [another planner](#ifunc-tables).
 After normal archive selection, it supplies any missing, referenced
 endpoints as hidden absolute symbols. Both point at the ELF header,
 so an entirely synthesized range has no entries. This rule applies
@@ -1172,10 +1299,18 @@ emit trap instructions when the name changes.
 With `-fpatchable-function-entry=4,2`, GCC and Clang can place an
 address in `__patchable_function_entries` for each function. The
 `SHF_LINK_ORDER` flag and `sh_link` associate each record with an input
-section in the same object. The static x86-64 reader accepts allocated,
-non-executable PROGBITS records. The owner must be a nonempty,
-allocated PROGBITS or NOBITS section. Chained associations, TLS owners
-and mergeable records are unsupported.
+section in the same object. A record can hold data, code or zeroes. Its
+owner can be any allocated section, including an empty or thread-local
+one or another record. Cycles are an error. A zero `sh_link` means that
+the record has no owner, and it follows the others as in LLD.
+
+Notes and constructor arrays with this flag are unsupported. An array
+already has an order, by priority, which can conflict with its owners'.
+A mergeable record keeps its place and is never pooled.
+GNU ld, LLD and Bald pool it and lose the order.
+LLD and Bald sort a table by where its owners were before those were
+sorted themselves, so a chained table can come out in the wrong order. GNU ld
+gets this right, but leaves zero-filled records in input order.
 
 Keeping a function keeps its selected records through section GC.
 A record without an incoming pointer can disappear with its function.
@@ -1186,7 +1321,8 @@ resulting order of each table after applying its selectors.
 
 [The proofs](../verification/LinkReferenceOrderProofs.lean) recover
 the input association, find a surviving owner, establish the sort
-order and read both output headers back. The reference writes the
+order and read both output headers back. `followed` states that each table
+of an ordinary layout has the final order of its owners. The reference writes the
 output index of the first sorted record's owner to `sh_link`. GNU ld
 can keep the association of the first input record instead. The
 [full audit](../verification/LinkOrderAudit.lean) checks the linked
@@ -2276,6 +2412,10 @@ header-only load. Both audits reject a missing row from the mapped table.
 
 ## Frame records
 
+This section covers simple records. Files with personality routines,
+language-specific data or several CIEs use the
+[static library planner](#unwind-record-streams).
+
 The linker can copy GNU assembler `.eh_frame` contributions into separate
 sections within a read-only load. The [reader](../verification/LinkCfi.lean) accepts one
 24-byte `zR` common information entry (CIE) followed by contiguous,
@@ -2333,12 +2473,14 @@ checks. Linkers that share CIEs or even trim padding in the last FDE
 can produce a different representation. The
 [unwind reader](../verification/LinkUnwind.lean) checks the physical
 FDEs and the index separately. The reference linker does not interpret
-the instructions or support personality routines and language-specific
-exception data.
+the instructions.
 
 ## Static C library programs
 
-The linker accepts the files that `gcc -static` passes to `ld`, including
+The linker command links these programs with the
+[system link stages](system-link.md#static-executables). This section is about an
+earlier planner in the static stages, which `LinkReferenceMain` uses. It
+accepts the files that `gcc -static` passes to `ld`, including
 `crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o`, `crtn.o` and glibc's `libc.a`:
 
 ```sh
@@ -2362,9 +2504,10 @@ image satisfies the checked plan, and that its unwind and IFUNC tables hold
 when read from the image itself.
 
 These images support `-o` and `--check`. `--audit` and `--repair` report that
-they are unsupported. A placement script, explicit PHDRS, `--runtime` or
-`-static-pie` selects the other planners, which still reject IFUNC
-definitions and general unwind records.
+they are unsupported. A placement script or explicit PHDRS selects the
+other planners, which still reject IFUNC definitions and general unwind
+records. `--eh-frame-hdr` also keeps the earlier planner for a link that
+needs this one only for its unwind terminator, because that planner can build an index.
 
 ### IFUNC tables
 
@@ -2387,10 +2530,13 @@ returned. `stub_addresses` shows that two functions never share a stub.
 glibc and libgcc use several CIEs in one file, personality routines,
 LSDAs and signal frames. The [stream reader](../verification/LinkCfiStream.lean)
 checks the record boundaries and CIE references and parses the `R`, `P`, `L`
-and `S` augmentations. Every relocation must be a PC32 field that the
-augmentation describes, and every function must fit in its code section.
-Pointers use four-byte PC-relative encodings. The instructions stay opaque
-and are copied unchanged.
+and `S` augmentations. Each pointer has the width and base that its encoding
+byte gives: 4 or 8 bytes, absolute or PC-relative. Together these cover the
+small, medium and large code models of GCC and Clang, with and without PIC.
+Every relocation must fill such a field and have the one type that stores its encoding, and
+every function must fit in its code section. `Encoding.decode_exact` proves
+that an unwinder then reads `S + A`. The instructions stay opaque and are
+copied unchanged.
 
 `crtbeginT.o` registers the table by its first address, and libgcc then
 walks it up to a zero length. The [output](../verification/LinkStaticFrames.lean)
@@ -2411,7 +2557,7 @@ command that `gcc -static` or `g++ -static` prints. They compare programs using
 stdio, `malloc`, `qsort`, `libm`, threads, cancellation, signals and C++
 exceptions with GNU ld and Bald, with and without GC. Smaller cases cover
 each IFUNC binding in three code models and compare the unwind records of
-each function. Controls damage every record field and the finished tables.
+each function. C++ exceptions also run in every code model. Controls damage every record field and the finished tables.
 
 ## The claims
 
@@ -4392,8 +4538,7 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Nested groups and script options inside a command-line group
-remain unsupported.
+upgrade. Script options inside a command-line group remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. For large section tables

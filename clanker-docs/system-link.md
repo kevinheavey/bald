@@ -1,11 +1,14 @@
 # Linking against the installed system
 
-[SystemLinkMain](../verification/SystemLinkMain.lean) takes the arguments
-that `gcc`, `g++`, `clang` or `rustc` passes to `ld` and writes a dynamic Linux
-x86-64 executable (PIE or not), a shared object or a static PIE. It reads the installed
+[The linker command](link-reference.md#the-command) takes the arguments
+that `gcc`, `g++`, `clang` or `rustc` passes to `ld`. This document covers
+the stages it uses for a dynamic Linux x86-64 executable (PIE or not),
+a shared object, a static PIE or a static executable that uses
+a C library. They read the installed
 `libc.so.6` and other libraries, the C startup files (`Scrt1.o`, `crti.o`,
 `crtbeginS.o` and so on), archives and library scripts such as `libc.so`.
-For `-static-pie` it takes `rcrt1.o` and `libc.a` instead.
+For `-static-pie` they take `rcrt1.o` and `libc.a` instead, and for `-static`
+`crt1.o`, `crtbeginT.o` and `libc.a`.
 There are no profiles for particular programs or section names.
 
 ## Run it
@@ -14,12 +17,12 @@ There are no profiles for particular programs or section names.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe SystemLinkMain SystemLinkProofs)
-mkdir "$LEAN_PATH/bin" && ln -s "$LEAN_PATH/SystemLinkMain" "$LEAN_PATH/bin/ld"
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceLinker LinkReferenceCommandProofs)
+mkdir "$LEAN_PATH/bin" && ln -s "$LEAN_PATH/LinkReferenceLinker" "$LEAN_PATH/bin/ld"
 gcc -B"$LEAN_PATH/bin/" main.c work.c -lm -pthread -o program
 
 cargo build --locked -p bald-elf --no-default-features
-python3 verification/system_link.py "$LEAN_PATH/SystemLinkMain" --bald target/debug/bald-elf
+python3 verification/system_link.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 A small C program links in about half a second, and a static one in
@@ -40,7 +43,7 @@ thread-local storage. They are built with a static and a shared `libstd` or
 
 | Module | Work |
 | --- | --- |
-| `SystemLinkOptions`, `SystemLinkScript` | Read the command and library scripts |
+| `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings and inputs of a job, including library scripts |
 | `SystemLinkInput` | Read objects, shared libraries and archives |
 | `SystemLinkResolve` | Choose the definition of each name, in input order |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
@@ -58,7 +61,9 @@ The linker reads its finished bytes back before publishing them, starting
 from the program headers as the loader does. It returns an error unless
 every clause of [`Facts`](../verification/SystemLinkAudit.lean) holds.
 `link_sound` proves that each successful link satisfies them, without
-assuming that the writer is right. In particular:
+assuming that the writer is right, and
+[`system_sound`](../verification/LinkReferenceCommandProofs.lean) states
+it for a whole run of the command. In particular:
 
 - Input bytes outside relocated fields are copied unchanged (`byte_exact`),
   zero-filled storage is zero, and no two parts overlap (`spans_apart`).
@@ -133,6 +138,27 @@ The audit compares the output with the rewritten sections, so
 size and attributes of each section, and `direct_forms` lists the GOT
 replacements. `LinkTlsLowerProofs` runs the TLS forms on a small machine model.
 
+## Static executables
+
+`System.suits` in [LinkReferenceSystem](../verification/LinkReferenceSystem.lean)
+sends a static link here if one of its inputs, or a member of an archive, defines
+an indirect function or has general unwind records or weak TLS references.
+A placement script or an option that only the
+[other static stages](link-reference.md#from-inputs-to-output) know keeps the
+link there.
+
+A static executable is linked like a static PIE, at a fixed address and with
+three differences:
+
+- It has no dynamic section, symbols or hash tables.
+- `__rela_iplt_start` and `__rela_iplt_end` enclose `.rela.plt`, whose
+  IRELATIVE entries `crt1.o` applies. The audit reads the relocations through
+  these two addresses.
+- `crtbeginT.o` registers the unwind records by the address of its own, empty
+  `.eh_frame`. libgcc then reads them in sequence up to a zero word, so
+  they have no gaps. The audit makes the same walk. GCC does not ask for
+  `.eh_frame_hdr` here, and Clang does.
+
 ## Behavior worth knowing
 
 - An indirect function that a program exports is published as its PLT entry, so
@@ -161,9 +187,8 @@ replacements. `LinkTlsLowerProofs` runs the TLS forms on a small machine model.
 
 These fail with an error, except where noted.
 
-- `-static` without `-pie`, targets other than x86-64, LTO objects that
-  still need compiling, and compressed allocated sections.
+- Targets other than x86-64, LTO objects that still need compiling, and
+  compressed allocated sections.
 - `-T`, `--defsym`, `--wrap`, `-Map`, `-r` and similar options.
-- BSD archives.
 - The output has no `.symtab` or debug sections, without an error.
   See stream 6 of the [roadmap](lean-linker-roadmap.md#stream-6-output-options).

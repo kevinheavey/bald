@@ -79,6 +79,7 @@ import LinkReferenceRiscVFlowProofs
 import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
+import LinkReferenceEquivalence
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -219,7 +220,7 @@ run_cmd do
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
       ``Arrays.callback_at, ``Arrays.legacy_format, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
-      ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
+      ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.followed, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
       ``Packing.load_order, ``Packing.load_boundary, ``Packing.zero_program_bound,
@@ -304,7 +305,7 @@ run_cmd do
       ``LinkObjects.SectionAudit.matching_rows, ``LinkObjects.LocalAudit.unique,
       ``LinkObjects.EmptyLocal.unique, ``LinkObjects.EmptyLocal.mapped,
       ``Sharing.relocated_apart, ``LinkObjects.RecordAt.nonliteral,
-      ``Initialized.literal, ``MergePayload.literal, ``Entities.relocated_whole, ``initialized_of_load,
+      ``Initialized.literal, ``Entities.relocated_whole, ``initialized_of_load,
       ``LinkResolve.valid_indexed, ``LinkResolve.winners_exact, ``LinkUnique.first_eq,
       ``uniqueGlobals_exact, ``LinkPlan.selectBy_eq,
       ``Mapping.readonly_zero,
@@ -412,7 +413,7 @@ run_cmd do
       ``Frame.chain, ``Frame.Chain.member, ``Frame.entry, ``Frame.points_to,
       ``Frame.kept_with_code, ``Frame.preserved, ``Frame.end_marker,
       ``LinkStringUnits.allZero_iff, ``LinkStringUnits.number_zero_iff, ``LinkStringUnits.terminated_iff,
-      ``units_of_load, ``string_bytes,
+      ``string_bytes, ``orderly,
       ``attributes, ``excluded_absent, ``retained_input, ``startup_kept, ``merge_bytes,
       ``anonymous, ``zero_slot, ``zero_origin, ``zero_bytes, ``zero_store,
       ``live_binding, ``site_origin, ``LinkPlan.Correct.missing, ``missing_weak,
@@ -454,6 +455,7 @@ run_cmd do
       ``Sequence.Mixed.search_trace, ``Sequence.Mixed.finish_exact, ``Sequence.mixed_exact,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
+      ``Equivalence.reference_equivalent, ``Equivalence.audited, ``Equivalence.audited_runtime,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact] do
     for ax in ← Lean.collectAxioms name do

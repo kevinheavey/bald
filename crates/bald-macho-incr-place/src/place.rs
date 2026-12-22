@@ -42,6 +42,8 @@ pub struct Mini {
     /// Recorded objects that are gone, replaced by nothing.
     pub removed: Vec<usize>,
     pub names: NameTable<'static>,
+    /// Each name's recorded global, by [`NameId`].
+    pub recorded: Vec<Option<u32>>,
     pub object_names: ObjectNames,
     pub globals: FxHashMap<NameId, Def>,
     pub imports: Imports,
@@ -266,7 +268,10 @@ pub fn prepare(
     globals.extend(weak.globals.iter().copied());
     let dropped: FxHashSet<(usize, usize)> = weak.dropped.iter().copied().collect();
     let defined: FxHashSet<usize> = globals.keys().filter_map(|&name| global_index(name)).collect();
-    let local_got: FxHashMap<&str, u64> = state.local_got().collect();
+    // The slots of the names here: few of the changed objects' many names
+    // have one.
+    let local_got: FxHashMap<NameId, u64> =
+        state.local_got().filter_map(|(name, slot)| Some((names.find(name.as_bytes())?, slot))).collect();
     // Retained consumers embed both the value and whether dyld slides it.
     // Even equal numeric values need different fixups when binding kind changes.
     for (&name, &def) in &globals {
@@ -280,7 +285,7 @@ pub fn prepare(
             Def::Section { .. } => was_absolute,
             Def::Common { .. } => false,
         };
-        if changed && (used(index) || local_got.contains_key(global.name) || linker_held(global.name)) {
+        if changed && (used(index) || local_got.contains_key(&name) || linker_held(global.name)) {
             return fail(format!("{} changes its absolute binding, which retained consumers use", global.name));
         }
     }
@@ -430,7 +435,7 @@ pub fn prepare(
     // stands for (below); a slot whose name has no live record holds an
     // address the patch does not know.
     for &name in globals.keys() {
-        if let Some(&slot) = local_got.get(text(name).as_str()) {
+        if let Some(&slot) = local_got.get(&name) {
             if !global_of(name).is_some_and(|global| global.addr != 0) {
                 return fail(format!("the GOT entry for {} holds an address the image no longer records", text(name)));
             }
@@ -474,12 +479,10 @@ pub fn prepare(
         );
         // Exporting keeps only what this image defines: an import nothing
         // reaches any more is still stale.
-        let defined =
-            |name: &[u8]| state.global_index_bytes(name).is_some_and(|index| state.global_at(index).definer.is_some());
-        let rooted = |name: &[u8]| {
+        let rooted = |name: &[u8], global: Option<usize>| {
             std::str::from_utf8(name).is_ok_and(required)
-                || (defined(name)
-                    && (split.keep_all_globals || exported.is_some())
+                || ((split.keep_all_globals || exported.is_some())
+                    && global.is_some_and(|index| state.global_at(index).definer.is_some())
                     && exported.as_ref().is_none_or(|patterns| patterns.matches(name))
                     && unexported.as_ref().is_none_or(|patterns| !patterns.matches(name)))
         };
@@ -490,6 +493,7 @@ pub fn prepare(
             old_set: &old_set,
             used: &live_used,
             rooted: &rooted,
+            resolved: &|object, symbol| global_index(name_of(object, symbol)),
         };
         use bald_macho_incr_stale::{Stale, stale_name};
         match stale_name(&objects, &symbols_by_atom, &live, &fresh, &outside) {
@@ -617,10 +621,7 @@ pub fn prepare(
             let need = bald_macho_incr_live::placement::patch_slot(atom, &out_secs[out], object.cputype);
             let pinned = defines_external(object, symbols)
                 || (!local_got.is_empty()
-                    && (symbols.iter()).any(|&index| {
-                        let name = object.sym_name(&object.symbols[index]);
-                        local_got.contains_key(String::from_utf8_lossy(name).as_ref())
-                    }));
+                    && (symbols.iter()).any(|&index| local_got.contains_key(&name_of(object_index, index))));
             // Its old place, if it fits there, else room past the cursor. A
             // pinned literal may hold another object's folded copy: it is
             // reused only unchanged, and else left as it is.
@@ -768,7 +769,7 @@ pub fn prepare(
         };
         let global = state.global_at(index);
         let exported_weak = split.weak_exports && weak.chosen.contains(&name) && !weak.hidden.contains(&name);
-        let held = used(index) || local_got.contains_key(global.name) || exported_weak || linker_held(global.name);
+        let held = used(index) || local_got.contains_key(&name) || exported_weak || linker_held(global.name);
         let addr = bald_macho_reloc_target::final_addr(&out_secs, &placements, &objects, def);
         // A name dead stripping dropped had no live reference to keep.
         if !held || addr == global.addr || global.addr == 0 {
@@ -850,6 +851,7 @@ pub fn prepare(
         old,
         removed: removed.to_vec(),
         names,
+        recorded: resolved,
         object_names,
         globals,
         imports,

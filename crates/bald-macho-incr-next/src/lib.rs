@@ -428,6 +428,24 @@ fn mini_weak_copies(mini: &Mini, object: usize) -> Vec<(String, bool)> {
         .collect()
 }
 
+/// The recorded imports the changed objects refer to, each object's by
+/// itself: whether from code the link keeps, and whether strongly.
+pub fn mini_import_uses(par: &bald_par::Par, mini: &Mini, state: &StateView<'_>) -> Vec<(usize, bool, bool)> {
+    use rayon::prelude::*;
+    let uses: Vec<Vec<_>> = (par.into_iter(0..mini.objects.len()))
+        .map(|object| {
+            let (refs, weak, dead) = mini_refs(mini, object);
+            (refs.iter())
+                .filter_map(|name| {
+                    let import = state.import_index(name)?;
+                    Some((import, dead.binary_search(name).is_err(), weak.binary_search(name).is_err()))
+                })
+                .collect()
+        })
+        .collect();
+    uses.concat()
+}
+
 /// The names a changed object refers to without defining them.
 pub fn mini_refs(mini: &Mini, object: usize) -> (Vec<String>, Vec<String>, Vec<String>) {
     let (mut refs, mut weak) = bald_macho_incr_import_strength::references::<true>(&mini.objects[object], |index| {

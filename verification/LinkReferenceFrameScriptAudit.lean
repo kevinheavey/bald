@@ -22,8 +22,7 @@ def measured (j : Job) (r : Option Stream.Regions) :=
 
 /-- Use the same measurement for generated words and symbol assignments
 as for checking the final script. Ignore all output section headers. -/
-def observe (candidate : Option ByteArray) (r : Request) : ResultOf Job := do
-  let some b := candidate | return ← Runtime.observe r
+def observe (b : ByteArray) (r : Request) : ResultOf Job := do
   if r.options.script.isNone then return ← Runtime.observe r
   let (j,files) ← Runtime.input r
   let x ← Runtime.ScriptFrames.reserve j files

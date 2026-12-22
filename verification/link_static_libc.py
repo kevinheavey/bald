@@ -473,37 +473,67 @@ CXX = """
 """
 
 
+# A destructor runs during the search, so both kinds of landing pad and
+# the type table in the LSDA are read.
+THROWS = """
+    #include <cstdio>
+    #include <stdexcept>
+    struct Guard { ~Guard() { puts("cleanup"); } };
+    __attribute__((noinline)) void thrower(int n) { Guard g; if (n) throw std::runtime_error("thrown"); }
+    int main(int argc, char **) {
+        try { thrower(argc); } catch (const std::exception &e) { puts(e.what()); return 3; }
+        return 0;
+    }
+"""
+
+
+def code_models(ref, producers, clang):
+    """Each code model has its own widths and bases for the pointers to the
+    code, the LSDA and the personality routine."""
+    seen = set()
+    jobs = []
+    for cc in ("g++", clang):
+        for model, pic in (("small", "-fno-pie"), ("medium", "-fno-pie"), ("medium", "-fPIE"),
+                           ("large", "-fno-pie"), ("large", "-fPIE")):
+            name = f"model-{Path(cc).name}-{model}{pic}"
+            run(cc, "-c", "-O1", f"-mcmodel={model}", pic, "-x", "c++", "-o", name+".o", "-", source=THROWS)
+            text = run("readelf", "--debug-dump=frames", name+".o")
+            # The P encoding and its pointer, then L and R.
+            words = re.search(r"Augmentation data: +([0-9a-f ]{20,})", text)[1].split()
+            seen.add((words[0], *words[-2:]))
+            args = driver_inputs("g++", name+".o")
+            jobs += [(name+"-ref", "reference", ["--gc-sections", *args]), *((f"{name}-{n}", t, args) for n, t in producers.items())]
+    require({("03", "03", "1b"), ("9c", "1c", "1c"), ("00", "00", "1c")} <= seen, ("missing encodings", seen))
+
+    def one(job):
+        name, tool, args = job
+        out = link(tool, ref, name, args, check=name == f"model-{Path(clang).name}-large-fPIE-ref")
+        got = subprocess.run([out.absolute()], capture_output=True, timeout=30)
+        require((got.returncode, got.stdout, got.stderr) == (3, b"cleanup\nthrown\n", b""), (name, got))
+
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        list(pool.map(one, jobs))
+
+
 def driver_inputs(cc, *args):
-    """The files and groups in the ld command of `cc -static`. A text
-    libm.a names its members, as in GNU ld's script."""
+    """The search paths, libraries and files in the ld command of `cc -static`."""
     p = subprocess.run([cc, "-static", "-###", *args], capture_output=True, text=True, timeout=60,
                        env={**os.environ, "LC_ALL": "C"})
     require(p.returncode == 0, p.stderr)
     [command] = [line for line in p.stderr.splitlines() if re.match(r'\s*"?\S*(collect2|/ld)"? ', line)]
-    words = shlex.split(command)[1:]
-    dirs, out = [], []
+    out = []
     skip = False
-    for word in words:
+    for word in shlex.split(command)[1:]:
         if skip:
             skip = False
         elif word in ("-plugin", "-m", "-o", "-z"):
             skip = True
-        elif word.startswith("-L"):
-            dirs.append(Path(word[2:]))
-        elif word.startswith("-l"):
-            path = next(d / f"lib{word[2:]}.a" for d in dirs if (d / f"lib{word[2:]}.a").exists())
-            if path.read_bytes()[:2] == b"/*":
-                members = re.search(r"GROUP\s*\(([^)]*)\)", path.read_text())[1].split()
-                out += ["--start-group", *members, "--end-group"]
-            else:
-                out.append(path)
-        elif word in ("--start-group", "--end-group") or not word.startswith("-"):
+        elif word.startswith(("-L", "-l")) or word in ("--start-group", "--end-group") or not word.startswith("-"):
             out.append(word)
         else:
             require(word.startswith(("-plugin-opt", "--build-id", "-static", "--hash-style", "--as-needed",
                                      "--eh-frame-hdr", "--no-as-needed", "--sysroot")), (word, "new driver option"))
-    names = [Path(w).name for w in out]
-    require("crt1.o" in names and "libc.a" in names, out)
+    require("-lc" in out and any(Path(w).name == "crt1.o" for w in out), out)
     return out
 
 
@@ -539,6 +569,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference")
     parser.add_argument("--bald")
+    parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     ref = Path(args.reference).absolute()
     producers = static_producers(args.bald and Path(args.bald).absolute())
@@ -549,7 +580,9 @@ def main():
         frames(ref, producers)
         tls(ref)
         programs(ref, producers)
-    print("PASS: static glibc and C++ programs, IFUNC tables, unwind streams and weak TLS")
+        clang = Path(args.clang)
+        code_models(ref, producers, str(clang.with_name(clang.name.replace("clang", "clang++", 1))))
+    print("PASS: static glibc and C++ programs, IFUNC tables, unwind streams, code models and weak TLS")
 
 
 if __name__ == "__main__":

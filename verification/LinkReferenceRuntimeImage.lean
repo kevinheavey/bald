@@ -53,13 +53,18 @@ def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
   let globals := uniqueGlobals (syms.filter fun s => s.info ≥ 16)
-  ⟨ts.map Tls.Slot.row ++ os.map (Packing.linkedRow os ts.length),
+  let owned := fun (s : Packing.OutputSection) =>
+    let row := Packing.linkedRow os ts.length s
+    let first := s.placed.group.first.block.linkOrder.bind fun id => ts.findIdx? (·.part.block.id == id)
+    {row with link := (first.map (· + 1)).getD row.link}
+  ⟨ts.map Tls.Slot.row ++ os.map owned,
     ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff,[]⟩
 
 def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let (frames,parts) := j.parts.partition (·.block.unwind)
   let (tls,ordinary) := parts.partition (fun p => isTls p.flags)
   let sections := Packing.ordinary ordinary
+  need (Packing.validOrder ((Tls.arranged tls).map (·.block.id)) sections) "SHF_LINK_ORDER records cannot follow their owners"
   let groups := Packing.runs sections
   let reserved := (if tls.isEmpty then 2 else 4) + (if frames.isEmpty then 0 else 2)
   let off := 64 + 56*(groups.length + reserved + j.propertyCount + (sections.filter (·.first.note)).length)

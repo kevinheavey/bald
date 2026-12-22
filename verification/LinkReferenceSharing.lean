@@ -7,10 +7,17 @@ Only identical literal writes can disappear from the physical plan. -/
 namespace LinkReference.Sharing
 open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf
 
+/-- The last code unit of a string section is zero. -/
+def terminated (p : Part) :=
+  (p.block.sites.drop (p.size-p.stride)).all fun a => a.addend == 0
+
+/-- Permission to pool also needs whole read-only units, literal bytes
+and an order that no other section decides. -/
 def eligible (p : Part) :=
   p.flags &&& 16 != 0 && p.flags &&& 7 == 2 && !p.zeroFill && !p.block.unwind &&
   p.stride > 0 && p.size > 0 && p.size % p.stride == 0 &&
-  p.block.sites.all fun a => a.kind == .literal && a.key.isNone
+  (p.block.sites.all fun a => a.kind == .literal && a.key.isNone) && p.flags &&& 0x480 == 0 &&
+  (p.flags &&& 32 == 0 || terminated p)
 
 /-- GCC can qualify a read-only string section with its function
 name. External linkers can collect these in the same .rodata. -/

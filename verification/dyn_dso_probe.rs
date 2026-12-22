@@ -17,6 +17,7 @@ use bald_resolve_types::{
     Definition, DynamicSource, NSHARDS, NameIndex, PositionalHistory, Resolution, Shard, StrongReference, intern_extra,
 };
 use bald_script_name::Name;
+use rayon::iter::ParallelIterator;
 // APPLY_EVENTS
 
 fn fixture(storage: &LinkStorage) -> Resolution<'_> {
@@ -184,7 +185,9 @@ fn main() {
                     );
                     let mut schedule = RegularSchedule::default();
                     schedule.events.push((2, event));
-                    apply_regular_before(before, std::slice::from_ref(&lib), &mut state, &mut schedule);
+                    bald_par::Par::enter(|par| {
+                        apply_regular_before(par, before, std::slice::from_ref(&lib), &mut state, &mut schedule);
+                    });
                     let f = state.unresolved.remove(n).unwrap_or_default();
                     let flags = [
                         f.regular,

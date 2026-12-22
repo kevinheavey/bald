@@ -1,3 +1,5 @@
+import RelrNumber
+
 /-! The table in `.eh_frame_hdr` and the search that an unwinder does in it. -/
 namespace SystemLink.Unwind
 
@@ -90,5 +92,13 @@ theorem lookup_spec {rows : Array Row} (order : sorted rows = true) (some_ : row
       rcases nearest _ mem with g | g <;> omega
   unfold lookup
   rw [eq]
+
+/-- Follow the length words from file position `p` to the first zero. -/
+def walk (b : ByteArray) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | fuel+1, p =>
+    if p+4 > b.size then none else
+      let n := Relr.Elf.number b p 4
+      if n == 0 then some p else walk b fuel (p+4+n)
 
 end SystemLink.Unwind

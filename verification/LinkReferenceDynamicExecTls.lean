@@ -177,12 +177,4 @@ instance (uses m tp fs safe b) [∀ p n, Decidable (safe p n)] :
   unfold Checked Intact Relr.Dynamic.PltX86.fits
   infer_instance
 
-def Installed (uses : List Use) (m : Map) (tp : Nat) (fs : List Field)
-    (o : Relr.Dynamic.Dso) (b : ByteArray) :=
-  Checked uses m tp fs (Protected o b.size) b
-
-instance (uses m tp fs o b) : Decidable (Installed uses m tp fs o b) := by
-  unfold Installed
-  infer_instance
-
 end LinkReference.Dynamic.ExecTls

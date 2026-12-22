@@ -12,7 +12,7 @@ open StaticVersion LinkObjects LinkResolve Relr.Elf Relr.Elf.Objects
 private def inputNames : Sequence.Stage → List Whole.Input
   | .required xs => xs
   | .group as => as.map Whole.Input.archive
-  | .mixed xs => xs.map Sequence.Item.input
+  | .mixed xs => Sequence.inputs xs
 
 private def roots (vs : List Alias) (n : SymbolName) : ResultOf SymbolName := do
   let xs := canonical vs n.bytes

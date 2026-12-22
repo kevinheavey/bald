@@ -1660,7 +1660,8 @@ def check(ref, producers):
     base, size = struct.unpack_from("<QQ", truncated, strings+24)
     truncated[base+size-1] = 65
     Path("no-terminator.o").write_bytes(truncated)
-    # Incomplete units, bad merge flags and missing string terminators.
+    # Incomplete units and missing string terminators prevent pooling.
+    # The section is then copied whole. Executable .rodata is an error.
     good = Path(merge).read_bytes()
     table = struct.unpack_from("<Q", good, 40)[0]
     count = struct.unpack_from("<H", good, 60)[0]
@@ -1679,12 +1680,20 @@ def check(ref, producers):
                              (last(string), 97), (last(wide), 97), (last(wide)-1, 97)]:
         bad = bytearray(good)
         bad[pos] = replacement
-        Path("bad-merge.o").write_bytes(bad)
-        # .rodata rejects SHF_EXECINSTR before the string payload is checked.
-        reason = "expected ordinary code" if pos == string+8 else "unsupported allocated"
-        run(ref, "-o", "rejected", "bad-merge.o", failure=reason)
-        require(not Path("rejected").exists(), "malformed merge input produced output")
-        rejected += 1
+        odd = f"odd-merge-{pos}.o"
+        Path(odd).write_bytes(bad)
+        if pos == string+8:
+            run(ref, "-o", "rejected", odd, failure="expected ordinary code")
+            require(not Path("rejected").exists(), "malformed merge input produced output")
+            rejected += 1
+            continue
+        out = Path(odd).stem + f"-{replacement}"
+        run(ref, "-o", out, odd)
+        run(ref, "--check", out, odd)
+        run(ref, "--audit", out, odd)
+        off, length = struct.unpack_from("<QQ", bad, (string if pos == last(string) else
+                                                      storage if pos == storage+56 else wide)+24)
+        require(bad[off:off+length] in Path(out).read_bytes(), (out, "bytes of an unpooled section"))
     # A COMMON symbol's value is an alignment, never a section offset.
     good = Path(common_large).read_bytes()
     start_common, length, _ = symbol_table(good)
@@ -1811,7 +1820,7 @@ def check(ref, producers):
         (["single.a", start], "unresolved symbol"),
         ([start, strong, "bad.a", spare], "archive index mismatch"),
         ([start, "--start-group", strong, "bad.a", "--end-group"], "archive index mismatch"),
-        ([start, "--start-group", *left, "--end-group"], "usage"),
+        ([start, "--start-group", *left], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
         ([start, "--start-group", "--end-group", "--end-group"], "usage"),
         ([start, "--end-group"], "usage"),

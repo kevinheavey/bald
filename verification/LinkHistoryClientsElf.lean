@@ -38,13 +38,13 @@ def Task.target : Task → Target
   | .functions j => .ordinary j
   | .library x _ => .consumer x
   | .language x => .language x
-  | .startup x => .tlsStartup x
+  | .startup x => .startup x
 
 def Task.subject : Task → Option Subject
   | .functions _ => none
-  | .library x labels => some (.mixed ⟨x,0,[],[],[],none,labels⟩ true)
-  | .language x => some (.mixed x true)
-  | .startup x => some (.mixed x false)
+  | .library x labels => some (.of ⟨x,0,[],[],[],none,labels,[]⟩ true)
+  | .language x => some (.of x true)
+  | .startup x => some (.of x false)
 
 structure Inputs where
   direct : List ByteArray

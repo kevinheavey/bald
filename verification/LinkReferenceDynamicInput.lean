@@ -85,8 +85,11 @@ structure Job where
 
 def Job.ibt (j : Job) := ((j.properties.lookup LinkProperty.feature1).getD 0).testBit 0
 
-def Job.extended (j : Job) :=
-  !j.copies.isEmpty || !j.resolvers.slots.isEmpty || j.indirectDependencies || j.exports.any (·.kind == 10)
+/-- Whether an indirect function can choose an address at load time. -/
+def Job.indirect (j : Job) :=
+  !j.resolvers.slots.isEmpty || j.indirectDependencies || j.exports.any (·.kind == 10)
+
+def Job.extended (j : Job) := !j.copies.isEmpty || j.indirect
 
 def Job.indirectRows (j : Job) (m : Map) : List Rela := j.resolvers.slots.map fun x =>
   ⟨x.source,x.offset,37,0,x.pc m⟩
@@ -121,7 +124,7 @@ def Job.otherTag (j : Job) := if j.output.newDtags then 15 else 29
 def Job.jumps (j : Job) := (j.calls.map Reference.sym).eraseDups
 
 def Job.root (j : Job) (b : ByteArray) : Relr.Dynamic.Source :=
-  ⟨b,0,j.startup.map fun _ => j.soname⟩
+  ⟨b,0,if j.startup.isSome || !j.output.named then some j.soname else none⟩
 
 def Job.versions (j : Job) : Versions :=
   let globals := j.exports.indexed.filterMap fun (i,e) =>

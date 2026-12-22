@@ -178,7 +178,7 @@ import LinkReferenceDynamicLibcObjects
 import LinkReferenceDynamicExceptionObjectProofs
 import LinkReferenceDynamicCodeGroupProofs
 import LinkReferenceDynamicDestructorProofs
-import LinkReferenceDynamicLeaProofs
+import LinkReferenceDynamicImportProofs
 import LinkReferenceDynamicRttiProofs
 import LinkReferenceDynamicClassNameProofs
 import LinkReferenceDynamicRttiPath
@@ -204,8 +204,6 @@ import LinkReferenceDynamicAdmission
 import LinkReferenceDynamicTlsRuntimeProofs
 import LinkReferenceDynamicTlsLibraryProofs
 import LinkReferenceDynamicTlsPublicProofs
-import LinkReferenceDynamicLibcScope
-import LinkReferenceDynamicLibcAbiProofs
 import LinkReferenceDynamicRustStdProofs
 import LinkReferenceDynamicRustPersonalityProofs
 import LinkReferenceDynamicHandleProofs
@@ -433,7 +431,7 @@ run_cmd do
     ``LinkReference.Dynamic.Tls.linked, ``LinkReference.Dynamic.Tls.exported,
     ``LinkReference.Dynamic.Tls.template_bytes, ``LinkReference.Dynamic.Tls.initialized,
     ``LinkReference.Dynamic.Tls.zero, ``LinkReference.Dynamic.Tls.symbol,
-    ``LinkReference.Dynamic.Libc.linked, ``LinkReference.Dynamic.Libc.startup,
+    ``LinkReference.Dynamic.Libc.startupAt,
     ``LinkReference.Dynamic.RuntimeCompare.source, ``LinkReference.Dynamic.RuntimeCompare.entry,
     ``LinkReference.Dynamic.RuntimeCompare.Startup.direction,
     ``LinkReference.Dynamic.RuntimeCompare.Startup.covered,
@@ -502,15 +500,14 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.actionChain,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameClasses, ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameWord,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedHandler, ``LinkReference.Dynamic.RuntimeCompare.Unwind.atPC,
-    ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
-    ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
-    ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,
-    ``LinkReference.Dynamic.ExecTls.sharing, ``LinkReference.Dynamic.Libc.executableLocal,
-    ``LinkReference.Dynamic.Libc.executableInitial,
+    ``LinkReference.Dynamic.TlsStartup.firstSlot,
+    ``LinkReference.Dynamic.Libc.tlsHeader,
+    ``LinkReference.Dynamic.Libc.executableByte,
+    ``LinkReference.Dynamic.ExecTls.sharing,
     ``LinkReference.Dynamic.ExecTls.footprint, ``LinkReference.Dynamic.ExecTls.localFootprint,
     ``LinkReference.Dynamic.ExecTls.replaced, ``LinkReference.Dynamic.ExecTls.moduleLoad,
     ``LinkReference.Dynamic.ExecTls.descriptorFootprint, ``LinkReference.Dynamic.ExecTls.descriptorBase,
-    ``LinkReference.Dynamic.Libc.relaxed, ``LinkReference.Dynamic.TlsStartup.relaxed,
+    ``LinkReference.Dynamic.TlsStartup.relaxed,
     ``LinkReference.Dynamic.TlsUse.Dso.reopened, ``LinkReference.Dynamic.TlsUse.Dso.sized,
     ``LinkReference.Dynamic.TlsUse.Dso.ordinaryExport,
     ``LinkReference.Dynamic.TlsUse.Dso.storage, ``LinkReference.Dynamic.TlsUse.Dso.callable,
@@ -552,7 +549,6 @@ run_cmd do
     ``LinkReference.Dynamic.Rtti.ambiguous,
     ``LinkReference.Dynamic.Rtti.converted,
     ``LinkReference.Dynamic.Rtti.chosenPath,
-    ``LinkReference.Dynamic.Libc.catchObject,
     ``LinkReference.Dynamic.TlsStartup.catchObject,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameConversion,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.chosen,
@@ -568,25 +564,17 @@ run_cmd do
     ``LinkReference.Dynamic.Rtti.fixedLayout, ``LinkReference.Dynamic.Rtti.Fixed.route,
     ``LinkReference.Dynamic.Rtti.distinct,
     ``LinkReference.Dynamic.Rtti.diamond, ``LinkReference.Dynamic.Rtti.Subobject.advanceAt,
-    ``LinkReference.Dynamic.Rtti.Loaded.objectPath, ``LinkReference.Dynamic.Libc.virtualHandler,
+    ``LinkReference.Dynamic.Rtti.Loaded.objectPath,
     ``LinkReference.Dynamic.TlsStartup.virtualHandler,
     ``LinkReference.Dynamic.TlsStartup.localAddress, ``LinkReference.Dynamic.TlsStartup.initialAddress,
     ``LinkReference.Dynamic.patched_eq,
-    ``LinkReference.Dynamic.Libc.indirectAccess, ``LinkReference.Dynamic.Libc.relocatedPointer,
-    ``LinkReference.Dynamic.Libc.applicationOrder, ``LinkReference.Dynamic.Libc.applicationImport,
-    ``LinkReference.Dynamic.absoluteRequest, ``LinkReference.Dynamic.Libc.applicationPointer,
-    ``LinkReference.Dynamic.Libc.applicationGot, ``LinkReference.Dynamic.Libc.applicationAddress,
-    ``LinkReference.Dynamic.Batch.Handle.reserved, ``LinkReference.Dynamic.Libc.handleSelf,
-    ``LinkReference.Dynamic.Libc.handleArgument, ``LinkReference.Dynamic.Libc.handleGot,
+    ``LinkReference.Dynamic.absoluteRequest,
+    ``LinkReference.Dynamic.Batch.Handle.reserved,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.classified,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.evaluated,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.landing,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.RustPersonality.loaded,
-    ``LinkReference.Dynamic.RustStd.object, ``LinkReference.Dynamic.Libc.rustData,
-    ``LinkReference.Dynamic.Libc.routine, ``LinkReference.Dynamic.Libc.routinePointer,
-    ``LinkReference.Dynamic.Libc.routineCall, ``LinkReference.Dynamic.Libc.routineAgreement,
-    ``LinkReference.Dynamic.Libc.applicationCall, ``LinkReference.Dynamic.Libc.libraryCallInScope,
-    ``LinkReference.Dynamic.Libc.applicationSlot, ``LinkReference.Dynamic.Libc.libraryCall,
+    ``LinkReference.Dynamic.RustStd.object, ``LinkReference.Dynamic.TlsStartup.rustData,
     ``LinkReference.Dynamic.Exceptions.CodeGroups.variants,
     ``LinkReference.Dynamic.Exceptions.CodeGroups.frameSelection,
     ``LinkReference.Dynamic.Exceptions.CodeGroups.ordinary, ``LinkReference.Dynamic.Exceptions.CodeGroups.together,
@@ -594,11 +582,10 @@ run_cmd do
     ``LinkReference.Dynamic.Exceptions.groupedRecord, ``LinkReference.Dynamic.Exceptions.groupedLanguages,
     ``LinkReference.Dynamic.Exceptions.handlerSlot,
     ``LinkReference.Dynamic.Exceptions.localSlot, ``LinkReference.Dynamic.Exceptions.retained,
-    ``LinkReference.Dynamic.Libc.personality, ``LinkReference.Dynamic.Libc.exceptionTable,
-    ``LinkReference.Dynamic.Libc.dispatch, ``LinkReference.Dynamic.Libc.staticDispatch,
+    ``LinkReference.Dynamic.TlsStartup.staticDispatch,
     ``LinkReference.Dynamic.Exceptions.terminal, ``LinkReference.Dynamic.Libc.filters,
     ``LinkReference.Dynamic.Libc.dormant,
-    ``LinkReference.Dynamic.Libc.rustFilters, ``LinkReference.Dynamic.Libc.catchType,
+    ``LinkReference.Dynamic.Libc.rustFilters,
     ``LinkReference.Dynamic.Rtti.first, ``LinkReference.Dynamic.Rtti.unique,
     ``LinkReference.Dynamic.Rtti.localName, ``LinkReference.Dynamic.Rtti.runtimeName,
     ``LinkReference.Dynamic.Rtti.Mangled.intern,
@@ -606,10 +593,9 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedName, ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameType,
     ``LinkReference.Dynamic.Rtti.singleBase,
     ``LinkReference.Dynamic.Rtti.finite, ``LinkReference.Dynamic.Rtti.accepted,
-    ``LinkReference.Dynamic.Libc.classDescriptor, ``LinkReference.Dynamic.Libc.classHandler,
-    ``LinkReference.Dynamic.Libc.baseHandler, ``LinkReference.Dynamic.Libc.adjustment,
-    ``LinkReference.Dynamic.Libc.basePath, ``LinkReference.Dynamic.Libc.handlerPath,
-    ``LinkReference.Dynamic.Libc.typeAgreement, ``LinkReference.Dynamic.Libc.importedAddress,
+    ``LinkReference.Dynamic.TlsStartup.typeAgreement,
+    ``LinkReference.Dynamic.TlsStartup.importedAddress, ``LinkReference.Dynamic.TlsStartup.service,
+    ``LinkReference.Dynamic.TlsStartup.pointer, ``LinkReference.Dynamic.TlsStartup.reached,
     ``LinkReference.Dynamic.FrameIndex.lookup,
     ``LinkReference.Dynamic.Properties.runtimeLimits, ``LinkReference.Dynamic.Properties.baselineOther,
     ``LinkReference.Dynamic.Properties.startupUsed, ``LinkReference.Dynamic.Properties.enabled, ``LinkReference.Dynamic.Properties.unmarked,

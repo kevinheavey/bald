@@ -13,17 +13,14 @@ open Relr.Dynamic.PltX86 (rip fits disp)
 open TlsCompare (initial)
 open Relr.Store (read)
 
-inductive Input where
-  | executable (x : Libc.Image)
-  | mixed (x : TlsStartup.Image) (shared : Bool)
+/-- A glibc PIE, or with `shared` a library that uses TLS or a
+language runtime. -/
+structure Input where
+  image : TlsStartup.Image
+  shared : Bool
 
-def Input.job : Input → Job
-  | .executable x => x.job
-  | .mixed x _ => x.consumer.job
-
-def Input.layout : Input → Layout
-  | .executable x => x.layout
-  | .mixed x _ => x.consumer.layout
+def Input.job (y : Input) := y.image.consumer.job
+def Input.layout (y : Input) := y.image.consumer.layout
 
 def Input.textBytes (y : Input) :=
   ((y.job.pieces.find? (·.label == ".text")).map (·.content)).getD []
@@ -39,56 +36,25 @@ structure Subject where
 
 namespace Subject
 
-def ofInput (y : Input) : Subject := ⟨y,y.layout,y.textBytes.toArray,rfl,rfl⟩
-def executable (x : Libc.Image) := ofInput (.executable x)
-def mixed (x : TlsStartup.Image) (shared : Bool) := ofInput (.mixed x shared)
+def of (x : TlsStartup.Image) (shared : Bool) : Subject :=
+  let y : Input := ⟨x,shared⟩
+  ⟨y,y.layout,y.textBytes.toArray,rfl,rfl⟩
 
+def image (x : Subject) := x.input.image
+def consumer (x : Subject) := x.image.consumer
 def job (x : Subject) := x.input.job
 
 def link (y : Subject) : Except String ByteArray :=
-  match y.input with
-  | .executable x => Libc.link x
-  | .mixed x shared => if shared then SharedLanguage.link x else TlsStartup.link x
+  if y.input.shared then SharedLanguage.link y.image else TlsStartup.link y.image
 
-def labels (y : Subject) : List RuntimeLabel :=
-  match y.input with
-  | .executable x => x.labels
-  | .mixed x _ => x.labels
-
-def tls (y : Subject) : List ExecTls.Use :=
-  match y.input with
-  | .executable x => x.tls
-  | .mixed x _ => x.tls
-
-def imports (y : Subject) : List TlsUse.Use :=
-  match y.input with
-  | .executable _ => []
-  | .mixed x _ => x.consumer.sites
-
-def privateSites (y : Subject) : List TlsLocal.Access :=
-  match y.input with
-  | .mixed x true => x.consumer.localSites
-  | _ => []
-
-def staticSites (y : Subject) : List TlsLocal.StaticAccess :=
-  match y.input with
-  | .mixed x true => x.consumer.staticSites
-  | _ => []
-
-def modules (y : Subject) : List Relr.Dynamic.Tls.Module :=
-  match y.input with
-  | .executable _ => []
-  | .mixed x _ => x.consumer.modules
-
-def exceptions (y : Subject) : List Exceptions.Expected :=
-  match y.input with
-  | .executable x => x.exceptions
-  | .mixed x _ => x.exceptions
-
-def system (y : Subject) : Name → Bool :=
-  match y.input with
-  | .executable x => fun n => Libc.system x.rust n || n == TlsUse.loader
-  | .mixed x _ => fun n => x.consumer.abi.any (·.provider == n)
+def labels (y : Subject) := y.image.labels
+def tls (y : Subject) := y.image.tls
+def imports (y : Subject) := y.consumer.sites
+def privateSites (y : Subject) := y.consumer.localSites
+def staticSites (y : Subject) := y.consumer.staticSites
+def modules (y : Subject) := y.consumer.modules
+def exceptions (y : Subject) := y.image.exceptions
+def system (y : Subject) (n : Name) := y.consumer.abi.any (·.provider == n)
 
 def text (x : Subject) := addr x.layout.spots ".text"
 

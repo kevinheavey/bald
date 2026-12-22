@@ -10,10 +10,7 @@ open Relr.Dynamic.Runtime (Record permission)
 open Relr.Store (read)
 open TlsCompare (initial)
 
-def descriptors (y : Subject) : List Rtti.Entry :=
-  match y.input with
-  | .executable x => x.classes
-  | .mixed x _ => x.classes
+def descriptors (y : Subject) : List Rtti.Entry := y.image.classes
 
 def weakName (o : Image) (rs : List Record) (p : Nat) : Option Name := do
   let r ← rs.find? (·.offset == p)

@@ -40,7 +40,7 @@ export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
     --exe LinkReferenceDynamicMain LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
-    LinkReferenceDynamicLibcProofs LinkReferenceDynamicLibcScope LinkReferenceDynamicPackProofs \
+    LinkReferenceDynamicTlsStartupProofs LinkReferenceDynamicImportProofs LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
     LinkReferenceDynamicProgramProofs LinkReferenceDynamicChainEffects LinkReferenceDynamicCopyProofs LinkReferenceDynamicHostProofs LinkReferenceDynamicResolverExecutionProofs \
     LinkReferenceDynamicExitProofs LinkReferenceDynamicCompareScopeProofs LinkReferenceDynamicComparePointersProofs \
@@ -185,27 +185,15 @@ then calls through a versioned dependency and prints the result. It
 checks both input orders against GNU ld and Bald, with and without
 preloads replacing the array and the direct and indirect callees.
 
-[The application check](../verification/LinkReferenceDynamicLibcDeps.lean)
-removes the system ABI edges from the executable's dependency list
-for discovery. The supplied libraries must resolve their own
-dependencies within this group. They cannot take the SONAME of libc,
-libstdc++, libgcc_s or the specified Rust standard library.
-[The proofs](../verification/LinkReferenceDynamicLibcDepsProofs.lean)
-connect each application's decoded JUMP_SLOT or GLOB_DAT request
-to its name, version and selected provider in breadth-first order.
-Every reachable library's PLT calls resolve in this scope after any
-modeled binding history.
-
-The [runtime scope proofs](../verification/LinkReferenceDynamicLibcScope.lean)
-give a sufficient condition for adding host libraries or preloads.
-For the requested name, the ordered lookup rows must be identical,
-including versions and modeled addresses. Symbols of other names can
-appear anywhere. Given successful initial relocation in that scope,
-each application PLT call still reaches the selected definition after
-any call history. The same holds for PLT calls inside application
-libraries and for the address in each application GLOB_DAT word.
-An initialized pointer contains that address plus its addend, modulo
-2^64. System ABI definitions remain external.
+The supplied libraries must resolve their own dependencies within
+this group. They cannot take the SONAME of libc, libstdc++, libgcc_s or
+the specified Rust standard library. The certificate requires every
+import to come from an application library or from the listed system ABI,
+unless it is weak and has no provider. [`service`](../verification/LinkReferenceDynamicImportProofs.lean)
+connects an ABI import to its row and version in the file, and `pointer`
+connects a GOT operand to the resolved address after any sequence of lazy
+calls. [`Dependencies.application`](../verification/LinkReferenceDynamicTlsScopeProofs.lean) selects an
+application import in breadth-first order. System ABI definitions remain external.
 
 [The application replay](../verification/link_dynamic_app.py) uses
 a C client calling two versions of a function through a wrapper with

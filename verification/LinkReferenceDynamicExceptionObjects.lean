@@ -51,7 +51,7 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
   let classes := ds.map (Rtti.Node.inFile i)
   let checked := 2*ds.length+groups.length
   if !table then return ⟨← Batch.read files i b true checked,[],[],classes,groups⟩
-  let (u,some e) ← read lang b f true checked | throw "missing exception input"
+  let (u,some e) ← read lang b f checked | throw "missing exception input"
   let md ← metadata i b .runtime f
   need (u.parts.all fun p => page % max 1 p.alignment == 0 && p.block.markers.isEmpty)
     "unsupported exception alignment or marker"
@@ -100,7 +100,7 @@ def byLanguage (slots : List Slot) (records : List Record) :
     let [ref] := slots.filter (·.reference == lang.reference)
       | throw "missing or duplicate personality pointer"
     need (ref.target == lang.personality) "inconsistent personality reference"
-    let x := grouped lang [] [ref] plain (records.filter (·.language == lang)) off
+    let x := grouped lang [ref] plain (records.filter (·.language == lang)) off
     return x :: (← byLanguage slots records langs x.size [])
 
 def groupInputs (slots : List Slot) (plain : List Frames.Record) (records : List Record) :=

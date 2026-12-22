@@ -26,8 +26,8 @@ theorem overlap (ok : Preserves j xs l) :
   simp only [shared,sharedAt,withBase,related,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at cond
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,stride⟩,flags⟩,_⟩,_⟩,delta⟩,offset⟩ := cond
   simp only [eligible,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne] at left right
-  exact ⟨left.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1,flags.imp_right of_decide_eq_true,stride,name,
-    left.1.1.1.1.1.2,right.1.1.1.1.1.2,delta,offset⟩
+  exact ⟨left.1.1.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1.1.1,flags.imp_right of_decide_eq_true,stride,name,
+    left.1.1.1.1.1.1.1.2,right.1.1.1.1.1.1.1.2,delta,offset⟩
 
 /-- Equality of bytes before relocation cannot justify pooling. -/
 theorem relocated_apart (ok : Preserves j xs l) :
@@ -36,8 +36,8 @@ theorem relocated_apart (ok : Preserves j xs l) :
         Apart l p q := by
   have literals {p : Part} (h : eligible p) : ¬∃ a ∈ p.block.sites, a.kind ≠ .literal := by
     rintro ⟨a,m,diff⟩
-    exact diff (beq_iff_eq.mp ((Bool.and_eq_true ..).mp
-      (List.all_eq_true.mp ((Bool.and_eq_true ..).mp h).2 a m)).1)
+    simp only [eligible,Bool.and_eq_true] at h
+    exact diff (beq_iff_eq.mp ((Bool.and_eq_true ..).mp (List.all_eq_true.mp h.1.1.2 a m)).1)
   apply List.Pairwise.imp _ ok.2.1
   intro p q disj has
   refine disj.resolve_right fun overlap => ?_
@@ -74,9 +74,8 @@ theorem zero_bytes (ok : Verified j xs l b) (scope : Supported j)
 
 theorem merged_bytes {r : Request} (ok : prepare r = .ok j) (file : Verified j xs l b)
     {inputs p idx input f s} (src : Origin inputs p idx input f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) :
-    MergePayload j l b p idx input f s :=
-  merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem merge
+    (stored : s.kind ≠ 8) : Initialized j l b p idx input f s :=
+  merge_bytes_of_load ok (fun _ m => (loaded file (supported ok) m).2) src mem stored
 
 /-- Compare the expanded list in original input order. An executable
 that shares constants has exactly the unpooled observations. -/

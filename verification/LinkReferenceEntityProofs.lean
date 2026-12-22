@@ -90,18 +90,14 @@ theorem relocated_whole {idx input f sec id rs} (safe : Safe j es)
 theorem original {r : Request} (preparedJob : prepare r = .ok j)
     (safe : Safe j es) (file : SectionBounds.Loaded (lower j es) l out)
     {inputs p idx b f s} (src : Origin inputs p idx b f s) (mem : p ∈ j.parts)
-    (merge : s.flags &&& 16 ≠ 0) (cut : divided es p.block.id) (i : Nat) (lt : i < s.size) :
+    (stored : s.kind ≠ 8) (cut : divided es p.block.id) (i : Nat) (lt : i < s.size) :
     ∃ e ∈ es, e.owner = p.block.id ∧ UnitSpan p e.span ∧
       e.span.start ≤ i ∧ i < e.span.stop ∧
       loadedByte (segments out) (bytes out) ((atId l e.id).address + (i-e.span.start)) =
         some (bytes b (s.start+i)) := by
-  have allowed := (attributes src).flags
-  simp only [flagsOk,validFlags,bne_iff_ne.mpr merge,Bool.true_or,Bool.not_true,Bool.false_or,Bool.and_eq_true,
-    Bool.or_eq_true,Bool.not_eq_true',beq_iff_eq,List.isEmpty_iff,decide_eq_true_eq] at allowed
-  obtain ⟨_,⟨⟨⟨⟨_,kind⟩,_⟩,_⟩,_⟩⟩ := allowed
   have init : p.zeroFill = false := by
     have type := src.2.2.2.2.2.2.1
-    cases h : p.zeroFill <;> simp [kind,h] at type ⊢
+    cases h : p.zeroFill <;> simp_all
   obtain ⟨_,_,blocks,_,_⟩ := prepared preparedJob
   have live := List.mem_map_of_mem (f := Part.block) mem
   rw [blocks] at live

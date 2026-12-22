@@ -9311,3 +9311,60 @@ files that the compile pushed out of memory: a `--no-incremental` link that runs
 first after a compile also parses in 33-41 ms instead of 20 ms. Compare arms of
 a series at the same place in the order. `--stats` counts a check that ends in
 "link in full" under `parse`.
+
+## Patches of real rust-analyzer commits (Apple M4, 2026-12-23)
+
+**Real patches cost four times what the synthetic edit does.** Relinks of 16
+successive rust-analyzer commits (debug, 1,024,000 symbols), each link's
+inputs captured from Cargo and replayed in order with everything already in
+memory, took 48-189 ms, against about 13 ms for the one-function edit measured
+before. The time was Bald's own work, most of it on one thread, and much of it
+the same for 2 changed objects as for 55: the symbol table was decoded, copied
+and encoded whole for a patch that drops 154 symbols.
+
+What changed:
+
+- The new symbol table is made of runs of the old one, copied whole, with the
+  changed objects' entries between them (`table.rs` in
+  `bald-macho-incr-symtab-stale`). Only entries that could go are examined.
+- Names go by their recorded index, looked up once, rather than by a string
+  lookup at each use: undefined names of changed objects, stale names, GOT
+  slots, moved bodies.
+- The state's checksum and the validation of its tables run at once, as do
+  the table's copy and the function starts. The table's bytes are compared
+  with the old file's pages on all threads.
+- Atom keys are XXH3-64, not byte-wise FNV-1a (state version 4).
+- The next snapshot's placed records are replaced after the link.
+
+Medians of 8 passes, both binaries alternating, 14 patched links:
+
+| commit | objects, symbols placed | before | after |
+|---|---|---:|---:|
+| 14 | 2, 154 | 48.4 ms | 38.7 ms |
+| 16 | 2, 291 | 50.1 ms | 40.8 ms |
+| 13 | 5, 2,161 | 54.1 ms | 41.8 ms |
+| 02 | 4, 3,761 | 68.1 ms | 54.4 ms |
+| 05 | 55, 6,117 | 91.0 ms | 67.1 ms |
+| 06 | 27, 24,854 | 124.8 ms | 86.1 ms |
+| 12 | 110, 33,247 | 168.0 ms | 123.9 ms |
+| 01 | 45, 56,953 | 188.9 ms | 116.3 ms |
+
+The fastest runs of all 14 sum to 1069 ms before and 790 ms after. All 136
+outputs match byte for byte, and full links are level.
+
+**Share of a build.** `cargo build` took 2.4-2.8 s for the smallest of these
+commits and up to 22.7 s for the others, so the 10-14 ms saved on a small patch
+is about half a percent of its build. Nearly all the rest is Cargo and rustc.
+
+**Tried and dropped.** Writing whole 16 KiB pages of the output with
+`pwritev`, which saves reading them first, saves 1-3 ms on the larger patches
+and costs 5 ms on the smallest (commits 13, 14 and 16); the sum is level.
+
+**Left.** Reading and checking the state (6-7 ms), the retention proof
+(7-13 ms), the unwind table (5-12 ms) and hashing the signature's pages.
+After the link, about 0.5 s of background work writes the next state; 270 ms
+of it sorts a million names that are nearly in order.
+
+**Comparing replays.** Outputs can differ between two passes when one binary
+rests after refused patches, which depends on measured times, and links in
+full. Compare them only where both took the same route.

@@ -127,7 +127,7 @@ def invalid(ref):
     run("gcc", "-x", "c", "-fPIC", "-c", "-o", "stale.o", "-", source="int other(void){return 3;}")
     run(ref, "-o", "stale.so", "-shared", "-soname", "libstep.so", "--version", "STEP_1", "stale.o")
     run(ref, "--check", "c-lazy", *args, LIBRARY, "--runtime", "stale.so",
-        failure="unbound application dependency")
+        failure="unresolved mixed application call")
     run(ref, "-o", "reserved.so", "-shared", "-soname", "libc.so.6", "step.o")
     run(ref, "-o", "bad", *args, LIBRARY, "reserved.so", "--runtime", LEAF,
         failure="reserved or incompatible application library")

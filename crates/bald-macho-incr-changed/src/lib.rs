@@ -1,7 +1,6 @@
 use bald_fast_relink_plan::ForeignChanges;
 use bald_input_load::InputContext;
 use bald_macho_incr_state::StateView;
-use bald_macho_input::MachoObject;
 use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::providers::Providers;
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
@@ -148,19 +147,16 @@ fn check_new_references(
     snapshot: &Snapshot,
     archives: &[(String, Vec<ArchiveMember>)],
     changed: &[Changed],
-    parsed: &[MachoObject<'_>],
+    demands: &[Vec<usize>],
 ) -> Result<(), String> {
     let unlinked = |kind: &MemberKind| matches!(kind, MemberKind::Unlinked { .. });
     let lazy = |file: &FileRecord| file.archive && file.members.iter().any(|m| unlinked(&m.kind));
     let Some(first) = snapshot.files.iter().position(lazy) else { return Ok(()) };
     let mut wanted: rustc_hash::FxHashMap<u64, (&str, usize)> = rustc_hash::FxHashMap::default();
-    for (changed, object) in changed.iter().zip(parsed) {
+    for (changed, demands) in changed.iter().zip(demands) {
         let known: rustc_hash::FxHashSet<usize> =
             if changed.index < state.object_count() { state.refs(changed.index).collect() } else { Default::default() };
-        for symbol in object.symbols.iter().filter(|s| !s.is_stab() && s.is_ext() && s.is_undef()) {
-            let Some(global) = state.global_index_bytes(object.sym_name(symbol)).filter(|g| !known.contains(g)) else {
-                continue;
-            };
+        for &global in demands.iter().filter(|global| !known.contains(global)) {
             let global = state.global_at(global);
             let Some(definer) = global.definer.map(bald_id::NonMaxU32::index).filter(|&d| d < state.object_count())
             else {

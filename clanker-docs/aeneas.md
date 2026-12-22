@@ -889,19 +889,20 @@ the same [transaction traces](link-transaction.md).
 
 ## Building the tools in a cloud session (2026-12-19)
 
-None of the tools come preinstalled, but the pinned set builds in about 25
-minutes on four cores, following [the build steps](../.github/actions/aeneas/action.yml).
+`scripts/setup.sh` installs elan and the pinned Lean. The other tools do not
+come preinstalled, but the pinned set builds in about 25 minutes on four
+cores, following [the build steps](../.github/actions/aeneas/action.yml).
 Check out the fork and Charon at their pins. Then run the three jobs in
 parallel:
 
 - `rustup toolchain install nightly-2026-11-25` with rustc-dev, llvm-tools
   and rust-src, then build Charon's `charon` and `charon-driver`.
 - `opam switch create aeneas 5.3.0` and the fork's opam dependencies.
-- elan, Lean 4.36.0, `lake exe cache get` and `lake build` in `backends/lean`.
+- `lake exe cache get` and `lake build` in `backends/lean`.
 
 Run `make check-charon` before `dune build`. It prepares the `charon` OCaml
 library that Aeneas links against; without it dune fails with
-`Library "charon" not found`. Put `~/.elan/bin` on `PATH` for the checks.
+`Library "charon" not found`.
 The local digests matched CI's byte for byte.
 
 ## Digest updates and stale pins (2026-12-19)

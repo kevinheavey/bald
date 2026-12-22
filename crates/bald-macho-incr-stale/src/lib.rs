@@ -19,8 +19,11 @@ pub struct Outside<'a> {
     /// Global `index` has a referrer outside the changed objects.
     pub used: &'a dyn Fn(usize) -> bool,
     /// The name roots the link: required, or exported by `-exported_symbol`
-    /// patterns or a dylib's or bundle's globals.
-    pub rooted: &'a dyn Fn(&[u8]) -> bool,
+    /// patterns or a dylib's or bundle's globals. Its recorded global, if
+    /// it has one, comes with it.
+    pub rooted: &'a dyn Fn(&[u8], Option<usize>) -> bool,
+    /// The recorded global a changed object's symbol names.
+    pub resolved: &'a dyn Fn(usize, usize) -> Option<usize>,
 }
 
 /// What a fresh link would no longer export or bind.
@@ -45,10 +48,15 @@ pub fn stale_name(
     fresh: &[Vec<bool>],
     outside: &Outside<'_>,
 ) -> Option<Stale> {
-    let Outside { state, old, old_set, used, rooted } = *outside;
-    let mut referenced: FxHashSet<&[u8]> = FxHashSet::default();
-    let mut candidates: Vec<Vec<u8>> = Vec::new();
+    let Outside { state, old, old_set, used, rooted, resolved } = *outside;
+    // Recorded names go by their index, which orders them by their bytes;
+    // the others, few, by name.
+    let mut referenced: FxHashSet<usize> = FxHashSet::default();
+    let mut referenced_names: FxHashSet<&[u8]> = FxHashSet::default();
+    let (mut candidates, mut candidate_names) = (Vec::new(), Vec::new());
     for (oi, object) in objects.iter().enumerate() {
+        // Each symbol once, however many relocations name it.
+        let mut seen = vec![false; object.symbols.len()];
         for (ai, section) in object.sections.iter().enumerate() {
             // Frames follow their functions; what they name stays referenced.
             let metadata = section.is_section(SectionKind::EhFrame) || section.is_section(SectionKind::CompactUnwind);
@@ -65,58 +73,86 @@ pub fn stale_name(
                 }
             }
             for reloc in section.relocs.iter().filter(|reloc| reloc.is_extern()) {
-                let Some(symbol) = object.symbols.get(reloc.symbolnum() as usize) else {
+                let at = reloc.symbolnum() as usize;
+                let Some(symbol) = object.symbols.get(at) else {
                     continue;
                 };
-                let name = object.sym_name(symbol);
-                if stale {
-                    candidates.push(name.to_vec());
-                } else {
-                    referenced.insert(name);
+                if !stale && std::mem::replace(&mut seen[at], true) {
+                    continue;
+                }
+                match (resolved(oi, at), stale) {
+                    (Some(global), true) => candidates.push(global),
+                    (Some(global), false) => _ = referenced.insert(global),
+                    (None, true) => candidate_names.push(object.sym_name(symbol)),
+                    (None, false) => _ = referenced_names.insert(object.sym_name(symbol)),
                 }
             }
         }
     }
     // Selector stubs call `_objc_msgSend` for the code that names them.
-    if referenced.iter().any(|name| name.starts_with(b"_objc_msgSend$")) {
-        referenced.insert(b"_objc_msgSend");
+    let selector = |name: &[u8]| name.starts_with(b"_objc_msgSend$");
+    if referenced_names.iter().any(|name| selector(name))
+        || referenced.iter().any(|&global| selector(state.global_at(global).name.as_bytes()))
+    {
+        referenced_names.insert(b"_objc_msgSend");
+        referenced.extend(state.global_index_bytes(b"_objc_msgSend"));
     }
     // Each import's users with a live reference among the changed objects' old selves.
     let mut old_import_users: FxHashMap<usize, u32> = FxHashMap::default();
     for &index in old {
         // References only dead-stripped atoms made kept nothing alive.
-        candidates.extend(state.live_refs(index).map(|global| state.global_at(global).name.as_bytes().to_vec()));
+        candidates.extend(state.live_refs(index));
         for import in state.import_refs(index) {
             *old_import_users.entry(import).or_default() += 1;
-            candidates.push(state.import_at(import).name.as_bytes().to_vec());
+            candidate_names.push(state.import_at(import).name.as_bytes());
         }
     }
+    // An import's name can be a global's too, where the record holds both.
+    candidate_names.sort_unstable();
+    candidate_names.dedup();
+    candidate_names.retain(|name| match state.global_index_bytes(name) {
+        Some(global) => {
+            candidates.push(global);
+            false
+        }
+        None => true,
+    });
     candidates.sort_unstable();
     candidates.dedup();
     let mut definers = Vec::new();
-    for name in candidates {
-        if referenced.contains(name.as_slice()) || rooted(&name) {
+    // The first stale name of each kind, by byte order.
+    let mut first: Option<&[u8]> = None;
+    for index in candidates {
+        let global = state.global_at(index);
+        let name = global.name.as_bytes();
+        if referenced.contains(&index) || referenced_names.contains(name) || used(index) || rooted(name, Some(index)) {
             continue;
         }
-        let stale = if let Some(index) = state.global_index_bytes(&name) {
-            match state.global_at(index).definer {
-                _ if used(index) => false,
-                // A changed object's own definition is judged by its atom, above.
-                Some(definer) if old_set.contains(&definer.get()) => false,
-                Some(definer) => {
-                    definers.push(definer.index());
-                    false
-                }
-                None => true,
+        match global.definer {
+            // A changed object's own definition is judged by its atom, above.
+            Some(definer) if old_set.contains(&definer.get()) => {}
+            Some(definer) => definers.push(definer.index()),
+            None => {
+                first = Some(name);
+                break;
             }
-        } else if let Some(index) = std::str::from_utf8(&name).ok().and_then(|name| state.import_index(name)) {
-            state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)
-        } else {
-            false
-        };
-        if stale {
-            return Some(Stale::Name(String::from_utf8_lossy(&name).into_owned()));
         }
+    }
+    for name in candidate_names {
+        if first.is_some_and(|first| first <= name) {
+            break;
+        }
+        if referenced_names.contains(name) || rooted(name, None) {
+            continue;
+        }
+        let import = std::str::from_utf8(name).ok().and_then(|name| state.import_index(name));
+        if import.is_some_and(|index| state.import_users(index) <= old_import_users.get(&index).copied().unwrap_or(0)) {
+            first = Some(name);
+            break;
+        }
+    }
+    if let Some(name) = first {
+        return Some(Stale::Name(String::from_utf8_lossy(name).into_owned()));
     }
     definers.sort_unstable();
     definers.dedup();

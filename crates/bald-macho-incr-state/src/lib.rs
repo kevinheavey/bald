@@ -156,7 +156,7 @@ pub struct AtomState {
     pub shared: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS3";
+const MAGIC: &[u8; 8] = b"BMOINCS4";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// The XXH3-128 of everything before it ends the file.
@@ -549,9 +549,13 @@ impl<'a> StateView<'a> {
             return None;
         }
         let (bytes, checksum) = bytes.split_at(bytes.len() - CHECKSUM);
-        if self::checksum(par, bytes) != checksum {
-            return None;
-        }
+        // Both read all of a state that can pass 100 MB: at once.
+        let (sealed, view) = par.join(|par| self::checksum(par, bytes) == checksum, |_| Self::tables(bytes));
+        view.filter(|_| sealed)
+    }
+
+    /// The view of `bytes`, which its checksum has yet to vouch for.
+    fn tables(bytes: &'a [u8]) -> Option<Self> {
         let uuid = bytes[8..24].try_into().ok()?;
         let mut tables = [(&bytes[..0], 0); TABLES];
         for (index, width) in TABLE_WIDTHS.into_iter().enumerate() {
@@ -945,7 +949,6 @@ pub fn path_beside(cache: &std::path::Path) -> std::path::PathBuf {
 
 /// The key of an atom: a hash of the bytes naming it.
 pub fn key(name: &[u8]) -> u64 {
-    // FNV-1a: stable across builds and hosts, unlike a seeded hasher.
-    name.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
+    // Stable across builds and hosts, unlike a seeded hasher.
+    twox_hash::XxHash3_64::oneshot(name)
 }
-

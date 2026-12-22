@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 
+from link_reference_bsd import library
 from link_reference_tools import require, run
 
 SORT = r"""
@@ -282,17 +283,19 @@ def programs(clang):
             [*l, "-Wl,--gc-sections"], [{}]
         yield f"cxx-{tag}", "g++", [CXX], c, l, [{}]
         yield f"cxx-O2-{tag}", "g++", [CXX], ["-O2", *c], l, [{}]
-    # rcrt1.o and libc.a relocate the program without a loader.
-    static = ["-static-pie"]
-    for cc in ("gcc", clang):
-        yield f"static-stdio-{'clang' if cc == clang else cc}", cc, finish, ["-fPIE", "-O2"], [*static, "-lm", "-pthread"], [{}]
-    yield "static-start", "gcc", [START], ["-fcommon", "-fPIE"], static, [{}]
-    yield "static-jumps", "gcc", [JUMPS], ["-O2", "-fPIE", "-fno-plt"], [*static, "-lm"], [{}]
-    yield "static-relr", "gcc", finish, ["-O2", "-fPIE"], [*static, "-Wl,-z,pack-relative-relocs", "-lm"], [{}]
-    yield "static-gc", "gcc", [USES, UNUSED], ["-ffunction-sections", "-fPIE"], [*static, "-Wl,--gc-sections"], [{}]
-    yield "static-cxx", "g++", [CXX], ["-O2", "-fPIE"], static, [{}]
-    for model in ("-ftls-model=global-dynamic", "-ftls-model=local-dynamic", "-mtls-dialect=gnu2"):
-        yield f"static{model}", "gcc", [START], ["-fcommon", "-fPIC", "-O2", model], static, [{}]
+    # The startup code in rcrt1.o or crt1.o and libc.a relocates the program.
+    for tag, pie, static in (("static-pie", "-fPIE", "-static-pie"), ("static", "-fno-pie", "-static")):
+        for cc in ("gcc", clang):
+            yield f"{tag}-stdio-{'clang' if cc == clang else cc}", cc, finish, [pie, "-O2"], \
+                [static, "-lm", "-pthread"], [{}]
+        yield f"{tag}-start", "gcc", [START], ["-fcommon", pie], [static], [{}]
+        yield f"{tag}-jumps", "gcc", [JUMPS], ["-O2", pie, "-fno-plt"], [static, "-lm"], [{}]
+        yield f"{tag}-relr", "gcc", finish, ["-O2", pie], [static, "-Wl,-z,pack-relative-relocs", "-lm"], [{}]
+        yield f"{tag}-now", "gcc", finish, ["-O2", pie], [static, "-Wl,-z,now", "-lm"], [{}]
+        yield f"{tag}-gc", "gcc", [USES, UNUSED], ["-ffunction-sections", pie], [static, "-Wl,--gc-sections"], [{}]
+        yield f"{tag}-cxx", "g++", [CXX], ["-O2", pie], [static], [{}]
+        for model in ("-ftls-model=global-dynamic", "-ftls-model=local-dynamic", "-mtls-dialect=gnu2"):
+            yield f"{tag}{model}", "gcc", [START], ["-fcommon", "-fPIC", "-O2", model], [static], [{}]
     yield "alignment", "gcc", [START.replace("aligned(4096)", "aligned(65536)")], ["-fcommon"], [], [{}]
     yield "pages", "gcc", finish, ["-O2"], ["-Wl,-z,max-page-size=65536", "-lm"], [{}]
     yield "ctors", "gcc", [OLD], [], [], [{}]
@@ -368,6 +371,36 @@ def searches(bench, where):
         require(needed == ["libc.so.6"], needed)
 
 
+def bsd(bench, where):
+    """Archives with inline names, as made by the ar of BSD systems. GNU ld
+    does not read their symbol index."""
+    objects = compile_all("gcc", [USES, "int live(void) {return 5;}"], [], where)
+    for width in (4, 8):
+        here = where/str(width)
+        here.mkdir()
+        (here/"liblive.a").write_bytes(library([(objects[1], "live")], width))
+        out = compare(bench, here, lambda who, out: bench.link(who, out, "gcc", objects[0], f"-L{here}", "-llive"), skip=("gnu",))
+        require(observe(out)[1] == b"5\n", width)
+
+
+def names(bench, where):
+    """Names on the command line and in objects are the same bytes."""
+    lib = compile_all("gcc", ["int na\u00efve(void) { return 5; }"], ["-fPIC"], where)
+    here = where/"client"
+    here.mkdir()
+    client = compile_all("gcc", ["int na\u00efve(void); int main(void) { return na\u00efve(); }"], [], here)
+    soname = "lib\u00e9t\u00e9.so"
+
+    def make(who, out):
+        d = where/f"{who}-\u00fc"
+        d.mkdir()
+        bench.link(who, d/soname, "gcc", "-shared", f"-Wl,-soname,{soname}", "-Wl,-init,na\u00efve", *lib)
+        bench.link(who, out, "gcc", *client, str(d/soname), f"-Wl,-rpath,{d}")
+        require("(INIT)" in run("readelf", "-dW", str(d/soname)), who)
+
+    require(observe(compare(bench, where, make))[0] == 5, "wrong status")
+
+
 def refusals(bench, where):
     out = where/"out"
     good = compile_all("gcc", [USES, "int live(void){return 1;}"], [], where)
@@ -399,8 +432,9 @@ def refusals(bench, where):
     out.unlink()
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
-    refuse("-static without -pie", "gcc", "-static", *good)
-    refuse("shared library in a static", "gcc", "-static-pie", *good, str(where/"libopen.so"))
+    refuse("-static conflicts with --dynamic-linker", "gcc", "-static", "-Wl,--dynamic-linker=/lib/ld.so", *good)
+    for static in ("-static", "-static-pie"):
+        refuse("shared library in a static", "gcc", static, *good, str(where/"libopen.so"))
     # The code around a TLS descriptor has to be one of the known forms.
     odd = where/"odd"
     odd.mkdir()
@@ -417,7 +451,7 @@ def refusals(bench, where):
         for b in (data[:i], data[:i]+b"\xff"*8+data[i+8:]):
             broken.write_bytes(b)
             p = subprocess.run([bench.linkers["reference"], *argv], text=True, capture_output=True, timeout=30)
-            require(p.returncode in (0, 1) and (p.returncode == 0 or p.stderr.startswith("system-link:")), (i, p))
+            require(p.returncode in (0, 1) and (p.returncode == 0 or p.stderr.startswith("link-reference:")), (i, p))
 
 
 def main():
@@ -429,7 +463,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1))
     options = parser.parse_args()
     bench = Bench(options.reference.resolve(), options.bald.resolve())
-    cases = {f.__name__: f for f in (libraries, plugins, searches, refusals)}
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
             objects = compile_all(cc, sources, flags, where)

@@ -131,7 +131,7 @@ def check_sources(ref, linkers, gnu):
     extra.write_text("INCLUDE ./special.ld")
     reject("INCLUDE again.ld", "cyclic script INCLUDE")
     reject("INCLUDE missing.ld", "missing linker input")
-    reject("GROUP(-lnosuch)", "missing linker input")
+    reject("GROUP(-lnosuch)", "cannot find -lnosuch")
     reject("INPUT(,bad)", "invalid INPUT")
     reject("STARTUP(source-entry.o) STARTUP(source-entry.o)", "duplicate STARTUP")
     reject("OUTPUT_ARCH(aarch64) INCLUDE layout.ld", "inconsistent script targets")

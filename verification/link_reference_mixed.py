@@ -26,7 +26,69 @@ def compare(ref, label, inputs, mode, commands, expected):
         yield path
 
 
+def nested(ref, producers):
+    """Groups inside groups, written out or through a library script.
+
+    GNU ld finishes a pass over a group before it starts again, and closes an
+    inner group on each pass. Demand order takes the first definition instead."""
+    start = assemble("nest-start", """
+        .globl _start
+        _start: call a; mov %eax,%edi; mov $60,%eax; syscall
+    """)
+    members = {
+        "caller": "a: jmp c", "chain": "c: jmp x", "early": "x: mov $1,%eax; ret",
+        "late": "x: mov $2,%eax; ret", "back": "y: jmp z", "chain2": "c: jmp y",
+        "early2": "z: mov $3,%eax; ret", "late2": "z: mov $4,%eax; ret",
+    }
+    for name, code in members.items():
+        obj = assemble("nest-"+name, f".globl {code[0]}\n{code}\n")
+        run("ar", "rcs", f"libn-{name}.a", obj)
+    run("ar", "rcs", "libn-callers.a", "nest-caller.o", "nest-back.o")
+    a, b, c, d = (f"libn-{n}.a" for n in ("caller", "early", "chain", "late"))
+    a2, b2, c2, d2 = "libn-callers.a", "libn-early2.a", "libn-chain2.a", "libn-late2.a"
+    Path("libn-group.a").write_text(f"/* GNU ld script */\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( {b} {c} )\n")
+    Path("libn-input.a").write_text(f"INPUT({b} AS_NEEDED({c}))\n")
+    Path("libn-outer.a").write_text("SEARCH_DIR(.) GROUP(-ln-group)\n")
+    linkers = {"ld.bfd": ["ld.bfd"]}
+    for tool in producers:
+        linkers[str(tool)] = [tool] if tool == "ld.bfd" else [tool, "--no-incremental"]
+    for label, inputs, demand, gnu, others in [
+        ("flat", group(a, b, c, d), 1, 2, True),
+        ("inner", group(a, *group(b, c), d), 1, 1, False),
+        ("rescan", group(a2, *group(c2, b2), d2), 3, 3, False),
+        ("last", group(a2, d2, *group(c2, b2)), 4, 4, False),
+        ("deep", group(*group(*group(a2), c2), *group(), *group(d2)), 4, 4, False),
+        ("script", [a, "libn-group.a", d], 1, 1, True),
+        ("script-inner", group(a, "libn-group.a", d), 1, 1, True),
+        ("script-input", [a, "libn-input.a", d], 1, 2, True),
+        ("script-chain", ["-L.", *group(a, "-ln-outer")], 1, 1, True),
+        ("script-whole", [a, "--whole-archive", "libn-group.a", "--no-whole-archive"], 1, 1, True),
+    ]:
+        args = [start, *inputs]
+        for mode, expected in [([], demand), (["--archive-mode=gnu"], gnu)]:
+            out = Path(f"nest-{label}-{len(mode)}")
+            run(ref, "-o", out, *mode, *args)
+            run(ref, "--check", out, *mode, *args)
+            run(ref, "--audit", out, *mode, *args)
+            execute(out, expected)
+        for i, (tool, command) in enumerate(linkers.items()):
+            # LLD and Bald reject a literal nested --start-group.
+            if tool != "ld.bfd" and not others:
+                continue
+            out = Path(f"nest-{label}-tool{i}")
+            run(*command, "-static", "-o", out, *args)
+            execute(out, gnu if tool == "ld.bfd" else demand)
+    for text, error in [("GROUP(", "library script"), ("VERSION(x)", "unsupported command VERSION"),
+                        ("INPUT()", "invalid INPUT"), ("GROUP(AS_NEEDED(AS_NEEDED(x)))", "invalid GROUP"),
+                        ("INPUT(libn-bad.a)", "depth"), ("OUTPUT_FORMAT(elf32-i386)", "script target"),
+                        ("INPUT(libn-none.a)", "missing linker input")]:
+        Path("libn-bad.a").write_text(text)
+        run(ref, "-o", "nest-bad", start, "libn-bad.a", failure=error)
+        require(not Path("nest-bad").exists(), text)
+
+
 def check_mixed(ref, producers):
+    nested(ref, producers)
     use = assemble("mixed-use", """
         .globl _start
         _start: call answer; mov %eax,%edi; mov $60,%eax; syscall
@@ -161,4 +223,4 @@ def check_mixed(ref, producers):
         path = Path(f"mixed-bad-{i}")
         run(ref, "-o", path, *inputs, failure=error)
         require(not path.exists(), path)
-    print("Mixed groups, interleaved whole archives, demand order and GNU rescans passed")
+    print("Mixed and nested groups, library scripts, interleaved whole archives, demand order and GNU rescans passed")

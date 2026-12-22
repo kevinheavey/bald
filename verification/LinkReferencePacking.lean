@@ -224,15 +224,40 @@ def rank (g : Group) := 2*g.loadRank + g.zero.toNat
 
 def isOrderedPart (p : Part) := p.flags &&& 0x80 != 0
 
-/-- The associated sections cannot themselves be ordered records.
-Their relative output order is therefore independent of the records. -/
+/-- The relative output order of these sections is independent of the
+records that refer to them. -/
 def plainParts (ps : List Part) := (prioritize ps).filter fun p => !isOrderedPart p
 
-def ownerOrder (ps : List Part) :=
-  let groups := (gather (plainParts ps)).mergeSort fun a b => rank a ≤ rank b
+def positions (ps : List Part) :=
+  let groups := (gather ps).mergeSort fun a b => rank a ≤ rank b
   (groups.flatMap Group.parts).map fun p => p.block.id
 
+/-- A record without an owner follows all the others, as in LLD. -/
 def ownerKey (ids : List Nat) (p : Part) := ids.idxOf (p.block.linkOrder.getD 0)
+
+/-- If a record has another record as its owner, place the owners first
+and repeat until no record moves. -/
+def refine (plain records : List Part) : Nat → List Nat → List Nat
+  | 0,ids => ids
+  | n+1,ids =>
+    let next := positions (plain ++ records.mergeSort fun a b => ownerKey ids a ≤ ownerKey ids b)
+    if next == ids then ids else refine plain records n next
+
+def ownerOrder (ps : List Part) :=
+  let plain := plainParts ps
+  let records := (prioritize ps).filter isOrderedPart
+  let ids := records.map (·.block.id)
+  let chained := (records.filter fun p => p.block.linkOrder.any ids.contains).length
+  refine plain records (if chained == 0 then 0 else chained+2) (positions plain)
+
+/-- Check the finished order, given anything placed before the groups.
+Every table follows its owners, and a record without an owner is last. -/
+def validOrder (before : List Nat) (gs : List Group) : Bool :=
+  if !gs.any (fun g => isOrderedPart g.first) then true else
+    let ids := before ++ (gs.flatMap Group.parts).map (·.block.id)
+    gs.all fun g =>
+      let keys := g.parts.map (ownerKey ids)
+      !isOrderedPart g.first || (keys.zip keys.tail).all (fun pair => pair.1 ≤ pair.2)
 
 def linkedParts (ps : List Part) :=
   let xs := (prioritize ps).filter isOrderedPart
