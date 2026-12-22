@@ -10,7 +10,7 @@ set_option maxRecDepth 4096
 variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : FileInfo} {s : Section}
 
 structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) : Prop where
-  retain : p.block.retain = retainedFlag s
+  retain : p.block.retain = (retainedFlag s || (LinkArrays.legacy p.name).isSome)
   note : p.note = (s.kind == 7)
   order : p.block.linkOrder = orderedOwner idx s
   flags : flagsOk .reference b f s
@@ -63,7 +63,7 @@ theorem retained_root (ok : prepare r = .ok j) {ms} (archive : r.members = .ok m
   rw [read] at decoded
   cases decoded
   obtain ⟨p,src,block,retained⟩ := complete selectedFile s sec nonempty alloc included payload
-  have marked : p.block.retain := by rwa [(attributes src).retain]
+  have marked : p.block.retain := by simp [(attributes src).retain,flag]
   refine ⟨p,src,block,?_⟩
   rw [retained]
   constructor

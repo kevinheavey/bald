@@ -38,7 +38,8 @@ theorem base_fits {l} (file : Implements j l out) {p : Part} (m : p ∈ j.parts)
   omega
 
 /-- The static harness consumes exactly the input field and produces
-the bytes read through PT_LOAD in the reference executable. -/
+the bytes read through PT_LOAD in the reference executable when
+the writer preserves the raw relocation offset. -/
 theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host : InMemory r)
     (fits : out.size ≤ Std.Usize.max) (live : a ∈ sites j.source (oracle j.source.input))
     (named : a.key = some k) (ext : external k) :
@@ -49,7 +50,8 @@ theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host 
       pos = t.start + off.val ∧ off.val % 24 = 0 ∧
       Reads b f (number b (pos+12) 4) s spelling ∧ key (spelling.val.map UScalar.val) = k ∧
       addr.val = (atId (layout j) a.owner).address ∧
-      ∀ buffer : Buffer, s.shndx ≠ 65521#u32 → buffer.val.length = sec.size →
+      ∀ buffer : Buffer, LinkLegacy.reversed b f sec = false →
+        s.shndx ≠ 65521#u32 → buffer.val.length = sec.size →
         buffer.val.length + 8 ≤ Std.Usize.max →
         let result := patchAt b f out (table b t h) off buffer addr (sec.flags &&& 4 != 0)
         if s.shndx = 65522#u32 then result = ok none else
@@ -71,7 +73,8 @@ theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host 
     rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,t,h,off,addr,archive,mem,src,member,ty,link,info,
     atPos,align,read,nm.symm,addrEq,?_⟩
-  intro buffer normal len room
+  intro buffer plain normal len room
+  simp [LinkLegacy.destination,plain] at offset
   have extent := (tables src.2.1).symbol_bytes
   have small : f.symbols.size ≤ Std.Usize.max := by omega
   have valid : raw.sym.val < f.symbols.size := by

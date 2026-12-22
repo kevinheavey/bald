@@ -11,7 +11,7 @@ import LinkPicOperandProofs
 import LinkPicOffsetProofs
 import LinkPicBootstrap
 import LinkReferenceEmptyProofs
-import LinkReferenceArrayImage
+import LinkReferenceLegacyProofs
 import LinkReferenceOrderProofs
 import LinkReferenceUnwindProofs
 import LinkReferenceFrameAuditProofs
@@ -176,6 +176,7 @@ run_cmd do
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
+      ``Arrays.callback_at, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,

@@ -227,8 +227,8 @@ structure IndexedDeclarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : O
   groups : (groupHeaders b f true).mapM (readGroup file b f) = .ok o.groups
   ordinary : (groupHeaders b f false).mapM (readGroupAs 0 file b f) = .ok o.ordinaryGroups
 
-theorem indexed_declarations {file b f md} (ok : catalogue file b .reference f = .ok md) :
-    IndexedDeclarations file b f md.object := by
+theorem catalogue_directory {file b f md} (ok : catalogue file b .reference f = .ok md) :
+    IndexedDeclarations file b f md.object ∧ f.sections[sectionNames b]? = some md.strings := by
   unfold catalogue declarationTable at ok
   split at ok <;> try contradiction
   rename_i strings entry
@@ -242,6 +242,7 @@ theorem indexed_declarations {file b f md} (ok : catalogue file b .reference f =
   obtain ⟨_,properties,h⟩ := bind_read last
   simp only [pure,Except.pure,Except.ok.injEq] at h
   subst md
+  refine ⟨?_,entry⟩
   obtain ⟨rfl,valid⟩ := read_declarations read
   have boundary : f.table ≠ 0 → Partitioned f := by
     intro present
@@ -257,6 +258,18 @@ theorem indexed_declarations {file b f md} (ok : catalogue file b .reference f =
     exact z
   intro i sym found
   exact valid (i,sym) (List.mk_mem_indexed_iff_getElem?.mpr (by simpa using found))
+
+theorem indexed_declarations {file b f md} (ok : catalogue file b .reference f = .ok md) :
+    IndexedDeclarations file b f md.object :=
+  (catalogue_directory ok).1
+
+theorem metadata_names {file b f md} (ok : metadata file b .reference f = .ok md) :
+    f.sections[sectionNames b]? = some md.strings := by
+  obtain ⟨m,read,more⟩ := bind_read ok
+  obtain ⟨_,_,more⟩ := bind_read more
+  obtain ⟨_,_,eq⟩ := bind_read more
+  cases eq
+  exact (catalogue_directory read).2
 
 /-- The full decoder excludes catalogue-only rows in any selected file. -/
 structure Declarations (file : Nat) (b : ByteArray) (f : FileInfo) (o : Object) : Prop

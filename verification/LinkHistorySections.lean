@@ -37,12 +37,20 @@ theorem audited {j objects b compact l} (h : audit j objects b compact = .ok l) 
     exact ⟨found,(verifyAt_iff ..).mp (by assumption)⟩
   · cases valid
 
+/-- The translated replacement loop consumes RELA offsets directly.
+It does not implement the legacy callback-list reversal. -/
+def originalOffsets (obj : ByteArray) :=
+  match Objects.readInfoAs 8 1 obj with
+  | .error _ => true
+  | .ok f => f.sections.toList.all fun s => !LinkLegacy.reversed obj f s
+
 def inspect (v : Invocation) (b : ByteArray) : ResultOf Nat := do
   let r ← LinkHistoryReference.request v
   let ms ← r.members
   let j ← prepare r
   need (decide ((LinkResolve.surviving j.source.input).length ≤ 2^64)) "symbol index overflow"
   need (decide (∀ input ∈ r.regular ++ ms, input.size + 8 ≤ 2^32-1)) "section buffer overflow"
+  need ((r.regular ++ ms).all originalOffsets) "section history requires original RELA offsets"
   let ref ← Runtime.link r
   let _ ← audit j (r.regular ++ ms) b false
   let _ ← audit j (r.regular ++ ms) ref true
@@ -55,11 +63,14 @@ structure Checked (r : Request) (b ref : ByteArray) where
   ready : prepare r = .ok job
   small : (LinkResolve.surviving job.source.input).length ≤ 2^64
   fits : ∀ ms, r.members = .ok ms → ∀ input ∈ r.regular ++ ms, input.size + 8 ≤ 2^32-1
+  offsets : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, ∀ f,
+    Objects.readInfoAs 8 1 b = .ok f → ∀ s ∈ f.sections.toList, LinkLegacy.reversed b f s = false
   loaded : Implements job native b
   linked : Implements job fresh ref
 
 variable {last v r record k p notes cache side file}
 
+set_option maxHeartbeats 600000 in
 theorem checked (c : Publication last v r record k p notes cache side file)
     {n} (ok : inspect v file = .ok n) :
     ∃ x : Checked c.request file c.fresh, x.job.parts.length = n := by
@@ -68,6 +79,7 @@ theorem checked (c : Publication last v r record k p notes cache side file)
   obtain ⟨j,ready,rest⟩ := bind_read rest
   obtain ⟨_,small,rest⟩ := bind_read rest
   obtain ⟨_,fits,rest⟩ := bind_read rest
+  obtain ⟨_,offsets,rest⟩ := bind_read rest
   obtain ⟨ref,built,rest⟩ := bind_read rest
   obtain ⟨l,one,rest⟩ := bind_read rest
   obtain ⟨u,two,done⟩ := bind_read rest
@@ -76,11 +88,17 @@ theorem checked (c : Publication last v r record k p notes cache side file)
   have fresh : ref = c.fresh := Except.ok.inj (built.symm.trans c.linked)
   subst ref
   cases done
-  refine ⟨⟨j,l,u,ready,of_decide_eq_true (LinkObjects.checked small),?_,
+  refine ⟨⟨j,l,u,ready,of_decide_eq_true (LinkObjects.checked small),?_,?_,
     (audited one).2,(audited two).2⟩,rfl⟩
+  · intro xs hx
+    rw [Except.ok.inj (hx.symm.trans members)]
+    exact of_decide_eq_true (LinkObjects.checked fits)
   intro xs hx
   rw [Except.ok.inj (hx.symm.trans members)]
-  exact of_decide_eq_true (LinkObjects.checked fits)
+  intro obj mem f read s atRow
+  have test := List.all_eq_true.mp (LinkObjects.checked offsets) obj mem
+  simp only [originalOffsets,read] at test
+  simpa only [Bool.not_eq_true'] using List.all_eq_true.mp test s atRow
 
 def count (s : Sample) : ResultOf Nat :=
   match s.outcome with

@@ -12,10 +12,10 @@ def Rela (b : ByteArray) (f : FileInfo) (s : Section) (pos : Nat) :=
     t.kind = 4 ∧ t.info = s.index ∧ t.link = f.table ∧ t.stride = 24 ∧ t.size % 24 = 0 ∧
     ∃ i < t.size / 24, pos = t.start + i*24
 
-def Denotes (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site) :=
+def DenotesAt (dst : Nat) (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site) :=
   let index := number b (pos+12) 4
   ∃ sym, f.symbols[index]? = some sym ∧
-    a.owner = id ∧ a.offset = number b pos 8 ∧
+    a.owner = id ∧ a.offset = dst ∧
     kindOf (number b (pos+8) 4) = .ok a.kind ∧
     a.key = some (if sym.binding = 0 then localKey idx index else key sym.name) ∧
     a.addend = signed64 (number b (pos+16) 8) ∧
@@ -27,17 +27,21 @@ def ZeroRow (b : ByteArray) (id pos : Nat) (a : Site) :=
   kindOf (number b (pos+8) 4) = .ok a.kind ∧ a.key = none ∧
   a.addend = signed64 (number b (pos+16) 8) ∧ a.weakUndef = false
 
-def Record (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site) :=
-  ZeroRow b id pos a ∨ (number b (pos+12) 4 ≠ 0 ∧ Denotes idx b f id pos a)
+def RecordAt (dst : Nat) (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) (a : Site) :=
+  ZeroRow b id pos a ∨ (number b (pos+12) 4 ≠ 0 ∧ DenotesAt dst idx b f id pos a)
 
-theorem Record.owner {idx b f id pos a} (row : Record idx b f id pos a) : a.owner = id := by
+/-- For writers operating directly on the original RELA offsets. -/
+abbrev Record (idx : Nat) (b : ByteArray) (f : FileInfo) (id pos : Nat) :=
+  RecordAt (number b pos 8) idx b f id pos
+
+theorem RecordAt.owner {dst idx b f id pos a} (row : RecordAt dst idx b f id pos a) : a.owner = id := by
   rcases row with ⟨_,eq,_⟩ | ⟨_,_,_,eq,_⟩ <;> exact eq
 
 def Rows (idx : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (id : Nat) (rs : List Site) :=
   let ps := activeRows b s (rowOffsets f s)
   (∀ pos, pos ∈ rowOffsets f s ↔ Rela b f s pos) ∧
   rs.length = ps.length ∧
-  ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Record idx b f id pos a
+  ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ RecordAt (LinkLegacy.destination b f s pos) idx b f id pos a
 
 theorem row_key {idx f index sym k} (name : rowKey .reference idx f index sym = .ok k) :
     k = if sym.binding = 0 then localKey idx index else key sym.name := by
@@ -48,7 +52,7 @@ theorem row_key {idx f index sym k} (name : rowKey .reference idx f index sym = 
 
 theorem row_fields {idx b f s id pos a}
     (ok : readRow .reference idx b f s id pos = .ok (.inl a)) :
-    Record idx b f id pos a := by
+    RecordAt (LinkLegacy.destination b f s pos) idx b f id pos a := by
   dsimp only [readRow] at ok
   split at ok <;> try contradiction
   rename_i sym found
@@ -69,11 +73,11 @@ theorem row_fields {idx b f s id pos a}
   obtain ⟨k,name,same⟩ := bind_read branch
   have keyEq := row_key name
   change Except.ok (α := RelocRow) (ε := String) (.inl
-    ⟨id,number b pos 8,kind,some k,signed64 (number b (pos+16) 8),
+    ⟨id,LinkLegacy.destination b f s pos,kind,some k,signed64 (number b (pos+16) 8),
       weakZero sym⟩) = .ok (.inl a) at same
   simp only [Except.ok.injEq,Sum.inl.injEq] at same
   subst a
-  simp only [Denotes]
+  simp only [DenotesAt]
   refine ⟨sym,found,trivial,trivial,code,?_,trivial,rfl⟩
   exact congrArg Option.some keyEq
 
@@ -82,7 +86,7 @@ private theorem ordinary_rows {idx b f s id} {ps : List Nat} {rows : List RelocR
     (only : rows.filterMap Sum.getRight? = []) :
     let rs := rows.filterMap Sum.getLeft?
     rs.length = ps.length ∧
-    ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ Record idx b f id pos a := by
+    ∀ (i pos : Nat), ps[i]? = some pos → ∃ a, rs[i]? = some a ∧ RecordAt (LinkLegacy.destination b f s pos) idx b f id pos a := by
   induction ps generalizing rows with
   | nil => simp [pure,Except.pure] at read; simp [read]
   | cons p ps ih =>
@@ -140,7 +144,7 @@ theorem exact_rows {inputs p idx b f s}
 
 theorem Rows.record {idx b f s id rs} (rows : Rows idx b f s id rs)
     {a : Site} (mem : a ∈ rs) :
-    ∃ pos, Rela b f s pos ∧ Record idx b f id pos a := by
+    ∃ pos, Rela b f s pos ∧ RecordAt (LinkLegacy.destination b f s pos) idx b f id pos a := by
   obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem mem
   have h : i < (activeRows b s (rowOffsets f s)).length := rows.2.1 ▸ hi
   obtain ⟨x,eq,known⟩ := rows.2.2 i _ (List.getElem?_eq_getElem h)
@@ -190,9 +194,11 @@ private theorem records {ps : List Nat} {rs : List Site}
         exact .cons ⟨valid,row⟩ (ih more (Nat.succ.inj len) (fun i p atPos => by
           simpa using each (i+1) p (by simpa using atPos)))
 
-theorem Rows.ordered {rs : List Site} (rows : Rows idx b f sec id rs) :
+theorem Rows.ordered {rs : List Site} (rows : Rows idx b f sec id rs)
+    (direct : LinkLegacy.reversed b f sec = false) :
     Records b f sec idx id (rowOffsets f sec) rs :=
-  records (fun pos m => (rows.1 pos).mp m) rows.2.1 rows.2.2
+  records (fun pos m => (rows.1 pos).mp m) rows.2.1 (by
+    simpa only [LinkLegacy.destination,direct,Bool.and_false,Bool.false_eq_true,ite_false] using rows.2.2)
 
 theorem Record.active {pos a} (row : Record idx b f id pos a) :
     skipRow b sec pos = false := by

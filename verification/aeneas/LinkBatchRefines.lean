@@ -17,6 +17,10 @@ open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_typ
 /-- Leave room for the fresh path's bounds check, even on a host
 whose usize is narrower than the addresses in the input. -/
 structure InCore (r : Request) : Prop where
+  /-- The translated loop applies unmodified r_offset values. Legacy
+  arrays of multiple pointers require a separate reversal pass. -/
+  offsets : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, ∀ f, readInfoAs 8 1 b = .ok f →
+    ∀ s ∈ f.sections.toList, LinkLegacy.reversed b f s = false
   size : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
 
 theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
@@ -69,7 +73,9 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
       archive src.1 src.2.1
       (declarations parsed).partition (declarations parsed).count (by omega)
-      g (sec.flags &&& 4 != 0) len rows.ordered live input count
+      g (sec.flags &&& 4 != 0) len
+      (rows.ordered (host.offsets ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+        f src.2.1 sec src.2.2.1)) live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1
     refine ⟨dst,(result _ ⟨rfl,rfl⟩).normal,?_,length,?_⟩
     · intro t xs total spec

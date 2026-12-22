@@ -39,7 +39,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
       Reads b f (number b (pos+12) 4) s spelling ∧
       k = key (spelling.val.map UScalar.val) ∧ a.owner = p.block.id ∧
       number b (pos+12) 4 < f.symbols.size ∧
-      a.offset = number b pos 8 ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
+      a.offset = LinkLegacy.destination b f sec pos ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
         s.shndx ≠ 65521#u32 → s.shndx ≠ 65522#u32 →

@@ -13,7 +13,7 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : 
 theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
     (reloc : a.key ≠ none ∨ a.kind ≠ .literal) :
     ∃ ms p idx b f s pos, r.members = .ok ms ∧ p ∈ j.parts ∧
-      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Record idx b f p.block.id pos a := by
+      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ RecordAt (LinkLegacy.destination b f s pos) idx b f p.block.id pos a := by
   obtain ⟨ms,archive,plan,_,origin⟩ := prepared ok
   obtain ⟨block,retained,member⟩ := List.mem_flatMap.mp live
   rw [← plan] at retained
@@ -40,7 +40,7 @@ theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (ora
 theorem site_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
     (named : a.key = some k) :
     ∃ ms p idx b f s pos, r.members = .ok ms ∧ p ∈ j.parts ∧
-      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Denotes idx b f p.block.id pos a := by
+      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ DenotesAt (LinkLegacy.destination b f s pos) idx b f p.block.id pos a := by
   obtain ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,fields⟩ :=
     record_origin ok live (.inl (by simp [named]))
   rcases fields with ⟨_,_,_,_,none,_⟩ | ⟨_,normal⟩

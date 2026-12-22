@@ -26,7 +26,7 @@ theorem selected (ok : prepare r = .ok j) {ms} (archive : r.members = .ok ms)
 
 theorem source (src : Origin inputs p idx b f s)
     (evidence : LinkArrays.isArray s.kind ∨ (LinkArrays.family p.name).isSome) :
-    ∃ k, LinkArrays.family p.name = some k ∧ k.kind = s.kind ∧
+    ∃ k, LinkArrays.family p.name = some k ∧ (k.kind = s.kind ∨ s.kind = 1 ∧ (LinkArrays.legacy p.name).isSome) ∧
       p.size % 8 = 0 ∧ p.alignment = 8 ∧ p.flags &&& outputMask = 3 ∧ p.zeroFill = false := by
   obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart partFrom at read
@@ -41,15 +41,19 @@ theorem source (src : Origin inputs p idx b f s)
   obtain ⟨_,_,last⟩ := bind_read rest
   simp only [pure,Except.pure,Except.ok.injEq,Option.some.injEq,Prod.mk.injEq] at last
   obtain ⟨rfl,rfl⟩ := last
-  have array : LinkArrays.isArray s.kind := by
-    rcases evidence with array | named
-    · exact array
+  by_cases array : LinkArrays.isArray s.kind
+  case neg =>
+    have named := evidence.resolve_left array
+    change (LinkArrays.family name).isSome = true at named
+    obtain ⟨k,family⟩ := Option.isSome_iff_exists.mp named
     have matchType := ((Bool.and_eq_true _ _).mp
       ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp (checked types)).1).1).2
-    change (LinkArrays.family name).isSome = true at named
-    cases h : LinkArrays.family name <;>
-      simp [h,show (ReadMode.reference == .certificate) = false by rfl] at named matchType
-    exact matchType
+    simp [family,array,show (ReadMode.reference == .certificate) = false by rfl,
+      LinkLegacy.valid] at matchType
+    have notCert : (ReadMode.reference != .certificate) = true := rfl
+    refine ⟨k,family,.inr ⟨?_,?_⟩,?_,?_,?_,?_⟩
+    all_goals try simp only [notCert, Bool.true_and]
+    all_goals grind
   have kinds := array
   simp [LinkArrays.isArray] at kinds
   have other : s.kind ≠ 1 := by omega
@@ -58,7 +62,7 @@ theorem source (src : Origin inputs p idx b f s)
   simp [LinkArrays.valid,array,other,file,show (ReadMode.reference == .runtime) = false by rfl,
     show (ReadMode.reference == .pic) = false by rfl,
     show (ReadMode.reference == .certificate) = false by rfl,Option.any_eq_true] at ok
-  simp [file]
+  simp [file,array]
   grind
 
 private theorem trans (a b c : Part) : byPriority a b → byPriority b c → byPriority a c := by
@@ -177,6 +181,7 @@ theorem header {out : ByteArray} {slot : Slot}
     rw [← output_groups]
     exact List.mem_map_of_mem (List.mem_of_getElem? (slot_section m).1)
   obtain ⟨k,family,kind,_,align,flags,init⟩ := source src (.inl array)
+  have kind := kind.resolve_right (by rintro ⟨eq,_⟩; simp [LinkArrays.isArray,eq] at array)
   obtain ⟨_,name,all⟩ := typed ok inPlan (slot_member m) family
   have same : slot.output.row.array = some k := all _ List.mem_cons_self
   obtain ⟨read,code,attrs,bound,_⟩ := packed_section ok image m

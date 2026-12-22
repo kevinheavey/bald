@@ -28,7 +28,7 @@ def ordinarySection (rs : Packing.ScriptLayout.Rules) (n : List Nat) (flags kind
   | 2, 1 => family ".rodata" || (riscv && family ".srodata") || isUnwind n || custom
   | 2, 0x70000001 => isUnwind n
   | 2, 7 => rs.isNone && LinkNote.family n
-  | 3, 1 => family ".data" || (riscv && family ".sdata") ||
+  | 3, 1 => (machine == 62 && (LinkArrays.legacy n).isSome) || family ".data" || (riscv && family ".sdata") ||
     (machine == 21 && name == ".toc") || custom
   | 3, 14 | 3, 15 | 3, 16 => machine == 62 && (LinkArrays.family n).any (·.kind == kind)
   | 3, 8 => family ".bss" || (riscv && family ".sbss") || custom
