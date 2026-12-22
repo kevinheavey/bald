@@ -745,3 +745,53 @@ _after: bx lr
         assert_eq!((pair(0), pair(8)), (array + 8, array - 4), "{name}");
     }
 }
+
+/// A pointer to a Thumb function holds the Thumb bit of its own object's
+/// copy. `-r` left the bit there when it kept another object's ARM copy of
+/// the weak function, and the final link added it to the ARM address: calls
+/// through the pointer ran ARM code as Thumb.
+#[test]
+fn partial_link_drops_the_thumb_bit_of_a_losing_weak_copy() {
+    let Some(t) = Md::with_tools() else { return };
+    let weak = |mode: &str| {
+        format!(
+            ".syntax unified\n.section __TEXT,__text,regular,pure_instructions\n.p2align 2\n.globl _f\n\
+             .weak_definition _f\n{mode}\n_f: bx lr\n"
+        )
+    };
+    let uses = "\
+.p2align 2
+.thumb
+.globl _main
+.thumb_func _main
+_main:
+ movw r0, :lower16:_f
+ movt r0, :upper16:_f
+ bx lr
+.section __DATA,__ptrs
+.p2align 2
+.long _f
+.subsections_via_symbols
+";
+    let arm = t.cc_for("armv7-apple-ios9", "arm.s", &(weak(".arm") + ".subsections_via_symbols\n"));
+    let (arm, thumb_source) = (arm.as_path(), weak(".thumb\n.thumb_func _f") + uses);
+    let thumb = t.cc_for("armv7-apple-ios9", "thumb.s", &thumb_source);
+    let thumb = thumb.as_path();
+    let base = ["-arch", "armv7", "-platform_version", "ios", "9.0", "9.0"];
+    for (order, inputs, bit) in [("arm", [arm, thumb], 0), ("thumb", [thumb, arm], 1)] {
+        let partial = t.link_to_ok(&format!("{order}-first.o"), &inputs, &[&["-r"], &base[..]].concat());
+        for (name, inputs) in [("direct", &inputs[..]), ("from-partial", &[partial.as_path()])] {
+            let exe = t.link_to_ok(name, inputs, &[&["-static", "-e", "_main"], &base[..]].concat());
+            let symbols = objdump(&["--macho", "--syms"], &exe);
+            let line = symbols.lines().find(|line| line.ends_with(" _f")).unwrap();
+            let address = u32::from_str_radix(line.split_whitespace().next().unwrap(), 16).unwrap();
+            let bytes = std::fs::read(&exe).unwrap();
+            assert_eq!(word(section(&bytes, "__ptrs").1, 0), address | bit, "{order} first, {name}");
+            let main = symbols.lines().find(|line| line.ends_with(" _main")).unwrap();
+            let main = u32::from_str_radix(main.split_whitespace().next().unwrap(), 16).unwrap();
+            let (start, code) = section(&bytes, "__text");
+            let low = word(code, (main - start) as usize);
+            assert_eq!(low >> 16 & 0xff, (address | bit) & 0xff, "{order} first, {name}: movw");
+        }
+    }
+}
