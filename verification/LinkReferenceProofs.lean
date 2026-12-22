@@ -120,7 +120,7 @@ run_cmd do
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
       ``RiscV.Far.aligned, ``RiscV.Far.sequence, ``RiscV.Far.emitted,
       ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
-      ``RiscV.Returns.feasible_layout,
+      ``RiscV.Returns.last_resume, ``RiscV.Returns.feasible_layout,
       ``RiscV.Returns.endpoint, ``RiscV.Returns.layout_same, ``RiscV.Returns.bridge_image,
       ``RiscV.Expand.fixed_range,
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,

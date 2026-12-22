@@ -8,6 +8,25 @@ or any other input's placement. -/
 namespace LinkReference.RiscV.Returns
 open Arch LinkObjects LinkPlan Relr.Elf
 
+/-- The scan starts after a real input continuation. No later
+returning call or conditional branch in the input can be missed
+because its relocation happened to be listed first. -/
+theorem last_resume {p rs} (ok : sequential p rs) :
+    ∃ r ∈ rs, r.owner = p.block.id ∧ resumes r ∧
+      (∀ t ∈ rs, t.owner = p.block.id → resumes t → t.offset+t.width ≤ r.offset+r.width) ∧
+      Stream.all p rs (r.offset+r.width) nextField (fun _ => fallsThrough) := by
+  simp only [sequential] at ok
+  split at ok
+  · contradiction
+  rename_i start last
+  obtain ⟨mem,bound⟩ := List.max?_eq_some_iff.mp last
+  obtain ⟨r,row,rfl⟩ := List.mem_map.mp mem
+  simp only [List.mem_filter,Bool.and_eq_true,beq_iff_eq] at row
+  refine ⟨r,row.1,row.2.1,row.2.2,?_,ok⟩
+  intro t mt owner valid
+  apply bound _ (List.mem_map_of_mem (a := t) ?_)
+  simp [mt,owner,valid]
+
 theorem endpoint {align l pairs left right id n}
     (ok : distance align l pairs (left,right) = .ok (id,n)) :
     id = left ∧ ∃ a b, (a,b) ∈ pairs ∧ a.part.block.id = left ∧ b.part.block.id = right ∧

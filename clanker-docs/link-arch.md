@@ -608,8 +608,13 @@ returning calls and damage to the instructions and pointer.
 
 ### Returning across RV64 alignment gaps
 
-A call at the end of one input can return to the next input. An
-untaken test can reach it too. The [shared ordering](../verification/LinkReferenceArchFlow.lean)
+After a call returns, execution can continue into the next input.
+An untaken test can reach it too. The
+[instruction scan](../verification/LinkReferenceRiscVStream.lean)
+follows the remaining 16- and 32-bit instructions after the last such
+relocation. It skips whole relocated fields and stops at a jump without
+a link, including JR and C.JR, or an environment transfer.
+The [shared ordering](../verification/LinkReferenceArchFlow.lean)
 records adjacent code in packed order, including any script reordering.
 The [RV64 planner](../verification/LinkReferenceRiscVReturn.lean)
 follows these paths across intermediate inputs. When a branch needs

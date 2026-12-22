@@ -69,6 +69,22 @@ site: call worker
     check("keep", short, 8, base+65536, 8, 0, "--no-relax")
     check("chain", short, 16, base+65536, 4, 4, "--relax", chained=True)
 
+    # The continuation also crosses a contribution boundary when the
+    # call is followed by literal or relocated instructions in its input.
+    for form, tail in [
+        ("word", "addi a0,a0,-2\naddi a0,a0,2"),
+        ("half", ".option rvc\n.rept 4\nc.nop\n.endr"),
+        ("address", "lui t0,%hi(worker)\naddi t0,t0,%lo(worker)"),
+    ]:
+        start = obj("suffix-"+form, "caller", f"""
+.option norvc
+.globl _start,site,worker
+_start:
+site: call worker
+    {tail}
+""")
+        check("suffix-"+form, start, 16, base+65536, 12, 4, "--relax")
+
     # Keeping the original call is the only feasible assignment.
     # A linker-script address cannot be treated as alignment padding.
     pin = obj("pin", "pin", """
@@ -87,6 +103,33 @@ resume: li a7,93
     require(word(raw, syms["site"]) % 128 == 0x17, "call lost its pinned return")
     if qemu := shutil.which("qemu-riscv64"):
         execute(qemu, "rv-pinned", 42)
+
+    # A non-linking indirect jump already reaches the pinned address.
+    # Treating it as fallthrough would force the original 8-byte call.
+    for name, length, transfer in [("word", 4, "jr t0"), ("half", 2, ".option rvc\nc.jr t0")]:
+        for split in (False, True):
+            tag = f"{name}-{split}"
+            indirect = obj("indirect"+tag, "caller", f"""
+.option norvc
+.option norelax
+.globl _start,site,worker,resume
+_start: lla t0,resume
+.option relax
+site: call worker
+    {"" if split else transfer}
+""")
+            hop = [obj("hop"+tag, "hop", ".option norvc\n"+transfer)] if split else []
+            Path("rv-indirect.ld").write_text(f"""SECTIONS {{
+    . = 0x810000; .caller : {{ *(.caller) *(.hop) }}
+    . = {base+16+length}; .pin : {{ *(.pin) }}
+    . = 0x820000; .dest : {{ *(.dest) }}
+}}""")
+            opts = ["--relax", "-T", "rv-indirect.ld", indirect, *hop, pin, worker]
+            path = "rv-indirect-"+tag
+            raw, syms = reference(args.ref, path, 243, opts)
+            require(word(raw, syms["site"]) % 128 == 0x6f, "jump pinned a return path")
+            if qemu := shutil.which("qemu-riscv64"):
+                execute(qemu, path, 42)
 
     compressed = obj("compact", "caller", """
 .option rvc

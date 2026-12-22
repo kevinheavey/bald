@@ -1,4 +1,5 @@
 import LinkReferenceArchFlow
+import LinkReferenceRiscVStream
 import LinkReferenceRiscVFields
 
 /-! A returning call or untaken test can cross a contribution boundary.
@@ -11,28 +12,46 @@ def writesLink (r : Fixup) :=
   if r.code == 17 then r.original / 128 % 32 != 0
   else (r.code == 18 || r.code == 19) && r.original / 2^39 % 32 != 0
 
-def sequential (p : Part) (r : Fixup) :=
-  p.block.id == r.owner && r.offset+r.width == p.size &&
-    (r.code == 16 || r.code == 44 || writesLink r)
+def resumes (r : Fixup) := r.code == 16 || r.code == 44 || writesLink r
+
+/-- A returning call or untaken test may precede ordinary instructions
+in the same input. Stop at an unconditional jump without a link, an
+environment transfer or a trap. C.JR and C.JALR differ in bit 12. -/
+def fallsThrough (w : Nat) : Bool :=
+  if w % 4 == 3 then
+    w % 4096 != 0x6f && w % 32768 != 0x67 && w != 0x73 && w != 0x100073
+  else
+    let h := w % 65536
+    h != 0 && h != 0x9002 && h &&& 0xe003 != 0xa001 && h &&& 0xf07f != 0x8002
+
+def nextField (r : Fixup) :=
+  r.code == 43 || ([20,23,24,25,26,27,28,46].contains r.code && fallsThrough r.original)
+
+/-- The last possible continuation is independent of RELA order.
+Only the instruction stream after it needs to be inspected. -/
+def sequential (p : Part) (rs : List Fixup) : Bool :=
+  let rows := rs.filter fun r => r.owner == p.block.id && resumes r
+  match (rows.map fun r => r.offset+r.width).max? with
+  | none => false
+  | some start => Stream.all p rs start nextField (fun _ => fallsThrough)
 
 def terminal (p : Part) (r : Fixup) :=
   p.block.id == r.owner && r.offset+r.width == p.size &&
     (r.code == 45 || ((r.code == 17 || r.code == 18 || r.code == 19) && !writesLink r))
 
 /-- An extension can move a later input even if it has no relocations
-itself. During ordinary relaxation a boundary call or test can pass
+itself. During ordinary relaxation a returning call or test can pass
 control through several adjacent inputs. Stop at an explicit tail jump
 or a break in the original sequence. -/
 def edges (j : Job) (rs : List Fixup) (extended : Bool) : List (Nat × Nat) := Id.run do
-  if !extended && !rs.any (fun r =>
-      (r.code == 16 || r.code == 44 || writesLink r) &&
-      j.parts.any (fun a => a.block.id == r.owner && a.size == r.offset + r.width)) then
-    return []
+  if !extended && !rs.any resumes then return []
   let mut paths := []
   let mut next := none
   for (a,b) in Flow.neighbours j do
-    let track := extended || next == some a.part.block.id || rs.any (sequential a.part)
-    if track && Flow.adjacent a b && !rs.any (terminal a.part) then
+    if Flow.adjacent a b && !rs.any (terminal a.part) &&
+        (extended || sequential a.part rs ||
+          (next == some a.part.block.id &&
+            Stream.all a.part rs 0 nextField (fun _ => fallsThrough))) then
       paths := (a.part.block.id,b.part.block.id) :: paths
       next := some b.part.block.id
     else next := none

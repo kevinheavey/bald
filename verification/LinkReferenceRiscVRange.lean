@@ -27,29 +27,11 @@ field. An unpaired AUIPC may address either side of an insertion. -/
 def safe (rs : List Fixup) (cs : List Change) (p : Part) : Bool := Id.run do
   let id := p.block.id
   if !cs.any (fun c => c.site.owner == id && c.site.offset+c.site.width < p.size) then return true
-  let mut bytes := Array.replicate p.size (0 : UInt8)
-  for s in p.block.sites do
-    if s.offset ≥ p.size || s.kind != .literal then return false
-    bytes := bytes.set! s.offset s.addend.toNat.toUInt8
-  let b := ByteArray.mk bytes
   let move := shiftBy cs id
-  let rows := (rs.filter (·.owner == id)).mergeSort (fun a b => a.offset ≤ b.offset)
-  let mut pending := rows
-  let mut off := 0
-  for _ in [:p.size] do
-    if off + 2 > p.size then break
-    if let r :: rest := pending then
-      if r.offset < off then return false
-      if r.offset == off then
-        off := off + r.width
-        pending := rest
-        continue
-    let w := number b off (min 4 (p.size-off))
-    if w % 128 == 0x17 || w % 32 == 31 then return false
-    if let some delta := displacement w then
-      if !unchanged move p.size off delta then return false
-    off := off + (if w % 4 == 3 then 4 else 2)
-  return pending.isEmpty
+  return Stream.all p rs 0 (fun _ => true) fun off w =>
+    w % 128 != 0x17 && match displacement w with
+    | none => true
+    | some delta => unchanged move p.size off delta
 
 def forms (r : Fixup) : List Form :=
   match r.code with
