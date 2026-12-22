@@ -62,7 +62,7 @@ pub fn write_build_id(par: &bald_par::Par, request: BuildIdRequest<'_, '_>) {
             out[descriptor..descriptor + bytes.len()].copy_from_slice(bytes);
             whole(out);
         }
-        // SHA-256 is one serial pass over the finished image.
+        // SHA-256 is a pass of its own over the finished image.
         None if sha256 => {
             let digest = bald_output_patch::build_id_bytes(par, out, descriptor_len);
             if let Some(retain) = retain {

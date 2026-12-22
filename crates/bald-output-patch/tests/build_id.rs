@@ -31,3 +31,21 @@ fn pending_tables_must_be_disjoint_in_bounds_and_in_order() {
         }
     });
 }
+
+#[test]
+fn sha256_hashes_small_images_whole_and_large_ones_by_chunk() {
+    bald_test_support_par::par(|par| {
+        let data: Vec<u8> = (0..2 * DIGEST_CHUNK + 5).map(|i| (i % 253) as u8).collect();
+        for len in [0, 1, DIGEST_CHUNK] {
+            assert_eq!(build_id_bytes(par, &data[..len], 32), bald_sha256::sha256(&data[..len]));
+        }
+        for len in [DIGEST_CHUNK + 1, 2 * DIGEST_CHUNK, data.len()] {
+            let mut root = Vec::new();
+            for chunk in data[..len].chunks(DIGEST_CHUNK) {
+                root.extend(bald_sha256::sha256(chunk));
+            }
+            root.extend((len as u64).to_le_bytes());
+            assert_eq!(build_id_bytes(par, &data[..len], 32), bald_sha256::sha256(&root));
+        }
+    });
+}

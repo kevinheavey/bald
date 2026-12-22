@@ -78,7 +78,9 @@ def moved_archive_debug_strings(work, driver):
             image = bytearray(elf.data)
             digest = image[descriptor:descriptor + 32]
             image[descriptor:descriptor + 32] = bytes(32)
-            require(hashlib.sha256(image).digest() == digest, "published ELF build ID disagrees with complete file")
+            # Larger than 1 MiB: the digest of the pieces' digests and the length.
+            pieces = b"".join(hashlib.sha256(image[at:at + (1 << 20)]).digest() for at in range(0, len(image), 1 << 20))
+            require(hashlib.sha256(pieces + len(image).to_bytes(8, "little")).digest() == digest, "published ELF build ID disagrees with complete file")
         require(subprocess.run([work / "out"]).returncode == i, "wrong result from edited archive consumer")
         previous = strings["offset"], body
     require(moved, "the debug section stayed in place for every edit")

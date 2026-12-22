@@ -713,10 +713,10 @@ pub fn build_id_replacing(par: &bald_par::Par, data: &[u8], len: usize, tables: 
 }
 
 /// The `len`-byte build ID of `data`, whose descriptor is zero: bald's own
-/// digest, or for `--build-id=sha256`'s 32 bytes a real SHA-256.
+/// digest, or for `--build-id=sha256`'s 32 bytes a SHA-256.
 pub fn build_id_bytes(par: &bald_par::Par, data: &[u8], len: usize) -> Vec<u8> {
     if !supports_build_id_parts(len) {
-        bald_sha256::sha256(data)[..len].to_vec()
+        bald_output_digest::sha256_build_id(par, data)[..len].to_vec()
     } else {
         build_id_digest(par, data)[..len].to_vec()
     }

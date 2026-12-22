@@ -158,6 +158,19 @@ pub fn whole_chunks(ranges: &[(u64, u64)], limit: usize) -> Vec<usize> {
         .collect()
 }
 
+/// SHA-256 of an image of up to one chunk; of a larger one, SHA-256 of its
+/// chunks' SHA-256 digests in order and its length (64-bit little-endian).
+/// One pass over the whole file took longer than the rest of a large link,
+/// and the style promises a strong ID, not which bytes it hashes: Mold,
+/// whose style it is, uses BLAKE3.
+pub fn sha256_build_id(par: &Par, data: &[u8]) -> [u8; 32] {
+    if data.len() <= DIGEST_CHUNK {
+        return bald_sha256::sha256(data);
+    }
+    let digests: Vec<[u8; 32]> = par.chunks(data, DIGEST_CHUNK).map(bald_sha256::sha256).collect();
+    bald_sha256::sha256(&[digests.as_flattened(), &(data.len() as u64).to_le_bytes()].concat())
+}
+
 pub fn digest_partials(par: &Par, data: &[u8], from: usize, to: usize) -> Vec<DigestPartial> {
     let lo = (from * DIGEST_CHUNK).min(data.len());
     let hi = (to * DIGEST_CHUNK).min(data.len());

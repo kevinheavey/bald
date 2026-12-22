@@ -20,6 +20,21 @@ enum Style {
     Literal([u8; 32], usize),
 }
 
+/// SHA-256 of a file of up to 1 MiB; of a longer one, SHA-256 of the digests
+/// of its 1 MiB pieces followed by its length as eight little-endian bytes.
+fn sha256(file: &[u8]) -> Vec<u8> {
+    const PIECE: usize = 1 << 20;
+    if file.len() <= PIECE {
+        return Sha256::digest(file).to_vec();
+    }
+    let mut root = Sha256::new();
+    for piece in file.chunks(PIECE) {
+        root.update(Sha256::digest(piece));
+    }
+    root.update((file.len() as u64).to_le_bytes());
+    root.finalize().to_vec()
+}
+
 /// The disabled default or an explicit build ID request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BuildId(Style);
@@ -212,11 +227,9 @@ impl BuildId {
             // Cover the whole image, including non-allocated sections
             // and gaps. Mask only the existing descriptor.
             Style::Sha256 => {
-                let mut hash = Sha256::new();
-                hash.update(&image[..offset + 16]);
-                hash.update([0; 32]);
-                hash.update(&image[offset + 16 + len..]);
-                descriptor == &hash.finalize()[..]
+                let mut masked = image.to_vec();
+                masked[offset + 16..offset + 16 + len].fill(0);
+                descriptor == &sha256(&masked)[..]
             }
             Style::Content(_) => descriptor == &content::digest(image, offset + 16..offset + 16 + len)[..len],
         };

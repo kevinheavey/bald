@@ -79,7 +79,7 @@ fn build_id_styles_control_length_and_value() {
 }
 
 /// lld's spellings take lld's lengths (`fast` 8 bytes, `tree` sha1's 20),
-/// `sha256` is a real SHA-256 of the output, as in mold, and a spelling
+/// `sha256` is a SHA-256 of an output this small, and a spelling
 /// nobody knows is an error, as in lld.
 #[test]
 fn build_id_fast_tree_sha256_and_unknown_styles() {
