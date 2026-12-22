@@ -167,8 +167,9 @@ theorem localExec (c : Certificate x b) (plan : i.Planned x)
   have zero : f.base = 0 := by
     rcases form with eq | eq <;> simp [Field.base,kind,eq]
   have raw : loaded (x.physical b) f = delta % modulus := by
-    simp only [LinkLayout.loaded,Field.width,kind,zero,Int.add_zero]
-    rfl
+    rcases form with eq | eq <;>
+      simp only [LinkLayout.loaded,Field.width,kind,zero,Int.add_zero,delta,eq,
+        Kind.form,Form.decode_wide,Form.decode_signed] <;> rfl
   apply executableByte header aligned inside location valid live main init mem
   have observed := raw.symm.trans field
   simp [Input.field,LinkReference.Tls.lower,addr,winner,tls,place,targetFor,

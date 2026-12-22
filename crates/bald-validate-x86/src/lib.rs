@@ -100,6 +100,24 @@ fn immediate(header: &[u8], rex: u8, op: u8, mode: u8, apx: bool) -> bool {
     header == &([prefix, opcode, 0xc0 | extension | register])[usize::from(rex == 0)..]
 }
 
+/// Decode register numbers independently on the two sides of an APX
+/// initial-exec to local-exec relaxation. The vvvv destination, its high
+/// bit and the flags mode must be unchanged.
+fn same_evex_add(before: &[u8], after: &[u8]) -> bool {
+    let &[0x62, r, w, nd, 0x01 | 0x03, reg] = before else { return false };
+    let &[0x62, b, w2, nd2, 0x81, rm] = after else { return false };
+    let from = (reg >> 3) & 7 | (!r >> 4) & 8 | (!r & 16);
+    let to = rm & 7 | (!b >> 2) & 8 | (b & 8) << 1;
+    from == to
+        && w == w2
+        && nd == nd2
+        && w & 0x87 == 0x84
+        && nd & 0xf3 == 0x10
+        && r & 0x6f == 0x64
+        && b & 0xd7 == 0xd4
+        && rm & 0xf8 == 0xc0
+}
+
 pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<(Range<usize>, Reference), Error> {
     let original = code.bytes;
     if !is_got(r.kind) || !(r.addend == -4 || r.kind == 9 && r.addend == -5) {
@@ -113,9 +131,8 @@ pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<
         .checked_add(4)
         .filter(|&end| end <= original.len())
         .ok_or_else(|| Error::Unsupported("GOT field outside input".into()))?;
-    // CODE_5 and CODE_6 have no permitted rewrite. The input supplies
-    // the instruction length. Check the displacement and preserve every
-    // other byte without interpreting reserved prefix bits.
+    // CODE_5 and CODE_6 specify the prefix length. Only the APX
+    // GOTTPOFF add permits replacing the GOT operand with an immediate.
     if matches!(r.kind, 46 | 47 | 49 | 50) {
         let header = if r.kind < 49 { 5 } else { 6 };
         let start = at.checked_sub(header).ok_or_else(|| Error::Unsupported("short GOT prefix".into()))?;
@@ -123,6 +140,10 @@ pub fn check(code: &mut Code<'_>, actual: &[u8], base: u64, r: &Rela) -> Result<
             return Err(Error::Unsupported("expected RIP-relative GOT field".into()));
         }
         if actual[start..at] != original[start..at] {
+            if r.kind == 50 && same_evex_add(&original[start..at], &actual[start..at]) {
+                let imm = i32::from_le_bytes(actual[at..end].try_into().unwrap());
+                return Ok((start..end, Reference::Immediate(i64::from(imm) as u64)));
+            }
             return Err(Error::Contradiction("changed extended GOT operand".into()));
         }
         return Ok((start..end, Reference::Slot(relative(base, end, &actual[at..end])?)));

@@ -140,6 +140,9 @@ pub fn compress_sections_with_sources<'link>(
     ) else {
         return Ok(Vec::new());
     };
+    if !all_jobs.is_empty() {
+        layout.relocation.prepare_twins(par);
+    }
     // Index the spans by output section so each candidate can find its jobs.
     let mut span_of: Vec<(usize, usize)> = vec![(0, 0); layout.relocation.outsecs.len()];
     for &span in &spans {
@@ -290,14 +293,20 @@ fn assemble<'link>(
     if !is_merge {
         return Some(scratch);
     }
+    // A giant link's fragment tables are expanded on first use, which takes
+    // far longer than the copies: expand them on the pool.
+    let rows: Vec<_> = layout
+        .merge
+        .par_rows(par)
+        .with_max_len(1)
+        .filter(|(_, map)| map.outsec == output_section && map.owns_fragments())
+        .map(|(&section, map)| (section, map.fragments()))
+        .collect();
     // Merge strings carry no relocations.
-    for (&section, fm) in layout.merge.rows() {
-        if fm.outsec != output_section || !fm.owns_fragments() {
-            continue;
-        }
+    for (section, fragments) in rows {
         let object = files.get(section.file().index())?;
         let data = object.section_bytes(section.section().index()).ok()?;
-        for f in fm.fragments().iter().filter(|f| f.owned) {
+        for f in fragments.iter().filter(|f| f.owned) {
             let destination_start = usize::try_from(f.out_off).ok()?;
             let input_start = usize::try_from(f.in_off).ok()?;
             let len = usize::try_from(f.len).ok()?;

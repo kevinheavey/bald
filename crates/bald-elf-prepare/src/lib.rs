@@ -144,7 +144,7 @@ pub fn prepare_link_expanded<'link>(
     let mut needed = bald_elf_needed::load(par, input_context, args, &line)?;
     drop(line);
     if !needed.line.is_empty() {
-        bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
+        bald_elf_extraction_dependencies::annotate(par, &mut raw, &needed);
     }
     // Pre-plugin archive selection needs every root of the final native scan.
     if linking.fat_lto_objects
@@ -342,7 +342,7 @@ pub fn prepare_link_expanded<'link>(
                     needed = bald_elf_needed::load(par, input_context, args, &line)?;
                     drop(line);
                     if !needed.line.is_empty() {
-                        bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
+                        bald_elf_extraction_dependencies::annotate(par, &mut raw, &needed);
                     }
                     continue;
                 }

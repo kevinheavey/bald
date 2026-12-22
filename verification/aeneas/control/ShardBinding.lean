@@ -24,104 +24,104 @@ private def captured (t : Table) (pc : Nat) (lhs number : String) (args : List A
   | _ => false
 
 private def common (t : Table) :=
-  captured t 237 "_294" "3" [.move "_295" .other,.move "_296" .other] &&
+  captured t 235 "_293" "3" [.move "_294" .other,.move "_295" .other] &&
   writes t [
-    (233,"_284",.other "&(*_93)"),(233,"_283",sym "is_common" "_284"),
-    (235,"_28",.use (.bool true)),(235,"_286",.other "&two-phase-mut (*_100)"),
-    (235,"_287",.use (.copy "(*_93).st_size" .u64)),(235,"_288",.use (.copy "(*_93).st_value" .u64)),
-    (235,"_290",.other "&(*_93)"),(235,"_289",sym "sym_type" "_290"),
-    (236,"_291",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
-    (236,"_293",.use (.copy "_99" .other)),(236,"_292",index "_293"),
-    (237,"_295",.other "&mut _29"),(237,"_296",.other "&_99"),
-    (237,"_285",.call "bald_resolve_binding::select_common_with_sections" [
-      .move "_286" .other,.move "_287" .u64,.move "_288" .u64,.move "_289" .u8,
-      .move "_291" .other,.move "_292" .usize,.move "_294" .other])]
+    (231,"_283",.other "&(*_93)"),(231,"_282",sym "is_common" "_283"),
+    (233,"_28",.use (.bool true)),(233,"_285",.other "&two-phase-mut (*_101)"),
+    (233,"_286",.use (.copy "(*_93).st_size" .u64)),(233,"_287",.use (.copy "(*_93).st_value" .u64)),
+    (233,"_289",.other "&(*_93)"),(233,"_288",sym "sym_type" "_289"),
+    (234,"_290",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
+    (234,"_292",.use (.copy "_100" .other)),(234,"_291",index "_292"),
+    (235,"_294",.other "&mut _29"),(235,"_295",.other "&_100"),
+    (235,"_284",.call "bald_resolve_binding::select_common_with_sections" [
+      .move "_285" .other,.move "_286" .u64,.move "_287" .u64,.move "_288" .u8,
+      .move "_290" .other,.move "_291" .usize,.move "_293" .other])]
 
 private def policy (lld multiple : String) :=
   Rhs.construct "bald_resolve_binding::DefinitionPolicy" none [.move lld .bool,.move multiple .bool]
 
 private def source (t : Table) :=
-  captured t 242 "_311" "4" [.move "_312" .other,.move "_313" .other] &&
-  captured t 242 "_314" "5" [.move "_315" .other,.move "_316" .other] &&
+  captured t 240 "_310" "4" [.move "_311" .other,.move "_312" .other] &&
+  captured t 240 "_313" "5" [.move "_314" .other,.move "_315" .other] &&
   writes t [
-    (239,"_298",.use (.copy "_46" .usize)),(239,"_299",.use (.copy "_91" .usize)),
-    (239,"_297",.call "bald_input_types::{bald_input_types::InputSymbolId}::from_usize_unchecked"
-      [.move "_298" .usize,.move "_299" .usize]),
-    (240,"_301",.other "&two-phase-mut (*_100)"),(240,"_302",.use (.copy "_297" .other)),
-    (240,"_304",.other "&(*_93)"),(240,"_303",sym "binding" "_304"),
-    (241,"_306",.use (.copy "(*(*_1)._4)" .bool)),(241,"_307",.use (.copy "(*(*_1)._9)" .bool)),
-    (241,"_305",policy "_306" "_307"),(241,"_310",.use (.copy "(*(*_47)).origin" .other)),
-    (241,"_309",.call "bald_input_origin::{bald_input_origin::Origin}::extraction_order"
-      [.move "_310" .other]),
-    (242,"_308",.binary .ne (.move "_309" .u32) (.int .u32 0)),
-    (242,"_312",.other "&(*(*_47))"),
-    (242,"_313",.other "&(*(*_1)._1) with_metadata(read (*_1)._1.metadata)"),
-    (242,"_315",.other "&mut _29"),(242,"_316",.other "&_99"),
-    (242,"_300",.call "bald_resolve_binding::select" [
-      .move "_301" .other,.move "_302" .other,.move "_303" .u8,.move "_305" .other,
-      .move "_308" .bool,.move "_311" .other,.move "_314" .other])]
+    (237,"_297",.use (.copy "_46" .usize)),(237,"_298",.use (.copy "_91" .usize)),
+    (237,"_296",.call "bald_input_types::{bald_input_types::InputSymbolId}::from_usize_unchecked"
+      [.move "_297" .usize,.move "_298" .usize]),
+    (238,"_300",.other "&two-phase-mut (*_101)"),(238,"_301",.use (.copy "_296" .other)),
+    (238,"_303",.other "&(*_93)"),(238,"_302",sym "binding" "_303"),
+    (239,"_305",.use (.copy "(*(*_1)._4)" .bool)),(239,"_306",.use (.copy "(*(*_1)._9)" .bool)),
+    (239,"_304",policy "_305" "_306"),(239,"_309",.use (.copy "(*(*_47)).origin" .other)),
+    (239,"_308",.call "bald_input_origin::{bald_input_origin::Origin}::extraction_order"
+      [.move "_309" .other]),
+    (240,"_307",.binary .ne (.move "_308" .u32) (.int .u32 0)),
+    (240,"_311",.other "&(*(*_47))"),
+    (240,"_312",.other "&(*(*_1)._1) with_metadata(read (*_1)._1.metadata)"),
+    (240,"_314",.other "&mut _29"),(240,"_315",.other "&_100"),
+    (240,"_299",.call "bald_resolve_binding::select" [
+      .move "_300" .other,.move "_301" .other,.move "_302" .u8,.move "_304" .other,
+      .move "_307" .bool,.move "_310" .other,.move "_313" .other])]
 
 private def selectedSection (t : Table) :=
-  captured t 254 "_334" "6" [] &&
+  captured t 252 "_333" "6" [] &&
   writes t [
-    (243,"_318",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
-    (243,"_320",.use (.copy "_99" .other)),(243,"_319",index "_320"),
-    (244,"_317",.call "core::slice::{[T]}::get_mut" [.move "_318" .other,.move "_319" .usize]),
-    (246,"_321",.use (.move "(_317 as variant core::option::Option::Some)._0" .other)),
-    (247,"_326",.other "&((*_100).3 as variant bald_resolve_types::Definition::Section)._0"),
-    (247,"_328",.other "&(*_326)"),(247,"_329",.other "&_297"),
-    (247,"_327",.call ("bald_input_types::{impl core::cmp::PartialEq<bald_input_types::" ++
-      "InputSymbolId> for bald_input_types::InputSymbolId}::eq") [.move "_328" .other,.move "_329" .other]),
-    (249,"_322",.use (.bool true)),(251,"_322",.use (.bool false)),
-    (253,"_332",.other "&(*(*_47))"),(253,"_333",.use (.copy "_91" .usize)),
-    (253,"_331",.call "bald_input_types::{bald_input_types::ObjectFile<'link>}::sym_real_section"
-      [.move "_332" .other,.move "_333" .usize]),
-    (254,"_330",.call "core::option::{core::option::Option<T>}::map_or"
-      [.move "_331" .other,.int .u32 0,.move "_334" .other]),
-    (255,"(*_321)",.use (.move "_330" .u32))]
+    (241,"_317",.other "&two-phase-mut (*_7) with_metadata(read _7.metadata)"),
+    (241,"_319",.use (.copy "_100" .other)),(241,"_318",index "_319"),
+    (242,"_316",.call "core::slice::{[T]}::get_mut" [.move "_317" .other,.move "_318" .usize]),
+    (244,"_320",.use (.move "(_316 as variant core::option::Option::Some)._0" .other)),
+    (245,"_325",.other "&((*_101).2 as variant bald_resolve_types::Definition::Section)._0"),
+    (245,"_327",.other "&(*_325)"),(245,"_328",.other "&_296"),
+    (245,"_326",.call ("bald_input_types::{impl core::cmp::PartialEq<bald_input_types::" ++
+      "InputSymbolId> for bald_input_types::InputSymbolId}::eq") [.move "_327" .other,.move "_328" .other]),
+    (247,"_321",.use (.bool true)),(249,"_321",.use (.bool false)),
+    (251,"_331",.other "&(*(*_47))"),(251,"_332",.use (.copy "_91" .usize)),
+    (251,"_330",.call "bald_input_types::{bald_input_types::ObjectFile<'link>}::sym_real_section"
+      [.move "_331" .other,.move "_332" .usize]),
+    (252,"_329",.call "core::option::{core::option::Option<T>}::map_or"
+      [.move "_330" .other,.int .u32 0,.move "_333" .other]),
+    (253,"(*_320)",.use (.move "_329" .u32))]
 
 def checkFlow : IO Unit := do
-  for (pc,test) in [(234,Test.value "move _283"),(245,.variant "_317"),
-      (246,.variant "(*_100).3"),(248,.value "move _327"),(252,.value "move _322")] do
+  for (pc,test) in [(232,Test.value "move _282"),(243,.variant "_316"),
+      (244,.variant "(*_101).2"),(246,.value "move _326"),(250,.value "move _321")] do
     let some (some block) := fn_publish[pc]? | throw (IO.userError s!"missing bb{pc}")
     let .switch actual .. := block.exit | throw (IO.userError s!"missing switch at bb{pc}")
     unless actual == test do throw (IO.userError s!"unexpected test at bb{pc}")
-  sequences "binding" fn_publish 1 (fun b => [(234,bit (b 0))])
+  sequences "binding" fn_publish 1 (fun b => [(232,bit (b 0))])
     (fun b => ["common?"] ++ if b 0 then ["type","slot","common"]
       else ["source","binding","order","select"])
-    [(233,"::is_common","common?"),(235,"::sym_type","type"),(236,"::index","slot"),
-      (237,"::select_common_with_sections","common"),(239,"::from_usize_unchecked","source"),
-      (240,"::binding","binding"),(241,"::extraction_order","order"),
-      (242,"::select","select")]
-    {entry := 233,stop := [243,286]} [234]
+    [(231,"::is_common","common?"),(233,"::sym_type","type"),(234,"::index","slot"),
+      (235,"::select_common_with_sections","common"),(237,"::from_usize_unchecked","source"),
+      (238,"::binding","binding"),(239,"::extraction_order","order"),
+      (240,"::select","select")]
+    {entry := 231,stop := [241,284]} [232]
   sequences "selected section" fn_publish 3
-    (fun b => [(245,arm (b 0) "Some" "*"),(246,arm (b 1) "Section" "*"),
-      (248,bit (b 2)),(252,bit (b 1 && b 2))])
+    (fun b => [(243,arm (b 0) "Some" "*"),(244,arm (b 1) "Section" "*"),
+      (246,bit (b 2)),(250,bit (b 1 && b 2))])
     (fun b => ["index","slot"] ++ if !b 0 then [] else
       (if b 1 then ["same?"] else []) ++
       if b 1 && b 2 then ["yes","section","encode","store"] else ["no"])
-    [(243,"::index","index"),(244,"::get_mut","slot"),(247,"::eq","same?"),
-      (249,"const true","yes"),(251,"const false","no"),(253,"::sym_real_section","section"),
-      (254,"::map_or","encode"),(255,"move _330","store")]
-    {entry := 243,stop := [258]} [245,246,248,252]
+    [(241,"::index","index"),(242,"::get_mut","slot"),(245,"::eq","same?"),
+      (247,"const true","yes"),(249,"const false","no"),(251,"::sym_real_section","section"),
+      (252,"::map_or","encode"),(253,"move _329","store")]
+    {entry := 241,stop := [256]} [243,244,246,250]
 
 def checkInputs : IO Unit := do
   rejectChanges data_fn_publish common [
-    (233,"_283",sym "is_undef" "_284"),(235,"_286",.other "&two-phase-mut (*_6)"),
-    (235,"_287",.use (.copy "(*_93).st_value" .u64)),(235,"_288",.use (.copy "(*_93).st_size" .u64)),
-    (235,"_289",sym "binding" "_290"),(236,"_293",.use (.copy "_119" .other)),
-    (237,"_296",.other "&_119")]
+    (231,"_282",sym "is_undef" "_283"),(233,"_285",.other "&two-phase-mut (*_6)"),
+    (233,"_286",.use (.copy "(*_93).st_value" .u64)),(233,"_287",.use (.copy "(*_93).st_size" .u64)),
+    (233,"_288",sym "binding" "_289"),(234,"_292",.use (.copy "_118" .other)),
+    (235,"_295",.other "&_118")]
   rejectChanges data_fn_publish source [
-    (239,"_298",.use (.copy "_4" .usize)),(239,"_299",.use (.copy "_95" .usize)),
-    (239,"_297",.call "bald_input_types::{bald_input_types::InputSymbolId}::from_usize_unchecked"
-      [.move "_299" .usize,.move "_298" .usize]),
-    (240,"_302",.use (.copy "_99" .other)),(240,"_303",sym "sym_type" "_304"),
-    (241,"_305",policy "_307" "_306"),(242,"_308",.binary .eq (.move "_309" .u32) (.int .u32 0)),
-    (242,"_312",.other "&(*_93)"),(242,"_316",.other "&_297")]
+    (237,"_297",.use (.copy "_4" .usize)),(237,"_298",.use (.copy "_96" .usize)),
+    (237,"_296",.call "bald_input_types::{bald_input_types::InputSymbolId}::from_usize_unchecked"
+      [.move "_298" .usize,.move "_297" .usize]),
+    (238,"_301",.use (.copy "_100" .other)),(238,"_302",sym "sym_type" "_303"),
+    (239,"_304",policy "_306" "_305"),(240,"_307",.binary .eq (.move "_308" .u32) (.int .u32 0)),
+    (240,"_311",.other "&(*_93)"),(240,"_315",.other "&_296")]
   rejectChanges data_fn_publish selectedSection [
-    (243,"_320",.use (.copy "_119" .other)),(247,"_329",.other "&(*_326)"),
-    (249,"_322",.use (.bool false)),(251,"_322",.use (.bool true)),
-    (253,"_333",.use (.copy "_95" .usize)),(255,"(*_321)",.use (.int .u32 0))]
+    (241,"_319",.use (.copy "_118" .other)),(245,"_328",.other "&(*_325)"),
+    (247,"_321",.use (.bool false)),(249,"_321",.use (.bool true)),
+    (251,"_332",.use (.copy "_96" .usize)),(253,"(*_320)",.use (.int .u32 0))]
 
 end ShardBinding
 

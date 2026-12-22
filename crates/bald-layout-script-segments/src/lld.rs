@@ -37,6 +37,8 @@ pub(super) fn offsets(
         }
         let members = membership.owners[i].map_or(&[][..], |g| membership.members[g].as_slice());
         let first = members.first().copied();
+        // An empty section loads nothing, so its AT places no other bytes.
+        let loaded = members.iter().copied().find(|&member| outputs[member].size != 0);
         let pos = if outputs[i].is_nobits() && first != Some(i) && tls_first != Some(i) {
             // Only the first section of a LOAD/TLS needs an aligned offset.
             // Later NOBITS sections consume no file padding, even when their
@@ -48,7 +50,13 @@ pub(super) fn offsets(
                 // All later members share this first member's translation.
                 let align = members.iter().fold(policy.page, |a, &member| a.max(outputs[member].align));
                 congruent(off, outputs[i].addr, align)
+            } else if outputs[i].size == 0 || loaded == Some(i) {
+                match outputs[i].addr.checked_sub(outputs[first].addr) {
+                    Some(distance) => outputs[first].offset.get() + distance,
+                    None => off,
+                }
             } else {
+                let first = loaded.unwrap_or(first);
                 // By load address, as GNU ld places a segment's sections:
                 // LLD went by address, so sections sharing one (OVERLAY
                 // members) or with their own AT overlapped or spread the
@@ -164,8 +172,11 @@ pub fn absent(
         && output.script_index().is_some_and(|command| {
             script.commands()[command].output().is_some_and(|description| {
                 description.body.iter().all(|item| {
-                    matches!(item, bald_script_sections::SecCommand::Input(_))
-                        || matches!(item, bald_script_sections::SecCommand::Assign(a) if a.provide)
+                    // `FILL` sets the padding pattern; to LLD it is no command.
+                    matches!(
+                        item,
+                        bald_script_sections::SecCommand::Input(_) | bald_script_sections::SecCommand::Fill(_)
+                    ) || matches!(item, bald_script_sections::SecCommand::Assign(a) if a.provide)
                 }) && !description.overlay_lead
                     && !retention.keeps(script, command)
             })

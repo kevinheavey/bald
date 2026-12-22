@@ -31,7 +31,7 @@ inductive Prompt where
 def question : Test → Prompt
   | .value "copy _173" => .branch "6u8" "*"
   | .value _ => .branch "true" "false"
-  | .variant "(*_4).3" => .definition
+  | .variant "(*_4).2" => .definition
   | .variant "(_563.0 as variant core::option::Option::Some)._0" =>
     .branch "bald_resolve_types::StrongReference::File" "*"
   | .variant "(*_421).metadata.arch" | .variant "(*(*_1).prep).1" => .ppc64

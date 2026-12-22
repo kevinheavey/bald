@@ -32,7 +32,7 @@ def pages := chunks% fn_fast
 def actual := fromProgram fn_fast data_fn_fast signals
 
 def first : Exit :=
-  .switch (.variant "(*_4).3") [(Kind.section.name,1)] (some 70)
+  .switch (.variant "(*_4).2") [(Kind.section.name,1)] (some 70)
 
 def label (pc : Nat) : Nat :=
   if pc = 0 then 0 else if pc ≤ 3 then 3 else if pc = 4 then 4 else if pc ≤ 6 then 6
@@ -43,7 +43,7 @@ def label (pc : Nat) : Nat :=
   else if pc = 76 then 76 else 81
 
 def model : Machine Signal
-  | 0 => some ([], .switch (.variant "(*_4).3") [(Kind.section.name,3)] (some 70))
+  | 0 => some ([], .switch (.variant "(*_4).2") [(Kind.section.name,3)] (some 70))
   | 3 => some ([], flag "_14" 4 70)
   | 4 => some ([], flag "_16" 6 70)
   | 6 => some ([], flag "_18" 10 70)
@@ -70,7 +70,7 @@ private theorem selects (q : Tests) (exit : Exit) (ok : supported exit) :
   · rw [eq_of_beq h]
     right
     simp only [successor,first]
-    cases [ (Kind.section.name, 1) ].lookup (q.ask (.variant "(*_4).3")) <;> exact ⟨_,rfl⟩
+    cases [ (Kind.section.name, 1) ].lookup (q.ask (.variant "(*_4).2")) <;> exact ⟨_,rfl⟩
   · exact admits q exit h
 
 theorem original : flatten pages = fn_fast := by rfl

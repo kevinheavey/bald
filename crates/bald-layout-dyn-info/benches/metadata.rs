@@ -78,9 +78,9 @@ fn run() {
     assert_eq!(output.gnu_hash_symoffset.index(), ordinary.len() + 1);
     if style == HashStyle::Sysv {
         let expected: Vec<_> = ordinary.iter().chain(&canonical).chain(&exports).copied().collect();
-        assert_eq!(output.dynsyms, expected);
+        assert_eq!(*output.dynsyms, expected);
     }
-    for (index, (&id, offset)) in output.dynsyms.iter().zip(&output.dynsym_name_offs).enumerate() {
+    for (index, (&id, offset)) in output.dynsyms.iter().zip(output.dynsym_name_offs.iter()).enumerate() {
         let tail = &output.dynstr[offset.index()..];
         let end = tail.iter().position(|&byte| byte == 0).unwrap();
         assert_eq!(&tail[..end], names[id.index()]);
@@ -92,10 +92,10 @@ fn run() {
         );
     }
     let mut fingerprint = 0u64;
-    for &byte in &output.dynstr {
+    for &byte in output.dynstr.iter() {
         fingerprint = fingerprint.wrapping_mul(31).wrapping_add(u64::from(byte));
     }
-    for id in &output.dynsyms {
+    for id in output.dynsyms.iter() {
         fingerprint = fingerprint.wrapping_mul(31).wrapping_add(u64::from(id.get()));
     }
     let size = output.dynsyms.len();

@@ -76,36 +76,35 @@ pub fn undef_overrides(
 /// Preserve earlier GNU DSO metadata for zero-sized or weak native exports.
 #[inline]
 pub fn gnu_export_overrides(
+    par: &bald_par::Par,
     files: &[bald_input_types::FileRef<'_>],
     dsos: &[bald_dynamic::SharedObject<'_>],
     resolution: &Resolution<'_>,
     exports: &[GlobalId],
     overrides: &mut FxHashMap<GlobalId, (u16, u64)>,
 ) {
-    for &id in exports {
+    use rayon::prelude::*;
+    let find = |&id: &GlobalId| {
         let global = &resolution.globals[id.index()];
-        let bald_resolve_types::Definition::Section(origin) = global.def else { continue };
+        let bald_resolve_types::Definition::Section(origin) = global.def else { return None };
         let file = &files[origin.file.index()];
         let symbol = &file.symbols[origin.sym.index()];
-        if symbol.st_size != 0 && symbol.binding() != bald_elf_types::STB_WEAK {
-            continue;
+        let weak = symbol.binding() == bald_elf_types::STB_WEAK;
+        if symbol.st_size != 0 && !weak {
+            return None;
         }
-        if let Some(prior) = dsos
+        let prior = dsos
             .iter()
             .filter(|dso| dso.rank != 0 && dso.rank < file.origin.rank())
-            .find_map(|dso| dso.defs.get(global.name()))
-        {
-            let functions = [bald_elf_types::STT_FUNC, bald_elf_types::STT_GNU_IFUNC];
-            let kind = if symbol.binding() == bald_elf_types::STB_WEAK
-                && !(functions.contains(&symbol.sym_type()) && functions.contains(&prior.sym_type))
-            {
-                prior.sym_type
-            } else {
-                symbol.sym_type()
-            };
-            overrides.insert(id, (u16::from(kind), if symbol.st_size == 0 { prior.size } else { symbol.st_size }));
-        }
-    }
+            .find_map(|dso| dso.defs.get(global.name()))?;
+        let functions = [bald_elf_types::STT_FUNC, bald_elf_types::STT_GNU_IFUNC];
+        let both = functions.contains(&symbol.sym_type()) && functions.contains(&prior.sym_type);
+        let kind = if weak && !both { prior.sym_type } else { symbol.sym_type() };
+        Some((id, (u16::from(kind), if symbol.st_size == 0 { prior.size } else { symbol.st_size })))
+    };
+    // Each export is listed once, so the order of insertion does not matter.
+    let found: Vec<_> = par.iter(exports).with_min_len(1024).filter_map(find).collect();
+    overrides.extend(found);
 }
 
 /// GNU ld keeps a COMMON's size, and its object type, when a definition

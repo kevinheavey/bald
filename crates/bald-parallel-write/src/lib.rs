@@ -145,6 +145,15 @@ impl<T> Clone for SharedMut<'_, T> {
 unsafe impl<T: Send> Send for SharedMut<'_, T> {}
 unsafe impl<T: Send> Sync for SharedMut<'_, T> {}
 
+/// `slots` for several threads to load and store. A relaxed access compiles to
+/// the plain one, and two threads meeting at one slot is no longer undefined.
+#[inline]
+pub fn atomic_u32s(slots: &mut [u32]) -> &[std::sync::atomic::AtomicU32] {
+    // SAFETY: the types have one layout, and the exclusive borrow leaves only
+    // atomic accesses while the result lives.
+    unsafe { &*(std::ptr::from_mut(slots) as *const [std::sync::atomic::AtomicU32]) }
+}
+
 /// A vector whose slots are allocated but deliberately uninitialized.
 pub struct UninitVec<T> {
     slots: Vec<MaybeUninit<T>>,

@@ -74,7 +74,11 @@ pub fn finish<'link>(
         Default::default()
     };
     if !args.elf.linking.ld_lld {
-        bald_eh_frame_policy::partial_deletions(files, &mut deletions)?;
+        let ordered = (args.elf.script.script_sections.is_none() || args.elf.script.defsyms_only)
+            && args.elf.layout.section_order == bald_args_elf::SectionOrder::Input
+            && args.elf.layout.section_ordering.is_empty()
+            && args.elf.layout.section_ordering_script.is_none();
+        bald_eh_frame_policy::partial_deletions(files, discarded, ordered, &mut deletions)?;
     }
     let mut bin = bald_layout_bin::bin_sections(
         par,
@@ -110,6 +114,7 @@ pub fn finish<'link>(
         }
         None => None,
     };
+    bald_elf_partial_align::unwind_tails(files, &mut bin, &deletions)?;
     bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
     let report = opts.image.cet.execute_only_report;
     if report != bald_args_elf::CetReport::None {
@@ -173,7 +178,7 @@ pub fn finish<'link>(
     };
     script_warnings.flush();
     let stack = (opts.image.execstack, opts.image.missing_stack_note);
-    bald_elf_diagnostics::check_partial_stack(args, files, stack, diagnostics)?;
+    bald_elf_diagnostics::check_partial_stack(par, args, files, stack, diagnostics)?;
     partial_warnings(par, args, files, &bin.link_warnings, &*resolution, diagnostics)?;
     if let Some(native) = object_only_native {
         bald_elf_partial_policy::object_only::append(args, native, files, &mut bin, &mut script_data, write_native)?;

@@ -41,6 +41,7 @@ bald-input-load.workspace = true
 bald-input-elf32.workspace = true
 bald-input-types.workspace = true
 bytemuck.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

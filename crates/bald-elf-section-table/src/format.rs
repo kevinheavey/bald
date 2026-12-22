@@ -91,15 +91,18 @@ impl Format {
         Ok(())
     }
 
-    pub fn patch_filesz(self, out: &mut [u8], phoff: usize, index: usize, size: u64) -> Result<()> {
-        let at = index
+    /// Set the file range of program header `index`.
+    pub fn patch_segment(self, out: &mut [u8], phoff: usize, index: usize, offset: u64, size: u64) -> Result<()> {
+        let base = index
             .checked_mul(self.phdr_size())
-            .and_then(|offset| phoff.checked_add(offset))
-            .and_then(|offset| offset.checked_add(self.layout().p_filesz))
+            .and_then(|at| phoff.checked_add(at))
             .context("ELF program-header offset overflows usize")?;
-        let bytes = self.word_bytes(size)?;
-        let end = at.checked_add(bytes.len()).context("ELF program-header range overflows usize")?;
-        out.get_mut(at..end).context("ELF p_filesz field is outside the rewritten image")?.copy_from_slice(&bytes);
+        for (field, value) in [(self.layout().p_offset, offset), (self.layout().p_filesz, size)] {
+            let at = base.checked_add(field).context("ELF program-header offset overflows usize")?;
+            let bytes = self.word_bytes(value)?;
+            let end = at.checked_add(bytes.len()).context("ELF program-header range overflows usize")?;
+            out.get_mut(at..end).context("ELF program header is outside the rewritten image")?.copy_from_slice(&bytes);
+        }
         Ok(())
     }
 

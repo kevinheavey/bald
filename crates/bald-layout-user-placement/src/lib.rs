@@ -240,14 +240,17 @@ pub fn low_segments(placed: &[Option<u64>], detached: &[bool], base: u64, lld: b
     let low = |at: u64| at < base || below_first(at) && Some(at) == lowest;
     (0..placed.len()).map(|i| detached[i] && placed[i].is_some_and(low)).collect()
 }
-pub fn named_low_segment(placed: &[Option<u64>], detached: &[bool], base: u64) -> Option<(u64, usize)> {
+/// The same for sections of the default layout (`-Tdata` below `-Ttext`).
+pub fn named_low_segment(placed: &[Option<u64>], detached: &[bool], base: u64, lld: bool) -> Option<(u64, usize)> {
     (1..placed.len())
         .filter(|&i| !detached[i])
         .filter_map(|i| Some((placed[i]?, i)))
-        .filter(|&(addr, _)| addr < base)
+        .filter(|&(addr, _)| addr < base || !lld && placed[0].is_some())
         .min()
         .filter(|&(addr, _)| placed[0].is_none_or(|first| first > addr))
 }
+/// Moves the leading segments down. RELRO moves only as part of them: data
+/// placed below the image base was laid out first and stays.
 pub fn lower(
     outsecs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -256,6 +259,12 @@ pub fn lower(
     relro_start: &mut Option<u64>,
     relro_end: &mut u64,
 ) {
+    let moves = |start: u64| segments.first().is_some_and(|first| start >= first.vaddr);
+    let relro = relro_start.as_mut().filter(|start| moves(**start));
+    if let Some(start) = relro {
+        *start -= delta;
+        *relro_end -= delta;
+    }
     for seg in segments {
         seg.vaddr -= delta;
         seg.paddr -= delta;
@@ -264,10 +273,6 @@ pub fn lower(
             section.addr -= delta;
             section.lma -= delta;
         }
-    }
-    if let Some(start) = relro_start {
-        *start -= delta;
-        *relro_end -= delta;
     }
 }
 

@@ -101,6 +101,40 @@ fn gold_icf_takes_a_separate_value() {
     assert_eq!(format!("{:?}", separate.common.icf), format!("{:?}", joined.common.icf));
 }
 
+/// lld, mold and gold refuse an unknown `--icf` mode, even before a valid
+/// one. The native driver took the joined form as ld64.lld does, and its
+/// Mach-O warning never appeared in an ELF link.
+#[test]
+fn elf_drivers_refuse_unknown_icf_modes() {
+    for program in ["bald", "ld.mold", "ld.gold", "ld.lld"] {
+        for mode in ["bogus", "ALL", ""] {
+            let joined = format!("--icf={mode}");
+            for argv in [&["a.o", &joined][..], &["a.o", &joined, "--icf=none"], &["a.o", "--icf", mode]] {
+                assert!(crate::support::driver(program, argv.iter().copied()).is_err(), "{program} {argv:?}");
+            }
+        }
+        for mode in ["--icf=all", "--icf=safe", "--icf=none"] {
+            assert!(crate::support::driver(program, ["a.o", mode]).is_ok(), "{program} {mode}");
+        }
+    }
+}
+
+/// mold and a prefixed gold select the native driver, which takes Mach-O
+/// options, but both linkers refuse them, `-arch` included.
+#[test]
+fn mold_and_gold_refuse_macho_options() {
+    for option in ["--icf=safe_thunks", "-preload", "-dead_strip_dylibs", "--deduplicate-strings"] {
+        for program in ["ld.mold", "mold", "ld.gold", "x86_64-linux-gnu-ld.gold"] {
+            assert!(crate::support::driver(program, ["a.o", option]).is_err(), "{program} {option}");
+        }
+        assert!(crate::support::driver("bald", ["a.o", option]).is_ok(), "{option}");
+    }
+    let macho = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "a.o"];
+    assert!(crate::support::driver("ld.mold", macho).is_err());
+    assert!(crate::support::driver("ld.mold", ["a.o", "-all_load"]).is_err());
+    assert!(crate::support::driver("bald", macho).is_ok());
+}
+
 /// mold takes `--spare-program-headers N` with a separate value; Bald
 /// handled only `--spare-program-headers=N`.
 #[test]

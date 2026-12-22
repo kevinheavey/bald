@@ -34,14 +34,14 @@ def test (f : Hashes) (table : LazyTable) (mode : ArchiveMode) (s : State)
         if !d.ref.weak && needed && availableLater mode d o then offers f table mode d n o.defs
         else ok false
 
-variable {i : Input} {f : Hashes} {t : Catalog} {table : LazyTable} {s : State}
+variable {i : Input} {f g : Hashes} {count : Nat} {t : Catalog} {table : LazyTable} {s : State}
     {flags : Flags} {m : Table} {d : Demand} {n : Std.Usize}
     {o : Object} {live : List Object}
 
-theorem offered (clear : Unambiguous i f) (fit : t.Fits) (built : t.Built table)
+theorem offered (clear : Unambiguous i f) (fit : t.Fits) (read : Access t f table g count)
     (query : uses i d.ref.key) (hit : t.id f d.ref.key = some n)
     {xs : List Defn} (members : ∀ x ∈ xs, uses i x.key) :
-    offers f table i.mode d n xs = ok (xs.any fun x =>
+    offers g table i.mode d n xs = ok (xs.any fun x =>
       answers d x && (!d.upgrade || i.mode != .gnu || x.kind != 2)) := by
   induction xs with
   | nil => rfl
@@ -52,7 +52,7 @@ theorem offered (clear : Unambiguous i f) (fit : t.Fits) (built : t.Built table)
       apply Bool.eq_iff_iff.mpr
       simpa only [decide_eq_true_eq,beq_iff_eq] using eq
     have rest := ih (fun y h => members y (List.mem_cons_of_mem _ h))
-    rw [offers,fit.probe built,bind_ok,label,List.any_cons,answers,qualifies,
+    rw [offers,read.probe,bind_ok,label,List.any_cons,answers,qualifies,
       ← Bool.and_assoc,rest]
     split <;> simp_all only [Bool.true_or,Bool.false_or,Bool.not_eq_true]
 
@@ -72,12 +72,12 @@ theorem absent (ext : LinkObjects.external d.ref.key) (member : o ∈ i.archive)
   simp [eligible,no]
 
 theorem tested (clear : Unambiguous i f) (fit : (fromInput i f flags).Fits)
-    (built : (fromInput i f flags).Built table) (sub : live ⊆ i.regular ++ i.archive)
-    (rep : Mirrors i f (fromInput i f flags) s m) (model : Represents m live)
+    (read : Access (fromInput i f flags) f table g count) (sub : live ⊆ i.regular ++ i.archive)
+    (rep : Mirrors i f (fromInput i f flags) count s m) (model : Represents m live)
     (names : Named i.mode live) (request : d ∈ demands i.mode live) (member : o ∈ i.archive) :
-    test f table i.mode s d o = ok (eligible i.mode live (d,o)) := by
+    test g table i.mode s d o = ok (eligible i.mode live (d,o)) := by
   have query := used sub request
-  rw [test,fit.probe built,bind_ok]
+  rw [test,read.probe,bind_ok]
   cases hit : (fromInput i f flags).id f d.ref.key with
   | none => rw [absent (names _ request) member hit]
   | some n =>
@@ -87,7 +87,7 @@ theorem tested (clear : Unambiguous i f) (fit : (fromInput i f flags).Fits)
     have eq := model d
     unfold settled at eq
     simp only [ite_eq_right pos.ne',rep.cell _ query _ hit,pending,eq,bind_ok,
-      offered clear fit built query hit members,eligible]
+      offered clear fit read query hit members,eligible]
     split <;> simp_all only [Bool.true_and,Bool.false_and,Bool.not_eq_true]
 
 end LinkReference.Archive

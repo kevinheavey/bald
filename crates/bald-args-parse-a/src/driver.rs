@@ -46,7 +46,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
-    let macho = state.common.cross_driver_options || state.macho.ld64_syntax;
+    let macho = crate::takes_macho_options(state.common, state.macho);
     match arg {
         // LLD parses this tuning option on all targets. Bald has no MIPS
         // backend, but the operand still takes precedence over joined -m.

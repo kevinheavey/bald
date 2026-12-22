@@ -47,7 +47,7 @@ def input (i : Nat) (b : ByteArray) : ResultOf (Option (Nat × Nat)) := do
   need (s.kind == 1 && s.flags == 2 && s.size == 48 && isCie b p &&
     number b (p+24) 4 == 20 && number b (p+28) 4 == 28 &&
     number b (p+32) 4 == 0 && number b (p+40) 8 == 0) "unsupported input CFI"
-  let [r] := f.sections.toList.filter (fun r => (r.kind == 4 || r.kind == 9) && r.info == s.index)
+  let [r] := f.sections.toList.filter (fun r => r.relocations && r.info == s.index)
     | throw "expected one unwind relocation table"
   need (r.kind == 4 && r.link == f.table && r.stride == 24 && r.size == 24 &&
     number b r.start 8 == 32 && number b (r.start+8) 4 == 2 &&

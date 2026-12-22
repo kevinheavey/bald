@@ -1,4 +1,5 @@
 import LinkReferenceMixedGroup
+import LinkStaticVersion
 
 /-! Ordered input processing. Before admitting the next group or required
 file, close the current lazy search and carry forward exactly the member
@@ -64,23 +65,43 @@ def lower (opt : LinkOptions) (gc : Bool) (reg : List ByteArray) : List Stage �
     let pulled ← advance opt reg libs mode
     lower opt gc pulled (next :: rest) mode
 
-/-- Select from declarations before deciding which input needs TLS or
-unwind support. Duplicate occurrences are kept in physical slot order
-within each library and materialized in extraction order. -/
-def profileFiles (opt : LinkOptions) (reg : List ByteArray) : List Stage →
-    ResultOf (List ByteArray)
-  | [] => return reg
+/-- A selection retains both extraction order and the original file
+slot. The latter includes unused library members, for script selectors. -/
+structure Profile where
+  files : List (ByteArray × Nat) := []
+  nextSlot : Nat := 0
+
+def Profile.add (p : Profile) (files : List ByteArray) (chosen : Option (List Object)) :
+    ResultOf Profile := do
+  let rows := files.zipIdx p.nextSlot
+  let extra ← match chosen with
+    | none => pure rows
+    | some xs => xs.mapM (member p.files.length rows)
+  return ⟨p.files ++ extra,p.nextSlot + files.length⟩
+
+/-- Read the physical declarations and check every index first.
+A default version only supplies extra lookup names during selection. -/
+def profileFiles (opt : LinkOptions) (p : Profile) : List Stage → ResultOf Profile
+  | [] => return p
   | .required xs :: rest => do
-    let more ← Whole.expand reg.length xs .runtime indexUnit
-    profileFiles opt (reg ++ more) rest
+    let more ← Whole.expand p.files.length xs .runtime indexUnit
+    profileFiles opt (← p.add more none) rest
   | .mixed items :: rest => do
-    let more ← mixedFiles opt reg items .runtime
-    profileFiles opt (reg ++ more) rest
+    let regular ← Mixed.declarations indexUnit .runtime 0 (p.files.map Prod.fst)
+    let batches ← Mixed.catalogue indexUnit .runtime p.files.length items
+    let aliases := StaticVersion.lookupView opt.flavor
+    let live := opt.extra .runtime ++ regular.map aliases
+    let result := Mixed.finish opt.archiveMode live
+      (batches.map fun b => {b with rows := b.rows.map aliases})
+    let p ← p.add (batches.flatMap Mixed.Batch.files) (some (result.live.drop live.length))
+    profileFiles opt p rest
   | .group libs :: rest => do
+    let reg := p.files.map Prod.fst
     let files ← archiveGroup reg.length libs .runtime
     let rows ← (reg ++ files).indexed.mapM fun (n,b) => indexUnit n b .runtime
-    let i := unitInput reg.length opt .runtime rows
-    let added ← ((select i).drop i.regular.length).mapM (member reg.length files)
-    profileFiles opt (reg ++ added) rest
+    let i := unitInput reg.length opt .runtime
+      (rows.map fun u => {u with object := StaticVersion.lookupView opt.flavor u.object})
+    let p ← p.add files (some ((select i).drop i.regular.length))
+    profileFiles opt p rest
 
 end LinkReference.Sequence

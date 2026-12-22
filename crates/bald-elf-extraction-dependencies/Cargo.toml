@@ -12,6 +12,8 @@ rust-version.workspace = true
 bald-dynamic.workspace = true
 bald-input-types.workspace = true
 bald-layout-dyn-common.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

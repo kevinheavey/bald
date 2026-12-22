@@ -1,3 +1,4 @@
+import LinkHistoryClientsFailure
 import LinkHistoryStartup
 import LinkReferenceDynamicChainStartupProofs
 
@@ -5,11 +6,29 @@ import LinkReferenceDynamicChainStartupProofs
 Preserve the physical byte at entry separately from the byte at exit,
 including all of its aliases in differently placed objects. -/
 namespace LinkHistoryStartup
-open LinkDelta.Dynamic (Request)
+open LinkDelta.Dynamic (Request rebuild)
 open LinkHistoryClients LinkReference.Dynamic LinkReference.Dynamic.Compare
 open LinkHistoryDynamic
+open LinkObjects (bind_read)
 open Chain (Event Cpu)
 open Chain.Startup (Started before)
+
+structure Live (s : Directory Request) (r : Request) where
+  a : ByteArray
+  b : ByteArray
+  left : s.files.reference r.dst = some a
+  right : s.files.native r.dst = some b
+  fresh : rebuild s.files.reference r.edit = .ok a
+  checked : Checked r a b s.files
+
+theorem live {s : Directory Request} {r : Request}
+    (ok : Consistent policy s) (published : recipe r ∈ s.live) : Nonempty (Live s r) := by
+  obtain ⟨a,b,left,right,fresh,checked⟩ := current ok published
+  rw [edit] at fresh
+  simp only [policy] at checked
+  obtain ⟨x,_,_⟩ := bind_read checked
+  exact ⟨⟨a,b,left,right,fresh,⟨x.job,x.inputs,by rw [← prepare]; exact x.first,
+    by rw [← selection]; exact x.second,x.pair,x.file,x.application⟩⟩⟩
 
 variable {j : Job} {b : ByteArray} {libs : List InputFile}
   {a : Scope.Agreement j b libs} {g : Group j b}

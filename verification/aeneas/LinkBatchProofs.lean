@@ -30,7 +30,7 @@ import LinkReadyOrder
 import LinkReadyTable
 import LinkArchiveImage
 import LinkWorkerScheduled
-import LinkArchiveAssembled
+import LinkArchiveProduction
 import LinkDefiningWinner
 import LinkDefiningReplay
 import LinkDefiningSize
@@ -167,6 +167,11 @@ run_cmd do
       ``LinkReference.Archive.Cache.Publication.same_file, ``LinkReference.Archive.Cache.Publication.publish_valid,
       ``LinkReference.Archive.Cache.Publication.delivered, ``LinkReference.Archive.Cache.Publication.full_count,
       ``LinkReference.Batch.link_assembled,
+      ``LinkReference.Archive.Catalog.Fits.read_at, ``LinkReference.Archive.access, ``LinkReference.Archive.extracted_with, ``LinkReference.Archive.shard_count,
+      ``LinkReference.Archive.base_value, ``LinkReference.Archive.single_route, ``LinkReference.Archive.single_query, ``LinkReference.Archive.same_filter, ``LinkReference.Archive.direct_fit, ``LinkReference.Archive.direct_slot,
+      ``LinkReference.Archive.one, ``LinkReference.Archive.DirectTable.read, ``LinkReference.Archive.DirectTable.access, ``LinkReference.Archive.DirectTable.off,
+      ``LinkReference.Archive.DirectTable.row, ``LinkReference.Archive.single_unkeyed, ``LinkReference.Archive.DirectTable.scanned,
+      ``LinkReference.Batch.compact_image, ``LinkReference.Batch.chosen, ``LinkReference.Batch.link_constructed,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

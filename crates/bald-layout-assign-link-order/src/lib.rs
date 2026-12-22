@@ -21,7 +21,11 @@ pub fn prepare<'link>(
     options: SectionOptions<'_>,
     (deletions, folded, folds): (&Deletions, &bald_folded_sections::FoldedSections, &[SectionFold]),
 ) -> Result<Prepared<'link>> {
-    if !options.lld && options.script.is_none() && !options.section_start.is_empty() {
+    // Assignments (`--defsym top=end+8`) and INSERT keep the built-in layout.
+    if !options.lld
+        && !options.section_start.is_empty()
+        && options.script.is_none_or(|script| script.default_precedes || script.insert().is_some())
+    {
         starts::pad(storage, &mut bin, options.section_start)?;
     }
     // Pending outputs carry adjacent marker/header records; a real self-link

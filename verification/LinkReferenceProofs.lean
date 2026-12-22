@@ -4,6 +4,8 @@ import DynScriptBankAliasProofs
 import LinkReferenceScriptDiscardProofs
 import LinkReferenceScriptOriginProofs
 import LinkReferenceScriptSource
+import LinkStaticVersionProofs
+import LinkCrelProofs
 import LinkPicDataProofs
 import LinkPicRepair
 import LinkPicTableProofs
@@ -298,6 +300,7 @@ run_cmd do
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
       ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
       ``LinkObjects.SectionAudit.matching_rows, ``LinkObjects.LocalAudit.unique,
+      ``LinkObjects.EmptyLocal.unique, ``LinkObjects.EmptyLocal.mapped,
       ``Sharing.relocated_apart, ``LinkObjects.RecordAt.nonliteral,
       ``Initialized.literal, ``MergePayload.literal, ``Entities.relocated_whole, ``initialized_of_load,
       ``LinkResolve.valid_indexed, ``LinkResolve.winners_exact, ``LinkUnique.first_eq,
@@ -318,7 +321,7 @@ run_cmd do
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``local_visibility_byte, ``visibility_byte,
       ``LinkProperty.feature, ``LinkProperty.needed, ``LinkProperty.used, ``LinkProperty.listed,
-      ``LinkNote.records, ``Notes.source, ``Notes.selected, ``Notes.published,
+      ``LinkNote.records, ``LinkNote.within, ``Notes.source, ``Notes.selected, ``Notes.published,
       ``PropertyAudit.selected, ``PropertyAudit.written, ``PropertyAudit.merge_bytes, ``PropertyAudit.observed,
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
       ``Merge.separate_layout, ``Merge.matching_host, ``Merge.programs_read, ``Merge.verified,
@@ -348,7 +351,7 @@ run_cmd do
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,
       ``Stripped.audit_iff, ``Stripped.agrees, ``Stripped.addresses, ``Stripped.recovered_base,
       ``Stripped.complete, ``Stripped.link_complete, ``Stripped.path, ``Stripped.necessary, ``Stripped.audit_link_iff,
-      ``LinkObjects.byName_exact, ``LinkObjects.Hints.propagate_indexed,
+      ``LinkObjects.byName_exact, ``LinkObjects.Hints.propagate_indexed, ``Pic.Audit.discover_indexed,
       ``recovered, ``LinkReference.Hints.Accurate.walk, ``LinkReference.Hints.located,
       ``fieldByte, ``Replays.empty, ``Replays.cons, ``Replays.store, ``Replays.complete,
       ``Selector.append, ``Selector.pending_iff, ``Selector.allocation, ``Selector.storage,
@@ -424,6 +427,10 @@ run_cmd do
       ``LinkIndex.split, ``LinkIndex.unique, ``LinkObjects.SymbolIndex.extended, ``LinkObjects.SymbolIndex.reserved,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,
       ``LinkObjects.string_iff, ``LinkObjects.StringBytes.small, ``LinkObjects.external_key, ``LinkObjects.local_key,
+      ``StaticVersion.view_slots, ``StaticVersion.alias_source, ``StaticVersion.canonical_source,
+      ``StaticVersion.row_spelling, ``StaticVersion.rewrite_checked,
+      ``StaticVersion.bindings_source, ``StaticVersion.bindings_agree,
+      ``LinkCrel.decode_checked, ``StaticRelocations.implicit_signed, ``StaticRelocations.expand_checked,
       ``LinkObjects.bytes_of_key, ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``Follows.disjoint, ``Follows.translation, ``Follows.shared_page, ``Follows.header_padding,
       ``positioned, ``mapped, ``loaded, ``zero_loaded, ``link_loaded, ``size_bytes, ``same_size_bytes,

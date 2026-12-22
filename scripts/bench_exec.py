@@ -112,16 +112,21 @@ def wait_for_process_group(process_group: int, timeout: float = 30.0) -> bool:
     return False
 
 
-# Signal readiness on the first descriptor, wait for "G" on the second, then
-# replace the shell with the command, closing both.
+# Signal readiness on stdout, wait for "G" on stdin, then point both at
+# /dev/null and replace the shell with the command. The pipes must not keep
+# their own numbers: dash accepts only one digit in a redirection, and
+# parallel runs open more descriptors than that.
 _LAUNCHER = """
-cgroup=$1 ready=$2 go=$3
-shift 3
+cgroup=$1
+shift
 if [ -n "$cgroup" ]; then
     printf '%s\\n' "$$" > "$cgroup/cgroup.procs" || exit 125
 fi
-eval "printf R >&$ready; exec $ready>&-"
-eval "read -r signal <&$go; exec $go<&-"
+exec 3<>/dev/null
+printf R
+exec >&3
+read -r signal
+exec <&3 3>&-
 [ "$signal" = G ] || exit 126
 exec "$@"
 """
@@ -131,11 +136,9 @@ def launch(command, *, cwd, environment, stderr, ready_fd, go_fd,
     """Prepare a small ready/go child without inheriting the driver's heap."""
     return subprocess.Popen(
         ["/bin/sh", "-c", _LAUNCHER, "launcher",
-         "" if cgroup is None else str(cgroup), str(ready_fd), str(go_fd),
-         *command],
-        cwd=cwd, env=environment, stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL, stderr=stderr,
-        pass_fds=(ready_fd, go_fd), process_group=process_group,
+         "" if cgroup is None else str(cgroup), *command],
+        cwd=cwd, env=environment, stdin=go_fd, stdout=ready_fd,
+        stderr=stderr, process_group=process_group,
     )
 
 def run(

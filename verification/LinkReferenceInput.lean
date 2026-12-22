@@ -55,7 +55,7 @@ def inspectSections (b : ByteArray) (f : FileInfo) (rs : Packing.ScriptLayout.Ru
       need (a == 0 || maxAlignment % a == 0) "invalid section alignment"
       if number b 18 2 == 62 && startup name s.flags then
         need (a ≤ page && s.flags &&& outputMask == 6) "unsupported startup fragment layout"
-    if s.kind == 4 || s.kind == 9 then
+    if s.relocations then
       need (s.info > 0 && s.info < f.sections.size) "bad relocation target"
 
   need (f.sections.toList.all fun s => s.flags &&& 0x200 == 0 || members.contains s.index)

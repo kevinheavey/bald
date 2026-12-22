@@ -73,106 +73,149 @@ fn target(value: AttributeValue<EndianSlice<'_, LittleEndian>>, version: u16) ->
 /// explicit Mach-O relocations. All parsing uses the unmodified input bytes.
 pub fn rebase(objects: &[MachoObject<'_>], place: &MachoPlacements, out: &mut [OutSect]) -> Result<()> {
     for (oi, object) in objects.iter().enumerate() {
-        let abbrev = object
-            .sections
-            .iter()
-            .find(|s| s.in_segment(bald_macho_types::Segment::Dwarf) && s.sectname == "__debug_abbrev");
-        for (si, section) in object.sections.iter().enumerate() {
-            if !section.in_segment(bald_macho_types::Segment::Dwarf) {
-                continue;
-            }
-            if matches!(section.sectname.as_str(), "__debug_info" | "__debug_types") {
-                let abbrev = DebugAbbrev::new(abbrev.map_or(&[], |s| object.section_bytes(s)), LittleEndian);
-                let mut explicit: Vec<_> = section.relocs.iter().map(|r| r.r_address as usize).collect();
-                explicit.sort_unstable();
-                let mut apply = |unit: gimli::UnitHeader<EndianSlice<'_, LittleEndian>>| -> Result<()> {
-                    let bytes = contribution(out, place, oi, si, section)?;
-                    let unit_start = unit.offset().0;
-                    let width = usize::from(unit.format().word_size());
-                    let abbrev_at = unit_start
-                        + unit.format().initial_length_size() as usize
-                        + if unit.version() >= 5 { 4 } else { 2 };
-                    patch(bytes, abbrev_at, width, base(object, oi, "__debug_abbrev", place))?;
-                    let abbreviations = unit.abbreviations(&abbrev)?;
-                    let mut entries = unit.entries_raw(&abbreviations, None)?;
-                    while !entries.is_empty() {
-                        let Some(abbreviation) = entries.read_abbreviation()? else {
-                            continue;
-                        };
-                        for spec in abbreviation.attributes() {
-                            let at = unit_start + entries.next_offset().0;
-                            let attribute = entries.read_attribute(*spec)?;
-                            if let Some(name) = target(attribute.value(), unit.version()) {
-                                if explicit.binary_search(&at).is_ok() {
-                                    continue;
-                                }
-                                let end = unit_start + entries.next_offset().0;
-                                // DW_FORM_indirect's ULEB form precedes its fixed-size value.
-                                ensure!(end >= at + width, "invalid DWARF section reference");
-                                patch(bytes, end - width, width, base(object, oi, name, place))?;
+        rebase_object(object, oi, place, out)
+            .with_context(|| format!("{}: cannot read its debug information", object.name))?;
+    }
+    apple::merge(objects, place, out)
+}
+/// Correct one object's references. Its sections that all start their output
+/// sections keep every offset, so they are not even read: a lone or first
+/// object costs nothing, whatever its debug sections hold.
+fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, out: &mut [OutSect]) -> Result<()> {
+    let is_dwarf = |s: &MachoSection| s.in_segment(bald_macho_types::Segment::Dwarf);
+    let moved = object.sections.iter().enumerate().any(|(si, section)| {
+        is_dwarf(section) && place.get(AtomId::from_indices_unchecked(oi, si)).is_some_and(|p| p.offset != 0)
+    });
+    if !moved {
+        return Ok(());
+    }
+    let abbrev = object.sections.iter().find(|s| is_dwarf(s) && s.sectname == "__debug_abbrev");
+    for (si, section) in object.sections.iter().enumerate() {
+        if !section.in_segment(bald_macho_types::Segment::Dwarf) {
+            continue;
+        }
+        if matches!(section.sectname.as_str(), "__debug_info" | "__debug_types") {
+            let abbrev = DebugAbbrev::new(abbrev.map_or(&[], |s| object.section_bytes(s)), LittleEndian);
+            let explicit = explicit_fields(section);
+            let mut apply = |unit: gimli::UnitHeader<EndianSlice<'_, LittleEndian>>| -> Result<()> {
+                let bytes = contribution(out, place, oi, si, section)?;
+                let unit_start = unit.offset().0;
+                let width = usize::from(unit.format().word_size());
+                let abbrev_at =
+                    unit_start + unit.format().initial_length_size() as usize + if unit.version() >= 5 { 4 } else { 2 };
+                patch(bytes, abbrev_at, width, base(object, oi, "__debug_abbrev", place))?;
+                let abbreviations = unit.abbreviations(&abbrev)?;
+                let mut entries = unit.entries_raw(&abbreviations, None)?;
+                while !entries.is_empty() {
+                    let Some(abbreviation) = entries.read_abbreviation()? else {
+                        continue;
+                    };
+                    for spec in abbreviation.attributes() {
+                        let at = unit_start + entries.next_offset().0;
+                        let attribute = entries.read_attribute(*spec)?;
+                        if let Some(name) = target(attribute.value(), unit.version()) {
+                            if explicit.binary_search(&at).is_ok() {
+                                continue;
                             }
+                            let end = unit_start + entries.next_offset().0;
+                            // DW_FORM_indirect's ULEB form precedes its fixed-size value.
+                            ensure!(end >= at + width, "invalid DWARF section reference");
+                            patch(bytes, end - width, width, base(object, oi, name, place))?;
                         }
                     }
-                    Ok(())
-                };
-                if section.sectname == "__debug_info" {
-                    let info = DebugInfo::new(object.section_bytes(section), LittleEndian);
-                    let mut units = info.units();
-                    while let Some(unit) = units.next()? {
-                        apply(unit)?;
-                    }
-                } else {
-                    let types = DebugTypes::new(object.section_bytes(section), LittleEndian);
-                    let mut units = types.units();
-                    while let Some(unit) = units.next()? {
-                        apply(unit)?;
-                    }
                 }
-            }
-            if section.sectname == "__debug_line" {
-                line::rebase(
-                    object.section_bytes(section),
-                    contribution(out, place, oi, si, section)?,
-                    base(object, oi, "__debug_str", place),
-                    base(object, oi, "__debug_line_str", place),
-                )?;
-            }
-            if matches!(section.sectname.as_str(), "__debug_aranges" | "__debug_pubnames" | "__debug_pubtypes") {
-                let source = object.section_bytes(section);
-                let bytes = contribution(out, place, oi, si, section)?;
-                let mut start = 0;
-                while start < source.len() {
-                    let (length, width, header) = initial_length(source, start)?;
-                    patch(bytes, start + header + 2, width, base(object, oi, "__debug_info", place))?;
-                    start = start.checked_add(header + length).context("DWARF index size overflow")?;
-                    ensure!(start <= source.len(), "truncated DWARF public/arange index");
+                Ok(())
+            };
+            if section.sectname == "__debug_info" {
+                let info = DebugInfo::new(object.section_bytes(section), LittleEndian);
+                let mut units = info.units();
+                while let Some(unit) = units.next()? {
+                    apply(unit)?;
                 }
-            }
-            if section.sectname == "__debug_names" {
-                names(
-                    object.section_bytes(section),
-                    contribution(out, place, oi, si, section)?,
-                    base(object, oi, "__debug_info", place),
-                    base(object, oi, "__debug_str", place),
-                )?;
-            }
-            if section.sectname == "__debug_str_offs" {
-                let source = object.section_bytes(section);
-                let bytes = contribution(out, place, oi, si, section)?;
-                let mut start = 0;
-                while start < source.len() {
-                    let (length, width, header) = initial_length(source, start)?;
-                    let end = start.checked_add(header + length).context("DWARF offset overflow")?;
-                    ensure!(end <= source.len(), "truncated DWARF string offsets");
-                    for at in (start + header + 4..end).step_by(width) {
-                        patch(bytes, at, width, base(object, oi, "__debug_str", place))?;
-                    }
-                    start = end;
+            } else {
+                let types = DebugTypes::new(object.section_bytes(section), LittleEndian);
+                let mut units = types.units();
+                while let Some(unit) = units.next()? {
+                    apply(unit)?;
                 }
             }
         }
+        if section.sectname == "__debug_line" {
+            line::rebase(
+                object.section_bytes(section),
+                contribution(out, place, oi, si, section)?,
+                base(object, oi, "__debug_str", place),
+                base(object, oi, "__debug_line_str", place),
+            )?;
+        }
+        if matches!(section.sectname.as_str(), "__debug_aranges" | "__debug_pubnames" | "__debug_pubtypes") {
+            let source = object.section_bytes(section);
+            let bytes = contribution(out, place, oi, si, section)?;
+            let mut start = 0;
+            while start < source.len() {
+                let (length, width, header) = initial_length(source, start)?;
+                patch(bytes, start + header + 2, width, base(object, oi, "__debug_info", place))?;
+                start = start.checked_add(header + length).context("DWARF index size overflow")?;
+                ensure!(start <= source.len(), "truncated DWARF public/arange index");
+            }
+        }
+        if section.sectname == "__debug_names" {
+            names(
+                object.section_bytes(section),
+                contribution(out, place, oi, si, section)?,
+                base(object, oi, "__debug_info", place),
+                base(object, oi, "__debug_str", place),
+            )?;
+        }
+        if section.sectname == "__debug_str_offs" {
+            let source = object.section_bytes(section);
+            let bytes = contribution(out, place, oi, si, section)?;
+            let mut start = 0;
+            while start < source.len() {
+                let (length, width, header) = initial_length(source, start)?;
+                let end = start.checked_add(header + length).context("DWARF offset overflow")?;
+                ensure!(end <= source.len(), "truncated DWARF string offsets");
+                for at in (start + header + 4..end).step_by(width) {
+                    patch(bytes, at, width, base(object, oi, "__debug_str", place))?;
+                }
+                start = end;
+            }
+        }
+        if section.sectname == "__debug_frame" {
+            frames(
+                object.section_bytes(section),
+                contribution(out, place, oi, si, section)?,
+                &explicit_fields(section),
+                base(object, oi, "__debug_frame", place),
+            )?;
+        }
     }
-    apple::merge(objects, place, out)?;
+    Ok(())
+}
+/// Offsets of the fields that relocations fill, sorted.
+fn explicit_fields(section: &MachoSection) -> Vec<usize> {
+    let mut fields: Vec<_> = section.relocs.iter().map(|r| r.r_address as usize).collect();
+    fields.sort_unstable();
+    fields
+}
+/// Each FDE names its CIE by offset in `__debug_frame`. A CIE has an all-ones
+/// id in that field instead.
+fn frames(source: &[u8], bytes: &mut [u8], explicit: &[usize], own: u64) -> Result<()> {
+    let mut start = 0;
+    while start < source.len() {
+        let (length, width, header) = initial_length(source, start)?;
+        let at = start + header;
+        let end = at.checked_add(length).context("DWARF frame overflow")?;
+        ensure!(end <= source.len(), "truncated DWARF frame");
+        // A zero length pads or ends the section. `own` is 0 in the first object.
+        if length != 0 && own != 0 {
+            let id = source.get(at..at + width).filter(|_| width <= length).context("truncated DWARF frame")?;
+            if id.iter().any(|&b| b != 0xff) && explicit.binary_search(&at).is_err() {
+                patch(bytes, at, width, own)?;
+            }
+        }
+        start = end;
+    }
     Ok(())
 }
 fn initial_length(bytes: &[u8], at: usize) -> Result<(usize, usize, usize)> {

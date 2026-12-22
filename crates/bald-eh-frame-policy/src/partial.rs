@@ -4,6 +4,7 @@ use bald_eh_frame_read::{Entry, Format, Record, records};
 use bald_input_types::{FileRef, InputSectionId, ObjectFile};
 use bald_layout_placement::{Deletions, SectionDels};
 use rustc_hash::FxHashMap;
+use std::cell::LazyCell;
 
 #[derive(PartialEq, Eq)]
 enum Survival {
@@ -91,6 +92,7 @@ fn additions<const GC: bool>(
     object: &ObjectFile<'_>,
     section: usize,
     old: Option<&SectionDels>,
+    is_last: impl Fn() -> bool,
 ) -> Result<Vec<(u32, u32)>> {
     let bytes = object.section_bytes(section)?;
     let relas = object.relas_for(section)?;
@@ -113,7 +115,10 @@ fn additions<const GC: bool>(
                 if relas.iter().any(|row| row.rtype() != 0 && row.r_offset >= offset as u64) {
                     return Ok(Vec::new());
                 }
-                ranges.push((u32::try_from(offset)?, u32::try_from(bytes.len() - offset)?));
+                let end = if is_last() { offset + 4 } else { offset };
+                if end < bytes.len() {
+                    ranges.push((u32::try_from(end)?, u32::try_from(bytes.len() - end)?));
+                }
                 break;
             }
             Entry::Record(record) => record,
@@ -174,13 +179,33 @@ fn additions<const GC: bool>(
     Ok(ranges)
 }
 
-pub(super) fn deletions(files: &[FileRef<'_>], deletions: &mut Deletions) -> Result<()> {
+/// `ordered` promises that inputs are placed in this order. Only then can the
+/// last table keep its terminator, as GNU ld's does: crtend.o's ends the walk
+/// of a program that registers its frames without an `.eh_frame_hdr`. One that
+/// a script moves before other tables would hide them.
+pub(super) fn deletions(
+    files: &[FileRef<'_>],
+    discarded: &[Option<Vec<bool>>],
+    ordered: bool,
+    deletions: &mut Deletions,
+) -> Result<()> {
+    // Terminators are rare: look for the last table when one turns up.
+    let last = LazyCell::new(|| {
+        files.iter().enumerate().rev().filter(|_| ordered).find_map(|(file, object)| {
+            let dead = discarded.get(file).and_then(Option::as_ref);
+            object
+                .eh_frame_sections()
+                .filter(|&section| object.section_geometry(section).0 != 0 && dead.is_none_or(|mask| !mask[section]))
+                .last()
+                .map(|section| InputSectionId::from_usize_unchecked(file, section))
+        })
+    });
     for (file, object) in files.iter().enumerate() {
         for section in object.eh_frame_sections() {
             let id = InputSectionId::from_usize_unchecked(file, section);
             let mut ranges = match deletions.section(id) {
-                Some(old) => additions::<true>(object, section, Some(old))?,
-                None => additions::<false>(object, section, None)?,
+                Some(old) => additions::<true>(object, section, Some(old), || *last == Some(id))?,
+                None => additions::<false>(object, section, None, || *last == Some(id))?,
             };
             if ranges.is_empty() {
                 continue;

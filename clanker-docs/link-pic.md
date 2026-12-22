@@ -350,8 +350,12 @@ loaded value at any bias.
 For an executable with no section directory, pass `--audit-stripped`.
 The [placement search](../verification/LinkPicHints.lean) starts with the
 entry point and mapped note records. Direct displacements locate
-definitions. For an indirect
-use, it first recovers a slot, then reads the address in that slot.
+definitions. For an indirect use, it first recovers a slot, then reads
+the address in that slot. The search may follow a long chain of
+[archive members](../verification/link_reference_lazy.py). It shares
+the selected definitions and instruction decisions across rounds and
+indexes the known addresses once per round. `discover_indexed` proves
+that this gives the same candidates in the same order as list lookup.
 The same load map and field checks apply to every proposed placement.
 An otherwise unreachable contribution or a base-relative GOT use
 requires the named audit. This search

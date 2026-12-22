@@ -177,7 +177,7 @@ pub fn assign_addresses(
                 now,
                 got_plt_header: arch.got_plt_reserved() * arch.got_entry_size(),
                 script_addresses: None,
-                scriptless: default_layout || script.is_some_and(|sc| sc.insert().is_some()),
+                scriptless: default_layout || control.ld_lld || script.is_some_and(|sc| sc.insert().is_some()),
                 gnu_insert: script
                     .filter(|s| !s.lld && !s.default_precedes && s.insert().is_some_and(|i| i.anchor().is_some())),
                 base: &mut base,

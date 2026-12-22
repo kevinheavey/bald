@@ -54,13 +54,13 @@ pub fn linker_symbols(data: &[u8]) -> Option<Vec<Symbol<'_>>> {
 }
 /// Decode symbols and dependent-library presence in one bitstream traversal.
 pub fn linker_symbols_with_dependencies(data: &[u8]) -> Option<(Vec<Symbol<'_>>, bool)> {
-    linker_symbols_mapped(data, |symbol, _| symbol)
+    map_symbols(data, |symbol, _, _| symbol)
 }
-/// Decode ELF visibility alongside symbols without another bitstream traversal.
 pub fn linker_symbols_with_visibility(data: &[u8]) -> Option<(Vec<VisibleSymbol<'_>>, bool)> {
-    linker_symbols_mapped(data, |(name, kind), visibility| (name, kind, visibility))
+    map_symbols(data, |(name, kind), visibility, _| (name, kind, visibility))
 }
-fn linker_symbols_mapped<'a, T>(data: &'a [u8], mut map: impl FnMut(Symbol<'a>, u8) -> T) -> Option<(Vec<T>, bool)> {
+/// `map` takes each symbol, its ELF visibility and whether it is in a COMDAT.
+pub fn map_symbols<'a, T>(data: &'a [u8], mut map: impl FnMut(Symbol<'a>, u8, bool) -> T) -> Option<(Vec<T>, bool)> {
     let bitstream::Tables { symbols: table, strings, modules } = bitstream::extract(data).ok()?;
     if !has_symbol_layout(table) || word(table, 16).ok()? != modules {
         return None;
@@ -83,9 +83,9 @@ fn linker_symbols_mapped<'a, T>(data: &'a [u8], mut map: impl FnMut(Symbol<'a>, 
         } else {
             SymbolKind::Defined
         };
-        // Visibility occupies two bits; bit 2 announces uncommon fields
-        // (including COMMON size/alignment), not a nondefault visibility.
-        out.push(map((name, kind), (flags & 3) as u8));
+        // Visibility occupies two bits; bit 2 announces uncommon fields (as
+        // COMMON's size), not a visibility. `ComdatIndex` -1 is no COMDAT.
+        out.push(map((name, kind), (flags & 3) as u8, word(symbol, 16).ok()? as u32 != u32::MAX));
     }
     let dependencies = range::<68, 8>(table, table).ok()?;
     for entry in dependencies.as_chunks::<8>().0 {

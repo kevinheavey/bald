@@ -678,15 +678,23 @@ fn ranked_mentions(par: &bald_par::Par, resolution: &Resolution<'_>) -> Vec<usiz
 
 /// Apply sparse GNU PIE call facts while records still use global identities.
 pub fn localize_call_records(
+    par: &bald_par::Par,
     records: &mut GlobalRecords<'_>,
     calls: Option<&mut Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>,
     fixed: bool,
 ) {
+    use rayon::prelude::*;
     let Some(calls) = calls else { return };
     // Snapshot nomination before any duplicate caller makes the record local.
-    for (id, _, forced) in calls.iter_mut() {
-        *forced = fixed || record_mut(records, *id).is_some_and(|symbol| symbol.binding() == STB_LOCAL);
-    }
+    let local = |id: GlobalId| match &*records {
+        GlobalRecords::General(records) => {
+            records.get(id.index()).and_then(Option::as_ref).is_some_and(|record| record.symbol.binding() == STB_LOCAL)
+        }
+        GlobalRecords::Fast(records) => {
+            records.get(id.index()).and_then(Option::as_ref).is_some_and(|record| record.symbol.binding() == STB_LOCAL)
+        }
+    };
+    par.iter_mut(calls).with_min_len(1024).for_each(|(id, _, forced)| *forced = fixed || local(*id));
     for (id, _, _) in calls.iter() {
         if let Some(symbol) = record_mut(records, *id)
             && !symbol.is_undef()

@@ -83,6 +83,14 @@ impl Relocations {
             Storage::Wide(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
         }
     }
+    /// The symbols that code or data uses as globals, which for a variable is
+    /// its GOT entry: R_WASM_GLOBAL_INDEX_LEB and GLOBAL_INDEX_I32.
+    pub fn each_got(&self, mut f: impl FnMut(u32)) {
+        match &self.0 {
+            Storage::Compact(v) => v.iter().filter(|r| matches!(r.kind, 7 | 13)).for_each(|r| f(r.index)),
+            Storage::Wide(v) => v.iter().filter(|r| matches!(r.kind, 7 | 13)).for_each(|r| f(r.index)),
+        }
+    }
     #[inline]
     pub(crate) fn slice(&self, range: Range<usize>) -> Relocs<'_> {
         match &self.0 {

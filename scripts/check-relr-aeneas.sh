@@ -42,6 +42,8 @@ python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "${LEAN_NU
 
 # Keep the production code in each slice. The writer takes layout facts
 # from small stand-ins and keeps the distinction between success and error.
+# ImageMut becomes the byte slice it wraps: indexing either by a range checks
+# the same bounds and borrows the same bytes.
 src="$root/crates/bald-output-dyn-relocs/src/lib.rs"
 {
     sed -n '/^struct RelrSlots {$/,/^\/\/\/ Authentication records are outside/{ /^\/\/\/ Authentication/!p; }' "$src"
@@ -63,7 +65,7 @@ pub fn section(out: &mut [u8], layout: Layout<'_>, dynamic: Dynamic,
     words: Option<Settled<'_>>) -> Result<(), ()> {
 RS
     sed -n '/^    let Some(relr_sec) = dynamic.relr_dyn_sec/,/^}/p' "$src"
-} > relr_writer.rs
+} | sed "s/&mut ImageMut<'_>/\&mut [u8]/" > relr_writer.rs
 
 # Extract the actual in-place field operation and the complete-word loop
 # used in each batch. The parallel scheduler stays outside the translation.

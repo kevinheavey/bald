@@ -14,7 +14,7 @@ theorem zero_slot {idx b f o s pos} (decl : Declarations idx b f o) (use : Rela 
   rcases decl.zero with ⟨_,_,free⟩ | ⟨⟨name,sect,info,other,value,size⟩,slot,valid⟩
   · obtain ⟨_,t,mem,kind,_⟩ := use
     have clean := List.all_eq_true.mp free t mem
-    simp [symbolIndependent,kind] at clean
+    simp [symbolIndependent,Section.relocations,kind] at clean
   simp only [nullEntry,Bool.and_eq_true,beq_iff_eq,List.isEmpty_iff] at valid
   obtain ⟨⟨⟨⟨⟨⟨st,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩,rfl⟩ := valid
   refine ⟨slot,?_⟩
@@ -39,7 +39,7 @@ theorem zero_bytes (ok : prepare r = .ok j) (file : Implements j l out)
     (live : a ∈ sites j.source (oracle j.source.input)) (unnamed : a.key = none) :
     let pos := (atId l a.owner).address + a.offset
     let base := match a.kind with
-      | .pc32 | .pc64 | .plt32 => pos
+      | .pc8 | .pc16 | .pc32 | .pc64 | .plt32 => pos
       | _ => 0
     memory out pos a.kind.form.width =
       (Relr.octets a.kind.form.width (a.kind.form.bits (a.addend - base))).map some := by

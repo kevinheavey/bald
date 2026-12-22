@@ -9,10 +9,11 @@ open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Mapping
 abbrev Addresses := List (Nat × Nat)
 
 /-- Read the relocated value at its virtual address. Undo the place,
-addend and target-symbol offset modulo 2^64. A SIZE field gives no
-evidence about the address. -/
+addend and target-symbol offset modulo 2^64. SIZE fields supply no
+address. The absolute byte and halfword encodings alone cannot
+distinguish a negative operand from an unsigned one. -/
 def recover (b : ByteArray) (ps : List Segment) (a : Site) (base symbol : Nat) : Option Nat := do
-  if a.kind.isSize || a.kind == .literal then return ← none
+  if a.kind.isSize || a.kind.form.mixed || a.kind == .literal then return ← none
   let pos := base + a.offset
   let w := a.kind.form.width
   let off ← mapRange ps b.size pos w
@@ -45,10 +46,10 @@ def propagate (j : Job) (b : ByteArray) (ps : List Segment) : Nat → Addresses 
 live sites and symbol resolution across rounds and index each set of
 known addresses once. Keep the first entry even for conflicting hints.
 The independent image checks still decide whether the placement works. -/
-private def addresses (xs : Addresses) : Std.HashMap Nat Nat :=
+def addresses (xs : Addresses) : Std.HashMap Nat Nat :=
   xs.foldr (fun x t => t.insert x.1 x.2) {}
 
-private theorem addresses_lookup (xs : Addresses) :
+theorem addresses_lookup (xs : Addresses) :
     (fun k => (addresses xs)[k]?) = (fun k => xs.lookup k) := by
   funext k
   induction xs with
@@ -60,7 +61,7 @@ private theorem addresses_lookup (xs : Addresses) :
     · simp [h]
     · simp [beq_eq_false_iff_ne.mpr h,Ne.symm h,ih]
 
-private def rounds (next : Addresses → Addresses) : Nat → Addresses → Addresses
+def rounds (next : Addresses → Addresses) : Nat → Addresses → Addresses
   | 0, xs => xs
   | n+1, xs =>
     let extra := next xs

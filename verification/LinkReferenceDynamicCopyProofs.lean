@@ -112,7 +112,8 @@ theorem direct (c : Certificate j main b answer) {r : Direct}
   unfold LinkLayout.loaded at h
   cases br : r.branch <;>
     simp only [m,Direct.field,br,LinkLayout.Field.width,LinkLayout.Field.base,
-      LinkLayout.Kind.form,LinkLayout.Form.width,LinkLayout.modulus,number,dest,target,offset,
+      LinkLayout.Kind.form,LinkLayout.Form.width,LinkLayout.Form.decode_signed,
+      LinkLayout.modulus,number,dest,target,offset,
       Bool.false_eq_true,↓reduceIte] at h ⊢ <;> omega
 
 theorem pc32 (c : Certificate j main b answer) (row : j.copies[i]? = some x) :

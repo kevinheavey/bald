@@ -200,3 +200,97 @@ fn lld_partial_covers_eh_frame_alignment_gap_between_inputs() {
         assert_eq!(records(&final_image, " FDE "), 2, "lld={lld}");
     }
 }
+
+/// The size of an object's `.eh_frame`, which is aligned to eight bytes.
+fn table_size(image: &Path) -> u64 {
+    let sections = readelf_stdout(&["-SW"], image);
+    let line = sections.lines().find(|line| line.contains(" .eh_frame ")).unwrap();
+    let fields: Vec<_> = line.split(" .eh_frame ").nth(1).unwrap().split_whitespace().collect();
+    assert_eq!(fields.last(), Some(&"8"), "{line}");
+    u64::from_str_radix(fields[3], 16).unwrap()
+}
+
+/// Dropping a COMDAT copy's FDE from the end of the table left it four bytes
+/// short of its alignment. The next linker filled those with zeros, which end
+/// the table: GNU ld does not edit RISC-V tables, so C++ throws aborted.
+#[test]
+fn partial_table_is_padded_to_its_alignment_by_its_last_record() {
+    skip_unless!(available("llvm-mc"));
+    for triple in ["riscv64-linux-gnu", "x86_64-linux-gnu", "aarch64-linux-gnu", "s390x-linux-gnu"] {
+        let t = TestDir::new();
+        let unit = |name: &str| {
+            let source = format!(
+                ".text\n.globl {name}\n{name}:\n.cfi_startproc\nnop\n.cfi_endproc\n\
+                 .section .text.f,\"axG\",@progbits,f,comdat\n.weak f\nf:\n.cfi_startproc\nnop\n.cfi_endproc\n"
+            );
+            assemble_named(&t, name, triple, &source)
+        };
+        let (first, second) = (unit("a"), unit("b"));
+        // The survivors of the second table: a CIE and one unpadded FDE.
+        let merged = t.path("merged.o");
+        let run = |lld: bool, inputs: &[&Path], output: &Path| {
+            let mut command = Command::new(bald_as(t.dir.path(), if lld { "ld.lld" } else { "ld" }));
+            command.env("BALD_CACHE", "0").args(["--no-fork", "-r"]).args(inputs).arg("-o").arg(output);
+            command.checked_as("merge padded CFI fixture");
+        };
+        run(false, &[&first, &second], &merged);
+        assert_eq!(table_size(&merged) % 8, 0, "{triple}");
+        assert_eq!(records(&merged, " FDE "), 3, "{triple}");
+        assert_eq!(records(&merged, "ZERO terminator"), 0, "{triple}");
+    }
+}
+
+/// A CIE and one FDE whose length field is `length`, then `tail`.
+fn table_source(length: u32, tail: &str) -> String {
+    format!(
+        ".text\n.long 0\n.section .eh_frame,\"a\",@progbits\n.p2align 3\n.long 16,0\n.byte 1\n.asciz \"zR\"\n\
+         .byte 1,0x78,1,1,0x1b,0x0c,2,0\n.long {length},24\n.long .text-.\n.long 4\n.fill {},1,0\n{tail}",
+        length - 12
+    )
+}
+
+/// A table whose input size is short of its alignment is padded in both modes,
+/// unless it ends in a terminator: that one ends the program's table.
+#[test]
+fn partial_table_padding_keeps_a_final_terminator() {
+    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    for (name, length, tail, size, terminators) in [("short", 20, "", 0x30, 0), ("ended", 24, ".long 0\n", 0x34, 1)] {
+        let object = assemble_named(&t, name, "x86_64-linux-gnu", &table_source(length, tail));
+        for lld in [false, true] {
+            let partial = t.path("partial.o");
+            link(&t, lld, &object, true, &partial);
+            assert_eq!(table_size(&partial), size, "{name}/{lld}");
+            assert_eq!(records(&partial, "ZERO terminator"), terminators, "{name}/{lld}");
+        }
+    }
+}
+
+/// GNU mode dropped every terminator, so a `-r` link of crtend.o left GNU ld's
+/// final link with an unended table: a static program that registers its
+/// frames aborted on its first throw. GNU ld drops all but the last input's.
+#[test]
+fn partial_gnu_table_keeps_only_the_last_inputs_terminator() {
+    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let table = assemble_named(&t, "table", "x86_64-linux-gnu", &table_source(20, ""));
+    let end = ".section .eh_frame,\"a\",@progbits\n.p2align 2\n.long 0\n";
+    let end = assemble_named(&t, "end", "x86_64-linux-gnu", end);
+    // Like crtn.o, which follows crtend.o and has no unwind table.
+    let after = assemble_named(&t, "after", "x86_64-linux-gnu", ".text\nnop\n");
+    let script = t.write("order.ld", "SECTIONS { .eh_frame : { *end.o(.eh_frame) *(.eh_frame) } }");
+    let script = format!("-T{}", script.display());
+    let cases: [(&[&Path], &[&str], usize); 5] = [
+        (&[&end], &[], 1),
+        (&[&table, &end, &after], &[], 1),
+        (&[&table, &end, &after], &["--defsym=x=1"], 1),
+        (&[&end, &table], &[], 0),
+        // A script may move the last input's table before the others.
+        (&[&table, &end], &[&script], 0),
+    ];
+    for (inputs, options, terminators) in cases {
+        let partial = t.path("partial.o");
+        let mut command = Command::new(bald_as(t.dir.path(), "ld"));
+        command.env("BALD_CACHE", "0").args(["--no-fork", "-r"]).args(options).args(inputs).arg("-o").arg(&partial);
+        command.checked_as("merge terminated CFI fixture");
+        assert_eq!(records(&partial, "ZERO terminator"), terminators, "{inputs:?} {options:?}");
+    }
+}

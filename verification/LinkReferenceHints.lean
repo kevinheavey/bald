@@ -3,7 +3,7 @@ import LinkReferenceRefinement
 
 /-! Address-bearing fields give independent evidence for unlabeled
 sections. A sequence of such edges suffices if a label locates its
-first source. SIZE and literal fields carry no address. -/
+first source. Skip SIZE, literal and ambiguous narrow absolute fields. -/
 namespace LinkReference
 open LinkResolve LinkPlan LinkLayout LinkObjects Hints Relr.Elf
 set_option maxRecDepth 4096
@@ -12,7 +12,8 @@ variable {j : Job} {b : ByteArray} {l : Layout} {a : Site} {k : Nat} {d : Defn}
 
 theorem recovered (ok : Implements j l b) (scope : Supported j)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
-    (win : lookup j.source.input k = some d) (ordinary : a.kind.isSize = false) :
+    (win : lookup j.source.input k = some d) (ordinary : a.kind.isSize = false)
+    (single : a.kind.form.mixed = false) :
     recover b (segments b) a (atId l a.owner).address d.value = some (atId l d.sectionId).address := by
   let f := place l (oracle j.source.input) a
   have field := ok.2.field live
@@ -24,10 +25,17 @@ theorem recovered (ok : Implements j l b) (scope : Supported j)
     simp [f,place,named,win,targetFor,ordinary,target]
   change f.target < 2^64 at fits
   have word : (f.kind.form.extend (number b f.file f.width) + f.base) % modulus =
-      (↑f.target + a.addend) % modulus := LinkLayout.loaded_ok ok.2.valid field
+      (↑f.target + a.addend) % modulus := by
+    have h := LinkLayout.loaded_ok ok.2.valid field
+    change LinkLayout.loaded (observed j.source l b).image f =
+      (↑f.target + a.addend) % modulus at h
+    change f.kind.form.mixed = false at single
+    simp only [LinkLayout.loaded,Form.decode,Form.negative,single,Bool.false_and,
+      Bool.false_eq_true,ite_false] at h
+    exact h
   rw [targetEq] at word fits
   change Relr.Mapping.mapRange _ _ ((atId l a.owner).address + a.offset) a.kind.form.width = _ at range
-  simp only [recover,ordinary,beq_eq_false_iff_ne.mpr order,Bool.false_or,Bool.false_eq_true,
+  simp only [recover,ordinary,single,beq_eq_false_iff_ne.mpr order,Bool.false_or,Bool.false_eq_true,
     ite_false,range,Bind.bind,Option.bind,Option.pure_def,Option.some.injEq]
   change ((f.kind.form.extend (number b f.file f.width) + f.base - a.addend - d.value) %
     modulus).toNat = _
@@ -76,18 +84,21 @@ theorem Accurate.infer (h : Accurate l xs) (ok : Implements j l b) (scope : Supp
         cases kind : a.kind.isSize with
         | true => simp [named,base,recover,kind] at yes
         | false =>
-          have read := recovered ok scope live named win kind
-          simp [named,win,base,read] at yes
-          obtain ⟨_,rfl⟩ := yes
-          rfl
+          cases single : a.kind.form.mixed with
+          | true => simp [named,base,recover,single] at yes
+          | false =>
+            have read := recovered ok scope live named win kind single
+            simp [named,win,base,read] at yes
+            obtain ⟨_,rfl⟩ := yes
+            rfl
 
-/-- A path of at most n non-size uses from an initially located part.
+/-- A path of at most n unambiguous uses from an initially located part.
 A reference cycle with no seed is left for a placement witness. -/
 inductive Located (j : Job) (seeds : Addresses) : Nat → Nat → Prop
   | root {n id addr} : (id,addr) ∈ seeds → Located j seeds n id
   | edge {n a k d} : Located j seeds n a.owner →
       a ∈ sites j.source (oracle j.source.input) → a.key = some k →
-      lookup j.source.input k = some d → a.kind.isSize = false →
+      lookup j.source.input k = some d → a.kind.isSize = false → a.kind.form.mixed = false →
       Located j seeds (n+1) d.sectionId
 
 variable {seeds : Addresses} {id n : Nat}
@@ -135,7 +146,7 @@ theorem located (h : Accurate l seeds) (ok : Implements j l b) (scope : Supporte
     | succ n ih =>
       rw [walk_step]
       exact List.mem_append_right _ ih
-  | @edge n a k d _ live named win kind ih =>
+  | @edge n a k d _ live named win kind single ih =>
     let prev := propagate j b (segments b) n seeds
     have known : Accurate l prev := h.walk ok scope n
     apply ((h.walk ok scope (n+1)).member _).mpr
@@ -151,7 +162,7 @@ theorem located (h : Accurate l seeds) (ok : Implements j l b) (scope : Supporte
       refine List.mem_filterMap.mpr ⟨a,live,?_⟩
       change follow j b (segments b) prev a = _
       change prev.lookup a.owner = _ at ih
-      simp [follow,followFrom,named,win,old,ih,recovered ok scope live named win kind]
+      simp [follow,followFrom,named,win,old,ih,recovered ok scope live named win kind single]
 
 end Hints
 end LinkReference

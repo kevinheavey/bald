@@ -618,6 +618,7 @@ pub fn assign_addresses<'link>(
             storage.name_classes_current(),
         );
         bald_layout_assign_records::localize_call_records(
+            par,
             &mut global_records,
             layout.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
             options.localize_hidden,
@@ -854,7 +855,7 @@ pub fn assign_addresses<'link>(
     } else {
         None
     };
-    finish(FinishInputs {
+    finish(par, FinishInputs {
         script_syms: &symbols.script_syms,
         diagnostics,
         objects: inputs.objects,

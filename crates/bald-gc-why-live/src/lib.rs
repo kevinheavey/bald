@@ -71,7 +71,21 @@ pub fn why_live(
                     obj.section_bytes(si)?,
                     if obj.big_endian { Endian::Big } else { Endian::Little },
                 ) {
-                    let Ok(bald_eh_frame_read::Entry::Record(record)) = record else { break };
+                    let Ok(bald_eh_frame_read::Entry::Record(record)) = record else {
+                        if let Ok(bald_eh_frame_read::Entry::Terminator { offset }) = record {
+                            for r in &relas.slice(cursor..) {
+                                if r.r_offset >= (offset + 4) as u64 {
+                                    break;
+                                }
+                                if r.rtype() != 0
+                                    && let Some(target) = resolution.input_section(files, fi, r.sym() as usize)
+                                {
+                                    add_reference(source, target);
+                                }
+                            }
+                        }
+                        break;
+                    };
                     if record.format() != bald_eh_frame_read::Format::Dwarf32 {
                         break;
                     }

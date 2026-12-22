@@ -130,8 +130,9 @@ class Object:
 
 
 def archive_members(path):
-    """{member name: bytes} of a BSD or GNU ar archive."""
-    data, at, members, names = Path(path).read_bytes(), 8, {}, b""
+    """{member name: [bytes, ...]} of a BSD or GNU ar archive, which may hold
+    several members of one name."""
+    data, at, members, names = Path(path).read_bytes(), 8, defaultdict(list), b""
     while at + 60 <= len(data):
         header = data[at:at + 60]
         name, size = header[:16].decode().strip(), int(header[48:58])
@@ -146,7 +147,7 @@ def archive_members(path):
             name = names[start:names.index(b"/\n", start)].decode()
         else:
             name = name.rstrip("/")
-        members[name] = body
+        members[name].append(body)
         at += 60 + size + (size & 1)
     return members
 
@@ -177,6 +178,8 @@ class Output:
                 self.chained = True
             at += size
         self.objects, self.atoms = {}, defaultdict(dict)
+        # Every address of a name one object lists more than once.
+        self.repeated = defaultdict(lambda: defaultdict(list))
         part = None
         for line in Path(map_path).read_text().splitlines():
             if line.startswith("# Object files:"):
@@ -188,17 +191,24 @@ class Output:
             elif part == "objects" and (m := re.match(r"\[\s*(\d+)\] (.*)", line)):
                 self.objects[int(m[1])] = m[2]
             elif part == "symbols" and (m := re.match(r"(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s+\[\s*(\d+)\] (.*)", line)):
-                self.atoms[int(m[3])][m[4]] = (int(m[1], 16), int(m[2], 16))
+                atom = (int(m[1], 16), int(m[2], 16))
+                self.atoms[int(m[3])][m[4]] = atom
+                self.repeated[int(m[3])][m[4]].append(atom)
         self.fixups, self.slots = {}, defaultdict(dict)
         dump = lambda *args: subprocess.run([OBJDUMP, "--macho", *args, path], capture_output=True,
                                             text=True, check=True).stdout
         if self.chained:
+            imports = self.wide_imports()
             for line in dump("--dyld-info").splitlines():
                 f = line.split()
                 if len(f) >= 6 and f[2].startswith("0x") and f[4] in ("rebase", "bind"):
                     addr = int(f[2], 16)
                     self.fixups[addr] = (("rebase", int(f[5], 16)) if f[4] == "rebase"
                                          else ("bind", f[-1], int(f[5], 16)))
+                    if imports and f[4] == "bind":
+                        raw = int(f[3], 16)
+                        name, addend = imports[raw & 0xFFFFFF]
+                        self.fixups[addr] = ("bind", name, addend + (raw >> 24 & 0xFF))
         else:
             for line in dump("--rebase").splitlines():
                 f = line.split()
@@ -208,7 +218,7 @@ class Output:
             for line in dump("--bind", "--weak-bind", "--lazy-bind").splitlines():
                 f = line.split()
                 if len(f) >= 5 and f[2].startswith("0x"):
-                    addend = int(f[4]) if len(f) >= 7 and re.fullmatch(r"-?\d+", f[4]) else 0
+                    addend = int(f[4]) if len(f) >= 6 and re.fullmatch(r"-?\d+", f[4]) else 0
                     self.fixups[int(f[2], 16)] = ("bind", f[-1], addend)
         section = None
         for line in dump("--indirect-symbols").splitlines():
@@ -216,6 +226,24 @@ class Output:
                 section = m[2]
             elif section and (m := re.match(r"(0x[0-9a-f]+)\s+(?:\d+ (\S+)|LOCAL)", line)):
                 self.slots[section][int(m[1], 16)] = m[2]
+
+    def wide_imports(self):
+        """The (name, addend) of each chained import with a 64-bit addend,
+        which llvm-objdump 18 prints without either; empty for other formats."""
+        at = 32
+        for _ in range(struct.unpack_from("<I", self.data, 16)[0]):
+            cmd, size = struct.unpack_from("<II", self.data, at)
+            if cmd == 0x80000034:
+                base = struct.unpack_from("<I", self.data, at + 8)[0]
+                _, _, table, names, count, form, _ = struct.unpack_from("<7I", self.data, base)
+                found = []
+                for k in range(count if form == 3 else 0):
+                    _, name, addend = struct.unpack_from("<IIq", self.data, base + table + 16 * k)
+                    start = base + names + name
+                    found.append((self.data[start:self.data.index(b"\0", start)].decode(), addend))
+                return found
+            at += size
+        return []
 
     def section_at(self, addr):
         for s in self.sections:
@@ -266,20 +294,32 @@ class Verifier:
     def __init__(self, output, map_path):
         self.out = Output(output, map_path)
         self.objects = {}
-        cache = {}
+        self.stats, self.failures = Counter(), []
+        cache, listed, seen = {}, Counter(self.out.objects.values()), Counter()
         for index, name in self.out.objects.items():
             if name == "linker synthesized":
                 continue
             if m := re.fullmatch(r"(.*)\((.*)\)", name):
-                members = cache.setdefault(m[1], archive_members(m[1]))
-                if m[2] not in members:
+                if m[1] not in cache:
+                    cache[m[1]] = archive_members(m[1])
+                members = cache[m[1]]
+                # The map tells members of one name apart only by order.
+                same = members.get(m[2], [])
+                if len(same) != 1 and len(same) != listed[name]:
+                    self.stats["unidentified member"] += 1
                     continue
-                self.objects[index] = Object(name, members[m[2]])
+                self.objects[index] = Object(name, same[seen[name]] if len(same) > 1 else same[0])
+                seen[name] += 1
+            elif name.endswith(".tbd") or name.startswith("<"):
+                continue  # a library stub, or code that LTO generated
             else:
                 self.objects[index] = Object(name, Path(name).read_bytes())
+        self.names, self.namesakes, self.slots_of = {}, {}, {}
         # Kept external definitions by name, wherever they came from, and
         # what the linker defines: commons, the header, section bounds.
-        self.globals = {name: addr for name, (addr, _) in self.out.atoms[0].items()}
+        # The map also names each import's stub after the import.
+        stubs = self.out.slots["__stubs"]
+        self.globals = {name: addr for name, (addr, _) in self.out.atoms[0].items() if addr not in stubs}
         self.weak = set()
         for name in ("___dso_handle", "__mh_dylib_header", "__mh_execute_header"):
             self.globals[name] = self.out.header
@@ -292,10 +332,11 @@ class Verifier:
                 defined = sym["type"] & N_TYPE == N_SECT
                 common = sym["type"] & N_TYPE == N_UNDF and sym["value"] != 0
                 if sym["type"] & N_EXT and (defined or common) and sym["name"] in self.out.atoms[index]:
-                    self.globals.setdefault(sym["name"], self.out.atoms[index][sym["name"]][0])
+                    atom = self.listed(index, sym["sect"] - 1, sym["value"], sym["name"]) if defined else None
+                    atom = atom or self.out.atoms[index][sym["name"]]
+                    self.globals.setdefault(sym["name"], atom[0])
                     if sym["desc"] & 0x80:  # N_WEAK_DEF
                         self.weak.add(sym["name"])
-        self.stats, self.failures = Counter(), []
         self.anchors, self.content = {}, {}
         self.nops, self.exact, self.pair_key, self.adrp_pages = [], set(), None, set()
 
@@ -318,12 +359,18 @@ class Verifier:
         at = bisect.bisect_right(values, addr) - 1
         if at < 0:
             return None
-        value, name = kept[at]
-        listed = self.out.atoms[index].get(name)
-        if listed is not None:
-            out, size = listed
-            offset = addr - value
-            return out + offset if offset <= size else None
+        value = kept[at][0]
+        # Labels at the same address name one atom: use a listed one.
+        same = [n for _, n in kept[bisect.bisect_left(values, value):at + 1]]
+        for name in same:
+            if (listed := self.listed(index, section, value, name)) is not None:
+                out, size = listed
+                offset = addr - value
+                return out + offset if offset <= size else None
+        # The map leaves out only assembler-local labels, so an atom with any
+        # other name was dropped: dead, or another copy won.
+        if any(name.startswith("_") for name in same):
+            return None
         start = self.atom_start(index, section, at)
         if start is None:
             # Atoms the content cannot pin down (a vtable is all pointers):
@@ -340,6 +387,44 @@ class Verifier:
                     self.stats["placed by neighbours"] += 1
         return None if start is None else start + addr - value
 
+    def listed(self, index, section, value, name):
+        """The map's (address, size) for the symbol `name` at `value`. Of
+        several locals of one name, the k-th in an input section is the k-th
+        in that output section, if all were kept."""
+        atoms = self.out.repeated[index].get(name)
+        if not atoms:
+            return None
+        key = (index, name)
+        if key not in self.namesakes:
+            self.namesakes[key] = sorted({(sym["sect"], sym["value"]) for sym in self.by_name(index)[name]})
+        inputs = self.namesakes[key]
+        if len(inputs) == 1:
+            return atoms[0]
+        if len(inputs) != len(atoms):
+            return None
+        theirs, ours = defaultdict(list), defaultdict(list)
+        for atom in sorted(atoms):
+            home = next((s for s in self.out.sections if s["addr"] <= atom[0] < s["addr"] + s["size"]), None)
+            if home is None:
+                return None
+            theirs[home["seg"].replace("_CONST", ""), home["sect"]].append(atom)
+        for sect, at in inputs:
+            home = self.objects[index].sections[sect - 1]
+            ours[home["seg"], home["sect"]].append((sect, at))
+        if {k: len(v) for k, v in ours.items()} != {k: len(v) for k, v in theirs.items()}:
+            return None
+        home = self.objects[index].sections[section]
+        home = home["seg"], home["sect"]
+        return theirs[home][ours[home].index((section + 1, value))]
+
+    def by_name(self, index):
+        if index not in self.names:
+            names = self.names[index] = defaultdict(list)
+            for sym in self.objects[index].symbols:
+                if not sym["type"] & N_STAB and sym["type"] & N_TYPE == N_SECT:
+                    names[sym["name"]].append(sym)
+        return self.names[index]
+
     def atom_start(self, index, section, k):
         """Output address of the atom starting at the k-th symbol of an
         input section, from the map or by content; None if unknown."""
@@ -347,10 +432,12 @@ class Verifier:
         values, kept = self.anchors[(index, section)]
         value = kept[k][0]
         # Labels at the same address name one atom: use a listed one.
-        same = [n for v, n in kept if v == value and n in self.out.atoms[index]]
-        if same:
-            return self.out.atoms[index][same[0]][0]
-        end = next((v for v, _ in kept[k + 1:] if v > value), None)
+        first = bisect.bisect_left(values, value)
+        for _, name in kept[first:bisect.bisect_right(values, value)]:
+            if (listed := self.listed(index, section, value, name)) is not None:
+                return listed[0]
+        after = bisect.bisect_right(values, value)
+        end = values[after] if after < len(values) else None
         s = obj.sections[section]
         end = s["addr"] + s["size"] if end is None else end
         return self.by_content(index, section, value, end)
@@ -390,15 +477,15 @@ class Verifier:
                 for out in self.out.sections:
                     if (out["seg"], out["sect"]) != (s["seg"], s["sect"]) or not out["off"]:
                         continue
-                    body = self.out.data[out["off"]:out["off"] + out["size"]]
-                    hit = body.find(needle)
+                    body, low, high = self.out.data, out["off"], out["off"] + out["size"]
+                    hit = body.find(needle, low, high)
                     while hit >= 0 and len(hits) < 2:
                         candidate = hit - offset
-                        window = body[candidate:candidate + len(data)] if candidate >= 0 else b""
+                        window = body[candidate:min(candidate + len(data), high)] if candidate >= low else b""
                         if len(window) == len(data) and all(
                                 m or a == b for a, b, m in zip(window, data, mask)):
-                            hits.append(out["addr"] + candidate)
-                        hit = body.find(needle, hit + 1)
+                            hits.append(out["addr"] + candidate - low)
+                        hit = body.find(needle, hit + 1, high)
                 if len(hits) == 1:
                     found = hits[0]
         self.stats["placed by content" if found is not None else "unplaceable by content"] += 1
@@ -411,7 +498,12 @@ class Verifier:
         sym = obj.symbols[sym_index]
         name = sym["name"]
         if sym["type"] & N_TYPE == N_SECT and not (sym["type"] & N_EXT and name in self.globals):
-            return self.local_target(index, sym["value"], addend)
+            section = obj.sections[sym["sect"] - 1]
+            if section["flags"] & 0xFF in LITERALS:
+                return self.local_target(index, sym["value"], addend)
+            # The addend may leave the symbol's atom, even its section.
+            placed = self.place(index, sym["value"])
+            return Expect("dropped") if placed is None else Expect("addr", placed, addend)
         if name in self.globals:
             return Expect("addr", self.globals[name], addend, name if name in self.weak else None)
         return Expect("import", 0, addend, name)
@@ -568,11 +660,16 @@ class Verifier:
         addend = sext(int.from_bytes(obj.bytes_at(site_in, 1 << length), "little"), 8 << length)
         minus = self.target(index, sub[1] & 0xFFFFFF, 0)
         plus = self.target(index, unsigned[1] & 0xFFFFFF, 0)
-        if minus.kind != "addr" or plus.kind != "addr":
+        if minus.kind != "addr" or plus.kind not in ("addr", "bytes"):
             self.stats["subtractor of imports or dropped"] += 2
             return
         raw = self.out.read(site, 1 << length)
         value = sext(int.from_bytes(raw, "little"), 8 << length)
+        if plus.kind == "bytes":  # a literal, which may have been merged
+            self.check("subtractor of literal",
+                       self.reaches(value - addend + minus.base + minus.addend, plus),
+                       f"{self.where(obj, site_in, site)} holds {value:#x}, which misses its literal")
+            return
         expected = sext(plus.base + plus.addend - minus.base - minus.addend + addend, 8 << length)
         self.check("subtractor", value == expected,
                    f"{self.where(obj, site_in, site)} holds {value:#x}, expected {expected:#x}")
@@ -673,14 +770,26 @@ class Verifier:
             if third_out is None:
                 return False
             word, original = self.out.u32(third_out), int.from_bytes(obj.bytes_at(args[2], 4), "little")
-            if word is None or word & 0x3B000000 != 0x18000000:
+            if word is None:
                 return False
             scale = original >> 30
             if original & 0x04000000 and scale == 0 and (original >> 23) & 1:
                 scale = 4
             offset = ((original >> 10) & 0xFFF) << scale if original & 0x3B000000 == 0x39000000 else 0
-            loads = third_out + (sext((word >> 5) & 0x7FFFF, 19) << 2)
-            return expected.kind == "addr" and loads == expected.base + expected.addend + offset
+            if word & 0x3B000000 == 0x18000000:
+                loads = third_out + (sext((word >> 5) & 0x7FFFF, 19) << 2)
+            elif word & 0x3B000000 == original & 0x3B000000 == 0x39000000:
+                # Only the add became a nop: the adrp's page and the third's
+                # own offset, which takes in the target's low bits.
+                first_out = self.place(index, args[0])
+                adrp = None if first_out is None else self.out.u32(first_out)
+                if adrp is None or adrp & 0x9F000000 != 0x90000000 or (word >> 5) & 31 != adrp & 31:
+                    return False
+                page = (first_out & ~0xFFF) + (sext((adrp >> 29) & 3 | ((adrp >> 5) & 0x7FFFF) << 2, 21) << 12)
+                loads = page + (((word >> 10) & 0xFFF) << scale)
+            else:
+                return False
+            return self.reaches(loads - offset, expected)
         return False
 
     def candidates(self, expected, via):
@@ -691,11 +800,13 @@ class Verifier:
             found.append(expected.base + expected.addend)
         if expected.kind == "bytes":
             found.extend(self.literal_copies(expected))
-        for section in via:
-            for slot in self.out.slots.get(section, {}):
-                if self.reaches(slot, expected, (section,)):
-                    found.append(slot)
-        return found
+        # A slot reaches a target whatever the addend, which moves the slot.
+        key = (expected.kind, expected.base, expected.name, expected.data, via)
+        if key not in self.slots_of:
+            bare = Expect(expected.kind, expected.base, 0, expected.name, expected.data)
+            self.slots_of[key] = [slot for section in via for slot in self.out.slots.get(section, {})
+                                  if self.reaches(slot, bare, (section,))]
+        return found + [slot + expected.addend for slot in self.slots_of[key]]
 
     def literal_copies(self, expected):
         bytes_ = expected.data

@@ -3,7 +3,26 @@ use anyhow::Result;
 use bald_script_expr::{Assign, AssignId};
 use bald_script_sections::Sections;
 
-/// Preserve sequential assignments when one name has multiple --defsym values.
+/// Whether an expression reads another `--defsym`'s alias, as in
+/// `--defsym heap=end --defsym top=heap+0x1000`. The direct route binds an
+/// alias of a linker-made name or a COMMON only after layout.
+fn reads_alias(state: &bald_args_state::ElfDynamicState, lld: bool) -> Result<bool> {
+    if state.args.defsym_aliases.is_empty() {
+        return Ok(false);
+    }
+    for index in 0..state.defsym_exprs.len() {
+        let (_, expr) = super::defsym(state, bald_args_state::DefsymKind::Expression, index, lld)?;
+        let mut reads = Vec::new();
+        expr.symbol_refs(&mut reads);
+        if state.args.defsym_aliases.iter().any(|(name, _)| reads.contains(&name.as_bytes())) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Preserve sequential assignments when one name has multiple --defsym values
+/// or one value reads another's alias.
 /// Ordinary unique definitions keep the direct numeric and alias routes.
 pub fn ordered_defsym_assignments(
     sections: &mut Option<Sections>,
@@ -21,7 +40,7 @@ pub fn ordered_defsym_assignments(
     seen.reserve(state.defsym_order.len());
     let repeated =
         state.defsym_order.iter().any(|&(kind, index)| !seen.insert(super::defsym_name(state, kind, index).as_str()));
-    if !repeated {
+    if !repeated && (relocatable || !reads_alias(state, lld)?) {
         state.defsym_order.clear();
         return Ok(false);
     }
@@ -41,7 +60,14 @@ pub fn ordered_defsym_assignments(
     if relocatable && sections.is_none() {
         *sections = Some(Sections::from_parsed(Vec::new(), Vec::new(), Vec::new(), vec![], vec![], vec![]));
     }
+    let names: Vec<_> = assigns.iter().map(|assign| assign.name.clone()).collect();
     let synthetic = append_assignments(sections, assigns);
+    if lld && let Some(sections) = sections {
+        // ld.lld declares every `--defsym` before it evaluates one.
+        for name in names {
+            sections.cli_defined.insert(name.as_bytes());
+        }
+    }
     state.args.defsyms.clear();
     state.args.defsym_aliases.clear();
     state.defsym_exprs.clear();

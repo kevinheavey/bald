@@ -5,12 +5,25 @@ import RelrFileHistory
 namespace LinkLayout
 open Relr Relr.Store
 
+@[simp] theorem Form.decode_unsigned (x : Int) (raw : Nat) :
+    Form.unsigned.decode (Form.unsigned.negative x) raw = Form.unsigned.extend raw := by
+  simp [decode,negative,mixed]
+@[simp] theorem Form.decode_signed (x : Int) (raw : Nat) :
+    Form.signed.decode (Form.signed.negative x) raw = Form.signed.extend raw := by
+  simp [decode,negative,mixed]
+@[simp] theorem Form.decode_wide (x : Int) (raw : Nat) :
+    Form.wide.decode (Form.wide.negative x) raw = Form.wide.extend raw := by
+  simp [decode,negative,mixed]
+@[simp] theorem Form.decode_byte (x : Int) (raw : Nat) :
+    Form.byte.decode (Form.byte.negative x) raw = Form.byte.extend raw := by
+  simp [decode,negative,mixed]
+
 theorem Form.bits_fit (k : Form) (x : Int) : k.bits x < 256 ^ k.width := by
   cases k <;> simp [bits, width] <;> omega
 
 theorem Form.extend_bits (k : Form) (x : Int) (ok : k.admit x) :
-    k.extend (k.bits x) % modulus = x % modulus := by
-  cases k <;> simp [extend, bits, width, admit, signed64, modulus] at *
+    k.decode (k.negative x) (k.bits x) % modulus = x % modulus := by
+  cases k <;> simp [decode, negative, mixed, extend, bits, width, admit, signed64, modulus] at *
   all_goals omega
 
 theorem signed_exact (x : Int) :
@@ -78,7 +91,7 @@ instance (i : Image) : Decidable (Valid i) := by unfold Valid; infer_instance
 
 def loaded (i : Image) (f : Field) : Int :=
   let raw := value (read i.bytes f.file f.width)
-  (f.kind.form.extend raw + f.base) % modulus
+  (f.kind.form.decode (f.kind.form.negative f.expression) raw + f.base) % modulus
 
 def observe (i : Image) (f : Field) := (loaded i f - f.target) % modulus
 

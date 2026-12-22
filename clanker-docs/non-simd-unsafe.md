@@ -103,6 +103,10 @@ Read the current code before planning from a row. A later pass removed ten more 
 Tried and rejected: splitting the PDB global record stream into contiguous
 parts (IDs 932 and 933). With 400,000 publics and four threads, writing the
 records took about 7% longer with 4,096-record parts and 4% with 512.
+A second try with 1,024-record parts took about 46% longer with two threads
+(four-thread runs were too noisy to rank). Also rejected: one checked
+`occupant` accessor for the long-fragment merge table, which made growing the
+table 8-9% slower.
 `MaybeUninit::write_filled` would replace a few fill-then-assume blocks once
 it is stable.
 
@@ -141,3 +145,47 @@ Mach-O section copies now split the image by output section, and ARM thunk
 naming decodes each winner's rank instead of scattering names. Both are safe
 code with the same parallel units. `bald_layout_placement::apply_folds` stays
 unsafe: splitting by file would run one large LTO object's folds serially.
+
+**Filling a reserved tail in parallel.** `bald_fill_regions::append` and
+`append_pair` replace the repeated "reserve, split the spare capacity, fill,
+`set_len`" sequence. A callback must return its region filled, and only
+`Region::finish` makes that value, after checking the count. DSO key lists,
+dynamic symbol names, Mach-O link-edit data and string tables, large PDB
+streams, large type streams and extraction rows use it. Dynamic symbol names,
+Mach-O string tables, PDB streams and a model of the extraction rows measured
+level; the other three were not timed. Two places keep their own copy because the helper made them slower:
+
+- `bald-eh-frame`'s fragment list: 3-7% slower.
+- `bald-symbol-insertion`'s keys and entries: 10-20% slower when the parts
+  hold about 20 symbols, level at 200.
+
+**Fixed: a lazy relocation table could outlive its rows.**
+`LazyRelocations::decoded` took the storage as an argument and kept the rows'
+address without a lifetime. The type is covariant, so safe code could view a
+table at a shorter lifetime, decode it into a storage that then died, and read
+the dead rows through the original. The one production caller always passed the
+object's own storage. The table now holds its storage. A raw address kept
+behind an erased lifetime must come from something the same value borrows.
+
+**Packed slices, resolver slots and callbacks.** Three changes confine unsafe
+code to one place each:
+
+- `bald_global_name::ShortBytes` keeps a pointer and its 32-bit length in one
+  packed 12-byte value, so reading it back is safe. It replaces `NamePtr`,
+  whose callers passed the length to an unsafe getter. `Global`, `MergeWrite`
+  and `DedupEntry` keep their sizes.
+- `bald_parallel_write::atomic_u32s` views a borrowed `&mut [u32]` as relaxed
+  atomics. Symbol resolution uses it for each file's global slots.
+- `bald-lto`'s callback context holds ordinary `&mut` references. Only
+  `with_active_context` dereferences a raw pointer. Its closures must not call
+  back into the plugin, because a nested callback would borrow the same state.
+
+Linking 300 and 1,609 Rust libraries took the same time as before within the
+noise of the runs (about 2.5% for the smaller link), with identical output.
+CREL decoding, where one `assume_init_ref` now serves both record forms, also
+measured level.
+
+**Not done: a safe wrapper for read-only file mappings.** About 55 sites map a
+file with `Mmap::map`. A safe function would hide the condition, not meet it:
+another process can still change or truncate the file, and each site's `SAFETY`
+comment gives its own reason why that does not happen.

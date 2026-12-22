@@ -1,7 +1,6 @@
 //! Decode the sections of a large embedded type stream from validated boundaries.
 use anyhow::{Context, Result};
 use bald_codeview_types::{Record, Reference, is_precompiled_end, parse_record, record_iter, u32_at};
-use rayon::prelude::*;
 
 pub const MIN_BYTES: usize = 32 * 1024 * 1024;
 #[cfg(not(test))]
@@ -33,33 +32,16 @@ pub fn parse<'a>(par: &bald_par::Par, bytes: &'a [u8]) -> Result<Option<Parsed<'
         count += 1;
     }
     boundaries.push(offset);
-    let mut records = Box::<[Record<'_>]>::new_uninit_slice(count);
-    let chunks: Vec<Vec<Reference>> = par
-        .chunks_mut(&mut records, RECORDS)
-        .zip(par.windows(&boundaries, 2))
-        .map(|(out, range)| {
-            let mut references = Vec::new();
-            #[cfg(kani)]
-            let mut initialized = 0;
-            for (slot, input) in out.iter_mut().zip(record_iter(&bytes[range[0]..range[1]])) {
-                slot.write(parse_record(input?, &mut references)?);
-                #[cfg(kani)]
-                {
-                    initialized += 1;
-                }
-            }
-            #[cfg(kani)]
-            assert!(initialized == out.len());
-            Ok(references)
-        })
-        .collect::<Vec<Result<_>>>()
-        .into_iter()
-        .collect::<Result<_>>()?;
-    #[cfg(kani)]
-    assert!(chunks.len() == count.div_ceil(RECORDS));
-    // SAFETY: The boundary pass counted the same records in each immutable
-    // range. Each successful worker wrote every slot in its chunk.
-    let mut records = unsafe { records.assume_init() };
+    let mut records = Vec::<Record<'_>>::new();
+    let lens = bald_fill_regions::chunk_lens(count, RECORDS);
+    let chunks = bald_fill_regions::append(par, &mut records, lens, |index, mut out| -> Result<_> {
+        let mut references = Vec::new();
+        for input in record_iter(&bytes[boundaries[index]..boundaries[index + 1]]) {
+            out.push(parse_record(input?, &mut references)?);
+        }
+        Ok((out.finish(), references))
+    })?;
+    let mut records = records.into_boxed_slice();
     let total: usize = chunks.iter().map(Vec::len).sum();
     u32::try_from(total).context("too many CodeView references")?;
     let mut references = Vec::with_capacity(total);

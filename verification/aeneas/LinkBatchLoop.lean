@@ -71,7 +71,7 @@ private theorem no_rela (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 0)
     {pos : Nat} (real : Rela b f sec pos) : False := by
   obtain ⟨_,t,mem,kind,_⟩ := real
   have clean := List.all_eq_true.mp (anonymous_table read absent).2.2 t mem
-  simp [symbolIndependent,kind] at clean
+  simp [symbolIndependent,Section.relocations,kind] at clean
 
 /-- A symbol-free input has neither relocation tables nor synthetic
 slots. Even an arbitrary loaded writer returns the original buffer. -/
@@ -86,12 +86,13 @@ theorem anonymous_section (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 
     intro t mem
     have clean := List.all_eq_true.mp free t mem
     simp [symbolIndependent] at clean
-    obtain ⟨_,_,rela,rel,_⟩ := clean
-    simp [rela,rel]
+    obtain ⟨_,_,rela,_⟩ := clean
+    simp [rela]
   simp [count,empty,rowOffsets,none,offsetsOf,runRows]
 
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
-    (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
+    (pick : correct select j l) (mem : p ∈ j.parts)
+    (widths : ∀ a ∈ sites j.source (oracle j.source.input), a.kind ≠ .literal → 4 ≤ a.kind.form.width) {ms : List ByteArray}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
     (read : readInfoAs 8 1 b = .ok f)
     (partition : f.table ≠ 0 → Partitioned f)
@@ -123,7 +124,7 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     have active := live a List.mem_cons_self
     have owner := row.2.owner
     obtain ⟨room,buf,next,frame⟩ :=
-      step_ok ready file pick active den indexed archive member read size boundary symbols mem owner g (sec.flags &&& 4 != 0) src len host
+      step_ok ready file pick active (widths a active) den indexed archive member read size boundary symbols mem owner g (sec.flags &&& 4 != 0) src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active

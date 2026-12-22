@@ -59,6 +59,10 @@ def main : IO Unit := do
   checkThunk
   for k in [Kind.pc32, .plt32, .signed32] do bounds k (-(2^31)) (2^31-1)
   bounds .abs32 0 (2^32-1)
+  bounds .abs8 (-128) 255
+  bounds .abs16 (-32768) 65535
+  bounds .pc8 (-128) 127
+  bounds .pc16 (-32768) 32767
   bounds .literal 0 255
   let wrap : Field := ⟨.pc32,0,0,2^64-1,-4⟩
   let wide : Field := ⟨.pc64,4,2^64-1,1,0⟩

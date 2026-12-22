@@ -60,28 +60,27 @@ pub(crate) fn implicit<'a>(
     let bytes = bald_binary_read::slice_u64(data, table.sh_offset, table.sh_size)
         .ok_or_else(|| anyhow::anyhow!("REL table outside file"))?;
     anyhow::ensure!(bytes.len().is_multiple_of(16), "truncated REL record");
-    let contents = if target.sh_type == bald_elf_types::SHT_NOBITS {
-        &[][..]
-    } else {
-        bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size)
-            .ok_or_else(|| anyhow::anyhow!("REL target outside file"))?
-    };
-    let mut rows = Vec::with_capacity(bytes.len() / 16);
-    for bytes in bytes.as_chunks::<16>().0 {
-        let mut row = profile_row(bytes, symbols)?;
-        let (width, skip) = if machine != 62 {
-            crate::implicit::field(machine, row.rtype())?
-        } else {
-            match row.rtype() {
-                0 | 7 | 35 => (0, 0),
-                1 | 6 | 8 | 16 | 17 | 18 | 24 | 25 | 27 | 28 | 29 | 30 | 31 | 33 | 37 | 38 => (8, 0),
-                2 | 3 | 4 | 9 | 10 | 11 | 19 | 20 | 21 | 22 | 23 | 26 | 32 | 34 | 41 | 42 | 43 | 44 | 50 => (4, 0),
-                12 | 13 => (2, 0),
-                14 | 15 => (1, 0),
-                36 => (8, 8),
-                other => anyhow::bail!("unsupported x86-64 implicit addend relocation {other}"),
-            }
-        };
+    let rows = bytes.as_chunks::<16>().0.iter().map(|b| profile_row(b, symbols)).collect::<Result<_>>()?;
+    addends(storage, data, target, machine, rows).map(|(rows, _)| rows)
+}
+/// Both REL and CREL without the addend bit store A in the target.
+pub(crate) fn addends<'a>(
+    storage: &'a LinkStorage,
+    data: &[u8],
+    target: &bald_elf_abi::Shdr,
+    machine: u16,
+    mut rows: Vec<Rela>,
+) -> Result<(Relocations<'a>, u32)> {
+    anyhow::ensure!(
+        rows.is_empty() || target.sh_flags & bald_elf_types::SHF_COMPRESSED == 0,
+        "implicit addends in compressed section"
+    );
+    // Only a row with a field needs the target's bytes.
+    let contents = bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size);
+    let mut maximum = 0;
+    for row in &mut rows {
+        maximum = maximum.max(row.sym());
+        let (width, skip) = bald_reloc_wire::implicit::field(machine, row.rtype())?;
         anyhow::ensure!(
             row.r_offset <= target.sh_size && width + skip <= target.sh_size - row.r_offset,
             "REL field outside target section"
@@ -89,6 +88,7 @@ pub(crate) fn implicit<'a>(
         if width != 0 && target.sh_type != bald_elf_types::SHT_NOBITS {
             let start = usize::try_from(row.r_offset + skip)?;
             let field = contents
+                .ok_or_else(|| anyhow::anyhow!("REL target outside file"))?
                 .get(start..start + width as usize)
                 .ok_or_else(|| anyhow::anyhow!("REL field outside section"))?;
             let mut value = [0; 8];
@@ -102,20 +102,19 @@ pub(crate) fn implicit<'a>(
                 u64::from_le_bytes(value)
             };
             row.r_addend = if machine == 183 {
-                crate::implicit::aarch64(row.rtype(), raw)
+                bald_reloc_wire::implicit::aarch64(row.rtype(), raw)
             } else {
                 let value = ((raw << (64 - width * 8)) as i64) >> (64 - width * 8);
                 if machine == 22 && matches!(row.rtype(), 17 | 19) { value << 1 } else { value }
             };
         }
-        rows.push(row);
     }
-    Ok(Relocations::Full(storage.retain(rows).as_slice()))
+    Ok((Relocations::Full(storage.retain(rows).as_slice()), maximum))
 }
 #[cfg(test)]
 mod tests {
     use super::retained;
-    use crate::lazy::{LazyRelocations, ScratchRelocations};
+    use crate::lazy::{LazyEncoding, LazyRelocations, ScratchRelocations};
     use bald_elf_abi::Rela;
     use bald_input_storage::LinkStorage;
     fn leb(bytes: &mut Vec<u8>, mut value: u64, signed: bool) {
@@ -190,14 +189,15 @@ mod tests {
             assert_eq!(view.is_compact(), expected_compact);
             assert_eq!(view.storage_bytes(), if expected_compact { 12 } else { 24 });
             assert_eq!(fields(view.at(0)), fields(row));
-            let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(&bytes).unwrap());
+            let lazy =
+                LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(&bytes).unwrap()));
             for _ in 0..2 {
                 let scratch = lazy.scratch().unwrap();
                 assert_eq!(scratch.view().is_compact(), expected_compact);
                 assert_eq!(fields(scratch.view().at(0)), fields(row));
                 assert!(matches!(scratch, ScratchRelocations::Compact(_) | ScratchRelocations::Scratch(_)));
             }
-            let kept = lazy.decoded(&storage).unwrap();
+            let kept = lazy.decoded().unwrap();
             assert_eq!(kept.is_compact(), expected_compact);
             assert_eq!(fields(kept.at(0)), fields(row));
             assert!(matches!(lazy.scratch().unwrap(), ScratchRelocations::Kept(rows) if std::ptr::eq(rows, kept)));
@@ -214,9 +214,10 @@ mod tests {
         for bytes in [&trailing, &later] {
             let storage = LinkStorage::new();
             assert!(retained(&storage, bald_elf_crel::CrelTable::parse(bytes).unwrap()).is_err());
-            let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(bytes).unwrap());
+            let lazy =
+                LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(bytes).unwrap()));
             assert!(lazy.scratch().is_err());
-            assert!(lazy.decoded(&storage).is_err());
+            assert!(lazy.decoded().is_err());
             assert!(lazy.scratch().is_err());
         }
     }
@@ -224,12 +225,13 @@ mod tests {
     fn concurrent_first_retained_users_publish_one_stable_arena_view() {
         let storage = LinkStorage::new();
         let bytes = table(Rela { r_offset: 123, r_info: 42, r_addend: -8 });
-        let lazy = LazyRelocations::new(1, bald_elf_crel::CrelTable::parse(&bytes).unwrap());
+        let lazy =
+            LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(&bytes).unwrap()));
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..8)
                 .map(|_| {
                     scope.spawn(|| {
-                        let rows = lazy.decoded(&storage).unwrap();
+                        let rows = lazy.decoded().unwrap();
                         assert_eq!(fields(rows.at(0)), (123, 42, -8));
                         std::ptr::from_ref(rows) as usize
                     })

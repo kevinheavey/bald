@@ -365,15 +365,15 @@ class Machine:
         for k in range(nimports):
             if ifmt == 1:
                 v, = struct.unpack_from('<I', d, imports_off + 4 * k)
-                lo = v & 0xff; lo = lo - 256 if lo >= 0xf0 else lo
+                lo = v & 0xff; lo = lo - 256 if lo > 0xf0 else lo
                 wi = (v >> 8) & 1; no = v >> 9; add = 0
             elif ifmt == 2:
                 v, add = struct.unpack_from('<Ii', d, imports_off + 8 * k)
-                lo = v & 0xff; lo = lo - 256 if lo >= 0xf0 else lo
+                lo = v & 0xff; lo = lo - 256 if lo > 0xf0 else lo
                 wi = (v >> 8) & 1; no = v >> 9
             elif ifmt == 3:
                 v, add = struct.unpack_from('<Qq', d, imports_off + 16 * k)
-                lo = v & 0xffff; lo = lo - 65536 if lo >= 0xfff0 else lo
+                lo = v & 0xffff; lo = lo - 65536 if lo > 0xfff0 else lo
                 wi = (v >> 16) & 1; no = v >> 32
             else:
                 raise EmuError('import fmt %d' % ifmt)

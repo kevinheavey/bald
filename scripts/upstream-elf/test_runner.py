@@ -8,10 +8,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import bench_exec
 import mutations
 import run as runner
 import validation
@@ -244,6 +248,16 @@ class RunnerTests(unittest.TestCase):
     def test_timeout(self):
         with contextlib.chdir(self.root), self.assertRaisesRegex(SystemExit, "timed out"):
             runner.run("sh", "-c", "sleep 60 & wait", timeout=0.1)
+
+    def test_replays_links_in_parallel(self):
+        # The pipes of concurrent runs pass descriptor 9, which dash cannot redirect.
+        def launch(_):
+            return bench_exec.run(["/bin/sh", "-c", "read -r line; echo out; echo err >&2"],
+                                  cwd=self.root, environment=dict(os.environ))[1:]
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for result in pool.map(launch, range(64)):
+                self.assertEqual(result, (0, True, "err\n"))
 
     def test_manifest(self):
         counts = {name: len(paths) for name, paths in runner.PROGRAMS.items()}

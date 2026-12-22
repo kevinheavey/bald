@@ -1,9 +1,10 @@
 #![forbid(clippy::pub_use)]
 use bald_input_types::RawInput;
 use bald_layout_dyn_common::needed::NeededLibraries;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 
-pub fn annotate<'link>(raw: &mut [RawInput<'link>], needed: &NeededLibraries<'link>) {
+pub fn annotate<'link>(par: &bald_par::Par, raw: &mut [RawInput<'link>], needed: &NeededLibraries<'link>) {
     // Unconditional command-line definitions already participate in ordinary
     // selection. Only indirect or conditional providers need this extra lookup.
     if needed.libraries.is_empty()
@@ -36,17 +37,17 @@ pub fn annotate<'link>(raw: &mut [RawInput<'link>], needed: &NeededLibraries<'li
     // Search only as far as a reference needs. Materializing every library's
     // complete closure makes a command line naming a dependency chain quadratic,
     // even when every reference binds directly to the next library.
-    let mut visited = vec![0usize; libraries.len()];
-    let mut generation = 0usize;
-    let mut pending = Vec::new();
-    let resolved: Vec<rustc_hash::FxHashSet<&'link [u8]>> = libraries
-        .iter()
-        .take(libraries.len() - needed.libraries.len())
+    let on_line = &libraries[..libraries.len() - needed.libraries.len()];
+    let resolved: Vec<rustc_hash::FxHashSet<&'link [u8]>> = par
+        .iter(on_line)
         .enumerate()
         .map(|(index, library)| {
             if dependencies[index].is_empty() {
                 return Default::default();
             }
+            let mut visited = vec![0usize; libraries.len()];
+            let mut generation = 0usize;
+            let mut pending = Vec::new();
             library
                 .refs
                 .iter()

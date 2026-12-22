@@ -252,6 +252,42 @@ tv: .zero 8
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
+/// GCC's CODE_6_GOTTPOFF probe and both extension bits of the source
+/// register. LLD 23.1.6 changes %r31 to %r23 in the second instruction.
+#[test]
+fn apx_initial_exec_adds_preserve_the_source_and_destination() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let src = t.write(
+        "ndd.s",
+        ".text\n.globl _start\n_start:\n\
+         addq %r23,foo@GOTTPOFF(%rip),%r15\n\
+         addq %r31,foo@GOTTPOFF(%rip),%r15\n\
+         addq foo@GOTTPOFF(%rip),%r8,%r19\n\
+         .section .tdata,\"awT\",@progbits\n.type foo,@object\nfoo: .quad 0\n",
+    );
+    let obj = t.path("ndd.o");
+    skip_unless!(
+        Command::new("as").arg("-o").arg(&obj).arg(&src).output().is_ok_and(|o| o.status.success()),
+        "skipping: assembler without APX support"
+    );
+    t.objects.push(obj);
+    let expected = [
+        0x62, 0xfc, 0x84, 0x18, 0x81, 0xc7, 0xf8, 0xff, 0xff, 0xff, 0x62, 0xdc, 0x84, 0x18, 0x81, 0xc7, 0xf8, 0xff,
+        0xff, 0xff, 0x62, 0xd4, 0xe4, 0x10, 0x81, 0xc0, 0xf8, 0xff, 0xff, 0xff,
+    ];
+    for flavor in ["ld.bfd", "ld.lld"] {
+        for flags in [&[][..], &["-pie"]] {
+            let exe = t.link_ok(&[&["-flavor", flavor][..], flags].concat());
+            assert_eq!(text_bytes(&exe), expected, "{flavor} {flags:?}");
+            assert!(!readelf_stdout(&["-SW"], &exe).contains(" .got "));
+        }
+        let lib = t.link_ok(&["-flavor", flavor, "-shared"]);
+        let code = text_bytes(&lib);
+        assert_eq!(&code[..6], &[0x62, 0xe4, 0x84, 0x18, 0x01, 0x3d]);
+        assert!(readelf_stdout(&["-rW"], &lib).contains("R_X86_64_TPOFF64"));
+    }
+}
+
 /// APX GOT and TLS rewrites follow each personality's relocation policy.
 #[test]
 fn apx_got_and_tls_relocations_relax_like_their_legacy_forms() {

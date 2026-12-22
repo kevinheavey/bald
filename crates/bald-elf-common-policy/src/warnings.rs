@@ -80,7 +80,10 @@ pub fn warn_common(
                 .zip(resolution.file_globals[file].iter())
                 .filter(|(symbol, _)| symbol.is_common())
         };
-        for (file_index, object) in files.iter().enumerate() {
+        // Few files of a C++ link hold a common, and the parser noted which.
+        let with_commons =
+            || files.iter().enumerate().filter(|(_, file)| file.symbol_features.commons() != Some(false));
+        for (file_index, object) in with_commons() {
             for (symbol, &id) in commons(file_index) {
                 let global = &resolution.globals[id.index()];
                 let definition = if let Definition::Section(def) = global.def {
@@ -152,7 +155,7 @@ pub fn warn_common(
         // A matching common can mask a smaller one, even when it appeared
         // first. Merge all preceding commons for the candidates only.
         if !overridden.is_empty() {
-            for (file, object) in files.iter().enumerate() {
+            for (file, object) in with_commons() {
                 for (symbol, id) in commons(file) {
                     let Some((prior, normal)) = overridden.get_mut(id) else { continue };
                     let rank = ranks.files.0[file];

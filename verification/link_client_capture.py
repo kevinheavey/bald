@@ -54,7 +54,7 @@ class Image:
 
     @property
     def pie(self):
-        return self.mode == "startup"
+        return self.mode in {"startup", "raw"}
 
     @property
     def out(self):
@@ -66,7 +66,7 @@ class Image:
             args.append(f"more{i-1}.o" if i else "main.o")
             (files / args[-1]).write_bytes(data)
         user = [*args, *map(soname, self.direct)]
-        if self.pie:
+        if self.mode == "startup":
             native = [*START, *args, *END, *map(soname, self.direct), LIBC, LOADER]
         elif self.mode == "language":
             frame(files)
@@ -141,7 +141,7 @@ class Clients:
         for name in user[:len(job.objects)]:
             shutil.copyfile(inputs / name, reference / name)
         with chdir(reference):
-            args = [*flags, *(["--glibc"] if job.pie else []), *user]
+            args = [*flags, *(["--glibc"] if job.mode == "startup" else []), *user]
             if job.runtime:
                 args += ["--runtime", *map(soname, job.runtime)]
             run(self.p.ref, "-o", "candidate", *args,
@@ -177,8 +177,8 @@ class Clients:
         for dst, (code, data) in expected.items():
             execute(folder / f"app{dst}", code, data)
 
-    def replay(self, tool):
-        log = run(tool, source="\n".join(self.records)+"\n", timeout=360)
+    def replay(self, tool, *args):
+        log = run(tool, *args, source="\n".join(self.records)+"\n", timeout=360)
         fast = sum(self.routes[k] for k in ["null", "patch", "replace"])
         msg = (f"Compared {self.actions['accept']} publications ({fast} fast), "
                f"{self.checks} incumbent checks, {self.actions['refuse']} refused, "
@@ -194,3 +194,4 @@ class Clients:
                     out.chmod(0o700)
             self.verify(repaired, expected)
         print(msg, dict(self.routes))
+        return log

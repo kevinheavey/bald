@@ -14,6 +14,7 @@ import LinkReferenceEmptyAudit
 import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
+import LinkStaticInputs
 import LinkReferenceArchScript
 import LinkReferenceScriptDataBounds
 import LinkReferenceScriptProvide
@@ -36,7 +37,7 @@ private def usage :=
   "[-z pack-relative-relocs|nopack-relative-relocs] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
-  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group INPUT... --end-group)..."
+  "[--flavor ld.bfd|ld.lld] [--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group INPUT... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -103,6 +104,13 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
   | "-L" | "--library-path" => return {a with dirs := arg :: a.dirs}
   | "-l" | "--library" =>
     return a.addFile ("-l" ++ arg)
+  | "--flavor" =>
+    match arg with
+    | "ld.bfd" => return {a with options.flavor := some .gnu, options.archiveMode := .gnu}
+    | "ld.lld" =>
+      let mode := if a.options.archiveMode == .gnu then .lazy else a.options.archiveMode
+      return {a with options.flavor := some .lld, options.archiveMode := mode}
+    | _ => throw usage
   | "-z" =>
     match arg with
     | "pack-relative-relocs" => return { a with pack := true }
@@ -144,13 +152,13 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-z","-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling"].contains arg then
+      if ["-z","-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling","--flavor"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
       else if ["-T","-L","-l"].any (arg.startsWith ·) then
         parse (← option a (arg.take 2).toString (arg.drop 2).toString) rest
       else if arg.startsWith "-" then
-        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling"].find? (fun f => arg.startsWith (f ++ "="))
+        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling","--flavor"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
       else parse (a.addFile arg) rest
@@ -284,7 +292,10 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       return .inr p
   if a.extend then throw (IO.userError "--extend-branches requires AArch64, RISC-V, LoongArch64 or PowerPC64")
   if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
-  let selected := (Sequence.profileFiles opt [] stages).toOption
+  let picked := (Sequence.profileFiles opt {} stages).toOption
+  let (opt,projected) ← IO.ofExcept (StaticInputs.project opt paths stages picked)
+  let selected := projected <|> picked.map (fun p => p.files.map Prod.fst)
+  let effective := projected.map (fun files => [Sequence.Stage.required (files.map Whole.Input.object)])
   let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)
   -- A script needs frame reservations up front. In an ordinary PIC
   -- layout defer the decision until the live code sections are known.
@@ -292,7 +303,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
     (fun files => files.any (needsRuntimeObject script.isSome (!pic || script.isSome)))
   let profile := if runtime && pic then ReadMode.picRuntime else
     if runtime then .runtime else if pic then .pic else .reference
-  let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
+  let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary (effective.getD stages) a.gc profile))
   let external := Overlay.headers opt external
   let runtimeView := Frames.Audit.Script.observe target.file
   let observe := if !opt.overlayMembers.isEmpty then decodedJob else if runtime then runtimeView else
@@ -300,7 +311,9 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       | some b => .audit b target.stripped
       | none => .ordinary)
   let lower := fun opt => do
-    let r ← ScriptOrigins.ordinary opt a.gc paths stages profile
+    let r ← match projected with
+      | none => ScriptOrigins.ordinary opt a.gc paths stages profile
+      | some files => Sequence.lower opt a.gc files [] profile
     if pic then return r
     if runtime then
       return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView

@@ -20,10 +20,10 @@ fn elf_lists_keep_personality_grammar_and_hash_edits() {
                     args
                 };
                 let first = parse();
-                let names = match flag {
-                    "--retain-symbols-file" => first.elf.linking.retain_symbols.as_ref().unwrap(),
-                    "--symbol-ordering-file" => &first.elf.layout.symbol_order,
-                    _ => &first.elf.layout.section_ordering,
+                let names: Vec<Vec<u8>> = match flag {
+                    "--retain-symbols-file" => first.elf.linking.retain_symbols.clone().unwrap(),
+                    "--symbol-ordering-file" => first.elf.layout.symbol_order.iter().map(<[u8]>::to_vec).collect(),
+                    _ => first.elf.layout.section_ordering.clone(),
                 };
                 let expected: Vec<Vec<u8>> = if program == "ld.bfd" && flag == "--retain-symbols-file" {
                     [b"#hash".as_slice(), b"foo", b"bar", b"\xff", b"\xc2\xa0name\xc2\xa0", b"inside", b"vt"]
@@ -36,17 +36,17 @@ fn elf_lists_keep_personality_grammar_and_hash_edits() {
                         .map(<[u8]>::to_vec)
                         .collect()
                 };
-                assert_eq!(*names, expected, "{program} {flag} joined={joined}");
+                assert_eq!(names, expected, "{program} {flag} joined={joined}");
                 assert!(first.common.aux_files.contains(&path));
                 std::fs::write(&path, b"\x0bchanged\x0b\n").unwrap();
                 let edited = parse();
                 assert_ne!(first.elf.dynamic.aux_hash, edited.elf.dynamic.aux_hash);
-                let names = match flag {
-                    "--retain-symbols-file" => edited.elf.linking.retain_symbols.as_ref().unwrap(),
-                    "--symbol-ordering-file" => &edited.elf.layout.symbol_order,
-                    _ => &edited.elf.layout.section_ordering,
+                let names: Vec<Vec<u8>> = match flag {
+                    "--retain-symbols-file" => edited.elf.linking.retain_symbols.clone().unwrap(),
+                    "--symbol-ordering-file" => edited.elf.layout.symbol_order.iter().map(<[u8]>::to_vec).collect(),
+                    _ => edited.elf.layout.section_ordering.clone(),
                 };
-                assert_eq!(*names, [b"changed".to_vec()]);
+                assert_eq!(names, [b"changed".to_vec()]);
             }
         }
     }

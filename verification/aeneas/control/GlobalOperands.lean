@@ -10,7 +10,7 @@ namespace GlobalEffects.Inputs
 def general := resolver ++ "resolve_general::"
 def option := "core::option::{core::option::Option<T>}::"
 def indexing := "alloc::vec::{impl core::ops::index::Index<I, Clause0_Output> for alloc::vec::Vec<T>}::index"
-def sectionRef := "((*_4).3 as variant bald_resolve_types::Definition::Section)._0"
+def sectionRef := "((*_4).2 as variant bald_resolve_types::Definition::Section)._0"
 def ty := "bald_elf_abi::{bald_elf_abi::Sym}::sym_type"
 def branch := "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch"
 

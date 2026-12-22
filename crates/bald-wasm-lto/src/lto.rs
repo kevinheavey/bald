@@ -120,6 +120,14 @@ pub struct Lto<'a> {
     /// compilation, or a native object can change what bitcode resolves to.
     dirty: bool,
     pub generated: Vec<usize>,
+    /// The LLVM task of each object the last compilation generated.
+    pub tasks: Vec<bald_llvm_lto_types::TaskId>,
+    /// Compile with atomics and bulk memory, as another object addresses a
+    /// variable as thread-local that LLVM made ordinary data without them.
+    keep_tls: bool,
+    /// Weak definitions generated code addresses within the module, which a
+    /// shared library's therefore cannot replace.
+    pub module_bound: HashSet<String>,
     pub winning_bitcode: HashSet<String>,
     /// The input of each name in `winning_bitcode`.
     pub winning_inputs: hashbrown::HashMap<String, usize>,
@@ -349,6 +357,11 @@ impl<'a> Lto<'a> {
     pub fn invalidate(&mut self) {
         self.dirty = true;
     }
+    /// Compile again, once, so that thread-local variables stay so.
+    pub fn keep_tls(&mut self) {
+        self.dirty |= !self.keep_tls;
+        self.keep_tls = true;
+    }
     /// Once every bitcode input is returned, nothing is left to compile and
     /// nothing is stale. Yields the generated objects to deactivate.
     pub fn retire_generated(&mut self) -> std::vec::Drain<'_, usize> {
@@ -464,7 +477,6 @@ impl<'a> Lto<'a> {
     }
     pub fn compile(
         &mut self,
-        par: &bald_par::Par,
         opts: &crate::Options,
         pool_width: usize,
         resolution: Resolution<'_>,
@@ -516,6 +528,7 @@ impl<'a> Lto<'a> {
         bald_wasm_options::thin_outputs::check_thin_outputs(opts, &compiler_names, &skipped_names)?;
         adapter.regular_object = opts.lto_object.is_some();
         adapter.stage_wasm_temps = opts.saved_lto.is_some();
+        adapter.wasm_threads = self.keep_tls;
         adapter.preserve_relocation_model = opts.relocatable();
         crate::comdat::apply_discards(&mut adapter, &groups, &module_positions);
         let binding = LtoBinding::for_output(opts.module.kind, opts.symbolic);
@@ -721,13 +734,7 @@ impl<'a> Lto<'a> {
                 },
             )?
         };
-        if let Some(path) = &opts.lto_object {
-            for (&task, bytes) in &output {
-                let path = task.wasm_path(path);
-                opts.write_report(par, &path, bytes)
-                    .with_context(|| format!("writing LTO object {}", path.display()))?;
-            }
-        }
+        self.tasks = output.keys().copied().collect();
         self.dirty = false;
         Ok(output.into_values().collect())
     }

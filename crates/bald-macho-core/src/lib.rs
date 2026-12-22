@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context_message as int_context_message;
-use bald_incremental_slots::IncrementalSlack;
+use bald_incremental_slots::{IncrementalSlack, incremental_section_room};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId};
 use bald_macho_names::NameId;
 use bald_macho_types::{
@@ -605,7 +605,7 @@ pub fn add_incremental_sections(sections: &mut Vec<OutSec>) {
 }
 
 /// The room an incremental image keeps at the end of an output section:
-/// a quarter of its size, at least 16 KiB, for atoms a patch moves or adds;
+/// `incremental_section_room` for atoms a patch moves or adds;
 /// and for `__unwind_info`, which a patch re-encodes whole, room for a
 /// quarter more entries. Every thread gets a copy of the thread-local
 /// values, so those keep less: a quarter, at least 1 KiB; and descriptors
@@ -620,7 +620,7 @@ pub fn incremental_reserve(section: &OutSec) -> u64 {
     if section.in_segment(bald_macho_types::Segment::Text) && section.is_section(bald_macho_types::SectionKind::EhFrame)
     {
         let largest = largest_slot(section);
-        let wanted = (section.extent.allocated() / 4).max(16 << 10).max(largest + largest / 8);
+        let wanted = incremental_section_room(section.extent.allocated()).max(largest + largest / 8);
         return wanted.min(FRAMES_LIMIT.saturating_sub(section.extent.allocated() + (64 << 10))) / 16 * 16;
     }
     if !section_policy(&section.segname, &section.sectname, section.flags).can_place() {
@@ -633,7 +633,7 @@ pub fn incremental_reserve(section: &OutSec) -> u64 {
         // object's whole section is one.
         _ => {
             let largest = largest_slot(section);
-            let wanted = (section.extent.allocated() / 4).max(16 << 10).max(largest.saturating_add(largest / 8));
+            let wanted = incremental_section_room(section.extent.allocated()).max(largest.saturating_add(largest / 8));
             wanted.checked_next_multiple_of(16).unwrap_or(u64::MAX)
         }
     }
@@ -646,8 +646,12 @@ const FRAMES_LIMIT: u64 = 1 << 24;
 /// The slack, in thousandths, `frames` bytes of DWARF frames get in an
 /// incremental image: half the room left under the offsets compact unwind
 /// can name, less a margin, and at most a quarter. The other half is the
-/// section's reserve.
+/// section's reserve. Frames a quarter of which is more than a section keeps
+/// at its end get none: a patch moves the ones that grow there.
 pub fn eh_frame_slack(frames: u64) -> u64 {
+    if incremental_section_room(frames) < frames / 4 {
+        return 0;
+    }
     (FRAMES_LIMIT.saturating_sub(frames + (1 << 20)) / 2 * 1000).checked_div(frames).map_or(250, |slack| slack.min(250))
 }
 

@@ -17,9 +17,13 @@ def width : Nat → ResultOf Nat
   | 2 | 51 | 56 | 109 | 110 | 127 => pure 8
   | _ => throw "unsupported LoongArch relocation"
 
-def span (code : Nat) (a : Int) (b : ByteArray) (start room : Nat) : ResultOf Nat := do
+/-- ALIGN gives its padding directly, or names a symbol and gives log2 of
+the alignment in the low byte. The padding is 2^n - 4 bytes either way. -/
+def span (code : Nat) (named : Bool) (a : Int) (b : ByteArray) (start room : Nat) :
+    ResultOf Nat := do
   if code != 102 then return ← width code
-  let n := a.toNat
+  need (decide (0 ≤ a) && (!named || a.toNat % 256 < 64)) "invalid LoongArch ALIGN size"
+  let n := if named then 2^(a.toNat % 256) - 4 else a.toNat
   need (0 < n && n ≤ room && n%4 == 0 && RiscV.boundary n == n+4)
     "invalid LoongArch ALIGN size"
   need ((List.range (n/4)).all fun i => number b (start+i*4) 4 == 0x03400000)
@@ -51,7 +55,10 @@ def matched (j : Job) (rs : List Fixup) (r : Fixup) : Option Fixup := do
 def prepare (j : Job) (rs : List Fixup) (_trial : Bool) : ResultOf (List Fixup) := do
   let pairs := rs.filterMap (matched j rs)
   return rs.filterMap fun r =>
-    if r.code == 102 then some {r with code := 43}
+    if r.code == 102 then
+      -- The other bytes of a named ALIGN's addend limit its padding.
+      let limit := if r.operand.isSome then r.addend.toNat / 256 else 0
+      some {r with code := 43, operand := none, addend := r.width, original := limit}
     else if pairs.any (fun hi => hi.owner == r.owner && hi.offset+4 == r.offset) then none
     else some ((pairs.find? fun hi => hi.owner == r.owner && hi.offset == r.offset).getD r)
 
@@ -119,7 +126,7 @@ def encode (j : Job) (r : Fixup) (l : Layout := layout j) : ResultOf (List Site)
   if r.code == 109 then return [r.field .pc64]
   need (pc%4 == 0) "unaligned LoongArch instruction"
   if r.code == 43 then
-    need (r.width%4 == 0 && (pc+r.width) % RiscV.boundary r.addend.toNat == 0)
+    need (r.width%4 == 0 && r.width == RiscV.reserved r pc r.addend.toNat)
       "misplaced LoongArch ALIGN"
     return (List.range (r.width/4)).map fun i => word r.owner (r.offset+i*4) 0x03400000
   let delta := dest - pc

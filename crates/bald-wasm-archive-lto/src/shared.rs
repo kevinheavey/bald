@@ -4,7 +4,8 @@
 //! so the module must keep its own.
 use anyhow::Result;
 use bald_wasm_definitions::definitions::Definitions;
-use bald_wasm_object::object::{Import, Object};
+use bald_wasm_object::object::{Import, Object, Symbol};
+use bald_wasm_options::Options;
 use hashbrown::HashSet;
 
 /// The names among `candidates` that an active native object or a bitcode
@@ -64,11 +65,32 @@ pub fn bitcode_names(
         return names;
     }
     let bound = module_bound(lto, objects, active, &names.iter().map(String::as_str).collect());
-    names.retain(|name| !bound.contains(name));
+    names.retain(|name| !bound.contains(name) && !lto.module_bound.contains(name));
     names
 }
 
+/// The thread-local names among `candidates` that no active object addresses
+/// through the GOT. Without a shared memory a module cannot import them.
+fn unimported_tls(objects: &[Object<'_>], active: &[bool], candidates: &HashSet<&str>) -> HashSet<String> {
+    let (mut tls, mut imported) = (HashSet::new(), HashSet::new());
+    for (object, _) in objects.iter().zip(active).filter(|(_, active)| **active) {
+        let candidate =
+            |s: &&Symbol<'_>| s.kind == 1 && s.flags & 0x100 != 0 && !s.local() && candidates.contains(s.name);
+        let mut names = object.symbols.iter().filter(candidate).map(|s| s.name).peekable();
+        if names.peek().is_some() {
+            tls.extend(names);
+            object.relocations.each_got(|index| {
+                if let Some(symbol) = object.symbols.get(index as usize).filter(candidate) {
+                    imported.insert(symbol.name);
+                }
+            });
+        }
+    }
+    tls.difference(&imported).map(|&name| name.to_owned()).collect()
+}
+
 pub fn resolve<'a>(
+    opts: &Options,
     lto: &bald_wasm_lto::lto::Lto<'_>,
     objects: &mut Vec<Object<'a>>,
     active: &mut Vec<bool>,
@@ -82,7 +104,10 @@ pub fn resolve<'a>(
     if candidates.is_empty() {
         return Ok(());
     }
-    let bound = module_bound(lto, objects, active, &candidates);
+    let mut bound = module_bound(lto, objects, active, &candidates);
+    if !opts.shared_memory() {
+        bound.extend(unimported_tls(objects, active, &candidates));
+    }
     for (oi, object) in objects.iter().enumerate().filter(|(oi, _)| active[*oi]) {
         if object.shared_weak.is_empty() {
             continue;

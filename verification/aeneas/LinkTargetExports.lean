@@ -72,7 +72,7 @@ theorem global_bytes {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : N
       t.firstGlobal ≤ i ∧ Reads out t.decoded i g spelling ∧
       g.value.val = target (layout j) d ∧ g.size.val = d.size ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
-        s.shndx ≠ 65522#u32 → Matches q s g → u.operand = operand (layout j) p.size a → u.context.pie = false →
+        s.shndx ≠ 65522#u32 → Matches q s g → 4 ≤ a.kind.form.width → u.operand = operand (layout j) p.size a → u.context.pie = false →
         (u.kind = .size32 → u.context.lld = false) → u.buffer.val.length + 8 ≤ Std.Usize.max →
         Stores out (layout j) a q s u := by
   obtain ⟨ms,p,idx,b,f,sec,pos,sym,i,row,archive,mem,src,table,real,slot,
@@ -92,7 +92,7 @@ theorem global_bytes {r : Request} {j : Job} {out : ByteArray} {a : Site} {k : N
   rw [win] at agree
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,i,g,archive,mem,src,real,read,
     by rw [same.spelling,nm],owner,add,first,lookup',image.value.trans addr,image.size.trans size,?_⟩
-  intro bindings u q storage match' args fixed mode small
-  exact agree q s u (from_image same bind ty image kind addr size storage match') args fixed mode small
+  intro bindings u q storage match' sizeOk args fixed mode small
+  exact agree q s u (from_image same bind ty image kind addr size storage match') sizeOk args fixed mode small
 
 end LinkReference.Binding

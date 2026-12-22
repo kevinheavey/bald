@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-symbol-list.workspace = true
 bald-script-claim.workspace = true
 bald-par.workspace = true
 bald-dynamic.workspace = true

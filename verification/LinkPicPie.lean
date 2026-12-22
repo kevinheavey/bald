@@ -32,7 +32,9 @@ def bodyWords (j : Job) (l : Layout) (pack : Bool) : ResultOf Manifest := do
         words := wordSpec pack relative f :: words
       | .abs32 | .signed32 =>
         need (!relative) "absolute 32-bit address in static PIE"
-      | .pc32 | .plt32 | .pc64 =>
+      | .abs8 | .abs16 =>
+        need (!relative) "narrow absolute address in static PIE"
+      | .pc8 | .pc16 | .pc32 | .plt32 | .pc64 =>
         need relative "PC-relative use of a fixed address"
       | .size32 | .size64 | .literal => pure ()
   return words

@@ -4,6 +4,8 @@ use bald_dynamic::SharedObject;
 use bald_elf_types::Arch;
 use bald_input_load::{InputContext, mmap_input};
 use bald_layout_dyn_common::needed::{Found, NeededLibraries};
+use bald_par::ParIteratorExt;
+use rayon::iter::ParallelIterator;
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::io::Write as _;
@@ -528,7 +530,6 @@ fn weak_providers<'link>(
     files: &[bald_input_types::FileRef<'link>],
     libraries: &[(&SharedObject<'link>, (usize, usize))],
 ) -> Vec<SharedObject<'link>> {
-    use rayon::iter::ParallelIterator;
     // Membership only: the set's order never reaches the output.
     let mut weak: rustc_hash::FxHashSet<&[u8]> = par
         .iter(files)
@@ -582,12 +583,15 @@ fn weak_providers<'link>(
     if weak.is_empty() {
         return Vec::new();
     }
-    libraries
-        .iter()
-        .map(|&(library, _)| {
-            let defs =
-                library.defs.iter(par).filter(|(name, _)| weak.contains(*name)).map(|(&name, &symbol)| (name, symbol));
-            let mut provider = library.with_defs(defs.collect());
+    // As for the references, a definition's length rejects most names.
+    let wanted = |name: &[u8]| lengths.get(name.len()).copied().unwrap_or(false) && weak.contains(name);
+    par.iter(libraries)
+        .map_par(|par, &(library, _)| {
+            let defs: Vec<_> = (library.defs.par_iter(par))
+                .filter(|(name, _)| wanted(name))
+                .map(|(&name, &symbol)| (name, symbol))
+                .collect();
+            let mut provider = library.with_defs(defs.into_iter().collect());
             provider.indirect = true;
             provider.as_needed = true;
             provider.copied_dependency = false;

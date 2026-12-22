@@ -196,6 +196,7 @@ type CopyError = bald_output_compare::ErrorSlot;
 
 pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) -> Result<()> {
     let ContentRequest { copy, debug_blobs } = request;
+    copy.inputs.layout.relocation.prepare_twins(par);
     let copy_error = CopyError::default();
     // Copy jobs refill reused gaps too. Relaxed fall-through padding must
     // run after those stores, rather than racing their default trap fill.

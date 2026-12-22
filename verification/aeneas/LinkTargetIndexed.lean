@@ -43,7 +43,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
         s.shndx ≠ 65521#u32 → s.shndx ≠ 65522#u32 →
-        Unchanged j out q → u.operand = operand (layout j) p.size a →
+        Unchanged j out q → 4 ≤ a.kind.form.width → u.operand = operand (layout j) p.size a →
         u.context.pie = false → (u.kind = .size32 → u.context.lld = false) →
         u.buffer.val.length + 8 ≤ Std.Usize.max → Stores out (layout j) a q s u := by
   obtain ⟨ms,p,idx,b,f,sec,pos,archive,mem,src,real,sym,row,owner,off,code,nm,add,flags⟩ :=
@@ -61,12 +61,12 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
     (host ms archive _ (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)) table row
   have query : k = key (spelling.val.map UScalar.val) := by rwa [same.spelling]
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,real,read,query,owner,(Array.getElem?_eq_some_iff.mp row).choose,off,code,add,?_⟩
-  intro bindings u q ordinary storage state args fixed mode small
+  intro bindings u q ordinary storage state sizeOk args fixed mode small
   have contract := implements file (supported ok)
   obtain ⟨part,m,id,agree⟩ := image_agrees contract (supported ok) a k live named
   have eq := part_unique ok m mem (id.trans owner)
   subst part
-  apply agree q s u _ args fixed mode small
+  apply agree q s u _ sizeOk args fixed mode small
   obtain ⟨answer,found,index⟩ := state.table
   have allowed := (bounds.1.resolve_left global).2
   cases answer with

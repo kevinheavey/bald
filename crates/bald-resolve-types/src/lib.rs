@@ -147,8 +147,7 @@ impl DynamicSource {
 const _: [(); 4] = [(); std::mem::size_of::<DynamicSource>()];
 #[derive(Clone, Copy)]
 pub struct Global<'link> {
-    name_start: bald_global_name::NamePtr<'link>,
-    name_len: u32,
+    name: bald_global_name::ShortBytes<'link>,
     /// Origin of a non-weak undefined reference, if one was seen, as
     /// `strong_ref()` encodes it: 0 none, 1 forced, 2 expression, else file + 3.
     strong: u32,
@@ -329,12 +328,11 @@ impl<'link> Global<'link> {
 
     #[inline]
     pub fn name(&self) -> &'link [u8] {
-        // SAFETY: the pair was produced together by `NamePtr::new`.
-        unsafe { self.name_start.get(self.name_len) }
+        self.name.get()
     }
     #[inline]
     pub fn set_name(&mut self, name: &'link [u8]) {
-        (self.name_start, self.name_len) = bald_global_name::NamePtr::new(name);
+        self.name = bald_global_name::ShortBytes::new(name);
     }
     #[inline]
     pub fn strong_ref(&self) -> Option<StrongReference> {
@@ -359,10 +357,8 @@ impl<'link> Global<'link> {
 
     #[inline]
     pub fn undefined(name: &'link [u8]) -> Self {
-        let (name_start, name_len) = bald_global_name::NamePtr::new(name);
         Self {
-            name_start,
-            name_len,
+            name: bald_global_name::ShortBytes::new(name),
             strong: 0,
             def: Definition::WeakUndef,
             rank: RANK_UNDEF,

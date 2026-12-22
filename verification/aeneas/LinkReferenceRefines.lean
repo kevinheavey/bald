@@ -225,7 +225,7 @@ def conforms (u : Use) : Resolution (Option Relr.Store.Write) → Resolution Rep
 about a chosen definition or the contents of the result buffer. -/
 theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
     (weakUndef : Bool)
-    (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
+    (ordinary : WordField u.kind) (fixed : u.context.pie = false)
     (mode : u.kind = .size32 → u.context.lld = false)
     (host : u.offset.val ≤ Std.Usize.max)
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
@@ -242,7 +242,7 @@ theorem relocate (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
   obtain ⟨reply,applyOk,post⟩ := returns (writer_all u.kind ordinary u.file u.buffer u.base
     u.offset u.exec u.addend t u.context weak plain fixed mode host)
   refine ⟨.resolved reply,by simp [applyOk],?_⟩
-  rw [← same,← Operand.writer _ ordinary]
+  rw [← same,← Operand.writer _ ordinary.1]
   exact post
 
 open LinkPlan LinkObjects
@@ -250,7 +250,7 @@ open LinkPlan LinkObjects
 def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
     (a : Site) (k : Nat) (part : Part) : Prop :=
   ∀ (p : Inputs) (u : Use),
-    u.operand = operand l part.size a → u.context.pie = false →
+    4 ≤ a.kind.form.width → u.operand = operand l part.size a → u.context.pie = false →
     (u.kind = .size32 → u.context.lld = false) →
     (∀ d ∈ ordered os k, let t := u.target (p.symbol d)
       t.weak_undefined = false ∧ t.import = none ∧ (operandValue u.kind t).val = targetFor l a.kind d) →
@@ -273,7 +273,7 @@ theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
       SiteAgrees b l os a k part := by
   obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ := relocation ok scope trace live named
   refine ⟨part,m,id,?_⟩
-  intro p u args fixed mode table
+  intro p u sizeOk args fixed mode table
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -282,7 +282,7 @@ theorem loaded_site {j : Job} {l : Layout} {b : ByteArray}
     rw [args]
     exact Nat.le_trans (Nat.le_add_right ..) fit
   obtain ⟨r,run,post⟩ := relocate p (ordered os k) u (targetFor l a.kind) a.weakUndef
-    (by rw [kind]; exact ordinary) fixed mode host table
+    (by rw [kind]; exact ⟨ordinary,sizeOk⟩) fixed mode host table
   rw [args,store] at post
   cases r with
   | duplicate | missing => contradiction

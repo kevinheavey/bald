@@ -246,11 +246,18 @@ theorem candidate_saving {j rs gp r e} (ok : candidate j rs gp r = some e) :
 
 def needed (address align : Nat) := (align - address % align) % align
 
+/-- Padding for a reservation of `width` bytes at `address`. LoongArch
+can limit it, and then keeps none past the limit. RISC-V always has
+zero in this field of an ALIGN row, which means no limit. -/
+def reserved (r : Fixup) (address width : Nat) :=
+  let n := needed address (boundary width)
+  if r.original != 0 && r.original < n then 0 else n
+
 def padRows (rs : List Fixup) :=
   (rs.filter (·.code == 43)).mergeSort fun a b => a.offset ≤ b.offset
 
 def padEdit (es : List Edit) (r : Fixup) : Edit :=
-  {site := r, kept := needed (shift es r.owner r.offset) (boundary r.width)}
+  {site := r, kept := reserved r (shift es r.owner r.offset) r.width}
 
 /-- Process padding in offset order. Each contribution begins at a
 multiple of its largest requested alignment, so earlier padding and

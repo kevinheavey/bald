@@ -143,6 +143,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   config.Options = codegen::InitTargetOptionsFromCodeGenFlags(Triple());
   config.CPU = codegen::getCPUStr();
   config.MAttrs = codegen::getMAttrs();
+  if (request.has(wire::WasmThreads)) config.MAttrs.insert(config.MAttrs.end(), {"+atomics", "+bulk-memory"});
   config.OptLevel = request.opt;
   config.CGOptLevel = static_cast<CodeGenOptLevel>(request.cgo);
   config.PTO.LoopVectorization = config.OptLevel > 1;

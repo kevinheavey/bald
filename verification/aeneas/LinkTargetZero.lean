@@ -41,7 +41,7 @@ def nullTarget : _root_.bald_elf_replace_reloc.Target :=
 
 theorem zero_fresh (ok : prepare r = .ok j) (file : Implements j l out)
     (live : a ∈ sites j.source (oracle j.source.input))
-    (reloc : a.kind ≠ .literal) (unnamed : a.key = none) :
+    (reloc : WordField a.kind) (unnamed : a.key = none) :
     ∃ part ∈ j.parts, part.block.id = a.owner ∧ ∀ u : Use,
       u.operand = operand l part.size a → u.buffer.val.length + 8 ≤ Std.Usize.max →
       ∃ (i : Std.Usize) (bytes : List Nat) (dst : Buffer),
@@ -62,11 +62,11 @@ theorem zero_fresh (ok : prepare r = .ok j) (file : Implements j l out)
     rw [args]
     exact Nat.le_trans (Nat.le_add_right ..) fit
   obtain ⟨i,_,idx⟩ := castPos u.offset host
-  have ordinary : u.kind ≠ .literal := by rwa [kind]
+  have ordinary : WordField u.kind := by rwa [kind]
   have value : (operandValue u.kind nullTarget).val = 0 := by
     unfold operandValue
     split <;> rfl
-  have mir := Operand.writer u.operand ordinary (operandValue u.kind nullTarget).val
+  have mir := Operand.writer u.operand ordinary.1 (operandValue u.kind nullTarget).val
   rw [args,value,store,← args,← value] at mir
   change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
     u.offset.val (operandValue u.kind nullTarget).val u.addend.val = some w at mir

@@ -55,7 +55,7 @@ private def request (src : Input) (fn : String) : Rhs → Event
 def watch (w : Write) : Option Event :=
   match w.place with
   | "(*_5)" => some (store w.value)
-  | "(*_4).3" =>
+  | "(*_4).2" =>
     some (if w.value == .use (.move "_292" .other) then .redirect else .invalid)
   | "_0" => some (response w.value)
   | "_44" => some (request .frame

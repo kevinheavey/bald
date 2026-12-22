@@ -14,6 +14,7 @@ use bald_elf_types::{
 use bald_error::implementation::{integer_context_message, message as msg, missing, missing_message};
 use bald_input_storage::LinkStorage;
 use bald_par::Par;
+use rayon::iter::ParallelIterator;
 use rustc_hash::FxHashMap;
 #[cold]
 fn unsupported_machine(name: &str, machine: u16) -> anyhow::Error {
@@ -267,6 +268,21 @@ pub fn export_candidate_names<'link>(dsos: &[SharedObject<'link>], needed: &[Sha
     }
     names
 }
+/// The [`export_candidate_names`] that `keep` accepts, in the same order.
+pub fn export_candidates_where<'link>(
+    par: &Par,
+    (dsos, needed): (&[SharedObject<'link>], &[SharedObject<'link>]),
+    keep: impl Fn(&[u8]) -> bool + Sync,
+) -> Vec<&'link [u8]> {
+    par.iter(dsos)
+        .chain(par.iter(needed))
+        .flat_map_iter(|dso| {
+            let refs = dso.refs.iter().filter(|reference| reference.kind != DsoRefKind::Needed);
+            dso.defs.keys().copied().chain(refs.map(|reference| reference.name))
+        })
+        .filter(|name| keep(name))
+        .collect()
+}
 /// [`export_candidate_names`], each definition with its cached `name_confirm` under `keys`.
 pub fn export_candidates<'link>(
     par: &Par,
@@ -290,7 +306,7 @@ impl<'link> SharedObject<'link> {
     }
     #[cold]
     fn default_version(&self, name: &[u8]) -> Option<&&'link DsoSym<'link>> {
-        let at = name.windows(2).position(|bytes| bytes == b"@@")?;
+        let at = memchr::memchr_iter(b'@', name).find(|&at| name.get(at + 1) == Some(&b'@'))?;
         let symbol = self.defs.get(&name[..at])?;
         (symbol.version == Some(&name[at + 2..])).then_some(symbol)
     }

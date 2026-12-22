@@ -45,8 +45,15 @@ def directory (b : ByteArray) (f : FileInfo) (g : Group) (size : Nat) : ResultOf
   need (LinkNote.valid b s && s.size == size) "invalid note section"
   return (s.start,number b (off s.index+16) 8)
 
-def contents (g : Group) :=
-  g.parts.flatMap fun p => p.block.sites.map (·.addend.toNat)
+/-- A producer can relocate a descriptor. Match the fixed bytes here
+and let the image verifier check each relocated field at this address. -/
+def matchesAt (g : Group) (b : ByteArray) (start : Nat) : Bool := Id.run do
+  let mut pos := start
+  for p in g.parts do
+    for a in p.block.sites do
+      if a.kind == .literal && bytes b (pos+a.offset) != a.addend.toNat then return false
+    pos := pos+p.size
+  return true
 
 /-- A row can identify at most one input range. Never use the same copy
 of a repeated note to account for two different groups. -/
@@ -62,13 +69,12 @@ def hints (j : Job) (b : ByteArray) (stripped : Bool) (kind : Nat := 2) : Result
   let info ← if stripped then pure none else some <$> readInfoAs 8 kind b
   let mut used := []
   let mut anchors := []
-  for (g,data) in (groups.map fun g => (g,contents g)).mergeSort (fun a b => b.2.length ≤ a.2.length) do
-    let size := data.length
+  for (g,size) in (groups.map fun g => (g,(g.parts.map Part.size).sum)).mergeSort (fun a b => b.2 ≤ a.2) do
     let expected ← info.mapM fun f => directory b f g size
     let some x := rows.find? (fun r =>
       g.requested.all (· == r.addr) && expected.all (· == (r.pos,r.addr)) && r.pos+size ≤ r.stop &&
       used.all (fun (lo,hi) => hi ≤ r.pos || r.pos+size ≤ lo) &&
-      data.zipIdx.all (fun (v,i) => bytes b (r.pos+i) == v)) | throw "missing mapped note"
+      matchesAt g b r.pos) | throw "missing mapped note"
     used := (x.pos,x.pos+size) :: used
     let mut addr := x.addr
     for p in g.parts do

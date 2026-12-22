@@ -125,11 +125,12 @@ fn lazy_crel_cannot_target_null_itself_or_another_relocation_table() {
 #[test]
 fn ordinary_rela_and_deferred_crel_keep_their_records() {
     bald_test_support_par::par(|par| {
-        for kind in [SHT_RELA, SHT_CREL] {
+        // One zero record. Only the second CREL table stores its addends.
+        // The first needs its target's bytes, so it is decoded at once.
+        for (kind, bytes) in [(SHT_RELA, &[0; 24][..]), (SHT_CREL, &[8, 0]), (SHT_CREL, &[12, 0])] {
             for alloc in [false, true] {
                 let storage = LinkStorage::new();
                 let mut sections = headers(kind, alloc);
-                let bytes: &[u8] = if kind == SHT_CREL { &[8, 0] } else { &[0; 24] };
                 sections[3].sh_size = bytes.len() as u64;
                 let parsed = parse(
                     par,
@@ -141,9 +142,9 @@ fn ordinary_rela_and_deferred_crel_keep_their_records() {
                     sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
                 )
                 .unwrap();
-                if !alloc && kind == SHT_CREL {
+                if !alloc && bytes[0] == 12 {
                     assert_eq!(parsed.lazy.len(), 1);
-                    assert_eq!(parsed.lazy[0].decoded(&storage).unwrap().len(), 1);
+                    assert_eq!(parsed.lazy[0].decoded().unwrap().len(), 1);
                 } else {
                     assert_eq!(parsed.relas.get(1).len(), 1);
                 }

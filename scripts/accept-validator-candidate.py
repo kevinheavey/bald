@@ -12,6 +12,7 @@ import zipfile
 from script_support import load_script, save_json
 
 candidate = load_script("verify-validator-candidate.py")
+THEOREM_JOBS = ("relr-theorem (static)", "relr-theorem (dynamic)")
 LINUX_JOBS = ("release", "validation", "histories", "differential", "candidate")
 
 
@@ -68,7 +69,7 @@ def accept(linux_id, kani_id, revision):
     check_report(report, linux)
     kani, shards = candidate.run_jobs(kani_id)
     if (kani["head_repository"]["full_name"] != repository
-            or any(shards.get(name) != "success" for name in ("cache-admission", "relr-theorem"))
+            or any(shards.get(name) != "success" for name in THEOREM_JOBS)
             or candidate.proof_result(revision, kani, shards) != "success"):
         raise ValueError("expected a successful full Kani run on the Linux revision")
     report["proofs"] = dict(run=str(kani["id"]), attempt=kani["run_attempt"], revision=revision,

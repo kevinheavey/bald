@@ -13,7 +13,7 @@ use bald_test_support_drivers::command_in;
 /// Bald follows under the gold name, cannot choose a target there.
 #[test]
 fn pr_20693_empty_archive_with_extern_script() {
-    let Some(f) = Fixture::new(&[]) else { return };
+    let Some(f) = Fixture::new(&["readelf"]) else { return };
     // Apple's ar refuses to make an archive without members.
     f.write("empty.a", "!<arch>\n");
     f.write("ksyms.lds", "EXTERN(argv_split)\nEXTERN(argv_free)\n");

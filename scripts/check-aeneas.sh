@@ -490,6 +490,10 @@ archive_probe() {
     frontend --start-from crate::matching --start-from crate::use_partition --start-from crate::valid_partition \
         --dest-file "$PWD/name_keys.llbc" -- --locked -p bald-resolve-name-keys --lib --no-default-features
     extract name_keys -impl-namespace -checks -no-name-hints -namespace NameKeys
+    frontend --start-from crate::extraction::ExtractionPolicy::lazy_shards \
+        --start-from crate::extraction::PRODUCTION --dest-file "$PWD/archive_policy.llbc" \
+        -- --locked -p bald-performance-policy --lib --no-default-features
+    extract archive_policy -impl-namespace -checks -no-name-hints -namespace ArchivePolicy
 }
 
 key_numbers() {
@@ -710,6 +714,7 @@ target_extract() (
         LinkReadyBit LinkReadyWord LinkReadyState
         LinkReadyRegion LinkReadyWalk LinkReadyFinish
         LinkArchiveRanges LinkArchiveBuild LinkArchiveQuery LinkArchiveCapacity
+        ArchivePolicy LinkArchiveShards
         LinkBatchStaged LinkArchiveBuckets LinkArchiveInsert LinkArchiveFill)
     compile_target_modules "${modules[@]}"
 )
@@ -787,6 +792,8 @@ target_check() (
         LinkArchiveDemand LinkArchiveExtract LinkArchiveChosen
         LinkWorkerScheduled
         LinkArchivePublished LinkArchiveAssembled
+        LinkArchiveSingle LinkArchiveDirect LinkArchiveDirectRows
+        LinkArchiveCompact LinkArchiveProduction
         LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \

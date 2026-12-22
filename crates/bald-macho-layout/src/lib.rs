@@ -86,7 +86,8 @@ fn validate_output_segment_capacity(dylib: bool, data_segments: usize) -> Result
     Ok(())
 }
 
-/// Limit the reserve to three sixteenths on large arm64 code sections.
+/// Limit the reserve, which a large atom can raise past a section's usual
+/// share, to three sixteenths on large arm64 code sections.
 /// Taper the cap below branch reach so crossing it never shrinks the layout.
 fn layout_reserve(section: &OutSec, arch: Arch) -> u64 {
     let reserve = bald_macho_core::incremental_reserve(section);
@@ -543,6 +544,8 @@ mod tests {
         use bald_macho_core::incremental_reserve;
         use bald_macho_types::ARM64_BRANCH_SPAN;
         let mut text = text_section(32 << 20);
+        // One atom fills the section, and wants room to move whole.
+        text.parts.push((bald_macho_ids::AtomId::from_indices_unchecked(0, 0), 0));
         assert_eq!(layout_reserve(&text, Arch::Arm64), incremental_reserve(&text));
         let mut previous = 0;
         for size in ARM64_BRANCH_SPAN - 32..=ARM64_BRANCH_SPAN + 32 {
@@ -554,6 +557,8 @@ mod tests {
         }
         text.extent = (160_u64 << 20).into();
         assert_eq!(layout_reserve(&text, Arch::Arm64), 30 << 20);
+        text.parts.clear();
+        assert_eq!(layout_reserve(&text, Arch::Arm64), 10 << 20);
         text.sectname = "__other".into();
         assert_eq!(layout_reserve(&text, Arch::Arm64), incremental_reserve(&text));
     }

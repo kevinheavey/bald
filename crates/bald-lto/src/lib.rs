@@ -141,23 +141,24 @@ struct HostState {
     errors: Vec<String>,
 }
 
-struct CallbackContext {
-    claims: *mut Claims,
-    added_inputs: *mut AddedInputs,
-    hooks: *mut Hooks,
-    host: *mut HostState,
+struct CallbackContext<'a> {
+    claims: &'a mut Claims,
+    added_inputs: &'a mut AddedInputs,
+    hooks: &'a mut Hooks,
+    host: &'a mut HostState,
 }
 
 thread_local! {
     /// The GNU plugin ABI does not carry host context through its callbacks.
     /// Plugins invoke them synchronously on the linker thread, so publish only
     /// the current call's borrowed values and restore the previous pointers on
-    /// return. The state itself remains owned by `LtoPlugin`.
-    static ACTIVE_CONTEXT: Cell<*mut CallbackContext> = const { Cell::new(ptr::null_mut()) };
+    /// return. The state itself remains owned by `LtoPlugin`. The lifetime is
+    /// erased; `with_active_context` gives it back only for one callback.
+    static ACTIVE_CONTEXT: Cell<*mut CallbackContext<'static>> = const { Cell::new(ptr::null_mut()) };
 }
 
 struct RestoreCallbackContext {
-    context: *mut CallbackContext,
+    context: *mut CallbackContext<'static>,
 }
 
 impl Drop for RestoreCallbackContext {
@@ -166,31 +167,24 @@ impl Drop for RestoreCallbackContext {
     }
 }
 
-fn with_callback_context<R>(context: &mut CallbackContext, invoke: impl FnOnce() -> R) -> R {
-    let previous = ACTIVE_CONTEXT.with(|slot| slot.replace(ptr::from_mut(context)));
+fn with_callback_context<R>(context: &mut CallbackContext<'_>, invoke: impl FnOnce() -> R) -> R {
+    let previous = ACTIVE_CONTEXT.with(|slot| slot.replace(ptr::from_mut(context).cast()));
     let _restore = RestoreCallbackContext { context: previous };
     invoke()
 }
 
-fn with_active_context<R>(f: impl FnOnce(&mut CallbackContext) -> R) -> Option<R> {
+/// `f` must work for any lifetime, so it cannot keep what the context borrows.
+fn with_active_context<R>(f: impl for<'a> FnOnce(&mut CallbackContext<'a>) -> R) -> Option<R> {
     ACTIVE_CONTEXT.with(|slot| {
-        let context = slot.get();
-        if context.is_null() {
-            None
-        } else {
-            // SAFETY: `with_callback_context` installs a live stack context
-            // only for the synchronous foreign call that can reach callbacks.
-            Some(unsafe { f(&mut *context) })
-        }
+        // SAFETY: `with_callback_context` installs a live stack context only
+        // for the synchronous foreign call that can reach callbacks, which
+        // run serially on this thread and do not nest.
+        unsafe { slot.get().as_mut() }.map(f)
     })
 }
 
 fn with_active_claims<R>(f: impl FnOnce(&mut Claims) -> R) -> Option<R> {
-    with_active_context(|context| {
-        // SAFETY: the context contains the live `LtoPlugin::claims` borrow
-        // installed for this call, and callbacks run serially on this thread.
-        unsafe { f(&mut *context.claims) }
-    })
+    with_active_context(|context| f(context.claims))
 }
 
 /// Record native plugin paths and library names in the active call.
@@ -201,9 +195,7 @@ fn add_input(name: *const c_char, add: impl FnOnce(&mut AddedInputs, &str)) -> c
     // SAFETY: the plugin supplies a non-null, NUL-terminated string.
     let s = bald_input_file_name::encode(unsafe { CStr::from_ptr(name) }.to_bytes());
     with_active_context(|context| {
-        // SAFETY: the context contains the live `LtoPlugin::added_inputs`
-        // borrow installed for this call; see `with_active_claims`.
-        add(unsafe { &mut *context.added_inputs }, &s);
+        add(context.added_inputs, &s);
         LDPS_OK
     })
     .unwrap_or(LDPS_ERR)
@@ -211,20 +203,14 @@ fn add_input(name: *const c_char, add: impl FnOnce(&mut AddedInputs, &str)) -> c
 
 fn register_hook(register: impl FnOnce(&mut Hooks)) -> c_int {
     with_active_context(|context| {
-        // SAFETY: the context contains the live `LtoPlugin::hooks` borrow
-        // installed for this call; see `with_active_claims`.
-        register(unsafe { &mut *context.hooks });
+        register(context.hooks);
         LDPS_OK
     })
     .unwrap_or(LDPS_ERR)
 }
 
 fn with_host_state<R>(f: impl FnOnce(&mut HostState) -> R) -> Option<R> {
-    with_active_context(|context| {
-        // SAFETY: the context contains the live `LtoPlugin::host` borrow
-        // installed for this call; see `with_active_claims`.
-        unsafe { f(&mut *context.host) }
-    })
+    with_active_context(|context| f(context.host))
 }
 
 unsafe extern "C" fn cb_register_claim_file(handler: ClaimFileHook) -> c_int {
@@ -533,10 +519,10 @@ impl<'link> LtoPlugin<'link> {
 
     fn invoke<R>(&mut self, invoke: impl FnOnce() -> R) -> R {
         let mut context = CallbackContext {
-            claims: ptr::from_mut(&mut self.claims),
-            added_inputs: ptr::from_mut(&mut self.added_inputs),
-            hooks: ptr::from_mut(&mut self.hooks),
-            host: ptr::from_mut(&mut self.host),
+            claims: &mut self.claims,
+            added_inputs: &mut self.added_inputs,
+            hooks: &mut self.hooks,
+            host: &mut self.host,
         };
         with_callback_context(&mut context, invoke)
     }
@@ -939,16 +925,16 @@ mod tests {
         let first_file = CString::new("first.o").unwrap();
         let second_file = CString::new("second.o").unwrap();
         let mut first_context = CallbackContext {
-            claims: ptr::from_mut(&mut first_claims),
-            added_inputs: ptr::from_mut(&mut first_added_inputs),
-            hooks: ptr::from_mut(&mut first_hooks),
-            host: ptr::from_mut(&mut first_host),
+            claims: &mut first_claims,
+            added_inputs: &mut first_added_inputs,
+            hooks: &mut first_hooks,
+            host: &mut first_host,
         };
         let mut second_context = CallbackContext {
-            claims: ptr::from_mut(&mut second_claims),
-            added_inputs: ptr::from_mut(&mut second_added_inputs),
-            hooks: ptr::from_mut(&mut second_hooks),
-            host: ptr::from_mut(&mut second_host),
+            claims: &mut second_claims,
+            added_inputs: &mut second_added_inputs,
+            hooks: &mut second_hooks,
+            host: &mut second_host,
         };
 
         assert_eq!(add_input_file(&first_file), LDPS_ERR);

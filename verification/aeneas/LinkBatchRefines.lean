@@ -15,9 +15,12 @@ set_option maxHeartbeats 2000000
 open bald_resolve_binding.bald_input_types bald_resolve_binding.bald_resolve_types
 
 /-- Leave room for the fresh path's bounds check, even on a host
-whose usize is narrower than the addresses in the input. -/
+whose usize is narrower than the addresses in the input. Each live
+RELA field must be supported by the replacement writer. -/
 structure InCore (r : Request) : Prop where
   size : ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size + 8 ≤ Std.Usize.max
+  widths : ∀ {j}, prepare r = .ok j → ∀ a ∈ sites j.source (oracle j.source.input),
+    a.kind ≠ .literal → 4 ≤ a.kind.form.width
 
 theorem InCore.inMemory {r : Request} (host : InCore r) : InMemory r := by
   intro ms archive b member
@@ -66,7 +69,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     refine .inr ⟨idx,b,f,sec,src,rfl,kind,size,fits,?_⟩
     intro g
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-    obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
+    obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem (host.widths ready)
       archive src.1 src.2.1
       (declarations parsed).partition (declarations parsed).count (by omega)
       g (callback_rows src rows) len rows.ordered live input count

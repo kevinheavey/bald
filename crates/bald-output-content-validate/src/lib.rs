@@ -152,12 +152,8 @@ impl ValidatedOutput {
     pub fn range(self, start: FileOffset, len: u64) -> Result<OutputRange> {
         let start = usize::try_from(start).map_err(|e| int_context(e, "copy-job offset exceeds address space"))?;
         let len = usize::try_from(len).map_err(|e| int_context(e, "copy-job size exceeds address space"))?;
-        let end = start.checked_add(len).internal_context("internal error: copy-job output range overflows")?;
-        if end > self.len {
-            return Err(bald_error::internal("internal error: copy job extends past the output image"));
-        }
-        // SAFETY: checked addition proved this ordered range lies inside the mapped output.
-        Ok(unsafe { OutputRange::new_unchecked(start, len) })
+        OutputRange::within(start, len, self.len)
+            .internal_context("internal error: copy job extends past the output image")
     }
 
     #[inline]

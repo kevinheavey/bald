@@ -119,7 +119,7 @@ theorem scan_bytes {a : Site} {k : Nat}
       a.offset = LinkLegacy.destination b f sec pos ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ u : Use, s.shndx ≠ 65521#u32 → s.shndx ≠ 65522#u32 →
-        u.operand = operand (layout j) p.size a →
+        4 ≤ a.kind.form.width → u.operand = operand (layout j) p.size a →
         u.context.pie = false → (u.kind = .size32 → u.context.lld = false) →
         u.buffer.val.length + 8 ≤ Std.Usize.max →
         Stores out (layout j) a (staticImage out spelling) s u := by

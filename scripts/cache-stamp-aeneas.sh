@@ -21,7 +21,7 @@ cat <<'RS'
 }
 RS
 sed -n '/^    fn put_at<T: Int>(/,/^    }$/p' "$endian" |
-    sed 's/fn put_at<T: Int>(/fn put_at(/;s/ v: T)/ v: u64)/;s/T::SIZE/8/g;s/v.to_bytes(Self::ENDIAN).as_ref()/\&v.to_le_bytes()/g'
+    sed 's/fn put_at<T: Int>(/fn put_at(/;s/&mut (impl IndexMut<Range<usize>, Output = \[u8\]> + ?Sized)/\&mut [u8]/;s/ v: T)/ v: u64)/;s/T::SIZE/8/g;s/v.to_bytes(Self::ENDIAN).as_ref()/\&v.to_le_bytes()/g'
 sed -n '/^fn metadata_stamp(/,/^}$/p' "$root/crates/bald-output-retain/src/lib.rs" |
     sed 's/std::fs::Metadata/bald_input_name::Metadata/;s/Le::put_at::<u64>/put_at/'
 cat <<'RS'

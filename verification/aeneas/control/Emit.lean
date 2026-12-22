@@ -17,17 +17,17 @@ def tag (t : Table) (pc i : Nat) (name : String) (source : Table)
 
 def tags (t : Table) (init fini : Nat) (pre ctors dtors : Nat × Nat) : Option (List (Nat × Nat)) := do
   guard (writes t [
-    (85,"_176",.call "bald_input_types::{bald_input_types::SymbolValue}::resolved_value" [.move "_177" .other]),
-    (90,"_184",.call "bald_input_types::{bald_input_types::SymbolValue}::resolved_value" [.move "_185" .other])])
-  let e ← trace t [("_176",init), ("_184",fini),
-      ("(*_193).addr",pre.1), ("(*_201).size",pre.2),
-      ("(*_210).addr",ctors.1), ("(*_218).size",ctors.2),
-      ("(*_227).addr",dtors.1), ("(*_235).size",dtors.2)]
-    [(95,[192]), (97,[200]), (101,[209]), (103,[217]), (107,[226]), (109,[234])]
-  return [← tag t 86 173 "INIT" data_fn_init e, ← tag t 91 181 "FINI" data_fn_fini e,
-    ← tag t 95 189 "PREINIT_ARRAY" data_fn_pre e, ← tag t 97 197 "PREINIT_ARRAYSZ" data_fn_preSize e,
-    ← tag t 101 206 "INIT_ARRAY" data_fn_initArray e, ← tag t 103 214 "INIT_ARRAYSZ" data_fn_initSize e,
-    ← tag t 107 223 "FINI_ARRAY" data_fn_finiArray e, ← tag t 109 231 "FINI_ARRAYSZ" data_fn_finiSize e]
+    (86,"_178",.call "bald_input_types::{bald_input_types::SymbolValue}::resolved_value" [.move "_179" .other]),
+    (91,"_186",.call "bald_input_types::{bald_input_types::SymbolValue}::resolved_value" [.move "_187" .other])])
+  let e ← trace t [("_178",init), ("_186",fini),
+      ("(*_195).addr",pre.1), ("(*_203).size",pre.2),
+      ("(*_212).addr",ctors.1), ("(*_220).size",ctors.2),
+      ("(*_229).addr",dtors.1), ("(*_237).size",dtors.2)]
+    [(96,[194]), (98,[202]), (102,[211]), (104,[219]), (108,[228]), (110,[236])]
+  return [← tag t 87 175 "INIT" data_fn_init e, ← tag t 92 183 "FINI" data_fn_fini e,
+    ← tag t 96 191 "PREINIT_ARRAY" data_fn_pre e, ← tag t 98 199 "PREINIT_ARRAYSZ" data_fn_preSize e,
+    ← tag t 102 208 "INIT_ARRAY" data_fn_initArray e, ← tag t 104 216 "INIT_ARRAYSZ" data_fn_initSize e,
+    ← tag t 108 225 "FINI_ARRAY" data_fn_finiArray e, ← tag t 110 233 "FINI_ARRAYSZ" data_fn_finiSize e]
 
 theorem hooks (a b p c d) : tags data_fn_emitTags a b p c d =
     some (Mir.hooks ⟨some a, some b, some p, some c, some d⟩) := by rfl
@@ -90,6 +90,6 @@ def main : IO Unit := do
   let push (x y : String) := Rhs.call "bald_output_dyn_tables::table::push"
     [.move x .other, .read "bald_elf_types::DT_INIT" .i64, .move y .u64]
   rejectChanges data_fn_emitTags (fun t => (Lifecycle.tags t 1 2 (3,4) (5,6) (7,8)).isSome)
-    [(95,"_189",push "_190" "_192"), (103,"_217",.use (.copy "(*_218).addr" .u64)),
-     (91,"_181",push "_182" "_184")]
+    [(96,"_191",push "_192" "_194"), (104,"_219",.use (.copy "(*_220).addr" .u64)),
+     (92,"_183",push "_184" "_186")]
   IO.println "Checked 20 RELA constructors, lifecycle tags, GOT stores and 22 mutations."

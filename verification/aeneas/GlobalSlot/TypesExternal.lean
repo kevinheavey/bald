@@ -37,6 +37,7 @@ structure bald_input_types.InputSectionId where token : Nat
 structure bald_input_types.SectionRelocationId where token : Nat
 structure bald_input_types.SectionNameLength where token : Nat
 structure bald_input_types.CacheRecordId where token : Nat
+structure bald_layout_address_dependence.AddressDependence where token : Nat
 structure bald_section_class.SectionClass where token : Nat
 structure bald_section_class.features.NameFlags where token : Nat
 structure bald_section_class.features.SectionFeatures where token : Nat

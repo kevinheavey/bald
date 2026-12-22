@@ -61,14 +61,14 @@ theorem Fits.positive (fit : t.Fits) (r : Route) :
   | true => simp [fit.value eq]
   | false => simp [candidate,result,eq]
 
-theorem Fits.read (fit : t.Fits) (built : t.Built table) (r : Route) :
-    LazyTable.Insts.Bald_resolve_namesKeyProbe.key table r.hash r.stamp.confirm r.len =
+theorem Fits.read_at (fit : t.Fits) (r : Route) (h : Std.U64) (same : bit h = bit r.hash)
+    (marked : table.bloom = bloom t.hashes) {shard : Shard}
+    (place : table.shards.val[(index table.shard_mask h).val]? = some shard)
+    (data : Covers shard (t.stored r.shard)) :
+    LazyTable.Insts.Bald_resolve_namesKeyProbe.key table h r.stamp.confirm r.len =
       ok (t.result r) := by
-  obtain ⟨shard,hit,data⟩ := built.stores _ r.small
-  have place : table.shards.val[(index table.shard_mask r.hash).val]? = some shard := by
-    rw [built.mask,partitioned]
-    exact hit
-  obtain ⟨b,filter,bits⟩ := may_contain built.bits r.hash
+  obtain ⟨b,filter,bits⟩ := may_contain marked h
+  rw [same] at bits
   have bitEq : b = t.admits r := Bool.eq_iff_iff.mpr (bits.trans (admission t r).symm)
   have call := entry place filter r.stamp.confirm r.len
   cases b with
@@ -97,6 +97,15 @@ theorem Fits.read (fit : t.Fits) (built : t.Built table) (r : Route) :
         by_contra miss
         simp [result,present,miss] at ne
       exact ⟨_,List.mem_map.mpr ⟨_,has,rfl⟩,(compare _ _ _ _).mpr rfl⟩
+
+theorem Fits.read (fit : t.Fits) (built : t.Built table) (r : Route) :
+    LazyTable.Insts.Bald_resolve_namesKeyProbe.key table r.hash r.stamp.confirm r.len =
+      ok (t.result r) := by
+  obtain ⟨shard,hit,data⟩ := built.stores _ r.small
+  have place : table.shards.val[(index table.shard_mask r.hash).val]? = some shard := by
+    rw [built.mask,partitioned]
+    exact hit
+  exact fit.read_at r r.hash rfl built.bits place data
 
 theorem Fits.callback (fit : t.Fits) (built : t.Built table) (r : Route) :
     Archive.callback (some table) r.hash r.stamp.confirm r.len () = ok (t.candidate r) :=

@@ -11,7 +11,7 @@ set_option linter.concreteInstances false
 
 theorem writer [Direct.Calls] {k : Kind} {i : Direct.ApplyInput} {base off : Std.U64}
     {t : bald_elf_replace_reloc.Target} {n : Std.U32}
-    (h : Static k i base off t n) (ordinary : k ≠ .literal)
+    (h : Static k i base off t n) (ordinary : WordField k)
     (s : Buffer) (loc : Nat) (offset : i.off.val = off.val)
     (small : s.val.length + 8 ≤ Std.Usize.max) :
     match LinkRepair.Mir.run k loc s.val.length base.val off.val (operandValue k t).val i.addend.val with

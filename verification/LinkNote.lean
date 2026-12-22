@@ -28,6 +28,15 @@ def complete (b : ByteArray) (stop : Nat) : Nat → Nat → Bool
   | 0, p => p == stop
   | n+1, p => p == stop || (record b p stop && complete b stop n (next b p))
 
+/-- The field must fit the descriptor itself, including in later
+records. The four-byte rounding belongs to the record, not the data. -/
+def descriptor (b : ByteArray) (stop atPos width : Nat) : Nat → Nat → Bool
+  | 0, _ => false
+  | n+1, p =>
+    record b p stop &&
+      ((desc b p ≤ atPos && atPos+width ≤ desc b p + number b (p+4) 4) ||
+        descriptor b stop atPos width n (next b p))
+
 def valid (b : ByteArray) (s : Section) :=
   number b 4 2 == 0x0102 && s.kind == 7 && s.flags == 2 && s.stride == 0 &&
     s.link == 0 && s.info == 0 && s.size > 0 && s.start+s.size ≤ b.size &&
@@ -40,6 +49,6 @@ def previousId (b : ByteArray) (f : FileInfo) (s : Section) :=
   valid b s && gnu b s.start && number b (s.start+8) 4 == 3 &&
     number b (s.start+4) 4 > 0 && next b s.start == s.start+s.size &&
     !f.symbols.any (fun sym => sym.sect == s.index && (sym.binding != 0 || sym.kind != 3)) &&
-    !f.sections.any (fun t => (t.kind == 4 || t.kind == 9) && t.info == s.index)
+    !f.sections.any (fun t => t.relocations && t.info == s.index)
 
 end LinkNote

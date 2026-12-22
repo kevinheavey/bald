@@ -8,7 +8,9 @@ use anyhow::{Context, Result, bail};
 use bald_binary_read::{array_end, slice_u64};
 use bald_error::implementation::integer_context as int_context;
 pub mod format;
-use bald_elf_types::{SHN_LORESERVE, SHN_XINDEX, SHT_NOBITS, SHT_NULL, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB};
+use bald_elf_types::{
+    PT_LOAD, SHF_ALLOC, SHN_LORESERVE, SHN_XINDEX, SHT_NOBITS, SHT_NULL, SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_STRTAB,
+};
 
 pub const EHDR_SIZE: usize = 64;
 pub const SHDR_SIZE: usize = 64;
@@ -29,6 +31,7 @@ pub struct Shdr {
 
 /// The parts of a program header the rewriter adjusts.
 pub struct Phdr {
+    pub p_type: u32,
     pub p_offset: u64,
     pub p_filesz: u64,
 }
@@ -42,6 +45,28 @@ pub struct Image {
     pub shdrs: Vec<Shdr>,
     /// The section-name table, which a rewrite replaces.
     pub shstrndx: usize,
+}
+
+impl Phdr {
+    /// Whether this is the segment of `section` alone, one that is not
+    /// loaded, as `PT_RISCV_ATTRIBUTES` is of `.riscv.attributes`.
+    pub fn describes_unloaded(&self, section: &Shdr) -> bool {
+        self.p_type != PT_LOAD
+            && self.p_filesz != 0
+            && section.sh_type != SHT_NOBITS
+            && section.sh_flags & SHF_ALLOC == 0
+            && (section.sh_offset, section.sh_size) == (self.p_offset, self.p_filesz)
+    }
+}
+
+impl Image {
+    /// Where the file ranges of the loaded segments end.
+    pub fn loaded_end(&self) -> Result<u64> {
+        self.phdrs.iter().filter(|ph| ph.p_type == PT_LOAD).try_fold(0, |last, ph| {
+            let end = ph.p_offset.checked_add(ph.p_filesz).context("ELF program-header file range overflows u64")?;
+            Ok(end.max(last))
+        })
+    }
 }
 
 /// Read an image's headers and section names, checking every index and
@@ -95,6 +120,7 @@ pub fn parse(data: &[u8]) -> Result<Image> {
         .map(|i| {
             let o = e_phoff + i * format.phdr_size();
             Ok(Phdr {
+                p_type: endian.read32(data, o).context("truncated program header")?,
                 p_offset: format.word(data, o + format.layout().p_offset).context("truncated program header")?,
                 p_filesz: format.word(data, o + format.layout().p_filesz).context("truncated program header")?,
             })

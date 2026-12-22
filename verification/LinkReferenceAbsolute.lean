@@ -31,7 +31,7 @@ theorem absolute_bytes {r : Request} {j : Job} {l : Layout} {b : ByteArray}
     (live : x ∈ sites j.source (oracle j.source.input)) (key : x.key = some a.defn.key) :
     let pos := (atId l x.owner).address + x.offset
     let base := match x.kind with
-      | .pc32 | .pc64 | .plt32 => pos
+      | .pc8 | .pc16 | .pc32 | .pc64 | .plt32 => pos
       | _ => 0
     let value := if x.kind.isSize then a.symbol.size else a.symbol.value
     memory b pos x.kind.form.width =
