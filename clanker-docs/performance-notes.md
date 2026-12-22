@@ -8799,8 +8799,14 @@ What is left there is `Foundation.tbd` (5.6 MB): its parse takes 5 ms alone
 and 8 ms in the link, about 3 ms after every other stub is done, and
 `libswiftFoundation` then waits for it. Reading its longest list (5 MB, 41,000
 names) from four threads took 3.9 ms alone and gained nothing in the link:
-0.927 with it, 0.915 without. Not tried: splitting atoms while the stubs are
-read, which needs `prepare` to start before the dylibs are known.
+0.927 with it, 0.915 without. Splitting atoms meanwhile cannot hide this wait:
+archive extraction asks which names the dylibs export, so the objects are not
+final before it ends. It could hide only the later dylib phase, 3 ms here.
+
+A profile with `--no-fork` over an existing output ends with some 40 ms in
+`unlink`, freeing the old file. By default the forked child does that after
+the linker has returned, and the fastest links over an existing output take
+as long as those without one.
 
 **Page faults on mapped inputs.** In a C program over rust-analyzer's 885 MB
 of inputs, touching a page took 0.56 us with one thread and 1.7 us of CPU with
