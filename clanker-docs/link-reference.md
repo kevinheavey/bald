@@ -2651,6 +2651,29 @@ placements from the entry and relocation graph alone.
    These proofs classify the source of a value. Numeric results
    still depend on the computations supplying that source.
 
+   For live fresh static winners the [numeric proof](../verification/aeneas/LinkResolverWinner.lean)
+   supplies those computations. It decodes the winning definition's
+   compact file and symbol indices. [Real-section lookup](../verification/aeneas/LinkResolverPlacement.lean)
+   and the placement slice supply the input to the
+   [compiled dispatch](../verification/aeneas/LinkResolverChoice.lean).
+   A live ordinary row enters the direct path exactly when the caller
+   chose fast mode and the raw section index is below `0xff00`.
+   The [translated fast routine](../verification/aeneas/LinkGlobalTable.lean)
+   accepts the caller's global index, old value and borrowed global
+   spelling. [General assignment](../verification/aeneas/LinkResolverRead.lean)
+   uses the translated section value for ordinary, extended-index
+   and absolute inputs. Even an in-bounds `SHN_ABS` has no placement.
+   Both paths recover the winning address and SIZE operand.
+
+   [COMMON](../verification/aeneas/LinkResolverCommon.lean) reads the
+   slot installed by the block packer and the assignment loop.
+   For a checked layout the same address can be computed from its
+   output base and contribution offset. The [static cases](../verification/aeneas/LinkResolverGlobal.lean)
+   also cover explicit absolutes, weak misses, deferred undefineds
+   and discarded COMMONs. A command-line assignment uses its value
+   from the static plan. Script evaluation, dynamic providers and
+   optional output record contents remain outside this numeric proof.
+
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per physical symbol slot, including the null entry
    of a present table. [A symbol-free input](../verification/aeneas/LinkBatchLoop.lean)

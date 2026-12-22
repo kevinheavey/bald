@@ -772,6 +772,8 @@ target_check() (
         LinkWorkerChunks LinkWorkerSlices LinkWorkerCallback
         LinkWorkerCollect LinkWorkerEager LinkWorkerContext
         LinkWorkerPolicy LinkWorkerCaller
+        LinkResolverChoice LinkResolverPlacement LinkResolverRead
+        LinkResolverGlobal LinkResolverWinner LinkResolverCommon
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy

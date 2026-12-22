@@ -46,6 +46,8 @@ import LinkEagerPhysical
 import LinkEagerBound
 import LinkEagerPlaced
 import LinkStorageBlock
+import LinkResolverWinner
+import LinkResolverCommon
 import Lean
 
 /-! Check the full dependency closure, including both Rust writers. -/
@@ -146,6 +148,12 @@ run_cmd do
       ``LinkReference.Worker.selected, ``LinkReference.Worker.launched, ``LinkReference.Worker.oneRun,
       ``LinkReference.Worker.default_fast,
       ``LinkReference.Eager.Concurrent.invoked, ``link_scheduled,
+      ``fastPathAt,
+      ``LinkReference.Resolver.View.fast_iff, ``LinkReference.Resolver.View.absolute_slow, ``LinkReference.Resolver.View.resolves, ``LinkReference.Resolver.View.routed,
+      ``LinkReference.Resolver.ordinary, ``LinkReference.Resolver.absent, ``LinkReference.Resolver.absolute, ``LinkReference.Resolver.store_ok,
+      ``LinkReference.Resolver.ordinaryRead, ``LinkReference.Resolver.absoluteRead, ``LinkReference.Resolver.common_read, ``LinkReference.Resolver.script_read,
+      ``LinkReference.Resolver.weak_read, ``LinkReference.Resolver.absolute_read, ``LinkReference.Resolver.deferred_read, ``LinkReference.Resolver.discarded_read,
+      ``LinkReference.Resolver.defined, ``LinkReference.Resolver.winning, ``LinkReference.Resolver.block_read,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

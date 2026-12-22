@@ -59,19 +59,24 @@ def winning (b : Base) (x : Winning.Row) (key : Binding.Bytes) : Global :=
     name_start := ⟨key⟩
     name_len := scalar key.val.length }
 
-def viaFast (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) (key : Binding.Bytes) :
+def viaFastAt (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) (key : Binding.Bytes)
+    (index : Std.Usize) (old : Std.U64) :
     Result (Std.U64 × Std.U64) := do
   let (result,_,value) ← GlobalResolveContext.impl.resolve_fast false
-    (context map b l x) 0#usize (winning b x key,0#u64)
+    (context map b l x) index (winning b x key,old)
   match result with
   | .Ok (some record) => ok (value,record.symbol.st_size)
   | _ => fail .panic
 
-theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {key : Binding.Bytes}
+/-- The name read from the resolved global need not be the spelling
+of the physical input row. The caller also supplies the actual global
+index and value left by setup. -/
+theorem fastPathAt (b : Base) (index : Std.Usize) (old : Std.U64)
+    {x : Winning.Row} {l : Layout} {s : Binding.Sym} {input key : Binding.Bytes}
     {map : Native.SectionMap} (valid : map.Valid l)
-    (h : Input x s key) (ord : Ordinary l x s s.shndx.val)
+    (h : Input x s input) (ord : Ordinary l x s s.shndx.val)
     (inside : s.shndx.val < 0xff00) (len : key.val.length < 2^32) :
-    ∃ v, viaFast map b l x key = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val := by
+    ∃ v, viaFastAt map b l x key index old = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val := by
   obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid ord
   let c := context map b l x
   let g := winning b x key
@@ -103,14 +108,24 @@ theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {ke
     fast (g := g) (id := id) (c := c) (obj := file b x) rfl
       (by simp [c,context,one,id,uindex];rfl) rfl entryAt
       (by rw [sect]; exact Nat.ne_of_gt ord.positive) (by rw [sect]; exact inside)
-      (by omega) (by omega) tableAt cellAt live outAt number readName 0#usize 0#u64
+      (by omega) (by omega) tableAt cellAt live outAt number readName index old
   refine ⟨address (output b out) (piece p) entry,?_,?_⟩
-  · unfold viaFast
+  · unfold viaFastAt
     rw [run,bind_ok]
     change ok (_,record.symbol.st_size) = _
     rw [size]; rfl
   · have small := ord.small
     simp [address,output,piece,entry,sym,LocalValue.symbol,Std.U64.size,Std.U64.numBits]
     omega
+
+def viaFast (map : Native.SectionMap) (b : Base) (l : Layout) (x : Winning.Row) (key : Binding.Bytes) :=
+  viaFastAt map b l x key 0#usize 0#u64
+
+theorem fastPath (b : Base) {x : Winning.Row} {l : Layout} {s : Binding.Sym} {key : Binding.Bytes}
+    {map : Native.SectionMap} (valid : map.Valid l)
+    (h : Input x s key) (ord : Ordinary l x s s.shndx.val)
+    (inside : s.shndx.val < 0xff00) (len : key.val.length < 2^32) :
+    ∃ v, viaFast map b l x key = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val :=
+  fastPathAt b 0#usize 0#u64 valid h ord inside len
 
 end LinkReference.GlobalValue
