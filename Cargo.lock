@@ -19160,6 +19160,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-profile",
  "bald-par",
+ "bald-pe-command-symbols",
  "bald-sha256",
  "rustc-hash",
 ]
