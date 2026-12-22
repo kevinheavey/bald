@@ -299,7 +299,9 @@ fn parse_impl<'link, const LLD: bool>(
                     let (decoded, max_symbol) = if elf32 {
                         decoded::retained32(storage, bytes)
                     } else if table.explicit().is_none() {
-                        table.decode().and_then(|rows| decoded::addends(storage, data, target_header, machine, rows))
+                        table
+                            .decode()
+                            .and_then(|rows| decoded::addends(storage, data, target_header, machine, LLD, rows))
                     } else if count > 0 && !graph_source {
                         // Only explicit CREL is independent of the target's bytes.
                         tables.install(slots, vacant, Relocations::Full(&[]));

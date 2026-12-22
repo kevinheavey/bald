@@ -53,6 +53,7 @@ fn implicit_crel_reads_the_target_before_applying_the_relocation() {
     let sh = u64_at(&b, 40) as usize;
     let mut count = 0;
     let mut pc = None;
+    let mut debug = None;
     for i in 1..u16::from_le_bytes(b[60..62].try_into().unwrap()) as usize {
         let header = sh + 64 * i;
         if u32_at(&b, header + 4) != bald_elf_types::SHT_RELA {
@@ -71,7 +72,10 @@ fn implicit_crel_reads_the_target_before_applying_the_relocation() {
                 pc = Some(table);
                 4
             }
-            (0, 1) => 8,
+            (0, 1) => {
+                debug = Some(target);
+                8
+            }
             other => panic!("unexpected relocation {other:?}"),
         };
         b.copy_within(table + 16..table + 16 + width, field);
@@ -93,6 +97,29 @@ fn implicit_crel_reads_the_target_before_applying_the_relocation() {
     let final_exe = t.path("final");
     bald_ld().args(["--no-fork", "-o"]).arg(&final_exe).arg(partial).checked_output();
     assert_eq!(run(&final_exe).status.code(), Some(42));
+    // The addend of a compressed section is in its expanded bytes.
+    let mut compressed = b.clone();
+    let header = debug.unwrap();
+    let start = u64_at(&b, header + 24) as usize;
+    let words = &b[start..start + 8];
+    let (low, high) = words.iter().fold((1u32, 0u32), |(low, high), &byte| {
+        let low = (low + u32::from(byte)) % 65521;
+        (low, (high + low) % 65521)
+    });
+    compressed.resize(b.len().next_multiple_of(8), 0);
+    let at = compressed.len() as u64;
+    for field in [1, 8, 1u64] {
+        compressed.extend(field.to_le_bytes()); // ELFCOMPRESS_ZLIB, size, alignment
+    }
+    compressed.extend([0x78, 1, 1, 8, 0, 0xf7, 0xff]); // one stored block
+    compressed.extend(words);
+    compressed.extend((high << 16 | low).to_be_bytes());
+    let size = compressed.len() as u64 - at;
+    for (field, value) in [(8, bald_elf_types::SHF_COMPRESSED), (24, at), (32, size)] {
+        compressed[header + field..header + field + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    std::fs::write(&object, &compressed).unwrap();
+    assert_eq!(std::fs::read(t.link_ok(&["--no-fork"])).unwrap(), baseline);
     b[pc.unwrap() + 1] = 0x7f;
     std::fs::write(object, b).unwrap();
     let (_, bad) = t.link(&["--no-fork"]);

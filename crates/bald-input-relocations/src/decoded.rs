@@ -61,7 +61,7 @@ pub(crate) fn implicit<'a>(
         .ok_or_else(|| anyhow::anyhow!("REL table outside file"))?;
     anyhow::ensure!(bytes.len().is_multiple_of(16), "truncated REL record");
     let rows = bytes.as_chunks::<16>().0.iter().map(|b| profile_row(b, symbols)).collect::<Result<_>>()?;
-    addends(storage, data, target, machine, rows).map(|(rows, _)| rows)
+    addends(storage, data, target, machine, false, rows).map(|(rows, _)| rows)
 }
 /// Both REL and CREL without the addend bit store A in the target.
 pub(crate) fn addends<'a>(
@@ -69,20 +69,24 @@ pub(crate) fn addends<'a>(
     data: &[u8],
     target: &bald_elf_abi::Shdr,
     machine: u16,
+    lld: bool,
     mut rows: Vec<Rela>,
 ) -> Result<(Relocations<'a>, u32)> {
-    anyhow::ensure!(
-        rows.is_empty() || target.sh_flags & bald_elf_types::SHF_COMPRESSED == 0,
-        "implicit addends in compressed section"
-    );
     // Only a row with a field needs the target's bytes.
-    let contents = bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size);
+    let mut contents = bald_binary_read::slice_u64(data, target.sh_offset, target.sh_size);
+    let mut size = target.sh_size;
+    if target.sh_flags & bald_elf_types::SHF_COMPRESSED != 0 && !rows.is_empty() {
+        // Offsets and addends are those of the section's expanded bytes.
+        let raw = contents.ok_or_else(|| anyhow::anyhow!("REL target outside file"))?;
+        let (expanded, _) = bald_input_decompress::decompress_section(storage, raw, target, false, false, lld)?;
+        (contents, size) = (Some(expanded), expanded.len() as u64);
+    }
     let mut maximum = 0;
     for row in &mut rows {
         maximum = maximum.max(row.sym());
         let (width, skip) = bald_reloc_wire::implicit::field(machine, row.rtype())?;
         anyhow::ensure!(
-            row.r_offset <= target.sh_size && width + skip <= target.sh_size - row.r_offset,
+            row.r_offset <= size && width + skip <= size - row.r_offset,
             "REL field outside target section"
         );
         if width != 0 && target.sh_type != bald_elf_types::SHT_NOBITS {

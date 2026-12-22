@@ -21,6 +21,7 @@ bald-elf-abi.workspace = true
 bald-elf-crel.workspace = true
 bald-binary-read.workspace = true
 bald-input-storage.workspace = true
+bald-input-decompress.workspace = true
 bald-section-class.workspace = true
 
 [dev-dependencies]

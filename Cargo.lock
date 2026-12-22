@@ -6811,6 +6811,7 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-types",
  "bald-error",
+ "bald-input-decompress",
  "bald-input-storage",
  "bald-par",
  "bald-rayon",
