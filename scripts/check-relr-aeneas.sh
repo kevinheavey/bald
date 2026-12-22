@@ -6,6 +6,7 @@ if (( $# != 1 )); then
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/aeneas-fault-lanes.sh"
 fork=$(cd "$1" && pwd)
 pin=718d5aa8b2a0cff1b5c5a6bc928990a5aadba788
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
@@ -618,44 +619,45 @@ check_faults() {
             "$catalog" >> Maps.lean
         "$lean" -DwarningAsError=true Maps.lean
     )
-    awk 'NR > 1' "$catalog" | while IFS=$'\t' read -r id crate before after clean mutant; do
-        case "$crate" in
-            layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
-            relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
-            flip) module=Flip; proof=RelrEndian; lemma=flipWord ;;
-            auth) module=Auth; proof=DynAuthHints; lemma=next ;;
-            encoder/decode.rs)
-                proof=RelrRowPrimitives
-                case "$id" in
-                    X77) proof=RelrBits; lemma=next ;;
-                    X129) lemma=nativeRow ;;
-                    X79|X130) lemma=packed ;;
-                    X131) lemma=eligible ;;
-                    X132) lemma=capacity ;;
-                    X178|X180) proof=RelrLookup; lemma=offsetOfAt ;;
-                    X179) proof=RelrFields; lemma=segmentRead ;;
-                    X181) proof=RelrLookup; lemma=spanSpec ;;
-                    X182) proof=RelrLookup; lemma=dynamicGet ;;
-                    *) echo "Unknown decoder mutation $id" >&2; exit 1 ;;
-                esac ;;
-            encoder/auth.rs) proof=RelrAuthPatch; lemma=dataPatch ;;
-            encoder/sites.rs) proof=RelrWindow; lemma=sort ;;
-            encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
-            encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
-            *) echo "Unknown mutation target $crate" >&2; exit 1 ;;
-        esac
-        echo "Checking $id (overflow-checks=$mode)"
-        mkdir "$baseline/$id"
-        cd "$baseline/$id"
-        export LEAN_PATH="$PWD:$baseline:$out:$libs"
-        if [[ $crate == encoder/* ]]; then
-            cp -R "$out/encoder" encoder
-            source="$PWD/$crate"
-        else
-            cp "$out/$crate.rs" .
-            source="$PWD/$crate.rs"
-        fi
-        python3 - "$source" "$before" "$after" <<'PYTHON'
+    fault_lane() {
+        lane_rows "$catalog" "$1" | while IFS=$'\t' read -r id crate before after clean mutant; do
+            case "$crate" in
+                layout) module=Layout; proof=RelrLayout; lemma=settlePayload ;;
+                relr_writer) module=RelrWriter; proof=RelrWrite; lemma=emitBytes ;;
+                flip) module=Flip; proof=RelrEndian; lemma=flipWord ;;
+                auth) module=Auth; proof=DynAuthHints; lemma=next ;;
+                encoder/decode.rs)
+                    proof=RelrRowPrimitives
+                    case "$id" in
+                        X77) proof=RelrBits; lemma=next ;;
+                        X129) lemma=nativeRow ;;
+                        X79|X130) lemma=packed ;;
+                        X131) lemma=eligible ;;
+                        X132) lemma=capacity ;;
+                        X178|X180) proof=RelrLookup; lemma=offsetOfAt ;;
+                        X179) proof=RelrFields; lemma=segmentRead ;;
+                        X181) proof=RelrLookup; lemma=spanSpec ;;
+                        X182) proof=RelrLookup; lemma=dynamicGet ;;
+                        *) echo "Unknown decoder mutation $id" >&2; exit 1 ;;
+                    esac ;;
+                encoder/auth.rs) proof=RelrAuthPatch; lemma=dataPatch ;;
+                encoder/sites.rs) proof=RelrWindow; lemma=sort ;;
+                encoder/window.rs) proof=RelrWindow; lemma=bitmap ;;
+                encoder/lib.rs) proof=RelrAuthWindow; lemma=accept ;;
+                *) echo "Unknown mutation target $crate" >&2; exit 1 ;;
+            esac
+            echo "Checking $id (overflow-checks=$mode)"
+            mkdir "$baseline/$id"
+            cd "$baseline/$id"
+            export LEAN_PATH="$PWD:$baseline:$out:$libs"
+            if [[ $crate == encoder/* ]]; then
+                cp -R "$out/encoder" encoder
+                source="$PWD/$crate"
+            else
+                cp "$out/$crate.rs" .
+                source="$PWD/$crate.rs"
+            fi
+            python3 - "$source" "$before" "$after" <<'PYTHON'
 from pathlib import Path
 import sys
 source, before, after = sys.argv[1:]
@@ -664,51 +666,53 @@ if text.count(before) != 1 or before == after:
     sys.exit(f"Stale or ambiguous edit in {source}: {before}")
 Path(source).write_text(text.replace(before, after))
 PYTHON
-        if [[ $proof == RelrAuthPatch ]]; then
-            export LEAN_PATH="$PWD:$out:$libs"
-            compile_patch "$PWD/encoder"
-        elif [[ $crate == encoder/* ]]; then
-            if [[ $proof == RelrRowPrimitives ]]; then
-                translate_rows "$PWD/encoder"
-            elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
-                translate_maps "$PWD/encoder"
+            if [[ $proof == RelrAuthPatch ]]; then
+                export LEAN_PATH="$PWD:$out:$libs"
+                compile_patch "$PWD/encoder"
+            elif [[ $crate == encoder/* ]]; then
+                if [[ $proof == RelrRowPrimitives ]]; then
+                    translate_rows "$PWD/encoder"
+                elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
+                    translate_maps "$PWD/encoder"
+                else
+                    translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
+                        --start-from crate::decode::decode
+                fi
+                compile_encoder
+                if [[ $proof == RelrAuthWindow ]]; then
+                    cp "$baseline/RelrEncoderCommon.lean" .
+                    "$lean" -DwarningAsError=true -o RelrEncoderCommon.olean RelrEncoderCommon.lean
+                fi
             else
-                translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
-                    --start-from crate::decode::decode
+                extract "$crate" "$module" "$PWD"
             fi
-            compile_encoder
-            if [[ $proof == RelrAuthWindow ]]; then
-                cp "$baseline/RelrEncoderCommon.lean" .
-                "$lean" -DwarningAsError=true -o RelrEncoderCommon.olean RelrEncoderCommon.lean
+            if [[ $proof == RelrAuthPatch ]]; then
+                cp "$root/verification/aeneas/RelrAuthFaults.lean" Counterexample.lean
+            elif [[ $proof == DynAuthHints ]]; then
+                cp "$root/verification/aeneas/RelrHintFaults.lean" Counterexample.lean
+            elif [[ $proof == RelrRowPrimitives ]]; then
+                cp "$root/verification/aeneas/RelrRowFaults.lean" Counterexample.lean
+            elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
+                cp "$root/verification/aeneas/RelrMapFaults.lean" Counterexample.lean
+            else
+                cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
             fi
-        else
-            extract "$crate" "$module" "$PWD"
-        fi
-        if [[ $proof == RelrAuthPatch ]]; then
-            cp "$root/verification/aeneas/RelrAuthFaults.lean" Counterexample.lean
-        elif [[ $proof == DynAuthHints ]]; then
-            cp "$root/verification/aeneas/RelrHintFaults.lean" Counterexample.lean
-        elif [[ $proof == RelrRowPrimitives ]]; then
-            cp "$root/verification/aeneas/RelrRowFaults.lean" Counterexample.lean
-        elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
-            cp "$root/verification/aeneas/RelrMapFaults.lean" Counterexample.lean
-        else
-            cp "$root/verification/aeneas/RelrFaults.lean" Counterexample.lean
-        fi
-        echo "#guard $id == $mutant && $id != $clean" >> Counterexample.lean
-        "$lean" -DwarningAsError=true Counterexample.lean
-        # Only an unsolved goal in the targeted theorem counts. Locate it
-        # by declaration so harmless shifts in source lines are irrelevant.
-        local proof_dir=$baseline
-        if [[ $proof == RelrAuthPatch ]]; then proof_dir=$baseline/patch; fi
-        lines=$(sed -nE "/^(private )?theorem $lemma /,/^$/=" "$proof_dir/$proof.lean" | paste -sd '|' -)
-        if "$lean" -DwarningAsError=true "$proof_dir/$proof.lean" > rejection.log 2>&1 ||
-           ! grep -Eq "/$proof\.lean:($lines):[0-9]+: error: unsolved goals" rejection.log; then
-            cat rejection.log >&2
-            echo "Expected $id to leave an unproved goal in $proof.$lemma" >&2
-            exit 1
-        fi
-    done
+            echo "#guard $id == $mutant && $id != $clean" >> Counterexample.lean
+            "$lean" -DwarningAsError=true Counterexample.lean
+            # Only an unsolved goal in the targeted theorem counts. Locate it
+            # by declaration so harmless shifts in source lines are irrelevant.
+            local proof_dir=$baseline
+            if [[ $proof == RelrAuthPatch ]]; then proof_dir=$baseline/patch; fi
+            lines=$(sed -nE "/^(private )?theorem $lemma /,/^$/=" "$proof_dir/$proof.lean" | paste -sd '|' -)
+            if "$lean" -DwarningAsError=true "$proof_dir/$proof.lean" > rejection.log 2>&1 ||
+               ! grep -Eq "/$proof\.lean:($lines):[0-9]+: error: unsolved goals" rejection.log; then
+                cat rejection.log >&2
+                echo "Expected $id to leave an unproved goal in $proof.$lemma" >&2
+                exit 1
+            fi
+        done
+    }
+    run_fault_lanes fault_lane
 }
 
 check_mode() {

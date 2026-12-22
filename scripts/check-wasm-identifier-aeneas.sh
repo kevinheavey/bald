@@ -7,6 +7,7 @@ if (( $# != 1 )); then
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/scripts/aeneas-fault-lanes.sh"
 fork=$(cd "$1" && pwd)
 pin=$(sed -n 's/^pin=//p' "$root/scripts/check-relr-aeneas.sh")
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
@@ -99,8 +100,15 @@ check_fault() (
     echo "Rejected $id in $proof.$target (overflow-checks=$mode)"
 )
 
+fault_lane() (
+    local id file before after clean wrong
+    while IFS=$'\t' read -r id file before after clean wrong; do
+        check_fault "$id" "$clean" "$wrong"
+    done < <(lane_rows "$catalog" "$1")
+)
+
 check_mode() (
-    local mode=$1 id file before after clean wrong theorem
+    local mode=$1 theorem
     mkdir "$mode"
     cd "$mode"
     export LEAN_PATH="$PWD:$libs"
@@ -121,9 +129,7 @@ check_mode() (
     cp "$src/IdentExamples.lean" Baseline.lean
     awk -F '\t' 'NR > 1 { print "#guard " $1 " == " $5 }' "$catalog" >> Baseline.lean
     "$lean" -DwarningAsError=true Baseline.lean
-    while IFS=$'\t' read -r id file before after clean wrong; do
-        check_fault "$id" "$clean" "$wrong"
-    done < <(tail -n +2 "$catalog")
+    run_fault_lanes fault_lane
 )
 
 check_mode yes &
