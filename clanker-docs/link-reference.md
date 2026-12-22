@@ -109,6 +109,9 @@ and ordinary bytes. A surviving label can anchor several
 contributions. The audit follows address-bearing relocations from
 known bases to locate anonymous targets. It then checks every repeated
 local name at its expected offset. A SIZE field gives no address.
+An absolute byte or halfword can represent a negative or unsigned value.
+The audit checks these fields once both ends are known. It follows
+signed PC8 and PC16 references to recover anonymous contributions.
 For an unlabeled contribution, [the section audit](../verification/LinkSectionAudit.lean)
 can also recover an address from a unique, complete output section.
 Other sections of the same input can have symbols. The output must
@@ -130,6 +133,16 @@ The entire contribution must fit in the indicated output section with
 matching permissions. [Tests](../verification/link_reference_local_rows.py)
 include two unaccounted rows and changed sizes and section indices.
 
+GNU ld can omit an empty writable section and its local object labels,
+as with GCC's `.tm_clone_table`. In x86-64 static executables the
+[empty section audit](../verification/LinkEmptyLocal.lean) requires
+the section name and all of those labels to be absent. One other
+empty input with the same section name and alignment must define
+a surviving global object at the aligned end of a mapped writable
+section. The audit checks references against that address.
+[Tests](../verification/link_reference_empty_local.py) cover GCC and
+custom names, including damage to the surviving symbol and section.
+
 Use [`--audit-stripped`](../verification/LinkReferenceStripped.lean)
 when checking just the load image. It needs neither output symbols
 nor section headers. The input entry symbol's offset and the executable's
@@ -147,6 +160,32 @@ relocations and resolved symbols across rounds and indexes the addresses
 known at each step. The proof preserves the order of inferred addresses
 even if two uses disagree. The audit still checks every field, including
 a [call back into an already located member](../verification/link_reference_lazy.py).
+
+## Compact relocations and implicit addends
+
+For x86-64 static links, the [input reader](../verification/LinkStaticRelocations.lean)
+accepts ELF64 RELA, REL and LLVM's experimental SHT_CREL (0x40000014).
+An object selects its encoding through the section header. Archive
+lookup still uses the original member and symbol indices. Only selected
+members have their relocation payloads decoded. This happens before
+GOT and runtime detection.
+
+The [compact decoder](../verification/LinkCrel.lean) checks the record
+count, offset scale, signed deltas and exact end of the stream. When
+the header omits addends, the reader uses the signed field in the
+original target section, as for REL. For example a PC-relative load
+normally has an addend of -4. Treating it as zero would read four
+bytes past the requested address.
+
+The reader appends ordinary RELA rows to a private copy and keeps each
+section number, target and symbol index. The [proofs](../verification/LinkCrelProofs.lean)
+cover the record trace, sign extension and readback of every expanded
+row. The usual field and layout checks then apply. Other readers
+reject selected compact tables they cannot expand.
+
+The [tests](../verification/link_reference_crel.py) compare equivalent
+objects, exercise long deltas, GOT addressing, regular and thin archives,
+and reject damaged streams and changed load displacements.
 
 ## Objects without symbols
 
@@ -374,6 +413,60 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## Static symbol versions
+
+For a selected x86-64 definition such as `answer@@V2`, references to
+`answer` and `answer@V2` both reach the default version unless another
+input defines one of those names. A definition
+of `answer@V1` answers only that version. The [selection pass](../verification/LinkReferenceSequence.lean)
+validates the physical archive index before adding [lookup names](../verification/LinkStaticVersion.lean).
+Only selected inputs contribute default versions to the final link.
+Two selected defaults with different version tags for one base name
+are rejected.
+
+The [input adapter](../verification/LinkStaticInputs.lean) preserves
+member origins for script selectors. It resolves references under the
+default definition's full spelling. The original input files stay
+unchanged. For an affected object the [private copy](../verification/LinkStaticSpellings.lean)
+extends the string table and redirects symbol names. The
+[readback proof](../verification/LinkStaticVersionProofs.lean) checks
+the original symbol indices and attributes, local spellings and
+non-symbol payloads, including relocation records.
+
+GNU ld and LLD join these names differently when several inputs define
+them. `--flavor ld.bfd` and `--flavor ld.lld` select one linker's rules,
+as in the [dynamic linker](link-dynamic.md). [Bindings](../verification/LinkStaticBinding.lean)
+decides which spellings share a definition.
+
+* LLD always joins `answer` to `answer@@V2`. It keeps `answer@V2` apart,
+  so a default alone does not satisfy an explicit request.
+* GNU ld follows the order of the inputs. A weak default does not replace
+  an earlier definition of `answer` or `answer@V2`. A strong default
+  replaces earlier weak ones. Once joined, a later strong definition of
+  either name overrides a weak default. The first default also folds into
+  an earlier strong `answer@V2`, even if the default is weak.
+* The GNU flavor also selects `--archive-mode=gnu`. It rejects a
+  tentative `answer` next to a weak default, and one object that defines
+  several of these spellings. GNU ld has further rules for both.
+* Without a flavor, the linker uses the GNU rules but rejects a request
+  that LLD would bind to another definition. `bindings_agree` states this
+  for every admitted request. A request that LLD would leave undefined is
+  accepted only if joining all three names gives the same definition.
+
+On 2026-12-22 all three choices were compared with GNU ld 2.42 and LLD
+18.1.3 on 4,197 links with up to six definitions, one per object. Every
+accepted link reached the expected definition. Only the tentative
+mixtures above were rejected where GNU ld linked. Bald's LLD mode
+accepts an explicit request that only a default satisfies. The LLD
+flavor rejects it, so it cannot check those Bald outputs.
+
+LLD can also publish several versions under one bare name. The [static audit](../verification/LinkStaticLabels.lean)
+accounts for all those rows by address, binding, type, size and
+visibility. The [tests](../verification/link_reference_versions.py)
+cover direct and archived definitions, thin archives, mixed groups,
+entry points and two versions in one executable. Shared-library
+version tables belong to the [dynamic linker](link-dynamic.md).
+
 ## Undefined symbols and live references
 
 [Resolution](../verification/LinkResolve.lean) uses all strong undefined
@@ -527,7 +620,15 @@ sections too. [Tests](../verification/link_reference_notes.py) include
 coalescing, lazy selection, mixed property and ABI notes, a partial
 link, corrupted records and images with the section directory removed.
 Scripts can place these records with [explicit program headers](#explicit-program-headers).
-Ordinary notes with relocations remain unsupported.
+
+An ordinary note can use x86-64 static RELA fields in its descriptor.
+The [reader](../verification/LinkObjects.lean) and `Notes.source`
+check that each entire field belongs to one descriptor. Lengths, owner
+names, types and alignment padding remain fixed. The audit locates a
+record by its fixed bytes, then checks each relocated value against
+the selected definitions and mapped addresses. The tests include a
+pointer, a relative address and a size in the second record, all naming
+a definition pulled from an archive by the note alone.
 
 ## GNU x86 properties
 
@@ -3976,6 +4077,15 @@ runs in the focused and full jobs.
 
 ### Comparing fresh links and repairs
 
+The [shared writer proof](../verification/aeneas/LinkRepairRefines.lean)
+covers the eight ordinary 32- and 64-bit relocation kinds. Bald's
+replacement writer declines 8- and 16-bit fields. The whole-section
+history check requires every live RELA field to be at least four bytes
+wide. Literal bytes are exempt. The translated RELA reader, fresh
+dispatch route and destination bounds checks also cover the four
+narrow codes. The narrow store and repair proofs are for the Lean
+writer.
+
 [Fresh.same_buffer](../verification/aeneas/LinkFreshRefines.lean)
 proves that the two paths return **the same entire slice** when started
 with the same section bytes. The `link_agrees` and `audit_agrees`
@@ -4001,7 +4111,7 @@ and complete mutated buffer.
   covers the ordinary global suffix. Merge fragment caching and deferred
   symbol diagnostics remain outside this comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
-  covers all eight relocation codes. An out-of-bounds field returns
+  covers the eight shared relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that
   fails its range check returns a range error. In both cases the entire
   input slice is preserved.
@@ -4069,8 +4179,12 @@ global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
 [allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
-described above and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
+described above and x86-64 RELA types 8, 16, 32, 32S, 64, PC8, PC16,
+PC32, PC64, PLT32, SIZE32 and SIZE64. The [narrow field tests](../verification/link_reference_narrow.py)
+exercise a short branch into an archive member, signed displacements,
+weak and null symbol operands, overflow, repair and stripped audits.
+The [range rules](link-layout.md) use the intersection of the GNU ld
+and LLD ranges. The linker accepts NONE in ordinary
 initialized sections. An undefined strong name used only by a live NONE still
 fails resolution, as in GNU ld and the tested LLD 23.1.5 and 23.1.6.
 Bald's [LLD compatibility test](../crates/bald/tests/elf/symbols_versions.rs)

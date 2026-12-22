@@ -27,6 +27,10 @@ def run (kind : Kind) (loc len base offset symbol : Nat) (addend : Int) : Option
   | .abs32 | .size32 => emit 4 false (fitsUnsigned word) word
   | .signed32 => emit 4 false (fitsSigned word) word
   | .pc64 => emit 8 false true sap
+  | .abs8 => emit 1 false (Form.bits8.admit word) word
+  | .abs16 => emit 2 false (Form.bits16.admit word) word
+  | .pc8 => emit 1 false (Form.rel8.admit sap) sap
+  | .pc16 => emit 2 false (Form.rel16.admit sap) sap
   | .literal => none
 
 end LinkRepair.Mir

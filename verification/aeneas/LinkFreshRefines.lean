@@ -23,7 +23,7 @@ def execute (env : Dispatch.Environment) (n : Std.U32) (p : Inputs)
 which lookup or binding pass produced it. -/
 theorem write_target (sym : bald_elf_replace_reloc.Target)
     (weak : sym.weak_undefined → sym.address.val = 0) (plain : sym.import = none)
-    (u : Use) (ordinary : u.kind ≠ .literal)
+    (u : Use) (ordinary : WordField u.kind)
     (fixed : u.context.pie = false) (mode : u.kind = .size32 → u.context.lld = false)
     (i : Std.Usize) (idx : i.val = u.offset.val) (small : u.buffer.val.length + 8 ≤ Std.Usize.max)
     {w : Relr.Store.Write} (field : u.operand.encode (operandValue u.kind sym).val = some w) :
@@ -36,7 +36,7 @@ theorem write_target (sym : bald_elf_replace_reloc.Target)
     rw [← idx,Std.Usize.max,Std.Usize.numBits]
     have h := i.hmax
     omega
-  have mir := Operand.writer u.operand ordinary (operandValue u.kind sym).val
+  have mir := Operand.writer u.operand ordinary.1 (operandValue u.kind sym).val
   rw [field] at mir
   change LinkRepair.Mir.run u.kind u.file u.buffer.val.length u.base.val
     u.offset.val (operandValue u.kind sym).val u.addend.val = some w at mir
@@ -55,7 +55,7 @@ theorem write_target (sym : bald_elf_replace_reloc.Target)
 the field. Its starting contents, even inside the field, are arbitrary. -/
 theorem same_buffer (p : Inputs) (ds : List Defn) (u : Use) (value : Defn → Nat)
     (weakUndef : Bool)
-    (ordinary : u.kind ≠ .literal) (fixed : u.context.pie = false)
+    (ordinary : WordField u.kind) (fixed : u.context.pie = false)
     (mode : u.kind = .size32 → u.context.lld = false)
     (i : Std.Usize) (idx : i.val = u.offset.val) (small : u.buffer.val.length + 8 ≤ Std.Usize.max)
     (table : ∀ d ∈ ds, let t := u.target (p.symbol d)
@@ -80,7 +80,7 @@ open LinkObjects LinkPlan
 def SiteAgrees (b : ByteArray) (l : Layout) (os : List Object)
     (a : Site) (k : Nat) (part : Part) : Prop :=
   ∀ (p : Inputs) (u : Use),
-    u.operand = operand l part.size a → u.context.pie = false →
+    4 ≤ a.kind.form.width → u.operand = operand l part.size a → u.context.pie = false →
     (u.kind = .size32 → u.context.lld = false) →
     u.buffer.val.length + 8 ≤ Std.Usize.max →
     (∀ d ∈ ordered os k, let t := u.target (p.symbol d)
@@ -106,7 +106,7 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
   intro a k live named
   obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ := relocation ok scope trace live named
   refine ⟨part,m,id,?_⟩
-  intro p u args fixed mode small table
+  intro p u sizeOk args fixed mode small table
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -117,7 +117,7 @@ theorem image_agrees {j : Job} {l : Layout} {b : ByteArray} (ok : Implements j l
   obtain ⟨i,_,idx⟩ := castPos u.offset host
   rw [← args] at store
   obtain ⟨t,fresh,repair,frame⟩ := same_buffer p (ordered os k) u (targetFor l a.kind) a.weakUndef
-    (by rw [kind];exact ordinary) fixed mode i idx small table store
+    (by rw [kind];exact ⟨ordinary,sizeOk⟩) fixed mode i idx small table store
   rw [idx,off] at frame
   exact ⟨i,w.bytes,t,idx.trans off,fresh,repair,width,read,frame⟩
 

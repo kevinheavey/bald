@@ -3,10 +3,11 @@
 from pathlib import Path
 import struct
 
+from link_reference_phdr import without_sections
 from link_reference_properties import program_rows
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, at, named_sections, require, run
+from link_reference_tools import assemble, at, named_sections, require, run, symbols
 
 
 ENTRY = """
@@ -97,13 +98,78 @@ def malformed(ref, entry, notes, partial):
             change[field] = value
             bad.write_bytes(change)
             run(ref, "-o", "bad", *([entry] if obj == notes else []), bad, failure="")
-    reloc = assemble("reloc-note", WIDGET.replace("0x12345678", "_start"))
-    run(ref, "-o", "bad", entry, reloc, failure="")
     Path("notes.ld").write_text("SECTIONS { .text : { *(.text) } .note : { *(.note.*) } }")
     run(ref, "-T", "notes.ld", "-o", "bad", entry, notes, failure="")
 
 
+def descriptors(ref, producers):
+    # There is no edge from code to the answer. Only the second note
+    # refers to the archive member, and the descriptor is unaligned.
+    entry = assemble("note-entry", """
+        .global _start
+        _start:
+            mov lookup(%rip),%rcx
+            mov (%rcx),%edi
+            mov $60,%eax
+            syscall
+    """)
+    note = assemble("note-data", WIDGET+"""
+        .long 4,16,126
+        .asciz "BAL"
+        .global lookup
+        lookup:
+            .quad answer
+            .long answer-.
+            .long answer@SIZE
+    """)
+    target = assemble("note-target", """
+        .section .rodata.answer,"a",@progbits
+        .global answer
+        .type answer,@object
+        answer: .long 42
+        .size answer,.-answer
+    """)
+    run("ar", "rcs", "note-target.a", target)
+    inputs = ["--gc-sections", entry, note, "note-target.a"]
+    for _, path in images(ref, producers, "note-fields", inputs, 42):
+        data = path.read_bytes()
+        names = symbols(path)
+        answer, pointer = names["answer"][0], names["lookup"][0]
+        desc = struct.pack("<QiI", answer, answer-(pointer+8), 4)
+        expected = struct.pack("<III4sI", 4, 4, 125, b"BAL", 0x12345678)
+        expected += struct.pack("<III4s", 4, 16, 126, b"BAL")+desc
+        _, _, pos = inspect(data, ".note.widget", expected)
+        require(at(data, pointer) == pos+36, path)
+        run(ref, "--audit-stripped", without_sections(data), *inputs)
+        for off in (16, 36, 44, 48):
+            bad = bytearray(data)
+            bad[pos+off] ^= 1
+            Path("wrong-note").write_bytes(bad)
+            run(ref, "--audit", "wrong-note", *inputs, failure="uncaught exception")
+            run(ref, "--audit-stripped", without_sections(bad), *inputs, failure="uncaught exception")
+
+    # Moving a field into a header, owner or across records must fail
+    # before the payload can change the structure of the note stream.
+    data = Path(note).read_bytes()
+    # Changing a length from sixteen to fifteen leaves the record
+    # boundaries unchanged but makes the last byte of SIZE32 padding.
+    pos = struct.unpack_from("<Q", data, row(data, ".note.widget")+24)[0]
+    bad = bytearray(data)
+    struct.pack_into("<I", bad, pos+24, 15)
+    Path("padded-field.o").write_bytes(bad)
+    run(ref, "-o", "invalid", entry, "padded-field.o", "note-target.a",
+        failure="unsupported allocated section")
+    table = struct.unpack_from("<Q", data, row(data, ".rela.note.widget")+24)[0]
+    for dest in (0, 8, 12, 16, 20, 32, 35):
+        bad = bytearray(data)
+        struct.pack_into("<Q", bad, table, dest)
+        Path("wrong-location.o").write_bytes(bad)
+        run(ref, "-o", "invalid", entry, "wrong-location.o", "note-target.a",
+            failure="unsupported allocated section")
+
+
 def check_notes(ref, producers):
+    descriptors(ref, producers)
     entry = assemble("notes-start", ENTRY)
     notes = assemble("notes", ABI+WIDGET)
     extra = assemble("more", EXTRA)

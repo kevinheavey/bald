@@ -14,7 +14,7 @@ def Agrees (j : Job) (l : Layout) (b : ByteArray) : Prop :=
   ∀ a k, a ∈ sites j.source (oracle j.source.input) → a.key = some k →
     ∃ part ∈ j.parts, part.block.id = a.owner ∧
       ∀ (p : Inputs) (slot : Std.Usize) (s : Sections) (u : Use),
-        u.operand = operand l part.size a → u.context.pie = false →
+        4 ≤ a.kind.form.width → u.operand = operand l part.size a → u.context.pie = false →
         (u.kind = .size32 → u.context.lld = false) →
         u.buffer.val.length + 8 ≤ Std.Usize.max → Table p u.target u.kind l ds k →
         ∃ (i : Std.Usize) (bytes : List Nat) (t : Target) (out : Buffer),
@@ -35,7 +35,7 @@ theorem image_agrees {r : Request} {j : Job} {l : Layout} {b : ByteArray}
   obtain ⟨ordinary,part,m,id,fit,w,store,_,width,read⟩ :=
     relocation file (supported ready) trace ((active_iff trace a).mp live) named
   refine ⟨part,m,id,?_⟩
-  intro p slot s u args fixed mode small table
+  intro p slot s u sizeOk args fixed mode small table
   have kind : u.kind = a.kind := congrArg Operand.kind args
   have off : u.offset.val = a.offset := congrArg Operand.offset args
   have host : u.offset.val ≤ Std.Usize.max := by
@@ -51,7 +51,7 @@ theorem image_agrees {r : Request} {j : Job} {l : Layout} {b : ByteArray}
     rw [value]
     exact field
   obtain ⟨out,repair,fresh,frame⟩ :=
-    Fresh.write_target t (fun h => (weak h).1) plain u (by rw [kind]; exact ordinary) fixed mode i idx small encoded
+    Fresh.write_target t (fun h => (weak h).1) plain u (by rw [kind]; exact ⟨ordinary,sizeOk⟩) fixed mode i idx small encoded
   rw [idx,off] at frame
   exact ⟨i,w.bytes,t,out,idx.trans off,run,repair,fresh,width,read,frame⟩
 

@@ -90,6 +90,10 @@ def kindOf : Nat → ResultOf Kind
   | 4 => return .plt32
   | 10 => return .abs32
   | 11 => return .signed32
+  | 12 => return .abs16
+  | 13 => return .pc16
+  | 14 => return .abs8
+  | 15 => return .pc8
   | 24 => return .pc64
   | 32 => return .size32
   | 33 => return .size64
@@ -105,11 +109,12 @@ structure SizeSite where
 
 def tablesFor (file : FileInfo) (sec : Section) : List Section :=
   file.sections.toList.filter fun t =>
-    t.info == sec.index && (t.kind == 4 || t.kind == 9)
+    t.info == sec.index && t.relocations
 
 def offsetsOf (tables : List Section) :=
   tables.flatMap fun t =>
-    (List.range (t.size / 24)).map fun j => t.start + j * 24
+    if t.kind == 4 then (List.range (t.size / 24)).map fun j => t.start + j * 24
+    else []
 
 def rowOffsets (file : FileInfo) (sec : Section) :=
   offsetsOf (tablesFor file sec)
@@ -121,6 +126,15 @@ def skipRow (b : ByteArray) (sec : Section) (p : Nat) : Bool :=
 
 def activeRows (b : ByteArray) (sec : Section) (ps : List Nat) :=
   ps.filter fun p => !skipRow b sec p
+
+/-- NONE has no field. Every other write to a note must leave the
+owner, type, lengths and record padding intact. The usual RELA and
+symbol checks still apply when decoding the sites. -/
+def noteFields (b : ByteArray) (sec : Section) (ps : List Nat) :=
+  (activeRows b sec ps).all fun p =>
+    number b 18 2 == 62 && (kindOf (number b (p+8) 4)).toOption.any fun k =>
+      LinkNote.descriptor b (sec.start+sec.size) (sec.start+number b p 8)
+        k.form.width (sec.size/12) sec.start
 
 abbrev RelocRow := Sum Site SizeSite
 
@@ -509,6 +523,9 @@ def catalogue (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) :=
 
 def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (allowIfunc : Bool := false) : ResultOf Metadata := do
+  -- Archive indexing reads declarations only. A selected compact table
+  -- must go through the checked decoder before any reader uses its rows.
+  need (!f.sections.any fun s => s.kind == crelKind) "unexpanded CREL table"
   if allowIfunc then
     let read := match mode with
       | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
@@ -616,7 +633,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let offsets := offsetsOf tables
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
     (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
-      LinkNote.valid b sec && tables.isEmpty) ||
+      LinkNote.valid b sec && noteFields b sec offsets) ||
     ((mode == .runtime || mode == .pic || mode == .picRuntime) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
@@ -646,7 +663,7 @@ def readParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md :
 and anonymous section labels need no entries in either index. -/
 def indexedParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md : Metadata) :=
   let sections := f.sections.toList
-  let tables := LinkBuckets.build Section.info (sections.filter fun s => s.kind == 4 || s.kind == 9)
+  let tables := LinkBuckets.build Section.info (sections.filter fun s => s.relocations)
   let labels := LinkBuckets.build Symbol.sect (f.symbols.toList.filter fun s => !s.name.isEmpty)
   sections.mapM fun sec => partFrom idx b mode f md sec
     (LinkBuckets.get tables sec.index) (LinkBuckets.get labels sec.index)
@@ -725,6 +742,12 @@ structure SectionMarker where
   name : SymbolName
   bases : List (Nat × Nat)
 
+/-- The external linker whose static symbol version rules apply. Without
+a choice, reject references that GNU ld and LLD bind differently. -/
+inductive Flavor where
+  | gnu | lld
+  deriving Repr, DecidableEq
+
 structure LinkOptions where
   /-- Merged only after physical input selection. Kept outside PT_LOAD. -/
   riscvAttributes : List Nat := []
@@ -732,6 +755,7 @@ structure LinkOptions where
   forced : List SymbolName := []
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
+  flavor : Option Flavor := none
   script : Option String := none
   /-- Explicit NOTE declarations provide the mapped views of script notes. -/
   noteHeaders : Bool := false

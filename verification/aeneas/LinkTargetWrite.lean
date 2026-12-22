@@ -24,7 +24,7 @@ def execute (q : Query) (s : Sym) (u : Use) : Result Outcome := do
     ok (.ok answer)
 
 theorem write_both {q : Query} {s : Sym} {l : Layout} {d : Option Defn}
-    (src : Source q s l d) (u : Use) (ordinary : u.kind ≠ .literal)
+    (src : Source q s l d) (u : Use) (ordinary : WordField u.kind)
     (fixed : u.context.pie = false) (mode : u.kind = .size32 → u.context.lld = false)
     (i : Std.Usize) (idx : i.val = u.offset.val) (small : u.buffer.val.length + 8 ≤ Std.Usize.max)
     {w : Relr.Store.Write} (field : u.operand.encode ((d.map (targetFor l u.kind)).getD 0) = some w) :

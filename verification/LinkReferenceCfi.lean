@@ -157,6 +157,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
   rw [lookup_oracle] at win
   change oracle j.source.input (localKey idx (number b (p+12) 4)) = _ at win
   simp only [LinkLayout.loaded,place,owner,off,Field.width,Field.base,rel,named,Option.bind_some,
+    Kind.form,Form.decode_signed,
     win,Option.map_some,Option.getD_some,targetFor,Kind.isSize,Bool.false_eq_true,ite_false,
     target,fromSymbol,value,Nat.add_zero,plus,← id] at bits
   change pc out base (n+8) =

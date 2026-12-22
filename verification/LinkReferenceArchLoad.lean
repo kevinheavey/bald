@@ -64,7 +64,9 @@ theorem pc32_read {arch} {r : Fixup} (ok : Audit.Accepts arch j l b)
   have valid := ok.2.2.2.2
   refine ⟨((loaded ok).fields _ mem).1,?_⟩
   rw [Fixup.destination,Fixup.winner,lookup_oracle]
-  exact LinkLayout.loaded_ok valid.valid (valid.field mem)
+  simpa only [LinkLayout.loaded,place,Fixup.field,Field.width,Kind.form,Form.decode_signed,
+    Field.base,Form.width,Fixup.place,number,observed,targetFor,Kind.isSize,Bool.false_eq_true,↓reduceIte] using
+    LinkLayout.loaded_ok valid.valid (valid.field mem)
 
 /-- The encoder's signed range check strengthens modular readback to
 integer equality, including negative offsets and explicit addends. -/

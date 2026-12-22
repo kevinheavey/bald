@@ -42,7 +42,7 @@ the bytes read through PT_LOAD in the reference executable when
 the writer preserves the raw relocation offset. -/
 theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host : InMemory r)
     (fits : out.size ≤ Std.Usize.max) (live : a ∈ sites j.source (oracle j.source.input))
-    (named : a.key = some k) (ext : external k) :
+    (named : a.key = some k) (ext : external k) (sizeOk : 4 ≤ a.kind.form.width) :
     ∃ ms p idx b f sec pos s spelling, ∃ (t : Section) (h : t.size ≤ Std.Usize.max)
         (off : Std.Usize) (addr : Std.U64),
       r.members = .ok ms ∧ p ∈ j.parts ∧ Origin (r.regular ++ ms) p idx b f sec ∧
@@ -89,7 +89,7 @@ theorem patch_bytes (ready : prepare r = .ok j) (file : Executable j out) (host 
   have args : u.operand = operand (layout j) p.size a := by
     simp only [Use.operand,u,operand,addrEq,len,src.2.2.2.2.1,offEq,offset,addEq,add]
   obtain ⟨i,bytes,computed,dst,_,selected,store,_,width,loaded,frame⟩ :=
-    agree u normal storage args rfl (fun _ => rfl) room
+    agree u normal storage sizeOk args rfl (fun _ => rfl) room
   refine ⟨dst,bytes,?_,width,by rw [addrEq];exact loaded,frame⟩
   simp only [patchAt,run,bind_ok,idxEq,read.rowAt_ok,dite_eq_left small]
   exact patch_slot (q := staticImage out spelling) (s := s) (row := raw) (u := u)

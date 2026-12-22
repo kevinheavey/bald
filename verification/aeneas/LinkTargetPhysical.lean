@@ -58,7 +58,7 @@ theorem missing_bytes (ok : prepare r = .ok j) (file : Implements j l out) (host
       k = key (spelling.val.map UScalar.val) ∧ a.addend = signed64 (number b (pos+16) 8) ∧
       ∃ part ∈ j.parts, part.block.id = a.owner ∧
         ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
-          Empty q → u.operand = operand l part.size a → u.context.pie = false →
+          Empty q → 4 ≤ a.kind.form.width → u.operand = operand l part.size a → u.context.pie = false →
           (u.kind = .size32 → u.context.lld = false) → u.buffer.val.length + 8 ≤ Std.Usize.max →
           q.run s = Result.ok (.Ok zero) ∧ Stores out l a q s u := by
   obtain ⟨_,_,⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,real,atPos,row,
@@ -69,9 +69,9 @@ theorem missing_bytes (ok : prepare r = .ok j) (file : Implements j l out) (host
   rw [missing] at agree
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,atPos,read,
     by rwa [same.spelling],add,part,m,id,?_⟩
-  intro bindings u q empty args fixed mode small
+  intro bindings u q empty sizeOk args fixed mode small
   have source := absent_source (q := q) same weak undef ordinary valid empty l
-  refine ⟨?_,agree q s u source args fixed mode small⟩
+  refine ⟨?_,agree q s u source sizeOk args fixed mode small⟩
   cases source with
   | missing sym empty bind sh ok => exact weak_zero sym empty bind sh ok
 

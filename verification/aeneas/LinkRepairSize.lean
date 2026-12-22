@@ -108,7 +108,7 @@ def operandValue (k : Kind) (t : Target) : Std.U64 :=
 
 /-- An ordinary target supplies two independent inputs. Only SIZE32
 uses a different range check in LLD mode. -/
-theorem writer_all (k : Kind) (other : k ≠ .literal) (loc : Nat) (s : Buffer) (base off : Std.U64)
+theorem writer_all (k : Kind) (other : WordField k) (loc : Nat) (s : Buffer) (base off : Std.U64)
     (exec : Bool) (a : Std.I64) (t : Target) (c : Context) (weak : t.weak_undefined → t.address.val = 0)
     (plain : t.import = none) (fixed : c.pie = false) (mode : k = .size32 → c.lld = false)
     (host : off.val ≤ Std.Usize.max) :

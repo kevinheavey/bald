@@ -3,6 +3,7 @@
 from pathlib import Path
 import struct
 
+from link_reference_phdr import without_sections
 from link_reference_sections import stripped
 from link_reference_static import images
 from link_reference_tools import assemble, at, named_sections, require, run, symbols
@@ -111,18 +112,31 @@ def check_chain(ref, producers):
             body += "\n.globl extra\nextra: mov $2,%eax; ret"
         steps.append(assemble(f"chain-{n}", f".globl step{n}\nstep{n}: {body}"))
     run("ar", "rcs", "chain.a", spare, *reversed(steps))
-    inputs = ["--gc-sections", start, "chain.a"]
-    for _, path in images(ref, producers, "archive-chain", inputs, 42):
+    follow_chain(ref, producers, "archive-chain", ["--gc-sections", start, "chain.a"])
+    got = assemble("chain-got", """
+        .globl _start
+        _start:
+            mov step0@GOTPCREL(%rip),%r11
+            call *%r11
+            mov %eax,%edi
+            mov $60,%eax
+            syscall
+    """)
+    for mode, flags in (("slot", ["--no-relax"]), ("relax", [])):
+        inputs = [*flags, "--gc-sections", got, "chain.a"]
+        follow_chain(ref, producers, "archive-"+mode, inputs)
+
+
+def follow_chain(ref, producers, case, inputs):
+    for _, path in images(ref, producers, case, inputs, 42):
         table = symbols(path)
         require("extra" in table and "weak_hook" not in table, "spare member extracted")
         require(all(f"step{n}" in table for n in range(24)), "missing archive member")
-        stripped(ref, path, inputs)
+        run(ref, "--audit-stripped", without_sections(path.read_bytes()), *inputs)
         # The final call points back into an already located member.
         # It cannot supply a new address, but its field still has to match.
         data = bytearray(path.read_bytes())
         pos = at(data, table["step23"][0])
         require(data[pos] == 0xe8, "expected a direct call")
         data[pos+1] ^= 1
-        stale = Path("chain-stale")
-        stale.write_bytes(data)
-        stripped(ref, stale, inputs, failure="observed bytes")
+        run(ref, "--audit-stripped", without_sections(data), *inputs, failure="uncaught exception")

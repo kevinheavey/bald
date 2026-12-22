@@ -38,6 +38,68 @@ fn compact_relocations_match_rela_bytes_and_runtime() {
     assert_eq!(run(&exe).status.code(), Some(19));
 }
 
+/// CREL without explicit addends carries the same fields as REL. In
+/// particular omitting -4 on the PC-relative load reads the next word.
+#[test]
+fn implicit_crel_reads_the_target_before_applying_the_relocation() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let object = t.add_source(
+        "implicit.s",
+        ".text\n.globl _start,answer\n_start: mov answer(%rip),%edi\nmov $60,%eax\nsyscall\n\
+         .data\nanswer: .long 42,17\n.section .debug_refs,\"\",@progbits\n.quad answer+5\n",
+    );
+    let baseline = std::fs::read(t.link_ok(&["--no-fork"])).unwrap();
+    let mut b = std::fs::read(&object).unwrap();
+    let sh = u64_at(&b, 40) as usize;
+    let mut count = 0;
+    let mut pc = None;
+    for i in 1..u16::from_le_bytes(b[60..62].try_into().unwrap()) as usize {
+        let header = sh + 64 * i;
+        if u32_at(&b, header + 4) != bald_elf_types::SHT_RELA {
+            continue;
+        }
+        assert_eq!(u64_at(&b, header + 32), 24);
+        let table = u64_at(&b, header + 24) as usize;
+        let target = sh + 64 * u32_at(&b, header + 44) as usize;
+        let offset = u64_at(&b, table) as usize;
+        let field = u64_at(&b, target + 24) as usize + offset;
+        let symbol = u32_at(&b, table + 12);
+        assert!((1..64).contains(&symbol));
+        let kind = u32_at(&b, table + 8);
+        let width = match (offset, kind) {
+            (2, 2) => {
+                pc = Some(table);
+                4
+            }
+            (0, 1) => 8,
+            other => panic!("unexpected relocation {other:?}"),
+        };
+        b.copy_within(table + 16..table + 16 + width, field);
+        // Count 1, shift 1, no addends. Symbol and type both change.
+        b[table..table + 4].copy_from_slice(&[9, 3 | ((offset as u8 / 2) << 2), symbol as u8, kind as u8]);
+        b[header + 4..header + 8].copy_from_slice(&bald_elf_types::SHT_CREL.to_le_bytes());
+        b[header + 32..header + 40].copy_from_slice(&4u64.to_le_bytes());
+        for pos in [48, 56] {
+            b[header + pos..header + pos + 8].copy_from_slice(&1u64.to_le_bytes());
+        }
+        count += 1;
+    }
+    assert_eq!(count, 2);
+    std::fs::write(&object, &b).unwrap();
+    let exe = t.link_ok(&["--no-fork"]);
+    assert_eq!(run(&exe).status.code(), Some(42));
+    assert_eq!(std::fs::read(exe).unwrap(), baseline);
+    let partial = t.link_ok(&["-r", "--no-fork"]);
+    let final_exe = t.path("final");
+    bald_ld().args(["--no-fork", "-o"]).arg(&final_exe).arg(partial).checked_output();
+    assert_eq!(run(&final_exe).status.code(), Some(42));
+    b[pc.unwrap() + 1] = 0x7f;
+    std::fs::write(object, b).unwrap();
+    let (_, bad) = t.link(&["--no-fork"]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("REL field outside target section"));
+}
+
 #[test]
 fn deferred_debug_crel_is_not_an_empty_relocation_table() {
     let Some(mut t) = TestDir::x86_64_quiet() else { return };

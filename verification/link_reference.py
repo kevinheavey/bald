@@ -26,6 +26,8 @@ from link_reference_link_order import check_link_order
 from link_reference_live import check_live
 from link_reference_rust_archive import check_rust_archive
 from link_reference_lazy import check_lazy
+from link_reference_versions import check_versions
+from link_reference_crel import check_crel
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
 from link_reference_linkonce import check_linkonce
@@ -37,6 +39,7 @@ from link_reference_large_common import check_large_common
 from link_reference_bindings import check_bindings
 from link_reference_localized import check_localized
 from link_reference_local_rows import check_local_rows
+from link_reference_empty_local import check_empty_local
 from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_frame_end import check_frame_end
@@ -61,6 +64,7 @@ from link_reference_entities import check_entities
 from link_reference_arrays import check_arrays
 from link_reference_startup import check_startup
 from link_reference_ordinary import check_ordinary
+from link_reference_narrow import check_narrow
 from link_reference_readonly_zero import check_readonly_zero
 from link_reference_defining import check_defining
 from link_reference_indexed_slots import check_indexed_slots
@@ -1843,6 +1847,8 @@ def main():
             check_live(ref, producers)
             check_rust_archive(ref, producers)
             check_lazy(ref, producers)
+            check_versions(ref, producers)
+            check_crel(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
             check_linkonce(ref, producers)
@@ -1854,6 +1860,7 @@ def main():
             check_bindings(ref, producers, bald)
             check_localized(ref, producers)
             check_local_rows(ref, producers)
+            check_empty_local(ref, producers)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
             check_frame_end(ref, producers)
@@ -1878,6 +1885,7 @@ def main():
             check_arrays(ref, producers)
             check_startup(ref, producers)
             check_ordinary(ref, producers)
+            check_narrow(ref, producers)
             check_readonly_zero(ref, producers)
             check_defining(ref, bald)
             check_indexed_slots(ref, bald)

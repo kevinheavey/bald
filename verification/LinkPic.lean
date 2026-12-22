@@ -24,7 +24,7 @@ def indexedGot (b : ByteArray) : Bool :=
   | .error _ => false
   | .ok f =>
     let ts := LinkBuckets.build Objects.Section.info
-      (f.sections.toList.filter fun s => s.kind == 4 || s.kind == 9)
+      (f.sections.toList.filter fun s => s.relocations)
     f.sections.any fun s =>
       s.flags &&& 2 != 0 && s.size > 0 &&
         !(gotEntries b (offsetsOf (LinkBuckets.get ts s.index))).isEmpty

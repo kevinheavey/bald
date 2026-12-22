@@ -141,17 +141,19 @@ theorem exact_rows {inputs p idx b f s}
   constructor
   · intro m
     obtain ⟨t,atTable,j⟩ := List.mem_flatMap.mp m
-    obtain ⟨i,mi,rfl⟩ := List.mem_map.mp j
     have ht := valid t atTable
     simp only [Bool.and_eq_true,beq_iff_eq] at ht
     obtain ⟨⟨⟨kind,width⟩,size⟩,link⟩ := ht
+    simp only [kind,beq_self_eq_true,ite_true] at j
+    obtain ⟨i,mi,rfl⟩ := List.mem_map.mp j
     have table := List.mem_filter.mp atTable
     have raw := extent file table.1 (.inr (.inl kind))
     have inside := List.mem_range.mp mi
-    exact ⟨by omega,t,table.1,kind,by simpa [kind] using table.2,link,width,size,i,inside,rfl⟩
+    exact ⟨by omega,t,table.1,kind,by simpa [Section.relocations,kind] using table.2,link,width,size,i,inside,rfl⟩
   · rintro ⟨_,t,mem,kind,info,_,_,_,i,bound,rfl⟩
-    exact List.mem_flatMap.mpr ⟨t,List.mem_filter.mpr ⟨mem,by simp [kind,info]⟩,
-      List.mem_map.mpr ⟨i,List.mem_range.mpr bound,rfl⟩⟩
+    refine List.mem_flatMap.mpr ⟨t,List.mem_filter.mpr ⟨mem,by simp [Section.relocations,kind,info]⟩,?_⟩
+    simp only [kind,beq_self_eq_true,ite_true]
+    exact List.mem_map.mpr ⟨i,List.mem_range.mpr bound,rfl⟩
 
 theorem Rows.record {idx b f s id rs} (rows : Rows idx b f s id rs)
     {a : Site} (mem : a ∈ rs) :

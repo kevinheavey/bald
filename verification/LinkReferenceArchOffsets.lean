@@ -74,7 +74,7 @@ def choices (p : InputPlan) : List RiscV.Edit := Id.run do
     else none
 
 def View.kept (v : View) (e : RiscV.Edit) (base off : Nat) : Option Nat :=
-  if e.site.code == 43 then some (RiscV.needed off (RiscV.boundary e.site.width))
+  if e.site.code == 43 then some (RiscV.reserved e.site off e.site.width)
   else v.width e (base+off)
 
 def View.removed (v : View) (base : Nat) : List RiscV.Edit → Nat → Option Nat

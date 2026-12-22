@@ -27,7 +27,7 @@ private def readFixups (arch : Backend) (idx : Nat) (b : ByteArray) (f : FileInf
         if number b (p+12) 4 != 0 then markers := (← readMarker idx b f p) :: markers
         continue
       let a := LinkLayout.signed64 (number b (p+16) 8)
-      let width ← arch.span code a b (sec.start+off) (sec.size-off)
+      let width ← arch.span code (number b (p+12) 4 != 0) a b (sec.start+off) (sec.size-off)
       need (off + width ≤ sec.size) "out-of-section relocation"
       let ref ← if number b (p+12) 4 == 0 then pure none
         else some <$> readMarker idx b f p
