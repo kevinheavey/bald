@@ -61,8 +61,8 @@ structure Certificate (x : Input) (b : ByteArray) where
 def check (x : Input) (b : ByteArray) (stripped : Bool) : ResultOf (Certificate x b) := do
   let tpl ← Tls.Audit.extract b
   let ⟨stream,h⟩ ← Stream.readWithProof b x.records.length
-  let anchors := Stripped.scripted (Script.measured x.reserved stream.regions) b
-  let l ← Tls.Audit.locate x.job x.tls tpl b stripped anchors
+  let sections := Script.measured x.reserved stream.regions
+  let l ← Tls.Audit.locate x.job sections x.tls tpl b stripped
   let body := Tls.Audit.code x.job tpl
   let tls := Tls.Audit.withParts x.job x.tls tpl
   if scope : Supported body ∧ InCode x ∧ Contained tls then

@@ -218,6 +218,9 @@ def auxiliary (ps : List Part) : Nat :=
 def initial (ctx : Globals) (src : String) (size : Nat) : Script.Env :=
   ctx.start (if src.contains "SIZEOF_HEADERS" then size else 0)
 
+def tableSize (b : ByteArray) :=
+  Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2
+
 /-- An external producer can have a different program header count. -/
 def replay (src : String) (j : Job) (size : Nat) : Option (Plan j.parts) := do
   let cs ← Script.script src

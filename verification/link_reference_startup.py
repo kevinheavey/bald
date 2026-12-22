@@ -5,7 +5,7 @@ import struct
 
 from link_reference_sections import stripped
 from link_reference_static import images
-from link_reference_tools import assemble, execute, named_sections, require, run, symbols
+from link_reference_tools import assemble, at, execute, named_sections, require, run, symbols
 
 
 def fragments():
@@ -63,8 +63,48 @@ def corrupt(ref, path, inputs, lean):
         run(ref, "--audit", bad, *inputs, failure="invalid startup section")
 
 
+def scripted(ref, producers, objects):
+    # Bald follows the output section name in LLD mode. Use GNU mode
+    # for the renamed outputs so alignment still gives a NOP sequence.
+    gnu = ["ld.bfd"]
+    if len(producers) > 1:
+        linker = Path("startup-tools/ld.bfd").absolute()
+        linker.parent.mkdir()
+        linker.symlink_to(producers[1].resolve())
+        gnu.append(linker)
+    for name, tools, phdrs, first, last, tag in [
+        ("script", producers, "", ".init", ".fini", ""),
+        ("declared", gnu, "PHDRS { run PT_LOAD FLAGS(5); }", ".head", ".tail", " :run"),
+    ]:
+        script = Path("startup-"+name+".lds")
+        script.write_text(f"""
+            ENTRY(_start)
+            {phdrs}
+            SECTIONS {{
+              . = 0x401000;
+              {first} : {{ KEEP(*(.init)) }}{tag}
+              .text : {{ *(.text .text.*) }}{tag}
+              {last} : {{ KEEP(*(.fini)) }}{tag}
+            }}
+        """)
+        for kind, flags in [("static", []), ("runtime", ["--eh-frame-hdr"])]:
+            inputs = [*flags, "--gc-sections", "-T", script, *objects]
+            for tool, path in images(ref, tools, "hooks-"+name+"-"+kind, inputs, 42):
+                stripped(ref, path, inputs)
+                data = bytearray(path.read_bytes())
+                pos = at(data, symbols(path)["boot"][0] + 2)
+                data[pos] = 0xcc
+                bad = Path("startup-trap")
+                bad.write_bytes(data)
+                if tool == ref:
+                    run(ref, "--check", bad, *inputs, failure="image does not satisfy")
+                run(ref, "--audit", bad, *inputs, failure="invalid scripted startup padding")
+                stripped(ref, bad, inputs, failure="cannot")
+
+
 def split(ref, producers):
     start, head, tail = fragments()
+    scripted(ref, producers, [start, head, tail])
     dormant = assemble("hooks-dormant", """
         .globl other
         other: ret

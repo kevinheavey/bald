@@ -91,11 +91,10 @@ private def symbols (b : ByteArray) (h : Template) : ResultOf Objects.FileInfo :
 
 /-- In stripped mode follow relocated field values, including TPOFF.
 When symbols are present they must agree with all recovered hints. -/
-def locate (j : Job) (ps : List Part) (h : Template) (b : ByteArray) (stripped : Bool)
-    (anchors : Hints.Addresses := []) :
+def locate (j sections : Job) (ps : List Part) (h : Template) (b : ByteArray) (stripped : Bool) :
     ResultOf Layout := do
   PropertyAudit.verify j b stripped
-  let anchors := (← NoteAudit.hints j b stripped) ++ anchors
+  let anchors := (← NoteAudit.hints j b stripped) ++ Stripped.scripted sections b
   let body := code j h
   -- A .tdata initializer can contain the only pointer to ordinary
   -- storage. Propagate through the complete graph before partitioning.
@@ -103,12 +102,12 @@ def locate (j : Job) (ps : List Part) (h : Template) (b : ByteArray) (stripped :
   let segs := segments b
   let discover := Hints.propagate all b segs all.parts.length
   let seed := discover (Stripped.seed body b ++ anchors)
-  let some entry := if stripped then StartupAudit.extend j b segs discover seed else some seed
+  let some entry := if stripped then StartupAudit.extend sections b segs discover seed else some seed
     | throw "cannot recover runtime startup fragments"
   let placed ← if stripped then do
       let some l := j.parts.mapM (Stripped.base segs entry) | throw "unlocated runtime code"
       pure (l ++ j.absoluteBases)
-    else LinkObjects.placementsProvided body b [] entry
+    else LinkObjects.placementsFor body sections b [] entry
   if ps.isEmpty then return placed
   let hints := if stripped then entry else discover ((placed.map fun p => (p.id,p.address)) ++ anchors)
   let table ← if stripped then pure none else some <$> symbols b h

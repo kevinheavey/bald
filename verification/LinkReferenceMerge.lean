@@ -41,7 +41,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf Sharing
   let hdr := elfHeader t.osabi (target l j.start) (programs c).length t.shoff count
   let ph := (programs c).indexed.flatMap fun (i,d) => programCells (64+i*56) d
   ⟨c.source,l,⟨beginAt c,t.start,t.shoff,count,hdr ++ ph ++ literalCells (noteStart c) c.propertyBytes,t.cells,
-    if c.options.script.isNone then Startup.padding (slots c) else []⟩,[]⟩
+    Startup.padding (slots c)⟩,[]⟩
 
 abbrev Occupies (a : Alias) (s : Slot) :=
   s.part.block.id = a.host.block.id ∧ compatible a.part s.part = true ∧

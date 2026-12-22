@@ -886,14 +886,28 @@ keeps these writes within the file and separate from every input field.
 [`startup_byte`](../verification/LinkReferenceMergeProofs.lean) reads back
 each instruction in the checked file.
 
-A [full audit](../verification/LinkStartupAudit.lean) uses the unique
-executable section for each routine and checks its extent. A stripped
+With a placement script, only adjacent fragments of the same routine
+in the same output get NOPs up to the next natural alignment. An
+explicit advance beyond that point retains the script's padding.
+The [declared-load proofs](../verification/LinkReferenceScriptStartup.lean)
+locate each instruction inside its output and separate it from
+zero-filled gaps.
+
+A [full audit](../verification/LinkStartupAudit.lean) of the automatic
+layout uses the unique executable section for each routine and checks
+its extent. A stripped
 audit needs a path to its first fragment. Both follow references from
 the continuations and check complete NOP sequences, including the
 longer encodings used by GNU ld and Bald. The
 [tests](../verification/link_reference_startup.py) run the installed
 C startup files, extract an anonymous continuation from a thin archive,
 repair a shortened prologue and reject traps in the alignment bytes.
+For scripted images both audits replay the output groups, including
+renamed outputs and explicit `PHDRS`. The runtime audit uses the
+complete layout before checking ordinary code, TLS and frame records
+separately. The renamed-output comparison runs Bald in GNU mode.
+In LLD mode Bald uses the output name to choose the fill and can
+emit trap instructions when the name changes.
 
 ## Link-order metadata
 
@@ -1935,7 +1949,8 @@ exception data.
 * [ScriptPhdr.zero_gap and zero_load_gap](../verification/LinkReferenceScriptPadding.lean)
   extend the padding guarantee to declared loads. Given the checked
   input-field bounds (`Contained`), no literal or relocation can write
-  to a gap. Every file-backed byte inside a placed output lies between
+  to a gap. Startup alignment instructions are checked separately.
+  Every file-backed byte inside a placed output lies between
   the header reservation and the symbol table. The same zero guarantee
   covers gaps between outputs in that payload and the virtual tail.
   For supported jobs `zero_prefix` also covers the file padding after

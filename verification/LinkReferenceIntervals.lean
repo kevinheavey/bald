@@ -117,16 +117,7 @@ theorem position {j : Job} (scope : Supported j) (placed : covered j.source (lay
   have right := tablesAt (outputTables j)
   have bound : headerEnd j ≤ (directory j).body := (up_spec _).1
   have gap : (directory j).body ≤ (outputTables j).start := (Packing.monotone ..).2
-  have code : (∀ c ∈ (directory j).fill, beginAt j ≤ c.pos ∧ c.stop ≤ fileEnd j ∧
-      ∀ a ∈ slots j, a.fileStop ≤ c.pos ∨ c.stop ≤ a.file) ∧
-      (directory j).fill.Pairwise Cell.follows := by
-    change (∀ c ∈ (if j.options.script.isNone then Startup.padding (slots j) else []),
-      beginAt j ≤ c.pos ∧ c.stop ≤ fileEnd j ∧
-      ∀ a ∈ slots j, a.fileStop ≤ c.pos ∨ c.stop ≤ a.file) ∧
-      (if j.options.script.isNone then Startup.padding (slots j) else []).Pairwise Cell.follows
-    split
-    · exact Startup.protected_padding j
-    · simp
+  have code := Startup.protected_padding j
   have fill : Interval (beginAt j) (fileEnd j) (directory j).fill :=
     ⟨gap,fun c m => ⟨(code.1 c m).1,(code.1 c m).2.1⟩,code.2⟩
   have whole : Interval 0 (directory j).size (directory j).cells :=

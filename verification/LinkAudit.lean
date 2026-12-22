@@ -163,7 +163,7 @@ private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf 
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
-private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
+private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addresses)
     (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
     (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
   let labels := j.forLabels
@@ -172,7 +172,7 @@ private def locateParts (j : Job) (b : ByteArray) (hints : Hints.Addresses)
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
-  let marked := (← StartupAudit.hints j b out ps) ++ (← ArrayAudit.hints j b out ps hints)
+  let marked := (← StartupAudit.hints sections b out ps) ++ (← ArrayAudit.hints j b out ps hints)
   for p in j.parts do
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
@@ -306,11 +306,17 @@ the dynamic directory and relative actions. -/
 def placementsFollowing (j : Job) (b : ByteArray) (pie : Bool)
     (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
     (hints : Hints.Addresses := []) :=
-  placeParts j b (locateParts j b hints follow) [] 62 pie
+  placeParts j b (locateParts j j b hints follow) [] 62 pie
+
+/-- The script and startup layout use the complete section list.
+The runtime can check TLS and frame contributions separately. -/
+def placementsFor (j sections : Job) (b : ByteArray) (names : List (List Nat))
+    (hints : Hints.Addresses) :=
+  placeParts j b (locateParts j sections b hints (Hints.propagate j b)) names
 
 def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat))
     (hints : Hints.Addresses := []) :=
-  placeParts j b (locateParts j b hints (Hints.propagate j b)) names
+  placementsFor j j b names hints
 
 def placements (j : Job) (b : ByteArray) := placementsProvided j b []
 

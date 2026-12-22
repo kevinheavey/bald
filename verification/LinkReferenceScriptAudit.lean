@@ -5,9 +5,6 @@ use exactly the same program header count for a canonical image. -/
 namespace LinkReference.Packing.ScriptLayout
 open LinkObjects LinkPlan Relr.Dynamic
 
-def tableSize (b : ByteArray) :=
-  Relr.Elf.number b 52 2 + Relr.Elf.number b 54 2 * Relr.Elf.number b 56 2
-
 theorem solved {extra : Nat} {ctx : Globals} {src : String} {ps : List Part} {cmds : List Script.Command} {out : Plan ps}
     (ok : solve ctx src ps cmds extra = some out) :
     execute ctx (initial ctx src (headerSize ((runs out.groups).length + extra))) ps cmds = some out := by

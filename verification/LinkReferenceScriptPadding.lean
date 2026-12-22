@@ -1,4 +1,4 @@
-import LinkReferenceScriptPhdrInputs
+import LinkReferenceScriptStartup
 import LinkReferenceCanonical
 
 /-! The ordinary field writer cannot change a hole in a declared LOAD.
@@ -7,10 +7,12 @@ the memory-only tail, even when a script chooses the addresses. -/
 namespace LinkReference
 open LinkObjects LinkPlan LinkLayout Relr Relr.Elf Relr.Mapping
 
-/-- Between the header and the directory, every byte untouched by the
-field writer retains the packed image's initial zero. -/
+/-- Between the header and the directory a byte outside startup
+alignment instructions and input fields retains the image's initial zero. -/
 theorem Runtime.Image.unwritten {x : Runtime.Image} {b : ByteArray} {p : Nat}
-    (encoded : x.encode = some b) (plain : x.dir.fill = []) (lo : x.dir.body ≤ p) (hi : p < x.dir.limit)
+    (encoded : x.encode = some b)
+    (plain : ∀ c ∈ x.dir.fill, c.stop ≤ p ∨ p < c.pos)
+    (lo : x.dir.body ≤ p) (hi : p < x.dir.limit)
     (hole : ∀ f ∈ plan x.source x.placement (oracle x.source.input),
       f.file + f.width ≤ p ∨ p+1 ≤ f.file) : bytes b p = 0 := by
   by_cases safe : x.dir.Protected (plan x.source x.placement (oracle x.source.input)) <;>
@@ -22,18 +24,19 @@ theorem Runtime.Image.unwritten {x : Runtime.Image} {b : ByteArray} {p : Nat}
   rw [(List.cons.inj clear).1]
   apply Canonical.pack_gap packed
   intro c cell
-  simp only [Directory.cells,plain,List.nil_append] at cell
-  rcases List.mem_append.mp cell with head | tail
+  rcases List.mem_append.mp cell with head | rest
   · exact .inl (Nat.le_trans (safe.1 _ head) lo)
+  rcases List.mem_append.mp rest with fill | tail
+  · exact plain c fill
   exact .inr (Nat.le_trans hi (safe.2.1 _ tail))
 
 namespace ScriptPhdr
 variable {s : Spec} {j : Job} {b : ByteArray} {machine flags a f : Nat}
 
 def Gap (s : Spec) (j : Job) (a : Nat) :=
-  ∀ p ∈ j.parts, p.zeroFill = false →
+  (∀ p ∈ j.parts, p.zeroFill = false →
     let first := (atId (placement s j) p.block.id).address
-    a < first ∨ first + p.size ≤ a
+    a < first ∨ first + p.size ≤ a) ∧ OutsideStartup s j a
 
 /-- A relocation or literal that touched this offset would map an
 initialized input byte to the same virtual address as the gap. -/
@@ -54,7 +57,7 @@ theorem outside_fields (scope : Contained j) (ok : Mapping j (placement s j) b m
   have hit : offsetOf (segments b) (base.address+(f-base.file)) = some (base.file+(f-base.file)) := stored.1
   rw [Nat.add_sub_of_le (show base.file ≤ f by unfold base; omega)] at hit
   have same := offsetOf_injective (mapped ok) off hit
-  have gap : a < base.address ∨ base.address+p.size ≤ a := hole p part backed
+  have gap : a < base.address ∨ base.address+p.size ≤ a := hole.1 p part backed
   omega
 
 theorem encoded (ok : link s j machine flags = .ok b) :
@@ -72,8 +75,13 @@ theorem encoded (ok : link s j machine flags = .ok b) :
 theorem padding_byte (scope : Contained j) (ok : link s j machine flags = .ok b)
     (hole : Gap s j a) (off : offsetOf (segments b) a = some f)
     (lo : start s ≤ f) (hi : f < (tables s j).start) : bytes b f = 0 := by
-  exact Runtime.Image.unwritten (encoded ok) rfl lo hi
+  refine Runtime.Image.unwritten (encoded ok) ?_ lo hi
     (outside_fields scope (implements (link_checked ok)).1.1 hole off)
+  intro c m
+  change c ∈ (if machine == 62 then Startup.padding (placed s j) else []) at m
+  split at m
+  · exact outside_instructions (link_checked ok) hole.2 off m
+  · contradiction
 
 /-- Cover every gap in a declared LOAD, including gaps between output
 sections. A file-backed address must lie in the payload, so the ELF
@@ -158,7 +166,13 @@ theorem zero_prefix (scope : Supported j) (ok : link s j machine flags = .ok b)
       dsimp only [output,span] at left right
       omega
     exact Nat.lt_trans (before _ active disk) (payload_bounds active pos (Bool.eq_false_iff.mp disk)).2
-  apply Runtime.Image.unwritten (encoded ok) rfl lo hi
+  refine Runtime.Image.unwritten (encoded ok) ?_ lo hi ?_
+  · intro c m
+    change c ∈ (if machine == 62 then Startup.padding (placed s j) else []) at m
+    split at m
+    · obtain ⟨_,o,part,disk,first,_,_⟩ := instruction_span m
+      exact .inr (Nat.lt_of_lt_of_le (before _ part disk) first)
+    · contradiction
   intro field live
   obtain ⟨site,used,rfl⟩ := List.mem_map.mp live
   obtain ⟨p,part,id,init,fit⟩ := scope.2.2.2.2.2 site used

@@ -45,7 +45,8 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
     simp only [tables,syms,outputTables,globalRows,localRows,allocatedRows,outputs,regions,
       base,body,batches,fileEnd,groups,start,bytes,attrs]
   refine ⟨same,?_⟩
-  simp only [image,table,same,directory,programs,sectionNotes,outputs,regions,fileEnd,base,body,batches,groups,start,bytes,attrs,slotsEq,beq_self_eq_true,Bool.true_and]
+  simp only [image,table,same,directory,programs,sectionNotes,outputs,regions,fileEnd,base,body,batches,groups,start,
+    bytes,attrs,slotsEq,beq_self_eq_true]
   rfl
 
 /-- The external zero-entry exception does not change the producer.
@@ -111,17 +112,14 @@ theorem checked_image (ok : validateJob j b = true) :
 
 /-- Fall-through alignment bytes are part of the checked image. The
 same result holds for a fresh link by `write_correct`. -/
-theorem startup_byte (ok : validateJob j b = true) (automatic : j.options.script = none)
+theorem startup_byte (ok : validateJob j b = true)
     {a t : Slot} (adjacent : (a,t) ∈ (slots (physical j (aliases j))).zip (slots (physical j (aliases j))).tail)
-    (group : a.index = t.index) (code : startup a.part.name a.part.flags)
-    (name : a.part.name = t.part.name) {p : Nat} (lo : a.fileStop ≤ p) (hi : p < t.file) :
+    (group : a.index = t.index) (code : Startup.fallThrough a.piece t.piece)
+    {p : Nat} (lo : a.fileStop ≤ p) (hi : p < t.file) :
     number b p 1 = 0x90 := by
   have present := (checked_image ok).2.1
   apply present.read_fill ⟨p,1,0x90⟩
-  change (⟨p,1,0x90⟩ : Cell) ∈ (if j.options.script.isNone then
-    Startup.padding (slots (physical j (aliases j))) else [])
-  rw [automatic,Option.isNone_none,ite_eq_left rfl]
-  exact Startup.padding_iff.mpr ⟨a,t,adjacent,group,code,name,lo,hi,rfl,rfl⟩
+  exact Startup.padding_iff.mpr ⟨a,t,adjacent,group,code,lo,hi,rfl,rfl⟩
 
 theorem boundary {p : Boundaries.Plan} (resolved : Boundaries.resolveWith r loadMap = .ok p)
     (file : (image p.job (aliases p.job)).dir.Present b)

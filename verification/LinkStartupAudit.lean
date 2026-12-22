@@ -1,5 +1,5 @@
 import LinkSectionAudit
-import LinkReferencePacking
+import LinkReferenceStartup
 
 /-! A split .init or .fini routine has a single entry. Recover the
 fall-through pieces in input order and check every intervening byte.
@@ -54,14 +54,23 @@ def groups (j : Job) : List (List Part) :=
 private def gaps (b : ByteArray) (ps : List Segment) (xs : List Piece) :=
   (xs.zip xs.tail).all fun (a,t) =>
     let n := t.addr - a.stop
-    n == 0 || (n < page && (mapRange ps b.size a.stop n).any fun off =>
+    n == 0 || !Startup.fallThrough a t || (n < page && (mapRange ps b.size a.stop n).any fun off =>
       decode n (Relr.Store.read (bytes b) off n))
+
+/-- Replay the actual output groups from the script. An output can
+rename a routine or contain other code before and after it. -/
+private def scripted (j : Job) (b : ByteArray) (ps : List Segment) := Id.run do
+  let some src := j.options.script | return true
+  if !j.parts.any (fun p => startup p.name p.flags) then return true
+  let some plan := ScriptLayout.replay src j (ScriptLayout.tableSize b) | return false
+  return plan.groups.all fun g => gaps b ps (place (g.requested.getD 0) g.parts g.padding)
 
 private def addresses (xs : List Piece) : Addresses := xs.map fun p => (p.part.block.id,p.addr)
 
 /-- For a named image require a unique matching executable section.
 Symbol values are still checked against the inferred positions. -/
 def hints (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Segment) : ResultOf Addresses := do
+  need (scripted j b ps) "invalid scripted startup padding"
   let gs := groups j
   if gs.isEmpty then return []
   let table := SectionAudit.index b out
@@ -90,6 +99,7 @@ address is known, follow references from all its anonymous fragments.
 Never replace a previously recovered address. -/
 def extend (j : Job) (b : ByteArray) (ps : List Segment) (follow : Addresses → Addresses)
     (initial : Addresses) : Option Addresses := do
+  guard (scripted j b ps)
   let gs := groups j
   let mut known := initial
   for _ in [0:gs.length] do

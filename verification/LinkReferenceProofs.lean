@@ -213,6 +213,7 @@ run_cmd do
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.placed_exact, ``ScriptPhdr.within_output, ``ScriptPhdr.Within.houses,
       ``Runtime.Image.unwritten, ``ScriptPhdr.outside_fields, ``ScriptPhdr.encoded,
+      ``ScriptPhdr.instruction_span, ``ScriptPhdr.outside_instructions,
       ``ScriptPhdr.padding_byte, ``ScriptPhdr.zero_load_gap, ``ScriptPhdr.allocated_before,
       ``ScriptPhdr.payload_bounds, ``ScriptPhdr.zero_prefix, ``ScriptPhdr.zero_gap,
       ``ScriptPhdr.input_section, ``ScriptPhdr.packed_input,
