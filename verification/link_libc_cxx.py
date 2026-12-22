@@ -115,9 +115,17 @@ def invalid(ref, obj):
         Path("bad.o").write_bytes(changed)
         run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
         require(not Path("bad").exists(), "published invalid C++ image")
-    typed = SOURCE.replace("catch (...)", "catch (const std::bad_array_new_length&)")
-    run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
-    run(ref, "-o", "bad", *ARGS, "typed.o", failure="unsupported C++ type")
+    # The class name is valid, but the undefined descriptor has no supported
+    # import. A pointer type fails the earlier type-name check.
+    for ty, symbol, reason in [
+        ("const std::bad_array_new_length&", "_ZTISt20bad_array_new_length", "invalid exception reference"),
+        ("const int*", "_ZTIPKi", "unsupported C++ type"),
+    ]:
+        typed = SOURCE.replace("catch (...)", f"catch ({ty})")
+        run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
+        require(symbol in run("nm", "-u", "typed.o").split(), (ty, symbol))
+        run(ref, "-o", "bad", *ARGS, "typed.o", failure=reason)
+        require(not Path("bad").exists(), f"published invalid handler for {ty}")
 
 
 def replay(ref, bald, name, flags, source, call):
