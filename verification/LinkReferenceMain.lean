@@ -19,6 +19,7 @@ import LinkReferenceScriptDataBounds
 import LinkReferenceScriptProvide
 import LinkReferenceScriptPhdrRuntimeAudit
 import LinkReferenceScriptProperty
+import LinkReferenceOverlayAudit
 import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
 import LinkReferenceScriptSource
@@ -292,8 +293,9 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let profile := if runtime && pic then ReadMode.picRuntime else
     if runtime then .runtime else if pic then .pic else .reference
   let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
+  let external := Overlay.headers opt external
   let runtimeView := Frames.Audit.Script.observe target.file
-  let observe := if runtime then runtimeView else
+  let observe := if !opt.overlayMembers.isEmpty then decodedJob else if runtime then runtimeView else
     fun r => ScriptPhdr.ordinary draft r (match target.file with
       | some b => .audit b target.stripped
       | none => .ordinary)
@@ -307,7 +309,10 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   if pic then
     let opts : Pic.Options := { pie := a.pie, relax := a.relax.getD true, pack := a.pack }
     if runtime then
-      let (r,chosen) ← IO.ofExcept (Pic.Combined.scripted opt external lower opts)
+      -- A scripted runtime PIE is audited against its own plan.
+      -- Recover its final assignments and any GOT range retry first.
+      let size := if opts.pie && opt.script.isSome then none else external
+      let (r,chosen) ← IO.ofExcept (Pic.Combined.scripted opt size lower opts)
       if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.Combined.input r)).job
       return .inl (r,.combined chosen)
     let (r,opts) ← IO.ofExcept (show ResultOf (Request × Pic.Options) from do
@@ -373,6 +378,20 @@ private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch
     let b ← LinkDelta.Frontend.materialize prior (.declaredRuntime spec x)
     writeImage name b
 
+private def rom (xs : List Overlay.Spec) (request : Input) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
+  let .inl (r,.ordinary) := request
+    | throw (IO.userError "OVERLAY requires the static x86-64 profile")
+  let j ← IO.ofExcept (decodedJob r)
+  if let some b := target.file then
+    return ← IO.ofExcept (Overlay.audit xs j b target.stripped)
+  let x ← IO.ofExcept (Overlay.prepare xs j)
+  if checking then
+    unless x.check (← IO.FS.readBinFile name) do
+      throw (IO.userError "image does not satisfy the overlay layout")
+    return
+  writeImage name (← LinkDelta.Frontend.materialize prior (.overlay x))
+
 def main (args : List String) : IO Unit := do
   let (prior,args) := match args with
     | "--repair"::previous::xs => (some previous,xs)
@@ -389,9 +408,14 @@ def main (args : List String) : IO Unit := do
   let a := {a with options.inserts := inserts}
   let source := if source.isNone && a.options.orphanPolicy.any (· != .place) then
       some ScriptSource.standard else source
+  let (source,overlays) ← IO.ofExcept (Overlay.extract source)
   let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
+  if !overlays.isEmpty && draft.isSome then
+    throw (IO.userError "explicit PHDRS are unsupported for overlay images")
+  let a := {a with options.overlayMembers := Overlay.followers overlays}
   let mapped := draft.any fun d => d.decls.any (·.fileHdr)
   let request ← readRequest {a with options.declaredFileHdr := mapped} src roots script target draft
+  if !overlays.isEmpty then return ← rom overlays request target (mode == "--check") name prior
   if let some d := draft then return ← declared d request target (mode == "--check") name prior
   match mode with
   | "-o" =>
@@ -417,8 +441,11 @@ def main (args : List String) : IO Unit := do
     let some b := candidate | throw (IO.userError usage)
     let stripped := mode == "--audit-stripped"
     match request with
-    | .inl (_,.combined _) =>
-      throw (IO.userError "external runtime PIC audit is unsupported, use --check for the reference image")
+    | .inl (r,.combined opts) =>
+      if opts.pie && r.options.script.isSome then
+        IO.ofExcept (Pic.Audit.runtimePie opts r b stripped)
+      else
+        throw (IO.userError "external runtime PIC audit is unsupported, use --check for the reference image")
     | .inl (r,.pic opts) =>
       -- PIE audits choose between the bootstrap and an external
       -- layout while resolving the script in readRequest.

@@ -7,10 +7,12 @@ open LinkObjects LinkPlan
 
 /-- PT_DYNAMIC is a view of the generated .dynamic section. A script
 may choose a separate load address, even within a larger data load. -/
-def dynamicProgram (j : Job) (dyn : Base) (size : Nat) : Program :=
-  let row := (outputs j).find? fun o => o.placed.group.name == LinkReserved.ascii ".dynamic"
+def dynamicView (os : List Packing.OutputSection) (dyn : Base) (size : Nat) : Program :=
+  let row := os.find? fun o => o.placed.group.name == LinkReserved.ascii ".dynamic"
   let physical := (row.map fun o => o.placed.group.loadAt dyn.address).getD dyn.address
   ⟨⟨2,dyn.file,dyn.address,size,size⟩,6,8,physical⟩
+
+def dynamicProgram (j : Job) := dynamicView (outputs j)
 
 /-- The two programs must translate the entire table to the same
 file bytes and physical addresses, independently of section headers. -/

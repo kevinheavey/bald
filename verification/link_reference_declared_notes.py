@@ -7,7 +7,7 @@ import struct
 from link_reference_notes import ABI, CET, ENTRY, EXTRA, WIDGET, inspect as inspect_note
 from link_reference_phdr import without_sections
 from link_reference_properties import FEATURE, annotated, inspect as inspect_property, program_rows
-from link_reference_tools import assemble, execute, named_sections, require, run
+from link_reference_tools import assemble, execute, named_sections, require, run, symbols
 
 PROPERTY = 0x6474e553
 
@@ -35,7 +35,65 @@ def contents(obj, name):
     return data[off:off+size]
 
 
-def check_declared_notes(ref, gnu):
+def note_addresses(ref, script, args, gnu, linkers):
+    # A segment AT changes the load's physical base but leaves the
+    # section expressions alone. A section AT moves every alias.
+    segment = TABLE.replace("meta PT_LOAD", "meta PT_LOAD AT(0x620000)")
+    section = TABLE.replace("0x420000 :", "0x420000 : AT(0x620000)").replace(
+        ".note.widget :", ".note.widget : AT(LOADADDR(.note.ABI-tag) + SIZEOF(.note.ABI-tag))")
+    family = [[ref], *linkers]
+    if lld := shutil.which("ld.lld"):
+        family.append([lld, "-static", "-e", "_start", "--build-id=none"])
+    external = changes = 0
+    for i, src in enumerate([segment, section]):
+        request = src.replace("PT_GNU_PROPERTY", "0x6474e553")
+        request = request.rstrip()[:-1] + """
+          last_word = ADDR(.note.ABI-tag) + SIZEOF(.note.ABI-tag)-ALIGNOF(.note.ABI-tag);
+        }"""
+        script.write_text(request)
+        for j, tool in enumerate(family):
+            path = Path(f"declared-lma-{i}-{j}")
+            run(*tool, "-o", path, *args)
+            data = path.read_bytes()
+            execute(path, 42)
+            inspect_property(path, [(FEATURE, 1)])
+            [_, meta] = program_rows(data, 1)
+            notes, view = program_rows(data, 4)
+            [prop] = program_rows(data, PROPERTY)
+            require(struct.unpack_from("<QQ", data, meta+16) == (0x420000, 0x620000),
+                    "wrong note load")
+            require(symbols(path)["last_word"][0] == 0x420000 + len(contents(path, ".note.ABI-tag")) - 4,
+                    "hyphenated section query or subtraction")
+            delta = 0x200000 if i or tool in gnu else 0
+            for pos in (notes, view, prop):
+                vma, lma = struct.unpack_from("<QQ", data, pos+16)
+                require(lma == vma + delta, (tool, "wrong note address", vma, lma))
+            run(ref, "--audit", path, *args)
+            run(ref, "--audit-stripped", without_sections(data), *args)
+            if j:
+                external += 1
+                continue
+            # Toggling both property rows preserves their agreement,
+            # but leaves the ordinary note in the other convention.
+            for n, positions in enumerate([(notes,), (view, prop), (notes, view, prop)]):
+                bad = bytearray(data)
+                shift = -delta if i else (0x210000 if len(positions) == 3 else 0x200000)
+                for pos in positions:
+                    old, = struct.unpack_from("<Q", data, pos+24)
+                    struct.pack_into("<Q", bad, pos+24, old+shift)
+                damaged = Path("mixed-note-address")
+                damaged.write_bytes(bad)
+                run(ref, "--audit", damaged, *args, failure="program header mismatch")
+                run(ref, "--audit-stripped", without_sections(bad), *args,
+                    failure="program header mismatch")
+                fixed = Path(f"fixed-note-lma-{i}-{n}")
+                run(ref, "--repair", damaged, "-o", fixed, *args)
+                require(fixed.read_bytes() == data, "stale note load address")
+                changes += 1
+    return external, changes
+
+
+def check_declared_notes(ref, gnu, linkers):
     script = Path("declared-notes.ld")
     one = assemble("first-note", ENTRY + ABI + WIDGET + CET)
     two = annotated("other-note", EXTRA, [(FEATURE, 1)])
@@ -50,7 +108,7 @@ def check_declared_notes(ref, gnu):
       }
     """
     args = ["-T", script, one, two]
-    external = changes = 0
+    external, changes = note_addresses(ref, script, args, gnu, linkers)
     script.write_text(simple)
     for i, tool in enumerate([[ref], *gnu]):
         image = Path(f"named-notes-{i}")

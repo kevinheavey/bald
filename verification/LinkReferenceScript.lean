@@ -114,14 +114,14 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
           guard (!c.nobits || g.zero)
           guard (decide (Subaligned c g.parts))
           let addr ← Script.position e (attributes c g) g.align g.exponent
-          guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
+          guard ((e.dot ≤ addr || ctx.overlayMembers.contains c.name) && addr % g.align == 0 && addr < 2^47)
           let target ← Script.Load.start e (attributes c g) addr g.align ctx.surveying
           let sec : Script.Section := ⟨addr,target.lma,0,g.align⟩
           let body := {e with dot := addr, body := some c.name, sections := (c.name,sec)::e.sections}
           let ds ← schedule ctx g.zero body addr selected.events
           let stop := finish addr g.parts ds.padding
           guard (stop < 2^47)
-          let mem ← Script.spend e (attributes c g) addr stop
+          let mem ← ctx.spend e (attributes c g) addr stop
           let banks ← Script.Load.charge target (stop-addr) (g.zero && !e.lld) mem
           let loads ← Script.Load.store e.loads target (stop-addr) g.zero ctx.surveying
           let next := {e with dot := stop, banks, loads, symbols := ds.symbols, sections := (c.name,{sec with size := stop-addr})::e.sections}

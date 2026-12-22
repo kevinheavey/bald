@@ -134,8 +134,14 @@ the file. `local_exec` recovers the addressed byte for an installed
 thread pointer, and `lookup_frames` checks coverage of the retained PC
 ranges. `equivalent` relates repair to a fresh combined link.
 
-Use `--check` and `--repair` for combined images. External alternate-layout
-audits do not yet cover this combination.
+For a scripted runtime PIE, `--audit` and `--audit-stripped` replay the
+chosen layout, including GOT retries and the load address of `.dynamic`.
+PT_DYNAMIC must name the same file, virtual and physical bytes as the
+covering PT_LOAD. The [audit](../verification/LinkPicScriptAudit.lean)
+reads the unwind index through PT_GNU_EH_FRAME and checks the retained
+PC ranges even after the section table is removed. Combined images with
+other layouts still require `--check` or `--repair`. The runtime audit
+accepts the reference layout only.
 
 ## Scripted PIE
 
@@ -192,6 +198,14 @@ the generated entry, program table, initialized extents, fill and
 relocation fields. It repeats the assignment and GOT range decisions
 that determined the final tables. The [audit proof](../verification/LinkPicAuditPieProofs.lean)
 identifies the request and relaxation mode used on each path.
+The [readback proof](../verification/LinkReferenceLoad.lean) recovers
+the program table without reading the four fields erased by stripping.
+On both paths through the [bootstrap check](../verification/LinkPicScriptAuditProofs.lean),
+the selected placement determines the script header size, the dynamic
+load address, the relocation manifest and the destination reached by
+the startup code. For a runtime PIE, the index recovered from the
+program table must also cover exactly the PC ranges from the chosen
+frame compaction.
 An [external PIE](../verification/LinkPicAuditPie.lean)
 can start at the user entry instead. Its audit checks the script at the
 observed header size, including load addresses and fill bytes.

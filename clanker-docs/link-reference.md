@@ -1213,13 +1213,20 @@ and writable data. Including the header mapping and GNU stack,
 when present.
 With any NOBITS alignment and file-backed alignments up to 64 KiB,
 `load_order` and `zero_program_bound` allow at most eight headers.
-Even for larger alignments,
+For larger alignments, [`wide_program_bound`](../verification/LinkReferenceCoalescing.lean)
+allows one more header per initialized input aligned above 64 KiB.
+Whenever two loads share a rank, the first section of the later load
+must contain such an input. Counting these inputs separately also
+covers repeated section names.
 [`file_bound`](../verification/LinkReferenceFileBound.lean) bounds
 the file size of each default payload load by the initialized bytes
-plus at most 65,535 bytes per initialized contribution. The first
-contribution already starts aligned, so it needs no additional
-rounding after aligning its output section.
-Both bounds add one per output note section and two when
+plus at most 65,535 bytes per initialized contribution. The same
+[bound on the entire payload](../verification/LinkReferenceFileBound.lean)
+holds from the end of the page-rounded headers to the start of
+the output tables. In `file_end_bound` the first contribution starts
+aligned, leaving its full 65,535-byte allowance for rounding the end
+of the load to a page. A zero-only load consumes none of this budget.
+The header counts add one per output note section and two when
 [GNU x86 properties](#gnu-x86-properties) survive.
 For scripts with generated headers,
 `maximal` proves that every load boundary separates a pair of sections that cannot share
@@ -1850,11 +1857,88 @@ The [over-aligned cases](../verification/link_reference_wide.py)
 repeat both tests at 8 KiB alignment with NOBITS and initialized data.
 Each initialized image checks the file offsets, data words and alignment
 gaps. A mix of 8 KiB through 1 MiB alignment tests sparse file placement,
-both audits and repair of a changed word. The BSS cases also repair
+both audits and repair of a changed word. A second mix alternates
+seven larger inputs with seven at the 64 KiB limit. Each pair shares
+a load, and all seven BSS inputs use a single zero-only load.
+The BSS cases also repair
 mutations to the permissions, extent, file size and offset.
 A [scripted case](../verification/link_reference_phdr.py) places all
 1,172 names in even then odd order, repeats one selector and checks
 every output name, address and size under an inherited writable load.
+
+### ROM overlays
+
+An x86-64 static script can describe code or initialized data copied
+one member at a time from ROM to a shared run address. For example,
+a six-byte `.fast` and a sixteen-byte `.slow` need sixteen bytes of
+RAM and twenty-two bytes of ROM.
+
+```ld
+SECTIONS {
+  .text 0x410000 : { *(.text) }
+  OVERLAY 0x420000 : NOCROSSREFS AT(0x520000) {
+    .fast { *(.fast) }
+    .slow { *(.slow) }
+  }
+  after = .;
+  .last 0x430000 : AT(0x530000) { *(.last) }
+}
+```
+
+Both functions run at `0x420000`. The first is stored at `0x520000`
+and the next at `0x520006`. The following assignment observes
+`0x420010`, the greatest end. The script can instead put `>RAM AT>ROM`
+after the closing brace with appropriate [memory banks](dyn-region.md).
+A `SUBALIGN(4)` between `AT(...)` and the opening brace gives every
+member four-byte input alignment. Its fill bytes count toward both
+the RAM extent and the next load address.
+The audit accepts GNU ld 2.42's larger header alignments when they
+match the original inputs and the file offsets satisfy the segment
+alignment. The whole image must use one convention. Both conventions
+require the same input placement and fill bytes.
+Without a separate load address, the first member starts at the run
+address and later members follow in storage order.
+Use `__load_start_fast` and `__load_stop_fast` to refer to the load
+boundaries from resident code. The [expansion](../verification/LinkReferenceOverlay.lean)
+supplies them through `PROVIDE` when referenced.
+The boundary names omit punctuation from a member name. For example,
+a member named `.two-low` supplies `__load_start_twolow`. `NOCROSSREFS` rejects
+relocations between distinct members of this group, including through
+a symbol assigned inside a member. The check includes local section
+symbols, size references and symbol-bearing `R_X86_64_NONE` records.
+
+Use the automatic program table with two or more nonempty initialized
+members. The [ROM writer](../verification/LinkReferenceOverlayImage.lean)
+gives each occupied output a separate load. A ROM loader uses the
+physical addresses for storage and copies a chosen member into RAM
+before entering it. Linux process images retain their ordinary checks
+against overlapping virtual mappings.
+
+Consecutive groups can use the same RAM and ROM banks. The second
+window starts after the largest member of the first, while its first
+copy source follows all bytes stored for the first group.
+[GNU ld can share one load](../verification/link_reference_overlay_banks.py)
+across the boundary. Both audits require a unique load per member,
+matching file, virtual and physical displacements for each byte, and
+no unclaimed bytes in the load. A shared segment uses the largest
+required alignment and the union of the permissions. Writable and
+executable combinations are rejected.
+
+The [proofs](../verification/LinkReferenceOverlayProofs.lean) connect
+script replay to the load ranges in member order, the RAM bound and
+relocations at the run addresses. The [repair proof](../verification/LinkDeltaFrontendProofs.lean)
+establishes the same properties after patching an older image.
+The [audit](../verification/LinkReferenceOverlayAudit.lean)
+identifies the sources by both physical and virtual address, even
+without section headers. The [tests](../verification/link_reference_overlay.py)
+simulate both copies and exercise changes to the program table,
+section headers, member order and payloads.
+A [boot test](../verification/link_reference_overlay_switch.py) gives
+Linux an empty RAM page and a read-only ROM mapping. It executes the
+linked entry code from stripped GNU and reference images. That code
+copies and calls the fast, slow and fast members in sequence, switching
+the page between writable and executable. A changed instruction in
+the second member fails both the stripped audit and the running test.
 
 ### Explicit program headers
 
@@ -1998,6 +2082,18 @@ cannot include padding between records, writable contents or unrelated
 outputs. The [tests](../verification/link_reference_declared_notes.py)
 cover multiple records and shared views, section GC, stripped files
 and repair after an input edit that preserves the payload size.
+
+A section `AT(...)` moves all of its note views. A segment-only
+override such as `meta PT_LOAD AT(0x620000) FLAGS(4);` has two
+conventions. GNU ld translates the physical addresses of both
+kinds of note through the load. The reference and LLD keep the
+section load addresses on the notes. The [audit](../verification/LinkReferenceScriptPhdrAudit.lean)
+accepts either convention across the entire table. A file cannot
+mix them, even when its two GNU property views agree.
+[Readback](../verification/LinkReferenceScriptVacantProofs.lean)
+ties every adjusted address to the declared `AT` on a read-only
+load covering those same file bytes. Names such as `.note.ABI-tag`
+also work unquoted inside `ADDR`, `LOADADDR`, `SIZEOF` and `ALIGNOF`.
 
 For x86-64 local-exec TLS and compacted frames, a declared table can
 include one read-only `PT_TLS` and one read-only `PT_GNU_EH_FRAME`.

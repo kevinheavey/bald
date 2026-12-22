@@ -81,8 +81,8 @@ def chunks (ps : List Piece) : Array Words := Id.run do
   return out
 
 /-- A contiguous output name such as .note.ABI-tag may contain a
-hyphen. Preserve the lexeme before the colon, even through another
-tokenization pass. Never join a subtraction inside an expression. -/
+hyphen. Preserve that name in a declaration or a section query,
+even through another tokenization pass. Keep ordinary subtraction. -/
 private def dashed (part : Words) : Option Words := do
   let dots := part.takeWhile (· != ":")
   let some first := dots.head? | none
@@ -113,7 +113,9 @@ def layoutTokens (src : String) : Option Words := do
     | _ =>
       if depth == 0 && part.any assignmentToken then
         assignment := true
-      if braces == 1 && depth == 0 && !assignment then
+      let query := out.back? == some "(" && out[out.size-2]?.any fun fn =>
+        ["ADDR","LOADADDR","SIZEOF","ALIGNOF"].contains fn
+      if (braces == 1 && depth == 0 && !assignment) || query then
         if let some name := dashed part then
           out := out ++ name.toArray
           continue

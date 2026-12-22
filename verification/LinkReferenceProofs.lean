@@ -8,6 +8,7 @@ import LinkPicDataProofs
 import LinkPicRepair
 import LinkPicTableProofs
 import LinkPicOperandProofs
+import LinkPicScriptAuditProofs
 import LinkPicOffsetProofs
 import LinkPicRuntimeProofs
 import LinkPicBootstrap
@@ -44,6 +45,7 @@ import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
 import LinkReferenceScriptPhdrRuntimeProofs
 import LinkReferenceScriptPhdrInputs
+import LinkReferenceOverlayProofs
 import LinkReferenceScriptNoteProofs
 import LinkReferenceScriptPadding
 import LinkReferenceScriptVacantProofs
@@ -216,7 +218,8 @@ run_cmd do
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,
-      ``Packing.load_order, ``Packing.zero_program_bound, ``Packing.file_bound,
+      ``Packing.load_order, ``Packing.load_boundary, ``Packing.zero_program_bound,
+      ``Packing.wide_program_bound, ``Packing.file_bound, ``Packing.file_end_bound,
       ``Packing.ordinary_perm, ``Packing.grouped, ``Packing.limits, ``Packing.Region.spans,
       ``Packing.Region.Separated.trans, ``Packing.Region.step,
       ``Packing.congruent, ``Packing.separate, ``Packing.Region.outputs_ordered,
@@ -240,7 +243,8 @@ run_cmd do
       ``ScriptPhdr.allocated_after, ``ScriptPhdr.after_headers,
       ``ScriptPhdr.labels_at, ``ScriptPhdr.segments_count, ``ScriptPhdr.declared_count, ``ScriptPhdr.live_segment,
       ``ScriptPhdr.header_room, ``ScriptPhdr.only_headers, ``ScriptPhdr.vacant_after,
-      ``ScriptPhdr.recovered, ``ScriptPhdr.audited, ``ScriptPhdr.vacant_readback, ``ScriptPhdr.separate_empty,
+      ``ScriptPhdr.recovered, ``ScriptPhdr.audited, ``ScriptPhdr.note_address, ``ScriptPhdr.audited_physical,
+      ``ScriptPhdr.vacant_readback, ``ScriptPhdr.separate_empty,
       ``ScriptPhdr.grouped, ``ScriptPhdr.output_order,
       ``ScriptPhdr.placed_exact, ``ScriptPhdr.within_output, ``ScriptPhdr.Within.houses,
       ``Runtime.Image.unwritten, ``ScriptPhdr.outside_fields, ``ScriptPhdr.encoded,
@@ -254,6 +258,7 @@ run_cmd do
       ``ScriptPhdr.Metadata.audited, ``ScriptPhdr.covered_iff, ``ScriptPhdr.count, ``ScriptPhdr.named_load, ``ScriptPhdr.readback,
       ``ScriptPhdr.prepared, ``ScriptPhdr.link_checked, ``ScriptPhdr.implements,
       ``ScriptPhdr.physical_address, ``ScriptPhdr.published, ``ScriptPhdr.loaded_output,
+      ``Overlay.arranged, ``Overlay.member_location, ``Overlay.shared_byte, ``Overlay.linked, ``Overlay.audited,
       ``ScriptPhdr.Property.preserves, ``ScriptPhdr.property_payload, ``ScriptPhdr.published_note, ``ScriptPhdr.property_views,
       ``ScriptProvide.active_iff, ``ScriptProvide.surveyed, ``ScriptProvide.settled,
       ``ScriptSymbols.declared, ``ScriptSymbols.object_value,
@@ -373,7 +378,9 @@ run_cmd do
       ``Pic.agrees, ``Pic.observed_offset,
       ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,
       ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
-      ``Pic.Audit.pie_script, ``Pic.Audit.pie_tables, ``Pic.Audit.resident, ``Pic.Audit.scripted_checked, ``Pic.link_dynamic,
+      ``Pic.Audit.pie_script, ``Pic.Audit.pie_tables, ``Pic.Audit.resident, ``Pic.Audit.scripted_checked,
+      ``Pic.Audit.bootstrap_placed, ``Pic.Audit.runtime_checked, ``Pic.Audit.runtime_placed,
+      ``Pic.link_dynamic,
       ``Pic.Audit.offset_read, ``Pic.Audit.pie_offset,
       ``Pic.DirectLoad.decoded, ``Pic.DirectLoad.permitted_target,
       ``Pic.Audit.SharingCheck.audited, ``Pic.Audit.SharingCheck.present,

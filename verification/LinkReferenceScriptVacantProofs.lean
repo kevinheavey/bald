@@ -7,19 +7,61 @@ open LinkObjects LinkPlan Relr.Elf Relr.Mapping Relr.Dynamic
 
 variable {s : Spec} {j : Job} {b : ByteArray} {machine flags : Nat}
 
+/-- A physical-address adjustment always comes from the scripted
+AT on a covering load. All other program fields stay fixed. -/
+theorem note_address (s : Spec) (ps : List Program) (gnu : Bool) (p : Program) :
+    noteAddress s ps gnu p = p ∨
+      gnu = true ∧ noteKind p.segment.kind = true ∧
+      ∃ row ∈ s.decls.zip ps, NoteOwner p row ∧ noteAddress s ps gnu p =
+        {p with physical := row.2.physical + (p.segment.vaddr-row.2.segment.vaddr)} := by
+  unfold noteAddress
+  split
+  · rename_i mode
+    split
+    · rename_i d q found
+      have ⟨g,k⟩ := (Bool.and_eq_true ..).mp mode
+      have owner := List.find?_some found
+      exact .inr ⟨g,k,_,List.mem_of_find?_eq_some found,
+        of_decide_eq_true owner,rfl⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
 /-- Sectionless replay checks the expected row at every declared
 index, including declarations without a single live member. -/
 theorem audited (ok : audit s j b = .ok ()) :
-    ∃ u xs, recover s j b = .ok (u,xs) ∧ u.decls = s.decls ∧ Valid u xs ∧
-      ∀ i p, (table u xs)[i]? = some p → matchesAt b (hasAttributes s.decls b) i p := by
+    ∃ u xs gnu, recover s j b = .ok (u,xs) ∧ u.decls = s.decls ∧ Valid u xs ∧
+      ∀ i p, (table u xs)[i]? = some p →
+        matchesAt b (hasAttributes s.decls b) i (noteAddress u (table u xs) gnu p) := by
   unfold audit at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨⟨u,xs⟩,found,ok⟩ := bind_read ok
   obtain ⟨_,valid,last⟩ := bind_read ok
-  refine ⟨u,xs,found,(recovered found).1,of_decide_eq_true (checked valid),?_⟩
+  obtain ⟨gnu,_,rows⟩ := List.any_eq_true.mp (checked last)
+  refine ⟨u,xs,gnu,found,(recovered found).1,of_decide_eq_true (checked valid),?_⟩
   intro i p row
-  exact List.all_eq_true.mp (checked last) (i,p) (List.mk_mem_indexed_iff_getElem?.mpr row)
+  exact List.all_eq_true.mp rows (i,p) (List.mk_mem_indexed_iff_getElem?.mpr row)
+
+/-- In a successful audit every physical address either equals the
+section-based prediction or is exactly the linked LOAD translation.
+One convention covers all the rows, including a stripped image. -/
+theorem audited_physical (ok : audit s j b = .ok ()) :
+    ∃ u xs gnu, recover s j b = .ok (u,xs) ∧ u.decls = s.decls ∧ Valid u xs ∧
+      ∀ i p, (table u xs)[i]? = some p →
+        (readProgram b i).physical = p.physical ∨
+          gnu = true ∧ noteKind p.segment.kind = true ∧
+          ∃ row ∈ s.decls.zip (table u xs), NoteOwner p row ∧
+            (readProgram b i).physical = row.2.physical + (p.segment.vaddr-row.2.segment.vaddr) := by
+  obtain ⟨u,xs,gnu,found,same,valid,rows⟩ := audited ok
+  refine ⟨u,xs,gnu,found,same,valid,?_⟩
+  intro i p mem
+  have actual := rows i p mem
+  simp only [matchesAt,Bool.and_eq_true,beq_iff_eq] at actual
+  rw [actual.1.1.1.2]
+  rcases note_address u (table u xs) gnu p with plain | ⟨g,k,r,row,owner,moved⟩
+  · exact .inl (congrArg Program.physical plain)
+  · rw [same] at row
+    exact .inr ⟨g,k,r,row,owner,congrArg Program.physical moved⟩
 
 theorem vacant_readback (ok : check s j machine flags b) {i d h}
     (member : (i,d,h) ∈ slots s (packed s j)) (load : d.kind = 1) (empty : h.mem = 0) :
