@@ -22,7 +22,12 @@ private def named (s : String) (kind : Kind)
           xs ≠ [] ∧ 0 ∉ xs ∧ ∀ x ∈ xs, x < 256 := by decide) : Symbol :=
   ⟨⟨LinkReserved.ascii s,ok.1,ok.2.1,ok.2.2⟩,kind⟩
 
-def names := [
+/-- Freestanding C++ can pass the address of this hidden symbol to
+__cxa_atexit without linking crtbegin. Like LLD, use the ELF header
+as the identity of the image when no input supplies the handle. -/
+def dsoHandle := named "__dso_handle" .header
+
+def names := [dsoHandle,
   named "__ehdr_start" .header, named "__executable_start" .header,
   named "etext" .textEnd, named "_etext" .textEnd, named "__etext" .textEnd,
   named "edata" .dataEnd, named "_edata" .dataEnd, named "__bss_start" .bssStart,
@@ -85,7 +90,9 @@ def assignment (ps : List Program) (s : Symbol) : Assignment := ⟨s.name,value 
 def supply (r : Request) (xs : List Symbol) (ps : List Program) : Request :=
   { r with options := { r.options with
     definitions := r.options.definitions ++ xs.map (assignment ps)
-    markers := xs.filterMap marker? ++ r.options.markers } }
+    markers := xs.filterMap marker? ++ r.options.markers
+    hidden := if xs.any (fun s => s.name.bytes == dsoHandle.name.bytes) then
+      dsoHandle.name.bytes :: r.options.hidden else r.options.hidden } }
 
 structure Plan where
   job : Job

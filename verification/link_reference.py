@@ -39,6 +39,7 @@ from link_reference_localized import check_localized
 from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_iplt import check_iplt
+from link_reference_handle import check_handle
 from link_reference_sharing import check_sharing
 from link_reference_pooling import check_pooling
 from link_reference_dense import check_dense
@@ -1840,6 +1841,7 @@ def main():
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
             check_iplt(ref, producers)
+            check_handle(ref, producers)
             check_sharing(ref, producers)
             check_pooling(ref)
             check_dense(ref, producers)

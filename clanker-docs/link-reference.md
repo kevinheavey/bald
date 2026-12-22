@@ -732,6 +732,21 @@ names other meanings. For example, GNU ld can round `_end` up to the next
 page after a text-only image. [The boundary tests](../verification/link_reference_boundaries.py)
 check that such a mismatch fails the audit.
 
+### Freestanding C++ image identity
+
+GCC and Clang can register a static object's destructor with
+`__cxa_atexit` using the address of `__dso_handle`. A regular object
+or an extracted archive member can supply the handle. Otherwise the
+reference and LLD supply a hidden symbol at the ELF header. This
+provides an image identity without allocating storage. GNU ld requires
+the startup object for a strong reference.
+
+[The proof](../verification/LinkReferenceHandleProofs.lean) connects
+the unresolved request to the symbol's value and visibility in the
+output. [The tests](../verification/link_reference_handle.py) run a
+constructor, register a destructor and invoke it from a freestanding
+entry point with each source of the handle.
+
 ### Empty IPLT relocations
 
 Freestanding x86-64 startup code can walk a range of indirect function
