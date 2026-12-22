@@ -66,17 +66,23 @@ def separate (f : Batch.ObjectFile) (gs : List Batch.Group) (text : Section) (ba
   let rs := named.map fun p => record f.data p false
   let localRows := ld.map fun p => record f.data p false
   let ldCall := localRows.any (·.kind == 20)
-  need (ldCall == localRows.any (·.kind == 21)) "incomplete executable local-dynamic access"
+  let descriptor := rs.any fun r =>
+    r.kind == 34 && f.info.symbols[r.index]?.any TlsLocal.moduleSymbol
+  need ((ldCall || descriptor) == localRows.any (·.kind == 21))
+    "incomplete executable local-dynamic access"
   let calls := rs.any (·.kind == 19) || ldCall
   need (!calls || resolver < f.info.symbols.size) "missing executable TLS resolver"
   let accesses ← TlsLocal.accesses f.data f.info gs text locate localRows resolver
   let uses ← (TlsUse.primary rs).mapM fun (r,k) => do
     let some s := f.info.symbols[r.index]? | throw "bad executable TLS symbol"
-    let a ← locate s
     need (r.kind == 19 || r.kind == 34) "unexpected executable TLS marker"
     let model := if r.kind == 19 then TlsUse.Model.gd else .desc
     let u : TlsUse.Use := ⟨r.offset,r.index,⟨s.name,model⟩,[],[],k⟩
     need (TlsUse.instructions f.data text u) "invalid executable TLS instruction sequence"
+    if TlsLocal.moduleSymbol s then
+      need (r.kind == 34) "expected a module-base descriptor"
+      return (u,Use.moduleDescriptor (base+r.offset))
+    let a ← locate s
     pure (u,lower u ⟨a.label,a.value⟩ base)
   need (rs == uses.flatMap (·.1.input resolver)) "unpaired executable TLS relocation or wrong addend"
   return (accesses.map (localUse · base) ++ uses.map Prod.snd,other)

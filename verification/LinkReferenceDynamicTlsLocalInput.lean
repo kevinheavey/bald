@@ -9,6 +9,14 @@ open Relr.Elf Relr.Elf.Objects
 open Relr.Dynamic.Runtime (Record record)
 open TlsUse (resolverName viaGot)
 
+/-- GNU2 local-dynamic code requests the base of this module through
+a descriptor and adds its DTPOFF32 fields separately. -/
+def moduleName := ascii "_TLS_MODULE_BASE_"
+
+def moduleSymbol (s : Objects.Symbol) :=
+  s.name == moduleName && s.info == 0x16 && s.other == 0 && s.sect == 0 &&
+    s.value == 0 && s.size == 0
+
 structure Location where
   label : String
   value : Nat

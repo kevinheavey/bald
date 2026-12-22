@@ -433,6 +433,7 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.executableInitial,
     ``LinkReference.Dynamic.ExecTls.footprint, ``LinkReference.Dynamic.ExecTls.localFootprint,
     ``LinkReference.Dynamic.ExecTls.replaced, ``LinkReference.Dynamic.ExecTls.moduleLoad,
+    ``LinkReference.Dynamic.ExecTls.descriptorFootprint, ``LinkReference.Dynamic.ExecTls.descriptorBase,
     ``LinkReference.Dynamic.Libc.relaxed, ``LinkReference.Dynamic.TlsStartup.relaxed,
     ``LinkReference.Dynamic.TlsUse.Dso.reopened, ``LinkReference.Dynamic.TlsUse.Dso.sized,
     ``LinkReference.Dynamic.TlsUse.Dso.ordinaryExport,

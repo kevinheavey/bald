@@ -5,6 +5,7 @@ from contextlib import chdir
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import tempfile
 
 from link_dynamic import damaged, sections
@@ -114,6 +115,83 @@ def inspect(ref, out, args, model):
     require(seen == model, seen)
 
 
+def module_base(ref, bald, cc):
+    # Older Clang still supplies a caller for GCC's GNU2 object.
+    probe = subprocess.run([cc, "-mtls-dialect=gnu2", "-x", "c", "-c", "-o", "/dev/null", "-"],
+                           input=b"", capture_output=True)
+    generator = "gcc" if probe.returncode != 0 else cc
+    build(generator, "module", """
+static __thread volatile int local = 17;
+__thread volatile int exported = 11;
+__attribute__((visibility("hidden"))) __thread volatile int hidden = 3;
+static __thread int zero __attribute__((aligned(64)));
+int *pointer(void) { return &zero; }
+int value(void) { return local + hidden + exported; }
+""", "-mtls-dialect=gnu2", "-ffunction-sections", "-fdata-sections")
+    build(cc, "reader", """
+#include <pthread.h>
+int value(void);
+int *pointer(void);
+static int *owner;
+static void *check(void *arg) {
+    if (pointer() == owner || value() != 31 || *pointer()) return 0;
+    *pointer() = 12;
+    return arg;
+}
+int main(void) {
+    pthread_t t;
+    void *p;
+    owner = pointer();
+    if (*owner || value() != 31) return 1;
+    *owner = 11;
+    if (pthread_create(&t, 0, check, &t) || pthread_join(t, &p) || p != &t) return 2;
+    return value() + *owner;
+}
+""", "-fPIE")
+    src = Path("module.o").read_bytes()
+    sec = sections(src)
+    rows = list(rela_entries(src, sec, ".rela.text.value"))
+    [(a, field, _, idx, _)] = [r for r in rows if r[2] == 34 and
+                                symbol_name(src, sec, r[3], False) == b"_TLS_MODULE_BASE_"]
+    [marker] = [r[0] for r in rows if r[2] == 35 and r[3] == idx]
+    dtp = [r[1] for r in rows if r[2] == 21]
+    require(len(dtp) == 2, rows)
+    objects = ["reader.o", "module.o"]
+    args = ["--gc-sections", *ARGS, *objects]
+    for i, flag in enumerate([None, "-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
+        out = Path(f"module-{i}")
+        if flag:
+            run("gcc", flag, "-pie", "-Wl,--gc-sections", "-o", out, *objects, "-pthread")
+        else:
+            link(ref, out, args)
+            require("_TLS_MODULE_BASE_" not in run("readelf", "-Ws", out), "exported the module marker")
+        exercise(out, b"")
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, out, *args)
+        data = out.read_bytes()
+        base = defined(data, b"value", not flag)
+        for offset in [field-3, field, field+4, *dtp]:
+            bad = bytearray(data)
+            bad[at(data, base+offset)] ^= 1
+            Path("wrong-base").write_bytes(bad)
+            run(ref, "--compare-tls", "wrong-base", *args, failure="uncaught exception")
+    for pos in [sec[".symtab"][0]+24*idx+4, sec[".text.value"][0]+field-1,
+                a+16, marker, marker+12, marker+16]:
+        bad = bytearray(src)
+        bad[pos] ^= 1
+        Path("broken.o").write_bytes(bad)
+        run(ref, "-o", "bad", *args[:-1], "broken.o", failure="uncaught exception")
+        require(not Path("bad").exists(), "published a malformed module descriptor")
+
+
+def defined(data, name, dynamic):
+    sec = sections(data)
+    table, size = sec[".dynsym" if dynamic else ".symtab"]
+    [address] = [struct.unpack_from("<Q", data, table+24*i+8)[0] for i in range(size//24)
+                 if symbol_name(data, sec, i, dynamic) == name]
+    return address
+
+
 def programs(ref, bald, cc):
     build(cc, "state", STATE, "-fPIE", "-fdata-sections")
     build(cc, "driver", DRIVER, "-fPIE", "-ffunction-sections")
@@ -164,6 +242,7 @@ def main():
             if bald:
                 Path("bin").mkdir()
                 Path("bin/ld").symlink_to(bald)
+            module_base(ref, bald, cc)
             programs(ref, bald, cc)
             mixed(ref, bald, cc)
     print("Lean executable GD, LD and descriptor relaxation passed pthread and mixed import checks")

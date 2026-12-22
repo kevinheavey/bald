@@ -79,6 +79,9 @@ def symbols (files : List ObjectFile) (gs : List Group) (version : Option Name)
     let (anchor,other) := refs.partition (·.name == ascii "_GLOBAL_OFFSET_TABLE_")
     need (anchor.all fun s => s.info == 16 && s.other == 0 && s.value == 0 && s.size == 0)
       "invalid GOT declaration"
+    let (bases,other) := other.partition (·.name == TlsLocal.moduleName)
+    need (!defs.any (·.name == TlsLocal.moduleName) && bases.all TlsLocal.moduleSymbol)
+      "invalid TLS module-base declaration"
     let live := startup.liveByFile.bind (·[i]?)
     requests := other.filter (fun s => live.all (·.contains s.name)) :: requests
   let regular ← regularDefinitions (definitions.reverse.flatten ++ synthetic)

@@ -1105,7 +1105,12 @@ the sequence in place.
 | DTPOFF32 in the same code section | Use the signed executable offset, including the input addend |
 | GOTPC32_TLSDESC and TLSDESC_CALL | Load the signed immediate into RAX and pad with a two-byte NOP |
 
-An imported GD access in the same section still calls the resolver.
+For the GNU2 local-dynamic sequence, the compiler names
+`_TLS_MODULE_BASE_` in a descriptor pair. The linker checks the
+undefined TLS declaration, writes a zero immediate for the module
+base, and includes the thread-pointer adjustment in each DTPOFF32
+field. The marker has no storage or dynamic symbol. An imported GD
+access in the same section still calls the resolver.
 [The proofs](../verification/LinkReferenceDynamicTlsRelaxProofs.lean)
 establish equal instruction footprints and the resulting operand and
 opcode bytes after runtime relocation and PLT calls. The address proofs
@@ -1142,7 +1147,9 @@ checks register selection, immediate fields, fixed GOT words and
 TPOFF64 requests for sized executable definitions. GNU ld can leave a
 loader-written word where Bald uses an immediate. For LD, one linker
 can subtract the aligned size when computing the module base while
-another applies the adjustment to every DTPOFF32 field.
+another applies the adjustment to every DTPOFF32 field. The same rule
+applies to a module-base descriptor. The check uses one adjustment
+across all the module-base instructions and offset fields.
 
 [The proofs](../verification/LinkReferenceDynamicRuntimeTlsProofs.lean)
 give equal TP-relative offsets in whichever placements the two readers

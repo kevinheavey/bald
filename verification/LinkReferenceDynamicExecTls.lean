@@ -44,30 +44,35 @@ inductive Use where
   | direct (r : Direct)
   | indirect (r : Indirect)
   | moduleBase (field : Nat) (got : Bool)
+  | moduleDescriptor (field : Nat)
   deriving DecidableEq
 
 def Use.opcode : Use → List Nat
   | .direct r => r.form.opcode
   | .moduleBase _ got => List.replicate (if got then 4 else 3) 0x66 ++ tpLoad.take 5
+  | .moduleDescriptor _ => Form.desc.opcode
   | .indirect _ => []
 
 def Use.suffix : Use → List Nat
   | .direct r => r.form.suffix
+  | .moduleDescriptor _ => Form.desc.suffix
   | _ => []
 
 def Use.start : Use → Nat
   | .direct r => r.offset-r.form.opcode.length
   | .indirect r => r.offset-3
   | .moduleBase p got => p - (if got then 9 else 8)
+  | .moduleDescriptor p => p-3
 
 def Use.stop : Use → Nat
   | .direct r => r.offset + (if r.wide then 8 else 4) + r.form.suffix.length
   | .indirect r => r.offset+4
   | .moduleBase p _ => p+4
+  | .moduleDescriptor p => p+6
 
 def Use.source : Use → String
   | .direct r => r.source
-  | .indirect _ | .moduleBase .. => ".text"
+  | .indirect _ | .moduleBase .. | .moduleDescriptor .. => ".text"
 
 def read (b : ByteArray) (s : Objects.Section) (x : Packing.Piece) (t : Anchor)
     (p : Nat) : Except String Use := do
@@ -119,7 +124,8 @@ def Indirect.field (uses : List Use) (m : Map) (r : Indirect) : Field :=
 def Use.field (uses : List Use) (m : Map) (tp : Nat) : Use → Field
   | .direct r => r.field m tp
   | .indirect r => r.field uses m
-  | .moduleBase p _ => ⟨.signed32,addr m ".text"+p,addr m ".text"+p,0,0⟩
+  | .moduleBase p _ | .moduleDescriptor p =>
+    ⟨.signed32,addr m ".text"+p,addr m ".text"+p,0,0⟩
 
 def fields (uses : List Use) (m : Map) (tp : Nat) :=
   uses.map (Use.field uses m tp) ++ (slots uses).map (slotField uses m tp)

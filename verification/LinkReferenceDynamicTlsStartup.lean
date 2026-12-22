@@ -8,7 +8,8 @@ open Relr.Elf Relr.Elf.Objects
 
 def requested (objects : List ByteArray) : Except String Bool := do
   let files ← objects.mapM (readInfoAs 8 1)
-  let tls := (files.flatMap (·.symbols.toList)).filter fun s => s.kind == 6 && s.binding != 0
+  let tls := (files.flatMap (·.symbols.toList)).filter fun s =>
+    s.kind == 6 && s.binding != 0 && !TlsLocal.moduleSymbol s
   let (imports,defs) := tls.partition (·.sect == 0)
   return imports.any fun s => !defs.any (·.name == s.name)
 

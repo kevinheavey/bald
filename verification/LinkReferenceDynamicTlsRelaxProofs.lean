@@ -49,6 +49,20 @@ theorem moduleLoad {us m tp mem p k} (h : Replaced us m tp mem (.moduleBase p k)
   refine ⟨h.2 ⟨_,_⟩ ?_,h.1.trans zero⟩
   cases k <;> simp [Use.rewrites,Use.opcode,Use.start,tpLoad]
 
+theorem descriptorFootprint (u : TlsUse.Use) (base : Nat)
+    (kind : u.slot.model = .desc) (room : 3 ≤ u.field) :
+    (Use.moduleDescriptor (base+u.field)).start = base + u.start ∧
+    (Use.moduleDescriptor (base+u.field)).stop = base + u.stop := by
+  simp [Use.start,Use.stop,TlsUse.Use.start,TlsUse.Use.stop,kind] <;> omega
+
+theorem descriptorBase {us m tp mem p} (h : Replaced us m tp mem (.moduleDescriptor p)) :
+    Relr.Store.read mem (addr m ".text"+(p-3)) 3 = [0x48,0xc7,0xc0] ∧
+    Relr.Store.read mem (addr m ".text"+p) 4 = [0,0,0,0] ∧
+    Relr.Store.read mem (addr m ".text"+(p+4)) 2 = [0x66,0x90] := by
+  have zero : (Relr.FileHistory.word 4 false 0 (Form.signed.bits 0)).bytes = [0,0,0,0] := by decide
+  refine ⟨h.2 ⟨p-3,[0x48,0xc7,0xc0]⟩ ?_,h.1.trans zero,h.2 ⟨p+4,[0x66,0x90]⟩ ?_⟩ <;>
+    simp [Use.rewrites,Use.opcode,Use.suffix,Use.start,Use.stop,Form.opcode,Form.suffix]
+
 end ExecTls
 
 theorem Libc.relaxed {x : Libc.Image} {b : ByteArray} {scope : List Relr.Dynamic.Symbol}

@@ -63,10 +63,10 @@ def offset (x : Subject) (a : Anchor) (add : Int) :=
 def withinPart (x : Subject) : ExecTls.Use → Int
   | .direct r => offset x r.anchor r.addend
   | .indirect r => offset x r.anchor 0
-  | .moduleBase .. => 0
+  | .moduleBase .. | .moduleDescriptor .. => 0
 
 def isModule : ExecTls.Use → Bool
-  | .moduleBase .. => true
+  | .moduleBase .. | .moduleDescriptor .. => true
   | _ => false
 
 def isDtp : ExecTls.Use → Bool

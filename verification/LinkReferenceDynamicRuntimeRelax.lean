@@ -33,6 +33,10 @@ def addressing (o : Image) (pc : Nat) (op : List Nat) :=
 def decodeLocal (o : Image) (f : Position) (u : Use) : Option Operand := do
   let m := initial o
   match u with
+  | .moduleDescriptor field =>
+    let pc := f.pc field
+    guard (read m (f.pc u.start) 3 == u.opcode && read m (pc+4) 2 == u.suffix)
+    return .immediate pc false
   | .moduleBase field got =>
     let pc := f.pc field
     let before := read m (f.pc u.start) u.opcode.length
@@ -85,7 +89,8 @@ def localSite (s : Scan x b) (syms : List Objects.Symbol) (ref : Bool) (u : Use)
 
 /-- Either LD returns TP and each DTPOFF is adjusted, or LD subtracts
 the module size and each DTPOFF stays module-relative. Check the
-choice over the whole live image, including direct and GOT calls. -/
+choice over the whole live image, including direct calls, GOT calls
+and module-base descriptors. -/
 structure Locals (s : Scan x b) (v : Template) (ref : Bool) where
   shift : Nat
   mode : shift = 0 ∨ (shift = v.delta ∧ x.tls.any isModule = true)
