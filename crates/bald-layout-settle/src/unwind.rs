@@ -90,24 +90,12 @@ pub(super) fn count<'link>(
         // LLD writes one row per distinct address. Collect them in walk
         // order and count distinct ones by a parallel sort, rather than
         // probing a set with every address on one thread.
-        let mut pcs = Vec::with_capacity(layout.synthetic.eh.fde_count);
-        {
-            bald_output_apply_eh::fde_locations(par, files, eh, |pc, _| {
-                pcs.push(pc);
-                Ok(())
-            })
-        }?;
+        let mut pcs = bald_output_apply_eh::fde_rows(par, files, eh, |pc, _| pc)?;
         par.sort_unstable(&mut pcs);
         pcs.dedup();
         return Ok(Some(pcs.len()));
     }
-    let mut ranges = Vec::with_capacity(layout.synthetic.eh.fde_count);
-    {
-        bald_output_apply_eh::fde_ranges(par, files, eh, |pc, _, size| {
-            ranges.push((pc, size));
-            Ok(())
-        })
-    }?;
+    let mut ranges = bald_output_apply_eh::fde_rows(par, files, eh, |pc, size| (pc, size))?;
     // GNU rejects overlapping FDEs: sort the ranges in parallel, as above.
     par.sort_unstable(&mut ranges[..]);
     let mut end = None;

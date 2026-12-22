@@ -617,12 +617,14 @@ pub fn assign_addresses<'link>(
             ),
             storage.name_classes_current(),
         );
-        bald_layout_assign_records::localize_call_records(
-            par,
-            &mut global_records,
-            layout.dyn_info.as_mut().and_then(|info| info.metadata.gnu_hidden_calls.as_deref_mut()),
-            options.localize_hidden,
-        );
+        if let Some(info) = layout.dyn_info.as_mut() {
+            info.metadata.gnu_local_calls = bald_layout_assign_records::localize_call_records(
+                par,
+                &mut global_records,
+                info.metadata.gnu_hidden_calls.as_deref(),
+                options.localize_hidden,
+            );
+        }
     }
     if let Some(dynamic) = layout.dyn_info.as_ref() {
         bald_layout_assign_records::imported_version_names(&mut global_records, dynamic, storage);
@@ -855,25 +857,28 @@ pub fn assign_addresses<'link>(
     } else {
         None
     };
-    finish(par, FinishInputs {
-        script_syms: &symbols.script_syms,
-        diagnostics,
-        objects: inputs.objects,
-        resolution,
-        options: options.finish,
-        deletions,
-        icf_folded,
-        prepared: layout,
-        local_chunks,
-        global_syms,
-        local_globals,
-        origins,
-        emit_relocs,
-        debug,
-        values,
-        symbol_flags,
-        gp_addr: prep.gp_addr,
-    })
+    finish(
+        par,
+        FinishInputs {
+            script_syms: &symbols.script_syms,
+            diagnostics,
+            objects: inputs.objects,
+            resolution,
+            options: options.finish,
+            deletions,
+            icf_folded,
+            prepared: layout,
+            local_chunks,
+            global_syms,
+            local_globals,
+            origins,
+            emit_relocs,
+            debug,
+            values,
+            symbol_flags,
+            gp_addr: prep.gp_addr,
+        },
+    )
 }
 #[inline(never)]
 fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {

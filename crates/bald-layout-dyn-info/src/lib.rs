@@ -303,6 +303,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
     }
     Ok(DynamicMetadata {
         gnu_hidden_calls: None,
+        gnu_local_calls: Vec::new(),
         recovered_direct: direct_sites,
         no_combreloc: options.no_combreloc,
         script_dso_definitions,

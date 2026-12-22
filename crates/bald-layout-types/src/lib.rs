@@ -231,10 +231,16 @@ impl From<(u32, u32)> for DynamicSymbolHash {
 
 const _: [(); 8] = [(); std::mem::size_of::<DynamicSymbolHash>()];
 
+/// GNU PIE calls to hidden definitions, a list for each calling file.
+pub type HiddenCalls = Vec<Vec<(GlobalId, bald_input_types::InputSymbolId)>>;
+
 /// Dynamic symbol and loader metadata preceding synthetic output assignment.
 #[derive(Clone)]
 pub struct DynamicMetadata {
-    pub gnu_hidden_calls: Option<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>,
+    /// Shared: a large C++ link makes a million, and layout may keep a copy.
+    pub gnu_hidden_calls: Option<std::sync::Arc<HiddenCalls>>,
+    /// The called definitions that were local whatever calls them, sorted.
+    pub gnu_local_calls: Vec<GlobalId>,
     pub recovered_direct: Option<Box<bald_reloc_recovery_records::DirectSites>>,
     pub no_combreloc: bool,
     /// Queried GNU names and earliest retained provider positions, sorted by name.

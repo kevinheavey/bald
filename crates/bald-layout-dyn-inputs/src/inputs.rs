@@ -11,7 +11,7 @@ use bald_layout_types::GlobalSet;
 use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 pub struct DynamicInputs {
-    pub gnu_hidden_calls: Option<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>,
+    pub gnu_hidden_calls: Option<bald_layout_types::HiddenCalls>,
     pub direct_sites: Option<Box<bald_reloc_recovery_records::DirectSites>>,
     pub exports: Vec<GlobalId>,
     pub dso_name_globals: Vec<Option<GlobalId>>,
@@ -219,8 +219,7 @@ pub fn collect(
     let mut has_pc_relative_imports = false;
     let mut notoc_plt = false;
     let mut toc_base = false;
-    let (mut relaxed_imports, mut gnu_hidden_calls) =
-        (Vec::new(), None::<Box<Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>>);
+    let (mut relaxed_imports, mut gnu_hidden_calls) = (Vec::new(), None::<bald_layout_types::HiddenCalls>);
     let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|object| object.sections.len()));
     let excluded = files.iter().any(|file| file.section_features.has_excluded(lld));
     if separate_direct && !descriptor_direct && direct_ifuncs.len() > 1 && iplt.slots.len() != iplt.keys.len() {
@@ -312,7 +311,7 @@ pub fn collect(
             gnu_relaxed_got.get_or_insert_with(Default::default).extend(*targets);
         }
         if let Some(calls) = scan.gnu_hidden_calls {
-            gnu_hidden_calls.get_or_insert_with(Default::default).extend(*calls);
+            gnu_hidden_calls.get_or_insert_default().push(*calls);
         }
         if tls_offset_words && scan.has_auth_data && !scan.absolute_sites.is_empty() {
             bald_reloc_recovery::tls::retain(files, resolution, &global_flags, file, &mut scan.absolute_sites);

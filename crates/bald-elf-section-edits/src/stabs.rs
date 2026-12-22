@@ -9,14 +9,18 @@ pub fn needed(par: &bald_par::Par, files: &[FileRef<'_>], discarded: &[Option<Ve
         .any(|(file, mask)| mask.as_ref().is_some_and(|mask| mask.iter().any(|&gone| gone) && has_stab(file)))
 }
 
-/// Whether `file` has a `.stab` section. Measured name lengths spare
-/// scanning large section-name tables; any unmeasured name falls back.
+/// Whether `file` has a `.stab` section. The parser's name lengths and
+/// section classes spare scanning large section-name tables: it leaves
+/// relocation and symbol tables unmeasured, which hold no stabs.
 fn has_stab(file: &FileRef<'_>) -> bool {
-    if file.sec_name_lens.len() != file.sections.len() || file.sec_name_lens.iter().any(|len| len.get().is_none()) {
+    let count = file.sections.len();
+    if file.sec_name_lens.len() != count || file.sec_class.len() != count {
         return memchr::memmem::find(file.shstrtab, b".stab\0").is_some();
     }
-    (file.sections.iter().zip(file.sec_name_lens))
-        .any(|(section, len)| len.get() == Some(b".stab".len()) && file.section_name(section) == b".stab")
+    (file.sec_name_lens.iter().zip(file.sec_class).enumerate()).any(|(index, (len, class))| {
+        len.get().map_or(class.copied(), |len| len == b".stab".len())
+            && file.section_name(&file.sections[index]) == b".stab"
+    })
 }
 
 pub fn discard<'link>(

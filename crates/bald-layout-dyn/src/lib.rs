@@ -262,7 +262,7 @@ pub fn build_dynamic_shape(
         )?;
         objects::bind(files, access.get(), &mut got, &mut metadata, !output.pie, gnu_relaxed_got.as_deref());
         metadata.ppc64_multi_toc = notoc_plt;
-        metadata.gnu_hidden_calls = gnu_hidden_calls;
+        metadata.gnu_hidden_calls = gnu_hidden_calls.map(Into::into);
         if metadata.needed_off.is_empty() && !lld && !requires_metadata {
             DynamicMetadataState::Disabled(metadata.preemptible)
         } else {

@@ -676,32 +676,61 @@ fn ranked_mentions(par: &bald_par::Par, resolution: &Resolution<'_>) -> Vec<usiz
     ordered
 }
 
-/// Apply sparse GNU PIE call facts while records still use global identities.
+/// Make the hidden definitions a GNU PIE calls local, while records still use
+/// global identities. Returns those that were local before (`fixed`: that all
+/// of them would be), which a relink must know as the calls come and go.
 pub fn localize_call_records(
     par: &bald_par::Par,
     records: &mut GlobalRecords<'_>,
-    calls: Option<&mut Vec<(GlobalId, bald_input_types::InputSymbolId, bool)>>,
+    calls: Option<&bald_layout_types::HiddenCalls>,
     fixed: bool,
-) {
+) -> Vec<GlobalId> {
     use rayon::prelude::*;
-    let Some(calls) = calls else { return };
-    // Snapshot nomination before any duplicate caller makes the record local.
-    let local = |id: GlobalId| match &*records {
-        GlobalRecords::General(records) => {
-            records.get(id.index()).and_then(Option::as_ref).is_some_and(|record| record.symbol.binding() == STB_LOCAL)
-        }
-        GlobalRecords::Fast(records) => {
-            records.get(id.index()).and_then(Option::as_ref).is_some_and(|record| record.symbol.binding() == STB_LOCAL)
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let Some(calls) = calls else { return Vec::new() };
+    let count = match records {
+        GlobalRecords::General(records) => records.len(),
+        GlobalRecords::Fast(records) => records.len(),
+    };
+    // Many files call the same definitions, so mark them and then visit each
+    // record once.
+    let mut called: Vec<AtomicBool> = Vec::new();
+    called.resize_with(count, AtomicBool::default);
+    let mark = |&(id, _): &(GlobalId, _)| {
+        if let Some(mark) = called.get(id.index())
+            && !mark.load(Ordering::Relaxed)
+        {
+            mark.store(true, Ordering::Relaxed);
         }
     };
-    par.iter_mut(calls).with_min_len(1024).for_each(|(id, _, forced)| *forced = fixed || local(*id));
-    for (id, _, _) in calls.iter() {
-        if let Some(symbol) = record_mut(records, *id)
-            && !symbol.is_undef()
-            && matches!(symbol.st_other & 3, 1 | 2)
-        {
+    par.iter(calls).for_each(|calls| calls.iter().for_each(mark));
+    // Whether the record was local.
+    let localize = |symbol: &mut Sym| {
+        let local = symbol.binding() == STB_LOCAL;
+        if !symbol.is_undef() && matches!(symbol.st_other & 3, 1 | 2) {
             symbol.st_info = (STB_LOCAL << 4) | (symbol.st_info & 15);
         }
+        local
+    };
+    fn visit<T: Send>(
+        par: &bald_par::Par,
+        records: &mut [Option<T>],
+        called: &[AtomicBool],
+        fixed: bool,
+        visit: impl Fn(&mut T) -> bool + Sync,
+    ) -> Vec<GlobalId> {
+        (par.iter_mut(records).zip(called).enumerate())
+            .with_min_len(1 << 14)
+            .filter(|(_, (_, called))| called.load(Ordering::Relaxed))
+            .filter_map(|(index, (record, _))| {
+                let local = record.as_mut().is_some_and(&visit);
+                (fixed || local).then(|| GlobalId::from_usize_unchecked(index))
+            })
+            .collect()
+    }
+    match records {
+        GlobalRecords::General(records) => visit(par, records, &called, fixed, |record| localize(&mut record.symbol)),
+        GlobalRecords::Fast(records) => visit(par, records, &called, fixed, |record| localize(&mut record.symbol)),
     }
 }
 

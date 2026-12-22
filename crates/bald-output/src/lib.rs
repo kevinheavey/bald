@@ -669,11 +669,13 @@ fn write_inner(
             && layout.dynamic.info.as_ref().is_none_or(|info| !info.metadata.shared)
             && let (Some(path), Some(keys)) = (cache.read().cache_path(), cache.name_hash_keys())
         {
-            let calls = layout.dynamic.info.as_ref().and_then(|info| info.metadata.gnu_hidden_calls.as_deref());
+            let metadata = layout.dynamic.info.as_ref().map(|info| &info.metadata);
+            let calls = metadata.and_then(|metadata| metadata.gnu_hidden_calls.as_deref());
+            let local = metadata.map_or(&[][..], |metadata| &metadata.gnu_local_calls);
             bald_elf_replace_state::calls::write(
                 path,
                 cache.next_generation().0,
-                calls.into_iter().flatten().map(|&(target, source, fixed)| {
+                calls.into_iter().flatten().flatten().map(|&(target, source)| {
                     let object = files[source.file.index()];
                     let name = object.sym_name(&object.symbols[source.sym.index()]);
                     (
@@ -684,7 +686,7 @@ fn write_inner(
                         ),
                         target.get(),
                         source.file.get(),
-                        fixed,
+                        local.binary_search(&target).is_ok(),
                     )
                 }),
             );

@@ -165,7 +165,7 @@ where
     // A CIE's personality lives only through a live FDE, as in GNU ld;
     // LLD rooted every CIE's personality (LLD #165097).
     if !lld {
-        bald_gc_state::gnu_frame_roots(&pre, files, &live, &mut worklist, |file, index| {
+        bald_gc_state::gnu_frame_roots(par, &pre, files, &live, &mut worklist, |file, index| {
             targets[file].get(index).and_then(|target| target.section())
         });
     }

@@ -8592,8 +8592,27 @@ Result against the binary before: Clang debug -5.0%, ClickHouse release -5.4%,
 Godot debug -7.5%; Clang, Godot, Blender and Firefox release unchanged within
 noise or slightly faster. LLD mode is unchanged.
 
-What is left: the `--as-needed` extraction order (ClickHouse, about 130 ms), GC
-(30 ms) and layout (Clang debug, about 90 ms).
+A second pass over what still ran on few threads:
+
+- A PIE's calls to hidden definitions, which GNU makes local, were one list of
+  a million rows on Clang debug: joined, copied and walked twice on one thread.
+  Each file's list is now kept as it is, and a mark for each global replaces the
+  walks. With the FDE ranges read for `.eh_frame_hdr` collected on the pool,
+  layout went from 229 to 203 ms.
+- Comparing an archive's symbol index with its members' own symbols takes the
+  pool for name tables of 256 KiB: ClickHouse's expansion went from 85 to 74 ms.
+- The check for `.stab` sections searched every section-name table, because the
+  parser does not measure the names of relocation sections. It now uses the
+  section classes (ClickHouse layout, -10 ms).
+- Undefined functions named by FDEs, and the sections that markers select
+  (ClickHouse has 800,000 XRay sections under two names), are found on the pool:
+  GC went from 83 to 77 ms.
+
+ClickHouse release gained a further 3.2%, Clang debug and Godot debug 0.8%.
+
+What is left against LLD mode: the `--as-needed` extraction order (ClickHouse,
+about 130 ms), GC (25 ms), layout (Clang debug, about 65 ms) and the twins
+themselves in the write (Clang debug, about 60 ms).
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 
