@@ -25,6 +25,32 @@ theorem settled {j rs es final} (positive : Saves es) (ok : widenAll j rs es = .
     cases ok
     exact ⟨positive,Nat.le_refl _,edits,placed,pads,placedOK,stable.resolve_right stop⟩
 
+/-- No encoding discarded by the final offset check can link. -/
+theorem fits_of_solved {align j rs es s} (ok : solve align j rs es = .ok s) :
+    fits (windows j rs) (padRows rs) es := by
+  obtain ⟨_,edits,_,_,inRange⟩ := solve_result ok
+  unfold fits
+  rwa [← edits]
+
+/-- The one-path pass uses only the allowed widths. It cannot
+return an assignment outside any fixed branch's offset interval. -/
+theorem guided_plan {ws pads rows acc es} (ok : guided ws pads rows acc = some es) :
+    RelaxSearch.Plan Edit.alternatives rows acc es ∧ fits ws pads es := by
+  induction rows generalizing acc with
+  | nil =>
+    rw [guided] at ok
+    split at ok
+    · cases ok
+      exact ⟨.leaf,by assumption⟩
+    contradiction
+  | cons e rows ih =>
+    rw [guided] at ok
+    split at ok
+    · contradiction
+    rename_i o chosen
+    obtain ⟨plan,done⟩ := ih ok
+    exact ⟨.step (List.mem_of_find?_eq_some chosen) plan,done⟩
+
 end LinkReference.RiscV.Fast
 
 namespace LinkReference.RiscV

@@ -48,21 +48,25 @@ stop:
     ecall
 """)
     Path("restricted.ld").write_text("SECTIONS { .text 0x401000 : { *(.text) } }")
-    for shortened in [0, 32, 64]:
-        stop = base + 64*8 - shortened*6
+    # Saving four bytes requires the intermediate JAL form. Saving
+    # 192 requires a joint assignment when neither endpoint works.
+    for saving in [0, 4, 32*6, 64*6]:
+        stop = base + 64*8 - saving
         for i, obj in enumerate([batch, reversed_groups(batch)]):
-            name = f"rv-restricted-{shortened}-{i}"
-            opts = ["-T", "restricted.ld", obj, f"--defsym=upper={stop+4094}",
-                    f"--defsym=lower={stop+4-4096}"]
-            if shortened == 0 and i == 1:
-                opts.append("--optimize-layout")
-            raw, labels = reference(args.ref, name, 243, opts)
-            Path("restricted-bare").write_bytes(stripped(raw))
-            run(args.ref, "--audit-stripped", "restricted-bare", *opts)
-            require(labels["stop"] == stop and b_delta(word(raw, stop)) == 4094 and
-                    b_delta(word(raw, stop+4)) == -4096, "wrong fixed branch interval")
-            if qemu := shutil.which("qemu-riscv64"):
-                execute(qemu, name, 42)
+            flags = ["--relax", "--relax-fast"]
+            if saving == 0 and i == 1:
+                flags.append("--optimize-layout")
+            for flag in flags:
+                name = f"rv-restricted-{saving}-{i}{flag}"
+                opts = [flag, "-T", "restricted.ld", obj, f"--defsym=upper={stop+4094}",
+                        f"--defsym=lower={stop+4-4096}"]
+                raw, labels = reference(args.ref, name, 243, opts)
+                Path("restricted-bare").write_bytes(stripped(raw))
+                run(args.ref, "--audit-stripped", "restricted-bare", *opts)
+                require(labels["stop"] == stop and b_delta(word(raw, stop)) == 4094 and
+                        b_delta(word(raw, stop+4)) == -4096, (name, "wrong fixed branch interval"))
+                if qemu := shutil.which("qemu-riscv64"):
+                    execute(qemu, name, 42)
 
     # A target in a separate contribution bounds the saving from
     # above. The smallest legal input puts the branch at its limit.

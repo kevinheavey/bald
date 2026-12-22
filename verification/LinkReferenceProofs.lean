@@ -154,6 +154,7 @@ run_cmd do
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge,
       ``RiscV.Expand.relay_progress, ``RiscV.Expand.relay_cut,
       ``RiscV.Expand.relay_target, ``RiscV.Expand.island_delta,
+      ``RiscV.Fast.guided_plan, ``RiscV.Fast.fits_of_solved,
       ``RiscV.forecast_shift, ``RiscV.Window.between_fits, ``RiscV.Window.possible_of_fits,
       ``RiscV.Window.limit_bound, ``RiscV.forecast_saves, ``RiscV.encoded_windows,
       ``RiscV.forecast_widths, ``RiscV.width_search,

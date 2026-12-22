@@ -683,10 +683,17 @@ The default `--relax` retains the exact width and GOT objective above.
 For large RV64 inputs, [`--relax-fast`](../verification/LinkReferenceRiscVFast.lean)
 widens all invalid instructions together. Each retry gives back at
 least one byte of optional savings. The [fixed point proof](../verification/LinkReferenceRiscVFastProofs.lean)
-uses that measure even when ALIGN grows. If a fixed relocation still
-fails, the linker starts at original widths and tries individual edits.
-It tries all GOT bypasses first and, on failure, admits them one at a
-time. Every accepted assignment passes the usual encoder. This bounds
+uses that measure even when ALIGN grows. If a fixed branch still
+fails, the linker uses its displacement bounds to try one joint
+assignment. At each site it chooses the shortest form whose prefix
+can still meet the bounds. This can recover an intermediate layout
+when neither endpoint works. The [proof](../verification/LinkReferenceRiscVFastProofs.lean)
+shows that the assignment uses only eligible widths and respects
+every offset interval. The fallback tries individual edits from the
+original widths and skips assignments outside those intervals.
+
+The linker tries all GOT bypasses first and, on failure, admits them one
+at a time. Every accepted assignment passes the usual encoder. This bounds
 width and GOT search polynomially, but can miss a smaller or even the
 only feasible assignment. Branch extension and script iteration are
 separate. Retry with the default policy when necessary.
