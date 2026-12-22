@@ -506,6 +506,26 @@ ABI, including the versioned GD resolver in the interpreter. A TLS
 provider can therefore call a versioned function in a separate
 ordinary DSO passed via `--runtime`.
 
+A provider's private TPOFF64 or TLSDESC request has symbol index zero.
+[The reader](../verification/LinkReferenceDynamicTlsLibrary.lean)
+bounds its addend by the owner's PT_TLS and requires DF_STATIC_TLS
+for initial-exec. The [proof](../verification/LinkReferenceDynamicTlsLibraryProofs.lean)
+covers both relocation tables and the full descriptor width. The
+[replay](../verification/link_dynamic_tls_static.py) uses stripped GNU ld
+and Bald libraries in a threaded PIE and checks invalid addends, flags,
+and overlapping writes.
+
+For `--against`, [the comparison](../verification/LinkReferenceDynamicRuntimeLibraryTls.lean)
+matches each private tuple, offset or descriptor in both directions.
+It checks the SONAME, alignment, storage extent, file bytes and
+zero-filled suffix. It also compares the positions and destinations
+of recognizable accesses in sized function exports to catch a swap
+of two valid offsets. This additional check does not decode arbitrary
+provider code. For a comparison against the original objects, use
+[the shared reader](#comparing-shared-libraries-with-code-and-tls).
+The [proofs](../verification/LinkReferenceDynamicRuntimeLibraryTlsProofs.lean)
+give the same initial byte at the target of each matched record.
+
 A provider linked with the GNU startup objects can have its own
 initialization and finalization routines. [The reader](../verification/LinkReferenceDynamicTlsCrt.lean)
 requires executable, file-backed targets for DT_INIT, DT_FINI and

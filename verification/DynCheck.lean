@@ -213,6 +213,7 @@ import LinkReferenceDynamicRuntimeStartupCallProofs
 import LinkReferenceDynamicRuntimeInitializerProofs
 import LinkReferenceDynamicRuntimeReplacementProofs
 import LinkReferenceDynamicRuntimeLibraryProofs
+import LinkReferenceDynamicRuntimeLibraryTlsProofs
 import LinkReferenceDynamicRuntimeRoutineProofs
 
 open Relr
@@ -408,6 +409,8 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.runtimeReplaced,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Library.sameImports,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Library.accounted,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.both,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.sameByte,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.installed,
@@ -439,6 +442,7 @@ run_cmd do
     ``LinkReference.Dynamic.TlsUse.Dso.ordinaryExport,
     ``LinkReference.Dynamic.TlsUse.Dso.storage, ``LinkReference.Dynamic.TlsUse.Dso.callable,
     ``LinkReference.Dynamic.TlsUse.Dso.separate, ``LinkReference.Dynamic.TlsUse.Dso.privateOffset,
+    ``LinkReference.Dynamic.TlsUse.Dso.privateStatic,
     ``LinkReference.Dynamic.TlsUse.Public.declared,
     ``LinkReference.Dynamic.TlsUse.Runtime.resolution, ``LinkReference.Dynamic.TlsUse.Runtime.preempted,
     ``LinkReference.Dynamic.TlsUse.Runtime.delivered, ``LinkReference.Dynamic.TlsUse.Runtime.initialized,

@@ -99,13 +99,16 @@ def Ordinary (o : ObjectImage) (r : Record) (d : DynSym) :=
         (d.shndx = 0 ∧ (ascii "_ZTV").isPrefixOf d.name = true ∧ r.addend = 16))))))
 
 /-- A private TLSLD or TLSGD tuple holds a fixed module offset beside
-its DTPMOD word. No other relocation can overwrite that second word. -/
+its DTPMOD word. An IE word or descriptor with symbol zero carries
+its module offset in the addend. The full slot belongs to one row. -/
 def Relocation (o : ObjectImage) (rs : List Record) (r : Record) :=
   let s := TlsLocal.segment o
   (r.plt = false ∨ r.kind = 7 ∨ r.kind = 36) ∧
   (s.filesz = 0 ∨ r.offset + extent r ≤ s.vaddr ∨ s.vaddr+s.filesz ≤ r.offset) ∧
   ((localTuple r = true ∧ r.addend = 0 ∧ Relr.Dynamic.Runtime.permission o r.offset 16 1 = true ∧
       peek 8 (Relr.Dynamic.memory o.src o.dir) (r.offset+8) < s.memsz) ∨
+    (r.index = 0 ∧ r.addend < s.memsz ∧
+      ((r.kind = 18 ∧ ((o.dir.ts.lookup 30).getD 0).testBit 4 = true) ∨ r.kind = 36)) ∨
     (r.kind = 8 ∧ r.index = 0 ∧ Relr.Dynamic.Runtime.holds o r.addend 0 = true) ∨
     (r.index > 0 ∧ ∃ d ∈ o.raw[r.index]?,
       Ordinary o r d ∨

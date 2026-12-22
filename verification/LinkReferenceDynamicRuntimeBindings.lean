@@ -1,5 +1,6 @@
 import LinkReferenceDynamicRuntimeValues
 import LinkReferenceDynamicRuntimeLibrary
+import LinkReferenceDynamicRuntimeLibraryTls
 import LinkReferenceDynamicRuntimeRoutines
 
 /-! A mixed application can refer to an ordinary function or object
@@ -139,6 +140,7 @@ structure Agreement (p : Pair x b) where
   routines : Routines.Same left right
   properties : Ibt.Same left.libs right.libs
   imports : Library.Covers left right ∧ Library.Covers right left
+  privateTls : PrivateTls.Same left.libs right.libs
 
 def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p) := do
   let ⟨other,supplied⟩ ← Extended.witness (supply x inputs)
@@ -154,6 +156,8 @@ def check (p : Pair x b) (inputs : List ByteArray) : Except String (Agreement p)
     r.libs.map (TlsUse.Dependencies.node other)) "different application dependency edges"
   let ⟨imports⟩ ← Extended.require (Library.Covers l r ∧ Library.Covers r l)
     "different library import binding"
-  return ⟨inputs,other,supplied,l,r,order,edges,same,callbacks,routines,properties,imports⟩
+  let ⟨privateTls⟩ ← Extended.require (PrivateTls.Same l.libs r.libs)
+    "different private TLS dependency offsets or template"
+  return ⟨inputs,other,supplied,l,r,order,edges,same,callbacks,routines,properties,imports,privateTls⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application

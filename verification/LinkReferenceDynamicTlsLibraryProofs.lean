@@ -134,8 +134,9 @@ theorem privateOffset (c : Certificate b id delta) {r : Record} (mem : r ∈ c.r
   have ⟨rs,pairs⟩ := c.valid.2.2.2.2.2.2
   have ⟨kind,idx⟩ : r.kind = 16 ∧ r.index = 0 := by simpa [localTuple] using own
   constructor
-  · rcases (rs r mem).2.2 with ⟨_,_,_,offset⟩ | ⟨eq,_⟩ | ⟨pos,_⟩
+  · rcases (rs r mem).2.2 with ⟨_,_,_,offset⟩ | ⟨_,_,kind'⟩ | ⟨eq,_⟩ | ⟨pos,_⟩
     · exact offset
+    · rcases kind' with ⟨ie,_⟩ | desc <;> omega
     · omega
     · omega
   · intro t entry ne
@@ -152,6 +153,21 @@ theorem privateOffset (c : Certificate b id delta) {r : Record} (mem : r ∈ c.r
       split <;> split <;> decide
     have size : extent r = 16 := by simp [extent,own]
     omega
+
+/-- An IE or TLSDESC row with symbol index zero names a byte of the
+owner's own template, even when another DSO exports the same name. -/
+theorem privateStatic (c : Certificate b id delta) {r : Record} (mem : r ∈ c.rows)
+    (own : r.index = 0) (kind : r.kind = 18 ∨ r.kind = 36) :
+    r.addend < (supply c).mod.segment.memsz ∧
+    (r.kind = 18 → r.plt = false ∧ ((c.obj.dir.ts.lookup 30).getD 0).testBit 4 = true) := by
+  obtain ⟨table,_,h⟩ := c.valid.2.2.2.2.2.2.1 r mem
+  rcases h with ⟨ld,_⟩ | ⟨_,offset,form⟩ | ⟨rel,_⟩ | ⟨pos,_⟩
+  · have : r.kind = 16 := (show r.kind = 16 ∧ r.index = 0 by simpa [localTuple] using ld).1
+    omega
+  · refine ⟨offset,fun ie => ⟨by rcases table with h|h|h <;> first | exact h | omega,?_⟩⟩
+    exact (form.resolve_right (by omega)).2
+  · omega
+  · omega
 
 end Dso
 end LinkReference.Dynamic.TlsUse
