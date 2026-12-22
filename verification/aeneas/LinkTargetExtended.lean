@@ -86,6 +86,25 @@ theorem SectionField.cast {n : Std.U32} (h : SectionField xs i n.val sec) :
   have eq : (UScalar.cast .U16 n).val = n.val := by simp; omega
   rw [eq]; exact h
 
+/-- A nonzero physical section can have a reserved number.
+Only the raw tag decides whether to consult the auxiliary slice. -/
+theorem SectionField.physical (h : SectionField xs i raw sec) (pos : 0 < sec) (lim : sec < 2^32) :
+    raw ≠ 0 ∧ raw ≠ 0xfff1 ∧
+      ((raw = sec ∧ raw < 0xff00) ∨ (raw = 0xffff ∧ xs.val[i]? = some (scalar sec))) := by
+  cases h with
+  | short _ fit => exact ⟨by omega,by omega,.inl ⟨rfl,fit⟩⟩
+  | absolute => unfold inputAbs at lim; omega
+  | common => unfold inputCommon at lim; omega
+  | extended _ _ _ word => exact ⟨by decide,by decide,.inr ⟨rfl,word⟩⟩
+
+theorem SectionField.transfer {ys : Slice Std.U32} (h : SectionField xs i raw sec)
+    (read : raw = 0xffff → ys.val[i]? = some (scalar sec)) : SectionField ys i raw sec := by
+  cases h with
+  | short _ fit => exact .short _ fit
+  | absolute => exact .absolute
+  | common => exact .common
+  | extended _ high fit => exact .extended _ high fit (read rfl)
+
 theorem read_projected {row : Objects.Symbol} (size : b.size ≤ Std.Usize.max)
     (read : readInfoAs 8 1 b = .ok f) (slot : f.symbols[i]? = some row) :
     ∃ s key, Reads b f i s key ∧ SameSymbol s key row ∧

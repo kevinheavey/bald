@@ -68,7 +68,7 @@ theorem all_parts {select : SelectorFn} (ready : prepare r = .ok j) (file : Impl
     intro g
     obtain ⟨md,parsed,_⟩ := src.2.2.2.2.2.2.2.1
     obtain ⟨dst,result,done⟩ := replay (size := size) ready file pick mem
-      archive src.1 src.2.1 (host.direct ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩) f src.2.1)
+      archive src.1 src.2.1
       (declarations parsed).partition (declarations parsed).count (by omega)
       g (sec.flags &&& 4 != 0) len rows.ordered live input count
     have length : dst.val.length = p.size := by simpa only [contents,List.length_map,count] using done.1

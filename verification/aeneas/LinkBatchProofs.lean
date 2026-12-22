@@ -59,6 +59,8 @@ run_cmd do
       ``_root_.Locals.ordinary_address, ``LinkReference.LocalValue.liveAddress,
       ``LinkReference.LocalValue.missingOutput, ``LinkReference.LocalValue.specialAddress,
       ``LinkReference.LocalValue.absoluteAddress,
+      ``LinkReference.Binding.SectionField.physical, ``LinkReference.Binding.SectionField.transfer,
+      ``LinkReference.LocalValue.sectionAt, ``LinkReference.LocalValue.assignedAt,
       ``LinkReference.LocalValue.loaded, ``LinkReference.LocalValue.placed, ``LinkReference.LocalValue.found,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,

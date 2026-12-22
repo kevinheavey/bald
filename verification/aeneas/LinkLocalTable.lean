@@ -29,6 +29,7 @@ private def read (b : ByteArray) (f : FileInfo) (i : Nat) : bald_elf_abi.Sym :=
 def source (b : ByteArray) (f : FileInfo) : ObjectFile :=
   { empty.object with
     elf32 := false
+    shndx_ext := Binding.extra b f
     symbols := .from ((List.range (Batch.count f)).map (read b f)) (by simp [Batch.count]) }
 
 private def count (f : FileInfo) := min 0xffffffff f.sections.size

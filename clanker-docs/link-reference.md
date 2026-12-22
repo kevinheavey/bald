@@ -2156,7 +2156,11 @@ placements from the entry and relocation graph alone.
    output row and leaves absolute symbols and special placements to
    the fallback.
    [The proof](../verification/aeneas/LinkLocalRead.lean) rules out
-   wraparound. For an absolute symbol the translated fallback reads
+   wraparound. It uses the translated `sym_real_section` to recover
+   the placement index from either the direct field or the linked
+   32-bit word at the same symbol number. This includes real sections
+   numbered `0xfff1`, `0xfff2` and `0xffff`. For an absolute symbol the
+   translated fallback reads
    the same slot again and returns its value before any deletion lookup.
    Size relocations take the size of that slot. The null symbol remains
    a separate anonymous target.
@@ -2911,9 +2915,9 @@ assignment of resolution values remain outside the proof. The catalog can contai
 `usize`.
 [The translated symbol reader](../verification/aeneas/LinkTargetRow.lean)
 decodes the raw field. The declaration replay resolves `SHN_XINDEX`
-with the linked table using the same row number. The downstream proofs
-for physical local and global assignment still use the 16-bit section
-field directly. [Their bound](../verification/aeneas/LinkTargetPhysical.lean)
+with the linked table using the same row number. The native local
+value reader and eager discard check handle this encoding. The global
+address proof still uses the 16-bit section field directly. [Its bound](../verification/aeneas/LinkTargetPhysical.lean)
 requires fewer than `0xff00` sections per parsed input. The executable
 has no such input restriction.
 
