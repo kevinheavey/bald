@@ -481,7 +481,7 @@ bald-input-format = { path = "crates/bald-input-format", version = "3.0.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "14.0.0" }
 bald-input-io = { path = "crates/bald-input-io", version = "2.0.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "11.0.0" }
-bald-input-load = { path = "crates/bald-input-load", version = "13.0.0" }
+bald-input-load = { path = "crates/bald-input-load", version = "13.1.0" }
 bald-input-materialize = { path = "crates/bald-input-materialize", version = "4.0.0" }
 bald-input-member-hashes = { path = "crates/bald-input-member-hashes", version = "2.0.1" }
 bald-input-generation-note = { path = "crates/bald-input-generation-note", version = "2.0.0" }

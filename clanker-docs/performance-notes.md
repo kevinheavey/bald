@@ -4479,6 +4479,30 @@ against 706; every input mapped with `MAP_POPULATE` 884; populate above
 lock costs far more than the copy's faults. The copy stays; expand already
 matches Wild's input opening (~150 ms) on this host.
 
+## File reads when ELF starts the expansion pool late (i9-14900K, 2026-12-22)
+
+The input context sometimes had no initial worker count and still copied
+files up to 256 KiB in an eventual pool of 16 workers or fewer. On Linux
+x86-64 the actual expansion pool can lower that cutoff to the usual 16 KiB.
+A link already limited by its size keeps the lower limit.
+
+Changing the cutoff alone regressed cold links. For a 300-member C++ thin
+archive with one worker, a speculative read followed by a mapping added
+300 voluntary context switches and 300 major faults. With the file data
+evicted, 84 ms became 102 ms. Linux already checks the opened file's
+metadata to share mappings. When a regular file matches a size hint above
+the cutoff, skip the speculative read. Stale hints and streams still take
+the fallback. With both changes, two lazy archive links were 7.9% and
+8.6% faster on cold data with automatic workers (48 pairs each).
+
+Paired release builds at de5446b696 replayed 497 Firedancer links on ext4
+under GNU Make. Wall time fell 2.9% at eight jobs and 3.8% at 32 (20 pairs).
+A second replay replaced 2,700 lazy object groups with 23 LLVM thin
+archives in the same member order. On this input, wall time fell 27.7%
+and 27.2% (14 pairs). All 497 outputs matched across both forms at fixed
+paths. Two local GCC 13 startup objects differed from the recorded
+checksums and stayed the same across comparisons.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
