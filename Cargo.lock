@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "bald-aarch64-auth-relr"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -218,7 +218,7 @@ dependencies = [
 
 [[package]]
 name = "bald-android-relocs"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -1923,7 +1923,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-aliases"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dynamic"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-live"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -2532,7 +2532,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-drift"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -2998,7 +2998,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-image-headers"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -3944,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-elf"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -5051,7 +5051,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-elf-stack-policy"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -5309,7 +5309,7 @@ dependencies = [
 
 [[package]]
 name = "bald-folded-sections"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-input-types",
 ]
@@ -5335,7 +5335,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-edges"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-input-types",
  "bytemuck",
@@ -5481,7 +5481,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gcc-lto-discovery"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5565,7 +5565,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gnu-property-metadata"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -5585,7 +5585,7 @@ dependencies = [
 
 [[package]]
 name = "bald-got-key"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-types",
 ]
@@ -5739,7 +5739,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-prefilter"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -5792,7 +5792,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-types"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-input-types",
@@ -5981,7 +5981,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-format"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-output-identity",
@@ -6271,7 +6271,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-dedup"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-input-types",
  "rustc-hash",
@@ -6448,7 +6448,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-groups"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -6738,7 +6738,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-patch-spans"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-ppc64",
@@ -6807,7 +6807,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-rank"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-args-common",
  "bald-input-storage",
@@ -7004,7 +7004,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -7728,7 +7728,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-attrs"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -7863,7 +7863,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-core"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
@@ -7962,7 +7962,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-parts"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-layout-bin-merge-core",
@@ -8271,7 +8271,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",
@@ -9033,7 +9033,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-file-overlap"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -9271,7 +9271,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-records"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-elf-abi",
@@ -9490,7 +9490,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-groups"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-elf-types",
@@ -10146,7 +10146,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-unloaded"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -14415,7 +14415,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-binary"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -15213,7 +15213,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-notes"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-binary-read",
@@ -15543,7 +15543,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-rel-addends"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -16269,7 +16269,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-msf"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18934,7 +18934,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-tables"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
@@ -20313,7 +20313,7 @@ dependencies = [
 
 [[package]]
 name = "bald-plt-unwind-types"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -23831,7 +23831,7 @@ dependencies = [
 
 [[package]]
 name = "bald-tlsdesc-types"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-layout-merge-types",
 ]
@@ -24464,7 +24464,7 @@ dependencies = [
 
 [[package]]
 name = "bald-veneer-bins"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-id",
  "bald-layout-merge-types",
@@ -24567,7 +24567,7 @@ dependencies = [
 
 [[package]]
 name = "bald-veneer-ranges"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-binary-read",
