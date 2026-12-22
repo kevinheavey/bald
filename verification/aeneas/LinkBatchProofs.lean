@@ -23,6 +23,7 @@ import LinkBatchPacked
 import LinkBatchPublished
 import LinkReadyState
 import LinkReadyFinish
+import LinkGlobalRetained
 import LinkGlobalUndefined
 import LinkReadyOriginal
 import LinkReadyImage
@@ -341,6 +342,7 @@ run_cmd do
       ``LinkReference.Comdat.routed_ok, ``sharded_agrees,
       ``actual, ``resolvesWith, ``resolvesUsing, ``resolves,
       ``LinkReference.Winning.fileRow, ``LinkReference.GlobalValue.decode,
+      ``LinkReference.GlobalValue.classified, ``LinkReference.GlobalValue.backed,
       ``recovered, ``fixed, ``unmoved, ``general, ``placement_ok, ``sectionValue_ok, ``fast,
       ``fastPath, ``Base.example, ``ordinaryValue, ``assigned, ``boundary, ``route, ``coalesce, ``repeated,
       ``collected, ``Symbols.prepared,

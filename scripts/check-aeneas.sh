@@ -743,7 +743,7 @@ target_check() (
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
         LinkLegacyOffset LinkLegacyDecode LinkBatchLoop LinkLegacyCopy
-        LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
+        LinkGlobalRow LinkGlobalRetained LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
         LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained LinkBatchGuard
