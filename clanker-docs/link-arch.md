@@ -60,6 +60,45 @@ four linkers' outputs and audit the named images. When an unwind
 table does not require the section directory, they also test a copy
 without that directory.
 
+### Broader instruction checks
+
+The [optional sweeps](../verification/link_arch_sweep.py) use the
+same reference executable and run the resulting programs under QEMU.
+Each command runs independently from the repository root.
+
+```sh
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite layouts
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite branches
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite isa
+python3 scripts/test-subreaper.py python3 verification/link_arch_sweep.py "$LEAN_PATH/LinkReferenceMain" --suite objects
+```
+
+The layout sweep needs only the reference linker, Clang and
+`qemu-riscv64`. It enumerates instruction sizes, alignment and shared
+GOT storage independently of Lean. For each of 160 feasible combinations
+of symbol values and branch bounds it checks both orders of the
+relocation groups, including cases where several layouts tie.
+
+The [branch sweep](../verification/link_arch_large.py) needs Clang
+and QEMU for AArch64 and RV64. It places six AArch64 tests over a
+megabyte from either end of the same contribution, then checks their
+return paths, flags, operands and destinations. A second program
+executes an RV64 call and a backward tail jump across a megabyte of
+instructions. Both programs run with and without relaxation and pass
+through the canonical, named and stripped checks.
+
+The other sweeps compare all four linkers. The ISA sweep mixes Clang
+and GNU assembler inputs from 15 RV64 ISA strings, reads each pair
+with GNU readelf and compares the expected version union with Lean's
+output. The [four-object sweep](../verification/link_arch_objects.py)
+varies assembly tools, input order, relaxation, GC, alignment and a
+direct or GOT-based load spanning a call. It runs 240 cases on each
+of AArch64 and RV64 by default. Every link is checked before and
+after stripping with LLVM and GNU tools. Use
+`--suite objects --arch riscv64 --start 12 --count 1` to repeat a case.
+These sweeps use Clang and llvm-strip 22, LLD 23 and GNU cross
+binutils 2.44, including `--strip-section-headers`.
+
 ## Shared construction
 
 [Arch](../verification/LinkReferenceArch.lean) uses the ELF reader with

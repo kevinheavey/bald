@@ -32,12 +32,12 @@ SECTIONS {{
     return inputs, image, labels
 
 
-def shared_slots(args):
+def shared_slots(args, one=64, two=68, *, sweep=False):
     # From this high address an eight-byte pair must use a slot.
-    # The first and last loads share one. The two branches require
-    # stop to lie between offsets 22 and 30, inclusive.
+    # The first and last loads share one. The two branches limit the
+    # range of offsets at which the label after the third load can land.
     high = 0x90000000
-    obj = rv_object(args, "cost", PAIRS + """
+    obj = rv_object(args, "cost", PAIRS + f"""
 .p2align 3
 .option relax
 .globl _start,j0,p1,j1,p2,stop,one,two,upper,lower
@@ -55,28 +55,55 @@ stop:
     .word 0x1063
     add a0,a0,a1
     add a0,a0,a2
-    addi a0,a0,-154
+    addi a0,a0,{42-2*one-two}
     li a7,93
     ecall
 """)
-    pairs, tails = (4, 8), (2, 4, 8)
-    layouts = []
-    for a, j, b, k, c in product(pairs, tails, pairs, tails, pairs):
+
+    def widths(value):
+        # An eliminated AUIPC leaves C.LI or ADDI. A retained load
+        # occupies two words and requires an eight-byte GOT slot.
+        return (2, 4, 8) if -32 <= value < 32 else (4, 8)
+
+    tails = (2, 4, 8)
+    layouts = set()
+    for a, j, b, k, c in product(widths(one), tails, widths(two), tails, widths(one)):
         start = (a+j+7)//8*8
         stop = start+b+k+c
-        if 22 <= stop <= 30:
-            table = 8*int(a == 8 or c == 8) + 8*int(b == 8)
-            layouts.append((stop+table, stop, a, start, start+b, start+b+k))
-    # Minimizing code alone would choose 22 + 8 over 24 + 0.
-    require(min(x[1] for x in layouts) == 22 and min(layouts)[:2] == (24, 24), "cost fixture")
-    for i, file in enumerate([obj, reversed_groups(obj)]):
-        _, data, labels = run_layout(args, f"cost-{i}", high, file,
-                                     f"--defsym=upper={high+22+4094}",
-                                     f"--defsym=lower={high+30+4-4096}",
-                                     "--defsym=one=64", "--defsym=two=68")
-        points = [labels[k]-high for k in ["stop", "j0", "p1", "j1", "p2"]]
-        size = got_section(data)[1] if b".got" in section_names(data) else 0
-        require((points[0]+size, *points) == min(layouts), "missed minimum live size")
+        table = 8*int(a == 8 or c == 8) + 8*int(b == 8)
+        layouts.add((stop+table, stop, a, start, start+b, start+b+k))
+    intervals = [(22, 30)]
+    if sweep:
+        intervals = [(lo, lo+n) for lo in range(14, 42, 2) for n in (0, 4, 12)]
+    inputs = [obj, reversed_groups(obj)]
+    checks = 0
+    for lo, hi in intervals:
+        valid = {x for x in layouts if lo <= x[1] <= hi}
+        if sweep and not valid:
+            continue
+        best = min(valid)
+        if not sweep:
+            # Minimizing code alone would choose 22 + 8 over 24 + 0.
+            require(min(x[1] for x in valid) == 22 and best[:2] == (24, 24), "cost fixture")
+        previous = None
+        for i, file in enumerate(inputs):
+            name = f"cost-{one}-{two}-{lo}-{hi}-{i}"
+            _, data, labels = run_layout(args, name, high, file,
+                                         f"--defsym=upper={high+lo+4094}",
+                                         f"--defsym=lower={high+hi+4-4096}",
+                                         f"--defsym=one={one}", f"--defsym=two={two}")
+            points = [labels[k]-high for k in ["stop", "j0", "p1", "j1", "p2"]]
+            size = got_section(data)[1] if b".got" in section_names(data) else 0
+            actual = (points[0]+size, *points)
+            context = (one, two, lo, hi, actual, best)
+            if sweep:
+                require(actual in valid and actual[0] == best[0], context)
+            else:
+                require(actual == best, context)
+            require(previous is None or previous == actual, ("RELA order", context))
+            previous = actual
+            checks += 1
+    return checks
 
 
 def global_choices(args):
