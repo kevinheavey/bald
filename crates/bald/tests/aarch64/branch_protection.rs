@@ -711,6 +711,66 @@ fn bti_pads_survive_a_linker_script() {
     }
 }
 
+/// `_start`'s veneers go right before `near`, whose landing pad (for the far
+/// call back to it) goes there too. The veneers were placed over the pad: the
+/// call ran whichever was written last. An empty input there and an ALIGN,
+/// which absorbs the room the islands take, leave each in its own place.
+#[test]
+fn scripted_veneers_and_pads_before_one_input_do_not_overlap() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu));
+    let t = A::new();
+    let object = object(
+        &t,
+        "shared_place.s",
+        Some(BTI),
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+    .type _start, %function
+_start:
+    bti c
+    bl far
+    mov x8, #93
+    svc #0
+    .section .text.empty,"ax"
+    .section .text.near,"ax"
+    .type near, %function
+near:
+    mov x0, #40
+    ret
+    .space 0x200004
+    .section .text.far,"ax"
+    .type far, %function
+far:
+    mov x19, x30
+    bl near
+    add x0, x0, #2
+    ret x19
+"#,
+    );
+    for (name, script) in [
+        ("plain", "*(.text.start) *(.text.near) *(.text.far)"),
+        ("empty", "*(.text.start) *(.text.empty) *(.text.near) *(.text.far)"),
+        ("align", "*(.text.start) . = ALIGN(4096); *(.text.near) . = ALIGN(4096); *(.text.far) _etext = .;"),
+    ] {
+        let path = write_fixture(
+            t.path(&format!("{name}.ld")),
+            format!("SECTIONS {{ .text 0x400000 : {{ {script} }} /DISCARD/ : {{ *(.text.empty) }} }}"),
+        );
+        let exe = link_far_with(&t, name, &object, &["-T", path.to_str().unwrap()]);
+        for (site, target) in [(sym_addr(&exe, "_start") + 4, "far"), (sym_addr(&exe, "far") + 4, "near")] {
+            let pad = veneer_target(&exe, branch_target(&exe, site));
+            assert_eq!(words_at(&exe, pad, 1), [BTI_C], "{name}: {target}");
+            assert_eq!(branch_target(&exe, pad + 4), sym_addr(&exe, target), "{name}: {target}");
+        }
+        if let Some(qemu) = qemu {
+            let status = Command::new(qemu).args(["-cpu", "max"]).arg(&exe).status().unwrap();
+            assert_eq!(status.code(), Some(42), "{name}: {status:?}");
+        }
+    }
+}
+
 /// A pad group goes in front of its target's input and must keep that
 /// input's alignment: `far_local` opens a 4096-aligned section and once sat
 /// 16 bytes past the boundary, behind its pad.

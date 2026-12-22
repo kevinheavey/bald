@@ -29,6 +29,45 @@ const PAD_REACH: u64 = (1 << 27) - (1 << 20);
 /// rather than a veneer; aarch64 code addresses keep it clear.
 pub const PAD_TAG: u64 = 1;
 
+/// An input section and an offset into it: file, section, offset.
+pub type InputOffset = (usize, usize, u64);
+
+/// A pad's target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PadTarget {
+    /// Its island-free offset in the output section.
+    pub offset: u64,
+    /// The input holding it.
+    pub input: InputOffset,
+}
+
+/// The input section a scripted output's pad group goes with. The script's
+/// body, replayed around the islands, can move inputs by other amounts than
+/// the islands' sizes (`. = ALIGN(4096)`): only the inputs' final placements
+/// tell where the pads are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PadAnchor {
+    /// The input the group precedes, at offset 0, or follows, at its end.
+    pub input: InputOffset,
+    /// Bytes of erratum stubs between the group and the input it precedes.
+    pub stubs: u64,
+}
+
+/// The pads before one input section (or after an output's last).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PadGroup {
+    /// Island-free offset of the input section the group precedes.
+    pub position: u64,
+    /// Where a script's body lays the group out; `None` without one.
+    pub anchor: Option<PadAnchor>,
+    /// One pad each, by ascending offset.
+    pub targets: Vec<PadTarget>,
+}
+
+/// A pad to make: its output section, its group's position and anchor, and
+/// its target.
+type Found = (OutputSectionId, u64, Option<PadAnchor>, PadTarget);
+
 /// One output section's pad groups.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PadSection {
@@ -36,32 +75,28 @@ pub struct PadSection {
     /// The output section's alignment, to which each group is padded so
     /// that the inputs after it keep theirs.
     align: u64,
-    /// Island-free offsets of the input sections the groups precede,
-    /// ascending.
-    positions: Vec<u64>,
-    /// Each group's targets as island-free offsets, ascending: one pad each.
-    targets: Vec<Vec<u64>>,
+    /// By ascending position.
+    groups: Vec<PadGroup>,
     /// Pad bytes of the groups before each, then the total.
     prefix: Vec<u64>,
 }
 
 impl PadSection {
-    fn new(output: OutputSectionId, align: u64, groups: Vec<(u64, Vec<u64>)>) -> Self {
+    fn new(output: OutputSectionId, align: u64, groups: Vec<PadGroup>) -> Self {
         // Every input's alignment divides its output's: padding each group
         // to that keeps the input it precedes, and all after it, aligned.
         let align = align.max(1);
         let mut prefix = vec![0];
-        for (_, targets) in &groups {
-            prefix.push(prefix.last().unwrap() + (targets.len() as u64 * PAD_SIZE).next_multiple_of(align));
+        for group in &groups {
+            prefix.push(prefix.last().unwrap() + (group.targets.len() as u64 * PAD_SIZE).next_multiple_of(align));
         }
-        let (positions, targets) = groups.into_iter().unzip();
-        Self { output, align, positions, targets, prefix }
+        Self { output, align, groups, prefix }
     }
 
     /// Pad bytes in groups at or before `offset` (`inclusive`), or strictly
     /// before it.
     pub fn shift(&self, offset: u64, inclusive: bool) -> u64 {
-        let groups = self.positions.partition_point(|&position| position < offset || (inclusive && position == offset));
+        let groups = self.groups.partition_point(|g| g.position < offset || (inclusive && g.position == offset));
         self.prefix[groups]
     }
 
@@ -69,18 +104,20 @@ impl PadSection {
         *self.prefix.last().unwrap()
     }
 
-    /// Each group's position and size in bytes.
-    pub fn groups(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
-        let sizes = self.prefix.windows(2).map(|pair| pair[1] - pair[0]);
-        self.positions.iter().copied().zip(sizes)
+    /// Each group, the pad bytes before it, and its own.
+    pub fn groups(&self) -> impl Iterator<Item = (&PadGroup, u64, u64)> + '_ {
+        self.groups.iter().zip(self.prefix.windows(2)).map(|(group, pair)| (group, pair[0], pair[1] - pair[0]))
     }
 
-    /// Each pad as (group position, its offset from the first pad group's
-    /// start ignoring other islands, target offset).
-    pub fn pads(&self) -> impl Iterator<Item = (u64, u64, u64)> + '_ {
-        self.positions.iter().zip(&self.targets).zip(&self.prefix).flat_map(|((&position, targets), &before)| {
-            (targets.iter().enumerate()).map(move |(k, &target)| (position, before + k as u64 * PAD_SIZE, target))
-        })
+    /// Pad bytes, erratum stubs included, between an island put right before
+    /// `input` and that input.
+    pub fn before_input(&self, (file, section): (usize, usize)) -> u64 {
+        self.groups()
+            .find_map(|(group, _, bytes)| {
+                let anchor = group.anchor.filter(|anchor| anchor.input == (file, section, 0))?;
+                Some(bytes + anchor.stubs)
+            })
+            .unwrap_or(0)
     }
 }
 
@@ -106,20 +143,24 @@ impl Pads {
     }
 
     pub fn count(&self) -> usize {
-        let pads = self.sections.iter().flat_map(|s| &s.targets);
-        pads.map(Vec::len).sum()
+        let groups = self.sections.iter().flat_map(|s| &s.groups);
+        groups.map(|group| group.targets.len()).sum()
+    }
+
+    /// Whether a script's body lays out some group.
+    pub fn anchored(&self) -> bool {
+        self.sections.iter().any(|section| section.groups.iter().any(|group| group.anchor.is_some()))
     }
 
     /// The pads whose (output section, target offset) `keep` accepts.
     pub fn retain(&self, keep: impl Fn(OutputSectionId, u64) -> bool) -> Self {
         let sections = self.sections.iter().filter_map(|section| {
-            let groups: Vec<(u64, Vec<u64>)> = (section.positions.iter())
-                .zip(&section.targets)
-                .map(|(&position, targets)| {
-                    let kept = targets.iter().copied();
-                    (position, kept.filter(|&t| keep(section.output, t)).collect())
+            let groups: Vec<PadGroup> = (section.groups.iter())
+                .map(|group| {
+                    let kept = group.targets.iter().copied().filter(|target| keep(section.output, target.offset));
+                    PadGroup { targets: kept.collect(), ..*group }
                 })
-                .filter(|(_, targets): &(u64, Vec<u64>)| !targets.is_empty())
+                .filter(|group| !group.targets.is_empty())
                 .collect();
             (!groups.is_empty()).then(|| PadSection::new(section.output, section.align, groups))
         });
@@ -129,15 +170,18 @@ impl Pads {
     /// Pads for those of `targets` (addresses in the island-free `layout`)
     /// whose first instruction is not a landing pad. Targets outside every
     /// input section (PLT entries and other linker-made code, which carry
-    /// their own pads) need none. `leads` are erratum stub groups that
-    /// precede an input, as (output section, input offset, group offset):
-    /// a pad before that input goes before the stubs.
+    /// their own pads) need none. `stubs` are the erratum stub groups, as
+    /// (output section, start, end, whether the group precedes the input at
+    /// its end instead of following the one at its start): a pad before an
+    /// input goes before its stubs, and one after the last input past any
+    /// there. `folded` says which inputs ICF folded into another.
     pub fn plan(
         par: &bald_par::Par,
         files: &[FileRef],
         layout: VeneerLayout<'_, '_>,
         mut targets: Vec<u64>,
-        leads: Vec<(OutputSectionId, u64, u64)>,
+        stubs: &[(OutputSectionId, u64, u64, bool)],
+        folded: impl Fn(usize, usize) -> bool + Sync,
     ) -> Result<Self> {
         par.sort_unstable(&mut targets);
         targets.dedup();
@@ -162,14 +206,14 @@ impl Pads {
             wanted[output.index()] = true;
         }
         // The nonempty input sections of those output sections, by offset.
-        let wanted = &wanted;
+        let (wanted, folded) = (&wanted, &folded);
         let mut inputs: Vec<(OutputSectionId, u64, u32, u32)> = (par.iter(layout.placements))
             .enumerate()
             .flat_map_iter(|(file, placements)| {
                 placements.iter().enumerate().filter_map(move |(shndx, placement)| {
                     let output = placement.out_sec.output_section()?;
                     let size = files[file].section_geometry(shndx).0;
-                    (wanted[output.index()] && size > 0).then_some((
+                    (wanted[output.index()] && size > 0 && !folded(file, shndx)).then_some((
                         output,
                         placement.offset,
                         file as u32,
@@ -181,7 +225,7 @@ impl Pads {
         par.sort_unstable(&mut inputs);
         let found = par
             .iter(&located)
-            .map(|&(output, target)| -> Result<Option<(OutputSectionId, u64, u64)>> {
+            .map(|&(output, target)| -> Result<Option<Found>> {
                 let after = inputs.partition_point(|&(o, offset, ..)| (o, offset) <= (output, target));
                 let Some(&(o, start, file, shndx)) = after.checked_sub(1).map(|at| &inputs[at]) else {
                     return Ok(None);
@@ -201,22 +245,37 @@ impl Pads {
                 // A target too far into its section for a pad before it to
                 // reach takes one after the section, before the next input
                 // (or at the end of the last).
-                let next = inputs.get(after).filter(|&&(o, ..)| o == output).map(|&(_, offset, ..)| offset);
-                let next = next.unwrap_or(start + bytes.len() as u64);
-                let position = if target - start > PAD_REACH && next - target <= PAD_REACH { next } else { start };
-                let lead = leads.iter().find(|&&(o, at, _)| o == output && at == position);
-                let position = lead.map_or(position, |&(.., stubs)| stubs);
-                Ok(Some((output, position, target)))
+                let own = (file as usize, shndx as usize);
+                let next = inputs.get(after).filter(|&&(o, ..)| o == output);
+                let (next, following) = next.map_or_else(
+                    || {
+                        let end = start + bytes.len() as u64;
+                        let stubs = stubs.iter().find(|s| s.0 == output && s.1 == end && !s.3);
+                        let end = stubs.map_or(end, |stubs| stubs.2);
+                        (end, (own.0, own.1, end - start))
+                    },
+                    |&(_, offset, file, shndx)| (offset, (file as usize, shndx as usize, 0)),
+                );
+                let (position, input) = if target - start > PAD_REACH && next - target <= PAD_REACH {
+                    (next, following)
+                } else {
+                    (start, (own.0, own.1, 0))
+                };
+                let lead = stubs.iter().find(|s| input.2 == 0 && s.0 == output && s.2 == position && s.3);
+                let stubs = lead.map_or(0, |lead| lead.2 - lead.1);
+                let anchor = layout.outsecs[output].script_index().map(|_| PadAnchor { input, stubs });
+                let target = PadTarget { offset: target, input: (own.0, own.1, target - start) };
+                Ok(Some((output, position - stubs, anchor, target)))
             })
             .collect::<Result<Vec<_>>>()?;
         let mut found: Vec<_> = found.into_iter().flatten().collect();
-        found.sort_unstable();
+        found.sort_unstable_by_key(|&(output, position, _, target)| (output, position, target.offset));
         let mut sections: Vec<PadSection> = Vec::new();
-        let mut groups: Vec<(u64, Vec<u64>)> = Vec::new();
-        for (at, &(output, start, target)) in found.iter().enumerate() {
+        let mut groups: Vec<PadGroup> = Vec::new();
+        for (at, &(output, position, anchor, target)) in found.iter().enumerate() {
             match groups.last_mut() {
-                Some((position, targets)) if *position == start => targets.push(target),
-                _ => groups.push((start, vec![target])),
+                Some(group) if group.position == position => group.targets.push(target),
+                _ => groups.push(PadGroup { position, anchor, targets: vec![target] }),
             }
             if found.get(at + 1).is_none_or(|&(next, ..)| next != output) {
                 sections.push(PadSection::new(output, layout.outsecs[output].align, std::mem::take(&mut groups)));
@@ -238,39 +297,47 @@ pub fn pad_code(address: u64, target: u64) -> [u32; 4] {
 mod tests {
     use super::*;
 
-    fn section(groups: Vec<(u64, Vec<u64>)>) -> PadSection {
-        PadSection::new(OutputSectionId::from_u32(3), 16, groups)
+    fn section(align: u64, groups: &[(u64, &[u64])]) -> PadSection {
+        let group = |&(position, targets): &(u64, &[u64])| PadGroup {
+            position,
+            anchor: None,
+            targets: targets.iter().map(|&offset| PadTarget { offset, input: (0, 1, offset - position) }).collect(),
+        };
+        PadSection::new(OutputSectionId::from_u32(3), align, groups.iter().map(group).collect())
+    }
+
+    /// Each group's position, the pad bytes before it, and its targets.
+    fn all(section: &PadSection) -> Vec<(u64, u64, Vec<u64>)> {
+        let offsets = |group: &PadGroup| group.targets.iter().map(|target| target.offset).collect();
+        section.groups().map(|(group, before, _)| (group.position, before, offsets(group))).collect()
     }
 
     #[test]
     fn shifts_count_groups_at_or_before_an_offset() {
-        let pads = section(vec![(0x100, vec![0x100, 0x140]), (0x400, vec![0x480])]);
+        let pads = section(16, &[(0x100, &[0x100, 0x140]), (0x400, &[0x480])]);
         assert_eq!(pads.shift(0xff, true), 0);
         assert_eq!(pads.shift(0x100, false), 0);
         assert_eq!(pads.shift(0x100, true), 32);
         assert_eq!(pads.shift(0x400, false), 32);
         assert_eq!(pads.shift(0x400, true), 48);
         assert_eq!(pads.total(), 48);
-        let all: Vec<_> = pads.pads().collect();
-        assert_eq!(all, [(0x100, 0, 0x100), (0x100, 16, 0x140), (0x400, 32, 0x480)]);
+        assert_eq!(all(&pads), [(0x100, 0, vec![0x100, 0x140]), (0x400, 32, vec![0x480])]);
     }
 
     #[test]
     fn groups_are_padded_to_the_output_alignment() {
-        let pads =
-            PadSection::new(OutputSectionId::from_u32(3), 0x1000, vec![(0, vec![0]), (0x2000, vec![0x2000, 0x2010])]);
+        let pads = section(0x1000, &[(0, &[0]), (0x2000, &[0x2000, 0x2010])]);
         assert_eq!(pads.shift(0x2000, false), 0x1000);
         assert_eq!(pads.total(), 0x2000);
-        let all: Vec<_> = pads.pads().collect();
-        assert_eq!(all, [(0, 0, 0), (0x2000, 0x1000, 0x2000), (0x2000, 0x1010, 0x2010)]);
+        assert_eq!(all(&pads), [(0, 0, vec![0]), (0x2000, 0x1000, vec![0x2000, 0x2010])]);
     }
 
     #[test]
     fn retain_drops_unused_pads_and_empty_groups() {
-        let pads = Pads { sections: vec![section(vec![(0x100, vec![0x100, 0x140]), (0x400, vec![0x480])])] };
+        let pads = Pads { sections: vec![section(16, &[(0x100, &[0x100, 0x140]), (0x400, &[0x480])])] };
         let kept = pads.retain(|_, target| target == 0x140);
         assert_eq!(kept.count(), 1);
-        assert_eq!(kept.sections()[0].pads().collect::<Vec<_>>(), [(0x100, 0, 0x140)]);
+        assert_eq!(all(&kept.sections()[0]), [(0x100, 0, vec![0x140])]);
         assert_eq!(pads.retain(|_, _| false), Pads::default());
     }
 

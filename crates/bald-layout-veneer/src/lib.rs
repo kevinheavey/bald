@@ -1,6 +1,6 @@
 #![cfg_attr(doctest, doc = include_str!("../tests/section.md"))]
 use bald_elf_types::SHF_ALLOC;
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, SectionFold};
 use bald_layout_merge_types::OutputSectionId;
 use bald_par::ParIteratorExt;
 use bald_reloc_scan_ppc64_calls::thunk_slots_bound;
@@ -62,10 +62,13 @@ pub fn plan(
     layout: VeneerLayout<'_, '_>,
     reach: BranchReach,
     skip_near: bool,
-    stub_ends: &[(OutputSectionId, u64, u64, bool)],
+    (stub_ends, folds): (&[StubEnd], &[SectionFold]),
 ) -> anyhow::Result<Option<Plan>> {
-    plan_spaced(par, files, layout, reach, IslandSpacing(reach.ordinary()), skip_near, stub_ends)
+    plan_spaced(par, files, layout, reach, IslandSpacing(reach.ordinary()), skip_near, (stub_ends, folds))
 }
+/// An erratum stub group's output section, start and end, and whether it
+/// precedes the input at its end.
+type StubEnd = (OutputSectionId, u64, u64, bool);
 #[repr(transparent)]
 struct IslandSpacing(i64);
 
@@ -76,7 +79,7 @@ fn plan_spaced(
     reach: BranchReach,
     spacing: IslandSpacing,
     skip_near: bool,
-    stub_ends: &[(OutputSectionId, u64, u64, bool)],
+    (stub_ends, folds): (&[StubEnd], &[SectionFold]),
 ) -> anyhow::Result<Option<Plan>> {
     let range = reach.ordinary();
     if range <= 0 {
@@ -113,7 +116,7 @@ fn plan_spaced(
             reach.wide().with_ordinary(branches),
             IslandSpacing(short_range),
             skip_near,
-            stub_ends,
+            (stub_ends, folds),
         );
     }
     let mut bases = Vec::with_capacity(files.len() + 1);
@@ -151,12 +154,20 @@ fn plan_spaced(
         (None, None) if layout.wide_aarch64(par, &by_file) => 32,
         (None, None) => VENEER_SIZE,
     };
+    // Folded inputs share their representative's placement, but a script's
+    // body lays out the representative alone.
+    let scripted = || outputs.iter().any(|&output| layout.outsecs[output].script_index().is_some());
+    let folded: FxHashSet<(usize, usize)> = if !folds.is_empty() && (layout.bti || scripted()) {
+        folds.iter().map(|fold| (fold.removed().file().index(), fold.removed().section().index())).collect()
+    } else {
+        FxHashSet::default()
+    };
+    let is_folded = |file, section| folded.contains(&(file, section));
     // A far target without a landing pad gets one up front.
     let aarch64 = layout.arm.is_none() && layout.ppc32.is_none() && layout.ppc64.is_none();
     let pads = if layout.bti && aarch64 {
         let targets = by_file.iter().flatten().map(|call| call.target).collect();
-        let leads = stub_ends.iter().filter(|s| s.3).map(|&(output, start, end, _)| (output, end, start)).collect();
-        Pads::plan(par, files, layout, targets, leads)?
+        Pads::plan(par, files, layout, targets, stub_ends, is_folded)?
     } else {
         Pads::default()
     };
@@ -331,7 +342,10 @@ fn plan_spaced(
                     );
                 }
                 let island = IslandRef { section: section_index, group: section.positions.len() };
-                section.anchors.push(osec.script_index().and_then(|_| layout.insertion_anchor(output, group_position)));
+                let laid_out =
+                    |file: usize, index| files[file].section_geometry(index).0 > 0 && !is_folded(file, index);
+                let anchor = |_| layout.insertion_anchor(output, group_position, laid_out);
+                section.anchors.push(osec.script_index().and_then(anchor));
                 section.positions.push(group_position);
                 section.counts.push(count);
                 groups.push(island);
@@ -467,7 +481,8 @@ fn far_parts(
 ) -> anyhow::Result<Option<Vec<Buckets>>> {
     let far = plan.far.as_deref().unwrap_or_default();
     // Inputs after a script anchor move as the script says, not by islands.
-    let anchored = islands.sections.iter().any(|section| section.anchors.iter().any(Option::is_some));
+    let anchored =
+        islands.pads.anchored() || islands.sections.iter().any(|section| section.anchors.iter().any(Option::is_some));
     let spans = islands.sections.iter().map(|section| (section.output, section.spans(islands.stride).collect()));
     let moves = (!anchored).then(|| Moves::new(&plan.addresses, layout.outsecs, spans, &islands.pads)).flatten();
     if far.len() != files.len() {
@@ -577,11 +592,12 @@ pub fn route(
             group.targets.len()
         };
     }
-    let addresses = islands.pad_addresses(layout.outsecs);
-    let used: FxHashSet<u64> = (groups.iter().flat_map(|group| &group.targets))
-        .copied()
-        .filter(|target| addresses.contains_key(target))
-        .collect();
-    let pads = (islands.pads).retain(|output, target| used.contains(&islands.address(layout.outsecs, output, target)));
+    let mut used: FxHashSet<(OutputSectionId, u64)> = FxHashSet::default();
+    if islands.pads.count() > 0 {
+        let targets: FxHashSet<u64> = groups.iter().flat_map(|group| &group.targets).copied().collect();
+        let pads = islands.pad_addresses(layout.outsecs, layout.placements).into_iter();
+        used.extend(pads.filter(|(_, _, address, _)| targets.contains(address)).map(|(output, at, ..)| (output, at)));
+    }
+    let pads = islands.pads.retain(|output, target| used.contains(&(output, target)));
     Ok(Some(Route { ppc64: layout.ppc64_thunks, counts, groups, pads }))
 }

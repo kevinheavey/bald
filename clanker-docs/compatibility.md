@@ -1505,7 +1505,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   from `.ARM.attributes`' `aeabi_feature_and_bits`, as mold does. A group
   of veneer landing pads (`bti c; b`) before an input is padded to its output
   section's alignment, as thunk islands are, so it can take more room than
-  lld's, which only aligns that input.
+  lld's, which only aligns that input. Under a linker script, islands and
+  pads take their addresses from the final placement of the input they go
+  with: the body, replayed around them (`. = ALIGN(4096)`), does not move
+  inputs by the inserted sizes.
 - **PAuth.** LLD 23 rejects mixed signed and unsigned references to one
   symbol (bald keeps separate slots), lacks relocation 598 and authenticated
   IFUNCs, uses a base-relative record for fixed absolute targets, signs

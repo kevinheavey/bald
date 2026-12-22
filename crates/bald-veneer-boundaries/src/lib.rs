@@ -428,8 +428,8 @@ mod gap_tests {
             };
             // The addressed layout anchors beyond an ALIGN gap to the second
             // input, even when a fresh provisional bin places it elsewhere.
-            assert_eq!(layout.insertion_anchor(output, 0x8000010), Some((0, 1, 8)));
-            assert_eq!(layout.insertion_anchor(output, 0x8000008), Some((0, 1, 0)));
+            assert_eq!(layout.insertion_anchor(output, 0x8000010, |_, _| true), Some((0, 1, 8)));
+            assert_eq!(layout.insertion_anchor(output, 0x8000008, |_, _| true), Some((0, 1, 0)));
             let search = BoundarySearch::new(layout, output, 0x8000010, 1 << 27).with_ends([8, 0x8000010]);
             assert_eq!(search.below(par, 0x7f00000), Some(8));
             assert_eq!(search.below(par, 8), Some(0));

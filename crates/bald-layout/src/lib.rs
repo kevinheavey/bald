@@ -325,7 +325,8 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             let skip_near = attempt == ThunkAttempt::SkipNear;
             let stub_ends = patches.stub_ends(files, &planning.sections.placements);
             let view = bald_layout_veneer_view::of(&planning, resolution);
-            let Some(veneer_plan) = veneer::plan(par, files, view, ranges, skip_near, &stub_ends)? else {
+            let Some(veneer_plan) = veneer::plan(par, files, view, ranges, skip_near, (&stub_ends, self.inputs.folds))?
+            else {
                 if !stripped {
                     return Ok(planning);
                 }

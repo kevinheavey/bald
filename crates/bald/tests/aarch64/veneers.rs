@@ -428,6 +428,53 @@ fn dense_branch_batches_split_before_exhausting_thunk_space() {
     }
 }
 
+/// `big` is longer than a branch reaches, so the veneers of the calls before
+/// it and those of the call at its start both go right before it. A linker script's two groups there shared one address, and `_start`
+/// ran `big`'s veneer.
+#[test]
+fn scripted_veneer_groups_before_one_long_input_do_not_overlap() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    let o = t.cc(
+        "long.s",
+        r#"
+    .section .text.start,"ax"
+    .globl _start
+_start:
+    bl first
+    bl big
+    mov x8, #93
+    svc #0
+    .section .text.big,"ax"
+big:
+    mov x19, x30
+    bl second
+    ret x19
+    .space 0x8000
+    .section .text.far,"ax"
+first:
+    mov x0, #40
+    ret
+second:
+    add x0, x0, #2
+    ret
+"#,
+    );
+    for (name, body) in [
+        ("plain", "*(.text.start) *(.text.big) *(.text.far)"),
+        ("align", "*(.text.start) . = ALIGN(4096); *(.text.big) *(.text.far)"),
+    ] {
+        let script =
+            write_fixture(t.path(&format!("{name}.ld")), format!("SECTIONS {{ . = 0x400000; .text : {{ {body} }} }}"));
+        let exe = t.path(name);
+        let out = link_with_range(&exe, &[&o, "-T".as_ref(), &script], 0x4000);
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        if Command::new("qemu-aarch64").arg("--version").output().is_ok() {
+            assert_eq!(Command::new("qemu-aarch64").arg(&exe).status().unwrap().code(), Some(42), "{name}");
+        }
+    }
+}
+
 /// Firmware scripts end the text with `. = ALIGN(8); _etext = .;` and copy
 /// what follows from `_etext`: a veneer after the last input section goes
 /// before those trailing assignments, as GNU ld places its stubs, where it
