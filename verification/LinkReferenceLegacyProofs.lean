@@ -18,7 +18,7 @@ theorem legacy_format (src : Origin inputs p idx b f s) (kind : s.kind = 1)
         ((List.range (s.size / 8)).map (· * 8)) ∧
     ∀ pos ∈ rowOffsets f s, number b (pos+8) 4 = 1 ∧ number b (pos+12) 4 ≠ 0 ∧
       LinkLegacy.destination b f s pos = s.size - 8 - number b pos 8 := by
-  obtain ⟨md,parsed,read⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨md,parsed,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
   have strings := metadata_names parsed
   unfold readPart partFrom at read
   split at read

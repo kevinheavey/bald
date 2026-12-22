@@ -21,7 +21,7 @@ structure Attributes (p : Part) (idx : Nat) (b : ByteArray) (f : FileInfo) (s : 
   markers : (markerPositions b f s).mapM (readMarker idx b f) = .ok p.block.markers
 
 theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx b f s := by
-  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨_,_,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart partFrom at read
   split at read
   · simp [pure,Except.pure] at read
@@ -44,7 +44,7 @@ theorem attributes {inputs} (src : Origin inputs p idx b f s) : Attributes p idx
 In particular a GNU retain bit or an array type cannot override it. -/
 theorem excluded_absent {inputs} (skip : excluded s) : ¬ Origin inputs p idx b f s := by
   intro src
-  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨_,_,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
   simp [readPart,partFrom,skip,show (ReadMode.reference != .certificate) = true by rfl,pure,Except.pure] at read
 
 private theorem kept_marked (ok : prepare r = .ok j)
@@ -147,7 +147,7 @@ theorem merge_bytes_of_load (ok : prepare r = .ok j) {out : ByteArray} {l : Layo
   refine ⟨stride,width,?_,data⟩
   intro strings
   obtain ⟨none,empty | ⟨_,zero⟩⟩ := last strings
-  · obtain ⟨md,_,part⟩ := src.2.2.2.2.2.2.2.1
+  · obtain ⟨md,_,cs,q,part,eq⟩ := src.2.2.2.2.2.2.2.1
     have flag : s.flags &&& 0x410 ≠ 0 := by
       intro clear
       apply merge

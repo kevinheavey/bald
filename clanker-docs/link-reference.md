@@ -1267,10 +1267,28 @@ has the same effect in this position. Writing `.data : ALIGN(256)`
 also changes `ALIGNOF(.data)` and the section header. If an output
 has both attributes, put `AT(...)` before `ALIGN(...)`. GNU rounds
 a requested minimum up to a power of two. The [alignment proof](../verification/DynScriptAlignment.lean)
-shows this is the smallest suitable power. Each output still satisfies
-the strictest alignment of its inputs. The [tests](../verification/link_reference_output_alignment.py)
+shows this is the smallest suitable power. By default an output also
+satisfies the strictest alignment of its inputs. The [tests](../verification/link_reference_output_alignment.py)
 exercise data and BSS, an alignment larger than a page, in-body queries,
 physical addresses and tampered ELF alignment fields.
+
+Use `SUBALIGN(expr)` to replace the alignment of each selected input.
+For example, `.packed : SUBALIGN(4) { *(.data.*) } =0xaabb` packs
+the contributions on four-byte boundaries and fills the intervening
+gaps. The expression can use constants and declared memory regions.
+GNU rounds up as for `ALIGN`, with zero giving byte alignment. Write
+`ALIGN` before `SUBALIGN` when using both. For an explicit start,
+`ALIGN` still rounds the address and `SUBALIGN` determines the
+section alignment.
+
+The [input proof](../verification/LinkReferenceOrigin.lean) connects the
+effective placement to each original ELF contribution and the matching
+script rule. File selection and `SORT_BY_ALIGNMENT` use original input
+alignment. Data directives stay at dot. The linker rejects an override
+that would change the fixed alignment of an array or allocated COMMON.
+The [differential tests](../verification/link_reference_subalign.py)
+exercise both directions of the override, including BSS, relocations,
+explicit program headers, stripped audits and repair after a script edit.
 
 A `MEMORY` block can supply the addresses instead. Region origins and
 lengths accept integer literals with optional K, M or G suffixes, arithmetic,

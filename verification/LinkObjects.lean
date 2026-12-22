@@ -48,6 +48,9 @@ structure Part where
   /-- Input offsets and raw ELF codes of the GOT fields. -/
   got : List (Nat × Nat)
   note : Bool
+  /-- SORT_BY_ALIGNMENT sees the original input, even if SUBALIGN
+  subsequently replaces its placement requirement. -/
+  inputAlignment : Option Nat := none
 
 def shnAbs := 0xfff1
 export LinkIndex (inputAbs inputCommon inputLargeCommon isCommon)
@@ -615,7 +618,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let hook := mode != .certificate && startup name sec.flags && number b 18 2 == 62
   return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy || hook,isUnwind name,markers,orderedOwner idx sec⟩,
     sec.size,sec.flags,sec.kind == 8,name,
-    if LinkArrays.isArray sec.kind || legacy then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
+    if LinkArrays.isArray sec.kind || legacy then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7,none⟩,extra)
 
 def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (md : Metadata) (sec : Section) :=
@@ -761,7 +764,7 @@ def commonPart (opt : LinkOptions) (c : Common) : Part :=
   let label : Symbol := ⟨c.name,inputCommon,17,0,0,c.size⟩
   ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,
     if c.large then 0x10000003 else 3,true,
-    (if c.large then ".lbss" else ".bss").toList.map Char.toNat,c.alignment,[label],0,[],false⟩
+    (if c.large then ".lbss" else ".bss").toList.map Char.toNat,c.alignment,[label],0,[],false,none⟩
 
 structure Job where
   source : Source
@@ -825,6 +828,47 @@ def loadUnits (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
   let slots := (select (unitInput reg.length opt mode rows)).filterMap Object.fileSlot
   files.mapM (inputUnit slots.contains mode)
 
+def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
+  let index := p.block.id % LinkIndex.stride
+  let name := if index == inputCommon then
+      (if p.flags &&& 0x10000000 != 0 then "LARGE_COMMON" else "COMMON").toList.map Char.toNat
+    else p.name
+  {file := p.block.id / LinkIndex.stride, index, name,
+   flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 (p.inputAlignment.getD p.alignment), size := p.size}
+
+def LinkOptions.fileRules (opt : LinkOptions) (i : Input) (cs : List Relr.Dynamic.Script.Command) :=
+  if opt.origins.isEmpty then cs
+  else Relr.Dynamic.Script.withOrigins opt.origins cs (LinkScriptCommon.owners i)
+
+open Relr.Dynamic in
+def LinkOptions.subRules (opt : LinkOptions) (i : Input) :=
+  match opt.script.bind Script.script with
+  | none => []
+  | some cs => if cs.any (·.subalign.isSome) then opt.fileRules i cs else []
+
+open Relr.Dynamic in
+/-- Keep the alignments required by array entries and generated data.
+A command that conflicts with such a requirement fails at placement. -/
+def Part.subAlignment (cs : List Script.Command) (p : Part) : Option Nat :=
+  if cs.isEmpty || (LinkArrays.family p.name).isSome ||
+      (Script.spelling p.scriptInput).startsWith Script.privateTag then none
+  else (Script.first cs p.scriptInput).bind fun c => c.override
+
+def Part.realign (cs : List Relr.Dynamic.Script.Command) (p : Part) : Part :=
+  let a := p.subAlignment cs
+  { p with alignment := a.getD p.alignment
+           inputAlignment := if a.isSome then some (p.inputAlignment.getD p.alignment) else p.inputAlignment }
+
+/-- File and section matching and all sort keys, including alignment,
+are independent of the eventual SUBALIGN placement. -/
+theorem Part.realign_input (cs) (p : Part) :
+    (Part.realign cs p).scriptInput = p.scriptInput := by
+  unfold Part.realign
+  dsimp only
+  cases p.subAlignment cs <;> rfl
+
+theorem Part.realign_empty (p : Part) : Part.realign [] p = p := rfl
+
 def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List UnitFile) :
     ResultOf (Input × List Part × List Absolute) := do
   let i := unitInput regular opt mode units
@@ -834,7 +878,8 @@ def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List
   let absolute := (units.flatMap UnitFile.absolute).filter fun a =>
     decide (lookup i a.defn.key = some a.defn)
   let storage := (allocations (unmasked i)).map (commonPart opt)
-  return (i, units.flatMap UnitFile.parts ++ storage, absolute)
+  let rules := opt.subRules i
+  return (i, (units.flatMap UnitFile.parts).map (Part.realign rules) ++ storage, absolute)
 
 def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
     ResultOf (Input × List Part × List Absolute) := do
@@ -847,18 +892,6 @@ def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode :=
 def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
   let required := opt.forced.filterMap fun n => (lookup i (key n.bytes)).map Defn.sectionId
   d.sectionId :: (required ++ opt.hints.map Prod.fst)
-
-def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
-  let index := p.block.id % LinkIndex.stride
-  let name := if index == inputCommon then
-      (if p.flags &&& 0x10000000 != 0 then "LARGE_COMMON" else "COMMON").toList.map Char.toNat
-    else p.name
-  {file := p.block.id / LinkIndex.stride, index, name,
-   flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
-
-def LinkOptions.fileRules (opt : LinkOptions) (i : Input) (cs : List Relr.Dynamic.Script.Command) :=
-  if opt.origins.isEmpty then cs
-  else Relr.Dynamic.Script.withOrigins opt.origins cs (LinkScriptCommon.owners i)
 
 open Relr.Dynamic in
 def LinkOptions.excluded (opt : LinkOptions) (i : Input) (ps : List Part) : List Nat :=

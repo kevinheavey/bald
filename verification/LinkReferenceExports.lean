@@ -102,9 +102,9 @@ theorem winner_label (ok : prepare r = .ok j) (file : Executable j out)
   obtain ⟨_,p,mem,src,part,_⟩ := section_target ok model archive pos read atSec
     (Nat.pos_of_ne_zero yes.1) range retained
   obtain ⟨t,slot,rfl⟩ := slot_for mem
-  obtain ⟨_,_,parsed⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨_,_,cs,q,parsed,eq⟩ := src.2.2.2.2.2.2.2.1
   have label : sym ∈ t.part.labels := by
-    rw [(part_labels raw parsed).2]
+    rw [eq, show (Part.realign cs q).labels = q.labels from rfl,(part_labels raw parsed).2]
     exact List.mem_filter.mpr ⟨List.mem_iff_getElem?.mpr ⟨i,by simpa using row⟩,
       by simp [name,sectionRow.2.1]⟩
   refine ⟨LinkReference.label j sym.name sym.info (t.index+1) (t.base.address+sym.value) sym.size,

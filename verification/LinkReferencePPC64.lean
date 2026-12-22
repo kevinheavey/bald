@@ -44,7 +44,7 @@ def initial (rs : List Fixup) (gc : Bool) (opt : LinkOptions) (i : Input) (ps : 
   let header : Site := ⟨id,0,.abs64,some tocKey,0,false⟩
   let block : Block := ⟨owner,id,[header],false,false,[],none⟩
   let label : Objects.Symbol := ⟨tocName,0,0,0,bias,0⟩
-  let got : Part := ⟨block,8,3,false,LinkReserved.ascii ".got",8,[label],8,[],false⟩
+  let got : Part := ⟨block,8,3,false,LinkReserved.ascii ".got",8,[label],8,[],false,none⟩
   -- A TOC16 row may only name the data object. Record the implicit
   -- dependency too, so the table follows its last user through GC.
   let parts := ps.map fun p =>

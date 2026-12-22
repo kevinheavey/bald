@@ -77,16 +77,17 @@ def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
   p.block.id = s.index + LinkIndex.stride * idx ∧ p.size = s.size ∧ p.flags = s.flags ∧
   (if p.zeroFill then s.kind = 8 else LinkArrays.initialized s.kind) ∧
   (∃ md, metadata idx b .reference f = .ok md ∧
-    readPart idx b .reference f md s = .ok (some (p,[]))) ∧
+    ∃ cs q, readPart idx b .reference f md s = .ok (some (q,[])) ∧ p = Part.realign cs q) ∧
   sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[])
 
-private theorem part_origin {idx b f md s p}
+private theorem part_origin {idx b f md s p} (rules : List Relr.Dynamic.Script.Command)
     (parsed : metadata idx b .reference f = .ok md)
     (ok : readPart idx b .reference f md s = .ok (some (p,[]))) :
     p.block.id = s.index + LinkIndex.stride * idx ∧ p.size = s.size ∧ p.flags = s.flags ∧
     (if p.zeroFill then s.kind = 8 else LinkArrays.initialized s.kind) ∧
     (∃ md, metadata idx b .reference f = .ok md ∧
-      readPart idx b .reference f md s = .ok (some (p,[]))) ∧
+      ∃ cs q, readPart idx b .reference f md s = .ok (some (q,[])) ∧
+        Part.realign rules p = Part.realign cs q) ∧
     sitesOf .reference idx b f s p.block.id = .ok (p.block.sites,[]) := by
   have original := ok
   unfold readPart partFrom at ok
@@ -104,7 +105,7 @@ private theorem part_origin {idx b f md s p}
   have ht := checked types
   simp [show (ReadMode.reference == .runtime) = false by rfl,
     show (ReadMode.reference == .pic) = false by rfl,LinkArrays.valid,LinkArrays.isArray] at ht
-  refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,original⟩,read⟩
+  refine ⟨rfl,rfl,rfl,?_,⟨md,parsed,rules,_,original,rfl⟩,read⟩
   simp [LinkArrays.initialized]
   omega
 
@@ -171,11 +172,17 @@ def Accounted (inputs : List ByteArray) (j : Job) :=
         ∃ p, Origin inputs p idx b f s ∧ p.block ∈ j.source.blocks ∧
           (p ∈ j.parts ↔ p.block ∈ kept j.source (oracle j.source.input)))
 
-theorem parse_origin {reg arc gc opt j}
+/-- Each live file input comes from a raw decoded section and the
+same ordered list of rules. In particular there are no per-occurrence
+choices of SUBALIGN, even for identical section names or contents. -/
+theorem parse_adjusted {reg arc gc opt j}
     (ok : parseWith reg arc gc opt .reference = .ok j) :
     j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
     Accounted (reg ++ arc) j ∧
-    ∀ p ∈ j.parts, Allocated j p ∨ ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
+    ∀ p ∈ j.parts, Allocated j p ∨ ∃ idx b f s, Origin (reg ++ arc) p idx b f s ∧
+      ∃ md q, metadata idx b .reference f = .ok md ∧
+        readPart idx b .reference f md s = .ok (some (q,[])) ∧
+        p = Part.realign (j.options.subRules j.source.input) q := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   obtain ⟨units,loaded,more⟩ := bind_read read
   obtain ⟨live,mapped,active⟩ := loaded_units loaded
@@ -203,9 +210,10 @@ theorem parse_origin {reg arc gc opt j}
     cases same
     obtain ⟨p,mem,raw⟩ := complete s m len allocated included payload
     have all : p ∈ units.flatMap UnitFile.parts := List.mem_flatMap.mpr ⟨u,um,mem⟩
-    have inPlan := List.mem_append_left ((allocations (unmasked i)).map (commonPart opt)) all
+    have adjusted := List.mem_map_of_mem (f := Part.realign (opt.subRules i)) all
+    have inPlan := List.mem_append_left ((allocations (unmasked i)).map (commonPart opt)) adjusted
     have block := List.mem_map_of_mem (f := Part.block) inPlan
-    refine ⟨p,⟨member,file,m,part_origin metadataOk raw⟩,block,?_⟩
+    refine ⟨_,⟨member,file,m,part_origin (opt.subRules i) metadataOk raw⟩,block,?_⟩
     simp only [kept,selected,← lookup_oracle,List.mem_filter,Function.comp_apply,inPlan,block]
   · intro p m
     rcases List.mem_append.mp (List.mem_filter.mp (List.mem_filter.mp m).1).1 with orig | common
@@ -213,7 +221,8 @@ theorem parse_origin {reg arc gc opt j}
       obtain ⟨c,yes,rfl⟩ := List.mem_map.mp common
       exact .inl ⟨c,yes,rfl⟩
     right
-    obtain ⟨u,um,present⟩ := List.mem_flatMap.mp orig
+    obtain ⟨q,origin,rfl⟩ := List.mem_map.mp orig
+    obtain ⟨u,um,present⟩ := List.mem_flatMap.mp origin
     obtain ⟨⟨idx,b⟩,orig,parsed⟩ := (read_map mapped _).mp um
     obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
     have take : live idx = true := by
@@ -221,8 +230,21 @@ theorem parse_origin {reg arc gc opt j}
       | false => rw [empty h] at present; contradiction
       | true => rfl
     obtain ⟨f,md,file,metadataOk,_,sound,_⟩ := unit_parts (full take)
-    obtain ⟨s,sm,raw⟩ := sound p present
-    exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,part_origin metadataOk raw⟩
+    obtain ⟨s,sm,raw⟩ := sound q present
+    exact ⟨idx,b,f,s,⟨List.mk_mem_indexed_iff_getElem?.mp orig,file,sm,
+      part_origin (opt.subRules i) metadataOk raw⟩,md,q,metadataOk,raw,rfl⟩
+
+theorem parse_origin {reg arc gc opt j}
+    (ok : parseWith reg arc gc opt .reference = .ok j) :
+    j.parts.map Part.block = kept j.source (oracle j.source.input) ∧
+    Accounted (reg ++ arc) j ∧
+    ∀ p ∈ j.parts, Allocated j p ∨ ∃ idx b f s, Origin (reg ++ arc) p idx b f s := by
+  obtain ⟨blocks,accounted,parts⟩ := parse_adjusted ok
+  refine ⟨blocks,accounted,?_⟩
+  intro p h
+  rcases parts p h with alloc | ⟨i,b,f,s,source,_⟩
+  · exact .inl alloc
+  exact .inr ⟨i,b,f,s,source⟩
 
 /-- The command, selected entry and GC roots are all recoverable from
 the successful parse, before any output bytes are constructed. -/

@@ -81,6 +81,14 @@ selector may have consumed other inputs matching the same pattern. -/
 def attributes (c : Script.Command) (g : Group) : Script.Command :=
   {c with flags := g.first.flags, nobits := g.zero}
 
+/-- All actual input sections use the requested subsection alignment.
+A lowered BYTE, SHORT or other data command stays at the current dot. -/
+def Subaligned (c : Script.Command) (ps : List Part) : Prop :=
+  ∀ a ∈ c.override, ∀ p ∈ ps, (Script.spelling p.scriptInput).startsWith ScriptWords.tag = false →
+    p.alignment = a
+
+instance (c ps) : Decidable (Subaligned c ps) := by unfold Subaligned; infer_instance
+
 def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
     List Script.Command → Option (Plan ps.parts)
   | [] => if h : ps.parts = [] then some ⟨[],by rw [h]; exact .refl _,e.symbols,e.sections⟩ else none
@@ -104,6 +112,7 @@ def walkFrom (ctx : Globals) (e : Script.Env) (ps : Pool) :
             clean := by simpa using clean
             exponent }
           guard (!c.nobits || g.zero)
+          guard (decide (Subaligned c g.parts))
           let addr ← Script.position e (attributes c g) g.align g.exponent
           guard (e.dot ≤ addr && addr % g.align == 0 && addr < 2^47)
           let target ← Script.Load.start e (attributes c g) addr g.align ctx.surveying

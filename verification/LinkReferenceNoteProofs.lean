@@ -42,7 +42,7 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b out : ByteArray} {f :
 theorem source (src : Origin inputs p idx b f s) (kind : s.kind = 7) :
     p.note ∧ LinkNote.Records b (s.start+s.size) s.start ∧ (tablesFor f s).isEmpty := by
   refine ⟨by simp [(attributes src).note,kind],?_⟩
-  obtain ⟨_,_,read⟩ := src.2.2.2.2.2.2.2.1
+  obtain ⟨_,_,cs,q,read,rfl⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart partFrom at read
   split at read
   · simp [pure,Except.pure] at read

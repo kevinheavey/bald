@@ -272,9 +272,10 @@ theorem ordinary_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f s
 
 theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
     (right : q ∈ j.parts) (same : p.block.id = q.block.id) : p = q := by
-  obtain ⟨_,_,_,_,parts⟩ := prepared ok
-  rcases parts _ left with ⟨x,l,rfl⟩ | ⟨i,b,f,s,one⟩ <;>
-    rcases parts _ right with ⟨y,r',rfl⟩ | ⟨n,c,g,t,two⟩
+  obtain ⟨_,_,source⟩ := prepared_inputs ok
+  have parts := (parse_adjusted source).2.2
+  rcases parts _ left with ⟨x,l,rfl⟩ | ⟨i,b,f,s,one,_,_,md,parsed,adjust⟩ <;>
+    rcases parts _ right with ⟨y,r',rfl⟩ | ⟨n,c,g,t,two,_,_,md',parsed',adjust'⟩
   · rw [common_unique ok l r' same]
   · have := ordinary_slot two
     simp only [commonPart,Common.defn,inputCommon] at same
@@ -290,8 +291,8 @@ theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
   obtain ⟨files,index⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega)
     (by unfold LinkIndex.stride; omega)).mp same
   subst n
-  obtain ⟨pos,read,_,_,_,_,_,⟨_,md,parsed⟩,_⟩ := one
-  obtain ⟨pos',read',_,_,_,_,_,⟨_,md',parsed'⟩,_⟩ := two
+  obtain ⟨pos,read,_⟩ := one
+  obtain ⟨pos',read',_⟩ := two
   rw [pos] at pos'
   cases pos'
   rw [read] at read'
@@ -302,6 +303,6 @@ theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
   cases md'
   rw [parsed] at parsed'
   cases parsed'
-  rfl
+  exact adjust.trans adjust'.symm
 
 end LinkReference

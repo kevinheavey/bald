@@ -10,6 +10,7 @@ from link_reference_assignments import check_assignments
 from link_reference_cursors import check_cursors
 from link_reference_empty_sections import check_empty
 from link_reference_fill import check_fill
+from link_reference_subalign import check_subalign
 from link_reference_forward import check_forward
 from link_reference_memory import check_memory
 from link_reference_common_rules import check_common_rules
@@ -798,8 +799,10 @@ def check(ref, bald):
     vacant, vacant_mutations = check_vacant(ref, linkers, gnu)
     wide, wide_mutations = check_wide(ref, linkers, loads)
     fills, fill_mutations = check_fill(ref, gnu)
-    extra += segments + packed + vacant + wide + fills
+    subaligned, sub_mutations = check_subalign(ref, gnu)
+    extra += segments + packed + vacant + wide + fills + subaligned
     segment_mutations += packed_mutations + vacant_mutations + wide_mutations + fill_mutations
+    segment_mutations += sub_mutations
     extra += check_empty(ref, linkers)
     extra += check_forward(ref, linkers)
     extra += check_memory(ref, linkers, gnu, loads)

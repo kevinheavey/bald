@@ -249,6 +249,8 @@ run_cmd do
       ``Packing.ScriptLayout.contained, ``Packing.ScriptLayout.memory_outputs,
       ``Relr.Dynamic.Region.chosen, ``Relr.Dynamic.Script.spent,
       ``Relr.Dynamic.Script.least_power, ``Relr.Dynamic.Script.requested,
+      ``Relr.Dynamic.Script.sub_requested, ``LinkObjects.Part.realign_input, ``LinkObjects.Part.realign_empty,
+      ``LinkObjects.parse_adjusted,
       ``Packing.Group.minimum, ``Relr.Dynamic.Script.compound, ``Relr.Dynamic.Script.shadow,
       ``Relr.Dynamic.Script.top_assert, ``Packing.ScriptLayout.empty_body,
       ``Packing.ScriptLayout.priority_order,

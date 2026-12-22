@@ -55,6 +55,12 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
   for changed in [src.replace "end > start" "end < start",src.replace " + 11;" " + 12;",src.replace "ABSOLUTE(end)" "end",
       src.replace "BYTE(0xcd)" "BYTE(0xcc)",src.replace "ABSOLUTE(end)" "ABSOLUTE(end"] do
     if (run objs changed b).isSome then throw (IO.userError "accepted changed script")
+  let sub := src.contains "SUBALIGN(8)"
+  if sub then
+    for changed in [src.replace "SUBALIGN(8)" "SUBALIGN(4)",
+        src.replace "=0x00123456" "=0x11223344",src.replace "FILL(0x00ab0012)" "FILL(0xffab0012)"] do
+      if changed == src then throw (IO.userError s!"inactive fill or alignment mutation {line}")
+      if (run objs changed b).isSome then throw (IO.userError "accepted wrong fill or input alignment")
   let named := src.contains "KEEP(in"
   if named then
     if (scriptFor #[] objs.length src).isSome ||
@@ -73,7 +79,7 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
     let input ← IO.ofExcept (Gc.readUnit o 0 true)
     let dead ← IO.ofExcept (Flow.Input.find input.headers ".dead" 1)
     unless (run [edit o dead.off] src b).isSome do throw (IO.userError "used dead section")
-  return (s.rows.length,s.env.symbols.length,edits.length + (if named then 2 else 0) + (if banked then 3 else 0) + if gc == "1" then 7 else 5)
+  return (s.rows.length,s.env.symbols.length,edits.length + (if sub then 3 else 0) + (if named then 2 else 0) + (if banked then 3 else 0) + if gc == "1" then 7 else 5)
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "directory")
