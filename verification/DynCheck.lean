@@ -189,7 +189,7 @@ import LinkReferenceDynamicTlsLanguageProofs
 import LinkReferenceDynamicTlsRtti
 import LinkReferenceDynamicVirtualPath
 import LinkReferenceDynamicCatchPlacement
-import LinkReferenceDynamicCatchCompare
+import LinkReferenceDynamicSearchProofs
 import LinkReferenceDynamicVtableProofs
 import LinkReferenceDynamicSharedLanguageProofs
 import LinkReferenceDynamicGcRuntimeProofs
@@ -519,6 +519,14 @@ run_cmd do
     ``LinkReference.Dynamic.Libc.catchObject,
     ``LinkReference.Dynamic.TlsStartup.catchObject,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameConversion,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.chosen,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.firstOf,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.missed,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.chain,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.handler,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.dispatched,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.userMatch,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.Search.loaded,
     ``LinkReference.Dynamic.Vtables.closed, ``LinkReference.Dynamic.Vtables.diamond,
     ``LinkReference.Dynamic.Vtables.distinct, ``LinkReference.Dynamic.Vtables.shared,
     ``LinkReference.Dynamic.Rtti.fixedLayout, ``LinkReference.Dynamic.Rtti.Fixed.route,

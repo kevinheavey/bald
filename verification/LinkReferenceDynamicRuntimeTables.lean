@@ -19,6 +19,9 @@ structure Source where
 def sources (x : Subject) := x.exceptions.flatMap fun e =>
   e.records.map fun r => Source.mk e.language e.cie e.slot r
 
+def select (t : Table) (off : Nat) :=
+  t.sites.find? fun c => c.pc ≤ off && off < c.pc+c.size
+
 def field (r : Placed) (t : TypeEntry) := r.payload.length - 4*t.index
 
 def Source.mask (a : Source) (data : List Nat) : List Nat :=

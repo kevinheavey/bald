@@ -59,8 +59,13 @@ theorem loadedTable {d : Directory} {stop p : Nat} (ok : a.Installed s.obj s.row
   rw [← maskControl valid _ lt,← maskControl valid a.body.payload lt]
   exact congrArg (fun data => data[i]?) same
 
-def select (t : Table) (off : Nat) :=
-  t.sites.find? fun c => c.pc ≤ off && off < c.pc+c.size
+theorem attachedData {c : Catalog s} {ds : Classes s} {ref f}
+    (ok : Attached c ds ref f a) (valid : a.Valid t) (u : Schedule s) (history : List Call) :
+    a.loaded f.lsda (u.mem history) = a.data := by
+  unfold Attached at ok
+  split at ok
+  · exact (loadedTable ok.2.2.2.1 valid u history).1
+  · contradiction
 
 def inspectSite (a : Source) (p : Nat) (m : File) (off : Nat) :=
   (a.decode (a.loaded p m)).toOption.bind (select · off)

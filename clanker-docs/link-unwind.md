@@ -873,8 +873,7 @@ TLS-importing PIE. Object addresses and virtual offsets come from
 observations of the live object. [Independent images](../verification/LinkReferenceDynamicCatchCompare.lean)
 accepted by `--compare-unwind` agree on the conversion, including
 the row indices of the selected path, after erasing ELF addresses.
-This models class conversion for one typed catch. The personality
-still processes the action chain and chooses the landing pad.
+The selected path describes the conversion for one typed catch.
 
 [The replay](../verification/link_libc_catch.py) reads an audited PIE
 and compares conversion results with GCC and Clang handlers. It
@@ -882,6 +881,41 @@ exercises exact types, unrelated types, mixed-access diamonds in both
 orders, a fixed base within a shared base and distinct copies reached
 through private and public edges. Native controls check the observed
 value and TLS cleanup in the executable and across a DSO boundary.
+
+### Searching a C++ action chain
+
+[The search](../verification/LinkReferenceDynamicSearch.lean) takes a
+thrown type and a PC offset inside the throwing call. It reads the
+call-site interval and follows each signed displacement from the
+second byte of its action record. The first matching positive filter
+selects the handler, its selector and the landing-pad offset. A zero
+filter records a cleanup to run if no catch matches. A call site with
+a pad and no action also runs a cleanup. A site without a pad permits
+propagation. An uncovered PC is a separate result.
+
+For a user-defined class the test uses the conversion above. For
+imported types the model knows the listed standard exception bases,
+exact scalar matches, adding const to a pointer, conversion to a
+suitably qualified void pointer and conversion of a thrown nullptr.
+An unknown thrown type fails the search. These rules assume the
+libstdc++ type hierarchy and the linker's closed user-class graph.
+
+[The proofs](../verification/LinkReferenceDynamicSearchProofs.lean)
+connect the executable traversal to the finite action chain for
+each validated root. They show that every earlier filter was skipped,
+a chosen pad is inside the frame and a null catch-all is terminal.
+Two accepted images give the same decision from their loaded control
+bytes under independent relocation and lazy-binding histories.
+The search models one C++ frame. Stack traversal, tests for foreign
+exceptions and installation of the landing-pad context stay with
+the runtime.
+
+[The replay](../verification/link_libc_search.py) compares an audited
+PIE's selections for thirteen thrown types with native execution.
+Reversing the handlers for `const int*` and `void*` changes the first
+match for both an `int*` and a thrown `nullptr`. The test checks the
+nine distinct selectors, shared pad and cleanup effect with GCC and
+Clang at two optimization levels.
 
 ## Exceptions in shared libraries
 
