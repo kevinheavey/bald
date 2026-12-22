@@ -342,13 +342,20 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             };
             let islands = veneer_plan.islands().clone();
             let prepared = retained.take(par, &mut planning, storage);
-            let layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
+            let mut layout = self.island_build(resolution, prepared, &islands, patches, false, hints)?;
             let view = bald_layout_veneer_view::of(&layout, resolution);
             if let Some(route) = veneer::route(par, files, view, range, &veneer_plan, &islands)? {
                 break (veneer_plan, islands, layout, route);
             }
             attempt = match attempt {
-                ThunkAttempt::SkipNear => ThunkAttempt::Full,
+                ThunkAttempt::SkipNear => {
+                    // The globals' values are this layout's now: plan again
+                    // on them and the sections of one without islands.
+                    let prepared = retained.take(par, &mut layout, storage);
+                    let none = bald_veneer_islands::Islands::default();
+                    planning = self.island_build(resolution, prepared, &none, patches, stripped, hints)?;
+                    ThunkAttempt::Full
+                }
                 ThunkAttempt::Full => {
                     return Err(bald_error::internal("aarch64 thunks could not route a plan covering every branch"));
                 }
