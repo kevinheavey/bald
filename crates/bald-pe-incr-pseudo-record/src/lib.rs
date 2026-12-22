@@ -72,7 +72,10 @@ pub fn record(
             objects,
             states,
             view,
-            opts.allow_multiple_definition || opts.force_multiple,
+            bald_pe_incr_absolute::Policy {
+                allow_multiple: opts.allow_multiple_definition || opts.force_multiple,
+                absolute_replaces_common: opts.gnu_ld,
+            },
         );
         let _ = bald_pe_incr_common::record(session, opts.incremental_generation.0, prepared);
     }
