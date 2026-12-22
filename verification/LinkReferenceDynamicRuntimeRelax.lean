@@ -74,7 +74,7 @@ instance (a : Site) (s : Scan x b) (v ref shift u) : Decidable (a.Correct s v re
 def findCaller (x : Subject) (o : Image) (syms : List Objects.Symbol) (ref : Bool) (start stop : Nat) :
     Except String Position := do
   let some f := x.labels.find? fun f => covers f start (stop-start)
-    | throw "TLS field outside a sized input function"
+    | throw "TLS field outside a bounded input function"
   position x o syms ref f
 
 def localSite (s : Scan x b) (syms : List Objects.Symbol) (ref : Bool) (u : Use) :

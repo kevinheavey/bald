@@ -60,6 +60,7 @@ def run_all(ref, bald, files, *opts):
         run("gcc", flag, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *opts, *files, "-pthread")
         exercise(Path("other"), b"")
         run(ref, "--compare-tls", "other", *args)
+        run(ref, "--compare-unwind", "other", *args)
     return out, args
 
 

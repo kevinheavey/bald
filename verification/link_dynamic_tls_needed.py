@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from link_dynamic_needed import needed
+from link_dynamic_tls_use import compare_library
 from link_dynamic_objects import compile_c, link
 from link_libc import ARGS
 from link_reference_tools import require, run
@@ -47,11 +48,11 @@ def shared(ref, bald, flavor):
         options = ["-rpath", "$ORIGIN", "-shared", "-soname", "client.so", "--as-needed", *inputs.split()]
         for linker, tool, flags in tools:
             out = Path(f"{flavor}-{i}-{linker}.so").resolve()
-            run(tool, *flags, "-o", out, *options)
+            compare_library(ref, tool, out, options, flags=flags, policy=["--flavor", flavor])
             if tool == ref:
                 run(ref, *flags, "--check", out, *options)
             libs = needed(out)
-            require(libs == expected + (["ld-linux-x86-64.so.2"] if tool == ref else []),
+            require(libs == expected + ["ld-linux-x86-64.so.2"],
                     (tool, options, libs, expected))
             value = run("env", "-u", "LD_LIBRARY_PATH", sys.executable, "-c", LOAD, out)
             require(int(value) == (31 if expected[0] == "one.so" else 42), (libs, value))
@@ -67,13 +68,20 @@ def pie(ref, flavor):
     out = Path(flavor+"-main").resolve()
     run(ref, "--flavor", flavor, "-o", out, *options)
     run(ref, "--flavor", flavor, "--check", out, *options)
+    run(ref, "--flavor", flavor, "--compare-unwind", out, *options)
     gnu = flavor == "ld.bfd"
     other = "ld.lld" if gnu else "ld.bfd"
     run(ref, "--flavor", other, "--check", out, *options, failure="uncaught exception")
     expect = "two.so" if gnu else "one.so"
     require(needed(out) == ["libc.so.6", expect, "ld-linux-x86-64.so.2"], needed(out))
-    p = subprocess.run([out], env={}, capture_output=True, timeout=10)
-    require((p.returncode, p.stdout, p.stderr) == (42 if gnu else 31, b"", b""), p)
+    run("gcc", "-fuse-ld="+flavor[3:], "-pie", "-Wl,-rpath,$ORIGIN,--as-needed", "-o", "other",
+        "one.so", "entry.o", "code.o", "unused.so", "two.so")
+    run(ref, "--flavor", flavor, "--compare-tls", "other", *options)
+    run(ref, "--flavor", flavor, "--compare-unwind", "other", *options)
+    run(ref, "--flavor", other, "--compare-tls", "other", *options, failure="uncaught exception")
+    for image in [out, Path("other").resolve()]:
+        p = subprocess.run([image], env={}, capture_output=True, timeout=10)
+        require((p.returncode, p.stdout, p.stderr) == (42 if gnu else 31, b"", b""), p)
 
 
 def main():

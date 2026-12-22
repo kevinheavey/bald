@@ -197,6 +197,7 @@ import LinkReferenceDynamicTlsCompareProofs
 import LinkReferenceDynamicRuntimePrivateProofs
 import LinkReferenceDynamicRuntimeLeafProofs
 import LinkReferenceDynamicRuntimeStubProofs
+import LinkReferenceDynamicRuntimeLabelProofs
 import LinkReferenceDynamicRuntimeAbiProofs
 import LinkReferenceDynamicRuntimeOperandProofs
 import LinkReferenceDynamicRuntimeRegistrationProofs
@@ -374,6 +375,20 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedInitial, ``LinkReference.Dynamic.RuntimeCompare.Unwind.handlers,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.covered, ``LinkReference.Dynamic.RuntimeCompare.Unwind.rulesAt,
     ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameRequest, ``LinkReference.Dynamic.RuntimeCompare.Unwind.localField,
+    ``LinkReference.Dynamic.RuntimeCompare.unsizedEntry, ``LinkReference.Dynamic.RuntimeCompare.unsizedExtent,
+    ``LinkReference.Dynamic.RuntimeCompare.descriptorStub, ``LinkReference.Dynamic.RuntimeCompare.Leaf.equivalent,
+    ``LinkReference.Dynamic.RuntimeCompare.Shared.sameNamed, ``LinkReference.Dynamic.RuntimeCompare.Shared.privateGD,
+    ``LinkReference.Dynamic.RuntimeCompare.Shared.privateLD,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.sameCopy,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.bothGot,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.copiedBytes,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.guardWord, ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameData,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.handleLoad,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.retainedHelper,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.actionChain,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameClasses, ``LinkReference.Dynamic.RuntimeCompare.Unwind.sameWord,
+    ``LinkReference.Dynamic.RuntimeCompare.Unwind.loadedHandler, ``LinkReference.Dynamic.RuntimeCompare.Unwind.atPC,
     ``LinkReference.Dynamic.Libc.firstSlot, ``LinkReference.Dynamic.Libc.internal,
     ``LinkReference.Dynamic.Libc.planned, ``LinkReference.Dynamic.Libc.tlsHeader,
     ``LinkReference.Dynamic.Libc.localExec, ``LinkReference.Dynamic.Libc.executableByte,

@@ -344,6 +344,29 @@ of their own runs. Ordinary relocations and the descriptor service
 come from the loader. Each compared image must preserve the local
 template layout and the selected TLS definitions.
 
+### Assembly functions without `.size`
+
+For handwritten assembly without a function size, the
+[input reader](../verification/LinkReferenceDynamicRuntimeLabels.lean)
+keeps the ELF size at zero. It bounds the instruction comparison by
+the next function or object in the same input section, or by the end
+of that contribution. A TLS instruction crossing this boundary fails.
+A [unique definition](../verification/LinkReferenceDynamicRuntimeLabelProofs.lean)
+must span the same interval in the other image without crossing another
+declaration. For exported DSO functions the dynamic entry must agree
+with the selected address, size, binding and version even if a static
+symbol survives. The eager check still requires disjoint requests and
+versioned resolver slots for these callers.
+
+The [assembly replay](../verification/link_dynamic_tls_use.py) exercises
+a zero-sized GD, IE and TLSDESC caller with and without section headers.
+It changes the final instruction, redirects a public address and adds a
+function boundary inside a TLS sequence. The [local-dynamic replay](../verification/link_dynamic_tls_local.py)
+compares a negative DTPOFF32 addend with and without a frame. The
+[selection replay](../verification/link_dynamic_tls_needed.py) checks
+PIEs and DSOs under both GNU and LLD as-needed policies. Its PIE exits
+with 42 or 31 according to the selected provider.
+
 ### GNU descriptor trampoline
 
 With lazy binding, GNU ld can put TLSDESC records in DT_JMPREL and

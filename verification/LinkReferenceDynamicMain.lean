@@ -329,9 +329,10 @@ def main (args : List String) : IO Unit := do
       let _ ← IO.ofExcept (TlsUse.audit x (← IO.FS.readBinFile path))
       return ()
     | "--compare-tls" | "--compare-unwind" =>
-      -- Preserve the stricter eager consumer comparison, including
-      -- its check that every non-TLS relocation binds the resolver.
-      if mode == "--compare-tls" && TlsCompare.dedicated x then
+      -- Unsized assembly needs the original input section boundaries
+      -- supplied to Shared.compare. Both paths check the eager ABI.
+      if mode == "--compare-tls" && TlsCompare.dedicated x &&
+          !x.job.exports.any (fun e => e.kind == 2 && e.size == 0) then
         discard <| IO.ofExcept (TlsCompare.compare x (← IO.FS.readBinFile path))
         if alternatives.isEmpty then return ()
       let lib : TlsStartup.Image := ⟨x,0,[],[],[],none,source.labels⟩

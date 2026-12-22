@@ -139,6 +139,7 @@ def main():
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("gcc", option, "-pie", "-o", "other", *objs, *libs, "-pthread", "-Wl,-rpath,$ORIGIN")
                 exercise(Path("other"), b"")
+                run(ref, "--compare-unwind", "other", *ARGS, "-rpath", "$ORIGIN", *objs, *libs)
             for i, mode in enumerate(["lazy", "now"]):
                 out = Path(f"{Path(cc).name}-{mode}-{int(indirect)}")
                 files = objs+libs if i == 0 else objs[::-1]+libs[::-1]

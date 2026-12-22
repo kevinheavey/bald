@@ -157,7 +157,12 @@ def frameAddresses (o : Image) (size : Nat) :=
 
 def candidates (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
   let named := syms.filter fun s => s.name == f.name && s.sect > 0 && s.sect < 0xff00
-  if !named.isEmpty || f.kind != 2 then
+  if f.inferred then
+    -- Keep the input extent, even for the last function in a section.
+    -- Another definition cannot occupy part of its body in this image.
+    ((named.filter fun s => s.kind == 2 && s.size == 0 &&
+      boundary s (s.value+f.size) syms == s.value+f.size).map (·.value)).eraseDups
+  else if !named.isEmpty || f.kind != 2 then
     ((named.filter fun s => s.kind == f.kind && s.size == f.size).map (·.value)).eraseDups
   else
     -- A private function may have no surviving symbol at all.
