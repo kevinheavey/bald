@@ -90,6 +90,10 @@ def kindOf : Nat → ResultOf Kind
   | 4 => return .plt32
   | 10 => return .abs32
   | 11 => return .signed32
+  | 12 => return .abs16
+  | 13 => return .pc16
+  | 14 => return .abs8
+  | 15 => return .pc8
   | 24 => return .pc64
   | 32 => return .size32
   | 33 => return .size64

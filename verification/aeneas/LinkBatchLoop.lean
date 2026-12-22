@@ -91,7 +91,8 @@ theorem anonymous_section (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 
   simp [count,empty,rowOffsets,none,offsetsOf,runRows]
 
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
-    (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
+    (pick : correct select j l) (mem : p ∈ j.parts)
+    (widths : ∀ a ∈ sites j.source (oracle j.source.input), a.kind ≠ .literal → 4 ≤ a.kind.form.width) {ms : List ByteArray}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
     (read : readInfoAs 8 1 b = .ok f)
     (partition : f.table ≠ 0 → Partitioned f)
@@ -123,7 +124,7 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     have active := live a List.mem_cons_self
     have owner := row.2.owner
     obtain ⟨room,buf,next,frame⟩ :=
-      step_ok ready file pick active den indexed archive member read size boundary symbols mem owner g (sec.flags &&& 4 != 0) src len host
+      step_ok ready file pick active (widths a active) den indexed archive member read size boundary symbols mem owner g (sec.flags &&& 4 != 0) src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active

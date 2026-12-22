@@ -124,6 +124,7 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {x : Action} {a 
 
 theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     {selector : SelectorFn} (pick : correct selector j l) (live : a ∈ sites j.source (oracle j.source.input))
+    (wide : a.kind ≠ .literal → 4 ≤ a.kind.form.width)
     {idx : Nat} {obj : FileInfo} (den : x.denotes a) (indexed : x.indexed idx obj)
     {ms : List ByteArray} {b : ByteArray} (archive : r.members = .ok ms)
     (member : (r.regular ++ ms)[idx]? = some b) (read : readInfoAs 8 1 b = .ok obj)
@@ -166,8 +167,9 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
     exact (Bool.and_eq_true ..).mpr ⟨by rw [show u.operand.kind = f.kind from kind]; exact accepts,
       decide_eq_true inBounds⟩
   obtain ⟨i,cast,idx⟩ := castPos x.row.offset (by omega)
+  have shared : WordField x.kind := ⟨ord,by rw [kind]; exact wide (kind ▸ ord)⟩
   obtain ⟨dst,repair,fresh,frame⟩ :=
-    Fresh.write_target t (fun h => (weak h).1) plain u ord rfl (fun _ => rfl) i idx
+    Fresh.write_target t (fun h => (weak h).1) plain u shared rfl (fun _ => rfl) i idx
       (by change buf.val.length + 8 ≤ _; omega) enc
   rw [idx,offset] at frame
   refine ⟨within,dst,?_,frame⟩

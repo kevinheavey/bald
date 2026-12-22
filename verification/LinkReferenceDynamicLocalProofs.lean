@@ -38,7 +38,8 @@ theorem localLoaded {g : Lazy.Group (j.root b) j.libraries policy []}
   rw [← eq] at verified
   cases br : r.branch <;>
     simp only [Direct.field,br,LinkLayout.Field.width,LinkLayout.Field.base,
-      LinkLayout.Kind.form,LinkLayout.Form.width,LinkLayout.modulus,peek,
+      LinkLayout.Kind.form,LinkLayout.Form.width,LinkLayout.Form.decode_signed,
+      LinkLayout.modulus,peek,
       Bool.false_eq_true,↓reduceIte] at verified ⊢ <;> omega
 
 theorem directAfter (c : Certificate j b) {r : Direct} (mem : r ∈ j.direct)

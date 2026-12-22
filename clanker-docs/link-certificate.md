@@ -60,7 +60,8 @@ per-field byte equality.
 For **different placements**, compare in input site order after adding
 back the place for a relative field and subtracting the current resolved
 target modulo 2⁶⁴. This preserves addends and literal bytes. The checker
-also validates the target before normalization.
+validates the target before normalization and interprets absolute
+bytes and halfwords using the sign of the validated input expression.
 [Correct.targets](../verification/LinkResolveTargets.lean) recovers the
 actual destination of a direct call with addend −4 and the value of an
 absolute 64-bit function pointer with zero addend from the output bytes.
@@ -190,8 +191,8 @@ same execution. Statistics alone cannot recover internal call results.
 The static checker expects regular objects followed by one ordered list
 of indexed archive members, ordinary default-visible names, named
 nonempty allocated PROGBITS contributions, and file-backed static
-little-endian x86-64 output. It accepts ABS64, PC32, PLT32, 32, 32S
-and PC64, with a surviving definition for each live relocation. The
+little-endian x86-64 output. It accepts 8, 16, 32, 32S, ABS64, PC8, PC16,
+PC32, PLT32 and PC64, with a surviving definition for each live relocation. The
 command reader accepts the fixture's fixed warm flags, simple object
 basenames, at most one GNU archive with a 32-bit or 64-bit index and
 unambiguous member names,

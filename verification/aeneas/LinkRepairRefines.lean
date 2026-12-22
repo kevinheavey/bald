@@ -138,7 +138,16 @@ def code : Kind → Std.U32
   | .pc64 => 24#u32
   | .size32 => 32#u32
   | .size64 => 33#u32
+  | .abs16 => 12#u32
+  | .pc16 => 13#u32
+  | .abs8 => 14#u32
+  | .pc8 => 15#u32
   | .literal => 0#u32
+
+/-- Scalar fields shared by the two translated writers. The replacement
+writer declines byte and halfword relocations. The Rust input reader
+and the fresh dispatch and bounds checks also cover those codes. -/
+def WordField (k : Kind) : Prop := k ≠ .literal ∧ 4 ≤ k.form.width
 
 theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
     ∃ i, core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from p = ok (.Ok i) ∧
@@ -152,7 +161,7 @@ theorem castPos (p : Std.U64) (fits : p.val ≤ Std.Usize.max) :
 
 set_option maxRecDepth 8192 in
 set_option maxHeartbeats 4000000 in
-theorem writer (k : Kind) (other : k ≠ .literal) (addr : k.isSize = false)
+theorem writer (k : Kind) (other : WordField k) (addr : k.isSize = false)
     (loc : Nat) (s : Buffer) (base off : Std.U64)
     (exec : Bool) (a : Std.I64) (t : Target) (c : Context) (weak : t.weak_undefined → t.address.val = 0)
     (plain : t.import = none) (fixed : c.pie = false) (host : off.val ≤ Std.Usize.max) :
@@ -166,6 +175,7 @@ theorem writer (k : Kind) (other : k ≠ .literal) (addr : k.isSize = false)
   have diff := pcEq t.address a base off
   rw [← pos] at diff ⊢
   cases k <;> try contradiction
+  all_goals try exact False.elim (by revert other; unfold WordField; decide)
   all_goals simp only [code, plain, fixed, core.option.Option.is_some, ite_self,
     Bool.false_eq_true, ↓reduceIte]
   case pc32 => exact rel32Eq loc s i _ _ diff

@@ -109,6 +109,9 @@ and ordinary bytes. A surviving label can anchor several
 contributions. The audit follows address-bearing relocations from
 known bases to locate anonymous targets. It then checks every repeated
 local name at its expected offset. A SIZE field gives no address.
+An absolute byte or halfword can represent a negative or unsigned value.
+The audit checks these fields once both ends are known. It follows
+signed PC8 and PC16 references to recover anonymous contributions.
 For an unlabeled contribution, [the section audit](../verification/LinkSectionAudit.lean)
 can also recover an address from a unique, complete output section.
 Other sections of the same input can have symbols. The output must
@@ -3944,6 +3947,15 @@ runs in the focused and full jobs.
 
 ### Comparing fresh links and repairs
 
+The [shared writer proof](../verification/aeneas/LinkRepairRefines.lean)
+covers the eight ordinary 32- and 64-bit relocation kinds. Bald's
+replacement writer declines 8- and 16-bit fields. The whole-section
+history check requires every live RELA field to be at least four bytes
+wide. Literal bytes are exempt. The translated RELA reader, fresh
+dispatch route and destination bounds checks also cover the four
+narrow codes. The narrow store and repair proofs are for the Lean
+writer.
+
 [Fresh.same_buffer](../verification/aeneas/LinkFreshRefines.lean)
 proves that the two paths return **the same entire slice** when started
 with the same section bytes. The `link_agrees` and `audit_agrees`
@@ -3969,7 +3981,7 @@ and complete mutated buffer.
   covers the ordinary global suffix. Merge fragment caching and deferred
   symbol diagnostics remain outside this comparison.
 * [Dispatch.writer](../verification/aeneas/LinkDispatchWrite.lean)
-  covers all eight relocation codes. An out-of-bounds field returns
+  covers the eight shared relocation codes. An out-of-bounds field returns
   a bounds error, even when its value is out of range. A value that
   fails its range check returns a range error. In both cases the entire
   input slice is preserved.
@@ -4037,8 +4049,12 @@ global `STT_OBJECT` and `STT_COMMON` tentative definitions,
 [excluded sections](#excluded-sections), [link-order metadata](#link-order-metadata),
 [allocated notes](#allocated-elf-notes), [GNU x86 properties](#gnu-x86-properties),
 optional section GC, the frame records
-described above and x86-64 RELA types 64, PC32, PLT32,
-PC64, 32, 32S, SIZE32 and SIZE64. It accepts NONE in ordinary
+described above and x86-64 RELA types 8, 16, 32, 32S, 64, PC8, PC16,
+PC32, PC64, PLT32, SIZE32 and SIZE64. The [narrow field tests](../verification/link_reference_narrow.py)
+exercise a short branch into an archive member, signed displacements,
+weak and null symbol operands, overflow, repair and stripped audits.
+The [range rules](link-layout.md) use the intersection of the GNU ld
+and LLD ranges. The linker accepts NONE in ordinary
 initialized sections. An undefined strong name used only by a live NONE still
 fails resolution, as in GNU ld and the tested LLD 23.1.5 and 23.1.6.
 Bald's [LLD compatibility test](../crates/bald/tests/elf/symbols_versions.rs)

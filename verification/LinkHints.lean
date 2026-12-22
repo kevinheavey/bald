@@ -9,10 +9,11 @@ open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Mapping
 abbrev Addresses := List (Nat × Nat)
 
 /-- Read the relocated value at its virtual address. Undo the place,
-addend and target-symbol offset modulo 2^64. A SIZE field gives no
-evidence about the address. -/
+addend and target-symbol offset modulo 2^64. SIZE fields supply no
+address. The absolute byte and halfword encodings alone cannot
+distinguish a negative operand from an unsigned one. -/
 def recover (b : ByteArray) (ps : List Segment) (a : Site) (base symbol : Nat) : Option Nat := do
-  if a.kind.isSize || a.kind == .literal then return ← none
+  if a.kind.isSize || a.kind.form.mixed || a.kind == .literal then return ← none
   let pos := base + a.offset
   let w := a.kind.form.width
   let off ← mapRange ps b.size pos w

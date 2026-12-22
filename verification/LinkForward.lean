@@ -146,8 +146,8 @@ private theorem read_public (f : Field) (s : supported b f)
   · have d : destination ⟨b.size, [], bytes b⟩ f = w.addr :=
       call_ok v m (.inr k) add
     simp [publicAddress, k, op, d]
-  · have d : loaded ⟨b.size, [], bytes b⟩ f = ((w.addr : Int) + f.addend) % modulus :=
-      loaded_ok v m
+  · have d : loaded ⟨b.size, [], bytes b⟩ f = ((w.addr : Int) + f.addend) % modulus := by
+      simpa only [LinkLayout.loaded,physical,k,Kind.form,Field.width,Form.decode_signed,Field.base] using loaded_ok v m
     have cap : w.addr < 2^64 :=
       (of_decide_eq_true ((Bool.and_eq_true _ _).mp (v.1.1 _ m)).1).2.2.1
     rw [add, Int.add_zero, Int.emod_eq_of_lt (by omega) (by unfold modulus; omega)] at d

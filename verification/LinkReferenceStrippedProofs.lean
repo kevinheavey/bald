@@ -40,7 +40,7 @@ private theorem rebase {id n : Nat} (path : Located j [(j.start.sectionId,0)] n 
     simp only [List.mem_singleton,Prod.mk.injEq] at mem
     apply Located.root (addr := number b 24 8 - j.start.value)
     simp [seed,mem.1]
-  | edge _ live key win kind ih => exact .edge ih live key win kind
+  | edge _ live key win kind single ih => exact .edge ih live key win kind single
 
 theorem addresses (ok : Implements j l b) (scope : Supported j) (reach : Reachable j)
     (p : Part) (live : p ∈ j.parts) :
@@ -144,7 +144,7 @@ private theorem extend {id n : Nat} {xs : Addresses} (path : Located j xs n id) 
     Located j xs (n+1) id := by
   induction path with
   | root mem => exact .root mem
-  | edge _ live key win kind ih => exact .edge ih live key win kind
+  | edge _ live key win kind single ih => exact .edge ih live key win kind single
 
 private theorem entry_of_lookup {xs : Addresses} {id a : Nat} (hit : xs.lookup id = some a) :
     (id,a) ∈ xs := by
@@ -187,7 +187,10 @@ theorem path {id a n : Nat}
                 | some _ =>
                   simp [follow,followFrom,key,win,old,read,value] at found
                   rw [← found.1]
-                  exact .edge (ih (entry_of_lookup read)) live key win size
+                  refine .edge (ih (entry_of_lookup read)) live key win size ?_
+                  cases single : s.kind.form.mixed
+                  · rfl
+                  · simp [recover,single] at value
     · exact extend (ih prev)
 
 private theorem mapped_entry {xs : Addresses} {ps : List Segment} {parts : List Part}

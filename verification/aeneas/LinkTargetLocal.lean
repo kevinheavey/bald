@@ -33,7 +33,7 @@ theorem local_bytes {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : 
       k = localKey idx (number b (pos+12) 4) ∧ a.owner = p.block.id ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
-        HasBase q l idx s → u.operand = operand l p.size a → u.context.pie = false →
+        HasBase q l idx s → 4 ≤ a.kind.form.width → u.operand = operand l p.size a → u.context.pie = false →
         (u.kind = .size32 → u.context.lld = false) → u.buffer.val.length + 8 ≤ Std.Usize.max →
         Stores out l a q s u := by
   obtain ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,
@@ -45,8 +45,8 @@ theorem local_bytes {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : 
   subst part
   rw [win] at agree
   refine ⟨ms,p,idx,b,f,sec,pos,s,spelling,archive,mem,src,real,read,nm,owner,add,?_⟩
-  intro bindings u q bases args fixed mode small
-  refine agree q s u ?_ args fixed mode small
+  intro bindings u q bases sizeOk args fixed mode small
+  refine agree q s u ?_ sizeOk args fixed mode small
   rcases placed with ⟨abs,target⟩ | ⟨_,lim,range⟩
   · have sh : s.shndx = 65521#u32 := UScalar.eq_of_val_eq (same.sect.absolute abs)
     exact .absolute _ sh (same.value.trans target.symm) same.size
