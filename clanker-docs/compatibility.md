@@ -1245,8 +1245,8 @@ prefix and takes three bytes when replaced by a NOP.
   a library read earlier offers `#f`, or the other way round
   (`checkLazyECPair`). An x64 object's undefined `f` reaches `#f`, which a
   library may provide (Bald lets any plain reference fetch `#f`; lld-link
-  only an x64 one, so a link it rejects may load one more member before it
-  fails). The entry point (default, `/ENTRY` or `.drectve`) may be `#f`.
+  only an x64 one, so hand-written ARM64EC code that names `f` without the
+  alias compilers emit may load one more member). The entry point (default, `/ENTRY` or `.drectve`) may be `#f`.
   `/ALTERNATENAME` replaces an anti-dependency of `f` to an undefined name,
   or of an ARM64EC name, when its target is defined or an ordinary alias.
 - An anti-dependency chain reaches a strong definition /OPT:REF collected
