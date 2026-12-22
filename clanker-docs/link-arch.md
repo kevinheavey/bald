@@ -556,10 +556,14 @@ for direct loads. They bound addresses twice, once with a table
 of variable size and once without the table. They drop a bypass
 only when both intervals miss the range of a direct address sequence.
 The [proofs](../verification/LinkReferenceGotReachProofs.lean) include
-the rounding of AUIPC and PCALAU12I. The check leaves potential gp
-and x0 loads, nonzero addends, GC and size-dependent scripts to the
-full encoder. On RV64 the compiler shares the symbol index across
-each scan for matching low relocations and alternate entries.
+the rounding of AUIPC and PCALAU12I. With section GC, the linker
+first checks that the same contributions survive in the same order
+with an empty table and, when possible, with no table at all. Adding
+slot edges can only increase reachability. If either check fails, the
+linker keeps all candidates. Potential gp and x0 loads, nonzero
+addends and size-dependent scripts also go to the full encoder. On
+RV64 the compiler shares the symbol index across each scan for
+matching low relocations and alternate entries.
 
 The [proofs](../verification/LinkReferenceRiscVGotProofs.lean)
 check pair eligibility, solver selection and the original calls

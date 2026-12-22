@@ -131,19 +131,22 @@ last:
 """)
     high = obj("high", ".globl high\n.set high, 0x100000000")
     if 100 in kinds(mixed):
-        opts = ["--relax", mixed, high, data]
-        image, s = check("mixed", opts, external=False)
-        pc = s["_start"]
-        [got] = named_sections(image, ".got")
-        slot, size = struct.unpack_from("<QQ", image, got + 24)
-        require(size == 8 and struct.unpack_from("<Q", image, slot)[0] == 1 << 32,
-                "retain only the distant GOT entry")
-        require(s["nearby"] == pc+16*8 and s["last"] == s["nearby"]+16*4,
-                "mixed indirect load and PCADDI widths")
-        for i in range(16):
-            require(word(image, pc+i*8+4) >> 22 == 163 and
-                    word(image, s["nearby"]+i*4) >> 25 == 12, "mixed GOT instructions")
-        audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, s["nearby"])])
+        dead = obj("dead", ".data\n.globl unused\nunused: .quad 7")
+        for gc in [False, True]:
+            opts = ["--relax", mixed, high, data] + (["--gc-sections", dead] if gc else [])
+            image, s = check(f"mixed-{gc}", opts, external=False)
+            require("unused" not in s, "unused contribution survived section GC")
+            pc = s["_start"]
+            [got] = named_sections(image, ".got")
+            slot, size = struct.unpack_from("<QQ", image, got + 24)
+            require(size == 8 and struct.unpack_from("<Q", image, slot)[0] == 1 << 32,
+                    "retain only the distant GOT entry")
+            require(s["nearby"] == pc+16*8 and s["last"] == s["nearby"]+16*4,
+                    "mixed indirect load and PCADDI widths")
+            for i in range(16):
+                require(word(image, pc+i*8+4) >> 22 == 163 and
+                        word(image, s["nearby"]+i*4) >> 25 == 12, "mixed GOT instructions")
+            audit_damage(args.ref, opts, image, [slot, at(image, pc+4), at(image, s["nearby"])])
     # The high field must round up for a low operand of -2048.
     Path("la.ld").write_text("""
 OUTPUT_ARCH(loongarch)

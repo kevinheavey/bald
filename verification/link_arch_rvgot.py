@@ -165,16 +165,19 @@ SECTIONS {
     .high 0x90000000 : { *(.high) }
 }
 """)
-    inputs = ["-T", "batch.ld", batch]
-    raw, labels = check("many-got", inputs)
-    slot, size = got_section(raw)
-    require(size == 8 and struct.unpack_from("<Q", raw, at(raw, slot))[0] == labels["far"],
-            "missing or duplicate far slot")
-    require(labels["nearby"] == labels["_start"]+16*8 and labels["last"] == labels["nearby"]+16*8,
-            "unexpected GOT pair widths")
-    for i in range(16):
-        require(got_target(raw, 243, labels["_start"]+i*8) == slot and
-                word(raw, labels["nearby"]+i*8+4) & 0xfffff == 0x50513, "mixed GOT pairs")
+    dead = rv_object(args, "dead", ".data\n.globl unused\nunused: .quad 7")
+    for gc in [False, True]:
+        inputs = (["--gc-sections"] if gc else []) + ["-T", "batch.ld", batch, dead]
+        raw, labels = check(f"many-got-{gc}", inputs)
+        require(("unused" in labels) != gc, "unused contribution survived section GC")
+        slot, size = got_section(raw)
+        require(size == 8 and struct.unpack_from("<Q", raw, at(raw, slot))[0] == labels["far"],
+                "missing or duplicate far slot")
+        require(labels["nearby"] == labels["_start"]+16*8 and labels["last"] == labels["nearby"]+16*8,
+                "unexpected GOT pair widths")
+        for i in range(16):
+            require(got_target(raw, 243, labels["_start"]+i*8) == slot and
+                    word(raw, labels["nearby"]+i*8+4) & 0xfffff == 0x50513, "mixed GOT pairs")
 
     # An unhinted use or a GOT32_PCREL table keeps exactly one slot
     # for the same symbol while the first pair uses the symbol directly.

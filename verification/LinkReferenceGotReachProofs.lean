@@ -8,6 +8,30 @@ survive the conservative interval check used for GOT selection. -/
 namespace LinkReference.Arch.GotReach
 open LinkObjects LinkPlan
 
+/-- Reintroducing slots can add edges from the table. If all the
+selected ids were live without these edges, section GC still keeps
+the whole list in order, even when the table contents change. -/
+theorem kept_after_slots {s t : Source} {r : Resolve} {ps qs : List Part}
+    (gc : s.gc = true) (roots : s.roots ⊆ t.roots) (more : edges s r ⊆ edges t r)
+    (selected : ∀ p ∈ qs, belongs t p.block)
+    (ids : qs.map (·.block.id) ⊆ (keptBy s r Part.block ps).map (·.block.id)) :
+    keptBy t r Part.block qs = qs := by
+  have grow : LinkResolve.live s.roots (edges s r) ⊆ LinkResolve.live t.roots (edges t r) := by
+    intro x h
+    rw [LinkResolve.live_exact] at h ⊢
+    induction h with
+    | root h => exact .root (roots h)
+    | step _ edge ih => exact .step ih (more edge)
+  unfold keptBy
+  rw [List.filter_eq_self.mpr (show ∀ p ∈ qs, (belongs t ∘ Part.block) p from selected)]
+  apply List.filter_eq_self.mpr
+  intro q mem
+  obtain ⟨p,keep,eq⟩ := List.mem_map.mp (ids (List.mem_map.mpr ⟨q,mem,rfl⟩))
+  have live := (List.mem_filter.mp keep).2
+  simp [reachable,gc] at live
+  simp only [Function.comp_apply,reachable,Bool.or_eq_true,List.contains_iff_mem]
+  exact .inr (eq ▸ grow live)
+
 /-- Script output still passes through the checked load allocator.
 A live label in a file without a declared header starts beyond the
 x0 and C.LUI ranges, even at a script-specified address. -/

@@ -133,6 +133,7 @@ run_cmd do
       ``RiscV.fixed_edges, ``RiscV.candidate_saving, ``RiscV.GotRelax.fixed_size,
       ``RiscV.GotRelax.rows_bounded, ``RiscV.GotRelax.minimum_size,
       ``RiscV.GotRelax.preserves, ``RiscV.GotRelax.loads_bounded,
+      ``Arch.GotReach.kept_after_slots,
       ``Arch.GotReach.resident, ``Arch.GotReach.auipc, ``Arch.GotReach.page, ``Arch.GotReach.pcaddi,
       ``RiscV.GotRelax.retained_mono, ``RiscV.anchoredRows_indexed, ``RiscV.refersTo_indexed,
       ``RiscV.GotRelax.subset, ``RiscV.GotRelax.selects, ``RiscV.GotRelax.global_minimum,

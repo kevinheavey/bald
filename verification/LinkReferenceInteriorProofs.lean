@@ -39,7 +39,7 @@ private def extreme (side : Nat) : ResultOf Unit := do
   let dest : Defn := ⟨key (LinkReserved.ascii "finish"),2,0,1,8,2,none⟩
   let obj := {opt.command with defs := [entry,dest], fileSlot := some 0}
   let part := fun id n => Part.mk ⟨obj,id,[],false,false,[],none⟩ n 6 false
-    (LinkReserved.ascii ".text") 8 [] 0 [] false
+    (LinkReserved.ascii ".text") 8 [] 0 [] false none
   let j ← selectParts false opt .reference ⟨[obj],[],.lazy⟩
     [part 1 (side*2+16),part 2 8] []
   let r : Fixup := {
