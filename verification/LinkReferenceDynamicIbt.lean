@@ -55,9 +55,42 @@ instance (o rs p) : Decidable (Cold o rs p) := by
   unfold Cold Header Tail Target Relr.Dynamic.PltX86.fits
   infer_instance
 
+/-- A separate jump-only table may be indexed by the PLT relocation
+order or contain GOT stubs that use GLOB_DAT requests. -/
+def EntryAt (o : Image) (q dst : Nat) :=
+  let m := initial o
+  peek 4 m q = 0xfa1e0ff3 ∧ peek 2 m (q+4) = 0x25ff ∧
+  Target o (q+6) dst ∧ read m (q+10) 6 = [102,15,31,68,0,0]
+
+def Bound (o : Image) (rs : List Record) (p n : Nat) :=
+  let js := jumps rs
+  0 < n ∧ p%16 = 0 ∧ n%16 = 0 ∧ Code o rs p n ∧
+    ((n = 16*js.length ∧ ∀ e ∈ js.indexed, EntryAt o (p+16*e.1) e.2.offset) ∨
+     ∀ i ∈ List.range (n/16), ∃ r ∈ rs, r.kind = 6 ∧ EntryAt o (p+16*i) r.offset)
+
+instance (o rs p n) : Decidable (Bound o rs p n) := by
+  unfold Bound EntryAt Target Relr.Dynamic.PltX86.fits
+  infer_instance
+
+def Stubs (o : Image) (rs : List Record) :=
+  ∀ r ∈ (jumps rs).head?, Cold o rs (peek 8 (initial o) r.offset - 16)
+
+instance (o rs) : Decidable (Stubs o rs) := by unfold Stubs; infer_instance
+
+/-- Ordinary helpers in a mixed application use the same property
+and cold-slot checks as the TLS libraries that depend on them. -/
+def Root (j : Job) (b : ByteArray) :=
+  Notes j b ∧ (j.ibt = true →
+    ∃ o ∈ (Relr.Dynamic.Mixed.image (j.root b)).toOption,
+      ∃ rs ∈ (Relr.Dynamic.Runtime.records o).toOption, Stubs o rs)
+
+instance (j b) : Decidable (Root j b) := by unfold Root; infer_instance
+
+def checkRoot (j : Job) (b : ByteArray) : Except String (PLift (Root j b)) :=
+  if ok : Root j b then .ok ⟨ok⟩ else .error "different GNU properties or split PLT"
+
 def Compatible (j : Job) (b : ByteArray) (o : Image) (rs : List Record) :=
-  Notes j b ∧ (j.ibt = true → ∀ r ∈ (jumps rs).head?,
-    Cold o rs (peek 8 (initial o) r.offset - 16))
+  Notes j b ∧ (j.ibt = true → Stubs o rs)
 
 instance (j b o rs) : Decidable (Compatible j b o rs) := by unfold Compatible; infer_instance
 
@@ -73,8 +106,7 @@ def recorded (b : ByteArray) : Option LinkProperty.Rows := do
 def Advertised (rows : LinkProperty.Rows) (o : Image) :=
   (PropertyAudit.program rows o.src.bytes).toOption.isSome = true ∧
   (((rows.lookup LinkProperty.feature1).getD 0).testBit 0 = true →
-    ∃ rs ∈ (Relr.Dynamic.Runtime.records o).toOption, ∀ r ∈ (jumps rs).head?,
-      Cold o rs (peek 8 (initial o) r.offset - 16))
+    ∃ rs ∈ (Relr.Dynamic.Runtime.records o).toOption, Stubs o rs)
 
 def Same (left right : List Image) :=
   left.length = right.length ∧ ∀ pair ∈ left.indexed, ∃ other ∈ right[pair.1]?,

@@ -389,8 +389,8 @@ rejection of damaged tags, instructions, GOT words and a shortened FDE.
 
 ### GNU properties and protected TLS calls
 
-TLS libraries and glibc PIEs accept the five [x86-64 property
-words](link-reference.md#gnu-x86-properties). The
+TLS libraries, ordinary helper DSOs and glibc PIEs accept the five
+[x86-64 property words](link-reference.md#gnu-x86-properties). The
 [merge](../verification/LinkReferenceDynamicProperties.lean) uses
 all selected files before section GC. FEATURE_1_AND intersects
 the bits for indirect branch tracking (IBT) and shadow stacks.
@@ -431,6 +431,14 @@ the [two kinds of PLT frame](link-unwind.md#split-plt-frames).
 The [mixed TLS replay](../verification/link_dynamic_tls_compare.py)
 also compares callers using a combination of GD, IE, TLSDESC and
 GOT-indirect resolver calls with and without CET.
+
+An ordinary helper can also call another library through a protected
+PLT. [The ordinary checker](../verification/LinkReferenceDynamicCompare.lean)
+follows the call through the bound entry to its slot, then decodes
+the slot's initial cold path. The [mixed test](../verification/link_dynamic_tls_properties.py)
+links a PIE against a TLS definition and a two-library call chain.
+It checks the helpers independently, including their property notes
+and unwind rows after removing section headers.
 
 ## Public TLS in a shared library
 

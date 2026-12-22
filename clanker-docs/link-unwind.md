@@ -348,13 +348,14 @@ the same instruction bytes outside resolved fields, consistent local
 references and the same sized functions at imported PLT and GOT targets.
 The text must preserve internal offsets. The frame and index positions,
 FDE order, load biases, stub addresses and provider layouts can differ.
-Every input frame must have an interpretable zR program. A GNU-style
-extra PLT frame is accepted only with its exact CFA expression and a
-complete matching PLT0 and stub sequence. The
-[PLT proof](../verification/LinkReferenceDynamicPltCfa.lean) decodes
-the loaded frame and executes the expression. In a lazy stub it
-recovers the caller at RSP+8 before the push completes and RSP+16
-from byte 11 onward, with RIP read from the word below that address.
+Every input frame must have an interpretable zR program. The checker
+matches each extra PLT frame to the stub instructions and their CFA
+rules. The [PLT proof](../verification/LinkReferenceDynamicPltCfa.lean)
+decodes the loaded frame and executes the expression. In a classic lazy
+stub it recovers the caller at RSP+8 before the push completes and
+RSP+16 from byte 11 onward, with RIP read from the word below that
+address. [Protected entries](#split-plt-frames) change the transition
+point and can have a separate frame for bound calls.
 
 The [proofs](../verification/LinkReferenceDynamicCompareUnwindProofs.lean)
 account for all hits and give the common rule at each offset of every
@@ -457,6 +458,12 @@ Its CFA therefore changes from RSP+8 to RSP+16 at byte nine.
 A bound entry keeps RSP+8 throughout. PLT0 starts with the index on
 the stack and pushes the link map, changing its CFA from RSP+16 to
 RSP+24 at byte six.
+
+For an ordinary helper DSO the [zR reader](../verification/LinkReferenceDynamicCompareUnwind.lean)
+allows a separate index entry for each of `.plt`, `.plt.sec` and
+`.plt.got`. It checks all remaining rows against the original object.
+`Scan.splitRule` proves which rule the loaded index selects at each
+offset of every extra frame.
 
 The [caller proofs](../verification/LinkReferenceDynamicRuntimeIbtProofs.lean)
 look up each PC through the physical index and decode the FDE after

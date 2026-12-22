@@ -49,7 +49,7 @@ def invalid_input(ref):
         require(not Path("invalid").exists(), "published damaged note")
 
 
-def damaged(ref, data, opts, reference):
+def damaged(ref, data, opts, reference, modes=MODES):
     sec = sections(data)
     note = sec[NOTE][0]
     cold = sec[".plt"][0]
@@ -64,13 +64,13 @@ def damaged(ref, data, opts, reference):
             entry, entry+6]
     stripped = without_sections(data)
     Path("stripped").write_bytes(stripped)
-    for mode in MODES:
+    for mode in modes:
         run(ref, mode, "stripped", *opts)
     for off in head+body:
         bad = bytearray(stripped)
         bad[off] ^= 1
         Path("bad").write_bytes(bad)
-        for mode in MODES:
+        for mode in modes:
             run(ref, mode, "bad", *opts, failure="uncaught exception")
     if reference:
         [header] = named_sections(data, NOTE)
@@ -89,6 +89,61 @@ def damaged(ref, data, opts, reference):
             bad[offset] = value
             Path("bad").write_bytes(bad)
             run(ref, "--compare-unwind", "bad", *opts, failure="uncaught exception")
+
+
+def helpers(ref, cc, tools):
+    # A TLS leaf and an ordinary DSO chain share the same startup scope.
+    # Only the second hop has a protected PLT and independent PLT frames.
+    build(cc, "state.o", [FULL], "__thread int shared = 35;")
+    build(cc, "plain.o", [FULL], "int helper(void) { return 5; }")
+    build(cc, "call.o", [FULL], "extern int helper(void); int add(void) { return helper()+2; }")
+    build(cc, "mix.o", [FULL, "-fPIE"], """
+        extern __thread int shared;
+        extern int add(void);
+        int main(void) { return shared + add(); }
+    """)
+    state = ["-shared", "-soname", "state.so", "state.o"]
+    plain = ["-shared", "-soname", "plain.so", "plain.o"]
+    call = ["-shared", "-soname", "call.so", "-rpath", "$ORIGIN", "call.o", "plain.so"]
+    pie = [*ARGS, "-rpath", "$ORIGIN", "mix.o", "state.so", "call.so", "--runtime", "plain.so"]
+    for tool, driver in tools:
+        root = Path("." if tool == ref else "native")
+        peers = [root / name for name in ("state.so", "call.so", "plain.so")]
+        app = root / "mixed"
+        if tool == ref:
+            for opts in [state, plain, call]:
+                link(ref, opts[2], opts)
+            link(ref, app, pie)
+            against = []
+        else:
+            for opts in [state, plain, [*call[:-1], peers[2]]]:
+                run(tool, "--eh-frame-hdr", "-o", root / opts[2], *opts)
+            run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN,-rpath-link,native",
+                "-o", app, "mix.o", *peers[:2])
+            against = ["--against", *peers[:2]]
+        execute(app, [42])
+        for mode in MODES:
+            run(ref, mode, app, *pie, *against)
+        for path, opts in [(peers[2], plain), (peers[1], call)]:
+            check_note(path, 3)
+            data = path.read_bytes()
+            stripped = without_sections(data)
+            Path("stripped").write_bytes(stripped)
+            run(ref, "--compare-unwind", "stripped", *opts)
+            bad = stripped.copy()
+            bad[sections(data)[NOTE][0]+24] ^= 2
+            Path("bad.so").write_bytes(bad)
+            run(ref, "--compare-unwind", "bad.so", *opts,
+                failure="different GNU properties or split PLT")
+            if opts == plain:
+                run(ref, "--compare-unwind", peers[1], *call, "--against", "bad.so",
+                    failure="different dependency GNU properties or split PLT")
+                continue
+            run(ref, "--compare-unwind", "stripped", *opts, "--against", peers[2])
+            run(ref, "--compare-plt", "stripped", *opts)
+            run(ref, "--compare-unwind", app, *pie, "--against", peers[0], "bad.so",
+                failure="different dependency GNU properties or split PLT")
+            damaged(ref, data, opts, tool == ref, ["--compare-plt", "--compare-unwind"])
 
 
 def providers(ref, cc, tools):
@@ -241,11 +296,18 @@ def main():
             Path("bin/ld").symlink_to(tools[-1][0])
         requirements(ref)
         for cc in ["gcc", args.clang]:
+            folder = Path("mixed-"+Path(cc).name)
+            folder.mkdir()
+            with chdir(folder):
+                Path("native").mkdir()
+                if args.bald:
+                    Path("bin").symlink_to("../bin")
+                helpers(ref, cc, tools)
             providers(ref, cc, tools)
             if cc == "gcc":
                 collected(ref, tools)
             tickets(ref, "g++" if cc == "gcc" else cc, tools)
-    print("Protected TLS, split resolver and bound PLTs, collected notes and C++ retry passed")
+    print("Protected TLS and ordinary helpers, split PLTs, collected notes and C++ retry passed")
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ def read (files : List ByteArray) (idx : Nat) (b : ByteArray) (tls : Bool := fal
     if name == ascii ".note.GNU-stack" then
       need (s.flags == 0 && s.size == 0) "unsupported stack request"
     if s.size == 0 || s.flags &&& 2 == 0 then continue
-    if tls && LinkProperty.note s name then continue
+    if LinkProperty.note s name then continue
     need (tls || !LinkObjects.isTls s.flags) "unexpected TLS in ordinary object"
     if LinkObjects.isUnwind name then
       let some (part,_) ← LinkObjects.readPart idx b .runtime f md s | throw "empty unwind section"

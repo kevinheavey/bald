@@ -1,7 +1,17 @@
-import LinkReferenceDynamicTlsCompareCode
+import LinkReferenceDynamicTlsLibrary
 
 /-! The executable bytes and metadata read during runtime comparison
 must survive all loader writes, including the complete COPY extent. -/
+namespace LinkReference.Dynamic.TlsCompare
+open Relr.Elf Relr.Dynamic.PltX86
+open Relr.Dynamic.Mixed (Image)
+
+def initial (o : Image) := Relr.Dynamic.memory o.src o.dir
+
+def Target (o : Image) (p dst : Nat) :=
+  fits dst (p+4) ∧ peek 4 (initial o) p = disp dst (p+4)
+
+end LinkReference.Dynamic.TlsCompare
 namespace LinkReference.Dynamic.RuntimeCompare
 open Relr.Mapping
 open Relr.Dynamic.Mixed (Image)

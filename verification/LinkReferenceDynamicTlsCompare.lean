@@ -1,4 +1,5 @@
 import LinkReferenceDynamicIbt
+import LinkReferenceDynamicTlsCompareCode
 
 /-! Eagerly bound, unversioned TLS callers with direct TLS providers
 and the x86-64 glibc resolver. The two consumers share no coordinates,

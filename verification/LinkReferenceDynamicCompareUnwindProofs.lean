@@ -26,15 +26,15 @@ theorem Scan.unchanged (a : Scan g fs base)
   have h := a.stable s reg t table r m
   omega
 
-/-- Account for every index hit. The extra entry, if present, points
-to the verified procedure linkage table. -/
+/-- Account for every index hit. Any generated entries point to
+the verified procedure linkage tables. -/
 theorem Scan.coverage (a : Scan g fs base) {pc bias : Nat} (lo : bias ≤ pc) (s : Span) :
     (∃ r, search a.image.tables.index (pc-bias) = some r ∧ r.span = s) ↔
     ((∃ f ∈ fs, (move base f).span = s) ∨ (∃ f ∈ a.extra, f.span = s)) ∧
       Contains ⟨bias+s.start,s.size⟩ pc := by
   rw [a.correct.1.coverage]
   simp only [List.map_append,List.mem_append,List.map_map,List.mem_map,
-    Function.comp_apply,Option.mem_toList]
+    Function.comp_apply]
   apply and_congr_right
   intro _
   simp only [Contains]
@@ -45,7 +45,7 @@ theorem Scan.rule (a : Scan g fs base) (mem : f ∈ fs) {i : Nat} (inside : i < 
     let pc := bias+base+f.span.start+i
     Frames.Stream.rules b a.image.tables.index (pc-bias) =
       (Frames.Cfa.program f.instructions).bind (fun ops => Frames.Cfa.lookup ops f.span.size i) := by
-  have m : move base f ∈ fs.map (move base) ++ a.extra.toList :=
+  have m : move base f ∈ fs.map (move base) ++ a.extra :=
     List.mem_append_left _ (List.mem_map_of_mem mem)
   dsimp only
   rw [show bias+base+f.span.start+i-bias = base+f.span.start+i by omega]

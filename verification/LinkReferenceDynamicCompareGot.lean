@@ -51,8 +51,10 @@ def decode (j : Job) (o : Dso) (code : Fetch) (base : Nat) (op : Operand) :
     checkedGlob j site r.sym s
   | .inr r =>
     let pc ← destination code (base+r.offset)
-    need ((← code pc 2) == [255,37]) "invalid indirect stub"
-    let site ← destination code (pc+2)
+    let jump := if j.ibt then pc+4 else pc
+    if j.ibt then need ((← code pc 4) == [243,15,30,250]) "missing ENDBR64 on indirect stub"
+    need ((← code jump 2) == [255,37]) "invalid indirect stub"
+    let site ← destination code (jump+2)
     if let some s := globAt o site then
       return ← checkedGlob j site r.sym s
     let (p,s) ← trace j o code base r

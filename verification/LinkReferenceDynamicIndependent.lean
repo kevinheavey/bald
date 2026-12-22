@@ -19,9 +19,12 @@ structure Independent (j : Job) (other : ByteArray) (libs : List ByteArray) wher
     SearchPath j right.main.src.bytes right.main.dir
   binding : j.binding.Matches left.main ∧ j.binding.Matches right.main
   ready : left.objects.all (bindNow left.objects) ∧ right.objects.all (bindNow right.objects)
+  protection : Ibt.Root j other
+  providers : Ibt.Same (left.objects.tail.map Provider.image) (right.objects.tail.map Provider.image)
 
 def independent (j : Job) (other : ByteArray) (libs : List ByteArray) :
     Except String (Independent j other libs) := do
+  let ⟨props⟩ ← Ibt.checkRoot j other
   match h : link j with
   | .error e => throw e
   | .ok b =>
@@ -32,7 +35,10 @@ def independent (j : Job) (other : ByteArray) (libs : List ByteArray) :
           SearchPath j right.main.src.bytes right.main.dir then
         if binding : j.binding.Matches left.main ∧ j.binding.Matches right.main then
           if ready : left.objects.all (bindNow left.objects) ∧ right.objects.all (bindNow right.objects) then
-            return ⟨b,h,left,right,graph,paths,binding,ready⟩
+            if providers : Ibt.Same (left.objects.tail.map Provider.image)
+                (right.objects.tail.map Provider.image) then
+              return ⟨b,h,left,right,graph,paths,binding,ready,props,providers⟩
+            throw "different dependency GNU properties or split PLT"
           throw "unbound runtime dependency"
         throw "symbolic binding differs"
       throw "dynamic search paths differ"
