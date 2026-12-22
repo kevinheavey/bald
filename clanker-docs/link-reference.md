@@ -832,6 +832,19 @@ accounts for the derived assignments and checks that neither the
 selected files nor the boundary values changed. [Tests](../verification/link_reference_got_bounds.py)
 corrupt the displacement, the slot and the published symbol separately.
 
+GNU ld can rewrite a RIP-relative `movq` of an unresolved weak address
+even under `--no-relax`. This includes GCC's transactional memory hooks
+and the absent dynamic table. With relaxation enabled, the
+[fixed executable audit](../verification/LinkPicDirectLoad.lean) can
+also check direct loads of selected definitions and measured section
+endpoints. A GOTPCREL load can become `lea`. REX_GOTPCRELX can also
+become a sign-extended immediate move. The [proof](../verification/LinkPicDirectLoadProofs.lean)
+checks the input bytes, register encoding and target eligibility.
+[Weak symbol tests](../verification/link_reference_weak_load.py)
+distinguish an explicit zero definition from an unresolved name.
+[Direct load tests](../verification/link_reference_direct_load.py)
+cover archives, callback bounds, stripped files and prefixes.
+
 The [GOT reader](../verification/LinkPicSections.lean) also resolves
 nonempty callback arrays and C-named sections. A stripped image can
 reveal a group through a direct displacement or the contents of the

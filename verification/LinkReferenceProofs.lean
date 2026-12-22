@@ -12,6 +12,7 @@ import LinkPicOffsetProofs
 import LinkPicRuntimeProofs
 import LinkPicBootstrap
 import LinkPicSharingProofs
+import LinkPicDirectLoadProofs
 import LinkReferenceEmptyProofs
 import LinkReferenceIpltProofs
 import LinkReferenceHandleProofs
@@ -373,6 +374,7 @@ run_cmd do
       ``Pic.keeps_iff, ``Pic.eliminated, ``Pic.operand_offset, ``Pic.operand_agrees,
       ``Pic.Audit.pie_loaded, ``Pic.Audit.pie_slot, ``Pic.loaded_pointer,
       ``Pic.Audit.offset_read, ``Pic.Audit.pie_offset,
+      ``Pic.DirectLoad.decoded, ``Pic.DirectLoad.permitted_target,
       ``Pic.Audit.SharingCheck.audited, ``Pic.Audit.SharingCheck.present,
       ``Pic.Audit.audited, ``Pic.Audit.resident_slot, ``Pic.Audit.follows,
       ``Pic.from_base, ``Pic.slot_offset, ``Pic.manifest_slot, ``Pic.rebased, ``Pic.link_rebased,

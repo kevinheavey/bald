@@ -272,9 +272,18 @@ the audit first finds the owners, then checks the section flags,
 `sh_link`, record order and extent. These checks apply to both fixed
 and position-independent files.
 
-The audit needs a supported instruction sequence. `--no-relax`
-keeps the external linker from using other
-rewrites such as an absolute immediate load. For a GOT base or offset use, the audit
+For fixed executables, the [direct load audit](../verification/LinkPicDirectLoad.lean)
+also recognizes GNU ld's direct `lea` and sign-extended immediate
+`movq` encodings of a RIP-relative GOT load. It checks the ModRM and
+REX register bits and the entire relocated operand. A candidate opcode
+can suggest the encoding during address discovery. The subsequent byte
+and load checks still apply. A standalone flat segment prefix has no
+effect on these loads in long mode. An FS, GS or address-size override
+prevents this rewrite. With `--no-relax` only missing weak addresses
+can use this path. The reference writer continues to use its own
+instruction choices.
+
+For a GOT base or offset use, the audit
 takes `_GLOBAL_OFFSET_TABLE_` as a candidate base and checks that it
 is aligned and mapped in a writable load. It recomputes the GOTPC and
 GOTOFF fields and compares every slot displacement to that same base.

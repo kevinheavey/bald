@@ -54,6 +54,8 @@ from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
 from link_reference_absent import check_absent
 from link_reference_weak_dynamic import check_weak_dynamic
+from link_reference_weak_load import check_weak_load
+from link_reference_direct_load import check_direct_load
 from link_reference_entities import check_entities
 from link_reference_arrays import check_arrays
 from link_reference_startup import check_startup
@@ -1868,6 +1870,8 @@ def main():
             check_sections(ref, producers)
             check_absent(ref, producers)
             check_weak_dynamic(ref, producers)
+            check_weak_load(ref, producers)
+            check_direct_load(ref, producers)
             check_entities(ref, producers)
             check_arrays(ref, producers)
             check_startup(ref, producers)

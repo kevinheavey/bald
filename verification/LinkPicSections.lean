@@ -16,6 +16,14 @@ def recovered (j : Job) (b : ByteArray) (relax : Bool) (known : Addresses) (e : 
       guard (a.key == some (key e.name.bytes))
       guard ((p.got.lookup a.offset).isNone || a.kind == .pc32 || a.kind == .pc64)
       let owner ← known.lookup a.owner
+      -- A direct load can convey the endpoint itself. The opcode
+      -- provides a hint only. The complete relocation check follows.
+      if relax && keeps us a && a.kind == .pc32 && a.offset ≥ 3 &&
+          literalAt p (a.offset-2) == some 0x8b then
+        let op ← Relr.Elf.word b 1 ps (owner+a.offset-2)
+        if op == 0xc7 then
+          return ← Hints.recover b ps {a with kind := .signed32, addend := 0} owner 0
+        if op == 0x8d then return ← Hints.recover b ps a owner 0
       let addr ← Hints.recover b ps a owner 0
       if keeps us a then Relr.Elf.word b 8 ps addr else some addr
 
