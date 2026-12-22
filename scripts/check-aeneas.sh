@@ -493,6 +493,10 @@ contribution_placement() {
         --include bald_layout_merge_types::OutputSectionId --include 'bald_layout_merge_types::_::get' \
         --dest-file "$PWD/output_index.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
     extract output_index -impl-namespace -checks -namespace OutputIndex
+    # Legacy constructors and destructors move by pointer width.
+    frontend --start-from 'crate::legacy::Array::offset' --include crate::legacy::Array \
+        --dest-file "$PWD/legacy_offset.llbc" -- --locked --lib --no-default-features -p bald-layout-placement
+    extract legacy_offset -impl-namespace -checks -namespace LegacyOffset
 }
 
 # The planner and serial assignment use the same local values. The
@@ -633,7 +637,8 @@ target_check() (
         LinkBatchNumbering LinkBatchNative LinkBatchPartition
         LinkBatchOwners LinkBatchShared LinkBatchFields
         LinkBatchSizes LinkBatchStep
-        LinkBatchLoop LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
+        LegacyOffset LinkLegacyOffset LinkLegacyDecode LinkBatchLoop LinkLegacyCopy
+        LinkGlobalRow LinkGlobalAbsolute LinkGlobalGeneral LinkGlobalPlacement LinkGlobalSection
         LinkGlobalMetadata LinkGlobalFast LinkGlobalTable LinkGlobalAssign LinkBatchRefines LinkBatchShards
         LinkBatchInputs LinkBatchRouting LinkBatchPhysical LinkBatchLld LinkBatchHistory
         LinkBatchKindRows LinkBatchDeclarations LinkBatchNormalize LinkBatchKindWriters LinkBatchRetained LinkBatchGuard

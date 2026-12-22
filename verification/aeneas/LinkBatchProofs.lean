@@ -267,6 +267,8 @@ run_cmd do
       ``stripped_scanned, ``sharded_scanned,
       ``winner_query, ``missing_query, ``same_destination_iff, ``native_numbering, ``native_rows,
       ``Writer.loaded, ``Written.normal, ``Written.supplied,
+      ``LinkReference.Callbacks.inside, ``LinkReference.Callbacks.outside, ``LinkReference.Callbacks.pointer,
+      ``callback_rows, ``decodedFor, ``copied_word, ``callback_coverage, ``callback_complete,
       ``step_ok, ``replay, ``LinkObjects.Rows.ordered, ``all_parts,
       ``link_agrees, ``audit_agrees, ``stripped_agrees] do
     for ax in ← Lean.collectAxioms thm do

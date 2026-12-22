@@ -25,12 +25,12 @@ def Writes (ss : List Keys.Shard) (route : Router) (choose : SelectorFn)
             Reads ss (labelsFor route r idx) idx f choose j l g s ∧
             ∃ dst : Buffer, dst.val.length = p.size ∧
               (contents dst).map some = memory out (atId l p.block.id).address p.size ∧
-              runRows (.repair s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
-                (rowOffsets f sec) (table b sec fits) = ok (some dst) ∧
+              runRows (.repair s) l p.block.id sec idx b f size
+                (rowOffsets f sec) (Batch.copied b f sec fits) = ok (some dst) ∧
               ∀ flags, StaticFlags res flags → ∀ ambient values, SuppliesValues s values →
                 runRows (.fresh (applyInput ambient fs res flags j idx sec) values)
-                  l p.block.id (sec.flags &&& 4 != 0) idx b f size
-                  (rowOffsets f sec) (table b sec fits) = ok (some dst)
+                  l p.block.id sec idx b f size
+                  (rowOffsets f sec) (Batch.copied b f sec fits) = ok (some dst)
 
 variable {d : NameData} {n : Std.Usize} {r : Request} {j : Job} {l : Layout} {out : ByteArray}
     {seed : ObjectFile} {fs : Slice ObjectFile} {res base : NativeTable}

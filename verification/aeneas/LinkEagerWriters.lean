@@ -31,13 +31,13 @@ def Writes (choose : SelectorFn) (r : Request) (j : Job) (l : Layout) (out : Byt
             Complete b.wide c (fileId j idx) s ∧
             ∃ dst : Buffer, dst.val.length = p.size ∧
               (contents dst).map some = memory out (atId l p.block.id).address p.size ∧
-              runRows (.repair s) l p.block.id (sec.flags &&& 4 != 0) idx bytes f size
-                (rowOffsets f sec) (Binding.table bytes sec fits) = ok (some dst) ∧
+              runRows (.repair s) l p.block.id sec idx bytes f size
+                (rowOffsets f sec) (Batch.copied bytes f sec fits) = ok (some dst) ∧
               ∀ flags, StaticFlags res flags → ∀ ambient first obj,
                 runRows (.fresh (applyInput ambient fs res flags j idx sec)
                     (table b.wide c (fileId j idx) s first obj))
-                  l p.block.id (sec.flags &&& 4 != 0) idx bytes f size
-                  (rowOffsets f sec) (Binding.table bytes sec fits) = ok (some dst)
+                  l p.block.id sec idx bytes f size
+                  (rowOffsets f sec) (Batch.copied bytes f sec fits) = ok (some dst)
 
 variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {fs : Slice InputFile}
     {addr : NameAddress} {ps : List NamePart} {res : NativeTable} {seed : InputFile}

@@ -194,7 +194,7 @@ run_cmd do
       ``Iplt.no_resolver, ``Iplt.hidden, ``Iplt.published, ``Iplt.empty_range,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
-      ``Arrays.callback_at, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
+      ``Arrays.callback_at, ``Arrays.legacy_format, ``Arrays.legacy_entries, ``Arrays.legacy_callback,
       ``LinkOrder.source, ``LinkOrder.owner, ``LinkOrder.ordered, ``LinkOrder.header,
       ``Packing.coalesced, ``Packing.maximal, ``Packing.ascending,
       ``Packing.runs_bound, ``Packing.program_bound,

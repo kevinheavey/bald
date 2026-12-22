@@ -2957,14 +2957,25 @@ placements from the entry and relocation graph alone.
    The [whole-section proof](../verification/aeneas/LinkEagerWriters.lean)
    feeds those arrays and the physical SIZE tables to the **same
    fresh writer**. All initialized sections share one resolution
-   and eager context. Each starts with its original input bytes
-   and produces the reference memory bytes, also recovered by the
-   normalized repair path. Zero-fill parts retain their separate
+   and eager context. Each starts with the input section after
+   copying and produces the reference memory bytes, also recovered
+   by the normalized repair path. Zero-fill parts retain their separate
    storage check. [The result](../verification/aeneas/LinkEagerImage.lean)
    covers a fresh link and successful ordinary and stripped audits.
    The LLD result keeps the static GNU dispatch profile and assumes
    no GNU unique rows. The local visitor and the projection between
    the separately translated Rust type families remain model code.
+
+   For a [legacy callback list](../verification/aeneas/LinkLegacyCopy.lean),
+   copying reverses whole words. The [translated Rust offset](../verification/aeneas/LinkLegacyOffset.lean)
+   reverses the pointer index and keeps the byte position within
+   that pointer. Applying it twice is the identity. The [decoder](../verification/aeneas/LinkLegacyDecode.lean)
+   moves each field using its original offset, so a shuffled RELA
+   table still writes the same slots. The validated offsets cover
+   every byte of the list. Both replays therefore produce the loaded
+   pointers for any initial bytes of the right length. The proof
+   uses the reference decision to convert a legacy section and
+   covers the static x86-64 format with one symbolic pointer per slot.
 
    The [address lookup](../verification/aeneas/LinkEagerOrigin.lean) can
    also start from the **same physical ID as SIZE**. Index the selected
@@ -3471,8 +3482,9 @@ bytes on either side of the field.
   signed addend, symbol slot, type and write offset.
 * [patch_bytes](../verification/aeneas/LinkTargetApplied.lean) starts at
   that offset in the relocation table. The translated patcher requires
-  the original field position, so this result excludes legacy arrays
-  that reverse their pointer order. It reads the input symbol by
+  the original field position, so this single-site result excludes
+  reversed legacy arrays. The whole-section replay above performs
+  the conversion before dispatch. It reads the input symbol by
   index, scans the executable, calls the generated resolver, installs
   the result in that slot and uses the translated `Rela::resolve` to
   pass the field and target to `apply`. For a non-absolute external use
