@@ -103,7 +103,9 @@ impl<'a> FragmentRanks<'a> {
     }
 }
 
+#[expect(clippy::too_many_arguments, reason = "the placement state and the Par its pass runs on")]
 pub fn fragment(
+    par: &bald_par::Par,
     files: &[FileRef],
     script: &bald_script_sections::Sections,
     deletions: &bald_layout_placement::Deletions,
@@ -136,7 +138,7 @@ pub fn fragment(
     }
     wanted.sort_by_key(|&(rank, _)| rank);
     let wanted: Vec<_> = wanted.into_iter().map(|(_, section)| section).collect();
-    bald_layout_bin_order::place_first(&wanted, files, deletions, placements, &mut outputs.secs, incremental);
+    bald_layout_bin_order::place_first(par, &wanted, files, deletions, placements, &mut outputs.secs, incremental);
     Ok(())
 }
 

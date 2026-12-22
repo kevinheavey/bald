@@ -183,7 +183,7 @@ pub struct SymbolOptions<'a> {
     pub ignore_data_address_equality: bool,
     pub ignore_function_address_equality: bool,
     pub retain_symbols: Option<&'a [Vec<u8>]>,
-    pub symbol_order: &'a [Vec<u8>],
+    pub symbol_order: &'a bald_symbol_list::SymbolList,
     pub section_ordering: &'a [Vec<u8>],
     pub section_ordering_script: Option<&'a bald_script_sections::Sections>,
     pub warn_symbol_ordering: bool,

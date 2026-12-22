@@ -183,12 +183,11 @@ pub fn finish_order(state: &mut bald_args_state::ParseState<'_>) -> Result<()> {
         }
         Some(OrderFile::Symbols(path)) => {
             state.elf_layout.args.symbol_order_file = true;
-            state.elf_layout.args.symbol_order = bald_args_script_files::read_symbol_list(
+            state.elf_layout.args.symbol_order = bald_args_script_files::read_symbol_order(
                 &mut common.args.aux_files,
                 common.args.chroot.as_deref(),
                 &path,
                 &mut common.aux_hash,
-                false,
             )?;
         }
         Some(OrderFile::CallGraph(path)) => call_graph_file(&path, common, &mut state.optimization)?,

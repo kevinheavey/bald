@@ -1,6 +1,6 @@
 [package]
 name = "bald-symbol-order"
-version = "14.0.0"
+version = "15.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -8,6 +8,9 @@ description.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
+bald-symbol-list.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-symbol-order-warnings.workspace = true
 rustc-hash.workspace = true
 bald-layout-placement.workspace = true

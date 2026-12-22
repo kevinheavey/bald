@@ -1415,7 +1415,8 @@ bald-stack-work = { path = "crates/bald-stack-work", version = "2.0.0" }
 bald-subprocess = { path = "crates/bald-subprocess", version = "3.0.0" }
 bald-symbol-insertion = { path = "crates/bald-symbol-insertion", version = "15.0.0" }
 bald-symbol-insertion-names = { path = "crates/bald-symbol-insertion-names", version = "15.0.0" }
-bald-symbol-order = { path = "crates/bald-symbol-order", version = "14.0.0" }
+bald-symbol-list = { path = "crates/bald-symbol-list", version = "1.0.0" }
+bald-symbol-order = { path = "crates/bald-symbol-order", version = "15.0.0" }
 bald-symbol-order-warnings = { path = "crates/bald-symbol-order-warnings", version = "17.0.0" }
 bald-symbol-pattern = { path = "crates/bald-symbol-pattern", version = "2.0.0" }
 bald-teardown-marker = { path = "crates/bald-teardown-marker", version = "9.0.0" }

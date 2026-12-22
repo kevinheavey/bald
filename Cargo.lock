@@ -442,6 +442,7 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-script-types",
+ "bald-symbol-list",
  "bald-symbol-pattern",
  "bald-version-script",
 ]
@@ -939,6 +940,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-text",
  "bald-script-types",
+ "bald-symbol-list",
  "rustc-hash",
  "tempfile",
 ]
@@ -7687,6 +7689,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-script-claim",
  "bald-script-sections",
+ "bald-symbol-list",
 ]
 
 [[package]]
@@ -8002,7 +8005,10 @@ dependencies = [
  "bald-layout-placement",
  "bald-output-io",
  "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
+ "bald-stable-buckets",
+ "bald-symbol-list",
  "rustc-hash",
 ]
 
@@ -8035,6 +8041,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
+ "bald-symbol-list",
  "bald-symbol-order",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -8087,6 +8094,7 @@ dependencies = [
  "bald-layout-bin-order",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
  "bald-script-claim",
  "bald-script-decls",
  "bald-script-sections",
@@ -8254,6 +8262,7 @@ dependencies = [
  "bald-script-claim",
  "bald-script-sections",
  "bald-section-class",
+ "bald-symbol-list",
  "bytemuck",
  "rustc-hash",
 ]
@@ -9160,6 +9169,7 @@ dependencies = [
  "bald-script-early",
  "bald-script-name",
  "bald-script-sections",
+ "bald-symbol-list",
  "bald-symbol-pattern",
  "bald-version-script",
  "rustc-hash",
@@ -23086,14 +23096,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-symbol-list"
+version = "1.0.0"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "bald-symbol-order"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-par",
+ "bald-rayon",
  "bald-resolve-types",
+ "bald-symbol-list",
  "bald-symbol-order-warnings",
  "rustc-hash",
 ]

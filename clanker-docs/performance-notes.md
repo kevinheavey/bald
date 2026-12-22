@@ -8467,6 +8467,54 @@ Left alone: `--verbose` runs on one worker to report file opens in order
 (500 ms); `--trace-symbol` (+80 ms) and `--why-live` replay the link's
 decisions serially for a person to read.
 
+### Symbol order files (`--symbol-ordering-file`)
+
+Even a list of 1,000 names cost Clang's release link 17 ms: every input of
+the outputs it named was hashed, sorted by a cached key and then laid out by
+reading its header, on one thread. The named inputs now go first and the
+others follow in the order they had, gathered per file in parallel and
+seldom needing a sort; the headers are read on the pool too. Compression and
+call-graph orders are placed by the same code.
+
+A list of all 145,000 functions doubled the link. Its names are looked up on
+the pool now, and the list keeps the file's text with ranges into it
+(`bald-symbol-list`): a vector per name took 30 ms to fill, clone with the
+arguments and free. `--call-graph-ordering-file` indexed every symbol of the
+link by name to find its few; it searches for those names instead.
+
+| link | order | before | after |
+|---|---|---:|---:|
+| Clang release (102 ms) | 1,000 names | 119.1 ms | 109.0 ms |
+| Clang release | 145,000 names | 197.3 ms | 136.7 ms |
+| Godot release (90 ms) | 145,000 of Clang's names | 146.7 ms | 112.9 ms |
+| Clang release | 50,000 call-graph edges | 235.9 ms | 206.7 ms |
+
+About 45 ms of the last is the clustering itself (`cdsort`).
+
+## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
+
+32 Clang release links, all started together or a few at a time (seconds for
+all 32, best of 3):
+
+| at once | Bald | Wild | Mold | LLD 23 |
+|---:|---:|---:|---:|---:|
+| 1 | 4.40 | 5.81 | 8.04 | 12.71 |
+| 4 | 2.84 | 2.96 | 5.36 | 4.67 |
+| 16 | 2.74 | 2.53 | 4.81 | 3.35 |
+| 32 | 2.95 | 2.51 | 5.08 | 3.38 |
+
+From 8 links up the machine is bound by memory: both linkers move about
+42 GB/s through DRAM, and a link that takes 1.3 CPU seconds alone takes 2.4.
+Bald reads and writes 3.9 GB per link, Wild 3.3 GB, for a 224 MB output.
+Bald's extra is spread over layout and resolution; the largest single costs,
+zeroing, copying and hashing the output, are Wild's too.
+
+Not kept: letting the output write use every CPU when other programs are
+busy (`enter_output_placement` narrows it to the large-cache die, so the end
+of a batch leaves the other die idle). It raised use from 27 to 32 CPUs and
+CPU time by 16%, but 32 links ended only 2% sooner and 8 or 16 no sooner.
+Only moving fewer bytes helps here.
+
 ## Static bald-elf (Ryzen 9 7950X3D, 2026-12-18)
 
 Issue #47 asked whether a static bald-elf starts faster. bald-elf built
