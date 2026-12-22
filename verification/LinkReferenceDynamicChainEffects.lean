@@ -83,9 +83,9 @@ theorem effects (r : Finishes g c xs n t) :
 
 theorem empty (ok : start g m = .ok c) : c.heap = [] := by
   unfold start at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
   obtain ⟨_,_,h⟩ := Dir.bound ok
-  split at h <;> try contradiction
-  split at h <;> try contradiction
   obtain ⟨_,_,h⟩ := Dir.bound h
   obtain ⟨_,_,done⟩ := Dir.bound h
   cases done

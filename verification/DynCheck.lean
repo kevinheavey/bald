@@ -155,6 +155,7 @@ import LinkReferenceDynamicRuntimeIbtProofs
 import LinkReferenceDynamicGuardProofs
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainEffects
+import LinkReferenceDynamicChainStartupProofs
 import LinkReferenceDynamicCopyStorage
 import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicResolverExecutionProofs
@@ -301,6 +302,26 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Chain.sameWrites,
     ``LinkReference.Dynamic.Compare.Chain.stateAgreement,
     ``LinkReference.Dynamic.Compare.Chain.observed,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.untouched,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.installed,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.array,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.read_spec,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.arrange_exact,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.schedule_exact,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.target,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.loaded,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.planned,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.executeProgress,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.stepProgress,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.dispatch,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.consumed,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.next,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.written,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.handoff,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.initialState,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.starts,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.state,
+    ``LinkReference.Dynamic.Compare.Chain.Startup.startupAgreement,
     ``LinkReference.Dynamic.Host.discovery, ``LinkReference.Dynamic.Host.startup,
     ``LinkReference.Dynamic.Host.reachable,
     ``LinkReference.Dynamic.Plugin.linked, ``LinkReference.Dynamic.Host.Indirect.forAnswers,

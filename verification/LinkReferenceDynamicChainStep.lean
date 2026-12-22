@@ -1,4 +1,5 @@
 import LinkReferenceDynamicChainOperand
+import LinkReferenceDynamicChainStartup
 
 /-! Integer execution with private return frames and checked pointers.
 A pointer is a separate register value. It cannot be fabricated from
@@ -9,12 +10,23 @@ open Relr.Dynamic.Machine (Registers)
 
 variable {j : Job} {b : ByteArray} {g : Group j b}
 
+inductive Phase where
+  | enter (key : Startup.Key)
+  | leave
+  deriving DecidableEq
+
 inductive Event where
+  | startup (phase : Phase)
+  | voidReturn
   | call (ref provider : Scope.Key) (tailCall : Bool)
   | load (ref provider : Scope.Key) (offset width value : Nat)
   | store (ref provider : Scope.Key) (offset width value : Nat) (bytes : List Edit)
   | ret (value : Nat)
   deriving DecidableEq
+
+def Event.phase : Event → Option Phase
+  | .startup p => some p
+  | _ => none
 
 def Event.called : Event → Bool
   | .call .. => true
@@ -31,6 +43,9 @@ structure Cpu (g : Group j b) where
   regs : Registers := Exit.initial
   pointers : List (Nat × Target g) := []
   heap : Heap := []
+  pending : List (Startup.Launch g) := []
+  /-- Resume the original entry after returning to the loader. -/
+  resume : Option (Frame g) := none
   /-- The symbol table and extents are fixed for the whole execution. -/
   labels : {a : Catalog // a = catalog g} := ⟨catalog g,rfl⟩
 
@@ -117,10 +132,9 @@ def adjust (c : Cpu g) (size n : Nat) (reserve : Bool) (regs : Registers) :
   let rest := if reserve then f.reserved+n else f.reserved-n
   return .more [] {c with frame := ⟨f.area,f.pc+size,rest⟩,regs}
 
-def execute (m : View g) (c : Cpu g) : Except String (Change g) := do
+def instruction (m : View g) (c : Cpu g) (text : List Nat) : Except String (Change g) := do
   let f := c.frame
   let pc := f.pc
-  let text ← f.area.text m
   let mem := fun i => text.getD i 0
   let b := mem pc
   let pair := peek 2 mem pc
@@ -146,6 +160,10 @@ def execute (m : View g) (c : Cpu g) : Except String (Change g) := do
   if let some (n,r) := registerArith e mem pc c.regs then
     need (pc+n ≤ text.length) "incomplete register instruction"
     return .more [] (c.advance (pc+n) r)
+  if b == 0xc3 && c.resume.isSome && (c.regs.get 0).isNone then
+    let parent::stack := c.stack | throw "return without a caller"
+    need (f.reserved == 0) "unbalanced stack at return"
+    return .more [.voidReturn] {frame := parent,stack,labels := c.labels}
   match Exit.step text pc c.regs with
   | some (.next p r) => return .more [] (c.advance p r)
   | some (.exit n) => return .halt n
@@ -154,6 +172,32 @@ def execute (m : View g) (c : Cpu g) : Except String (Change g) := do
     need (f.reserved == 0) "unbalanced stack at return"
     return .more [.ret v] {frame := parent,stack,regs := Exit.returned v,labels := c.labels}
   | _ => throw "unsupported or incomplete execution"
+
+/-- An ordinary instruction can neither emit a loader event nor change
+the startup continuation, even across tail calls and nested returns. -/
+def regular (m : View g) (c : Cpu g) (text : List Nat) : Except String (Change g) := do
+  match ← instruction m c text with
+  | .halt n =>
+    need c.resume.isNone "exit during startup callback"
+    return .halt n
+  | .more xs t =>
+    need ((xs.filterMap Event.phase).isEmpty) "invalid instruction phase"
+    return .more xs {t with resume := c.resume, pending := c.pending}
+
+/-- Calls inside a constructor use the ordinary instruction decoder.
+Only an outer RET returns control to the loader. The next callback and
+the entry receive fresh registers and a fresh private stack. -/
+def execute (m : View g) (c : Cpu g) : Except String (Change g) := do
+  if c.resume.isNone then
+    if let a::rest := c.pending then
+      return .more [.startup (.enter a.key)]
+        {frame := ⟨a.area,a.pc,0⟩,pending := rest,resume := some c.frame,labels := c.labels}
+  let text ← c.frame.area.text m
+  if let some root := c.resume then
+    if c.stack.isEmpty && text[c.frame.pc]? == some 0xc3 then
+      need (c.frame.reserved == 0) "unbalanced stack at startup return"
+      return .more [.startup .leave] {frame := root,pending := c.pending,labels := c.labels}
+  regular m c text
 
 def Event.edits : Event → List Edit
   | .store _ _ _ _ _ ws => ws

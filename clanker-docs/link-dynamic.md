@@ -1264,7 +1264,8 @@ python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
 ```
 
 The [execution checker](../verification/LinkReferenceDynamicChainRun.lean)
-starts at each ELF entry with unknown registers. Each layout uses its
+runs the loader's startup callbacks and then enters each executable with
+unknown registers. Each layout uses its
 own instructions and call displacements. The [decoder](../verification/LinkReferenceDynamicChain.lean)
 follows the root's input operands and the nested callees' PLT and GOT
 instructions to the winning definitions. A near PLT branch must reach a
@@ -1279,9 +1280,28 @@ private stack alignment space and integer reads and writes through
 GOT pointers to sized objects. [Memory operands](../verification/LinkReferenceDynamicChainOperand.lean)
 can transfer one, two, four or eight bytes and update a field in place.
 An object pointer can pass through a register or a call and pick up a
-nonnegative displacement. The model assumes the loader hands control
-to the entry. It rejects startup hooks, unknown operands, other syscalls
-and unsupported instructions.
+nonnegative displacement. Unknown operands, system calls other than
+exit and exit_group, and unsupported instructions fail the check.
+
+For a freestanding PIE, [startup](../verification/LinkReferenceDynamicChainStartupOrder.lean)
+runs the executable's DT_PREINIT_ARRAY first. It follows glibc's default
+depth-first ordering from the end of the breadth-first scope. Each
+dependency runs DT_INIT followed by DT_INIT_ARRAY in ascending slot
+order. A cycle with library initializers fails the check. The executable's
+own DT_INIT and DT_INIT_ARRAY belong to libc startup and a raw exit
+syscall skips finalizers. The checker requires callbacks to return,
+including after a tail call, and permits a void return.
+
+The [slot proof](../verification/LinkReferenceDynamicChainStartupWords.lean)
+uses the actual relocated word at every preinit and init array index.
+That word survives any earlier lazy calls and approved application
+writes. The [target check](../verification/LinkReferenceDynamicChainStartup.lean)
+locates the executable destination even when a versioned symbol
+selects a different library. Local callbacks need a file-backed code
+section. A sized public function can also use its dynamic symbol.
+Trace events identify the owning slot, provider, visible aliases and
+return to the loader. Hidden callbacks are compared by those observations
+and their execution effects. The check does not require identical code.
 
 The [memory model](../verification/LinkReferenceDynamicChainMemory.lean)
 keeps each read and write inside a mapped object, away from dynamic
@@ -1292,8 +1312,8 @@ lists every public object name, version and offset that covers it.
 Later reads use the last write, even across calls, partial stores and
 overlapping aliases. Unwritten bytes still come from the loaded image.
 
-Each execution has a default limit of 1,024 instructions across the
-whole group. Immediately after the exit status, pass `--max-steps N`
+Each execution has a default limit of 1,024 steps across the whole
+group. Each instruction and each callback dispatch costs one step. Immediately after the exit status, pass `--max-steps N`
 for an explicit limit or `--until-exit` to search without a fixed
 cutoff. The latter doubles the budget only after exhaustion. Use a
 finite budget for a program that may loop forever. The two layouts can
@@ -1329,6 +1349,17 @@ establishes that all earlier events agree. A changed write can differ
 in value or in the aliases that cover its bytes. The comparison makes
 no claim about unobserved initial values.
 Use `--compare-code` for literal equality of the entire selected functions.
+
+The [handoff proof](../verification/LinkReferenceDynamicChainHandoff.lean)
+splits a terminating run at the actual ELF entry. Registers and private
+frames start afresh. The heap retains every constructor store.
+[`startupAgreement`](../verification/LinkReferenceDynamicChainStartupProofs.lean)
+gives equality of the last write to every named byte at that point,
+even if the application overwrites it later. The
+[startup replay](../verification/link_dynamic_startup.py) checks the
+callback schedule against glibc with GNU ld, LLD, Bald and Lean. It
+also swaps two exported no-op callbacks and inserts a dead write.
+Both variants still exit 42 and fail trace agreement.
 
 The [leaf](../verification/link_dynamic_exit.py) and
 [nested](../verification/link_dynamic_chain.py) replays run all four
