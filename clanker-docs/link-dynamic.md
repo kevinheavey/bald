@@ -302,19 +302,25 @@ echo 'extern int answer(void); int call(void) { return answer(); }' |
 The [execution checker](../verification/LinkReferenceDynamicResolverExecution.lean)
 runs all eager jobs in reverse discovery order, preserving relocation
 order within each file. By default, it then demands each delayed IFUNC
-once. Repeat `--bind-site SITE` immediately after the budget to supply
-an ordered sequence of decimal site addresses, including repetitions.
-Each line reports `eager`, `lazy` or `cached`, then the site, resolver
-PC, return address and final stored word in decimal. The root uses bias
-zero. The first dependency snapshot uses 2^32 and each subsequent one
-adds 2^32. A PIE host uses 2^45. The checker requires at least one
-invocation and a checked host for a plugin with open imports.
+once. Add `--bind-not` immediately after the budget to model
+`LD_BIND_NOT=1`. Each delayed call reruns its resolver and leaves the
+stub in place. Eager relocations still install their results. Repeat
+`--bind-site SITE` after the budget and optional policy to supply an
+ordered sequence of decimal site addresses, including repetitions.
+Each line reports `eager`, `lazy`, `cached` or `uncached`, then the
+site, resolver PC, returned target and final stored word in decimal.
+The root uses bias zero. The first dependency snapshot uses 2^32.
+Each subsequent one adds 2^32. A PIE host uses 2^45. The checker
+requires at least one invocation and a checked host for a plugin
+with open imports.
 
 The [proofs](../verification/LinkReferenceDynamicResolverExecutionProofs.lean)
 derive the PC from an IRELATIVE addend or a selected definition, the
 return from the instruction trace and the installed word from that
 return and any relocation addend. They cover uncalled stubs, first
-calls and cached targets. This checks resolver execution within the
+calls and cached targets. For uncached calls, each occurrence has
+its own execution starting with the effects of its actual prefix.
+This checks resolver execution within the
 [modeled instructions and scheduling rules](dyn-machine.md#execution-boundary).
 It does not run each returned implementation or reconstruct a live
 host's already relocated pointers. Structural checks remain available
@@ -325,7 +331,9 @@ versioned definitions, preloads, eager and lazy binding, COPY, RELR and
 repairs. The [stateful comparison](../verification/link_dynamic_resolvers.py)
 uses two versioned names for one resolver, varied call order, a pointer
 addend, a transitive caller and providers from Lean, Bald, GNU ld and
-LLD. It compares live slot values after normalizing each load bias.
+LLD. It compares invocation counts, the implementation reached at
+each delayed call and the live slot values after normalizing each
+load bias, with and without `LD_BIND_NOT`.
 
 ### Other runtime checks
 
@@ -1057,6 +1065,12 @@ The replay links the four members of a dependency diamond, including
 a PIC C callee, and executes the results with glibc. It changes a version
 at a call, redirects a GOT load and swaps pointer targets while keeping
 the set of runtime lookups intact. All three changes fail publication.
+
+For a provider-first list of Bald commands, the
+[captured graph check](dyn-proof.md#checking-a-graph-of-code-and-data-publications)
+also verifies the input archive selections and the translated retention
+loop. Each physical site is traced back to an original SHT_RELA entry
+in a selected object or archive member.
 
 ### Pointer tables across layouts
 

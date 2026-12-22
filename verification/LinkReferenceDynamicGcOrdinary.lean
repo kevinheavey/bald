@@ -32,7 +32,7 @@ def read (objects : List ByteArray) (version : Option Name) (script : VersionScr
     (pie publish : Bool) : Except String Input := do
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b
   let defs ← Batch.regularDefinitions (files.indexed.flatMap fun (i,f) =>
-    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := i*65536+s.sect})
+    ((Batch.globals f).filter (·.sect != 0)).map fun s => {s with sect := s.sect + LinkIndex.stride * i})
   let refs := (files.flatMap Batch.globals).filter (·.sect == 0)
   let defs ← Batch.applyVisibility defs refs version script
   return ⟨files,defs,← exportsOf defs version script,pie,publish⟩
@@ -42,7 +42,7 @@ def root (p : Input) (required : List Name) (e : Export) :=
   (Batch.visible e.toSymbol && (!p.pie || p.publish || required.contains e.name))
 
 def pinned (f : Batch.ObjectFile) (p : Part) :=
-  f.info.sections[p.block.id%65536]?.any fun s =>
+  f.info.sections[p.block.id%LinkIndex.stride]?.any fun s =>
     LinkArrays.isArray s.kind || s.flags &&& 0x200000 != 0
 
 def target (es : List Export) (index : Batch.Index) (file : Nat)
@@ -54,16 +54,16 @@ def target (es : List Export) (index : Batch.Index) (file : Nat)
   return e.sect
 
 def rows (f : Batch.ObjectFile) (p : Part) :=
-  (f.info.sections[p.block.id%65536]?).toList.flatMap f.rows
+  (f.info.sections[p.block.id%LinkIndex.stride]?).toList.flatMap f.rows
 
 def links (f : Batch.ObjectFile) (p : Part) :=
-  (f.info.sections[p.block.id%65536]?).toList.filterMap fun s =>
-    if s.flags &&& 0x80 != 0 then some (p.block.id/65536*65536+s.link,p.block.id) else none
+  (f.info.sections[p.block.id%LinkIndex.stride]?).toList.filterMap fun s =>
+    if s.flags &&& 0x80 != 0 then some (s.link + LinkIndex.stride * (p.block.id/LinkIndex.stride),p.block.id) else none
 
 def edges (es : List Export) (index : Batch.Index) (f : Batch.ObjectFile) (p : Part) :=
   links f p ++ (rows f p).filterMap fun row => do
     let s ← f.info.symbols[number f.data (row+12) 4]?
-    return (p.block.id,← target es index (p.block.id/65536) s)
+    return (p.block.id,← target es index (p.block.id/LinkIndex.stride) s)
 
 def graph (p : Input) (required : List Name) : Graph :=
   let defs := (p.exports.filter (root p required)).map (·.sect)

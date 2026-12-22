@@ -11,7 +11,7 @@ variable {j : Job} {main : Option Nat} {root : Mixed.Image}
 
 /-- Every first demand executed the resolver in the previous session's
 memory and published exactly its RAX, including all earlier effects. -/
-theorem miss (step : Turn d fuel s e t) (cold : e.hit = false) :
+theorem miss (step : Turn d fuel true s e t) (cold : e.hit = false) :
     ∃ events endState,
       Machine.Path d (Machine.beginAt e.pc s.mem) events endState ∧
       endState.regs.get 0 = some e.target ∧
@@ -31,7 +31,7 @@ theorem miss (step : Turn d fuel s e t) (cold : e.hit = false) :
   have hit : t.cached e.site := by simp [pub,Machine.publish]
   exact ⟨_,_,run,ret,pub,installed,fun _ => by rw [Machine.cache_hit step.found hit,installed]⟩
 
-theorem hit (step : Turn d fuel s e t) (warm : e.hit) :
+theorem hit (step : Turn d fuel true s e t) (warm : e.hit) :
     e.target = peek 8 s.mem e.site ∧ t = s :=
   Prod.mk.inj (Option.some.inj (step.bound.symm.trans
     (Machine.cache_hit step.found (step.cached.trans warm))))
@@ -59,7 +59,7 @@ private theorem saved {a b : File} (c : Runtime.Cell)
   have empty (m : File) : applyWrite m ⟨0,[]⟩ = m := by funext p; simp [applyWrite]
   simpa only [empty] using update same le ⟨0,[]⟩
 
-theorem advance (prior : Consistent g h s) (step : Turn (domain g) fuel s e t) :
+theorem advance (prior : Consistent g h s) (step : Turn (domain g) fuel true s e t) :
     Consistent g (h ++ [e.call]) t := by
   have firstSame (p : Nat) (ne : p ≠ e.site) : first p (h ++ [e.call]) = first p h := by
     simp [first,List.find?_append,Demand.call,Ne.symm ne]
@@ -100,15 +100,59 @@ theorem advance (prior : Consistent g h s) (step : Turn (domain g) fuel s e t) :
       rw [firstSame p eq]
       simp [Machine.publish,eq,prior.2]
 
-theorem history (prior : Consistent g h s) (steps : Steps (domain g) fuel s es t) :
+theorem history (prior : Consistent g h s) (steps : Steps (domain g) fuel true s es t) :
     Consistent g (h ++ es.map Demand.call) t := by
   induction steps generalizing h with
   | nil => simpa using prior
   | cons step _ ih => simpa using ih (advance prior step)
 
-theorem loaded {g : Extended.Group j main root initial ctx} {sites : List Nat}
-    (r : Report g fuel sites) :
-    Consistent r.startup.final (r.demands.log.map Demand.call) r.demands.last := by
-  simpa using history (h := []) ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps
+/-- A non-caching bind keeps all relocation cells intact. Ordinary
+writes, including state used by the next invocation, do survive. -/
+theorem uncached (prior : Consistent g [] s) (step : Turn (domain g) fuel false s e t) :
+    Consistent g [] t ∧ e.hit = false ∧ ∃ events last,
+      Machine.Path (domain g) (Machine.beginAt e.pc s.mem) events last ∧
+      last.regs.get 0 = some e.target ∧ t = {s with mem := last.mem} := by
+  have cold : s.cached e.site = false := prior.2 _
+  obtain ⟨pc,events,last,found,path,ret,_,pub⟩ := Machine.cache_miss cold step.bound
+  have eq := Option.some.inj (found.symm.trans step.found)
+  subst pc
+  subst t
+  exact ⟨⟨fun c hc => (saved c (Machine.reserved path c hc)).trans (prior.1 c hc),prior.2⟩,
+    step.cached.symm.trans cold,events,last,path,ret,rfl⟩
+
+theorem noInstalls (prior : Consistent g [] s) (steps : Steps (domain g) fuel false s es t) :
+    Consistent g [] t := by
+  induction steps with
+  | nil => exact prior
+  | cons step _ ih => exact ih (uncached prior step).1
+
+/-- Recover the exact machine run at any occurrence, including a
+repeated demand at a previously executed site. -/
+theorem uncachedAt {pre post : List Demand} (prior : Consistent g [] s)
+    (steps : Steps (domain g) fuel false s es t) (split : es = pre ++ e::post) :
+    e.hit = false ∧ ∃ before events last,
+      Steps (domain g) fuel false s pre before ∧ Consistent g [] before ∧
+      Machine.resolver (domain g) e.site = some e.pc ∧
+      Machine.Path (domain g) (Machine.beginAt e.pc before.mem) events last ∧
+      last.regs.get 0 = some e.target ∧
+      Steps (domain g) fuel false {before with mem := last.mem} post t := by
+  subst es
+  induction pre generalizing s with
+  | nil =>
+    cases steps with
+    | cons step tail =>
+      obtain ⟨_,cold,events,last,path,ret,rfl⟩ := uncached prior step
+      exact ⟨cold,s,events,last,.nil _,prior,step.found,path,ret,tail⟩
+  | cons x xs ih =>
+    cases steps with
+    | cons step tail =>
+      obtain ⟨cold,before,events,last,front,more⟩ := ih (uncached prior step).1 tail
+      exact ⟨cold,before,events,last,.cons step front,more⟩
+
+theorem loaded {g : Extended.Group j main root initial ctx} {sites : List Nat} {cache : Bool}
+    (r : Report g fuel sites cache) : Consistent r.startup.final r.loaderCalls r.demands.last := by
+  cases cache
+  · exact noInstalls ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps
+  · simpa [Report.loaderCalls] using history (h := []) ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps
 
 end LinkReference.Dynamic.Resolver.Execution

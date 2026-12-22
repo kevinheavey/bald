@@ -7,7 +7,8 @@ scratch, including the entry point, program headers, symbol and string
 tables, and section headers. No other linker, output file or placement
 witness participates in construction.
 
-For static AArch64 and RV64 objects, see [instruction relocations and audits](link-arch.md).
+For static AArch64, RV64, LoongArch64 and PowerPC64 ELFv2 objects, see
+[instruction relocations and audits](link-arch.md).
 For GOTPCREL, relaxation and static PIE, see [x86-64 PIC](link-pic.md).
 For shared objects, see [dynamic ELF output](link-dynamic.md).
 For a PIE with a C main and pthread TLS, see [glibc startup](link-tls.md#glibc-startup).
@@ -33,9 +34,10 @@ For a direct link, supply a new output filename. Options may appear
 among the input files. Use `--` to end option processing. You may mix
 objects, regular and thin GNU archives, [BSD archives](#bsd-archives) and explicit groups. By default a consecutive
 run of lazy archives forms one search group. Use `--start-group` and
-`--end-group` to set boundaries explicitly. A group can rescan earlier
-members to satisfy dependencies introduced by later members of that
-group. The search closes before the next object or group. Repeat an
+`--end-group` to set boundaries explicitly. [A mixed group](#mixed-archive-groups)
+can contain ordinary objects, whole archives and lazy libraries. It can
+rescan an earlier archive when a later input introduces a dependency.
+The search closes at the end of the group. Repeat an
 archive to search it again for newly required names. This differs from
 linkers that keep lazy definitions for later backward references.
 
@@ -55,7 +57,7 @@ linkers that keep lazy definitions for later backward references.
   prefix. Duplicate strong definitions fail.
 * `--whole-archive` loads every member of subsequent archives at
   that point in the object list. `--no-whole-archive` restores lazy
-  extraction. Turn off whole-archive mode before `--start-group`.
+  extraction. Both switches keep their effect across group boundaries.
   Regular objects are unaffected by these switches. Section GC still applies.
 * `--fortran-common` lets later archive members override COMMON with
   strong definitions. `--archive-mode=gnu` considers earlier archive
@@ -143,6 +145,32 @@ The stripped audit still needs a reachable address.
 [Tests](../verification/link_reference_anonymous.py) cover stripped
 objects, GNU archives and thin archives.
 
+## Mixed archive groups
+
+A regular input in a group can introduce new references and supply
+definitions. Each member under `--whole-archive` acts as a regular input.
+A lazy library retains its unused members until the group closes.
+
+```sh
+"$ref" -o app --start-group first.a caller.o second.a --end-group
+```
+
+Suppose `caller.o` calls `answer`, and both libraries define it.
+The default demand order can extract it from `first.a` when the object
+arrives. With `--archive-mode=gnu`, the initial scan reaches `second.a`
+before rescanning `first.a`. [The reader](../verification/LinkReferenceMixedGroup.lean)
+keeps the original file slots through these searches, including for
+COMMON upgrades. File and archive-member patterns in a script still
+select the original inputs.
+
+[The proofs](../verification/LinkReferenceMixedProofs.lean) show that
+mandatory inputs stay in order and that the live rows and unused archive
+rows together contain each original occurrence exactly once. At closure
+no remaining member can satisfy a pending demand under the chosen rules.
+[The fixtures](../verification/link_reference_mixed.py) exercise both
+search orders, thin libraries, index-free whole archives, script
+`GROUP` directives, duplicate definitions and stripped image audits.
+
 ## Lazy archive payloads
 
 The x86-64 static linker reads the ELF headers and symbol declarations
@@ -225,6 +253,16 @@ map and locate each selected object after its name. [Tests](../verification/link
 exercise both index widths, names containing spaces, whole archives,
 group rescans and corrupt inputs. GNU ld expects a GNU symbol index
 for ELF inputs, so the BSD comparisons use Bald in LLD mode.
+
+[The edit history](../verification/link_bsd_history.py) keeps two
+definitions of the same helper in one archive. It changes the winner
+by reversing their order, switches index widths, then shifts every
+live member by growing a dormant member's name. It audits the previous
+file against each new archive, checks fresh and incremental Bald images,
+compares sparse Lean output with the complete fresh file and executes
+the results. Removing both definitions must preserve the previous image.
+Restoring the archive must give a null hit. Run it with the
+[thin archive histories](link-history.md#reproduction).
 
 ## Thin archives
 
@@ -724,8 +762,11 @@ GNU `strip --strip-section-headers` can remove trailing file padding
 from an LLD image. For an over-aligned BSS load the least file offset
 congruent to the virtual address can then be past EOF. The
 [static audit](../verification/LinkReferenceSpec.lean) requires a live,
-nonempty NOBITS input inside that load with matching permissions and
-alignment. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
+nonempty NOBITS input inside that load with matching permissions.
+The alignment must come from that input or its scripted output.
+[`WideBss.owner`](../verification/LinkReferenceSpec.lean) recovers
+the live input in either case, using the script plan's permutation of
+the selected inputs. [`Mapping.past_bss`](../verification/LinkReferenceRuntime.lean)
 proves the offset is exactly `p_vaddr % p_align`, the file size is zero
 and every byte of the mapped range reads as zero. The
 [tests](../verification/link_reference_wide_bss.py) reject a later
@@ -822,8 +863,8 @@ expands `INCLUDE` at its position in the script. It checks the current
 directory, then the explicit search directories and finally the including
 file's directory. A cyclic include, or nesting beyond 64 files, fails.
 `SEARCH_DIR` adds a search directory. `INPUT` adds files at the script's
-position among the command-line inputs. `GROUP` gives a list of archives
-a joint search, and one `STARTUP` file can go first. Target declarations
+position among the command-line inputs. `GROUP` gives archives and
+regular objects a joint search. One `STARTUP` file can go first. Target declarations
 `OUTPUT_ARCH`, `OUTPUT_FORMAT` and `TARGET` must agree with the actual
 machine. The reader accepts the little-endian ELF64 targets supported
 by the linker.
@@ -1410,7 +1451,17 @@ accounts for the greatest alignment of any member. For example, a
 load at `0x420010` with a later section aligned to `0x4000` needs
 `p_offset % 0x4000 == 0x10`. The [tests](../verification/link_reference_output_alignment.py)
 also check this rule when the whole load is NOBITS. Such a load has
-no file bytes. Each generated file gap, including the adjustment before
+no file bytes.
+
+For example, a load starting at `0x436010` can contain a small leading
+reservation followed by `.bss (NOLOAD) : ALIGN(32768)` at `0x438000`.
+Its offset `0x6010` can exceed the file length even if every input
+has byte alignment. The audit replays the script at the observed
+program table size and checks that the aligned output, including its
+padding, fits in this load. Reducing the rule to `ALIGN(16384)` leaves
+the address unchanged but no longer explains the recorded alignment.
+
+Each generated file gap, including the adjustment before
 a declared load, is limited to 1 MiB. Separate loads can skip whole
 virtual pages without allocating the intervening file bytes.
 
@@ -2443,13 +2494,15 @@ placements from the entry and relocation graph alone.
    The [defining file table](../verification/aeneas/LinkDefiningRows.lean)
    uses selected inputs in extraction order. Its compact file numbers
    can differ from physical archive positions. A [file-backed winner](../verification/aeneas/LinkDefiningWinner.lean)
-   at a live site has a selected file, an absolute symbol index and an
-   entry whose size is the decoded ELF size. The [translated ID constructor](../verification/aeneas/LinkDefiningId.lean)
+   has a selected file, an absolute symbol index and the decoded ELF
+   size even when no relocation uses it. The [row lookup](../verification/LinkReferenceWinnerRow.lean)
+   needs no output layout. The [translated ID constructor](../verification/aeneas/LinkDefiningId.lean)
    checks both conversions for every pair of 32-bit inputs. Its extracted
    assertions fail on larger inputs. The table must fit the host and
    have at most 2³² files. A [native test](../crates/bald-resolve-shards/tests/sparse_exclusions.rs)
-   checks an ordinary winner and a zero-valued absolute in two different
-   file orders, with a dormant candidate and a weaker definition.
+   checks used and unused definitions in two file orders, including
+   zero-valued absolutes, weak replacements and an unused COMMON
+   whose size and alignment come from different files.
 
    The [binding replay](../verification/aeneas/LinkDefiningReplay.lean)
    keeps the actual global returned by the Rust selectors for each name.
@@ -2468,7 +2521,7 @@ placements from the entry and relocation graph alone.
    fields into the SIZE reader's types. A synthetic assignment uses
    [reserved symbol zero](../verification/aeneas/LinkDefiningSymbol.lean)
    in the adapter and takes the zero-size linker-defined branch. This
-   represents its size only. A live file-backed winner always has a
+   represents its size only. A file-backed winner always has a
    nonzero index, even when its value is zero. When the input row selects
    that global, [the translated size reader](../verification/aeneas/LinkDefiningSize.lean)
    follows its file and symbol numbers, takes the COMMON payload or
@@ -2480,9 +2533,9 @@ placements from the entry and relocation graph alone.
    and the [resolved name array](../verification/aeneas/LinkDefiningGlobals.lean).
    For every active nonlocal input row it recovers the absolute symbol
    number, subtracts the first-global boundary in that same object
-   and finds the selected definition by ID. For a name used at a live
-   site, Rust's SIZE lookup gives the winning size for **every** such
-   row, even in another object. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
+   and finds the selected definition by ID. Rust's SIZE lookup gives
+   the winning size for **every** such row, including unused names
+   and references in other objects. The [fresh-link result](../verification/aeneas/LinkDefiningImage.lean)
    ties this reader to the same IDs and borrowed names as both writer
    views, for GNU and for LLD without GNU unique definitions.
 
@@ -2516,6 +2569,16 @@ placements from the entry and relocation graph alone.
    covers a fresh reference link, a successful byte audit and a
    stripped audit. The LLD variant changes the binding policy only,
    keeping the static GNU dispatch profile and excluding GNU unique rows.
+
+   The [physical SIZE fixture](../verification/link_reference_defining.py)
+   places two uses and their winning definition at three distinct
+   symbol indices. One link starts with a weak definition and extracts
+   the strong one through a backward archive reference. The other
+   presents the strong definition first. Both check the resulting sizes
+   and addresses for local, absolute, merged COMMON and unresolved
+   symbols. The fixture compares one and four workers in each native
+   mode and checks that the byte audits reject altered fields with
+   and without section headers.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
@@ -2601,6 +2664,22 @@ placements from the entry and relocation graph alone.
    non-section global symbols. Prefetch is a no-op. Lazy assignment,
    mixed TLS, arena allocation and the postprocessing of merged
    sections are outside this result.
+
+   The [placement check at zero](../verification/aeneas/LinkSlotInspect.lean)
+   distinguishes the use-site file of an unresolved weak symbol from
+   the defining file of a section winner. A missing placement leaves
+   the discard bit clear. An explicit dropped placement sets it,
+   including on an unbound weak import. The [ordinary slot proof](../verification/aeneas/LinkSlotStatic.lean)
+   allows either result. Rust's two address fetch orders both need
+   the merge and deferred bits clear. The discarded, unbound and
+   wide-address bits can remain in the stored flag byte.
+
+   The [zero-valued slot tests](../verification/link_reference_slots.py)
+   reverse two COMDAT inputs. A weak symbol occurs only in one
+   group. A second weak definition in that group always loses to an
+   absolute zero with a nonzero size outside the group. The tests
+   check which group survived, compare address and SIZE addends
+   against a missing weak reference and reject changes to the fields.
 
    [The single-global shortcut](../verification/aeneas/LinkSlotSingle.lean)
    is checked separately against the eager steps. Its local prefix is
@@ -3030,6 +3109,18 @@ and complete mutated buffer.
   also allow arbitrary per-site environments. A [concrete input](../verification/aeneas/LinkDispatchExample.lean)
   demonstrates the global lookup for every symbol number and size.
 
+[LinkFastScalar](../verification/aeneas/LinkFastScalar.lean) checks
+the PC32 and PLT32 shortcut in the outer relocation loop. At a site
+eligible for scalar writes it uses the translated
+[kind test and store](../crates/bald-output-apply/src/scalar.rs).
+PC32 qualifies unconditionally. PLT32 requires a nonzero target and
+no branch routes. `scalarChecked` establishes that a short field
+takes precedence over a displacement error. Both failures preserve
+the buffer. `scalar_agrees` shows that choosing between these helpers
+and the full dispatcher gives the same result as the dispatcher on
+every supported static site. The section-level eligibility test
+remains outside the translation.
+
 Formatting, inspection mode and dynamic size bookkeeping are outside the proof.
 Handlers for unsupported routes fail in the model if reached. The
 [dependency check](../verification/aeneas/LinkDispatchProofs.lean)
@@ -3075,11 +3166,14 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Explicit groups contain only lazy archives. Nested groups,
-regular objects and options within a group are unsupported.
+upgrade. Explicit groups must be nonempty. Nested groups and script
+options inside a command-line group remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
-codes and decoding of GNU archive filenames. They check
+codes and decoding of GNU archive filenames. For large section tables
+[the compiled field reader](../verification/RelrNumber.lean) accumulates
+bytes directly without allocating a list for each field. Its equality to
+the list decoder holds for every offset and field width. They check
 the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of
 the linked program and correctness of every native link remain outside

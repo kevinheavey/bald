@@ -25,7 +25,7 @@ def runtimeLabels (files : List FileInfo) (groups : List (String × List Packing
   for (i,f) in files.indexed do
     for s in f.symbols do
       if s.size == 0 || s.name.isEmpty || ![1,2,6].contains s.kind then continue
-      let some (label,off,n) := bases[i*65536+s.sect]? | continue
+      let some (label,off,n) := bases[s.sect + LinkIndex.stride * i]? | continue
       if s.value+s.size > n then continue
       labels := RuntimeLabel.mk s.name s.kind label (off+s.value) s.size :: labels
   return labels.reverse

@@ -21,7 +21,7 @@ theorem ordinary_of_bounds {s : Sym} (sect : s.shndx.val < 0xff00)
 
 def HasBase (q : Query) (l : Layout) (file : Nat) (s : Sym) :=
   s.shndx.val ≠ shnAbs → ∃ base, q.bases.val[s.shndx.val]? = some (some base) ∧
-    base.val = (atId l (file*65536+s.shndx.val)).address
+    base.val = (atId l (s.shndx.val + LinkIndex.stride * file)).address
 
 theorem local_bytes {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : Nat}
     (ok : prepare r = .ok j) (file : Implements j l out) (host : InMemory r)

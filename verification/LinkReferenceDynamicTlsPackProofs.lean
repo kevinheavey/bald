@@ -24,8 +24,8 @@ theorem initialized (c : Certificate j b) (made : Batch.pack files parts ".tdata
     let base := addr (plan j).spots g.piece.label
     let pos := base - c.mod.segment.vaddr + x.addr
     (base+x.addr) % max 1 x.part.alignment = 0 ∧
-    ∃ f s, files[x.part.block.id/65536]? = some f ∧
-      f.info.sections[x.part.block.id%65536]? = some s ∧
+    ∃ f s, files[x.part.block.id/LinkIndex.stride]? = some f ∧
+      f.info.sections[x.part.block.id%LinkIndex.stride]? = some s ∧
       ∀ i < x.part.size, (template b c.mod.segment)[pos+i]? = some (bytes f.data (s.start+i)) := by
   obtain ⟨_,bound,al,div,f,s,file,sec,raw⟩ := (Batch.packed made).2.2 x live
   have init : ∀ k, LinkArrays.code k ≠ 8 := by
@@ -78,7 +78,7 @@ theorem symbol (c : Certificate j b) {groups : List Batch.Group} {i k : Nat}
     (row : j.exports[k]? = some ⟨t,none,false⟩) (tls : t.kind = 6) (leaf : j.imports = []) :
     let m := (plan j).spots
     let label := ((j.pieces.find? (·.sec.index == t.sect)).map Piece.label).getD ""
-    ∃ p slot, Batch.locate groups (i*65536+s.sect) = .ok (p,slot) ∧
+    ∃ p slot, Batch.locate groups (s.sect + LinkIndex.stride * i) = .ok (p,slot) ∧
       t.sect = p.sec.index ∧ t.size = s.size ∧ slot.addr + s.value + s.size ≤ slot.stop ∧
       c.mod.defs[k]? = some ⟨s.name,t.info,t.other,index m label,
         addr m label - c.mod.segment.vaddr + slot.addr + s.value⟩ := by

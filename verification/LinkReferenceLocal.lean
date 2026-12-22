@@ -110,9 +110,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     (read : readInfoAs 8 1 b = .ok f)
     (sectionAt : f.sections[sym.sect]? = some sec) (positive : 0 < sym.sect)
     (range : sym.value + sym.size ≤ sec.size)
-    (retained : Retained j (idx * 65536 + sym.sect)) :
+    (retained : Retained j (sym.sect + LinkIndex.stride * idx)) :
     sym.sect < 0xff00 ∧ ∃ p ∈ j.parts, Origin (r.regular ++ ms) p idx b f sec ∧
-      p.block.id = idx*65536+sym.sect ∧
+      p.block.id = sym.sect + LinkIndex.stride * idx ∧
       (atId l p.block.id).address + sym.value + sym.size < 2^47 := by
   have raw := tables read
   have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionAt).choose raw.2.1
@@ -123,7 +123,7 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     rw [archive] at loaded
     cases loaded
     rcases parts p m with ⟨c,_,rfl⟩ | ⟨n,src,g,s,origin⟩
-    · simp only [commonPart,Common.defn] at id
+    · simp only [commonPart,Common.defn,LinkIndex.stride] at id
       omega
     obtain ⟨si,sectionSlot⟩ := List.mem_iff_getElem?.mp origin.2.2.1
     rw [Array.getElem?_toList] at sectionSlot
@@ -131,8 +131,9 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     have idxEq := (table.2.2.1 _ _ sectionSlot).2.1
     have lt := Nat.lt_trans (Array.getElem?_eq_some_iff.mp sectionSlot).choose table.2.1
     have actual := origin.2.2.2.1
-    have obj : idx = n := by omega
-    have row : sym.sect = si := by omega
+    rw [idxEq] at actual
+    obtain ⟨obj,row⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega)
+      (by unfold LinkIndex.stride; omega)).mp (id.symm.trans actual)
     rw [← row] at sectionSlot
     subst n
     rw [origin.1] at member
@@ -147,7 +148,7 @@ theorem section_target (ok : prepare r = .ok j) (file : Implements j l out)
     omega
   · obtain ⟨⟨_,_,n,_,_,_,_,_,_,abs,_,eq⟩,_⟩ := absolute_target ok file m
     rw [eq] at id
-    simp only [fromSymbol,abs,shnAbs] at id
+    simp only [fromSymbol,abs,shnAbs,LinkIndex.stride] at id
     omega
 
 /-- The arithmetic for a physical winning row works for local and nonlocal
@@ -256,7 +257,7 @@ theorem common_unique {c t : Common} (ok : prepare r = .ok j)
     (left : c ∈ allocations (unmasked j.source.input))
     (right : t ∈ allocations (unmasked j.source.input))
     (same : c.defn.sectionId = t.defn.sectionId) : c = t := by
-  have keyEq : c.key = t.key := by simp only [Common.defn] at same; omega
+  have keyEq : c.key = t.key := by simp only [Common.defn,LinkIndex.stride] at same; omega
   obtain ⟨l,sl⟩ := common_name ok left
   obtain ⟨r',sr⟩ := common_name ok right
   have eq := key_unique sl sr (l.trans (keyEq.trans r'.symm))
@@ -264,10 +265,10 @@ theorem common_unique {c t : Common} (ok : prepare r = .ok j)
     (by rw [keyEq,eq];exact (allocation_iff.mp right).2.2.symm)
 
 theorem ordinary_slot {inputs p idx b f sec} (origin : Origin inputs p idx b f sec) :
-    p.block.id % 65536 < 0xff00 := by
+    p.block.id % LinkIndex.stride < 0xff00 := by
   have bound := (original_slot origin).1
-  rw [origin.2.2.2.1]
-  omega
+  rw [origin.2.2.2.1,(LinkIndex.split (by unfold LinkIndex.stride; omega)).2]
+  exact bound
 
 theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
     (right : q ∈ j.parts) (same : p.block.id = q.block.id) : p = q := by
@@ -277,15 +278,17 @@ theorem part_unique (ok : prepare r = .ok j) {p q : Part} (left : p ∈ j.parts)
   · rw [common_unique ok l r' same]
   · have := ordinary_slot two
     simp only [commonPart,Common.defn] at same
+    unfold LinkIndex.stride at same this
     omega
   · have := ordinary_slot one
     simp only [commonPart,Common.defn] at same
+    unfold LinkIndex.stride at same this
     omega
   obtain ⟨l,slot⟩ := original_slot one
   obtain ⟨r',slot'⟩ := original_slot two
   rw [one.2.2.2.1,two.2.2.2.1] at same
-  have files : i = n := by omega
-  have index : s.index = t.index := by omega
+  obtain ⟨files,index⟩ := (LinkIndex.unique (by unfold LinkIndex.stride; omega)
+    (by unfold LinkIndex.stride; omega)).mp same
   subst n
   obtain ⟨pos,read,_,_,_,_,_,⟨_,md,parsed⟩,_⟩ := one
   obtain ⟨pos',read',_,_,_,_,_,⟨_,md',parsed'⟩,_⟩ := two

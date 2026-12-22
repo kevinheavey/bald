@@ -30,7 +30,7 @@ private def usage :=
   "[-z pack-relative-relocs|nopack-relative-relocs] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
-  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
+  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group INPUT... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -68,7 +68,12 @@ private structure Arguments where
   dirs : List String := []
   whole : Bool := false
   items : List Item := []
-  group : Option (List String) := none
+  group : Option (List (String × Bool)) := none
+
+private def Arguments.addFile (a : Arguments) (path : String) : Arguments :=
+  match a.group with
+  | some names => { a with group := some ((path,a.whole) :: names) }
+  | none => { a with items := .input (.file path a.whole) :: a.items }
 
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
@@ -85,11 +90,11 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
       | _ => throw usage
     return {a with options.orphanPolicy := some policy}
   | "-T" | "--script" =>
-    if a.items.any (fun | .script s _ => s == arg | _ => false) then throw usage
+    if a.group.isSome || a.items.any (fun | .script s _ => s == arg | _ => false) then throw usage
     return { a with items := .script arg a.whole :: a.items }
   | "-L" | "--library-path" => return {a with dirs := arg :: a.dirs}
   | "-l" | "--library" =>
-    return {a with items := .input (.file ("-l" ++ arg) a.whole) :: a.items}
+    return a.addFile ("-l" ++ arg)
   | "-z" =>
     match arg with
     | "pack-relative-relocs" => return { a with pack := true }
@@ -102,17 +107,17 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
 private def parse (a : Arguments) : List String → ResultOf Arguments
   | [] => if a.group.isSome then throw usage else pure a
   | arg :: rest => do
-    if let some names := a.group then
-      if arg == "--end-group" && !names.isEmpty then
-        return ← parse { a with group := none, items := .input (.group names.reverse) :: a.items } rest
-      if arg.startsWith "-" && !arg.startsWith "-l" then throw usage
-      return ← parse { a with group := some (arg :: names) } rest
     match arg with
-    | "--" => return { a with items := (rest.reverse.map fun s => .literal s a.whole) ++ a.items }
+    | "--" =>
+      if a.group.isSome then throw usage
+      return { a with items := (rest.reverse.map fun s => .literal s a.whole) ++ a.items }
+    | "--end-group" =>
+      let some (name :: names) := a.group | throw usage
+      parse { a with group := none, items := .input (.group (name :: names).reverse) :: a.items } rest
     | "--whole-archive" => parse { a with whole := true } rest
     | "--no-whole-archive" => parse { a with whole := false } rest
     | "--start-group" =>
-      if a.whole then throw usage
+      if a.group.isSome then throw usage
       parse { a with group := some [] } rest
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
@@ -136,16 +141,17 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
         let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
-      else parse { a with items := .input (.file arg a.whole) :: a.items } rest
+      else parse (a.addFile arg) rest
 
 private inductive Bundle where
   | required (xs : List Whole.Input)
   | lazyRun (libs : List Archive)
   | group (libs : List Archive)
+  | mixed (items : List Sequence.Item)
 
 private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Archive := do
   if isArchive b then return if Bsd.extended b 8 then .bsd b else .regular b
-  unless Thin.magic b do throw (IO.userError "expected archives inside --start-group")
+  unless Thin.magic b do throw (IO.userError "expected archive")
   let dir := (System.FilePath.mk name).parent.getD "."
   let paths ← IO.ofExcept (Thin.paths b whole)
   let fs ← paths.mapM fun path => do
@@ -154,16 +160,24 @@ private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Arch
     return (path, ← IO.FS.readBinFile src)
   return .thin b fs
 
+private def readItem (name : String) (whole : Bool) : IO Sequence.Item := do
+  let b ← IO.FS.readBinFile name
+  if !isArchive b && !Thin.magic b then return .required (.object b)
+  let a ← readArchive name b whole
+  if whole then return .required (.archive a)
+  return .library a
+
 private def readBundle : Argument → IO Bundle
   | .file name whole => do
-    let b ← IO.FS.readBinFile name
-    if !isArchive b && !Thin.magic b then return .required [.object b]
-    let a ← readArchive name b whole
-    if whole then return .required [.archive a]
-    return .lazyRun [a]
+    match ← readItem name whole with
+    | .required x => return .required [x]
+    | .library a => return .lazyRun [a]
   | .group names => do
-    let libs ← names.mapM fun (name : String) => do readArchive name (← IO.FS.readBinFile name) false
-    return .group libs
+    let items ← names.mapM (fun (name,whole) => readItem name whole)
+    let libs := items.filterMap fun | .library a => some a | _ => none
+    if libs.length == items.length then return .group libs
+    if libs.isEmpty then return .required (items.map Sequence.Item.input)
+    return .mixed items
 
 /-- Preserve the default joint search for a run of ordinary archives.
 An explicit group always has its own search boundary. GNU mode scans
@@ -178,6 +192,7 @@ private def bundle (gnu : Bool) (item : Bundle) (tail : List Bundle) : List Bund
 private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
+  | .mixed items => .mixed items
 
 /-- GNU assemblers commonly mark .eh_frame as plain PROGBITS.
 Scripted links must reserve the compacted outputs before placement. -/
@@ -221,7 +236,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
   let stages := groups.map stage
   let paths := src.files.flatMap fun
     | .file name _ => [name]
-    | .group names => names
+    | .group names => names.map Prod.fst
   if let some first := Arch.firstObject stages then
     if src.machine.any (· != Relr.Elf.number first 18 2) then
       throw (IO.userError "script target disagrees with input machine")
@@ -229,8 +244,12 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
       match Relr.Elf.number first 18 2 with
       | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
       | 243 => some RiscV.decoder
+      | 21 => some PPC64.backend
+      | 258 => some LoongArch.decoder
       | _ => none
     if let some arch := arch then
+      if a.extend && arch.machine != 183 && arch.machine != 243 then
+        throw (IO.userError "--extend-branches requires AArch64 or RISC-V")
       let arch := if a.extend && arch.machine == 183 then {arch with extend := AArch64.control} else arch
       if a.pie then throw (IO.userError "-static-pie requires x86-64")
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
@@ -240,6 +259,7 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         let arch ← if arch.machine == 243 then
           RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
         else if a.gp.isSome then throw "gp relaxation requires RISC-V"
+        else if arch.machine == 258 then LoongArch.choose objects (a.relax.getD true)
         else pure arch
         let prepare := fun files => do
           let plan ← Arch.prepare arch files a.gc opt trial

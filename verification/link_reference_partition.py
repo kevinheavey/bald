@@ -3,7 +3,9 @@
 from pathlib import Path
 import struct
 
-from link_reference_tools import assemble, at, execute, require, run, symbol_table, symbols
+from link_reference_tools import (
+    assemble, at, execute, require, run, static_producers, symbol_table, symbols,
+)
 
 
 def view(name, first, second):
@@ -113,13 +115,7 @@ def check_partition(ref, bald):
     run(ref, "-o", baseline, *selected)
     run(ref, "--check", baseline, *selected)
     check_image(baseline)
-    producers = {"gnu": ["ld.bfd"]}
-    if bald:
-        for flavor in ("ld.lld", "ld.bfd"):
-            for workers in (1, 4):
-                producers[f"{flavor}-{workers}"] = [
-                    bald, "--flavor", flavor, "--no-incremental", "--no-fork", f"--threads={workers}",
-                ]
+    producers = static_producers(bald)
     archived = "ld.bfd-4" if bald else "gnu"
     checked = {}
     for name, producer in producers.items():

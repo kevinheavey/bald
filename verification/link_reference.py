@@ -13,8 +13,8 @@ from link_reference_selection import (
     common_members, grouped_member, interleaved_symbols,
 )
 from link_reference_slots import (
-    check_eager_symbols, check_packed_symbols, check_single_globals,
-    eager_symbols, packed_symbols, single_globals,
+    check_eager_symbols, check_packed_symbols, check_single_globals, check_zero_slots,
+    eager_symbols, packed_symbols, single_globals, zero_slots,
 )
 from link_reference_static import check_static
 from link_reference_bss_load import check_bss_load
@@ -27,6 +27,7 @@ from link_reference_rust_archive import check_rust_archive
 from link_reference_lazy import check_lazy
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
+from link_reference_mixed import check_mixed
 from link_reference_properties import check_properties
 from link_reference_empty_symbols import check_empty_symbols
 from link_reference_common_types import check_common_types
@@ -40,6 +41,7 @@ from link_reference_sections import check_sections
 from link_reference_entities import check_entities
 from link_reference_arrays import check_arrays
 from link_reference_ordinary import check_ordinary
+from link_reference_defining import check_defining
 from link_reference_partition import check_partition
 from link_reference_tools import (
     assemble, at, execute, named_sections, require, run, symbol_table, symbol_table_header, symbols, sym64,
@@ -318,6 +320,7 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
+                    "zero-slots-dropped", "zero-slots-kept",
                     "packed-symbols", "single-globals", "archive-symbols", "merged-archive", "interleaved",
                     "group-member", "state", "collect", "rescan", "boot-archive"}:
         return 0
@@ -1057,6 +1060,7 @@ def check(ref, producers):
         interleaved_symbols(),
         grouped_member(),
         eager_symbols(),
+        *zero_slots(),
         single_globals(),
         packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
@@ -1191,6 +1195,8 @@ def check(ref, producers):
         check_markers(case, table)
         if case == "eager-symbols":
             rejected += check_eager_symbols(ref, path, inputs)
+        if case.startswith("zero-slots-"):
+            rejected += check_zero_slots(ref, case, path, inputs)
         if case == "single-globals":
             rejected += check_single_globals(ref, path, inputs)
         if case == "packed-symbols":
@@ -1478,6 +1484,8 @@ def check(ref, producers):
             check_markers(case, symbols(alt))
             if case == "eager-symbols":
                 rejected += check_eager_symbols(ref, alt, inputs)
+            if case.startswith("zero-slots-"):
+                rejected += check_zero_slots(ref, case, alt, inputs)
             if case == "single-globals":
                 rejected += check_single_globals(ref, alt, inputs)
                 # Dropping the FILE record at link time uses a different
@@ -1782,14 +1790,14 @@ def check(ref, producers):
         ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
         ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
         ([start, "lib.a", "--whole-archive", "single.a"], "duplicate definition"),
-        ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
+        ([start, "--whole-archive", "--start-group", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "lib.a", strong], "duplicate definition"),
         ([start, *left, *right], "unresolved symbol"),
         ([start, *left, "right.a"], "unresolved symbol"),
         (["--archive-mode=gnu", start, *pair], "unresolved symbol"),
         (["single.a", start], "unresolved symbol"),
         ([start, strong, "bad.a", spare], "archive index mismatch"),
-        ([start, "--start-group", strong, "--end-group"], "expected archives inside"),
+        ([start, "--start-group", strong, "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
         ([start, "--start-group", "--end-group"], "usage"),
@@ -1837,6 +1845,7 @@ def main():
             check_lazy(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
+            check_mixed(ref, producers)
             check_properties(ref, producers)
             check_empty_symbols(ref, producers)
             check_common_types(ref, producers, bald)
@@ -1850,6 +1859,7 @@ def main():
             check_entities(ref, producers)
             check_arrays(ref, producers)
             check_ordinary(ref, producers)
+            check_defining(ref, bald)
             check_partition(ref, bald)
 
 

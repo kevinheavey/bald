@@ -10,7 +10,7 @@ open Relr.Dynamic LinkObjects
 
 inductive Argument where
   | file (path : String) (whole : Bool)
-  | group (archives : List String)
+  | group (files : List (String × Bool))
   deriving Repr
 
 inductive Item where
@@ -31,6 +31,8 @@ def State.files (s : State) : List Argument :=
 def target (name : String) : Option Nat :=
   match name with
   | "i386:x86-64" | "elf64-x86-64" => some 62
+  | "powerpc:common64" | "powerpc64" | "powerpc64le" | "elf64-powerpcle" => some 21
+  | "loongarch" | "loongarch64" | "elf64-loongarch" => some 258
   | "aarch64" | "elf64-littleaarch64" => some 183
   | "riscv" | "riscv:rv64" | "elf64-littleriscv" => some 243
   | _ => none
@@ -65,7 +67,9 @@ def State.add (s : State) (a : Argument) (fromScript : Bool) : IO State := do
     | .file name whole => do
       pure (Argument.file (← inputPath s.dirs name fromScript) whole)
     | .group names => do
-      pure (.group (← names.mapM (inputPath s.dirs · fromScript)))
+      let paths ← names.mapM fun (name,whole) => do
+        return (← inputPath s.dirs name fromScript,whole)
+      pure (.group paths)
   return {s with inputs := s.inputs.push input}
 
 def directive (t : String) := ["SEARCH_DIR","INPUT","GROUP","STARTUP","OUTPUT_FORMAT",
@@ -81,7 +85,7 @@ def applyDirective (s : State) (whole : Bool) (t : String) (args : Script.Words)
   | "INPUT",_ => names.foldlM (fun acc path => acc.add (.file path whole) true) s
   | "GROUP",_ =>
     if whole then return ← names.foldlM (fun acc path => acc.add (.file path true) true) s
-    s.add (.group names) true
+    s.add (.group (names.map (·,false))) true
   | "STARTUP",[name] =>
     if s.startup.isSome then throw (IO.userError "duplicate STARTUP")
     return {s with startup := some (← inputPath s.dirs name true)}

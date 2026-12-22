@@ -60,8 +60,8 @@ structure Edit where
 
 def liveSites (s : Source) := sites s (oracle s.input)
 
--- LinkObjects.unitFile assigns section ids in blocks of 65536 per file.
-def owner (a : Site) := a.owner / 65536
+-- LinkObjects.unitFile allocates a separate range of section IDs to each file.
+def owner (a : Site) := a.owner / LinkIndex.stride
 
 def address (s : Source) (l : Layout) (k : Nat) :=
   (oracle s.input k).map (target l)

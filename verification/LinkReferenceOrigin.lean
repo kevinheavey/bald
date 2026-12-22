@@ -74,7 +74,7 @@ theorem extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.sections
 def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
     (f : FileInfo) (s : Section) :=
   inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧
-  p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
+  p.block.id = s.index + LinkIndex.stride * idx ∧ p.size = s.size ∧ p.flags = s.flags ∧
   (if p.zeroFill then s.kind = 8 else LinkArrays.initialized s.kind) ∧
   (∃ md, metadata idx b .reference f = .ok md ∧
     readPart idx b .reference f md s = .ok (some (p,[]))) ∧
@@ -83,7 +83,7 @@ def Origin (inputs : List ByteArray) (p : Part) (idx : Nat) (b : ByteArray)
 private theorem part_origin {idx b f md s p}
     (parsed : metadata idx b .reference f = .ok md)
     (ok : readPart idx b .reference f md s = .ok (some (p,[]))) :
-    p.block.id = idx * 65536 + s.index ∧ p.size = s.size ∧ p.flags = s.flags ∧
+    p.block.id = s.index + LinkIndex.stride * idx ∧ p.size = s.size ∧ p.flags = s.flags ∧
     (if p.zeroFill then s.kind = 8 else LinkArrays.initialized s.kind) ∧
     (∃ md, metadata idx b .reference f = .ok md ∧
       readPart idx b .reference f md s = .ok (some (p,[]))) ∧

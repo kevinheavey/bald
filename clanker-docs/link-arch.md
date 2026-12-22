@@ -22,13 +22,16 @@ Clang's integrated assembler supplies the objects. Set `CLANG` to a
 cross-capable Clang if needed. The tests decode instruction words from
 the actual loads and damage individual fields. The
 [audit tests](../verification/link_arch_audit.py) check independent Bald
-and LLD links when supplied or installed. With `qemu-aarch64` and
-`qemu-riscv64` on PATH the suite executes the corresponding images.
-Each linker chooses its own layout. To include Rust in the C++ frame
-test, install its cross targets in the repository toolchain.
+and LLD links when supplied or installed. With `qemu-aarch64`,
+`qemu-riscv64`, `qemu-loongarch64` and `qemu-ppc64le` on PATH the suite
+executes the corresponding images. It reports missing LoongArch or
+PowerPC targets in Clang and requests a Power10 CPU for PCREL34 code.
+Each linker chooses its own layout. To run the Rust frame tests,
+install the cross targets in the repository toolchain.
 
 ```sh
 rustup target add aarch64-unknown-linux-gnu riscv64gc-unknown-linux-gnu
+rustup target add loongarch64-unknown-linux-gnu powerpc64le-unknown-linux-gnu
 ```
 
 The test reports when it uses an assembly callee for a missing target.
@@ -79,7 +82,7 @@ publication requires the named audit.
 GNU strip can leave an empty RV64 load at the first page boundary
 after the end of the file when removing the section headers. The static
 [audit proof](../verification/LinkReferenceArchLoad.lean) shows that
-without an [over-aligned BSS input](link-reference.md#packed-layout)
+without an [over-aligned BSS reservation](link-reference.md#packed-layout)
 in that load, both sizes must be zero and the offset must equal that
 boundary. Removing such a header preserves every file translation and
 loaded byte. The [tests](../verification/link_arch_empty.py) exercise
@@ -524,12 +527,10 @@ Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or
 compressed NOPs. The final byte count aligns the following instruction
 and never exceeds the original reservation. If the reservation
-cannot accommodate the proposed width changes, the producer widens
-an earlier edit in that contribution and retries. It first tries to
-undo a change by an odd number of halfwords. A C.J tail call can
-regain JAL before reverting to AUIPC/JALR. This retry must decrease
-the same measure as a range correction. An audit checks the observed
-widths and does not retry with different instructions.
+cannot accommodate the proposed width changes, the search discards
+that assignment. For example, a tail call may need to keep JAL or
+AUIPC/JALR for an ALIGN elsewhere in the section. An audit checks the
+observed widths and does not retry with different instructions.
 
 The [offset search](../verification/LinkReferenceArchOffsets.lean)
 recovers a contribution even when its first visible label moves. It
@@ -590,13 +591,111 @@ with the code. It preserves alignment before rerunning relaxation.
 When an unrelocated PC-relative reference could cross the insertion,
 a [guarded island](../verification/LinkReferenceRiscVIsland.lean)
 at a section edge can keep the original instructions together. The
-caller and island offsets follow subsequent width changes. The
-[proofs](../verification/LinkReferenceRiscVRangeProofs.lean)
+caller and island offsets follow subsequent width changes.
+
+A transfer inside a fixed unwind range must also use an island. A
+different call in the same contribution can grow in place. The planner
+moves the island request past that growth and checks the final placement.
+The [frame tests](../verification/link_arch_rv_frame_ranges.py) compare
+both kinds of frame with the function symbol and check the CFA advance
+when the return address moves. The [proofs](../verification/LinkReferenceRiscVRangeProofs.lean)
 cover test inversion, registers, continuation offsets, the guarded
-branch displacement and reading the far sequence from the final ELF.
+branch displacement, fixed frame lengths and reading the far sequence
+from the final ELF.
 The [tests](../verification/link_arch_rv_range.py) exercise both
 directions, both outcomes, mixed relaxation, preserved raw branches,
 returning calls and damage to the instructions and pointer.
+
+## LoongArch64
+
+[The backend](../verification/LinkReferenceLoongArch.lean) accepts
+ELF64 object ABI v1 with one common floating-point ABI (soft, single
+or double). It links B16, B21 and B26 transfers, CALL30 and CALL36,
+PCADDI, PCALA and GOT PC-relative high/low fields, absolute address
+sequences and 32/64-bit absolute and PC-relative pointers. ADD and SUB
+relocations include six-bit CFA operands and byte through doubleword
+differences. GNU and LLVM `zR` frame ranges follow the final code labels.
+
+CALL36 splits a signed displacement at a rounded 256 KiB boundary.
+CALL30 uses an unrounded high field and ten low word bits. The
+[encoder](../verification/LinkReferenceLoongArchFields.lean) checks
+alignment, signed reach, opcodes and the matching JIRL source register.
+A hinted call that fits B26 can become B or BL. A PCALAU12I and ADDI.D
+pair can become PCADDI, including after bypassing an eligible GOT load.
+Deleting a low instruction requires matching hints on both rows, a
+single register and no interior entry. Optional changes use the
+[shared width search](../verification/LinkReferenceRelaxWidths.lean)
+and recompute ALIGN reservations. The producer tries bypassing all
+eligible GOT pairs and falls back to the indirect layout if needed.
+It does not search partial subsets of LoongArch GOT conversions.
+
+`--no-relax` keeps the input instruction widths while still removing
+excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
+allows a same-width GOT bypass by another linker in either mode. It
+checks every final instruction and retained slot. Out-of-range B16,
+B21 and B26 branches fail. The backend does not generate LoongArch
+range-extension stubs or handle the older stack-machine relocations.
+
+The [field proofs](../verification/LinkReferenceLoongArchProofs.lean)
+recover the signed immediates and register operands. The
+[transfer theorem](../verification/LinkReferenceLoongArchOutput.lean)
+tracks an input branch or call through GOT selection, width search,
+alignment and installation to the loaded ELF words. The
+[tests](../verification/link_arch_loongarch.py) exercise cross-object
+C, signed address boundaries, unresolved weak calls, jumps in both
+directions, a distant callee and bad instructions, ABI flags and NOPs.
+
+## PowerPC64 ELFv2
+
+[The little-endian backend](../verification/LinkReferencePPC64.lean)
+takes unmarked or ABI v2 input objects and writes an ABI v2 executable.
+It supports ADDR32/64 and REL32/64 data, halfword absolute and relative
+fields, adjusted high halves, DS loads and stores, TOC16, TOC, REL14,
+REL24 and Power10 PCREL34. GNU and LLVM `zR` frame records use REL32 for their
+initial PC. The [instruction fields](../verification/LinkReferencePPC64Fields.lean)
+preserve branch condition, link and DS opcode bits. A prefixed instruction
+stores its high displacement in the first word and its low half in the
+second. It cannot span a 64-byte boundary.
+
+A function pointer uses the global entry. A direct call that shares r2
+can skip the callee's TOC setup using the offset encoded in `st_other`.
+The linker checks the offset against the executable input and emits
+the selected function's entry bits alongside its resolved visibility.
+REL24_NOTOC and REL24_P9NOTOC can target functions that need no TOC.
+The backend rejects interworking that needs a stub, out-of-range
+branches, reserved local entries and ELFv1 function descriptors.
+
+The first GOT word holds the TOC base, 32 KiB past that word. Place
+input `.toc` words first in the following signed addressing window so
+a small-model load can reach them. The [audit](../verification/LinkReferencePPC64Infer.lean)
+accepts equivalent same-width ADDIS and ADDI instructions when a
+linker bypasses a load through an actual table pointer. It checks the
+target and the retained pointer. In a stripped file, a single bypassed
+table may be found at the aligned address just past the GOT header.
+
+GNU ld can replace the r12-relative TOC prologue with an absolute
+LIS and ADDI. It can also omit the reserved word and anchor the TOC
+on the sole input table or the entry contribution. The
+[prologue audit](../verification/LinkReferencePPC64Setup.lean) checks
+the original pair, rebases the synthetic definition and re-encodes
+both immediates. The [proof](../verification/LinkReferencePPC64SetupProofs.lean)
+relates the observed value to both register fields, the loaded words
+and the two input relocations.
+
+GNU ld can also delete a [fully bypassed pointer](../verification/LinkReferencePPC64Omit.lean).
+This requires a matching empty writable load at the TOC origin minus
+32 KiB. The [eligibility proof](../verification/LinkReferencePPC64OmitProofs.lean)
+requires one anonymous ADDR64 word, no other content and no remaining
+relocation that targets its section. Both audits still check the
+prologues, direct address calculations and target data.
+
+The [ABI table proofs](../verification/LinkReferenceAbiTables.lean)
+keep string and section offsets stable. The
+[instruction proofs](../verification/LinkReferencePPC64Proofs.lean)
+read branch destinations, the local-entry byte and prefixed targets
+from the final ELF. The [tests](../verification/link_arch_ppc64.py)
+exercise local and global calls, small, medium and large code models,
+PIC, Power10, frame selection, damaged instructions and table entries.
 
 ## Compiler frame records
 
@@ -614,8 +713,7 @@ PC read from a loaded field.
 
 RISC-V ADD32/SUB32 ranges and SET/SUB advances track the edited code
 labels. A fixed range prevents optional shortening inside it and
-conflicts with mandatory ALIGN there. The rest of the CFA program is
-copied without interpreting its instructions. This profile excludes
+conflicts with mandatory ALIGN there. The producer copies the remaining CFA program verbatim. This profile excludes
 exception tables requiring personality routines or LSDA pointers.
 An audit usually needs the section directory to locate the frames.
 
@@ -626,6 +724,27 @@ against the output symbol table, changes to CFA advances, and rejection
 of damaged records. The [mixed compiler tests](../verification/link_arch_gnu.py)
 use `aarch64-linux-gnu-gcc` and `riscv64-linux-gnu-gcc` when on PATH.
 Otherwise they assemble the same GNU CIE conventions directly.
+
+The [LoongArch and PowerPC tests](../verification/link_arch_cross.py)
+also call a PIC Rust function from assembly and read its frame range
+after section GC. The Rust code loads a global and calls back into the
+entry object.
+
+The [GNU cross tests](../verification/link_arch_gnu64.py) use the
+LoongArch64 and PowerPC64LE GCC and binutils cross tools when available.
+The LoongArch assembler can mark its local frame endpoints hidden.
+These labels still determine the FDE range even if the final linker
+discards their names. PowerPC inputs and outputs can request four-byte
+frame alignment.
+
+On all four targets the [named audit](../verification/LinkReferenceArchFrameExtent.lean)
+accepts a standalone frame section ending at its last FDE. GNU ld can
+also change an FDE by one word of alignment NOPs. In that case both
+CFA programs must decode to the same instructions. The
+[proofs](../verification/LinkReferenceArchFrameExtentProofs.lean)
+preserve each code interval and require every location update to fit.
+The [tests](../verification/link_arch_frame_padding.py) distinguish
+trailing NOPs from a zero operand of DW_CFA_def_cfa_offset.
 
 ### Scripted frame placement
 

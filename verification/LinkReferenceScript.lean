@@ -125,7 +125,7 @@ of ordinary contributions nor the first selector matching an input. -/
 def orderedInputs (ps : List Part) (cs : List Script.Command) :=
   if ps.any isOrderedPart then
     let ids := (Script.distribution (Script.selectors cs) (ps.map input)).map fun x =>
-      x.file * 65536 + x.index
+      x.index + LinkIndex.stride * x.file
     let records := (ps.filter isOrderedPart).mergeSort fun a b => ownerKey ids a ≤ ownerKey ids b
     (ps.filter fun p => !isOrderedPart p) ++ records
   else ps

@@ -201,6 +201,17 @@ no stores and zero-size symbols keep their alignment. It exercises
 truncated and damaged starting files and rejects a damaged forwarding
 jump and two different forged rollback histories.
 
+[Four more edits](../verification/link_retained_bss.py) grow and shrink a
+zero-filled object with 128 KiB alignment inside a 32-byte reservation.
+The slot stays fixed. Both callers read its first and last live bytes.
+For a zero-file-size load with its offset past EOF, the proof recovers
+a nonempty input at the required alignment. An empty anchor cannot
+become the owner by acquiring padding. The test also moves the start
+of the anonymous mapping back by 64 KiB. Replay and execution succeed
+both with the reservation and with the mapping ending at the last live
+byte. Replay rejects a one-byte shortfall, a higher unsupported alignment
+and a later congruent offset.
+
 ## Recovering from an untrusted native plan
 
 [LinkGuard](../verification/LinkGuard.lean) accepts a current ordinary
@@ -322,6 +333,18 @@ request, so these controls catch skipped links and unrelated refusals.
 Each control must fail for its expected reason. No damaged file is executed.
 
 ## Reproduction
+
+[The combined audit](../verification/LinkHistoryAuditAll.lean) imports the
+static, dynamic, TLS, guard, architecture and patch proofs. In addition
+to the named results in each group, it checks all imported theorems in
+the incremental modules it lists, including private helpers. Their only
+permitted axioms are propositional extensionality, classical choice and
+quotient soundness. To run the audit alone, set `LEAN_PATH` to an empty
+build directory and run the following command from the repository root.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkHistoryAuditAll)
+```
 
 Use GNU as and ar on x86-64 Linux. Snapshot runs also need GNU readelf,
 `/proc/self/status` and `libxxhash.so.0` with XXH3 support. The work directory must support native

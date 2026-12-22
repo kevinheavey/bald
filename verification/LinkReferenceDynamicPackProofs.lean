@@ -24,8 +24,8 @@ private theorem mapped {α β : Type} {f : α → Except String β} {xs : List �
 
 private theorem copyBytes {w : Write} (ok : copy files x = .ok w) :
     w.offset = x.addr ∧ w.bytes.length = x.part.size ∧
-    ∃ f s, files[x.part.block.id/65536]? = some f ∧
-      f.info.sections[x.part.block.id%65536]? = some s ∧
+    ∃ f s, files[x.part.block.id/LinkIndex.stride]? = some f ∧
+      f.info.sections[x.part.block.id%LinkIndex.stride]? = some s ∧
       w.bytes = Relr.Store.read (bytes f.data) s.start s.size := by
   unfold copy at ok
   obtain ⟨data,h,ok⟩ := bound ok
@@ -68,8 +68,8 @@ theorem packed (ok : pack files parts label start = .ok g) :
     g.slots.Pairwise (fun a b => a.stop ≤ b.addr) ∧
     ∀ y ∈ g.slots, start ≤ y.addr ∧ y.stop ≤ g.piece.content.length ∧
       y.addr % max 1 y.part.alignment = 0 ∧ g.piece.align % max 1 y.part.alignment = 0 ∧
-      ∃ f s, files[y.part.block.id/65536]? = some f ∧
-        f.info.sections[y.part.block.id%65536]? = some s ∧
+      ∃ f s, files[y.part.block.id/LinkIndex.stride]? = some f ∧
+        f.info.sections[y.part.block.id%LinkIndex.stride]? = some s ∧
         ∀ i < y.part.size, g.piece.content[y.addr+i]? = some (bytes f.data (s.start+i)) := by
   unfold pack filled at ok
   simp only at ok
@@ -103,8 +103,8 @@ theorem loadedInput {j : Job} {b : ByteArray} (c : Certificate j b)
     (mem : x ∈ g.slots) :
     let base := addr (plan j).spots g.piece.label + x.addr
     base % max 1 x.part.alignment = 0 ∧
-    ∃ f s, files[x.part.block.id/65536]? = some f ∧
-      f.info.sections[x.part.block.id%65536]? = some s ∧
+    ∃ f s, files[x.part.block.id/LinkIndex.stride]? = some f ∧
+      f.info.sections[x.part.block.id%LinkIndex.stride]? = some s ∧
       ∀ i < x.part.size, (∀ w ∈ patches j (plan j).spots g.piece.label,
         x.addr+i < w.offset ∨ w.offset+w.bytes.length ≤ x.addr+i) →
       Relr.Mapping.loadedByte c.obj.dir.ss (bytes b) (base+i) =
@@ -126,7 +126,7 @@ theorem loadedInput {j : Job} {b : ByteArray} (c : Certificate j b)
 The owning output section and size are retained through rebasing. -/
 theorem symbolOffset {gs : List Group} {i : Nat} {s t : Objects.Symbol}
     (h : rebase gs i s = .ok t) :
-    ∃ p x, locate gs (i*65536+s.sect) = .ok (p,x) ∧ t.sect = p.sec.index ∧
+    ∃ p x, locate gs (s.sect + LinkIndex.stride * i) = .ok (p,x) ∧ t.sect = p.sec.index ∧
       t.value = x.addr+s.value ∧ t.name = s.name ∧ t.size = s.size ∧
       t.value+t.size ≤ x.stop := by
   unfold rebase at h

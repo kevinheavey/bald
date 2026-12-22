@@ -7,8 +7,9 @@ from link_reference_tools import require, run
 
 
 class History:
-    def __init__(self, ref):
+    def __init__(self, ref, *args):
         self.ref = ref
+        self.command = (ref, *args)
         self.prior = Path("previous")
         self.prior.write_bytes(b"arbitrary old file" * 2048)
         self.fresh = Path("new")
@@ -18,11 +19,11 @@ class History:
     def edit(self, args, *, same=False, execute=False):
         old = self.prior.read_bytes()
         repaired = Path("repaired")
-        run(self.ref, "-o", self.fresh, *args)
-        report = run(self.ref, "--repair", self.prior, "-o", repaired, *args)
+        run(*self.command, "-o", self.fresh, *args)
+        report = run(*self.command, "--repair", self.prior, "-o", repaired, *args)
         require(self.prior.read_bytes() == old, "repair overwrote old publication")
         require(repaired.read_bytes() == self.fresh.read_bytes(), f"stale repair for {args}")
-        run(self.ref, "--check", repaired, *args)
+        run(*self.command, "--check", repaired, *args)
         m = re.fullmatch(r"Repaired (\d+) -> (\d+) bytes with (\d+) stores\.\n", report)
         size = self.fresh.stat().st_size
         require(m and tuple(map(int, m.groups()[:2])) == (len(old), size), report)
@@ -39,7 +40,7 @@ class History:
         before = self.prior.read_bytes()
         results = []
         for option in ([], ["--repair", self.prior]):
-            p = subprocess.run([self.ref, *option, "-o", self.fresh, *args],
+            p = subprocess.run([*self.command, *option, "-o", self.fresh, *args],
                                text=True, capture_output=True, timeout=60)
             require(p.returncode > 0 and reason in p.stderr, (p.stderr, args))
             require(not self.fresh.exists() and self.prior.read_bytes() == before,

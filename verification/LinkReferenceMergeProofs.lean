@@ -46,6 +46,7 @@ theorem separate_layout (j : Job) : placement j [] = layout j ∧ (image j []).d
       base,body,batches,fileEnd,groups,start,bytes,attrs]
   refine ⟨same,?_⟩
   simp only [image,table,same,directory,programs,sectionNotes,outputs,regions,fileEnd,base,body,batches,groups,start,bytes,attrs]
+  rfl
 
 /-- The external zero-entry exception does not change the producer.
 Every alias has a host with the same merge flags and entry width. -/

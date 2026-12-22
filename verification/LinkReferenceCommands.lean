@@ -60,7 +60,7 @@ theorem command_row (ok : prepare r = .ok j) (file : Executable j out) {n : Symb
   exact ⟨d,i,sym,win,row,first,key_unique small n.small keyed,addr,size,global,defn⟩
 
 private theorem entry_section (ok : prepare r = .ok j) :
-    0 < j.start.sectionId % 65536 ∧ j.start.sectionId % 65536 < 0xff00 := by
+    0 < j.start.sectionId % LinkIndex.stride ∧ j.start.sectionId % LinkIndex.stride < 0xff00 := by
   obtain ⟨p,m,id,_,init,_⟩ := (supported ok).2.2.1
   obtain ⟨_,_,_,_,parts⟩ := prepared ok
   rcases parts p m with ⟨_,_,rfl⟩ | ⟨idx,b,f,s,_,raw,atSec,slot,_,_,kind,_⟩
@@ -71,6 +71,7 @@ private theorem entry_section (ok : prepare r = .ok j) :
   rw [Array.getElem?_toList] at pos
   have eq := ((tables raw).2.2.1 _ _ pos).2.1
   have limit := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose (tables raw).2.1
+  unfold LinkIndex.stride at *
   omega
 
 /-- Read the selected entry's name and offset from its physical file.
@@ -93,6 +94,7 @@ theorem entry_origin (ok : prepare r = .ok j) {l : Layout} (file : Implements j 
   · simp [eq,Assignment.defn] at range
   case inr.inr =>
     simp only [eq,Common.defn] at range
+    unfold LinkIndex.stride at *
     omega
   have global : sym.binding ≠ 0 := by
     intro loc
@@ -102,12 +104,14 @@ theorem entry_origin (ok : prepare r = .ok j) {l : Layout} (file : Implements j 
   have keyEq : key sym.name = key r.options.start.bytes := by simpa [eq,fromSymbol,global] using id
   rcases span with abs | ⟨sec,atSec,header,within⟩
   · simp only [eq,fromSymbol,abs,shnAbs] at range
+    unfold LinkIndex.stride at *
     omega
   have positive : sym.sect > 0 := by
     simp only [eq,fromSymbol] at range
+    unfold LinkIndex.stride at *
     omega
   obtain ⟨entryPart,mem,part,exec,init,limit⟩ := (supported ok).2.2.1
-  have kept : Retained j (idx*65536+sym.sect) := .inr (.inl ⟨entryPart,mem,by rw [part,eq];rfl⟩)
+  have kept : Retained j (sym.sect + LinkIndex.stride * idx) := .inr (.inl ⟨entryPart,mem,by rw [part,eq];rfl⟩)
   obtain ⟨_,p,m,origin,block,_⟩ := section_target ok file archive pos read atSec positive within kept
   have same : p.block.id = j.start.sectionId := by rw [block,eq];rfl
   have identical := part_unique ok m mem (same.trans part.symm)

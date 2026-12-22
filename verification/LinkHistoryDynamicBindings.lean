@@ -1,6 +1,6 @@
 import LinkHistoryDynamicExports
 import LinkHistoryRelayAgreement
-import LinkHistoryRead
+import LinkHistoryMutation
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicComparePointersProofs
 import LinkReferenceDynamicCompareScopeProofs
@@ -19,6 +19,7 @@ inductive Role where
   | nested (status : Nat)
   | scalars
   | reading (status : Nat)
+  | writing (status : Nat)
   | pointers
   | provider
   deriving DecidableEq
@@ -75,6 +76,7 @@ def Extra (a : Scope.Agreement j b libs) : Role → Type
   | .nested n => Relay.Agreement a n
   | .scalars => Read.Scalars a
   | .reading n => Read.Observation a n
+  | .writing n => Mutation.Observation a n
   | .pointers => PLift (Data a)
   | .provider => ExportAgreement a.left a.right
 
@@ -107,6 +109,7 @@ def compare (j : Job) (b : ByteArray) (libs : List ByteArray) (role : Role) :
     | .nested n => Relay.compare a n
     | .scalars => Read.scalars a
     | .reading n => Read.check a n
+    | .writing n => Mutation.check a n
     | .pointers => checkData a
     | .provider => compareExports a.left a.right : Except String (Extra a role))
   if ok : Settings j a.left.main ∧ Settings j a.right.main ∧
@@ -149,6 +152,13 @@ theorem Agreement.reading {n} (a : Agreement j b libs (.reading n)) :
   have h : Read.Observation a.toAgreement n := a.extra
   obtain ⟨loads,calls,l,r⟩ := h.exits
   exact ⟨h.trace,loads,calls,l,r,fun _ mem => h.each mem⟩
+
+theorem Agreement.written {n} (a : Agreement j b libs (.writing n)) :
+    ∃ trace, Mutation.Aliased trace ∧ trace.any Chain.Event.called ∧ trace.any Read.isRead ∧
+      Mutation.SameState a.toAgreement trace n ∧
+      ∀ e ∈ trace, Read.Seen a.left e ∧ Read.Seen a.right e := by
+  have h : Mutation.Observation a.toAgreement n := a.extra
+  exact ⟨h.trace,h.written,h.called,h.read,Mutation.state h.toObservation,fun _ mem => h.each mem⟩
 
 theorem Agreement.nested {status} (a : Agreement j b libs (.nested status)) :
     ∃ fs, Relay.Nested fs ∧ Relay.Exits a.left fs status ∧ Relay.Exits a.right fs status ∧

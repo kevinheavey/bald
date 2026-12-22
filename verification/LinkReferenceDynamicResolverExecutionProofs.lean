@@ -10,7 +10,7 @@ open Relr.Dynamic.Machine.Eager (Answer Runs)
 
 variable {j : LinkReference.Dynamic.Job} {main : Option Nat} {o root : Mixed.Image}
     {ctx : Extended.Context} {g : Extended.Group j main root initial ctx}
-    {fuel : Nat} {d : Domain} {s t : Session} {h : List Runtime.Call}
+    {fuel : Nat} {cache : Bool} {d : Domain} {s t : Session} {h : List Runtime.Call}
     {sites : List Nat} {es : List Demand} {e : Demand} {p : Nat}
     {m u : File} {xs : List Machine.Eager.Job} {ys : List Answer}
 
@@ -77,7 +77,7 @@ theorem computed (a : Startup g fuel) {x : Machine.Eager.Job} (mem : x ∈ jobs 
 that site after exactly the preceding eager jobs, with no supplied
 return address. Subsequent calls preserve the result. -/
 theorem localSlot {b : ByteArray} (c : Extended.Checked j main b)
-    {a : Extended.Group j main c.root initial ctx} (r : Report a fuel sites)
+    {a : Extended.Group j main c.root initial ctx} (r : Report a fuel sites cache)
     {x : ResolverSlot} (mem : x ∈ j.resolvers.slots) :
     let layout := (plan j).spots
     let site := x.site layout
@@ -129,10 +129,10 @@ private theorem firstCall (p : Nat) (ds : List Demand) :
 /-- A demand in the middle of a history starts at the state produced
 by its actual prefix, not at a fresh copy of the load image. -/
 theorem firstExecution {f : Ifunc.Returns} {a : Extended.Group j main root f ctx}
-    (prior : Consistent a h s) (steps : Steps (domain a) fuel s es t)
+    (prior : Consistent a h s) (steps : Steps (domain a) fuel true s es t)
     (cold : first p h = none) (found : es.find? (fun z => z.site == p) = some e) :
-    ∃ pre post before next, es = pre ++ e::post ∧ Steps (domain a) fuel s pre before ∧
-      Turn (domain a) fuel before e next ∧ e.hit = false := by
+    ∃ pre post before next, es = pre ++ e::post ∧ Steps (domain a) fuel true s pre before ∧
+      Turn (domain a) fuel true before e next ∧ e.hit = false := by
   induction steps generalizing h with
   | nil => cases found
   | @cons s x w xs u step _ ih =>
@@ -151,41 +151,64 @@ theorem firstExecution {f : Ifunc.Returns} {a : Extended.Group j main root f ctx
       obtain ⟨pre,post,before,next,eq,ran,endPath⟩ := ih (advance prior step) still found
       exact ⟨x::pre,post,before,next,by simp [eq],.cons step ran,endPath⟩
 
-def Delayed (r : Report g fuel sites) (site pc stub : Nat) :=
-  match r.demands.log.find? (fun z => z.site == site) with
-  | none => read r.demands.last.mem site 8 = word stub
-  | some y =>
-    y.site = site ∧ y.pc = pc ∧ read r.demands.last.mem site 8 = word y.target ∧
-    ∃ pre post before events last,
-      r.demands.log = pre ++ y::post ∧
-      Steps (domain r.startup.final) fuel (Machine.cold r.startup.mem) pre before ∧
-      Machine.Path (domain r.startup.final) (Machine.beginAt pc before.mem) events last ∧
-      last.regs.get 0 = some y.target
+def Delayed (r : Report g fuel sites cache) (site pc stub : Nat) :=
+  if cache then
+    match r.demands.log.find? (fun z => z.site == site) with
+    | none => read r.demands.last.mem site 8 = word stub
+    | some y =>
+      y.site = site ∧ y.pc = pc ∧ read r.demands.last.mem site 8 = word y.target ∧
+      ∃ pre post before events last,
+        r.demands.log = pre ++ y::post ∧
+        Steps (domain r.startup.final) fuel true (Machine.cold r.startup.mem) pre before ∧
+        Machine.Path (domain r.startup.final) (Machine.beginAt pc before.mem) events last ∧
+        last.regs.get 0 = some y.target
+  else
+    read r.demands.last.mem site 8 = word stub ∧
+    ∀ pre e post, r.demands.log = pre ++ e::post → e.site = site →
+      e.pc = pc ∧ e.hit = false ∧ ∃ before events last,
+        Steps (domain r.startup.final) fuel false (Machine.cold r.startup.mem) pre before ∧
+        Machine.Path (domain r.startup.final) (Machine.beginAt pc before.mem) events last ∧
+        last.regs.get 0 = some e.target ∧
+        Steps (domain r.startup.final) fuel false {before with mem := last.mem} post r.demands.last
 
-private theorem delayed (r : Report g fuel sites) {site pc tramp : Nat}
+private theorem sameResolver {f : Ifunc.Returns} {a : Extended.Group j main root f ctx}
+    {site pc tramp : Nat} (cell : Runtime.Cell.mk site (.jump tramp (some ⟨.invoke pc,0⟩)) ∈ a.batches.flatten)
+    (eq : e.site = site) (found : Machine.resolver (domain a) e.site = some e.pc) : e.pc = pc := by
+  obtain ⟨stub,hy⟩ := Machine.resolver_cell found
+  have nd := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp a.safe).1
+  have same := Runtime.uniqueCell nd hy cell eq
+  exact (show stub = tramp ∧ e.pc = pc from by simpa [eq] using same).2
+
+private theorem delayed (r : Report g fuel sites cache) {site pc tramp : Nat}
     (cell : Runtime.Cell.mk site (.jump tramp (some ⟨.invoke pc,0⟩)) ∈ r.startup.final.batches.flatten)
     (stored : read r.demands.last.mem site 8 =
-      word (match first site (r.demands.log.map Demand.call) with
+      word (match first site r.loaderCalls with
         | none => tramp | some k => k.answer site pc)) :
     Delayed r site pc tramp := by
-  rw [firstCall] at stored
-  unfold Delayed
+  cases cache
+  · simp only [Delayed,Bool.false_eq_true,ite_false]
+    refine ⟨stored,?_⟩
+    intro pre e post whole same
+    obtain ⟨cold,before,events,last,path,_,found,run,ret,tail⟩ := uncachedAt
+      ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps whole
+    have rpc := sameResolver (a := r.startup.final) cell same found
+    rw [rpc] at run
+    exact ⟨rpc,cold,before,events,last,path,run,ret,tail⟩
+  simp only [Report.loaderCalls,ite_true,firstCall] at stored
+  simp only [Delayed,ite_true]
   cases f : r.demands.log.find? (fun z => z.site == site) with
   | none => rw [f] at stored; exact stored
   | some y =>
     have eq : y.site = site := by simpa using List.find?_some f
     obtain ⟨pre,post,before,next,whole,path,step,cold⟩ := firstExecution
       (h := []) ⟨r.startup.installed,fun _ => rfl⟩ r.demands.steps rfl f
-    obtain ⟨stub,hy⟩ := Machine.resolver_cell step.found
-    have nd := of_decide_eq_true (Bool.and_eq_true _ _ |>.mp r.startup.final.safe).1
-    have same := Runtime.uniqueCell nd hy cell eq
-    have rpc : y.pc = pc := (show stub = tramp ∧ y.pc = pc from by simpa [eq] using same).2
+    have rpc := sameResolver (a := r.startup.final) cell eq step.found
     obtain ⟨events,last,ran,result,_⟩ := miss step cold
     rw [rpc] at ran
     rw [f] at stored
     exact ⟨eq,rpc,stored,pre,post,before,events,last,whole,path,ran,result⟩
 
-theorem namedSlot (r : Report g fuel sites) (ho : o ∈ root::g.libs)
+theorem namedSlot (r : Report g fuel sites cache) (ho : o ∈ root::g.libs)
     {row : Runtime.Record} (hr : row ∈ Records o) (app : Extended.application j main o row ctx)
     {ref x : Runtime.Entry} (kind : row.kind = 1 ∨ row.kind = 6 ∨ row.kind = 7)
     (idx : atIndex o row.index = some ref) (global : ref.sym.bindLocal = false)

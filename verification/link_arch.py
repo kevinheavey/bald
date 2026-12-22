@@ -18,21 +18,26 @@ from link_arch_empty import empty_loads
 from link_arch_frame_scripts import script_frames
 from link_arch_frames import frames
 from link_arch_gnu import gnu_frames
+from link_arch_frame_padding import frame_padding
+from link_arch_gnu64 import gnu_cross
 from link_arch_got import static_got
 from link_arch_gotoff import got_offsets
 from link_arch_isa import regions
 from link_arch_islands import islands
 from link_arch_leading import aligned_fallthrough, detours, leading
+from link_arch_loongarch import loongarch64
 from link_arch_metadata import metadata
 from link_arch_offsets import offsets
 from link_arch_global import global_choices
 from link_arch_optimize import optimize
 from link_arch_pairs import pairs
 from link_arch_patch import patches
+from link_arch_ppc64 import powerpc64le
 from link_arch_relax import alignment, cascade, widths
 from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rv_range import rv_ranges
+from link_arch_rv_frame_ranges import rv_frame_ranges
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
@@ -361,10 +366,13 @@ def main():
         detours(args)
         aligned_fallthrough(args)
         immediates(args)
+        loongarch64(args)
+        powerpc64le(args)
         riscv(args)
         weak_calls(args)
         control(args)
         rv_ranges(args)
+        rv_frame_ranges(args)
         addresses(args)
         differences(args)
         compiler(args)
@@ -382,6 +390,8 @@ def main():
         frames(args)
         script_frames(args)
         gnu_frames(args)
+        gnu_cross(args)
+        frame_padding(args)
         archives(args)
         static_got(args)
         rv_got_pairs(args)

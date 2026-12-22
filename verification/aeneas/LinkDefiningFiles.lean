@@ -37,7 +37,7 @@ theorem selected_file (ready : prepare r = .ok j) (mem : file ∈ files j) :
   exact (decl.partition empty).bound
 
 theorem winner_file (ready : prepare r = .ok j) (win : lookup j.source.input k = some d)
-    (raw : Winning.physical d) : d.sectionId / 65536 ∈ files j := by
+    (raw : Winning.physical d) : d.sectionId / LinkIndex.stride ∈ files j := by
   have trace := (select_exact j.source.input _).mp rfl
   have chosen := (lookup_ordered trace k d).mp win
   have member := selected_member ((winner_exact _ _).mpr chosen)
@@ -51,15 +51,17 @@ theorem winner_file (ready : prepare r = .ok j) (win : lookup j.source.input k =
       rw [← eq] at raw
       simp [Winning.physical,Assignment.defn] at raw
     obtain ⟨i,s,pos,yes,rfl⟩ := (rows.definition d).mp decl
-    have bound : s.sect < 65536 := by
+    have bound : s.sect < LinkIndex.stride := by
       rcases ((rows.bounds i s pos).2 yes).2.2 with abs | ⟨sec,atSec,_⟩ | ⟨common,_⟩
       · rw [abs]; decide
       · have := Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose info.2.1
+        unfold LinkIndex.stride
         omega
       · rw [common]; decide
-    have index : (fromSymbol idx i s).sectionId / 65536 = idx := by simp only [fromSymbol]; omega
+    have index : (fromSymbol idx i s).sectionId / LinkIndex.stride = idx := by
+      exact (LinkIndex.split bound).1
     exact List.mem_filterMap.mpr ⟨o,live,by rw [index]; exact rows.fileSlot⟩
-  · simp only [Winning.physical,Common.defn,Bool.and_eq_true,bne_iff_ne,shnCommon] at raw
-    omega
+  · simp only [Winning.physical,Common.defn,Bool.and_eq_true,bne_iff_ne] at raw
+    exact (raw.2 (LinkIndex.split (by decide : shnCommon < LinkIndex.stride)).2).elim
 
 end LinkReference.Defining

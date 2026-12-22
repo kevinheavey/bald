@@ -7,9 +7,10 @@ namespace LinkReference.Dynamic.Exceptions
 
 variable {slots : List Slot} {s t : Slot}
 
-theorem fileId {i j : Nat} (lo : s.id < 65536) (hi : t.id < 65536) :
+theorem fileId {i j : Nat} (lo : s.id < LinkIndex.stride) (hi : t.id < LinkIndex.stride) :
     (s.inFile i).id = (t.inFile j).id ↔ i = j ∧ s.id = t.id := by
   simp only [Slot.inFile]
+  unfold LinkIndex.stride at *
   omega
 
 theorem firstSlot (mem : s ∈ slots) :

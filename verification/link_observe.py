@@ -121,9 +121,9 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
         insert("    complete_fast_relink(\n", "    let observed_fast = ", before=True)
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
-        insert("let mut prepared = prepare_link_expanded(", UNITS, before=True)
+        insert("let mut prepared = prepare_link_expanded(", units, before=True)
         insert(PREPARE_END, inspect("prepare"))
-        insert("prepared.write_workers = write_workers;", SELECTED, before=True)
+        insert("prepared.write_workers = write_workers;", selected, before=True)
         insert(FINISH_END, inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """
@@ -182,10 +182,16 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
 
 
 def check_insertions():
-    """Exercise missing and repeated call sites before building test copies."""
+    """Check both driver protocols and reject missing or repeated call sites."""
     from pathlib import Path
+    from link_dynamic_sites import DRIVER
 
     crates = Path(__file__).resolve().parents[1] / "crates"
+    source = (crates / "bald-elf-driver/src/lib.rs").read_text()
+    dynamic = instrument("bald-elf-driver", source, driver=DRIVER)
+    if any(dynamic.count(fragment) != 1 for fragment in DRIVER):
+        raise ValueError("bald-elf-driver: expected each dynamic observer exactly once")
+
     anchors = (
         ("bald-elf-archive-prepare", "    } = selection;"),
         ("bald-resolve-extract-pipeline", "worklist.order.push(member);"),

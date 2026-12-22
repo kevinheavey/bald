@@ -133,24 +133,18 @@ structure Position where
   address : Nat
   deriving DecidableEq
 
-def position (x : Subject) (o : Image) (syms : List Objects.Symbol) (reference : Bool)
-    (f : RuntimeLabel) : Except String Position := do
-  if reference then return ⟨f,addr x.layout.spots f.label+f.offset⟩
-  let [v] := candidates o syms f | throw s!"missing or ambiguous runtime definition {f.name}"
-  return ⟨f,v⟩
-
 def covers (f : RuntimeLabel) (off n : Nat) :=
   f.label == ".text" && f.kind == 2 && f.offset ≤ off && off+n ≤ f.offset+f.size
 
 def Position.pc (p : Position) (off : Nat) := p.address + (off-p.label.offset)
 
-def Position.Valid (p : Position) (x : Subject) (o : Image) (rs : List Record) (reference : Bool) :=
-  p.label ∈ x.labels ∧ p.label.kind = 2 ∧ p.label.label = ".text" ∧
-  Code o rs p.address p.label.size ∧
-  (if reference then p.address = x.text+p.label.offset else candidates o (symbols o) p.label = [p.address])
+variable {x : Subject} {b : ByteArray}
 
-instance (p : Position) (x o rs ref) : Decidable (p.Valid x o rs ref) := by
-  unfold Position.Valid
-  infer_instance
+structure Schedule (s : Scan x b) where
+  cells : List Relr.Dynamic.Runtime.Cell
+  widths : (cells.map fun c => (c.site,c.size)).Perm
+    (s.rows.map fun r => (r.offset,width s.obj r))
+
+def Schedule.mem {s : Scan x b} (t : Schedule s) (calls : List Relr.Dynamic.Runtime.Call) := Relr.Dynamic.Runtime.loaded (initial s.obj) t.cells calls
 
 end LinkReference.Dynamic.RuntimeCompare

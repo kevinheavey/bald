@@ -335,15 +335,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
-- In LLD mode a `-Bsymbolic` library binds GNU-unique data locally, as lld
-  does, but a GNU-unique thread-local that only general-dynamic code reaches
-  is named in both words of its GOT pair, so the loader's unique table gives
-  every module one C++ `inline thread_local` instance. LLD 23 names it in the
-  module record only and keeps the offset local: right when the table picks
-  this library, a read of another module's block at this library's offset
-  when it picks another. Descriptor (the AArch64 default) and initial-exec
-  slots stay local, as in lld. GNU ld names unique thread-locals in every
-  model.
+- In LLD mode a `-Bsymbolic` library binds its GNU-unique data and
+  thread-locals locally, as LLD 23 does, so it keeps its own C++ `inline`
+  variable or `inline thread_local` instance. GNU ld names them, and the
+  loader's unique table shares one instance. (ld.lld 18 named a unique
+  thread-local's module word only; compare against LLD 23, not a distribution
+  lld.)
 - Under a dynamic list a library binds unlisted exports directly, including
   IFUNCs and thread-locals (GNU ld leaves those interposable), as lld does.
 - `.symtab` writes hidden, internal and version-script-localized definitions
@@ -1666,6 +1663,10 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   outside GNU ld's -8..=8 is still refused); `--plt-static-chain`,
   `--plt-thread-safe`, `--tls-get-addr-regsave` and
   `--no-save-restore-funcs` are refused.
+- **TOC placement.** GNU mode keeps `.toc` as its own output section, right
+  after a 256-aligned `.got` and inside `PT_GNU_RELRO`, also under an
+  `INSERT` script, where GNU ld's default `.got : ALIGN(256) { *(.got .toc) }`
+  still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
 - **Not done:** GNU ld's `.toc` optimizations, lld's `pld`→`pla` relaxation,
   the `__tls_get_addr_opt` fast path, and multiple TOCs beyond the 64 KiB
   small-model reach.

@@ -16,7 +16,7 @@ def GroupRow (flags file : Nat) (b : ByteArray) (f : FileInfo) (s : Section) (g 
   ∀ n id, g.sections[n]? = some id →
     let p := s.start+4+n*4
     p+4 ≤ s.start+s.size ∧
-    id = file*65536+number b p 4 ∧ 0 < number b p 4 ∧ number b p 4 < f.sections.size
+    id = number b p 4 + LinkIndex.stride * file ∧ 0 < number b p 4 ∧ number b p 4 < f.sections.size
 
 variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
 
@@ -131,7 +131,7 @@ def Signature (files : List ByteArray) (g : Group) (name : List Nat) : Prop :=
 signature bytes, in extraction order. The member is a physical,
 non-reserved section index of the losing file. -/
 theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ discarded j.source.input) :
-    0 < sid % 65536 ∧ sid % 65536 < 0xff00 ∧
+    0 < sid % LinkIndex.stride ∧ sid % LinkIndex.stride < 0xff00 ∧
     ∃ ms before g after earlier name, r.members = .ok ms ∧
       (select j.source.input).flatMap Object.groups = before ++ g :: after ∧
       earlier ∈ before ∧ sid ∈ g.sections ∧ name ≠ [] ∧
@@ -152,19 +152,21 @@ theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ 
   have bound := Nat.lt_trans limit table.2.1
   have eq := key_unique (groupName_small t slot' priorName) (groupName_small table slot signature)
     (keyed'.symm.trans (same.trans keyed))
-  refine ⟨by omega,by omega,ms,before,g,after,earlier,name,archive,seq,member,m,nm,?_,?_⟩
+  have rem := (LinkIndex.split (i := idx) (by exact Nat.lt_trans bound (by decide))).2
+  refine ⟨by rwa [value,rem],by rwa [value,rem],ms,before,g,after,earlier,name,archive,seq,member,m,nm,?_,?_⟩
   · exact ⟨idx,b,f,sec,sym,pos,read,table,atSec,row,slot,signature⟩
   · exact ⟨n,src,d,s,sig,prev,raw,t,atS,other,slot',by rwa [eq] at priorName⟩
 
 theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
-    0 ∉ discarded j.source.input ∧ idx*65536+shnAbs ∉ discarded j.source.input := by
+    0 ∉ discarded j.source.input ∧ shnAbs + LinkIndex.stride * idx ∉ discarded j.source.input := by
   constructor
   · intro h
     have bad := (discarded_group ok h).1
+    unfold LinkIndex.stride at bad
     omega
   · intro h
     have bad := (discarded_group ok h).2.1
-    unfold shnAbs at bad
+    unfold shnAbs LinkIndex.stride at bad
     omega
 
 theorem regular_prefix {live arc os} {mode} (trace : Trace mode live arc os) :

@@ -12,6 +12,10 @@ rust-version.workspace = true
 nix = { workspace = true, features = ["sched"] }
 bald-pool-topology.workspace = true
 
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+bald-env.workspace = true
+bald-lto-control.workspace = true
+
 [lints]
 workspace = true
 

@@ -1,4 +1,5 @@
 import Std
+import LinkIndex
 
 /-!
 Ordinary ELF names, regular files followed by one indexed archive.
@@ -168,7 +169,7 @@ structure Common where
   deriving Repr, DecidableEq
 
 def Common.defn (c : Common) : Defn :=
-  ⟨c.key, c.key * 65536 + 0xfff2, 0, 1, c.size, 1, none⟩
+  ⟨c.key, 0xfff2 + LinkIndex.stride * c.key, 0, 1, c.size, 1, none⟩
 
 def ordinaryDefs (ds : List Defn) := ds.filter fun d => d.common.isNone
 

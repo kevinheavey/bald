@@ -24,6 +24,29 @@ private theorem apart {l : Layout} (m : Memo) (ps : List Part) (p q : Part)
   · exact .inl (Nat.le_trans (Nat.add_le_add_left (capacity m ps p).1 _) h)
   · exact .inr (Nat.le_trans (Nat.add_le_add_left (capacity m ps q).1 _) h)
 
+/-- A load past EOF still needs a real, nonempty BSS owner after
+removing the reservation. Padding cannot create one from an empty input.
+There is no script on the retained path. -/
+private theorem unpad_static {m : Memo} {j : Job} {l : Layout} {h : Program} {size table : Nat}
+    (plain : j.options.script = none) (ok : Static size h (propose m j) l table) :
+    Static size h j l table := by
+  refine ⟨ok.1,ok.2.1,ok.2.2.1,fun load => ?_⟩
+  obtain ⟨extent,rest⟩ := ok.2.2.2 load
+  refine ⟨extent.imp_right ?_,rest⟩
+  rintro ⟨empty,tail,bound⟩
+  refine ⟨empty,tail.imp_right ?_,bound⟩
+  rintro ⟨wide,offset,positive,owner⟩
+  refine ⟨wide,offset,positive,.inl ?_⟩
+  rcases owner with ⟨p,mem,align,zero,pos,inside⟩ | ⟨src,script,_⟩
+  · obtain ⟨q,live,rfl⟩ := List.mem_map.mp mem
+    have original : 0 < q.size := by
+      by_cases absent : q.size = 0
+      · rwa [empty_size m _ absent] at pos
+      exact Nat.pos_of_ne_zero absent
+    exact ⟨q,(permutation m j).mem_iff.mp live,align,zero,original,
+      smaller original (capacity m (order m j) q).1 inside⟩
+  · simp [propose,plain] at script
+
 theorem unpad {m : Memo} {j : Job} {l : Layout} {b : ByteArray}
     (plain : j.options.script = none) (ok : Implements (propose m j) l b) :
     Implements j l b := by
@@ -36,7 +59,8 @@ theorem unpad {m : Memo} {j : Job} {l : Layout} {b : ByteArray}
   -- inputs. Both jobs have no script on the retained path.
   have original : Header j l b := by
     simpa [Header,Packing.PhysicalAt,propose,plain] using header
-  refine ⟨⟨original,⟨absolute,fun p h => placed (reserve m ps p) (mem p h),?_,?_⟩,legal,ordered,?_⟩,fields⟩
+  refine ⟨⟨original,⟨absolute,fun p h => placed (reserve m ps p) (mem p h),?_,?_⟩,
+    fun h load => unpad_static plain (legal h load),ordered,?_⟩,fields⟩
   · have pair : ps.Pairwise (fun p q => Apart l (reserve m ps p) (reserve m ps q)) :=
       List.pairwise_map.mp separate
     exact (perm.pairwise_iff (R := Apart l) (fun h => Or.symm h)).mp

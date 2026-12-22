@@ -15,7 +15,7 @@ structure Local where
 
 def localSymbol (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String Local := do
   need (s.sect != 0 && (s.kind ≤ 3 || s.kind == 6 || s.kind == 10) && s.other ≤ 3) "invalid local relocation target"
-  let (p,x) ← locate gs (file*65536+s.sect)
+  let (p,x) ← locate gs (s.sect + LinkIndex.stride * file)
   need ((s.kind == 6) == LinkObjects.isTls x.part.flags) "local TLS type mismatch"
   need (s.value+s.size ≤ x.part.size && (s.kind != 3 || (s.value == 0 && s.size == 0)))
     "local symbol outside input"

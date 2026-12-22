@@ -4,7 +4,7 @@ import LinkTargetPhysical
 
 /-! Recover the section count and member numbers for each selected
 object. Each id in a group belongs to one file, so indexing the Rust
-mask by the low 16 bits cannot alias another file's section. -/
+mask by a checked 32-bit section number cannot alias another file's section. -/
 open Aeneas Aeneas.Std Result Relr.Extracted.Reader
 open LinkObjects LinkResolve Relr.Elf Relr.Elf.Objects
 namespace LinkReference.Comdat
@@ -17,19 +17,19 @@ def width (r : Request) (file : Nat) : Option Nat := do
   let f ← (readInfoAs 8 1 b).toOption
   return f.sections.size
 
-def numberOf (id : Nat) : Member := scalar (id % 65536)
+def numberOf (id : Nat) : Member := scalar (id % LinkIndex.stride)
 
-theorem number_ok (id : Nat) : (numberOf id).val = id % 65536 := by
-  change (BitVec.ofNat 32 (id % 65536)).toNat = _
-  rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+theorem number_ok (id : Nat) (small : id % LinkIndex.stride < 2^32) : (numberOf id).val = id % LinkIndex.stride := by
+  change (BitVec.ofNat 32 (id % LinkIndex.stride)).toNat = _
+  rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt small]
 
 def block (g : Group) (fit : g.sections.length ≤ Std.Usize.max) : Slice Member :=
   Slice.from (g.sections.map numberOf) (by simpa using fit)
 
 def Valid (r : Request) (g : Group) :=
   g.sections.length ≤ Std.Usize.max ∧
-    ∃ file n, width r file = some n ∧ n ≤ Std.Usize.max ∧
-      ∀ id ∈ g.sections, id / 65536 = file ∧ id % 65536 < n
+    ∃ file n, width r file = some n ∧ n ≤ Std.Usize.max ∧ n ≤ 2^32 ∧
+      ∀ id ∈ g.sections, id / LinkIndex.stride = file ∧ id % LinkIndex.stride < n
 
 theorem valid {r : Request} {j : Job} (ready : prepare r = .ok j) (host : Binding.InMemory r)
     {g : Group} (mem : g ∈ (select j.source.input).flatMap Object.groups) :
@@ -40,12 +40,13 @@ theorem valid {r : Request} {j : Job} (ready : prepare r = .ok j) (host : Bindin
   obtain ⟨_,_,_,_,extent,_,_,length,members⟩ := id row
   have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨file,slot⟩)
   have small := table.2.1
-  have room : 65536 ≤ Std.Usize.max := by scalar_tac
-  refine ⟨by omega,file,f.sections.size,?_,by omega,?_⟩
+  have room : 2^32 - 1 ≤ Std.Usize.max := by agrind
+  refine ⟨by omega,file,f.sections.size,?_,by omega,by omega,?_⟩
   · simp [width,Except.toOption,archive,slot,read]
   intro sid m
   obtain ⟨i,hit⟩ := List.mem_iff_getElem?.mp m
   obtain ⟨_,value,_,index⟩ := members i sid hit
+  unfold LinkIndex.stride at *
   omega
 
 abbrev Masks := Nat → Option Mask
@@ -54,7 +55,7 @@ def Sized (r : Request) (t : Masks) :=
   ∀ file m, t file = some m → width r file = some m.val.length
 
 def lost (t : Masks) (id : Nat) : Bool :=
-  ((t (id / 65536)).bind fun m => m.val[id % 65536]?).getD false
+  ((t (id / LinkIndex.stride)).bind fun m => m.val[id % LinkIndex.stride]?).getD false
 
 def emptyMask (n : Nat) (small : n ≤ Std.Usize.max) : Mask :=
   Slice.from (List.replicate n false) (by simpa using small)
@@ -67,7 +68,7 @@ def add (r : Request) (t : Masks) (g : Group) : Result Masks :=
   match g.sections.head? with
   | none => ok t
   | some first =>
-    let file := first / 65536
+    let file := first / LinkIndex.stride
     match width r file with
     | none => fail .panic
     | some n =>
@@ -97,7 +98,9 @@ private theorem sized {r : Request} {t : Masks} (ok : Sized r t)
 theorem added {r : Request} {t : Masks} (ok : Sized r t) {g : Group} (row : Valid r g) :
     ∃ u, add r t g = Result.ok u ∧ Sized r u ∧
       ∀ id, lost u id ↔ lost t id ∨ id ∈ g.sections := by
-  obtain ⟨fit,file,n,read,small,within⟩ := row
+  obtain ⟨fit,file,n,read,small,limit,within⟩ := row
+  have exactNumber : ∀ id ∈ g.sections, (numberOf id).val = id % LinkIndex.stride :=
+    fun id h => number_ok id (Nat.lt_of_lt_of_le (within id h).2 limit)
   cases parts : g.sections.head? with
   | none =>
     have nil : g.sections = [] := by simpa using parts
@@ -111,35 +114,37 @@ theorem added {r : Request} {t : Masks} (ok : Sized r t) {g : Group} (row : Vali
       | none => simp [m,h,emptyMask]
       | some old => simpa [m,h] using Option.some.inj ((ok file old h).symm.trans read)
     have bound : ∀ x ∈ (block g fit).val, x.val < m.val.length := by
-      simp only [block,Slice.from_val,List.forall_mem_map,number_ok,size]
-      exact fun id h => (within id h).2
+      simp only [block,Slice.from_val,List.forall_mem_map,size]
+      exact fun id h => (exactNumber id h).symm ▸ (within id h).2
     obtain ⟨u,run,len,bits⟩ := success m _ bound
     refine ⟨put t file u,?_,sized ok read (len.trans size),?_⟩
     · simp only [add,parts,owner,read,dite_eq_left small,dite_eq_left fit]
       rw [run,bind_ok]
       rfl
     intro sid
-    by_cases same : sid / 65536 = file
-    · have mem : sid % 65536 ∈ (block g fit).val.map UScalar.val ↔ sid ∈ g.sections := by
-        simp only [block,Slice.from_val,List.map_map,Function.comp_def,number_ok,List.mem_map]
+    by_cases same : sid / LinkIndex.stride = file
+    · have mem : sid % LinkIndex.stride ∈ (block g fit).val.map UScalar.val ↔ sid ∈ g.sections := by
+        simp only [block,Slice.from_val,List.map_map,Function.comp_def,List.mem_map]
         constructor
         · rintro ⟨id,hit,eq⟩
           have := (within id hit).1
-          have : sid = id := by omega
+          rw [exactNumber id hit] at eq
+          have : sid = id := by
+            rw [← Nat.mod_add_div sid LinkIndex.stride, ← Nat.mod_add_div id LinkIndex.stride,eq,same,this]
           exact this.symm ▸ hit
-        · exact fun hit => ⟨sid,hit,rfl⟩
-      have old : Contains m (sid % 65536) ↔ lost t sid := by
+        · exact fun hit => ⟨sid,hit,exactNumber sid hit⟩
+      have old : Contains m (sid % LinkIndex.stride) ↔ lost t sid := by
         unfold lost
         rw [same]
         cases h : t file with
         | none => simp [m,h,empty]
         | some prev =>
-          cases val : prev.val[sid % 65536]? <;> simp [m,h,Contains,val]
-      have result := bits (sid % 65536)
+          cases val : prev.val[sid % LinkIndex.stride]? <;> simp [m,h,Contains,val]
+      have result := bits (sid % LinkIndex.stride)
       rw [mem,old] at result
       rw [← result]
       simp only [lost,put,same,ite_true,Option.bind_some,Contains]
-      cases u.val[sid % 65536]? <;> simp
+      cases u.val[sid % LinkIndex.stride]? <;> simp
     · have no : sid ∉ g.sections := fun h => same (within sid h).1
       simp [lost,put,same,no]
 

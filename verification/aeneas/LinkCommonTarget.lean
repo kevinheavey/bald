@@ -34,18 +34,18 @@ def Table (p : Inputs) (lookup : InputSymbolId → Target) (kind : Kind) (l : La
     t.weak_undefined = false ∧ t.import = none ∧ (operandValue kind t).val = targetFor l kind d
 
 def storageBase (l : Layout) (k : Nat) : Std.U64 :=
-  word (atId l (k * 65536 + 0xfff2)).address
+  word (atId l (0xfff2 + LinkIndex.stride * k)).address
 
 variable {r : Request} {j : Job} {l : Layout} {b : ByteArray} {a : Site} {k : Nat}
 
 theorem reserved_address (ready : prepare r = .ok j) (file : Implements j l b)
     (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
     (yes : (summary (unmasked j.source.input) k).pending) :
-    (storageBase l k).val = (atId l (k * 65536 + 0xfff2)).address := by
+    (storageBase l k).val = (atId l (0xfff2 + LinkIndex.stride * k)).address := by
   obtain ⟨c,m,rfl⟩ := allocation.mp yes
   have ret := retains_target ready live named (common_wins ready m)
   have small := Binding.base_fits file (common_part ready file m ret)
-  change (atId l (c.key * 65536 + 0xfff2)).address < 2^47 at small
+  change (atId l (0xfff2 + LinkIndex.stride * c.key)).address < 2^47 at small
   exact value (by omega)
 
 theorem picked (ready : prepare r = .ok j) (file : Implements j l b)

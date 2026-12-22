@@ -14,13 +14,13 @@ structure Contribution where
   classes : List Rtti.Node
   groups : List LinkResolve.Group
 
-def Slot.inFile (i : Nat) (s : Slot) := {s with id := i*65536+s.id}
+def Slot.inFile (i : Nat) (s : Slot) := {s with id := s.id + LinkIndex.stride * i}
 
-def codeIn (i : Nat) (r : Frames.Record) := {r with code := i*65536+r.code}
+def codeIn (i : Nat) (r : Frames.Record) := {r with code := r.code + LinkIndex.stride * i}
 
 def Record.inFile (i : Nat) (r : Record) : Record :=
   {r with
-    frame := codeIn i r.frame, table := i*65536+r.table,
+    frame := codeIn i r.frame, table := r.table + LinkIndex.stride * i,
     types := r.types.map fun t => {t with slot := t.slot.inFile i}}
 
 def hasTable (b : ByteArray) (f : FileInfo) : Except String Bool := do
@@ -58,7 +58,7 @@ def contribution (runtime : Language) (files : List ByteArray) (i : Nat) (b : By
   need (e.slots.all fun slot => f.symbols.all fun s => s.binding == 0 ||
     s.sect != slot.id || s.name == slot.reference) "unexpected exception pointer alias"
   let ps := u.parts.map fun p =>
-    {p with block := ⟨md.object,i*65536+p.block.id,[],false,false,[],none⟩, flags := p.flags &&& 0x407}
+    {p with block := ⟨md.object,p.block.id + LinkIndex.stride * i,[],false,false,[],none⟩, flags := p.flags &&& 0x407}
   let file : Batch.ObjectFile := ⟨b,f,ps,e.plain.map (codeIn i),[],[]⟩
   return ⟨file,e.slots.map (Slot.inFile i),e.records.map (Record.inFile i),classes,groups⟩
 
@@ -76,19 +76,19 @@ numbers remain valid, even in a file which loses all its groups. -/
 def select (slots : List Slot) (classes : List Rtti.Node) (removed : List Nat)
     (i : Nat) (c : Contribution) : Except String Batch.ObjectFile := do
   need ((Batch.globals c.file).all fun s => !slots.any (·.reference == s.name) ||
-    c.slots.any (fun t => t.reference == s.name && t.id == i*65536+s.sect))
+    c.slots.any (fun t => t.reference == s.name && t.id == s.sect + LinkIndex.stride * i))
     "unexpected definition of exception reference"
   need ((Batch.globals c.file).all fun s => s.sect == 0 || classes.all fun d =>
     (s.name != d.name && s.name != Rtti.spelling d.name) ||
-    c.classes.any (fun n => n.name == d.name && n.ids.contains (i*65536+s.sect)))
+    c.classes.any (fun n => n.name == d.name && n.ids.contains (s.sect + LinkIndex.stride * i)))
     "conflicting class definition"
   let discarded := (c.classes.filter fun d => !classes.contains d).flatMap Rtti.Node.ids
   let shared := (c.slots.filter fun s => winner slots s != s).map (·.id)
-  let lost := (removed.filter (· / 65536 == i)) ++ discarded ++ shared
+  let lost := (removed.filter (· / LinkIndex.stride == i)) ++ discarded ++ shared
   let ps := c.file.parts.filter fun p => !lost.contains p.block.id
   return {c.file with
     parts := ps, frames := CodeGroups.frames removed c.file.frames,
-    discarded := lost.map (· % 65536)}
+    discarded := lost.map (· % LinkIndex.stride)}
 
 /-- Place all plain records first and one nonempty group per
 personality in first-use order. Each size is the stream end before

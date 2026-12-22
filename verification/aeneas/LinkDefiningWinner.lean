@@ -21,12 +21,12 @@ variable {r : Request} {j : Job} {k : Nat} {d : Defn} {x : Winning.Row}
     {seed : ObjectFile} {fs : Slice ObjectFile}
 
 theorem located (hit : Winning.locate r d = some x) :
-    x.file = d.sectionId / 65536 ∧ ∃ ms, r.members = .ok ms ∧
+    x.file = d.sectionId / LinkIndex.stride ∧ ∃ ms, r.members = .ok ms ∧
       (r.regular ++ ms)[x.file]? = some x.bytes ∧ readInfoAs 8 1 x.bytes = .ok x.obj := by
   cases archive : r.members with
   | error => simp [Winning.locate,archive,Except.toOption] at hit
   | ok ms =>
-    cases atFile : (r.regular ++ ms)[d.sectionId / 65536]? with
+    cases atFile : (r.regular ++ ms)[d.sectionId / LinkIndex.stride]? with
     | none => simp [Winning.locate,archive,Except.toOption,atFile] at hit
     | some b =>
       cases read : readInfoAs 8 1 b with
@@ -44,21 +44,25 @@ theorem size_entry {sym : Binding.Sym} {word : Binding.Bytes}
   simp only [projectFile,Slice.from_val,index,Keys.wide,Keys.narrow_val input.narrow,
     List.getElem?_map,LocalValue.loaded input.read input.valid,Option.map_some]
 
-theorem Loaded.winner (h : Loaded seed r j fs) {l : Layout} {out : ByteArray} {a : Site}
-    (ready : prepare r = .ok j) (image : Implements j l out)
+/-- The eager walk may inspect a definition that is never relocated.
+Its file and symbol must still be in bounds. -/
+theorem Loaded.winner (h : Loaded seed r j fs) (ready : prepare r = .ok j)
     (host : Binding.InMemory r) (fits : FitsFiles j)
-    (live : a ∈ sites j.source (oracle j.source.input)) (named : a.key = some k)
     (win : lookup j.source.input k = some d) (raw : Winning.physical d) :
-    ∃ id file, originId r j d = ok id ∧ (files j)[id.file.val]? = some (d.sectionId / 65536) ∧
+    ∃ id file, originId r j d = ok id ∧ (files j)[id.file.val]? = some (d.sectionId / LinkIndex.stride) ∧
       fs.val[id.file.val]? = some file ∧ Entry file (direct id) (scalar d.size) := by
-  obtain ⟨row,sym,word,hit,input,size,_⟩ := GlobalValue.recovered ready image host live named win raw
-  obtain ⟨atFile,ms,archive,slot,read⟩ := located hit
-  have selected : row.file ∈ files j := by rw [atFile]; exact winner_file ready win raw
-  obtain ⟨make,_,pos,_⟩ := identify fits selected input.narrow
-  refine ⟨idOf j row.file row.index,_,?_,?_,h.entry _ _ _ _ _ pos archive slot read,?_⟩
+  obtain ⟨ms,idx,b,f,i,t,archive,slot,read,hit,row,small,same,kind,_⟩ :=
+    Winning.fileRow ready win raw
+  have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,slot⟩)
+  obtain ⟨sym,_,input,fields⟩ := GlobalValue.decode idx limit read row small kind
+  have atFile : idx = d.sectionId / LinkIndex.stride := (located hit).1
+  have selected : idx ∈ files j := by rw [atFile]; exact winner_file ready win raw
+  obtain ⟨make,_,pos,_⟩ := identify fits selected small
+  refine ⟨idOf j idx i,_,?_,?_,h.entry _ _ _ _ _ pos archive slot read,?_⟩
   · rw [originId,hit]; exact make
   · rw [← atFile]; exact pos
-  · have eq : (scalar d.size : Std.U64) = sym.size := by
+  · have size : sym.size.val = d.size := fields.size.trans (congrArg Defn.size same)
+    have eq : (scalar d.size : Std.U64) = sym.size := by
       apply UScalar.eq_of_val_eq
       rw [← size]; exact Batch.scalar64 sym.size.bv.isLt
     rw [eq]

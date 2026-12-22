@@ -73,15 +73,40 @@ def choices (p : InputPlan) (r : Fixup) : List (Option Change) :=
       (encode p.arch.ialign p.job p.rows t).isOk
     first.map some ++ rest.map some ++ [none]
 
+/-- A literal FDE range cannot follow a growing instruction. Keep that
+site in place even when its original relocation carried no RELAX hint. -/
+def movable (p : InputPlan) (c : Change) :=
+  c.site.width != 0 && !p.frames.any (Frame.fixed · c.site)
+
+def inlineRows (p : InputPlan) (cs : List Change) :=
+  let free := cs.filter (movable p)
+  let parts := (p.job.parts.filter (safe p.rows free)).map (·.block.id)
+  free.filter fun c => parts.contains c.site.owner
+
+/-- Redirect protected sites through islands. Other instructions can
+still grow, even in the same section. Move the island requests into the
+coordinates produced by the inline edits, including symbol addends. -/
+def mixed (p : InputPlan) (cs : List Change) : Option InputPlan := do
+  let grow := inlineRows p cs
+  guard (!grow.isEmpty)
+  let q ← (place p grow).toOption
+  let mut pending := []
+  for c in cs do
+    if grow.any (fun g => g.site.owner == c.site.owner && g.site.offset == c.site.offset) then
+      continue
+    let (site,_) ← (route p.job grow c.site).toOption
+    pending := {c with site} :: pending
+  if pending.isEmpty then return q
+  (Island.place q pending.reverse).toOption
+
 /-- Only a successful complete layout can end the search. A second
 branch can become distant when the first one grows. Try the originally
 out-of-range rows last so their alternatives are revisited first. -/
 def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
   | [], cs => do
     guard (!cs.isEmpty)
-    if p.job.parts.all (safe p.rows cs) then
-      if let .ok q := place p cs then
-        if q.finish.isOk then return q
+    if let some q := mixed p cs then
+      if q.finish.isOk then return q
     let q ← (Island.place p cs).toOption
     guard q.finish.isOk
     return q

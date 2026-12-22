@@ -1,3 +1,5 @@
+import LinkReferenceLoongArchInfer
+import LinkReferencePPC64Infer
 import LinkReferenceArchDecode
 import LinkReferenceAArch64Relax
 import LinkReferenceArchOffsets
@@ -119,7 +121,12 @@ def rv (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option In
 
 def address (v : View) (p : InputPlan) (r : Fixup) : Option Int := do
   let pc ← v.pc r
-  if p.arch.machine == 183 then arm v p.job p.rows r pc else rv v p.job p.rows r pc
+  match p.arch.machine with
+  | 21 => power v p.job p.rows r pc
+  | 183 => arm v p.job p.rows r pc
+  | 243 => rv v p.job p.rows r pc
+  | 258 => loong v p.rows r pc
+  | _ => none
 
 /-- Production linkers can order the GOT by symbol index instead of
 first use. Reorder the same distinct keys using their observed slots.
@@ -158,11 +165,12 @@ def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) :=
     guard ((v.known.lookup id).isNone)
     let offset ← (r.slot q.job []).toOption
     return (id,((addr - offset) % 2^64).toNat)
-  let d ← src.winner p.job
+  let (src,job) := if p.arch.machine == 21 then (r,q.job) else (src,p.job)
+  let d ← src.winner job
   let id := d.sectionId
   guard ((v.known.lookup id).isNone && q.job.parts.any (·.block.id == id))
   let x : Int := ↑d.value + src.addend
-  if p.arch.machine == 243 && d.kind == 3 && 0 ≤ x then
+  if !v.candidates.isEmpty && d.kind == 3 && 0 ≤ x then
     return (id,← v.baseFor p id x.toNat (addr % 2^64).toNat)
   return (id,← v.baseFor p id d.value ((addr-src.addend) % 2^64).toNat)
 
@@ -170,7 +178,7 @@ def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) :=
 a shortened prefix in its contribution. -/
 def pointer (v : View) (p q : InputPlan) (s : Site) : Option (Nat × Nat) := do
   let (id,base) ← Hints.follow q.job v.file v.loads v.known s
-  if p.arch.machine != 243 then return (id,base)
+  if v.candidates.isEmpty then return (id,base)
   let k ← s.key
   let before ← LinkResolve.lookup p.job.source.input k
   let after ← LinkResolve.lookup q.job.source.input k
@@ -196,11 +204,13 @@ private def rvDirect (v : View) (edits : List RiscV.Edit) (hi : Fixup) : Bool :=
   return w%128 == 0x17 && (v.read (pc+4) 4).any (· % 128 == 0x13)
 
 def shape (v : View) (p : InputPlan) : ResultOf InputPlan := do
+  if p.arch.machine == 21 then return powerShape v p
   if p.arch.machine == 183 then
     AArch64.checkBranches p.job p.rows
     if !p.arch.mayRelax then return order v p
     let (j,rows) ← AArch64.Relax.direct p.job p.rows (directPair v)
     return order v {p with job := j, rows}
+  if p.arch.machine == 258 then return order v (← loongShape v p)
   need (p.arch.machine == 243) "unsupported audit machine"
   let observed := observedEdits v p
   let (j,rows) ← if p.arch.mayRelax && p.rows.any (·.code == 20) then do
@@ -224,7 +234,7 @@ def recover (p : InputPlan) (v : View) : Nat → ResultOf (InputPlan × Addresse
     let pairs := p.rows.zip q.rows
     let fields := sites q.job.source (oracle q.job.source.input)
     let extra := (pairs.filterMap (fun (src,r) => follow v p q src r) ++
-      fields.filterMap (pointer v p q)).eraseDups
+      fields.filterMap (pointer v p q) ++ (powerTable v q).toList).eraseDups
     if extra.isEmpty then return (q,v.known)
     recover p {v with known := extra ++ v.known} fuel
 

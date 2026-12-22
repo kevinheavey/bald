@@ -82,12 +82,17 @@ def history(p, tool, family):
     with tempfile.TemporaryDirectory(dir=p.root) as temp:
         check(p, tool, Path(temp), p.records, set(), {}, tls)
     # Follow each recovery with a real consumer. Exercise stale unused
-    # data, the full 64-bit return value and an edited TLS initializer.
+    # data, a store through overlapping names, the full 64-bit return value
+    # and an edited TLS initializer.
     length, stale, reasons = {
         "ordinary": (14, {5, 12}, {5: "changed caller instructions",
                                     6: "wrong replacement predecessor",
                                     12: "exported function bodies differ"}),
         "scalars": (8, {4}, {4: "different data payload", 6: "wrong in-place predecessor"}),
+        "mutable": (14, {4, 12}, {4: "exported function bodies differ",
+                                   6: "wrong in-place predecessor",
+                                   8: "wrong in-place predecessor",
+                                   12: "different data payload"}),
         "tls": (9, {4}, {4: "different TLS symbols or template"}),
     }[family]
     with tempfile.TemporaryDirectory(dir=p.root) as temp:

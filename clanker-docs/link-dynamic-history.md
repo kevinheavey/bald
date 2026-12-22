@@ -54,6 +54,7 @@ The caller chooses the additional observation to establish.
 | `nested-N` | A PIE executes at least one intermediate call. Both executions use the same sequence of routes and finish with status N. |
 | `scalars` | Compare all loaded bytes of a nonempty exported data contribution after any sequence of lazy calls. |
 | `read-N` | Follow imported calls, tail jumps, scalar reads and full integer returns through either dependency graph to status N. |
+| `write-N` | Require an imported call, a scalar read, an executed write through overlapping names and the same final value for every written byte. |
 | `pointers` | [Pointer fields](../verification/LinkReferenceDynamicComparePointersProofs.lean) agree on local targets and symbolic lookups. Non-pointer bytes agree after any prior lazy calls. |
 | `scope` | No extra observation. For example, link a DSO before supplying the executable that may interpose its definitions. |
 
@@ -85,6 +86,35 @@ changes an array behind two DSOs and checks the status of the unchanged
 PIE. Controls redirect a read to another field of equal value, redirect
 it past the end of the object and change the high byte while preserving
 the low eight exit bits.
+
+## Writes through overlapping names
+
+[fast_writes](../verification/LinkHistoryDynamicExit.lean) adds a store
+to a byte covered by two distinct exported symbols. The function taking
+the pointer can live in a different DSO from both its caller and the
+data. The check keeps the whole sequence of stores, including values
+overwritten before the next load.
+
+For every written byte, [the state theorem](../verification/LinkHistoryMutation.lean)
+identifies its address in each loaded object, the complete set of
+exported names and offsets denoting it, and its final value. Each
+address must be writable and outside the protected loader regions.
+The last store determines what every alias sees after the call, for
+any preceding lazy binding history. The theorem makes no equality
+claim about unrelated, unwritten data. It describes a new execution
+after each link. A running process keeps its own memory.
+
+[The test](../verification/link_mutation_project.py) changes the updated
+word of a two-word array behind an unchanged wrapper and PIE. The
+second public name covers just one word. The edits change a stored
+value from 42 to 298, overwrite a wide store with narrower ones, edit
+the initializer, reject a conflicting definition and move the alias
+and write to the first word. On each successful PIE link a separate
+loader reads the actual addresses, the whole return register and
+both names' contents after the call. Controls alter a store that will
+be overwritten, a high byte, a destination and the alias location.
+A write to an unshared byte and a read without a write must both
+fail the stronger role.
 
 ## TLS across edits
 
@@ -162,13 +192,14 @@ of a native success.
 
 [The recovery test](../verification/link_guard_dynamic.py) gives
 [the replay](../verification/LinkGuardDynamicReplay.lean) no saved
-provider DSOs or post-link files on fast paths. It checks 151 ordinary,
-scalar and TLS commands, then repeats 31 steps with selected writes
-suppressed. The stale edits change a caller, a transitive function,
-a high byte whose value is invisible in the exit status and a TLS
-initializer. Two subsequent real plans reference superseded files.
-All six cases must recover. A separate Lean process links again with
-the actual mixed library tree and must reproduce each recovered byte.
+provider DSOs or post-link files on fast paths. It checks 178 ordinary,
+scalar, mutable and TLS commands, then repeats 45 steps with selected
+writes suppressed. The stale edits change a caller, a transitive
+function, a high byte invisible in the exit status, a store through
+overlapping names, its initializer and a TLS initializer. Four subsequent
+real plans reference superseded files. All ten cases must recover.
+A separate Lean process links again with the actual mixed library tree
+and must reproduce each recovered byte.
 Unchanged consumers then run against that tree, including the three
 binding modes and the multithreaded TLS test.
 
@@ -191,7 +222,7 @@ linker's file leases.
 ```sh
 cargo build --locked -p bald-elf --no-default-features
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay \
+    LinkGuardDynamicProofs --exe LinkReferenceDynamicMain --exe LinkHistoryDynamicReplay \
     --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay)
 python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceDynamicMain" \
     --linker target/debug/bald-elf --replay "$LEAN_PATH/LinkHistoryDynamicReplay" \

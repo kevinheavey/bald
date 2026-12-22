@@ -1,5 +1,8 @@
 //! Prestart a plugin host before threads; late discoveries use a fresh exec.
 #![cfg(unix)]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub mod thinlto;
+
 use anyhow::{Context, Result};
 use rustix::io::{Errno, retry_on_intr};
 use rustix::process::{Pid, Signal, WaitOptions, kill_process, waitpid};

@@ -1,0 +1,92 @@
+import LinkReferenceDynamicRuntimeImage
+
+/-! Recover private functions from the loaded index, using the original
+unrelocated bytes to distinguish equal-sized frames when necessary.
+Ambiguous addresses remain an error. -/
+namespace LinkReference.Dynamic.RuntimeCompare
+open Relr.Elf
+open Relr.Store (File)
+open Relr.Dynamic.Mixed (Image)
+open Relr.Dynamic.Runtime (Record)
+open TlsCompare (initial)
+
+def fixedCode (x : Subject) :=
+  x.job.fixups.fixed.filter (fun r => r.anchor.label == ".text" &&
+    (r.operand.branch || match r.operand with | .load .. => true | _ => false))
+
+def extent (r : FixedAccess) := (r.offset-r.operand.opcode.length,r.offset+4)
+
+def typeImport (name : Name) : Import :=
+  ⟨name,1,Cxx.stdlib,some (Cxx.typeVersion name)⟩
+
+structure TypeUse where
+  offset : Nat
+  name : Name
+  rex : Nat
+  modrm : Nat
+
+def typeUses (x : Subject) := x.job.fixups.indirect.filterMap fun r => do
+  let .load rex modrm := r.operand | none
+  let a ← x.job.imports[r.sym-1]?
+  guard (0 < r.sym && Cxx.imported a.name && a == typeImport a.name)
+  return TypeUse.mk r.offset a.name rex modrm
+
+/-- The compact startup reader has already applied its PC fields to
+the input code. Keep their coordinates when comparing that code with
+a linker that can order the original sections differently. -/
+def compact (x : Subject) : List LinkLayout.Field :=
+  match x with
+  | .executable e => if e.job.direct.isEmpty then
+      e.fields.filter fun f => [.pc32,.plt32,.pc64].contains f.kind
+    else []
+  | .mixed .. => []
+
+def Subject.movable (x : Subject) :=
+  let j := x.job
+  let fixed := j.fixups.fixed
+  let directs := j.direct.filter (·.source == ".text")
+  let positions := directs.map (·.offset) ++ j.calls.map (·.offset) ++
+    j.fixups.indirect.map (·.offset) ++ fixed.map (·.offset)
+  let extra := (compact x).map fun f => (f.file-x.text,f.file-x.text+f.width)
+  extra ++ positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
+    (typeUses x).map (fun u => (u.offset-3,u.offset+4)) ++
+    x.tls.map (fun u => (u.start,u.stop)) ++ x.imports.map (fun u => (u.start,u.stop))
+
+def Content (x : Subject) (p : Position) (mem : File) (movable : List (Nat × Nat)) :=
+  let f := p.label
+  ∃ text ∈ (x.job.pieces.find? (·.label == ".text")).toList,
+    f.offset+f.size ≤ text.content.length ∧
+    ∀ i ∈ List.range f.size, text.content[f.offset+i]? = some (mem (p.address+i)) ∨
+      ∃ q ∈ movable, f.offset ≤ q.1 ∧ q.2 ≤ f.offset+f.size ∧ q.1 ≤ f.offset+i ∧ f.offset+i < q.2
+
+instance (x p mem movable) : Decidable (Content x p mem movable) := by
+  unfold Content
+  infer_instance
+
+def Body (x : Subject) (p : Position) (mem : File) := Content x p mem x.movable
+
+instance (x p mem) : Decidable (Body x p mem) := by unfold Body; infer_instance
+
+def matching (x : Subject) (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
+  let vs := candidates o syms f
+  if f.kind == 2 && vs.length > 1 then
+    let movable := x.movable
+    vs.filter fun v => decide (Content x ⟨f,v⟩ (initial o) movable)
+  else vs
+
+def position (x : Subject) (o : Image) (syms : List Objects.Symbol) (reference : Bool)
+    (f : RuntimeLabel) : Except String Position := do
+  if reference then return ⟨f,addr x.layout.spots f.label+f.offset⟩
+  let [v] := matching x o syms f | throw s!"missing or ambiguous runtime definition {String.ofList (f.name.map Char.ofNat)}"
+  return ⟨f,v⟩
+
+def Position.Valid (p : Position) (x : Subject) (o : Image) (rs : List Record) (reference : Bool) :=
+  p.label ∈ x.labels ∧ p.label.kind = 2 ∧ p.label.label = ".text" ∧
+  Code o rs p.address p.label.size ∧
+  (if reference then p.address = x.text+p.label.offset else matching x o (symbols o) p.label = [p.address])
+
+instance (p : Position) (x o rs ref) : Decidable (p.Valid x o rs ref) := by
+  unfold Position.Valid
+  infer_instance
+
+end LinkReference.Dynamic.RuntimeCompare

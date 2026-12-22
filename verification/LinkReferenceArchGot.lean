@@ -8,7 +8,7 @@ open LinkObjects LinkPlan LinkResolve Relr.Elf
 
 /-- Input section zero cannot be an allocated contribution. Absolute
 and COMMON definitions use different reserved section indices. -/
-def owner (j : Job) := j.source.input.regular.length * 65536
+def owner (j : Job) := LinkIndex.stride * j.source.input.regular.length
 
 def slot (id i key : Nat) (weak : Bool) : Site :=
   ⟨id,8*i,.abs64,some key,0,weak⟩
@@ -16,7 +16,7 @@ def slot (id i key : Nat) (weak : Bool) : Site :=
 def anchorName := LinkReserved.ascii "_GLOBAL_OFFSET_TABLE_"
 
 def anchored (i : Input) :=
-  (lookup i (key anchorName)).any (·.sectionId == i.regular.length * 65536)
+  (lookup i (key anchorName)).any (·.sectionId == LinkIndex.stride * i.regular.length)
 
 /-- Supply the table base in the resolver before looking up archive
 members. No synthetic object is needed for an explicit definition. -/
@@ -24,14 +24,14 @@ def supply (i : Input) : Input := Id.run do
   let k := key anchorName
   if !(i.regular ++ i.archive).any (fun o => o.refs.any (·.key == k)) ||
       (lookup {i with archive := []} k).isSome then return i
-  let d : Defn := ⟨k,(i.regular.length+1)*65536,0,1,0,1,none⟩
+  let d : Defn := ⟨k,LinkIndex.stride * (i.regular.length+1),0,1,0,1,none⟩
   return {i with regular := i.regular ++ [⟨[],[d],[],none,[],[],[],[]⟩]}
 
 /-- With an explicit reference to the base, reserve the initial
 zero word used by GNU static links. A table with no symbol slots
 can still supply the origin for a table-relative displacement. -/
 def makePart (opt : LinkOptions) (i : Input) (keys : List Nat) (pad retain : Bool) : Part :=
-  let id := i.regular.length*65536
+  let id := LinkIndex.stride * i.regular.length
   let extra := pad || keys.isEmpty
   let header : List Site := if extra then [⟨id,0,.abs64,none,0,false⟩] else []
   let entries := keys.indexed.map fun (n,k) =>

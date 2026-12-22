@@ -207,3 +207,84 @@ def check_single_globals(ref, path, inputs):
             broken.write_bytes(damaged)
             run(ref, "--audit", broken, *inputs, failure="observed bytes")
     return 4
+
+
+def zero_slots():
+    # Keep the absolute outside the group. It wins even if the weak
+    # input wins the COMDAT selection. The unused weak definition has
+    # no alternative and is discarded with its group in the first link.
+    absolute = assemble("zero-absolute", """
+        .section .text.first,"axG",@progbits,signature,comdat
+        .weak signature
+        signature:
+            mov $13,%eax
+            ret
+        .globl abswin
+        .type abswin,@object
+        .set abswin,0
+        .size abswin,23
+    """)
+    weak = assemble("zero-weak", """
+        .section .text.second,"axG",@progbits,signature,comdat
+        .weak signature
+        signature:
+            mov $41,%eax
+            ret
+        .weak lost_only
+        .type lost_only,@object
+        lost_only: .long 93
+        .size lost_only,4
+        .weak abswin
+        .type abswin,@object
+        abswin: .long 11
+        .size abswin,4
+        .text
+        .globl _start
+        _start:
+            call signature
+            mov %eax,%edi
+            lea table(%rip),%rax
+            add 0(%rax),%edi
+            add 8(%rax),%edi
+            add 16(%rax),%edi
+            add 24(%rax),%edi
+            add 32(%rax),%edi
+            add 40(%rax),%edi
+            mov $60,%eax
+            syscall
+        .data
+        .globl table
+        table:
+            .quad abswin+17, abswin
+            .reloc ., R_X86_64_SIZE64, abswin+5
+            .quad 0
+            .reloc ., R_X86_64_SIZE64, abswin
+            .quad 0
+            .weak missing
+            .quad missing+11
+            .reloc ., R_X86_64_SIZE64, missing+1
+            .quad 0
+    """)
+    fields = 17 + 0 + 28 + 23 + 11 + 1
+    return [
+        ("zero-slots-dropped", 13 + fields, [absolute, weak], []),
+        ("zero-slots-kept", 41 + fields, [weak, absolute], []),
+    ]
+
+
+def check_zero_slots(ref, case, path, inputs):
+    syms = symbols(path)
+    require(("lost_only" in syms) == (case == "zero-slots-kept"), (path, syms))
+    require(syms["abswin"] == (0, "A") and "missing" not in syms, (path, syms))
+    data = Path(path).read_bytes()
+    start = at(data, syms["table"][0])
+    require(struct.unpack_from("<6Q", data, start) == (17, 0, 28, 23, 11, 1), path)
+    # Lose the addend, read the displaced weak size, or borrow
+    # the absolute symbol's size for the missing weak reference.
+    broken = Path("bad-zero-slot")
+    for offset, value in [(0, 0), (24, 4), (40, 24)]:
+        damaged = bytearray(data)
+        struct.pack_into("<Q", damaged, start + offset, value)
+        broken.write_bytes(damaged)
+        run(ref, "--audit", broken, *inputs, failure="observed bytes")
+    return 3

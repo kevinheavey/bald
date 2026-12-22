@@ -1,4 +1,5 @@
 import LinkReferenceSequence
+import LinkReferenceMixedProofs
 import LinkReferenceArchive
 import LinkReferenceIdentity
 
@@ -200,6 +201,28 @@ theorem occurrence (hit : Search opt reg libs out) {k : Nat}
 
 end
 
+/-- Recover each selected occurrence from the concatenated physical
+rows, before files receive their new regular slots. -/
+def Interleaved (opt : LinkOptions) (reg : List ByteArray) (items : List Item) (added : List ByteArray) :=
+  ∃ regular batches, Mixed.declarations indexUnit .reference 0 reg = .ok regular ∧
+    Mixed.catalogue indexUnit .reference reg.length items = .ok batches ∧
+    let initial := opt.extra .reference ++ regular
+    let done := Mixed.finish opt.archiveMode initial batches
+    Copies reg.length (batches.flatMap Mixed.Batch.files) (done.live.drop initial.length) added
+
+theorem mixed_exact {opt : LinkOptions} {reg added : List ByteArray} {items : List Item} :
+    mixedFiles opt reg items .reference = .ok added ↔ Interleaved opt reg items added := by
+  unfold mixedFiles mixed
+  constructor
+  · intro read
+    obtain ⟨regular,first,rest⟩ := bind_read read
+    obtain ⟨bs,rows,chosen⟩ := bind_read rest
+    exact ⟨regular,bs,first,rows,copies_exact.mp chosen⟩
+  · rintro ⟨regular,bs,first,rows,copies⟩
+    rw [first]
+    simp only [Bind.bind,Except.bind,rows]
+    exact copies_exact.mpr copies
+
 /-- Required inputs contribute in order. A nonfinal group can see only
 the prefix to its left. The last group is the ordinary request pool. -/
 inductive Processes (opt : LinkOptions) (gc : Bool) :
@@ -208,6 +231,8 @@ inductive Processes (opt : LinkOptions) (gc : Bool) :
   | last {reg libs} : Processes opt gc reg [.group libs] ⟨reg,libs,gc,opt,.code⟩
   | required {reg xs files rest r} : Whole.expand reg.length xs = .ok files →
       Processes opt gc (reg ++ files) rest r → Processes opt gc reg (.required xs :: rest) r
+  | mixed {reg items added rest r} : Interleaved opt reg items added →
+      Processes opt gc (reg ++ added) rest r → Processes opt gc reg (.mixed items :: rest) r
   | search {reg libs picked next rest r} : Search opt reg libs picked →
       Processes opt gc picked (next :: rest) r →
       Processes opt gc reg (.group libs :: next :: rest) r
@@ -226,6 +251,10 @@ theorem lower_exact {opt : LinkOptions} {reg : List ByteArray} {gc : Bool} {stag
         rw [lower] at read
         obtain ⟨files,expanded,more⟩ := bind_read read
         exact .required expanded (ih more)
+      | mixed items =>
+        rw [lower] at read
+        obtain ⟨added,selected,more⟩ := bind_read read
+        exact .mixed (mixed_exact.mp selected) (ih more)
       | group libs =>
         cases rest with
         | nil =>
@@ -239,6 +268,7 @@ theorem lower_exact {opt : LinkOptions} {reg : List ByteArray} {gc : Bool} {stag
     induction processed with
     | done | last => rfl
     | required expanded _ ih => rw [lower,expanded];exact ih
+    | mixed selected _ ih => rw [lower,mixed_exact.mpr selected];exact ih
     | search selected _ ih => rw [lower,advance_exact.mpr selected];exact ih
 
 section
@@ -251,7 +281,7 @@ theorem Processes.preserves (processed : Processes opt gc reg stages r) :
     ∃ tail, r.regular = reg ++ tail := by
   induction processed with
   | done | last => exact ⟨[],by simp⟩
-  | @required reg _ files _ r _ _ ih =>
+  | @required reg _ files _ r _ _ ih | @mixed reg _ files _ r _ _ ih =>
     obtain ⟨tail,eq⟩ := ih
     exact ⟨files ++ tail,by simp [eq]⟩
   | search selected _ ih =>

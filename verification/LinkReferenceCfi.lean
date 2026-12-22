@@ -86,7 +86,7 @@ theorem points_to (ok : prepare r = .ok j) (file : Implements j l out)
     (frame : part.block.unwind) (mem : part ∈ j.parts) (slot : p ∈ rowOffsets f s) :
     ∃ n sym text len q, Entry b f s n p sym text len ∧
       q ∈ j.parts ∧ Origin (r.regular ++ ms) q idx b f text ∧
-      q.block.id = idx*65536 + sym.sect ∧ number b (p+16) 8 + len ≤ q.size ∧
+      q.block.id = sym.sect + LinkIndex.stride * idx ∧ number b (p+16) 8 + len ≤ q.size ∧
       let base := atId l part.block.id
       mapRange (segments out) out.size (base.address+(n+8)) 4 = some (base.file+(n+8)) ∧
       pc out base (n+8) = (atId l q.block.id).address + (number b (p+16) 8 : Int) := by

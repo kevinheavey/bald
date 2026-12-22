@@ -59,8 +59,7 @@ def run_all(ref, bald, files, *opts):
     for flag in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("gcc", flag, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *opts, *files, "-pthread")
         exercise(Path("other"), b"")
-        if "remote.so" not in files:
-            run(ref, "--compare-tls", "other", *args)
+        run(ref, "--compare-tls", "other", *args)
     return out, args
 
 

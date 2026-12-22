@@ -112,6 +112,8 @@ def inspect(ref, path, obj):
 
 def compare_startup(ref, image, obj, mutate=False):
     run(ref, "--compare-startup", image, *ARGS, obj)
+    if obj != "simple.o":
+        run(ref, "--compare-unwind", image, *ARGS, obj)
     if not mutate:
         return
     data = image.read_bytes()

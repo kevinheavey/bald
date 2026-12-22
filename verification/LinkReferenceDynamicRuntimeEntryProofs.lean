@@ -12,13 +12,6 @@ open TlsCompare (initial)
 
 variable {x : Subject} {b : ByteArray} {s : Scan x b} {ref : Bool}
 
-structure Schedule (s : Scan x b) where
-  cells : List Relr.Dynamic.Runtime.Cell
-  widths : (cells.map fun c => (c.site,c.size)).Perm
-    (s.rows.map fun r => (r.offset,width s.obj r))
-
-def Schedule.mem (t : Schedule s) (calls : List Call) := Relr.Dynamic.Runtime.loaded (initial s.obj) t.cells calls
-
 theorem source (s : Scan x b) : s.obj.src = x.job.root b := TlsUse.imageSource s.physical
 
 theorem preserved (t : Schedule s) (calls : List Call) {p n q k : Nat}

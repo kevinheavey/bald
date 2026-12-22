@@ -75,7 +75,11 @@ ranges fail. Ordinary host data starts at the supplied mapped bytes.
   show that the slot cache and the byte contents of **all** relocation
   sites agree with the reference loader after every successful history.
   A cache miss retains the resolver's other effects. Cache hits leave
-  the entire session unchanged.
+  the entire session unchanged. With `--bind-not`, `uncachedAt`
+  recovers an instruction path for each occurrence, even at a repeated
+  site. The next resolver receives the preceding execution's final
+  memory. `noInstalls` keeps every relocation word at its startup
+  value while ordinary writes by the resolver remain visible.
 
 ## Shared effects under interleaving
 

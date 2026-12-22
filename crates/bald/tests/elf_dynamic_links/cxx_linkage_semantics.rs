@@ -35,14 +35,12 @@ fn s390x_gnu_exported_executable_tls_keeps_symbolic_tpoff() {
     );
 }
 
-/// A gcc `inline thread_local` is an STB_GNU_UNIQUE TLS object; the loader's
-/// unique table makes every module share one instance. In the ld.lld
-/// personality bald bound it locally in the `-Bsymbolic` `liba.so`, so `aget`
-/// and `bget` counted separately (`500 500 501`). LLD 23 names it in the
-/// general-dynamic module record (GNU ld in both words of the pair); both
-/// print `500 501 502`, and so must bald.
+/// LLD 23 binds a `-Bsymbolic` library's GNU-unique thread-locals locally:
+/// that library keeps its own C++ `inline thread_local` instance (no TLS
+/// record names it), while GNU ld shares one through the loader's unique
+/// table. ld.lld 18 named the module word only.
 #[test]
-fn lld_bsymbolic_library_shares_a_unique_thread_local() {
+fn lld_bsymbolic_library_keeps_its_own_unique_thread_local() {
     use bald_test_support_drivers::{scratch_dir, uncached_in};
     if !bald_test_support_base::elf_tools::available("g++") {
         println!("skipping: g++ not available");
@@ -71,6 +69,10 @@ fn lld_bsymbolic_library_shares_a_unique_thread_local() {
     link(&["-O1", "-fPIC", "-shared", "-Wl,-Bsymbolic", "la.cc", "-o", "liba.so"], "liba.so");
     link(&["-O1", "-fPIC", "-shared", "lb.cc", "-o", "libb.so"], "libb.so");
     link(&["-O1", "m.cc", "-L.", "-lb", "-la", "-o", "m"], "m");
+    let relocs = std::process::Command::new("readelf").args(["-rW"]).arg(dir.join("liba.so")).output().unwrap();
+    let named: Vec<_> =
+        String::from_utf8_lossy(&relocs.stdout).lines().filter(|l| l.contains("tl0")).map(str::to_owned).collect();
+    assert!(named.is_empty(), "no dynamic record names liba.so's tl0, as in LLD 23: {named:?}");
     let out = std::process::Command::new(dir.join("m")).env("LD_LIBRARY_PATH", dir).output().unwrap();
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "500 501 502\n", "liba.so and libb.so must share tl0");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "500 500 501\n", "liba.so keeps its own tl0, as with LLD 23");
 }

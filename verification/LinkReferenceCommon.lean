@@ -32,6 +32,7 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
   intro masked
   have range := (discarded_group ok masked).2.1
   simp only [fromSymbol,tag,shnCommon] at range
+  unfold LinkIndex.stride at *
   omega
 
 /-- A real strong definition wins if available. Otherwise the

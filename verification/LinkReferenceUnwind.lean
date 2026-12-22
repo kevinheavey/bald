@@ -16,17 +16,17 @@ structure Record where
 the PC32 relocation and local section symbol for each record. -/
 def read (files : List ByteArray) (p : Part) : ResultOf (List Record) := do
   need p.labels.isEmpty "named frame contribution cannot be compacted"
-  let idx := p.block.id / 65536
+  let idx := p.block.id / LinkIndex.stride
   let some b := files[idx]? | throw "missing frame input"
   let f ← readInfoAs 8 1 b
-  let some s := f.sections[p.block.id % 65536]? | throw "missing frame section"
+  let some s := f.sections[p.block.id % LinkIndex.stride]? | throw "missing frame section"
   let ps := rowOffsets f s
   need (Cfi.valid b f s ps) "invalid frame records"
   ps.mapM fun pos => do
     let off := number b pos 8 - 8
     let some sym := f.symbols[number b (pos+12) 4]? | throw "missing frame target"
     let n := Cfi.stop b s off - (off+16)
-    return ⟨idx*65536+sym.sect,number b (pos+16) 8,number b (s.start+off+12) 4,
+    return ⟨sym.sect + LinkIndex.stride * idx,number b (pos+16) 8,number b (s.start+off+12) 4,
       Relr.Store.read (bytes b) (s.start+off+16) n⟩
 
 structure Live where

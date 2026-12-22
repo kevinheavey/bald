@@ -12,7 +12,7 @@ variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : Fil
     {sec : Section} {ms : List ByteArray}
 
 theorem physical_slot (src : Origin ms p idx b f sec) :
-    p.block.object.fileSlot = some (p.block.id / 65536) := by
+    p.block.object.fileSlot = some (p.block.id / LinkIndex.stride) := by
   rw [origin_index src]
   obtain ⟨md,parsed,part⟩ := src.2.2.2.2.2.2.2.1
   unfold readPart at part
@@ -30,8 +30,8 @@ theorem physical_slot (src : Origin ms p idx b f sec) :
   exact (declarations parsed).fileSlot
 
 theorem used_row (ready : prepare r = .ok j) (mem : p ∈ j.parts) (data : p.zeroFill = false)
-    {i : Nat} {x : Spelling} (hit : (inputNames r (p.block.id / 65536))[i]? = some x) :
-    (⟨p.block.id / 65536,i,x⟩ : InputRow) ∈ activeRows r j := by
+    {i : Nat} {x : Spelling} (hit : (inputNames r (p.block.id / LinkIndex.stride))[i]? = some x) :
+    (⟨p.block.id / LinkIndex.stride,i,x⟩ : InputRow) ∈ activeRows r j := by
   obtain ⟨ms,_,plan,_,origin⟩ := prepared ready
   have live : p.block ∈ kept j.source (oracle j.source.input) := by
     rw [← plan]

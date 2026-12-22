@@ -9,10 +9,10 @@ namespace LinkReference.Native
 set_option maxHeartbeats 2000000
 
 def SectionMap.addresses (t : SectionMap) (l : Layout) (file n : Nat) :=
-  t.bases.take 0xff00 ++ (List.range n).map (fun i => (atId l (file*65536+i)).address)
+  t.bases.take 0xff00 ++ (List.range n).map (fun i => (atId l (i + LinkIndex.stride * file)).address)
 
 def SectionMap.entry (t : SectionMap) (file i : Nat) : Entry :=
-  let id := file*65536 + i
+  let id := i + LinkIndex.stride * file
   (t.entries.find? (fun e => e.id == id)).getD ⟨id,t.bases.length+i,0⟩
 
 theorem width (t : SectionMap) (l : Layout) (file : Nat) {n : Nat} (small : n ≤ 0xff00) :
@@ -24,15 +24,15 @@ theorem lookup {t : SectionMap} {l : Layout} (valid : t.Valid l) (file : Nat)
     {i n : Nat} (inside : i < n) :
     let e := t.entry file i
     ∃ addr, (t.addresses l file n)[e.output]? = some addr ∧
-      addr + e.offset = (atId l (file*65536+i)).address := by
+      addr + e.offset = (atId l (i + LinkIndex.stride * file)).address := by
   dsimp only [SectionMap.entry,SectionMap.addresses]
   rw [List.take_of_length_le valid.1.le]
-  cases found : t.entries.find? (fun e => e.id == file*65536+i) with
+  cases found : t.entries.find? (fun e => e.id == i + LinkIndex.stride * file) with
   | none =>
     refine ⟨_,?_,rfl⟩
     simp [inside]
   | some row =>
-    have id : row.id = file*65536+i := by simpa using List.find?_some found
+    have id : row.id = i + LinkIndex.stride * file := by simpa using List.find?_some found
     obtain ⟨addr,read,total⟩ := valid.2 row (List.mem_of_find?_eq_some found)
     rw [id] at total
     exact ⟨addr,(List.getElem?_append_left (List.getElem?_eq_some_iff.mp read).choose).trans read,total⟩
@@ -40,7 +40,7 @@ theorem lookup {t : SectionMap} {l : Layout} (valid : t.Valid l) (file : Nat)
 /-- All selected input contributions use the packed rows in the actual table. -/
 theorem selected {r : Request} {j : Job} {out : ByteArray}
     (ready : prepare r = .ok j) (image : Implements j (layout j) out)
-    {s : Slot} (hit : s ∈ slots j) {file i : Nat} (id : s.part.block.id = file*65536+i) :
+    {s : Slot} (hit : s ∈ slots j) {file i : Nat} (id : s.part.block.id = i + LinkIndex.stride * file) :
     (mapFor j (layout j)).entry file i = reference s := by
   simp only [SectionMap.entry,← id,packed ready image hit,Option.getD_some]
 

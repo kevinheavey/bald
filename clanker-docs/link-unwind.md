@@ -59,6 +59,60 @@ retired FDE without indexing it, reversing two otherwise correct table
 rows, and moving a header key and its FDE together to the forwarding
 entry while keeping the search table sorted.
 
+## Frame replacement on AArch64 and RISC-V
+
+A warm AArch64 link can move the frame stream, append a second CIE
+and retire the old FDE for an edited function. The fresh writer
+can use one CIE and pack the two live records next to each other.
+[The history reader](../verification/LinkHistoryFrameTables.lean)
+follows each actual CIE pointer and checks both GNU and LLVM
+`zR` formats. It requires an exact terminator, maps the header and
+stream through read-only loads and checks every search pointer, key
+and range. Zero-length records may occur only on the native side.
+No indexed record may be retired. The sorted table must be a permutation
+of all live records with their actual FDE addresses.
+
+[The comparison](../verification/LinkHistoryFrameImage.lean) links
+the current objects from scratch. This case covers static text with a
+common entry-relative layout and one function per frame range. It
+allows different load addresses and independently placed frame streams.
+It checks every loaded byte of each non-frame contribution, including
+data left untouched by the patch. The live records must match the
+fresh stream in entry-relative start, length, CIE format and every byte
+of the call frame instructions, including padding. The
+[lookup theorem](../verification/LinkHistoryFrameAgreement.lean)
+relates native predecessor search at any PC to membership and coverage
+in the fresh stream. It compares the instruction bytes without
+interpreting them.
+
+[At each edit](../verification/LinkHistoryFrameEdits.lean) the plan
+starts from the preceding successful output. An in-place patch or
+replacement must have exactly that preimage, resized for a replacement.
+Only a full link can supply the candidate file directly. The checker
+compares the candidate with the published file and the fresh link with
+a separate sparse repair. A rejection requires a failed reference link
+and preservation of the old output. These conclusions depend on
+successful replay of the captured inputs and plans.
+
+[The instrumented test](../verification/link_arch_frame_history.py)
+runs ten commands on each architecture. An unchanged entry calls C++
+and a Rust provider (a C provider when the Rust cross target is absent).
+The edit changes the C++ result from 42 to 46. AArch64 takes a mapped
+replacement and RV64 patches in place. The history also reorders the
+objects, toggles GC, removes the provider, verifies rollback and
+requires a null retry. It compares the ordinary and instrumented
+publications byte for byte and checks the cold output separately.
+With QEMU, each success runs both warm images, the cold executable
+and the repaired Lean executable.
+
+The negative controls include adding individual stores to real queues
+without changing the published snapshots. They alter instructions,
+search keys, FDE addresses, CIE backlinks, ranges and unwind programs.
+One revives a retired AArch64 record. Other controls skip the predecessor
+of a null hit or corrupt a preimage, a publication, a sparse repair or
+the preserved file after a refusal. Run these cases with
+`scripts/check-relr-proof.sh --images`.
+
 ## Fresh links
 
 With `--eh-frame-hdr`, the [runtime builder](../verification/LinkReferenceRuntimeImage.lean)
@@ -311,6 +365,41 @@ indirect calls. It removes section headers before loading and comparing
 the alternatives. These sectionless objects carry DT_HASH for an
 independent dynamic symbol count. Changes to stubs, code, provider
 bytes and frame programs fail, as do coordinated key and PC changes.
+
+### Comparing a glibc PIE
+
+For an executable linked with `--glibc`, supply the original inputs
+and options alongside an independently linked result. For example,
+
+```sh
+echo 'int main(void) {return 42;}' | gcc -O2 -fPIE -fasynchronous-unwind-tables -x c -c -o main.o -
+gcc -pie -fuse-ld=bfd -o other main.o
+"$LEAN_PATH/LinkReferenceDynamicMain" --compare-unwind other -pie \
+  --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+```
+
+[This comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean)
+includes [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
+on the same images. With TLS imports, `--against` can supply the
+candidate's direct libraries. It locates each retained input function
+separately, so functions can move relative to one another. It checks
+calls by their local code offset or symbolic relocation and version.
+The external binder supplies the implementation at a system ABI slot.
+
+The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
+checks each CIE, backlink, code extent and FDE boundary against the
+loaded GNU index. Every input frame needs a sized function and a
+decodable CFA program. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
+at the startup entry, the lazy PLT or GOT stubs. A glibc entry can
+mark the return address undefined in its CIE or in its FDE immediately
+after ENDBR64. The latter must advance four bytes and name RIP. The
+[coverage proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
+selects the same caller rule from loaded bytes at every offset, even
+if the two FDEs have different amounts of NOP padding. The
+[replay](../verification/link_libc_unwind_compare.py) runs backtraces
+after GC with and without section headers. It changes the register
+rules, retargets calls and moves an FDE and its index key together.
 
 ## C++ exceptions in a PIE
 

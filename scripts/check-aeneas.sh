@@ -654,6 +654,7 @@ target_check() (
         LinkDefiningGlobals LinkDefiningIds LinkDefiningUse LinkDefiningReader LinkDefiningImage
         LinkDefiningSite LinkDefiningLocal
         LinkDefiningGlobal LinkDefiningSupply LinkDefiningWriters LinkDefiningOutputs
+        LinkSlotInspect LinkSlotStatic
         LinkBatchProofs)
     # Keep the staged proof sources and the checked module list in sync.
     # The translated crates and their adapters are already in place.
@@ -861,13 +862,22 @@ fresh_check() (
     "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
         -split-files -impl-namespace -checks -strict-joins -dest SiteValue site_value.llbc
     cp "$src"/SiteValue/{TypesExternal,FunsExternal}.lean SiteValue/
+    # The outer loop bypasses the x86-64 dispatcher at some PC32 and PLT32 sites.
+    frontend --no-code-duplication --start-from crate::scalar --include bald_elf_types \
+        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply --lib --no-default-features
+    mkdir Scalar
+    "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
+        -split-files -impl-namespace -checks -strict-joins -dest Scalar scalar.llbc
+    cp "$src"/Scalar/FunsExternal.lean Scalar/
+    cp "$src"/LinkFastScalar.lean .
     cp "$src"/LinkFresh*.lean "$src"/LinkDispatch*.lean .
     local modules=(FreshStore LinkFreshStore LinkFreshInstall LinkFreshOperation
         SiteValue/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchValues LinkDispatchValueInput
         ApplyX86/{TypesExternal,Types,FunsExternal,Funs} LinkDispatchSize LinkDispatchLookup
         LinkDispatchExample LinkDispatchAux LinkDispatchRoute
         LinkDispatchResult LinkDispatchAbsolute LinkDispatchSigned LinkDispatchRelative
-        LinkDispatchRefines LinkDispatchWrite LinkDispatchInput LinkDispatchProofs LinkFreshRefines
+        LinkDispatchRefines LinkDispatchWrite Scalar/{Types,FunsExternal,Funs}
+        LinkFastScalar LinkDispatchInput LinkDispatchProofs LinkFreshRefines
         LinkFreshHistory)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the fresh writer refinement" >&2

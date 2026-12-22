@@ -24,7 +24,7 @@ theorem physical {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Sit
         file.val ≤ Std.U32.rMax → index.val ≤ Std.U32.rMax →
         obj.elf32 = false → obj.symbols.val[index.val]? = some (symbol s) →
         (s.shndx.val ≠ shnAbs →
-          Placed ctx file s.shndx.val (atId l (idx*65536 + s.shndx.val)).address) →
+          Placed ctx file s.shndx.val (atId l (s.shndx.val + LinkIndex.stride * idx)).address) →
         ∃ v, value ctx file obj index = ok v ∧ v.val = target l d := by
   obtain ⟨ms,p,idx,b,f,sec,pos,sym,archive,mem,src,table,real,row,
     _,_,owner,_,nm,win,placed⟩ := local_origin prepared image live named internal

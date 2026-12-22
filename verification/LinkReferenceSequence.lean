@@ -1,4 +1,4 @@
-import LinkReferenceWhole
+import LinkReferenceMixedGroup
 
 /-! Ordered input processing. Before admitting the next group or required
 file, close the current lazy search and carry forward exactly the member
@@ -9,6 +9,7 @@ open LinkObjects LinkResolve Relr.Elf
 inductive Stage where
   | required (files : List Whole.Input)
   | group (archives : List Archive)
+  | mixed (items : List Item)
 
 /-- Recover a physical member by its input slot. An object can occur
 more than once or have no externally visible declarations. -/
@@ -19,6 +20,22 @@ def member (base : Nat) (files : List α) (o : Object) : ResultOf α := do
   return data
 
 abbrev Pick (α : Type) := List ByteArray → List Object → ResultOf α
+
+/-- The same selection supplies profile inference, script origins and
+the final inputs. All file slots are physical until selection finishes. -/
+def mixed (opt : LinkOptions) (reg : List ByteArray) (items : List Item)
+    (mode : ReadMode) (decode : Ar.Reader) (supply : Input → Input) (pick : Pick α) : ResultOf α := do
+  let regular ← Mixed.declarations decode mode 0 reg
+  let batches ← Mixed.catalogue decode mode reg.length items
+  let input := supply ⟨opt.extra mode ++ regular,batches.flatMap Mixed.Batch.rows,opt.archiveMode⟩
+  let result := Mixed.finish opt.archiveMode input.regular batches
+  pick (batches.flatMap Mixed.Batch.files) (result.live.drop input.regular.length)
+
+def additions (base : Nat) : Pick (List ByteArray) :=
+  fun files pulled => pulled.mapM (member base files)
+
+def mixedFiles (opt : LinkOptions) (reg : List ByteArray) (items : List Item) (mode : ReadMode) :=
+  mixed opt reg items mode indexUnit id (additions reg.length)
 
 def search (opt : LinkOptions) (reg : List ByteArray) (archives : List Archive)
     (mode : ReadMode) (pick : Pick α) : ResultOf α := do
@@ -39,6 +56,9 @@ def lower (opt : LinkOptions) (gc : Bool) (reg : List ByteArray) : List Stage �
   | .required xs :: rest, mode => do
     let more ← Whole.expand reg.length xs mode
     lower opt gc (reg ++ more) rest mode
+  | .mixed items :: rest, mode => do
+    let more ← mixedFiles opt reg items mode
+    lower opt gc (reg ++ more) rest mode
   | [.group libs], _ => pure ⟨reg,libs,gc,opt,.code⟩
   | .group libs :: next :: rest, mode => do
     let pulled ← advance opt reg libs mode
@@ -52,6 +72,9 @@ def profileFiles (opt : LinkOptions) (reg : List ByteArray) : List Stage →
   | [] => return reg
   | .required xs :: rest => do
     let more ← Whole.expand reg.length xs .runtime indexUnit
+    profileFiles opt (reg ++ more) rest
+  | .mixed items :: rest => do
+    let more ← mixedFiles opt reg items .runtime
     profileFiles opt (reg ++ more) rest
   | .group libs :: rest => do
     let files ← archiveGroup reg.length libs .runtime

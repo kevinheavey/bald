@@ -42,7 +42,7 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
     need ((s.flags == 0x403 || s.flags == 0x200403) && page % a == 0 &&
       ((zero && named name ".tbss") || (s.kind == 1 && named name ".tdata")) &&
       (LinkObjects.rowOffsets f s).isEmpty) "unsupported TLS contribution"
-    return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false⟩
+    return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,0x403,zero,name,a,[],s.stride,[],false⟩
   let flags := s.flags &&& 7
   let supported := (flags == 3 && named name ".data") ||
     (flags == 6 && named name ".text") || (flags == 2 && named name ".rodata")
@@ -50,7 +50,7 @@ def payload (idx : Nat) (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadat
   let array := LinkArrays.valid name s.kind s.flags s.size s.stride a
   need (((s.kind == 1 && supported) || zero || array) && page % a == 0 &&
     LinkObjects.flagsOk .reference b f s) "expected ordinary .text, .rodata, .data, .bss or callback array"
-  return ⟨⟨md.object,idx*65536+s.index,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false⟩
+  return ⟨⟨md.object,s.index + LinkIndex.stride * idx,[],false,false,[],none⟩,s.size,flags,zero,name,if array then 8 else a,[],s.stride,[],false⟩
 
 def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String Unit := do
   need (s.kind != 9) "unsupported REL table"
@@ -96,8 +96,8 @@ def Group.bases (m : Map) (g : Group) : LinkPlan.Layout :=
 
 def source (files : List ObjectFile) (part : LinkObjects.Part) : Except String (List Nat) := do
   let id := part.block.id
-  let some f := files[id / 65536]? | throw "missing input file"
-  let some s := f.info.sections[id % 65536]? | throw "missing input section"
+  let some f := files[id / LinkIndex.stride]? | throw "missing input file"
+  let some s := f.info.sections[id % LinkIndex.stride]? | throw "missing input section"
   need (s.size == part.size) "inconsistent input extent"
   return Relr.Store.read (bytes f.data) s.start s.size
 
@@ -158,7 +158,7 @@ def packGroup (files : List ObjectFile) (parts : List LinkObjects.Part) (start :
 /-- Retain the output section identity and add the aligned input offset.
 One record per definition is handed to the hash and version writers. -/
 def rebase (gs : List Group) (file : Nat) (s : Objects.Symbol) : Except String Objects.Symbol := do
-  let (p,x) ← locate gs (file*65536+s.sect)
+  let (p,x) ← locate gs (s.sect + LinkIndex.stride * file)
   need (s.value < x.part.size && s.value+s.size ≤ x.part.size &&
     (if LinkObjects.isTls x.part.flags then s.kind == 6 else
       s.kind == 0 || (if p.label == ".text" then [2,10].contains s.kind else s.kind == 1)))

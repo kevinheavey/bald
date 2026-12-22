@@ -32,7 +32,9 @@ for the following proofs over arbitrary lists.
   member is out of range.
 * `mask_exact` combines all shards for a file, allowing any permutation
   of a shard's losing rows. It requires shard indices in range and valid
-  losing members. The file-qualified section ID is `file * 65536 + index`.
+  losing members. The [file-qualified section ID](../verification/LinkIndex.lean)
+  is `index + 2^33 * file`. The low 32 bits suffice for a physical ELF
+  section number. The extra bit keeps reserved symbol values distinct.
   For every section, the resulting bit agrees with serial membership.
   An absent mask represents all false bits.
 * `discarded_mask` specializes that result to selected objects. Replay

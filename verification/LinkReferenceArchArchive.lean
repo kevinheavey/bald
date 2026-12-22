@@ -30,6 +30,10 @@ def firstObject (stages : List Sequence.Stage) : Option ByteArray :=
       | .object b => some b
       | .archive a => probe a
     | .group libs => libs.findSome? probe
+    | .mixed items => items.findSome? fun x =>
+      match x.input with
+      | .object b => some b
+      | .archive a => probe a
 
 def reader (arch : Backend) (opt : LinkOptions) : Ar.Reader :=
   let rs := Packing.ScriptLayout.rules opt
@@ -56,6 +60,9 @@ def lower (arch : Backend) (opt : LinkOptions) (reg : List ByteArray) :
   | [] => pure reg
   | .required xs :: rest => do
     let more ← Whole.expand reg.length xs .reference (reader arch opt)
+    lower arch opt (reg ++ more) rest
+  | .mixed items :: rest => do
+    let more ← Sequence.mixed opt reg items .reference (reader arch opt) Got.supply (Sequence.additions reg.length)
     lower arch opt (reg ++ more) rest
   | .group libs :: rest => do
     lower arch opt (← advance arch opt reg libs) rest

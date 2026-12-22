@@ -25,6 +25,10 @@ import LinkReferenceScriptLoads
 import LinkReferenceScriptBanks
 import LinkReferencePhysicalProofs
 import LinkReferenceScriptPriority
+import LinkReferenceLoongArchOutput
+import LinkReferencePPC64Proofs
+import LinkReferencePPC64SetupProofs
+import LinkReferencePPC64OmitProofs
 import LinkReferenceAArch64AddressProofs
 import LinkReferenceScriptSymbolProofs
 import LinkReferenceScriptProvideProofs
@@ -42,6 +46,7 @@ import LinkReferenceAArch64ReturnProofs
 import LinkReferenceAArch64GotProofs
 import LinkReferenceArchArchiveProofs
 import LinkReferenceArchFrameProofs
+import LinkReferenceArchFrameExtentProofs
 import LinkReferenceArchGotProofs
 import LinkReferenceArchOffsetProofs
 import LinkReferenceArchScriptProofs
@@ -84,9 +89,10 @@ open LinkReference
 run_cmd do
   for name in [``Arch.advance_exact, ``Arch.advance_physical, ``Arch.machine_read, ``Arch.word_read,
       ``Arch.Audit.check_iff, ``Arch.Audit.accepted, ``Arch.Audit.loaded, ``Arch.Audit.rebuilt,
-      ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``Mapping.past_bss,
+      ``Relr.Mapping.empty_load, ``Arch.empty_tail, ``WideBss.owner, ``Mapping.past_bss,
       ``Arch.loaded, ``Arch.pc32_read, ``Arch.relative_read, ``Arch.slot_relative_read, ``Arch.audited,
       ``Arch.finished, ``Arch.acceptable, ``Arch.checked_image, ``Arch.linked,
+      ``Arch.Frame.Extent.preserved, ``Arch.Frame.Extent.decode,
       ``Arch.Frame.inventory, ``Arch.Frame.sequential_inventory, ``Arch.Frame.entry_iff, ``Arch.Frame.selected, ``Arch.Frame.extent,
       ``Arch.Frame.contained, ``Arch.Frame.cie_sites, ``Arch.Frame.header_sites,
       ``Arch.Frame.initial_pc, ``Arch.Frame.record_read,
@@ -113,7 +119,18 @@ run_cmd do
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
       ``RiscV.Far.aligned, ``RiscV.Far.sequence, ``RiscV.Far.emitted,
       ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
+      ``RiscV.Expand.fixed_range,
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
+      ``RiscV.forecast_widths, ``RiscV.width_search,
+      ``OutputTables.abi_names, ``OutputTables.abi_length, ``OutputTables.abi_shoff,
+      ``OutputTables.abi_st, ``OutputTables.abi_strings, ``OutputTables.abi_slot,
+      ``OutputTables.abi_symbol, ``PPC64.branch_read, ``PPC64.prefix_read,
+      ``Arch.Infer.PowerOmit.empty_load, ``Arch.Infer.PowerOmit.only_pointer,
+      ``Arch.Infer.PowerSetup.observed, ``Arch.Infer.PowerSetup.unchanged,
+      ``PPC64.halves_read, ``PPC64.branch_image, ``PPC64.prefix_image, ``PPC64.entry_byte,
+      ``LoongArch.branch_read, ``LoongArch.call_read, ``LoongArch.pcaddi_read,
+      ``LoongArch.page_read, ``LoongArch.forecasts, ``LoongArch.settled,
+      ``LoongArch.transfer_read, ``LoongArch.transfer_image,
       ``RiscV.weak_target, ``RiscV.resolved_target,
       ``RiscV.needed_exact, ``RiscV.settled, ``RiscV.call_read, ``RiscV.call_image,
       ``RiscV.branch_read, ``RiscV.cj_read, ``RiscV.cb_read, ``RiscV.store_read,
@@ -142,6 +159,7 @@ run_cmd do
       ``LinkPlan.selectBy_eq, ``LinkPlan.selected_shared, ``LinkPlan.keptBy_shared, ``LinkPlan.kept_shared,
       ``NameIndex.compiled,
       ``Packing.Buckets.equivalent, ``Packing.Buckets.compiled,
+      ``Relr.Elf.number_direct,
       ``LinkObjects.input_order, ``LinkObjects.priority_plan,
       ``EmptyArrays.supplied, ``EmptyArrays.equal, ``EmptyArrays.hidden, ``EmptyArrays.published, ``EmptyArrays.audited,
       ``Arrays.selected, ``Arrays.source, ``Arrays.ordered, ``Arrays.typed, ``Arrays.header, ``Arrays.dense, ``Arrays.callback,
@@ -317,6 +335,7 @@ run_cmd do
       ``Mapping.physical, ``Tls.Audit.physical,
       ``Packing.ScriptOrphans.remaining, ``Packing.ScriptOrphans.common,
       ``LinkScriptCommon.largest, ``LinkScriptCommon.from_file,
+      ``Sequence.Mixed.search_trace, ``Sequence.Mixed.finish_exact, ``Sequence.mixed_exact,
       ``ScriptOrigins.pick_exact, ``Sequence.once, ``selected_member_slot, ``inspected_inputs, ``Sequence.advance_exact, ``Sequence.advance_success, ``Sequence.occurrence, ``Sequence.lower_exact,
       ``Whole.physical, ``Whole.expand_iff, ``Whole.interval, ``Whole.prepared_slot,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,

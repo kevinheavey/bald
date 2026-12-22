@@ -27,7 +27,7 @@ def reserve (j : Job) (files : List ByteArray) : ResultOf Input := do
   let first :: _ := frames | return ⟨j,[]⟩
   let rs := retain ps (← frames.mapM (Frames.read files)).flatten
   if rs.isEmpty then return ⟨{j with parts := ps},[]⟩
-  let id := (files.length+1)*65536
+  let id := LinkIndex.stride * (files.length+1)
   let a := part first.block.object id ".eh_frame" 8 (width rs)
   let b := part first.block.object (id+1) ".eh_frame_hdr" 4 (12+8*rs.length)
   need (a.size < 2^31 && b.size < 2^31 && belongs j.source a.block &&

@@ -231,7 +231,7 @@ private def copied (ps : List Segment) (size idx : Nat) (r : Copy) : ResultOf Pi
     | throw "unmapped copy job"
   let addr := s.vaddr + (r.file-s.offset)
   need (mapRange ps size addr r.size == some r.file) "invalid copy mapping"
-  return ⟨⟨idx*65536+r.sec,addr,r.file⟩,r.size⟩
+  return ⟨⟨r.sec + LinkIndex.stride * idx,addr,r.file⟩,r.size⟩
 
 private def moved (ps : List Segment) (b : ByteArray) (r : Replacement) : ResultOf (List Piece) := do
   let jumps := r.defs.filter fun d => d.entry != d.body
@@ -245,7 +245,7 @@ private def moved (ps : List Segment) (b : ByteArray) (r : Replacement) : Result
     let some off := mapRange ps b.size addr len | throw "unmapped replacement"
     let some idx := ps.findIdx? (hit addr) | throw "missing replacement load"
     need (exec == number b (number b 32 8 + idx*56 + 4) 4 % 2) "replacement permissions"
-    pieces := Piece.mk ⟨r.idx*65536+sec,addr,off⟩ len :: pieces
+    pieces := Piece.mk ⟨sec + LinkIndex.stride * r.idx,addr,off⟩ len :: pieces
   return pieces.reverse
 
 structure Metadata where
@@ -286,7 +286,7 @@ def definitions (b : ByteArray) (j : Job) (l : Layout) (r : Replacement) : Bool 
   r.defs.all fun d => Id.run do
     let k := key (d.name.toList.map Char.toNat)
     let some win := oracle j.source.input k | return false
-    if win.sectionId / 65536 != r.idx || target l win != d.body then return false
+    if win.sectionId / LinkIndex.stride != r.idx || target l win != d.body then return false
     if k != Forward.name then return d.entry == d.body
     -- A public entry may move independently of its symbol table body.
     let some ptr := (Forward.usesOf j).find? (fun a =>

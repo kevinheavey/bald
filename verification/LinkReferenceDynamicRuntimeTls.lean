@@ -32,19 +32,4 @@ def localPair (x : Subject) (b : ByteArray) : Except String (LocalPair x b) := d
   let z ← storage a
   return ⟨a,z,← locals a.left z.value true,← locals a.right z.value false⟩
 
-structure Comparison (x : Subject) (b : ByteArray) extends LocalPair x b where
-  regular : x.tls.isEmpty = false ∧ x.imports.isEmpty = true
-  referenceRows : ∀ r ∈ left.rows, tlsRow r = true → Accounted first r
-  otherRows : ∀ r ∈ right.rows, tlsRow r = true → Accounted second r
-
-def compareTls (x : Subject) (b : ByteArray) : Except String (Comparison x b) := do
-  let ⟨ok⟩ ← Extended.require (x.tls.isEmpty = false ∧ x.imports.isEmpty = true)
-    "expected local executable TLS accesses"
-  let p ← localPair x b
-  let ⟨l⟩ ← Extended.require (∀ r ∈ p.left.rows, tlsRow r = true → Accounted p.first r)
-    "unexpected reference TLS request"
-  let ⟨r⟩ ← Extended.require (∀ r ∈ p.right.rows, tlsRow r = true → Accounted p.second r)
-    "unexpected candidate TLS request"
-  return ⟨p,ok,l,r⟩
-
 end LinkReference.Dynamic.RuntimeCompare

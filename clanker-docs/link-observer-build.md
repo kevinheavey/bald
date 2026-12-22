@@ -20,9 +20,12 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Sixteen controls remove or duplicate
-one anchor in each of the driver, runtime, relink, outcome, input patch,
-output patch and two archive crates. Calls keep their original operands. Result observers
+anchor at every observation point. Twenty controls remove or duplicate ten
+anchors, including the preparation and completion of the shared driver
+closure and the parallel patch decision. A separate check verifies
+that dynamic links select the requested configuration, input and
+selection observers exactly once. The static input observer rejects
+shared libraries. Calls keep their original operands. Result observers
 borrow values through `inspect`, `inspect_err` or a shared reference before
 the caller consumes them. Input records go to temporary files and
 `BALD_OBS` lines on standard error.
@@ -382,6 +385,10 @@ expected byte at their respective addresses and execute all 32 calls.
 The controls introduce an overlap, truncate a protected range, change
 the predecessor and then change both copies of the predecessor.
 
+[The cross-language frame history](link-unwind.md#frame-replacement-on-aarch64-and-risc-v)
+uses the same observed stores to check replacements with retired FDEs
+and in-place updates to RISC-V code.
+
 ## Reproduction and trust
 
 Use the toolchain and executable temporary filesystem described in
@@ -394,7 +401,7 @@ export BALD_LEAN_BIN="$LEAN_PATH"
     LinkGuardRuntimeProofs LinkHistoryNativeProofs LinkAdoption LinkAllocation LinkFold \
     LinkDiscovery LinkByteScan RelrObjects --exe LinkClosureReplay --exe LinkGuardReplay \
     --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay \
-    --exe LinkReferenceMain --exe LinkHistoryArchReplay)
+    --exe LinkReferenceMain --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay)
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
 ```
 

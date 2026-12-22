@@ -1,3 +1,4 @@
+import LinkReferenceLoongArch
 import LinkReferenceRiscV
 import LinkReferenceStripped
 
@@ -22,8 +23,13 @@ def View.pc (v : View) (r : Fixup) : Option Nat := do
 /-- Inspect only eligible instructions. A full-width upper keeps its
 opcode and register. The audit independently re-encodes every word. -/
 def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
-  let w ← v.read pc 2
   let r := e.site
+  if LoongArch.canShorten r then
+    let w ← v.read pc 4
+    if LoongArch.isCall r.code then
+      return if w/67108864 == 20 || w/67108864 == 21 then 4 else 8
+    return if w/33554432 == 12 then 4 else 8
+  let w ← v.read pc 2
   if w &&& 0xe003 == 0x4001 then
     if r.code == 24 then return 2
     if r.code == 23 && e.kept == 0 then return 0
@@ -40,6 +46,12 @@ def View.width (v : View) (e : RiscV.Edit) (pc : Nat) : Option Nat := do
 /-- A candidate contains the maximum possible saving. Mandatory
 alignment may restore some or all of its input reservation. -/
 def choices (p : InputPlan) : List RiscV.Edit := Id.run do
+  if p.arch.machine == 258 then
+    let ordered := p.rows.mergeSort fun a b => a.offset ≤ b.offset
+    return ordered.filterMap fun r =>
+      if r.code == 43 then some {site := r, kept := 0}
+      else if p.arch.mayRelax then LoongArch.candidate p.job p.rows r
+      else none
   if p.arch.machine != 243 then return []
   let rows := if p.arch.mayRelax then RiscV.GotRelax.rows p.job p.rows (fun _ => true) true else p.rows
   let ordered := rows.mergeSort fun a b => a.offset ≤ b.offset
@@ -66,7 +78,7 @@ def endIndex (off addr k gain : Nat) := (addr - (off - gain)) / k + 1
 offset. The number of probes is bounded by the possible savings in
 the input, independently of the candidate ELF's virtual addresses. -/
 def View.baseFor (v : View) (p : InputPlan) (owner off addr : Nat) : Option Nat := do
-  if p.arch.machine != 243 || off == 0 then return addr - off
+  if v.candidates.isEmpty || off == 0 then return addr - off
   let es := v.candidates.filter (RiscV.before owner off)
   if es.isEmpty then return addr - off
   let part ← p.job.parts.find? (·.block.id == owner)

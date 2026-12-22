@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from link_arch_frame_history import frame_history
 from link_byte_scan import NativeScan
 from link_history import History, Trace, movement, selection, config, stale, winners
 from link_observed_build import build
@@ -125,6 +126,7 @@ def main():
         sampled = Observed(root / "decision", linker, observer, Capture(root / "decision-observed"))
         decisions(root, linker, sampled, compare)
         relaxed(root, linker, observer)
+        frame_history(root, linker, observer)
         chronology(root / "archive", linker, observer, args.baseline)
         scan = NativeScan(root)
         check_folds(root / "folds", linker, observer, scan)

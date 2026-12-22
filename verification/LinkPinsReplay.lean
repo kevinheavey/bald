@@ -140,7 +140,7 @@ private def audit (prior now : Frame) (input : ByteArray) (line : String) : Resu
   let f ← readInfoAs 8 1 input
   let some hdr := f.sections[i]? | throw "bad pin section"
   let a := number input (number input 40 8 + i*64 + 48) 8
-  let id := idx*65536 + i
+  let id := i + LinkIndex.stride * idx
   let [p] := now.job.parts.filter (fun p => p.block.id == id) | throw "pin is not live"
   let (x,cs) ← predict prior p
   let size := hdr.size

@@ -5,7 +5,7 @@ import shutil
 import struct
 
 from link_arch_frame_scripts import check_script_audits, frame_script
-from link_arch_frames import functions, read_frames
+from link_arch_frames import frame_section, functions, read_frames
 from link_arch_tools import assemble, execute, reference
 from link_reference_tools import require, run
 
@@ -81,6 +81,7 @@ def gnu_frames(args):
     for target, machine in [("aarch64", 183), ("riscv64", 243)]:
         qemu = shutil.which("qemu-"+target)
         gcc = shutil.which(target+"-linux-gnu-gcc")
+        ld = shutil.which(target+"-linux-gnu-ld")
         code = {"aarch64": "mov w0,39\nbl caller\nmov x8,93\nsvc #0\nhelper: add w0,w0,1",
                 "riscv64": "li a0,39\ncall caller\nli a7,93\necall\nhelper: addi a0,a0,1"}[target]
         start = assemble(args.clang, target, "mixed-start", ".globl _start,helper\n_start: "+code+"\nret")
@@ -102,6 +103,19 @@ def gnu_frames(args):
                 check_frames(args.ref, path, machine, inputs)
                 if qemu:
                     execute(qemu, path, 42)
+                if ld and "-T" not in inputs:
+                    # GNU ld can pad each FDE differently, interleave the
+                    # CIEs and end right after the last live record.
+                    gnu = path + ".gnu"
+                    run(ld, "-static", "-z", "separate-code", "-o", gnu, *inputs)
+                    run(args.ref, "--audit", gnu, *inputs)
+                    if qemu:
+                        execute(qemu, gnu, 42)
+                    damaged = bytearray(Path(gnu).read_bytes())
+                    _, start_offset, _ = frame_section(damaged)
+                    damaged[start_offset+28] ^= 1
+                    Path("bad-gnu-pc").write_bytes(damaged)
+                    run(args.ref, "--audit", "bad-gnu-pc", *inputs, failure="uncaught exception")
                 for tool, suffix in [(args.bald, ".bald"), (args.lld, ".lld")]:
                     if tool:
                         run(tool, "-static", "-o", path+suffix, *inputs)
