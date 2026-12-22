@@ -490,25 +490,21 @@ prepare_mir "${link_crates[@]/#/bald-}" "${relr_crates[@]/#/bald-elf-replace-}"
         printf '%s\0%s\0' "bald-elf-replace-$crate" "$out/$crate.mir"
     done
 } | xargs -0 -n2 -P4 python3 verification/proof_mir.py
-# Precompile all test binaries in one parallel Cargo invocation, then run each suite.
-relr_test_args=(
-    -p bald-output-dyn-relocs --test relr_trace --test relr_writes --test relr_file_history --test relr_publication
-    -p bald-elf-replace-tables --lib
-)
+# Name the same packages in every Cargo command. Features are unified over the
+# selected packages, so naming fewer would rebuild their dependencies.
+relr_packages=(-p bald-output-dyn-relocs -p bald-elf-replace-tables)
+relr_tests=(--lib --test relr_trace --test relr_writes --test relr_file_history --test relr_publication)
 if [[ -n "$mode" ]]; then
-    relr_test_args+=(-p bald-input-cache-store --test cache_wire)
+    relr_packages+=(-p bald-input-cache-store)
+    relr_tests+=(--test cache_wire)
 fi
-cargo test --locked --no-run "${relr_test_args[@]}"
+cargo test --locked --no-run "${relr_packages[@]}" "${relr_tests[@]}"
 # The trace records the actual section writer, settlement and rewrite
 # outcomes. Lean advances its own state from the requests alone.
 RELR_TRACE="$out/trace" RELR_WRITES="$out/writes" RELR_FILE_HISTORY="$out/file-history" \
-    cargo test --locked -p bald-output-dyn-relocs --test relr_trace --test relr_writes \
+    cargo test --locked "${relr_packages[@]}" --test relr_trace --test relr_writes \
     --test relr_file_history -- --ignored
-cargo test --locked -p bald-output-dyn-relocs --test relr_publication
-cargo test --locked -p bald-elf-replace-tables --lib
-if [[ -n "$mode" ]]; then
-    cargo test --locked -p bald-input-cache-store --test cache_wire
-fi
+cargo test --locked "${relr_packages[@]}" "${relr_tests[@]}"
 wait "$modules"
 # Read the completed MIR and Lean modules in independent groups.
 # The mutation probes and the codec examples use private outputs.
@@ -549,13 +545,24 @@ if [[ $mode != --static ]]; then wait "$dynamic_mir"; fi
 wait "$link_mir"
 wait "$codec"
 
+# Run one independent shell command per input line, $1 at a time. Print each
+# command's output in one piece with its duration. Fail if any command failed.
+run_pool() {
+    xargs -d '\n' -P "$1" -n 1 bash -c '
+        start=$SECONDS status=0
+        log=$(mktemp "$out/pool.XXXXXX")
+        bash -euo pipefail -c "$1" > "$log" 2>&1 || status=$?
+        { cat "$log"; echo "[$((SECONDS - start))s, exit $status]" $1; } | flock "$out/pool.lock" cat
+        exit "$status"' _
+}
+
 # These checks use private fixtures and read the same finished linker.
 # Join the history consumers and image corpora even on early failure.
 check_static_images() (
     trap wait EXIT
     local linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
-    # Follow the short image corpora with the history replays while
-    # the independent reference probes run in their own directories.
+    # The image corpora, the history replays and the reference probes
+    # each run in their own directories.
     (
         for corpus in full stress; do
             dir="$out/$corpus"
@@ -577,15 +584,20 @@ check_static_images() (
         python3 verification/relr_corpus.py --linker "$linker"
         python3 verification/relr_raw_corpus.py --linker "$linker"
         python3 verification/relr_corrupt.py "$out/full/elf64" "$out/full/elf32"
-        check_static_histories "$linker"
     ) &
     images=$!
-    lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
-        python3 verification/link_resolve_cases.py --linker "$linker"
-    "$out/LinkReferenceExtendedOutput"
+    check_static_histories "$linker" &
+    histories=$!
+    # Start the longest probes first, so that none is left running alone.
+    export out linker
+    export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_static_repair.py "$out/LinkReferenceMain"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
+    lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
+    "$out/LinkReferenceExtendedOutput"
+    python3 verification/link_static_repair.py "$out/LinkReferenceMain"
     python3 verification/link_pic.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_large.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_order.py "$out/LinkReferenceMain" --bald "$linker"
@@ -598,10 +610,11 @@ check_static_images() (
     python3 verification/link_pic_script.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_runtime.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_tls.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_cfa.py "$out/LinkReferenceMain" --bald "$linker"
-    python3 verification/link_reference_frame_audit.py "$out/LinkReferenceMain" --bald "$linker" --clang "${CLANG:-$(command -v clang-22 || command -v clang)}"
+    python3 verification/link_reference_frame_audit.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
+CHECKS
+    wait "$histories"
     wait "$images"
 )
 
