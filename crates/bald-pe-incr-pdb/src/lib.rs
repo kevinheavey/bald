@@ -99,6 +99,20 @@ pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasE
     AliasEdits { added, retired: previous }
 }
 
+/// The indices of `object`'s function symbols whose old addresses only jump to them
+/// now. Their public symbols name the bodies, as the COFF symbol table does
+/// and link.exe's incremental links do: otherwise a debugger gives the code
+/// of one without other debug records its neighbour's name.
+pub fn moved_functions(object: &CoffObject<'_>, layout: &Layout) -> impl Iterator<Item = usize> {
+    let symbols = if layout.thunks.is_empty() { &[][..] } else { &object.symbols[..] };
+    symbols.iter().enumerate().filter_map(|(i, symbol)| {
+        (symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && layout.actual[i] != bald_pe_write_plan::NO_RVA
+            && layout.actual[i] != layout.public[i])
+            .then_some(i)
+    })
+}
+
 #[inline(always)]
 fn alias_publics<'a>(
     state: &State,
@@ -296,17 +310,25 @@ pub fn update(
                 && pseudo.and_then(|view| view.aliases().get(key)).is_some_and(|alias| alias.source != alias.base);
             (name, *rva, *out, function || alias_function)
         });
+        let moved = moved_functions(object, layout).filter_map(|i| {
+            let symbol = &object.symbols[i];
+            let out = layout.outs.get(symbol.section_number as usize - 1).copied().flatten()?;
+            let function = pdb_input.code_publics || bald_coff_types::is_function_type(symbol.sym_type);
+            Some((object.symbol_name(symbol), layout.actual[i], out, function))
+        });
         let publics: Vec<bald_pdb_model::PublicSymbol<'_>> = (layout.new_names.iter())
             .map(|(name, rva, out, function)| {
                 let function = if pdb_input.code_publics { code(*out) } else { *function };
                 (name, *rva, *out, function)
             })
             .chain(imported)
+            .map(|(name, rva, out, function)| (name.as_slice(), rva, out, function))
+            .chain(moved)
             .filter_map(|(name, rva, out, function)| {
                 let number = *numbers.get(out as usize)?;
                 let o = &state.outputs[out as usize];
                 (number != 0).then(|| bald_pdb_model::PublicSymbol {
-                    name: name.as_slice(),
+                    name,
                     section: number,
                     offset: (rva - o.rva) as u32,
                     function,

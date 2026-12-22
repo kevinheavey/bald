@@ -771,6 +771,12 @@ fn finish(
         tables.retired.extend(moved.iter().map(|(name, _, _)| name_key(name)));
         debug_bindings.to_mut().extend(moved);
     }
+    if pdb.is_some() {
+        for ((_, object), layout) in objects.iter().zip(&layouts) {
+            let moved = bald_pe_incr_pdb::moved_functions(object, layout);
+            tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols[i]))));
+        }
+    }
     use bald_pe_incr_symtab::Plan;
     match &overlay {
         Plan::Fixed { .. } if debug_bindings.is_empty() => phase("pe-symbols-fixed"),
