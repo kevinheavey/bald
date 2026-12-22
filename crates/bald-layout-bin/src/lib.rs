@@ -655,7 +655,6 @@ pub fn bin_finish<'link>(
     {
         bald_layout_script_input_order::merge_types(
             &script_plans,
-            files,
             &bald_layout_bin_script::linker_made(&outsecs.secs),
             &mut outsecs.secs,
             script,
@@ -688,6 +687,7 @@ pub fn bin_finish<'link>(
             script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
             ordered_orphans,
             tails: opts.script_tails,
+            writes: !merge_writes.is_empty(),
         },
     )?;
     let own = hosted::own_contents(&outsecs, &script_plans);

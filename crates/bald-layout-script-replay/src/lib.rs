@@ -86,7 +86,7 @@ pub fn replay_script_section(
                 out.synthetic.push((section, start));
                 rel = add(start, size)?;
             }
-            ScriptItem::Input { section, align, advance, zero, scripted } => {
+            ScriptItem::Input { section, align, advance, sh_type, scripted, .. } => {
                 // Against the address, as ld aligns an input section: the
                 // two differ only where a script put the section at an
                 // address its contents' alignment does not divide.
@@ -103,7 +103,7 @@ pub fn replay_script_section(
                     ))
                 })?;
                 rows[section_index].offset = rel;
-                if zero && advance != 0 {
+                if sh_type == bald_elf_types::SHT_NOBITS && advance != 0 {
                     out.fills.push(bald_layout_script_types::ScriptWrite {
                         out_sec: plan.out_sec,
                         offset: rel,

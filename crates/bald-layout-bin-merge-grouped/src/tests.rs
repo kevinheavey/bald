@@ -20,7 +20,7 @@ fn publish(_par: &bald_par::Par, data: &[&[u8]]) -> Grouped {
                     fragment: index as u32,
                 })
                 .collect();
-            let group = Group::sorted(&records, vec![bytes.len() as u32]);
+            let group = Group::sorted(&records, vec![bytes.len() as u32], Vec::new());
             for (shard, rec) in (0..SHARDS).flat_map(|shard| group.shard(shard).iter().map(move |rec| (shard, rec))) {
                 assert_eq!(rec.h >> 32, shard as u64);
             }
@@ -106,12 +106,15 @@ fn sorted_groups_keep_input_order_within_each_shard() {
             fragment: (index % 3) as u32,
         })
         .collect();
-    let group = Group::sorted(&records, vec![3, 3, 2]);
-    assert_eq!(group.records.len(), records.len());
-    assert_eq!(group.counts, [3, 3, 2]);
-    for shard in 0..SHARDS {
-        let run: Vec<u64> = group.shard(shard).iter().map(|rec| rec.h2).collect();
-        let expected: Vec<u64> = (0..shards.len() as u64).filter(|&i| shards[i as usize] == shard as u64).collect();
-        assert_eq!(run, expected, "shard {shard}");
+    // A reused vector may be longer or shorter than the group.
+    for reused in [0, 1, 5, 20] {
+        let group = Group::sorted(&records, vec![3, 3, 2], vec![records[0]; reused]);
+        assert_eq!(group.records.len(), records.len());
+        assert_eq!(group.counts, [3, 3, 2]);
+        for shard in 0..SHARDS {
+            let run: Vec<u64> = group.shard(shard).iter().map(|rec| rec.h2).collect();
+            let expected: Vec<u64> = (0..shards.len() as u64).filter(|&i| shards[i as usize] == shard as u64).collect();
+            assert_eq!(run, expected, "shard {shard}");
+        }
     }
 }

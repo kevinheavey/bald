@@ -428,7 +428,9 @@ pub fn constrained_inputs(
     files: &[FileRef],
     live: Option<&Resolution>,
 ) -> Vec<(bool, Vec<u32>)> {
-    if live.is_some_and(|resolution| !resolution.has_common) {
+    // Only an ONLY_IF output can be met, and few scripts have one.
+    let constrained = |command: &Command| matches!(command, Command::Output(output) if output.only_if_write.is_some());
+    if live.is_some_and(|resolution| !resolution.has_common) || !script.commands().iter().any(constrained) {
         return Vec::new();
     }
     let live_files = live.map(|resolution| {

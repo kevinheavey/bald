@@ -801,7 +801,8 @@ mod tests {
                             section: InputSectionId::from_u32(0, i),
                             align: 1,
                             advance: u64::from(i),
-                            zero: false,
+                            sh_type: 1,
+                            merge: false,
                             scripted: true,
                         }
                     }

@@ -101,9 +101,9 @@ pub fn bin_core<'link>(
         }
     } else {
         let mut core = if files.last().is_some_and(|file| file.common_storage.is_some()) {
-            serial::bin::<true>(storage, files, discarded, opts, deletions)?
+            serial::bin::<true>(par, storage, files, discarded, opts, deletions)?
         } else {
-            serial::bin::<false>(storage, files, discarded, opts, deletions)?
+            serial::bin::<false>(par, storage, files, discarded, opts, deletions)?
         };
         if let Some(MergePreparation::Deduplicated(ps)) = prescanned {
             core.prescanned = Some(ps.reconcile(par, storage, cache, files, &core.merge_inputs, opts.naming())?);

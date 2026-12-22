@@ -8,6 +8,7 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{ReplayOut, ScriptSecPlan, ScriptWrite};
 use bald_script_claim::Claim;
 use bald_script_sections::{Command, Place, SecCommand, Sections};
+use rayon::prelude::*;
 
 /// Data commands make a section allocated unless its declared type forbids
 /// allocation (in LLD, unless inputs give its flags). NOLOAD removes file contents only from allocated sections.
@@ -225,6 +226,7 @@ fn lld_anchor_flags(name: &[u8]) -> u64 {
 /// Referenced encapsulation markers retain a C-identifier description even
 /// when it receives no native input. This scan runs only for LLD scripts.
 pub fn empty_sets<'a, 'link: 'a>(
+    par: &bald_par::Par,
     script: &'a Sections,
     files: &'a [bald_input_types::FileRef<'link>],
     lld: bool,
@@ -232,20 +234,25 @@ pub fn empty_sets<'a, 'link: 'a>(
     if !lld {
         return Default::default();
     }
-    files
-        .iter()
-        .flat_map(|file| file.symbols[file.first_global..].iter().map(|symbol| file.sym_name(symbol)))
-        .chain(script.symbol_refs())
-        .filter_map(|name| {
-            let suffix = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))?;
-            // Script definitions have values without synthesizing set boundaries.
-            (!script.symbols().iter().any(|&(assigned, _, _)| assigned == name)).then_some(suffix)
+    let set = |name: &'a [u8]| {
+        let suffix = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))?;
+        let identifier = suffix.first().is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
+            && suffix.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
+        // Script definitions have values without synthesizing set boundaries.
+        (identifier && !script.symbols().iter().any(|&(assigned, _, _)| assigned == name)).then_some(suffix)
+    };
+    let mut found: Vec<&[u8]> = par
+        .iter(files)
+        .flat_map_iter(|file| {
+            // Most names fail on their first bytes: do not measure them.
+            file.symbols[file.first_global..]
+                .iter()
+                .filter(|symbol| file.sym_name_tail(symbol).starts_with(b"__st"))
+                .filter_map(|symbol| set(file.sym_name(symbol)))
         })
-        .filter(|name| {
-            name.first().is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
-                && name.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
-        })
-        .collect()
+        .collect();
+    found.extend(script.symbol_refs().into_iter().filter_map(set));
+    found.into_iter().collect()
 }
 
 /// The output section GNU ld makes its special `.text`, which stays

@@ -8392,6 +8392,53 @@ Things tried offline on the dumped Clang functions (seconds, zstd size):
   whole pairs is wrong: two halves with the same families in the same order
   then trade equal nodes forever.
 
+### Linker scripts (`-T`)
+
+With GNU ld's default script, Clang's release link took 181 ms against 101 ms
+without one, 58 ms of it with at most three threads busy, and its debug link
+3.7 s against 2.0 s.
+
+Release links lost their time to serial passes over 190,000 script items.
+Each reread the input's section header through its file. The item now carries
+the section's type and SHF_MERGE, which the parallel per-file pass reads
+anyway. Grouping by input description sorts compact keys and copies each
+contribution once, in parallel (`bald-stable-buckets`). Pattern matching, the
+search for `__start_` names and the merge checks run on the pool, and the
+COMMON search runs only for scripts with an ONLY_IF output.
+
+Debug links lost theirs to merging strings twice. Archive parsing hashed
+every merge section for the default layout's merge, which a script that
+replaces the layout never uses (extract 600 -> 110 ms on debug Clang), and
+the script's own merge then indexed all 7 GB again. In ld.lld mode, byte
+strings of 4 MiB or more now go through the grouped merge. The order of
+strings inside such a section changes, as it already did without a script.
+
+| link with GNU's script | before | after |
+|---|---:|---:|
+| Clang release | 182.5 ms | 159.1 ms |
+| Godot release | 154.3 ms | 135.5 ms |
+| Blender release | 259.5 ms | 235.4 ms |
+| Firefox release | 659.9 ms | 514.6 ms |
+| Clang debug | 3.68 s | 2.76 s |
+| Godot debug | 1.06 s | 0.77 s |
+| Firefox debug | 4.75 s | 3.10 s |
+
+The grouped merge writes 32-byte records, 3.5 GB for debug Clang's 108
+million strings. Deduplicating 128 MB of input at a time into reused vectors
+took layout from 1.38 to 1.29 s and 3 GB off the peak memory, but only once
+the hash tables were sized for the few distinct strings: sized for one
+string in four, batches were slower (1.46 s). The default layout's route for
+giant links still beats this (4-byte results, compact maps, scans beside
+archive parsing); using it here needs merge maps relative to a block a script
+moves, and is worth another 0.3-0.4 s on debug Clang.
+
+Still serial, a few ms each: `replay_script_section` (3.6 ms, two walks that
+write every placement) and parts of the string merge.
+
+Left alone: `--verbose` runs on one worker to report file opens in order
+(500 ms); `--trace-symbol` (+80 ms) and `--why-live` replay the link's
+decisions serially for a person to read.
+
 ## Static bald-elf (Ryzen 9 7950X3D, 2026-12-18)
 
 Issue #47 asked whether a static bald-elf starts faster. bald-elf built

@@ -3141,6 +3141,8 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-par",
+ "bald-rayon",
  "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-pattern-order",

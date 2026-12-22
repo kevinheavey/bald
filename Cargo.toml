@@ -557,6 +557,7 @@ bald-layout-bin-merge-scan = { path = "crates/bald-layout-bin-merge-scan", versi
 bald-layout-bin-names = { path = "crates/bald-layout-bin-names", version = "13.0.0" }
 bald-layout-bin-order = { path = "crates/bald-layout-bin-order", version = "10.0.0" }
 bald-layout-bin-ordering = { path = "crates/bald-layout-bin-ordering", version = "3.0.0" }
+bald-stable-buckets = { path = "crates/bald-stable-buckets", version = "1.0.0" }
 bald-layout-bin-script = { path = "crates/bald-layout-bin-script", version = "4.0.0" }
 bald-layout-bin-section-order = { path = "crates/bald-layout-bin-section-order", version = "6.0.0" }
 bald-layout-bin-sframe = { path = "crates/bald-layout-bin-sframe", version = "16.0.0" }

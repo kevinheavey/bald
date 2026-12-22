@@ -59,13 +59,13 @@ const _: [(); std::mem::size_of::<(String, u64, u64, u64)>()] = [(); std::mem::s
 pub enum ScriptItem {
     /// Position of a section-class input selector, including empty later references.
     ClassSlot { rank: bald_script_sections::InputSpecId, end: bool },
-    /// An input section: `advance` is its size plus any --incremental slack.
+    /// An input section; `advance` is its size plus any --incremental slack, `merge` says it has SHF_MERGE.
     Input {
         section: InputSectionId,
         align: u64,
         advance: u64,
-        /// This input reserves zero-initialized NOBITS storage.
-        zero: bool,
+        sh_type: u32,
+        merge: bool,
         /// False for same-named orphans, which LLD excludes from SUBALIGN.
         scripted: bool,
     },

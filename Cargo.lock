@@ -8047,6 +8047,8 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-section-init",
  "bald-output-section-bits",
+ "bald-par",
+ "bald-rayon",
  "bald-script-claim",
  "bald-script-dot",
  "bald-script-empty-policy",
@@ -8058,6 +8060,8 @@ dependencies = [
  "bald-script-sections",
  "bald-script-sort-kind",
  "bald-script-sort-policy",
+ "bald-stable-buckets",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -9401,6 +9405,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-output-section-bits",
  "bald-par",
+ "bald-rayon",
  "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-sections",
@@ -9444,6 +9449,8 @@ dependencies = [
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-par",
+ "bald-rayon",
  "bald-script-claim",
  "bald-script-linker-made",
  "bald-script-pattern-order",
@@ -9477,6 +9484,8 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-join",
+ "bald-layout-bin-merge-core",
+ "bald-layout-bin-merge-grouped",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-replay",
@@ -22969,6 +22978,15 @@ dependencies = [
  "bald-error-core",
  "bald-output-stage",
  "tempfile",
+]
+
+[[package]]
+name = "bald-stable-buckets"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
