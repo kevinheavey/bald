@@ -2614,14 +2614,16 @@ fn binds_weakly(path: &Path) -> bool {
 #[test]
 fn incremental_first_reference_to_exported_weak_definition_coalesces() {
     let Some(p) = Project::new() else { return };
-    let anchor = p.object("weak-anchor.c", "int anchor=1;");
-    let defs = "__attribute__((weak)) int value=7; __attribute__((weak)) int target(void){return 7;}";
+    let anchor = p.object("weak-anchor.c", "int anchor=1; void _tlv_bootstrap(void){}");
+    let defs = "__attribute__((weak)) int value=7; __attribute__((weak)) int target(void){return 7;} \
+        __attribute__((weak)) __thread int local=7;";
     for chained in [false, true] {
         for separate in [false, true] {
             for (label, body) in [
                 ("got", "int get(void){return value;}"),
                 ("call", "int get(void){return target();}"),
                 ("pointer", "int *pointer=&value; int get(void){return *pointer;}"),
+                ("tlv", "int get(void){return local;}"),
             ] {
                 let key = format!("first-weak-{chained}-{separate}-{label}");
                 let definition = p.object(&format!("{key}-def.c"), defs);
@@ -2642,7 +2644,7 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 let source = |body: &str| {
                     format!(
                         "extern int anchor; {} {body}",
-                        if separate { "extern int value; int target(void);" } else { defs }
+                        if separate { "extern int value; int target(void); extern __thread int local;" } else { defs }
                     )
                 };
                 let object = p.object(&format!("{key}.c"), &source("int get(void){return anchor;}"));
@@ -2662,7 +2664,7 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                 };
                 let initial_fixups = fixups(&initial);
                 assert!(
-                    !initial_fixups.contains("_value") && !initial_fixups.contains("_target"),
+                    !["_value", "_target", "_local"].iter().any(|name| initial_fixups.contains(name)),
                     "fixture already binds weakly: {initial_fixups}"
                 );
                 let object = p.rebuild(&format!("{key}.c"), &source(body));
@@ -2674,7 +2676,11 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                     binds_weakly(&fresh),
                     "{key}: cached link misses first weak binding:\n{stats}"
                 );
-                let symbol = if label == "call" { "_target" } else { "_value" };
+                let symbol = match label {
+                    "call" => "_target",
+                    "tlv" => "_local",
+                    _ => "_value",
+                };
                 let fresh_fixups = fixups(&fresh);
                 let cached_fixups = fixups(&cached);
                 assert!(fresh_fixups.contains(symbol), "fresh link must bind {symbol}: {fresh_fixups}");
@@ -2683,6 +2689,14 @@ fn incremental_first_reference_to_exported_weak_definition_coalesces() {
                     fresh_fixups.matches(symbol).count(),
                     "{key}: cached binding differs: {cached_fixups}"
                 );
+                // A later edit must not read past the slot dyld now binds.
+                if label == "tlv" {
+                    let object = p.rebuild(&format!("{key}.c"), &source("int get(void){return local+1;}"));
+                    let (cached, _) = link(&object, true);
+                    let (fresh, _) = link(&object, false);
+                    let loads = |image: &Path| objdump(&["-d", "--no-show-raw-insn"], image).matches("ldr").count();
+                    assert_eq!(loads(&cached), loads(&fresh), "{key}: the edit skips the bound slot");
+                }
                 if separate && label == "got" {
                     let object = p.rebuild(&format!("{key}.c"), &source("int get(void){return value+1;}"));
                     let (_, stats) = link(&object, true);

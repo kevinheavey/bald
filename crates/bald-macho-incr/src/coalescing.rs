@@ -1,6 +1,6 @@
 //! References that require dyld lookup cannot be patched as local relocations.
 use crate::patch::PatchRequest;
-use bald_macho_core::{ImportRef, import_ref_kind};
+use bald_macho_core::{ImportRef, import_ref_kind, is_tlvp_reloc};
 use bald_macho_ids::{AtomId, InputSymbolId};
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_place::place::Mini;
@@ -38,10 +38,9 @@ pub(crate) fn check(
                 continue;
             }
             for r in &section.relocs {
-                if !r.is_extern()
-                    || !(import_ref_kind(mini.arch, r.r_type()).is_some()
-                        || matches!(r.r_type(), ARM64_RELOC_UNSIGNED | ARM64_RELOC_AUTHENTICATED_POINTER))
-                {
+                let kind = import_ref_kind(mini.arch, r.r_type());
+                let pointer = matches!(r.r_type(), ARM64_RELOC_UNSIGNED | ARM64_RELOC_AUTHENTICATED_POINTER);
+                if !r.is_extern() || !(kind.is_some() || pointer || is_tlvp_reloc(mini.arch, r.r_type())) {
                     continue;
                 }
                 let name_id = mini.object_names.get(InputSymbolId::from_indices_unchecked(oi, r.symbolnum() as usize));
@@ -49,9 +48,10 @@ pub(crate) fn check(
                 let Some(export_flags) = bald_macho_incr_exports::flags(trie, name)? else {
                     continue;
                 };
-                let retained = match import_ref_kind(mini.arch, r.r_type()) {
+                let retained = match kind {
                     Some(ImportRef::Got) => existing_got.contains(name),
                     Some(ImportRef::Call) => !flat && mini.imports.weak_stub.contains_key(&name_id),
+                    // A patch reads a thread-local past any slot dyld binds.
                     None => false,
                 };
                 if retained && bald_macho_incr_exports::flags(old_trie, name)? == Some(export_flags) {
