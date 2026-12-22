@@ -11,6 +11,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         deferred_merges: Default::default(),
         merged: Default::default(),
         original_sizes: Default::default(),
+        merged_tls: None,
         warnings: Default::default(),
         runtime_pseudo_reloc: None,
         edata_offset: 0,

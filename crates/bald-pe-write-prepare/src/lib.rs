@@ -29,6 +29,8 @@ pub struct Prepared<'a> {
     pub deferred_merges: Vec<(&'a [u8], &'a [u8])>,
     pub merged: Vec<Option<MergedSection>>,
     pub original_sizes: Vec<u64>,
+    /// `.tls`, when a merge put it behind another section's contents.
+    pub merged_tls: Option<OutputSectionId>,
     pub warnings: Vec<bald_pe_warning::Warning>,
     pub runtime_pseudo_reloc: Option<(OutputSectionId, u64, u64)>,
     pub comdats: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
@@ -445,6 +447,7 @@ pub fn prepare_timed<'a>(
         deferred_merges: sections.deferred_merges,
         merged: Vec::new(),
         original_sizes: Vec::new(),
+        merged_tls: None,
         warnings: sections.warnings,
         runtime_pseudo_reloc: None,
         comdats: sections.comdats,

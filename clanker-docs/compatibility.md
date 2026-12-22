@@ -1399,6 +1399,10 @@ prefix and takes three bytes when replaced by a NOP.
   GNU-style links keep `*(.reloc)`, as GNU ld's script does.
 - `/MERGE:source=destination` also handles import, export, exception, TLS and
   constructor sections; merges involving `.rsrc` or `.reloc` are rejected.
+  A section-relative offset to a thread-local counts from the TLS template
+  even inside another section (`/merge:.tls=.data`), and the template keeps
+  its alignment. lld-link counts from the merged section, so its code reads
+  the wrong thread-local.
 - Images match lld-link in instruction graphs and directories but are not
   byte-identical, because section layout differs.
 - An object (or `/WHOLEARCHIVE` member) given after an archive defines its

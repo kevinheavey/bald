@@ -460,6 +460,9 @@ pub fn record(
                 let target =
                     resolve_target(o, symbol, r.symbol, &targets, bald_pe_resolve_target::DiscardedLocal::Winner)
                         .ok()?;
+                if p.merged_tls.is_some() && bald_pe_write_reloc::section_relative(o.header.machine, r.rtype) {
+                    return None;
+                }
                 let place = if let Some(id) = target.out() {
                     Place::Section {
                         offset: target.rva.checked_sub(p.outsecs[id.index()].rva)?,
