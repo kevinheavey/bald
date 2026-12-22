@@ -46,7 +46,7 @@ def configure (s : Symbols) (x : ApplyInput) : ApplyInput :=
       arch := .X86_64
       files := one file
       global_flags := s.byGlobal (fun _ => 0#u8)
-      deletions := { x.layout.deletions with «map» := ⟨0⟩ } } }
+      deletions := { x.layout.deletions with «map» := ⟨[]⟩ } } }
 
 variable {s : Symbols} {n : Std.U32} {t : Destination}
 
@@ -97,7 +97,7 @@ def prepared (x : ApplyInput) (tag : Std.U32) (hit : s.rows[n.val]? = some (some
       split
       · rename_i undef
         rw [weak undef]
-        exact .weak (by rfl)
+        exact .weak (by simp [configure,res])
       · refine .defined (file := s.owner x.obj) ?_ ⟨symbol t,?_,rfl⟩
         · change [s.owner x.obj][(index 0#u32).val]? = _
           rw [zero]; rfl
