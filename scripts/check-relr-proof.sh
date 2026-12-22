@@ -537,7 +537,8 @@ wait "$codec"
 check_static_images() (
     trap wait EXIT
     local linker="${CARGO_TARGET_DIR:-target}/debug/bald-elf"
-    # The image corpora use their own directories and only need the built linker.
+    # Follow the short image corpora with the history replays while
+    # the independent reference probes run in their own directories.
     (
         for corpus in full stress; do
             dir="$out/$corpus"
@@ -559,6 +560,7 @@ check_static_images() (
         python3 verification/relr_corpus.py --linker "$linker"
         python3 verification/relr_raw_corpus.py --linker "$linker"
         python3 verification/relr_corrupt.py "$out/full/elf64" "$out/full/elf32"
+        check_static_histories "$linker"
     ) &
     images=$!
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean |
@@ -580,6 +582,12 @@ check_static_images() (
     python3 verification/link_reference_unwind.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_cfa.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_reference_frame_audit.py "$out/LinkReferenceMain" --bald "$linker" --clang "${CLANG:-$(command -v clang-22 || command -v clang)}"
+    wait "$images"
+)
+
+check_static_histories() (
+    trap wait EXIT
+    local linker=$1
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
     python3 verification/link_retained_history.py --linker "$linker"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
@@ -598,7 +606,6 @@ check_static_images() (
     python3 verification/link_prefilter.py
     wait "$driver"
     wait "$observed"
-    wait "$images"
 )
 
 # Linux x86-64 integration. Build the exact linker under test. Run the
