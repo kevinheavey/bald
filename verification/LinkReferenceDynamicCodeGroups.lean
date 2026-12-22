@@ -16,6 +16,24 @@ private def members (f : FileInfo) (s : Section) : ResultOf (List Nat) := do
     "invalid inline relocation group"
   return s.index :: rels.map Section.index
 
+private def weakCode (s : Section) (defs : List Objects.Symbol) :=
+  s.kind == 1 && s.flags == 0x206 && s.size > 0 && !defs.isEmpty &&
+    defs.all (fun d => d.info == 0x22 && d.value == 0 && d.size == s.size &&
+      (d.other == 0 || d.other == 2))
+
+/-- GCC puts the deleting destructor in a second text section of
+the same D5 group as the aliased complete and base destructors.
+Require all three names to belong to that exact group signature. -/
+def destructorPair (signature : Name) (aliases deleting : List Name) : Bool :=
+  let stem := signature.take (signature.length-4)
+  let base := stem ++ ascii "D2Ev"
+  let whole := stem ++ ascii "D1Ev"
+  (ascii "_ZN").isPrefixOf stem &&
+    (Rtti.Mangled.full .name {rest := stem.drop 2 ++ ascii "E"}).isSome &&
+    signature == stem ++ ascii "D5Ev" &&
+    (aliases == [base,whole] || aliases == [whole,base]) &&
+    deleting == [stem ++ ascii "D0Ev"]
+
 /-- Accept the compiler shape with a single weak function (possibly
 with aliases), its relocations, and an optional exception table with
 its own relocations. GCC can use a local group signature for a set of
@@ -37,20 +55,25 @@ def read (b : ByteArray) (f : FileInfo) (md : Metadata) (i : Nat)
       continue
     if s.flags &&& 4 == 0 then continue
     let defs := f.symbols.toList.filter fun d => d.sect == s.index && d.binding != 0
-    need (s.kind == 1 && s.flags == 0x206 && s.size > 0 && !defs.isEmpty &&
-      defs.all (fun d => d.info == 0x22 && d.value == 0 && d.size == s.size &&
-        (d.other == 0 || d.other == 2)) &&
+    need (weakCode s defs &&
       (signature.sect == s.index && signature.binding == 2 ||
         signature.sect == h.index && signature.info == 0 && signature.value == 0 && signature.size == 0))
       "invalid inline function group"
     let ids ← members f s
     let rest := g.sections.drop ids.length
     let tail ← if let some t := rest.head? then do
-      let some table := f.sections[t]? | throw "missing grouped exception table"
-      let name ← nameAt b md.strings (number b (number b 40 8+64*t) 4)
-      need (table.kind == 1 && table.flags == 0x202 && table.size > 0 && isExceptionTable name &&
-        f.symbols.all fun d => d.sect != t || d.binding == 0) "invalid grouped exception table"
-      members f table
+      let some table := f.sections[t]? | throw "missing inline group member"
+      if table.flags &&& 4 != 0 then
+        let extra := f.symbols.toList.filter fun d => d.sect == t && d.binding != 0
+        need (signature.sect == h.index && weakCode table extra &&
+          destructorPair signature.name (defs.map (·.name)) (extra.map (·.name)))
+          "invalid deleting destructor group"
+        members f table
+      else
+        let name ← nameAt b md.strings (number b (number b 40 8+64*t) 4)
+        need (table.kind == 1 && table.flags == 0x202 && table.size > 0 && isExceptionTable name &&
+          f.symbols.all fun d => d.sect != t || d.binding == 0) "invalid grouped exception table"
+        members f table
     else pure []
     need (g.sections == ids ++ tail) "invalid inline group membership"
     groups := inFile i g :: groups

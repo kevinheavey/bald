@@ -35,6 +35,7 @@ def atExit := function "__cxa_thread_atexit" (ascii "CXXABI_1.3.7")
 def functions : List Import :=
   captured ++ (errors.flatMap fun ty => [constructor ty,destructor ty]) ++
   [atExit,⟨personality,2,stdlib,some abi⟩,resume,
+   function "_ZdlPvm" (ascii "CXXABI_1.3.9"),function "_ZdlPv" standard,
    function "_ZSt24__throw_out_of_range_fmtPKcz" (ascii "GLIBCXX_3.4.20")] ++
   ["__cxa_begin_catch","__cxa_end_catch","__cxa_rethrow","__cxa_throw",
    "__cxa_allocate_exception","__cxa_free_exception","__dynamic_cast"].map (function · abi) ++

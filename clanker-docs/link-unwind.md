@@ -663,6 +663,20 @@ their group signatures differ. When the final symbol names only one
 of them, the checker finds the other in the loaded index and verifies
 its code, frame and handler at a separate address.
 
+GCC can put a virtual destructor's aliased complete and base bodies
+(`D1` and `D2`) and a separate deleting body (`D0`) in one `D5`
+COMDAT group. [The reader](../verification/LinkReferenceDynamicCodeGroups.lean)
+checks the class spelling, weak definitions, section sizes and the
+relocations of both code sections. The deleting body can call sized
+delete at CXXABI_1.3.9 or ordinary delete at GLIBCXX_3.4. Clang can
+place the bodies in separate groups.
+[Frame selection](../verification/LinkReferenceDynamicDestructorProofs.lean)
+keeps each original frame in an exclusively owned section exactly when
+its group signature is first. [The replay](../verification/link_libc_displaced.py)
+switches the two GCC definitions, changes names in a losing group and
+checks catches through bases displaced by the vptr. It also links a
+shared thrower and a garbage-collected PIE with packed relocations.
+
 ### Retaining exceptions across threads
 
 The [ABI table](../verification/LinkReferenceDynamicExceptionAbi.lean)
@@ -695,7 +709,11 @@ checks weak class descriptors and their mangled name groups for simple,
 qualified and [template class names](#template-exception-types).
 A class can have no base, one
 public nonvirtual base at offset zero, or a VMI descriptor. Single
-private, protected and virtual bases also use VMI. For each parent the
+private, protected and virtual bases also use VMI. A derived class
+introducing its own vptr can put a single public nonvirtual base at
+a positive offset. That case uses VMI as well. When no fixed base
+occupies offset zero, each fixed base must leave the eight bytes at
+the start available for the vptr. For each parent the
 reader retains the access bit as well as the virtual bit.
 All copies must agree on the ordered bases and their offsets. The first
 complete copy wins, including when the throwing file has no handlers.

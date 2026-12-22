@@ -44,8 +44,8 @@ def Base.valid (a : Base) :=
 instance (a : Base) : Decidable a.valid := by unfold Base.valid; infer_instance
 
 def shape (parents : List Base) :=
-  -- Only a public, nonvirtual single base can use __si_class_type_info.
-  if parents.length == 1 && parents.any (fun a => a.isVirtual || !a.isPublic) then 2
+  -- A new vptr can displace even a single public nonvirtual base.
+  if parents.length == 1 && parents.any (fun a => a.isVirtual || !a.isPublic || a.offset != 0) then 2
   else parents.length
 
 def pointer (count i : Nat) := if count == 1 then 16 else 24 + 16*i
@@ -113,8 +113,9 @@ def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol)
   let direct : List Base := parents.filter (fun a => !a.isVirtual)
   -- A dynamic primary base can occur later in declaration order.
   -- It occupies offset zero even when an earlier base follows the vptr.
+  -- Without such a base, leave room for the class's own vptr.
   need (shape parents == form && decide (parents.map Base.name).Nodup &&
-    (parents.isEmpty || parents.any (·.isVirtual) || direct.any (·.offset == 0)) &&
+    (direct.any (·.offset == 0) || direct.all (·.offset ≥ 8)) &&
     decide (direct.Pairwise fun (a b : Base) => a.offset ≤ b.offset ∨ b.offset = 0))
     "unsupported base offsets"
   return ⟨s.name,parents,hierarchy,s.sect,n.sect⟩
