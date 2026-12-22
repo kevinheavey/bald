@@ -46,16 +46,21 @@ def RealizesRuntime (r : Request) (b : ByteArray) : Prop :=
 
 /-- What the command asks for, when it is a static x86-64 link with the
 default layout. The planning stages of the reference define this, so
-options, archive searches and COMDAT choices are part of the claim. -/
+options, archive searches and COMDAT choices are part of the claim. Its
+inputs can have extra local symbols, which mark the place of debug
+information, and one more object with the note for a build ID. -/
 inductive Asks (files : Files) (args : List String) : LinkDelta.Frontend.Mode → Request → Prop
-  | intro {s w r mode} : (interpret args : Snapshot State).run files = .ok s →
-      (s.job.prepare : Snapshot (Image × List String)).run files =
-        .ok (.static (.image (.regular r mode)),w) →
-      r.options.script = none → Asks files args mode r
+  | intro {s p r mode} : (interpret args : Snapshot State).run files = .ok s →
+      (s.job.prepare : Snapshot Planned).run files = .ok p →
+      p.image = .static (.image (.regular r mode)) → r.options.script = none → Asks files args mode r
 
-def Meets : LinkDelta.Frontend.Mode → Request → ByteArray → Prop
-  | .ordinary => Realizes
-  | .runtime => RealizesRuntime
+/-- The last stage can move the section headers, add symbols and debug
+information behind the program, and fill in a build ID. A loader sees no
+difference except for that ID. -/
+def Meets (mode : LinkDelta.Frontend.Mode) (r : Request) (b : ByteArray) : Prop :=
+  ∃ own, LinkFinish.Extends own b ∧ match mode with
+    | .ordinary => Realizes r own
+    | .runtime => RealizesRuntime r own
 
 /-- Bald is equivalent to the reference on static x86-64 links. Files are
 fixed during a link, so files and arguments determine both outputs. -/
@@ -70,31 +75,32 @@ structure Equivalent (bald : Linker) : Prop where
 private theorem link_steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
       ((interpret args : Snapshot State).run files >>= fun s =>
-        (s.job.prepare : Snapshot (Image × List String)).run files >>= fun x =>
-          (Disk.lift x.1.fresh : Snapshot ByteArray).run files) := rfl
+        (s.job.prepare : Snapshot Planned).run files >>= fun p =>
+          (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
 
+/-- The output extends the image that the writers of stage 6 checked. -/
 theorem reference_link {files args mode r b} (asks : Asks files args mode r)
     (ok : reference files args = some b) :
-    LinkDelta.Frontend.fresh (.regular r mode) = .ok b := by
-  obtain ⟨read,planned,_⟩ := asks
-  have run : (Disk.lift (LinkDelta.Frontend.fresh (.regular r mode)) : Snapshot ByteArray).run files =
-      .ok b := by
+    ∃ own, LinkDelta.Frontend.fresh (.regular r mode) = .ok own ∧ LinkFinish.Extends own b := by
+  obtain ⟨read,planned,static,_script⟩ := asks
+  rename_i s p
+  have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
     unfold reference at ok
     rw [link_steps,read] at ok
     simp only [Bind.bind,Except.bind,planned] at ok
-    change ((Disk.lift (LinkDelta.Frontend.fresh (.regular r mode)) : Snapshot ByteArray).run files).toOption =
-      some b at ok
-    revert ok
-    cases (Disk.lift (LinkDelta.Frontend.fresh (.regular r mode)) : Snapshot ByteArray).run files with
-    | error => intro ok; cases ok
-    | ok => intro ok; cases ok; rfl
-  cases h : LinkDelta.Frontend.fresh (.regular r mode) with
-  | error => rw [h] at run; cases run
-  | ok => rw [h] at run; cases run; rfl
+    cases h : p.build fixedBytes with
+    | error => rw [h] at ok; cases ok
+    | ok x => rw [h] at ok; cases ok; exact ⟨x,rfl,rfl⟩
+  obtain ⟨x,built,rfl⟩ := built
+  unfold Planned.build at built
+  rw [static] at built
+  obtain ⟨own,fresh,ran⟩ := LinkEdit.bind_read built
+  exact ⟨own,fresh,LinkFinish.Stage.run_extends ran⟩
 
 theorem reference_meets {files args mode r b} (asks : Asks files args mode r)
     (ok : reference files args = some b) : Meets mode r b := by
-  have built := reference_link asks ok
+  obtain ⟨own,built,extends_⟩ := reference_link asks ok
+  refine ⟨own,extends_,?_⟩
   cases mode with
   | runtime => exact .inl built
   | ordinary =>

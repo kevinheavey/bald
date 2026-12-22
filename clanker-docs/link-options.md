@@ -1,0 +1,198 @@
+# Options of the reference linker
+
+What the [reference linker](link-reference.md) does with each ELF option that Bald knows.
+The lists describe [`LinkReferenceLinker`](link-reference.md#the-command), the
+command that compilers call.
+[The test](../verification/system_link_options.py) reads this file. It fails if an option
+in Bald's catalogs is missing here, or if the command treats one differently.
+
+Options can start with one or two dashes, and take a value after `=` or as the
+next argument. An unknown option is an error, and so is each one under
+[Out of scope](#out-of-scope).
+
+## Supported
+
+Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
+`whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
+`non_shared` `L` `l` `library` `library-path` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
+
+Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
+`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `orphan-handling` `version` `z`
+
+Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
+`no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
+`error-unresolved-symbols` `ignore-unresolved-symbol` `allow-shlib-undefined` `no-allow-shlib-undefined`
+`fatal-warnings` `no-fatal-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
+`no-undefined-version`
+
+Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-symbol`
+`export-dynamic-symbol-list` `dynamic-list` `dynamic-list-data` `dynamic-list-cpp-new`
+`dynamic-list-cpp-typeinfo` `Bsymbolic` `Bsymbolic-functions` `Bsymbolic-non-weak`
+`Bsymbolic-non-weak-functions` `Bno-symbolic` `Bgroup`
+
+Dynamic section: `h` `soname` `R` `rpath` `enable-new-dtags` `disable-new-dtags` `init` `fini` `F` `filter` `f`
+`auxiliary` `audit` `depaudit` `P` `hash-style` `pack-dyn-relocs`
+
+[Metadata](link-output.md): `s` `strip-all` `S` `strip-debug` `x` `discard-all` `X` `discard-locals`
+`discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
+`no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file`
+
+Details that differ from GNU ld or LLD:
+
+- `--defsym` takes a number, a symbol, or a symbol plus or minus a number. Other
+  expressions are an error. The target has to be defined in an object.
+- `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list` read names
+  and glob patterns. Files with `extern "C++"` are an error.
+- `--image-base` and `-Ttext-segment` only apply to an executable that cannot move.
+- `--fatal-warnings` turns `--warn-unresolved-symbols` back into an error. No
+  other warning exists.
+- With `--unresolved-symbols=ignore-all` and similar options, missing names count as
+  weak ones. Their address is zero, unless the loader finds a definition.
+
+## Accepted without effect
+
+These cannot change what a program does. A few would only change its speed.
+
+The output already has this form, or the option asks for a default: `EL` `Qy` `check-sections`
+`no-check-sections` `no-omagic` `no-nmagic` `rosegment` `no-rosegment` `xosegment` `no-xosegment`
+`relax` `no-relax` `strip-discarded` `no-strip-discarded` `ctors-in-init-array`
+`no-copy-dt-needed-entries` `no-add-needed` `ld-generated-unwind-info` `no-ld-generated-unwind-info`
+`disable-linker-version` `no-android-memtag-note`
+`no-apply-dynamic-relocs` `no-execute-only` `traditional-format` `force-exe-suffix` `fortran-common`
+`gc-keep-exported` `no-dependent-libraries` `spare-dynamic-tags` `gpsize` `G`
+
+Indexes for a faster debugger: `gdb-index` `no-gdb-index` `debug-names` `no-debug-names` `ctf-variables`
+`no-ctf-variables` `ctf-share-types`
+
+Less folding than the option allows: `ignore-data-address-equality` `ignore-function-address-equality`
+`icf-iterations`
+
+Checks and messages of other linkers: `w` `no-warnings` `no-warn-mismatch` `warn-search-mismatch`
+`no-warn-search-mismatch` `warn-execstack` `no-warn-execstack` `warn-execstack-objects`
+`no-error-execstack` `warn-rwx-segments` `no-warn-rwx-segments` `no-error-rwx-segments` `warn-common`
+`no-warn-common` `warn-once` `warn-constructors` `no-warn-constructors` `warn-multiple-gp`
+`warn-alternate-em` `warn-section-align` `warn-shared-textrel` `no-warn-shared-textrel` `warn-textrel`
+`no-warn-textrel` `warn-ifunc-textrel` `no-warn-ifunc-textrel` `warn-backrefs` `no-warn-backrefs`
+`warn-backrefs-exclude` `warn-symbol-ordering` `no-warn-symbol-ordering` `warn-drop-version`
+`no-warn-drop-version` `no-enum-size-warning` `no-wchar-size-warning` `check-dynamic-relocations`
+`no-check-dynamic-relocations` `detect-odr-violations` `no-detect-odr-violations`
+`accept-unknown-input-arch` `no-accept-unknown-input-arch` `disable-multiple-abs-defs` `check-uleb128`
+`no-check-uleb128` `demangle` `no-demangle` `color-diagnostics` `no-color-diagnostics` `vs-diagnostics`
+`error-limit` `no-cref` `no-print-gc-sections` `no-print-map-discarded` `no-print-map-locals` `stats` `perf`
+`verbose` `V` `v` `enable-non-contiguous-regions-warnings`
+
+How the linker runs: `threads` `no-threads` `thread-count` `thread-count-initial` `thread-count-middle`
+`thread-count-final` `read-workers` `fork` `no-fork` `detach` `no-detach` `quick-exit` `no-quick-exit`
+`full-shutdown` `map-whole-files` `no-map-whole-files` `keep-files-mapped` `no-keep-files-mapped`
+`keep-memory` `no-keep-memory` `reduce-memory-overheads` `max-cache-size` `mmap-output-file`
+`no-mmap-output-file` `posix-fallocate` `no-posix-fallocate` `preread-archive-symbols` `cache` `incremental`
+`no-incremental` `hash-size` `hash-bucket-empty-fraction` `build-id-chunk-size-for-treehash`
+`build-id-min-file-size-for-treehash` `O` `rpath-link`
+
+Order of code and data for speed: `sort-common` `sort_common` `text-reorder` `no-text-reorder`
+`symbol-ordering-file` `call-graph-ordering-file` `call-graph-profile-sort` `no-call-graph-profile-sort`
+`irpgo-profile` `bp-startup-sort` `bp-compression-sort` `bp-compression-sort-section`
+`bp-compression-sort-startup-functions` `no-bp-compression-sort-startup-functions`
+`verbose-bp-section-orderer`
+
+Compiling LTO inputs, which are rejected when they are read: `g` `plugin` `plugin-opt` `plugin-save-temps`
+`save-temps` `disable-verify` `mllvm` `load-pass-plugin` `flto` `flto-partition` `lto` `no-lto-` `lto-O`
+`lto-O2` `lto-CGO` `lto-CGO2` `lto-partitions` `lto-aa-pipeline` `lto-newpm-passes` `lto-debug-pass-manager`
+`lto-sample-profile` `lto-cs-profile-file` `lto-cs-profile-generate` `cs-profile-path`
+`lto-pgo-warn-mismatch` `no-lto-pgo-warn-mismatch` `lto-obj-path` `lto-basic-block-sections`
+`lto-basic-block-address-map` `no-lto-basic-block-address-map` `lto-unique-basic-block-section-names`
+`no-lto-unique-basic-block-section-names` `lto-whole-program-visibility`
+`no-lto-whole-program-visibility` `lto-validate-all-vtables-have-type-infos`
+`no-lto-validate-all-vtables-have-type-infos` `lto-known-safe-vtables` `lto-library` `lto-adapter`
+`opt-remarks-filename` `opt-remarks-format` `opt-remarks-passes` `opt-remarks-hotness-threshold`
+`opt-remarks-with-hotness` `thinlto-cache-dir` `thinlto-cache-policy` `thinlto-jobs` `thinlto-distributor`
+`thinlto-distributor-arg` `thinlto-remote-compiler` `thinlto-remote-compiler-arg`
+`thinlto-remote-compiler-prepend-arg` `thinlto-single-module` `fat-lto-objects` `no-fat-lto-objects`
+`strip-lto-sections`
+
+## Static executables only
+
+These need the [static stages](link-reference.md#from-inputs-to-output), which
+link freestanding x86-64 programs and other architectures. For any
+other output they are an error.
+
+- [Linker scripts](link-reference.md#script-placement): `T` `script`
+- RISC-V relaxation through the global pointer: `relax-gp` `no-relax-gp`
+- [Archive and COMMON rules](link-reference.md) of a given linker: `flavor` `no-fortran-common`
+
+## Out of scope
+
+Each of these gives an error that names the option.
+
+Placement, which a linker script can control: `Tbss` `Tdata` `Ttext` `Tldata-segment` `Trodata-segment` `section-start`
+`dT` `default-script` `N` `omagic` `n` `nmagic` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
+`physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `unique` `split-by-file`
+`split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
+`no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
+`compress-sections` `zero-to-bss` `no-ctors-in-init-array`
+
+Reports about the link: `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-map-discarded`
+`print-map-locals` `print-memory-usage` `print-output-format` `print-sysroot` `print-symbol-order`
+`print-symbol-counts` `print-archive-stats` `print-dependencies` `why-extract` `why-live` `time-trace`
+`time-trace-file` `time-trace-granularity` `help` `help-all` `help-hidden` `target-help`
+
+Errors on request: `error-execstack` `error-rwx-segments` `error-handling-script` `assert`
+
+Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
+
+Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap-inputs` `remap-inputs-file`
+`separate-debug-file` `package-metadata` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
+`thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
+`thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
+
+Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed` `just-symbols`
+`retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
+`no-define-common` `d` `dc` `dp` `default-symver` `default-imported-symver`
+`version-exports-section` `weak-unresolved-symbols` `dependent-libraries` `force-group-allocation`
+`relocatable-merge-sections` `Ur` `incremental-` `start-stop`
+
+Android and memory tagging: `android-memtag-note` `use-android-relr-tags` `no-use-android-relr-tags`
+`apply-dynamic-relocs`
+
+Changes to generated code: `branch-to-branch` `no-branch-to-branch` `tls-optimize` `no-tls-optimize`
+`basic-block-sections` `inline-optimize` `no-inline-optimize` `optimize-bb-jumps` `no-optimize-bb-jumps`
+
+Other architectures: `EB` `be8` `be32` `fix-arm1176` `no-fix-arm1176` `fix-cortex-a8` `no-fix-cortex-a8`
+`fix-cortex-a53-835769` `no-fix-cortex-a53-835769` `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
+`fix-stm32l4xx-629360` `fix-v4bx` `fix-v4bx-interworking` `vfp11-denorm-fix` `use-blx` `long-plt` `no-long-plt`
+`merge-exidx-entries` `no-merge-exidx-entries` `target1-abs` `target1-rel` `target2` `thumb-entry` `pic-veneer`
+`stub-group-size` `stub-group-multi` `no-stub-group-multi` `execute-only` `mips-got-size` `embedded-relocs`
+`bss-plt` `secure-plt` `sdata-got` `got` `dotsyms` `no-dotsyms` `emit-stub-syms` `no-emit-stub-syms`
+`plt-align` `no-plt-align` `plt-localentry` `no-plt-localentry` `plt-static-chain` `no-plt-static-chain`
+`plt-thread-safe` `no-plt-thread-safe` `power10-stubs` `no-power10-stubs` `ppc476-workaround`
+`no-ppc476-workaround` `pcrel-optimize` `no-pcrel-optimize` `save-restore-funcs` `no-save-restore-funcs`
+`tls-get-addr-optimize` `no-tls-get-addr-optimize` `tls-get-addr-regsave` `no-tls-get-addr-regsave`
+`toc-optimize` `no-toc-optimize` `toc-sort` `no-toc-sort` `no-multi-toc` `no-opd-optimize`
+`non-overlapping-opd` `no-pipeline-knowledge` `s390-pgste` `vle-reloc-fixup` `task-link`
+
+Options of PE and Mach-O linkers, or of the driver itself: `fuse-ld` `add-stdcall-alias` `base-file`
+`disable-large-address-aware` `dll` `dll-verbose` `export` `forceinteg` `install_name` `msvc-c2` `msvc-ltcg`
+`no-bind` `no-isolation` `personality` `subsystem` `undefined-treatment` `wdmdriver` `debug` `rsp-quoting` `lto-` `opt-remarks-`
+
+## Keywords of `-z`
+
+Supported: `now` `lazy` `relro` `norelro` `defs` `undefs` `muldefs` `execstack` `noexecstack` `stack-size`
+`max-page-size` `pack-relative-relocs` `nopack-relative-relocs` `nocopyreloc` `origin` `global` `globalaudit`
+`initfirst` `interpose` `loadfltr` `nodefaultlib` `nodelete` `nodlopen` `nodump` `ibt` `force-ibt` `shstk`
+
+Accepted without effect, because the output already behaves that way or only its layout would change:
+`separate-code` `noseparate-code` `separate-loadable-segments` `common-page-size` `ibtplt` `text` `notext`
+`textoff` `combreloc` `nocombreloc` `copyreloc` `rela` `sectionheader` `keep-text-section-prefix`
+`nokeep-text-section-prefix` `nomark-plt` `norewrite-endbr` `nounique-symbol` `report-relative-reloc`
+`noextern-protected-data` `nostart-stop-gc` `nomemory-seal` `cet-report` `lam-report`
+`lam-u48-report` `lam-u57-report`
+
+A text relocation is an error with either setting.
+
+Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nosectionheader` `nognustack`
+`execstack-if-needed` `dynamic-undefined-weak` `nodynamic-undefined-weak` `start-stop-gc`
+`start-stop-visibility` `common` `nocommon` `unique` `nounique` `unique-symbol` `x86-64-baseline` `x86-64-v2`
+`x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
+`noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`
+`gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc`

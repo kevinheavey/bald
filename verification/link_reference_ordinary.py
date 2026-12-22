@@ -90,7 +90,7 @@ def large_code(ref, producers, cc):
             damaged = bytearray(data)
             damaged[row+11] ^= 0x10
             Path("missing-large-code").write_bytes(damaged)
-            run(ref, "--check", "missing-large-code", *args, failure="image does not satisfy")
+            run(ref, "--check", "missing-large-code", *args, failure="symbol table or metadata differs")
 
 
 def large_data(ref, producers):
@@ -122,7 +122,7 @@ def large_data(ref, producers):
             broken = bytearray(data)
             broken[row+11] ^= 0x10
             Path("missing-large").write_bytes(broken)
-            run(ref, "--check", "missing-large", *args, failure="image does not satisfy")
+            run(ref, "--check", "missing-large", *args, failure="symbol table or metadata differs")
     source = bytearray(Path("large-data.o").read_bytes())
     source[section_row(source, "initialized")+11] |= 0x20
     Path("unknown-flag.o").write_bytes(source)

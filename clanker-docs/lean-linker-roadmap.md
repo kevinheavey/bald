@@ -55,7 +55,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Finished |
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
 | [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Finished |
-| [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Now |
+| [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Finished |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Static work now, the rest after 1's shared layout |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | TLS now, dynamic after 1 |
 | [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | After 1 and 8 |
@@ -155,24 +155,12 @@ profiles in stream 1.
 ## Stream 6: Output options
 
 Produce the non-loaded output and options that real builds rely on.
+Own the [output options](link-output.md), the [option list](link-options.md) and the
+stage that writes everything behind the loaded image.
 
-**Now:** the output has the sections needed to run. Debug sections are dropped,
-shared objects have no `.symtab`, and the options below are rejected.
-
-**Next**
-- Keep and relocate debug sections, including compressed input and
-  `--compress-debug-sections`.
-- Write `.symtab` in dynamic output. Support `-s`, `-S` and `--build-id`.
-- Add `--wrap`, `--exclude-libs` and `-Map`.
-- Add `-r` and `--emit-relocs`.
-- Add `--icf` with a proof that folding preserves observable behavior,
-  including address comparisons.
-- Compare Bald's [option list](compatibility.md#command-line-compatibility) with the reference. Implement
-  options that affect program behavior and list those left out.
-
-**Done when** GDB can debug a reference-linked C++ program, `-r` output
-links again to an equivalent program, and every Bald ELF option is
-supported or listed as out of scope.
+**Finished.** GDB debugs C and C++ programs of every output kind. Symbol
+tables, `-r`, `--emit-relocs`, `--icf` and the other options in those documents
+work. CI fails if Bald gains an ELF option that the list does not cover.
 
 ## Stream 7: Linker scripts
 

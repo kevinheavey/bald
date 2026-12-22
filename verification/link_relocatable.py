@@ -1,0 +1,230 @@
+"""Combine objects with `-r`, then link the result again with every linker."""
+
+import argparse
+from contextlib import chdir
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from link_output import debug
+from link_reference_tools import require, run, static_producers
+
+
+# Archive selection, COMMON, weak and hidden names, TLS, merged strings,
+# constructors, COMDAT templates and exceptions all have to survive.
+CXX = {
+    "one": r"""
+#include <stdexcept>
+extern "C" int printf(const char *, ...);
+template <class T> struct Box { static int made; T v; Box(T x) : v(x) { made++; } T get() const { return v; } };
+template <class T> int Box<T>::made = 0;
+inline int shared_counter() { static int n = 0; return ++n; }
+extern "C" { int common_value; __attribute__((weak)) int choose() { return 1; } int from_archive(int); }
+__attribute__((visibility("hidden"))) extern int hidden_value;
+extern thread_local int perthread;
+static const char *text = "shared text";
+extern const char *other_text();
+struct Early { Early() { common_value += 5; } } early;
+int check(int);
+int main() {
+  Box<int> b(3);
+  int caught = 0;
+  try { check(7); } catch (const std::runtime_error &e) { caught = e.what()[0]; }
+  printf("%d %d %d %d %d %d %d %s %s\n", b.get(), Box<int>::made, shared_counter(), choose(), common_value,
+         hidden_value + perthread, caught, text, other_text());
+  return from_archive(2);
+}
+""",
+    "two": r"""
+#include <stdexcept>
+template <class T> struct Box { static int made; T v; Box(T x) : v(x) { made++; } T get() const { return v; } };
+template <class T> int Box<T>::made = 0;
+inline int shared_counter() { static int n = 0; return ++n; }
+extern "C" { extern int common_value; int choose() { return 2; } }
+__attribute__((visibility("hidden"))) int hidden_value = 40;
+thread_local int perthread = 2;
+static const char *text = "shared text";
+const char *other_text() { return text; }
+struct Late { Late() { common_value += shared_counter(); Box<int> b(1); } } late;
+int check(int x) { if (x > 5) throw std::runtime_error("x"); return x; }
+""",
+    "arch": "extern \"C\" int from_archive(int x) { return x * 6; }\n",
+    "never": "extern \"C\" int never() { return 1; }\n",
+}
+EXPECTED = (12, "3 2 2 2 6 42 120 shared text shared text\n")
+
+
+def compile_cxx(cc, *flags):
+    for name, source in CXX.items():
+        Path(name + ".cc").write_text(source)
+        subprocess.run([cc, *flags, "-c", name + ".cc"], check=True)
+    Path("libarch.a").unlink(missing_ok=True)
+    run("ar", "rcs", "libarch.a", "never.o", "arch.o")
+    return ["one.o", "two.o", "libarch.a"]
+
+
+def names(path):
+    """Every global symbol with its letter, and how many locals there are."""
+    rows = [line.split() for line in run("nm", path).splitlines()]
+    return {(r[-1], r[-2]) for r in rows if r[-2].isupper() or r[-2] in "uvw"}
+
+
+def combine(ref, out, *args):
+    Path(out).unlink(missing_ok=True)
+    run(ref, "-o", out, "-r", *args)
+    run(ref, "--check", out, "-r", *args)
+    p = subprocess.run(["readelf", "-SrsW", out], capture_output=True, text=True)
+    require(p.returncode == 0 and not p.stderr, (out, p.stderr))
+    require("Type:                              REL (" in run("readelf", "-h", out), out)
+
+
+def observe(path):
+    p = subprocess.run([f"./{path}"], capture_output=True, text=True, timeout=10)
+    return p.returncode, p.stdout
+
+
+def programs(ref, partial, final):
+    for cc, flags in (("g++", ["-g"]), ("g++", ["-O2"]), ("g++", ["-O1", "-ffunction-sections", "-fdata-sections"]),
+                      ("clang++", ["-g", "-fPIC"]), ("clang++", ["-O2", "-fPIC", "-fcommon"])):
+        inputs = compile_cxx(cc, *flags)
+        combine(ref, "lean.o", *inputs)
+        mine = names("lean.o")
+        require("never" not in {n for n, _ in mine}, "selected an unused archive member")
+        for name, command in partial.items():
+            run(*command, "-r", "-o", "other.o", *inputs)
+            theirs = names("other.o")
+            require(theirs == mine, (cc, flags, name, theirs ^ mine))
+        # Combining in steps gives an equivalent object.
+        combine(ref, "half.o", "one.o")
+        combine(ref, "again.o", "half.o", "two.o", "libarch.a")
+        for obj in ("lean.o", "again.o"):
+            for name, driver in final.items():
+                run("g++", *driver, "-o", "program", obj)
+                require(observe("program") == EXPECTED, (cc, flags, obj, name, observe("program")))
+        run("g++", "-Wl,--gc-sections", "-o", "program", "lean.o")
+        require(observe("program") == EXPECTED, "different program after section collection")
+        if "-g" in flags:
+            run("g++", "-o", "program", "lean.o")
+            text = debug("program", ["break check", "run", "print x", "up", "info locals"])
+            require("check (x=7) at two.cc:" in text and "b = {" in text, text)
+
+
+FREESTANDING = {
+    "start": """
+extern int counter, add(int, int);
+extern __thread int tls;
+static __thread int mine = 1;
+int shared;
+__attribute__((noreturn)) void _start(void) {
+  __asm__("and $-16, %rsp");
+  int code = add(counter, 3) + shared + (&tls != &mine);
+  __asm__ volatile("syscall" :: "a"(60), "D"(code));
+  __builtin_unreachable();
+}
+""",
+    "math": "int counter = 8; __thread int tls; extern int shared;\nint add(int a, int b) { return a + b + shared; }\n",
+}
+
+
+def freestanding(ref, partial, statics):
+    """The reference links its own `-r` output, and that of other linkers."""
+    for flags in (["-g"], ["-O2"], ["-g", "-fcommon", "-fdata-sections"]):
+        for name, source in FREESTANDING.items():
+            Path(name + ".c").write_text(source)
+            run("gcc", "-ffreestanding", "-fno-stack-protector", "-fcf-protection=none", "-fno-pic",
+                *flags, "-c", name + ".c")
+        combine(ref, "lean.o", "start.o", "math.o")
+        for name, command in partial.items():
+            run(*command, "-r", "-o", f"{name}.o", "start.o", "math.o")
+        for obj in ["lean", *partial]:
+            Path("program").unlink(missing_ok=True)
+            run(ref, "-o", "program", f"{obj}.o")
+            run(ref, "--check", "program", f"{obj}.o")
+            require(observe("program") == (12, ""), (flags, obj, observe("program")))
+        for name, command in statics.items():
+            run(*command, "-o", "program", "lean.o")
+            require(observe("program") == (12, ""), (flags, name))
+
+
+def options(ref, partial):
+    inputs = compile_cxx("g++", "-g")
+    combine(ref, "full.o", *inputs)
+    combine(ref, "nodebug.o", "-S", *inputs)
+    combine(ref, "nolocals.o", "-x", *inputs)
+    combine(ref, "packed.o", "--compress-debug-sections=zlib", *inputs)
+    require(".debug_info" not in run("readelf", "-SW", "nodebug.o"), "kept debug sections")
+    require(re.search(r"\.debug_info.* C ", run("readelf", "-SW", "packed.o")), "nothing compressed")
+    require("_ZL4text" in run("nm", "full.o") and "_ZL4text" not in run("nm", "nolocals.o"), "wrong locals")
+    for obj in ("nodebug.o", "nolocals.o", "packed.o"):
+        require(names(obj) == names("full.o"), obj)
+        run("g++", "-o", "program", obj)
+        require(observe("program") == EXPECTED, (obj, observe("program")))
+    Path("wrap.c").write_text("extern int __real_from_archive(int);\n"
+                              "int __wrap_from_archive(int x) { return __real_from_archive(x) + 1; }\n")
+    run("gcc", "-fPIC", "-c", "wrap.c")
+    combine(ref, "wrapped.o", "--wrap=from_archive", *inputs[:2], "wrap.o", inputs[2])
+    run("g++", "-o", "program", "wrapped.o")
+    require(observe("program") == (EXPECTED[0]+1, EXPECTED[1]), observe("program"))
+    for flags, reason in ((["--gc-sections"], "--gc-sections"), (["--defsym=x=1"], "--defsym"),
+                          (["-static-pie"], "may not be used together")):
+        run(ref, "-o", "bad.o", "-r", *flags, *inputs, failure=reason)
+    run(ref, "-o", "bad.o", "-r", "one.o", "one.o", failure="uplicate")
+    require(not Path("bad.o").exists(), "wrote output after an error")
+
+
+ARCH = """
+extern int counter;
+static int local[4] = {1, 2, 3, 4};
+const char *name(void) { return "text"; }
+int work(int i) { counter += local[i & 3]; return counter; }
+"""
+
+
+def machines(ref, partial):
+    """Fields, addends and symbols on other 64-bit machines, against LLD."""
+    lld = shutil.which("ld.lld")
+    if not lld:
+        return
+    for target in ("aarch64", "riscv64", "loongarch64", "powerpc64le"):
+        for name, source in (("a", ARCH), ("b", "int counter = 3; int work(int); int go(void) { return work(1); }")):
+            Path(name + ".c").write_text(source)
+            run("clang", f"--target={target}-linux-gnu", "-ffreestanding", "-O1", "-c", name + ".c")
+        combine(ref, "lean.o", "a.o", "b.o")
+        run(lld, "-r", "-o", "other.o", "a.o", "b.o")
+        images = []
+        for obj in ("lean.o", "other.o"):
+            run(lld, "-e", "go", "-o", "image", obj)
+            table = run("readelf", "-sW", "image")
+            images.append({m[2] for m in re.finditer(r"(FUNC|OBJECT)\s+GLOBAL.*\s(\w+)$", table, re.M)})
+        require(images[0] == images[1] == {"counter", "work", "go", "name"}, (target, images))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path)
+    args = parser.parse_args()
+    ref = args.reference.resolve(strict=True)
+    bald = args.bald and args.bald.resolve(strict=True)
+    statics = static_producers(bald)
+    partial = dict(statics)
+    final = {"gnu": ["-fuse-ld=bfd"]}
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        if bald:
+            Path("bin").mkdir()
+            Path("bin/ld").symlink_to(bald)
+            final["bald"] = ["-B", str(Path("bin").absolute())]
+        if lld := shutil.which("ld.lld"):
+            partial["lld"] = [lld]
+            final["lld"] = ["-fuse-ld=lld"]
+        programs(ref, partial, final)
+        freestanding(ref, partial, statics)
+        options(ref, partial)
+        machines(ref, partial)
+    print("Lean -r output, relinked by every linker, and options passed")
+
+
+if __name__ == "__main__":
+    main()

@@ -43,9 +43,9 @@ thread-local storage. They are built with a static and a shared `libstd` or
 
 | Module | Work |
 | --- | --- |
-| `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings and inputs of a job, including library scripts |
+| `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings ([option list](link-options.md)) and inputs of a job, including library scripts |
 | `SystemLinkInput` | Read objects, shared libraries and archives |
-| `SystemLinkResolve` | Choose the definition of each name, in input order |
+| `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
 | `SystemLinkLower` | Make GOT and TLS code of a static PIE direct |
 | `SystemLinkReloc` | The ABI formula, width and range of each relocation type |
@@ -54,6 +54,7 @@ thread-local storage. They are built with a static and a shared `libstd` or
 | `SystemLinkWrite` | Write the bytes |
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs` | State and check what the bytes mean |
+| `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
 
@@ -63,7 +64,9 @@ every clause of [`Facts`](../verification/SystemLinkAudit.lean) holds.
 `link_sound` proves that each successful link satisfies them, without
 assuming that the writer is right, and
 [`system_sound`](../verification/LinkReferenceCommandProofs.lean) states
-it for a whole run of the command. In particular:
+it for a whole run of the command. The output stage runs after the audit. It
+changes nothing in the loaded part, except for the build ID and the place of
+the section headers (`Stage.run_extends`). In particular:
 
 - Input bytes outside relocated fields are copied unchanged (`byte_exact`),
   zero-filled storage is zero, and no two parts overlap (`spans_apart`).
@@ -165,9 +168,8 @@ three differences:
   every module sees one address. GNU ld gives it two in a PIE.
 - For a name with a version, only the version script node of that version
   can make it local, as in GNU ld. LLD lets the version in the name win.
-- Sections that are not loaded are joined by name and kept, for example
-  `.comment`, probe notes and the `.rustc` metadata of a Rust `dylib`. Repeated
-  strings in merge sections are dropped. Debug sections are left out.
+- The [output stage](link-output.md) joins sections that are not loaded, for
+  example `.comment`, probe notes and the `.rustc` metadata of a Rust `dylib`.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, as in GNU ld.
 - Data that a non-PIC program reads from a library is copied. All names of
@@ -189,6 +191,4 @@ These fail with an error, except where noted.
 
 - Targets other than x86-64, LTO objects that still need compiling, and
   compressed allocated sections.
-- `-T`, `--defsym`, `--wrap`, `-Map`, `-r` and similar options.
-- The output has no `.symtab` or debug sections, without an error.
-  See stream 6 of the [roadmap](lean-linker-roadmap.md#stream-6-output-options).
+- Linker scripts (`-T`), and the rest of the [options out of scope](link-options.md#out-of-scope).

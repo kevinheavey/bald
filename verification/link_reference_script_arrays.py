@@ -63,7 +63,8 @@ def compiled_arrays(ref, producers, cc, inputs):
                 else:
                     bad[pos] ^= 1
                 Path("changed-array").write_bytes(bad)
-                run(ref, "--check", "changed-array", *args, failure="does not satisfy")
+                run(ref, "--check", "changed-array", *args,
+                    failure="does not satisfy" if pos == off else "the reference ")
                 run(ref, "--audit", "changed-array", *args,
                     failure="observed bytes" if pos == off else "function pointer array")
                 if pos == off:

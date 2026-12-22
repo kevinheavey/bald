@@ -24,13 +24,15 @@ structure Flags where
 inductive Argument where
   | file (path : String) (flags : Flags)
   | group (items : List Argument)
+  /-- Objects between --start-lib and --end-lib act as an archive. -/
+  | lib (items : List Argument)
   deriving Repr
 
 mutual
 /-- The files in link order, whatever their nesting. -/
 def Argument.files : Argument → List (String × Flags)
   | .file path flags => [(path,flags)]
-  | .group xs => filesOf xs
+  | .group xs | .lib xs => filesOf xs
 def filesOf : List Argument → List (String × Flags)
   | [] => []
   | x :: xs => x.files ++ filesOf xs
@@ -50,6 +52,8 @@ structure State where
   inputs : Array Argument := #[]
   startup : Option String := none
   machine : Option Nat := none
+  /-- Scripts that were read on the way to the inputs. -/
+  scripts : Array String := #[]
   deriving Repr
 
 /-- A path beginning with = or $SYSROOT lies in the target system. -/
@@ -182,7 +186,7 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
     let some tokens := words text | bad "unsupported syntax"
     let mut ts := tokens
-    let mut s := init
+    let mut s := {init with scripts := init.scripts.push path}
     let mut out := #[]
     for _ in tokens do
       match ts with
@@ -216,6 +220,9 @@ def State.expand [Disk m] (s : State) (fromScript : Bool) : Argument → m (Stat
   | .group items => do
     let (s,xs) ← s.expandAll fromScript items
     return (s,[.group xs])
+  | .lib items => do
+    let (s,xs) ← s.expandAll fromScript items
+    return (s,[.lib xs])
 def State.expandAll [Disk m] (s : State) (fromScript : Bool) : List Argument → m (State × List Argument)
   | [] => return (s,[])
   | x :: xs => do
@@ -256,7 +263,7 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
     if active.contains key then Disk.fail s!"cyclic script INCLUDE {name}"
     let some tokens := words (← Disk.text path) | Disk.fail "unsupported script"
     let mut ts := tokens
-    let mut s := init
+    let mut s := {init with scripts := init.scripts.push path}
     let mut out := #[]
     for _ in [0:tokens.length] do
       let t::tail := ts | break

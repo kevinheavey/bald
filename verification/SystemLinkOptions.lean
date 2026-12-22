@@ -17,12 +17,19 @@ def Output.pic : Output → Bool
   | _ => true
 
 inductive Symbolic where
-  | none | functions | all
+  | none | functions | all | nonWeak | nonWeakFunctions
   deriving DecidableEq, Repr
 
-/-- Patterns with a version for each name that they match. A dynamic list
-has the same syntax without versions. -/
+/-- Patterns with a version for each name that they match. The other
+symbol lists have the same syntax without versions. -/
 abbrev VersionScript := LinkReference.Dynamic.VersionScript
+
+/-- `--defsym`: a number, or another symbol with an offset. -/
+structure Definition where
+  name : String
+  target : Option String
+  value : Int
+  deriving Repr, Inhabited
 
 structure Options where
   output : String := "a.out"
@@ -41,13 +48,17 @@ structure Options where
   gnuHash : Bool := true
   sysvHash : Bool := true
   frameHeader : Bool := false
-  buildId : Bool := false
+  /-- Bytes to reserve for the build ID. -/
+  buildId : Option Nat := none
   gc : Bool := false
   exportDynamic : Bool := false
   symbolic : Symbolic := .none
   defs : Bool := false
   versions : VersionScript := {}
-  dynamicList : VersionScript := {}
+  /-- Names that an executable exports, and that a shared object leaves
+  open to interposition under -Bsymbolic. -/
+  patterns : List LinkReference.Dynamic.VersionPattern := []
+  exportData : Bool := false
   /-- Each name that the version script spells out must be defined. -/
   versionsDefined : Bool := false
   /-- Whether libraries may keep unresolved references. By default only
@@ -58,6 +69,27 @@ structure Options where
   /-- DT_FLAGS_1 bits and the matching DT_FLAGS ORIGIN bit. -/
   flags1 : Nat := 0
   origin : Bool := false
+  /-- Other tags which name something, such as DT_FILTER. -/
+  tags : List (Nat × String) := []
+  /-- The size of PT_GNU_STACK. -/
+  stack : Nat := 0
+  /-- CET properties which hold whatever the inputs say. -/
+  forced : Nat := 0
+  /-- The address of an executable that cannot move. -/
+  base : Option Nat := none
+  copies : Bool := true
+  /-- Keep the first of several definitions. -/
+  multiple : Bool := false
+  /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
+  unique : Bool := true
+  definitions : List Definition := []
+  /-- Missing names that count as weak: all, or those listed. -/
+  tolerant : Bool := false
+  ignored : List String := []
+  /-- Print a message for each. -/
+  report : Bool := false
+  /-- Names which have to be defined. -/
+  required : List String := []
   deriving Inhabited
 
 /-- A program without a loader. Its startup code relocates it. -/

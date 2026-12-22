@@ -71,6 +71,8 @@ structure ObjectFile where
   /-- The bits of GNU_PROPERTY_X86_FEATURE_1_AND, zero when absent. -/
   features : Nat
   execStack : Bool
+  /-- The whole file, for the parts of the output which are not loaded. -/
+  bytes : ByteArray
   deriving Inhabited
 
 def propertyName := ".note.gnu.property"
@@ -110,12 +112,6 @@ private def readRelocs (b : ByteArray) (f : FileInfo) (s : Section) : Result (Ar
       if r.code != 0 then out := out.push r
   return out
 
-/-- Contents that no program loads but other tools read, such as rustc's
-crate metadata and tracing probes. Debug information is left out. -/
-def unloaded (name : String) (kind flags : Nat) : Bool :=
-  flags &&& 2 == 0 && flags &&& 0x80000000 == 0 && (kind == 1 || kind == 7) &&
-    ![".debug",".zdebug",".gdb_index",".stab",".note.GNU-stack",".gnu.lto_",".gnu_debug"].any fun p => name.startsWith p
-
 private def readSection (b : ByteArray) (f : FileInfo) (names s : Section) : Result Contribution := do
   let head := number b 40 8 + 64*s.index
   let name := ofLetters (← nameAt b names (number b head 4))
@@ -124,8 +120,6 @@ private def readSection (b : ByteArray) (f : FileInfo) (names s : Section) : Res
   require (s.flags &&& 0x800 == 0 || s.flags &&& 2 == 0) s!"compressed section {name} is allocated"
   let live := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
   require (!live || s.kind != 9) "unexpected allocated relocation table"
-  let live := live || unloaded name s.kind s.flags
-  require (!live || s.flags &&& 0x800 == 0) s!"compressed section {name}"
   let data := if live && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
   let relocs ← if live then readRelocs b f s else pure #[]
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
@@ -180,7 +174,7 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨path,sections,symbols,comdats.reverse,groups,features,execStack⟩
+  return ⟨path,sections,symbols,comdats.reverse,groups,features,execStack,b⟩
 
 /-- A definition or reference in the dynamic symbol table of a library. -/
 structure SharedSymbol where

@@ -317,6 +317,22 @@ extern crate proc_macro;
 use proc_macro::TokenStream;
 #[proc_macro] pub fn answer(_: TokenStream) -> TokenStream { let v: Vec<String> = vec!["40".into(), "2".into()]; v.join("+").parse().unwrap() }
 """,
+    "trace.rs": r"""
+use std::backtrace::Backtrace;
+#[inline(never)]
+fn innermost() -> String { Backtrace::force_capture().to_string() }
+#[inline(never)]
+fn caller() -> String { let s = innermost(); std::hint::black_box(s) }
+fn main() {
+    let text = caller();
+    // The trace needs the symbol table for names and debug sections for lines.
+    for (name, line) in [("trace::innermost", "trace.rs:4:"), ("trace::caller", "trace.rs:6:"), ("trace::main", "trace.rs:8:")] {
+        let at = text.find(name).expect(name);
+        assert!(text[at..].lines().nth(1).is_some_and(|l| l.contains(line)), "{name}: {text}");
+    }
+    println!("traced");
+}
+""",
     "usemac.rs": 'fn main() { println!("{}", mac::answer!()); }\n',
 }
 
@@ -469,6 +485,9 @@ def cases(clang):
                 audit(where / "out")
         yield f"rust-{name}", build, lambda w: run([w / "out"], 3, path), \
             everyone if name == "default" else ["lean", "gnu"]
+
+    yield "rust-backtrace", lambda l, w: run(["rustc", "--edition=2021", "-g", *rust(l, flavor(l)), "trace.rs", "-o", w / "out"]), \
+        lambda w: run([w / "out"]), everyone
 
     def rustlld(linker, where):
         run(["rustc", "--edition=2021", *rust(linker, "lld"), "main.rs", "-o", where / "out"])

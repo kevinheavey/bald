@@ -9,6 +9,7 @@ import tempfile
 
 from link_reference_frame_audit import audit, without_sections
 from link_reference import assemble, at, execute, named_sections, require, run, symbol_table
+from link_reference_tools import check_failure
 
 
 # Walk the kernel's auxiliary vector. Copy only p_filesz to each fresh
@@ -160,7 +161,7 @@ def damage(ref, inputs, data, positions, *, check_audit=False):
         damaged = bytearray(data)
         damaged[pos] ^= 1
         Path("changed").write_bytes(damaged)
-        run(ref, "--check", "changed", *inputs, failure="does not satisfy")
+        run(ref, "--check", "changed", *inputs, failure=check_failure(data, pos))
         # A pure .tbss has no file bytes. Its p_offset is immaterial
         # to the loader, although the deterministic producer fixes it.
         if check_audit and (size or pos != header+8):

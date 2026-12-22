@@ -23,6 +23,7 @@ mutual
 private def readArgument [Disk m] : ScriptSource.Argument → m Archives.Argument
   | .file path flags => readInput path flags
   | .group xs => return .group (← readArguments xs)
+  | .lib _ => Disk.fail "--start-lib is unsupported here"
 private def readArguments [Disk m] : List ScriptSource.Argument → m (List Archives.Argument)
   | [] => return []
   | x::xs => return (← readArgument x)::(← readArguments xs)
@@ -54,7 +55,7 @@ private def staticOnly := ["--script","--entry","--undefined","--defsym","--orph
   "--archive-mode"]
 
 def read [Disk m] (job : Command.Job) : m Input := do
-  Disk.lift (job.refuse (staticOnly ++ Command.loaderSettings))
+  Disk.lift (job.refuse (staticOnly ++ Command.loaderSettings ++ Command.outputSettings))
   let l := job.loading
   let order : Selection.Order := if job.options.flavor == some .lld then .lld else .gnu
   let paths := match order with

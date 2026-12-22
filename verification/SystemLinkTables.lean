@@ -183,7 +183,7 @@ def tables (p : Plan) : Result Tables := do
   let nodes ← definitions p rows
   let runpath := ":".intercalate p.options.runpaths
   let words := rows.toList.map (·.name) ++ r.libraries.toList.map (·.soname) ++
-    p.options.soname.toList ++ nodes.map (·.1) ++ [runpath] ++ needs.flatMap fun (_,vs) => vs.map (·.1)
+    p.options.soname.toList ++ p.options.tags.map (·.2) ++ nodes.map (·.1) ++ [runpath] ++ needs.flatMap fun (_,vs) => vs.map (·.1)
   for s in words do
     if !stringAt.contains s then
       stringAt := stringAt.insert s strings.size

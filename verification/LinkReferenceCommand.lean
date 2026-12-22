@@ -24,44 +24,77 @@ def Image.fresh : Image → ResultOf ByteArray
   | .static t => t.fresh
   | .system x => x.emit
 
-/-- Start from an earlier image, if one is given. -/
-def Image.write (prior : Option String) : Image → IO ByteArray
-  | .static t => t.write prior
-  | .system x => do
-    if prior.isSome then throw (IO.userError "--repair requires a static executable")
-    IO.ofExcept x.emit
+/-- A link up to placement, with the plan of the last stage. -/
+structure Planned where
+  image : Image
+  stage : LinkFinish.Stage := {}
+  notes : Notes := {}
 
-theorem Image.write_none (x : Image) : x.write none = IO.ofExcept x.fresh := by
-  cases x
-  · exact StaticLink.Target.write_none _
-  · rfl
-
-/-- Run the stages up to placement. The result includes any warnings.
-A shared library among the inputs of a static executable is refused
-while reading. -/
-def Job.prepare [Disk m] (j : Job) : m (Image × List String) := do
+/-- Run the stages up to placement. A shared library among the inputs of a
+static executable is refused while reading. -/
+def Job.prepare [Disk m] (j : Job) : m Planned := do
   match j.kind with
   | .executable =>
-    if ← System.suits j then return (.system (← System.plan j),[])
-    let p ← StaticLink.plan j
-    return (.static (← Disk.lift p.target),p.warnings)
-  | .dynamic | .staticPie | .pie | .shared => return (.system (← System.plan j),[])
+    if ← System.suits j then return ← system
+    let (target,stage,notes) ← StaticLink.prepare j
+    return ⟨.static target,stage,notes⟩
+  | .dynamic | .staticPie | .pie | .shared => system
+where
+  system := do
+    let (x,stage,notes) ← System.plan j
+    return ⟨.system x,stage,notes⟩
+
+/-- The output of a plan. Only a `uuid` build ID uses the random bytes. -/
+def Planned.build (p : Planned) (random : ByteArray) : ResultOf LinkFinish.Outcome :=
+  p.image.fresh >>= p.stage.run random
+
+/-- Start from an earlier image, if one is given. -/
+def Planned.write (p : Planned) (random : ByteArray) : Option String → IO LinkFinish.Outcome
+  | none => IO.ofExcept (p.build random)
+  | some prior => match p.image with
+    | .static t => t.repair prior (p.stage.run random)
+    | .system _ => throw (IO.userError "--repair requires a static executable")
 
 def interpret [Disk m] (args : List String) : m State := do
   Disk.lift (parse defaults (← CoreLink.Command.expand .gnu 16 args) >>= State.finish)
 
+/-- Stands for random bytes where a link has to be a function. -/
+def fixedBytes : ByteArray := ⟨Array.replicate 16 0⟩
+
 /-- The complete link: read, select, collect, place, relocate, write. -/
-def link [Disk m] (args : List String) : m ByteArray := do
-  let (x,_) ← (← interpret args).job.prepare
-  Disk.lift x.fresh
+def link [Disk m] (args : List String) (random : ByteArray := fixedBytes) : m ByteArray := do
+  let p ← (← interpret args).job.prepare
+  return (← Disk.lift (p.build random)).file
 
 def warn (messages : List String) : IO Unit := do
   for w in messages.eraseDups do IO.eprintln s!"warning: {w}"
 
+def Notes.print (x : Notes) : IO Unit := do
+  warn x.warnings
+  IO.print x.report
+
+/-- A rule for make, with an empty one for each input as in GNU ld. -/
+def rules (output : String) (inputs : List String) : String :=
+  let quote := fun (s : String) => s.toList.foldl (init := "") fun t c =>
+    t ++ if c == ' ' || c == '#' then s!"\\{c}" else if c == '$' then "$$" else String.singleton c
+  let inputs := inputs.eraseDups.map quote
+  s!"{quote output}:" ++ String.join (inputs.map (" \\\n  " ++ ·)) ++ "\n" ++
+    String.join (inputs.map (s!"\n{·}:\n"))
+
+/-- Publish what a link writes besides its output. -/
+def Job.report (j : Job) (p : Planned) (x : LinkFinish.Outcome) : IO Unit := do
+  p.notes.print
+  match j.finish.map,x.map with
+  | some "-",some text => IO.print text
+  | some path,some text => IO.FS.writeFile path text
+  | _,_ => pure ()
+  if let some path := j.dependencies then IO.FS.writeFile path (rules j.output p.notes.files)
+
 /-- Link one job in IO, updating an earlier image if one is named. -/
 def Job.build (j : Job) (prior : Option String) : IO ByteArray := do
-  let (x,warnings) ← j.prepare
-  warn warnings
-  x.write prior
+  let p ← j.prepare
+  let x ← p.write (← IO.getRandomBytes 16) prior
+  j.report p x
+  return x.file
 
 end LinkReference.Command

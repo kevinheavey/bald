@@ -184,6 +184,8 @@ check_dynamic_libc() {
     local linker=$1 clang=$2
     python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_output.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_options.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_libc.py "$out/LinkReferenceDynamicMain" --bald "$linker"
     python3 verification/link_libc_guard.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_callbacks.py "$out/LinkReferenceDynamicMain" --bald "$linker" --clang "$clang"
@@ -606,6 +608,9 @@ check_static_images() (
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
     "$out/LinkReferenceExtendedOutput"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"
+    python3 verification/link_output.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_relocatable.py "$out/LinkReferenceMain" --bald "$linker"
+    python3 verification/link_identical.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_large.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_pic_order.py "$out/LinkReferenceMain" --bald "$linker"

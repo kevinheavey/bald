@@ -1,5 +1,6 @@
 import LinkReferenceScriptSource
 import LinkReferenceDynamicSymbolic
+import LinkFinishOptions
 
 /-! One link, as the command line describes it. Every output kind and
 machine starts from this job and passes through the same stages:
@@ -13,6 +14,9 @@ machine starts from this job and passes through the same stages:
 5. relocate: compute each field at its final address
 6. write: emit the ELF file, then reopen it and check that a loader
    would see the planned contents before publishing it
+
+A last stage writes the symbol table, debug information and other parts
+of the file that no loader reads (LinkFinishStage).
 
 SystemLink carries out stages 2 to 6 for all output with a loader, a C
 library or its own relocation code. LinkReferenceStaticLink does so for
@@ -46,6 +50,23 @@ structure Relaxation where
   extendBranches : Bool := false
   optimizeLayout : Bool := false
 
+/-- `--defsym`: a number, or another symbol with an offset. -/
+structure Definition where
+  name : String
+  target : Option String
+  value : Int
+  deriving Repr, Inhabited
+
+/-- What happens to references without a definition. -/
+structure Missing where
+  /-- They count as weak: all of them, or those listed. -/
+  tolerant : Bool := false
+  names : List String := []
+  /-- Print a message for each. -/
+  report : Bool := false
+  /-- Turn messages into errors. -/
+  fatal : Bool := false
+
 structure Loading where
   interpreter : Option String := none
   soname : Option String := none
@@ -56,9 +77,18 @@ structure Loading where
   versionScript : Option String := none
   /-- Names that the version script makes public must have a definition. -/
   strictVersions : Bool := false
-  dynamicLists : List String := []
+  /-- Files with patterns of names to export, and whether each one is a
+  --dynamic-list, which leaves only its names open to interposition. -/
+  lists : List (String × Bool) := []
+  /-- Patterns given on the command line. -/
+  exports : List String := []
+  /-- One of the built-in dynamic lists is in use. -/
+  listed : Bool := false
+  exportData : Bool := false
   now : Bool := false
   binding : Dynamic.LocalBinding := .ordinary
+  /-- Weak definitions stay open to interposition. -/
+  strongOnly : Bool := false
   output : Dynamic.OutputOptions := {}
   rpaths : List String := []
   exportDynamic : Bool := false
@@ -68,16 +98,38 @@ structure Loading where
   openLibraries : Option Bool := none
   executableStack : Bool := false
   pageSize : Nat := 4096
-  initFirst : Bool := false
-  interpose : Bool := false
-  noDefaultLibraries : Bool := false
-  buildId : Bool := false
+  /-- DT_FLAGS_1 bits which have no setting of their own. -/
+  flags : Nat := 0
+  /-- Other tags which name something, such as DT_FILTER. -/
+  tags : List (Nat × String) := []
+  /-- The size of PT_GNU_STACK. -/
+  stack : Nat := 0
+  /-- CET properties which hold whatever the inputs say. -/
+  properties : Nat := 0
+  /-- The address of an executable that cannot move. -/
+  base : Option Nat := none
+  copies : Bool := true
+  /-- Keep the first of several definitions. -/
+  multiple : Bool := false
+  /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
+  unique : Bool := true
+  definitions : List Definition := []
+  required : List String := []
+  missing : Missing := {}
   host : Option String := none
   /-- Bind to the fixed table of glibc functions instead of a file. -/
   glibc : Bool := false
   rustStd : Option String := none
   /-- Libraries reached only through another library's DT_NEEDED. -/
   runtime : List String := []
+
+/-- What a link tells the caller besides its output. -/
+structure Notes where
+  warnings : List String := []
+  /-- Text for standard output. -/
+  report : String := ""
+  /-- Every file that was read, in link order. -/
+  files : List String := []
 
 structure Job where
   kind : Kind := .executable
@@ -97,6 +149,9 @@ structure Job where
   packRelative : Option Bool := none
   relaxation : Relaxation := {}
   loading : Loading := {}
+  finish : LinkFinish.Options := {}
+  /-- Rules for make with every file that the link read. -/
+  dependencies : Option String := none
   /-- Every option that was present, under its full name. A producer
   refuses those it would otherwise have to ignore. Keywords of -z have
   their own entries. -/
@@ -111,9 +166,18 @@ def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs else []).map (ScriptSource.rooted j.sysroot)
 
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
-def loaderSettings := ["--init","--fini","--dynamic-list","--allow-shlib-undefined",
-  "--no-allow-shlib-undefined","--discard-all","--discard-locals","-z execstack","-z max-page-size",
-  "-z initfirst","-z interpose","-z nodefaultlib"]
+def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
+  "--dynamic-list-cpp-typeinfo","--export-dynamic-symbol","--export-dynamic-symbol-list","--allow-shlib-undefined",
+  "--no-allow-shlib-undefined","--unresolved-symbols","--warn-unresolved-symbols","--ignore-unresolved-symbol",
+  "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
+  "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
+  "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
+  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk"]
+
+/-- Settings of the finishing stage that the older dynamic command, which
+writes no symbol table, would have to ignore. -/
+def outputSettings := ["--relocatable","--emit-relocs","--build-id","--compress-debug-sections","--wrap",
+  "--exclude-libs","--Map","--print-map","--icf","--keep-unique","--dependency-file","--require-defined"]
 
 /-- Refuse an option rather than drop its effect. -/
 def Job.refuse (j : Job) (options : List String) : ResultOf Unit := do

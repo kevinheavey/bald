@@ -168,11 +168,14 @@ def dynamic : List (Nat × Nat) :=
       | .missing | .shared .. => []
       | _ => [(tag,x.defined k)]
   let array := fun (tag sizeTag : Nat) (name : String) => when (has name) [(tag,l.addr name),(sizeTag,l.size name)]
+  -- DF_SYMBOLIC would also bind the names that stay open to interposition.
+  let listed := o.exportData || !o.patterns.isEmpty
   let flags := (if o.now then 8 else 0) + (if x.plan.shared && x.plan.staticThread then 16 else 0) +
-    (if o.symbolic == .all && x.plan.shared then 2 else 0) + (if o.origin then 1 else 0)
+    (if o.symbolic == .all && x.plan.shared && !listed then 2 else 0) + (if o.origin then 1 else 0)
   let flags1 := o.flags1 ||| (if o.now then 1 else 0) ||| (if o.kind == .pie then 0x08000000 else 0)
   let relative := (x.plan.actions.filter fun a => a.code == 8).size
   r.libraries.toList.map (fun lib => (1,text lib.soname)) ++
+    o.tags.map (fun (t,s) => (t,text s)) ++
     (match o.soname with | some s => [(14,text s)] | none => []) ++
     when (!o.runpaths.isEmpty) [(if o.newTags then 29 else 15,text (":".intercalate o.runpaths))] ++
     hook 12 o.init ++ hook 13 o.fini ++
@@ -195,7 +198,7 @@ end Image
 
 /-- Bits promised by every object. -/
 def features (p : Plan) : Nat :=
-  p.link.source.files.foldl (fun n f => n &&& f.features) 3
+  p.link.source.files.foldl (fun n f => n &&& f.features) 3 ||| p.options.forced
 
 private def packCopies (p : Plan) : Array (Bool × Nat) × Nat × Nat := Id.run do
   let mut out := #[]
@@ -218,7 +221,7 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   let guarded := if o.relro then Region.sealed else Region.data
   (o.interp.map fun s => #[generated ".interp" 1 2 1 (s.utf8ByteSize+1) 0 .headers 0]).getD #[] ++
   when (features p != 0) (lead propertyName 7 0 32 1) ++
-  when o.buildId (generated ".note.gnu.build-id" 7 2 4 36 0 .headers 1) ++
+  (o.buildId.map fun n => #[generated ".note.gnu.build-id" 7 2 4 (16+alignUp n 4) 0 .headers 1]).getD #[] ++
   when (o.gnuHash && !o.static) (lead ".gnu.hash" 0x6ffffff6 0 t.gnu.size 2) ++
   when (o.sysvHash && !o.static) (lead ".hash" 5 4 t.sysv.size 2) ++
   when (!o.static) (lead ".dynsym" 11 24 (24*t.rows.size) 3) ++

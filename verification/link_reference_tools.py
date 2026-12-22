@@ -98,6 +98,13 @@ def symbol_table(data):
     return offset, length, names
 
 
+def check_failure(data, pos):
+    """What `--check` says about a changed byte. The output stage compares the
+    symbol table if it wrote one, and the layout check does so otherwise."""
+    offset, length, _ = symbol_table(data)
+    return "the reference " if offset <= pos < offset+length else "does not satisfy"
+
+
 def sym64(path):
     """Widen a real GNU archive index and shift each member header by the growth."""
     src = Path(path).read_bytes()

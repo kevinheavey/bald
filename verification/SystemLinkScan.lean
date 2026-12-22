@@ -51,9 +51,9 @@ structure Copy where
   key : Key
   deriving Inhabited, Repr
 
-/-- Whether a dynamic list, if there is one, has the name. -/
+/-- Whether an option names the symbol for export. -/
 def listed (o : Options) (name : String) : Bool :=
-  !o.dynamicList.active || (o.dynamicList.select (letters (splitVersion name).1) none).isSome
+  o.patterns.any (·.test (letters (splitVersion name).1))
 
 /-- Library symbols that the executable has to publish, whether to
 satisfy a reference or to take the place of a library definition. -/
@@ -75,7 +75,7 @@ def exported (o : Options) (l : Linkage) : List Key :=
         | some (_,s) => s.name == g.name
         | none => true) &&
       (o.kind == .shared || o.exportDynamic || used.contains (splitVersion g.name).1 ||
-        o.dynamicList.active && listed o g.name)
+        o.exportData && !((l.definition k).any fun (_,s) => s.kind == 2 || s.kind == 10) || listed o g.name)
 
 structure Plan where
   options : Options
@@ -119,6 +119,13 @@ def kind (k : Key) : Nat :=
   | _, some (_,s) => s.kind
   | _, _ => 0
 
+def function (k : Key) : Bool := p.kind k == 2 || p.kind k == 10
+def weak (k : Key) : Bool := p.link.source.globals[k]!.weak
+
+/-- Named by an option as open to interposition. -/
+def open' (k : Key) : Bool :=
+  p.options.exportData && !p.function k || listed p.options (p.label k)
+
 /-- Whether the loader chooses the definition. This includes weak
 names which no input defines, unless there is no loader. -/
 def dynamic (k : Key) : Bool :=
@@ -127,11 +134,13 @@ def dynamic (k : Key) : Bool :=
     | .shared .. => true
     | .missing => p.visibility k == 0 && !p.options.alone
     | .layout => false
-    | _ => p.shared && p.visibility k == 0 && listed p.options (p.label k) &&
+    | _ => p.shared && p.visibility k == 0 &&
       match p.options.symbolic with
       | .none => true
-      | .all => false
-      | .functions => p.kind k != 2 && p.kind k != 10
+      | .all => p.open' k
+      | .functions => p.open' k || !p.function k
+      | .nonWeak => p.open' k || p.weak k
+      | .nonWeakFunctions => p.open' k || p.weak k || !p.function k
 
 def indirect (k : Key) : Bool := !p.dynamic k && p.kind k == 10
 
@@ -163,6 +172,7 @@ private def addCopy (l i : Nat) (k : Key) : Result Plan := do
   let lib := p.link.source.libraries[l]!
   let s := lib.symbols[i]!
   if p.copyAt.contains (l,s.value) then return p
+  require p.options.copies s!"{s.name} from {lib.path} needs a copy, recompile with -fPIC"
   require (s.kind ≤ 1 && s.size > 0) s!"cannot copy {s.name} from {lib.path}, recompile with -fPIC"
   require (s.visibility != 3) s!"cannot copy protected {s.name} from {lib.path}, recompile with -fPIC"
   let same := lib.symbols.filter fun x => x.defined && x.value == s.value && x.kind ≤ 1

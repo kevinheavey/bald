@@ -15,6 +15,7 @@ This document covers the command and static x86-64 output. For the rest, see
   for the older dynamic command, whose proofs cover execution as well
 * [instruction relocations and audits](link-arch.md) for static AArch64, RV64,
   LoongArch64 and PowerPC64 ELFv2
+* [debug information, symbol tables and output options](link-output.md)
 * [the roadmap](lean-linker-roadmap.md) for what is missing
 
 ## The command
@@ -50,11 +51,11 @@ only option parser. Each option belongs to one of these groups:
   does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
   and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
   objects and LLVM bitcode are rejected when read.
-* Accepted with a warning. Only `--build-id` for a freestanding static
-  executable, as GCC and Clang can pass it by default. That output has no
-  build ID until stream 6 adds one.
 
-Any other option is an error, printed with the usage line.
+Any other option is an error, printed with the usage line. The
+[option list](link-options.md) has the group of every option Bald knows, and
+[output options](link-output.md) describes debug information, symbol tables,
+build IDs, `-r` and `--icf`.
 [The driver test](../verification/link_reference_driver.py) builds ordinary
 C, C++ and Rust programs through `gcc`, `g++`, `clang` and `rustc`, and compares
 their behavior with GNU ld's. It also links freestanding programs of every kind
@@ -94,11 +95,14 @@ producers and not the other way round. A placement script can depend on
 sizes another linker chose, so the static stages take a `View` of the sizes
 to measure. The default measures the link itself.
 
+A last [output stage](link-output.md) adds the symbol table, debug information and
+other parts of the file that no loader reads.
+
 [Command](../verification/LinkReferenceCommand.lean) puts the stages together.
 Only the read stage touches files, through the
 [Disk](../verification/CoreLinkDisk.lean) interface. The command runs it
 in `IO`. In a `Snapshot` of files the same code is a pure function from
-arguments to output bytes.
+arguments to output bytes. Only `--build-id=uuid` also needs random bytes.
 
 ## Equivalence with Bald
 
@@ -113,6 +117,11 @@ static x86-64 link with the default layout it says two things:
   prescribed definitions, zeros in BSS, the right permissions and the
   requested entry point. Links with thread-local storage or a compacted
   unwind index also supply the TLS block and one index entry for each function.
+
+The file may also hold what the output stage adds, as long as the loaded part
+only changes in the build ID and the place of the section directory (`Extends`).
+A static link names its input sections with extra local symbols for that
+stage, so the request in the statement includes them.
 
 Layouts can differ, so equal bytes are not required. The statement is not
 proved for Bald. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence)

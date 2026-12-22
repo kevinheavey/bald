@@ -6,7 +6,7 @@ import struct
 
 from link_reference_sections import stripped
 from link_reference_static import images, symbol_position
-from link_reference_tools import assemble, at, require, run, symbols
+from link_reference_tools import named_sections, assemble, at, require, run, symbols
 
 
 def header(data, kind):
@@ -15,6 +15,12 @@ def header(data, kind):
     rows = [start+64*i for i in range(1, count)]
     [row] = [p for p in rows if struct.unpack_from("<I", data, p+4)[0] == kind]
     return row
+
+
+def hidden(data):
+    """Info, visibility and section of a boundary symbol. The output stage makes
+    hidden names local. It has work to do for compiled objects, with a .comment."""
+    return (0 if any(named_sections(data, ".comment")) else 16), 2, 0xfff1
 
 
 def contents(path, family, kind, functions, reference):
@@ -31,7 +37,7 @@ def contents(path, family, kind, functions, reference):
         require(names[name][0] == value, (path, name))
         if reference:
             pos = symbol_position(data, name)
-            require(struct.unpack_from("<BBH", data, pos+4) == (16, 2, 0xfff1), name)
+            require(struct.unpack_from("<BBH", data, pos+4) == hidden(data), name)
 
 
 def damaged(ref, inputs, path):
@@ -52,7 +58,8 @@ def damaged(ref, inputs, path):
         else:
             bad[pos] ^= 1
         Path("bad-array").write_bytes(bad)
-        run(ref, "--check", "bad-array", *inputs, failure="image does not satisfy")
+        # The layout check or the comparison of the metadata sees the rest first.
+        run(ref, "--check", "bad-array", *inputs, failure="does not satisfy" if pos == ptr else "the reference ")
         run(ref, "--audit", "bad-array", *inputs, failure=reason)
         if pos == ptr:
             run(ref, "--audit-stripped", "bad-array", *inputs, failure="observed bytes")
@@ -148,7 +155,7 @@ def empty_range(path, names, family, reference):
         data = path.read_bytes()
         for name in [start, end]:
             pos = symbol_position(data, name)
-            require(struct.unpack_from("<BBH", data, pos+4) == (16, 2, 0xfff1), name)
+            require(struct.unpack_from("<BBH", data, pos+4) == hidden(data), name)
     return addr
 
 

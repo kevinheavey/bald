@@ -1,0 +1,102 @@
+import SystemLink
+import LinkIdenticalFiles
+
+/-! Symbols, debug information and the other output options of a system link.
+The [finishing stage](LinkFinish.lean) is the one of the other commands. It
+needs the original objects and the address of each section that was placed. -/
+namespace SystemLink.Finish
+open LinkEdit (Symbol)
+open LinkFinish (Record)
+
+def raw (s : String) : ByteArray := ⟨(s.toList.map fun c => c.toNat.toUInt8).toArray⟩
+
+/-- Storage of tentative definitions lies in a file without contents. -/
+def made (f : ObjectFile) : Bool := f.bytes.isEmpty
+
+def records (x : Image) : List Record :=
+  let slots := x.plan.atoms.zipIdx.foldl (init := (Std.HashMap.emptyWithCapacity : Std.HashMap Nat (List (Nat × Nat))))
+    fun acc (a,i) => acc.insert a.file ((a.data.index,x.layout.atoms[i]!)::acc.getD a.file [])
+  x.plan.link.source.files.toList.zipIdx.filterMap fun (f,i) =>
+    if made f then none else some ⟨f.path,f.bytes,slots.getD i [],none⟩
+
+def versioned (row : Row) : ByteArray :=
+  raw (row.name ++ row.version.elim "" fun (_,v) => "@" ++ v)
+
+/-- Symbols without a definition in an input section. -/
+def storage (x : Image) : List Symbol :=
+  let r := x.plan.link.source
+  let commons := r.files.toList.zipIdx.flatMap fun (f,i) =>
+    if !made f then [] else f.symbols.toList.filterMap fun s =>
+      match s.location with
+      | .inside n => (x.layout.located[(i,n)]?).map fun a => {name := raw s.name, info := 17, sect := 0, value := a+s.value, size := s.size}
+      | _ => none
+  let copies := x.tables.rows.toList.filterMap fun row =>
+    match row.source with
+    | .copy n => some {name := versioned row, info := row.binding*16+row.kind, sect := 0, other := row.visibility, value := x.copyAddr n, size := row.size}
+    | _ => none
+  let edges := r.globals.toList.filterMap fun g =>
+    if g.owner == .layout && g.regular then
+      some {name := raw g.name, info := 16, sect := 0, other := 2, value := x.boundary g.name}
+    else none
+  let assigned := x.plan.options.definitions.filterMap fun d => do
+    let k ← r.index[d.name]?
+    guard (d.target.isSome || x.plan.place k != .missing)
+    return {name := raw d.name, info := 16+x.plan.kind k%16, sect := if d.target.isNone then LinkEdit.absolute else 0,
+            value := x.defined k, size := x.size k}
+  commons ++ copies ++ edges ++ assigned
+
+/-- References that the loader resolves, with their versions. -/
+def imports (x : Image) : List Symbol :=
+  let copied := x.tables.rows.toList.filterMap fun row => match row.source with | .copy _ => some row.name | _ => none
+  let copied := Std.HashSet.ofList copied
+  let known := x.tables.rows.foldl (init := (Std.HashMap.emptyWithCapacity : Std.HashMap Nat Row)) fun m row =>
+    match row.source with | .key k => m.insert k row | _ => m
+  x.plan.link.source.globals.toList.zipIdx.filterMap fun (g,k) =>
+    let version := (known[k]?.bind (·.version)).elim "" fun (_,v) => "@" ++ v
+    let undefined := match x.plan.place k with | .shared .. | .missing => true | _ => false
+    if undefined && g.regular && !copied.contains g.name then
+      let name := (splitVersion g.name).1 ++ version
+      some {name := raw name, info := (if g.strong then 16 else 32)+x.plan.kind k, sect := 0}
+    else none
+
+/-- Relocations of a reversed constructor table no longer match the input. -/
+def supported (x : Image) (o : LinkFinish.Options) : Result Unit :=
+  require (!(o.emitRelocs && x.plan.atoms.any fun a => backwards a.data))
+    "--emit-relocs is unsupported with .ctors or .dtors sections"
+
+/-- Names that a version script hides look like hidden ones of the object. -/
+def conceal (x : Image) (symbols : Array Symbol) : Array Symbol :=
+  let hidden := Std.HashSet.ofList ((x.plan.link.source.globals.toList.filter (·.visibility == 2)).map (·.name))
+  symbols.map fun s =>
+    let name := spell s.name
+    if !s.isLocal && s.sect != 0 && hidden.contains ((definedNames name).headD name) then {s with other := s.other-s.other%4+2} else s
+
+def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
+  options := o
+  linked y := do
+    supported x o
+    let (l,symbols) ← LinkFinish.recorded y (records x) (storage x) (imports x) o.discard
+    return (l,conceal x symbols)
+  idle := false
+
+/-! ## Before the link -/
+
+/-- Apply the options that change the names of an input. -/
+def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
+  let changed ← if f.wrap.isEmpty && !hide then pure none else f.plain name hide b
+  Resolved.plain o <$> ObjectFile.read name (changed.getD b)
+
+/-- Put the selected files in place of the inputs, in their folded form. The
+libraries that the first pass kept come after them, because definitions in
+objects win. A symbol which another module can see keeps its own address. -/
+def fold (f : LinkFinish.Options) (all : Bool) (o : Options) (inputs : List Input) :
+    Result (List Input × String) := do
+  let r ← select o inputs
+  let visible := (exported o (Linkage.make r)).map fun k => raw r.globals[k]!.name
+  let visible := visible ++ o.definitions.flatMap fun d => (d.name::d.target.toList).map raw
+  let names := r.files.foldl (fun m f => m.insert f.bytes f.path) (Std.HashMap.emptyWithCapacity : Std.HashMap ByteArray String)
+  let (folded,report) ← LinkIdentical.link f all false visible (names.getD · "input") (r.files.toList.map (·.bytes))
+  let objects ← folded.toList.mapM fun (name,b) => (.object ∘ Resolved.plain o) <$> ObjectFile.read name b
+  return (objects ++ r.libraries.toList.map (.shared · false),report)
+
+end SystemLink.Finish

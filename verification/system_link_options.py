@@ -1,0 +1,340 @@
+"""Check the option list of the reference, and what its options do."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import chdir
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from link_reference_tools import require, run
+from system_link import Bench, compile_all, observe
+
+ROOT = Path(__file__).resolve().parents[1]
+CRATES = ROOT/"crates"
+
+
+def rows(path):
+    return [r.split() for r in (CRATES/path).read_text().splitlines() if r.strip() and not r.startswith("#")]
+
+
+def catalog():
+    """Every ELF option name of Bald, and those that take a value."""
+    names, valued = set(), set()
+    for count, word in rows("bald-driver-options/src/elf.txt") + rows("bald-driver-options/src/native.txt"):
+        name = word.split("=")[0].lstrip("-") or word
+        names.add(name)
+        if count != "0":
+            valued.add(name)
+    for name, rule in rows("bald-args-spelling/src/gnu-options.txt"):
+        names.add(name)
+        if "required_argument" in rule:
+            valued.add(name)
+    for kind, name in rows("bald-args-spelling/src/parsed-options.txt"):
+        if kind == "long":
+            names.add(name.split("=")[0])
+    return names, valued
+
+
+def keywords():
+    """The -z keywords in Bald's help text and parser."""
+    help_ = (CRATES/"bald-args-values/src/help.txt").read_text()
+    names = set()
+    for word in re.findall(r"-z ([][a-z0-9-]+)", help_):
+        names |= {word.replace("[no]", "no"), word.replace("[no]", "")}
+    source = (CRATES/"bald-args-values/src/lib.rs").read_text().split("pub fn handle_z_with_warning")[1].split("\n}\n")[0]
+    for row in re.findall(r'^        ("[^=\n]*)=> ', source, re.M):
+        names |= set(re.findall(r'"([a-z0-9-]+)"', row.split(" if ")[0]))
+    return names
+
+
+def listed():
+    """Section title to option names, from the document."""
+    out = {}
+    for part in re.split(r"^## ", (ROOT/"clanker-docs/link-options.md").read_text(), flags=re.M)[1:]:
+        title, body = part.split("\n", 1)
+        # Paragraphs and items of the form "TITLE: `name` `name`".
+        found = []
+        for block in re.split(r"\n\n|\n- ", body):
+            if m := re.search(r":\s*((?:`[^`\s]+`\s*)+)$", block):
+                found.append((block.split(":")[0].split(",")[0].strip("- "), re.findall(r"`([^`\s]+)`", m[1])))
+        out[title] = found
+    return out
+
+
+def check_list(link):
+    groups = listed()
+    flat = {t: [n for _, ns in g for n in ns] for t, g in groups.items()}
+    sections = ["Supported", "Accepted without effect", "Static executables only", "Out of scope"]
+    every = [n for s in sections for n in flat[s]]
+    require(len(every) == len(set(every)), sorted(n for n in set(every) if every.count(n) > 1))
+    names, valued = catalog()
+    require(names <= set(every), ("options missing from link-options.md", sorted(names-set(every))))
+    z = {t: ns for t, ns in groups["Keywords of `-z`"]}
+    known = [n for ns in z.values() for n in ns]
+    require(len(known) == len(set(known)), "repeated -z keyword")
+    require(keywords() <= set(known), ("-z keywords missing from link-options.md", sorted(keywords()-set(known))))
+    require(len(names) > 500 and len(keywords()) > 60, "catalogs not found")
+
+    # Linkers normally accept a harmless value for these.
+    values = {"color-diagnostics": "never", "sort-common": "descending", "demangle": "none", "save-temps": "all",
+              "call-graph-profile-sort": "none", "threads": "2", "flavor": "ld.lld"}
+    plain = link("plain")
+
+    def refused(args, name):
+        text = link("bad"+str(abs(hash(name))), *args, fails=True)
+        require(re.search(r"unknown (option|keyword)|unsupported|not supported|need -shared", text), (name, text))
+
+    def ignored(args, name):
+        require(link("same"+str(abs(hash(name))), *args) == plain, (name, "changed the output"))
+
+    def flag(name):
+        return ("-" if len(name) == 1 else "--") + name
+
+    with ThreadPoolExecutor(4) as pool:
+        jobs = []
+        for name in flat["Static executables only"] + flat["Out of scope"]:
+            jobs.append(pool.submit(refused, [flag(name), *([values.get(name, "1")] if name in valued or name in values else [])], name))
+        for name in flat["Accepted without effect"]:
+            if name in values:
+                jobs.append(pool.submit(ignored, [f"{flag(name)}={values[name]}"], name+"="))
+            if name not in values and name in valued and name not in ("O", "G"):
+                jobs.append(pool.submit(ignored, [flag(name), "1"], name))
+                if len(name) > 1:
+                    jobs.append(pool.submit(ignored, [f"{flag(name)}=1"], name+"="))
+            elif name not in valued or name == "O":
+                jobs.append(pool.submit(ignored, [flag(name)], name))
+        for title, ns in z.items():
+            for name in ns:
+                if title == "Out of scope":
+                    jobs.append(pool.submit(refused, ["-z", name], "z"+name))
+                elif title.startswith("Accepted"):
+                    word = name + {"common-page-size": "=4096", "cet-report": "=none", "lam-report": "=none",
+                                   "lam-u48-report": "=none", "lam-u57-report": "=none"}.get(name, "")
+                    jobs.append(pool.submit(ignored, ["-z", word], "z"+name))
+        wrong = [e for job in jobs if (e := job.exception())]
+        require(not wrong, wrong)
+
+
+MAIN = """
+#include <stdio.h>
+extern int number(void), other(void) __attribute__((weak)), shifted[] __attribute__((weak));
+extern char fixed[];
+int array[4] = {1, 2, 3, 4};
+int visible_one(void) { return 1; }
+int visible_two(void) { return 2; }
+int hidden_three(void) { return 3; }
+int main(void) {
+    printf("%d %d %d %lx\\n", number(), other ? other() : -1, shifted ? shifted[0] : -1, (unsigned long)fixed);
+    return 0;
+}
+"""
+
+
+def dynamic(path):
+    return re.findall(r"\((\w+)\)\s+(.*?)\s*$", run("readelf", "-dW", path), re.M)
+
+
+def exports(path):
+    return {r.split()[-1].split("@")[0] for r in run("nm", "-D", "--defined-only", path).splitlines()}
+
+
+def symbols(bench):
+    main, one, two = (compile_all("gcc", [code], ["-fno-pie", "-O1"], where)[0] for code, where in zip(
+        (MAIN, "int number(void) { return 5; } int extra(void) { return 8; }", "int number(void) { return 6; }"),
+        (Path(n) for n in ("a", "b", "c")), strict=True))
+    base = ["gcc", "-no-pie", main]
+    defs = ["-Wl,--defsym=fixed=0x1234,--defsym=other=extra,--defsym=shifted=array+8"]
+
+    def same(*args, expect, skip=()):
+        for who in bench.linkers:
+            if who in skip:
+                continue
+            out = Path(f"{who}.out")
+            out.unlink(missing_ok=True)
+            bench.link(who, out, *base, *args)
+            got = observe(out.resolve())
+            require(got[:2] == (0, expect), (who, args, got))
+    same(one, *defs, expect=b"5 8 3 1234\n")
+    require(re.search(r"1234 A fixed", run("nm", "reference.out")), "missing assigned symbols")
+    require({"other", "shifted"} <= {r.split()[-1] for r in run("nm", "reference.out").splitlines()}, "missing aliases")
+    same(one, two, *defs, "-Wl,--allow-multiple-definition", expect=b"5 8 3 1234\n")
+    same(two, one, *defs, "-Wl,-z,muldefs", expect=b"6 8 3 1234\n")
+    same("-Wl,--start-lib", two, one, "-Wl,--end-lib", "-Wl,--defsym=fixed=1", expect=b"6 -1 -1 1\n", skip=("gnu",))
+    same(one, "-Wl,--unresolved-symbols=ignore-all", expect=b"5 -1 -1 0\n", skip=("lld",))
+    same(one, "-Wl,--warn-unresolved-symbols", expect=b"5 -1 -1 0\n", skip=("lld",))
+    same(one, "-Wl,--defsym=fixed=2,-Ttext-segment=0x10000000", expect=b"5 -1 -1 2\n", skip=("lld",))
+    bench.link("reference", Path("base"), *base, one, "-Wl,--defsym=fixed=2,--image-base=0x20000000")
+    require(re.search(r"LOAD\s+0x0+ 0x0*20000000", run("readelf", "-lW", "base")), "image base")
+
+    # A static program without a C library gets the same options.
+    Path("start.s").write_text(".globl _start\n_start: mov $shifted, %edi\n sub $table, %edi\n mov $60, %eax\n syscall\n"
+                               ".data\ntable: .quad 1, 2\n.globl words\nwords: .quad 3\n")
+    run("gcc", "-c", "start.s", "-o", "start.o")
+    for who, linker in bench.linkers.items():
+        run(linker, "-static", "--defsym=shifted=words+8", "-o", "freestanding", "start.o")
+        require(observe(Path("freestanding").resolve()) == (24, b"", b""), who)
+    run(bench.linkers["reference"], "-static", "--image-base=0x20000000", "--defsym=shifted=0", "-o", "freestanding", "start.o")
+    require(re.search(r"LOAD\s+0x0+ 0x0*20000000", run("readelf", "-lW", "freestanding")), "static image base")
+
+    Path("names.d").mkdir()
+    # Names on the command line are bytes, like those in objects.
+    code = """int na\u00efve(void) { return 3; } int __real_\u00e9t\u00e9(void); int \u00e9t\u00e9(void) { return 4; }
+    int __wrap_\u00e9t\u00e9(void) { return 5 + __real_\u00e9t\u00e9(); }
+    int \u00fc(void) { return na\u00efve(); }"""
+    names = compile_all("gcc", ["int \u00e9t\u00e9(void), \u00fc(void); int main(void) { return \u00e9t\u00e9() * 10 + \u00fc(); }", code],
+                        [], Path("names.d"))
+    for who in bench.linkers:
+        bench.link(who, Path("names"), "gcc", *names, "-Wl,--wrap=\u00e9t\u00e9,--export-dynamic-symbol=na\u00ef*",
+                   *(["-Wl,--require-defined=na\u00efve"] if who != "lld" else []))
+        require(observe(Path("names").resolve())[0] == 93, who)
+        require("na\u00efve" in run("nm", "-D", "names"), who)
+
+    def fails(text, *args):
+        bench.link("reference", Path("bad"), *base, *args, failure=text)
+    fails("multiple definition", one, two, *defs)
+    fails("undefined reference to `fixed'", one)
+    fails("undefined reference to `fixed'", one, "-Wl,--warn-unresolved-symbols,--fatal-warnings")
+    fails("--require-defined", one, *defs, "-Wl,--require-defined=nowhere")
+    fails("no object defines nowhere", one, "-Wl,--defsym=fixed=nowhere")
+    fails("expected NAME=VALUE", one, "-Wl,--defsym=fixed=(1)")
+    fails("not a multiple", one, *defs, "-Wl,--image-base=0x20000100")
+    bench.link("reference", Path("ignored"), *base, one, "-Wl,--ignore-unresolved-symbol=fixed")
+
+
+LIBRARY = """
+int one(void) { return 1; }
+int two(void) { return 2; }
+__attribute__((weak)) int three(void) { return 3; }
+int data = 4;
+int *where(void) { return &data; }
+int sum(void) { return one() * 1000 + two() * 100 + three() * 10 + *where(); }
+"""
+REPLACE = """
+#include <stdio.h>
+int one(void) { return 5; }
+int two(void) { return 6; }
+int three(void) { return 7; }
+int data = 8;
+int sum(void);
+int main(void) { printf("%d\\n", sum()); return 0; }
+"""
+
+
+def binding(bench):
+    """Which definitions of a library can the program replace?"""
+    where = Path("binding")
+    (where/"lib").mkdir(parents=True)
+    lib = compile_all("gcc", [LIBRARY], ["-fPIC", "-O0"], where/"lib")
+    program = compile_all("gcc", [REPLACE], ["-fPIC"], where)
+    Path("list").write_text("{ on*; /* comment */ data; };\n")
+    # LLD and Bald also set DF_SYMBOLIC with an exempt name, which binds it to the library.
+    cases = {
+        "": (5678, ()),
+        "-Bsymbolic": (1234, ()),
+        "-Bsymbolic-functions": (1238, ()),
+        "-Bsymbolic-non-weak": (1274, ("gnu",)),
+        "-Bsymbolic-non-weak-functions": (1278, ("gnu",)),
+        "-Bsymbolic,--export-dynamic-symbol=t?o": (1634, ("lld", "bald")),
+        "--dynamic-list=list": (5238, ()),
+        "--dynamic-list-data": (1238, ("lld",)),
+    }
+    for option, (expect, skip) in cases.items():
+        for who in bench.linkers:
+            if who in skip:
+                continue
+            Path("libsum.so").unlink(missing_ok=True)
+            bench.link(who, Path("libsum.so"), "gcc", "-shared", *lib, *([f"-Wl,{option}"] if option else []))
+            out = Path("replace")
+            out.unlink(missing_ok=True)
+            bench.link("reference", out, "gcc", "-pie", *program, "-L.", "-lsum", f"-Wl,-rpath,{Path.cwd()}")
+            got = observe(out.resolve())
+            require(got == (0, b"%d\n" % expect, b""), (who, option, got))
+    own = compile_all("gcc", [MAIN+"int number(void) {return 1;} char fixed[1];"], ["-fPIE"], where)
+    for option, expect in (("--export-dynamic-symbol=visible_*", {"visible_one", "visible_two"}),
+                           ("--export-dynamic-symbol-list=names", {"visible_one", "array"}), ("--dynamic-list=names", {"visible_one", "array"}),
+                           ("--export-dynamic-symbol=[!h]*_o??", {"visible_one"})):
+        Path("names").write_text("{\n visible_one;\n arr*; # comment\n};\n")
+        bench.link("reference", Path("exports"), "gcc", "-pie", *own, f"-Wl,{option}")
+        got = exports("exports") & {"visible_one", "visible_two", "hidden_three", "array"}
+        require(got == expect, (option, got))
+    Path("names").write_text('{ extern "C++" { f; }; };')
+    bench.link("reference", Path("bad"), "gcc", "-pie", *own, "-Wl,--dynamic-list=names", failure="unsupported version script language")
+
+
+def unloaded(bench):
+    """Hidden names, tool notes and metadata behind the loaded image."""
+    where = Path("unloaded")
+    where.mkdir()
+    code = """int shown(void) { return 1; } int hidden(void) { return 2; }
+    __asm__(".pushsection .note.probe,\\"\\",@note\\n.long 4,8,3\\n.asciz \\"abc\\"\\n.quad shown\\n.popsection\\n"
+            ".pushsection .extra,\\"\\",@progbits\\n.ascii \\"metadata\\"\\n.popsection");"""
+    lib = compile_all("gcc", [code], ["-fPIC"], where)
+    Path("map").write_text("V1 { global: shown; local: *; };\n")
+    for who in bench.linkers:
+        bench.link(who, Path("notes.so"), "gcc", "-shared", *lib, "-Wl,--version-script=map")
+        names = {r.split()[-1]: r.split()[-3:-1] for r in run("nm", "notes.so").splitlines()}
+        require("shown@@V1" in run("nm", "-D", "notes.so"), who)
+        require(names["hidden"][1] == "t" and names["shown"][1] == "T", (who, names))
+        rows = [r.split() for r in run("readelf", "-SW", "notes.so").replace("[ ", "[").splitlines()]
+        kinds = [(r[1], r[2]) for r in rows if len(r) > 5]
+        for row in ((".note.probe", "NOTE"), (".extra", "PROGBITS"), (".comment", "PROGBITS")):
+            require(kinds.count(row) == 1, (who, row, kinds))
+        note = re.findall(r"0x\w+ ((?:[0-9a-f]{8} ?)+)", run("readelf", "-x", ".note.probe", "notes.so"))
+        data = bytes.fromhex("".join(note).replace(" ", ""))
+        require(int.from_bytes(data[16:24], "little") == int(names["shown"][0], 16), (who, note, names))
+
+
+def tags(bench):
+    where = Path("tags")
+    where.mkdir()
+    lib = compile_all("gcc", ["int f(void) { return 1; }"], ["-fPIC"], where)
+    words = {"-F,one.so": ("FILTER", "one.so"), "-f,two.so": ("AUXILIARY", "two.so"), "--audit=three.so": ("AUDIT", "three.so"),
+             "--depaudit=four.so": ("DEPAUDIT", "four.so"), "-z,global": ("FLAGS_1", "GLOBAL"), "-z,loadfltr": ("FLAGS_1", "LOADFLTR"),
+             "-z,nodump": ("FLAGS_1", "NODUMP"), "-z,globalaudit": ("FLAGS_1", "GLOBAUDIT"), "-Bgroup": ("FLAGS_1", "GROUP")}
+    for who in ("reference", "gnu"):
+        for option, (tag, text) in words.items():
+            bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, f"-Wl,{option}")
+            require(any(t == tag and text in v for t, v in dynamic("tag.so")), (who, option, dynamic("tag.so")))
+    bench.link("reference", Path("tag.so"), "gcc", "-shared", *lib, "-Wl,-z,stack-size=0x200000,-z,ibt,-z,shstk")
+    text = run("readelf", "-lnW", "tag.so")
+    require(re.search(r"GNU_STACK\s+0x0+ 0x0+ 0x0+ 0x0+ 0x200000", text) and "IBT, SHSTK" in text, text)
+    unique = compile_all("g++", ["template <class T> struct A { static int n; }; template <class T> int A<T>::n = 3; int *p() { return &A<int>::n; }"],
+                         ["-fPIC"], where)
+    for option, kind in (("--gnu-unique", " u "), ("--no-gnu-unique", " D ")):
+        bench.link("reference", Path("unique.so"), "gcc", "-shared", *unique, f"-Wl,{option}")
+        require(re.search(kind+"_ZN1AIiE1nE", run("nm", "-D", "unique.so")), option)
+    data = compile_all("gcc", ["#include <stdio.h>\nint main(void) { return stdout == 0; }"], ["-fno-pie"], where)
+    bench.link("reference", Path("bad"), "gcc", "-no-pie", *data, "-Wl,-z,nocopyreloc", failure="needs a copy")
+    bench.link("reference", Path("deps"), "gcc", "-no-pie", *data, "-Wl,--dependency-file=deps.d")
+    text = Path("deps.d").read_text()
+    require(text.startswith("deps:") and f"  {data[0]}" in text and f"\n{data[0]}:\n" in text and "libc.so.6" in text, text)
+    run("make", "-f", "deps.d", "deps")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("--bald", type=Path, required=True)
+    args = parser.parse_args()
+    bench = Bench(args.reference.resolve(strict=True), args.bald.resolve(strict=True))
+    with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+        for d in "abc":
+            Path(d).mkdir()
+        Path("small.s").write_text('.globl _start\n_start: ret\n.section .note.GNU-stack,"",@progbits\n')
+        run("as", "small.s", "-o", "small.o")
+
+        def link(out, *options, fails=False):
+            argv = [bench.linkers["reference"], "-shared", "small.o", "-o", out, *options]
+            p = subprocess.run(argv, text=True, capture_output=True, timeout=30)
+            require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
+            return p.stderr if fails else Path(out).read_bytes()
+        with ThreadPoolExecutor(4) as pool:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags))]:
+                job.result()
+    print("Lean system links treat every ELF option of Bald as documented")
+
+
+if __name__ == "__main__":
+    main()

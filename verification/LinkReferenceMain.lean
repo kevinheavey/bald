@@ -16,11 +16,15 @@ def main (args : List String) : IO Unit := do
   if prior.isSome && mode != "-o" then throw (IO.userError synopsis)
   let tail := tail.map fun a => if a == "--runtime" then "--eh-frame-hdr" else a
   let s ← IO.ofExcept (parse {flags.static := true, job.systemDirs := false} tail)
+  let finish ← IO.ofExcept s.job.finish.settle
+  let s := s.link ({· with finish})
   match mode with
   | "-o" => do
-    let p ← StaticLink.plan s.job
-    warn p.warnings
-    writeImage name (← (← IO.ofExcept p.target).write prior) true
+    let (target,stage,notes) ← StaticLink.prepare s.job
+    let p : Planned := ⟨.static target,stage,notes⟩
+    let x ← p.write (← IO.getRandomBytes 16) prior
+    s.job.report p x
+    writeImage name x.file (!s.job.finish.relocatable)
   | "--check" => StaticAudit.check s.job name
   | "--audit" => StaticAudit.audit s.job name false
   | "--audit-stripped" => StaticAudit.audit s.job name true

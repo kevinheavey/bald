@@ -1,0 +1,85 @@
+import LinkEdit
+
+/-! Options about metadata, the same for every kind of output. -/
+namespace LinkFinish
+open LinkObjects LinkEdit
+
+inductive Strip where
+  | nothing | debug | all
+  deriving BEq
+
+/-- Local symbols to leave out of `.symtab`. -/
+inductive Discard where
+  | nothing
+  /-- The default: compiler names for parts of mergeable sections. -/
+  | merged
+  | temporaries | all
+  deriving BEq
+
+inductive BuildId where
+  | sha1 | md5 | fast | uuid
+  | bytes (b : ByteArray)
+
+structure Options where
+  strip : Strip := .nothing
+  discard : Discard := .merged
+  compress : Bool := false
+  buildId : Option BuildId := none
+  wrap : List Name := []
+  /-- Archive names without a directory, or `ALL`. -/
+  excludeLibs : List String := []
+  /-- The file for the link map. `-` stands for standard output. -/
+  map : Option String := none
+  relocatable : Bool := false
+  emitRelocs : Bool := false
+  /-- Identical code folding, with `true` for `all` and `false` for `safe`. -/
+  icf : Option Bool := none
+  keepUnique : List Name := []
+  printFolds : Bool := false
+
+def hexBytes (s : String) : ResultOf ByteArray := do
+  let digits := s.toList.filter fun c => c != '-' && c != ':'
+  let mut out := ByteArray.empty
+  let mut high := none
+  for c in digits do
+    let d := "0123456789abcdef".toList.idxOf c.toLower
+    if d == 16 then throw "expected hexadecimal digits for --build-id"
+    match high with
+    | none => high := some d
+    | some h =>
+      out := out.push (16*h+d).toUInt8
+      high := none
+  unless high.isNone && !out.isEmpty do throw "expected whole bytes for --build-id"
+  return out
+
+def readBuildId (style : String) : ResultOf (Option BuildId) :=
+  match style with
+  | "none" => return none
+  | "sha1" | "tree" => return some .sha1
+  | "md5" => return some .md5
+  | "fast" => return some .fast
+  | "uuid" => return some .uuid
+  | _ =>
+    if style.startsWith "0x" || style.startsWith "0X" then return some (.bytes (← hexBytes (style.drop 2).toString))
+    else throw s!"unknown --build-id style {style}"
+
+def compression (style : String) : ResultOf Bool :=
+  match style with
+  | "none" => return false
+  | "zlib" | "zlib-gabi" => return true
+  | "zlib-gnu" => throw "--compress-debug-sections=zlib-gnu uses the obsolete .zdebug format, use zlib"
+  | "zstd" => throw "zstd compression is unsupported, use --compress-debug-sections=zlib"
+  | _ => throw s!"unknown --compress-debug-sections style {style}"
+
+/-- Combinations without a meaning. A relocatable output keeps its
+relocations in any case. -/
+def Options.settle (o : Options) : ResultOf Options := do
+  if o.emitRelocs && o.strip == .all then throw "--strip-all and --emit-relocs may not be used together"
+  if o.relocatable && o.icf.isSome then throw "-r and --icf may not be used together"
+  return {o with emitRelocs := o.emitRelocs && !o.relocatable}
+
+/-- True if the options ask for something other than the default output. -/
+def Options.active (o : Options) : Bool :=
+  o.strip != .nothing || o.discard != .merged || o.compress || o.buildId.isSome || o.map.isSome || o.emitRelocs || o.icf.isSome
+
+end LinkFinish

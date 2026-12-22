@@ -5,7 +5,7 @@ import shutil
 
 from link_reference_sections import stripped
 from link_reference_static import images, symbol_position
-from link_reference_tools import assemble, execute, require, run, symbols
+from link_reference_tools import assemble, check_failure, execute, require, run, symbols
 
 
 def internal(ref, producers):
@@ -38,7 +38,7 @@ def internal(ref, producers):
                         damaged = bytearray(blob)
                         damaged[pos+5] = other
                         Path("wrong-internal").write_bytes(damaged)
-                        run(ref, "--check", "wrong-internal", *args, failure="image does not satisfy")
+                        run(ref, "--check", "wrong-internal", *args, failure=check_failure(blob, pos+5))
                         run(ref, "--audit", "wrong-internal", *args, failure="visibility")
     # The visibility of a losing definition is still a request. Never
     # propagate a request from an archive member that was not selected.
@@ -62,7 +62,7 @@ def check_unique(ref, path, args, name):
         broken = bytearray(data)
         broken[off] = value
         Path("wrong-unique").write_bytes(broken)
-        run(ref, "--check", "wrong-unique", *args, failure="image does not satisfy")
+        run(ref, "--check", "wrong-unique", *args, failure=check_failure(data, off))
         run(ref, "--audit", "wrong-unique", *args, failure=reason)
 
 

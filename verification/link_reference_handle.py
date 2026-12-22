@@ -110,10 +110,12 @@ def check_handle(ref, producers):
                     continue
                 require(value == from_loads(data)["__ehdr_start"] and size == 0, path)
                 if tool == ref:
-                    require(info == 16 and section == 0xfff1, path)
-                    for field in (5, 8):
+                    # A hidden definition is local in the final symbol table.
+                    require(info == 0 and section == 0xfff1, path)
+                    # Without its visibility, the symbol is no longer recognized.
+                    for field, reason in [(5, "missing or ambiguous"), (8, "stale")]:
                         wrong = bytearray(data)
                         wrong[pos+field] ^= 2
                         Path("bad-handle").write_bytes(wrong)
-                        run(ref, "--audit", "bad-handle", *inputs, failure="stale linker-defined symbol")
+                        run(ref, "--audit", "bad-handle", *inputs, failure=f"{reason} linker-defined symbol")
     print("Static C++ registration, hidden __dso_handle and startup file precedence passed")

@@ -19,11 +19,17 @@ private def expect (ok : Bool) (message : String) : IO Unit := do
   unless ok do throw (IO.userError message)
 
 def check (job : Command.Job) (name : String) : IO Unit := do
-  let p ← plan job
-  Command.warn p.warnings
-  let target ← IO.ofExcept p.target
-  let b ← IO.FS.readBinFile name
+  let (target,stage,notes) ← StaticLink.prepare job
+  notes.print
+  let candidate ← IO.FS.readBinFile name
+  -- Our own link supplies the metadata to compare with. A random build ID
+  -- can only be taken as it is.
+  let own ← if stage.idle then pure candidate else IO.ofExcept target.fresh
+  let finished ← IO.ofExcept (stage.run ((LinkFinish.identityOf candidate).getD Command.fixedBytes) own)
+  let opened := finished.open candidate
+  let b := opened.image
   match target with
+  | .object own => expect (own == b) "object differs from the reference output"
   | .image (.declared spec j machine flags) =>
     expect (ScriptPhdr.check spec j machine flags b) "image does not satisfy the declared layout"
   | .image (.declaredRuntime spec x) =>
@@ -35,6 +41,7 @@ def check (job : Command.Job) (name : String) : IO Unit := do
   | .pic opts r => reference (Pic.check opts r b)
   | .combined opts r => reference (Pic.Combined.check opts r b)
   | .fixed x => reference (Static.check x b)
+  expect opened.metadata "symbol table or metadata differs from the reference output"
 where
   reference (ok : Bool) := expect ok "image does not satisfy the reference layout"
 
@@ -54,6 +61,7 @@ private def declared (draft : ScriptPhdr.Draft) (input : Input) (b : ByteArray) 
 /-- A script can depend on sizes another linker chose, so placement
 starts from the image under audit. -/
 private def imageView (b : ByteArray) (stripped : Bool) : View where
+  finish := false
   file := some b
   arch := .image b stripped
   bounds := .audit b stripped
@@ -72,9 +80,11 @@ private def recognize (job : Command.Job) (b : ByteArray) (stripped : Bool) (fir
   throw (IO.userError reason)
 
 def audit (job : Command.Job) (name : String) (stripped : Bool) : IO Unit := do
+  if job.finish.relocatable then throw (IO.userError "--audit is unsupported with -r")
+  if job.finish.icf.isSome then throw (IO.userError "--audit is unsupported with --icf")
   let b ← IO.FS.readBinFile name
   let p ← plan job (imageView b stripped)
-  Command.warn p.warnings
+  p.notes.print
   if p.overlays.isEmpty && p.draft.isNone then
     match p.input with
     | .inl (r,.combined opts) =>

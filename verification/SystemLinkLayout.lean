@@ -201,7 +201,8 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
       firstTls := false
     else aligned := aligned.push s
   let page := aligned.foldl (fun a s => max a s.align) o.pageSize
-  let base := if o.kind.pic then 0 else alignUp 0x400000 page
+  let base := if o.kind.pic then 0 else o.base.getD (alignUp 0x400000 page)
+  require (base%page == 0) "the image base is not a multiple of the page size"
   let count := headerCount o aligned
   let mut pos := base+64+56*count
   let mut region := Region.headers
@@ -256,7 +257,7 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     segments := segments.push s
     template := s.addr
     thread := alignUp (s.addr+s.memsz) tlsAlign
-  segments := segments.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,0,16⟩
+  segments := segments.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16⟩
   let guarded := ss.filter fun s => s.region == .sealed && s.solid
   if !guarded.isEmpty then
     let s := seg 0x6474e552 4 1 guarded

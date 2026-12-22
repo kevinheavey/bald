@@ -26,8 +26,6 @@ structure View where
   versions : List (Nat × List Nat × List Nat)
   /-- The versions that the file defines, by index. -/
   own : List (Nat × List Nat)
-  /-- Name, position and size of the sections that are not loaded. -/
-  others : List (List Nat × Nat × Nat)
 
 namespace View
 
@@ -144,14 +142,9 @@ def read (b : ByteArray) (startup : Option (Nat × Nat)) : Result View := do
   let sections := number b 40 8
   let rows := number b 60 2
   require (rows > 0 && sections+64*rows ≤ b.size) "truncated section headers"
-  let names := number b (sections+64*number b 62 2+24) 8
-  let others := (List.range rows).filterMap fun i =>
-    let p := sections+64*i
-    if number b (p+8) 8 &&& 2 == 0 && i != 0 then
-      some (text b (names+number b p 4),number b (p+24) 8,number b (p+32) 8) else none
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
   return {kind := number b 16 2, start := number b 24 8, segments := ss, access, tags := ts, interp, entries
-          sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, own, others}
+          sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, own}
 
 variable (v : View) (b : ByteArray)
 
@@ -484,9 +477,6 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   and call resolvers. It never looks for a symbol or a library. -/
   alone : x.plan.options.alone = true → v.interp = none ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧
     ∀ e ∈ v.entries, (e.code = 8 ∧ x.plan.options.static = false ∨ e.code = 37) ∧ e.row = 0
-  /-- Tools find the unloaded contents of the inputs by section name. -/
-  unloaded : ∃ us ∈ x.unloaded.toOption, ∀ u ∈ us.toList, ∃ s ∈ v.others,
-    s.1 = letters u.name ∧ (b.extract s.2.1 (s.2.1+s.2.2)).data = u.data.data
 
 def Sound (x : Image) (b : ByteArray) : Prop := ∃ v, View.read b x.startup = .ok v ∧ Facts x b v
 
@@ -525,9 +515,8 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let hashed ← need _ "hash table"
     let directory ← need _ "dynamic section"
     let alone ← need _ "startup relocation"
-    let unloaded ← need _ "unloaded section"
     return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,relro.down,fields.down,anchors.down,stream.down,thread.down,
       words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,unwind.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
-      needed.down,hashed.down,directory.down,alone.down,unloaded.down⟩⟩
+      needed.down,hashed.down,directory.down,alone.down⟩⟩
 
 end SystemLink

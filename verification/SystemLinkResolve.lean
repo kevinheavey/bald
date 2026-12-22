@@ -94,12 +94,14 @@ inductive Claim where
 
 /-- Two strong definitions conflict. Tentative storage grows to fit every
 request, and beats a weak definition. A shared definition gives way to any
-other, and the first library that has a name supplies it. -/
-def Claim.join : CoreLink.Join Claim := fun name old new =>
+other, and the first library that has a name supplies it. With `multiple`,
+the first strong definition wins instead. -/
+def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
   match old, new with
   | .regular _, .regular true => .ok (false,old)
   | .regular true, .regular false => .ok (true,new)
-  | .regular false, .regular false => .error s!"multiple definition of `{name}'"
+  | .regular false, .regular false =>
+    if multiple then .ok (false,old) else .error s!"multiple definition of `{name}'"
   | .regular weak, .common .. => .ok (weak,if weak then new else old)
   | .common .., .regular weak => .ok (!weak,if weak then old else new)
   | .common n a, .common m b => .ok (false,.common (max n m) (max a b))
@@ -167,6 +169,8 @@ structure Choosing where
   dropped : Array (HashSet Nat) := #[]
   comdats : HashSet String := {}
   libraries : Array SharedFile := #[]
+  /-- Whether the first of several strong definitions wins. -/
+  multiple : Bool := false
 
 namespace Choosing
 
@@ -187,11 +191,11 @@ def load (c : Choosing) : Candidate → Result Choosing
     for g in file.comdats do
       if comdats.contains g.signature then dropped := dropped.insertMany g.members
       else comdats := comdats.insert g.signature
-    let table ← c.table.add Claim.join (if dropped.isEmpty then summary else file.summary dropped)
+    let table ← c.table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
     return {c with table, comdats, order := c.order.push (.object c.files.size)
                    files := c.files.push file, dropped := c.dropped.push dropped}
   | .shared lib _ summary => do
-    return {c with table := ← c.table.add Claim.join summary, order := c.order.push (.shared c.libraries.size)
+    return {c with table := ← c.table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
                    libraries := c.libraries.push lib}
 
 def search : Search Choosing Candidate := ⟨wants,load⟩
@@ -258,11 +262,11 @@ private def reserve (sections : HashSet String) (g : Global) : Global :=
 /-- References that a library leaves open must be satisfied in this
 link. A library with a dependency outside the link is not checked,
 since that dependency can define the name. LLD uses the same rule. -/
-def complete (r : Resolved) : Result Unit := do
+def complete (r : Resolved) (ignored : List String := []) : Result Unit := do
   for lib in r.libraries do
     if !lib.needed.all fun n => r.libraries.any (·.soname == n) then continue
     for s in lib.symbols do
-      if s.defined || s.binding == 2 then continue
+      if s.defined || s.binding == 2 || ignored.contains s.name then continue
       if let some k := r.index[s.name]? then
         require (r.globals[k]!.owner != .undefined) s!"{lib.path}: undefined reference to `{s.name}'"
 
@@ -303,9 +307,9 @@ def identifier (s : String) : Bool :=
     let first := fun (c : Char) => c.isAlpha || c == '_'
     first c && cs.all fun c => first c || c.isDigit
 
-def run (inputs : List Input) (roots : List String) : Result Resolved := do
+def run (inputs : List Input) (roots : List String) (multiple := false) : Result Resolved := do
   let table ← Table.need {} (roots.map fun name => ⟨name,0,true,true⟩)
-  let c ← Choosing.search.run {table} (inputs.map Input.pools)
+  let c ← Choosing.search.run {table, multiple} (inputs.map Input.pools)
   let r := collect c roots
   let sections := r.files.foldl (init := {}) fun set f =>
     f.sections.foldl (init := set) fun set s => if s.alloc && identifier s.name then set.insert s.name else set

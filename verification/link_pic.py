@@ -265,6 +265,25 @@ def shared(ref, others):
             rip(data, syms["second"][0], b"\x4c\x8b\x15") == va, "plain displacement")
 
 
+def storage(ref, others):
+    """The linker's own table after an object with COMMON storage, whose
+    last symbol is absolute."""
+    start = assemble("table", """
+        .globl _start
+        _start:
+            mov buffer@GOTPCREL(%rip),%r10
+            push limit@GOTPCREL(%rip)
+            pop %rdi
+            mov %edi,(%r10)
+            mov buffer(%rip),%edi
+            mov $60,%eax
+            syscall
+        .comm buffer,64,16
+    """)
+    last = assemble("limit", ".globl limit; .set limit,9; .set own,5; .data; .long own")
+    link(ref, "storage", [start, last], 9, others)
+
+
 def lazy_members(ref, others):
     # The only GOT use is in the last member. Its dependency comes earlier,
     # just after a dormant executable-stack request.
@@ -875,6 +894,7 @@ def main():
     others = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         shared(ref, others)
+        storage(ref, others)
         lazy_members(ref, others)
         bindings(ref, others)
         static_pie(ref, others)

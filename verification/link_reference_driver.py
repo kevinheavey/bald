@@ -195,7 +195,7 @@ def inputs(ref):
     refuse("disagrees", ref, "-m", "aarch64linux", "-static", "start.o", "answer.o", "-o", "bad")
     refuse("unknown option --surprise", ref, "--surprise", "start.o", "-o", "bad")
     refuse("unknown keyword -z surprise", ref, "-z", "surprise", "start.o", "-o", "bad")
-    refuse("-z execstack is not supported for a static executable", ref, "-z", "execstack", "start.o", "-o", "bad")
+    refuse("-z execstack is not supported for a static executable", ref, "-z", "execstack", "-T", "x.ld", "start.o", "-o", "bad")
     refuse("--script is not supported for a dynamic PIE", ref, *pie, "-T", "x.ld", "start.o", "-o", "bad")
     refuse("missing argument to -o", ref, "start.o", "-o")
     refuse("needs --dynamic-linker", ref, "-pie", "start.o", "answer.o", "-o", "bad")

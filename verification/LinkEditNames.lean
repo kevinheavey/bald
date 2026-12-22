@@ -1,0 +1,73 @@
+import LinkEdit
+
+/-! Input edits for `--wrap` and `--exclude-libs`. Both change symbol table
+entries only. Section contents, relocation fields and definitions stay. -/
+namespace LinkEdit
+
+def startsWith (p n : Name) : Bool := p.size ≤ n.size && n.extract 0 p.size == p
+
+/-- The symbol that an undefined reference to `n` asks for. -/
+def wrapped (names : List Name) (n : Name) : Name :=
+  if names.contains n then ascii "__wrap_" ++ n
+  else if startsWith (ascii "__real_") n && names.contains (n.extract 7 n.size) then n.extract 7 n.size
+  else n
+
+def Symbol.wrap (names : List Name) (s : Symbol) : Symbol :=
+  if s.isLocal || s.defined then s else {s with name := wrapped names s.name}
+
+/-- Renaming can leave two entries for one name, such as `__wrap_foo` in the
+file that defines it and refers to `foo`. Send every relocation to the first
+entry, or to the definition if there is one. -/
+def Object.unify (o : Object) : Object := Id.run do
+  let mut first : Std.HashMap Name Nat := {}
+  for h : i in [:o.symbols.size] do
+    let s := o.symbols[i]
+    if s.isLocal then continue
+    match first[s.name]? with
+    | none => first := first.insert s.name i
+    | some k => if s.defined && !(o.symbols[k]?).any (·.defined) then first := first.insert s.name i
+  let target := fun i => match o.symbols[i]? with
+    | some s => if s.isLocal then i else first.getD s.name i
+    | none => i
+  -- A replaced entry keeps its position but no longer names anything.
+  let spare : Symbol := {name := .empty, info := 0, sect := absolute}
+  let symbols := o.symbols.mapIdx fun i s => if target i == i then s else spare
+  return {o with
+    symbols
+    sections := o.sections.map fun s =>
+      {s with relocs := s.relocs.map fun r => {r with sym := target r.sym}
+              group := s.group.map fun (w,sig,ms) => (w,target sig,ms)}}
+
+def Object.wrap (names : List Name) (o : Object) : Object :=
+  let o' := {o with symbols := o.symbols.map (Symbol.wrap names)}
+  if o'.symbols == o.symbols then o else o'.unify
+
+/-- Hidden definitions bind inside the output and are never exported.
+Internal symbols already do both. -/
+def Symbol.hide (s : Symbol) : Symbol :=
+  if s.isLocal || !s.defined || s.other%4 == 1 then s else {s with other := s.other/4*4+2}
+
+def Object.hide (o : Object) : Object := {o with symbols := o.symbols.map Symbol.hide}
+
+/-! Only the name of an undefined symbol and the visibility of a definition
+can change. -/
+
+theorem wrap_defined {names : List Name} {s : Symbol} (h : s.defined) : s.wrap names = s := by
+  simp [Symbol.wrap,h]
+
+theorem wrap_reference {names : List Name} {s : Symbol} (global : s.isLocal = false) (h : s.defined = false) :
+    s.wrap names = {s with name := wrapped names s.name} := by
+  simp [Symbol.wrap,h,global]
+
+theorem hide_only (s : Symbol) : ∃ v, s.hide = {s with other := v} := by
+  unfold Symbol.hide
+  split
+  · exact ⟨s.other,rfl⟩
+  · exact ⟨_,rfl⟩
+
+#guard wrapped [ascii "malloc"] (ascii "malloc") == ascii "__wrap_malloc"
+#guard wrapped [ascii "malloc"] (ascii "__real_malloc") == ascii "malloc"
+#guard wrapped [ascii "malloc"] (ascii "__real_free") == ascii "__real_free"
+#guard wrapped [ascii "malloc"] (ascii "__wrap_malloc") == ascii "__wrap_malloc"
+
+end LinkEdit

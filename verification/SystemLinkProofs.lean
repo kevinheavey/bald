@@ -1,4 +1,4 @@
-import SystemLink
+import SystemLinkFinish
 import SystemLinkLowerProofs
 
 /-! What follows from a successful link. The audit reads the finished

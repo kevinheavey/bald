@@ -223,7 +223,8 @@ class Bench:
         """The arguments the compiler driver would pass to its linker."""
         p = subprocess.run([*driver, "-###"], text=True, capture_output=True)
         require(p.returncode == 0, (driver, p.stderr))
-        rows = [shlex.split(row) for row in p.stderr.splitlines() if row.startswith((" ", '"', "/"))]
+        # GCC escapes characters such as $ and ? even inside its quotes.
+        rows = [shlex.split(re.sub(r'\\([^\\"])', r"\1", row)) for row in p.stderr.splitlines() if row.startswith((" ", '"', "/"))]
         rows = [row for row in rows if row and re.fullmatch(r"(.*/)?(collect2|ld(\.\w+)?)", row[0])]
         require(len(rows) == 1, (driver, p.stderr))
         return rows[0][1:]

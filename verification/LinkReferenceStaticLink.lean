@@ -23,6 +23,8 @@ import LinkReferenceScriptProperty
 import LinkReferenceOverlayImage
 import LinkReferenceScriptRoots
 import LinkReferenceScriptOrigins
+import LinkIdenticalFiles
+import LinkRelocatableFiles
 
 /-! Links without a dynamic loader: static executables on every
 supported machine and static PIEs on x86-64. -/
@@ -37,31 +39,51 @@ private inductive Bundle where
   | group (libs : List Archive)
   | mixed (items : List (Sequence.Tree Sequence.Item))
 
-private def readItem [Disk m] (name : String) (whole : Bool) : m Sequence.Item := do
-  match ← openInput name whole with
-  | .object b => return .required (.object b)
+/-- Read the inputs while the finishing stage edits them. Without options
+they stay as they are. -/
+private abbrev Reading (m : Type → Type) := StateT LinkFinish.Inputs m
+
+private def edit [Disk m] (x : LinkFinish.Edit α) : Reading m α := fun s => Disk.lift (x.run s)
+
+private def readItem [Disk m] (o : Option LinkFinish.Options) (name : String) (whole : Bool) :
+    Reading m Sequence.Item := do
+  match ← openInput (m := m) name whole with
+  | .object b => return .required (.object (← o.elim (pure b) fun o => edit (o.file name b)))
   | .shared _ =>
-    Disk.fail s!"{name} is a shared library, which needs -pie or -shared"
-  | .archive a => return if whole then .required (.archive a) else .library a
+    Disk.fail (m := m) s!"{name} is a shared library, which needs -pie or -shared"
+  | .archive a =>
+    let a ← o.elim (pure a) fun o => edit (o.archive name a)
+    return if whole then .required (.archive a) else .library a
+
+/-- The objects between --start-lib and --end-lib. -/
+private def readLibrary [Disk m] (o : Option LinkFinish.Options) (xs : List Argument) : Reading m Archive := do
+  let members ← (ScriptSource.filesOf xs).mapM fun (name,_) => do
+    match ← openInput (m := m) name false with
+    | .object b => return (name,← o.elim (pure b) fun o => edit (o.file name b))
+    | _ => Disk.fail (m := m) s!"{name}: expected only objects between --start-lib and --end-lib"
+  return .regular (← Disk.lift (m := m) (LinkEdit.Archives.collect members))
 
 mutual
-private def readTree [Disk m] : Argument → m (Sequence.Tree Sequence.Item)
-  | .file name flags => return .leaf (← readItem name flags.whole)
-  | .group xs => return .group (← readTrees xs)
-private def readTrees [Disk m] : List Argument → m (List (Sequence.Tree Sequence.Item))
+private def readTree [Disk m] (o : Option LinkFinish.Options) : Argument → Reading m (Sequence.Tree Sequence.Item)
+  | .file name flags => return .leaf (← readItem o name flags.whole)
+  | .lib xs => return .leaf (.library (← readLibrary o xs))
+  | .group xs => return .group (← readTrees o xs)
+private def readTrees [Disk m] (o : Option LinkFinish.Options) :
+    List Argument → Reading m (List (Sequence.Tree Sequence.Item))
   | [] => return []
-  | x::xs => return (← readTree x)::(← readTrees xs)
+  | x::xs => return (← readTree o x)::(← readTrees o xs)
 end
 
 /-- A joint search settles the first pending request from any library.
 GNU mode instead finishes a pass over the group before it starts again. -/
-private def readBundle [Disk m] (gnu : Bool) : Argument → m Bundle
+private def readBundle [Disk m] (o : Option LinkFinish.Options) (gnu : Bool) : Argument → Reading m Bundle
   | .file name flags => do
-    match ← readItem name flags.whole with
+    match ← readItem o name flags.whole with
     | .required x => return .required [x]
     | .library a => return .lazyRun [a]
+  | .lib xs => return .lazyRun [← readLibrary o xs]
   | .group xs => do
-    let trees ← readTrees xs
+    let trees ← readTrees o xs
     let items := Sequence.Tree.leavesAll trees
     let libs := items.filterMap fun | .library a => some a | _ => none
     if libs.isEmpty then return .required (Sequence.inputs trees)
@@ -82,6 +104,9 @@ private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
   | .mixed items => .mixed items
+
+private def stagesOf (gnu : Bool) (inputs : List Bundle) : List Sequence.Stage :=
+  (inputs.foldr (bundle gnu) []).map stage
 
 /-- GNU assemblers commonly mark .eh_frame as plain PROGBITS.
 Scripted links must reserve the compacted outputs before placement. -/
@@ -120,6 +145,8 @@ private def orphans (opt : LinkOptions) (job : Unit → ResultOf LinkObjects.Job
 headers, and linker-defined addresses. The defaults are those of the
 link itself. An audit measures an existing image instead. -/
 structure View where
+  /-- An image to audit has no tables of the finishing stage. -/
+  finish : Bool := true
   file : Option ByteArray := none
   arch : Arch.Script.Target := {}
   bounds : SectionBounds.View := .ordinary
@@ -130,7 +157,7 @@ structure View where
 
 /-- Stages 2 to 4 for inputs that have been read. The result includes
 any warnings. -/
-private def settle (a : Command.Job) (src : ScriptSource.State) (inputs : List Bundle)
+private def settle (a : Command.Job) (src : ScriptSource.State) (stages : List Sequence.Stage) (paths : List String)
     (roots : ScriptRoots.Roots) (script : Option String) (view : View)
     (draft : Option ScriptPhdr.Draft) : ResultOf (Input × List String) := do
   let external := view.arch.headers
@@ -140,9 +167,6 @@ private def settle (a : Command.Job) (src : ScriptSource.State) (inputs : List B
   let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
   let pie := a.kind == .staticPie
   let edits := a.relaxation
-  let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
-  let stages := groups.map stage
-  let paths := ScriptSource.pathsOf src.files
   if let some first := Arch.firstObject stages then
     if src.machine.any (· != Relr.Elf.number first 18 2) then
       throw "requested target disagrees with input machine"
@@ -243,15 +267,36 @@ structure Plan where
   input : Input
   draft : Option ScriptPhdr.Draft
   overlays : List Overlay.Spec
-  warnings : List String
+  stage : LinkFinish.Stage
+  notes : Notes
 
 /-- Options that need a dynamic loader or belong to one provider ABI. -/
-private def dynamicOnly := ["--default-version","--host","--rust-std","--glibc","--runtime-library",
-  "--strip-all"]
+private def dynamicOnly := ["--default-version","--host","--rust-std","--glibc","--runtime-library"]
+
+/-- The inputs after archive selection, with a name for each. -/
+private def selected (opt : LinkOptions) (known : LinkFinish.Inputs) (inputs : List Bundle) :
+    ResultOf (List ByteArray × (ByteArray → String)) := do
+  let picked ← Sequence.profileFiles opt {} (stagesOf (opt.archiveMode == .gnu) inputs)
+  return (picked.files.map Prod.fst,fun b => known.names.getD b "input")
+
+/-- Select the inputs and fold them. The folded files replace the command
+line, and get their markers now. -/
+private def fold (a : Command.Job) (all : Bool) (known : LinkFinish.Inputs) (inputs : List Bundle) :
+    ResultOf (LinkFinish.Inputs × List (String × ByteArray) × String) := do
+  let (files,name) ← selected a.options known inputs
+  let fixed := a.options.definitions.map fun d => ⟨(d.name.bytes.map Nat.toUInt8).toArray⟩
+  let (files,report) ← LinkIdentical.link a.finish all false fixed name files
+  let o := LinkIdentical.remaining a.finish
+  let (files,known) ← (files.toList.mapM fun (name,b) => return (name,← o.file name b) : LinkFinish.Edit _).run {}
+  return (known,files,report)
 
 def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
   Disk.lift (job.refuse (dynamicOnly ++ Command.loaderSettings))
+  if let some d := job.loading.definitions.find? (·.target.isSome) then
+    Disk.fail s!"--defsym {d.name} needs a number for {job.kind.describe}"
   let (src,source) ← job.read
+  let finishing := if view.finish then some job.finish else none
+  if source.isSome && (finishing.bind (·.icf)).isSome then Disk.fail "linker scripts are unsupported with --icf"
   let (roots,source) ← Disk.lift (ScriptRoots.parse symbol source)
   let (source,inserts) ← Disk.lift (ScriptSource.combine source)
   let job := {job with options.inserts := inserts}
@@ -265,12 +310,25 @@ def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
   let job := {job with
     options.overlayMembers := Overlay.followers overlays, options.declaredFileHdr := mapped}
   if src.files.isEmpty then Disk.fail ("no input files\n" ++ usage)
-  let inputs ← src.files.mapM (readBundle (job.options.archiveMode == .gnu))
-  let (input,warnings) ← Disk.lift (settle job src inputs roots script view draft)
-  let warnings := if job.loading.buildId then
-      "--build-id is not supported for a static executable, so the output has no build ID"::warnings
-    else warnings
-  return {input,draft,overlays,warnings}
+  let gnu := job.options.archiveMode == .gnu
+  let (inputs,known) ← (src.files.mapM (readBundle finishing gnu)).run {}
+  let paths := ScriptSource.pathsOf src.files
+  let (inputs,paths,known,report) ← match finishing.bind (·.icf) with
+    | none => pure (inputs,paths,known,"")
+    | some all => do
+      let (known,files,report) ← Disk.lift (fold job all known inputs)
+      pure ([.required (files.map fun (_,b) => .object b)],files.map Prod.fst,known,report)
+  -- The build ID note follows every command-line input.
+  let note ← match finishing with
+    | none => pure none
+    | some o => Disk.lift (known.note o)
+  let inputs := inputs ++ note.toList.map fun b => .required [.object b]
+  let paths := paths ++ note.toList.map fun _ => "<build-id>"
+  let (input,warnings) ← Disk.lift (settle job src (stagesOf gnu inputs) paths roots script view draft)
+  return {
+    input, draft, overlays
+    stage := (finishing.map known.stage).getD {}
+    notes := {warnings, report, files := src.scripts.toList ++ ScriptSource.pathsOf src.files}}
 
 /-- What the writers of stages 5 and 6 accept. -/
 inductive Target where
@@ -278,6 +336,8 @@ inductive Target where
   | pic (options : Pic.Options) (request : Request)
   | combined (options : Pic.Options) (request : Request)
   | fixed (input : Static.Input)
+  /-- The output of -r, which has no layout. -/
+  | object (file : ByteArray)
 
 def overlay (input : Input) : ResultOf LinkObjects.Job := do
   let .inl (r,.ordinary) := input | throw "OVERLAY requires the static x86-64 profile"
@@ -312,13 +372,31 @@ def Plan.target (p : Plan) : ResultOf Target := do
   | .inl (r,.ordinary) => return .image (.regular r .ordinary)
   | .inr x => return .image (.arch x)
 
-def Target.write (prior : Option String) : Target → IO ByteArray
-  | .image x => LinkDelta.Frontend.materialize prior x
-  | .pic opts r => LinkDelta.materialize prior () Pic.Repair.repair Pic.Repair.fresh (opts,r)
-  | .combined opts r => LinkDelta.materialize prior () Pic.Combined.repair Pic.Combined.fresh (opts,r)
-  | .fixed x => do
-    if prior.isSome then throw (IO.userError "--repair is unsupported for static images with library startup files")
-    IO.ofExcept (Static.link x)
+/-- `-r` writes an object. Layout and run-time options do not apply. The
+entry point selects no archive members unless it was named. -/
+private def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
+  Disk.lift (job.refuse (dynamicOnly ++ Command.loaderSettings))
+  let (src,source) ← job.read
+  if source.isSome then Disk.fail "linker scripts are unsupported with -r"
+  if job.kind != .executable then Disk.fail "-r and -static-pie may not be used together"
+  if job.gc then Disk.fail "--gc-sections is unsupported with -r"
+  if !job.loading.definitions.isEmpty then Disk.fail "--defsym is unsupported with -r"
+  if src.files.isEmpty then Disk.fail ("no input files\n" ++ usage)
+  let opt := if job.explicitEntry then job.options else
+    {job.options with start := ⟨[1],by simp,by simp,by simp⟩}
+  let (inputs,known) ← (src.files.mapM (readBundle (some job.finish) (opt.archiveMode == .gnu))).run {}
+  let b ← Disk.lift do
+    let (files,name) ← selected opt known inputs
+    LinkRelocatable.run job.finish name files
+  return (.object b,{files := src.scripts.toList ++ ScriptSource.pathsOf src.files})
+
+/-- Stages 1 to 4 and the plan of the last one. -/
+def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Notes) := do
+  if job.finish.relocatable then
+    let (t,notes) ← join job
+    return (t,{},notes)
+  let p ← plan job
+  return (← Disk.lift p.target,p.stage,p.notes)
 
 /-- The complete output, written from nothing. -/
 def Target.fresh : Target → ResultOf ByteArray
@@ -326,8 +404,31 @@ def Target.fresh : Target → ResultOf ByteArray
   | .pic opts r => Pic.Repair.fresh (opts,r)
   | .combined opts r => Pic.Combined.fresh (opts,r)
   | .fixed x => Static.link x
+  | .object b => .ok b
 
-theorem Target.write_none (t : Target) : t.write none = IO.ofExcept t.fresh := by
-  cases t <;> rfl
+abbrev Finish := ByteArray → ResultOf LinkFinish.Outcome
+
+/-- Update a previous file and finish it again. The report counts the
+stores in the loaded part, and one more if the rest has to change. -/
+private def repaired (prior : String) (initial : C) (writer : LinkDelta.Repair C E) (e : E) (finish : Finish) :
+    IO LinkFinish.Outcome := do
+  let b ← IO.FS.readBinFile prior
+  let update := fun old => IO.ofExcept (writer ⟨some old,initial⟩ e)
+  let u ← update b
+  let x ← IO.ofExcept (finish u.file)
+  let count ← match x.result with
+    | none => pure u.patch.writes.length
+    | some r => do
+      let loaded ← update (r.reopen u.file b)
+      pure (loaded.patch.writes.length + if r.sameMetadata b then 0 else 1)
+  IO.println s!"Repaired {b.size} -> {x.file.size} bytes with {count} stores."
+  return x
+
+def Target.repair (prior : String) (finish : Finish) : Target → IO LinkFinish.Outcome
+  | .image x => repaired prior [] (fun s => LinkDelta.Frontend.repair s []) x finish
+  | .pic opts r => repaired prior () Pic.Repair.repair (opts,r) finish
+  | .combined opts r => repaired prior () Pic.Combined.repair (opts,r) finish
+  | .fixed _ => throw (IO.userError "--repair is unsupported for static images with library startup files")
+  | .object _ => throw (IO.userError "--repair is unsupported with -r")
 
 end LinkReference.StaticLink
