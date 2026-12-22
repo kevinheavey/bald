@@ -104,6 +104,18 @@ theorem inverse_cb {inst delta w} (enc : cb (invert inst 8192) delta = .ok w) :
   split at op <;> rename_i bit <;> simp [bit] at fields form <;>
     simp only [beq_iff_eq] at bit <;> exact ⟨by omega,by omega,dest⟩
 
+/-- A guarded jump reaches its body in either direction. Even
+after moving the target or the source, each new tail has at least
+256 KiB less to cover. -/
+theorem relay_progress {pc dest cut size owner : Nat} (step : Relay.advances pc dest cut size) :
+    let move := (Arch.Interior.Gap.mk owner cut size).move owner
+    reachable ((cut + 4 : Nat) - (move pc : Int)) ∧
+      ((move dest : Int) - (cut + 4 : Nat)).natAbs + 2^18 ≤ ((dest : Int) - pc).natAbs := by
+  have := of_decide_eq_true step
+  simp only [Arch.Interior.Gap.move,beq_self_eq_true,Bool.true_and,decide_eq_true_eq,
+    reachable]
+  split <;> split <;> omega
+
 /-- A relay uses the host input's remapped offset and its actual
 load address, independently of the caller's own width changes. -/
 theorem relay_target (j out : Job) (edits : List Edit) (r : Fixup) (l : Layout)

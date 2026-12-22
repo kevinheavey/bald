@@ -817,8 +817,17 @@ relaxation independently, and the stripped audit recovers each host
 from the jump and its original landing offset. The
 [tests](../verification/link_arch_rv_relay.py) follow five hops in
 both directions and exercise a compact tail on a 512 KiB-aligned
-input. A gap without reachable hosts can still require a scratch
-register or prevent the link.
+input.
+
+When the target lies in the same input, the planner can insert
+a chain of guarded JAL x0 instructions at checked interior cuts.
+It tries several boundaries up to 1 MiB minus 4 KiB away, leaving
+room for other relays. Each [accepted step](../verification/LinkReferenceRiscVRangeProofs.lean)
+reduces the remaining distance by at least 256 KiB after accounting
+for the inserted bytes. The [large-section test](../verification/link_arch_large.py)
+jumps both ways across a MiB with a live t1 and an unrelocated
+branch across the first proposed cut. A gap without usable cuts
+or hosts can still require a scratch register or prevent the link.
 
 If neither end fits, the [interior planner](../verification/LinkReferenceRiscVInterior.lean)
 tries instruction boundaries around the site, implicit branches and

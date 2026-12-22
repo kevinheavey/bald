@@ -1,8 +1,9 @@
-import LinkReferenceRiscVExpand
+import LinkReferenceRiscVInterior
 
 /-! A non-linking jump to an interior label cannot assume a scratch
-register is dead. Relay it through the ends of executable inputs.
-Each host appends a guard for sequential entry and a JAL x0. -/
+register is dead. Relay it through executable input boundaries or
+checked cuts in the same input. Each relay consists of a guard for
+sequential entry and a JAL x0. -/
 namespace LinkReference.RiscV.Expand.Relay
 open Arch LinkObjects LinkPlan Relr.Elf
 
@@ -51,14 +52,50 @@ def chain (p : InputPlan) (first : Fixup) : Option InputPlan := do
     used := id :: used
   none
 
+/-- Account for the new bytes on the high side of the cut. Require
+at least a quarter of a MiB of progress, including alignment fill. -/
+def advances (pc dest cut size : Nat) :=
+  decide (pc + size + 2^18 ≤ cut ∧ cut + 4 < dest ∧ cut + 4 < pc + 2^20 ∨
+    dest < cut ∧ cut + 4 + 2^18 ≤ pc ∧ pc + size ≤ cut + 4 + 2^20)
+
+/-- A long jump within one contribution has no intervening input
+boundaries. Try several packed-word boundaries, leaving room for
+other relays in either direction. The interior scanner still checks
+the instruction boundary and every fixed displacement and range. -/
+def within (p : InputPlan) (first : Fixup) : Option InputPlan := do
+  let mut q := p
+  let mut r := first
+  let original ← p.job.parts.find? (·.block.id == first.owner)
+  for _ in [:original.size / 2^18 + 1] do
+    if (control p.arch.ialign q.job r).isOk then return q
+    let d ← r.winner q.job
+    guard (d.sectionId == r.owner)
+    let part ← q.job.parts.find? (·.block.id == r.owner)
+    let target := (d.value : Int) + r.addend
+    guard (0 ≤ target && target ≤ ↑part.size)
+    let slot ← (Island.forTransfer q r .jump).toOption
+    let edges ← Implicit.read part q.rows
+    let dest := target.toNat
+    let cuts := [2^20 - 4096, 3*2^18, 2^19].map fun n =>
+      let pos := if r.offset < dest then r.offset + n else r.offset + slot.size - n
+      pos / 8 * 8
+    let good := cuts.filter fun cut => advances r.offset dest cut slot.size
+    q ← good.findSome? (Interior.insert q part edges slot)
+    r ← q.rows.getLast?
+  none
+
 /-- Try the farthest reachable input first. Growth and width changes
 can still invalidate an edge. The caller checks the complete plan. -/
 def place (p : InputPlan) : Option InputPlan := do
   let mut q := p
   let mut changed := false
-  for r in p.rows do
-    if r.code != 17 || (r.winner q.job).isNone || (control p.arch.ialign q.job r).isOk then continue
-    q ← chain q r
+  -- Interior reservations move the rows but preserve their list
+  -- positions. Read each remaining site at its updated offset.
+  for original in p.rows, i in [:p.rows.length] do
+    if original.code != 17 then continue
+    let r ← if changed then q.rows[i]? else some original
+    if (r.winner q.job).isNone || (control p.arch.ialign q.job r).isOk then continue
+    q ← chain q r <|> within q r
     changed := true
   guard changed
   return q

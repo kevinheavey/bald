@@ -13,14 +13,16 @@ structure Slot where
   size : Nat
   transfer : Fixup
 
-def slot (p : InputPlan) (c : Change) : ResultOf Slot := do
-  let r := c.site
+def forTransfer (p : InputPlan) (r : Fixup) (form : Form) : ResultOf Slot := do
   let some part := p.job.parts.find? (·.block.id == r.owner) | throw "missing island input"
-  let form := if c.transfer.code == Far.code then Form.absolute
-    else if c.transfer.code == 18 then Form.pair else Form.jump
   let transfer ← body p.job {r with code := 45} form
   let n := 4 + transfer.width
   return ⟨r,r.offset ≤ part.size-r.offset,n + needed n (max 4 part.alignment),transfer⟩
+
+def slot (p : InputPlan) (c : Change) : ResultOf Slot :=
+  let form := if c.transfer.code == Far.code then Form.absolute
+    else if c.transfer.code == 18 then Form.pair else Form.jump
+  forTransfer p c.site form
 
 def total (slots : List Slot) (owner : Nat) (leading : Bool) :=
   ((slots.filter fun s => s.site.owner == owner && s.first == leading).map Slot.size).sum
