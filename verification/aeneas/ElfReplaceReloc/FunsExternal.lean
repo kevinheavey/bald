@@ -6,11 +6,6 @@ open Aeneas Aeneas.Std Result bald_elf_replace_reloc
 /-! These unsupported services fail the Aeneas computation, even if
 Rust would later handle an Err. -/
 
-def core.slice.Slice.starts_with {T : Type _} (_ : core.cmp.PartialEq T T)
-    (_ _ : Slice T) : Result Bool := fail .panic
-
-def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := fail .panic
-
 def bald_x86_got_relax.Immediate.rewrite (_ : bald_x86_got_relax.Immediate)
     (_ : Slice Std.U8) (_ : Std.Usize) : Result (Std.U32 × Slice Std.U8) := fail .panic
 

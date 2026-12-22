@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=d3e159ba3e2e04b6feb30b55adb7ea51850390d1
+pin=7650cfb3485a1461170be34d4d18e910d4fddd0a
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -264,10 +264,8 @@ selection() {
 allocation() {
     translate elf_replace_spans elf-replace-spans --start-from crate::Room::place \
         --start-from crate::Room::new --start-from crate::cursor::Cursor::take --include bald_arithmetic
-    # The cursor proof covers Err and the preserved state. It erases the
-    # diagnostic text after the checked subtraction in Cursor::full.
-    grep -Fxq 'axiom alloc.fmt.format : core.fmt.Arguments → Result String' ElfReplaceSpans.lean
-    sed -i 's/^axiom alloc.fmt.format : core.fmt.Arguments → Result String$/def alloc.fmt.format (_ : core.fmt.Arguments) : Result String := ok ""/' ElfReplaceSpans.lean
+    # The cursor proof covers Err and the preserved state. The text of
+    # the diagnostic after the checked subtraction in Cursor::full is opaque.
     cp "$src/OverflowMode.lean" .
     compile OverflowMode.lean
     refines ElfReplaceSpans LinkAllocation create place append
@@ -874,7 +872,7 @@ fresh_extract() (
     mkdir ApplyX86
     OCAMLRUNPARAM=o=25 "$aeneas" -backend lean -all-computable -sequential -no-progress-bar \
         -abort-on-error -split-files -impl-namespace -namespace Direct -no-name-hints \
-        -lean-external-class Direct.Calls -max-heartbeats 14000000 -max-recdepth 16384 \
+        -max-heartbeats 14000000 -max-recdepth 16384 \
         -dest ApplyX86 apply_x86.llbc
     cp "$src"/ApplyX86/{TypesExternal,FunsExternal}.lean ApplyX86/
 

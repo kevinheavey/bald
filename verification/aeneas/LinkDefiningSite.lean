@@ -34,7 +34,7 @@ def applyInput (ambient : Direct.ApplyInput) (fs : Slice ObjectFile) (res : Nati
       arch := .X86_64
       files := fs
       global_flags := flags
-      deletions := { ambient.layout.deletions with «map» := ⟨0⟩ } } }
+      deletions := { ambient.layout.deletions with «map» := ⟨[]⟩ } } }
 
 variable {r : Request} {j : Job} {p : Part} {idx : Nat} {b : ByteArray} {f : FileInfo}
     {sec : Section} {ms : List ByteArray} {seed : ObjectFile} {fs : Slice ObjectFile}

@@ -7,13 +7,6 @@ open Aeneas Aeneas.Std Result
 
 namespace Locals
 
-def std.collections.hash.map.HashMap.impl.len {K V S A : Type}
-    (m : std.collections.hash.map.HashMap K V S A) : Result Std.Usize := ok m.size
-
-def std.collections.hash.set.HashSet.impl.len {T : Type}
-    (s : Aeneas.Std.std.collections.hash.set.HashSet T) : Result Std.Usize :=
-  if s.keys.length ≤ Std.Usize.max then ok ⟨BitVec.ofNat _ s.keys.length⟩ else fail .panic
-
 def bald_layout_assign_symbols.unsupported_section_index
     (_ : Std.U16) :
     Result anyhow.Error := fail .panic
@@ -62,7 +55,7 @@ def bald_layout_merge_types.MergeMapId.impl.index
     Result Std.Usize := fail .panic
 
 def bald_layout_placement.Deletions.Insts.CoreDefaultDefault.default :
-    Result bald_layout_placement.Deletions := ok ⟨⟨0#usize⟩,⟨[]⟩⟩
+    Result bald_layout_placement.Deletions := ok ⟨⟨[]⟩,⟨[]⟩⟩
 
 def bald_layout_script_types.EhFrames.impl.label
     (_ : bald_layout_script_types.EhFrames) (_ : ((Option bald_layout_merge_types.OutputSectionId) × (Slice bald_layout_merge_types.OutputSection))) (_ : bald_input_types.InputSectionId) (_ : Std.U64) :

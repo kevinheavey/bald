@@ -43,7 +43,7 @@ theorem literal (s : State) (p : Platform.Decoder) (v : Vec File) (w : Str)
   obtain ⟨u, push, hu⟩ := returned (Vec.push_spec v (file s w path) fit)
   refine ⟨u, hu, ?_⟩
   cases path <;> simp only [joined.literal, core.convert.IntoFrom.into,
-    alloc.borrow.CowAStrString.Insts.CoreConvertFromSharedAStr.from,
+    alloc.borrow.CowStr.from,
     bald_args_state.InputState.input, bald_args_brackets.InputGroups.lazy,
     bald_args_brackets.InputGroups.operand_group, CliArgs.Extracted.lazy_eq,
     CliArgs.Extracted.number_eq, bind_ok]

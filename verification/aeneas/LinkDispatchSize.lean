@@ -20,7 +20,7 @@ variable {o : ObjectFile} {id : InputSymbolId} {z : Std.U64}
   {ds : Deletions} {fs : Slice ObjectFile} {r : Resolution}
 
 open Direct.bald_reloc.symbol_size in
-theorem entry (hit : Entry o id z) (empty : ds.map.size = 0) :
+theorem entry (hit : Entry o id z) (empty : ds.map.entries = []) :
     closure.Insts.CoreOpsFunctionFnPairShared9ObjectFileInputSymbolIdU64.call
       (some ds) (o,id) = ok z := by
   obtain ⟨s,h,rfl⟩ := hit
@@ -28,13 +28,11 @@ theorem entry (hit : Entry o id z) (empty : ds.map.size = 0) :
   simp [closure.Insts.CoreOpsFunctionFnPairShared9ObjectFileInputSymbolIdU64.call,
     SymbolId.impl.index,h,Slice.index_usize,core.option.Option.filter,
     closure.closure.Insts.CoreOpsFunctionFnOnceTupleShared12Shared11DeletionsBool.call_once,
-    Deletions.impl.is_empty,std.collections.hash.map.HashMap.impl.is_empty,empty,
+    Deletions.impl.is_empty,std.collections.hash.map.HashMap.is_empty,empty,
     core.option.Option.and_then]
 
-variable [op : Calls]
-
 open Direct.bald_reloc.symbol_size in
-theorem localSize (hit : Entry o id z) (empty : ds.map.size = 0)
+theorem localSize (hit : Entry o id z) (empty : ds.map.entries = [])
     (localId : index id.sym < o.first_global) :
     bald_reloc.symbol_size fs o r id (some ds) = ok z := by
   have get := entry hit empty
@@ -53,7 +51,7 @@ inductive Winner (fs : Slice ObjectFile) (r : Resolution) (gi : GlobalId) :
       fs.val[(index dest.file).val]? = some file →
       Entry file dest size → Winner fs r gi (.Section dest) size
   | common (size align) : Winner fs r gi (.Common size align) size
-  | weak : op.lookup r.discarded_dynamic_sizes gi = ok none → Winner fs r gi .WeakUndef 0#u64
+  | weak : (∀ e ∈ r.discarded_dynamic_sizes.entries, e.1 ≠ gi) → Winner fs r gi .WeakUndef 0#u64
   | absolute (v w k f) : Winner fs r gi (.Absolute v w k f) 0#u64
   | linker : Winner fs r gi .LinkerDefined 0#u64
 
@@ -66,7 +64,6 @@ structure Row (o : ObjectFile) (r : Resolution) (id : InputSymbolId)
 
 variable {gi : GlobalId} {g : Global}
 
-omit op in
 theorem offset (h : Row o r id gi g) :
     ∃ i, index id.sym - o.first_global = ok i ∧
       i.val = (index id.sym).val - o.first_global.val := by
@@ -74,8 +71,21 @@ theorem offset (h : Row o r id gi g) :
   apply LinkRepair.Extracted.returns
   step*
 
+/-- Rust compares the borrowed global with each key in the map. -/
+theorem absent {V : Type} {m : std.collections.hash.map.HashMap GlobalId V}
+    (missing : ∀ e ∈ m.entries, e.1 ≠ gi) :
+    m.get (core.borrow.Borrow.Blanket GlobalId) GlobalId.Insts.CoreCmpEq gi = ok none := by
+  obtain ⟨entries⟩ := m
+  simp only [std.collections.hash.map.HashMap.get] at *
+  induction entries with
+  | nil => rfl
+  | cons e entries ih =>
+    simp only [List.forall_mem_cons] at missing
+    simp [std.collections.hash.map.search,core.borrow.Borrow.Blanket,core.borrow.Borrow.Blanket.borrow,
+      GlobalId.Insts.CoreCmpPartialEqGlobalId.eq,Ne.symm missing.1,ih missing.2]
+
 theorem globalSize (hit : Row o r id gi g) (winner : Winner fs r gi g.def z)
-    (empty : ds.map.size = 0) (aliases : r.defsym_aliases.val = []) :
+    (empty : ds.map.entries = []) (aliases : r.defsym_aliases.val = []) :
     bald_reloc.symbol_size fs o r id (some ds) = ok z := by
   obtain ⟨i,sub,pos⟩ := offset hit
   obtain ⟨row,ids,atId⟩ := hit.ids
@@ -91,8 +101,7 @@ theorem globalSize (hit : Row o r id gi g) (winner : Winner fs r gi g.def z)
     simp [index] at find
     simp [Slice.index_usize,find,entry sym empty]
   | weak missing =>
-    simp [std.collections.hash.map.HashMap.impl.get,missing,
-      core.option.Option.unwrap_or]
+    simp [absent missing,core.option.Option.unwrap_or]
   | common | absolute | linker => rfl
 
 end LinkReference.Dispatch.Sizes

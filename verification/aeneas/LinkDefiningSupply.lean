@@ -39,9 +39,8 @@ theorem Reader.tables (h : Reader lld r j addr ps ss route total seed base fs re
     (data : p.zeroFill = false) (src : Origin (r.regular ++ ms) p idx b f sec)
     (static : StaticFlags res flags) (ambient : Direct.ApplyInput)
     (live : a ∈ sites j.source (oracle j.source.input)) (den : x.denotes a) (indexed : x.indexed idx f) :
-    @Sizes.Tables queries (profile (applyInput ambient fs res flags j idx sec).layout)
+    Sizes.Tables (profile (applyInput ambient fs res flags j idx sec).layout)
       (projectFile seed b f) res ⟨fileId j idx,x.row.sym⟩ (sizeAt j a) := by
-  let _ := queries
   by_cases loc : x.row.sym.val < firstNonlocal f
   · have size := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
     obtain ⟨part,first⟩ := split_input (seed := seed) src size indexed

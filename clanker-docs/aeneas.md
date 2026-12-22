@@ -99,7 +99,7 @@ The suite replaced thirteen Kani harnesses:
 - [ReachPc32](../verification/aeneas/ReachPc32.lean): the PC32 calculation.
 
 `bald-input-rank`, `bald-elf-arm-pc` and `bald-riscv-eflags` translate and
-type-check in both builds since the pin moved to `d3e159ba`, but nobody has
+type-check in both builds since the pin moved to `7650cfb3`, but nobody has
 proved them yet, so they keep their Kani proofs. `scan_ranks` needed two fixes
 in the fork: ending one region no longer re-opens an unrelated sibling region,
 and closures that capture mutable borrows now fit the `FnMut` model. Extract

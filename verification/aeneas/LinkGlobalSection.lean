@@ -46,7 +46,7 @@ theorem sectionValue_ok (valid : map.Valid l) (h : Input x s key) (ord : Ordinar
   obtain ⟨lookup,notAbs⟩ := placement_ok (id := id) (ctx := LocalValue.layoutFor map l x.file x.obj)
     row field ord.positive (Nat.lt_trans ord.slot ord.inside) table
   rw [cell,Option.map_some] at lookup
-  have run := general rfl row notAbs live placed (del := ⟨⟨0#usize⟩,⟨[]⟩⟩) rfl (scalar sec)
+  have run := general rfl row notAbs live placed (del := ⟨⟨[]⟩,⟨[]⟩⟩) ⟨rfl,Nat.zero_le _⟩ (scalar sec)
     (LocalValue.layoutFor map l x.file x.obj).merge
   refine ⟨core.num.U64.wrapping_add (core.num.U64.wrapping_add out.addr p.offset) s.value,?_,?_⟩
   · unfold sectionValue

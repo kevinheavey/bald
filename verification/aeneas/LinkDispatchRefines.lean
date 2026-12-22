@@ -13,7 +13,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 5000000
 set_option linter.concreteInstances false
 
-structure Static [op : Direct.Calls] (k : Kind) (i : Direct.ApplyInput)
+structure Static (k : Kind) (i : Direct.ApplyInput)
     (base off : Std.U64) (t : bald_elf_replace_reloc.Target) (n : Std.U32) : Prop where
   tag : i.rtype = code k
   symbol : i.symbol = UScalar.hcast .I64 t.address
@@ -29,9 +29,9 @@ structure Static [op : Direct.Calls] (k : Kind) (i : Direct.ApplyInput)
   present : FilePresent i
   tables : k = .size32 ∨ k = .size64 →
     Sizes.Site i.layout i.obj i.job.section.section ∧
-    @Sizes.Tables op i.layout i.obj i.resolution ⟨i.job.section.file,n⟩ t.size
+    Sizes.Tables i.layout i.obj i.resolution ⟨i.job.section.file,n⟩ t.size
 
-variable [Direct.Calls] {k : Kind} {i : Direct.ApplyInput} {base off : Std.U64}
+variable {k : Kind} {i : Direct.ApplyInput} {base off : Std.U64}
   {t : bald_elf_replace_reloc.Target} {n : Std.U32}
 
 private theorem loadSize (h : Static k i base off t n) (tag : k = .size32 ∨ k = .size64) :
