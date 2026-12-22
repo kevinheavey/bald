@@ -1,6 +1,6 @@
 //! Matching LLVM supplies rebuilt tables, including producer/version upgrades.
 use anyhow::{Context, Result, ensure};
-use bald_dynamic_library::library::DynamicLibrary;
+use bald_dynamic_library::{exports::callback_parts, library::DynamicLibrary};
 use bald_llvm_lto_adapter::adapter::Options;
 use bald_llvm_lto_core::Lib;
 use std::{
@@ -33,12 +33,10 @@ impl Reader {
     pub fn tables(&self, data: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
         unsafe extern "C" fn emit(ctx: *mut c_void, kind: u32, bytes: *const c_char, size: usize, _: u32) {
             // SAFETY: the synchronous matching helper emits a borrowed valid span.
-            let output = unsafe { &mut *ctx.cast::<(Vec<u8>, Vec<u8>)>() };
-            let value =
-                if size == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(bytes.cast(), size) }.to_vec() };
+            let (output, value) = unsafe { callback_parts::<(Vec<u8>, Vec<u8>)>(ctx, bytes, size) };
             match kind {
-                1 => output.0 = value,
-                2 => output.1 = value,
+                1 => output.0 = value.to_vec(),
+                2 => output.1 = value.to_vec(),
                 _ => {}
             }
         }

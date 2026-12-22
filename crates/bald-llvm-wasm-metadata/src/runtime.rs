@@ -2,7 +2,7 @@
 //! Rust owns the filtering rules and conservative fallback.
 use crate::wasm_metadata::{Emit, Read};
 use anyhow::Result;
-use bald_dynamic_library::library::DynamicLibrary;
+use bald_dynamic_library::{exports::callback_parts, library::DynamicLibrary};
 use std::{
     collections::BTreeSet,
     ffi::{c_char, c_void},
@@ -102,8 +102,7 @@ impl Names {
 }
 unsafe extern "C" fn emit(context: *mut c_void, _kind: u32, data: *const c_char, len: usize, _flags: u32) {
     // SAFETY: LLVM calls synchronously with an exclusive Names and readable bytes.
-    let output = unsafe { &mut *context.cast::<Names>() };
-    let bytes = if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data.cast(), len) } };
+    let (output, bytes) = unsafe { callback_parts::<Names>(context, data, len) };
     // Some LLVM runtime tables include empty slots, which are not symbol names.
     if !bytes.is_empty() && (!output.intrinsics_only || bytes.starts_with(b"llvm.")) {
         output.values.push(bytes.to_vec());

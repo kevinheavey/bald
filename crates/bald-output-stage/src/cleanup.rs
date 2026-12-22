@@ -92,7 +92,7 @@ impl Drop for WorkingFileGuard {
 /// never freed) when the file is staged, published in a fixed slot.
 #[cfg(unix)]
 mod slots {
-    use std::ffi::{CString, c_char};
+    use std::ffi::{CStr, CString, c_char};
     use std::mem::ManuallyDrop;
     use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -116,14 +116,19 @@ mod slots {
         drop(ManuallyDrop::into_inner(path));
     }
 
+    /// Async-signal-safe.
+    fn published(slot: &'static AtomicPtr<c_char>) -> Option<&'static CStr> {
+        let path = slot.load(Ordering::Acquire);
+        // SAFETY: only `remember` fills slots, with NUL-terminated strings
+        // that are never freed once published.
+        (!path.is_null()).then(|| unsafe { CStr::from_ptr(path) })
+    }
+
     pub fn forget(working: &std::path::Path) {
         use std::os::unix::ffi::OsStrExt as _;
         let wanted = working.as_os_str().as_bytes();
         for slot in &WORKING {
-            let path = slot.load(Ordering::Acquire);
-            // SAFETY: published slots hold NUL-terminated strings that are
-            // never freed (a handler may be reading one).
-            if !path.is_null() && unsafe { std::ffi::CStr::from_ptr(path) }.to_bytes() == wanted {
+            if published(slot).is_some_and(|path| path.to_bytes() == wanted) {
                 slot.store(std::ptr::null_mut(), Ordering::Release);
             }
         }
@@ -132,10 +137,7 @@ mod slots {
     /// Async-signal-safe: atomic loads and unlink(2).
     pub fn unlink_all() {
         for slot in &WORKING {
-            let path = slot.load(Ordering::Acquire);
-            if !path.is_null() {
-                // SAFETY: published strings are NUL-terminated and never freed.
-                let path = unsafe { std::ffi::CStr::from_ptr(path) };
+            if let Some(path) = published(slot) {
                 // A moved-back output can already be staged. Give rollback
                 // the actual claimed name before unlinking it.
                 if let Some(rollback) = super::ROLLBACK.get() {

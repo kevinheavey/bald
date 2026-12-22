@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
+use std::ffi::{CStr, c_void};
 #[cfg(unix)]
-use std::ffi::CString;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CString, c_char};
 use std::path::Path;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -118,10 +118,10 @@ impl PluginLibrary {
         self.0.as_ref().map_or(std::ptr::null_mut(), |lib| lib.symbol_cstr(name))
     }
 
-    /// Borrow the handle for plugin ABI queries. Returns null after close.
+    /// The plugin itself, for ABI queries. None after close.
     #[inline]
-    pub fn as_raw(&self) -> *mut c_void {
-        self.0.as_ref().map_or(std::ptr::null_mut(), |lib| lib.0.as_ptr())
+    pub fn library(&self) -> Option<&DynamicLibrary> {
+        self.0.as_ref()
     }
 
     /// Release the reference once, preserving the status for explicit cleanup.
@@ -204,25 +204,27 @@ impl DynamicLibrary {
     /// while this library stays loaded. Its ABI is still up to the caller.
     #[inline]
     pub fn symbol_cstr(&self, name: &CStr) -> *mut c_void {
-        // SAFETY: the name is terminated and this borrow keeps the handle live.
-        unsafe { self.symbol(name.as_ptr()) }
-    }
-
-    /// Caller must use the exported function's exact C ABI and retain this owner.
-    /// # Safety
-    /// name must point to a valid NUL-terminated symbol name. The returned
-    /// address is valid only while this library stays loaded.
-    #[inline]
-    pub unsafe fn symbol(&self, name: *const c_char) -> *mut c_void {
         #[cfg(unix)]
-        // SAFETY: the caller supplies a terminated name; this handle is live.
+        // SAFETY: the name is terminated and this borrow keeps the handle live.
         unsafe {
-            libc::dlsym(self.0.as_ptr(), name)
+            libc::dlsym(self.0.as_ptr(), name.as_ptr())
         }
         #[cfg(windows)]
         // SAFETY: the same lifetime and termination requirements apply on Windows.
-        unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.0.as_ptr(), name.cast()) }
+        unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.0.as_ptr(), name.as_ptr().cast()) }
             .map_or(std::ptr::null_mut(), |f| f as *const () as *mut c_void)
+    }
+
+    /// Whether the library has `name` at exactly each of `versions`, found
+    /// through the loader's GNU `dlvsym` extension. None without one. The
+    /// extension is looked up here so ordinary links import no new symbol.
+    #[cfg(unix)]
+    pub fn has_versions<const N: usize>(&self, name: &CStr, versions: [&CStr; N]) -> Option<[bool; N]> {
+        type Versioned = unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> *mut c_void;
+        let versioned = crate::optional_symbol!(self, c"dlvsym", Versioned)?;
+        // SAFETY: dlvsym has this GNU signature where exported. The strings
+        // are terminated and this borrow keeps the handle live.
+        Some(versions.map(|version| !unsafe { versioned(self.0.as_ptr(), name.as_ptr(), version.as_ptr()) }.is_null()))
     }
 }
 // A Unix image is never closed, as LLVM's own DynamicLibrary never closes
@@ -245,14 +247,23 @@ impl Drop for DynamicLibrary {
 
 // Keep the ABI cast at each typed call site; a generic transmute cannot verify
 // that a caller requested a function pointer of the correct size.
+/// The named export as `$ty`, or None when the library lacks it.
+#[macro_export]
+macro_rules! optional_symbol {
+    ($handle:expr, $name:expr, $ty:ty) => {{
+        let p = $handle.symbol_cstr($name);
+        // SAFETY: the caller records the exact ABI for this name, and the
+        // address is not null.
+        (!p.is_null()).then(|| unsafe { std::mem::transmute::<*mut std::ffi::c_void, $ty>(p) })
+    }};
+}
+
 #[macro_export]
 macro_rules! symbol {
     ($handle:expr, $name:literal, $ty:ty) => {{
         let name = std::ffi::CString::new($name).unwrap();
-        let p = $handle.symbol_cstr(&name);
-        anyhow::ensure!(!p.is_null(), "libLTO has no {}", $name);
-        // SAFETY: the caller records the exact llvm-c/lto.h ABI for this name.
-        unsafe { std::mem::transmute::<*mut std::ffi::c_void, $ty>(p) }
+        let found = $crate::optional_symbol!($handle, &name, $ty);
+        anyhow::Context::with_context(found, || format!("libLTO has no {}", $name))?
     }};
 }
 

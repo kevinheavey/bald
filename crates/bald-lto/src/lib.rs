@@ -587,8 +587,7 @@ impl<'link> LtoPlugin<'link> {
         if onload.is_null() {
             bail!("{path}: no onload entry point");
         }
-        // SAFETY: the live plugin handle and LLVM's C ABI identify its options.
-        let options = unsafe { bald_lld_lto_options::plugin::prepare(plugin.dl.as_raw(), options)? };
+        let options = bald_lld_lto_options::plugin::prepare(plugin.dl.library(), options)?;
         let mut tv: Vec<LdPluginTv> = Vec::new();
         let push_val = |tv: &mut Vec<LdPluginTv>, tag, v: c_int| {
             tv.push(LdPluginTv { tag, value: v as usize });

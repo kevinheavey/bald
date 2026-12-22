@@ -202,6 +202,25 @@ STABS edits retain their section overrides through one function.
 1,610 Rust libraries showed no difference from the old code, with identical
 output; the largest was noisy (medians within 0.2% over 94 rounds).
 
+**One reader per LLVM export.** `bald_dynamic_library::exports` holds the
+signatures several crates used to repeat. `RuntimeString` reads the version
+and identity strings, `RuntimeSymbols` reads libLTO's runtime-symbol list
+(LLVM 19's is unusable), and `callback_parts` decodes a helper callback's
+state and bytes. `optional_symbol!` is the one cast from a looked-up address,
+and `symbol!` uses it. The gold plugin's version query borrows a
+`DynamicLibrary`, not a raw handle. The C API code generator reads modules
+through `bald_llvm_lto_core::Module`. It already holds the LLVM turn, which is
+not re-entrant, so it calls `parse_metadata_within`; `parse_metadata` there
+would wait for ever. Each runs a few times per link or once per module.
+LLVMgold links of 40 generated C modules, with the relink cache off, took the
+same time as before (full LTO 0.98 s, ThinLTO 0.34 s) with identical output.
+The C API route was not timed.
+
+Tried and rejected: zeroed slots in the long-fragment merge table, which make
+its two `assume_init_ref` calls safe. Filling 32 tables with Bald's allocator
+took 14-127% longer up to 1,024 entries of capacity, 23% at 4,096 and 3-8% at
+16,384. It was level only at 100,000.
+
 **Looked at and left.** Most remaining raw `libc` calls have no safe wrapper
 in `nix` or `rustix` that keeps their behavior; read the comment beside each
 first. Veneer binning could use `distribute_stable` only by first copying

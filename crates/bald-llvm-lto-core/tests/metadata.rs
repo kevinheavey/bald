@@ -81,8 +81,8 @@ fn plugin_metadata_does_not_require_embedded_codegen_support() {
 #[cfg(all(target_os = "linux", not(target_feature = "crt-static")))]
 #[test]
 fn runtime_strings_preserve_bytes_and_report_missing_or_null_results() {
+    use bald_dynamic_library::exports::RuntimeString;
     use bald_dynamic_library::library::DynamicLibrary;
-    use bald_llvm_lto_core::runtime::RuntimeString;
 
     let scratch = Scratch::new();
     let source = scratch.0.join("versions.c");

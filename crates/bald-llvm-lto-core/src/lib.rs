@@ -39,13 +39,9 @@ impl Lib {
     /// Older libLTO runtimes can omit this optional archive-selection query.
     pub fn has_objc_category(&self, data: &[u8]) -> Option<bool> {
         type Query = unsafe extern "C" fn(*const c_void, usize) -> bool;
-        let symbol = self.handle.symbol_cstr(c"lto_module_has_objc_category");
-        if symbol.is_null() {
-            return None;
-        }
-        // SAFETY: the C API specifies this signature; serialize LLVM access.
-        let query = unsafe { std::mem::transmute::<*mut c_void, Query>(symbol) };
+        let query = bald_dynamic_library::optional_symbol!(self.handle, c"lto_module_has_objc_category", Query)?;
         let _operation = runtime::operation();
+        // SAFETY: the C API specifies this signature; the operation serializes LLVM access.
         Some(unsafe { query(data.as_ptr().cast(), data.len()) })
     }
 
@@ -128,7 +124,8 @@ impl Drop for MetadataContext {
 }
 
 pub struct Module<'session> {
-    _operation: bald_par::Turn<'static>,
+    /// None when the caller holds the turn for longer than the module.
+    _operation: Option<bald_par::Turn<'static>>,
     raw: LtoModule,
     context: Option<MetadataContext>,
     lib: &'session Lib,
@@ -138,9 +135,23 @@ impl<'session> Module<'session> {
     /// Metadata-only modules must release their context with the module. They
     /// must never be passed to a code generator using the shared context.
     pub fn parse_metadata(lib: &'session Lib, data: &[u8]) -> Result<Self> {
+        let operation = runtime::operation();
+        Self::parse(lib, data, Some(operation))
+    }
+
+    /// As [`Self::parse_metadata`] for a caller already inside `_turn`,
+    /// which is not re-entrant.
+    pub fn parse_metadata_within(
+        lib: &'session Lib,
+        data: &[u8],
+        _turn: &'session bald_par::Turn<'static>,
+    ) -> Result<Self> {
+        Self::parse(lib, data, None)
+    }
+
+    fn parse(lib: &'session Lib, data: &[u8], operation: Option<bald_par::Turn<'static>>) -> Result<Self> {
         // SAFETY: the buffer and empty C path remain valid throughout the call.
         // The returned module owns its LLVM context until module_dispose.
-        let operation = runtime::operation();
         let raw = unsafe { (lib.module_create_local)(data.as_ptr().cast(), data.len(), c"".as_ptr()) };
         if raw.is_null() {
             bail!("libLTO could not read a bitcode module: {}", lib.err());
@@ -169,57 +180,52 @@ impl<'session> Module<'session> {
         if raw.is_null() {
             bail!("libLTO could not read a bitcode module: {}", lib.err());
         }
-        Ok(Self { _operation, raw, context: Some(context), lib })
+        Ok(Self { _operation: Some(_operation), raw, context: Some(context), lib })
     }
 
     /// Copy only the autolink string when the caller needs no symbol metadata.
     pub fn linker_options(&self) -> Vec<u8> {
-        // SAFETY: this live module owns the library's NUL-terminated string.
-        let pointer = unsafe { (self.lib.module_linkeropts)(self.raw) };
-        if pointer.is_null() { Vec::new() } else { unsafe { CStr::from_ptr(pointer) }.to_bytes().to_vec() }
+        self.string(self.lib.module_linkeropts)
     }
 
     pub fn metadata(&self) -> ModuleMetadata {
-        let string = |get: ModuleString| {
-            // SAFETY: the module and library remain live while the returned
-            // library-owned, NUL-terminated string is copied.
-            let p = unsafe { get(self.raw) };
-            if p.is_null() { Vec::new() } else { unsafe { CStr::from_ptr(p) }.to_bytes().to_vec() }
-        };
-        let symbols = (0..self.num_symbols())
-            .filter_map(|i| self.symbol_name(i).map(|name| (name.to_vec(), self.symbol_attribute(i))))
-            .collect();
         ModuleMetadata {
             adapter_symbols_ordered: false,
-            triple: string(self.lib.module_target),
+            triple: self.string(self.lib.module_target),
             linker_options: self.linker_options(),
-            symbols,
+            symbols: self.symbols().map(|(name, attribute)| (name.to_vec(), attribute)).collect(),
         }
     }
 
-    #[inline]
-    fn num_symbols(&self) -> u32 {
+    /// `get` must be one of `self.lib`'s module string queries.
+    fn string(&self, get: ModuleString) -> Vec<u8> {
+        // SAFETY: the module and library remain live while the returned
+        // library-owned, NUL-terminated string is copied.
+        unsafe {
+            let text = get(self.raw);
+            if text.is_null() { Vec::new() } else { CStr::from_ptr(text).to_bytes().to_vec() }
+        }
+    }
+
+    pub fn is_thin(&self) -> Result<bool> {
+        type IsThin = unsafe extern "C" fn(LtoModule) -> bool;
+        let is_thin = bald_dynamic_library::symbol!(self.lib.handle(), "lto_module_is_thinlto", IsThin);
         // SAFETY: `raw` is a live module created by `self.lib`.
-        unsafe { (self.lib.module_get_num_symbols)(self.raw) }
+        Ok(unsafe { is_thin(self.raw) })
     }
 
-    #[inline]
-    fn symbol_attribute(&self, index: u32) -> u32 {
-        assert!(index < self.num_symbols());
-        // SAFETY: callers obtain `index` from `0..self.num_symbols()` and the
-        // module stays live for this call.
-        unsafe { (self.lib.module_get_symbol_attribute)(self.raw, index) }
-    }
-
-    fn symbol_name(&self, index: u32) -> Option<&[u8]> {
-        assert!(index < self.num_symbols());
-        // SAFETY: callers obtain `index` from `0..self.num_symbols()` and the
-        // module stays live for this call.
-        let name = unsafe { (self.lib.module_get_symbol_name)(self.raw, index) };
-        (!name.is_null()).then(|| {
-            // SAFETY: a non-null symbol name returned by libLTO is
-            // NUL-terminated and remains owned by this live module.
-            unsafe { CStr::from_ptr(name) }.to_bytes()
+    /// Each named symbol and its `lto_symbol_attributes`.
+    pub fn symbols(&self) -> impl Iterator<Item = (&[u8], u32)> {
+        // SAFETY: `raw` is a live module created by `self.lib`.
+        let count = unsafe { (self.lib.module_get_num_symbols)(self.raw) };
+        (0..count).filter_map(|index| {
+            // SAFETY: `index` is below the live module's symbol count, and a
+            // non-null name is NUL-terminated and owned by the module.
+            unsafe {
+                let name = (self.lib.module_get_symbol_name)(self.raw, index);
+                (!name.is_null())
+                    .then(|| (CStr::from_ptr(name).to_bytes(), (self.lib.module_get_symbol_attribute)(self.raw, index)))
+            }
         })
     }
 }

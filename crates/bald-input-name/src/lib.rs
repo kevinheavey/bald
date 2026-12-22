@@ -490,18 +490,10 @@ pub fn note_time(md: &std::fs::Metadata) -> NoteTime {
 /// it instead.
 #[cfg(windows)]
 pub fn path_note_time(path: &std::path::Path) -> Option<(u64, NoteTime)> {
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, GetFileAttributesExW, GetFileExInfoStandard,
-        WIN32_FILE_ATTRIBUTE_DATA,
-    };
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
-    // SAFETY: `wide` is NUL-terminated and `data` is the standard level's
-    // output structure.
-    let read = unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) };
-    if read == 0 || data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+    use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+    let data = path_attributes(path)?;
+    if data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
         return None;
     }
     let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
@@ -613,11 +605,13 @@ pub fn windows_file_identity(file: &std::fs::File) -> Option<WindowsFileIdentity
     })
 }
 
-/// A path's attributes and size from its directory entry, without opening
-/// it (GetFileAttributesExW), several times cheaper than a handle's query. A
-/// reparse point's own attributes: it is not followed.
+/// `path`'s own attributes, sizes and times (GetFileAttributesExW). On None the
+/// thread's last error says why.
 #[cfg(windows)]
-pub fn windows_entry(path: &std::path::Path) -> std::io::Result<WindowsEntry> {
+#[inline]
+fn path_attributes(
+    path: &std::path::Path,
+) -> Option<windows_sys::Win32::Storage::FileSystem::WIN32_FILE_ATTRIBUTE_DATA> {
     use std::os::windows::ffi::OsStrExt as _;
     use windows_sys::Win32::Storage::FileSystem::{
         GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA,
@@ -626,9 +620,17 @@ pub fn windows_entry(path: &std::path::Path) -> std::io::Result<WindowsEntry> {
     let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
     // SAFETY: `wide` is NUL-terminated and `data` is the standard level's
     // writable record for this synchronous call.
-    if unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
+    let read = unsafe { GetFileAttributesExW(wide.as_ptr(), GetFileExInfoStandard, (&raw mut data).cast()) };
+    // Freeing `wide` keeps the last error: HeapFree sets it only when it fails.
+    (read != 0).then_some(data)
+}
+
+/// A path's attributes and size from its directory entry, without opening
+/// it (GetFileAttributesExW), several times cheaper than a handle's query. A
+/// reparse point's own attributes: it is not followed.
+#[cfg(windows)]
+pub fn windows_entry(path: &std::path::Path) -> std::io::Result<WindowsEntry> {
+    let data = path_attributes(path).ok_or_else(std::io::Error::last_os_error)?;
     Ok(WindowsEntry {
         attributes: data.dwFileAttributes,
         len: (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow),

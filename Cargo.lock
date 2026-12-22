@@ -10499,8 +10499,8 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
+ "bald-dynamic-library",
  "bald-lto-control",
- "libc",
 ]
 
 [[package]]
