@@ -325,7 +325,10 @@ def main():
         if args.client_replay:
             import link_client_imports
             import link_client_project
-            for name, driver in (("clients", link_client_project), ("imports", link_client_imports)):
+            import link_client_startup
+            drivers = [("clients", link_client_project), ("imports", link_client_imports),
+                       ("startup", link_client_startup)]
+            for name, driver in drivers:
                 clients = root / name
                 clients.mkdir()
                 library = Project(clients, project.bald, project.observer, project.ref)
