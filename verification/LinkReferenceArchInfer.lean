@@ -165,8 +165,8 @@ def follow (v : View) (p q : InputPlan) (src r : Fixup) : Option (Nat × Nat) :=
     guard ((v.known.lookup id).isNone)
     let offset ← (r.slot q.job []).toOption
     return (id,((addr - offset) % 2^64).toNat)
-  let src := if p.arch.machine == 21 then r else src
-  let d ← src.winner p.job
+  let (src,job) := if p.arch.machine == 21 then (r,q.job) else (src,p.job)
+  let d ← src.winner job
   let id := d.sectionId
   guard ((v.known.lookup id).isNone && q.job.parts.any (·.block.id == id))
   let x : Int := ↑d.value + src.addend

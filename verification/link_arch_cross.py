@@ -36,7 +36,7 @@ int worker(void) { return add(answer) + 1; }
     return name
 
 
-def program(args, target, machine, name, inputs, *, frame=False, external=True, cpu=None):
+def program(args, target, machine, name, inputs, *, frame=False, external=True, cpu=None, gnu=None):
     image, syms = reference(args.ref, name, machine, inputs)
     qemu = shutil.which("qemu-" + target)
     if qemu and cpu:
@@ -48,12 +48,13 @@ def program(args, target, machine, name, inputs, *, frame=False, external=True, 
     if frame:
         start, size = functions(image)["worker"]
         require(read_frames(image)[start][0] == size, (name, "frame range"))
-    for tool, suffix in [(None, ""), (args.bald, ".bald"), (args.lld, ".lld")]:
+    for tool, suffix in [(None, ""), (args.bald, ".bald"), (args.lld, ".lld"), (gnu, ".gnu")]:
         path = name + suffix
         if suffix:
             if not tool or not external:
                 continue
-            run(tool, "-static", "-o", path, *inputs)
+            separate = ["-z", "separate-code"] if suffix == ".gnu" else []
+            run(tool, "-static", *separate, "-o", path, *inputs)
             run(args.ref, "--audit", path, *inputs)
         if qemu:
             execute(qemu, path, 42, cpu=cpu)

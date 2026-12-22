@@ -1,5 +1,4 @@
-import LinkReferencePPC64
-import LinkReferenceArchOffsets
+import LinkReferencePPC64Setup
 
 /-! Infer candidate addresses before re-encoding each PowerPC instruction.
 A local branch observes the local entry. Function pointers and address
@@ -30,7 +29,8 @@ def power (v : View) (j : Job) (rs : List Fixup) (r : Fixup) (pc : Nat) : Option
     let (lo,isDS) ← lowOperand v rs r
     return (if r.code == 252 then (pc : Int) else 0) + halves w lo isDS
   if tocRelative r.code then
-    let origin := (← v.known.lookup (Got.owner j)) + bias
+    let d ← LinkResolve.lookup j.source.input tocKey
+    let origin := (← v.known.lookup d.sectionId) + d.value
     if r.code == 50 then
       let (lo,isDS) ← lowOperand v rs r
       return ↑origin + halves (w%65536) lo isDS
@@ -57,6 +57,7 @@ private def bypass (v : View) (p : InputPlan) (lo : Fixup) : Option (Fixup × Fi
   return (target hi,{target lo with code := 48,original := 14*67108864 + lo.original%67108864})
 
 def powerShape (v : View) (p : InputPlan) : InputPlan := Id.run do
+  let p := PowerSetup.shape v p
   let changed := (p.rows.filterMap (bypass v p)).flatMap fun (hi,lo) => [hi,lo]
   if changed.isEmpty then return p
   return {p with rows := p.rows.map fun r =>
@@ -69,6 +70,7 @@ def powerTable (v : View) (p : InputPlan) : Option (Nat × Nat) := do
   guard (p.arch.machine == 21 && p.rows.any (fun r => r.code == 48 && r.width == 4))
   let [table] := p.job.parts.filter (·.name == LinkReserved.ascii ".toc") | none
   guard ((v.known.lookup table.block.id).isNone)
+  guard (p.job.parts.any (·.block.id == Got.owner p.job))
   let next := (← v.known.lookup (Got.owner p.job)) + 8
   let k := max 1 table.alignment
   return (table.block.id,(next + k - 1)/k*k)

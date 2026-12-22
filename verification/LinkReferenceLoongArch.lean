@@ -151,10 +151,18 @@ def relocate (relax : Bool) (j : Job) (rs : List Fixup) : ResultOf Job := do
       if let .ok out := run relax next rows then return out
   run relax j rs
 
+/-- GNU as marks its temporary FDE and CFA endpoints L0 followed
+by byte 1. These local symbols still have distinct relocation keys. -/
+def frameLabel (s : Objects.Symbol) :=
+  s.binding == 0 && s.kind == 0 && s.other == 2 && s.size == 0 && s.name == [76,48,1]
+
 def backend (flags : Nat) (relax : Bool) : Backend where
   machine := 258
   flags := flags
   mayRelax := relax
+  declarations := fun f =>
+    let normalize := fun s => if frameLabel s then {s with other := 0} else s
+    pure {f with symbols := f.symbols.map normalize}
   width := width
   span := span
   original := fun code b start n => if code == 102 then 0 else number b start n

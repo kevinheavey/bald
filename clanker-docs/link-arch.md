@@ -526,12 +526,10 @@ Use `--no-relax` to disable optional RISC-V edits. Mandatory ALIGN rows
 are still processed. The padding must contain complete 32-bit or
 compressed NOPs. The final byte count aligns the following instruction
 and never exceeds the original reservation. If the reservation
-cannot accommodate the proposed width changes, the producer widens
-an earlier edit in that contribution and retries. It first tries to
-undo a change by an odd number of halfwords. A C.J tail call can
-regain JAL before reverting to AUIPC/JALR. This retry must decrease
-the same measure as a range correction. An audit checks the observed
-widths and does not retry with different instructions.
+cannot accommodate the proposed width changes, the search discards
+that assignment. For example, a tail call may need to keep JAL or
+AUIPC/JALR for an ALIGN elsewhere in the section. An audit checks the
+observed widths and does not retry with different instructions.
 
 The [offset search](../verification/LinkReferenceArchOffsets.lean)
 recovers a contribution even when its first visible label moves. It
@@ -608,7 +606,7 @@ or double). It links B16, B21 and B26 transfers, CALL30 and CALL36,
 PCADDI, PCALA and GOT PC-relative high/low fields, absolute address
 sequences and 32/64-bit absolute and PC-relative pointers. ADD and SUB
 relocations include six-bit CFA operands and byte through doubleword
-differences. LLVM `zR` frame ranges follow the final code labels.
+differences. GNU and LLVM `zR` frame ranges follow the final code labels.
 
 CALL36 splits a signed displacement at a rounded 256 KiB boundary.
 CALL30 uses an unrounded high field and ten low word bits. The
@@ -645,7 +643,7 @@ directions, a distant callee and bad instructions, ABI flags and NOPs.
 takes unmarked or ABI v2 input objects and writes an ABI v2 executable.
 It supports ADDR32/64 and REL32/64 data, halfword absolute and relative
 fields, adjusted high halves, DS loads and stores, TOC16, TOC, REL14,
-REL24 and Power10 PCREL34. LLVM `zR` frame records use REL32 for their
+REL24 and Power10 PCREL34. GNU and LLVM `zR` frame records use REL32 for their
 initial PC. The [instruction fields](../verification/LinkReferencePPC64Fields.lean)
 preserve branch condition, link and DS opcode bits. A prefixed instruction
 stores its high displacement in the first word and its low half in the
@@ -666,6 +664,15 @@ accepts equivalent same-width ADDIS and ADDI instructions when a
 linker bypasses a load through an actual table pointer. It checks the
 target and the retained pointer. In a stripped file, a single bypassed
 table may be found at the aligned address just past the GOT header.
+
+GNU ld can replace the r12-relative TOC prologue with an absolute
+LIS and ADDI. It can also omit the reserved word and anchor the TOC
+on the sole input table or the entry contribution. The
+[prologue audit](../verification/LinkReferencePPC64Setup.lean) checks
+the original pair, rebases the synthetic definition and re-encodes
+both immediates. The [proof](../verification/LinkReferencePPC64SetupProofs.lean)
+relates the observed value to both register fields, the loaded words
+and the two input relocations.
 
 The [ABI table proofs](../verification/LinkReferenceAbiTables.lean)
 keep string and section offsets stable. The
@@ -703,6 +710,14 @@ against the output symbol table, changes to CFA advances, and rejection
 of damaged records. The [mixed compiler tests](../verification/link_arch_gnu.py)
 use `aarch64-linux-gnu-gcc` and `riscv64-linux-gnu-gcc` when on PATH.
 Otherwise they assemble the same GNU CIE conventions directly.
+
+The [GNU cross tests](../verification/link_arch_gnu64.py) use the
+LoongArch64 and PowerPC64LE GCC and binutils cross tools when available.
+The LoongArch assembler can mark its local frame endpoints hidden.
+These labels still determine the FDE range even if the final linker
+discards their names. Named audits on these two targets also accept
+a standalone frame section ending exactly at the last FDE. On PowerPC
+the input and output can request four-byte frame alignment.
 
 ### Scripted frame placement
 
