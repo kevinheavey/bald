@@ -7,11 +7,13 @@ namespace LinkReference.Arch.Frame
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 
 inductive Format where
-  | llvm | gnu
+  | llvm | gnu | gnuRegister
   deriving DecidableEq
 
 /-- DW_EH_PE_pcrel | DW_EH_PE_sdata4. GNU and LLVM use different
-code/data alignment factors, and GNU RV64 uses CIE version 3. -/
+code/data alignment factors, and GNU RV64 uses CIE version 3. Binutils
+2.42 on RV64 uses DW_CFA_def_cfa_register followed by DW_CFA_nop.
+Keep that CIE distinct so the writer and audit preserve its bytes. -/
 def cie (machine : Nat) (format : Format) : List Nat :=
   [16,0,0,0,0,0,0,0] ++ match machine,format with
     | 183,.llvm => [1,0x7a,0x52,0,1,0x7c,30,1,0x1b,12,31,0]
@@ -21,6 +23,7 @@ def cie (machine : Nat) (format : Format) : List Nat :=
     | 258,.gnu  => [1,0x7a,0x52,0,1,0x78,1,1,0x1b,13,3,0]
     | 243,.llvm => [1,0x7a,0x52,0,1,0x78,1,1,0x1b,12,2,0]
     | 243,.gnu  => [3,0x7a,0x52,0,1,0x7c,1,1,0x1b,12,2,0]
+    | 243,.gnuRegister => [3,0x7a,0x52,0,1,0x7c,1,1,0x1b,13,2,0]
     | _,_       => []
 
 structure Record where
@@ -91,7 +94,8 @@ def read (machine : Nat) (obj : Object) (b : ByteArray) (f : FileInfo)
     (s : Section) (rs : List Fixup) (markers : List Ref) : ResultOf (List Record) := do
   need (s.kind == 1 && s.flags == 2 && s.size ≥ 20) "unsupported frame contribution"
   let header := Relr.Store.read (bytes b) s.start 20
-  let some format := [Format.llvm,.gnu].find? (fun fmt => header == cie machine fmt)
+  let choices := [Format.llvm,.gnu] ++ (if machine == 243 then [.gnuRegister] else [])
+  let some format := choices.find? (fun fmt => header == cie machine fmt)
     | throw "unsupported frame CIE"
   need (f.symbols.all fun x => x.sect != s.index ||
     (x.binding == 0 && x.size == 0 && ((x.value == 0 && x.name.isEmpty) ||

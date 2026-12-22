@@ -948,7 +948,11 @@ PIC, Power10, frame selection, damaged instructions and table entries.
 [Frame selection](../verification/LinkReferenceArchFrames.lean)
 accepts the 20-byte `zR` common information entries (CIEs) emitted by
 Clang, Rust and GCC. GNU and LLVM use different alignment factors,
-and GNU RV64 uses version 3. Each frame description entry (FDE) uses
+and GNU RV64 uses version 3. The RV64 reader distinguishes
+`DW_CFA_def_cfa` with offset zero from the `DW_CFA_def_cfa_register`
+and padding byte emitted by GNU Binutils 2.42. The writer preserves
+each encoding and the audit rejects a substitution.
+Each frame description entry (FDE) uses
 a four-byte PC-relative initial address in a local executable section.
 GC first selects code, then keeps only its FDEs. The linker groups them
 under one CIE per format, with new backward references and a final zero

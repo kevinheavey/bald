@@ -608,8 +608,11 @@ including section indices and symbol rows.
 An ELF section can carry `SHF_STRINGS` on its own. GNU assembler's
 `"aS"` and `"awS"` data sections keep separate copies of equal strings,
 including writable copies. Only `SHF_MERGE` permits pooling.
-[The reader](../verification/LinkStringUnits.lean) takes the character
-width from `sh_entsize` and checks every byte of the final character.
+[The reader](../verification/LinkStringUnits.lean) requires a positive
+character width in `sh_entsize` and checks every byte of the final
+character. GNU as 2.42 leaves this field zero without `SHF_MERGE`.
+The byte-string fixtures set it to one and test zero as a separate
+invalid input.
 [The proof](../verification/LinkReferenceAttributes.lean) follows each
 literal byte through the load map. The [tests](../verification/link_reference_string_units.py)
 exercise 3-, 16- and 32-byte characters, corrupt the terminator and
