@@ -409,10 +409,7 @@ The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
 loaded GNU index. Every input frame needs a sized function and a
 decodable CFA program. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
-at the startup entry, the lazy PLT or GOT stubs. A glibc entry can
-mark the return address undefined in its CIE or in its FDE immediately
-after ENDBR64. In that case the FDE must advance four bytes and name
-RIP. A collected Rust
+at the startup entry, the lazy PLT or GOT stubs. A collected Rust
 staticlib can also have [private compiler helpers](#rust-panic-support-from-a-staticlib)
 retained by another linker. The
 [coverage proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
@@ -421,6 +418,11 @@ if the two FDEs have different amounts of NOP padding. The
 [replay](../verification/link_libc_unwind_compare.py) runs backtraces
 after GC with and without section headers. It changes the register
 rules, retargets calls and moves an FDE and its index key together.
+
+At the glibc entry point, either the CIE or the FDE can mark the
+return address undefined. With a regular CIE, the FDE must advance
+four bytes past ENDBR64 and mark RIP undefined. The replay changes
+the advance and the register separately and rejects both changes.
 
 For a zPLR frame the [handler comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
 follows the CIE's indirect personality request and the FDE's LSDA address.
