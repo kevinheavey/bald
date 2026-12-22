@@ -327,7 +327,9 @@ fn wasm_save_temps_cannot_replace_a_report() {
 #[test]
 fn wasm_dependency_file_tracks_thin_archive_members_and_replays() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path();
+    // A relative output's cache is named after the working directory, which
+    // the system reports without the symbolic link in macOS's temporary path.
+    let dir = &temp.path().canonicalize().unwrap();
     compile(dir, "z-entry", "int helper(void); int f(void) { return helper(); }", &[]);
     compile(dir, "a-member", "int helper(void) { return 42; }", &[]);
     assert!(

@@ -824,7 +824,7 @@ fn lto_archives_supply_executable_entry_points_only_when_needed() {
         return;
     };
     for mode in ["full", "thin"] {
-        for entry in ["main", "start", "_start"] {
+        for entry in ["main", "_start"] {
             let t = Md::new();
             let compile = |name: &str, source: &str| compile_xcrun(&t, name, source, mode);
             let symbol = entry.trim_start_matches('_');

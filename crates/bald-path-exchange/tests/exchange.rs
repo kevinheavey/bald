@@ -7,7 +7,8 @@ use std::os::unix::ffi::OsStrExt as _;
 fn swaps_existing_entries_and_preserves_them_on_error() {
     let dir = tempfile::tempdir().unwrap();
     let name = |bytes: &[u8]| dir.path().join(std::ffi::OsStr::from_bytes(bytes));
-    let a = name(b"a-\xff");
+    // APFS only takes UTF-8 names.
+    let a = name(if cfg!(target_os = "macos") { "a-é".as_bytes() } else { b"a-\xff" });
     let b = name(b"b");
     fs::write(&a, b"first").unwrap();
     fs::write(&b, b"second").unwrap();

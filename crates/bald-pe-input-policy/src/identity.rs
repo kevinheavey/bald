@@ -27,7 +27,9 @@ mod tests {
         let original = dir.path().join("original");
         std::fs::write(&original, b"input").unwrap();
         let expected = file_identity(&original).unwrap();
-        let mut parent = dir.path().to_path_buf();
+        // Resolving a symbolic link such as macOS's /var lengthens the path,
+        // which can then exceed the system's limit.
+        let mut parent = dir.path().canonicalize().unwrap();
         for length in [511, 512, 600, 1023, 1024] {
             if cfg!(target_os = "macos") && length >= 1024 {
                 break;

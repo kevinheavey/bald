@@ -14,7 +14,7 @@ use bald_test_support_drivers::command_in;
 #[test]
 fn pr_20693_empty_archive_with_extern_script() {
     let Some(f) = Fixture::new(&["ar"]) else { return };
-    f.run_ok("ar", &["rcsD", "empty.a"]);
+    f.run_ok("ar", &["rcs", "empty.a"]);
     f.write("ksyms.lds", "EXTERN(argv_split)\nEXTERN(argv_free)\n");
     let args = ["-r", "-o", "ksyms.o", "-T", "ksyms.lds", "empty.a"];
     assert!(stderr(&f.gold(&args)).contains("target emulation unknown"));
