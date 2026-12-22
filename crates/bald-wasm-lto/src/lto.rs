@@ -531,8 +531,8 @@ impl<'a> Lto<'a> {
                 for (name, flags) in &self.inputs[i].1.symbols {
                     use bald_llvm_wasm_metadata::wasm_metadata::{DATA, FUNCTION};
                     let function = match (flags & FUNCTION != 0, flags & DATA != 0) {
-                        (true, _) => true,
-                        (_, true) => false,
+                        (true, false) => true,
+                        (false, true) => false,
                         _ => continue,
                     };
                     let known = *kinds.entry(name.as_ref()).or_insert(function);

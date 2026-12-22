@@ -1,5 +1,6 @@
 //! LTO code generation options libLTO 22 no longer derives, and the
-//! release libLTO must be for bitcode in thin archives, compared with wasm-ld.
+//! release libLTO must be for bitcode in thin archives, and symbols that
+//! bitcode's file-scope assembly defines, compared with wasm-ld.
 
 use crate::harness::{BALD, LLD, W, clang_at_least, execute_with, listing, lto_helper, p};
 use bald_test_support_host_tools::skip_unless;
@@ -54,5 +55,31 @@ fn an_explicit_relocation_model_reaches_lto_code_generation() {
         let out = t.path(&format!("reloc_model_{linker:?}.so"));
         let shared = ["-shared", "--experimental-pic", "--allow-undefined", p(&partial), "-o", p(&out)];
         t.run_ok(LLD, &shared);
+    }
+}
+
+/// LLVM's symbol table marks every symbol that file-scope assembly defines
+/// as executable, data too: references to one as data are no kind mismatch.
+#[test]
+fn file_scope_assembly_data_in_bitcode() {
+    skip_unless!(lto_helper());
+    let Some(t) = W::new() else { return };
+    let source = r#"
+        __asm__(".section .data.ad,\"\",@\n.globl ad\nad:\n.int32 70\n.size ad,4\n");
+        extern int ad;
+        int own(void){ return ad; }"#;
+    let user = "int own(void); extern int ad;\nint run(int x){ return x + ad + own(); }";
+    for lto in [["-flto"], ["-flto=thin"]] {
+        let assembled = t.obj("assembled", source, &lto);
+        let bitcode = t.obj("user", user, &lto);
+        let native = t.obj("user_native", user, &[]);
+        for linker in [BALD, LLD] {
+            let out = t.link(&[p(&assembled), p(&bitcode)], &["--export=run"], linker);
+            assert_eq!(execute_with(&out, "e.run(1)", "{}"), 141, "{linker:?} {lto:?}");
+        }
+        for objects in [[&assembled, &native], [&native, &assembled]] {
+            let out = t.link(&objects.map(|object| p(object)), &["--export=run"], BALD);
+            assert_eq!(execute_with(&out, "e.run(1)", "{}"), 141, "{lto:?}");
+        }
     }
 }
