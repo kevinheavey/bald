@@ -121,6 +121,15 @@ an anchor. The constructor can link such inputs. The lower
 level [verifyAt](../verification/LinkReferenceSpec.lean) accepts an
 explicit placement witness, independently of symbol table recovery.
 
+Two objects can each have a local function named `dummy` and give it
+a different weak alias. If one alias loses, the [local symbol
+audit](../verification/LinkLocalAudit.lean) can eliminate a row
+already accounted for by the other input. It requires a unique remaining
+local function or object with matching name, type and nonzero size.
+The entire contribution must fit in the indicated output section with
+matching permissions. [Tests](../verification/link_reference_local_rows.py)
+include two unaccounted rows and changed sizes and section indices.
+
 Use [`--audit-stripped`](../verification/LinkReferenceStripped.lean)
 when checking just the load image. It needs neither output symbols
 nor section headers. The input entry symbol's offset and the executable's

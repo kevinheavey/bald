@@ -289,7 +289,7 @@ run_cmd do
       ``LinkPlan.AddressIndex.atBase_build, ``LinkPlan.AddressIndex.plan_fields,
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
       ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
-      ``LinkObjects.SectionAudit.matching_rows,
+      ``LinkObjects.SectionAudit.matching_rows, ``LinkObjects.LocalAudit.unique,
       ``Sharing.relocated_apart, ``LinkObjects.RecordAt.nonliteral,
       ``Initialized.literal, ``MergePayload.literal, ``Entities.relocated_whole, ``initialized_of_load,
       ``LinkResolve.valid_indexed, ``LinkResolve.winners_exact, ``LinkUnique.first_eq,

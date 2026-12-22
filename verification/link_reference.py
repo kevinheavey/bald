@@ -36,6 +36,7 @@ from link_reference_common_types import check_common_types
 from link_reference_large_common import check_large_common
 from link_reference_bindings import check_bindings
 from link_reference_localized import check_localized
+from link_reference_local_rows import check_local_rows
 from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_got_bounds import check_got_bounds
@@ -1846,6 +1847,7 @@ def main():
             check_large_common(ref, producers)
             check_bindings(ref, producers, bald)
             check_localized(ref, producers)
+            check_local_rows(ref, producers)
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
             check_got_bounds(ref, producers)

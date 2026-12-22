@@ -1,4 +1,5 @@
 import LinkDefinitionIndex
+import LinkLocalAudit
 import LinkStartupAudit
 import LinkArrayAudit
 import LinkOrderAudit
@@ -192,7 +193,8 @@ private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addres
   let all := if ordered then follow ps j.parts.length marked else marked
   let headers := SectionAudit.index b out
   return fun p => do
-    let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p
+    let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p <|>
+      LocalAudit.base b out j.parts all p rows.find
     let some addr ← labelBaseWith labels find.find rows p out hint | throw "no unambiguous section label"
     return addr
 
