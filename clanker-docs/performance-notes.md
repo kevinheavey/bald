@@ -8331,6 +8331,28 @@ a lock on `bald-link.lock` in the user's temporary directory starts wide
 a time 1.022, 10 at a time 1.006, within noise. Links of fewer than 48
 inputs keep 4 workers: a Rust hello world was 10% slower with 8.
 
+**A one-byte edit waited for a read it did not need.** 49109e2c09 had the
+system read the whole incremental state (119 MB on rust-analyzer) while the
+inputs were proved, for the general patch. A patch of plain bytes reads only
+names there, and its own reads (old output pages, faulted in under a
+`memcmp`) then waited for the disk: `patch-plain` 34 ms at 0.3 CPUs. Now the
+first 8 MB are read then, and the rest once the stat sweep finds an input
+of another size, which a plain patch always refuses (its structure hash
+covers the length). Medians of 12 rotated rounds, ms, one byte of the largest object:
+
+| | before | after |
+|---|---:|---:|
+| rust-analyzer debug | 41.7 | 13.1 |
+| typst debug | 23.5 | 13.1 |
+| ruff debug | 16.0 | 10.4 |
+| ripgrep debug | 8.7 | 8.7 |
+
+An edit that resizes the object: 0.99, 1.03, 1.00, 1.01, within noise.
+With none of the state read before the sweep it lost 1-2 ms (1.01-1.07).
+An edit of the same size that still needs the general patch (a changed load
+command) now reads the rest late: 1.00-1.02 in the 8 MB prototype. Reading
+the plain patch's output pages ahead gained nothing more.
+
 **Tried and not kept.** Building extraction's name index in 64 hash shards,
 with a definition's global position as its ID: 0-1% on large links, where
 the serial insertions had looked like the critical path. The loading pool's

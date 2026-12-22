@@ -281,6 +281,11 @@ pub trait ResizeProof: Sync {
     /// Called once the cached link's command and output still hold, before
     /// any input is hashed: a backend may start what only a patch needs.
     fn output_proven(&self) {}
+    /// Called after [`output_proven`](Self::output_proven), and still
+    /// before any input is hashed, if one changed size: a patch that only
+    /// copies bytes into place will refuse it, and a backend may start what
+    /// only a larger patch needs.
+    fn resized(&self) {}
 }
 
 /// An input whose bytes changed since the cached link.

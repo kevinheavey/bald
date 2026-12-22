@@ -410,7 +410,7 @@ bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "7.0.0" }
 bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "4.0.0" }
 bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "9.0.0" }
-bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "10.0.0" }
+bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "10.1.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "3.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "14.0.0" }
 bald-gc-edges = { path = "crates/bald-gc-edges", version = "13.0.0" }
@@ -777,7 +777,7 @@ bald-macho-incr-data = { path = "crates/bald-macho-incr-data", version = "6.0.0"
 bald-macho-incr-exports = { path = "crates/bald-macho-incr-exports", version = "2.0.0" }
 bald-macho-incr-image = { path = "crates/bald-macho-incr-image", version = "6.0.0" }
 bald-macho-incr-ranges = { path = "crates/bald-macho-incr-ranges", version = "1.0.0" }
-bald-macho-incr-read-ahead = { path = "crates/bald-macho-incr-read-ahead", version = "1.0.0" }
+bald-macho-incr-read-ahead = { path = "crates/bald-macho-incr-read-ahead", version = "2.0.0" }
 bald-macho-incr-symtab-stale = { path = "crates/bald-macho-incr-symtab-stale", version = "2.0.0" }
 bald-macho-incr-import-strength = { path = "crates/bald-macho-incr-import-strength", version = "6.0.0" }
 bald-macho-incr-imports = { path = "crates/bald-macho-incr-imports", version = "2.0.0" }

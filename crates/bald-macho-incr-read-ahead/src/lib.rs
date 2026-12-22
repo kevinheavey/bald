@@ -2,6 +2,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// What is read ahead at a time.
+const CHUNK: u64 = 8 << 20;
+
 static CANCELLED: AtomicBool = AtomicBool::new(false);
 
 /// Stop every read-ahead of this process at its next chunk: the attempt
@@ -17,7 +20,6 @@ pub fn cancel() {
 /// it, so that [`cancel`] leaves at most two chunks in flight. The system
 /// reads a whole region's advice at once otherwise, past any cancel.
 fn paced(file: &std::fs::File, ranges: &[(u64, u64)]) {
-    const CHUNK: u64 = 8 << 20;
     let mut previous: Option<u64> = None;
     let chunks = ranges.iter().flat_map(|&(at, len)| {
         (0..len.div_ceil(CHUNK)).map(move |index| (at + index * CHUNK, (len - index * CHUNK).min(CHUNK)))
@@ -76,23 +78,42 @@ pub fn read_ahead_apart(state: &std::fs::File, state_len: u64, output: &std::pat
     });
 }
 
-/// Have the system read, from another thread, the incremental state and the
-/// patch snapshot kept beside `cache`, which an attempt reads whole once it
-/// knows what changed. A build pushes them out of the page cache: started
-/// with the input proof, their reads overlap its hashing instead of
-/// following it (typst's 56 MB state took 18 ms to parse there, 3.5 ms
-/// when cached).
-pub fn read_patch_files_ahead(cache: &std::path::Path) {
+/// A part of the incremental state to read ahead.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum StatePart {
+    /// Its first 8 MB: read before the changed inputs are known, which
+    /// is all of a small program's state and little to waste on a patch of
+    /// plain bytes.
+    Head,
+    /// What follows, for a patch that will read it whole.
+    Rest,
+}
+
+impl StatePart {
+    /// The (offset, length) of this part of a state of `len` bytes.
+    fn range(self, len: u64) -> (u64, u64) {
+        match self {
+            Self::Head => (0, len.min(CHUNK)),
+            Self::Rest => (len.min(CHUNK), len.saturating_sub(CHUNK)),
+        }
+    }
+}
+
+/// Have the system read, from another thread, `part` of the incremental
+/// state kept beside `cache`, which the general placer reads whole. A build
+/// pushes it out of the page cache: started with the input proof, its read
+/// overlaps the hashing instead of following it (typst's 56 MB state took
+/// 18 ms to parse there, 3.5 ms when cached). A patch of plain bytes reads
+/// only the names in it, and waits for the disk under the rest. Hints only.
+pub fn read_state_ahead(cache: &std::path::Path, part: StatePart) {
     // (The snapshot is read whole as it is decoded ahead: see
     // `bald_macho_patch_snapshot_ahead`.)
-    let files = [bald_macho_incr_state::path_beside(cache)];
+    let path = bald_macho_incr_state::path_beside(cache);
     let _ = std::thread::Builder::new().name("bald-read-ahead".into()).spawn(move || {
-        for path in files {
-            if let Ok(file) = std::fs::File::open(&path)
-                && let Ok(metadata) = file.metadata()
-            {
-                paced(&file, &[(0, metadata.len())]);
-            }
+        if let Ok(file) = std::fs::File::open(&path)
+            && let Ok(metadata) = file.metadata()
+        {
+            paced(&file, &[part.range(metadata.len())]);
         }
     });
 }
@@ -105,4 +126,20 @@ pub fn read_ranges_apart(file: &std::fs::File, ranges: Vec<(u64, u64)>) {
     let _ = std::thread::Builder::new().name("bald-read-ahead".into()).spawn(move || {
         paced(&file, &ranges);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CHUNK, StatePart};
+
+    #[test]
+    fn the_two_parts_cover_a_state_once() {
+        for len in [0, 1, CHUNK - 1, CHUNK, CHUNK + 1, 15 * CHUNK] {
+            let (head, rest) = (StatePart::Head.range(len), StatePart::Rest.range(len));
+            assert_eq!(head.0, 0);
+            assert_eq!(head.1, rest.0);
+            assert_eq!(rest.0 + rest.1, len);
+            assert!(head.1 <= CHUNK);
+        }
+    }
 }

@@ -5236,7 +5236,7 @@ dependencies = [
 
 [[package]]
 name = "bald-fast-relink-plan"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-input-cache-patch",
  "bald-input-name",
@@ -12185,7 +12185,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-macho-incr-read-ahead"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-macho-incr-image",
  "bald-macho-incr-state",
