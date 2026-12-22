@@ -23,7 +23,7 @@ variable {file : Nat} {b : ByteArray} {f : FileInfo} {o : Object}
 theorem groupName_source {sym : Symbol} {name} (ok : groupName b f sym = .ok name) :
     (sym.name ≠ [] ∧ sym.name = name) ∨
     (sym.name = [] ∧ sym.info = 3 ∧ ∃ sec strings,
-      f.sections[sym.sect]? = some sec ∧ f.sections[number b 62 2]? = some strings ∧
+      f.sections[sym.sect]? = some sec ∧ f.sections[sectionNames b]? = some strings ∧
       StringBytes b (strings.start + number b (number b 40 8 + 64*sec.index) 4)
         (strings.start+strings.size) name) := by
   unfold groupName at ok
@@ -131,7 +131,7 @@ def Signature (files : List ByteArray) (g : Group) (name : List Nat) : Prop :=
 signature bytes, in extraction order. The member is a physical,
 non-reserved section index of the losing file. -/
 theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ discarded j.source.input) :
-    0 < sid % LinkIndex.stride ∧ sid % LinkIndex.stride < 0xff00 ∧
+    0 < sid % LinkIndex.stride ∧ sid % LinkIndex.stride < 0x100000000 ∧
     ∃ ms before g after earlier name, r.members = .ok ms ∧
       (select j.source.input).flatMap Object.groups = before ++ g :: after ∧
       earlier ∈ before ∧ sid ∈ g.sections ∧ name ≠ [] ∧
@@ -158,7 +158,7 @@ theorem discarded_group (ok : prepare r = .ok j) {sid : Nat} (discard : sid ∈ 
   · exact ⟨n,src,d,s,sig,prev,raw,t,atS,other,slot',by rwa [eq] at priorName⟩
 
 theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
-    0 ∉ discarded j.source.input ∧ shnAbs + LinkIndex.stride * idx ∉ discarded j.source.input := by
+    0 ∉ discarded j.source.input ∧ inputAbs + LinkIndex.stride * idx ∉ discarded j.source.input := by
   constructor
   · intro h
     have bad := (discarded_group ok h).1
@@ -166,7 +166,7 @@ theorem constant_live (ok : prepare r = .ok j) (idx : Nat) :
     omega
   · intro h
     have bad := (discarded_group ok h).2.1
-    unfold shnAbs LinkIndex.stride at bad
+    unfold inputAbs LinkIndex.stride at bad
     omega
 
 theorem regular_prefix {live arc os} {mode} (trace : Trace mode live arc os) :

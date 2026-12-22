@@ -37,12 +37,31 @@ theorem located (hit : Winning.locate r d = some x) :
         cases Option.some.inj eq
         exact ⟨rfl,ms,rfl,atFile,read⟩
 
-theorem size_entry {sym : Binding.Sym} {word : Binding.Bytes}
-    (input : GlobalValue.Input x sym word) (file : Std.U32) :
-    Entry (projectFile seed x.bytes x.obj) ⟨file,Keys.narrow x.index⟩ sym.size := by
-  refine ⟨toSymbol (LocalValue.symbol sym),?_,rfl⟩
-  simp only [projectFile,Slice.from_val,index,Keys.wide,Keys.narrow_val input.narrow,
-    List.getElem?_map,LocalValue.loaded input.read input.valid,Option.map_some]
+/-- Recover the resolved section and the actual ELF field separately.
+SIZE works for every decoded row. Only eager assignment requires the
+direct-index bound, under which SHN_XINDEX cannot occur. -/
+def FileEntry (r : Request) (obj : ObjectFile) (id : InputSymbolId) (size : Std.U64) (sec : Nat) :=
+  ∃ s, obj.symbols.val[(index id.sym).val]? = some s ∧ s.st_size = size ∧
+    (Binding.Direct r → IndexField sec s.st_shndx.val ∧ s.st_shndx.val < 65535)
+
+theorem FileEntry.size {obj : ObjectFile} {id : InputSymbolId} {z : Std.U64} {n : Nat}
+    (h : FileEntry r obj id z n) : Entry obj id z := by
+  obtain ⟨s,atRow,size,_⟩ := h
+  exact ⟨s,atRow,size⟩
+
+theorem size_entry {sec : Nat} {sym : Binding.Sym} {word : Binding.Bytes}
+    (input : GlobalValue.Input x sym word) (field : IndexField sec sym.shndx.val)
+    (short : Binding.Direct r → sym.shndx.val < 65535) (file : Std.U32) :
+    FileEntry r (projectFile seed x.bytes x.obj) ⟨file,Keys.narrow x.index⟩ sym.size sec := by
+  refine ⟨toSymbol (LocalValue.symbol sym),?_,rfl,?_⟩
+  · simp only [projectFile,Slice.from_val,index,Keys.wide,Keys.narrow_val input.narrow,
+      List.getElem?_map,LocalValue.loaded input.read input.valid,Option.map_some]
+  · intro direct
+    have bound := short direct
+    have eq : (toSymbol (LocalValue.symbol sym)).st_shndx.val = sym.shndx.val := by
+      simp [toSymbol,LocalValue.symbol]; omega
+    rw [eq]
+    exact ⟨field,bound⟩
 
 /-- The eager walk may inspect a definition that is never relocated.
 Its file and symbol must still be in bounds. -/
@@ -50,8 +69,9 @@ theorem Loaded.winner (h : Loaded seed r j fs) (ready : prepare r = .ok j)
     (host : Binding.InMemory r) (fits : FitsFiles j)
     (win : lookup j.source.input k = some d) (raw : Winning.physical d) :
     ∃ id file, originId r j d = ok id ∧ (files j)[id.file.val]? = some (d.sectionId / LinkIndex.stride) ∧
-      fs.val[id.file.val]? = some file ∧ Entry file (direct id) (scalar d.size) := by
-  obtain ⟨ms,idx,b,f,i,t,archive,slot,read,hit,row,small,same,kind,_⟩ :=
+      fs.val[id.file.val]? = some file ∧
+      FileEntry r file (direct id) (scalar d.size) (d.sectionId % LinkIndex.stride) := by
+  obtain ⟨ms,idx,b,f,i,t,archive,slot,read,hit,row,small,same,kind,_,allocated⟩ :=
     Winning.fileRow ready win raw
   have limit := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,slot⟩)
   obtain ⟨sym,_,input,fields⟩ := GlobalValue.decode idx limit read row small kind
@@ -65,7 +85,21 @@ theorem Loaded.winner (h : Loaded seed r j fs) (ready : prepare r = .ok j)
     have eq : (scalar d.size : Std.U64) = sym.size := by
       apply UScalar.eq_of_val_eq
       rw [← size]; exact Batch.scalar64 sym.size.bv.isLt
-    rw [eq]
-    exact size_entry input _
+    have inside : t.sect < LinkIndex.stride := by
+      rcases allocated with abs | ⟨_,pos,_⟩
+      · rw [abs]; decide
+      · have := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose (tables read).2.1
+        unfold LinkIndex.stride
+        omega
+    have sec : d.sectionId % LinkIndex.stride = t.sect := by
+      rw [← same]; exact (LinkIndex.split inside).2
+    rw [eq,sec]
+    apply size_entry input fields.sect
+    intro direct
+    rcases allocated with abs | ⟨_,pos,_⟩
+    · rw [fields.sect.absolute abs]; decide
+    · have narrow := direct ms archive b (List.mem_iff_getElem?.mpr ⟨idx,slot⟩) f read
+      have small := Nat.lt_trans (Array.getElem?_eq_some_iff.mp pos).choose narrow
+      rw [fields.sect.direct small]; omega
 
 end LinkReference.Defining

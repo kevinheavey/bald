@@ -66,10 +66,68 @@ def readSymbol (b : ByteArray) (w : Nat) (st strings : Section) (i : Nat) : Chec
 
 /-- A stripped input may lack a symbol table altogether. No relocation,
 group, extended symbol index, dynamic symbol table or sh_link may refer
-to a missing table. Section zero remains the null section. -/
+to a missing table. Section zero may still carry the extended section count
+and string table index. -/
 def symbolIndependent (s : Section) : Bool :=
-  s.link == 0 && s.kind != 2 && s.kind != 4 && s.kind != 9 && s.kind != 11 &&
+  (s.index == 0 || s.link == 0) && s.kind != 2 && s.kind != 4 && s.kind != 9 && s.kind != 11 &&
     s.kind != 17 && s.kind != 18
+
+/- ELF64 extended section numbering. Keep reserved *symbol* values
+above the whole range of physical section indices. An escape entry
+referring to section 0xfff1 denotes real storage, not SHN_ABS. -/
+def sectionCount (b : ByteArray) :=
+  let n := number b 60 2
+  if n == 0 then number b (number b 40 8 + 32) 8 else n
+
+def sectionNames (b : ByteArray) :=
+  let n := number b 62 2
+  if n == 0xffff then number b (number b 40 8 + 40) 4 else n
+
+def directoryEncoding (b : ByteArray) :=
+  let p := number b 40 8
+  let n := sectionCount b
+  let names := sectionNames b
+  (if n ≥ 0xff00 then number b 60 2 == 0 else number b 60 2 == n && number b (p+32) 8 == 0) &&
+    (if names ≥ 0xff00 then number b 62 2 == 0xffff else number b 62 2 == names && number b (p+40) 4 == 0) &&
+    names < n
+
+def indexTable (b : ByteArray) (sections : Array Section) (st : Section) :
+    Check (Option Section) := do
+  let tables := sections.toList.filter (·.kind == 18)
+  if tables.isEmpty then return none
+  let [t] := tables | throw "multiple extended symbol index tables"
+  guardOk (t.link == st.index && t.info == 0 && t.flags == 0 &&
+    t.stride == 4 && t.size == st.size / 24 * 4 &&
+    t.start % 4 == 0 && t.start + t.size ≤ b.size &&
+    number b (number b 40 8 + 64*t.index + 48) 8 == 4) "invalid extended symbol index table"
+  return some t
+
+def resolveIndex (b : ByteArray) (extra : Option Section) (i raw : Nat) : Check Nat := do
+  let large := extra.elim 0 fun t => number b (t.start + 4*i) 4
+  if raw == 0xffff then
+    guardOk (large ≥ 0xff00 && large < sectionCount b) "invalid SHN_XINDEX section"
+    return large
+  guardOk (large == 0) "unexpected extended symbol index"
+  if raw < 0xff00 then
+    guardOk (raw < sectionCount b) "direct symbol section out of range"
+    return raw
+  guardOk (raw == 0xfff1 || raw == 0xfff2) "unsupported reserved symbol index"
+  return 0x100000000 + raw
+
+def indexedSymbol (b : ByteArray) (st strings : Section) (extra : Option Section) (i : Nat) :
+    Check Symbol := do
+  let sym ← readSymbol b 8 st strings i
+  return {sym with sect := ← resolveIndex b extra i sym.sect}
+
+def indexedSymbols (b : ByteArray) (sections : Array Section) (st strings : Section) :
+    Check (List Symbol) := do
+  let extra ← indexTable b sections st
+  (List.range (st.size/24)).mapM (indexedSymbol b st strings extra)
+
+/-- The reference emits a short directory. A producer being audited
+can retain enough extra sections to require an extended one. -/
+def indexedFile (kind : Nat) (b : ByteArray) :=
+  kind == 1 || (kind == 2 && number b 60 2 == 0)
 
 def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except String FileInfo := do
   let u := number b
@@ -83,22 +141,27 @@ def readInfoFor (w kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except
     u (eh-12) 2 == eh && u (eh-6) 2 == sh)
     (if machine == 3 || machine == 62 then "expected x86 ELF" else "unexpected ELF format or machine")
   let start := u (24+2*w) w
-  let n := u (eh-4) 2
-  guardOk (n > 0 && n < 0xff00 && start ≥ eh && start + sh*n ≤ b.size) "section headers"
+  let n := if small then u (eh-4) 2 else sectionCount b
+  let indexed := w == 8 && indexedFile kind b && tableKind == 2
+  guardOk (n > 0 && n < 0x100000000 && start ≥ eh && start + sh*n ≤ b.size &&
+    (if indexed then directoryEncoding b else n < 0xff00 && n == u (eh-4) 2)) "section headers"
   let sections := (List.range n).toArray.map fun i => readSection b w i (start+i*sh)
   if kind == 1 then
     guardOk (sections.toList.all fun s =>
       if s.index == 0 then s.kind == 0 else
         s.kind != 0 && (s.kind == 8 || s.start + s.size ≤ b.size)) "invalid input section extent"
   if kind == 1 && w == 8 && machine == 62 && tableKind == 2 && sections.toList.all symbolIndependent then
-    guardOk (u (start+24) 8 == 0 && u (start+32) 8 == 0 && u (start+44) 4 == 0)
+    guardOk (u (start+24) 8 == 0 && u (start+32) 8 ≤ b.size && u (start+44) 4 == 0 &&
+      sections[u (start+40) 4]?.any (fun s => s.start+s.size ≤ b.size))
       "invalid null section of symbol-free object"
     return ⟨sections,0,#[]⟩
   let [st] := sections.toList.filter (fun s => s.kind == tableKind) | throw "expected one symbol table"
   let some strings := sections[st.link]? | throw "string table index"
   guardOk (st.stride == sy && st.size % sy == 0 && st.start + st.size ≤ b.size &&
     strings.kind == 3 && strings.start + strings.size ≤ b.size) "bad symbol or string table"
-  let syms ← (List.range (st.size / sy)).mapM (readSymbol b w st strings)
+  let parser := if indexed then indexedSymbols b sections st strings
+    else (List.range (st.size / sy)).mapM (readSymbol b w st strings)
+  let syms ← parser
   return ⟨sections,st.index,syms.toArray⟩
 
 def readInfoAs (w kind : Nat) (b : ByteArray) : Except String FileInfo :=

@@ -24,7 +24,7 @@ def execute(path):
         require((proc.returncode, proc.stdout, proc.stderr) == (42, b"", b""), (path, env, proc))
 
 
-def inspect(ref, path, args, names):
+def inspect(ref, path, args, names, *, compare=False):
     data = path.read_bytes()
     sec = sections(data)
     frame, _ = sec[".eh_frame"]
@@ -36,9 +36,14 @@ def inspect(ref, path, args, names):
             [(site, name, 0) for site, name in zip(slots, names, strict=True)] and
             slots[0] != slots[1], "missing, duplicate or crossed personalities")
 
+    if compare:
+        run(ref, "--compare-unwind", path, *args)
+
     def refuse(changed):
         Path("crossed").write_bytes(changed)
         run(ref, "--check", "crossed", *args, failure="uncaught exception")
+        if compare:
+            run(ref, "--compare-unwind", "crossed", *args, failure="uncaught exception")
 
     # Both CIEs have the same format. A backlink to the earlier CIE
     # or a pointer to the other valid slot must still be rejected.
@@ -74,15 +79,16 @@ def replay(ref, bald, clang, rustc, libdir, runtime):
             out = Path(f"pie-{Path(cc).name}-{i}")
             link(ref, out, args)
             execute(out)
-            inspect(ref, out, args, NAMES[::order])
+            inspect(ref, out, args, NAMES[::order], compare=cc == "g++" and not i)
             gc = Path(str(out) + "-gc")
             link(ref, gc, ["--gc-sections", *args])
             execute(gc)
-            inspect(ref, gc, ["--gc-sections", *args], NAMES[::order])
+            inspect(ref, gc, ["--gc-sections", *args], NAMES[::order], compare=cc == clang and i == 1)
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", option, "-pie", "-pthread", "-Wl,-rpath,"+str(libdir), "-o", "other",
                     *files, runtime, "-lgcc_s")
                 execute(Path("other"))
+                run(ref, "--compare-unwind", "other", *args)
 
 
 def main():

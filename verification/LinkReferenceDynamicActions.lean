@@ -10,6 +10,7 @@ structure Actions where
   count : Nat
   types : Nat
   negative : Bool
+  deriving DecidableEq
 
 def filterAt (b : ByteArray) (start i : Nat) := bytes b (start+2*i)
 def linkAt (b : ByteArray) (start i : Nat) := bytes b (start+2*i+1)

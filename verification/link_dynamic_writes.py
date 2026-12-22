@@ -115,6 +115,21 @@ def mutations(ref, tools, clang):
     reject("over", obj, "movq $42,12(%rdi); mov $42,%eax", "write outside writable object")
     reject("unknown", obj, "mov %rdi,8(%rdi); mov $42,%eax", "unknown store operand")
 
+    # Revisit the same cell through more than one instruction budget.
+    # Both loops start at 40, reach 298 and exit with its low byte, 42.
+    # Only the expanded loop exhausts the default budget. Every restart
+    # must begin with the original data and record the same 258 stores.
+    loop = "mov $258,%ecx; 1: incq 8(%rdi); sub $1,%ecx; jne 1b; mov 8(%rdi),%rax"
+    short = leaf("increment", loop)
+    expanded = leaf("split-increment", loop.replace("incq 8(%rdi)",
+                    "mov 8(%rdi),%rax; add $1,%rax; mov %rax,8(%rdi)"))
+    assemble(variant+"-data", DATA)
+    args, _ = chain(ref, ref, Path("compact-loop"), variant, data=True, answer=short)
+    other = Path("expanded-loop")
+    _, files = chain(dict(tools).get("bald", "ld.lld"), ref, other, variant, data=True, now=True, answer=expanded)
+    check(ref, args, other, files, "instruction budget exhausted")
+    run(ref, "--compare-exit", other/"app", "42", "--until-exit", *args, "--against", *files)
+
     # The initial read must see a zero from BSS. The increment preserves
     # CF from the preceding comparison even though it updates ZF.
     assemble(variant+"-data", DATA.replace(".data", ".bss").replace(".quad 42", ".zero 8")
@@ -146,7 +161,7 @@ def main():
         tools.append(("bald", args.bald.resolve()))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         mutations(ref, tools, args.clang)
-    print("Lean checked stores, alias overlap, BSS, nested mutations and protected ranges")
+    print("Lean checked stores, alias overlap, BSS, repeated mutations, nested calls and protected ranges")
 
 
 if __name__ == "__main__":

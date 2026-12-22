@@ -43,7 +43,7 @@ theorem scan_labels (host : InCore r) (archive : r.members = .ok ms)
     (src : Origin (r.regular ++ ms) p idx b f sec) (route : Router) :
     scanLabels route b f = ok (labelsFor route r idx) := by
   obtain ⟨_,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-  have := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+  have := host.size ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
   simp [scanLabels,scan_names src.2.1 parsed (by omega),labelsFor,input_names archive src]
 
 theorem origin_index (src : Origin ms p idx b f sec) : p.block.id / LinkIndex.stride = idx := by

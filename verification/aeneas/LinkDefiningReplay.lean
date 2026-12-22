@@ -39,7 +39,7 @@ theorem replayed (ready : prepare r = .ok j) (sound : Sound j.source.input)
     omega
 
 theorem Returned.common (h : Returned p k (spec (candidates j.source.input k)) cur)
-    (win : lookup j.source.input k = some d) (storage : d.sectionId % LinkIndex.stride = shnCommon) :
+    (win : lookup j.source.input k = some d) (storage : d.sectionId % LinkIndex.stride = inputCommon) :
     ∃ align, cur.2.2.def = .Common (scalar d.size) (scalar align) ∧ cur.2.2.rank = 2#u8 := by
   rw [lookup_oracle] at win
   change (spec (candidates j.source.input k)).winner = some d at win
@@ -49,7 +49,7 @@ theorem Returned.common (h : Returned p k (spec (candidates j.source.input k)) c
   cases defn with
   | regular x source =>
     rcases source with ⟨zero,_⟩ | raw
-    · simp [zero,shnCommon] at storage
+    · simp [zero,inputCommon] at storage
     · simp [Winning.physical,storage] at raw
   | common size align => exact ⟨align,rfl,rfl⟩
 

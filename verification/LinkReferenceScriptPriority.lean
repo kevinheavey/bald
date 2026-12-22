@@ -58,7 +58,7 @@ theorem priority_order (xs : List Part) (num : ∀ p ∈ xs, (Script.priority p.
   intro a b sub eq
   apply List.pair_sublist_mergeSort trans total _ sub
   have natural (p : Part) (mem : p ∈ xs) : p.scriptInput.name = p.name := by
-    by_cases common : p.block.id % LinkIndex.stride = shnCommon
+    by_cases common : p.block.id % LinkIndex.stride = inputCommon
     · have impossible := num p mem
       simp [Part.scriptInput,common,Script.priority,guard,failure] at impossible
     · simp [Part.scriptInput,common]

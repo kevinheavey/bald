@@ -35,6 +35,9 @@ import LinkDefiningImage
 import LinkDefiningLocal
 import LinkDefiningOutputs
 import LinkSlotStatic
+import LinkEagerGlobals
+import LinkEagerInput
+import LinkEagerImage
 import LinkStorageBlock
 import Lean
 
@@ -131,6 +134,17 @@ run_cmd do
       ``LinkReference.Slots.Inspect.winner, ``LinkReference.Slots.Inspect.weak,
       ``LinkReference.Slots.StaticDefinition.resolved, ``LinkReference.Slots.StaticDefinition.flags,
       ``LinkReference.Slots.Static.direct, ``LinkReference.Slots.static_slot,
+      ``LinkReference.Defining.FileEntry.size, ``LinkReference.Defining.global_fields,
+      ``LinkReference.Defining.global_symbol, ``LinkReference.Eager.Files.definition,
+      ``LinkReference.Eager.length, ``LinkReference.Eager.boundary, ``LinkReference.Eager.Files.use,
+      ``LinkReference.Eager.transfer_ok, ``LinkReference.Eager.winner, ``LinkReference.Eager.copied,
+      ``LinkReference.Eager.mapped,
+      ``LinkReference.Eager.tables, ``LinkReference.Eager.agrees, ``LinkReference.Eager.Tables.live,
+      ``LinkReference.Eager.Tables.source, ``LinkReference.Eager.Tables.slot, ``LinkReference.Eager.Tables.rows,
+      ``LinkReference.Eager.Tables.complete, ``LinkReference.Eager.Complete.entry,
+      ``LinkReference.Eager.Complete.fetched,
+      ``normalized_values, ``LinkReference.Eager.Complete.supplies, ``LinkReference.Eager.Tables.writes,
+      ``SharedImage.eager, ``physical_eager, ``lld_eager, ``link_eager, ``audit_eager, ``stripped_eager,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

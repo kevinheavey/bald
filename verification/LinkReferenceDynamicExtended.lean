@@ -131,7 +131,7 @@ def groupFrom (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Retur
   let ⟨hs⟩ ← require (Runtime.separate os) "overlapping images"
   let ⟨batches,hb⟩ ← witness ((root::libs).mapM (batch j main os answer ctx))
   let ⟨valid⟩ ← require (Runtime.valid batches.flatten) "overlapping relocation"
-  let ⟨protectedSites⟩ ← require (Runtime.protects os batches.flatten) "overlapping reserved storage"
+  let ⟨protectedSites⟩ ← require (Runtime.protects os batches.flatten) "overlapping reserved storage or protected lazy slot"
   return ⟨files,hf,order,hd,libs,rfl,ho,hc,hr,hs,batches,hb,valid,protectedSites⟩
 
 def group (j : Job) (main : Option Nat) (root : Image) (answer : Ifunc.Returns) :

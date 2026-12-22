@@ -521,14 +521,11 @@ fn run(
         if hybrid_pool && let Some(workers) = sized_threads {
             bald_pool_topology::TopologySnapshot::prefer_performance_cores_for_pool(workers);
         }
+        let lone = (fixed_macho_pool && !defer_pool && automatic).then(bald_lone_link::claim).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
         } else if fixed_macho_pool && !defer_pool {
-            if one_shot && pool::threads(worker_environment, parsed.common.threads) == 1 {
-                pool::build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), true, None).map(Some)
-            } else {
-                pool::build(worker_environment, parsed.common.threads).map(Some)
-            }
+            bald_lone_link::pool(worker_environment, parsed.common.threads, one_shot, lone.as_ref()).map(Some)
         } else if let Some(estimate) = input_estimate.filter(|_| automatic_route.is_none()) {
             let builder = pool::sized_builder(
                 worker_environment,
@@ -769,6 +766,7 @@ fn run(
             None => link(par),
         };
         bald_jobserver::JobSlots::release(job_slots, parsed.common.stats);
+        drop(lone);
         #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
         let mut handoff = Completion::default();
         #[cfg(windows)]

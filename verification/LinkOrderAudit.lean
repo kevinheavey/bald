@@ -24,7 +24,7 @@ def hints (j : Job) (b : ByteArray) (f : FileInfo) (ps : List Segment)
     (known : Hints.Addresses) : ResultOf Hints.Addresses := do
   let inputs := j.parts.filter isOrderedPart
   if inputs.isEmpty then return known
-  let some names := f.sections[number b 62 2]? | throw "missing section names"
+  let some names := f.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
   let mut bases := []
   for s in f.sections do

@@ -52,6 +52,7 @@ theorem transition (ok : step m c = .ok (.more xs t)) :
   | halt => cases h
   | more ys u =>
     dsimp only at h
+    rw [c.labels.property] at h
     split at h <;> try contradiction
     cases h
     exact ⟨by assumption,rfl⟩

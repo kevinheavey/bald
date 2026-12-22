@@ -10,7 +10,7 @@ set_option maxHeartbeats 1000000
 /-- Use the on-disk string table index, section table offset and entry size. -/
 def readHeader (b : ByteArray) (f : FileInfo) (i : Nat) :
     ResultOf (Name × Section × Nat × Nat) := do
-  let some strings := f.sections[number b 62 2]? | throw "missing output section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing output section names"
   let some s := f.sections[i]? | throw "missing output section"
   let p := number b 40 8 + i * number b 58 2
   let name ← nameAt b strings (number b p 4)
@@ -64,7 +64,10 @@ theorem read_header (ok : prepare r = .ok j) (image : Executable j b)
   have stride : number b 58 2 = 64 := headRead (c := ⟨58,2,64⟩) image (by simp [elfHeader])
   change readHeader b t.decoded i = _
   have atSlot : t.sections[i]? = some (h.sectionAt i) := OutputTables.section_slot slot
-  simp only [readHeader,OutputTables.decoded,index,OutputTables.shstrtab_slot,atSlot,
+  have names : sectionNames b = t.allocated.length+3 := by
+    have cap : t.allocated.length+4 < 0xff00 := (supported ok).2.1.2.1
+    rw [sectionNames,index,ite_eq_right (by simp; omega)]
+  simp only [readHeader,OutputTables.decoded,names,OutputTables.shstrtab_slot,atSlot,
     start,stride,text,addr,alignment]
   rfl
 

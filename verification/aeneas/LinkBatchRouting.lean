@@ -46,7 +46,7 @@ private theorem actual_slot (host : InCore r) (archive : r.members = .ok ms)
     {i : Nat} {q : Keys.Label} (hit : (labelsFor route r idx)[i]? = some q) :
     ∃ x ∈ inputs r j, route x.bytes = q ∧ symbolAt idx f (firstNonlocal f + i) = x.query := by
   obtain ⟨_,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-  have := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+  have := host.size ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
   rw [labelsFor,input_names archive src,List.getElem?_map] at hit
   obtain ⟨x,row,rfl⟩ := Option.map_eq_some_iff.mp hit
   exact ⟨x,participates archive mem data src (List.mem_iff_getElem?.mpr ⟨i,row⟩),
@@ -67,7 +67,7 @@ theorem Registered.file (reg : Registered route ss r j)
     exact reg.agrees ready image masked assign active
   refine ⟨⟨?_,?_,?_⟩,interpretation⟩
   · obtain ⟨_,parsed,_⟩ := src.2.2.2.2.2.2.2.1
-    have := host ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
+    have := host.size ms archive b (List.mem_iff_getElem?.mpr ⟨idx,src.1⟩)
     rw [labelsFor,List.length_map,input_names archive src]
     exact names_length src.2.1 parsed (by omega)
   · intro q member

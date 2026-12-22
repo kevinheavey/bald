@@ -104,7 +104,11 @@ read the surrounding decisions, operands and loop boundaries from
 [16 bodies](../verification/aeneas/control/placement.txt). They compare
 against [DynPlaceMir](../verification/DynPlaceMir.lean) and
 [DynPlaceScriptMir](../verification/DynPlaceScriptMir.lean), and detect
-28 placement and 25 script branch reversals.
+28 placement and 30 script branch reversals. On a script restart the
+checker follows the replacement of the section snapshot. It checks both
+arguments of `keep_allocated` and all four combinations of linker mode
+and region-list emptiness. Only a GNU script with a nonempty MEMORY
+list carries allocation status forward. The map contents remain inputs.
 
 | Check | Observations |
 | --- | --- |

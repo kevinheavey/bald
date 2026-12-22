@@ -197,7 +197,7 @@ private def stage : Bundle → Sequence.Stage
 /-- GNU assemblers commonly mark .eh_frame as plain PROGBITS.
 Scripted links must reserve the compacted outputs before placement. -/
 private def scriptedFrames (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Bool := Id.run do
-  let some names := f.sections[Relr.Elf.number b 62 2]? | return false
+  let some names := f.sections[Relr.Elf.Objects.sectionNames b]? | return false
   for s in f.sections do
     if s.kind != 1 || s.size == 0 || s.flags &&& 2 == 0 then continue
     let name := Relr.Elf.number b (Relr.Elf.number b 40 8 + 64*s.index) 4
@@ -263,8 +263,9 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         else pure arch
         let prepare := fun files => do
           let plan ← Arch.prepare arch files a.gc opt trial
-          if !a.extend then pure plan
-          else if arch.machine == 243 then RiscV.Expand.prepare plan
+          if arch.machine == 243 then
+            if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
+          else if !a.extend then pure plan
           else AArch64.Dispatch.prepare plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))

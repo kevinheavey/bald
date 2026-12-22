@@ -238,9 +238,17 @@ lookup excluding the executable and reverse lookup including it.
 For every [eligible alias](../verification/LinkReferenceDynamicCopyAlias.lean),
 the proofs also establish its published address, both selections and
 the value of every byte within its extent after any modeled call history.
+The [storage proofs](../verification/LinkReferenceDynamicCopyStorage.lean)
+show that two published COPY names have the same destination exactly when
+their source addresses and providers agree. Otherwise their destination
+ranges are disjoint.
+
 The [alias replay](../verification/link_dynamic_copy_alias.py) checks
-writes through either name, earlier definitions, weak names, distinct
-versions and different sizes. The [COPY replay](../verification/link_dynamic_copy.py)
+writes through either name, earlier definitions, weak names and different
+sizes. Two versions of `count` share one COPY when they name the same
+storage in one library. The test also checks separate storage in one
+library and equal symbol values in two different libraries. The
+[COPY replay](../verification/link_dynamic_copy.py)
 checks two copies, a self-pointer, writes visible inside the provider,
 existing BSS, repair, eager and lazy calls, and damaged files. This path
 covers application data in supplied DSOs and excludes dynamic TLS,
@@ -859,6 +867,15 @@ checks the actual glibc mappings and observes which slots change on the
 first call. It also exercises a protected pointer array spanning two
 pages, mutable data, callbacks and dynamic TLS access.
 
+For mixed groups, the [page proof](../verification/DynRuntimeRelro.lean)
+also covers dependencies with an unaligned PT_GNU_RELRO start. Glibc
+rounds both ends down to a page boundary. Deferred PLT writes must
+miss all protected pages, even the bytes before the declared start.
+A slot on an incomplete final page can remain writable. The
+[resolver tests](../verification/link_dynamic_resolver_pages.py)
+compare both boundaries with glibc mappings, without issuing any
+native store to a read-only page.
+
 ### Binding and proof scope
 
 Use `-z now` to request eager binding.
@@ -1156,6 +1173,12 @@ cutoff. The latter doubles the budget only after exhaustion. Use a
 finite budget for a program that may loop forever. The two layouts can
 take different numbers of steps.
 
+Each run keeps one catalogue of object names and extents, with a proof
+that it matches the loaded files. To keep long loops practical, the
+interpreter periodically tabulates the sixteen register values. The
+`refresh_eq` proof preserves the entire CPU state, including unknown
+inputs, flags, pointers and earlier memory writes.
+
 `duration` and `terminating` in the
 [execution proofs](../verification/LinkReferenceDynamicChainProofs.lean)
 relate the evaluator in both directions to a terminating run with no
@@ -1191,6 +1214,9 @@ The [write replay](../verification/link_dynamic_writes.py) updates an
 array in a callee and reads the result through a different name in
 the caller. It covers zero-filled storage and overlapping stores.
 Moving an alias while preserving every scalar result fails comparison.
+Two loops update a shared word 258 times. Only one exhausts the initial
+budget. Retrying from the initial memory recovers identical effects and
+a full result of 298, which gives exit status 42.
 
 ```sh
 python3 verification/link_dynamic_chain.py "$ref" --bald target/debug/bald-elf

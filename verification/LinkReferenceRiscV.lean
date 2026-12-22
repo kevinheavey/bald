@@ -1,5 +1,6 @@
 import LinkReferenceRiscVMetadata
 import LinkReferenceRiscVFar
+import LinkReferenceRiscVReturn
 import LinkReferenceRiscVIsa
 import LinkReferenceRiscVOptimize
 import LinkReferenceRiscVGot
@@ -118,6 +119,7 @@ def solve (align : Nat) (j : Job) (rs : List Fixup) (choices : List Edit) : Resu
   let out ← materialize placed moved (fun r => encode align placed moved r)
   need (target (layout out) out.start % align == 0) "unaligned entry point"
   need (decide (Supported out)) "invalid executable entry or load limit"
+  Returns.feasible align j rs out
   need (footprint out + saving edits == footprint j) "inconsistent relaxation size"
   return ⟨choices,edits,out⟩
 

@@ -80,6 +80,10 @@ ranges fail. Ordinary host data starts at the supplied mapped bytes.
   site. The next resolver receives the preceding execution's final
   memory. `noInstalls` keeps every relocation word at its startup
   value while ordinary writes by the resolver remain visible.
+* `stablePages` combines the instruction-level `Machine.relro` result
+  with the loader's [page check](link-dynamic.md#read-only-pages-after-relocation).
+  After startup, a demand preserves every protected byte in every
+  image, including bytes outside the relocation slots.
 
 ## Shared effects under interleaving
 
@@ -168,8 +172,9 @@ the evaluator without a successful result.
 The model assumes a private return stack, low canonical addresses,
 naturally aligned data accesses, and sequentially consistent instruction
 interleavings. It checks PT_LOAD permissions and conservatively excludes
-instruction stores to GNU_RELRO ranges, the three reserved GOT words
-and relocation reservations. The dispatch proofs start at a requested
+instruction stores to GNU_RELRO ranges, any extra bytes on the
+protected first page, the three reserved GOT words and relocation
+reservations. The dispatch proofs start at a requested
 slot. The wrapper and PLT0 checks are additional replay tests. The
 function-entry ABI and transfer through glibc are assumed. Callback lists
 are fixed when their execution starts.

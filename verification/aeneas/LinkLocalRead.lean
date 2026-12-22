@@ -23,9 +23,9 @@ def Placed (ctx : LocalLayout) (file : Std.Usize) (sec base : Nat) : Prop :=
 variable {s : Binding.Sym} {key : Binding.Bytes} {sym : Objects.Symbol}
   {ctx : LocalLayout} {obj : ObjectFile} {file index : Std.Usize}
 
-private theorem sectionEq (same : Binding.SameSymbol s key sym) (fit : sym.sect < 65536) :
+private theorem sectionEq (same : Binding.SameSymbol s key sym) (fit : sym.sect < 0xff00) :
     (symbol s).st_shndx.val = sym.sect := by
-  simp [symbol, same.sect]
+  simp [symbol, same.sect.direct fit]
   omega
 
 /-- The two wrapping additions do not overflow in the reference's address range. -/
@@ -43,11 +43,12 @@ theorem ordinary (same : Binding.SameSymbol s key sym)
 
 theorem absoluteRead (same : Binding.SameSymbol s key sym)
     (row : obj.symbols.val[index.val]? = some (symbol s)) (wide : obj.elf32 = false)
-    (abs : sym.sect = shnAbs) (fits : file.val ≤ Std.U32.rMax)
+    (abs : sym.sect = inputAbs) (fits : file.val ≤ Std.U32.rMax)
     (small : index.val ≤ Std.U32.rMax) :
     ∃ v, value ctx file obj index = ok v ∧ v.val = sym.value := by
-  have eq : (symbol s).st_shndx = 65521#u16 :=
-    UScalar.eq_of_val_eq ((sectionEq same (by rw [abs]; decide)).trans abs)
+  have eq : (symbol s).st_shndx = 65521#u16 := by
+    apply UScalar.eq_of_val_eq
+    simp [symbol,same.sect.absolute abs,shnAbs]
   exact ⟨_,absolute row eq wide fits small,same.value⟩
 
 end LinkReference.LocalValue

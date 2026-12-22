@@ -11,8 +11,11 @@ open Relr.Dynamic.Runtime (Record)
 open TlsCompare (initial)
 
 def fixedCode (x : Subject) :=
-  x.job.fixups.fixed.filter (fun r => r.anchor.label == ".text" &&
-    (r.operand.branch || match r.operand with | .load .. => true | _ => false))
+  x.job.fixups.fixed.filter fun r =>
+    (r.anchor.label == ".text" && r.operand.branch) ||
+    (match r.operand with
+     | .load .. => r.anchor.label == ".text" || r.anchor.label == ".data.rel.ro"
+     | _ => false)
 
 def extent (r : FixedAccess) := (r.offset-r.operand.opcode.length,r.offset+4)
 
@@ -35,7 +38,7 @@ def typeUses (x : Subject) := x.job.fixups.indirect.filterMap fun r => do
 the input code. Keep their coordinates when comparing that code with
 a linker that can order the original sections differently. -/
 def compact (x : Subject) : List LinkLayout.Field :=
-  match x with
+  match x.input with
   | .executable e => if e.job.direct.isEmpty then
       e.fields.filter fun f => [.pc32,.plt32,.pc64].contains f.kind
     else []
@@ -50,6 +53,7 @@ def Subject.movable (x : Subject) :=
   let extra := (compact x).map fun f => (f.file-x.text,f.file-x.text+f.width)
   extra ++ positions.map (fun p => (p,p+4)) ++ (fixedCode x).map extent ++
     (typeUses x).map (fun u => (u.offset-3,u.offset+4)) ++
+    x.privateSites.map (fun u => (u.field,u.field+4)) ++
     x.tls.map (fun u => (u.start,u.stop)) ++ x.imports.map (fun u => (u.start,u.stop))
 
 def Content (x : Subject) (p : Position) (mem : File) (movable : List (Nat × Nat)) :=
@@ -59,9 +63,25 @@ def Content (x : Subject) (p : Position) (mem : File) (movable : List (Nat × Na
     ∀ i ∈ List.range f.size, text.content[f.offset+i]? = some (mem (p.address+i)) ∨
       ∃ q ∈ movable, f.offset ≤ q.1 ∧ q.2 ≤ f.offset+f.size ∧ q.1 ≤ f.offset+i ∧ f.offset+i < q.2
 
-instance (x p mem movable) : Decidable (Content x p mem movable) := by
-  unfold Content
+def Indexed (x : Subject) (p : Position) (mem : File) (movable : List (Nat × Nat)) :=
+  let f := p.label
+  ∃ _ ∈ (x.job.pieces.find? (·.label == ".text")).toList,
+    f.offset+f.size ≤ x.code.size ∧
+    ∀ i ∈ List.range f.size, x.code[f.offset+i]? = some (mem (p.address+i)) ∨
+      ∃ q ∈ movable, f.offset ≤ q.1 ∧ q.2 ≤ f.offset+f.size ∧ q.1 ≤ f.offset+i ∧ f.offset+i < q.2
+
+instance (x p mem movable) : Decidable (Indexed x p mem movable) := by
+  unfold Indexed
   infer_instance
+
+theorem indexed (x p mem movable) : Indexed x p mem movable ↔ Content x p mem movable := by
+  unfold Indexed Content
+  rw [x.original]
+  unfold Input.textBytes Subject.job
+  cases x.input.job.pieces.find? (·.label == ".text") <;> simp
+
+instance (x p mem movable) : Decidable (Content x p mem movable) :=
+  decidable_of_iff _ (indexed x p mem movable)
 
 def Body (x : Subject) (p : Position) (mem : File) := Content x p mem x.movable
 
@@ -80,12 +100,13 @@ def position (x : Subject) (o : Image) (syms : List Objects.Symbol) (reference :
   let [v] := matching x o syms f | throw s!"missing or ambiguous runtime definition {String.ofList (f.name.map Char.ofNat)}"
   return ⟨f,v⟩
 
-def Position.Valid (p : Position) (x : Subject) (o : Image) (rs : List Record) (reference : Bool) :=
+def Position.Valid (p : Position) (x : Subject) (o : Image) (rs : List Record) (reference : Bool)
+    (syms : List Objects.Symbol := symbols o) :=
   p.label ∈ x.labels ∧ p.label.kind = 2 ∧ p.label.label = ".text" ∧
   Code o rs p.address p.label.size ∧
-  (if reference then p.address = x.text+p.label.offset else matching x o (symbols o) p.label = [p.address])
+  (if reference then p.address = x.text+p.label.offset else matching x o syms p.label = [p.address])
 
-instance (p : Position) (x o rs ref) : Decidable (p.Valid x o rs ref) := by
+instance (p : Position) (x o rs ref syms) : Decidable (p.Valid x o rs ref syms) := by
   unfold Position.Valid
   infer_instance
 

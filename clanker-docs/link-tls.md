@@ -298,6 +298,27 @@ runs all three linkers' outputs in three threads, changes provider
 order, and rejects damaged code, wrong symbol bindings, version changes
 and overlapping writes.
 
+### Comparing language libraries
+
+For [C++ and Rust shared libraries](link-unwind.md#exceptions-in-shared-libraries),
+`--compare-tls` checks the template, public TLS symbols and all physical
+TLS requests. `--compare-unwind` includes these checks. Supply the same
+SONAME and binding options for the independent file. To use different
+direct libraries, list their paths after `--against`.
+
+[The shared reader](../verification/LinkReferenceDynamicRuntimeSharedSites.lean)
+checks named GD, IE and descriptor operands and the versioned resolver.
+It also follows private GD and local-dynamic accesses to module-only
+tuples. The [named access proof](../verification/LinkReferenceDynamicRuntimeSharedProofs.lean)
+covers the selected definition's size, offset, module and initial bytes,
+including an earlier definition in the search order. The
+[private access proofs](../verification/LinkReferenceDynamicRuntimePrivateProofs.lean)
+follow the loaded tuple and, for LD, the separate DTPOFF32 to the
+owner's block. Both use the actual module numbers and static placements
+of their own runs. Ordinary relocations and the descriptor service
+come from the loader. Each compared image must preserve the local
+template layout and the selected TLS definitions.
+
 ## Public TLS in a shared library
 
 A shared library can export strong, default-visible, unversioned TLS

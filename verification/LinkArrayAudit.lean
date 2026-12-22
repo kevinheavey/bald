@@ -12,7 +12,7 @@ def hints (j : Job) (b : ByteArray) (f : FileInfo) (ps : List Segment)
   let marked := j.options.hints
   let inputs := j.parts.filter fun p => (LinkArrays.family p.name).isSome
   if inputs.isEmpty then return marked
-  let some names := f.sections[number b 62 2]? | throw "missing section names"
+  let some names := f.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
   let mut bases := marked
   for k in [LinkArrays.Family.preinit,.init,.fini] do

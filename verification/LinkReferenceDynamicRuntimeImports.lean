@@ -44,7 +44,7 @@ structure Imports (c : Locals s v ref) where
     hits.any (fun p => p.2.uses p.1 r) = true
 
 def imports (c : Locals s v ref) : Except String (Imports c) := do
-  let syms := symbols s.obj
+  let syms := s.syms
   let hits ← x.imports.mapM fun u => do
     let f ← findCaller x s.obj syms ref u.start u.stop
     return (u, ImportSite.mk f (TlsCompare.atPC s.obj s.rows u (f.pc u.field)))

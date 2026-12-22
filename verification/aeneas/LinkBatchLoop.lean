@@ -46,11 +46,11 @@ theorem Written.normal (h : Written j s l id exec idx b f size ps src dst) (w : 
 
 theorem Written.supplied (h : Written j s l id exec idx b f size ps src dst)
     {input : Direct.ApplyInput} (supports : Provides j l idx f s input)
-    (first : Bool) (obj : bald_output_apply_merge.bald_input_types.ObjectFile) (slots : Slots.Base) :
-    runRows (.fresh input (Slots.table slots s first obj)) l id exec idx b f size ps src =
+    {table : Dispatch.Values.Table} (values : SuppliesValues s table) :
+    runRows (.fresh input table) l id exec idx b f size ps src =
       ok (some dst) ∧
     runRows (.repair s) l id exec idx b f size ps src = ok (some dst) :=
-  ⟨h _ (.fresh first obj input slots supports),h _ .repair⟩
+  ⟨h _ (.fresh input table supports values),h _ .repair⟩
 
 end
 
@@ -92,7 +92,8 @@ theorem anonymous_section (read : readInfoAs 8 1 b = .ok f) (absent : f.table = 
 theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     (pick : correct select j l) (mem : p ∈ j.parts) {ms : List ByteArray}
     (archive : r.members = .ok ms) (member : (r.regular ++ ms)[idx]? = some b)
-    (read : readInfoAs 8 1 b = .ok f) (partition : f.table ≠ 0 → Partitioned f)
+    (read : readInfoAs 8 1 b = .ok f) (direct : f.sections.size < 0xff00)
+    (partition : f.table ≠ 0 → Partitioned f)
     (symbols : f.symbols.size ≤ 2^32)
     (host : p.size + 8 ≤ Std.Usize.max)
     (g : Global) (exec : Bool) {ps : List Nat} {rs : List Site}
@@ -119,7 +120,7 @@ theorem replay (ready : prepare r = .ok j) (file : Implements j l out)
     have active := live a List.mem_cons_self
     have owner := row.2.owner
     obtain ⟨room,buf,next,frame⟩ :=
-      step_ok ready file pick active den indexed archive member read size boundary symbols mem owner g exec src len host
+      step_ok ready file pick active den indexed archive member read size direct boundary symbols mem owner g exec src len host
     have one : Replays out (atId l p.block.id).address [a] (contents src) (contents buf) := by
       rw [← owner]
       apply Replays.store file (supported ready) active

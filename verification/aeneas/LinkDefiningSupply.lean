@@ -28,7 +28,9 @@ theorem split_input (src : Origin ms p idx b f sec) (size : b.size ≤ Std.Usize
     have inside := indexed.1
     simp [count,this] at inside
   have part := (declarations parsed).partition present
-  have small : firstNonlocal f ≤ Std.Usize.max := by have := part.bound; omega
+  have small : firstNonlocal f ≤ Std.Usize.max := by
+    have := part.bound
+    split at total <;> omega
   exact ⟨part,Keys.host_index small⟩
 
 theorem Reader.tables (h : Reader lld r j addr ps ss route total seed base fs res)

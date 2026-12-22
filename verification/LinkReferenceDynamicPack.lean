@@ -59,7 +59,7 @@ def validateTable (b : ByteArray) (f : FileInfo) (s : Section) : Except String U
     need (s.stride == 24 && s.size%24 == 0 && s.link == f.table &&
       ((t.kind != 8 && t.size > 0) || s.size == 0)) "expected allocated RELA target"
     if t.flags &&& 2 == 0 then
-      let some strings := f.sections[number b 62 2]? | throw "missing debug section name"
+      let some strings := f.sections[sectionNames b]? | throw "missing debug section name"
       let name ← nameAt b strings (number b (number b 40 8+t.index*64) 4)
       need (t.flags == 0 && t.kind == 1 && s.flags &&& 2 == 0 &&
         (ascii ".debug_").isPrefixOf name) "expected allocated RELA target"

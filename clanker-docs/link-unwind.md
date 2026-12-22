@@ -386,6 +386,10 @@ candidate's direct libraries. It locates each retained input function
 separately, so functions can move relative to one another. It checks
 calls by their local code offset or symbolic relocation and version.
 The external binder supplies the implementation at a system ABI slot.
+For large static libraries the checker shares one placement and input
+code array across all callers and decodes each symbol table once per
+scan. The [array lookup proof](../verification/LinkReferenceDynamicRuntimePositions.lean)
+relates each checked byte to the original input list.
 
 The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
@@ -400,6 +404,29 @@ if the two FDEs have different amounts of NOP padding. The
 [replay](../verification/link_libc_unwind_compare.py) runs backtraces
 after GC with and without section headers. It changes the register
 rules, retargets calls and moves an FDE and its index key together.
+
+For a zPLR frame the [handler comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
+follows the CIE's indirect personality request and the FDE's LSDA address.
+Each LSDA belongs to one input range. Its control bytes must match, including
+the landing pads, action links, zero catch-all fields and Rust exception
+specification. Only nonzero type indirections can move. The checker follows
+each one to a versioned import, a COPY destination or a
+[checked class descriptor](../verification/LinkReferenceDynamicRuntimeClasses.lean).
+It preserves weak interposition names and can handle both a direct LEA and
+a GOT load of a copied type. A sized assembly callee without a frame must
+retain its code and checked operands.
+
+[The proofs](../verification/LinkReferenceDynamicRuntimeHandlerProofs.lean)
+pair every input LSDA and select the same call site and CFA rule at
+each original PC offset. They cover arbitrary schedules of the decoded
+loader writes. The [resolver contract](../verification/LinkReferenceDynamicRuntimeClassProofs.lean)
+states how system ABI requests bind, including interposition and COPY.
+It leaves personality execution to the runtime. The
+[stripped-image replay](../verification/link_libc_exception_compare.py)
+runs real throws and catches after removing section headers. It rejects
+changed action records, landing pads, type requests and LSDA aliases in
+Lean, GNU ld and Bald output. The mixed Rust and C++ replay also tests
+crossed personalities.
 
 ## C++ exceptions in a PIE
 
@@ -651,6 +678,16 @@ shows that every pair of paths to a shared base gives the same byte
 position. Repeated virtual targets require the diamond bit. Clang can
 also mark a repeated ordinary ancestor within that shared base.
 
+For independently placed programs the [table comparison](../verification/LinkReferenceDynamicRuntimeVtables.lean)
+follows GOT loads and direct LEAs to the selected table or descriptor.
+It checks every constant word, local pointer and symbolic request. If a
+hidden construction table lost its name, the VTT's relocated address
+points must establish a unique location. The
+[loaded-word proof](../verification/LinkReferenceDynamicRuntimeVtableProofs.lean)
+preserves the signed offset or the original target plus addend for
+each word. The replay changes a virtual method, construction offset,
+VTT entry and diamond arm independently of the exception tables.
+
 The [virtual path proof](../verification/LinkReferenceDynamicVirtualPath.lean)
 uses the relocated descriptor and handler words, the thrown object's
 vptr and the signed contents of each selected slot. It checks the
@@ -692,6 +729,8 @@ languages can unwind through the same shared object.
 echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
     g++ -O2 -fPIC -c -x c++ - -o answer.o
 "$ref" -o answer.so -shared -soname answer.so answer.o
+g++ -shared -Wl,-soname,answer.so -o other.so answer.o
+"$ref" --compare-unwind other.so -shared -soname answer.so answer.o
 echo 'extern int answer(void); int main(void) {return answer();}' |
     gcc -O2 -fPIE -c -x c - -o main.o
 "$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
@@ -707,6 +746,14 @@ descriptor graph proof assumes local winners. The [mixed loader](../verification
 checks a dependency's system ABI imports against their names, types,
 versions and providers before delegating them to the interpreter.
 
+Use `--compare-unwind` with the original inputs and SONAME. Both
+libraries must have a zero entry and no interpreter. The
+[comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
+checks the same per-function CFA, handler and interposition facts as
+the PIE path. It also runs the [shared TLS comparison](link-tls.md#comparing-language-libraries)
+on the same two files, including when the only private access serves
+a C++ constructor guard.
+
 [The replay](../verification/link_dynamic_exceptions.py) propagates C++
 exceptions in both directions across the library boundary, checks
 destructor counts and catches a second base subobject. A worker retries
@@ -715,8 +762,10 @@ library with both public and private TLS. A Lean-linked PIE also runs
 Rust and C++ personalities in a PIC library on two threads. Supply the
 same `--rust-std PATH` when linking that client so its checks cover
 the DSO's imports. Only the library needs a direct libstd dependency.
-GNU ld and Bald supply independent clients and control libraries. Input changes exercise
-the reopened dependency, version, CIE, LSDA, personality and RTTI checks.
+GNU ld and Bald supply independent clients and control libraries in
+a separate search directory with the same SONAME. The replay compares
+the loaded libraries and exercises the reopened dependency, version,
+CIE, LSDA, personality and RTTI checks.
 
 ## Rust panics in a PIE
 
@@ -798,8 +847,9 @@ and Bald, including lazy and immediate binding.
 python3 verification/link_libc_rust_objects.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf --clang clang
 ```
 
-The executable uses a shared libstd. Static rlib selection, Rust
-language semantics and the panic implementation are outside the proof.
+This executable uses a shared libstd. The following replays also
+exercise archive extraction and a bundled runtime. Rust language
+semantics and the panic implementation are outside the proof.
 
 ### Indexed Rust libraries
 
@@ -831,7 +881,13 @@ of the write queue. Lean checks these replacements against the original
 list operations, including the order of weak definitions.
 `link_libc_rust_archives.py` exercises the bundled and shared cases,
 pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
-and truncated members against GNU ld and Bald.
+and truncated members against GNU ld and Bald. It runs `--compare-unwind`
+on each independent executable. For an unresolved weak function, the
+[guard check](../verification/LinkReferenceDynamicRuntimeWeak.lean)
+follows the displacement from the end of the instruction, including
+any trailing immediate. The guard and call must request the same weak
+symbol with the original version. The replay supplies the function
+with `LD_PRELOAD`, also runs without it and rejects a redirected guard.
 
 ### Rust panic support from a staticlib
 

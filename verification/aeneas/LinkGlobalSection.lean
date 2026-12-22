@@ -26,20 +26,20 @@ variable {map : Native.SectionMap} {l : Layout} {x : Winning.Row} {s : Binding.S
 theorem Input.index (h : Input x s key) : (scalar x.index : Std.U32).val = x.index :=
   (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt h.narrow)
 
-theorem location (valid : map.Valid l) (h : Input x s key) (ord : Ordinary l x s) :
+theorem location (valid : map.Valid l) (ord : Ordinary l x s) :
     LocalValue.Placed (LocalValue.layoutFor map l x.file x.obj) 0#usize s.shndx.val (base l x s.shndx.val) := by
   have limit := ord.small
-  exact LocalValue.placed valid ord.slot h.inside (by dsimp [base] at limit; omega)
+  exact LocalValue.placed valid ord.slot ord.inside (by dsimp [base] at limit; omega)
 
 theorem sectionValue_ok (valid : map.Valid l) (h : Input x s key) (ord : Ordinary l x s) :
     ∃ v, sectionValue map l x s = ok v ∧ v.val = base l x s.shndx.val + s.value.val := by
-  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid h ord
+  obtain ⟨ps,p,out,table,cell,live,placed,total⟩ := location valid ord
   let id : InputSymbolId := ⟨0#u32,scalar x.index⟩
   have row : (LocalValue.source x.bytes x.obj).symbols.val[id.sym.val]? = some (LocalValue.symbol s) := by
     simp only [id,h.index]
     exact LocalValue.loaded h.read h.valid
   have inside : (LocalValue.symbol s).st_shndx.val < 0xff00 := by
-    have lt := Nat.lt_trans ord.slot h.inside
+    have lt := Nat.lt_trans ord.slot ord.inside
     simp [LocalValue.symbol]
     omega
   have run := general rfl row inside live placed (del := ⟨⟨0#usize⟩,⟨[]⟩⟩) rfl s.shndx

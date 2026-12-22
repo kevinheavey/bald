@@ -121,9 +121,9 @@ theorem decoded {idx b f sec id pos a} (size : b.size ≤ Std.Usize.max)
     refine ⟨⟨r,a.kind,a.key,a.weakUndef⟩,?_,
       ⟨rfl,real,tag,offset.trans loc.symm,add.trans v.symm,rfl,rfl⟩,?_,?_⟩
     · simp only [eq,ite_eq_right nonzero,read.rowAt_ok,bind_ok,same.spelling,same.header.1,
-        same.sect,nm,w,weakZero]
+        same.undefined,nm,w,weakZero]
     · change r.sym.val < count f
-      obtain ⟨_,_,_,st,_,_,_,_,limit,_,_,_,total,_⟩ := tables file
+      have extent := (tables file).symbol_bytes
       obtain ⟨valid,_⟩ := Array.getElem?_eq_some_iff.mp slot
       have small : f.symbols.size ≤ Std.Usize.max := by omega
       rw [eq,count]
@@ -169,6 +169,6 @@ theorem marker_read {idx b f sec pos sym m} (size : b.size ≤ Std.Usize.max)
   obtain ⟨s,spelling,read,same⟩ := read_row size (tables file) slot
   refine ⟨r,run,kind,within,?_⟩
   simp only [dependency,index,ite_eq_right nz,read.rowAt_ok,bind_ok,same.spelling,
-    same.header.1,same.sect,markerRef,weakZero]
+    same.header.1,same.undefined,markerRef,weakZero]
 
 end LinkReference.Batch

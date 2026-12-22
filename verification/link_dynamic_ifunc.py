@@ -12,6 +12,7 @@ from link_dynamic import damaged, sections
 from link_dynamic_code import build
 from link_dynamic_objects import link
 from link_dynamic_scope import execute
+from link_dynamic_resolver_pages import protected_counter, protected_jump
 from link_dynamic_resolvers import invalid_returns, resolver_rows, trace
 from link_libc import INTERP
 from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
@@ -265,7 +266,9 @@ def main():
         local_checks(ref)
         resolver_rows(ref, tools)
         invalid_returns(ref)
-    print("Lean checked public and local IFUNCs, IRELATIVE, interposition, COPY, RELR, repairs and executed resolver histories")
+        protected_counter(ref)
+        protected_jump(ref)
+    print("Lean checked public and local IFUNCs, IRELATIVE, interposition, COPY, RELR, repairs, resolver histories and RELRO pages")
 
 
 if __name__ == "__main__":

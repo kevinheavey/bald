@@ -42,7 +42,7 @@ def assign (mode : Mode) (r : Request) (j : Job) : Batch.AssignFn := fun l d =>
       | some (s,key) => do
         let (v,size) ← value mode (Native.mapFor j l) l x s key
         ok (destination v size)
-  else if d.sectionId % LinkIndex.stride = shnCommon then do
+  else if d.sectionId % LinkIndex.stride = inputCommon then do
     let v ← Storage.address (Native.mapFor j l) l d.sectionId
     ok (destination v (scalar d.size))
   else ok (Batch.translated l d)
@@ -52,7 +52,7 @@ theorem ordinaryValue (mode : Mode) {x : Winning.Row} {l : Layout}
     {s : Binding.Sym} {key : Binding.Bytes} (h : Input x s key) (ord : Ordinary l x s) :
     ∃ v, value mode map l x s key = ok (v,s.size) ∧ v.val = base l x s.shndx.val + s.value.val := by
   have notAbs : s.shndx.val ≠ shnAbs := by
-    have lt := Nat.lt_trans ord.slot h.inside
+    have lt := Nat.lt_trans ord.slot ord.inside
     unfold shnAbs
     omega
   obtain ⟨v,eq,addr⟩ := sectionValue_ok valid h ord
@@ -69,19 +69,20 @@ private theorem encode (v : Std.U64) : (scalar v.val : Std.U64) = v := by
   exact (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt v.hmax)
 
 theorem assigned (mode : Mode) {r : Request} {j : Job} {l : Layout} {out : ByteArray}
-    (ready : prepare r = .ok j) (image : Implements j l out) (host : Binding.InMemory r) :
+    (ready : prepare r = .ok j) (image : Implements j l out) (host : Binding.InMemory r)
+    (direct : Binding.Direct r) :
     Batch.resolvesTo (assign mode r j) j l := by
   intro a k d live named win
   by_cases raw : Winning.physical d
   · obtain ⟨x,s,key,atRow,h,size,either⟩ := recovered ready image host live named win raw
     have answer : ∃ v, value mode (Native.mapFor j l) l x s key = ok (v,s.size) ∧ target l d = v.val := by
-      rcases either with ⟨abs,eq⟩ | ⟨ord,eq⟩
+      rcases either direct with ⟨abs,eq⟩ | ⟨ord,eq⟩
       · exact ⟨s.value, by simp [value,abs,fixed _ l h abs], eq⟩
       · obtain ⟨v,got,addr⟩ := ordinaryValue mode (Native.valid ready image) h ord
         exact ⟨v,got,eq.trans addr.symm⟩
     obtain ⟨v,found,eq⟩ := answer
     simp [assign,raw,atRow,h.read.rowAt_ok,found,destination,Batch.translated,eq,← size,encode]
-  · by_cases kind : d.sectionId % LinkIndex.stride = shnCommon
+  · by_cases kind : d.sectionId % LinkIndex.stride = inputCommon
     · simp [assign,raw,kind,Storage.target_ok ready image live named win kind,destination,Batch.translated]
     · simp [assign,raw,kind]
 

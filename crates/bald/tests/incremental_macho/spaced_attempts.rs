@@ -111,3 +111,31 @@ fn a_resting_link_patched_in_place_ends_the_rest() {
     let log = link(dir, "--incremental", true);
     assert!(log.contains("patch-link") && !log.contains("resting") && !log.contains("declined"), "{log}");
 }
+
+/// Patches are weighed against what the last link in full took. A null link
+/// noted its own few milliseconds there, and the next patches, each slower
+/// than that, counted as lost: typst's next four links were made in full.
+#[test]
+fn only_a_link_in_full_is_what_patches_are_weighed_against() {
+    let temp = fixture();
+    let dir = temp.path();
+    compile_asm(dir, "arm64-apple-macos11", "fill", ".data\n.globl _padding\n_padding:.space 16384\n");
+    let edit = |value: usize| {
+        let source = format!(".text\n.globl _foo\n_foo:mov w0,#{value};ret\n.subsections_via_symbols\n");
+        compile_asm(dir, "arm64-apple-macos11", "edit", &source);
+    };
+    edit(0);
+    link(dir, "--incremental", true);
+    let record = dir.join("cache.elf-refused");
+    let mut bytes = std::fs::read(&record).unwrap();
+    // The third word is that link's milliseconds.
+    bytes[8..12].copy_from_slice(&77_777u32.to_le_bytes());
+    std::fs::write(&record, &bytes).unwrap();
+    let log = link(dir, "--incremental", true);
+    assert!(log.contains("null-link"), "{log}");
+    assert_eq!(std::fs::read(&record).unwrap()[8..12], bytes[8..12], "a null link");
+    edit(1);
+    let log = link(dir, "--incremental", true);
+    assert!(log.contains("patch-link"), "{log}");
+    assert_eq!(std::fs::read(&record).unwrap()[8..12], bytes[8..12], "a patch");
+}

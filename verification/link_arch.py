@@ -10,6 +10,7 @@ import tempfile
 
 from link_arch_aarch64 import immediates
 from link_arch_archive import archives
+from link_arch_extended import extended
 from link_arch_attributes import attributes
 from link_arch_audit import audits
 from link_arch_base import bases
@@ -38,6 +39,7 @@ from link_arch_returns import returns
 from link_arch_riscv import addresses, compiler, control, differences
 from link_arch_rv_range import rv_ranges
 from link_arch_rv_frame_ranges import rv_frame_ranges
+from link_arch_rv_returns import rv_returns
 from link_arch_rvgot import rv_got_pairs
 from link_arch_tables import tables
 from link_arch_veneers import veneers
@@ -373,6 +375,7 @@ def main():
         control(args)
         rv_ranges(args)
         rv_frame_ranges(args)
+        rv_returns(args)
         addresses(args)
         differences(args)
         compiler(args)
@@ -393,6 +396,7 @@ def main():
         gnu_cross(args)
         frame_padding(args)
         archives(args)
+        extended(args)
         static_got(args)
         rv_got_pairs(args)
         got_offsets(args)

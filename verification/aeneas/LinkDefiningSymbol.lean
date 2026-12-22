@@ -54,7 +54,7 @@ theorem physical_symbol (ready : prepare r = .ok j) (fits : FitsFiles j)
     exact winner_file ready win raw
   have positive : s.sect ≠ 0 := by
     intro zero
-    simp [defines,zero,shnAbs] at defn
+    simp [defines,zero,inputAbs] at defn
   have nonzero := nonempty_slot ready selected archive member read row positive
   have nz := (bne_iff_ne.mp ((Bool.and_eq_true _ _).mp raw).1)
   refine ⟨by simp [symbol,nz,made,toBinding],?_⟩

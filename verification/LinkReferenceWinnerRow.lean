@@ -19,7 +19,7 @@ structure Row where
 /-- Script assignments and allocated COMMON storage have no single
 ordinary defining symbol. A file-qualified SHN_ABS row is physical. -/
 def physical (d : Defn) : Bool :=
-  d.sectionId != 0 && d.sectionId % LinkIndex.stride != shnCommon
+  d.sectionId != 0 && d.sectionId % LinkIndex.stride != inputCommon
 
 private def matchesRow (f : FileInfo) (d : Defn) (i : Nat) :=
   f.symbols[i]?.any fun s =>
@@ -64,7 +64,7 @@ theorem fileRow {r : Request} {j : Job} {k : Nat} {d : Defn}
     ∃ ms idx b f i t, r.members = .ok ms ∧ (r.regular ++ ms)[idx]? = some b ∧
       readInfoAs 8 1 b = .ok f ∧ locate r d = some ⟨idx,b,f,i⟩ ∧
       f.symbols[i]? = some t ∧ i < 2^32 ∧ fromSymbol idx i t = d ∧ t.kind ≤ 3 ∧
-      defines f t ∧ (t.sect = shnAbs ∨ ∃ sec, f.sections[t.sect]? = some sec ∧
+      defines f t ∧ (t.sect = inputAbs ∨ ∃ sec, f.sections[t.sect]? = some sec ∧
         t.value + t.size ≤ sec.size) := by
   obtain ⟨rfl,origin⟩ := winner_origin ok win
   rcases origin with ⟨x,_,rfl⟩ | ⟨ms,archive,idx,b,f,n,s,member,read,_,row,small,defn,bounds,allocated,rfl⟩ |
@@ -95,7 +95,7 @@ theorem fileRow {r : Request} {j : Job} {k : Nat} {d : Defn}
     · rw [sect,value,size]
       exact allocated.imp_right fun ⟨sec,h,_,size⟩ => ⟨sec,h,size⟩
   · simp only [physical,Common.defn,Bool.and_eq_true,bne_iff_ne] at raw
-    exact (raw.2 (LinkIndex.split (by decide : shnCommon < LinkIndex.stride)).2).elim
+    exact (raw.2 (LinkIndex.split (by decide : inputCommon < LinkIndex.stride)).2).elim
 
 /-- Recover a physical row for any live, file-backed winner. The bounds
 are on the address of the definition, even for a size-only use. -/
@@ -106,7 +106,7 @@ theorem found {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} 
     ∃ ms idx b f i t, r.members = .ok ms ∧ (r.regular ++ ms)[idx]? = some b ∧
       readInfoAs 8 1 b = .ok f ∧ locate r d = some ⟨idx,b,f,i⟩ ∧
       f.symbols[i]? = some t ∧ i < 2^32 ∧ fromSymbol idx i t = d ∧ t.kind ≤ 3 ∧
-      ((t.sect = shnAbs ∧ target l d = t.value) ∨
+      ((t.sect = inputAbs ∧ target l d = t.value) ∨
        (0 < t.sect ∧ t.sect < f.sections.size ∧ target l d + t.size < 2^47)) := by
   obtain ⟨ms,idx,b,f,i,t,archive,member,read,hit,row,fit,same,kind,defn,bounds⟩ :=
     fileRow ok win raw

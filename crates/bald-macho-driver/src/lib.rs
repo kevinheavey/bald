@@ -160,6 +160,9 @@ fn link_inner(
     }
     let tried = std::time::Instant::now();
     let settle = |patched: bool| {
+        if patched {
+            bald_elf_replace_spaced::stood_in();
+        }
         if let Some(cache) = ledger {
             bald_patch_ledger::Ledger::of(Some(cache)).settle(tried.elapsed(), patched);
         }

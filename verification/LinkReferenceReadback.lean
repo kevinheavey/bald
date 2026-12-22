@@ -150,7 +150,13 @@ theorem readback (ok : prepare r = .ok j) (image : Executable j b) :
     omega
   have rows : (List.range t.symbols.length).mapM (readSymbol b 8 t.st t.strings) =
       .ok (t.symbols.map Symbol.decoded) := read_symbols ok image
-  simp only [readInfoAs,readInfoFor,show (8 == 4) = false by decide,Bool.false_eq_true,↓reduceIte,
+  have total : sectionCount b = t.allocated.length+4 := by
+    simp [sectionCount,count]
+  have wide : t.allocated.length+4 < 0x100000000 := by omega
+  have ordinary : indexedFile 2 b = false := by simp [indexedFile,count]
+  simp only [readInfoAs,readInfoFor,total,decide_eq_true wide,ordinary,
+    show (8 == 8) = true by decide,Bool.and_false,Bool.false_and,
+    beq_self_eq_true,show (8 == 4) = false by decide,Bool.false_eq_true,↓reduceIte,
     Nat.reduceAdd,Nat.reduceSub,Nat.reduceMul,Nat.reduceDiv,magic,cls,version,kind,machine,current,eh,sh,
     start,count,decide_eq_true enough,decide_eq_true (show t.allocated.length+4 > 0 by omega),
     decide_eq_true cap,decide_eq_true lo,decide_eq_true hi,dir,OutputTables.one_table,

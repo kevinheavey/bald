@@ -1,4 +1,4 @@
-import LinkReferenceArch
+import LinkReferenceArchFlow
 
 /-! Protect sequential execution when an ordinary B or BL veneer
 separates executable contributions. A call can return to the first
@@ -8,19 +8,14 @@ open Arch LinkObjects LinkPlan
 
 def ordinary (r : Fixup) := r.code == 282 || r.code == 283
 
-/-- Use the packed order, including script reordering. No sequential
-edge crosses the last instruction if that instruction is a B. -/
-def neighbours (j : Job) :=
-  let xs := (slots j).filter fun s => s.part.size > 0
-  xs.zip xs.tail
+export Arch.Flow (neighbours alignment)
 
 def terminal (rs : List Fixup) (p : Part) :=
   rs.any fun r => r.owner == p.block.id && r.offset+4 == p.size && r.code == 282
 
 def adjacent (rs : List Fixup) (pair : Slot × Slot) :=
   let (a,b) := pair
-  partPermissions a.part == 5 && partPermissions b.part == 5 && !a.part.zeroFill && !b.part.zeroFill &&
-    a.piece.addr + a.part.size == b.piece.addr && !terminal rs a.part
+  Flow.adjacent a b && !terminal rs a.part
 
 /-- Capture sequential edges in the unextended packing. Even code
 without a branch can move when an earlier caller grows. -/
@@ -42,10 +37,6 @@ def protect (j : Job) (rs : List Fixup) : List Fixup :=
     let ids := owners j rs
     rs.map fun r => if ordinary r && ids.contains r.owner then {r with relax := true} else r
   else rs
-
-/-- A new output section aligns to the maximum of its inputs. -/
-def alignment (a b : Slot) :=
-  if a.index == b.index then max 1 b.part.alignment else b.output.placed.group.align
 
 /-- Only bridge natural alignment padding between file-backed code
 in the same executable load. -/

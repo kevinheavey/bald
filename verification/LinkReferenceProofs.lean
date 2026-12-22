@@ -53,6 +53,7 @@ import LinkReferenceArchScriptProofs
 import LinkReferenceRiscVMetadataProofs
 import LinkReferenceRiscVControlProofs
 import LinkReferenceRiscVRangeProofs
+import LinkReferenceRiscVReturnProofs
 import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceWholeProofs
@@ -71,6 +72,7 @@ import LinkReferencePublished
 import LinkReferenceVisibility
 import LinkReferencePropertyProofs
 import LinkReferenceNoteProofs
+import LinkReferenceExtended
 import LinkReferenceEntityRows
 import LinkReferenceExports
 import LinkReferenceWinnerRow
@@ -119,6 +121,8 @@ run_cmd do
       ``RiscV.exact_search, ``RiscV.complete, ``RiscV.globally_optimal,
       ``RiscV.Far.aligned, ``RiscV.Far.sequence, ``RiscV.Far.emitted,
       ``RiscV.Expand.full_test, ``RiscV.Expand.inverse_branch, ``RiscV.Expand.inverse_cb,
+      ``RiscV.Returns.last_resume, ``RiscV.Returns.feasible_layout,
+      ``RiscV.Returns.endpoint, ``RiscV.Returns.layout_same, ``RiscV.Returns.bridge_image,
       ``RiscV.Expand.fixed_range,
       ``RiscV.Expand.continuation, ``RiscV.Expand.implicit_edge, ``RiscV.Expand.island_delta,
       ``RiscV.forecast_widths, ``RiscV.width_search,
@@ -315,6 +319,10 @@ run_cmd do
       ``LinkObjects.orderedBindings_iff, ``LinkObjects.firstNonlocal_input,
       ``input_declarations, ``winner_origin, ``size_origin, ``LinkObjects.Declarations.definition,
       ``LinkObjects.Declarations.reference, ``LinkObjects.Sources.candidate, ``LinkObjects.Sources.demand,
+      ``LinkObjects.Tables.symbol_bytes, ``LinkObjects.SymbolIndex.encoding, ``LinkObjects.SymbolIndex.escape_iff,
+      ``LinkObjects.Tables.index, ``LinkObjects.SymbolIndex.field, ``LinkObjects.IndexField.direct, ``LinkObjects.IndexField.absolute,
+      ``LinkObjects.IndexField.common, ``LinkObjects.IndexField.zero,
+      ``LinkIndex.split, ``LinkIndex.unique, ``LinkObjects.SymbolIndex.extended, ``LinkObjects.SymbolIndex.reserved,
       ``input_tables, ``LinkObjects.same_name, ``LinkObjects.tables,
       ``LinkObjects.string_iff, ``LinkObjects.StringBytes.small, ``LinkObjects.external_key, ``LinkObjects.local_key,
       ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,

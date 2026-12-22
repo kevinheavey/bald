@@ -18,11 +18,17 @@ set_option maxHeartbeats 4000000
 def InMemory (r : Request) :=
   ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms, b.size ≤ Std.Usize.max
 
+/-- The translated assignment routines consume 16-bit section fields
+directly. The symbol reader and declaration pass also cover XINDEX. -/
+def Direct (r : Request) :=
+  ∀ ms, r.members = .ok ms → ∀ b ∈ r.regular ++ ms,
+    ∀ f, Objects.readInfoAs 8 1 b = .ok f → f.sections.size < 0xff00
+
 theorem absent_source {s : Sym} {q : Query} {sym : Objects.Symbol} (same : SameSymbol s q.key sym)
     (weak : sym.binding = 2) (undef : sym.sect = 0) (ordinary : sym.kind ≤ 2)
     (valid : LinkReserved.ordinary sym.name) (empty : Empty q) (l : Layout) :
     Source q s l none := by
-  have sid : s.shndx = 0#u32 := UScalar.eq_of_val_eq (same.sect.trans undef)
+  have sid : s.shndx = 0#u32 := UScalar.eq_of_val_eq (same.sect.zero.mpr undef)
   have bind : bindOf s = 2#u8 := UScalar.eq_of_val_eq (same.header.1.trans weak)
   have kind : (tag s).val ≤ 2 := same.header.2.1.trans_le ordinary
   have sym : External s := by
@@ -76,7 +82,7 @@ theorem absolute_symbol (ok : prepare r = .ok j) (file : Implements j l out) (ho
   refine ⟨ms,idx,b,f,i,s,spelling,archive,slot,raw,row,read,same,?_⟩
   intro q
   rw [chosen]
-  have sh : s.shndx = 65521#u32 := UScalar.eq_of_val_eq (same.sect.trans abs)
+  have sh : s.shndx = 65521#u32 := UScalar.eq_of_val_eq (same.sect.absolute abs)
   exact ⟨.absolute _ sh (same.value.trans address.symm) (same.size.trans size.symm),absolute sh⟩
 
 end LinkReference.Binding

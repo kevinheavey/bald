@@ -12,45 +12,75 @@ open Relr.Dynamic.PltX86 (rip fits disp)
 open TlsCompare (initial)
 open Relr.Store (read)
 
-inductive Subject where
+inductive Input where
   | executable (x : Libc.Image)
   | mixed (x : TlsStartup.Image) (shared : Bool)
 
-namespace Subject
-
-def link : Subject → Except String ByteArray
-  | .executable x => Libc.link x
-  | .mixed x shared => if shared then SharedLanguage.link x else TlsStartup.link x
-
-def job : Subject → Job
+def Input.job : Input → Job
   | .executable x => x.job
   | .mixed x _ => x.consumer.job
 
-def layout : Subject → Layout
+def Input.layout : Input → Layout
   | .executable x => x.layout
   | .mixed x _ => x.consumer.layout
 
-def labels : Subject → List RuntimeLabel
+def Input.textBytes (y : Input) :=
+  ((y.job.pieces.find? (·.label == ".text")).map (·.content)).getD []
+
+/-- Construct the placement and text index once. The fields used by
+every caller carry their exact relationship to the original plan. -/
+structure Subject where
+  input : Input
+  layout : Layout
+  code : Array Nat
+  placed : layout = input.layout
+  original : code = input.textBytes.toArray
+
+namespace Subject
+
+def ofInput (y : Input) : Subject := ⟨y,y.layout,y.textBytes.toArray,rfl,rfl⟩
+def executable (x : Libc.Image) := ofInput (.executable x)
+def mixed (x : TlsStartup.Image) (shared : Bool) := ofInput (.mixed x shared)
+
+def job (x : Subject) := x.input.job
+
+def link (y : Subject) : Except String ByteArray :=
+  match y.input with
+  | .executable x => Libc.link x
+  | .mixed x shared => if shared then SharedLanguage.link x else TlsStartup.link x
+
+def labels (y : Subject) : List RuntimeLabel :=
+  match y.input with
   | .executable x => x.labels
   | .mixed x _ => x.labels
 
-def tls : Subject → List ExecTls.Use
+def tls (y : Subject) : List ExecTls.Use :=
+  match y.input with
   | .executable x => x.tls
   | .mixed x _ => x.tls
 
-def imports : Subject → List TlsUse.Use
+def imports (y : Subject) : List TlsUse.Use :=
+  match y.input with
   | .executable _ => []
   | .mixed x _ => x.consumer.sites
 
-def modules : Subject → List Relr.Dynamic.Tls.Module
+def privateSites (y : Subject) : List TlsLocal.Access :=
+  match y.input with
+  | .mixed x true => x.consumer.localSites
+  | _ => []
+
+def modules (y : Subject) : List Relr.Dynamic.Tls.Module :=
+  match y.input with
   | .executable _ => []
   | .mixed x _ => x.consumer.modules
 
-def exceptions : Subject → List Exceptions.Expected
+def exceptions (y : Subject) : List Exceptions.Expected :=
+  match y.input with
   | .executable x => x.exceptions
   | .mixed x _ => x.exceptions
 
-def system : Subject → Name → Bool
+def system (y : Subject) : Name → Bool :=
+  match y.input with
   | .executable x => fun n => Libc.system x.rust n || n == TlsUse.loader
   | .mixed x _ => fun n => x.consumer.abi.any (·.provider == n)
 
@@ -95,21 +125,6 @@ instance (x o rs) : Decidable (Valid x o rs) := by
   unfold Valid Row
   infer_instance
 
-structure Scan (x : Subject) (b : ByteArray) where
-  obj : Image
-  rows : List Record
-  physical : Relr.Dynamic.Mixed.image (x.job.root b) = .ok obj
-  decoded : records obj = .ok rows
-  immutable : Relr.Dynamic.immutableLookup obj.src obj.dir obj.raw.length = .ok ()
-  valid : Valid x obj rows
-
-def scan (x : Subject) (b : ByteArray) : Except String (Scan x b) := do
-  let ⟨o,ho⟩ ← Extended.witness (Relr.Dynamic.Mixed.image (x.job.root b))
-  let ⟨rs,hr⟩ ← Extended.witness (records o)
-  let ⟨_,hi⟩ ← Extended.witness (Relr.Dynamic.immutableLookup o.src o.dir o.raw.length)
-  let ⟨v⟩ ← Extended.require (Valid x o rs) "incompatible runtime image, dependencies or writes"
-  return ⟨o,rs,ho,hr,hi,v⟩
-
 /-- Read either a static or a dynamic definition. Stripped images can
 supply public symbols through the hash-checked dynamic table. -/
 def symbols (o : Image) : List Objects.Symbol :=
@@ -118,6 +133,23 @@ def symbols (o : Image) : List Objects.Symbol :=
   match Objects.readInfoAs 8 3 o.src.bytes with
   | .ok f => f.symbols.toList ++ dynamic
   | .error _ => dynamic
+
+structure Scan (x : Subject) (b : ByteArray) where
+  obj : Image
+  rows : List Record
+  physical : Relr.Dynamic.Mixed.image (x.job.root b) = .ok obj
+  decoded : records obj = .ok rows
+  immutable : Relr.Dynamic.immutableLookup obj.src obj.dir obj.raw.length = .ok ()
+  valid : Valid x obj rows
+  syms : List Objects.Symbol
+  decodedSymbols : syms = symbols obj
+
+def scan (x : Subject) (b : ByteArray) : Except String (Scan x b) := do
+  let ⟨o,ho⟩ ← Extended.witness (Relr.Dynamic.Mixed.image (x.job.root b))
+  let ⟨rs,hr⟩ ← Extended.witness (records o)
+  let ⟨_,hi⟩ ← Extended.witness (Relr.Dynamic.immutableLookup o.src o.dir o.raw.length)
+  let ⟨v⟩ ← Extended.require (Valid x o rs) "incompatible runtime image, dependencies or writes"
+  return ⟨o,rs,ho,hr,hi,v,symbols o,rfl⟩
 
 def candidates (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
   let named := syms.filter fun s => s.name == f.name && s.sect > 0 && s.sect < 0xff00

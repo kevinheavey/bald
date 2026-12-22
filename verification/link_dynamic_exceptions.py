@@ -105,11 +105,14 @@ def cpp(ref, cc, drivers):
         for driver in drivers:
             run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", "client.o", lib)
             execute(Path("other"), [1, 42])
-            native = Path("other.so")
+            native = Path("native") / lib
             binding = ["-Wl,-Bsymbolic"] if i else []
-            run("g++", driver, "-shared", "-Wl,-soname,other.so", "-o", native,
+            run("g++", driver, "-shared", "-Wl,-soname,"+lib.name, "-o", native,
                 *binding, "library.o")
-            run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "control", "client.o", native)
+            run(ref, "--compare-unwind", native, *options)
+            if not i:
+                run(ref, "--compare-unwind", native, "-Bsymbolic", *options, failure="uncaught exception")
+            run("g++", driver, "-pie", "-Wl,-rpath,$ORIGIN/native", "-o", "control", "client.o", native)
             execute(Path("control"), [1, 42])
         if not i:
             changed = bytearray(lib.read_bytes())
@@ -119,6 +122,7 @@ def cpp(ref, cc, drivers):
             changed[row+12] ^= 1
             Path("bad.so").write_bytes(changed)
             run(ref, "--check", "bad.so", *options, failure="uncaught exception")
+            run(ref, "--compare-unwind", "bad.so", *options, failure="uncaught exception")
             # Keep the same SONAME, hash and version. A data row cannot
             # satisfy the advertised external personality function.
             changed = bytearray(lib.read_bytes())
@@ -170,7 +174,9 @@ def tls(ref, cc, drivers):
     compile_cpp(cc, "tls-client.o", TLS_CLIENT, "-fPIE")
     compile_cpp(cc, "tickets.o", TLS_LIB, "-fPIC", "-ffunction-sections", "-fdata-sections")
     lib = Path("tickets.so")
-    link(ref, lib, ["-shared", "-soname", lib, "tickets.o"])
+    library = ["-shared", "-soname", lib, "tickets.o"]
+    link(ref, lib, library)
+    run(ref, "--compare-unwind", lib, *library)
     client = Path("tls-client")
     options = ["-rpath", "$ORIGIN", *ARGS, "tls-client.o", "--as-needed", lib]
     link(ref, client, options)
@@ -178,18 +184,33 @@ def tls(ref, cc, drivers):
     for flag in drivers:
         run("g++", flag, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN", "-o", "other", "tls-client.o", lib)
         execute(Path("other"), [42])
+        native = Path("native") / lib
+        run("g++", flag, "-shared", "-Wl,-soname,"+lib.name, "-o", native, "tickets.o")
+        for mode in ["--compare-tls", "--compare-unwind"]:
+            run(ref, mode, native, *library)
+        run("g++", flag, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native", "-o", "control",
+            "tls-client.o", native)
+        execute(Path("control"), [42])
     data = lib.read_bytes()
     sec = sections(data)
     rows = list(rela_entries(data, sec, ".rela.dyn"))
     [(module, site)] = [(p, addr) for p, addr, k, idx, _ in rows if k == 16 and not idx]
     [personality] = [idx for _, _, k, idx, _ in rows if k == 1 and
                      symbol_name(data, sec, idx, True) == b"__gxx_personality_v0"]
+    [value] = [idx for _, _, k, idx, _ in rows if k == 16 and
+               symbol_name(data, sec, idx, True) == b"shared_value"]
+    for p in [sec[".dynsym"][0]+24*value+i for i in (8, 16)]:
+        bad = bytearray(data)
+        bad[p] ^= 1
+        Path("bad.so").write_bytes(bad)
+        run(ref, "--compare-tls", "bad.so", *library, failure="different public TLS definitions")
     for p in [module+16, at(data, site+8)+7, sec[".gnu.version"][0]+2*personality,
               sec[".dynsym"][0]+24*personality+4]:
         bad = bytearray(data)
         bad[p] ^= 1
         Path("bad.so").write_bytes(bad)
         run(ref, "--check", client, *options[:-1], "bad.so", failure="uncaught exception")
+        run(ref, "--compare-unwind", "bad.so", *library, failure="uncaught exception")
 
 
 def rust(ref, cc, drivers):
@@ -206,7 +227,7 @@ def rust(ref, cc, drivers):
         args = ["-rpath", libdir, "-z", "now" if i else "lazy", "-shared", "-soname", lib,
                 "--rust-std", runtime, *files]
         link(ref, lib, args)
-        inspect_both(ref, lib, args, NAMES[::-1 if i else 1])
+        inspect_both(ref, lib, args, NAMES[::-1 if i else 1], compare=cc == "g++" and not i)
         # Resolve Rust imports in the DSO against the selected std.
         # The executable itself imports only the library's entry point.
         client = Path(f"mixed-client-{i}")
@@ -219,9 +240,11 @@ def rust(ref, cc, drivers):
         for flag in drivers:
             run("gcc", flag, "-o", "caller", "-Wl,-rpath,$ORIGIN", "main.o", lib)
             execute(Path("caller"), [42])
-            run("g++", flag, "-shared", "-Wl,-soname,native.so", "-o", "native.so",
+            native = Path("native") / lib
+            run("g++", flag, "-shared", "-Wl,-soname,"+lib.name, "-o", native,
                 "-Wl,-rpath,"+str(libdir), *files, runtime, "-lgcc_s", "-pthread")
-            run("gcc", flag, "-o", "other", "-Wl,-rpath,$ORIGIN", "main.o", "native.so")
+            run(ref, "--compare-unwind", native, *args)
+            run("gcc", flag, "-o", "other", "-Wl,-rpath,$ORIGIN/native", "main.o", native)
             execute(Path("other"), [42])
 
 
@@ -240,6 +263,7 @@ def main():
                 Path("bin").mkdir()
                 Path("bin/ld").symlink_to(bald)
                 drivers.append("-B./bin/")
+            Path("native").mkdir()
             cpp(ref, cc, drivers)
             tls(ref, cc, drivers)
             rust(ref, cc, drivers)

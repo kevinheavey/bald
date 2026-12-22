@@ -40,7 +40,7 @@ theorem View.size (h : View r j k o v rank) (win : lookup j.source.input k = o)
     rw [eq,definition,ite_eq_right nz]
     have copied : fs.val[(index (direct id).file).val]? = some file := by
       rw [Keys.wide]; exact found
-    exact .defined copied entry
+    exact .defined copied entry.size
 
 variable {obj : ObjectFile} {id : InputSymbolId} {g : Global} {addr : Batch.NameAddress}
     {word : Binding.Bytes} {ds : Direct.bald_layout_placement.Deletions}

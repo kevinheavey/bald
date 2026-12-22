@@ -6,7 +6,7 @@ open LinkResolve Relr.Elf Relr.Elf.Objects
 
 def ConstantRow (inputs : List ByteArray) (a : Absolute) : Prop :=
   ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat), inputs[idx]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
-    f.symbols[i]? = some a.symbol ∧ a.symbol.sect = shnAbs ∧ a.symbol.kind ≠ 4 ∧
+    f.symbols[i]? = some a.symbol ∧ a.symbol.sect = inputAbs ∧ a.symbol.kind ≠ 4 ∧
     a.defn = fromSymbol idx i a.symbol
 
 private theorem constant_rows {live} {inputs : List ByteArray} {units : List UnitFile}

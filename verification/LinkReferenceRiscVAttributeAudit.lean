@@ -18,7 +18,7 @@ def audit (data : List Nat) (b : ByteArray) : ResultOf Unit := do
   let rows := f.sections.toList.filter (·.kind == 0x70000003)
   if data.isEmpty && rows.isEmpty then return ()
   let [s] := rows | throw "expected one RISC-V attributes section"
-  let some names := f.sections[number b 62 2]? | throw "missing section name table"
+  let some names := f.sections[sectionNames b]? | throw "missing section name table"
   let h := number b 40 8 + s.index*64
   let name ← nameAt b names (number b h 4)
   need (name == LinkReserved.ascii ".riscv.attributes" && number b (h+16) 8 == 0 &&

@@ -66,14 +66,16 @@ instance (o p n) : Decidable (Writable o p n) := by
   unfold Writable
   infer_instance
 
-def Approved (g : Group j b) (e : Edit) :=
-  e.byte < 256 ∧ ∃ p ∈ (e.position (catalog g)).toList,
-    e.names = namesAt (catalog g) p ∧
+def ApprovedIn (g : Group j b) (a : Catalog) (e : Edit) :=
+  e.byte < 256 ∧ ∃ p ∈ (e.position a).toList,
+    e.names = namesAt a p ∧
     ∃ o ∈ g.objects, o.dir.soname = p.1 ∧ Writable o p.2 1
 
-instance (g : Group j b) (e) : Decidable (Approved g e) := by
-  unfold Approved
+instance (g : Group j b) (a e) : Decidable (ApprovedIn g a e) := by
+  unfold ApprovedIn
   infer_instance
+
+abbrev Approved (g : Group j b) (e : Edit) := ApprovedIn g (catalog g) e
 
 def edits (a : Catalog) (owner : Name) (p n v : Nat) :=
   (Relr.octets n v).indexed.map fun (i,x) => Edit.mk (namesAt a (owner,p+i)) x

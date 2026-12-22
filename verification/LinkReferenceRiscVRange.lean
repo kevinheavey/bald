@@ -1,4 +1,5 @@
 import LinkReferenceRiscVIsland
+import LinkReferenceRiscVReturn
 import LinkReferenceArchDecode
 
 /-! Try valid encodings for fixed RV64 controls without changing the
@@ -26,29 +27,11 @@ field. An unpaired AUIPC may address either side of an insertion. -/
 def safe (rs : List Fixup) (cs : List Change) (p : Part) : Bool := Id.run do
   let id := p.block.id
   if !cs.any (fun c => c.site.owner == id && c.site.offset+c.site.width < p.size) then return true
-  let mut bytes := Array.replicate p.size (0 : UInt8)
-  for s in p.block.sites do
-    if s.offset ≥ p.size || s.kind != .literal then return false
-    bytes := bytes.set! s.offset s.addend.toNat.toUInt8
-  let b := ByteArray.mk bytes
   let move := shiftBy cs id
-  let rows := (rs.filter (·.owner == id)).mergeSort (fun a b => a.offset ≤ b.offset)
-  let mut pending := rows
-  let mut off := 0
-  for _ in [:p.size] do
-    if off + 2 > p.size then break
-    if let r :: rest := pending then
-      if r.offset < off then return false
-      if r.offset == off then
-        off := off + r.width
-        pending := rest
-        continue
-    let w := number b off (min 4 (p.size-off))
-    if w % 128 == 0x17 || w % 32 == 31 then return false
-    if let some delta := displacement w then
-      if !unchanged move p.size off delta then return false
-    off := off + (if w % 4 == 3 then 4 else 2)
-  return pending.isEmpty
+  return Stream.all p rs 0 (fun _ => true) fun off w =>
+    w % 128 != 0x17 && match displacement w with
+    | none => true
+    | some delta => unchanged move p.size off delta
 
 def forms (r : Fixup) : List Form :=
   match r.code with
@@ -105,9 +88,11 @@ out-of-range rows last so their alternatives are revisited first. -/
 def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
   | [], cs => do
     guard (!cs.isEmpty)
-    if let some q := mixed p cs then
+    if let some inner := mixed p cs then
+      let q := Returns.protect p inner true
       if q.finish.isOk then return q
-    let q ← (Island.place p cs).toOption
+    let islands ← (Island.place p cs).toOption
+    let q := Returns.protect p islands true
     guard q.finish.isOk
     return q
   | r :: rest, cs =>
@@ -118,7 +103,7 @@ def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
 def prepare (p : InputPlan) : ResultOf InputPlan := do
   let controls := p.rows.filter fun r => !(forms r).isEmpty
   if controls.isEmpty then return p
-  let .error reason := p.finish | return p
+  let .error reason := p.finish | return Returns.protect p p false
   let (nearby,distant) := controls.partition (original p)
   -- Leave unrelated failures to the usual encoder. In particular a
   -- trial script can still have provisional symbol and section sizes.

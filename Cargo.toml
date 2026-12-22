@@ -334,10 +334,11 @@ bald-elf-replace-resolve = { path = "crates/bald-elf-replace-resolve", version =
 bald-elf-replace-riscv = { path = "crates/bald-elf-replace-riscv", version = "10.0.0" }
 bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "3.0.0" }
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "2.0.0" }
-bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "5.2.0" }
+bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "5.3.0" }
 bald-iplt-table = { path = "crates/bald-iplt-table", version = "2.0.0" }
 bald-jobserver-tokens = { path = "crates/bald-jobserver-tokens", version = "1.0.0" }
 bald-last-level-cache = { path = "crates/bald-last-level-cache", version = "1.0.0" }
+bald-lone-link = { path = "crates/bald-lone-link", version = "1.0.0" }
 bald-macho-patch-pages = { path = "crates/bald-macho-patch-pages", version = "1.0.0" }
 bald-macho-rel-strtab = { path = "crates/bald-macho-rel-strtab", version = "1.0.0" }
 bald-output-populate-write = { path = "crates/bald-output-populate-write", version = "1.0.0" }

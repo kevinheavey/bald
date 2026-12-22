@@ -381,6 +381,43 @@ out-of-file members, duplicate membership and missing `SHF_GROUP` bits
 are errors. [Tests](../verification/link_reference_groups.py) exercise
 both orders, GNU and thin archives, GC and a relocation from a sibling.
 
+## Extended section indices
+
+The [ELF64 reader](../verification/RelrObjects.lean) accepts extended
+numbering on relocatable inputs and large static executables for x86-64,
+AArch64, RISC-V, LoongArch64 and PowerPC64LE. An `e_shnum` of zero takes
+the section count from section zero's `sh_size`. An `e_shstrndx` of
+`SHN_XINDEX` takes the name-table index from its `sh_link`. Counts
+and indices must use the ELF escape encoding at and above `0xff00`.
+
+For symbols, `SHN_XINDEX` selects the corresponding 32-bit word in
+the unique `SHT_SYMTAB_SHNDX` table linked to the symbol table.
+The word must be zero for every other symbol. A real section numbered
+`0xfff1` or `0xfff2` can coexist with absolute and COMMON symbols.
+[The proofs](../verification/LinkReferenceExtended.lean) check the
+word's position and extent and prove that exactly the high physical
+indices require the escape. [File-qualified IDs](../verification/LinkIndex.lean)
+keep all physical section indices separate across inputs.
+
+[The GNU assembler fixture](../verification/link_reference_extended.py)
+links two physical sections at those reserved values and references
+code in section 65,537. It exercises archives, GC, stripped audits and
+damaged escape fields. With Clang, the
+shared name table can remain at a low index while the count escapes.
+The fixture also strips an object with more than 65,536
+sections. With GC, the reference, Bald and GNU ld retain its anonymous
+`packets` data for a live `__start_packets` reference. LLVM LLD 22.1.8
+drops the data and reports an undefined symbol with its default GC.
+
+[The cross-architecture checks](../verification/link_arch_extended.py)
+link the same call through both short and extended directories. Each
+input also contains an absolute symbol and a COMMON allocation. The
+audit checks both complete and stripped outputs from each linker.
+
+Full audits can read a producer that retains all these extra directory
+rows. The output writer still uses ordinary numbering,
+so the packed output directory must contain fewer than `0xff00` rows.
+
 ## Allocated ELF notes
 
 On x86-64 a regular object or extracted archive member can supply
@@ -2394,6 +2431,16 @@ placements from the entry and relocation graph alone.
    Both rebase and write through the same file handle and index.
    The check rejects six branch reversals and 34 operand mutations.
 
+   At the [binding call](../verification/aeneas/control/ShardBinding.lean),
+   Rust passes the **absolute symbol index** with the compact file
+   number. The checker distinguishes this from the suffix index used
+   for publication. It checks the duplicate policy, extraction-order
+   test and closure arguments, and the separate COMMON size, alignment
+   and type. It follows the section cache write when the slot exists
+   and the selected source matches. Five reversed branches and 22
+   changed operands must be rejected. The closure bodies and cache
+   encoding remain outside this check.
+
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of
    keyed and unkeyed counts, even for an uneven partition. The
@@ -2579,6 +2626,46 @@ placements from the entry and relocation graph alone.
    symbols. The fixture compares one and four workers in each native
    mode and checks that the byte audits reject altered fields with
    and without section headers.
+
+   The [eager file view](../verification/aeneas/LinkEagerFiles.lean) copies
+   the physical symbol rows and first-global boundary from the SIZE reader.
+   [Declaration checks](../verification/aeneas/LinkDefiningPlain.lean) rule
+   out section symbols and TLS in the nonlocal suffix. SIZE reads the
+   winning row even when its section index uses the extended table.
+   The eager loop uses the existing bound of fewer than `0xff00` sections
+   per input to exclude `SHN_XINDEX`. It recovers the raw 16-bit field
+   from the same row, including the reserved encodings for absolute and
+   COMMON symbols. At a zero address the loop can inspect the defining
+   section even when no relocation reads that name. The proof assumes a
+   placement slice for each file. The [global projection](../verification/aeneas/LinkEagerGlobals.lean)
+   preserves order, name pointer, length, rank and the [selected definition](../verification/aeneas/LinkEagerDefinition.lean),
+   including both physical indices or both COMMON fields. Dynamic and
+   deferred variants fail the projection.
+
+   The [shared eager context](../verification/aeneas/LinkEagerContext.lean)
+   evaluates the selected addresses in global ID order, copies the
+   SIZE reader's file-global vectors and uses an empty GC bitmap.
+   A [file slot](../verification/aeneas/LinkEagerLive.lean) recovers
+   the same address as its normalized representative. This works
+   with any placement slice per selected file. At zero the Rust
+   [global loop](../verification/aeneas/LinkEagerRows.lean) can set
+   the import and discard bits independently. The [array proof](../verification/aeneas/LinkEagerArrays.lean)
+   starts with the same local prefix as before and loads the physical
+   file by its compact ID. It checks every address and flag byte,
+   including unused slots. The [translated merge reader](../verification/aeneas/LinkEagerInput.lean)
+   can fetch each completed value directly.
+
+   The [whole-section proof](../verification/aeneas/LinkEagerWriters.lean)
+   feeds those arrays and the physical SIZE tables to the **same
+   fresh writer**. All initialized sections share one resolution
+   and eager context. Each starts with its original input bytes
+   and produces the reference memory bytes, also recovered by the
+   normalized repair path. Zero-fill parts retain their separate
+   storage check. [The result](../verification/aeneas/LinkEagerImage.lean)
+   covers a fresh link and successful ordinary and stripped audits.
+   The LLD result keeps the static GNU dispatch profile and assumes
+   no GNU unique rows. The local visitor and the projection between
+   the separately translated Rust type families remain model code.
 
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
@@ -2777,6 +2864,13 @@ from spellings to archive keys, concurrent file slot writes and parallel
 assignment of resolution values remain outside the proof. The catalog can contain at most
 2^64 entries and each file length plus eight must fit in the host's
 `usize`.
+[The translated symbol reader](../verification/aeneas/LinkTargetRow.lean)
+decodes the raw field. The declaration replay resolves `SHN_XINDEX`
+with the linked table using the same row number. The downstream proofs
+for physical local and global assignment still use the 16-bit section
+field directly. [Their bound](../verification/aeneas/LinkTargetPhysical.lean)
+requires fewer than `0xff00` sections per parsed input. The executable
+has no such input restriction.
 
 ### Selecting archive members
 
@@ -3129,6 +3223,7 @@ covers both generated functions and the proofs of agreement.
 ## Scope
 
 The input profile covers regular ELF64 little-endian relocatables,
+[extended section indices](#extended-section-indices),
 ordinary `.text`, `.rodata`, `.data` PROGBITS contributions,
 `.bss` NOBITS and dotted subsections, [C identifier names](#named-section-ranges)
 and [function pointer arrays](#constructor-and-destructor-arrays) on

@@ -20,11 +20,14 @@ def readDefinition (b : ByteArray) (f : FileInfo) (file i : Nat) : Result (Optio
   | some (s,nm) =>
     let kind ← _root_.Slots.bald_elf_abi.Sym.impl.sym_type (abi s)
     let binding ← bald_elf_replace_resolve.bald_elf_replace_elf.Symbol.impl.binding s
-    let sym : Objects.Symbol :=
-      ⟨nm.val.map UScalar.val,s.shndx.val,s.info.val,s.other.val,s.value.val,s.size.val⟩
-    if defines f sym then
-      ok (some {fromSymbol file i sym with kind := kind.val, binding := binding.val})
-    else ok none
+    match Binding.sectionIndex b f i s.shndx.val with
+    | .error _ => fail .arrayOutOfBounds
+    | .ok sectionId =>
+      let sym : Objects.Symbol :=
+        ⟨nm.val.map UScalar.val,sectionId,s.info.val,s.other.val,s.value.val,s.size.val⟩
+      if defines f sym then
+        ok (some {fromSymbol file i sym with kind := kind.val, binding := binding.val})
+      else ok none
 
 def fileDefinitions (b : ByteArray) (f : FileInfo) (file : Nat) : Result (List Defn) := do
   let rows ← f.symbols.toList.indexed.mapM fun row => readDefinition b f file row.1
@@ -36,13 +39,13 @@ theorem definition_row (real : Tables b f) (size : b.size ≤ Std.Usize.max)
     (file : Nat) {i : Nat} {sym : Objects.Symbol} (slot : f.symbols[i]? = some sym) :
     readDefinition b f file i =
       ok (if defines f sym then some (nativeDef file i sym) else none) := by
-  obtain ⟨s,nm,read,h⟩ := Binding.read_row size real slot
-  have eq : (⟨nm.val.map UScalar.val,s.shndx.val,s.info.val,s.other.val,s.value.val,s.size.val⟩ :
+  obtain ⟨s,nm,read,h,idx⟩ := Binding.read_indexed_row size real slot
+  have eq : (⟨nm.val.map UScalar.val,sym.sect,s.info.val,s.other.val,s.value.val,s.size.val⟩ :
       Objects.Symbol) = sym := by
-    rw [h.spelling,h.sect,h.info,h.other,h.value,h.size]
+    rw [h.spelling,h.info,h.other,h.value,h.size]
   have kind : (s.info &&& 15#u8).val = sym.kind := h.header.2.1
   have bound := h.header.1
-  simp only [readDefinition,read.rowAt_ok,bind_ok,Binding.binding,eq,bound,kind,
+  simp only [readDefinition,read.rowAt_ok,idx,bind_ok,Binding.binding,eq,bound,kind,
     _root_.Slots.bald_elf_abi.Sym.impl.sym_type,abi]
   split <;> rfl
 

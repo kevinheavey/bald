@@ -20,6 +20,7 @@ import DynIfuncElf
 import DynCopy
 import DynMixedElf
 import DynRuntimeEffects
+import DynRuntimeRelro
 import DynLifetimeRuntime
 import DynConcurrentGroup
 import DynRuntimeTls
@@ -147,7 +148,7 @@ import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicPltCfa
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainEffects
-import LinkReferenceDynamicCopyProofs
+import LinkReferenceDynamicCopyStorage
 import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicResolverExecutionProofs
 import LinkReferenceDynamicHostProofs
@@ -193,9 +194,9 @@ import LinkReferenceDynamicHandleProofs
 import LinkReferenceDynamicDtv
 import LinkReferenceDynamicTlsLocalRuntime
 import LinkReferenceDynamicTlsCompareProofs
-import LinkReferenceDynamicRuntimeImportProofs
+import LinkReferenceDynamicRuntimePrivateProofs
 import LinkReferenceDynamicRuntimeAbiProofs
-import LinkReferenceDynamicRuntimeEdgeProofs
+import LinkReferenceDynamicRuntimeVtableProofs
 
 open Relr
 
@@ -244,6 +245,8 @@ run_cmd do
     ``LinkReference.Dynamic.Compare.Independent.sameOrder, ``LinkReference.Dynamic.Compare.Code.sameFunction,
     ``LinkReference.Dynamic.Compare.Exit.sameExit, ``LinkReference.Dynamic.Compare.Chain.sameExit,
     ``LinkReference.Dynamic.Compare.Chain.loadedView,
+    ``LinkReference.Dynamic.Compare.Chain.snapshot_eq,
+    ``LinkReference.Dynamic.Compare.Chain.refresh_eq,
     ``LinkReference.Dynamic.Compare.Chain.duration,
     ``LinkReference.Dynamic.Compare.Chain.timing,
     ``LinkReference.Dynamic.Compare.Chain.terminating,
@@ -284,6 +287,7 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.Execution.history,
     ``LinkReference.Dynamic.Resolver.Execution.uncached,
     ``LinkReference.Dynamic.Resolver.Execution.noInstalls,
+    ``LinkReference.Dynamic.Resolver.Execution.stablePages,
     ``LinkReference.Dynamic.Resolver.Execution.uncachedAt,
     ``LinkReference.Dynamic.Resolver.Execution.loaded,
     ``LinkReference.Dynamic.Resolver.Execution.hostWord,
@@ -295,6 +299,8 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.Execution.namedSlot,
     ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
     ``LinkReference.Dynamic.Copies.aliases, ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
+    ``LinkReference.Dynamic.Copies.assignment, ``LinkReference.Dynamic.Copies.sameStorage,
+    ``LinkReference.Dynamic.Copies.disjointStorage,
     ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,
     ``LinkReference.Dynamic.Compare.Local.pointer, ``LinkReference.Dynamic.Compare.Local.displacement,
     ``LinkReference.Dynamic.Protection.physical, ``LinkReference.Dynamic.Protection.slot,
@@ -1356,6 +1362,7 @@ run_cmd do
     ``Dynamic.Machine.effects,
     ``Dynamic.Machine.outside,
     ``Dynamic.Machine.reserved,
+    ``Dynamic.Machine.relro,
     ``Dynamic.Machine.prefix_fetch,
     ``Dynamic.Machine.hooks_iff,
     ``Dynamic.Machine.hooks_reserved,
@@ -1504,6 +1511,9 @@ run_cmd do
     ``Dynamic.Special.indirect_reach,
     ``Dynamic.Runtime.scheduled,
     ``Dynamic.Runtime.effect,
+    ``Dynamic.Runtime.unprotected,
+    ``Dynamic.Runtime.jumpOutside,
+    ``Dynamic.Runtime.relro,
     ``Dynamic.Runtime.preserved,
     ``Dynamic.Runtime.provider,
     ``Dynamic.Runtime.copied,

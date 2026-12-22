@@ -23,7 +23,7 @@ theorem ordinary {r : Request} {j : Job} (ready : prepare r = .ok j) (k : Nat) (
     have reg := regular_section table (sym := s) span
     have nz : s.sect ≠ 0 := by
       intro zero
-      simp [defines,zero,shnAbs] at defn
+      simp [defines,zero,inputAbs] at defn
     have bound : s.sect < LinkIndex.stride := by
       rcases span with abs | ⟨_,row,_⟩
       · rw [abs]; decide
@@ -72,7 +72,7 @@ theorem Returned.physical (h : Returned p k b cur) (win : b.winner = some d)
   | regular => exact ⟨rfl,rfl⟩
   | common =>
     simp only [Winning.physical,Common.defn,Bool.and_eq_true,bne_iff_ne] at raw
-    exact (raw.2 (LinkIndex.split (by decide : shnCommon < LinkIndex.stride)).2).elim
+    exact (raw.2 (LinkIndex.split (by decide : inputCommon < LinkIndex.stride)).2).elim
 
 theorem Returned.missing (h : Returned p k b cur) (win : b.winner = none) :
     cur.2.2.def = p.initial.def ∧ cur.2.2.rank = 0#u8 := by

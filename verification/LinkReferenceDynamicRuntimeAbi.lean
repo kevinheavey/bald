@@ -32,7 +32,8 @@ def TypeUse.Installed (u : TypeUse) (o : Image) (rs : List Record) (p : Position
   let addr := dest o field
   let i := o.raw.findIdx (·.name == u.name)
   u.offset ≥ 3 ∧ 3 ≤ field ∧ Code o rs (field-3) 7 ∧ Target o field addr ∧
-  ((bytes = [u.rex,0x8b,u.modrm] ∧ Imported o i (typeImport u.name) ∧
+  ((bytes = [u.rex,0x8b,u.modrm] ∧
+     (Imported o i (typeImport u.name) ∨ ∃ d ∈ o.raw[i]?, Copy o rs u.name d.value) ∧
      Record.mk addr 6 i 0 false ∈ rs) ∨
    (bytes = [u.rex,0x8d,u.modrm] ∧ Copy o rs u.name addr))
 

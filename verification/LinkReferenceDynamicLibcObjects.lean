@@ -94,7 +94,7 @@ def ordinary (loader : Name) (objects libs runtime : List ByteArray)
 object needs GOT operands, zero-fill or dynamic pointers. -/
 def needsBatch (b : ByteArray) : Except String Bool := do
   let f ← readInfoAs 8 1 b
-  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let mut ordinary := f.symbols.any (fun s => s.kind == 10 || s.binding == 2 || s.other != 0 ||
     s.name == Batch.Handle.name)
