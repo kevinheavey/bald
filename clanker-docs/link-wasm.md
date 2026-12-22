@@ -122,7 +122,8 @@ Bald: static, shared, threaded, with exceptions and for wasm64. It
 reads each module, writes it again, and compares both files in Node
 and `obj2yaml`. It also checks that no module cut off within a section
 is accepted, and runs a module that was written from nothing.
-Wasm64 modules only run in Node 24 or later, which CI has.
+The wasm64 program makes no indirect calls: Clang 18 uses 32-bit table
+indices for them, and the pinned LLD gives wasm64 a table with 64-bit ones.
 
 ## Programs
 
