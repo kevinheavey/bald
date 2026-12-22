@@ -17,7 +17,7 @@ structure Record where
 def solve (p : Arch.InputPlan) : ResultOf RiscV.Solution := do
   need (!p.rows.any (·.code == 20)) "indirect relaxation outside the comparison profile"
   let choices := p.rows.filterMap (RiscV.candidate p.job p.rows false)
-  RiscV.optimizeFrom (RiscV.solve p.arch.ialign p.job p.rows) p.rows choices
+  RiscV.optimizeFrom (RiscV.solve p.arch.ialign p.job p.rows) p.rows choices (RiscV.windows p.job p.rows)
 
 def byStart (ws : List Window) := ws.mergeSort fun a b => a.start ≤ b.start
 
