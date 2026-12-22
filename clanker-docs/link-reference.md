@@ -784,6 +784,19 @@ Lean treats an explicit `-u __start_hooks` as a request for the entire
 table, even without a relocation. External linkers can retain fewer
 members in that case.
 
+In an ordinary static link without a script, a weak reference to
+`__start_hooks` or `__stop_hooks` can also refer to a missing table.
+If no selected object contributes `hooks` or defines the requested
+name, a [weak-only request](../verification/LinkReferenceAbsentProofs.lean)
+uses address and size zero. A selected empty section still has an
+address. A strong declaration or `-u` requires a real resolution.
+
+The full audit accepts an omitted name or an undefined weak symbol
+with zero value and size. Both audits check the resulting relocation
+bytes. [The tests](../verification/link_reference_absent.py) cover
+GCC and Clang tables, thin archives and repairs as the table appears
+and disappears.
+
 The [range check](../verification/LinkReferenceSectionBounds.lean)
 requires one output section of the same name containing exactly those
 inputs. A script can move it. Pooling leaves its members separate.

@@ -1,4 +1,4 @@
-import LinkReferenceSectionNames
+import LinkReferenceAbsent
 
 /-! Determine section bounds from the producer's output groups. A
 different producer may move a whole group, preserving its geometry.
@@ -98,13 +98,16 @@ def binding (v : View) (j : Job) (known : Addresses) (s : Edge) : ResultOf Bindi
 structure Plan where
   supplied : List Binding
   ignored : List Edge
+  absent : List Edge
   final : Boundaries.Plan
 
-/-- Resolve strong declarations even in dead code. Omit those stand-ins
-from the directory and require every live site to be independent of them. -/
+def Plan.omitted (p : Plan) := p.ignored ++ p.absent
+
+/-- Neither a declaration used only in dead code nor an absent weak
+boundary creates a definition in the output directory. -/
 def Plan.shown (p : Plan) : Boundaries.Plan :=
   let j := p.final.job
-  let defs := j.options.definitions.filter fun a => !p.ignored.any fun e => e.name.bytes == a.name.bytes
+  let defs := j.options.definitions.filter fun a => !p.omitted.any fun e => e.name.bytes == a.name.bytes
   { p.final with job := {j with options := {j.options with definitions := defs}} }
 
 def Plan.job (p : Plan) := p.shown.job
@@ -133,15 +136,18 @@ def provide (r : Request) (v : View) : ResultOf (Option Plan) := do
   let .ok ms := r.members | return none
   let .ok (i,ps,_) := decodeWith r.regular ms r.options .reference | return none
   let es := requests r.options i ps
-  if es.isEmpty then return none
+  let absent := Absent.find r.options i ps es
+  if es.isEmpty && absent.isEmpty then return none
   let enabled := active r i ps es
   let ignored := es.filter fun s => !enabled.any fun e => e.name.bytes == s.name.bytes
-  let first ← Boundaries.resolveWith (supply r ignored (enabled.map trial)) v.loadMap
+  let omitted := ignored ++ absent
+  let first ← Boundaries.resolveWith (supply r omitted (enabled.map trial)) v.loadMap
   let xs ← enabled.mapM (binding v first.job (evidence v first.job enabled))
-  let final ← Boundaries.resolveWith (supply r ignored xs) v.loadMap
-  let p := Plan.mk xs ignored final
+  let final ← Boundaries.resolveWith (supply r omitted xs) v.loadMap
+  let p := Plan.mk xs ignored absent final
   need (decide ((select p.job.source.input).map Object.fileSlot = (select i).map Object.fileSlot))
     "section bounds changed archive selection"
+  need (Absent.check v p.absent) "unexpected definition of an absent section boundary"
   need (decide (Stable p v)) "unstable section bounds"
   return some p
 

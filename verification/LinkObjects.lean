@@ -793,8 +793,16 @@ def Job.other (j : Job) (name : List Nat) (info : Nat) :=
 def Allocated (j : Job) (p : Part) : Prop :=
   ∃ c ∈ allocations (unmasked j.source.input), p = commonPart j.options c
 
+/-- Assignment operands use base zero. A stand-in for a missing weak
+boundary still lives in the command object after it is omitted from the
+published directory. Keep its base available for relocation coverage. -/
+def Job.assignmentIds (j : Job) :=
+  if !j.options.definitions.isEmpty ||
+      j.source.input.regular.head?.any (fun o => o.defs.any (·.sectionId == 0))
+  then [0] else []
+
 def Job.absoluteIds (j : Job) :=
-  (j.options.definitions.map (fun _ => 0) ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
+  (j.assignmentIds ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
 
 def Job.absoluteBases (j : Job) : Layout :=
   j.absoluteIds.map (fun id => ⟨id,0,0⟩)

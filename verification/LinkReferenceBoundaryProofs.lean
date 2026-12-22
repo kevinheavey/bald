@@ -105,9 +105,7 @@ theorem relocated (ok : resolve r external = .ok p) {l : Layout}
   have assigned : assignment ps s ∈ p.job.options.definitions := by
     rw [options_eq parsed]
     exact List.mem_append_right _ (List.mem_map_of_mem mem)
-  have id : 0 ∈ p.job.absoluteIds := by
-    rw [Job.absoluteIds,List.mem_eraseDups]
-    exact List.mem_append_left _ (List.mem_map_of_mem assigned)
+  have id : 0 ∈ p.job.absoluteIds := assignment_base assigned
   have win := (winner ok mem).2
   rw [lookup_oracle,map] at win
   have addr : target l (assignment (loads out) s).defn = value (loads out) s.kind := by

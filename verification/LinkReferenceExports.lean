@@ -15,7 +15,9 @@ theorem options_eq (ok : prepare r = .ok j) : j.options = r.options := by
 
 theorem assignment_base {v : Assignment} (h : v ∈ j.options.definitions) : 0 ∈ j.absoluteIds := by
   rw [Job.absoluteIds,List.mem_eraseDups]
-  exact List.mem_append_left _ (List.mem_map.mpr ⟨v,h,rfl⟩)
+  apply List.mem_append_left
+  have nonempty := List.ne_nil_of_mem h
+  simp [Job.assignmentIds,nonempty]
 
 theorem common_part (ok : prepare r = .ok j) {l} (model : Implements j l out)
     {c : Common} (live : c ∈ allocations (unmasked j.source.input)) (retained : Retained j c.defn.sectionId) :

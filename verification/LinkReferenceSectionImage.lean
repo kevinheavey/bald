@@ -61,6 +61,38 @@ theorem visibility (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied) :
       else if ((select p.job.source.input).flatMap Object.visibility).contains (x.edge.name.bytes,2) then 2 else 3 := by
   simp [Job.other,Job.visibility,(winner ok m).2.2.1]
 
+private theorem assigned_bytes (ok : provide r v = .ok (some p))
+    (d : Assignment) (id : 0 ∈ p.job.absoluteIds)
+    (win : lookup p.job.source.input (key d.name.bytes) = some d.defn)
+    (file : Loaded p.job l b) {a : Site} (site : a ∈ sites p.job.source (oracle p.job.source.input))
+    (use : a.key = some (key d.name.bytes)) :
+    let pos := (atId l a.owner).address + a.offset
+    let base := match a.kind with
+      | .pc32 | .pc64 | .plt32 => pos
+      | _ => 0
+    let val := if a.kind.isSize then 0 else d.value
+    memory b pos a.kind.form.width =
+      (Relr.octets a.kind.form.width (a.kind.form.bits ((val : Int) + a.addend - base))).map some := by
+  have scope := (provided ok).1.2.2.2
+  have zero : atId l 0 = ⟨0,0,0⟩ := by
+    rcases file with plain | ⟨_,merged⟩
+    · exact plain.1.2.1.1 0 id
+    · exact merged.2.2.1.2.1.1 0 id
+  have addr : target l d.defn = d.value := by
+    change (atId l 0).address + d.value = _
+    rw [zero]
+    exact Nat.zero_add _
+  have stored : let f := place l (oracle p.job.source.input) a
+                memory b f.place f.width = f.write.bytes.map some := by
+    rcases file with plain | ⟨_,merged⟩
+    · exact (loaded plain scope site).2
+    · exact (Sharing.loaded merged scope site).2
+  rw [lookup_oracle] at win
+  have length : d.defn.size = 0 := rfl
+  cases h : a.kind <;>
+    simpa [place,use,win,h,targetFor,LinkLayout.Kind.isSize,addr,length,Field.write,Field.width,
+      Field.expression,Field.base,Relr.FileHistory.word,Relr.order] using stored
+
 theorem relocated (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied)
     (file : Loaded p.job l b) {a : Site} (site : a ∈ sites p.job.source (oracle p.job.source.input))
     (use : a.key = some (key x.edge.name.bytes)) :
@@ -71,26 +103,21 @@ theorem relocated (ok : provide r v = .ok (some p)) (m : x ∈ p.supplied)
     let val := if a.kind.isSize then 0 else x.target.value
     memory b pos a.kind.form.width =
       (Relr.octets a.kind.form.width (a.kind.form.bits ((val : Int) + a.addend - base))).map some := by
-  have scope := (provided ok).1.2.2.2
   obtain ⟨_,assigned,_,win⟩ := winner ok m
-  have id := assignment_base assigned
-  have zero : atId l 0 = ⟨0,0,0⟩ := by
-    rcases file with plain | ⟨_,merged⟩
-    · exact plain.1.2.1.1 0 id
-    · exact merged.2.2.1.2.1.1 0 id
-  have addr : target l x.assignment.defn = x.target.value := by
-    change (atId l 0).address + x.target.value = _
-    rw [zero]
-    exact Nat.zero_add _
-  have stored : let f := place l (oracle p.job.source.input) a
-                memory b f.place f.width = f.write.bytes.map some := by
-    rcases file with plain | ⟨_,merged⟩
-    · exact (loaded plain scope site).2
-    · exact (Sharing.loaded merged scope site).2
-  rw [lookup_oracle] at win
-  have length : x.assignment.defn.size = 0 := rfl
-  cases h : a.kind <;>
-    simpa [place,use,win,h,targetFor,LinkLayout.Kind.isSize,addr,length,Field.write,Field.width,
-      Field.expression,Field.base,Relr.FileHistory.word,Relr.order] using stored
+  exact assigned_bytes ok x.assignment (assignment_base assigned) win file site use
+
+/-- Even if both ends are absent, every live relocation still uses
+its own addend, place and width. A size field also receives zero. -/
+theorem weak_relocated (ok : provide r v = .ok (some p)) {s : Edge} (m : s ∈ p.absent)
+    (file : Loaded p.job l b) {a : Site} (site : a ∈ sites p.job.source (oracle p.job.source.input))
+    (use : a.key = some (key s.name.bytes)) :
+    let pos := (atId l a.owner).address + a.offset
+    let base := match a.kind with
+      | .pc32 | .pc64 | .plt32 => pos
+      | _ => 0
+    memory b pos a.kind.form.width =
+      (Relr.octets a.kind.form.width (a.kind.form.bits (a.addend - base))).map some := by
+  obtain ⟨_,_,id,win⟩ := weak_zero ok m
+  simpa [dormant] using assigned_bytes ok (dormant s) id win file site use
 
 end LinkReference.SectionBounds
