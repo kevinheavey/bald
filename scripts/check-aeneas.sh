@@ -774,6 +774,7 @@ target_check() (
         LinkWorkerPolicy LinkWorkerCaller
         LinkResolverChoice LinkResolverPlacement LinkResolverRead
         LinkResolverGlobal LinkResolverWinner LinkResolverCommon
+        LinkResolverLive LinkResolverSetup LinkResolverWorker LinkResolverCaller
         LinkEagerPlacement LinkEagerDirectory
         LinkEagerDiscard LinkEagerPlaced
         LinkArchiveNames LinkArchiveImage NameKeys LinkArchivePolicy

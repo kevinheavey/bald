@@ -46,7 +46,6 @@ import LinkEagerPhysical
 import LinkEagerBound
 import LinkEagerPlaced
 import LinkStorageBlock
-import LinkResolverWinner
 import LinkResolverCommon
 import Lean
 
@@ -154,6 +153,9 @@ run_cmd do
       ``LinkReference.Resolver.ordinaryRead, ``LinkReference.Resolver.absoluteRead, ``LinkReference.Resolver.common_read, ``LinkReference.Resolver.script_read,
       ``LinkReference.Resolver.weak_read, ``LinkReference.Resolver.absolute_read, ``LinkReference.Resolver.deferred_read, ``LinkReference.Resolver.discarded_read,
       ``LinkReference.Resolver.defined, ``LinkReference.Resolver.winning, ``LinkReference.Resolver.block_read,
+      ``LinkReference.Resolver.agrees, ``LinkReference.Resolver.needed_iff, ``LinkReference.Resolver.uses_resolver,
+      ``LinkReference.Resolver.row, ``LinkReference.Resolver.staged, ``LinkReference.Resolver.index_exact, ``LinkReference.Resolver.prepared,
+      ``LinkReference.Resolver.serial, ``LinkReference.Resolver.parallel, ``LinkReference.Resolver.invoked,
       ``KeyNumbers.bald_resolve_types.shard_of_hash, ``LinkReference.Keys.routed,
       ``LinkReference.Keys.candidate_ok, ``LinkReference.Keys.hit_for,
       ``KeyNumbers.shard_offsets, ``LinkReference.Scatter.offsets,

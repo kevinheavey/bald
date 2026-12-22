@@ -52,7 +52,7 @@ theorem NameInputs.selected (input : NameInputs f r j) (fit : t.Fits)
   have checked := (checked_iff ready host.inMemory data.toFaithful flags).mpr input.lengths
   exact ⟨built t,fun _ h => fit.scanned h ready host.inMemory input.lengths saved,
     (selected_eager mode ready image host data checked input.shards files (strict := false)
-      (by simp)).bound.placed ready image⟩
+      (by simp)).bound.placed ready image host.inMemory files⟩
 
 theorem link_archive (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
     ∃ j, prepare r = .ok j ∧ (Defining.FitsFiles j → ∀ f, NameInputs f r j →

@@ -1,7 +1,7 @@
 import LinkEagerBound
 import LinkEagerDiscard
 import LinkWorkerPlan
-import LinkWorkerCaller
+import LinkResolverCaller
 
 /-! Use the output plan to construct every placement row in the
 eager context of a fresh image. The same resolution supplies the
@@ -29,6 +29,7 @@ def PlacedImage (strict : Bool) (d : NameData) (n : Std.Usize) (ns : Keys.Widths
       ∀ b, ∃ c, Eager.fromResolution mode r j l ps fs res b place = ok c ∧
         Eager.Concurrent mode r j l ps fs res b place c ∧
         Eager.Invoked mode r j l ps fs res b place c ∧
+        Resolver.Invoked mode r j l ps fs res b place c ∧
         Eager.Tables b place fs res ps choose r j l addr c ∧
         Eager.Directory r j c ∧ Eager.Writes choose r j l out seed fs res b c
 
@@ -37,6 +38,7 @@ variable {d : NameData} {n : Std.Usize} {ns : Keys.Widths} {r : Request} {j : Jo
     {mode : GlobalValue.Mode}
 
 theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (layout j) out)
+    (host : Binding.InMemory r) (files : FitsFiles j)
     (h : BoundImage strict d n ns flags mode r j (layout j) out) :
     PlacedImage strict d n ns flags mode r j out := by
   obtain ⟨total,ps,targets,read⟩ := h
@@ -51,7 +53,9 @@ theorem BoundImage.placed (ready : prepare r = .ok j) (image : Implements j (lay
   have len := tables.count
   rw [tables.values,List.length_map,nameTargets,List.length_map] at len
   have parallel := Eager.parallel_context names len run
-  exact ⟨c,run,parallel,parallel.invoked (reader.bindings.count.trans totalLen),
+  have count := reader.bindings.count.trans totalLen
+  exact ⟨c,run,parallel,parallel.invoked count,
+    Resolver.invoked ready image host files reader.bindings names len count run,
     tables,tables.directory ready image reader.files,writes⟩
 
 theorem link_placed (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : InCore r) :
@@ -61,6 +65,6 @@ theorem link_placed (mode : GlobalValue.Mode) (ok : link r = .ok out) (host : In
   obtain ⟨j,ready,image⟩ := linked ok
   exact ⟨j,ready,fun files _ _ _ _ data checked fits =>
     (selected_eager mode ready image host data checked fits files (strict := false)
-      (by simp)).bound.placed ready image⟩
+      (by simp)).bound.placed ready image host.inMemory files⟩
 
 end LinkReference.Batch

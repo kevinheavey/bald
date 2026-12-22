@@ -42,7 +42,7 @@ theorem NameInputs.dispatched (input : NameInputs f r j) (fit : t.Fits)
       PlacedImage false d n ns flags mode r j out := by
     have checked := (checked_iff ready host.inMemory data.toFaithful flags).mpr input.lengths
     refine ⟨?_,(selected_eager mode ready image host data checked input.shards files
-      (strict := false) (by simp)).bound.placed ready image⟩
+      (strict := false) (by simp)).bound.placed ready image host.inMemory files⟩
     rw [Archive.Catalog.scan,fit.row built]
     exact (scan_occurrences ready host.inMemory data.fresh).1
   have choose := dispatch valid ready size fit built f enabled

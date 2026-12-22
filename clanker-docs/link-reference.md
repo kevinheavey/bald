@@ -2674,6 +2674,20 @@ placements from the entry and relocation graph alone.
    from the static plan. Script evaluation, dynamic providers and
    optional output record contents remain outside this numeric proof.
 
+   [Resolver.invoked](../verification/aeneas/LinkResolverCaller.lean)
+   runs the same policy and [paired workers](../verification/aeneas/LinkResolverWorker.lean)
+   with a separate starting value column. For every spelling read by
+   a live relocation the [setup and callback](../verification/aeneas/LinkResolverSetup.lean)
+   use the numeric resolver. The absolute global index fits the host
+   word. A COMMON entry reads the address installed before chunking.
+   [Misses](../verification/aeneas/LinkResolverLive.lean) distinguish
+   an unresolved weak target from an absent required definition.
+   Names with no live relocation retain their previous eager
+   observations. This is a restriction of the proof to observed
+   values. The native workers process the whole global slice.
+   Every permitted schedule constructs the same file symbol context
+   consumed by the initialized writers in `Batch.link_scheduled`.
+
 3. [Collect](../verification/aeneas/LinkBatchSymbols.lean) runs that
    lookup once per physical symbol slot, including the null entry
    of a present table. [A symbol-free input](../verification/aeneas/LinkBatchLoop.lean)
