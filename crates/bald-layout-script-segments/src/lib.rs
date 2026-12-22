@@ -228,6 +228,28 @@ fn script_pages(page: u64) -> Result<bald_arithmetic::Pow2Alignment, u64> {
     bald_arithmetic::Pow2Alignment::new(page).ok_or(page)
 }
 
+/// A LOAD starts at its first section's address. Empty sections that lead one
+/// far below its first bytes would have it span whatever another LOAD places
+/// between (`AT>` sorts that one elsewhere), and the loader would then lay
+/// this LOAD's filler or zeros over it. Such empty sections belong to no
+/// LOAD. GNU ld does this for some of these layouts and overlaps the others.
+fn detach_leading_empties(groups: &mut [Vec<(usize, usize)>], outsecs: &[OutputSection], sections: &[(usize, usize)]) {
+    let occupies = |o: &OutputSection| o.size != 0 && !is_tbss(o);
+    for group in groups {
+        let Some(at) = group.iter().position(|&(_, s)| occupies(&outsecs[s])).filter(|&at| at != 0) else {
+            continue;
+        };
+        let (start, end) = (outsecs[group[0].1].addr, outsecs[group[at].1].addr);
+        let covered = |&(_, s): &(usize, usize)| {
+            let o = &outsecs[s];
+            occupies(o) && o.addr < end && start < o.addr.saturating_add(o.size)
+        };
+        if start < end && sections.iter().any(covered) {
+            group.drain(..at);
+        }
+    }
+}
+
 fn layout_retained(
     outsecs: &mut [OutputSection],
     order: &[OutputSectionId],
@@ -374,6 +396,9 @@ fn layout_retained(
         !policy.script.lld && policy.kept_empty.is_some() || group.iter().any(|&(_, s)| outsecs[s].size != 0)
     });
     let declared = !policy.script.phdrs().is_empty();
+    if !policy.script.lld && !declared {
+        detach_leading_empties(&mut groups, outsecs, &sections);
+    }
     let mut group_physical = Vec::new();
     if declared {
         groups = load_groups_at(policy.script, outsecs, order, policy.anchors, policy.physical)?
@@ -581,6 +606,10 @@ fn layout_retained(
             // GNU ld's -N makes code writable (as lld's makes all RWX).
             if gnu_omagic && o.flags & SHF_EXECINSTR != 0 {
                 segment.flags |= PF_W;
+            }
+            // An empty section's own AT must not stretch LLD's LOAD.
+            if declared && policy.script.lld && o.size == 0 {
+                continue;
             }
             let section_offset = if declared {
                 // NOBITS does not consume its AT> region, but does consume

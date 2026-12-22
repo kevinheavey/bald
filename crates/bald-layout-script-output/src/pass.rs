@@ -4,7 +4,7 @@ use bald_error::implementation::{literal, message, missing};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_state::RelroBounds;
 use bald_layout_script_types::ScriptSecPlan;
-use bald_script_symbol_types::snapshots::{LoadAnchor, Overlay};
+use bald_script_symbol_types::snapshots::{LoadAnchor, LoadTracking, Overlay};
 /// DATA_SEGMENT_ALIGN (start, end) and DATA_SEGMENT_RELRO_END (end, padded
 /// end, prefix end) as the walker recorded them.
 pub type RelroMarks = (Option<(u64, u64)>, Option<(u64, u64, u64)>);
@@ -54,7 +54,7 @@ pub fn relro_bounds(
 /// Returns the location counter after the member.
 pub fn absent_overlay_member(
     overlay: &mut Overlay,
-    last_load: &mut Option<LoadAnchor>,
+    (loads, slot): (&mut LoadTracking, usize),
     group: u32,
     (address, at): (u64, Option<u64>),
 ) -> u64 {
@@ -71,7 +71,8 @@ pub fn absent_overlay_member(
             end: address,
             closed: false,
         };
-        *last_load = Some(LoadAnchor { vma: address, lma: Lma::new(lma) });
+        loads.last[slot] = Some(LoadAnchor { vma: address, lma: Lma::new(lma) });
+        loads.last_end[slot] = Some(lma);
     }
     overlay.end
 }
@@ -320,16 +321,7 @@ pub fn note_input_load(
     regions: (Option<usize>, Option<usize>, Option<usize>),
     anchor: LoadAnchor,
 ) {
-    if !script.lld
-        && section.flags & SHF_ALLOC != 0
-        && plan.is_some_and(|plan| {
-            plan.items.iter().any(|item| {
-                matches!(item, bald_layout_script_types::ScriptItem::Input { .. })
-                    || matches!(item, bald_layout_script_types::ScriptItem::Synthetic { name }
-                        if made.iter().any(|m| m.name == *name && m.size != 0))
-            })
-        })
-    {
+    if !script.lld && section.flags & SHF_ALLOC != 0 && bald_layout_script_empty::dropped::described_input(plan, made) {
         note_load(loads, regions, (anchor, section.size), !crate::is_tbss(section));
     }
 }

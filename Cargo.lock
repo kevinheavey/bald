@@ -9412,6 +9412,7 @@ version = "10.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
+ "bald-layout-script-types",
  "bald-script-expr",
  "bald-script-sections",
  "bald-script-symbol-types",

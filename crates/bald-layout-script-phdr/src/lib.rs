@@ -294,7 +294,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             let tbss = o.flags & SHF_TLS != 0 && o.is_nobits();
             if (lld || o.flags & SHF_ALLOC != 0) && (!tbss || d.p_type == PT_TLS) {
                 mem_end = mem_end.max(o.addr + o.size);
-                lma_end = lma_end.max(u128::from(o.lma.get()) + u128::from(o.size));
+                // An empty section's own AT loads nothing there.
+                if !lld || o.size != 0 {
+                    lma_end = lma_end.max(u128::from(o.lma.get()) + u128::from(o.size));
+                }
             }
             if !o.is_nobits() {
                 offset = Some(offset.map_or(o.offset.get(), |current| current.min(o.offset.get())));
@@ -417,10 +420,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             lma_end = lma_end.max(u128::from(paddr) + u128::from(head_len - back));
         }
         let load_base = paddr;
-        let uniform = secs.windows(2).all(|pair| {
-            let delta = |section: &OutputSection| section.lma.get().wrapping_sub(section.addr);
-            delta(&outsecs[pair[0]]) == delta(&outsecs[pair[1]])
-        });
+        let uniform = bald_layout_script_phdr_members::one_load_distance(outsecs, secs);
         layout.with_env(vaddr, None, &empty, false, |env| -> Result<()> {
             if let Some(e) = &d.at {
                 paddr = phdr_expr::evaluate::<false>(e, env, elf_class(arch), script)

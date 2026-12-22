@@ -2,7 +2,7 @@
 use anyhow::Result;
 use bald_address_domains::Lma;
 use bald_script_symbol_types::snapshots::Region;
-use bald_script_symbol_types::snapshots::{LoadAnchor, LoadTracking};
+use bald_script_symbol_types::snapshots::{LoadAnchor, LoadTracking, Overlay};
 
 #[derive(Default)]
 pub struct RegionChecks {
@@ -872,6 +872,27 @@ pub fn absent_region(
     output: &bald_script_sections::OutputSection,
 ) -> Result<Option<usize>> {
     if inputs.lld { Ok(None) } else { declared_in(inputs, regions, output) }
+}
+
+/// Where an otherwise removed output description starts, and whether that is
+/// the default region's own counter (`default`, for a body GNU ld keeps).
+pub fn absent_start(
+    output: &bald_script_sections::OutputSection,
+    (regions, region): (&[Region], Option<usize>),
+    overlay: &Overlay,
+    (dot, default): (u64, Option<u64>),
+) -> (u64, bool) {
+    let default = default.filter(|_| !regions.is_empty() && region.is_none() && output.addr.is_none());
+    let start = if output.overlay.is_some() && output.overlay == overlay.group {
+        overlay.vma
+    } else if let Some(default) = default {
+        default
+    } else if output.overwrite_orphan && output.nonalloc {
+        0
+    } else {
+        region.map_or(dot, |index| regions[index].cursor)
+    };
+    (start, default.is_some())
 }
 
 /// The explicit load cursor of an otherwise removed output description.

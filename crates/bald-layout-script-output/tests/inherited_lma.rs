@@ -1,7 +1,7 @@
 use bald_address_domains::Lma;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_script_output::pass::load_address;
-use bald_script_symbol_types::snapshots::{LoadAnchor, Overlay};
+use bald_script_symbol_types::snapshots::{LoadAnchor, LoadTracking, Overlay};
 
 #[test]
 fn lld_inherits_the_exact_delta_while_gnu_aligns_and_resets_backwards() {
@@ -146,12 +146,14 @@ fn backwards_warning_is_deduplicated_and_requires_inherited_non_overlay_placemen
 #[test]
 fn omitted_overlay_lead_loads_where_it_runs_without_at() {
     for (at, lma) in [(None, 0x40), (Some(0x9000), 0x9000)] {
-        let mut last = Some(LoadAnchor { vma: 0xffff_ffff_ffff_0000, lma: Lma::new(0x1000) });
+        let mut loads = LoadTracking::new(0, false);
+        loads.last[0] = Some(LoadAnchor { vma: 0xffff_ffff_ffff_0000, lma: Lma::new(0x1000) });
         let mut overlay = Overlay::default();
-        let end = bald_layout_script_output::pass::absent_overlay_member(&mut overlay, &mut last, 1, (0x40, at));
+        let end = bald_layout_script_output::pass::absent_overlay_member(&mut overlay, (&mut loads, 0), 1, (0x40, at));
         assert_eq!(end, 0x40);
         assert_eq!(overlay.lma, lma);
-        assert_eq!(last, Some(LoadAnchor { vma: 0x40, lma: Lma::new(lma) }));
+        assert_eq!(loads.last[0], Some(LoadAnchor { vma: 0x40, lma: Lma::new(lma) }));
+        assert_eq!(loads.last_end[0], Some(lma));
     }
 }
 

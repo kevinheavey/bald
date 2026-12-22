@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod dropped;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::FxHashMap;
 #[derive(Default)]

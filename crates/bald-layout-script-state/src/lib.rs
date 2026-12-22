@@ -453,7 +453,10 @@ impl BaseEnv for LayoutEnv<'_> {
             );
         }
         if bald_layout_script_loadaddr::own_body(self.sc.lld, scope, name, &|i| self.outsecs[i].name.as_ref() == name) {
-            return self.prev.get(name).map(|s| s.load_address).or_else(|| self.placed_section(name).map(|o| o.addr));
+            // A description no input matched still has an address in its body.
+            return (self.prev.get(name).map(|s| s.load_address))
+                .or_else(|| self.placed_section(name).map(|o| o.addr))
+                .or_else(|| self.empty.load_addresses.get(name).copied());
         }
         if self.relocatable && self.sc.lld {
             return self.section(name).map(|(address, _)| address);
@@ -891,8 +894,9 @@ impl PassInputs<'_> {
         if (prior.1.is_some() || prior.2.is_some()) && self.empty_backend_orphan(output) {
             prior
         } else if stripped && self.ignored_empty_address(output) {
-            let ignored = ignored.or(Some(before));
-            (current.0, ignored, ignored)
+            // The next section resumes where a removed predecessor began;
+            // assignments still see the counter that one left.
+            (current.0, ignored.or(Some(prior.0)), ignored.or(Some(before)))
         } else {
             current
         }
