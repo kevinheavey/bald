@@ -10,7 +10,7 @@ namespace LinkReference.Arch.BranchStub
 open LinkObjects LinkPlan Relr.Elf
 
 def control (power : Bool) (r : Fixup) :=
-  if power then PPC64.control r.code else 64 ≤ r.code && r.code ≤ 66
+  if power then PPC64.control r.code else LoongArch.control r.code
 
 def branch (power : Bool) (delta : Int) :=
   if power then PPC64.branch 10 0x48000000 delta else LoongArch.branch 66 0x50000000 delta
@@ -46,12 +46,14 @@ def stub (power : Bool) (j : Job) (r : Fixup) (off : Nat) (forceLong : Bool) :
     ResultOf Fixup := do
   let some d := r.winner j | throw "missing branch stub target"
   let short := {r with
-    offset := off, code := if power then 10 else 66,
+    offset := off, width := 4, code := if power then 10 else 66,
     original := if power then 0x48000000 else 0x50000000, relax := false}
   if !forceLong && (!power || (PPC64.skip j r).isOk) && fits power j short then return short
   -- The indirect sequences clobber ABI scratch registers. A branch
   -- to an interior label must use a register-preserving direct hop.
-  let call := if power then r.original%2 == 1 else r.code == 66 && r.original/2^26 == 21
+  let call := if power then r.original%2 == 1
+    else if LoongArch.isCall r.code then r.original/2^32%32 == 1
+    else r.code == 66 && r.original/2^26 == 21
   need (r.addend == 0 && (call || d.kind == 2)) "long branch requires a function entry"
   let preserve ← if power then do
     pure (!PPC64.noToc r.code && (← PPC64.other j d)/32 == 1)

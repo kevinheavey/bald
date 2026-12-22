@@ -802,7 +802,8 @@ page can keep its indirect load while nearby addresses use PCADDI.
 excess ALIGN NOPs. The [audit](../verification/LinkReferenceLoongArchInfer.lean)
 allows a same-width GOT bypass by another linker in either mode. It
 checks every final instruction and retained slot. With `--extend-branches`, a distant
-B16, B21 or B26 can reach a guarded stub at the end of its input.
+B16, B21, B26, CALL30 or CALL36 can reach a guarded stub at the end
+of its input.
 A B preserves registers within B26 range. Beyond that, a call or
 transfer to a function entry can construct the 64-bit address in
 t8 and jump without linking. The original instruction still decides
