@@ -13,4 +13,4 @@ workspace = true
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 bald-par.workspace = true
-libc.workspace = true
+bald-dynamic-library.workspace = true

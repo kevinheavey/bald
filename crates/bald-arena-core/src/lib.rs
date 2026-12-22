@@ -436,21 +436,14 @@ impl AlignArena {
         let blocks = self.blocks.get();
         self.blocks.set(blocks.saturating_add(1));
         let block_size = Self::BLOCK << blocks.min(Self::MAX_BLOCK_SHIFT);
+        let fresh = || Self::map_block(storage, need.max(block_size));
         #[cfg(target_os = "linux")]
-        if need <= bald_arena_stock::SIZE
-            && let Some(addr) = bald_arena_stock::take()
-        {
-            // SAFETY: a fresh, populated, zeroed anonymous block no one else holds.
-            unsafe {
-                let mapping = storage.retain_mapping(Mapping::new(addr as *mut u8, bald_arena_stock::SIZE, 1));
-                let start = mapping.address();
-                self.drops.set(&mapping.drop_heads[0]);
-                self.end.set(start.add(mapping.size()));
-                self.cur.set(start.add(need));
-                return std::slice::from_raw_parts_mut(start, len);
-            }
-        }
-        let block = Self::map_block(storage, need.max(block_size));
+        let block = match if need <= bald_arena_stock::SIZE { bald_arena_stock::take() } else { None } {
+            Some(region) => ArenaBlock::mapped(storage, Mapping::from_reservation(region, 1)),
+            None => fresh(),
+        };
+        #[cfg(not(target_os = "linux"))]
+        let block = fresh();
         let start = block.bytes.as_mut_ptr();
         self.drops.set(block.drops);
         // SAFETY: fresh block of at least `need` bytes.
@@ -555,64 +548,28 @@ impl AlignArena {
                 if !cfg!(miri) && bytes >= ARENA_ALIGNMENT && thp_always() {
                     mapping.region.pages().prefer_small();
                 }
-                let mapping = storage.retain_mapping(mapping);
-                // SAFETY: the new mapping is writable, retained and unshared.
-                unsafe {
-                    return ArenaBlock {
-                        bytes: std::slice::from_raw_parts_mut(mapping.address(), mapping.size()),
-                        drops: &mapping.drop_heads[0],
-                    };
-                }
+                return ArenaBlock::mapped(storage, mapping);
             }
-            let mut block = storage.retain_ptr(HeapBlock::new(bytes));
-            // SAFETY: retain_ptr returned a new node not exposed elsewhere.
-            let block = unsafe { block.as_mut() };
-            return ArenaBlock {
-                bytes: &mut bytemuck::cast_slice_mut(&mut block.words)[..bytes],
-                drops: &block.drop_head,
-            };
+            return ArenaBlock::heap(storage, bytes);
         }
         let size = bytes.checked_next_multiple_of(ARENA_ALIGNMENT).unwrap_or_else(|| arena_capacity_overflow());
         let mapping_size = checked_arena_add(size, ARENA_ALIGNMENT);
         let Some(region) = Reservation::anonymous(mapping_size) else {
             // Fall back to the allocator. 8-byte alignment still holds.
-            let mut block = storage.retain_ptr(HeapBlock::new(size));
-            // SAFETY: retain_ptr returned a new node not exposed elsewhere.
-            let block = unsafe { block.as_mut() };
-            return ArenaBlock { bytes: bytemuck::cast_slice_mut(&mut block.words), drops: &block.drop_head };
+            return ArenaBlock::heap(storage, size);
         };
         let region = region.trim_for_arena().unwrap_or_else(|| arena_capacity_overflow());
         region.pages().advise_arena();
-        let mapping = storage.retain_mapping(Mapping::from_reservation(region, 1));
-        // SAFETY: the retained aligned region is fresh and writable.
-        ArenaBlock {
-            bytes: unsafe { std::slice::from_raw_parts_mut(mapping.address(), mapping.size()) },
-            drops: &mapping.drop_heads[0],
-        }
+        ArenaBlock::mapped(storage, Mapping::from_reservation(region, 1))
     }
 
     /// `VirtualAlloc` returns committed, demand-zero memory without eagerly touching it.
     #[cfg(windows)]
     fn map_block<'link>(storage: &'link StorageOwner, bytes: usize) -> ArenaBlock<'link> {
-        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
-
         let size = bytes.checked_next_multiple_of(64 * 1024).unwrap_or_else(|| arena_capacity_overflow());
-        let raw = unsafe { VirtualAlloc(std::ptr::null_mut(), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
-        if raw.is_null() {
-            let mut block = storage.retain_ptr(HeapBlock::new(size));
-            // SAFETY: retain_ptr returned a new node not exposed elsewhere.
-            let block = unsafe { block.as_mut() };
-            return ArenaBlock {
-                bytes: &mut bytemuck::cast_slice_mut(&mut block.words)[..size],
-                drops: &block.drop_head,
-            };
-        }
-        // SAFETY: VirtualAlloc returned a private, writable, demand-zero
-        // allocation of exactly `size` bytes, now owned by the mapping.
-        let mapping = storage.retain_mapping(unsafe { Mapping::new(raw.cast::<u8>(), size, 1) });
-        ArenaBlock {
-            bytes: unsafe { std::slice::from_raw_parts_mut(mapping.address(), mapping.size()) },
-            drops: &mapping.drop_heads[0],
+        match Mapping::anonymous(size, 1) {
+            Some(mapping) => ArenaBlock::mapped(storage, mapping),
+            None => ArenaBlock::heap(storage, size),
         }
     }
 }
@@ -620,6 +577,25 @@ impl AlignArena {
 struct ArenaBlock<'link> {
     bytes: &'link mut [u8],
     drops: *const DropHead,
+}
+
+impl<'link> ArenaBlock<'link> {
+    /// The whole of a mapping that nothing has used yet.
+    fn mapped(storage: &'link StorageOwner, mapping: Mapping) -> Self {
+        let mapping = storage.retain_mapping(mapping);
+        // SAFETY: the mapping is writable and retained, and it was passed by
+        // value before any address in it was handed out.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(mapping.address(), mapping.size()) };
+        Self { bytes, drops: &mapping.drop_heads[0] }
+    }
+
+    /// A block from the allocator, for when the system refuses a mapping.
+    fn heap(storage: &'link StorageOwner, bytes: usize) -> Self {
+        let mut block = storage.retain_ptr(HeapBlock::new(bytes));
+        // SAFETY: retain_ptr returned a new node not exposed elsewhere.
+        let block = unsafe { block.as_mut() };
+        Self { bytes: &mut bytemuck::cast_slice_mut(&mut block.words)[..bytes], drops: &block.drop_head }
+    }
 }
 
 /// One worker's destructor chain. Publication is worker-local and relaxed;
@@ -632,13 +608,13 @@ impl DropHead {
         Self(AtomicPtr::new(std::ptr::null_mut()))
     }
 
-    /// # Safety
-    /// No worker may still access these records or their retained values.
-    unsafe fn drain(&self) {
-        // SAFETY: StorageOwner is being destroyed, so no arena can still
-        // publish records into this head.
-        let mut record = self.0.swap(std::ptr::null_mut(), Ordering::Relaxed);
+    /// Run every destructor. `&mut self` ends all publication, and
+    /// `AlignArena::link_drop` accepts only records whose values live until
+    /// their storage, the owner of this head, is destroyed.
+    fn drain(&mut self) {
+        let mut record = std::mem::replace(self.0.get_mut(), std::ptr::null_mut());
         while !record.is_null() {
+            // SAFETY: see above; each record leaves the chain before it runs.
             unsafe {
                 let next = (*record).next;
                 ((*record).drop_value)((*record).value);
@@ -670,14 +646,8 @@ impl HeapBlock {
 
 impl Drop for HeapBlock {
     fn drop(&mut self) {
-        unsafe { self.drop_head.drain() };
+        self.drop_head.drain();
     }
-}
-
-/// Return a private, demand-zero, read-write mapping of `bytes`, or `None` if the kernel refuses it.
-#[cfg(unix)]
-pub fn map_anonymous(bytes: usize) -> Option<*mut u8> {
-    Reservation::anonymous(bytes).map(Reservation::into_raw)
 }
 
 pub struct Mapping {
@@ -696,19 +666,18 @@ impl Mapping {
         &self.drop_heads
     }
 
-    /// # Safety
-    /// The caller transfers a live, uniquely owned OS mapping of this size.
-    pub unsafe fn new(address: *mut u8, size: usize, heads: usize) -> Self {
-        #[cfg(unix)]
-        // SAFETY: the caller transfers the complete live mapping.
-        return Self::from_reservation(unsafe { Reservation::from_raw(address, size) }, heads);
-        #[cfg(not(unix))]
-        Self {
-            address: AtomicPtr::new(address),
+    /// Fresh zeroed pages, or `None` if Windows refuses them.
+    #[cfg(windows)]
+    pub fn anonymous(bytes: usize, heads: usize) -> Option<Self> {
+        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
+        // SAFETY: reserves a new range of this process, at no fixed address.
+        let address = unsafe { VirtualAlloc(std::ptr::null_mut(), bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
+        (!address.is_null()).then(|| Self {
+            address: AtomicPtr::new(address.cast()),
             next: AtomicPtr::new(std::ptr::null_mut()),
-            size,
+            size: bytes,
             drop_heads: (0..heads).map(|_| DropHead::new()).collect(),
-        }
+        })
     }
 
     #[cfg(unix)]
@@ -742,31 +711,17 @@ impl Mapping {
         #[cfg(not(unix))]
         self.size
     }
-
-    /// # Safety
-    /// All workers and borrows into this mapping must have finished.
-    unsafe fn drain_drops(&self) {
-        for head in &self.drop_heads {
-            unsafe { head.drain() };
-        }
-    }
 }
 
-#[cfg(unix)]
 impl Drop for Mapping {
     fn drop(&mut self) {
-        // SAFETY: workers and borrows have ended. Field destruction releases
-        // the range after all arena values have been dropped.
-        unsafe { self.drain_drops() };
-    }
-}
-
-#[cfg(windows)]
-impl Drop for Mapping {
-    fn drop(&mut self) {
-        use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+        // The values' destructors run while their range is still mapped.
+        // On Unix, dropping `region` then releases it.
+        self.drop_heads.iter_mut().for_each(DropHead::drain);
+        #[cfg(windows)]
+        // SAFETY: workers and borrows have ended, and this owns the range.
         unsafe {
-            self.drain_drops();
+            use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
             VirtualFree(self.address().cast(), 0, MEM_RELEASE);
         }
     }

@@ -17,8 +17,8 @@ use anyhow::{Context, Result, bail, ensure};
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_dynamic_library::symbol;
 use bald_llvm_lto_core::{
-    LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF, Lib, LtoModule,
-    Module, ModuleDispose,
+    Generator, LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF, Lib,
+    LtoModule, Module, Owned,
 };
 use bald_llvm_lto_types::CompileOptions;
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -27,9 +27,6 @@ type LtoCodeGen = *mut c_void;
 /// Position-independent, which is the only code macOS executes.
 const PIC_MODEL_DYNAMIC: u32 = 1;
 
-type ModuleCreate = unsafe extern "C" fn(*const c_void, usize) -> LtoModule;
-type Create = unsafe extern "C" fn() -> LtoCodeGen;
-type Dispose = unsafe extern "C" fn(LtoCodeGen);
 type SetPic = unsafe extern "C" fn(LtoCodeGen, u32) -> bool;
 type AddModule = unsafe extern "C" fn(LtoCodeGen, LtoModule) -> bool;
 type Preserve = unsafe extern "C" fn(LtoCodeGen, *const c_char);
@@ -46,19 +43,6 @@ type ThinObject = unsafe extern "C" fn(LtoCodeGen, u32) -> ObjectBuffer;
 struct ObjectBuffer {
     buffer: *const u8,
     size: usize,
-}
-
-/// A module or code generator released through its libLTO destructor.
-struct Owned<T: Copy> {
-    raw: T,
-    dispose: unsafe extern "C" fn(T),
-}
-
-impl<T: Copy> Drop for Owned<T> {
-    fn drop(&mut self) {
-        // SAFETY: each guard owns one live libLTO object, released once.
-        unsafe { (self.dispose)(self.raw) };
-    }
 }
 
 /// Compile `modules` to native objects, keeping every symbol in `preserve`.
@@ -214,10 +198,6 @@ fn compile_full(
     preserve: &[CString],
     options: CompileOptions<'_>,
 ) -> Result<Vec<Vec<u8>>> {
-    let module_create = symbol!(handle, "lto_module_create_from_memory", ModuleCreate);
-    let module_dispose = symbol!(handle, "lto_module_dispose", ModuleDispose);
-    let create = symbol!(handle, "lto_codegen_create", Create);
-    let dispose = symbol!(handle, "lto_codegen_dispose", Dispose);
     let set_pic = symbol!(handle, "lto_codegen_set_pic_model", SetPic);
     let add = symbol!(handle, "lto_codegen_add_module", AddModule);
     let keep = symbol!(handle, "lto_codegen_add_must_preserve_symbol", Preserve);
@@ -225,37 +205,28 @@ fn compile_full(
     let set_diagnostic = symbol!(handle, "lto_codegen_set_diagnostic_handler", SetDiagnostic);
     // The generator borrows its modules, so they are declared first and
     // dropped after it.
-    let mut parsed = Vec::with_capacity(modules.len());
-    for module in modules {
-        // SAFETY: the slice is valid for this synchronous parse.
-        let raw = unsafe { module_create(module.as_ptr().cast(), module.len()) };
-        ensure!(!raw.is_null(), "libLTO could not read a bitcode module: {}", lib.err());
-        parsed.push(Owned { raw, dispose: module_dispose });
-    }
-    // SAFETY: a fresh generator, owned by the guard below.
-    let raw = unsafe { create() };
-    ensure!(!raw.is_null(), "libLTO could not create a code generator: {}", lib.err());
+    let parsed = Owned::shared_modules(lib, modules)?;
     let diagnostics = Diagnostics(bald_par::Mutex::new(Vec::new()));
-    let generator = Owned { raw, dispose };
-    set_cpu::<false>(handle, raw, options)?;
+    let generator = Owned::generator(lib, Generator::Regular)?;
+    set_cpu::<false>(handle, generator.raw(), options)?;
     // SAFETY: the state outlives the generator and synchronizes callback threads.
-    unsafe { set_diagnostic(raw, diagnostic, (&diagnostics as *const Diagnostics).cast_mut().cast()) };
+    unsafe { set_diagnostic(generator.raw(), diagnostic, (&diagnostics as *const Diagnostics).cast_mut().cast()) };
     // SAFETY: the generator and every module are live; libLTO copies the
     // preserved names, and its bool results report failure.
     unsafe {
-        if set_pic(generator.raw, PIC_MODEL_DYNAMIC) {
+        if set_pic(generator.raw(), PIC_MODEL_DYNAMIC) {
             bail!("libLTO rejected the PIC model: {}", lib.err());
         }
         for module in &parsed {
-            if add(generator.raw, module.raw) {
+            if add(generator.raw(), module.raw()) {
                 bail!("libLTO rejected a bitcode module: {}", lib.err());
             }
         }
         for name in preserve {
-            keep(generator.raw, name.as_ptr());
+            keep(generator.raw(), name.as_ptr());
         }
         let mut len = 0usize;
-        let buffer = compile(generator.raw, &mut len);
+        let buffer = compile(generator.raw(), &mut len);
         let errors = diagnostics.0.with(std::mem::take);
         ensure!(errors.is_empty(), "LTO code generation failed: {}", errors.join("\n"));
         ensure!(!buffer.is_null(), "LTO code generation failed: {}", lib.err());
@@ -278,8 +249,6 @@ fn compile_thin(
         ));
     }
     let pruning = cache_policy.map(pruning).transpose()?.unwrap_or_default();
-    let create = symbol!(handle, "thinlto_create_codegen", Create);
-    let dispose = symbol!(handle, "thinlto_codegen_dispose", Dispose);
     let set_pic = symbol!(handle, "thinlto_codegen_set_pic_model", SetPic);
     let add = symbol!(handle, "thinlto_codegen_add_module", ThinAdd);
     let keep = symbol!(handle, "thinlto_codegen_add_must_preserve_symbol", ThinSymbol);
@@ -292,25 +261,22 @@ fn compile_thin(
         .map(|index| CString::new(format!("bald-module-{index}")))
         .collect::<std::result::Result<_, _>>()?;
     let cache = options.cache_dir.map(|directory| cache_path(lib, directory, options)).transpose()?;
-    // SAFETY: a fresh generator, owned by the guard below.
-    let raw = unsafe { create() };
-    ensure!(!raw.is_null(), "libLTO could not create a ThinLTO generator: {}", lib.err());
-    let generator = Owned { raw, dispose };
-    set_cpu::<true>(handle, raw, options)?;
+    let generator = Owned::generator(lib, Generator::Thin)?;
+    set_cpu::<true>(handle, generator.raw(), options)?;
     let length = |bytes: &[u8]| c_int::try_from(bytes.len()).context("ThinLTO input too large");
     // SAFETY: the generator is live; libLTO borrows the module buffers and
     // identifiers, which outlive it, and copies names and the cache path.
     unsafe {
-        if set_pic(generator.raw, PIC_MODEL_DYNAMIC) {
+        if set_pic(generator.raw(), PIC_MODEL_DYNAMIC) {
             bail!("libLTO rejected the ThinLTO PIC model: {}", lib.err());
         }
         if let Some(cache) = &cache {
-            set_cache(generator.raw, cache.as_ptr());
+            set_cache(generator.raw(), cache.as_ptr());
             let Pruning { interval, expiration, percent, bytes, files } = pruning;
             macro_rules! set {
                 ($value:expr, $name:literal) => {
                     if let Some(value) = $value {
-                        symbol!(handle, $name, ThinCacheSetting)(generator.raw, value);
+                        symbol!(handle, $name, ThinCacheSetting)(generator.raw(), value);
                     }
                 };
             }
@@ -321,19 +287,19 @@ fn compile_thin(
             set!(files, "thinlto_codegen_set_cache_size_files");
         }
         for (module, identifier) in modules.iter().zip(&identifiers) {
-            add(generator.raw, identifier.as_ptr(), module.as_ptr(), length(module)?);
+            add(generator.raw(), identifier.as_ptr(), module.as_ptr(), length(module)?);
         }
         for name in preserve {
             let name = name.as_bytes();
-            keep(generator.raw, name.as_ptr(), length(name)?);
+            keep(generator.raw(), name.as_ptr(), length(name)?);
         }
         for name in cross_references {
-            cross(generator.raw, name.as_ptr(), length(name)?);
+            cross(generator.raw(), name.as_ptr(), length(name)?);
         }
-        process(generator.raw);
+        process(generator.raw());
         let mut objects = Vec::new();
-        for index in 0..count(generator.raw) {
-            let buffer = object(generator.raw, index);
+        for index in 0..count(generator.raw()) {
+            let buffer = object(generator.raw(), index);
             // A module whose every definition was dropped yields no object.
             if !buffer.buffer.is_null() && buffer.size != 0 {
                 objects.push(std::slice::from_raw_parts(buffer.buffer, buffer.size).to_vec());

@@ -113,21 +113,6 @@ impl<'a, T> SharedMut<'a, T> {
         // SAFETY: bounds and disjointness are the caller's contract.
         unsafe { self.ptr.add(index).write(value) };
     }
-
-    /// Copy values into an in-bounds range owned by the current writer.
-    ///
-    /// # Safety
-    ///
-    /// The destination must be in bounds, disjoint from `source`, and must not
-    /// overlap any concurrent access. The caller owns any drop implications of
-    /// replacing destination values or subsequently forgetting source values.
-    #[inline(always)]
-    pub unsafe fn copy_from_nonoverlapping(&self, start: usize, source: *const T, len: usize) {
-        debug_assert!(start <= self.len && len <= self.len - start);
-        // SAFETY: bounds, source validity, and disjointness are the caller's
-        // contract.
-        unsafe { std::ptr::copy_nonoverlapping(source, self.ptr.add(start), len) };
-    }
 }
 
 impl<T> Copy for SharedMut<'_, T> {}

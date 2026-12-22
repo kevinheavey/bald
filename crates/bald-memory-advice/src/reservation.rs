@@ -49,14 +49,6 @@ impl Reservation {
         (address != libc::MAP_FAILED).then(|| Self { address: AtomicPtr::new(address.cast()), size })
     }
 
-    /// # Safety
-    /// Transfer sole ownership of a live mapping starting at `address`.
-    /// The whole range must be releasable with munmap(address, size).
-    #[inline]
-    pub unsafe fn from_raw(address: *mut u8, size: usize) -> Self {
-        Self { address: AtomicPtr::new(address), size }
-    }
-
     #[inline]
     pub fn address(&self) -> *mut u8 {
         self.address.load(Ordering::Relaxed)

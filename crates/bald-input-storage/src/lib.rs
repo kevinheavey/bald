@@ -233,21 +233,9 @@ fn compact_arena_size(workers: usize, block_bytes: usize) -> Option<(usize, usiz
     let workers = workers.min(COMPACT_ARENA_REGION / block_bytes);
     (workers != 0).then(|| (workers, workers * block_bytes))
 }
-#[cfg(unix)]
 fn map_compact_arena(storage: &LinkStorage, bytes: usize, workers: usize) -> Option<(usize, &[DropHead])> {
     let mapping = storage.retain_mapping(Mapping::anonymous(bytes, workers)?);
     Some((mapping.address() as usize, mapping.drop_heads()))
-}
-
-#[cfg(windows)]
-fn map_compact_arena(storage: &LinkStorage, bytes: usize, workers: usize) -> Option<(usize, &[DropHead])> {
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
-    let base = unsafe { VirtualAlloc(std::ptr::null_mut(), bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) as usize };
-    (base != 0).then(|| {
-        // SAFETY: the successful VirtualAlloc reservation is transferred to storage.
-        let mapping = storage.retain_mapping(unsafe { Mapping::new(base as *mut u8, bytes, workers) });
-        (mapping.address() as usize, mapping.drop_heads())
-    })
 }
 
 thread_local! {

@@ -222,8 +222,7 @@ turn a saved address back into a reference. The rows beside it still use
 addresses. `CacheHeader::decode_prefix` lets the output seal read the cache's
 header, not map the whole file. Windows output and map names split as UTF-16
 units, so they keep unpaired surrogates without unchecked `OsStr`
-conversions. `script_parent` and `sysroot_rest` return borrowed paths and
-still need the conversion. Duplicate blocks now share one function for section
+conversions. Duplicate blocks now share one function for section
 overrides (`Overrides::retain`), AArch64 erratum images, PE archive maps and
 Windows `0` settings. None runs more than once per link or per edited object,
 and links were not timed.
@@ -240,6 +239,38 @@ Tried and rejected: zeroed slots in the long-fragment merge table, which make
 its two `assume_init_ref` calls safe. Filling 32 tables with Bald's allocator
 took 14-127% longer up to 1,024 entries of capacity, 23% at 4,096 and 3-8% at
 16,384. It was level only at 100,000.
+
+**Read block by block.** A pass over the 515 blocks left at `162398c65a`
+removed 31, leaving 484:
+
+- `AlignArena` builds every block through `ArenaBlock::mapped` or
+  `ArenaBlock::heap`. `Mapping::anonymous` exists on Windows too, stocked
+  blocks keep their owning `Reservation`, and `DropHead::drain` is safe
+  because it takes `&mut self`: `link_drop` already requires what it needs.
+- `bald-lto` keeps claimed modules as slices or `Arc`s, where it used to save
+  bare pointers beside lengths. The section policy returns the module it
+  rebuilt and no longer keeps it itself.
+- `bald_llvm_lto_core::Owned` creates and releases every libLTO generator and
+  the modules of the shared context. `Module` now also releases the LLVM turn
+  last; it used to dispose a private context just after releasing it.
+- libm loads through `DynamicLibrary::system`. `script_parent` and
+  `sysroot_rest` return `Cow`, owned only on Windows.
+- `SharedMut::copy_from_nonoverlapping` had no callers.
+- Four of the 31 are only merges or shared calls: three for the Windows jobserver's
+  two handles, one for the Wasm metadata readers.
+
+These run once per arena block, script, module or link. Linking 60, 300 and
+1,200 Rust libraries gave identical output and level times. The smallest link
+first looked 6% slower; over six fresh copies of each binary the gap was 0-1%,
+with copies of one binary up to 7% apart, and it runs 1.2% fewer instructions
+on one thread. LTO links were tested, not timed.
+
+Read and kept in that pass: `bald-output-renamed`'s rollback record, which a
+signal handler reads and `bald_par::Mutex` would touch thread-locals there;
+`SeededOnce`, whose union keeps `FragMap` at 64 bytes; `Definitions::cell`,
+whose map must stay covariant; and `clonefile` on macOS, where the safe
+`fclonefileat` needs the source opened first. Prefetching becomes safe when
+`core::hint::prefetch_read` is stable.
 
 **Looked at and left.** Most remaining raw `libc` calls have no safe wrapper
 in `nix` or `rustix` that keeps their behavior; read the comment beside each

@@ -1,8 +1,8 @@
 pub mod cache;
 pub mod runtime;
 mod runtime_symbols;
-use anyhow::{Result, bail};
-use bald_dynamic_library::library::DynamicLibrary;
+use anyhow::{Result, ensure};
+use bald_dynamic_library::{library::DynamicLibrary, symbol};
 use bald_llvm_lto_types::ModuleMetadata;
 use runtime::Runtime;
 use std::{
@@ -18,7 +18,7 @@ pub type ModuleGetNumSymbols = unsafe extern "C" fn(LtoModule) -> u32;
 pub type ModuleGetSymbolName = unsafe extern "C" fn(LtoModule, u32) -> *const c_char;
 pub type ModuleGetSymbolAttribute = unsafe extern "C" fn(LtoModule, u32) -> u32;
 pub type ModuleString = unsafe extern "C" fn(LtoModule) -> *const c_char;
-pub type ModuleDispose = unsafe extern "C" fn(LtoModule);
+type Dispose = unsafe extern "C" fn(*mut c_void);
 pub type GetErrorMessage = unsafe extern "C" fn() -> *const c_char;
 
 pub struct Lib {
@@ -29,7 +29,7 @@ pub struct Lib {
     module_get_num_symbols: ModuleGetNumSymbols,
     module_get_symbol_name: ModuleGetSymbolName,
     module_get_symbol_attribute: ModuleGetSymbolAttribute,
-    module_dispose: ModuleDispose,
+    module_dispose: Dispose,
     module_target: ModuleString,
     module_linkeropts: ModuleString,
     get_error_message: GetErrorMessage,
@@ -71,30 +71,14 @@ impl Lib {
         let handle = DynamicLibrary::open(path)?;
         Ok(Self {
             runtime: Runtime::read(&handle)?,
-            module_create_local: bald_dynamic_library::symbol!(
-                &handle,
-                "lto_module_create_in_local_context",
-                ModuleCreateLocal
-            ),
-            module_get_num_symbols: bald_dynamic_library::symbol!(
-                &handle,
-                "lto_module_get_num_symbols",
-                ModuleGetNumSymbols
-            ),
-            module_get_symbol_name: bald_dynamic_library::symbol!(
-                &handle,
-                "lto_module_get_symbol_name",
-                ModuleGetSymbolName
-            ),
-            module_get_symbol_attribute: bald_dynamic_library::symbol!(
-                &handle,
-                "lto_module_get_symbol_attribute",
-                ModuleGetSymbolAttribute
-            ),
-            module_dispose: bald_dynamic_library::symbol!(&handle, "lto_module_dispose", ModuleDispose),
-            module_target: bald_dynamic_library::symbol!(&handle, "lto_module_get_target_triple", ModuleString),
-            module_linkeropts: bald_dynamic_library::symbol!(&handle, "lto_module_get_linkeropts", ModuleString),
-            get_error_message: bald_dynamic_library::symbol!(&handle, "lto_get_error_message", GetErrorMessage),
+            module_create_local: symbol!(&handle, "lto_module_create_in_local_context", ModuleCreateLocal),
+            module_get_num_symbols: symbol!(&handle, "lto_module_get_num_symbols", ModuleGetNumSymbols),
+            module_get_symbol_name: symbol!(&handle, "lto_module_get_symbol_name", ModuleGetSymbolName),
+            module_get_symbol_attribute: symbol!(&handle, "lto_module_get_symbol_attribute", ModuleGetSymbolAttribute),
+            module_dispose: symbol!(&handle, "lto_module_dispose", Dispose),
+            module_target: symbol!(&handle, "lto_module_get_target_triple", ModuleString),
+            module_linkeropts: symbol!(&handle, "lto_module_get_linkeropts", ModuleString),
+            get_error_message: symbol!(&handle, "lto_get_error_message", GetErrorMessage),
             path: path.to_owned(),
             handle,
         })
@@ -112,23 +96,79 @@ impl Lib {
     }
 }
 
-struct MetadataContext {
+/// One live libLTO object, released through its own destructor. Keep the LLVM
+/// turn (`runtime::operation`) until it is dropped.
+pub struct Owned<'lib> {
     raw: *mut c_void,
-    dispose: unsafe extern "C" fn(*mut c_void),
+    dispose: Dispose,
+    _lib: std::marker::PhantomData<&'lib Lib>,
 }
-impl Drop for MetadataContext {
+
+/// Which of libLTO's code generators to create.
+#[derive(Clone, Copy)]
+pub enum Generator {
+    Regular,
+    Thin,
+    /// A regular one whose LLVM context is its own.
+    PrivateContext,
+}
+
+impl<'lib> Owned<'lib> {
+    pub fn raw(&self) -> *mut c_void {
+        self.raw
+    }
+
+    pub fn generator(lib: &'lib Lib, kind: Generator) -> Result<Self> {
+        type Create = unsafe extern "C" fn() -> *mut c_void;
+        let handle = lib.handle();
+        let create = match kind {
+            Generator::Regular => symbol!(handle, "lto_codegen_create", Create),
+            Generator::Thin => symbol!(handle, "thinlto_create_codegen", Create),
+            Generator::PrivateContext => symbol!(handle, "lto_codegen_create_in_local_context", Create),
+        };
+        let dispose = match kind {
+            Generator::Regular | Generator::PrivateContext => symbol!(handle, "lto_codegen_dispose", Dispose),
+            Generator::Thin => symbol!(handle, "thinlto_codegen_dispose", Dispose),
+        };
+        // SAFETY: a live libLTO's constructor, which takes nothing.
+        let raw = unsafe { create() };
+        ensure!(!raw.is_null(), "libLTO could not create a code generator: {}", lib.err());
+        Ok(Self { raw, dispose, _lib: std::marker::PhantomData })
+    }
+
+    /// Modules in libLTO's shared context, which a code generator can link.
+    pub fn shared_modules(lib: &'lib Lib, modules: &[&[u8]]) -> Result<Vec<Self>> {
+        type Create = unsafe extern "C" fn(*const c_void, usize) -> LtoModule;
+        let create = symbol!(lib.handle(), "lto_module_create_from_memory", Create);
+        let parse = |data: &&[u8]| {
+            // SAFETY: the slice is valid for this synchronous parse.
+            Self::module(lib, unsafe { create(data.as_ptr().cast(), data.len()) })
+        };
+        modules.iter().map(parse).collect()
+    }
+
+    /// `raw` is the result of one of `lib`'s module constructors.
+    fn module(lib: &'lib Lib, raw: LtoModule) -> Result<Self> {
+        ensure!(!raw.is_null(), "libLTO could not read a bitcode module: {}", lib.err());
+        Ok(Self { raw, dispose: lib.module_dispose, _lib: std::marker::PhantomData })
+    }
+}
+
+impl Drop for Owned<'_> {
     fn drop(&mut self) {
-        // SAFETY: this guard owns the local code generator and its context.
+        // SAFETY: this owns one live object of the still borrowed library.
         unsafe { (self.dispose)(self.raw) };
     }
 }
 
 pub struct Module<'session> {
-    /// None when the caller holds the turn for longer than the module.
-    _operation: Option<bald_par::Turn<'static>>,
-    raw: LtoModule,
-    context: Option<MetadataContext>,
+    raw: Owned<'session>,
+    /// The context `raw` was read into, when it is private.
+    _context: Option<Owned<'session>>,
     lib: &'session Lib,
+    /// Released last: disposing the others calls LLVM. None when the caller
+    /// holds the turn for longer than the module.
+    _operation: Option<bald_par::Turn<'static>>,
 }
 
 impl<'session> Module<'session> {
@@ -153,34 +193,19 @@ impl<'session> Module<'session> {
         // SAFETY: the buffer and empty C path remain valid throughout the call.
         // The returned module owns its LLVM context until module_dispose.
         let raw = unsafe { (lib.module_create_local)(data.as_ptr().cast(), data.len(), c"".as_ptr()) };
-        if raw.is_null() {
-            bail!("libLTO could not read a bitcode module: {}", lib.err());
-        }
-        Ok(Self { raw, context: None, lib, _operation: operation })
+        Ok(Self { raw: Owned::module(lib, raw)?, _context: None, lib, _operation: operation })
     }
 
     /// Lazy metadata modules omit named metadata such as llvm.linker.options.
     /// Materialize it in a private codegen context, released with the module.
     pub fn parse_metadata_eager(lib: &'session Lib, data: &[u8]) -> Result<Self> {
-        type Create = unsafe extern "C" fn() -> *mut c_void;
-        type Dispose = unsafe extern "C" fn(*mut c_void);
         type Parse = unsafe extern "C" fn(*const c_void, usize, *const c_char, *mut c_void) -> LtoModule;
-        let _operation = runtime::operation();
-        let create = bald_dynamic_library::symbol!(lib.handle(), "lto_codegen_create_in_local_context", Create);
-        let dispose = bald_dynamic_library::symbol!(lib.handle(), "lto_codegen_dispose", Dispose);
-        let parse = bald_dynamic_library::symbol!(lib.handle(), "lto_module_create_in_codegen_context", Parse);
-        // SAFETY: these typed symbols belong to the live libLTO handle.
-        let raw = unsafe { create() };
-        if raw.is_null() {
-            bail!("libLTO could not create a metadata context: {}", lib.err());
-        }
-        let context = MetadataContext { raw, dispose };
+        let operation = runtime::operation();
+        let parse = symbol!(lib.handle(), "lto_module_create_in_codegen_context", Parse);
+        let context = Owned::generator(lib, Generator::PrivateContext)?;
         // SAFETY: the input and path outlive parsing; context remains owned here.
         let raw = unsafe { parse(data.as_ptr().cast(), data.len(), c"".as_ptr(), context.raw) };
-        if raw.is_null() {
-            bail!("libLTO could not read a bitcode module: {}", lib.err());
-        }
-        Ok(Self { _operation: Some(_operation), raw, context: Some(context), lib })
+        Ok(Self { raw: Owned::module(lib, raw)?, _context: Some(context), lib, _operation: Some(operation) })
     }
 
     /// Copy only the autolink string when the caller needs no symbol metadata.
@@ -202,39 +227,31 @@ impl<'session> Module<'session> {
         // SAFETY: the module and library remain live while the returned
         // library-owned, NUL-terminated string is copied.
         unsafe {
-            let text = get(self.raw);
+            let text = get(self.raw.raw);
             if text.is_null() { Vec::new() } else { CStr::from_ptr(text).to_bytes().to_vec() }
         }
     }
 
     pub fn is_thin(&self) -> Result<bool> {
         type IsThin = unsafe extern "C" fn(LtoModule) -> bool;
-        let is_thin = bald_dynamic_library::symbol!(self.lib.handle(), "lto_module_is_thinlto", IsThin);
+        let is_thin = symbol!(self.lib.handle(), "lto_module_is_thinlto", IsThin);
         // SAFETY: `raw` is a live module created by `self.lib`.
-        Ok(unsafe { is_thin(self.raw) })
+        Ok(unsafe { is_thin(self.raw.raw) })
     }
 
     /// Each named symbol and its `lto_symbol_attributes`.
     pub fn symbols(&self) -> impl Iterator<Item = (&[u8], u32)> {
         // SAFETY: `raw` is a live module created by `self.lib`.
-        let count = unsafe { (self.lib.module_get_num_symbols)(self.raw) };
+        let count = unsafe { (self.lib.module_get_num_symbols)(self.raw.raw) };
         (0..count).filter_map(|index| {
             // SAFETY: `index` is below the live module's symbol count, and a
             // non-null name is NUL-terminated and owned by the module.
             unsafe {
-                let name = (self.lib.module_get_symbol_name)(self.raw, index);
-                (!name.is_null())
-                    .then(|| (CStr::from_ptr(name).to_bytes(), (self.lib.module_get_symbol_attribute)(self.raw, index)))
+                let name = (self.lib.module_get_symbol_name)(self.raw.raw, index);
+                (!name.is_null()).then(|| {
+                    (CStr::from_ptr(name).to_bytes(), (self.lib.module_get_symbol_attribute)(self.raw.raw, index))
+                })
             }
         })
-    }
-}
-
-impl Drop for Module<'_> {
-    fn drop(&mut self) {
-        // SAFETY: `raw` is owned by this guard and is disposed exactly once.
-        unsafe { (self.lib.module_dispose)(self.raw) };
-        // Release the owning context after the module and before the operation lock.
-        drop(self.context.take());
     }
 }

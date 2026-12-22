@@ -6988,7 +6988,6 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bytemuck",
- "windows-sys",
 ]
 
 [[package]]
@@ -10267,8 +10266,8 @@ dependencies = [
 name = "bald-libm"
 version = "1.0.0"
 dependencies = [
+ "bald-dynamic-library",
  "bald-par",
- "libc",
 ]
 
 [[package]]

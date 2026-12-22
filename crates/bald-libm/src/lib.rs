@@ -8,33 +8,22 @@
 
 #[cfg(all(target_os = "linux", target_env = "gnu", not(target_feature = "crt-static")))]
 mod lazy {
+    use bald_dynamic_library::{library::DynamicLibrary, optional_symbol};
     use bald_par::Once;
-    use std::ffi::{CStr, c_void};
 
     pub(crate) struct Api {
         pub(crate) pow: extern "C" fn(f64, f64) -> f64,
         pub(crate) log2: extern "C" fn(f64) -> f64,
     }
 
-    fn symbol(library: *mut c_void, name: &CStr) -> *mut c_void {
-        // SAFETY: library is a live dlopen handle and name is terminated.
-        let address = unsafe { libc::dlsym(library, name.as_ptr()) };
-        assert!(!address.is_null(), "libm.so.6 has no {}", name.to_string_lossy());
-        address
-    }
-
     fn load() -> Api {
-        // SAFETY: opening glibc's math library runs no code of ours; the
-        // handle is never closed, so the functions live for the process.
-        let library = unsafe { libc::dlopen(c"libm.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-        assert!(!library.is_null(), "cannot load libm.so.6");
-        // SAFETY: C99 specifies these names and signatures, and POSIX permits
-        // converting dlsym's result to a function pointer.
-        unsafe {
-            Api {
-                pow: std::mem::transmute::<*mut c_void, extern "C" fn(f64, f64) -> f64>(symbol(library, c"pow")),
-                log2: std::mem::transmute::<*mut c_void, extern "C" fn(f64) -> f64>(symbol(library, c"log2")),
-            }
+        type Pow = extern "C" fn(f64, f64) -> f64;
+        type Log2 = extern "C" fn(f64) -> f64;
+        // glibc's math library runs no code of ours, and is never closed.
+        let library = DynamicLibrary::system(c"libm.so.6").expect("cannot load libm.so.6");
+        Api {
+            pow: optional_symbol!(library, c"pow", Pow).expect("libm.so.6 has no pow"),
+            log2: optional_symbol!(library, c"log2", Log2).expect("libm.so.6 has no log2"),
         }
     }
 

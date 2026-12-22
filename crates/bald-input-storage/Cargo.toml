@@ -22,9 +22,6 @@ bytemuck.workspace = true
 rayon.workspace = true
 allocator-api2.workspace = true
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_Memory"] }
-
 [dev-dependencies]
 bald-test-support-par.workspace = true
 
