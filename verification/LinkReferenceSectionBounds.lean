@@ -62,23 +62,28 @@ def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=
 
 /-- A live reference to either end reveals every member of the
 group. Members can in turn contain references to other sections. -/
-def discover (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Addresses := Id.run do
+def discover (j : Job) (b : ByteArray) (read : Addresses → Edge → Option Nat)
+    (known : Addresses) (s : Edge) : Addresses := Id.run do
   let some h := (region (.audit b true) j s).toOption | return []
-  let some value := recovered j b known s | return []
+  let some value := read known s | return []
   let bias := if s.stop then h.row.size else 0
   if bias > value then return []
   return (s.atBase h (value-bias)).bases.filter fun a => (known.lookup a.1).isNone
 
-def followGroups (j : Job) (b : ByteArray) (es : List Edge) : Nat → Addresses → Addresses
+def followGroups (j : Job) (b : ByteArray) (es : List Edge)
+    (read : Addresses → Edge → Option Nat) (follow : Addresses → Addresses) :
+    Nat → Addresses → Addresses
   | 0, known => known
   | n+1, known =>
-    let next := (es.flatMap (discover j b known)).eraseDups
+    let next := (es.flatMap (discover j b read known)).eraseDups
     if next.isEmpty then known else
-    followGroups j b es n (propagate j b (segments b) j.parts.length (next ++ known))
+    followGroups j b es read follow n (follow (next ++ known))
 
 def evidence (v : View) (j : Job) (es : List Edge) : Addresses :=
   match v with
-  | .audit b true => followGroups j b es es.length (Stripped.known j b)
+  | .audit b true =>
+    followGroups j b es (recovered j b) (propagate j b (segments b) j.parts.length)
+      es.length (Stripped.known j b)
   | _ => []
 
 def baseAt (j : Job) (v : View) (known : Addresses) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do

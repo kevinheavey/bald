@@ -75,8 +75,8 @@ theorem prepared_pie {opts : Options} {r : Request} {x : Output}
       produce j {opts with relax} = .ok x := by
   obtain ⟨src,relax,read,chosen,made⟩ := prepared_source ready
   simp only [source,pie,ite_true] at read
-  obtain ⟨parsed,no,_⟩ := Fixed.direct_input read
-  exact ⟨src.raw,relax,parsed,chosen,by simpa [Fixed.Resolution.job,no] using made⟩
+  obtain ⟨parsed,no,_,_,omitted⟩ := Fixed.direct_input read
+  exact ⟨src.raw,relax,parsed,chosen,by simpa [Fixed.Resolution.job,no,omitted] using made⟩
 
 private theorem effective {opts : Options} {r : Request} {src : Fixed.Resolution}
     (ok : source opts r = .ok src) :

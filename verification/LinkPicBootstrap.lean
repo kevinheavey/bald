@@ -21,7 +21,7 @@ def records (b : ByteArray) (bias : Nat) (t : Table) :=
     Action.mk (address bias (number b p 8)) (some (address bias (number b (p+16) 8)))
 
 def writes (b : ByteArray) (e : Parsed) (bias initial : Nat) : List Action :=
-  let wire := payload b e.relr
+  let wire := Relr.Elf.payload b e.relr
   let words := readWords 8 false (wire.length / 8) wire
   (walk bias initial words).map (fun p => Action.mk (p % 2^64) none) ++
     (e.other.map (records b bias)).getD []
@@ -33,7 +33,7 @@ theorem schedule {fs : Manifest} {b : ByteArray} {e : Parsed}
   obtain ⟨_,read⟩ := Metadata.parse_sound parsed
   simp only [verifyRelative,parsed,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨width,cert⟩ := ok
-  have wire : readWire 8 false (payload b e.relr) = packedSites fs := by
+  have wire : readWire 8 false (Relr.Elf.payload b e.relr) = packedSites fs := by
     simp only [certify,width,Bool.and_eq_true] at cert
     exact eq_of_beq cert.1.1.1.2
   rw [read.operations,List.map_append,Metadata.relrActions,width,wire]

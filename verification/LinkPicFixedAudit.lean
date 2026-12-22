@@ -7,7 +7,8 @@ namespace LinkReference.Pic.Fixed
 open LinkObjects Relr.Elf
 
 def verify (src : Resolution) (b : ByteArray) (relax stripped : Bool) :=
-  Audit.audit src.job (src.supplied.map (·.name.bytes)) b relax stripped
+  let names := src.supplied.map (·.name.bytes) ++ src.groups.map (·.edge.name.bytes)
+  Audit.audit src.job names b relax stripped
 
 def audit (r : Request) (b : ByteArray) (relax stripped : Bool) : ResultOf Audit.Placement := do
   let attempt := fun anchor => resolve {r with arrayAnchor := anchor} relax (.audit b stripped)

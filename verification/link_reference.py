@@ -40,6 +40,7 @@ from link_reference_local_rows import check_local_rows
 from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
 from link_reference_frame_end import check_frame_end
+from link_reference_got_arrays import check_got_arrays
 from link_reference_got_bounds import check_got_bounds
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
@@ -1852,6 +1853,7 @@ def main():
             check_anonymous(ref, producers)
             check_boundaries(ref, producers)
             check_frame_end(ref, producers)
+            check_got_arrays(ref, producers)
             check_got_bounds(ref, producers)
             check_iplt(ref, producers)
             check_handle(ref, producers)

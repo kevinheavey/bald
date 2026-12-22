@@ -832,6 +832,15 @@ accounts for the derived assignments and checks that neither the
 selected files nor the boundary values changed. [Tests](../verification/link_reference_got_bounds.py)
 corrupt the displacement, the slot and the published symbol separately.
 
+The [GOT reader](../verification/LinkPicSections.lean) also resolves
+nonempty callback arrays and C-named sections. A stripped image can
+reveal a group through a direct displacement or the contents of the
+referenced slot. A full image has to supply matching section headers
+and symbols. The final link rechecks every group member, its offset
+and the overall extent. [Tests](../verification/link_reference_got_arrays.py)
+call constructors from a regular file and an archive in priority order,
+then check a C-named table and a discarded reference under GC.
+
 ### Named section ranges
 
 A freestanding C program can collect entries from several translation

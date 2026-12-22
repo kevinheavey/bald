@@ -12,7 +12,7 @@ set_option maxHeartbeats 500000
 
 variable {r : Request} {v : View} {p : Plan} {j : Job} {s : Edge} {x : Binding}
 
-private theorem bound_edges {known es xs} (ok : List.mapM (binding v j known) es = .ok xs) :
+theorem bound_edges {known es xs} (ok : List.mapM (binding v j known) es = .ok xs) :
     xs.map Binding.edge = es := by
   induction es generalizing xs with
   | nil => cases ok; rfl

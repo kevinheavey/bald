@@ -23,7 +23,7 @@ private def hint (j : Job) (b : ByteArray) (ps : List Segment) (known : Addresse
   guard (d.value ≤ value)
   return (d.sectionId,value - d.value)
 
-private def discover (j : Job) (b : ByteArray) (ps : List Segment) (relax : Bool) :
+def discover (j : Job) (b : ByteArray) (ps : List Segment) (relax : Bool) :
     Nat → Addresses → Addresses
   | 0, known => known
   | n+1, known =>
@@ -42,7 +42,7 @@ def fromEntry (j : Job) (b : ByteArray) (relax : Bool) : ResultOf Layout := do
   let ps := segments b
   let notes ← NoteAudit.hints j b true
   let follow := discover j b ps relax j.parts.length
-  let some xs := StartupAudit.extend j b ps follow (follow (Stripped.seed j b ++ notes))
+  let some xs := StartupAudit.extend j b ps follow (follow (Stripped.seed j b ++ notes ++ j.options.hints))
     | throw "cannot recover PIC startup fragments"
   let some bases := j.parts.mapM (Stripped.base ps xs)
     | throw "cannot locate every PIC contribution from the entry point"
