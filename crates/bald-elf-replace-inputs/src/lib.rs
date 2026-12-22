@@ -81,6 +81,101 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         let used = |m: &bald_input_types::GsymMeta| m.flags & 1 << 20 == 0 && wanted.contains(&(m.len, m.h, m.c));
         par.into_iter(entries).any(|entry| entry.meta.iter().any(used))
     }
+    /// [`Self::may_use`], or whether one may define one of `strong`
+    /// strongly (bit 19 marks a weak definition), in the same pass.
+    pub fn may_use_or_define(
+        &self,
+        par: &bald_par::Par,
+        names: &FxHashSet<Vec<u8>>,
+        strong: &FxHashSet<Vec<u8>>,
+    ) -> bool {
+        let key = |n: &Vec<u8>| {
+            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
+        };
+        let wanted: FxHashMap<(u32, u64, u64), bool> =
+            names.iter().chain(strong).map(|name| (key(name), strong.contains(name))).collect();
+        let entries: Vec<_> = self.loaded.index.values().collect();
+        let meets = |m: &bald_input_types::GsymMeta| {
+            m.flags & (1 << 19 | 1 << 20) != (1 << 19 | 1 << 20)
+                && (wanted.get(&(m.len, m.h, m.c))).is_some_and(|&strong| m.flags & 1 << 20 == 0 || strong)
+        };
+        par.into_iter(entries).any(|entry| entry.meta.iter().any(meets))
+    }
+    /// One of `names` an input or a placed object defines strongly, the
+    /// objects with `keys` aside: a link that collects an unused definition
+    /// leaves no trace of it in the image.
+    pub fn defined_strongly<'n>(
+        &self,
+        par: &bald_par::Par,
+        names: &'n FxHashSet<Vec<u8>>,
+        keys: &FxHashSet<&str>,
+    ) -> Option<&'n Vec<u8>> {
+        let placed = self.state.iter().flat_map(|state| &state.objects);
+        let mut again = placed.clone().filter(|object| !keys.contains(object.key.as_str()));
+        let found = again
+            .find_map(|object| object.names.iter().filter(|name| !name.weak).find_map(|name| names.get(&name.name)));
+        if found.is_some() {
+            return found;
+        }
+        let key = |n: &Vec<u8>| {
+            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
+        };
+        let wanted: FxHashMap<(u32, u64, u64), &'n Vec<u8>> = names.iter().map(|name| (key(name), name)).collect();
+        // What a patch placed again is as its state says, and an input the
+        // link has no more (a codegen unit rustc merged away) defines nothing.
+        let mut placed: FxHashSet<&str> = placed.map(|object| object.key.as_str()).collect();
+        let removed: Vec<String> = (self.changes.churn.iter().flat_map(|churn| &churn.removed))
+            .map(|key| bald_elf_replace_old::stable(key))
+            .collect();
+        placed.extend(removed.iter().map(String::as_str));
+        let other = |key: &[u8]| {
+            std::str::from_utf8(key).is_ok_and(|key| {
+                let key = bald_elf_replace_old::stable(key);
+                !keys.contains(key.as_str()) && !placed.contains(key.as_str())
+            })
+        };
+        let entries: Vec<_> = self.loaded.index.iter().collect();
+        par.into_iter(entries).find_map_any(|(input, entry)| {
+            let strong = |m: &&bald_input_types::GsymMeta| m.flags & (1 << 19 | 1 << 20) == 1 << 20;
+            let name = entry.meta.iter().filter(strong).find_map(|m| wanted.get(&(m.len, m.h, m.c)).copied())?;
+            other(input).then_some(name)
+        })
+    }
+    /// Whether a changed object, recorded as `key` and now defining
+    /// `defined`, gives up a weak data definition of a name some input has
+    /// as a COMMON. The weak one lost, but a shared library's definition may
+    /// displace the COMMON only without it (LLD's order of resolution).
+    pub fn uncovers_common(&self, par: &bald_par::Par, key: &str, defined: &FxHashSet<&[u8]>) -> bool {
+        use bald_input_types::GsymMeta;
+        let hashed = |n: &[u8]| {
+            (n.len() as u32, bald_input_name::name_bytes_hash(n), bald_input_name::name_confirm(self.keys, n))
+        };
+        let mut gone: FxHashSet<(u32, u64, u64)> =
+            if let Some(record) = self.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
+                let weak = record.names.iter().filter(|name| name.weak && !name.function).map(|name| &name.name);
+                let lost = weak.chain(&record.spare).map(Vec::as_slice);
+                lost.filter(|name| !defined.contains(name)).map(hashed).collect()
+            } else {
+                let kinds = 1 << 19 | 1 << 20 | GsymMeta::NON_DATA_DEFINITION;
+                bald_elf_replace_old::recorded(par, self.loaded, key)
+                    .iter()
+                    .flat_map(|entry| entry.meta.iter())
+                    .filter(|m| m.flags & kinds == 1 << 19 | 1 << 20)
+                    .map(|m| (m.len, m.h, m.c))
+                    .collect()
+            };
+        if !gone.is_empty() {
+            defined.iter().for_each(|name| {
+                gone.remove(&hashed(name));
+            });
+        }
+        if gone.is_empty() {
+            return false;
+        }
+        let entries: Vec<_> = self.loaded.index.values().collect();
+        let common = |m: &GsymMeta| m.flags & GsymMeta::REPLACE_FULL_LINK != 0 && gone.contains(&(m.len, m.h, m.c));
+        par.into_iter(entries).any(|entry| entry.meta.iter().any(common))
+    }
     /// Those of `names` an input or a placed object names, the objects with `keys` aside.
     pub fn named(
         &self,
@@ -137,7 +232,9 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         if let Some(noted) = noted {
             let index = &self.loaded.index;
             let added = noted.iter().filter(|path| path.ends_with(".rcgu.o") && !changed.contains(**path));
-            paths.extend(added.filter(|path| !index.contains_key(path.as_bytes())).map(|path| ((*path).to_owned(), true)));
+            paths.extend(
+                added.filter(|path| !index.contains_key(path.as_bytes())).map(|path| ((*path).to_owned(), true)),
+            );
         }
         paths.sort_unstable();
         paths
