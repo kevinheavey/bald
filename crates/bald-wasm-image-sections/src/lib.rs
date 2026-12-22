@@ -6,7 +6,7 @@ use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use hashbrown::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
-mod export_order;
+pub mod export_order;
 
 pub struct Input<'ctx, 'a> {
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
@@ -155,19 +155,19 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         globals.push((bald_wasm_value_types::remap_value(objects[oi].global_types[gi], source.type_map())?, init));
     }
     let mut got_rows: Vec<_> = got.iter().filter(|(r, _)| !dynamic_got.contains_key(r)).collect();
-    got_rows.sort_unstable_by_key(|(_, index)| **index);
+    // Undefined references to one symbol share an entry.
+    got_rows.sort_unstable_by_key(|&(r, index)| (index, r));
+    got_rows.dedup_by_key(|(_, index)| **index);
     for (&r, _) in got_rows {
         let value = values[&r];
-        let value =
-            if objects[r.0].symbols[r.1].kind == 0 { patcher.direct_function(r, value)?.absolute() } else { value };
+        let function = objects[r.0].symbols[r.1].kind == 0;
+        // As in wasm-ld, a stub function's null address is a constant.
+        let stub = function && patcher.is_stub(value);
+        let value = if function { patcher.direct_function(r, value)?.absolute() } else { value };
         let mut init = Vec::new();
         Pointer::checked(value, memory64)?.expression(&mut init);
-        globals.push((
-            u32::from(pointer_type)
-                | (u32::from(opts.pic() || (opts.shared_memory() && objects[r.0].symbols[r.1].flags & 0x100 != 0))
-                    << 8),
-            init,
-        ));
+        let tls = opts.shared_memory() && objects[r.0].symbols[r.1].flags & 0x100 != 0;
+        globals.push((u32::from(pointer_type) | (u32::from((opts.pic() && !stub) || tls) << 8), init));
     }
     // As in wasm-ld, exports follow its symbol table's order, which also
     // numbers the globals that export data addresses.

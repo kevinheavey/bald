@@ -6,16 +6,22 @@ Scripted links also combine all compatible neighbors. -/
 namespace LinkReference.Packing
 open LinkObjects
 
+theorem join_order {p q : Part} (same : joins p q) : isOrderedPart p = isOrderedPart q := by
+  simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at same
+  have mask (k : Nat) (hk : outputMask &&& k = k) : p.flags &&& k = q.flags &&& k := by
+    simpa only [Nat.and_assoc,hk] using congrArg (· &&& k) same.1.1.1.1
+  simp only [isOrderedPart,mask 0x80 (by decide)]
+
 private theorem symmetric {p q : Part} (h : joins p q) : joins q p := by
   simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at *
-  obtain ⟨⟨⟨⟨flags,kind⟩,name⟩,left⟩,right⟩ := h
-  exact ⟨⟨⟨⟨flags.symm,kind.symm⟩,name.symm⟩,right⟩,left⟩
+  obtain ⟨⟨⟨⟨flags,kind,note⟩,name⟩,left⟩,right,align⟩ := h
+  exact ⟨⟨⟨⟨flags.symm,kind.symm,note.symm⟩,name.symm⟩,right⟩,left,align.symm⟩
 
 private theorem same {p q : Part} (h : joins p q) : joins p = joins q := by
   simp only [joins,alike,Bool.and_eq_true,beq_iff_eq] at h
-  obtain ⟨⟨⟨⟨flags,kind⟩,name⟩,left⟩,right⟩ := h
+  obtain ⟨⟨⟨⟨flags,kind,note⟩,name⟩,left⟩,right,align⟩ := h
   funext x
-  simp only [joins,alike,flags,kind,name,left,right]
+  simp only [joins,alike,flags,kind,note,name,left,right,align]
 
 private theorem skip {p q : Part} (h : joins p q = false) (ps : List Part) :
     (ps.filter fun x => !joins q x).filter (joins p) = ps.filter (joins p) := by
@@ -56,12 +62,13 @@ termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
 /-- All packable occurrences with matching name, permissions and storage
-class occur in one section, exactly in their original order. -/
+class occur in one section, in stable priority order. -/
 theorem coalesced {p : Part} {ps : List Part} (m : p ∈ ps) (ok : packable p) :
-    ((ordinary ps).filter fun g => joins p g.first).map Group.parts = [ps.filter (joins p)] := by
-  have member : p ∈ ps.filter (joins p) := List.mem_filter.mpr ⟨m,by simp [joins,alike,ok]⟩
-  have h := gathered_class p ps
-  have nonempty : (ps.filter (joins p)).isEmpty = false := by
+    ((ordinary ps).filter fun g => joins p g.first).map Group.parts = [(arrangedInputs ps).filter (joins p)] := by
+  have member : p ∈ (arrangedInputs ps).filter (joins p) :=
+    List.mem_filter.mpr ⟨(arranged_perm ps).mem_iff.mpr m,by simp [joins,alike,ok]⟩
+  have h := gathered_class p (arrangedInputs ps)
+  have nonempty : ((arrangedInputs ps).filter (joins p)).isEmpty = false := by
     apply List.isEmpty_eq_false_iff.mpr
     intro he
     rw [he] at member
@@ -103,23 +110,30 @@ private theorem first_mem {gs : List Group} {r : Run} (m : r ∈ runs gs) :
   exact List.mem_flatMap.mpr ⟨r,m,List.mem_cons_self⟩
 
 private theorem plain {ps : List Part} {g : Group} (m : g ∈ gather ps) :
-    g.requested = none := by
+    g.requested = none ∧ g.exponent = 0 := by
   match ps with
   | [] => simp [gather] at m
   | p :: ps =>
     rw [gather] at m
     rcases List.mem_cons.mp m with rfl | tail
-    · rfl
+    · exact ⟨rfl,rfl⟩
     exact plain tail
 termination_by ps.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-private theorem ordinary_fit {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
-    (g : Group) (m : g ∈ ordinary ps) : g.requested = none ∧ g.align ≤ page := by
-  refine ⟨plain ((List.mergeSort_perm _ _).mem_iff.mp m),?_⟩
+private theorem ordinary_fit {ps : List Part} {g : Group} (m : g ∈ ordinary ps)
+    (small : ∀ p ∈ ps, p.zeroFill = g.zero → p.alignment ≤ page) :
+    g.requested = none ∧ g.align ≤ page := by
+  obtain ⟨noRequest,noAlign⟩ := plain ((List.mergeSort_perm _ _).mem_iff.mp m)
+  refine ⟨noRequest,?_⟩
   have fits : ∀ p ∈ g.parts, p.alignment ≤ page := fun p h =>
     small p ((ordinary_perm ps).mem_iff.mp (List.mem_flatMap.mpr ⟨g,m,h⟩))
-  unfold Group.align
+      (g.attributes h).2.1.symm
+  rw [Group.align,noAlign]
+  suffices g.natural ≤ page by
+    have : 1 ≤ page := by decide
+    omega
+  unfold Group.natural
   generalize g.parts = xs at fits ⊢
   induction xs with
   | nil => decide
@@ -129,18 +143,46 @@ private theorem ordinary_fit {ps : List Part} (small : ∀ p ∈ ps, p.alignment
     have := ih fits.2
     omega
 
-private theorem change_perm {g h : Group} (order : rank g ≤ rank h)
-    (fit : h.requested = none ∧ h.align ≤ page) (split : ¬ (Before g h ∧ nearby g h)) :
-    g.perm < h.perm := by
-  have ne : ¬ Before g h := fun b => split ⟨b,by simp [nearby,fit.1,fit.2]⟩
-  unfold Before at ne
+private theorem rank_le {g h : Group} (order : rank g ≤ rank h) :
+    g.loadRank ≤ h.loadRank := by
   unfold rank at order
-  cases a : g.zero <;> cases b : h.zero <;> simp [a,b] at ne order <;> omega
+  cases a : g.zero <;> cases b : h.zero <;> simp [a,b] at order <;> omega
+
+/-- For default sections, equal load ranks force a join. A wide
+NOBITS section may cross a page boundary without extending the file. -/
+private theorem change_rank {g h : Group} (plain : g.requested = none) (order : rank g ≤ rank h)
+    (fit : h.requested = none ∧ (h.zero = false → h.align ≤ page))
+    (split : ¬ (Before g h ∧ nearby g h)) : g.loadRank < h.loadRank := by
+  rcases Nat.lt_or_eq_of_le (rank_le order) with less | eq
+  · exact less
+  have same : g.perm = h.perm ∧ g.separateZero = h.separateZero := by
+    unfold Group.loadRank at eq
+    cases a : g.separateZero <;> cases b : h.separateZero <;> simp [a,b] at eq ⊢ <;> omega
+  have tail : g.zero → h.zero := by
+    unfold rank at order
+    cases a : g.zero <;> cases b : h.zero <;> simp [a,b] at order ⊢ <;> omega
+  apply False.elim
+  refine split ⟨⟨same.1,tail,by simp [Group.delta,plain,fit.1]⟩,?_⟩
+  have safe : (g.zero || !h.zero || h.perm != 4) = true := by
+    by_cases hz : h.zero = true
+    · by_cases ro : h.perm = 4
+      · have gz : g.separateZero = true := same.2.trans (by simp [Group.separateZero,hz,ro])
+        simp [((Bool.and_eq_true ..).mp gz).1]
+      · simp [ro]
+    · simp [hz]
+  by_cases small : h.align ≤ page
+  · simp [nearby,plain,fit.1,small,safe]
+  have zero : h.zero = true := by
+    cases e : h.zero
+    · exact absurd (fit.2 e) small
+    · rfl
+  have wide : h.separateZero = true := by simp [Group.separateZero,zero,Nat.lt_of_not_ge small]
+  simp [nearby,plain,fit.1,same.2,wide,safe]
 
 private theorem increasing {gs : List Group}
     (sorted : gs.Pairwise fun g h => rank g ≤ rank h)
-    (fit : ∀ g ∈ gs, g.requested = none ∧ g.align ≤ page) :
-    (runs gs).Pairwise (fun r t => r.first.perm < t.first.perm) := by
+    (fit : ∀ g ∈ gs, g.requested = none ∧ (g.zero = false → g.align ≤ page)) :
+    (runs gs).Pairwise (fun r t => r.first.loadRank < t.first.loadRank) := by
   induction gs with
   | nil => exact .nil
   | cons g gs ih =>
@@ -156,68 +198,129 @@ private theorem increasing {gs : List Group}
       have less := (List.pairwise_cons.mp tail).1
       rw [prepend]
       split
-      next h =>
-        exact List.pairwise_cons.mpr ⟨fun t inRs => h.1.1 ▸ less t inRs,
+      · exact List.pairwise_cons.mpr ⟨fun t inRs =>
+          Nat.lt_of_le_of_lt (rank_le (before r.first m)) (less t inRs),
           (List.pairwise_cons.mp tail).2⟩
       next h =>
-        have lt := change_perm (before r.first m) (fits _ m) h
+        have lt := change_rank (fit g List.mem_cons_self).1 (before r.first m) (fits _ m) h
         refine List.pairwise_cons.mpr ⟨?_,tail⟩
         intro t ht
         rcases List.mem_cons.mp ht with rfl | later
         · exact lt
         exact Nat.lt_trans lt (less t later)
 
-/-- With at most page alignment the ordinary planner never returns
-to a permission class, even across the initialized/NOBITS boundary. -/
-theorem ascending {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page) :
-    (runs (ordinary ps)).Pairwise (fun r t => r.first.perm < t.first.perm) := by
-  apply increasing _ (ordinary_fit small)
-  have trans : ∀ a b c : Group, decide (rank a ≤ rank b) → decide (rank b ≤ rank c) →
-      decide (rank a ≤ rank c) := by simp; omega
-  have total : ∀ a b : Group, (decide (rank a ≤ rank b) || decide (rank b ≤ rank a)) :=
-    by simp; omega
-  simpa [ordinary] using List.pairwise_mergeSort (le := fun a b => decide (rank a ≤ rank b))
-    trans total (gather ps)
+/-- The planner never returns to a permission and alignment class.
+Only file-backed contributions need the page alignment bound. -/
+theorem load_order {ps : List Part}
+    (small : ∀ p ∈ ps, p.zeroFill = false → p.alignment ≤ page) :
+    (runs (ordinary ps)).Pairwise (fun r t => r.first.loadRank < t.first.loadRank) := by
+  refine increasing ?_ ?_
+  · have trans : ∀ a b c : Group, decide (rank a ≤ rank b) → decide (rank b ≤ rank c) →
+        decide (rank a ≤ rank c) := by simp; omega
+    have total : ∀ a b : Group, (decide (rank a ≤ rank b) || decide (rank b ≤ rank a)) :=
+      by simp; omega
+    simpa [ordinary] using List.pairwise_mergeSort (le := fun a b => decide (rank a ≤ rank b))
+      trans total (gather (arrangedInputs ps))
+  intro g m
+  refine ⟨(plain ((List.mergeSort_perm _ _).mem_iff.mp m)).1,fun file => ?_⟩
+  exact (ordinary_fit m fun p mem same => small p mem (same.trans file)).2
 
-private theorem count {rs : List Run} (lo : Nat) (bound : lo ≤ 7)
-    (order : rs.Pairwise (fun r t => r.first.perm < t.first.perm))
-    (within : ∀ r ∈ rs, lo ≤ r.first.perm ∧ r.first.perm ≤ 6) :
-    rs.length + lo ≤ 7 := by
+def readOnlyZero (ps : List Part) := ps.any fun p => p.zeroFill && partPermissions p == 4
+
+/-- Only a read-only reservation can add a second ordinary load for the
+same permission class. Give its file-backed predecessor a separate rank. -/
+def loadClass (ps : List Part) (g : Group) :=
+  if readOnlyZero ps ∧ g.perm = 4 ∧ g.zero = false then 3 else g.perm
+
+theorem ascending {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page) :
+    (runs (ordinary ps)).Pairwise (fun r t => loadClass ps r.first < loadClass ps t.first) := by
+  apply List.Pairwise.imp_of_mem _ (load_order (ps := ps) (fun p m _ => small p m))
+  intro r t _ tm ordered
+  have fit := (ordinary_fit (first_mem tm) fun p m _ => small p m).2
+  have lower : 4 ≤ r.first.perm := by unfold Group.perm partPermissions; omega
+  unfold Group.loadRank at ordered
+  unfold loadClass
+  cases a : t.first.separateZero
+  · rw [a] at ordered
+    split <;> split <;> simp at ordered <;> omega
+  have tzero : t.first.zero ∧ t.first.perm = 4 := by
+    simpa [Group.separateZero,Nat.not_lt_of_le fit] using a
+  have member : t.first.first ∈ ps :=
+    (ordinary_perm _).mem_iff.mp (List.mem_flatMap.mpr ⟨t.first,first_mem tm,List.mem_cons_self⟩)
+  have extra : readOnlyZero ps :=
+    List.any_eq_true.mpr ⟨_,member,Bool.and_eq_true _ _ |>.mpr ⟨tzero.1,beq_iff_eq.mpr tzero.2⟩⟩
+  have base : r.first.perm = 4 ∧ r.first.separateZero = false := by
+    rw [a,tzero.2] at ordered
+    cases z : r.first.separateZero <;> simp [z] at ordered ⊢ <;> omega
+  have file : r.first.zero = false := by
+    simpa [Group.separateZero,base.1] using base.2
+  simp [extra,base.1,file,tzero.1,tzero.2]
+
+private theorem count {rs : List Run} (key : Run → Nat) (lo hi : Nat) (bound : lo ≤ hi)
+    (order : rs.Pairwise (fun r t => key r < key t))
+    (within : ∀ r ∈ rs, lo ≤ key r ∧ key r < hi) :
+    rs.length + lo ≤ hi := by
   induction rs generalizing lo with
   | nil => simpa using bound
   | cons r rs ih =>
     obtain ⟨next,rest⟩ := List.pairwise_cons.mp order
     obtain ⟨⟨start,last⟩,later⟩ := List.forall_mem_cons.mp within
-    have tail := ih (r.first.perm+1) (by omega) rest fun t m => ⟨next t m,(later t m).2⟩
+    have tail := ih (key r+1) (by omega) rest fun t m => ⟨next t m,(later t m).2⟩
     rw [List.length_cons]
     omega
 
 /-- A bound on the planner itself, before checking the program table limit. -/
 theorem runs_bound {ps : List Part} (small : ∀ p ∈ ps, p.alignment ≤ page)
     (perm : ∀ p ∈ ps, partPermissions p = 4 ∨ partPermissions p = 5 ∨ partPermissions p = 6) :
-    (runs (ordinary ps)).length ≤ 3 := by
-  have bound : (runs (ordinary ps)).length + 4 ≤ 7 := by
-    apply count _ (by decide) (ascending small)
+    (runs (ordinary ps)).length ≤ 3 + (readOnlyZero ps).toNat := by
+  have bound : (runs (ordinary ps)).length + (4 - (readOnlyZero ps).toNat) ≤ 7 := by
+    apply count (fun r => loadClass ps r.first) _ 7 (by omega) (ascending small)
     intro r m
     have p : r.first.first ∈ ps :=
       (ordinary_perm _).mem_iff.mp (List.mem_flatMap.mpr ⟨r.first,first_mem m,List.mem_cons_self⟩)
     have flags := perm _ p
-    unfold Group.perm
-    omega
+    change r.first.perm = 4 ∨ r.first.perm = 5 ∨ r.first.perm = 6 at flags
+    dsimp only [loadClass]
+    split
+    · rename_i h
+      rw [h.1]
+      decide
+    · omega
   omega
 
 /-- An ordinary image with no alignment larger than a page uses at most
-three payload loads. The ELF header mapping and GNU stack add two more
-program headers. The bound is independent of both input and output counts. -/
+three payload loads plus one for read-only zero storage, if present.
+The ELF header mapping and GNU stack add two more
+program headers. The note segments account for the remaining headers. -/
 theorem program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
     (plain : j.options.script = none) (small : ∀ p ∈ j.parts, p.alignment ≤ page) :
-    Relr.Elf.number b 56 2 ≤ 5 := by
+    Relr.Elf.number b 56 2 ≤ 5 + (readOnlyZero j.parts).toNat + j.extraHeaders + noteCount j := by
   have bound := runs_bound small fun p m => (ok.2.2.2.1 p m).1
   have ph : Relr.Elf.number b 56 2 = (programs j).length :=
     headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
-  rw [ph]
-  simp only [programs,List.length_append,List.length_map,List.length_cons,List.length_nil,
-    region_count,batches,design,proposed,plain]
+  rw [ph,program_count]
+  simp only [phCount,batches,design,proposed,plain]
+  omega
+
+/-- Allow any NOBITS alignment. At most one additional zero-only
+load per permission class can separate wide reservations from data. -/
+theorem zero_program_bound {j : Job} {b : ByteArray} (ok : Supported j) (image : Executable j b)
+    (plain : j.options.script = none)
+    (small : ∀ p ∈ j.parts, p.zeroFill = false → p.alignment ≤ page) :
+    Relr.Elf.number b 56 2 ≤ 8 + j.extraHeaders + noteCount j := by
+  have bound : (runs (ordinary j.parts)).length + 8 ≤ 14 := by
+    apply count (fun r => r.first.loadRank) 8 14 (by decide) (load_order small)
+    intro r m
+    have p : r.first.first ∈ j.parts :=
+      (ordinary_perm _).mem_iff.mp (List.mem_flatMap.mpr ⟨r.first,first_mem m,List.mem_cons_self⟩)
+    have flags := (ok.2.2.2.1 _ p).1
+    change 8 ≤ r.first.loadRank ∧ r.first.loadRank < 14
+    unfold Group.loadRank Group.perm
+    cases r.first.separateZero <;> simp <;> omega
+  have ph : Relr.Elf.number b 56 2 = (programs j).length :=
+    headRead (c := ⟨56,2,(programs j).length⟩) image (by simp [elfHeader])
+  rw [ph,program_count]
+  simp only [phCount,batches,design,proposed,plain]
   omega
 
 end LinkReference.Packing

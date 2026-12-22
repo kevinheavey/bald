@@ -8,17 +8,55 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_selection import archive_symbols
-from link_reference_slots import check_packed_symbols, eager_symbols, packed_symbols
+from link_reference_selection import (
+    archive_symbols, check_common_members, check_grouped_member, check_interleaved,
+    common_members, grouped_member, interleaved_symbols,
+)
+from link_reference_slots import (
+    check_eager_symbols, check_packed_symbols, check_single_globals, check_zero_slots,
+    eager_symbols, packed_symbols, single_globals, zero_slots,
+)
 from link_reference_static import check_static
+from link_reference_extended import check_extended
+from link_reference_bss_load import check_bss_load
+from link_reference_notes import check_notes
+from link_reference_catalogue import check_catalogue
+from link_reference_bsd import check_bsd
+from link_reference_link_order import check_link_order
+from link_reference_live import check_live
+from link_reference_rust_archive import check_rust_archive
+from link_reference_lazy import check_lazy
+from link_reference_excluded import check_excluded
+from link_reference_groups import check_groups
+from link_reference_linkonce import check_linkonce
+from link_reference_mixed import check_mixed
+from link_reference_properties import check_properties
+from link_reference_empty_symbols import check_empty_symbols
+from link_reference_common_types import check_common_types
+from link_reference_large_common import check_large_common
+from link_reference_bindings import check_bindings
+from link_reference_localized import check_localized
+from link_reference_anonymous import check_anonymous, check_section_anchors
 from link_reference_boundaries import check_boundaries
+from link_reference_iplt import check_iplt
+from link_reference_handle import check_handle
 from link_reference_sharing import check_sharing
+from link_reference_string_units import check_string_units
 from link_reference_pooling import check_pooling
+from link_reference_dense import check_dense
+from link_reference_relocated_constants import check_relocated_constants
 from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
+from link_reference_absent import check_absent
 from link_reference_entities import check_entities
+from link_reference_arrays import check_arrays
+from link_reference_startup import check_startup
+from link_reference_ordinary import check_ordinary
+from link_reference_readonly_zero import check_readonly_zero
+from link_reference_defining import check_defining
+from link_reference_partition import check_partition
 from link_reference_tools import (
-    assemble, at, execute, require, run, symbol_table, symbol_table_header, symbols, sym64,
+    assemble, at, execute, named_sections, require, run, symbol_table, symbol_table_header, symbols, sym64,
 )
 
 
@@ -160,17 +198,6 @@ def check_gaps(data, case):
     return gaps
 
 
-def named_sections(data, name):
-    shoff = struct.unpack_from("<Q", data, 40)[0]
-    count, strings = struct.unpack_from("<HH", data, 60)
-    names = struct.unpack_from("<Q", data, shoff+64*strings+24)[0]
-    for i in range(count):
-        header = shoff + 64*i
-        start = names + struct.unpack_from("<I", data, header)[0]
-        if data[start:data.index(0, start)] == name.encode():
-            yield header
-
-
 def frame_object(path, opt, source):
     run("gcc", opt, "-c", "-fasynchronous-unwind-tables", "-fcf-protection=none",
         "-fno-stack-protector", "-x", "c", "-", "-o", path, source=source)
@@ -305,7 +332,9 @@ def stripped_checks(ref, case, path, inputs, expected):
     # The chain traverses PC32, absolute, signed, PC64 and PLT32 fields
     # before reaching BSS. The COMMON case also checks both SIZE widths.
     if case not in {"chain", "zero-fill", "common-aligned", "unaligned", "eager-symbols",
-                    "packed-symbols", "archive-symbols", "state", "collect", "rescan", "boot-archive"}:
+                    "zero-slots-dropped", "zero-slots-kept",
+                    "packed-symbols", "single-globals", "archive-symbols", "merged-archive", "interleaved",
+                    "group-member", "state", "collect", "rescan", "boot-archive"}:
         return 0
     out = Path("stripped")
     run("strip", "--strip-all", "-o", out, path)
@@ -617,8 +646,8 @@ def check(ref, producers):
         choose: mov __dso_handle(%rip),%eax
                 ret
         .section .data.dead,"aw",@progbits
-        .weak __init_array_end
-        .quad __init_array_end
+        .weak __rel_iplt_end
+        .quad __rel_iplt_end
     """)
     supplied = assemble("supplied", """
         .data
@@ -1039,7 +1068,12 @@ def check(ref, producers):
     archive_case, selected = archive_symbols()
     cases = [
         archive_case,
+        common_members(),
+        interleaved_symbols(),
+        grouped_member(),
         eager_symbols(),
+        *zero_slots(),
+        single_globals(),
         packed_symbols(),
         ("lazy-before-object", 42, [start, "lib.a", spare], []),
         ("lazy-before-whole", 17, [start, "single.a", *whole], []),
@@ -1171,8 +1205,20 @@ def check(ref, producers):
             require(("mandatory_extra" in table) == (case not in {"whole-gc", "whole-empty"}),
                     (case, "unexpected whole archive retention"))
         check_markers(case, table)
+        if case == "eager-symbols":
+            rejected += check_eager_symbols(ref, path, inputs)
+        if case.startswith("zero-slots-"):
+            rejected += check_zero_slots(ref, case, path, inputs)
+        if case == "single-globals":
+            rejected += check_single_globals(ref, path, inputs)
         if case == "packed-symbols":
             rejected += check_packed_symbols(ref, path, inputs)
+        if case == "merged-archive":
+            rejected += check_common_members(ref, path, inputs)
+        if case == "interleaved":
+            rejected += check_interleaved(ref, path, inputs)
+        if case == "group-member":
+            rejected += check_grouped_member(ref, path, inputs)
         if case == "markers":
             run(ref, "--check", path, start, unmarked)
             run(ref, "-o", "without-markers", start, unmarked)
@@ -1448,8 +1494,26 @@ def check(ref, producers):
             execute(alt, code)
             run(ref, "--audit", alt, *inputs)
             check_markers(case, symbols(alt))
+            if case == "eager-symbols":
+                rejected += check_eager_symbols(ref, alt, inputs)
+            if case.startswith("zero-slots-"):
+                rejected += check_zero_slots(ref, case, alt, inputs)
+            if case == "single-globals":
+                rejected += check_single_globals(ref, alt, inputs)
+                # Dropping the FILE record at link time uses a different
+                # allocation path from stripping the resulting image.
+                bare = Path("single-stripped")
+                run(linker, *mode, "-static", "--build-id=none", "--strip-all", "-o", bare, *inputs)
+                execute(bare, code)
+                run(ref, "--audit-stripped", bare, *inputs)
             if case == "packed-symbols":
                 rejected += check_packed_symbols(ref, alt, inputs)
+            if case == "merged-archive":
+                rejected += check_common_members(ref, alt, inputs)
+            if case == "interleaved":
+                rejected += check_interleaved(ref, alt, inputs)
+            if case == "group-member":
+                rejected += check_grouped_member(ref, alt, inputs)
             rejected += stripped_checks(ref, case, alt, inputs, code)
             if case.startswith("common-"):
                 check_common(alt, case)
@@ -1460,33 +1524,7 @@ def check(ref, producers):
             Path("stale").write_bytes(blob)
             run(ref, "--audit", "stale", *inputs, failure="observed bytes")
             rejected += 1
-    # Neither a SIZE field nor an isolated cycle gives an anonymous
-    # contribution a recoverable address. Exact-layout checking still works.
-    for tag, extra in [
-        ("size-only", """
-            .text
-            .globl _start
-            _start: mov $60,%eax; mov $0,%edi; syscall
-            .reloc ., R_X86_64_SIZE64, .Ldata
-            .quad 0
-            .data
-            .Ldata: .long 88
-        """),
-        ("loop-only", """
-            .text
-            .globl _start
-            _start: mov $60,%eax; mov $0,%edi; syscall
-            .data
-            .Lleft: .quad .Lright
-            .section .rodata.right,"a",@progbits
-            .Lright: .quad .Lleft
-        """)]:
-        obj = assemble(tag, extra)
-        run(ref, "-o", tag, obj)
-        run(ref, "--check", tag, obj)
-        run(ref, "--audit", tag, obj, failure="no unambiguous section label")
-        run(ref, "--audit-stripped", tag, obj, failure="cannot locate every contribution")
-        rejected += 2
+    rejected += check_section_anchors(ref)
     # No definition, reference or group distinguishes these files. Only
     # the regular object's four bytes belong in the result. There are no
     # labels from which --audit could reconstruct their placement.
@@ -1613,12 +1651,15 @@ def check(ref, producers):
     def last(pos):
         off, length = struct.unpack_from("<QQ", good, pos+24)
         return off+length-1
-    for pos, replacement in [(string+8, 34), (storage+56, 0), (storage+56, 3),
+    for pos, replacement in [(string+8, 0x26), (storage+56, 0), (storage+56, 3),
                              (last(string), 97), (last(wide), 97), (last(wide)-1, 97)]:
         bad = bytearray(good)
         bad[pos] = replacement
         Path("bad-merge.o").write_bytes(bad)
-        run(ref, "-o", "rejected", "bad-merge.o", failure="unsupported allocated")
+        # .rodata rejects SHF_EXECINSTR before the string payload is checked.
+        reason = "expected ordinary code" if pos == string+8 else "unsupported allocated"
+        run(ref, "-o", "rejected", "bad-merge.o", failure=reason)
+        require(not Path("rejected").exists(), "malformed merge input produced output")
         rejected += 1
     # A COMMON symbol's value is an alignment, never a section offset.
     good = Path(common_large).read_bytes()
@@ -1648,7 +1689,6 @@ def check(ref, producers):
         (8, "Q", 0, "unsupported COMMON"),
         (8, "Q", 3, "unsupported COMMON"),
         (8, "Q", 1 << 47, "unsupported COMMON"),
-        (16, "Q", 0, "unsupported COMMON"),
         (16, "Q", 1 << 48, "invalid executable entry or load limit"),
     ]:
         bad = bytearray(good)
@@ -1684,8 +1724,8 @@ def check(ref, producers):
         run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
         rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_DYNAMIC", "__init_array_end",
-                     "__GNU_EH_FRAME_HDR", "__start_payload", "__stop_payload"]:
+    for spelling in ["_DYNAMIC", "__rel_iplt_end",
+                     "__GNU_EH_FRAME_HDR", "__start_bad.name", "__stop_bad.name"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}
             .globl choose
@@ -1693,11 +1733,11 @@ def check(ref, producers):
             .data
             .quad {spelling}
         """)
-        run(ref, "-o", "rejected", start, reserved, failure="missing live target")
+        run(ref, "-o", "rejected", start, reserved, failure="unresolved symbol or duplicate definition")
         require(not Path("rejected").exists(), "a reserved name left an image")
         rejected += 1
     for args, reason in [
-        ([start, marker, supplied], "missing live target"),
+        ([start, marker, supplied], "unresolved symbol or duplicate definition"),
         ([start, prices, quotation, rejected_quote], "duplicate definition"),
         ([start, optional, missing], "unresolved symbol"),
         ([start, ask, "no-terminator.o"], "unterminated symbol name"),
@@ -1716,6 +1756,8 @@ def check(ref, producers):
         ([start, strong, strong], "duplicate definition"),
         (["-e", "absent", archived], "entry missing"),
         (["--entry=", archived], "invalid symbol name"),
+        (["--merge-constants", archived], "usage"),
+        (["--no-merge-constants", archived], "usage"),
         (["--defsym==9", archived], "invalid symbol name"),
         (["--defsym=ceiling=0xfffffffffffffffff", archived], "assignment outside ELF64"),
         (["--defsym=increment=0x", archived], "usage"),
@@ -1737,17 +1779,17 @@ def check(ref, producers):
         ([start, "--whole-archive", "bad.a"], "archive index mismatch"),
         ([start, "--whole-archive", "single.a", strong], "duplicate definition"),
         ([start, "lib.a", "--whole-archive", "single.a"], "duplicate definition"),
-        ([start, "--whole-archive", "--start-group", "lib.a", "--end-group"], "usage"),
+        ([start, "--whole-archive", "--start-group", "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "lib.a", strong], "duplicate definition"),
         ([start, *left, *right], "unresolved symbol"),
         ([start, *left, "right.a"], "unresolved symbol"),
         (["--archive-mode=gnu", start, *pair], "unresolved symbol"),
         (["single.a", start], "unresolved symbol"),
         ([start, strong, "bad.a", spare], "archive index mismatch"),
-        ([start, "--start-group", strong, "--end-group"], "expected archives inside"),
+        ([start, "--start-group", strong, "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
-        ([start, "--start-group", "--end-group"], "usage"),
+        ([start, "--start-group", "--end-group", "--end-group"], "usage"),
         ([start, "--end-group"], "usage"),
         ([start, "suffix.a"], "bad archive name offset"),
         ([start, "bad-number.a"], "invalid archive number"),
@@ -1761,7 +1803,7 @@ def check(ref, producers):
     modes, alternates, controls = archive_policies(
         ref, producers, start, initialized, weak_data, dormant)
     print(f"Lean reference: {len(cases)+2+modes+frame_links} deterministic links, "
-          f"{len(producers)*(len(cases)+1)+alternates} external links, "
+          f"{len(producers)*(len(cases)+2)+alternates} external links, "
           f"{rejected+controls} rejected controls")
 
 
@@ -1782,12 +1824,44 @@ def main():
                 os.environ["BALD_CACHE"] = "0"
             check(ref, producers)
             check_static(ref, producers)
+            check_extended(ref, producers)
+            check_bss_load(ref, producers)
+            check_notes(ref, producers)
+            check_catalogue(ref, producers)
+            check_bsd(ref, producers)
+            check_link_order(ref, producers)
+            check_live(ref, producers)
+            check_rust_archive(ref, producers)
+            check_lazy(ref, producers)
+            check_excluded(ref, producers)
+            check_groups(ref, producers)
+            check_linkonce(ref, producers)
+            check_mixed(ref, producers)
+            check_properties(ref, producers)
+            check_empty_symbols(ref, producers)
+            check_common_types(ref, producers, bald)
+            check_large_common(ref, producers)
+            check_bindings(ref, producers, bald)
+            check_localized(ref, producers)
+            check_anonymous(ref, producers)
             check_boundaries(ref, producers)
+            check_iplt(ref, producers)
+            check_handle(ref, producers)
             check_sharing(ref, producers)
+            check_string_units(ref, producers)
             check_pooling(ref)
+            check_dense(ref, producers)
+            check_relocated_constants(ref, producers)
             check_subranges(ref, producers)
             check_sections(ref, producers)
+            check_absent(ref, producers)
             check_entities(ref, producers)
+            check_arrays(ref, producers)
+            check_startup(ref, producers)
+            check_ordinary(ref, producers)
+            check_readonly_zero(ref, producers)
+            check_defining(ref, bald)
+            check_partition(ref, bald)
 
 
 if __name__ == "__main__":

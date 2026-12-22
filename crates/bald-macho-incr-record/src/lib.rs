@@ -86,7 +86,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 continue;
             }
             let section = link.sections.get(placement.out_sec.index())?;
-            let slot = slot(atom, slack);
+            let slot = slot(atom, slack) + link.island_growth.get(&id).copied().unwrap_or(0);
             let end = &mut cursor[placement.out_sec.index()];
             *end = (*end).max(placement.offset + slot);
             atoms.push(AtomState {

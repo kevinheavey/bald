@@ -1,4 +1,4 @@
-"""Exercise the Lean producer's optional SHF_MERGE layout."""
+"""Check automatic SHF_MERGE pooling in ordinary static links."""
 
 from pathlib import Path
 import shutil
@@ -12,8 +12,8 @@ from link_reference_tools import assemble, at, execute, require, run, symbols
 
 def pooled(ref, name, inputs, *, stripped=True):
     output = Path(f"merged-{name}")
-    run(ref, "-o", output, "--merge-constants", *inputs)
-    run(ref, "--check", output, *inputs, "--merge-constants")
+    run(ref, "-o", output, *inputs)
+    run(ref, "--check", output, *inputs)
     execute(output, 42)
     run(ref, "--audit", output, *inputs)
     if stripped:
@@ -53,17 +53,11 @@ def aliases(ref):
             broken = bytearray(blob)
             broken[pos+field] ^= 1
             Path("wrong-alias").write_bytes(broken)
-            run(ref, "--check", "wrong-alias", "--merge-constants", *inputs,
-                failure="image does not satisfy")
+            run(ref, "--check", "wrong-alias", *inputs, failure="image does not satisfy")
     reject_damage(ref, path, inputs)
-    run(ref, "--check", path, *inputs, failure="image does not satisfy")
-    run(ref, "-o", "no-pooling", "--merge-constants", *inputs, "--no-merge-constants")
-    run(ref, "-o", "default-pooling", *inputs)
-    require(Path("no-pooling").read_bytes() == Path("default-pooling").read_bytes(),
-            "last option did not restore the default layout")
-    run(ref, "--check", "no-pooling", *inputs)
-    # A script controls the contributions, including their order and
-    # spacing. Requesting pooling must leave all of them in place.
+    run(ref, "-o", "repeated", *inputs)
+    require(Path("repeated").read_bytes() == blob, "constant placement changed on repeat")
+    # A script controls each contribution's order and spacing.
     Path("fixed.ld").write_text("""SECTIONS {
         . = 0x420000;
         .text : { *(.text) }
@@ -72,11 +66,19 @@ def aliases(ref):
     }""")
     script = ["-T", "fixed.ld", *inputs]
     fixed = pooled(ref, "script", script)
-    run(ref, "-o", "fixed", *script)
-    require(fixed.read_bytes() == Path("fixed").read_bytes(), "pooling changed script placement")
-    run(ref, "-o", "incompatible", "--runtime", "--merge-constants", *inputs,
-        failure="requires ordinary static inputs")
-    require(not Path("incompatible").exists(), "incompatible modes left an executable")
+    placed = symbols(fixed)
+    require(placed["word1"][0] == 0x530000, placed)
+    for prefix in ["word", "value"]:
+        addresses = [placed[f"{prefix}{i}"][0] for i in [1, 2, 3]]
+        require(addresses[0] < addresses[1] < addresses[2], (prefix, placed))
+    # The runtime writer has its own placement rules.
+    runtime = Path("runtime-constants")
+    run(ref, "-o", runtime, "--runtime", *inputs)
+    run(ref, "--check", runtime, "--runtime", *inputs)
+    execute(runtime, 42)
+    separate = symbols(runtime)
+    for prefix in ["word", "value"]:
+        require(len({separate[f"{prefix}{i}"][0] for i in [1, 2, 3]}) == 3, (prefix, separate))
 
 
 def edges(ref):
@@ -103,11 +105,28 @@ def edges(ref):
         dead_{name}: .long 19
     """) for name in ["a", "b"]]
     inputs = ["--gc-sections", "-u", "pointer", entry, *copies]
-    run(ref, "-o", "original-edges", *inputs)
     path = pooled(ref, "edges", inputs)
+    # Change only SHF_MERGE on b. Its bytes, stride, name, alignment and
+    # relocations are identical to the pooled case, but it now needs a page.
+    obj = bytearray(Path(copies[1]).read_bytes())
+    flags = section_row(obj, "b")+8
+    require(obj[flags] == 0x12, "expected SHF_ALLOC | SHF_MERGE")
+    obj[flags] &= ~0x10
+    Path("unmarked.o").write_bytes(obj)
+    unmarked = [*inputs[:-1], "unmarked.o"]
+    plain = pooled(ref, "unmarked", unmarked)
+    separate = symbols(plain)
+    require(separate["a"][0] != separate["b"][0], separate)
+    run(ref, "--check", path, *unmarked, failure="image does not satisfy")
+    run(ref, "--check", plain, *inputs, failure="image does not satisfy")
+    # Audits allow a producer to keep marked copies separate. They
+    # reject sharing if either input lacks SHF_MERGE.
+    for mode in ["--audit", "--audit-stripped"]:
+        run(ref, mode, plain, *inputs)
+        run(ref, mode, path, *unmarked, failure="observed bytes")
     data = path.read_bytes()
     end = from_loads(data)["_end"]
-    original = from_loads(Path("original-edges").read_bytes())["_end"]
+    original = from_loads(plain.read_bytes())["_end"]
     names = symbols(path)
     require("dead_a" not in names and "dead_b" not in names, "pool retained dead input")
     require(names["a"] == names["b"] and original == end+4096, (names, original, end))

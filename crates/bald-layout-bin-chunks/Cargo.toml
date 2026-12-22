@@ -18,7 +18,7 @@ bytemuck = { workspace = true, features = ["derive"] }
 bald-id.workspace = true
 bald-layout-bin-names.workspace = true
 bald-layout-bin-script.workspace = true
-bald-parallel-write.workspace = true
+smallvec.workspace = true
 
 [lints]
 workspace = true

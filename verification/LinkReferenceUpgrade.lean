@@ -75,7 +75,7 @@ theorem extraction_mode (ok : prepare r = .ok j) : j.source.input.mode = r.optio
   obtain ⟨_,_,more⟩ := bind_read read
   obtain ⟨_,_,result⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at result
-  rw [← result.1]
+  rw [← result.1,unitInput]
 
 /-- A tentative declaration can be upgraded only by a real strong
 definition. LLD requires a later input. GNU excludes function providers. -/

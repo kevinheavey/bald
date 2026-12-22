@@ -39,9 +39,12 @@ pub fn contributions(
     }
     let mut order: Vec<u32> =
         (0..u32::try_from(all.len()).map_err(|e| int_context(e, "too many PDB contributions"))?).collect();
+    // Empty contributions precede the sized one at their offset, as in
+    // lld-link: DIA's binary search steps right past an empty entry, so one
+    // after the sized entry hides that entry's module from address lookup.
     par.sort_by_key(&mut order, |&i| {
         let c = &all[i as usize];
-        (c.section, c.offset, c.module)
+        (c.section, c.offset, c.size != 0, c.module)
     });
     let size = all
         .len()

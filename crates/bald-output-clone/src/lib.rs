@@ -450,11 +450,25 @@ pub fn rewrite_with_zeros(
     file.set_len(len)
 }
 
-/// Replace `path`, whose bytes are `old`, with `new`: on macOS a clone of it
-/// with only the blocks that differ written, renamed over it as an atomic
-/// replacement would be. A cache file rewritten after every link (a UUID and
-/// a checksum changed) then costs a few blocks, not its whole length.
-/// Elsewhere, or when cloning fails, the whole of `new` is written.
+/// Hold `file` against [`replace_changed`] writing it in place, for as long
+/// as it is open: what maps a file so replaced must, before it reads any of
+/// it. False while a writer has it, whose bytes are then in no fixed state.
+/// Elsewhere than macOS nothing is written in place. A file system without
+/// locks has none for the writer either.
+pub fn hold(file: &File) -> bool {
+    !cfg!(target_os = "macos") || !matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+}
+
+/// Replace `path`, whose bytes are `old`, with `new`. The file must seal its
+/// bytes with a checksum, as a crash can leave a write in place half done.
+///
+/// On macOS only the blocks that differ are written: in place, or if anyone
+/// [`hold`]s the file, to a clone renamed over it. A cache file rewritten
+/// after every link (a UUID and a checksum changed) then costs a few blocks,
+/// not its whole length. The clone is a new inode, none of whose pages are
+/// in memory, so the next link read all 119 MB of rust-analyzer's state from
+/// disk; written in place, what did not change stays in the page cache.
+/// Elsewhere, or when neither can be done, the whole of `new` is written.
 pub fn replace_changed(path: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     if let Some(result) = changed::replace(path, old, new) {
@@ -466,6 +480,7 @@ pub fn replace_changed(path: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
 
 #[cfg(target_os = "macos")]
 mod changed {
+    use std::fs::File;
     use std::io;
     use std::os::unix::fs::FileExt as _;
     use std::path::Path;
@@ -474,9 +489,13 @@ mod changed {
     /// blocks at this size on write.
     const BLOCK: usize = 16 << 10;
 
-    /// None when the file cannot be cloned as `old`; the caller writes it whole.
+    /// None when the file is not `old`, or can be neither locked nor cloned;
+    /// the caller writes it whole.
     pub(super) fn replace(path: &Path, old: &[u8], new: &[u8]) -> Option<io::Result<()>> {
-        let source = std::fs::File::open(path).ok()?;
+        if let Some(file) = lock_to_write(path, old) {
+            return Some(write_changed(&file, old, new));
+        }
+        let source = File::open(path).ok()?;
         if source.metadata().ok()?.len() != old.len() as u64 {
             return None;
         }
@@ -486,15 +505,43 @@ mod changed {
         if !super::clone_to(&source, &temporary).ok()? {
             return None;
         }
-        let result = write_changed(&temporary, old, new).and_then(|()| std::fs::rename(&temporary, path));
+        let result = (File::options().write(true).open(&temporary))
+            .and_then(|file| write_changed(&file, old, new))
+            .and_then(|()| std::fs::rename(&temporary, path));
         if result.is_err() {
             let _ = std::fs::remove_file(&temporary);
         }
         Some(result)
     }
 
-    fn write_changed(temporary: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
-        let file = std::fs::File::options().write(true).open(temporary)?;
+    /// The file at `path`, locked against everyone who holds it, if it is
+    /// still `old` and has no other name whose bytes would change too.
+    fn lock_to_write(path: &Path, old: &[u8]) -> Option<File> {
+        use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+        let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+        let file = File::options().read(true).write(true).custom_flags(flags).open(path).ok()?;
+        file.try_lock().ok()?;
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() != old.len() as u64 {
+            return None;
+        }
+        // Another link may have renamed its own file here: a cache file's
+        // first and last bytes, its identity and its checksum, tell.
+        let count = old.len().min(4096);
+        let mut end = vec![0; count];
+        for at in [0, old.len() - count] {
+            file.read_exact_at(&mut end, at as u64).ok()?;
+            if end != old[at..at + count] {
+                return None;
+            }
+        }
+        Some(file)
+    }
+
+    /// Write what of `new` differs from `old`, which `file` holds and may
+    /// be mapped from: every comparison comes before the first write.
+    fn write_changed(file: &File, old: &[u8], new: &[u8]) -> io::Result<()> {
+        let mut runs = Vec::new();
         let common = old.len().min(new.len());
         let mut at = 0;
         while at < common {
@@ -505,14 +552,15 @@ mod changed {
                 while run < common && old[run..(run + BLOCK).min(common)] != new[run..(run + BLOCK).min(common)] {
                     run = (run + BLOCK).min(common);
                 }
-                file.write_all_at(&new[at..run], at as u64)?;
+                runs.push((at, run));
                 at = run;
             } else {
                 at = end;
             }
         }
-        if new.len() > common {
-            file.write_all_at(&new[common..], common as u64)?;
+        runs.push((common, new.len()));
+        for (from, to) in runs {
+            file.write_all_at(&new[from..to], from as u64)?;
         }
         file.set_len(new.len() as u64)
     }

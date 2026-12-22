@@ -1,104 +1,145 @@
-import LinkReferenceDynamicTlsLocal
+import LinkReferenceDynamicTlsMemory
 
+/-! A shared object may use ordinary bindings, imported TLS, and its own
+module. Each local access reaches its own private tuple, through
+either resolver convention. -/
 namespace LinkReference.Dynamic.TlsLocal
 open Relr.Elf Relr.Elf.Objects Relr.Dynamic.PltX86
 open Relr.Dynamic.Runtime (Record records Config Modules lower word)
 open Relr.Dynamic.Tls (Block dtpmod dtpoff gd template)
-open TlsUse (rows loader resolverName)
+open TlsUse (Image requests loader resolverName indexOf viaGot)
 
 variable {x : Image} {b : ByteArray} {u : Access}
 
-/-- Every input row is accounted for, including the PLT32 following
-each TLSLD, and no independent field can clobber a lookup sequence. -/
-theorem input_exact {f : FileInfo} {ts : List Piece} {text t : Section}
-    {helper : Nat} {us : List Access} (ok : accesses b f ts text t helper = .ok us) :
-    rows b t = us.flatMap (·.input helper) ∧
+/-- The exact input rows include the call kind, offset and addend.
+Only the LD form changes size for an indirect call. -/
+theorem input_exact {f : FileInfo} {gs : List Batch.Group} {text : Section}
+    {locate : Objects.Symbol → Except String Location} {rs : List Record}
+    {helper : Nat} {us : List Access} (ok : accesses b f gs text locate rs helper = .ok us) :
+    rs = us.flatMap (·.input helper) ∧
     us.Pairwise (fun a b => a.stop ≤ b.start ∨ b.stop ≤ a.start) := by
   unfold accesses at ok
-  obtain ⟨_,_,ok⟩ := LinkObjects.bind_read ok
   obtain ⟨_,_,ok⟩ := LinkObjects.bind_read ok
   obtain ⟨_,paired,ok⟩ := LinkObjects.bind_read ok
   obtain ⟨_,disjoint,ok⟩ := LinkObjects.bind_read ok
   cases ok
-  have h := LinkObjects.checked paired
-  simp only [Bool.and_eq_true,beq_iff_eq] at h
-  exact ⟨h.2,of_decide_eq_true (LinkObjects.checked disjoint)⟩
+  exact ⟨beq_iff_eq.mp (LinkObjects.checked paired),of_decide_eq_true (LinkObjects.checked disjoint)⟩
 
-theorem linked (ok : link x = .ok b) :
-    x.placed.Present b ∧ ∃ c, audit x b = .ok c ∧ records c.obj = .ok (requests x.placed.spots) := by
-  unfold link at ok
-  split at ok
-  · rename_i image made
-    obtain ⟨c,read,ok⟩ := LinkObjects.bind_read ok
-    cases ok
-    exact ⟨built made,c,read,c.relocated⟩
-  · contradiction
+theorem linked (ok : TlsUse.link x = .ok b) (active : x.localSites.isEmpty = false) :
+    x.layout.Present b ∧ ∃ c, TlsUse.audit x b = .ok c ∧
+      records c.obj = .ok (requests x) ∧
+      c.obj.dir.ss.filter (·.kind == 7) = [segment c.obj] ∧
+      (segment c.obj).vaddr = tlsBase x.layout.spots := by
+  obtain ⟨present,c,checked,rows⟩ := TlsUse.linked ok
+  obtain ⟨unique,base,_⟩ := c.privateTls active
+  exact ⟨present,c,checked,rows,unique,base⟩
 
-/-- All TLSLD instructions share a module index and the same versioned
-loader service. The second word of the index remains zero. -/
-theorem resolver (c : Certificate x b) (hu : u ∈ x.accesses) (lookup : u.lookup = true)
+theorem active (hu : u ∈ x.localSites) : x.localSites.isEmpty = false := by
+  simp [List.ne_nil_of_mem hu]
+
+theorem installed (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) :
+    u.Installed x c.obj b :=
+  (c.privateTls (active hu)).2.2.2.2.2.2 u hu
+
+theorem moduleRow (hu : u ∈ x.localSites) :
+    Record.mk (tuple x u) 16 0 0 false ∈ requests x := by
+  apply List.mem_append_right
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  simp only [TlsUse.moduleRows,TlsUse.privateSlots,List.map_map,List.mem_map,
+    List.mem_eraseDups,Function.comp_apply,TlsUse.row,tuple]
+  exact ⟨_,⟨u,hu,rfl⟩,rfl⟩
+
+/-- Every use reaches the local module tuple and the same versioned
+service. The second word is a private GD offset or zero for LD.
+Other TLS and ordinary relocations
+do not touch that word. -/
+theorem resolver (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (lookup : u.lookup = true)
     (bias : Nat) :
-    let m := x.placed.spots
+    let m := x.layout.spots
+    let i := indexOf x.job.imports resolverName
     let p := addr m ".text" + u.field
-    rip (bias+(p+4)) (number b p 4) = bias+addr m ".got" ∧
-    rip (bias+(p+9)) (number b (p+5) 4) = bias+entryPC (bases m) 0 false ∧
-    number b (addr m ".got"+8) 8 = 0 ∧
-    c.obj.raw[1]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
-    c.obj.ver.entries[1]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩) ∧
-    records c.obj = .ok [⟨addr m ".got",16,0,0,false⟩,⟨slot (bases m) 0,7,1,0,true⟩] := by
-  have installed := c.installed.2 u hu
-  simp only [Access.Installed,lookup,ite_true] at installed
-  obtain ⟨_,_,fit,lea,member⟩ := installed
-  obtain ⟨_,_,_,_,sym,ver,jumps,_⟩ := c.published
-  obtain ⟨reach,call⟩ := c.calls.2.2 u.call member
-  refine ⟨by rw [lea]; exact displacement fit bias,?_,c.installed.1,sym,ver,c.relocated⟩
-  simp only [dest,nextPC,Access.call,jumps,Nat.add_assoc] at call reach ⊢
-  rw [call]
-  exact displacement reach bias
+    rip (bias+(p+4)) (number b p 4) = bias+tuple x u ∧
+    number b (tuple x u+8) 8 = u.value m ∧
+    c.obj.raw[i]? = some ⟨resolverName,0x12,0,0,0⟩ ∧
+    c.obj.ver.entries[i]? = some (some ⟨ascii "GLIBC_2.3",false,some loader⟩) ∧
+    ∃ rs, records c.obj = .ok rs ∧ Record.mk (tuple x u) 16 0 0 false ∈ rs := by
+  have h := (installed c hu).2
+  simp only [lookup,ite_true] at h
+  obtain ⟨_,fit,lea,value,_⟩ := h
+  obtain ⟨_,_,_,_,sym,ver,_⟩ := c.privateTls (active hu)
+  exact ⟨by rw [lea]; exact displacement fit bias,value,sym,ver,requests x,c.relocated,moduleRow hu⟩
 
-/-- A zero-symbol DTPMOD64 uses this DSO's own module even in a
-scope containing earlier definitions with identical names. -/
-theorem moduleId (c : Certificate x b) (cfg : Config) (os : List Relr.Dynamic.Mixed.Image)
+theorem directCall (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (lookup : u.lookup = true)
+    (direct : viaGot u.callKind = false) (bias : Nat) :
+    let m := x.layout.spots
+    let i := indexOf x.job.imports resolverName
+    let k := x.job.jumps.idxOf i
+    let p := addr m ".text" + u.callField
+    bytes b (p-1) = 0xe8 ∧
+    rip (bias+(p+4)) (number b p 4) = bias+entryPC (bases m) k x.job.ibt ∧
+    Record.mk (slot (bases m) k) 7 i 0 true ∈ requests x := by
+  have h := (installed c hu).2
+  simp only [lookup,direct,Bool.false_eq_true,↓reduceIte] at h
+  obtain ⟨_,_,_,_,_,op,member⟩ := h
+  obtain ⟨call,row⟩ := TlsUse.pltTarget c member bias
+  refine ⟨op,?_,row⟩
+  exact call
+
+theorem indirectCall (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (lookup : u.lookup = true)
+    (got : viaGot u.callKind) (bias : Nat) :
+    let m := x.layout.spots
+    let i := indexOf x.job.imports resolverName
+    let p := addr m ".text" + u.callField
+    let site := x.job.fixups.target m (u.indirect i)
+    GotOperand.call.Intact b p ∧ rip (bias+(p+4)) (number b p 4) = bias+site ∧
+    site+8 ≤ tuple x u ∧ Record.mk site 6 i 0 false ∈ requests x := by
+  have h := (installed c hu).2
+  simp only [lookup,got,ite_true] at h
+  obtain ⟨_,_,_,_,_,_,_,member⟩ := h
+  obtain ⟨op,call,bound,row⟩ := TlsUse.gotTarget c member bias
+  exact ⟨op,call,Nat.le_trans bound (by unfold tuple TlsUse.privateOffset TlsUse.moduleOffset; omega),row⟩
+
+/-- The DTPMOD64 row with symbol zero uses this object's own module
+number independently of symbol lookup or earlier definitions. -/
+theorem moduleId (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites)
+    (cfg : Config) (os : List Relr.Dynamic.Mixed.Image)
     {mods : Modules} {w : Block} (found : mods.lookup c.obj.dir.soname = some w) :
-    ∃ r rs, records c.obj = .ok (r :: rs) ∧ r.offset = addr x.placed.spots ".got" ∧
+    ∃ rs, records c.obj = .ok rs ∧ ∃ r ∈ rs, r.offset = tuple x u ∧
       lower cfg os mods c.obj r = .ok (.data (word (dtpmod w))) := by
-  refine ⟨_,_,c.relocated,rfl,?_⟩
-  simp [lower,Relr.Dynamic.Runtime.tlsAction,need,found]
+  refine ⟨requests x,c.relocated,_,moduleRow hu,rfl,?_⟩
+  simp [lower,Relr.Dynamic.Runtime.recipe,Relr.Dynamic.Runtime.tlsAction,need,found]
   rfl
 
-/-- The DTPOFF32 field names the expected byte, including bytes in
-the zero tail. Adding it to the module base returned by the helper
-reaches this thread's own copy of the initializer. -/
-theorem address (c : Certificate x b) (hu : u ∈ x.accesses) (lookup : u.lookup = false)
+theorem address (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (lookup : u.lookup = false)
     {xs : List Block} {w : Block} (ok : Relr.Dynamic.Tls.layout xs) (hw : w ∈ xs)
-    (init : w.init = template b c.segment) :
-    let m := x.placed.spots
+    (init : w.init = template b (segment c.obj)) :
+    let m := x.layout.spots
     let off := number b (addr m ".text"+u.field) 4
     off = u.offset m ∧ w.init[off]? = some u.initial ∧
-    (gd xs w.tp (dtpmod w) (number b (addr m ".got"+8) 8)).map (·+off) =
+    (gd xs w.tp (dtpmod w) 0).map (·+off) =
       some (w.base+u.offset m) := by
-  have installed := c.installed.2 u hu
-  simp only [Access.Installed,lookup,Bool.false_eq_true,ite_false] at installed
-  obtain ⟨field,_,small,initial⟩ := installed
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,size,_⟩ := c.published
-  have len : w.init.length = c.segment.memsz := by
-    rw [init, Relr.Dynamic.Tls.template_size size]
+  have h := (installed c hu).2
+  simp only [lookup,Bool.false_eq_true,ite_false] at h
+  obtain ⟨field,_,small,initial⟩ := h
+  obtain ⟨_,_,size,_⟩ := c.privateTls (active hu)
+  have len : w.init.length = (segment c.obj).memsz := by
+    rw [init,Relr.Dynamic.Tls.template_size size]
   have base := (Relr.Dynamic.Tls.addresses ok hw 0 0 0 (by simp [dtpoff,len]; omega)).1
-  simp only [field,c.installed.1]
+  simp only [field]
   refine ⟨trivial,?_,?_⟩
   · rw [init,Relr.Dynamic.Tls.template_exact b _ _ small,initial]
   · simp [dtpoff] at base
     rw [base]
     rfl
 
-/-- Installing every thread block into a common memory still gives
-the input byte at the address computed from the emitted fields. -/
-theorem initialized (c : Certificate x b) (hu : u ∈ x.accesses) (lookup : u.lookup = false)
+theorem initialized (c : TlsUse.Certificate x b) (hu : u ∈ x.localSites) (lookup : u.lookup = false)
     {xs : List Block} {w : Block} (ok : Relr.Dynamic.Tls.layout xs) (hw : w ∈ xs)
-    (init : w.init = template b c.segment) (mem : Relr.Store.File) :
-    let m := x.placed.spots
+    (init : w.init = template b (segment c.obj)) (mem : Relr.Store.File) :
+    let m := x.layout.spots
     let off := number b (addr m ".text"+u.field) 4
-    (gd xs w.tp (dtpmod w) (number b (addr m ".got"+8) 8)).map
+    (gd xs w.tp (dtpmod w) 0).map
       (fun base => Relr.Dynamic.Tls.initialMemory mem xs (base+off)) = some u.initial := by
   obtain ⟨field,byte,location⟩ := address c hu lookup ok hw init
   rw [field,← Relr.Dynamic.Tls.initialized ok hw mem] at byte

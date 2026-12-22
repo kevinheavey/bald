@@ -1,6 +1,6 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
-use bald_input_types::{GlobalId, SymbolValue};
+use bald_input_types::GlobalId;
 use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::SectionNames;
@@ -532,17 +532,18 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     });
     let tls_base = tls_common_sec.map(|section| outsecs[section].addr + outsecs[section].size - tls_bytes);
     if tls_base.is_none() {
-        if let Some(base) = common_base {
-            for (gidx, offset) in common_offsets {
-                resolution.values.set(*gidx, SymbolValue::resolved(base + offset));
-            }
+        if let Some(base) = common_base
+            && !common_offsets.is_empty()
+        {
+            let values = resolution.values.all_mut(resolution.globals.len());
+            bald_layout_common_storage::assign_values(values, base, common_offsets);
         }
     } else {
         for (gidx, offset) in common_offsets {
             let global = &resolution.globals[gidx.index()];
             let base = if global.tls & bald_resolve_types::TLS_COMMON != 0 { tls_base } else { common_base };
             if let Some(base) = base {
-                resolution.values.set(*gidx, SymbolValue::resolved(base + offset));
+                resolution.values.set(*gidx, bald_layout_common_storage::value(base, *offset));
             }
         }
     }

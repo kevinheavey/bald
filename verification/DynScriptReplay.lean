@@ -29,9 +29,10 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
   let src ← IO.FS.readFile (dir ++ "/" ++ script)
   let objs := [← IO.FS.readBinFile (dir ++ "/" ++ obj)]
   let policy := Gc.Policy.mk lld false (["_start","_init","_fini"].map Flow.Input.string) true
-  let run := if gc == "1" then gcVerify policy else verify lld
+  let paths : Origins := #[some {path := obj}]
+  let run := fun os src b => if gc == "1" then gcVerify policy os src b paths else verify lld os src b paths
   let some (s,u,table) := run objs src b | do
-    let some p := (if gc == "1" then gcPlan policy else plan lld) objs src | throw (IO.userError s!"planning failed {line}")
+    let some p := (if gc == "1" then gcPlan policy objs src paths else plan lld objs src paths) | throw (IO.userError s!"planning failed {line}")
     let u ← IO.ofExcept (Gc.readUnit b 0 false)
     let table ← IO.ofExcept (Flow.Input.find u.headers ".symtab" 2)
     for (r,x) in p.rows.zip (allocated u) do
@@ -42,7 +43,7 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
   let hd := Elf.number b 40 8
   let mut edits := []
   for x in allocated u do
-    edits := (hd+x.idx*64+16)::(hd+x.idx*64+32)::edits
+    edits := (hd+x.idx*64+16)::(hd+x.idx*64+32)::(hd+x.idx*64+48)::edits
     if x.kind == 1 then edits := x.off::edits
   for sym in s.env.symbols do
     let some (i,_) := u.symbols.indexed.find? (fun x => x.2.name == Flow.Input.string sym.1 && x.2.bind == 1)
@@ -54,15 +55,25 @@ private def test (dir line : String) : IO (Nat × Nat × Nat) := do
   for changed in [src.replace "end > start" "end < start",src.replace " + 11;" " + 12;",src.replace "ABSOLUTE(end)" "end",
       src.replace "BYTE(0xcd)" "BYTE(0xcc)",src.replace "ABSOLUTE(end)" "ABSOLUTE(end"] do
     if (run objs changed b).isSome then throw (IO.userError "accepted changed script")
+  let named := src.contains "KEEP(in"
+  if named then
+    if (scriptFor #[] objs.length src).isSome ||
+       (run objs (src.replace "KEEP(in" "KEEP(out") b).isSome then
+      throw (IO.userError "accepted missing or changed file qualifier")
+  let banked := src.contains "MEMORY"
+  if banked then
+    for changed in [src.replace "16K" "1",src.replace ">ROM" ">UNKNOWN",src.replace "12K" "4K"] do
+      if changed == src then throw (IO.userError s!"inactive memory mutation {line}")
+      if (run objs changed b).isSome then throw (IO.userError "accepted invalid memory region")
   if gc == "1" then
     if (run objs (src.replace "KEEP(*(.data))" "*(.data)") b).isSome then
       throw (IO.userError "accepted removed KEEP")
-    if (verify lld objs src b).isSome then throw (IO.userError "expected a collected section")
+    if (verify lld objs src b paths).isSome then throw (IO.userError "expected a collected section")
     let [o] := objs | throw (IO.userError "object count")
     let input ← IO.ofExcept (Gc.readUnit o 0 true)
     let dead ← IO.ofExcept (Flow.Input.find input.headers ".dead" 1)
     unless (run [edit o dead.off] src b).isSome do throw (IO.userError "used dead section")
-  return (s.rows.length,s.env.symbols.length,edits.length + if gc == "1" then 7 else 5)
+  return (s.rows.length,s.env.symbols.length,edits.length + (if named then 2 else 0) + (if banked then 3 else 0) + if gc == "1" then 7 else 5)
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "directory")

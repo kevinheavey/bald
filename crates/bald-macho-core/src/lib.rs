@@ -250,15 +250,6 @@ pub fn chained_fixups_by_default(arch: Arch, (platform, minos, _): (u32, u32, u3
         _ => true,
     }
 }
-/// Pointer offsets and the wider arm64e import ordinal arrived in 2021.
-pub fn offset_chained_pointers((platform, minos, _): (u32, u32, u32)) -> bool {
-    match platform {
-        1 => minos >= 12 << 16,
-        2 | 3 | 6 | 7 | 8 => minos >= 15 << 16,
-        4 | 9 => minos >= 8 << 16,
-        _ => true,
-    }
-}
 /// ld64 began emitting source versions for the 2012 deployment targets.
 pub fn source_version_by_default((platform, minos, _): (u32, u32, u32)) -> bool {
     match platform {
@@ -559,7 +550,8 @@ pub fn incremental_atom_slot(segname: &str, sectname: &str, flags: u32, size: u6
     let plain = matches!(flags & bald_macho_types::SECTION_TYPE, 0 | 1);
     if size >= 4096 && plain && section_policy(segname, sectname, flags) == bald_macho_types::SectionPolicy::Expandable
     {
-        (size + size / 8).next_multiple_of(16)
+        // A corrupt zero-fill size saturates, for the caller's sum to refuse.
+        size.saturating_add(size / 8).checked_next_multiple_of(16).unwrap_or(u64::MAX)
     } else {
         size
     }
@@ -641,7 +633,8 @@ pub fn incremental_reserve(section: &OutSec) -> u64 {
         // object's whole section is one.
         _ => {
             let largest = largest_slot(section);
-            (section.extent.allocated() / 4).max(16 << 10).max(largest + largest / 8).next_multiple_of(16)
+            let wanted = (section.extent.allocated() / 4).max(16 << 10).max(largest.saturating_add(largest / 8));
+            wanted.checked_next_multiple_of(16).unwrap_or(u64::MAX)
         }
     }
 }
@@ -687,6 +680,11 @@ pub struct OutSec {
 }
 
 impl OutSec {
+    pub fn is_pure_text(&self) -> bool {
+        self.segname == "__TEXT"
+            && self.sectname == "__text"
+            && self.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
+    }
     /// Whether the section is in `segment`, by its segment name.
     #[inline]
     pub fn in_segment(&self, segment: bald_macho_types::Segment) -> bool {

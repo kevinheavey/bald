@@ -152,3 +152,16 @@ fn warning_controls_ignore_operands_and_literal_inputs() {
         assert_eq!(warning_controls(&["/WX:no", "--lto-library", wx], Driver::Coff, false), (Some(false), false));
     }
 }
+
+#[test]
+fn warning_controls_keep_suppression_when_the_fatal_setting_changes() {
+    use bald_driver_options::scan::warning_controls;
+
+    let quiet = ["--no-warnings", "--fatal-warnings", "--no-fatal-warnings"];
+    assert_eq!(warning_controls(&quiet, Driver::Elf, true), (Some(false), true));
+    let fatal = ["--no-fatal-warnings", "-w", "--fatal-warnings"];
+    assert_eq!(warning_controls(&fatal, Driver::Elf, true), (Some(true), true));
+    assert_eq!(warning_controls(&["-w", "-fatal_warnings"], Driver::Macho, false), (Some(true), false));
+    let coff = ["/WX", "-?wX:no", "--lto-library", "/WX", "--", "/WX"];
+    assert_eq!(warning_controls(&coff, Driver::Coff, false), (Some(false), false));
+}

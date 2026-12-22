@@ -39,7 +39,7 @@ relocations and the PLT. Each distinct symbol contributes one slot. -/
 theorem gotRequest (c : Certificate j b) (h : r ∈ j.fixups.indirect) :
     let site := j.fixups.target (plan j).spots r
     let i := j.pointers.length+j.fixups.slots.idxOf r.sym
-    ∃ s, c.obj.symbols[r.sym]? = some s ∧ c.obj.rs[i]? = some ⟨site,.glob s⟩ := by
+    ∃ s, c.obj.symbols[r.sym]? = some s ∧ c.obj.rs[(j.packedRows (plan j).spots).length+i]? = some ⟨site,.glob s⟩ := by
   intro site i
   obtain ⟨_,_,_,_,_,_,rows,_⟩ := c.published
   have found := Fixups.slot h
@@ -49,9 +49,9 @@ theorem gotRequest (c : Certificate j b) (h : r ∈ j.fixups.indirect) :
   rw [List.getElem?_append_right (by simp),List.length_map,Nat.add_sub_cancel_left,
     List.getElem?_append_left (by simp; exact Nat.lt_of_lt_of_le lt (Nat.le_add_right ..)),
     List.getElem?_append_left (by simpa using lt)] at eq
-  simp only [List.getElem?_map,List.indexed,List.getElem?_indexedFrom,found,
+  simp only [List.getElem?_map,List.getElem?_drop,List.indexed,List.getElem?_indexedFrom,found,
     Option.map_some,Nat.zero_add] at eq
-  change c.obj.rs[i]?.map some = some (c.obj.symbols[r.sym]?.map fun s =>
+  change c.obj.rs[(j.packedRows (plan j).spots).length+i]?.map some = some (c.obj.symbols[r.sym]?.map fun s =>
     Relr.Dynamic.Request.mk site (.glob s)) at eq
   cases hs : c.obj.symbols[r.sym]? with
   | none => simp [hs] at eq
@@ -61,14 +61,13 @@ theorem gotAccess (c : Certificate j b) (h : r ∈ j.fixups.indirect)
     (bias : Nat) (calls : List Relr.Dynamic.Request) :
     let p := addr (plan j).spots ".text"+r.offset
     let site := j.fixups.target (plan j).spots r
-    let op := r.operand.opcode
-    Relr.Store.read (bytes b) (p-op.length) op.length = op ∧
-    rip (bias+(p+4)) (number b p 4) = bias+site ∧
+    r.operand.Intact b p ∧
+    rip (bias+(p+r.operand.width)) (number b p 4) = bias+site ∧
     ∃ s v, c.obj.symbols[r.sym]? = some s ∧
       Relr.Dynamic.Request.mk site (.glob s) ∈ c.obj.rs ∧
       Resolved (scopeOf c.group.objects) s v ∧
       peek 8 (c.group.after c.obj calls).mem site = v % 2^64 := by
-  intro p site op
+  intro p site
   obtain ⟨code,fit,field,_⟩ := c.installed.1 r h
   refine ⟨code,?_,?_⟩
   · rw [show number b p 4 = _ from field]

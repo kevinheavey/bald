@@ -1,4 +1,8 @@
 import Std
+import LinkIndex
+import LinkFirst
+import LinkArchiveQueue
+import LinkBuckets
 
 /-!
 Ordinary ELF names, regular files followed by one indexed archive.
@@ -12,13 +16,16 @@ structure Defn where
   key : Nat
   sectionId : Nat
   value : Nat
-  weak : Bool
+  /-- Preserve the ELF binding for publication. Only STB_WEAK loses to a strong row. -/
+  binding : Nat
   size : Nat
   kind : Nat
   /-- Raw COMMON declarations carry a name and use value for alignment.
   After allocation the winner is an ordinary object at offset zero. -/
   common : Option (List Nat)
   deriving Repr, DecidableEq
+
+def Defn.weak (d : Defn) : Bool := d.binding == 2
 
 structure Ref where
   key : Nat
@@ -30,17 +37,55 @@ structure Group where
   sections : List Nat
   deriving Repr, DecidableEq
 
+/-- GNU compares a legacy section against a single-member COMDAT by
+suffix, section type and the multiset of non-section symbols. -/
+structure LinkOnceShape where
+  signature : Nat
+  kind : Nat
+  symbols : List (List Nat × Nat × Nat)
+  deriving Repr, DecidableEq
+
+def LinkOnceShape.matches (x y : LinkOnceShape) :=
+  x.signature == y.signature && x.kind == y.kind && !x.symbols.isEmpty &&
+    x.symbols.isPerm y.symbols
+
+structure LinkOnceEntry where
+  name : Nat
+  members : List Nat
+  shape : LinkOnceShape
+  deriving Repr, DecidableEq
+
+structure LinkOnce where
+  entries : List LinkOnceEntry := []
+  singles : List LinkOnceShape := []
+  deriving Repr, DecidableEq
+
 structure Object where
+  /-- COMDAT groups participate in signature-based selection. -/
   groups : List Group
   defs : List Defn
-  refs : List Ref
+  /-- Command-line requirements and certificate obligations survive GC. -/
+  required : List Ref
   /-- Input position distinguishes even files with identical declarations.
   Synthetic command-line definitions have no file slot. -/
   fileSlot : Option Nat
   /-- Non-default ELF visibility requests, including undefined references.
   They affect publication only after archive selection. -/
   visibility : List (List Nat × Nat)
+  /-- Checked GNU property descriptors. A missing property has
+  different semantics from an unselected archive member. -/
+  properties : List (Nat × Nat)
+  /-- Groups without GRP_COMDAT tie members together only for GC. -/
+  ordinaryGroups : List Group
+  /-- Undefined ELF declarations drive archive extraction. Only live
+  relocation targets need a final address. -/
+  undefined : List Ref
+  linkonce : LinkOnce
   deriving Repr, DecidableEq
+
+def Object.refs (o : Object) := o.required ++ o.undefined
+
+def Object.sectionGroups (o : Object) := o.groups ++ o.ordinaryGroups
 
 inductive ArchiveMode where
   /-- Demand order, with tentative definitions satisfying ordinary references. -/
@@ -112,6 +157,49 @@ def choose (mode : ArchiveMode) (live pool : List Object) :=
   else pool.findSome? fun o =>
     (ds.find? fun d => test (d,o)).map (·, o)
 
+/-- The answer from another selected file is independent of the archive
+member under consideration. Find outstanding demands once per pull.
+Keep both the member and the reference order of the original search. -/
+def indexedChoice (mode : ArchiveMode) (live pool : List Object) :=
+  let t := LinkBuckets.build Defn.key (live.flatMap Object.defs)
+  let ds := (demands mode live).filter fun d =>
+    !d.ref.weak && !((LinkBuckets.get t d.ref.key).any (answers d))
+  let accepts := fun (d : Demand) (o : Object) =>
+    availableLater mode d o &&
+      o.defs.any (fun x => answers d x && (!d.upgrade || mode != .gnu || x.kind != 2))
+  if mode == .lazy then ds.findSome? fun d =>
+    (pool.find? (accepts d)).map (d, ·)
+  else pool.findSome? fun o =>
+    (ds.find? fun d => accepts d o).map (·, o)
+
+private theorem answers_indexed (os : List Object) (d : Demand) :
+    (LinkBuckets.get (LinkBuckets.build Defn.key (os.flatMap Object.defs))
+      d.ref.key).any (answers d) = os.any (fun x => x.defs.any (answers d)) := by
+  simp only [LinkBuckets.exact_rows,List.any_filter,List.any_flatMap,answers,
+    ← Bool.and_assoc,Bool.and_self]
+  rfl
+
+private theorem firstDemand {α β : Type} (p : α → Bool) (q : α → β → Bool)
+    (xs : List α) (ys : List β) :
+    (xs.findSome? fun x => (ys.find? fun y => p x && q x y).map (x, ·)) =
+      ((xs.filter p).findSome? fun x => (ys.find? (q x)).map (x, ·)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases h : p x <;> simp [List.findSome?_cons,h,ih]
+
+@[csimp] theorem choose_indexed : choose = indexedChoice := by
+  funext mode live pool
+  simp only [choose,indexedChoice,eligible,answers_indexed]
+  split
+  · simpa only [Bool.and_assoc] using
+    firstDemand (fun d => !d.ref.weak && !(live.any fun x => x.defs.any (answers d)))
+      (fun d o => availableLater mode d o &&
+        o.defs.any (fun x => answers d x && (!d.upgrade || mode != .gnu || x.kind != 2))) (demands mode live) pool
+  · have test (a b : Bool) : decide (a = true ∧ b = true) = (a && b) := by
+      cases a <;> cases b <;> rfl
+    simp only [List.find?_filter,test,Bool.and_assoc]
+
 def next (mode : ArchiveMode) (live pool : List Object) : Option Object :=
   (choose mode live pool).map Prod.snd
 
@@ -125,6 +213,73 @@ def drain (mode : ArchiveMode) : Nat → List Object → List Object → List Ob
 def select (i : Input) : List Object :=
   drain i.mode i.archive.length i.regular i.archive
 
+private def archiveKeys (o : Object) := o.defs.map Defn.key
+private def archiveNeeds (o : Object) := (o.refs.filter fun r => !r.weak).map Ref.key
+
+private theorem next_lazy (live pool : List Object) :
+    next .lazy live pool = (live.flatMap archiveNeeds).findSome?
+      (LinkArchiveQueue.request archiveKeys live pool) := by
+  let offer := fun d : Demand => (pool.find? fun o => eligible .lazy live (d,o)).map (d, ·)
+  have owns (k : Nat) : LinkArchiveQueue.owns archiveKeys k = provides k := by
+    funext x
+    simp [archiveKeys,LinkArchiveQueue.owns,provides,List.any_map,Function.comp_def]
+  have single (o : Object) (rs : List Ref) :
+      ((rs.map fun r => Demand.mk o r false).findSome? offer).map Prod.snd =
+        ((rs.filter fun r => !r.weak).map Ref.key).findSome?
+          (LinkArchiveQueue.request archiveKeys live pool) := by
+    induction rs with
+    | nil => rfl
+    | cons r rs ih =>
+      have row : (offer ⟨o,r,false⟩).map Prod.snd =
+          if r.weak then none else LinkArchiveQueue.request archiveKeys live pool r.key := by
+        have ans : answers ⟨o,r,false⟩ = fun x => x.key == r.key := by
+          funext x
+          simp [answers]
+        have elig (x : Object) : eligible .lazy live (⟨o,r,false⟩,x) =
+            (!r.weak && !(live.any (provides r.key)) && provides r.key x) := by
+          simp [eligible,availableLater,ans]
+          rfl
+        simp only [offer,elig,LinkArchiveQueue.request,owns,Option.map_map]
+        cases r.weak <;> cases live.any (provides r.key) <;> simp [Function.comp_def]
+      rw [List.map_cons,← List.singleton_append,List.findSome?_append,Option.map_or,ih]
+      rw [List.findSome?_singleton,row]
+      cases w : r.weak <;> simp [w,List.findSome?_cons]
+      cases LinkArchiveQueue.request archiveKeys live pool r.key <;> rfl
+  have all (os : List Object) :
+      ((demands .lazy os).findSome? offer).map Prod.snd =
+        (os.flatMap archiveNeeds).findSome? (LinkArchiveQueue.request archiveKeys live pool) := by
+    induction os with
+    | nil => rfl
+    | cons o os ih =>
+      simp only [demands,List.flatMap_cons,beq_self_eq_true,ite_true,
+        List.findSome?_append,Option.map_or,single]
+      rw [← ih]
+      rfl
+  exact all live
+
+def indexedSelect (i : Input) :=
+  if i.archive.isEmpty then i.regular
+  else if i.mode == .lazy then LinkArchiveQueue.select archiveKeys archiveNeeds i.regular i.archive
+  else drain i.mode i.archive.length i.regular i.archive
+
+@[csimp] theorem select_indexed : select = indexedSelect := by
+  funext i
+  unfold select indexedSelect
+  split
+  · rename_i empty
+    rw [List.isEmpty_iff.mp empty]
+    rfl
+  split
+  · rename_i ordinary
+    rw [beq_iff_eq.mp ordinary]
+    symm
+    apply LinkArchiveQueue.exact
+    · intros; rfl
+    · intro n live pool
+      rw [drain,next_lazy]
+      cases (live.flatMap archiveNeeds).findSome? (LinkArchiveQueue.request archiveKeys live pool) <;> rfl
+  · rfl
+
 /-! ## Whole-group elimination after extraction -/
 
 def losers : List Nat → List Group → List Nat
@@ -133,8 +288,89 @@ def losers : List Nat → List Group → List Nat
     if g.signature ∈ seen then g.sections ++ losers seen rest
     else losers (g.signature :: seen) rest
 
+private def maskedRows (seen : Std.HashSet Nat) (acc : List Nat) : List Group → List Nat
+  | [] => acc.reverse
+  | g :: gs =>
+    if g.signature ∈ seen then maskedRows seen (g.sections.reverse ++ acc) gs
+    else maskedRows (seen.insert g.signature) acc gs
+
+private theorem maskedRows_eq (gs : List Group) (acc keys : List Nat) (seen : Std.HashSet Nat)
+    (same : ∀ k, k ∈ seen ↔ k ∈ keys) :
+    maskedRows seen acc gs = acc.reverse ++ losers keys gs := by
+  induction gs generalizing acc keys seen with
+  | nil => simp [maskedRows,losers]
+  | cons g gs ih =>
+    rw [maskedRows,losers]
+    by_cases hit : g.signature ∈ keys
+    · rw [ite_eq_left ((same _).mpr hit),ite_eq_left hit,ih _ _ _ same]
+      simp
+    · rw [ite_eq_right (mt (same _).mp hit),ite_eq_right hit]
+      apply ih
+      intro k
+      simp [same]
+      exact or_congr eq_comm Iff.rfl
+
+def indexedLosers (seen : List Nat) (gs : List Group) :=
+  maskedRows (Std.HashSet.ofList seen) [] gs
+
+/-- Preserve every masked section ID and the order in which the
+file and group walks encounter it, including repeated IDs. -/
+@[csimp] theorem losers_indexed : losers = indexedLosers := by
+  funext seen gs
+  exact (maskedRows_eq gs [] seen _ (by simp)).symm
+
+/-- A losing copy cannot claim another key. Compare the first legacy
+section of this name with the first group signed by the suffix. In
+particular a second, better matching group cannot replace its winner. -/
+def LinkOnceEntry.related (x : LinkOnceEntry) (first : Option LinkOnceEntry) (owner : Option Object) :=
+  first == some x && owner.any fun o =>
+    (o.groups.find? fun g => g.signature == x.shape.signature).any (fun g => g.sections.length == 1) &&
+      (o.linkonce.singles.find? fun y => y.signature == x.shape.signature).any (x.shape.matches ·)
+
+def LinkOnceEntry.shared (os : List Object) (x : LinkOnceEntry) : Bool :=
+  let sections := os.flatMap (fun o => o.linkonce.entries)
+  x.related (sections.find? fun y => y.name == x.name)
+    (os.find? fun o => o.groups.any fun g => g.signature == x.shape.signature)
+
+/-- Keep the physical SHT_GROUP rows separate from the deduplication
+keys. A companion read-only table can be discarded with a legacy
+function without forming a group for garbage collection. -/
+def LinkOnceEntry.keys (x : LinkOnceEntry) (extra : Bool) : List Group :=
+  let full : Group := ⟨x.name,x.members⟩
+  if extra then [full,⟨x.shape.signature,x.members⟩] else [full]
+
+def LinkOnceEntry.claims (os : List Object) (x : LinkOnceEntry) := x.keys (x.shared os)
+
+def competing (os : List Object) :=
+  os.flatMap fun o => o.groups ++ o.linkonce.entries.flatMap (LinkOnceEntry.claims os)
+
+/-- Build both lookup tables once for the selected files. Jobs with
+only physical groups do not need either table. -/
+private def indexedCompeting (os : List Object) :=
+  let entries := os.flatMap (fun o => o.linkonce.entries)
+  if entries.isEmpty then os.flatMap Object.groups else
+  let names := LinkFirst.build LinkOnceEntry.name entries
+  let owners := LinkFirst.owners Object.groups Group.signature os
+  os.flatMap fun o => o.groups ++ o.linkonce.entries.flatMap fun x =>
+    x.keys (x.related (names.find x.name) (owners.find x.shape.signature))
+
+@[csimp] theorem competing_indexed : competing = indexedCompeting := by
+  funext os
+  unfold competing indexedCompeting
+  dsimp only
+  split
+  · rename_i missing
+    simp only [List.isEmpty_iff,List.flatMap_eq_nil_iff] at missing
+    rw [List.flatMap_def,List.flatMap_def]
+    apply congrArg List.flatten
+    apply List.map_congr_left
+    intro o m
+    simp [missing o m]
+  · simp only [LinkFirst.exact,LinkFirst.owners_exact]
+    rfl
+
 def discarded (i : Input) : List Nat :=
-  losers [] ((select i).flatMap Object.groups)
+  losers [] (competing (select i))
 
 def unmasked (i : Input) : List Defn :=
   let mask := discarded i
@@ -148,10 +384,12 @@ structure Common where
   name : List Nat
   size : Nat
   alignment : Nat
+  /-- An ordinary request needs storage addressable by the small code model. -/
+  large : Bool
   deriving Repr, DecidableEq
 
 def Common.defn (c : Common) : Defn :=
-  ⟨c.key, c.key * 65536 + 0xfff2, 0, false, c.size, 1, none⟩
+  ⟨c.key, LinkIndex.inputCommon + LinkIndex.stride * c.key, 0, 1, c.size, 1, none⟩
 
 def ordinaryDefs (ds : List Defn) := ds.filter fun d => d.common.isNone
 
@@ -160,7 +398,8 @@ def requests (ds : List Defn) (k : Nat) :=
 
 def aggregate (ds : List Defn) (k : Nat) (name : List Nat) : Common :=
   let rs := requests ds k
-  ⟨k,name,(rs.map Defn.size).foldl max 0,(rs.map Defn.value).foldl max 0⟩
+  ⟨k,name,(rs.map Defn.size).foldl max 0,(rs.map Defn.value).foldl max 0,
+    rs.all fun d => d.sectionId % LinkIndex.stride == LinkIndex.inputLargeCommon⟩
 
 def allocations (ds : List Defn) :=
   let names := (ds.filterMap fun d => d.common.map (d.key, ·)).eraseDups
@@ -202,8 +441,13 @@ def lookup (i : Input) (k : Nat) : Option Defn :=
 def address (i : Input) (k : Nat) : Nat :=
   ((lookup i k).map Defn.value).getD 0
 
+/-- Even if its use is collected, a strong declaration in a selected
+object prevents a live weak reference to the same name from using zero. -/
+def weakOnly (i : Input) (k : Nat) :=
+  !((select i).flatMap Object.refs).contains ⟨k,false⟩
+
 def valid (i : Input) : Bool :=
   (surviving i).all (fun d => !(resolve (candidates i d.key)).collision) &&
-    ((select i).flatMap Object.refs).all (fun r => r.weak || (lookup i r.key).isSome)
+    ((select i).flatMap Object.required).all (fun r => r.weak || (lookup i r.key).isSome)
 
 end LinkResolve

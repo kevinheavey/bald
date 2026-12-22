@@ -314,7 +314,7 @@ pub fn finish_link_expanded<'link>(
                 print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
                 script: args.elf.script.script_sections.as_deref(),
                 roots: &hook_roots,
-                needed: &needed.libraries,
+                needed: &needed,
             },
             pre_layout: resolution::PreLayoutOptions {
                 enabled: !args.elf.output_kind.is_relocatable(),

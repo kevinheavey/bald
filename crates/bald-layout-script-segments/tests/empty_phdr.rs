@@ -12,7 +12,7 @@ fn retained_empty_phdr_members_share_their_loads_file_mapping() {
             for kind in [SHT_PROGBITS, SHT_NOBITS] {
                 for gap in [0, 4096, 0x400000] {
                     for tail_gap in [0, 4096] {
-                        check(lld, prefix, kind, gap, tail_gap);
+                        check(lld, prefix, kind, gap, tail_gap, 1);
                     }
                 }
             }
@@ -20,7 +20,16 @@ fn retained_empty_phdr_members_share_their_loads_file_mapping() {
     }
 }
 
-fn check(lld: bool, prefix: &str, kind: u32, gap: u64, tail_gap: u64) {
+#[test]
+fn later_member_sets_the_declared_load_alignment() {
+    for lld in [false, true] {
+        for kind in [SHT_PROGBITS, SHT_NOBITS] {
+            check(lld, "", kind, 0x4000, 0, 0x4000);
+        }
+    }
+}
+
+fn check(lld: bool, prefix: &str, kind: u32, gap: u64, tail_gap: u64, text_align: u64) {
     let script = bald_script_parse::parse_linking_for(
         &format!(
             "PHDRS {{ text PT_LOAD {prefix} FLAGS(5); }} SECTIONS {{
@@ -46,7 +55,14 @@ fn check(lld: bool, prefix: &str, kind: u32, gap: u64, tail_gap: u64) {
     .enumerate()
     .map(|(i, (name, addr, size, sh_type, flags))| OutputSection {
         script_command: Some(SectionOrigin::command(i)),
-        ..bald_test_support_output_section::section(name, flags, sh_type, size, 1, addr)
+        ..bald_test_support_output_section::section(
+            name,
+            flags,
+            sh_type,
+            size,
+            if i == 1 { text_align } else { 1 },
+            addr,
+        )
     })
     .collect();
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1), OutputSectionId::from_u32(2)];
@@ -93,18 +109,19 @@ fn check(lld: bool, prefix: &str, kind: u32, gap: u64, tail_gap: u64) {
     let load = phdrs.iter().find(|header| header.p_type == PT_LOAD).unwrap();
     let text = &outputs[1];
     assert!(load.p_filesz <= load.p_memsz, "lld={lld} {prefix} kind={kind} gap={gap} tail_gap={tail_gap}");
+    assert!(load.p_align >= text_align);
     assert_eq!(load.p_offset % load.p_align, load.p_vaddr % load.p_align);
     assert_eq!(text.offset.get(), load.p_offset + text.addr - load.p_vaddr);
     assert!(text.offset.get() + text.size <= load.p_offset + load.p_filesz);
     if lld {
-        let expected = if prefix.is_empty() { 4096 } else { headers };
+        let expected = if prefix.is_empty() { text_align.max(4096) } else { headers };
         assert_eq!(outputs[0].offset.get(), expected);
         assert_eq!(text.offset.get(), expected + gap);
     }
 }
 
 #[test]
-fn removed_empty_loads_do_not_align_file_placement() {
+fn empty_loads_align_file_placement_and_loose_empty_sections_do_not() {
     for tag in ["a", "NONE", "b"] {
         let script = bald_script_parse::parse_linking_for(
             &format!(
@@ -153,7 +170,7 @@ fn removed_empty_loads_do_not_align_file_placement() {
             },
         )
         .unwrap();
-        let expected = if tag == "b" { [0x200, 0x1100] } else { [176, 0x100] };
+        let expected = if tag == "NONE" { [176, 0x100] } else { [0x200, 0x1100] };
         assert_eq!([outputs[0].offset.get(), outputs[1].offset.get()], expected, "{tag}");
     }
 }

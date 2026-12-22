@@ -19,8 +19,8 @@ private theorem distinct (xs : List Symbol) : xs.eraseDups.Nodup := by
 termination_by xs.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
 
-theorem SectionOf.unique {id i k : Nat} (file : Executable j out)
-    (left : SectionOf j id i) (right : SectionOf j id k) : i = k := by
+theorem SectionOf.unique {id i k name : Nat} (file : Executable j out)
+    (left : SectionOf j id i name) (right : SectionOf j id k name) : i = k := by
   obtain ⟨slots,_,separate⟩ := List.nodup_append.mp (distinct_ids file.2.placed)
   rcases left with ⟨m,rfl⟩ | ⟨a,ma,x,rfl⟩ <;> rcases right with ⟨n,rfl⟩ | ⟨b,mb,y,rfl⟩
   · rfl
@@ -39,11 +39,10 @@ theorem SectionOf.unique {id i k : Nat} (file : Executable j out)
 
 private theorem info {a b : Objects.Symbol} {d : Defn}
     (left : Details j d a) (right : Details j d b) : a.info = b.info := by
-  obtain ⟨_,_,weak,_,_,ty,binding,_⟩ := left
-  obtain ⟨_,_,weak',_,_,ty',binding',_⟩ := right
-  have same : a.binding = 2 ↔ b.binding = 2 := by rw [← beq_iff_eq,weak,← weak',beq_iff_eq]
-  unfold Objects.Symbol.binding at binding binding' same
-  unfold Objects.Symbol.kind at ty ty'
+  have binding : a.binding = b.binding := left.2.2.1.trans right.2.2.1.symm
+  have ty : a.kind = b.kind := left.2.2.2.2.2.1.trans right.2.2.2.2.2.1.symm
+  unfold Objects.Symbol.binding at binding
+  unfold Objects.Symbol.kind at ty
   omega
 
 theorem labels_unique (ok : prepare r = .ok j) (file : Executable j out)

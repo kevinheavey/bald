@@ -48,6 +48,50 @@ theorem selected (j : Job) (rs : List Record) (r : Record) :
   simp only [entry_iff,exists_and_left,exists_eq_left]
   simpa [members,kept,start,live,Prod.exists] using same.symm
 
+private theorem kept_all {gc opt mode i ps abs placed}
+    (ok : selectParts gc opt mode i ps abs = .ok placed)
+    (count : placed.parts.length = ps.length) : placed.parts = ps := by
+  dsimp only [selectParts,LinkResolve.winners] at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨_,_,more⟩ := bind_read ok
+  obtain ⟨_,_,extra⟩ := bind_read more
+  obtain ⟨_,_,done⟩ := bind_read extra
+  cases done
+  exact List.Sublist.eq_of_length (List.filter_sublist.trans List.filter_sublist) count
+
+/-- The second selection sees only the code and data already chosen.
+It preserves the entire input sequence, followed by exactly one compact
+frame contribution if any record survived. -/
+theorem reserved {machine j rs rows placed moved kept}
+    (ok : reserve machine j rs rows = .ok (placed,moved,kept)) :
+    kept = rs.filter (live j) ∧
+      ((kept = [] ∧ placed = j) ∨ ∃ first rest, kept = first :: rest ∧
+        ∃ p ∈ j.parts, p.block.id = first.code ∧
+          placed.parts = j.parts ++ [part machine first.pc.owner p.block.object kept]) := by
+  unfold reserve at ok
+  dsimp only at ok
+  cases eq : rs.filter (live j) with
+  | nil =>
+    rw [eq] at ok
+    cases ok
+    exact ⟨rfl,.inl ⟨rfl,rfl⟩⟩
+  | cons first rest =>
+    rw [eq] at ok
+    dsimp only at ok
+    cases found : j.parts.find? (·.block.id == first.code) with
+    | none => rw [found] at ok; cases ok
+    | some p =>
+      rw [found] at ok
+      obtain ⟨_,_,next⟩ := bind_read ok
+      obtain ⟨out,sel,more⟩ := bind_read next
+      obtain ⟨_,len,more⟩ := bind_read more
+      obtain ⟨_,_,done⟩ := bind_read more
+      cases done
+      have code := List.find?_some found
+      exact ⟨rfl,.inr ⟨first,rest,rfl,p,List.mem_of_find?_eq_some found,
+        beq_iff_eq.mp code,kept_all sel (by simpa using beq_iff_eq.mp (checked len))⟩⟩
+
 theorem extent {start off : Nat} {rs : List Record} {r : Record}
     (mem : (off,r) ∈ positions start rs) :
     start ≤ off ∧ off+r.size ≤ start+(rs.map Record.size).sum := by
@@ -113,12 +157,7 @@ theorem initial_pc {arch j l b id off r} (ok : Audit.Accepts arch j l b)
     mapRange (segments b) b.size pc 4 = some file ∧
     (Form.signed.extend (number b file 4) + (↑pc : Int)) % modulus =
       r.pc.destination j l % modulus := by
-  have reach := (Arch.loaded ok).fields _ mem
-  have valid := ok.2.2.2.2
-  have bits := LinkLayout.loaded_ok valid.valid (valid.field mem)
-  refine ⟨reach.1,?_⟩
-  rw [Fixup.destination,Fixup.winner,lookup_oracle]
-  exact bits
+  exact pc32_read (r := {r.pc with owner := id, offset := off+8}) ok mem
 
 /-- Read both structural words and the relocated PC from a successful
 build. The payload can include separately relocated RISC-V differences. -/

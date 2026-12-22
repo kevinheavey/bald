@@ -7,6 +7,24 @@ every re-encoded field from the external image's own load segments. -/
 namespace LinkReference.Arch.Audit
 open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf Relr.Mapping
 
+theorem plt_alternatives (j l r raw) :
+    let actual := pltRow j l r raw
+    actual = r ∨
+      (r.code = 59 ∧ RiscV.unresolvedWeak j r ∧
+       -2147483648 ≤ r.addend ∧ r.addend < 2147483648 ∧
+       raw = (r.addend % 4294967296).toNat ∧
+       actual.place j l = r.place j l ∧
+       actual.destination j l - actual.place j l = r.addend) := by
+  dsimp only [pltRow]
+  split
+  · rename_i accepted
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at accepted
+    obtain ⟨⟨⟨code,weak⟩,lo,hi⟩,bits⟩ := accepted
+    refine .inr ⟨code,weak,lo,hi,bits,rfl,?_⟩
+    simp [Fixup.destination,Fixup.winner,Fixup.key,Fixup.withBase,Fixup.place]
+    omega
+  exact .inl rfl
+
 theorem check_iff (p : InputPlan) (l : Layout) (b : ByteArray) (j : Job) :
     check p l b = .ok j ↔
       materialize p.job p.rows (encode p l b) = .ok j ∧ Accepts p.arch j l b := by
@@ -35,6 +53,7 @@ theorem accepted (ok : Arch.audit p b stripped = .ok (j,l)) :
     ∃ input rs, Infer.locate p b stripped = .ok (input,rs,l) ∧
       materialize input rs (encode {p with job := input, rows := rs} l b) = .ok j := by
   obtain ⟨⟨input,rs,k⟩,found,next⟩ := bind_read ok
+  obtain ⟨_,_,next⟩ := bind_read next
   obtain ⟨out,pass,done⟩ := bind_read next
   cases done
   obtain ⟨enc,contract⟩ := (check_iff ..).mp pass
@@ -75,3 +94,30 @@ theorem rebuilt (ok : Arch.audit p b stripped = .ok (j,l)) :
   rw [← wrote]
 
 end LinkReference.Arch.Audit
+
+namespace LinkReference.Arch.Infer
+open LinkObjects LinkObjects.Hints
+
+/-- An accepted script replay preserves the independently discovered
+addresses. If the script supplied more addresses, measuring at precisely
+the final addresses must reproduce the chosen instruction and frame layout. -/
+theorem replayed {p v shape prior fuel final found}
+    (ok : replay p v shape prior fuel = .ok (final,found))
+    (init : prior = [] ∨ ∃ more,
+      measured p {v with known := v.known ++ prior} = .ok (shape,more)) :
+    found = v.known ++ missing v final.job ∧
+    (missing v final.job = [] ∨ ∃ more, measured p {v with known := found} = .ok (final,more)) := by
+  induction fuel generalizing shape prior with
+  | zero => cases ok
+  | succ n ih =>
+    rw [replay] at ok
+    dsimp only at ok
+    split at ok
+    · rename_i eq
+      cases ok
+      rw [beq_iff_eq.mp eq]
+      exact ⟨rfl,init⟩
+    obtain ⟨⟨next,more⟩,step,done⟩ := bind_read ok
+    exact ih done (.inr ⟨more,step⟩)
+
+end LinkReference.Arch.Infer

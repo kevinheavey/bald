@@ -80,9 +80,15 @@ theorem table_eq (x86 previous : Bool) (types : List Nat) :
 open Control_bald_elf_replace_image in
 def duplicate : Option Nat := do
   let option := "core::option::Option<bald_elf_replace_elf::Symbol>"
+  let map := "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}"
   let mapEntry := "std::collections::hash::map::{std::collections::hash::map::Entry<'a, K, V, A>}"
+  -- The hit iterator supplies both the lookup key and the symbol used on first insertion.
   guard (writes data_fn_globals [
+    (69,"_95",.use (.copy "(_92 as variant core::option::Option::Some)._0.0" .other)),
     (69,"_96",.use (.copy "(_92 as variant core::option::Option::Some)._0.1" .other)),
+    (69,"_100",.other "&two-phase-mut _88"),
+    (69,"_101",.other "&(*_95) with_metadata(read _95.metadata)"),
+    (69,"_99",.call (map ++ "::entry") [.move "_100" .other,.move "_101" .other]),
     (70,"_98",.call (mapEntry ++ "::and_modify") [.move "_99" .other,.move "_102" .other]),
     (71,"_104",.use (.copy "_96" .other)),
     (71,"_103",.construct option (some 1) [.move "_104" .other]),

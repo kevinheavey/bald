@@ -53,6 +53,8 @@ pub struct Imports<'a> {
     pub tag_imports: Vec<(bald_wasm_object::object::Import<'a>, u32)>,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<Stub>,
+    /// Missing functions that share another's stub, with its position.
+    pub stub_aliases: Vec<(&'a str, u32)>,
 }
 pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let ImportsInputs {
@@ -428,7 +430,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             // functions, which the loader may provide; an explicit import
             // policy or shared provider binds calls to the import instead.
             (0, _)
-                if (weak(s) && (!opts.pic() || (s.flags & 4 != 0 && shared.is_none())))
+                if (weak(s) && shared.is_none() && (!opts.pic() || s.flags & 4 != 0))
                     || ((((opts.ignore_undefined() || opts.warns_unresolved()) && shared.is_none())
                         || warn_unresolved)
                         && !(opts.pic() && weak(s))
@@ -471,7 +473,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         || stubs.contains_key(external)
                         || explicit_name,
                 );
+                // A function a shared library on the command line defines
+                // is imported, as in wasm-ld, even when only its address
+                // (a GOT.func entry) is used.
                 if opts.pic()
+                    && shared.is_none()
                     && !called_directly().contains(r)
                     && !traits(0, s)
                     && !traits(1, s)
@@ -574,15 +580,20 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
         )));
     }
-    // As in wasm-ld, neither PIC output nor a symbol that
-    // --unresolved-symbols=import-dynamic imports admits an absolute table
-    // index or memory address in a live chunk, in code or in data.
+    // Without PIC, only a library's symbols, or every undefined one with
+    // import-dynamic, get addresses from the loader; the module gives any
+    // other imported function a table slot of its own.
+    let from_loader =
+        |name: &str| opts.import_dynamic() || shared_definitions.contains_key(output_name(opts, name));
+    // As in wasm-ld, neither PIC output nor a symbol whose address the
+    // loader supplies admits an absolute table index or memory address in a
+    // live chunk, in code or in data.
     if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
         let imported = |r: (usize, usize)| {
             let s = &objects[r.0].symbols[r.1];
             s.undefined()
                 && match s.kind {
-                    0 => values.get(&r).is_some(),
+                    0 => values.get(&r).is_some() && from_loader(s.name),
                     1 => dynamic_got.contains_key(&r),
                     _ => false,
                 }
@@ -629,6 +640,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
     }
     aliases.publish(resolution_cache);
+    let (mut got_order, mut weak) = (Vec::new(), false);
     if opts.pic() {
         let mut imported_addresses = Vec::new();
         let mut seen_addresses = HashSet::new();
@@ -688,7 +700,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             .enumerate()
             .flat_map(|(oi, object)| object.exports.iter().map(move |&(_, index)| (oi, index)))
             .collect();
-        let mut got_order = Vec::new();
         for r in imported_addresses {
             let s = &objects[r.0].symbols[r.1];
             // A name whose first-seen signature variant lost is wasm-ld's
@@ -712,58 +723,30 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             dynamic_got.insert(r, index);
             got_order.push(index);
         }
-        // Undefined data entries were discovered with symbols, before the
-        // relocation walk. Place all GOT imports in first-reference order.
-        if !got_order.is_empty() {
-            let mut order: Vec<_> = (0..global_imports.len() as u32)
-                .filter(|&i| GotModule::of(global_imports[i as usize].module).is_none())
-                .collect();
-            let mut seen = vec![false; global_imports.len()];
-            for i in &order {
-                seen[*i as usize] = true;
-            }
-            for i in got_order {
-                if !seen[i as usize] {
-                    seen[i as usize] = true;
-                    order.push(i);
-                }
-            }
-            for (i, present) in seen.iter().enumerate() {
-                if !present {
-                    order.push(i as u32);
-                }
-            }
-            if !order.iter().enumerate().all(|(i, &old)| i == old as usize) {
-                let mut map = vec![0; order.len()];
-                for (new, &old) in order.iter().enumerate() {
-                    map[old as usize] = new as u32;
-                }
-                global_imports = order.iter().map(|&i| global_imports[i as usize].clone()).collect();
-                for index in dynamic_got.values_mut() {
-                    *index = map[*index as usize];
-                }
-                for &r in &symbols {
-                    if objects[r.0].symbols[r.1].kind == 2
-                        && let Some(&old) = values.get(&r)
-                    {
-                        values.insert(r, u64::from(map[old as usize]));
-                    }
-                }
-            }
-        }
+        weak = opts.shared() && {
+            let (globals, tags) = (&mut global_imports, &mut tag_imports);
+            bald_wasm_import_names::weak_definitions(opts, objects, &symbols, type_maps, globals, tags)?
+        };
     }
     // Static import-dynamic output uses the loader's table indices in code
     // and every initializer, including per-thread TLS initializers.
     if (opts.import_dynamic() || !libraries.is_empty()) && !opts.pic() {
-        for (oi, chunk) in live_code
-            .iter()
-            .map(|(oi, ci)| (oi, &objects[oi].code[ci]))
-            .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
-        {
+        let code = live_code.iter().map(|(oi, ci)| (oi, false, ci));
+        let mut chunks: Vec<_> = code.chain(live_data.iter().map(|(oi, di)| (oi, true, di))).collect();
+        chunks.sort_unstable();
+        for (oi, is_data, index) in chunks {
+            let chunk = if is_data { &objects[oi].data[index] } else { &objects[oi].code[index] };
             for rel in objects[oi].relocs(chunk) {
+                if matches!(rel.kind, 5 | 7 | 16)
+                    && let Some(i) = rel.symbol_index()
+                    && let Some(&index) = dynamic_got.get(&resolve(symbol_ref(oi, i)))
+                {
+                    got_order.push(index);
+                    continue;
+                }
                 let Some(r) = rel.resolve_got_function(oi, resolve) else { continue };
                 let s = &objects[r.0].symbols[r.1];
-                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) {
+                if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) || !from_loader(s.name) {
                     continue;
                 }
                 let index = *global_import_ids
@@ -777,6 +760,22 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                         global_imports.len() as u32 - 1
                     });
                 dynamic_got.insert(r, index);
+                got_order.push(index);
+            }
+        }
+    }
+    // Undefined data entries were discovered with symbols, before the
+    // relocation walk. Place all GOT imports in first-reference order,
+    // after the others.
+    if (weak || !got_order.is_empty())
+        && let Some(map) = bald_wasm_import_names::got_order::reorder(&mut global_imports, got_order)
+    {
+        dynamic_got.values_mut().for_each(|index| *index = map[*index as usize]);
+        for &r in &symbols {
+            if objects[r.0].symbols[r.1].kind == 2
+                && let Some(&old) = values.get(&r)
+            {
+                values.insert(r, u64::from(map[old as usize]));
             }
         }
     }
@@ -910,8 +909,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         };
         values.insert(r, u64::from(global_imports.len() as u32 + index));
     }
-    let weak_functions = if weak_functions.is_empty() {
-        Vec::new()
+    let bald_wasm_stubs::Stubs { stubs: weak_functions, aliases: stub_aliases } = if weak_functions.is_empty() {
+        bald_wasm_stubs::Stubs { stubs: Vec::new(), aliases: Vec::new() }
     } else {
         let initializers =
             !live_globals.is_empty() || objects.iter().zip(active).any(|(o, a)| *a && o.runtime_element_segments);
@@ -942,10 +941,17 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             &mut imports,
         )?;
     }
+    let end = imports.len() as u64;
     if imports.len() > 1
-        && (imports.len() != imports_before_weak || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
-        && let Some(map) =
-            bald_wasm_import_names::function_order::reorder(opts, objects, active, &import_names, &mut imports)
+        && (imports.len() != imports_before_weak
+            || opts.module.gc.enabled()
+            || objects.iter().any(|object| !object.symbol_ranks.is_empty()))
+        && let Some(map) = {
+            let imported = |r| values.get(&r).is_some_and(|&value| value < end);
+            use bald_wasm_import_names::function_order::reorder;
+            let fixed = tls_base_functions.len();
+            reorder(opts, objects, active, &import_names, &mut imports, &symbols, fixed, imported)
+        }
     {
         for &r in &symbols {
             if objects[r.0].symbols[r.1].kind == 0
@@ -983,5 +989,6 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         tag_imports,
         values,
         weak_functions,
+        stub_aliases,
     })
 }

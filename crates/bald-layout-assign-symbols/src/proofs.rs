@@ -17,29 +17,29 @@ fn optional_records_preserve_order_and_origin() {
     let keep: bool = kani::any();
     let chunks = SymbolChunks::<_, _, 2> { records: &records, order: &order, local: |&i: &usize| local[i] };
     let counts = [chunks.count(0), chunks.count(1)];
-    let (starts, locals, total) = symbol_starts(&counts);
+    let offsets = symbol_starts(&counts);
+    let locals = offsets[counts.len()];
+    let total = offsets[2 * counts.len()];
     let mut symbols = [None; 4];
     let mut origins = [None; 4];
-    for c in [1, 0] {
-        chunks.scatter(
-            c,
-            starts[c],
-            |i, l| ((i, l), i),
-            |slot, sym| {
-                assert!(slot < total && symbols[slot].is_none());
-                symbols[slot] = Some(sym);
-            },
-            keep.then_some(|slot: usize, id| {
-                assert!(slot < total && origins[slot].is_none());
+    for run in [3, 1, 2, 0] {
+        let mut slot = offsets[run];
+        for (sym, id) in chunks.run(run, &counts, |i, l| ((i, l), i)) {
+            assert!(slot < total && symbols[slot].is_none());
+            symbols[slot] = Some(sym);
+            if keep {
+                assert!(origins[slot].is_none());
                 origins[slot] = Some(id);
-            }),
-        );
+            }
+            slot += 1;
+        }
+        assert_eq!(slot, offsets[run + 1]);
     }
     let mut len = 0;
     for want in [true, false] {
         for i in order {
             if present[i] && local[i] == want {
-                assert_eq!(symbols[len], Some((i, want)));
+                assert!(symbols[len] == Some((i, want)));
                 assert_eq!(origins[len], keep.then_some(i));
                 len += 1;
             }

@@ -15,17 +15,20 @@ structure Copy where
 
 -- Linux CacheEntryRecord and x86-64 PatchBlobHeader. Section flags
 -- determine the number of stored sizes, hashes and proof windows.
-private def copies (b : ByteArray) : ResultOf (List Copy) := do
+private def copies (incremental : Bool) (b : ByteArray) : ResultOf (List Copy) := do
   let n := number b 0 4
   let count := number b 4 4
-  need (112+n ≤ b.size && bytes b 24 &&& 1 == 1 && bytes b 25 == 2)
+  need (112+n ≤ b.size && bytes b 24 &&& 1 == incremental.toNat && bytes b 25 == 2)
     "invalid static placement header"
   let flags := Relr.Store.read (bytes b) 112 n
   let sizes := (flags.filter fun f => f &&& 56 == 0 || f &&& 56 == 8).length
   let hashes := (flags.filter fun f => f &&& 56 == 0).length
   let windows := (flags.filter fun f => f &&& 4 != 0).length
+  -- Only the incremental layout stores the per-section relocation
+  -- snapshot offsets and lengths. The ordinary cache compares bodies.
+  let snapshots := if incremental then 2*round8 (4*n) else 0
   let sym := 112 + round8 n + round8 (4*sizes) + 8*(hashes+windows) +
-    2*round8 (4*n) + round8 (4*number b 28 4)
+    snapshots + round8 (4*number b 28 4)
   let start := sym + 8*(number b 32 4 + number b 44 4) + 16*number b 68 4
   need (start+16*count ≤ b.size) "truncated placement jobs"
   let mut jobs := []
@@ -67,7 +70,7 @@ private def original (b : ByteArray) (cmd : LinkConfig.Command) (keys : List Str
       need (stop == data+16) "invalid archive placement marker"
       continue
     let some idx := keys.findIdx? (· == name) | throw "unknown placement key"
-    rows := (idx, ← copies (b.extract data stop)) :: rows
+    rows := (idx, ← copies cmd.incremental (b.extract data stop)) :: rows
   return rows.reverse
 
 -- State::encoded is a length-prefixed stream of 64-bit words and names.
@@ -228,7 +231,7 @@ private def copied (ps : List Segment) (size idx : Nat) (r : Copy) : ResultOf Pi
     | throw "unmapped copy job"
   let addr := s.vaddr + (r.file-s.offset)
   need (mapRange ps size addr r.size == some r.file) "invalid copy mapping"
-  return ⟨⟨idx*65536+r.sec,addr,r.file⟩,r.size⟩
+  return ⟨⟨r.sec + LinkIndex.stride * idx,addr,r.file⟩,r.size⟩
 
 private def moved (ps : List Segment) (b : ByteArray) (r : Replacement) : ResultOf (List Piece) := do
   let jumps := r.defs.filter fun d => d.entry != d.body
@@ -237,12 +240,12 @@ private def moved (ps : List Segment) (b : ByteArray) (r : Replacement) : Result
     "invalid retained jump range"
   let mut pieces := []
   for (sec,addr) in r.placed, (base,len,exec) in r.ranges do
-    need (0 < sec && sec < 65536 && base == addr) "inconsistent replacement section"
+    need (0 < sec && sec < 2^32 && base == addr) "inconsistent replacement section"
     if len == 0 then continue
     let some off := mapRange ps b.size addr len | throw "unmapped replacement"
     let some idx := ps.findIdx? (hit addr) | throw "missing replacement load"
     need (exec == number b (number b 32 8 + idx*56 + 4) 4 % 2) "replacement permissions"
-    pieces := Piece.mk ⟨r.idx*65536+sec,addr,off⟩ len :: pieces
+    pieces := Piece.mk ⟨sec + LinkIndex.stride * r.idx,addr,off⟩ len :: pieces
   return pieces.reverse
 
 structure Metadata where
@@ -283,7 +286,7 @@ def definitions (b : ByteArray) (j : Job) (l : Layout) (r : Replacement) : Bool 
   r.defs.all fun d => Id.run do
     let k := key (d.name.toList.map Char.toNat)
     let some win := oracle j.source.input k | return false
-    if win.sectionId / 65536 != r.idx || target l win != d.body then return false
+    if win.sectionId / LinkIndex.stride != r.idx || target l win != d.body then return false
     if k != Forward.name then return d.entry == d.body
     -- A public entry may move independently of its symbol table body.
     let some ptr := (Forward.usesOf j).find? (fun a =>

@@ -43,7 +43,6 @@ bald-output-patch.workspace = true
 bald-output-populate.workspace = true
 memmap2.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
 rayon.workspace = true
 
 [dev-dependencies]

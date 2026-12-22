@@ -5,6 +5,7 @@ resolve-comdat owner dedup_comdats::{impl * for *::dedup_comdats::{closure#4}<*}
 resolve-comdat lookup dedup_comdats::{closure#4}::{impl * for *::{closure#3}<*}::call_mut
 resolve-comdat key dedup_comdats::{closure#4}::{impl * for *::{closure#4}<*}::call
 resolve-comdat fill dedup_comdats::{impl * for *::dedup_comdats::{closure#5}<*}::call
+resolve-comdat mark mark_members
 resolve-comdat fresh dedup_comdats::{closure#5}::{impl * for *::{closure#4}<*}::call_once
 
 # Cache lookups, archive members, retirement and movement requests.

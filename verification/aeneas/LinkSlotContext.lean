@@ -1,8 +1,8 @@
 import LinkSlotRefines
 import LinkBatchSymbols
 
-/-! Build a single resolution for every symbol index in an input. The
-normalized defining file has one slot per reference, like the size view.
+/-! Build a single resolution for every symbol index in an input. Repeated
+queries use the same defining symbol and value, as in the size view.
 An absolute definition at address zero is still a surviving definition.
 The eager loop reads each global ID from the file map. -/
 open Aeneas Aeneas.Std Result
@@ -39,8 +39,8 @@ def context (b : Base) (s : Symbols) : FileSymbolContext :=
     resolution := { b.context.resolution with
       gc_dead_globals := ⟨0,.nil,Nat.zero_le _⟩
       file_globals := ⟨one s.row⟩
-      values := ⟨s.slice (·.address)⟩
-      globals := .from (s.ids.map (global s)) (by simpa [Symbols.ids] using s.fits) } }
+      values := ⟨s.byGlobal (fun m => (s.rows[m.val]?.join.getD Binding.nullTarget).address)⟩
+      globals := ⟨s.byGlobal (global s)⟩ } }
 
 variable {s : Symbols} {n : Std.U32} {o : Option Destination}
 
@@ -68,36 +68,48 @@ private theorem definition (hit : s.rows[n.val]? = some o) :
       .WeakUndef else .Section ⟨0#u32,n⟩ := by
   simp [global,hit]
 
-theorem live (b : Base) (hit : s.rows[n.val]? = some o) :
-    Live (context b s) n (global s n) (o.getD Binding.nullTarget).address := by
+theorem live (b : Base) {id : Std.U32} (owner : s.owners.val[id.val]? = some n)
+    (hit : s.rows[n.val]? = some o) :
+    Live (context b s) id (global s n) (o.getD Binding.nullTarget).address := by
   refine ⟨?_,?_,?_,?_⟩
   · have clear : (context b s).resolution.gc_dead_globals.val = [] := rfl
     simp [swept,clear]
-  · simp [context,alloc.vec.Vec.val,alloc.vec.Vec.from,index,Symbols.idAt hit]
-  · change (s.slice (·.address)).val[(index n).val]?.getD 0#u64 = _
-    simp [index,Symbols.slice,hit]
+  · change (s.byGlobal (global s)).val[(index id).val]? = _
+    simp [Symbols.byGlobal,index,owner]
+  · change (s.byGlobal (fun m => (s.rows[m.val]?.join.getD Binding.nullTarget).address)).val[
+      (index id).val]?.getD 0#u64 = _
+    simp [Symbols.byGlobal,index,owner,hit]
   · rw [definition hit]
     split <;> simp
+
+theorem owner_value (b : Base) {id : Std.U32} (owner : s.owners.val[id.val]? = some n)
+    (hit : s.rows[n.val]? = some o) :
+    ∃ g, Live (context b s) id g (o.getD Binding.nullTarget).address ∧
+      g.def = if (o.getD Binding.nullTarget).weak_undefined then .WeakUndef else .Section ⟨0#u32,n⟩ :=
+  ⟨global s n,live b owner hit,definition hit⟩
 
 private theorem source_at (b : Base) (hit : s.rows[n.val]? = some o) :
     (source b s).symbols.val[(index n).val]? = some (sym (o.getD Binding.nullTarget)) := by
   simp [source,index,Symbols.slice,hit]
 
-private theorem normal (b : Base) (hit : s.rows[n.val]? = some o) :
+private theorem normal (b : Base) (hit : s.rows[n.val]? = some o)
+    {m : Std.U32} (chosen : s.rows[m.val]? = some o) :
     let t := o.getD Binding.nullTarget
-    Static (context b s) (source b s) (index n) (global s n).def t.address
+    Static (context b s) (source b s) 0#usize (index n) (global s m).def t.address
       (if t.address = 0#u64 then Symbols.flag t else 0#u8) := by
   intro t
   have read : (source b s).symbols.val[(index n).val]? = some (sym t) := source_at b hit
-  rw [definition hit]
-  change Static _ _ _ (if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,n⟩) _ _
+  have winner : (source b s).symbols.val[(index m).val]? = some (sym t) :=
+    source_at b chosen
+  rw [definition chosen]
+  change Static _ _ _ _ (if t.weak_undefined then .WeakUndef else .Section ⟨0#u32,m⟩) _ _
   by_cases zero : t.address = 0#u64
   · rw [ite_eq_left zero,zero,Symbols.flag]
     split
     · rename_i undef
       exact .weak (noSection read (.inl (by simp [sym,undef])))
     · rename_i defined
-      refine .winner (o := source b s) ?_ (noSection read (.inr (by simp [sym,zero,defined])))
+      refine .winner (o := source b s) ?_ (noSection winner (.inr (by simp [sym,zero,defined])))
       change [source b s][(UScalar.cast .Usize 0#u32).val]? = _
       have z : (UScalar.cast .Usize 0#u32).val = 0 := by scalar_tac
       rw [z]; rfl
@@ -112,13 +124,14 @@ theorem file_row (b : Base) (s : Symbols) :
 
 theorem assigned (b : Base) (hit : s.rows[n.val]? = some o) (gl : s.firstGlobal.val ≤ n.val) :
     ∃ a, (source b s).symbols.val[(index n).val]? = some a ∧ a.st_info &&& 15#u8 ≠ 3#u8 ∧
-      global_slot b.wide false (context b s) (0#usize,source b s) (index n) n
+      global_slot b.wide false (context b s) (0#usize,source b s) (index n) (s.redirect n)
         (a.st_info &&& 15#u8,false) = ok (expected b.wide s n.val) := by
   refine ⟨_,source_at b hit,by change 17#u8 &&& 15#u8 ≠ 3#u8; decide,?_⟩
   have ty : (sym (o.getD Binding.nullTarget)).st_info &&& 15#u8 ≠ 6#u8 := by
     change 17#u8 &&& 15#u8 ≠ 6#u8
     decide
+  obtain ⟨m,owner,chosen⟩ := s.preserves hit gl
   simpa [expected,targetAt,hit,Nat.not_lt_of_ge gl] using
-    assign b.wide (f := 0#usize) (live b hit) ty (normal b hit)
+    assign b.wide (f := 0#usize) (live b owner chosen) ty (normal b hit chosen)
 
 end LinkReference.Slots

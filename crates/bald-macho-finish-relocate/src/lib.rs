@@ -365,6 +365,7 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             imports: input.imports,
             object_names: input.object_names,
             personality_indices,
+            globals: input.globals,
             fde_offsets: &fde_offsets,
             base,
             folds: Some(input.folds),

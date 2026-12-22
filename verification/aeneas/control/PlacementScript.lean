@@ -89,6 +89,48 @@ theorem fitsTable (requested reserved : Nat) :
     min requested reserved ≤ reserved := by
   exact ⟨rfl, Nat.min_le_right _ _⟩
 
+/-- On a restart Rust replaces the previous snapshot unconditionally.
+Only GNU scripts with MEMORY regions carry allocation status from
+the old map into the new one. The contents of the maps are inputs. -/
+def snapshot (t : Table) := writes t [
+  (0,"_20",.use (.copy "_1.lld" .bool)),
+  (441,"_648",.other "&mut _115"),
+  (441,"_647",.other "&two-phase-mut (*_648)"),
+  (441,"_650",.other "&(*_2) with_metadata(read _2.metadata)"),
+  (441,"_649",.call "bald_layout_script_empty::snapshots" [.move "_650" .other]),
+  (442,"_646",.call "core::mem::replace" [.move "_647" .other,.move "_649" .other]),
+  (443,"_651",.use (.copy "_20" .bool)),
+  (444,"_655",.other "&(*_9)"),
+  (444,"_654",.call "bald_script_sections::{bald_script_sections::Sections}::regions"
+    [.move "_655" .other]),
+  (445,"_653",.other "&(*_654) with_metadata(read _654.metadata)"),
+  (445,"_652",.call "core::slice::{[T]}::is_empty" [.move "_653" .other]),
+  (448,"_658",.other "&mut _115"),
+  (448,"_657",.other "&two-phase-mut (*_658)"),
+  (448,"_660",.other "&_646"),
+  (448,"_659",.other "&(*_660)"),
+  (448,"_656",.call "bald_layout_script_empty::keep_allocated"
+    [.move "_657" .other,.move "_659" .other])]
+
+theorem snapshot_args : snapshot data_fn_assign ∧
+    bool_fn_assign.edge? 443 = some (.branch (.move "_651" .bool) 450 444) ∧
+    bool_fn_assign.edge? 446 = some (.branch (.move "_652" .bool) 447 448) := by decide +kernel
+
+def allocation : IO Unit := do
+  sequences "script MEMORY snapshot" fn_assign 2 (fun b => [(443,bit (b 0)),(446,bit (b 1))])
+    (fun b => ["snapshot","replace"] ++
+      if b 0 then [] else ["regions","empty"] ++ if b 1 then [] else ["keep"])
+    [(441,"::snapshots","snapshot"),(442,"::replace","replace"),(444,"::regions","regions"),
+     (445,"::is_empty","empty"),(448,"::keep_allocated","keep")]
+    {entry := 441, stop := [450]} [443,446]
+  rejectChanges data_fn_assign snapshot [
+    (442,"_646",.call "core::mem::replace" [.move "_647" .other,.move "_646" .other]),
+    (443,"_651",.use (.bool false)),
+    (445,"_652",.use (.bool true)),
+    (448,"_660",.other "&_115"),
+    (448,"_656",.call "bald_layout_script_empty::keep_allocated"
+      [.move "_659" .other,.move "_657" .other])]
+
 def restarts : IO Unit := do
   require fn_assign [(166,"::eq"),(168,"::eq"),(172,"::is_some_and"),(174,"::is_some"),(432,"::eq")]
   reverseBranches bool_fn_assign HeaderFloor.deficit [157,159]
@@ -155,6 +197,7 @@ def arithmetic : IO Unit := do
 end ScriptPass
 
 def main : IO Unit := do
+  ScriptPass.allocation
   ScriptPass.restarts
   ScriptPass.arithmetic
-  IO.println "Checked script convergence, header capacity, floor updates and 28 reversed branches."
+  IO.println "Checked script convergence, header capacity, floor updates, MEMORY snapshots and 30 reversed branches."

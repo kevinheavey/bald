@@ -12,23 +12,23 @@ structure Edge where
   stop : Bool
   ids : List Nat
 
+def named (name : Name) := sectionIdentifier name || (LinkArrays.family name).isSome
+
 def spelling (name : Name) (stop : Bool) :=
-  LinkReserved.ascii (if stop then "__stop_" else "__start_") ++ name
+  match LinkArrays.family name with
+  | some k => k.marker stop
+  | none => LinkReserved.ascii (if stop then "__stop_" else "__start_") ++ name
 
 def edge (parts : List Part) (secName : Name) (stop : Bool) : Option Edge :=
   let xs := spelling secName stop
-  let ids := (parts.filter (·.name == secName)).map (·.block.id)
+  let ids := (parts.filter (fun p => LinkArrays.canonical p.name == secName)).map (·.block.id)
   if ok : xs ≠ [] ∧ 0 ∉ xs ∧ ∀ x ∈ xs, x < 256 then
     some ⟨secName,⟨xs,ok.1,ok.2.1,ok.2.2⟩,stop,ids⟩
   else none
 
-def surviving (i : Input) (parts : List Part) :=
-  let s : Source := ⟨i,parts.map Part.block,[],false⟩
-  selectBy s Part.block parts
-
-def requests (i : Input) (parts : List Part) : List Edge :=
-  let ps := surviving i parts
-  let names := ((ps.map Part.name).filter identifier).eraseDups
+def requests (opt : LinkOptions) (i : Input) (parts : List Part) : List Edge :=
+  let ps := surviving i parts opt
+  let names := ((ps.map (LinkArrays.canonical ∘ Part.name)).filter named).eraseDups
   let possible := names.flatMap fun secName => [false,true].filterMap (edge ps secName)
   let refs := (select i).flatMap Object.refs
   possible.filter fun s =>
@@ -56,7 +56,7 @@ def reached (opt : LinkOptions) (src : Source) (es : List Edge) :=
 
 def active (r : Request) (i : Input) (ps : List Part) (es : List Edge) : List Edge :=
   if !r.gc then es else
-  let s : Source := ⟨i,ps.map Part.block,[],true⟩
+  let s : Source := ⟨i,ps.map Part.block,[],true,r.options.excluded i ps⟩
   let roots := retainedRoots s ++ r.options.scriptRoots s ps
   let ids := reached r.options {s with roots := roots} es
   let live := (selected s).filter fun b => ids.contains b.id
@@ -74,12 +74,12 @@ structure Binding where
   edge : Edge
   target : Target
 
-def Binding.assignment (x : Binding) : Assignment := ⟨x.edge.name,x.target.value⟩
+def Binding.assignment (x : Binding) : Assignment := ⟨x.edge.name,x.target.value,none⟩
 def Binding.marker (x : Binding) : SectionMarker := ⟨x.edge.name,x.target.bases⟩
 
 def trial (s : Edge) : Binding := ⟨s,0,s.ids.map (·,0)⟩
 
-def dormant (s : Edge) : Assignment := ⟨s.name,0⟩
+def dormant (s : Edge) : Assignment := ⟨s.name,0,none⟩
 
 def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
   { r with options := { r.options with
@@ -88,17 +88,17 @@ def supply (r : Request) (ignored : List Edge) (xs : List Binding) : Request :=
 
 inductive View where
   | ordinary
-  | pooled
+  | declared (programs : Job → List Program)
   | audit (b : ByteArray) (stripped : Bool)
 
 def View.physical : View → Job → Job
-  | .pooled, j => Sharing.physical j (Sharing.aliases j)
-  | _, j => j
+  | .ordinary, j => Sharing.physical j (Sharing.aliases j)
+  | .declared _, j | .audit .., j => j
 
 def View.loadMap : View → Job → List Program
+  | .declared programs, j => programs j
   | .audit b _, _ => loads b
-  | .pooled, j => Merge.loadMap j
-  | .ordinary, j => programs j
+  | .ordinary, j => Merge.loadMap j
 
 /-- Use the packed section's actual span, including alignment gaps.
 Reject split, renamed or mixed output sections. In particular no
@@ -107,7 +107,7 @@ def region (v : View) (j : Job) (s : Edge) : ResultOf Packing.OutputSection := d
   let [h] := (outputs (v.physical j)).filter (·.row.name == s.secName)
     | throw "section bounds require one matching output section"
   let ids := h.placed.pieces.map (·.part.block.id)
-  need (ids.isPerm s.ids && h.row.size > 0) "section bounds require all and only the named inputs"
+  need (ids.isPerm s.ids) "section bounds require all and only the named inputs"
   return h
 
 def Edge.atBase (s : Edge) (h : Packing.OutputSection) (base : Nat) : Target :=

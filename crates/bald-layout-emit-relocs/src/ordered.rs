@@ -1,20 +1,19 @@
 use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
+use bald_layout_records::relocations::Relocations;
 use bald_layout_types::{OutputRelocationPlan, OutputRelocationSection};
 use bald_par::{Par, ParIteratorExt};
-use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
-use std::mem::MaybeUninit;
 use std::ops::Range;
 
 /// A cursor over the unwritten part of one file's contribution. Its only
 /// operations consume positions by writing the corresponding records.
-pub struct Records<'a>(&'a mut [MaybeUninit<Rela>]);
+pub struct Records<'a>(&'a mut [Rela]);
 
 impl Records<'_> {
     #[inline]
     pub fn push(&mut self, record: Rela) {
-        self.0.split_off_first_mut().expect("relocation fits its table").write(record);
+        *self.0.split_off_first_mut().expect("relocation fits its table") = record;
     }
 
     /// Emit independent records concurrently. Inspect errors in record order.
@@ -66,12 +65,17 @@ pub fn tables(
     par.chunks_mut(&mut counts, width).enumerate().try_for_each(|(i, row)| count(i, row))?;
     let mut tables = Vec::with_capacity(width);
     for slot in 0..width {
-        let total = counts.iter().skip(slot).step_by(width).copied().try_fold(0, usize::checked_add);
-        tables.push(UninitVec::new(total.context("too many retained relocation records")?));
+        let (total, largest) = counts
+            .iter()
+            .skip(slot)
+            .step_by(width)
+            .try_fold((0usize, 0usize), |(sum, largest), &n| Some((sum.checked_add(n)?, largest.max(n))))
+            .context("too many retained relocation records")?;
+        tables.push(zeroed_table(par, total, largest).context("cannot allocate retained relocation table")?);
     }
     let mut rows: Vec<_> = (0..counts.len()).map(|_| Records(&mut [])).collect();
     for (i, table) in tables.iter_mut().enumerate() {
-        let mut tail = table.slots_mut();
+        let mut tail = table.as_mut_slice();
         for (cursor, &n) in rows.iter_mut().zip(&counts).skip(i).step_by(width) {
             *cursor = Records(tail.split_off_mut(..n).expect("contributions fit the relocation table"));
         }
@@ -86,15 +90,34 @@ pub fn tables(
     Ok(plans
         .iter()
         .zip(tables)
-        .map(|(plan, table)| OutputRelocationSection {
-            section: plan.section,
-            target: plan.target,
-            // SAFETY: the disjoint ranges cover every slot of every table.
-            // The private cursors can advance only by writing a record or
-            // filling a checked run. Each row exhausted all its cursors.
-            entries: unsafe { table.assume_init() },
-        })
+        .map(|(plan, table)| OutputRelocationSection { section: plan.section, target: plan.target, entries: table })
         .collect())
+}
+
+/// Below 256 KiB a mapping or an extra pass costs too much. A busy
+/// allocator can still clear 22–28 MiB tables on the calling thread
+/// (see the Blender and Godot profiles in performance-notes.md).
+fn zeroed_table(par: &Par, total: usize, largest: usize) -> Option<Relocations> {
+    use bytemuck::Zeroable;
+
+    let bytes = std::alloc::Layout::array::<Rela>(total).ok()?.size();
+    if cfg!(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))
+        && (256 << 10..32 << 20).contains(&bytes)
+    {
+        // When one file owns most of the table, one worker may take
+        // most of the page faults. Spread them out before it starts.
+        if largest > total / 2 && rayon::current_num_threads() > 1 {
+            let mut table = Vec::new();
+            table.try_reserve_exact(total).ok()?;
+            par.into_iter(0..total).with_min_len(4096).map(|_| Rela::zeroed()).collect_into_vec(&mut table);
+            return Some(table.into());
+        }
+        // Otherwise let each writer first touch its own pages.
+        if let Some(table) = Relocations::try_mapped(total) {
+            return Some(table);
+        }
+    }
+    bytemuck::allocation::try_zeroed_vec(total).ok().map(Relocations::from)
 }
 
 #[cfg(test)]
@@ -167,6 +190,57 @@ mod tests {
             };
             assert_eq!(check(usize::MAX), "too many file and relocation table pairs");
             assert_eq!(check(2), "too many retained relocation records");
+            // The record count fits usize, but the byte length does not.
+            assert_eq!(check(1), "cannot allocate retained relocation table");
+        });
+    }
+
+    #[test]
+    fn intermediate_tables_start_zeroed_even_with_one_dominant_file() {
+        for workers in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+            Par::install(&pool, |par| {
+                for (total, largest) in [(0, 0), (16_384, 256), (16_385, 16_384)] {
+                    let entries = super::zeroed_table(par, total, largest).unwrap();
+                    assert_eq!(entries.len(), total);
+                    assert!(entries.iter().all(|r| r.r_offset == 0 && r.r_info == 0 && r.r_addend == 0));
+                }
+                assert!(super::zeroed_table(par, usize::MAX, usize::MAX).is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn large_tables_preserve_file_order_and_reject_a_missing_record() {
+        const ROWS: usize = 64;
+        const RECORDS: usize = 256;
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        #[expect(clippy::disallowed_methods, reason = "root of the test pool")]
+        Par::install(&pool, |par| {
+            let build = |skip_one: bool| {
+                tables(
+                    par,
+                    &[plan(0, ROWS * RECORDS)],
+                    ROWS,
+                    |_, row| {
+                        row[0] = RECORDS;
+                        Ok(())
+                    },
+                    |_, file, row| {
+                        let count = RECORDS - usize::from(skip_one && file == 3);
+                        for i in 0..count {
+                            row[0].push(record((file * RECORDS + i) as u64));
+                        }
+                        Ok(())
+                    },
+                )
+            };
+            let tables = build(false).unwrap();
+            let entries = &tables[0].entries;
+            assert_eq!(entries.len(), ROWS * RECORDS);
+            assert!(entries.iter().enumerate().all(|(i, entry)| entry.r_offset == i as u64));
+            assert_eq!(build(true).err().unwrap().to_string(), "short relocation table");
         });
     }
 

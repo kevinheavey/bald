@@ -23,7 +23,7 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
     obtain ⟨_,_,rfl⟩ := List.mem_map.mp m
     exact False.elim (tentative rfl)
   obtain ⟨i,sym,_,_,rfl⟩ := (table.definition d).mp m
-  have tag : sym.sect = shnCommon := by
+  have tag : isCommon sym.sect := by
     apply Classical.byContradiction
     intro ne
     simp [fromSymbol,ne] at tentative
@@ -31,7 +31,9 @@ theorem common_selected (ok : prepare r = .ok j) (tentative : d.common ≠ none)
   simp only [Bool.not_eq_true',← Bool.not_eq_true,List.contains_iff_mem]
   intro masked
   have range := (discarded_group ok masked).2.1
-  simp only [fromSymbol,tag,shnCommon] at range
+  simp only [fromSymbol] at range
+  rw [LinkIndex.isCommon_iff] at tag
+  unfold LinkIndex.stride inputCommon inputLargeCommon at *
   omega
 
 /-- A real strong definition wins if available. Otherwise the
@@ -84,21 +86,21 @@ private theorem alignment_divides {a b : Nat} (small : a ∣ maxAlignment) (big 
 
 theorem common_requirement (ok : prepare r = .ok j)
     (m : d ∈ requests (unmasked j.source.input) k) :
-    0 < d.size ∧ 0 < d.value ∧ d.value ∣ maxAlignment := by
+    0 < d.value ∧ d.value ∣ maxAlignment := by
   obtain ⟨_,_,inputs⟩ := input_declarations ok
   obtain ⟨mem,yes,_⟩ := requests_iff.mp m
   obtain ⟨_,someName⟩ := Option.ne_none_iff_exists'.mp yes
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,size,positive,align,rfl,_⟩ := inputs.request mem someName
-  exact ⟨size,positive,Nat.dvd_of_mod_eq_zero align⟩
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,positive,align,rfl,_⟩ := inputs.request mem someName
+  exact ⟨positive,Nat.dvd_of_mod_eq_zero align⟩
 
-/-- Every contributing declaration, not just the one giving the
-largest size, sees sufficiently aligned, writable zero-filled memory.
+/-- All declarations share an aligned address. If any requests
+storage, the entire allocation resides in writable zero-filled memory.
 This holds for both a built image and an accepted alternate placement. -/
 theorem common_storage {l : Layout} {out : ByteArray} (ok : prepare r = .ok j)
     (file : Implements j l out) (live : c ∈ allocations (unmasked j.source.input))
     (retained : Retained j c.defn.sectionId) :
     lookup j.source.input c.key = some c.defn ∧
-    (∃ h ∈ loads out, h.segment.kind = 1 ∧ h.flags = 6 ∧ h.segment.vaddr ≤ target l c.defn ∧
+    (0 < c.size → ∃ h ∈ loads out, h.segment.kind = 1 ∧ h.flags = 6 ∧ h.segment.vaddr ≤ target l c.defn ∧
       target l c.defn + c.size ≤ h.segment.vaddr + h.segment.memsz) ∧
     ∀ d ∈ requests (unmasked j.source.input) c.key,
       d.value ∣ target l c.defn ∧ d.size ≤ c.size ∧
@@ -106,23 +108,26 @@ theorem common_storage {l : Layout} {out : ByteArray} (ok : prepare r = .ok j)
         Relr.Mapping.offsetOf (segments out) a = none ∧
         Relr.Mapping.loadedByte (segments out) (bytes out) a = some 0 := by
   have part := common_part ok file live retained
-  obtain ⟨h,mem,kind,perm,low,span,align⟩ := file.1.2.2.2.2 _ part
+  have placement := file.1.2.2.2.2 _ part
+  have align := placement.aligned
   have data : target l c.defn = (atId l (commonPart j.options c).block.id).address := rfl
   rw [data]
   have p : partPermissions (commonPart j.options c) = 6 := by
-    simp [partPermissions,commonPart]
-  rw [p] at perm
-  refine ⟨common_wins ok live,⟨h,mem,kind,perm,low,?_⟩,?_⟩
-  · change _ ∧ _ at span
-    exact span.2
+    cases h : c.large <;> simp [partPermissions,commonPart,h]
+  refine ⟨common_wins ok live,?_,?_⟩
+  · intro positive
+    obtain ⟨h,mem,kind,perm,low,span,_⟩ := placement.load positive
+    rw [p] at perm
+    change _ ∧ _ at span
+    exact ⟨h,mem,kind,perm,low,span.2.1⟩
   obtain ⟨⟨_,sizes⟩,⟨⟨x,witness,eq⟩,alignments⟩⟩ := maxima live
-  obtain ⟨_,positive,divides⟩ := common_requirement ok witness
+  obtain ⟨positive,divides⟩ := common_requirement ok witness
   rw [eq] at positive divides
   change _ % max 1 c.alignment = 0 at align
   rw [Nat.max_eq_right positive] at align
   intro y row
   have fit := sizes y row
-  have dvd := alignment_divides (common_requirement ok row).2.2 divides (alignments y row)
+  have dvd := alignment_divides (common_requirement ok row).2 divides (alignments y row)
   exact ⟨Nat.dvd_trans dvd (Nat.dvd_of_mod_eq_zero align),fit,
     fun _ hi => zero_loaded file part rfl (Nat.lt_of_lt_of_le hi fit)⟩
 

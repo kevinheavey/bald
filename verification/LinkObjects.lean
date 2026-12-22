@@ -1,8 +1,15 @@
+import LinkBuckets
+import LinkDefinitionIndex
+import LinkOnce
 import IndexedList
-import DynScriptPlan
-import LinkPlan
+import DynScriptInsert
+import LinkScriptKeep
+import LinkScriptCommon
 import LinkCfi
-import LinkReserved
+import LinkLegacy
+import LinkProperty
+import LinkNote
+import LinkStringUnits
 
 /-! Static ELF64. Names are length-sensitive base-257 numbers, with no
 hashing. Local labels can locate an input section even when its weak
@@ -17,6 +24,9 @@ inductive ReadMode where
   | certificate
   | reference
   | runtime
+  /-- Preserve GOT field widths and symbol dependencies through GC.
+  The PIC planner redirects the field to a slot or relaxes it. -/
+  | pic
   deriving BEq
 
 -- A local reference is identified by its input symbol table slot, even
@@ -35,9 +45,12 @@ structure Part where
   alignment : Nat
   labels : List Symbol
   stride : Nat
+  /-- Input offsets and raw ELF codes of the GOT fields. -/
+  got : List (Nat × Nat)
+  note : Bool
 
 def shnAbs := 0xfff1
-def shnCommon := 0xfff2
+export LinkIndex (inputAbs inputCommon inputLargeCommon isCommon)
 
 /-- Largest power of two with a positive multiple below the reference
 linker's exclusive virtual address bound. -/
@@ -45,8 +58,10 @@ abbrev maxAlignment : Nat := 2^46
 
 def fromSymbol (file i : Nat) (sym : Symbol) : Defn :=
   let k := if sym.binding = 0 then localKey file i else key sym.name
-  ⟨k,file*65536+sym.sect,sym.value,sym.binding == 2,sym.size,sym.kind,
-    if sym.sect == shnCommon then some sym.name else none⟩
+  ⟨k,sym.sect + LinkIndex.stride * file,sym.value,sym.binding,sym.size,
+    -- STT_OBJECT and STT_COMMON both request object storage for either COMMON index.
+    if isCommon sym.sect then 1 else sym.kind,
+    if isCommon sym.sect then some sym.name else none⟩
 
 /-- A non-file SHN_ABS symbol retains a file-qualified identity for
 winner selection and a zero base for address arithmetic. -/
@@ -56,7 +71,7 @@ structure Absolute where
 
 def constants (file : Nat) (f : FileInfo) :=
   f.symbols.toList.indexed.filterMap fun (i,s) =>
-    if s.sect == shnAbs && s.kind != 4 then some (Absolute.mk (fromSymbol file i s) s)
+    if s.sect == inputAbs && s.kind != 4 then some (Absolute.mk (fromSymbol file i s) s)
     else none
 
 structure UnitFile where
@@ -87,9 +102,12 @@ def tablesFor (file : FileInfo) (sec : Section) : List Section :=
   file.sections.toList.filter fun t =>
     t.info == sec.index && (t.kind == 4 || t.kind == 9)
 
-def rowOffsets (file : FileInfo) (sec : Section) :=
-  (tablesFor file sec).flatMap fun t =>
+def offsetsOf (tables : List Section) :=
+  tables.flatMap fun t =>
     (List.range (t.size / 24)).map fun j => t.start + j * 24
+
+def rowOffsets (file : FileInfo) (sec : Section) :=
+  offsetsOf (tablesFor file sec)
 
 /-- NONE occupies no bytes and may be at the end of the section.
 We read its symbol dependency separately from the write sites. -/
@@ -117,22 +135,33 @@ theorem classify_exact (mode id off kind k addend weakUndef) :
       ⟨id, off, kind, some k, addend, mode == .reference && weakUndef⟩ := by
   cases mode <;> cases kind <;> rfl
 
+/-- GNU C++ inline variables commonly use a unique object binding in
+a COMDAT. The static linker keeps its binding in the output and applies
+strong definition rules after group selection. -/
+def externalBinding (mode : ReadMode) (sym : Symbol) :=
+  sym.binding == 1 || sym.binding == 2 ||
+    (mode == .reference && sym.binding == 10 && sym.kind == 1 &&
+      sym.sect > 0 && sym.sect < 0x100000000)
+
 def rowKey (mode : ReadMode) (idx : Nat) (file : FileInfo) (index : Nat) (sym : Symbol) :
     ResultOf Nat :=
   if sym.binding == 0 && mode == .reference then do
     need (index != 0 && index < 2^32 && sym.sect > 0 && (sym.sect < file.sections.size ||
-      (sym.sect == shnAbs && sym.kind != 4)))
+      (sym.sect == inputAbs && sym.kind != 4)))
       "invalid local target"
     pure (localKey idx index)
   else do
-    need (sym.binding == 1 || sym.binding == 2) "expected external binding"
+    need (externalBinding mode sym) "expected external binding"
     pure (key sym.name)
 
 def weakZero (sym : Symbol) :=
   sym.binding == 2 && sym.sect == 0 && LinkReserved.ordinary sym.name
 
+def markersIn (b : ByteArray) (sec : Section) (ps : List Nat) :=
+  ps.filter fun p => skipRow b sec p && number b (p+12) 4 != 0
+
 def markerPositions (b : ByteArray) (f : FileInfo) (sec : Section) :=
-  (rowOffsets f sec).filter fun p => skipRow b sec p && number b (p+12) 4 != 0
+  markersIn b sec (rowOffsets f sec)
 
 def readMarker (idx : Nat) (b : ByteArray) (f : FileInfo) (p : Nat) : ResultOf Ref := do
   let i := number b (p+12) 4
@@ -141,10 +170,10 @@ def readMarker (idx : Nat) (b : ByteArray) (f : FileInfo) (p : Nat) : ResultOf R
   return ⟨k,weakZero sym⟩
 
 def readMarkers (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : FileInfo)
-    (sec : Section) : ResultOf (List Ref) :=
+    (sec : Section) (ps : List Nat) : ResultOf (List Ref) :=
   match mode with
   | .certificate => .ok []
-  | .reference | .runtime => (markerPositions b f sec).mapM (readMarker idx b f)
+  | .reference | .runtime | .pic => (markersIn b sec ps).mapM (readMarker idx b f)
 
 /-- Symbol table slot zero is reserved. Also check st_name itself,
 since a nonzero string offset can still decode to an empty name. -/
@@ -165,7 +194,51 @@ def readRow (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo)
   if mode == .reference && index == 0 then
     return .inl ⟨id,off,kind,none,addend,false⟩
   let k ← rowKey mode idx file index sym
-  return classify mode id off kind k addend (weakZero sym)
+  let dest := if mode == .reference then LinkLegacy.destination b file sec p else off
+  return classify mode id dest kind k addend (weakZero sym)
+
+def gotDeclaration (sym : Symbol) :=
+  sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
+    sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat
+
+/-- GOTPC32 and GOTPC64 name the table itself. GOTOFF64 and
+PLTOFF64 in a closed static link measure a definition from that
+base. None of these four references needs a per-symbol slot. -/
+def gotBaseRef (code : Nat) := code == 26 || code == 29
+def fromGot (code : Nat) := code == 25 || code == 31
+def needsBase (code : Nat) := gotBaseRef code || fromGot code
+
+def gotKind : Nat → Option Kind
+  | 3 => some .signed32                  -- GOT32
+  | 9 | 26 | 41 | 42 => some .pc32       -- GOTPCREL, GOTPC32, GOTPCRELX
+  | 43 | 46 | 49 => some .pc32           -- CODE_4/5/6_GOTPCRELX, kept indirect
+  | 25 | 27 | 30 | 31 => some .abs64     -- GOTOFF64, GOT64, GOTPLT64, PLTOFF64
+  | 28 | 29 => some .pc64                -- GOTPCREL64, GOTPC64
+  | _ => none
+
+def gotEntries (b : ByteArray) (ps : List Nat) : List (Nat × Nat) :=
+  ps.filterMap fun p =>
+    let code := number b (p+8) 4
+    if (gotKind code).isSome then some (number b p 8,code) else none
+
+def gotRows (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  gotEntries b (rowOffsets f sec)
+
+def picRow (idx : Nat) (b : ByteArray) (file : FileInfo)
+    (sec : Section) (id p : Nat) : ResultOf RelocRow := do
+  let code := number b (p+8) 4
+  let some kind := gotKind code |
+    return ← readRow .reference idx b file sec id p
+  let index := number b (p+12) 4
+  let some sym := file.symbols[index]? | throw "bad GOT symbol index"
+  let off := number b p 8
+  need (off + kind.form.width ≤ sec.size) "out-of-section GOT relocation"
+  let addend := signed64 (number b (p+16) 8)
+  if gotBaseRef code then
+    need (gotDeclaration sym) "expected _GLOBAL_OFFSET_TABLE_ for GOTPC"
+    return .inl ⟨id,off,kind,none,addend,false⟩
+  let k ← rowKey .reference idx file index sym
+  return .inl ⟨id,off,kind,some k,addend,weakZero sym⟩
 
 def isTls (flags : Nat) := flags &&& 0x400 != 0
 
@@ -201,25 +274,52 @@ def completeSites (b : ByteArray) (sec : Section) (id : Nat)
     decide (r.offset ≤ i ∧ i < r.offset + (if r.wide then 8 else 4)))
   rs ++ ((List.range sec.size).filter gap).map (literal b sec id)
 
-def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :
-    ResultOf (List Site × List SizeSite) := do
-  let tables := tablesFor file sec
+/-- A pointer table can have a relocation at every word. Mark their
+byte positions once before copying the uncovered bytes. Preserve the
+original site list, including any overlaps for the validator to reject. -/
+def indexedSites (b : ByteArray) (sec : Section) (id : Nat)
+    (rs : List Site) (sizes : List SizeSite) :=
+  if rs.isEmpty && sizes.isEmpty then (List.range sec.size).map (literal b sec id) else
+  let marked := Std.HashSet.ofList ((rs.flatMap fun r =>
+    List.range' r.offset r.kind.form.width) ++ (sizes.flatMap fun r =>
+    List.range' r.offset (if r.wide then 8 else 4)))
+  rs ++ ((List.range sec.size).filter fun i => !marked.contains i).map (literal b sec id)
+
+@[csimp] theorem completeSites_indexed : completeSites = indexedSites := by
+  funext b sec id rs sizes
+  unfold completeSites indexedSites
+  split
+  · rename_i empty
+    simp only [Bool.and_eq_true, List.isEmpty_iff] at empty
+    simp [empty.1, empty.2]
+    rw [List.filter_eq_self.mpr (by simp)]
+  · dsimp only
+    congr 3
+    funext i
+    apply Bool.eq_iff_iff.mpr
+    simp [Std.HashSet.contains_ofList, coversByte]
+
+def readSites (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat)
+    (tables : List Section) (ps : List Nat) : ResultOf (List Site × List SizeSite) := do
   if sec.kind == 8 then
     need (!tables.any fun t => t.size > 0) "relocation applied to NOBITS"
     return ([],[])
   need (tables.all fun t => t.kind == 4 && t.stride == 24 &&
     t.size % 24 == 0 && t.link == file.table) "expected RELA"
-  let ps := rowOffsets file sec
   let positions := match mode with
-    | .reference | .runtime => activeRows b sec ps
+    | .reference | .runtime | .pic => activeRows b sec ps
     | .certificate => ps
   let row := match mode with
+    | .pic => picRow idx b file sec id
     | .runtime => runtimeRow idx b file sec id
     | _ => readRow mode idx b file sec id
   let rows ← positions.mapM row
   let rs := rows.filterMap Sum.getLeft?
   let sizes := rows.filterMap Sum.getRight?
   return (completeSites b sec id rs sizes, sizes)
+
+def sitesOf (mode : ReadMode) (idx : Nat) (b : ByteArray) (file : FileInfo) (sec : Section) (id : Nat) :=
+  readSites mode idx b file sec id (tablesFor file sec) (rowOffsets file sec)
 
 structure Metadata where
   object : Object
@@ -231,43 +331,65 @@ def readDeclaration (idx : Nat) (mode : ReadMode) (f : FileInfo) (row : Nat × S
   let (i,sym) := row
   let defn := fromSymbol idx i sym
   if sym.binding == 0 then
-    if mode == .reference && sym.sect == shnAbs then
+    -- objcopy can change the binding without clearing the visibility.
+    -- The binding keeps these names private, including absolute labels.
+    if mode == .reference && sym.sect == inputAbs then
       if sym.kind == 4 then return (none,none)
-      need (i > 0 && sym.kind ≤ 2 && sym.other == 0) "unsupported local absolute"
+      need (i > 0 && sym.kind ≤ 2 && sym.other ≤ 3) "unsupported local absolute"
       return (some defn,none)
     if mode == .reference && sym.sect != 0 then
       if let some sec := f.sections[sym.sect]? then
         if sec.flags &&& 2 != 0 then
           need (i > 0 && sym.value + sym.size ≤ sec.size &&
-            sym.kind ≤ 3 && sym.other == 0)
+            sym.kind ≤ 3 && sym.other ≤ 3)
             "unsupported local symbol"
           return (some defn,none)
     return (none,none)
-  need ((sym.binding == 1 || sym.binding == 2) && !sym.name.isEmpty &&
-    (sym.other == 0 || (mode == .reference && (sym.other == 2 || sym.other == 3))) &&
-    sym.kind ≤ 2)
+  need (externalBinding mode sym && !sym.name.isEmpty &&
+    (sym.other == 0 || (mode == .reference && (sym.other == 1 || (sym.other == 2 || sym.other == 3)))) &&
+    (sym.kind ≤ 2 || (mode == .reference && sym.kind == 5 &&
+      (isCommon sym.sect && sym.binding == 1))))
     "unsupported external symbol or visibility"
   let k := key sym.name
   let weak := sym.binding == 2
   if sym.sect == 0 then return (none,some ⟨k,weak⟩)
-  if mode == .reference && sym.sect == shnAbs then return (some defn,none)
-  if mode == .reference && sym.sect == shnCommon then
-    need (sym.binding == 1 && sym.kind == 1 && sym.size > 0 &&
+  if mode == .reference && sym.sect == inputAbs then return (some defn,none)
+  if mode == .reference && isCommon sym.sect then
+    need (sym.binding == 1 && (sym.kind == 1 || sym.kind == 5) &&
       sym.value > 0 && maxAlignment % sym.value == 0) "unsupported COMMON declaration"
     return (some defn,none)
   let some sec := f.sections[sym.sect]? | throw "bad definition section"
   need (sym.value + sym.size ≤ sec.size) "out-of-section symbol"
   return (some defn,none)
 
-def readGroup (idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : ResultOf Group := do
+/-- GNU as uses an unnamed local STT_SECTION when a COMDAT signature
+is the section itself, for example .stapsdt.base in libsupc++.a. -/
+def groupName (b : ByteArray) (f : FileInfo) (sym : Symbol) : ResultOf (List Nat) := do
+  if !sym.name.isEmpty then return sym.name
+  need (sym.info == 3 && sym.other == 0 && sym.value == 0 && sym.size == 0 && sym.sect > 0)
+    "invalid section group signature"
+  let some sec := f.sections[sym.sect]? | throw "bad group signature section"
+  let some names := f.sections[sectionNames b]? | throw "missing group section names"
+  need (names.kind == 3 && names.start+names.size ≤ b.size) "invalid group section names"
+  nameAt b names (number b (number b 40 8 + 64*sec.index) 4)
+
+def readGroupAs (flags idx : Nat) (b : ByteArray) (f : FileInfo) (sec : Section) : ResultOf Group := do
   need (sec.link == f.table && sec.size ≥ 8 && sec.size % 4 == 0 &&
-    number b sec.start 4 == 1) "expected COMDAT"
+    number b sec.start 4 == flags) "invalid ELF section group"
   let some sym := f.symbols[sec.info]? | throw "bad group signature"
+  let signature ← groupName b f sym
   let members := (List.range (sec.size/4 - 1)).map fun j =>
     number b (sec.start+4+j*4) 4
-  need (!sym.name.isEmpty && members.all fun n =>
-    decide (0 < n ∧ n < f.sections.size)) "out-of-file COMDAT member"
-  return ⟨key sym.name,members.map (idx * 65536 + ·)⟩
+  need (!signature.isEmpty && members.all fun n =>
+    decide (0 < n ∧ n < f.sections.size)) "out-of-file section group member"
+  return ⟨key signature,members.map (· + LinkIndex.stride * idx)⟩
+
+def readGroup := readGroupAs 1
+
+/-- Partition every SHT_GROUP before decoding. The second reader
+accepts only zero, so unknown flags cannot silently become ordinary. -/
+def groupHeaders (b : ByteArray) (f : FileInfo) (comdat : Bool) :=
+  f.sections.toList.filter fun s => s.kind == 17 && (number b s.start 4 == 1) == comdat
 
 /-- The symbol table's sh_info is the index of its first nonlocal row,
 or the row count when all symbols are local. Missing tables have no prefix. -/
@@ -279,20 +401,22 @@ def orderedBindings (f : FileInfo) : Bool :=
   0 < first && first ≤ f.symbols.size &&
     f.symbols.toList.indexed.all fun (i,s) => decide (i < first) == (s.binding == 0)
 
+def tlsBinding (s : Symbol) :=
+  (s.other == 0 || (s.other == 2 && s.binding == 1)) &&
+    s.binding ≤ 2 && (s.binding == 0 || !s.name.isEmpty)
+
 def runtimeDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) : ResultOf Declaration := do
   let (i,sym) := row
   -- GNU as emits this declaration for local-exec code even though
   -- no GOT slot is used. Actual relocation targets still need a winner.
-  if sym.sect == 0 && sym.info == 16 && sym.other == 0 &&
-      sym.name == "_GLOBAL_OFFSET_TABLE_".toList.map Char.toNat then
+  if gotDeclaration sym then
     return (none,none)
   let tls := f.sections[sym.sect]?.any (fun s => isTls s.flags)
   if sym.kind != 6 then
     need (!tls || (sym.binding == 0 && sym.kind == 3 && sym.name.isEmpty))
       "non-TLS symbol in TLS section"
     return ← readDeclaration idx .reference f row
-  need (sym.other == 0 && sym.binding ≤ 2 && (sym.binding == 0 || !sym.name.isEmpty))
-    "unsupported TLS binding or visibility"
+  need (tlsBinding sym) "unsupported TLS binding or visibility"
   if sym.sect == 0 then
     need (sym.binding != 0 && sym.value == 0) "invalid undefined TLS declaration"
     return (none,some ⟨key sym.name,sym.binding == 2⟩)
@@ -304,63 +428,222 @@ def visibilityRequests (f : FileInfo) :=
   f.symbols.toList.filterMap fun s =>
     if s.binding != 0 && s.other != 0 then some (s.name,s.other) else none
 
-def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) : ResultOf Metadata := do
-  let some strings := f.sections[number b 62 2]? | throw "missing section names"
+/-- Only the dynamic writer has a lowering for GNU indirect functions.
+An IFUNC definition names the resolver, which must lie inside code. -/
+def resolverDeclaration (idx : Nat) (f : FileInfo) (next : Nat × Symbol → ResultOf Declaration)
+    (row : Nat × Symbol) : ResultOf Declaration := do
+  let (i,s) := row
+  if s.kind != 10 then return ← next row
+  need (i > 0 && s.sect != 0 && s.binding ≤ 2 && (s.binding == 0 || !s.name.isEmpty) &&
+    (s.other == 0 || (s.binding != 0 && [2,3].contains s.other)) &&
+    f.sections[s.sect]?.any (fun sec => sec.kind == 1 && sec.flags &&& 7 == 6 &&
+      s.value < sec.size && s.value+s.size ≤ sec.size)) "invalid GNU IFUNC resolver"
+  return (some (fromSymbol idx i s),none)
+
+/-- A static archive may contain thread-local variables or IFUNC resolvers
+in unrelated files. Their declarations participate in index validation
+and extraction. Loading the file still requires the appropriate linker. -/
+def ordinaryKind (s : Symbol) :=
+  s.sect == inputAbs || isCommon s.sect || (s.kind != 6 && s.kind != 10)
+
+def indexDeclaration (idx : Nat) (f : FileInfo) (row : Nat × Symbol) :
+    ResultOf Declaration := do
+  let (i,s) := row
+  if ordinaryKind s then return ← readDeclaration idx .reference f row
+  need (i > 0 && s.binding ≤ 2 && s.other ≤ 3 &&
+    (s.binding == 0 || !s.name.isEmpty)) "bad archive declaration"
+  if s.sect == 0 then
+    need (s.binding != 0 && s.value == 0) "bad undefined archive declaration"
+    return (none,some ⟨key s.name,s.binding == 2⟩)
+  let some sec := f.sections[s.sect]? | throw "bad archive declaration section"
+  need (sec.flags &&& 2 != 0 && s.value+s.size ≤ sec.size &&
+    (if s.kind == 6 then isTls sec.flags else sec.kind == 1 && sec.flags &&& 7 == 6 &&
+      s.value < sec.size)) "bad archive definition"
+  return (some (fromSymbol idx i s),none)
+
+def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (read : Nat × Symbol → ResultOf Declaration) : ResultOf Metadata := do
+  let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
-  let groups ← (f.sections.toList.filter fun s => s.kind == 17).mapM (readGroup idx b f)
+  let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
+  let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
   need (f.symbols.size ≤ 2^32) "symbol table too large"
-  need (mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
-  let declaration := match mode with
-    | .runtime => runtimeDeclaration idx f
-    | _ => readDeclaration idx mode f
-  let rows ← f.symbols.toList.indexed.mapM declaration
-  need (mode == .certificate || orderedBindings f) "invalid symbol table sh_info"
-  let obj : Object := ⟨groups,rows.filterMap Prod.fst,rows.filterMap Prod.snd,some idx,visibilityRequests f⟩
+  need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
+      f.sections.toList.all symbolIndependent
+    else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"
+  let rows ← f.symbols.toList.indexed.mapM read
+  need (mode == .certificate || f.table == 0 || orderedBindings f) "invalid symbol table sh_info"
+  let properties ← LinkProperty.read b f strings
+  let refs := rows.filterMap Prod.snd
+  let obj : Object := ⟨groups,rows.filterMap Prod.fst,if mode == .certificate then refs else [],
+    some idx,visibilityRequests f,properties,ordinary,if mode == .certificate then [] else refs,
+    if mode == .certificate then {} else LinkOnce.read key idx b f strings groups⟩
   return ⟨obj,strings⟩
+
+def runtimeKind (s : Symbol) := s.kind != 10 && (s.kind != 6 || tlsBinding s)
+
+def catalogue (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) :=
+  declarationTable idx b mode f (match mode with
+    | .certificate => readDeclaration idx mode f
+    | .reference => indexDeclaration idx f
+    | .pic => fun row =>
+      if gotDeclaration row.2 then pure (none,none) else indexDeclaration idx f row
+    | .runtime => fun row =>
+      if runtimeKind row.2 then runtimeDeclaration idx f row else indexDeclaration idx f row)
+
+def metadata (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (allowIfunc : Bool := false) : ResultOf Metadata := do
+  if allowIfunc then
+    let read := match mode with
+      | .pic => fun row => if gotDeclaration row.2 then pure (none,none)
+          else readDeclaration idx .reference f row
+      | .runtime => runtimeDeclaration idx f
+      | _ => readDeclaration idx mode f
+    return ← declarationTable idx b mode f (resolverDeclaration idx f read)
+  let md ← catalogue idx b mode f
+  need ((mode != .reference && mode != .pic) || f.symbols.toList.all ordinaryKind)
+    "unsupported external symbol or visibility"
+  need (mode != .runtime || f.symbols.toList.all runtimeKind)
+    "unsupported TLS binding or visibility or GNU IFUNC definition"
+  return md
 
 def isUnwind (name : List Nat) := name == ".eh_frame".toList.map Char.toNat
 
-def retainedFlag (sec : Section) := sec.flags &&& 0x200000 != 0
+/-- Executable fragments with the exact name form a single routine.
+A branch to the first contribution does not name the later ones. -/
+def startup (name : List Nat) (flags : Nat) :=
+  (name == ".init".toList.map Char.toNat || name == ".fini".toList.map Char.toNat) &&
+  flags &&& 0x407 == 6
 
-/-- A final static link may keep mergeable input contributions intact.
-Accept only whole fixed-width units and terminated string sequences. -/
-def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) : Bool :=
+def retainedFlag (sec : Section) :=
+  sec.flags &&& 0x200000 != 0 || LinkArrays.isArray sec.kind || sec.kind == 7
+
+/-- Preserve SHF_X86_64_LARGE in the ELF directory. It is a code model
+attribute, never a load permission. -/
+abbrev outputMask : Nat := 0x10000087
+
+def orderedOwner (idx : Nat) (s : Section) : Option Nat :=
+  if s.flags &&& 0x80 == 0 then none else some (s.link + LinkIndex.stride * idx)
+
+/-- An ordinary associated record has one allocated target. Reject
+cycles, missing owners and ambiguous merging of ordered strings. -/
+def orderedOk (b : ByteArray) (f : FileInfo) (s : Section) :=
+  s.flags &&& 0x80 == 0 || (number b 18 2 == 62 && s.kind == 1 && s.flags &&& 0x434 == 0 &&
+    s.link != 0 && f.sections[s.link]?.any fun owner =>
+      owner.flags &&& 0x482 == 2 && owner.flags &&& 0x80000000 == 0 && owner.size != 0 &&
+      (owner.kind == 1 || owner.kind == 8))
+
+private def inputMask (mode : ReadMode) (b : ByteArray) (sec : Section) : Nat :=
+  let base := if mode == .runtime then 0x2006b7 else 0x2002b7
+  -- Clang uses SHF_X86_64_LARGE for .ltext with and without PIC.
+  let code := sec.kind == 1 && sec.flags &&& 0x407 == 6
+  if number b 18 2 == 62 && (sec.kind == 1 || sec.kind == 8) && (sec.flags &&& 0x404 == 0 || code) then
+    base ||| 0x10000000
+  else base
+
+/-- SHF_STRINGS describes the units, SHF_MERGE separately permits
+pooling. A writable string section must keep all of its own bytes. -/
+def validFlags (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) (tables : List Section) : Bool :=
   match mode with
   | .certificate => sec.flags &&& 0xdf8 == 0 && sec.flags < 4096
-  | .reference | .runtime =>
+  | .reference | .runtime | .pic =>
     let merge := sec.flags &&& 16 != 0
     let strings := sec.flags &&& 32 != 0
-    (sec.flags &&& (if mode == .runtime then 0x200637 else 0x200237)) == sec.flags &&
-      (!strings || merge) &&
-      (!merge || (sec.flags &&& 7 == 2 && sec.kind == 1 && sec.stride > 0 &&
-        sec.size % sec.stride == 0 && (tablesFor f sec).isEmpty &&
-        (!strings || ([1,2,4,8].contains sec.stride &&
-          number b (sec.start+sec.size-sec.stride) sec.stride == 0))))
+    let data := if merge then sec.flags &&& 7 == 2 else sec.flags &&& 0x404 == 0
+    orderedOk b f sec && (sec.flags &&& inputMask mode b sec) == sec.flags &&
+      (!(merge || strings) || (data && sec.kind == 1 &&
+        sec.stride > 0 && sec.size % sec.stride == 0 &&
+        (!strings || (tables.isEmpty && LinkStringUnits.terminated b sec))))
 
-def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
-    (md : Metadata) (sec : Section) : ResultOf (Option (Part × List SizeSite)) := do
-  if sec.size == 0 || sec.flags &&& 2 == 0 then return none
+def flagsOk (mode : ReadMode) (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  validFlags mode b f sec (tablesFor f sec)
+
+/-- Only ASCII C identifiers admit automatic section bounds. -/
+def sectionIdentifier : List Nat → Bool
+  | [] => false
+  | c :: cs =>
+    let alpha := fun n : Nat => n == 95 || (65 ≤ n && n ≤ 90) || (97 ≤ n && n ≤ 122)
+    alpha c && cs.all fun n => alpha n || (48 ≤ n && n ≤ 57)
+
+/-- Preserve empty targets, including unnamed STT_SECTION symbols
+and tables that can be addressed by an automatic section boundary.
+Ignore the empty placeholder sections emitted by assemblers. -/
+def emptyAnchor (b : ByteArray) (strings : Section) (f : FileInfo) (sec : Section) :=
+  (sec.kind == 1 || sec.kind == 8) && sec.flags &&& 0x410 == 0 &&
+    (f.symbols.any (fun s => s.sect == sec.index && (!s.name.isEmpty || s.kind == 3)) ||
+      (number b 18 2 == 62 &&
+        (nameAt b strings (number b (number b 40 8 + sec.index*64) 4)).toOption.any sectionIdentifier))
+
+/-- SHF_EXCLUDE suppresses the contribution even without section GC.
+Keep symbol and archive metadata available for resolution diagnostics. -/
+def excluded (sec : Section) := sec.flags &&& 0x80000000 != 0
+
+/-- Properties are merged over selected files. Input build IDs are
+consumed without being copied to the output. -/
+def specialNote (b : ByteArray) (f : FileInfo) (sec : Section) :=
+  f.sections[sectionNames b]?.any fun strings =>
+    (nameAt b strings (number b (number b 40 8 + 64*sec.index) 4)).toOption.any fun n =>
+      n == LinkProperty.name || n == LinkNote.buildId
+
+def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (md : Metadata) (sec : Section) (tables : List Section) (labels : List Symbol) :
+    ResultOf (Option (Part × List SizeSite)) := do
+  if sec.flags &&& 2 == 0 || (mode != .certificate && (excluded sec ||
+      (sec.kind == 7 && sec.flags == 2 && specialNote b f sec))) ||
+      (sec.size == 0 &&
+      !((mode == .reference || mode == .pic) && emptyAnchor b md.strings f sec)) then return none
   let off := number b 40 8 + sec.index*64
   let name ← nameAt b md.strings (number b off 4)
   if isUnwind name && mode == .certificate then
     need (sec.flags == 2 && sec.kind == 1) "invalid unwind section"
     return none
+  let offsets := offsetsOf tables
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
-    (mode == .runtime && sec.kind == Cfi.x86Unwind && isUnwind name)) &&
-    flagsOk mode b f sec && (!isUnwind name || Cfi.valid b f sec (rowOffsets f sec)))
+    (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
+      LinkNote.valid b sec && tables.isEmpty) ||
+    ((mode == .runtime || mode == .pic) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
+    (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
+    (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||
+      LinkLegacy.valid b sec name offsets labels (number b (off+48) 8)) &&
+    validFlags mode b f sec tables && (!isUnwind name || Cfi.valid b f sec offsets))
     "unsupported allocated section type, flags or unwind record"
-  let id := idx * 65536 + sec.index
-  let (sites,extra) ← sitesOf mode idx b f sec id
-  let markers ← readMarkers mode idx b f sec
-  let labels := f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty
-  return some (⟨⟨md.object,id,sites,retainedFlag sec,isUnwind name,markers⟩,sec.size,sec.flags,sec.kind == 8,name,
-    number b (off+48) 8,labels,sec.stride⟩,extra)
+  let id := sec.index + LinkIndex.stride * idx
+  let (sites,extra) ← readSites mode idx b f sec id tables offsets
+  let markers ← readMarkers mode idx b f sec offsets
+  let got := if mode == .pic then gotEntries b offsets else []
+  let legacy := mode != .certificate && (LinkArrays.legacy name).isSome
+  let hook := mode != .certificate && startup name sec.flags && number b 18 2 == 62
+  return some (⟨⟨md.object,id,sites,retainedFlag sec || legacy || hook,isUnwind name,markers,orderedOwner idx sec⟩,
+    sec.size,sec.flags,sec.kind == 8,name,
+    if LinkArrays.isArray sec.kind || legacy then 8 else number b (off+48) 8,labels,sec.stride,got,sec.kind == 7⟩,extra)
+
+def readPart (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
+    (md : Metadata) (sec : Section) :=
+  partFrom idx b mode f md sec (tablesFor f sec)
+    (f.symbols.toList.filter fun sym => sym.sect == sec.index && !sym.name.isEmpty)
+
+def readParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md : Metadata) :=
+  f.sections.toList.mapM (readPart idx b mode f md)
+
+/-- Group only relocation tables and named symbols. Padding sections
+and anonymous section labels need no entries in either index. -/
+def indexedParts (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo) (md : Metadata) :=
+  let sections := f.sections.toList
+  let tables := LinkBuckets.build Section.info (sections.filter fun s => s.kind == 4 || s.kind == 9)
+  let labels := LinkBuckets.build Symbol.sect (f.symbols.toList.filter fun s => !s.name.isEmpty)
+  sections.mapM fun sec => partFrom idx b mode f md sec
+    (LinkBuckets.get tables sec.index) (LinkBuckets.get labels sec.index)
+
+@[csimp] theorem readParts_indexed : readParts = indexedParts := by
+  funext idx b mode f md
+  simp only [readParts,indexedParts,LinkBuckets.exact_rows,List.filter_filter]
+  rfl
 
 def readUnit (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) :
     ResultOf (UnitFile × List SizeSite) := do
   let f ← readInfoAs 8 1 b
   let md ← metadata idx b mode f
-  let rows ← f.sections.toList.mapM (readPart idx b mode f md)
+  let rows ← readParts idx b mode f md
   let pairs := rows.filterMap id
   return (⟨md.object,pairs.map Prod.fst,constants idx f⟩, pairs.flatMap Prod.snd)
 
@@ -370,6 +653,13 @@ def unitFile (idx : Nat) (b : ByteArray) (mode : ReadMode := .certificate) : Res
   let (u,sizes) ← readUnit idx b mode
   need sizes.isEmpty "unsupported x86-64 relocation"
   return u
+
+/-- Archive indices describe declarations. Keep the physical file slot
+and absolute symbols, but decode payloads only on extraction. -/
+def indexUnit (idx : Nat) (b : ByteArray) (mode : ReadMode) : ResultOf UnitFile := do
+  let f ← readInfoAs 8 1 b
+  let md ← catalogue idx b mode f
+  return ⟨md.object,[],constants idx f⟩
 
 /-- Command-line names have the same domain as named ELF symbols. -/
 structure SymbolName where
@@ -381,56 +671,97 @@ structure SymbolName where
 def defaultEntry : SymbolName :=
   ⟨"_start".toList.map Char.toNat,by decide,by decide,by decide⟩
 
+/-- A section-relative assignment has a zero-based output index in the
+reference image. Other producers can use different section numbers. -/
+structure AssignmentOwner where
+  index : Nat
+  name : List Nat
+  addr : Nat
+  /-- Some linkers retain the original zero-size section header. -/
+  empty : Option (List Nat × Nat) := none
+  /-- LLD treats ORIGIN expressions as absolute. -/
+  region : Bool := false
+  deriving DecidableEq
+
 structure Assignment where
   name : SymbolName
   value : Nat
+  owner : Option AssignmentOwner := none
+
+def Assignment.index (a : Assignment) :=
+  match a.owner with
+  | some o => o.index + 1
+  | none => inputAbs
+
+theorem Assignment.nonzero (a : Assignment) : a.index ≠ 0 := by
+  unfold index
+  split
+  · exact Nat.succ_ne_zero _
+  · decide
 
 def Assignment.defn (a : Assignment) : Defn :=
-  ⟨key a.name.bytes,0,a.value,false,0,0,none⟩
+  ⟨key a.name.bytes,0,a.value,1,0,0,none⟩
 
 /-- The selected input sections associated with a linker-provided
-__start_ or __stop_ name. The addresses are hints for external audits. -/
+section boundary. The addresses are hints for external audits. -/
 structure SectionMarker where
   name : SymbolName
   bases : List (Nat × Nat)
 
 structure LinkOptions where
+  /-- Merged only after physical input selection. Kept outside PT_LOAD. -/
+  riscvAttributes : List Nat := []
   start : SymbolName := defaultEntry
   forced : List SymbolName := []
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
   script : Option String := none
+  declaredFileHdr : Bool := false
   markers : List SectionMarker := []
+  hidden : List (List Nat) := []
+  origins : Relr.Dynamic.Script.Origins := #[]
+  inserts : List Relr.Dynamic.Script.Insert.Move := []
+  orphanPolicy : Option Relr.Dynamic.Script.OrphanPolicy := none
+
+def LinkOptions.assignmentIndex (opt : LinkOptions) (k : Nat) :=
+  ((opt.definitions.find? fun a => a.defn.key == k).map Assignment.index).getD inputAbs
 
 def LinkOptions.marked (opt : LinkOptions) (name : List Nat) :=
   opt.markers.any fun m => m.name.bytes == name
+
+def LinkOptions.privateMarker (opt : LinkOptions) (name : List Nat) :=
+  opt.marked name && (LinkArrays.boundary name || LinkReserved.iplt name)
+
+def LinkOptions.concealed (opt : LinkOptions) (name : List Nat) :=
+  opt.privateMarker name || opt.hidden.contains name
 
 def LinkOptions.hints (opt : LinkOptions) := (opt.markers.flatMap SectionMarker.bases).eraseDups
 
 def LinkOptions.legacy (setting : Option Nat) : LinkOptions :=
   let name : SymbolName := ⟨"setting".toList.map Char.toNat,by decide,by decide,by decide⟩
-  { definitions := setting.toList.map fun v => ⟨name,v⟩ }
+  { definitions := setting.toList.map fun v => ⟨name,v,none⟩ }
 
 /-- Model assignments and required names before archive extraction.
 The history checker has its own fixed input profile and file numbering. -/
 def LinkOptions.command (opt : LinkOptions) : Object :=
   let defs := opt.definitions.map Assignment.defn
   let refs := (opt.start :: opt.forced).map fun n => Ref.mk (key n.bytes) false
-  ⟨[],defs,refs,none,[]⟩
+  ⟨[],defs,refs,none,[],[],[],[],{}⟩
 
 def LinkOptions.extra (opt : LinkOptions) (mode : ReadMode) : List Object :=
   let defs := opt.definitions.map Assignment.defn
   match mode with
-  | .reference | .runtime => [opt.command]
-  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[]⟩]
+  | .reference | .runtime | .pic => [opt.command]
+  | .certificate => if defs.isEmpty then [] else [⟨[],defs,[],none,[],[],[],[],{}⟩]
 
 /-- The synthetic file containing the command roots owns separate BSS
 storage for each winning tentative definition. The reserved section
 index keeps these IDs distinct from input sections and absolute bases. -/
 def commonPart (opt : LinkOptions) (c : Common) : Part :=
-  let label : Symbol := ⟨c.name,shnCommon,17,0,0,c.size⟩
-  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[]⟩,c.size,3,true,
-    ".bss".toList.map Char.toNat,c.alignment,[label],0⟩
+  let label : Symbol := ⟨c.name,inputCommon,17,0,0,c.size⟩
+  ⟨⟨opt.command,c.defn.sectionId,[],false,false,[],none⟩,c.size,
+    if c.large then 0x10000003 else 3,true,
+    (if c.large then ".lbss" else ".bss").toList.map Char.toNat,c.alignment,[label],0,[],false⟩
 
 structure Job where
   source : Source
@@ -439,11 +770,21 @@ structure Job where
   options : LinkOptions
   absolute : List Absolute
 
+@[inline] def Job.propertyRows (j : Job) := LinkProperty.merged j.source.input
+@[inline] def Job.propertyBytes (j : Job) := LinkProperty.encode j.propertyRows
+@[inline] def Job.propertyCount (j : Job) := if j.propertyBytes.isEmpty then 0 else 2
+
+@[inline] def Job.extraHeaders (j : Job) :=
+  j.propertyCount + (if j.options.riscvAttributes.isEmpty then 0 else 1)
+
 /-- Merge declarations by spelling, independently of the winning definition.
-STV_HIDDEN is more restrictive than STV_PROTECTED despite its lower code. -/
+An explicit script or private array or IPLT boundary is hidden. Otherwise
+INTERNAL precedes HIDDEN, then PROTECTED, then DEFAULT. -/
 def Job.visibility (j : Job) (name : List Nat) : Nat :=
   let requests := (select j.source.input).flatMap Object.visibility
-  if requests.contains (name,2) then 2
+  if j.options.concealed name then 2
+  else if requests.contains (name,1) then 1
+  else if requests.contains (name,2) then 2
   else if requests.contains (name,3) || j.options.marked name then 3 else 0
 
 def Job.other (j : Job) (name : List Nat) (info : Nat) :=
@@ -452,16 +793,41 @@ def Job.other (j : Job) (name : List Nat) (info : Nat) :=
 def Allocated (j : Job) (p : Part) : Prop :=
   ∃ c ∈ allocations (unmasked j.source.input), p = commonPart j.options c
 
+/-- Assignment operands use base zero. A stand-in for a missing weak
+boundary still lives in the command object after it is omitted from the
+published directory. Keep its base available for relocation coverage. -/
+def Job.assignmentIds (j : Job) :=
+  if !j.options.definitions.isEmpty ||
+      j.source.input.regular.head?.any (fun o => o.defs.any (·.sectionId == 0))
+  then [0] else []
+
 def Job.absoluteIds (j : Job) :=
-  (j.options.definitions.map (fun _ => 0) ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
+  (j.assignmentIds ++ j.absolute.map (fun a : Absolute => a.defn.sectionId)).eraseDups
 
 def Job.absoluteBases (j : Job) : Layout :=
   j.absoluteIds.map (fun id => ⟨id,0,0⟩)
 
+def unitInput (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List UnitFile) : Input :=
+  let objs := units.map UnitFile.object
+  ⟨opt.extra mode ++ objs.take regular, objs.drop regular,opt.archiveMode⟩
+
+def inputUnit (live : Nat → Bool) (mode : ReadMode) (row : Nat × ByteArray) :=
+  if live row.1 then unitFile row.1 row.2 mode else indexUnit row.1 row.2 mode
+
+/-- The first pass selects physical files from declarations alone. The
+second keeps every slot in place, including unextracted members. Only
+selected files need relocation, unwind and section-content decoding. -/
+def loadUnits (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) : ResultOf (List UnitFile) := do
+  let files := (reg ++ arc).indexed
+  if arc.isEmpty || mode == .certificate then
+    return ← files.mapM (inputUnit (fun _ => true) mode)
+  let rows ← files.mapM fun (i,b) => indexUnit i b mode
+  let slots := (select (unitInput reg.length opt mode rows)).filterMap Object.fileSlot
+  files.mapM (inputUnit slots.contains mode)
+
 def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List UnitFile) :
     ResultOf (Input × List Part × List Absolute) := do
-  let objs := units.map UnitFile.object
-  let i : Input := ⟨opt.extra mode ++ objs.take regular, objs.drop regular,opt.archiveMode⟩
+  let i := unitInput regular opt mode units
   -- The history profile requires an indexed provider from each member.
   -- File slots identify unindexed members in the reference profile.
   need (mode != .certificate || i.archive.all fun o => !o.defs.isEmpty) "empty archive index member"
@@ -472,7 +838,7 @@ def assemble (regular : Nat) (opt : LinkOptions) (mode : ReadMode) (units : List
 
 def decodeWith (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) :
     ResultOf (Input × List Part × List Absolute) := do
-  let units ← (reg ++ arc).indexed.mapM fun (j,b) => unitFile j b mode
+  let units ← loadUnits reg arc opt mode
   assemble reg.length opt mode units
 
 def decode (reg arc : List ByteArray) (setting : Option Nat) (mode : ReadMode := .certificate) :=
@@ -483,41 +849,77 @@ def LinkOptions.roots (opt : LinkOptions) (i : Input) (d : Defn) :=
   d.sectionId :: (required ++ opt.hints.map Prod.fst)
 
 def Part.scriptInput (p : Part) : Relr.Dynamic.Merge.Input :=
-  {file := p.block.id / 65536, index := p.block.id % 65536, name := p.name,
+  let index := p.block.id % LinkIndex.stride
+  let name := if index == inputCommon then
+      (if p.flags &&& 0x10000000 != 0 then "LARGE_COMMON" else "COMMON").toList.map Char.toNat
+    else p.name
+  {file := p.block.id / LinkIndex.stride, index, name,
    flags := p.flags, kind := if p.zeroFill then 8 else 1, align := max 1 p.alignment, size := p.size}
 
-/-- Only selected objects and winning COMDAT groups participate.
-A KEEP selector never extracts an otherwise unused archive member. -/
+def LinkOptions.fileRules (opt : LinkOptions) (i : Input) (cs : List Relr.Dynamic.Script.Command) :=
+  if opt.origins.isEmpty then cs
+  else Relr.Dynamic.Script.withOrigins opt.origins cs (LinkScriptCommon.owners i)
+
+open Relr.Dynamic in
+def LinkOptions.excluded (opt : LinkOptions) (i : Input) (ps : List Part) : List Nat :=
+  match opt.script.bind Script.script with
+  | none => []
+  | some cs =>
+    let xs := ps.map Part.scriptInput
+    let lost := Script.omissions opt.orphanPolicy (opt.fileRules i cs) xs
+    (lost.filter fun x => !(Script.spelling x).startsWith Script.privateTag).map
+      fun x => x.index + LinkIndex.stride * x.file
+
+open Relr.Dynamic in
+def LinkOptions.orphans (opt : LinkOptions) (i : Input) (ps : List Part) :=
+  match opt.script.bind Script.script with
+  | none => []
+  | some cs =>
+    let extra := Script.unclaimed (opt.fileRules i cs) (ps.map Part.scriptInput)
+    extra.filter fun x => !(Script.spelling x).startsWith Script.privateTag
+
+/-- KEEP roots winning sections and the selected targets of references
+from matched, discarded COMDAT groups. It never searches an archive. -/
 def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : List Nat :=
   match opt.script.bind Relr.Dynamic.Script.script with
   | none => []
   | some cs =>
-    ((selectBy s Part.block ps).filter fun p =>
-      Relr.Dynamic.Script.kept cs p.scriptInput).map fun p => p.block.id
+    let keep := Relr.Dynamic.Script.Index.roots (opt.fileRules s.input cs)
+    let matches' := ps.filter fun p => Relr.Dynamic.Script.Index.matchesInput keep p.scriptInput
+    (selectBy s Part.block matches').map (fun p => p.block.id) ++
+      ScriptKeep.targets s (matches'.map Part.block)
 
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id
 
 def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     (parts : List Part) (absolute : List Absolute) : ResultOf Job := do
-  let some d := lookup i (key opt.start.bytes) | throw "entry missing"
+  let index := winners i
+  let some d := index.find (key opt.start.bytes) | throw "entry missing"
   need (valid i) "unresolved symbol or duplicate definition"
-  let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc⟩
+  let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc,opt.excluded i parts⟩
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
-  let ids := (kept s (lookup i)).map Block.id
+  let ids := (kept s index.find).map Block.id
   let placed := fun id => id == 0 || ids.contains id || absolute.any (fun sym => sym.defn.sectionId == id)
-  let active := keptBy s (lookup i) Part.block parts
-  let targetPlaced := fun k weak =>
-    match lookup i k with
-    | some t => placed t.sectionId
-    | none => mode != .certificate && weak
-  need (ids.contains d.sectionId && !active.isEmpty && s.roots.all placed &&
-    active.all (fun p =>
-      p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
+  let active := keptBy s index.find Part.block parts
+  let targets (available owner : Nat → Bool) :=
+    let targetPlaced := fun k weak =>
+      match index.find k with
+      | some t => available t.sectionId
+      | none => mode != .certificate && weak && weakOnly i k
+    active.all fun p =>
+      p.block.linkOrder.all owner && p.block.markers.all (fun m => targetPlaced m.key m.weak) &&
       -- Runtime links compact a mixed frame section after code GC.
       ((mode == .runtime && p.block.unwind) ||
-        p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))))
-    "missing live target"
+        p.block.sites.all (fun a => a.key.all (fun k => targetPlaced k a.weakUndef)))
+  let ready := ids.contains d.sectionId && !active.isEmpty && s.roots.all placed && targets placed ids.contains
+  -- Only on failure, distinguish a live unbound reference from an
+  -- existing definition whose storage was discarded. History replay
+  -- accepts the former as a resolution failure.
+  need ready (if ready || targets (fun _ => true) (fun _ => true) then
+    "missing live target for discarded section" else "unresolved symbol or duplicate definition")
+  let extra := if opt.orphanPolicy == some .error then opt.orphans i active else []
+  need extra.isEmpty ("orphan section " ++ (extra.head?.map Relr.Dynamic.Script.spelling).getD "")
   return ⟨s,active,d,opt,absolute⟩
 
 def parseWith (reg arc : List ByteArray) (gc : Bool) (opt : LinkOptions)

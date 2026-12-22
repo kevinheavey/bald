@@ -1,0 +1,173 @@
+import DynNamespace
+
+/-! Admission, promotion and rollback. Every newly mapped object comes
+from the group's discovery order. All other images are left intact. -/
+namespace Relr.Dynamic.Namespace
+
+variable {c : Catalog} {st next : State c} {f : Frame c} {g : Group c}
+    {key : NameBytes} {flags : Flags} {now boot : Bool} {added : List (Frame c)}
+
+def New (st : State c) (g : Group c) (now : Bool) (f : Frame c) :=
+  f.generation = st.serial+1 ∧ f.initial = (st.globals ++ g.order).eraseDups ∧
+  f.now = now ∧ f.locals = [g] ∧ f.calls = [] ∧
+  f.image = launch (c.config.policy now) (c.symbols f.initial) f.obj
+
+theorem prepared (ok : st.prepare g now key = .ok f) : f.key = key ∧ New st g now f := by
+  unfold State.prepare at ok
+  obtain ⟨⟨home,named⟩,_,ok⟩ := Dir.bound ok
+  unfold Frame.start at ok
+  dsimp only at ok
+  split at ok
+  · cases ok
+    exact ⟨named,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  · split at ok <;> try contradiction
+    split at ok <;> try contradiction
+    split at ok <;> contradiction
+
+theorem mapped {keys : Names}
+    (ok : keys.mapM (st.prepare g now) = .ok added) :
+    added.map Frame.key = keys ∧ ∀ x ∈ added, New st g now x := by
+  induction keys generalizing added with
+  | nil => cases ok; simp
+  | cons k keys ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨x,hx,ok⟩ := Dir.bound ok
+    obtain ⟨xs,hxs,ok⟩ := Dir.bound ok
+    cases ok
+    obtain ⟨eq,good⟩ := ih hxs
+    obtain ⟨named,fresh⟩ := prepared hx
+    exact ⟨by simp [eq,named],by simpa using And.intro fresh good⟩
+
+theorem promoted (old more : Names) :
+    old <+: promote old more ∧ ∀ k, k ∈ promote old more ↔ k ∈ old ∨ k ∈ more := by
+  refine ⟨List.prefix_append _ _,fun k => ?_⟩
+  by_cases hit : k ∈ old <;> simp [promote,hit]
+
+theorem reused (st : State c) (g : Group c) :
+    (st.reused g).map Frame.key = st.keys ∧
+    (∀ x ∈ st.frames, x ∈ st.reused g ∨ x.attach g ∈ st.reused g) ∧
+    ∀ y ∈ st.reused g, ∃ x ∈ st.frames, y = x ∨ y = x.attach g := by
+  unfold State.reused
+  split
+  · exact ⟨rfl,fun _ h => .inl h,fun _ h => ⟨_,h,.inl rfl⟩⟩
+  · refine ⟨?_,fun _ h => .inr (List.mem_map_of_mem h),?_⟩
+    · rw [List.map_map]
+      exact List.map_congr_left fun x _ => (x.attached g).2.2.1
+    · intro y h
+      obtain ⟨x,hx,rfl⟩ := List.mem_map.mp h
+      exact ⟨x,hx,.inr rfl⟩
+
+structure Added (st : State c) (g : Group c) (fs : List (Frame c)) (flags : Flags)
+    (boot : Bool) (next : State c) : Prop where
+  result : next = st.add g flags boot fs
+  order : fs.map Frame.key = st.fresh g
+  born : ∀ x ∈ fs, New st g flags.now x
+  noLoad : flags.noLoad → g.key ∈ st.keys
+
+theorem loaded (ok : st.load key flags boot = .ok next) :
+    ∃ g : Group c, g.key = key ∧ ∃ fs, Added st g fs flags boot next := by
+  unfold State.load at ok
+  split at ok <;> try contradiction
+  rename_i yes
+  obtain ⟨⟨g,named⟩,_,ok⟩ := Dir.bound ok
+  obtain ⟨fs,read,ok⟩ := Dir.bound ok
+  cases ok
+  obtain ⟨eq,all⟩ := mapped read
+  exact ⟨g,named,fs,rfl,eq,all,by simpa [named] using yes⟩
+
+theorem Added.keys (h : Added st g added flags boot next) :
+    next.keys = promote st.keys g.order := by
+  rw [h.result]
+  simp only [State.keys,State.add,List.map_append,h.order,(reused st g).1]
+  rfl
+
+theorem Added.globalOrder (h : Added st g added flags boot next) :
+    next.globals = (if flags.publish then promote st.globals g.order else st.globals) ∧
+    st.globals <+: next.globals ∧
+    ∀ k, k ∈ next.globals ↔ k ∈ st.globals ∨ flags.publish ∧
+      Reach g.root.node (c.others g.root) k := by
+  rw [h.result]
+  have more := promoted st.globals g.order
+  cases b : flags.publish
+  · simp [State.add,b]
+  · simp [State.add,b,more.1,more.2,g.exact.exact]
+
+theorem Added.reference (h : Added st g added flags boot next) :
+    next.handles = (if boot then st.handles else g.key::st.handles) ∧
+    ∀ k, k ∈ next.permanent ↔ k ∈ st.permanent ∨
+      (boot ∨ flags.noDelete) ∧ k = g.key := by
+  rw [h.result]
+  refine ⟨rfl,fun k => ?_⟩
+  cases boot <;> cases b : flags.noDelete <;>
+    simp [State.add,b,(promoted st.permanent [g.key]).2]
+
+theorem Added.noRebind (h : Added st g added flags boot next)
+    (resident : f ∈ st.frames) :
+    ∃ y ∈ next.frames, y.key = f.key ∧ y.generation = f.generation ∧
+      y.image = f.image ∧ y.calls = f.calls := by
+  rw [h.result]
+  rcases (reused st g).2.1 f resident with here|there
+  · exact ⟨f,List.mem_append_left _ here,rfl,rfl,rfl,rfl⟩
+  · obtain ⟨image,gen,same,history,_⟩ := f.attached g
+    exact ⟨_,List.mem_append_left _ there,same,gen,image,history⟩
+
+theorem Added.created (h : Added st g added flags boot next) :
+    ∀ k, k ∉ st.keys ∧ Reach g.root.node (c.others g.root) k ↔
+      ∃ x ∈ added, x.key = k ∧ New st g flags.now x := by
+  intro k
+  rw [← g.exact.exact]
+  have fresh : k ∉ st.keys ∧ k ∈ g.order ↔ k ∈ added.map Frame.key := by
+    rw [h.order]
+    simp [State.fresh,and_comm]
+  rw [fresh,List.mem_map]
+  exact ⟨fun ⟨x,mem,eq⟩ => ⟨x,mem,eq,h.born x mem⟩,fun ⟨x,mem,eq,_⟩ => ⟨x,mem,eq⟩⟩
+
+theorem rollback {e : String} (bad : st.load key flags = .error e) :
+    advance st (.load key flags) = .ok (.failed e,st) := by simp [advance,bad]
+
+
+/-- A resident root implies that its entire dependency group is already
+mapped. No direct handles on the individual dependencies are required. -/
+theorem Valid.groupLive (v : Valid st) (present : g.key ∈ st.keys) :
+    g.order ⊆ st.keys := by
+  intro k mem
+  have reachable := (g.exact.exact _).mp mem
+  clear mem
+  induction reachable with
+  | start => exact present
+  | @edge node k lib _ needed ih =>
+    have file : ∃ o ∈ c.files, o.node = node := by
+      rcases List.mem_cons.mp lib with rfl | other
+      · exact ⟨g.root,g.present,rfl⟩
+      · obtain ⟨o,mem,eq⟩ := List.mem_map.mp other
+        exact ⟨o,(List.mem_filter.mp mem).1,eq⟩
+    obtain ⟨o,member,rfl⟩ := file
+    obtain ⟨x,hx,eq⟩ := List.mem_map.mp ih
+    have same := Catalog.uniqueObject x.home.present member eq
+    apply (v.listed.2.2.2 x hx).2.2.1
+    rw [← same] at needed
+    exact List.mem_append_left _ needed
+
+theorem Added.reopen (h : Added st g added flags boot next)
+    (v : Valid st) (present : g.key ∈ st.keys) :
+    added = [] ∧ next.keys = st.keys := by
+  have stopped : st.fresh g = [] := by
+    simp [State.fresh,List.filter_eq_nil_iff]
+    exact fun _ mem => v.groupLive present mem
+  have eq := h.order.trans stopped
+  refine ⟨List.map_eq_nil_iff.mp eq,?_⟩
+  rw [h.keys]
+  change st.keys ++ st.fresh g = st.keys
+  simp [stopped]
+
+theorem Added.isolated (h : Added st g added flags boot next)
+    (privateGroup : flags.publish = false) (mem : f ∈ st.frames) (away : f.key ∉ g.order) :
+    f ∈ next.frames ∧ f.scope next.globals = f.scope st.globals := by
+  refine ⟨?_,by rw [h.globalOrder.1,privateGroup]; rfl⟩
+  rw [h.result]
+  apply List.mem_append_left
+  rcases (reused st g).2.1 _ mem with prior|attach
+  · exact prior
+  · simpa [Frame.attach,away] using attach
+
+end Relr.Dynamic.Namespace

@@ -1,20 +1,49 @@
-import LinkHints
+import LinkDefinitionIndex
+import LinkStartupAudit
+import LinkArrayAudit
+import LinkOrderAudit
 
 namespace LinkObjects
 open LinkPlan LinkResolve LinkLayout Relr.Elf Relr.Elf.Objects Relr.Mapping
 
-def labelMatches (j : Job) (p : Part) (sym : Symbol) : Bool :=
+/-- For label lookup, the order of selected objects determines both
+the winning definitions and their visibility. Close the search once
+before walking the symbol rows. Physical file slots are unchanged. -/
+def Job.forLabels (j : Job) : Job :=
+  let input := { j.source.input with regular := select j.source.input, archive := [] }
+  { j with source := { j.source with input } }
+
+theorem Job.forLabels_exact (j : Job) :
+    select j.forLabels.source.input = select j.source.input ∧
+    lookup j.forLabels.source.input = lookup j.source.input ∧
+    j.forLabels.other = j.other := ⟨rfl,rfl,rfl⟩
+
+def labelMatchesBy (find : Resolve) (p : Part) (sym : Symbol) : Bool :=
   if sym.binding == 0 then true else
   -- Two weak definitions can share a spelling and an input section.
   -- Only publish a row describing the value selected for relocations.
-  (lookup j.source.input (key sym.name)).any fun d =>
+  (find (key sym.name)).any fun d =>
     d.sectionId == p.block.id && d.value == sym.value && d.size == sym.size &&
-    d.weak == (sym.binding == 2) && d.kind == sym.kind
+    d.binding == sym.binding && d.kind == sym.kind
 
-/-- GNU ld can retain a hidden global in the static table. LLD can
-localize it. A default-visible local is never a substitute. -/
+def labelMatches (j : Job) := labelMatchesBy (lookup j.source.input)
+
+/-- GNU ld can retain internal and hidden globals. LLD can
+localize them. The GNU script can also localize names through PROVIDE_HIDDEN. -/
 private def localized (other : Nat) (s : Symbol) :=
-  other == 2 && s.binding == 0 && s.other == 2
+  (other%4 == 1 || other%4 == 2) && s.binding == 0 && s.other == other
+
+private def scriptLocal (j : Job) (other : Nat) (s : Symbol) :=
+  s.binding == 0 && s.other == 0 && ((other == 2 && j.options.hidden.contains s.name) ||
+    -- The default GNU script also applies PROVIDE_HIDDEN to an
+    -- existing definition of either IPLT boundary.
+    (j.options.script.isNone && LinkReserved.iplt s.name))
+
+/-- A linker may clear a local input's visibility. Preserve the upper
+bits, including the ELFv2 local-entry offset, in either case. -/
+private def localTag (sym found : Symbol) :=
+  sym.binding == 0 && found.binding == 0 &&
+    (found.other == sym.other / 4 * 4 || found.other == sym.other)
 
 private def temporary (p : Part) (s : Symbol) :=
   -- GCC uses untyped labels. Clang can describe the same string
@@ -23,6 +52,15 @@ private def temporary (p : Part) (s : Symbol) :=
   let string := p.flags &&& 32 != 0 && s.info == 1 && s.size > 0 && s.value+s.size ≤ p.size
   p.flags &&& 16 != 0 && s.other == 0 && (label || string) &&
     (LinkReserved.ascii ".L").isPrefixOf s.name
+
+private def localRow (address : Nat) (s : Symbol) :=
+  ((address,s.info,s.size,s.other/4),s.other%4)
+
+/-- Check the full multiset even if some tags were cleared. Every retained
+tag needs a matching input at that address, with the same type and size. -/
+private def localRows (expected actual : List ((Nat × Nat × Nat × Nat) × Nat)) :=
+  (expected.map Prod.fst).isPerm (actual.map Prod.fst) && actual.all fun row =>
+    row.2 == 0 || actual.count row ≤ expected.count row
 
 /-- Local constant labels may coincide after merging. Check all their
 rows at once so that one surviving row cannot stand in for two.
@@ -36,25 +74,48 @@ private def mergeLabels (j : Job) (out : FileInfo) (l : Layout) : ResultOf Unit 
     let rows := out.symbols.toList.filter fun s => s.name == name
     let expected := j.parts.flatMap fun p => p.labels.filterMap fun s =>
       if s.binding != 0 || s.name != name || (rows.isEmpty && temporary p s) then none
-      else some ((atId l p.block.id).address+s.value,s.info,s.other,s.size)
+      else some (localRow ((atId l p.block.id).address+s.value) s)
     let actual := rows.filterMap fun s =>
       if s.binding == 0 && s.sect > 0 && s.sect < out.sections.size then
-        some (s.value,s.info,s.other,s.size)
+        some (localRow s.value s)
       else none
-    need (expected.isPerm actual) "missing or misplaced mergeable local symbol"
+    need (localRows expected actual) "missing or misplaced mergeable local symbol"
 
-def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
+private structure NamedRows where
+  find : List Nat → List Symbol
+
+private def byName (out : FileInfo) : NamedRows :=
+  ⟨fun name => out.symbols.toList.filter (fun s => s.name == name)⟩
+
+private def indexedRows (out : FileInfo) : NamedRows :=
+  let rows := LinkBuckets.build (fun s => key s.name) out.symbols.toList
+  ⟨fun name => (LinkBuckets.get rows (key name)).filter (fun s => s.name == name)⟩
+
+/-- Keep every occurrence in file order. A bucket hit alone never matches a symbol. -/
+@[csimp] private theorem byName_exact : byName = indexedRows := by
+  funext out
+  unfold byName indexedRows
+  congr 1
+  funext name
+  rw [LinkBuckets.exact_rows,List.filter_filter]
+  apply List.filter_congr
+  intro s _
+  by_cases same : s.name = name <;> simp [same]
+
+private def labelBaseWith (j : Job) (find : Resolve) (rows : NamedRows)
+    (p : Part) (out : FileInfo) (hint : Option Nat) :
     ResultOf (Option Nat) := do
   let mut addr := hint
   -- Local names may repeat in other files. Recover the base from
   -- unambiguous labels first, then check the remaining rows.
   let mut deferred : List (Symbol × List Symbol) := []
   for sym in p.labels do
-    if !labelMatches j p sym then continue
-    let other := j.other sym.name sym.info
-    let matchesName := out.symbols.toList.filter (fun s =>
-      s.name == sym.name && ((s.binding == 0) == (sym.binding == 0) || localized other s) &&
-      s.sect > 0 && s.sect < out.sections.size)
+    if !labelMatchesBy find p sym then continue
+    -- Only ELFv2 permits nonzero local-entry bits on these labels.
+    let other := j.other sym.name sym.info + sym.other/32*32
+    let matchesName := (rows.find sym.name).filter (fun s =>
+      ((s.binding == 0) == (sym.binding == 0) || localized other s ||
+        scriptLocal j other s) && s.sect > 0 && s.sect < out.sections.size)
     if matchesName.isEmpty && temporary p sym then continue
     if sym.binding == 0 && matchesName.length > 1 then
       if p.flags &&& 16 != 0 then continue  -- checked together by mergeLabels
@@ -62,8 +123,12 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
       continue
     let [found] := matchesName
       | throw s!"ambiguous or missing {String.ofList (sym.name.map Char.ofNat)}"
-    need (found.other == other) "symbol visibility mismatch"
-    need ((found.binding == sym.binding || localized other found) && found.value ≥ sym.value &&
+    if sym.sect == inputCommon then
+      need (found.kind == 1 || found.kind == 5) "COMMON symbol type mismatch"
+    need (sym.binding != 10 || found.kind == 1) "GNU unique symbol type mismatch"
+    need (found.other == other || localTag sym found || scriptLocal j other found)
+      "symbol visibility mismatch"
+    need ((found.binding == sym.binding || localized other found || scriptLocal j other found) && found.value ≥ sym.value &&
       found.size == sym.size) "binding, size or address mismatch"
     let a := found.value - sym.value
     need (addr.isNone || addr == some a) "inconsistent input placement"
@@ -71,9 +136,13 @@ def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :
   let some a := addr | return none
   for (sym,choices) in deferred do
     need ((choices.filter fun s =>
-      s.binding == 0 && s.other == 0 && s.value == a + sym.value && s.size == sym.size).length == 1)
+      localTag sym s && s.value == a + sym.value && s.size == sym.size).length == 1)
       "ambiguous or misplaced local symbol"
   return some a
+
+def labelBase (j : Job) (p : Part) (out : FileInfo) (hint : Option Nat) :=
+  labelBaseWith j (lookup j.source.input) ⟨fun n =>
+    out.symbols.toList.filter (fun s => s.name == n)⟩ p out hint
 
 def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
   let some a ← labelBase j p out none | throw "no unambiguous section label"
@@ -83,7 +152,7 @@ def baseOf (j : Job) (p : Part) (out : FileInfo) : ResultOf Nat := do
 corresponding output header as a hint for this usually anonymous section.
 The subsequent load and byte checks still have to validate the address. -/
 private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf Nat := do
-  let some names := out.sections[number b 62 2]? | throw "missing section names"
+  let some names := out.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
   let mut i := 0
   for sec in out.sections do
@@ -97,36 +166,69 @@ private def frameBase (b : ByteArray) (out : FileInfo) (index : Nat) : ResultOf 
 /-- An incoming relocation can locate a section without a named label,
 or disambiguate repeated locals. Check every deferred label at the
 recovered address. -/
-private def locateParts (j : Job) (b : ByteArray) (out : FileInfo) (ps : List Segment) :
-    ResultOf (Part → ResultOf Nat) := do
+private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addresses)
+    (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
+    (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
+  let labels := j.forLabels
+  let find := winners labels.source.input
+  let rows := byName out
   let mut seeds := []
   let mut complete := true
   let mut frame := 0
-  let marked := j.options.hints
+  let marked := (← StartupAudit.hints sections b out ps) ++ (← ArrayAudit.hints j b out ps hints)
   for p in j.parts do
     let hint ← if p.block.unwind then some <$> frameBase b out frame
       else pure (marked.lookup p.block.id)
     if p.block.unwind then frame := frame+1
-    match ← labelBase j p out hint with
+    match ← labelBaseWith labels find.find rows p out hint with
     | some addr => seeds := (p.block.id,addr) :: seeds
     | none => complete := false
-  if complete then return fun p => do
+  let ordered := j.parts.any LinkReference.Packing.isOrderedPart
+  if complete && !ordered then return fun p => do
     let some addr := seeds.lookup p.block.id | throw "missing placement"
     return addr
-  let known := Hints.propagate j b ps j.parts.length seeds
+  let known := follow ps j.parts.length seeds
+  let marked ← OrderAudit.hints j b out ps (known ++ hints)
+  let all := if ordered then follow ps j.parts.length marked else marked
+  let headers := SectionAudit.index b out
   return fun p => do
-    let some addr ← labelBase j p out (known.lookup p.block.id) | throw "no unambiguous section label"
+    let hint := all.lookup p.block.id <|> SectionAudit.base b headers ps p
+    let some addr ← labelBaseWith labels find.find rows p out hint | throw "no unambiguous section label"
     return addr
+
+/-- Static executables and relocatables share logical section indices.
+The ET_DYN reader returns the raw field. -/
+def outputAbs (b : ByteArray) := if number b 16 2 == 2 then inputAbs else shnAbs
+
+/-- Replay the association by output name and virtual address. The
+candidate is free to insert unrelated section directory rows. -/
+def assignmentSection (b : ByteArray) (f : FileInfo) (a : Symbol) (d : Assignment) :
+    ResultOf Unit := do
+  let some owner := d.owner | return ← need (a.sect == outputAbs b) "stale absolute assignment"
+  if owner.region && a.sect == outputAbs b then return ()
+  let some row := f.sections[a.sect]? | throw "missing script symbol section"
+  let some names := f.sections[sectionNames b]? | throw "missing section names"
+  need (names.kind == 3 && names.start + names.size ≤ b.size) "invalid section names"
+  let pos := number b 40 8 + 64*a.sect
+  let name ← nameAt b names (number b pos 4)
+  let addr := number b (pos+16) 8
+  -- GNU ld can retain a no-op dot assignment as an unallocated,
+  -- zero-size PROGBITS row. Only that exact name and base qualify.
+  let retained := row.size == 0 && (row.kind == 1 || row.kind == 8) &&
+    owner.empty == some (name,addr)
+  let allocated := row.flags &&& 2 != 0 && name == owner.name && addr == owner.addr
+  need (a.sect != 0 && (allocated || retained)) "wrong script symbol section"
 
 def placeParts (j : Job) (b : ByteArray)
     (resolve : FileInfo → List Segment → ResultOf (Part → ResultOf Nat))
-    (provided : List (List Nat) := []) (machine : Nat := 62) : ResultOf Layout := do
-  let f ← readInfoFor 8 2 machine b
+    (provided : List (List Nat) := []) (machine : Nat := 62) (pie := false) : ResultOf Layout := do
+  let f ← readInfoFor 8 (if pie then 3 else 2) machine b
+  need (!f.symbols.any (fun s => s.binding == 10) || number b 7 1 == 3) "GNU unique symbol without GNU OS ABI"
   let start := number b 32 8
   let n := number b 56 2
   need (start ≥ 64 && number b 54 2 == 56 && n > 0 && start + n*56 ≤ b.size) "PHDR extent"
   let ps := (List.range n).map (fun i => header b 8 (start + i*56))
-  need (layoutOk ps b.size && ps.all (fun seg => seg.kind != 2 && seg.kind != 3))
+  need (layoutOk ps b.size && ps.all (fun seg => (pie || seg.kind != 2) && seg.kind != 3))
     "expected static PT_LOAD layout"
   let mut layout := j.absoluteBases
   for defn in j.options.definitions do
@@ -136,35 +238,51 @@ def placeParts (j : Job) (b : ByteArray)
     if provided.contains defn.name.bytes then
       let header := defn.name.bytes == "__ehdr_start".toList.map Char.toNat
       let localizedHeader := header || defn.name.bytes == "__executable_start".toList.map Char.toNat
+      let privateName := j.options.privateMarker defn.name.bytes
       let matchesBoundary := f.symbols.toList.filter fun s => s.name == defn.name.bytes &&
-        (s.binding != 0 || localized other s || (localizedHeader && (header || s.other == 2)))
+        (s.binding != 0 || localized other s || privateName || (localizedHeader && (header || s.other == 2)))
       let [a] := matchesBoundary | throw "missing or ambiguous linker-defined symbol"
       need (a.kind == 0 && a.binding ≤ 1 &&
-        (a.other == other || (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
-        (a.sect == shnAbs || (a.sect > 0 && a.sect < f.sections.size)) &&
+        (a.other == other || (privateName && a.binding == 0 && a.other == 0) ||
+          (localizedHeader && a.binding == 0 && a.other == 2 && other == 0)) &&
+        (a.sect == outputAbs b || (a.sect > 0 && a.sect < f.sections.size)) &&
         a.value == defn.value && a.size == 0) "stale linker-defined symbol"
       continue
+    -- GNU localizes HIDDEN script names and clears st_other.
+    -- LLD keeps STV_HIDDEN. Never allow a default-visible global.
     let [a] := f.symbols.toList.filter (fun s =>
-      s.name == defn.name.bytes && (s.binding != 0 || localized other s))
+      s.name == defn.name.bytes && (s.binding != 0 || localized other s || scriptLocal j other s))
       | throw "missing absolute assignment"
-    need (a.other == other) "assignment visibility mismatch"
-    need (a.sect == shnAbs && (a.binding == 1 || localized other a) &&
+    need (a.other == other || scriptLocal j other a) "assignment visibility mismatch"
+    assignmentSection b f a defn
+    need ((a.binding == 1 || localized other a || scriptLocal j other a) && a.kind == 0 &&
       a.value == defn.value && a.size == 0) "stale absolute assignment"
   for a in j.absolute do
     let sym := a.symbol
     if sym.name.isEmpty then continue
     let other := j.other sym.name sym.info
     let choices := f.symbols.toList.filter (fun s =>
-      s.name == sym.name && s.sect == shnAbs && (s.binding == sym.binding || localized other s))
-    -- GNU ld may discard local absolute labels along with their file's last section.
-    if j.source.gc && sym.binding == 0 && choices.isEmpty then continue
-    need (choices.all fun s => s.other == other) "absolute visibility mismatch"
-    need ((sym.binding == 0 || choices.length == 1) &&
-      choices.any (fun s => s.value == sym.value && s.size == sym.size))
-      "stale absolute definition"
+      s.name == sym.name && s.sect == outputAbs b && (s.binding == sym.binding || localized other s ||
+        scriptLocal j other s))
+    if sym.binding == 0 then
+      -- GNU ld may discard local absolute labels with a file's last section.
+      if j.source.gc && choices.isEmpty then continue
+      let expected := j.absolute.filterMap fun x =>
+        let s := x.symbol
+        if s.binding == 0 && s.name == sym.name then some (localRow s.value s) else none
+      need (localRows expected (choices.map fun s => localRow s.value s))
+        "stale local absolute definition or visibility mismatch"
+    else
+      need (choices.all fun s => s.other == other || scriptLocal j other s) "absolute visibility mismatch"
+      need (choices.length == 1 && choices.any (fun s => s.value == sym.value && s.size == sym.size))
+        "stale absolute definition"
   let locate ← resolve f ps
   for p in j.parts do
     let a ← locate p
+    if p.size == 0 then
+      need (a < 2^47 && a % max 1 p.alignment == 0) "invalid empty section address"
+      layout := Base.mk p.block.id a 0 :: layout
+      continue
     let some idx := ps.findIdx? (resident a) | throw "missing load segment"
     let some seg := ps[idx]? | throw "missing load segment"
     let off ← if p.zeroFill then do
@@ -185,8 +303,23 @@ def placeParts (j : Job) (b : ByteArray)
 def placementsWith (locate : Job → Part → FileInfo → ResultOf Nat) (j : Job) (b : ByteArray) :=
   placeParts j b fun f _ => pure fun p => locate j p f
 
-def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat)) :=
-  placeParts j b (locateParts j b) names
+/-- Keep the same symbol, note, array and link-order checks when a backend
+follows indirect edges. For a static PIE the caller must also check
+the dynamic directory and relative actions. -/
+def placementsFollowing (j : Job) (b : ByteArray) (pie : Bool)
+    (follow : List Segment → Nat → Hints.Addresses → Hints.Addresses)
+    (hints : Hints.Addresses := []) :=
+  placeParts j b (locateParts j j b hints follow) [] 62 pie
+
+/-- The script and startup layout use the complete section list.
+The runtime can check TLS and frame contributions separately. -/
+def placementsFor (j sections : Job) (b : ByteArray) (names : List (List Nat))
+    (hints : Hints.Addresses) :=
+  placeParts j b (locateParts j sections b hints (Hints.propagate j b)) names
+
+def placementsProvided (j : Job) (b : ByteArray) (names : List (List Nat))
+    (hints : Hints.Addresses := []) :=
+  placementsFor j j b names hints
 
 def placements (j : Job) (b : ByteArray) := placementsProvided j b []
 

@@ -5,13 +5,11 @@ loader model to every live field of a successful or validated image. -/
 namespace LinkReference
 open LinkPlan LinkLayout Relr.Mapping Relr.Elf
 
-def segments (b : ByteArray) := (loads b).map Program.segment
-
 variable {j : LinkObjects.Job} {b : ByteArray} {l : Layout}
 
-private theorem related {xs : List Program} {x y : Program}
-    (order : xs.Pairwise NextLoad) (left : x ∈ xs) (right : y ∈ xs) :
-    x = y ∨ NextLoad x y ∨ NextLoad y x := by
+private theorem related {b : ByteArray} {xs : List Program} {x y : Program}
+    (order : xs.Pairwise (Follows b)) (left : x ∈ xs) (right : y ∈ xs) :
+    x = y ∨ Follows b x y ∨ Follows b y x := by
   obtain ⟨i,hi,rfl⟩ := List.getElem_of_mem left
   obtain ⟨k,hk,rfl⟩ := List.getElem_of_mem right
   have before := List.pairwise_iff_getElem.mp order
@@ -21,8 +19,60 @@ private theorem related {xs : List Program} {x y : Program}
   · exact .inl rfl
   exact .inr (.inr (before k i hk hi lt))
 
+/-- Every remapping of a common page preserves its file translation,
+and both mapped ranges contain only initialized bytes on that page
+up to the end of the earlier mapping. -/
+theorem Follows.translation {h k : Program} (ok : Follows b h k)
+    (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    h.segment.offset + k.segment.vaddr = k.segment.offset + h.segment.vaddr ∧
+    h.segment.filesz = h.segment.memsz ∧ 0 < k.segment.filesz ∧
+    (h.flags = k.flags ∨ HeaderPage b h k) := by
+  rcases ok with before | prefixOnly
+  · have linear := (before left right).1.resolve_left (Nat.not_le_of_gt share)
+    exact ⟨linear.2.2.2.2,linear.2.2.1,linear.2.2.2.1,.inl linear.1⟩
+  refine ⟨?_,?_,?_,.inr prefixOnly⟩ <;>
+    obtain ⟨_,_,_,_,_,zero,_,_,sz,_,addr,pos⟩ := prefixOnly <;> omega
+
+/-- When permissions change, page-rounding the second mapping recovers
+exactly the first mapping's virtual and file page. -/
+theorem Follows.shared_page {h k : Program} {table} (ok : Follows b h k)
+    (valid : Static b.size h j l table) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    HeaderPage b h k ∧
+      k.segment.vaddr - k.segment.vaddr % page = h.segment.vaddr ∧
+      k.segment.offset - k.segment.offset % page = h.segment.offset := by
+  have prefixOnly := (ok.translation left right share).2.2.2.resolve_left changeFlags
+  refine ⟨prefixOnly,?_⟩
+  obtain ⟨_,_,_,_,_,zero,_,small,_,offset,addr,_⟩ := prefixOnly
+  obtain ⟨_,_,_,congruent,_⟩ := valid.2.2.2 left
+  rw [zero,Nat.zero_mod] at congruent
+  have hmod := Nat.mod_eq_of_lt small
+  rw [addr,Nat.add_mod,← congruent,hmod,Nat.zero_add,hmod,zero]
+  omega
+
+/-- The entire ELF header and program table fit before text. After
+rounding the executable mapping down to the page boundary each header
+byte still refers to its original file offset, even across a gap. -/
+theorem Follows.header_padding {h k : Program} {table} (ok : Follows b h k)
+    (valid : Static b.size h j l table) (left : h.segment.kind = 1) (right : k.segment.kind = 1)
+    (changeFlags : h.flags ≠ k.flags) (share : k.segment.vaddr < up (h.segment.vaddr+h.segment.memsz)) :
+    let n := Packing.ScriptLayout.tableSize b
+    n ≤ k.segment.offset ∧ k.segment.offset < page ∧
+      k.segment.vaddr - (h.segment.vaddr+h.segment.memsz) = k.segment.offset - n ∧
+      ∀ i < n, h.segment.vaddr+i < k.segment.vaddr ∧
+        k.segment.offset - k.segment.offset % page +
+          (h.segment.vaddr+i - (k.segment.vaddr - k.segment.vaddr % page)) = i := by
+  obtain ⟨prefixOnly,base,file⟩ := ok.shared_page valid left right changeFlags share
+  obtain ⟨_,_,_,_,_,zero,extent,small,same,offset,addr,_⟩ := prefixOnly
+  dsimp only
+  refine ⟨by omega,small,by omega,?_⟩
+  intro i inside
+  rw [base,file,zero]
+  omega
+
 theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments b) b.size := by
-  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz⟩,_,static,order,_⟩ := ok
+  obtain ⟨⟨_,_,_,_,_,_,_,_,_,_,_,sz,_⟩,_,static,order,_⟩ := ok
   apply List.all_eq_true.mpr
   intro s m
   obtain ⟨h,mem,rfl⟩ := List.mem_map.mp m
@@ -32,7 +82,8 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
     apply Bool.and_eq_true _ _ |>.mpr
     constructor
     · obtain ⟨endPos,size,top,_⟩ := (static h mem).2.2.2 file
-      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),endPos,sz⟩
+      exact decide_eq_true ⟨size,Nat.le_trans (Nat.le_of_lt top) (by decide),
+        endPos.imp_right (fun h => ⟨h.1,h.2.2⟩),sz⟩
     · apply List.all_eq_true.mpr
       intro t mt
       obtain ⟨k,mk,rfl⟩ := List.mem_map.mp mt
@@ -41,12 +92,32 @@ theorem mapped {machine : Nat} (ok : Mapping j l b machine) : layoutOk (segments
       · right
         rcases related order mem mk with rfl | ab | ba
         · exact .inl rfl
-        · obtain ⟨a,f⟩ := ab file load
-          exact .inr ⟨.inl (Nat.le_trans (up_spec _).1 a),f⟩
-        · obtain ⟨a,f⟩ := ba load file
-          exact .inr ⟨.inr (Nat.le_trans (up_spec _).1 a),f.symm⟩
+        · obtain ⟨a,f⟩ := ab.disjoint file load
+          exact .inr ⟨.inl a,f⟩
+        · obtain ⟨a,f⟩ := ba.disjoint load file
+          exact .inr ⟨.inr a,SeparateFiles.swap f⟩
       exact .inl load
   · simp [file]
+
+/-- A nonempty load past EOF can only reserve anonymous memory. Its
+offset is the least residue of the VMA, justified by the input or its
+scripted output alignment. Every byte reads as zero and has no file offset. -/
+theorem Mapping.past_bss {machine : Nat} (ok : Mapping j l b machine) {h : Program}
+    (mem : h ∈ loads b) (load : h.segment.kind = 1)
+    (past : b.size < h.segment.offset + h.segment.filesz) (live : 0 < h.segment.memsz) :
+    h.segment.filesz = 0 ∧ h.segment.offset = h.segment.vaddr % h.align ∧
+    WideBss j l (Packing.ScriptLayout.tableSize b) h ∧
+    ∀ a, h.segment.vaddr ≤ a → a < h.segment.vaddr + h.segment.memsz →
+      offsetOf (segments b) a = none ∧ loadedByte (segments b) (bytes b) a = some 0 := by
+  obtain ⟨extent,_,_,_,_,_,congruent⟩ := (ok.2.2.1 h mem).2.2.2 load
+  obtain ⟨empty,forms,_⟩ := extent.resolve_left (Nat.not_le.mpr past)
+  have owner := forms.resolve_left (fun e => Nat.ne_of_gt live e.1)
+  have large := owner.1
+  rw [Nat.max_eq_right (show 1 ≤ h.align by omega),Nat.mod_eq_of_lt owner.2.1] at congruent
+  refine ⟨empty,congruent,owner,?_⟩
+  intro a lo hi
+  exact bss (mapped ok) (List.mem_map_of_mem (f := Program.segment) mem)
+    load (by simpa [empty] using lo) hi _
 
 def memory (b : ByteArray) (address len : Nat) : List (Option Nat) :=
   (List.range len).map fun i => loadedByte (segments b) (bytes b) (address+i)
@@ -63,7 +134,7 @@ theorem memory_range {address len file : Nat} {machine : Nat} (ok : Mapping j l 
 /-- A field in a housed contribution maps to its computed file position.
 The physical load map can also serve several shared input ranges. -/
 theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b machine)
-    (houses : ∀ p ∈ j.parts, ∃ h ∈ loads b, Houses p (atId l p.block.id) h)
+    (houses : ∀ p ∈ j.parts, Placement (loads b) p (atId l p.block.id))
     (scope : Supported j) {a : Site} (site : a ∈ sites j.source (oracle j.source.input))
     (content : Holds (bytes b) (place l (oracle j.source.input) a)) :
     let f := place l (oracle j.source.input) a
@@ -71,11 +142,13 @@ theorem housed_field {k : LinkObjects.Job} {machine : Nat} (ok : Mapping k l b m
     memory b f.place f.width = f.write.bytes.map some := by
   intro f
   obtain ⟨p,m,id,file,fit⟩ := scope.2.2.2.2.2 a site
-  obtain ⟨h,mem,kind,_,lo,span,_⟩ := houses p m
+  have positive : 0 < a.kind.form.width := by cases a.kind.form <;> decide
+  have pos : 0 < p.size := by omega
+  obtain ⟨h,mem,kind,_,lo,span,_⟩ := (houses p m).load pos
   simp only [file,Bool.false_eq_true,ite_false] at span
   obtain ⟨hi,off⟩ := span
+  rw [coordinate,ite_eq_right (Nat.ne_of_gt pos)] at off
   rw [id] at lo hi off
-  have pos : 0 < a.kind.form.width := by cases a.kind.form <;> decide
   have range : mapRange (segments b) b.size f.place f.width = some f.file := by
     apply (certified_iff (mapped ok)).mpr
     refine ⟨h.segment,List.mem_map_of_mem mem,kind,?_,?_,?_,?_⟩
@@ -100,11 +173,11 @@ theorem zero_loaded {machine : Nat} (ok : Implements j l b machine) {p : LinkObj
     let addr := (atId l p.block.id).address + i
     offsetOf (segments b) addr = none ∧ loadedByte (segments b) (bytes b) addr = some 0 := by
   obtain ⟨_,_,_,_,houses⟩ := ok.1
-  obtain ⟨h,mem,load,_,_,span,_⟩ := houses p part
+  obtain ⟨h,mem,load,_,_,span,_⟩ := (houses p part).load (by omega)
   simp only [zero,ite_true] at span
   exact bss (mapped ok.1) (List.mem_map_of_mem mem) load
     (Nat.le_trans span.1 (Nat.le_add_right ..))
-    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2) _
+    (Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside _) span.2.1) _
 
 theorem link_loaded {r : Request} (built : link r = .ok b) :
     ∃ job, prepare r = .ok job ∧

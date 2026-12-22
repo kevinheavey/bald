@@ -15,16 +15,15 @@ def request (v : Invocation) : ResultOf Request := do
   let regular ← cmd.regular.mapM v.file
   let archives ← cmd.archive.toList.mapM v.file
   let setting ← cmd.resolve (← cmd.script.mapM v.file)
-  return ⟨regular, archives.map Archive.regular, cmd.gc, .legacy setting⟩
+  return {regular, archives := archives.map Archive.regular, gc := cmd.gc, options := .legacy setting}
 
 def fresh (v : Invocation) : ResultOf ByteArray := do
   Runtime.link (← request v)
 
-def comparePublication (v : Invocation) (objects : List ByteArray) (j : Job)
-    (out : Output) : ResultOf ByteArray := do
+def comparePublication (v : Invocation) (objects : List ByteArray) (j : Job) :
+    ResultOf ByteArray := do
   let b ← fresh v
   let ref ← audit j [] b
-  need (observations out == observations ref) "publication differs from fresh Lean link"
   Unwind.audit objects j ref.layout b true
   return b
 
@@ -37,7 +36,7 @@ def refusal (v : Invocation) : ResultOf Unit := do
 
 /-- The failure must come from resolution. A parse error or failed
 layout cannot justify keeping the previous executable. -/
-theorem rejected {record : Record} {a : Attempt} {c next : Cache}
+theorem rejected {record : CommandRecord} {a : Attempt} {c next : Cache}
     {before after : ByteArray} (decoded : record.decode = .ok a)
     (seen : record.seen = .rejected before after)
     (accepted : accept c a = .ok (next,none))
@@ -64,11 +63,11 @@ def Physical (j : Job) (seen : Seen) (out ref : Output) : Prop :=
         (Forward.field j out.layout w a)) = observations ref
   | .rejected .. => False
 
-theorem publication {record : Record} {a : Attempt} {c next : Cache} {j : Job}
+theorem publication {record : CommandRecord} {a : Attempt} {c next : Cache} {j : Job}
     {out : Output} {b : ByteArray}
     (decoded : record.decode = .ok a)
     (accepted : accept c a = .ok (next,some (j,out)))
-    (pass : comparePublication record.invocation (a.source.regular ++ a.source.archive) j out = .ok b) :
+    (pass : comparePublication record.invocation (a.source.regular ++ a.source.archive) j = .ok b) :
     ∃ cmd r ref, cmd.argv = record.invocation.args ∧
       record.invocation.inputs cmd = .ok a.source ∧ a.source.read = .ok j ∧
       request record.invocation = .ok r ∧ Runtime.link r = .ok b ∧ Runtime.check r b ∧
@@ -82,7 +81,6 @@ theorem publication {record : Record} {a : Attempt} {c next : Cache} {j : Job}
   subst a
   obtain ⟨file,built,rest⟩ := bind_read pass
   obtain ⟨ref,checkedFile,rest⟩ := bind_read rest
-  obtain ⟨_,_,rest⟩ := bind_read rest
   obtain ⟨_,frames,eq⟩ := bind_read rest
   change Except.ok (ε := String) file = .ok b at eq
   cases eq

@@ -17,7 +17,7 @@ private theorem smallLimitLocal : symbol_flags.SMALL_ADDRESS_LIMIT = ok 0x7f0000
 
 theorem local_flags (wide undefined : Bool) (ty : Std.U8) (target : Option Std.U32)
     (ordinary : ty ≠ 6#u8) (live : ∀ p ∈ target, 2 < p.val) (v : SymbolValue) :
-    eager.flags wide ty undefined target v = ok (some (wideFlag wide v 0#u8)) := by
+    eager.flags wide ty undefined target v = ok (wideFlag wide v 0#u8) := by
   cases target
   case' some p =>
     have lt := live p rfl
@@ -30,8 +30,18 @@ theorem local_flags (wide undefined : Bool) (ty : Std.U8) (target : Option Std.U
     cases wide <;> by_cases high : 0x7f000000 ≤ v.val <;>
       simp [lift,core.convert.num.FromU8Bool.from,bald_elf_types.STT_TLS,ordinary,
         symbol_flags.MERGE,symbol_flags.DISCARDED,symbol_flags.TLS,symbol_flags.WIDE_ADDRESS,
-        SymbolValue.impl.resolved_value,smallLimitLocal,Locals.core.mem.maybe_uninit.MaybeUninit.impl.new,
+        SymbolValue.impl.resolved_value,smallLimitLocal,
         wideFlag,high,zeroMul,wideBit]
+
+/-- The shortcut chooses a static flag slice. Compare both address
+bits, including the optional absolute FILE local. -/
+theorem single_flags (wide file : Bool) (fv v : SymbolValue) :
+    ∃ fs, eager.single_flags wide file fv v = ok fs ∧
+      fs.val = (if file then [0#u8,wideFlag wide fv 0#u8] else [0#u8]) ++ [wideFlag wide v 0#u8] := by
+  cases wide <;> cases file <;> by_cases high : 0x7f000000 ≤ v.val <;>
+    by_cases localHigh : 0x7f000000 ≤ fv.val <;>
+    simp [eager.single_flags,SymbolValue.impl.resolved_value,smallLimitLocal,
+      symbol_flags.WIDE_ADDRESS,wideFlag,high,localHigh,Std.Array.to_slice,Std.Array.repeat]
 
 def visitor (wide : Bool) (s : Symbols) : eager.Visitor Unit where
   visit _ i _ _ := do

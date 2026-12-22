@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-pe-arm64ec-names.workspace = true
+bald-pe-security.workspace = true
 bald-pe-arm64ec-thunks.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true

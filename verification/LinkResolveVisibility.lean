@@ -54,7 +54,7 @@ def Interposable (p : Policy) (a : Attributes) (d : Defn) : Prop :=
 theorem preemptible_exact (p : Policy) (a : Attributes) (d : Defn) :
     preemptible p a d = true ↔ Interposable p a d := by
   cases mode : p.mode <;> cases dyn : p.listSymbolic <;>
-    simp [preemptible, Interposable, mode, dyn, or_left_comm, or_comm, and_assoc]
+    simp [preemptible, Interposable, mode, dyn, or_left_comm, or_comm, or_assoc, and_assoc]
 
 structure Slot where
   localValue : Nat

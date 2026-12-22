@@ -38,12 +38,12 @@ theorem marker_iff (src : Origin inputs p idx b f s) (init : p.zeroFill = false)
   · intro h
     obtain ⟨pos,hp,ok⟩ := (read_map read m).mp h
     obtain ⟨sym,slot,same⟩ := marker_read ok
-    simp only [markerPositions,List.mem_filter,skipRow,Bool.and_eq_true,beq_iff_eq,
+    simp only [markerPositions,markersIn,List.mem_filter,skipRow,Bool.and_eq_true,beq_iff_eq,
       decide_eq_true_eq,bne_iff_ne] at hp
     exact ⟨pos,sym,(rows.1 pos).mp hp.1,hp.2.1.1,hp.2.1.2,hp.2.2,slot,same⟩
   · rintro ⟨pos,sym,rel,code,limit,nz,slot,rfl⟩
     have hp : pos ∈ markerPositions b f s := by
-      simp [markerPositions, (rows.1 pos).mpr rel, skipRow, code, limit, nz]
+      simp [markerPositions,markersIn, (rows.1 pos).mpr rel, skipRow, code, limit, nz]
     obtain ⟨m,mem,ok⟩ := read_all read pos hp
     obtain ⟨_,found,same⟩ := marker_read ok
     cases slot.symm.trans found

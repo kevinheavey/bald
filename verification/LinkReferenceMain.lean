@@ -1,20 +1,37 @@
+import LinkReferenceArchiveIO
+import LinkReferenceRiscVRange
 import LinkReferenceArchArchive
+import LinkDeltaFrontendIO
 import LinkReferenceArchAudit
-import LinkReferenceEntityLink
-import LinkReferenceRuntimeImage
+import LinkReferenceAArch64Dispatch
+import LinkPicScript
+import LinkPicRepair
+import LinkPicAuditPie
+import LinkReferenceEmptyAudit
+import LinkReferenceFrameAudit
 import LinkReferenceStripped
 import LinkReferenceSequence
+import LinkReferenceArchScript
+import LinkReferenceScriptDataBounds
+import LinkReferenceScriptProvide
+import LinkReferenceScriptPhdrRuntimeAudit
+import LinkReferenceScriptRoots
+import LinkReferenceScriptOrigins
+import LinkReferenceScriptSource
 
 /-! Small Linux front end. Only the IO boundary handles filenames.
 The checks read the same input snapshots as the producer. -/
 open LinkReference LinkObjects
+open LinkReference.ScriptSource (Argument Item)
 
 private def usage :=
-  "usage: link-reference (-o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
-  "[-T SCRIPT] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--runtime] [--eh-frame-hdr] [--gc-sections] " ++
-  "[--merge-constants|--no-merge-constants] [--defsym=NAME=VALUE] " ++
+  "usage: link-reference ([--repair PREVIOUS] -o|--check|--audit|--audit-stripped) FILE [-e NAME] [-u NAME] " ++
+  "[-T SCRIPT] [-L DIR] [-l LIBRARY] [--relax|--no-relax] [--relax-gp|--no-relax-gp] [--extend-branches] " ++
+  "[--runtime|--eh-frame-hdr|-static-pie] [--gc-sections] [--defsym=NAME=VALUE] " ++
+  "[-z pack-relative-relocs|nopack-relative-relocs] " ++
+  "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
-  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group ARCHIVE... --end-group)..."
+  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group INPUT... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -37,33 +54,53 @@ private def numberArg (s : String) : ResultOf Nat := do
 
 private def definition (raw : String) : ResultOf Assignment := do
   let [name,value] := raw.splitOn "=" | throw usage
-  return ⟨← symbol name,← numberArg value⟩
-
-private inductive Argument where
-  | file (path : String) (whole : Bool)
-  | group (archives : List String)
+  return ⟨← symbol name,← numberArg value,none⟩
 
 private structure Arguments where
   options : LinkOptions := {}
+  explicitEntry : Bool := false
   gc : Bool := false
   runtime : Bool := false
-  mergeConstants : Bool := false
   relax : Option Bool := none
+  extend : Bool := false
+  pie : Bool := false
+  pack : Bool := true
   gp : Option Bool := none
-  scriptPath : Option String := none
+  dirs : List String := []
   whole : Bool := false
-  files : List Argument := []
-  group : Option (List String) := none
+  items : List Item := []
+  group : Option (List (String × Bool)) := none
+
+private def Arguments.addFile (a : Arguments) (path : String) : Arguments :=
+  match a.group with
+  | some names => { a with group := some ((path,a.whole) :: names) }
+  | none => { a with items := .input (.file path a.whole) :: a.items }
 
 private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := do
   match flag with
   | "-e" | "--entry" =>
-    return { a with options.start := ← symbol arg }
+    return { a with options.start := ← symbol arg, explicitEntry := true }
   | "-u" | "--undefined" =>
     return { a with options.forced := (← symbol arg) :: a.options.forced }
+  | "--orphan-handling" =>
+    let policy : Relr.Dynamic.Script.OrphanPolicy ← match arg with
+      | "place" => pure .place
+      | "warn" => pure .warn
+      | "error" => pure .error
+      | "discard" => pure .discard
+      | _ => throw usage
+    return {a with options.orphanPolicy := some policy}
   | "-T" | "--script" =>
-    if a.scriptPath.isSome then throw usage
-    return { a with scriptPath := some arg }
+    if a.group.isSome || a.items.any (fun | .script s _ => s == arg | _ => false) then throw usage
+    return { a with items := .script arg a.whole :: a.items }
+  | "-L" | "--library-path" => return {a with dirs := arg :: a.dirs}
+  | "-l" | "--library" =>
+    return a.addFile ("-l" ++ arg)
+  | "-z" =>
+    match arg with
+    | "pack-relative-relocs" => return { a with pack := true }
+    | "nopack-relative-relocs" => return { a with pack := false }
+    | _ => throw usage
   | "--defsym" =>
     return { a with options.definitions := (← definition arg) :: a.options.definitions }
   | _ => throw usage
@@ -71,66 +108,68 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
 private def parse (a : Arguments) : List String → ResultOf Arguments
   | [] => if a.group.isSome then throw usage else pure a
   | arg :: rest => do
-    if let some names := a.group then
-      if arg == "--end-group" && !names.isEmpty then
-        return ← parse { a with group := none, files := .group names.reverse :: a.files } rest
-      if arg.startsWith "-" then throw usage
-      return ← parse { a with group := some (arg :: names) } rest
     match arg with
-    | "--" => return { a with files := (rest.reverse.map fun s => .file s a.whole) ++ a.files }
+    | "--" =>
+      if a.group.isSome then throw usage
+      return { a with items := (rest.reverse.map fun s => .literal s a.whole) ++ a.items }
+    | "--end-group" =>
+      let some names := a.group | throw usage
+      -- Empty library lists from a build system have no search boundary.
+      let items := if names.isEmpty then a.items else .input (.group names.reverse) :: a.items
+      parse { a with group := none, items } rest
     | "--whole-archive" => parse { a with whole := true } rest
     | "--no-whole-archive" => parse { a with whole := false } rest
     | "--start-group" =>
-      if a.whole then throw usage
+      if a.group.isSome then throw usage
       parse { a with group := some [] } rest
     | "--fortran-common" => parse { a with options.archiveMode := .fortran } rest
     | "--no-fortran-common" => parse { a with options.archiveMode := .lazy } rest
     | "--archive-mode=gnu" => parse { a with options.archiveMode := .gnu } rest
+    | "-static-pie" | "--static-pie" => parse { a with pie := true } rest
     | "--runtime" | "--eh-frame-hdr" => parse { a with runtime := true } rest
+    | "--extend-branches" => parse { a with extend := true } rest
     | "--relax-gp" => parse { a with gp := some true } rest
     | "--no-relax-gp" => parse { a with gp := some false } rest
     | "--relax" => parse { a with relax := some true } rest
     | "--no-relax" => parse { a with relax := some false } rest
-    | "--merge-constants" => parse { a with mergeConstants := true } rest
-    | "--no-merge-constants" => parse { a with mergeConstants := false } rest
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-T","-e","--entry","-u","--undefined","--defsym","--script"].contains arg then
+      if ["-z","-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
+      else if ["-T","-L","-l"].any (arg.startsWith ·) then
+        parse (← option a (arg.take 2).toString (arg.drop 2).toString) rest
       else if arg.startsWith "-" then
-        let some flag := ["--entry","--undefined","--defsym","--script"].find? (fun f => arg.startsWith (f ++ "="))
+        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
-      else parse { a with files := .file arg a.whole :: a.files } rest
+      else parse (a.addFile arg) rest
 
 private inductive Bundle where
   | required (xs : List Whole.Input)
   | lazyRun (libs : List Archive)
   | group (libs : List Archive)
+  | mixed (items : List Sequence.Item)
 
-private def readArchive (name : String) (b : ByteArray) (whole : Bool) : IO Archive := do
-  if isArchive b then return .regular b
-  unless Thin.magic b do throw (IO.userError "expected archives inside --start-group")
-  let dir := (System.FilePath.mk name).parent.getD "."
-  let paths ← IO.ofExcept (Thin.paths b whole)
-  let fs ← paths.mapM fun path => do
-    let file := System.FilePath.mk path
-    let src := if file.isAbsolute then file else dir / file
-    return (path, ← IO.FS.readBinFile src)
-  return .thin b fs
+private def readItem (name : String) (whole : Bool) : IO Sequence.Item := do
+  let b ← IO.FS.readBinFile name
+  if !isArchive b && !Thin.magic b then return .required (.object b)
+  let a ← Archive.snapshot name b whole
+  if whole then return .required (.archive a)
+  return .library a
 
 private def readBundle : Argument → IO Bundle
   | .file name whole => do
-    let b ← IO.FS.readBinFile name
-    if !isArchive b && !Thin.magic b then return .required [.object b]
-    let a ← readArchive name b whole
-    if whole then return .required [.archive a]
-    return .lazyRun [a]
+    match ← readItem name whole with
+    | .required x => return .required [x]
+    | .library a => return .lazyRun [a]
   | .group names => do
-    let libs ← names.mapM fun (name : String) => do readArchive name (← IO.FS.readBinFile name) false
-    return .group libs
+    let items ← names.mapM (fun (name,whole) => readItem name whole)
+    let libs := items.filterMap fun | .library a => some a | _ => none
+    if libs.length == items.length then return .group libs
+    if libs.isEmpty then return .required (items.map Sequence.Item.input)
+    return .mixed items
 
 /-- Preserve the default joint search for a run of ordinary archives.
 An explicit group always has its own search boundary. GNU mode scans
@@ -145,93 +184,221 @@ private def bundle (gnu : Bool) (item : Bundle) (tail : List Bundle) : List Bund
 private def stage : Bundle → Sequence.Stage
   | .required xs => .required xs
   | .lazyRun libs | .group libs => .group libs
+  | .mixed items => .mixed items
 
-private def needsRuntimeObject (b : ByteArray) : Bool :=
+/-- GNU assemblers commonly mark .eh_frame as plain PROGBITS.
+Scripted links must reserve the compacted outputs before placement. -/
+private def scriptedFrames (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Bool := Id.run do
+  let some names := f.sections[Relr.Elf.Objects.sectionNames b]? | return false
+  for s in f.sections do
+    if s.kind != 1 || s.size == 0 || s.flags &&& 2 == 0 then continue
+    let name := Relr.Elf.number b (Relr.Elf.number b 40 8 + 64*s.index) 4
+    if let .ok n := Relr.Elf.Objects.nameAt b names name then
+      if isUnwind n then return true
+  return false
+
+private def needsRuntimeObject (script compact : Bool) (b : ByteArray) : Bool :=
   match Relr.Elf.Objects.readInfoAs 8 1 b with
   | .error _ => false
   | .ok f =>
-    f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
-      isTls s.flags || s.kind == Cfi.x86Unwind
-
-/-- Choose the input profile before the first lazy search. Even an
-earlier archive may supply a definition with no TLS in the caller. -/
-private def runtimeArchive (b : Archive) : Bool :=
-  match Whole.members b 0 .runtime with
-  | .error _ => false
-  | .ok ms => ms.any needsRuntimeObject
-
-private def needsRuntime : Bundle → Bool
-  | .required xs => xs.any fun
-    | .object b => needsRuntimeObject b
-    | .archive b => runtimeArchive b
-  | .lazyRun libs | .group libs => libs.any runtimeArchive
+    (compact && script && scriptedFrames b f) || f.symbols.any (fun s => s.kind == 6) || f.sections.any fun s =>
+      isTls s.flags || (compact && s.kind == Cfi.x86Unwind)
 
 private inductive Mode where
-  | ordinary | runtime | merge
+  | ordinary | runtime
+  | pic (options : Pic.Options)
 
-private def readRequest (args : List String) : IO ((Request × Mode) ⊕ Arch.InputPlan) := do
-  let a ← IO.ofExcept (parse {} args)
-  let script ← a.scriptPath.mapM IO.FS.readFile
+private abbrev Input := (Request × Mode) ⊕ Arch.InputPlan
+
+private def warnOrphans (j : Job) : IO Unit := do
+  for x in j.options.orphans j.source.input j.parts do
+    IO.eprintln s!"warning: orphan section {Relr.Dynamic.Script.spelling x} in input {x.file}"
+
+private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : ScriptRoots.Roots)
+    (script : Option String) (target : Arch.Script.Target) (draft : Option ScriptPhdr.Draft) : IO Input := do
+  let external := target.headers
   let opt := { a.options with
     script := script
     forced := a.options.forced.reverse
     definitions := a.options.definitions.reverse }
-  if a.files.isEmpty then throw (IO.userError usage)
-  let inputs ← a.files.reverse.mapM readBundle
+  let opt := ScriptRoots.applyRoots opt a.explicitEntry roots
+  if src.files.isEmpty then throw (IO.userError usage)
+  let inputs ← src.files.mapM readBundle
   let groups := inputs.foldr (bundle (opt.archiveMode == .gnu)) []
   let stages := groups.map stage
+  let paths := src.files.flatMap fun
+    | .file name _ => [name]
+    | .group names => names.map Prod.fst
   if let some first := Arch.firstObject stages then
+    if src.machine.any (· != Relr.Elf.number first 18 2) then
+      throw (IO.userError "script target disagrees with input machine")
     let arch := if first.size < 20 then none else
       match Relr.Elf.number first 18 2 with
       | 183 => some (if a.relax.getD true then AArch64.Relax.backend else AArch64.backend)
       | 243 => some RiscV.decoder
+      | 21 => some PPC64.backend
+      | 258 => some LoongArch.decoder
       | _ => none
     if let some arch := arch then
+      if a.extend && arch.machine != 183 && arch.machine != 243 then
+        throw (IO.userError "--extend-branches requires AArch64 or RISC-V")
+      let arch := if a.extend && arch.machine == 183 then {arch with extend := AArch64.control} else arch
+      if a.pie then throw (IO.userError "-static-pie requires x86-64")
       if a.runtime then throw (IO.userError "--runtime requires x86-64")
-      if a.mergeConstants then throw (IO.userError "--merge-constants requires x86-64")
-      let objects ← IO.ofExcept (Arch.lower arch opt [] stages)
-      let arch ← if arch.machine == 243 then
-        IO.ofExcept (RiscV.choose objects (a.relax.getD true) (a.gp.getD false))
-      else if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
-      else pure arch
-      return .inr (← IO.ofExcept (Arch.prepare arch objects a.gc opt))
-  if a.relax.isSome || a.gp.isSome then throw (IO.userError "relaxation options require AArch64 or RISC-V")
-  let runtime := a.runtime || inputs.any needsRuntime
-  let profile := if runtime then ReadMode.runtime else .reference
-  let r ← IO.ofExcept (Sequence.lower opt a.gc [] stages profile)
-  if runtime || Runtime.needsCompaction r then
-    if a.mergeConstants then throw (IO.userError "--merge-constants requires ordinary static inputs")
-    return .inl (r,.runtime)
-  return .inl (r,if a.mergeConstants then .merge else .ordinary)
+      let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.architecture arch stages))
+      let build := fun trial opt => do
+        let (objects,opt) ← ScriptOrigins.architecture arch opt paths stages
+        let arch ← if arch.machine == 243 then
+          RiscV.choose objects (a.relax.getD true) (a.gp.getD false)
+        else if a.gp.isSome then throw "gp relaxation requires RISC-V"
+        else if arch.machine == 258 then LoongArch.choose objects (a.relax.getD true)
+        else pure arch
+        let prepare := fun files => do
+          let plan ← Arch.prepare arch files a.gc opt trial
+          if arch.machine == 243 then
+            if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
+          else if !a.extend then pure plan
+          else AArch64.Dispatch.prepare plan
+        let base ← prepare objects
+        target.words trial base (fun b => prepare (objects ++ [b]))
+      let p ← IO.ofExcept (target.resolve opt build)
+      if opt.orphanPolicy == some .warn then warnOrphans p.job
+      return .inr p
+  if a.extend then throw (IO.userError "--extend-branches requires AArch64 or RISC-V")
+  if a.gp.isSome then throw (IO.userError "gp relaxation requires RISC-V")
+  let selected := (Sequence.profileFiles opt [] stages).toOption
+  let pic := a.pie || selected.any (fun files => files.any Pic.usesGot)
+  -- A PIC link can keep an intact LLVM frame contribution. Explicit
+  -- requests for compaction still belong to the runtime profile.
+  let runtime := a.runtime || selected.any
+    (fun files => files.any (needsRuntimeObject script.isSome !pic))
+  if runtime && pic then throw (IO.userError "combined runtime and PIC links are unsupported")
+  let profile := if runtime then ReadMode.runtime else if pic then .pic else .reference
+  let opt ← IO.ofExcept (ScriptProvide.prepare symbol opt (ScriptProvide.ordinary stages a.gc profile))
+  let runtimeView := Frames.Audit.Script.observe target.file
+  let observe := if runtime then runtimeView else
+    fun r => ScriptPhdr.ordinary draft r (match target.file with
+      | some b => .audit b target.stripped
+      | none => .ordinary)
+  let lower := fun opt => do
+    let r ← ScriptOrigins.ordinary opt a.gc paths stages profile
+    if pic then return r
+    if runtime then
+      return ← ScriptData.materialize 62 0 r.options external r (ScriptData.append r) runtimeView
+    ScriptData.prepare r external observe
+  if pic then
+    let (r,opts) ← IO.ofExcept (Pic.scripted opt external lower
+      { pie := a.pie, relax := a.relax.getD true, pack := a.pack })
+    if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (Pic.input r))
+    return .inl (r,.pic opts)
+  let r ← IO.ofExcept (ScriptSymbols.resolve opt external lower observe)
+  if opt.orphanPolicy == some .warn then warnOrphans (← IO.ofExcept (observe r))
+  return .inl (r,if runtime || Runtime.needsCompaction r then .runtime else .ordinary)
+
+private def writeImage (name : String) (b : ByteArray) : IO Unit := do
+  IO.FS.withFile name .writeNew fun f => f.write b
+  IO.setAccessRights name {user := {read := true, write := true, execution := true}}
+
+private def declaredStatic (draft : ScriptPhdr.Draft) (request : Request ⊕ Arch.InputPlan) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
+  let (j,machine,flags) ← IO.ofExcept (show ResultOf (Job × Nat × Nat) from do
+    match request with
+    | .inl r =>
+      let view ← match target.file with
+        | none => pure SectionBounds.View.ordinary
+        | some b => do
+          let _ ← EmptyArrays.audit r b target.stripped
+          pure (.audit b target.stripped)
+      return (← ScriptPhdr.ordinary (some draft) r view,62,0)
+    | .inr p =>
+      let j ← match target.file with
+        | none => p.finish
+        | some b => Prod.fst <$> Arch.audit p b target.stripped
+      return (j,p.arch.machine,p.arch.flags))
+  let spec ← IO.ofExcept (ScriptPhdr.describe draft j.options)
+  if let some b := target.file then return ← IO.ofExcept (ScriptPhdr.audit spec j b)
+  let spec := spec.locate (Packing.design j)
+  if checking then
+    unless ScriptPhdr.check spec j machine flags (← IO.FS.readBinFile name) do
+      throw (IO.userError "image does not satisfy the declared layout")
+    return
+  let b ← LinkDelta.Frontend.materialize prior (.declared spec j machine flags)
+  writeImage name b
+
+private def declared (draft : ScriptPhdr.Draft) (request : Input) (target : Arch.Script.Target)
+    (checking : Bool) (name : String) (prior : Option String) : IO Unit := do
+  match request with
+  | .inr p => declaredStatic draft (.inr p) target checking name prior
+  | .inl (r,.ordinary) => declaredStatic draft (.inl r) target checking name prior
+  | .inl (_,.pic _) => throw (IO.userError "explicit PHDRS are unsupported for PIC links")
+  | .inl (r,.runtime) =>
+    let spec ← IO.ofExcept (ScriptPhdr.describe draft r.options true)
+    if let some b := target.file then
+      return ← IO.ofExcept (ScriptPhdr.Metadata.audit spec r b target.stripped)
+    let (j,files) ← IO.ofExcept (Runtime.input r)
+    let x ← IO.ofExcept (Runtime.ScriptFrames.reserve j files)
+    if checking then
+      unless ScriptPhdr.Metadata.check spec x (← IO.FS.readBinFile name) do
+        throw (IO.userError "image does not satisfy the declared runtime layout")
+      return
+    let b ← LinkDelta.Frontend.materialize prior (.declaredRuntime spec x)
+    writeImage name b
 
 def main (args : List String) : IO Unit := do
+  let (prior,args) := match args with
+    | "--repair"::previous::xs => (some previous,xs)
+    | _ => (none,args)
   let mode :: name :: tail := args | throw (IO.userError usage)
+  if prior.isSome && mode != "-o" then throw (IO.userError usage)
   unless ["-o","--check","--audit","--audit-stripped"].contains mode do throw (IO.userError usage)
-  let request ← readRequest tail
+  let candidate ← if mode.startsWith "--audit" then some <$> IO.FS.readBinFile name else pure none
+  let target : Arch.Script.Target := ⟨candidate,mode == "--audit-stripped"⟩
+  let a ← IO.ofExcept (parse {} tail)
+  let (src,source) ← ScriptSource.read a.dirs.reverse a.items.reverse
+  let (roots,source) ← IO.ofExcept (ScriptRoots.parse symbol source)
+  let (source,inserts) ← IO.ofExcept (ScriptSource.combine source)
+  let a := {a with options.inserts := inserts}
+  let source := if source.isNone && a.options.orphanPolicy.any (· != .place) then
+      some ScriptSource.standard else source
+  let (script,draft) ← IO.ofExcept (ScriptPhdr.extract source candidate)
+  let mapped := draft.any fun d => d.decls.any (·.fileHdr)
+  let request ← readRequest {a with options.declaredFileHdr := mapped} src roots script target draft
+  if let some d := draft then return ← declared d request target (mode == "--check") name prior
   match mode with
   | "-o" =>
     let b ← match request with
-      | .inl (r,.runtime) => IO.ofExcept (Runtime.link r)
-      | .inl (r,.merge) => IO.ofExcept (Entities.link r)
-      | .inl (r,.ordinary) => IO.ofExcept (SectionBounds.link r false)
-      | .inr x => IO.ofExcept x.link
-    IO.FS.withFile name .writeNew fun f => f.write b
-    IO.setAccessRights name {user := {read := true, write := true, execution := true}}
+      | .inl (r,.pic opts) =>
+        LinkDelta.materialize prior () Pic.Repair.repair Pic.Repair.fresh (opts,r)
+      | .inl (r,.runtime) => LinkDelta.Frontend.materialize prior (.regular r .runtime)
+      | .inl (r,.ordinary) => LinkDelta.Frontend.materialize prior (.regular r .ordinary)
+      | .inr x => LinkDelta.Frontend.materialize prior (.arch x)
+    writeImage name b
   | "--check" =>
     let verify ← match request with
+      | .inl (r,.pic opts) => pure (Pic.check opts r)
       | .inl (r,.runtime) => pure (Runtime.check r)
-      | .inl (r,.merge) => pure (Entities.check r)
-      | .inl (r,.ordinary) => pure (SectionBounds.check r false)
+      | .inl (r,.ordinary) => pure (Entities.check r)
       | .inr x => do pure (← IO.ofExcept x.image).check
     unless verify (← IO.FS.readBinFile name) do
       throw (IO.userError "image does not satisfy the reference layout")
   | _ =>
+    let some b := candidate | throw (IO.userError usage)
     let stripped := mode == "--audit-stripped"
     match request with
+    | .inl (r,.pic opts) =>
+      let j ← IO.ofExcept (Pic.input r)
+      if opts.pie then
+        let _ ← IO.ofExcept (Pic.Audit.pie j b opts.relax opts.pack stripped)
+        pure ()
+      else
+        let _ ← IO.ofExcept (Pic.Audit.audit j b opts.relax stripped)
+        pure ()
     | .inl (r,profile) =>
-      if let .runtime := profile then throw (IO.userError "runtime images require --check")
-      let _ ← IO.ofExcept (Entities.audit r (← IO.FS.readBinFile name) stripped)
+      if let .runtime := profile then
+        let _ ← IO.ofExcept (Frames.Audit.audit r b stripped)
+        return ()
+      let _ ← IO.ofExcept (EmptyArrays.audit r b stripped)
       pure ()
     | .inr p =>
-      let _ ← IO.ofExcept (Arch.audit p (← IO.FS.readBinFile name) stripped)
+      let _ ← IO.ofExcept (Arch.audit p b stripped)
       pure ()

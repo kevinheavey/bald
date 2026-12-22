@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod gnu_text;
 mod parallel;
 mod serial;

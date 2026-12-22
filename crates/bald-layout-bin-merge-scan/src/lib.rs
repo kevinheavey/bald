@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::hash::Hasher;
 
 use anyhow::{Result, bail};
@@ -26,7 +28,6 @@ use bald_merge_eligibility::is_mergeable;
 /// Sketches to feed, and the slot of the scanned section's output name.
 type Sketch<'a, 'link> = (&'a ScanSketches<'link>, usize);
 use bald_layout_bin_names::{DebugOutput, is_placed, name_irrelevant_type, output_name};
-use bald_parallel_write::assume_init_prefix;
 
 /// Large-shard fragment scans completed beside archive-member parsing. The
 /// global dedup still runs later in command-line order; only the pure
@@ -137,38 +138,22 @@ fn bucket_by_shard<'link, const SHARDS: usize, const OFFSETS: usize>(
     // overwritten below.
     let sorted = storage.with_arena(|arena| arena.slice_sparse_prefault::<FragScan>(v.len()));
     let mut order = (record_order && SHARDS == 1 << ORDER_SHARD_BITS)
-        .then(|| storage.with_arena(|arena| arena.slice_uninit::<u16>(v.len())));
+        .then(|| storage.with_arena(|arena| arena.slice_zeroed::<u16>(v.len())));
     let mut cursor = offsets;
     let mut in_off = 0u32;
     for (fi, &FragStage { h, h2, len }) in v.iter().enumerate() {
         let sh = shard_of::<SHARDS>(h);
         if let Some(order) = order.as_mut() {
             let len = len.min(u32::from(ORDER_LONG)) as u16;
-            order[fi].write(len << ORDER_SHARD_BITS | sh as u16);
+            order[fi] = len << ORDER_SHARD_BITS | sh as u16;
         }
         let pos = cursor[sh] as usize;
-        debug_assert!(pos < sorted.len());
-        // SAFETY: `counts` was accumulated from exactly the entries in `v`.
-        // `offsets` partitions `0..v.len()` by those counts, and each shard's
-        // cursor advances once for every entry assigned to that shard.
-        unsafe {
-            sorted.as_mut_ptr().add(pos).write(std::mem::MaybeUninit::new(FragScan {
-                h,
-                h2,
-                fi: FragmentId::from_usize_unchecked(fi),
-                in_off,
-                len,
-            }));
-        }
+        sorted[pos] = FragScan { h, h2, fi: FragmentId::from_usize_unchecked(fi), in_off, len };
         cursor[sh] += 1;
         in_off += len;
     }
-    // SAFETY: the counting scatter above initializes every slot exactly once.
-    let sorted = unsafe { assume_init_prefix(sorted, sorted.len()) };
-    // SAFETY: the loop above wrote every fragment's order entry.
-    let order = order.map(|order| unsafe { assume_init_prefix(order, v.len()) });
     let offsets = storage.with_arena(|arena| &*arena.boxed(offsets));
-    ((sorted, offsets), order)
+    ((sorted, offsets), order.map(|rows| &*rows))
 }
 
 #[inline(always)]
@@ -218,8 +203,8 @@ fn cached_merge_scan<'link, const OFFSETS: usize>(
             let frags: &'link [FragScan] = bytemuck::cast_slice(&blob[fbytes.0..fbytes.1]);
             // Internal consistency: shard offsets partition the fragment
             // table, every byte range lies within its input section, and `fi`
-            // is a permutation of 0..len. These uphold the unchecked reads and
-            // parallel raw writes in dedup_frags.
+            // is a permutation of 0..len. The latter ensures that parallel
+            // dedup writers never target the same slot.
             if offsets[0] != 0 || *offsets.last()? as usize != frags.len() || descending_offsets(offsets) {
                 return None;
             }

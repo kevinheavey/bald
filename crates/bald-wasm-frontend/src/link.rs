@@ -239,7 +239,13 @@ fn link_impl<'a>(
             lazy,
             lazy_positions,
             bitcode_positions,
-            library_positions,
+            // A library defines, at its position, the names no earlier one does.
+            library_inputs: (library_positions.into_iter().zip(&libraries).enumerate())
+                .map(|(index, (at, library))| {
+                    let first = |name: &&String| shared_definitions.get(name.as_str()) == Some(&index);
+                    (at, library.export_order.iter().filter(first).cloned().collect())
+                })
+                .collect(),
             lto,
             objects,
             opts,
@@ -426,6 +432,7 @@ fn link_impl<'a>(
         tag_imports,
         values,
         weak_functions,
+        stub_aliases,
     } = bald_wasm_imports::imports::run(bald_wasm_imports::imports::ImportsInputs {
         selection: &mut selection,
         lazy_data,
@@ -473,7 +480,10 @@ fn link_impl<'a>(
         objects,
         numbering.active(),
         want_ctors || !constructors.is_empty(),
-        &(weak_functions.iter()).map(|stub| objects[stub.symbol.0].symbols[stub.symbol.1].name).collect(),
+        &(weak_functions.iter())
+            .map(|stub| objects[stub.symbol.0].symbols[stub.symbol.1].name)
+            .chain(stub_aliases.iter().map(|&(name, _)| name))
+            .collect(),
         |name| bald_wasm_import_names::synthetic::defines(&synthetic_global_ids, name) || defs.contains_key(name),
         &collected_tls,
     )?;
@@ -493,6 +503,7 @@ fn link_impl<'a>(
                 tag_imports,
                 values,
                 weak_functions,
+                stub_aliases,
             },
             heap_referenced,
             init_tls,

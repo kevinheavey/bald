@@ -844,7 +844,7 @@ pub fn section_at_rva(sections: &[OutSec], rva: u64) -> Option<OutputSectionId> 
 pub fn incremental_slot(object: &CoffObject<'_>, index: usize) -> u64 {
     let section = &object.sections[index];
     if slot_eligible(object.section_name_at(index)) && section.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0 {
-        bald_incremental_slots::incremental_slot_of(section.size_of_raw_data as u64)
+        bald_incremental_slots::pe_slot_of(u64::from(section.size_of_raw_data))
     } else {
         u64::from(section.contribution_size())
     }

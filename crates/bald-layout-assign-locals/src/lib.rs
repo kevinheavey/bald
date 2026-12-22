@@ -1,5 +1,4 @@
 use bald_got_key::GotTarget;
-use std::mem::MaybeUninit;
 
 use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
@@ -15,7 +14,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId,
 use bald_layout_assign_state::PreparedLayout;
 use bald_layout_assign_symbols::prep::GlobalPrep;
 use bald_layout_assign_symbols::section_sym_value;
-use bald_layout_local_value::eager;
+use bald_layout_local_value::{eager, ordinary_address};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::Resolution;
@@ -286,7 +285,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     file_index: usize,
     (object, value_mask): (FileRef<'link>, u64),
     index: usize,
-    (value_slot, merge_slot): (&mut SymbolValue, &mut MaybeUninit<u8>),
+    (value_slot, merge_slot): (&mut SymbolValue, &mut u8),
     ordinary_section: &mut SectionCursor<'a>,
     anchors: &FxHashSet<usize>,
 ) -> Option<(Sym, &'link [u8])> {
@@ -327,11 +326,9 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     if !undefined && !dropped && eh_label.is_none() {
         let value = if !CURSOR
             && !context.deletions.moves_symbols()
-            && !symbol.is_abs()
-            && let Some((_, placement)) = placed
-            && placement.out_sec.output_section().is_some()
+            && let Some(address) = ordinary_address(outsecs, placed, symbol.is_abs(), symbol.st_value)
         {
-            outsecs[placement.out_sec.output_index()].addr.wrapping_add(placement.offset).wrapping_add(symbol.st_value)
+            address
         } else if CURSOR
             && !symbol.is_abs()
             && let Some((section, placement)) = placed
@@ -565,67 +562,39 @@ fn build_object_symbols_inner<
         }
     }
 
-    // Tiny objects often have only the undefined null local. Its zero value
-    // and flags never produce a local output record.
-    let no_locals = local_capacity == 1 && object.symbols[0].is_undef();
-    // Common compiler objects add only an absolute FILE local. Use its
-    // existing visitor so retain/discard modes and origin indices stay exact.
-    let file_local = local_capacity == 2
-        && object.symbols[0].is_undef()
-        && object.symbols[1].sym_type() == STT_FILE
-        && object.symbols[1].is_abs();
-    if (no_locals || file_local)
-        && object.symbols.len() - local_capacity == 1
-        && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
-    {
-        let id = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[id.index()];
-        let value = context.resolution.values.get(id);
-        // Nonzero ordinary globals take none of the merge/TLS/discard flags.
-        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
-            let mut file_value = SymbolValue::ZERO;
-            let mut flag = MaybeUninit::uninit();
-            let record = file_local
-                .then(|| {
-                    visit_local::<CURSOR, IFUNCS, WIDE>(
-                        context,
-                        file_index,
-                        (object, value_mask),
-                        1,
-                        (&mut file_value, &mut flag),
-                        &mut None,
-                        &anchors,
-                    )
-                })
-                .flatten();
-            let (values, records) = context.storage.with_arena(|arena| match record {
-                Some(record) => {
-                    // This is the NULL + FILE + global shape. Pack the value
-                    // table and its FILE record into one retained allocation.
-                    let packed = arena.slice(1, ([SymbolValue::ZERO, file_value, value], record));
-                    (&packed[0].0[..], std::slice::from_ref(&packed[0].1))
-                }
-                None => {
-                    let values = arena.slice(object.symbols.len(), SymbolValue::ZERO);
-                    if file_local {
-                        values[1] = file_value;
-                    }
-                    values[local_capacity] = value;
-                    (&*values, &[] as &[(Sym, &'link [u8])])
-                }
-            });
-            return FileSymbols {
-                values,
-                symbol_flags: match (file_local, WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) {
-                    (true, true) => &[0, 0, WIDE_ADDRESS],
-                    (true, false) => &[0, 0, 0],
-                    (false, true) => &[0, WIDE_ADDRESS],
-                    (false, false) => &[0, 0],
-                },
-                local_symbols: records,
-                local_indices: if context.prep.record_origins && record.is_some() { &[1] } else { &[] },
-            };
-        }
+    if let Some((file_local, value)) = single_global::<MIXED_TLS>(context, (file_index, object), local_capacity) {
+        let mut file_value = SymbolValue::ZERO;
+        let mut flag = 0;
+        let record = file_local
+            .then(|| {
+                visit_local::<CURSOR, IFUNCS, WIDE>(
+                    context,
+                    file_index,
+                    (object, value_mask),
+                    1,
+                    (&mut file_value, &mut flag),
+                    &mut None,
+                    &anchors,
+                )
+            })
+            .flatten();
+        let slots = eager::single_values(file_local, file_value, value);
+        let empty: &[(Sym, &'link [u8])] = &[];
+        let (values, records) = context.storage.with_arena(|arena| match (slots, record) {
+            (eager::SingleValues::WithFile(values), Some(record)) => {
+                // Retain the FILE record in the same allocation as its values.
+                let packed = arena.slice(1, (values, record));
+                (&packed[0].0[..], std::slice::from_ref(&packed[0].1))
+            }
+            (eager::SingleValues::WithFile(values), None) => (&*arena.copy_slice(&values), empty),
+            (eager::SingleValues::Bare(values), _) => (&*arena.copy_slice(&values), empty),
+        });
+        return FileSymbols {
+            values,
+            symbol_flags: eager::single_flags::<WIDE>(file_local, &file_value, &value),
+            local_symbols: records,
+            local_indices: if context.prep.record_origins && record.is_some() { &[1] } else { &[] },
+        };
     }
     // RISC-V and LoongArch assemblers retain many temporary labels (`.L`,
     // `L0^A`) that need values but never output symbol records, so start
@@ -639,7 +608,7 @@ fn build_object_symbols_inner<
     let split = !CURSOR && local_capacity >= 2 * SPLIT_LOCALS && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
-        let symbol_flags = arena.slice_uninit::<u8>(object.symbols.len());
+        let symbol_flags = arena.slice_zeroed::<u8>(object.symbols.len());
         let local_symbols = if context.prep.emit_symtab && !context.discard_locals && !split {
             arena.slice_uninit::<(Sym, &'link [u8])>(local_record_capacity)
         } else {
@@ -675,12 +644,8 @@ fn build_object_symbols_inner<
             .as_ref()
             .and_then(|dynamic| dynamic.layout.memtag_globals.as_ref())
             .is_none_or(|state| !state.tags.has_file(file_index));
-    if lazy {
-        // Planning values these locals on demand: no record, no value.
-        for flag in &mut symbol_flags[..local_capacity] {
-            flag.write(0);
-        }
-    } else if split {
+    // Lazy planning computes values on demand and leaves all flags zero.
+    if !lazy && split {
         // Ranges of locals in parallel, each collecting its own records;
         // the records then concatenate in symbol order.
         let parts: Vec<Vec<(Sym, &'link [u8], u32)>> = par
@@ -727,12 +692,12 @@ fn build_object_symbols_inner<
                 }
             }
         });
-    } else {
+    } else if !lazy {
         let mut ordinary_section = None;
         // The ELF symbol table is already partitioned at first_global.
         // Keep locals and globals in separate hot loops.
         (0..LOCAL_AHEAD).for_each(prefetch);
-        let visit = |index, value: &mut SymbolValue, flag: &mut MaybeUninit<u8>| {
+        let visit = |index, value: &mut SymbolValue, flag: &mut u8| {
             prefetch(index + LOCAL_AHEAD);
             let Some(record) = visit_local::<CURSOR, IFUNCS, WIDE>(
                 context,
@@ -804,18 +769,13 @@ fn build_object_symbols_inner<
         }
     };
     (0..AHEAD).for_each(prefetch_global);
-    if lazy {
-        // Planning reads globals' values from the resolution too.
-        symbol_flags[local_capacity..].fill(MaybeUninit::new(0));
-    } else {
+    if !lazy {
         let prefetch = |offset| prefetch_global(offset + AHEAD);
         let file = (file_index, object);
         assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
     }
     // SAFETY: only the initialized prefix below local_count is exposed.
     let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
-    // SAFETY: the local and global loops initialize every flag before we expose the table.
-    let symbol_flags = unsafe { symbol_flags.assume_init_ref() };
     let mut indices: &'link [u32] = if context.prep.record_origins { &local_indices[..local_count] } else { &[] };
     if !context.prep.lld
         && !local_symbols.is_empty()
@@ -824,16 +784,9 @@ fn build_object_symbols_inner<
         let (path, member) = object.source().encoded_parts();
         let name = member.unwrap_or(path).rsplit(['/', '\\']).next().unwrap_or(path).as_bytes();
         context.storage.with_arena(|arena| {
-            let records = arena.slice_uninit::<(Sym, &'link [u8])>(local_count + 1);
-            records[0].write((
-                Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 },
-                name,
-            ));
-            for (slot, &record) in records[1..].iter_mut().zip(local_symbols) {
-                slot.write(record);
-            }
-            // SAFETY: the FILE record and every copied local initialize the full slice.
-            local_symbols = unsafe { records.assume_init_ref() };
+            let file = Sym { st_info: STT_FILE, st_shndx: SHN_ABS, st_name: 0, st_other: 0, st_value: 0, st_size: 0 };
+            local_symbols =
+                arena.slice_with(local_count + 1, |i| if i == 0 { (file, name) } else { local_symbols[i - 1] });
             if context.prep.record_origins {
                 let grown = arena.slice_zeroed::<u32>(local_count + 1);
                 grown[1..].copy_from_slice(indices);
@@ -844,6 +797,34 @@ fn build_object_symbols_inner<
     FileSymbols { values, symbol_flags, local_symbols, local_indices: indices }
 }
 
+/// A null local, optionally one FILE local, and one ordinary nonzero global.
+#[inline(always)]
+fn single_global<const MIXED_TLS: bool>(
+    context: &FileSymbolContext<'_, '_, '_>,
+    (file_index, object): (usize, FileRef<'_>),
+    local_capacity: usize,
+) -> Option<(bool, SymbolValue)> {
+    let no_locals = local_capacity == 1 && object.symbols[0].is_undef();
+    // The optional FILE local still needs visit_local for records and origin indices.
+    let file_local = local_capacity == 2
+        && object.symbols[0].is_undef()
+        && object.symbols[1].sym_type() == STT_FILE
+        && object.symbols[1].is_abs();
+    if (no_locals || file_local)
+        && object.symbols.len() - local_capacity == 1
+        && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
+    {
+        let id = context.resolution.file_globals[file_index][0];
+        let global = &context.resolution.globals[id.index()];
+        let value = context.resolution.values.get(id);
+        // Nonzero ordinary globals take none of the merge/TLS/discard flags.
+        if global.value(value).is_some_and(|value| value != 0) && !(MIXED_TLS && tls_definition(context, global)) {
+            return Some((file_local, value));
+        }
+    }
+    None
+}
+
 /// Fill the global suffix of both tables without disturbing the locals.
 #[inline(always)]
 fn assign_globals<const WIDE: bool, const MIXED_TLS: bool>(
@@ -851,7 +832,7 @@ fn assign_globals<const WIDE: bool, const MIXED_TLS: bool>(
     (file, obj): (usize, FileRef<'_>),
     first: usize,
     values: &mut [SymbolValue],
-    flags: &mut [MaybeUninit<u8>],
+    flags: &mut [u8],
     prefetch: impl Fn(usize),
 ) {
     let ids: &[GlobalId] = context.resolution.file_globals[file];
@@ -870,14 +851,14 @@ fn fill_globals(
     symbols: &[Sym],
     first: usize,
     values: &mut [SymbolValue],
-    flags: &mut [MaybeUninit<u8>],
+    flags: &mut [u8],
     slot: impl Fn(usize, usize, u8) -> (SymbolValue, u8),
 ) {
     for (offset, symbol) in symbols[first..].iter().enumerate() {
         let index = first + offset;
         let (value, flag) = slot(offset, index, symbol.sym_type());
         values[index] = value;
-        flags[index] = MaybeUninit::new(flag);
+        flags[index] = flag;
     }
 }
 

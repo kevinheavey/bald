@@ -184,3 +184,49 @@ fn native_width_pcrel_offsets_use_address_width_wrapping() {
         assert_eq!(object.sections[0].relocs[1].r_info & 0xffffff, 2);
     }
 }
+
+/// `ld64 -r` writes an FDE's CIE pointer as an extern pair too, its field
+/// only an addend: the distance is stored and the pair dropped, so that the
+/// function's is the FDE's first relocation, as in an assembler's object.
+#[test]
+fn relocated_cie_pointers_become_distances() {
+    use bald_macho_types::{N_SECT, Nlist64, RelocationInfo};
+    for (cpu, subtractor) in [(CPU_TYPE_X86_64, 5u32), (CPU_TYPE_ARM64, 1)] {
+        for external in [false, true] {
+            let mut bytes = 13u32.to_le_bytes().to_vec();
+            bytes.extend_from_slice(&0u32.to_le_bytes());
+            bytes.extend_from_slice(&[1, b'z', b'R', 0, 1, 0x78, 16, 1, 0x10]);
+            let fde = bytes.len();
+            bytes.extend_from_slice(&21u32.to_le_bytes());
+            let distance = fde as u32 + 4;
+            // The symbols are the CIE and the FDE: the field is 4 past the latter.
+            bytes.extend_from_slice(&if external { 4 } else { distance }.to_le_bytes());
+            bytes.extend_from_slice(&0x1000u64.to_le_bytes());
+            bytes.extend_from_slice(&1u64.to_le_bytes());
+            bytes.push(0);
+            let mut object = MachoObject::empty(cpu);
+            let base = 0x40;
+            object.sections = vec![
+                section("__text", base + fde as u64 + 8 + 0x1000, vec![0xc3]),
+                section("__eh_frame", base, bytes.clone()),
+            ];
+            for value in [base, base + fde as u64] {
+                object.symbols.push(Nlist64 { n_strx: 0, n_type: N_SECT, n_sect: 2, n_desc: 0, n_value: value });
+                object.sym_sect.push(InputSectionId::from_u32(1));
+            }
+            let pair = |kind: u32, symbol: u32| RelocationInfo {
+                r_address: fde as i32 + 4,
+                r_info: kind << 28 | 2 << 25 | if external { 1 << 27 | symbol } else { 2 },
+            };
+            object.sections[1].relocs = vec![pair(subtractor, 0), pair(0, 1)];
+            bald_test_support_par::par(|par| try_explicit_frame_pointers(par, std::slice::from_mut(&mut object)))
+                .unwrap();
+            let eh = &object.sections[1];
+            bytes[fde + 4..fde + 8].copy_from_slice(&distance.to_le_bytes());
+            assert_eq!(object.section_bytes(eh), bytes, "external {external}");
+            // Only the pair the function's own field needed is left.
+            let fields: Vec<_> = eh.relocs.iter().map(|r| (r.r_address as usize, r.symbolnum())).collect();
+            assert_eq!(fields, [(fde + 8, 2), (fde + 8, 1)], "external {external}");
+        }
+    }
+}

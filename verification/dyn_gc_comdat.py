@@ -4,9 +4,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from dyn_gc import instrument
+from dyn_gc import build, instrument
 from lean_replay import lean_command
-import link_observed_build as observer
 
 
 def capture(crate, source):
@@ -29,15 +28,6 @@ def capture(crate, source):
     }
     """
     return source.replace(site, prefix + site)
-
-
-def build(tmp):
-    saved = observer.OBSERVED
-    try:
-        observer.OBSERVED = {"bald-gc-mark", "bald-gc-state"}
-        return observer.build(tmp, capture)
-    finally:
-        observer.OBSERVED = saved
 
 
 def unit(label, retained):
@@ -115,4 +105,4 @@ if __name__ == "__main__":
     cli.add_argument("--linker", type=Path, required=True)
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        cases(root, cli.parse_args().linker.resolve(strict=True), build(root))
+        cases(root, cli.parse_args().linker.resolve(strict=True), build(root, capture))

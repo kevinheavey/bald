@@ -511,8 +511,8 @@ pub fn sized_builder(
     small_dynamic_link: bool,
 ) -> rayon::ThreadPoolBuilder {
     let explicit = requested.is_some() || environment.configured();
-    // Before the pool exists, so the workers inherit the verified mask. An
-    // explicit worker count suppresses both placement and topology discovery.
+    // A preselected worker count skips placement here. The one-shot ELF
+    // driver can already have chosen the mask that these workers inherit.
     let topology = (!explicit).then(TopologySnapshot::place_on_performance_cores);
     let mut full = topology.map_or_else(|| threads(environment, requested), automatic_threads);
     // Two shapes repay SMT siblings: a byte-large/archive-heavy link, or

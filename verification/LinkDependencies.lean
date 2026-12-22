@@ -30,7 +30,7 @@ theorem dependencies_suffice {v w : Invocation} {notes : List String}
     (script : ∀ cmd, LinkConfig.parse v.args = .ok cmd →
       ∀ p, cmd.script = some p → v.file p = w.file p)
     (seen : Seen) (external : LinkPlan.Cache) :
-    Record.decode ⟨v,seen,external⟩ = Record.decode ⟨w,seen,external⟩ := by
+    CommandRecord.decode ⟨v,seen,external⟩ = CommandRecord.decode ⟨w,seen,external⟩ := by
   cases h : LinkConfig.parse v.args with
   | error e => simp [dependencies,h,Bind.bind,Except.bind] at ok
   | ok cmd =>
@@ -50,7 +50,7 @@ theorem dependencies_suffice {v w : Invocation} {notes : List String}
       cases arc : cmd.archive with
       | none => rfl
       | some name => simp [files name (covers name (by simp [arc]))]
-    simp [Record.decode, ← args, h, Bind.bind, Except.bind, eq]
+    simp [CommandRecord.decode, ← args, h, Bind.bind, Except.bind, eq]
 
 private theorem bound {α β : Type} {x : ResultOf α} {f : α → ResultOf β} {y : β}
     (h : (x >>= f) = .ok y) : ∃ a, x = .ok a ∧ f a = .ok y := by

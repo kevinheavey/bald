@@ -90,14 +90,4 @@ theorem return_pc (e : Edit) (others : List Edit)
   simp only [List.map_cons,List.sum_cons,Edit.saving]
   omega
 
-theorem needed_exact (address k : Nat) (pos : 0 < k) :
-    needed address k < k ∧ (address + needed address k) % k = 0 := by
-  refine ⟨Nat.mod_lt _ pos,?_⟩
-  rw [needed,Nat.add_mod_mod,Nat.add_mod]
-  have lt := Nat.mod_lt address pos
-  by_cases z : address % k = 0
-  · simp [z]
-  rw [Nat.mod_eq_of_lt (show k - address % k < k by omega)]
-  rw [Nat.add_sub_of_le (by omega),Nat.mod_self]
-
 end LinkReference.RiscV

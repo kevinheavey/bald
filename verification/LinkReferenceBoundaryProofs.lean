@@ -16,7 +16,7 @@ def Unresolved (r : Request) (j : Job) (s : Symbol) :=
   ∃ ms i parts absolute, r.members = .ok ms ∧
     decodeWith r.regular ms r.options .reference = .ok (i,parts,absolute) ∧
     (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot ∧
-    s ∈ names ∧ lookup i (key s.name.bytes) = none ∧
+    s ∈ available r i parts ∧ lookup i (key s.name.bytes) = none ∧
     ∃ ref ∈ (select i).flatMap Object.refs, ref.key = key s.name.bytes
 
 theorem resolvedWith {loadMap} (ok : resolveWith r loadMap = .ok p) :
@@ -31,6 +31,7 @@ theorem resolvedWith {loadMap} (ok : resolveWith r loadMap = .ok p) :
   obtain ⟨ms,read,more⟩ := bind_read ok
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨⟨i,parts,abs⟩,decoded,more⟩ := bind_read more
+  obtain ⟨_,_,more⟩ := bind_read more
   dsimp only at more
   split at more <;> try contradiction
   obtain ⟨trial,_,more⟩ := bind_read more
@@ -71,7 +72,7 @@ theorem published (ok : resolve r none = .ok p) (file : Executable p.job out)
     {s : Symbol} (mem : s ∈ p.supplied) :
     let t := outputTables p.job
     ∃ i sym, readInfoAs 8 2 out = .ok t.decoded ∧ t.decoded.symbols[i]? = some sym ∧
-      t.firstGlobal ≤ i ∧ sym.name = s.name.bytes ∧ sym.sect = shnAbs ∧
+      t.firstGlobal ≤ i ∧ sym.name = s.name.bytes ∧ sym.sect = inputAbs ∧
       sym.value = value (loads out) s.kind ∧ sym.size = 0 := by
   obtain ⟨ps,parsed,claims⟩ := resolved ok
   have assigned : assignment ps s ∈ (supply r p.supplied ps).options.definitions :=
@@ -104,9 +105,7 @@ theorem relocated (ok : resolve r external = .ok p) {l : Layout}
   have assigned : assignment ps s ∈ p.job.options.definitions := by
     rw [options_eq parsed]
     exact List.mem_append_right _ (List.mem_map_of_mem mem)
-  have id : 0 ∈ p.job.absoluteIds := by
-    rw [Job.absoluteIds,List.mem_eraseDups]
-    exact List.mem_append_left _ (List.mem_map_of_mem assigned)
+  have id : 0 ∈ p.job.absoluteIds := assignment_base assigned
   have win := (winner ok mem).2
   rw [lookup_oracle,map] at win
   have addr : target l (assignment (loads out) s).defn = value (loads out) s.kind := by

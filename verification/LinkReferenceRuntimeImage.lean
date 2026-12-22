@@ -1,18 +1,10 @@
-import LinkReferenceUnwind
-import LinkReferenceInput
-import LinkReferenceTls
+import LinkReferenceScriptRuntime
 
 /-! Static runtime images use the ordinary archive, binding, GC and
 field contracts, with a packed TLS template before the ordinary loads. -/
 namespace LinkReference.Runtime
 open LinkObjects LinkPlan LinkResolve Relr.Elf
 open Relr.Dynamic.TlsLayout.Mir (Header threadPointer)
-
-structure Image where
-  source : Source
-  placement : Layout
-  dir : Directory
-  ranges : List Unwind.Span
 
 def Image.encode (x : Image) : Option ByteArray := do
   let d := x.dir
@@ -49,20 +41,24 @@ def checkTypes (files : List ByteArray) (i : Input) : ResultOf Unit := do
 
 def tables (j : Job) (ts : List Tls.Slot) (os : List Packing.OutputSection)
     (xs : List Slot) (base symoff : Nat) : OutputTables :=
-  let tls := ts.indexed.flatMap fun (i,s) => partLabels j s.part i s.base.address
+  let view := j.forLabels
+  let index := winners view.source.input
+  let tls := ts.indexed.flatMap fun (i,s) => partLabelsWith view index.find s.part i s.base.address
   let syms := tls.map (Tls.publish base) ++ sectionLabels j xs ++
     absolutes j ++ j.options.definitions.map (assignedLabel j)
   let locals := syms.filter fun s => s.info < 16
-  let globals := (syms.filter fun s => s.info ≥ 16).eraseDups
-  ⟨ts.map Tls.Slot.row ++ os.map Packing.OutputSection.row,
-    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff⟩
+  let globals := uniqueGlobals (syms.filter fun s => s.info ≥ 16)
+  ⟨ts.map Tls.Slot.row ++ os.map (Packing.linkedRow os ts.length),
+    ⟨[],0,0,0,0,0⟩ :: (locals ++ globals),locals.length+1,symoff,[]⟩
 
 def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let (frames,parts) := j.parts.partition (·.block.unwind)
   let (tls,ordinary) := parts.partition (fun p => isTls p.flags)
-  let groups := Packing.runs (Packing.ordinary ordinary)
+  let sections := Packing.ordinary ordinary
+  let groups := Packing.runs sections
   let reserved := (if tls.isEmpty then 2 else 4) + (if frames.isEmpty then 0 else 2)
-  let body := up (64 + 56*(groups.length + reserved))
+  let off := 64 + 56*(groups.length + reserved + j.propertyCount + (sections.filter (·.first.note)).length)
+  let body := up (off + j.propertyBytes.length)
   let ts := Tls.template body tls
   let h := Tls.header ts
   let pos := (h.map fun t => up (t.vaddr+t.memsz)).getD (origin+body)
@@ -82,15 +78,16 @@ def place (j : Job) (files : List ByteArray) : ResultOf Image := do
   let endPos := Packing.extent false pos file groups
   let extra ← Frames.write endPos limit live
   let rows := tables j ts os xs ((h.map Header.vaddr).getD 0) (limit + (extra.size+7)/8*8)
-  let t := { rows with allocated := rows.allocated ++ extra.sections }
-  let count := t.allocated.length+4
-  let ph : List Program := [⟨⟨1,0,origin,body,body⟩,4,page⟩] ++
-    h.toList.flatMap Tls.programs ++ normal.map (fun s => ⟨s.load,s.perm,page⟩) ++
-    extra.programs ++ [⟨⟨0x6474e551,0,0,0,0⟩,6,16⟩]
-  let hdr := elfHeader (target l j.start) ph.length t.shoff count
+  let t := { rows with allocated := rows.allocated ++ extra.sections ++ propertySections j.propertyBytes off }
+  let count := t.count
+  let ph : List Program := [Program.linear ⟨1,0,origin,body,body⟩ 4 page] ++
+    h.toList.flatMap Tls.programs ++ normal.map (fun s => s.program) ++
+    extra.programs ++ [Program.linear ⟨0x6474e551,0,0,0,0⟩ 6 16] ++ propertyPrograms j.propertyBytes off ++ notePrograms os
+  let hdr := elfHeader t.osabi (target l j.start) ph.length t.shoff count
   let cells := ph.indexed.flatMap fun (i,d) => programCells (64+i*56) d
-  let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells,extra.cells ++ t.cells⟩
-  need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 0xff00 &&
+  let dir : Directory := ⟨body,limit,t.shoff,count,hdr ++ cells ++ literalCells off j.propertyBytes,extra.cells ++ t.cells,
+    Startup.padding xs⟩
+  need (endPos + extra.size < 2^47 && 56*ph.length ≤ 65536 && count < 2^32 &&
     dir.size ≤ Relr.Mapping.limit) "runtime image too large"
   return ⟨src,l,dir,live.map Frames.Live.span⟩
 
@@ -104,16 +101,28 @@ def needsCompaction (r : Request) : Bool := Id.run do
   return j.parts.any fun p => p.block.unwind && p.block.sites.any fun a =>
     (a.key.bind (lookup j.source.input)).any fun d => !ids.contains d.sectionId
 
-def prepare (r : Request) : ResultOf Image := do
-  need r.options.script.isNone "scripts with runtime images are unsupported"
+def input (r : Request) : ResultOf (Job × List ByteArray) := do
   need (r.options.definitions.all fun a => a.value < 2^64) "assignment outside ELF64"
   let ms ← archiveGroup r.regular.length r.archives .runtime
   let files := r.regular ++ ms
-  for b in files do inspect b
+  let rules := Packing.ScriptLayout.rules r.options
+  Sequence.inspectAll rules r.regular
   let j ← parseWith r.regular ms r.gc r.options .runtime
+  Sequence.inspectAll rules (selectedMembers r.regular.length ms j.source.input)
   checkTypes files j.source.input
   need (j.parts.any fun p => p.block.id == j.start.sectionId && partPermissions p == 5 &&
     j.start.value < p.size) "invalid executable entry"
+  return (j,files)
+
+def observe (r : Request) : ResultOf Job := do
+  let (j,files) ← input r
+  return (← ScriptFrames.reserve j files).job
+
+def prepare (r : Request) : ResultOf Image := do
+  let (j,files) ← input r
+  if let some src := r.options.script then
+    let data ← ScriptFrames.reserve j files
+    return ← Scripted.place data.job src data.records
   place j files
 
 def link (r : Request) : ResultOf ByteArray := do

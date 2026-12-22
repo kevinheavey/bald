@@ -30,6 +30,14 @@ def extended(data, shoff, count):
     return extra + headers
 
 
+def sectionless(data):
+    shoff, = struct.unpack_from("<Q", data, 40)
+    image = bytearray(data[:shoff])
+    image[40:48] = bytes(8)
+    image[58:64] = bytes(6)
+    return image
+
+
 def build(linker, root):
     root.mkdir()
     # The hash recurrence h*33+c gives "ax" and "bW" equal contributions.
@@ -45,19 +53,18 @@ def build(linker, root):
 
     for style in ("gnu", "sysv", "both"):
         link(style, style + ".so")
-        image = bytearray((root / (style + ".so")).read_bytes())
-        image[40:48] = bytes(8)
-        image[58:64] = bytes(6)
-        (root / ("stripped-" + style + ".so")).write_bytes(image)
+        data = (root / (style + ".so")).read_bytes()
+        (root / ("stripped-" + style + ".so")).write_bytes(sectionless(data))
     imports = ".text\ncall hash_a@PLT\ncall hash_b@PLT\ncall hash_c@PLT\n"
     subprocess.run(["as", "--64", "-o", obj], input=imports, text=True, check=True)
     link("gnu", "imports.so")
+    (root / "stripped-imports.so").write_bytes(sectionless((root / "imports.so").read_bytes()))
 
     data = (root / "gnu.so").read_bytes()
     shoff, = struct.unpack_from("<Q", data, 40)
     count, = struct.unpack_from("<H", data, 60)
     (root / "extended.so").write_bytes(extended(data, shoff, count))
-    for style in ("gnu", "sysv", "both", "extended", "stripped-sysv", "stripped-both"):
+    for style in ("gnu", "sysv", "both", "extended", "stripped-gnu", "stripped-sysv", "stripped-both"):
         lib = ctypes.CDLL(str(root / (style + ".so")))
         for i, name in enumerate(names):
             if ctypes.c_uint64.in_dll(lib, name).value != i:
@@ -72,6 +79,7 @@ def build(linker, root):
         raise RuntimeError("expected a single collision chain")
     bad[off + size - 8] |= 1
     (root / "truncated.so").write_bytes(bad)
+    (root / "stripped-truncated.so").write_bytes(sectionless(bad))
 
 
 if __name__ == "__main__":
@@ -83,4 +91,4 @@ if __name__ == "__main__":
         build(args.linker, bald)
         build("ld.bfd", bfd)
         subprocess.run([*lean_command("DynHashReplay"), bald, bfd], check=True)
-    print("Bald and GNU ld: 14 hash checks passed, 2 truncated chains and 2 unproven counts rejected")
+    print("Bald and GNU ld: 18 hash checks passed, 4 truncated chains rejected")

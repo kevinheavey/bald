@@ -25,7 +25,7 @@ pub struct ReadLease {
 /// Only local filesystems where opens through other names share VFS lease
 /// state. In particular an overlay lease cannot exclude an underlying writer.
 fn local_file(file: &File) -> bool {
-    const ZFS_SUPER_MAGIC: u32 = 0x2fc1_2fc1;
+    use bald_output_policy::ZFS_SUPER_MAGIC;
     const LOCAL: [u32; 5] = [TMPFS_MAGIC, EXT4_SUPER_MAGIC, XFS_SUPER_MAGIC, BTRFS_SUPER_MAGIC, ZFS_SUPER_MAGIC];
     nix::sys::statfs::fstatfs(file).is_ok_and(|fs| LOCAL.contains(&(fs.filesystem_type().0 as u32)))
 }

@@ -12,6 +12,7 @@ import tempfile
 from threading import Barrier
 
 from dyn_native import sections
+from lean_replay import lean_command
 
 MODULES = [("init", "zero", 101, 41), ("other", "more", 202, 53)]
 THREADS = 4
@@ -68,12 +69,14 @@ def provider(i):
     return f"bald_tls_{i}.so"
 
 
-def build(linker, work):
+def build(linker, work, reference=False):
     def link(source, name, deps=()):
         obj = work / (name + ".o")
         subprocess.run(["as", "--64", "-o", obj], input=source, check=True, text=True)
-        subprocess.run([linker, "-shared", "-z", "now", "--hash-style=both", "-soname", name,
-                        "-o", work / name, obj, *deps], check=True)
+        args = ["-z", "now", "--hash-style=both", "-shared", "-soname", name, obj, *deps]
+        subprocess.run([linker, "-o", work / name, *args], check=True)
+        if reference:
+            subprocess.run([linker, "--check", work / name, *args], check=True)
 
     root = ".text\n.globl tls_tp\ntls_tp:\nmov %fs:0,%rax\nret\n"
     deps = []
@@ -84,7 +87,7 @@ def build(linker, work):
     link(root, "root.so", deps)
 
 
-def observe(work):
+def observe(work, reference):
     path = work / "root.so"
     root = ct.CDLL(str(path), mode=os.RTLD_NOW)
     libs = [ct.CDLL(str(work / provider(i)), mode=os.RTLD_NOLOAD | os.RTLD_NOW)
@@ -100,6 +103,12 @@ def observe(work):
 
     # RTLD_DI_LINKMAP points to l_addr. RTLD_DI_TLS_MODID returns the ID.
     bias = ct.c_uint64.from_address(query(root, 2)).value
+    if reference:
+        plt = sections(path)[".got.plt"][0] + 24
+        helper = ct.c_uint64.from_address(bias + plt).value
+        if not helper or helper != ct.cast(ct.CDLL(None).__tls_get_addr, ct.c_void_p).value:
+            raise RuntimeError("unexpected glibc resolver address")
+        print(bias, plt, helper)
     ids = [query(lib, 9) for lib in libs]
     calls = {name: getattr(root, name) for name in ["tls_tp"] + [
         f"{kind}_{n}" for kind in ("gd", "ie", "desc") for i in range(len(libs)) for n in names(i)]}
@@ -165,20 +174,38 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--linker", type=Path)
+    mode.add_argument("--reference", type=Path, help="build and audit the DSOs with LinkReferenceDynamicMain")
     mode.add_argument("--observe", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--versioned", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.observe:
-        observe(args.observe)
+        observe(args.observe, args.versioned)
         return
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        build(args.linker, work)
+        build(args.reference or args.linker, work, args.reference is not None)
         with (work / "trace").open("w") as out:
-            subprocess.run([sys.executable, __file__, "--observe", tmp], check=True, stdout=out,
+            info = ["--versioned"] if args.reference else []
+            subprocess.run([sys.executable, __file__, "--observe", tmp, *info], check=True, stdout=out,
                            env={**os.environ, "LD_LIBRARY_PATH": tmp})
         mutations(work)
-        subprocess.run(["lean", "-DwarningAsError=true", "--run", "verification/DynTlsReplay.lean",
-                        tmp], check=True)
+        flags = ["--reference"] if args.reference else []
+        replay = [*lean_command("DynTlsReplay"), *flags, tmp]
+        subprocess.run(replay, check=True)
+        if args.reference:
+            trace = work / "trace"
+            lines = trace.read_text().splitlines()
+            for row, field, reason in [(0, 1, "wrong resolver slot"), (2, 2, "loaded TLS words"),
+                                       (6, 5, "loaded TLS words"), (7, 26, "thread address"),
+                                       (9, 34, "thread bytes")]:
+                values = lines[row].split()
+                values[field] = str(int(values[field]) ^ 1)
+                bad = lines.copy()
+                bad[row] = " ".join(values)
+                trace.write_text("\n".join(bad) + "\n")
+                p = subprocess.run(replay, capture_output=True, text=True, timeout=60)
+                if p.returncode <= 0 or reason not in p.stderr:
+                    raise RuntimeError(f"expected {reason!r} after changing {(row, field)}: {p}")
 
 
 if __name__ == "__main__":

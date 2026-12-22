@@ -12,7 +12,7 @@ which expands the command separately with an empty cache.
 [The builder](../verification/link_observed_build.py) obtains the compiled
 libraries and dependency directories of the locked, no-default-features
 Cargo build. Where a dependency occurs twice, it requires a unique
-artifact suffix in the runtime consumer's Rust metadata. It copies eleven
+artifact suffix in the runtime consumer's Rust metadata. It copies twelve
 source directories to temporary storage, inserts observers into their
 `lib.rs` files, and recompiles those crates and every dependent in the
 ELF build graph in dependency order with rustc. The driver gains access to the script expression
@@ -20,9 +20,12 @@ type so the observer can inspect a constant assignment. No production
 file is edited.
 
 [The insertions](../verification/link_observe.py) require a unique source
-anchor at every observation point. Twelve controls remove or duplicate
-one anchor in each of the driver, runtime, relink, outcome and two archive
-crates. Calls keep their original operands. Result observers
+anchor at every observation point. Twenty controls remove or duplicate ten
+anchors, including the preparation and completion of the shared driver
+closure and the parallel patch decision. A separate check verifies
+that dynamic links select the requested configuration, input and
+selection observers exactly once. The static input observer rejects
+shared libraries. Calls keep their original operands. Result observers
 borrow values through `inspect`, `inspect_err` or a shared reference before
 the caller consumes them. Input records go to temporary files and
 `BALD_OBS` lines on standard error.
@@ -38,6 +41,8 @@ the caller consumes them. Input records go to temporary files and
 | `bald-elf-replace-moves` | [Requests, readers, charges and adoption rounds](link-rounds.md) |
 | `bald-elf-replace-plan` | [Unpinned allocation requests, cursor state and results](link-rooms.md), [pins and ICF decisions](link-ownership.md) |
 | `bald-elf-replace-relink` and `bald-elf-replace-again` | [Mapped write requests and pre-store files](link-rollback.md#real-replacement-queues) |
+| `bald-input-cache-patch` | [Output comparison](../verification/link_decision_capture.py) operands and decision for every placed test section |
+| `bald-output-patch` | [Validated in-place operations](../verification/link_patch_capture.py) and file bytes before the first write |
 | `bald-elf-replace-spans` | Ordered free rooms and cached misses for the requested kinds |
 
 The observed arguments omit the program name. The protocol requires the
@@ -69,6 +74,13 @@ objects and three replacements. Together the 113 commands supplied 335
 raw units in 68 full preparations and completed 45 fast links. The
 [allocator replay](link-rooms.md) checks 159 decisions across these runs.
 
+A [caller history](../verification/link_patch_history.py) changes the
+encoding of two moves in each caller, edits the provider, restores both
+callers and repeats the last command. Each of the four caller patches
+copies around three protected relocations. All twelve retained fields
+differ from the corresponding object bytes. With this history included
+the 120 commands have 69 full preparations and 51 fast completions.
+
 The [late failure checks](../verification/link_observe_failures.py)
 repeat the five [dependency file failures](link-transaction.md). Each
 requires the exact observed event sequence. The backend and side reports
@@ -97,6 +109,286 @@ selection and failed publication. The ordinary and observed histories
 must match on arguments, input bytes, route statistics, dependency notes
 and both output snapshots at each revision.
 
+## From a repair decision to a fresh link
+
+[LinkHistoryNative](../verification/LinkHistoryNative.lean) starts a
+fast completion with the **preceding publication**. A null hit has no
+stores. For a replacement it checks the resized preimage and executes the
+ordered mapped queue. For an in-place update it checks the exact preimage
+and [expands the validated plan](../verification/LinkPatchProgram.lean).
+A window carries input bytes and protected relative ranges.
+[The copy proof](../verification/LinkPatchWindows.lean) covers any
+ordered, disjoint, in-bounds list of ranges. It preserves their old
+contents and takes every other byte from the new input. The probe also
+records explicit gaps, relocation writes, resize copies and slack fill
+bytes. It requires no build ID and fails on code rewrites.
+
+Lean checks the resulting candidate against the command, live fields,
+forwarding entries, frame records, placement cache and dependencies.
+It independently runs the fresh Lean runtime linker, then compares the
+entire candidate with the post-commit snapshot. A cold or retry path
+uses the full output as its input to those checks. The controls supply
+wrong producers and predecessors, truncate queues, alter final bytes
+and change protected windows. Removing protection from an operand or
+extending it over a changed instruction fails source validation even
+with the correct final snapshot.
+
+[The history theorem](../verification/LinkHistoryAgreement.lean)
+addresses any edit by its prefix, including repeated commands and
+consecutive refusals. A successful edit gives the recorded dispatch
+and commit, physical agreement with the freshly linked request, and an
+independent sparse Lean repair from the same predecessor. On a fast
+completion [each byte of each field](../verification/LinkHistoryFootprint.lean)
+comes from its last covering store or the resized predecessor. That
+includes the jump opcode and displacement for a forwarded entry. A
+refusal requires a matching Lean resolution failure and leaves the last
+publication intact. These are implications of successful replay of
+the observations. Capture fidelity, the choice of operations by Rust
+and the native commit itself still require separate justification.
+
+## Runtime recovery
+
+[The runtime guard](../verification/LinkGuardRuntime.lean) uses the same
+producer and checks as the replay up to the final snapshot comparison.
+It takes an invocation and an optional proposal. A proposal contains the
+input report, observed calls and units, a plan, dependencies, cache and
+replacement state. A full link may supply an executable. On a fast route
+the only source of previous bytes is the last successful publication.
+The guard builds the candidate and validates it before deciding what
+to install. It does not need a reported post-link file.
+
+[For every edit](../verification/LinkGuardRuntimeHistory.lean), starting
+with arbitrary bytes and metadata, the result satisfies
+[one of three cases](../verification/LinkGuardRuntimeAgreement.lean).
+
+* A native result has the full publication evidence above, including
+  both unwind indexes and any retained jump. Only the checked cache
+  and replacement state accompany the executable.
+* Missing or inconsistent evidence triggers sparse runtime linking on
+  the original command and predecessor. A success has the exact fresh
+  bytes, a proof of the stores that produced them, and no native metadata.
+* A refusal has the fresh diagnostic. It changes neither the executable
+  nor the cache files. Refusals may separate any two successful edits.
+
+[The test](../verification/link_runtime_guard.py) withholds the post-link
+snapshot on every fast proposal and compares the result and both cache
+files after the guard returns. It then appends a valid one-byte store
+to a replacement queue. Only the first unwind search key changes. It
+also truncates a captured object, removes the end of the call log,
+damages both kinds of cache state and omits dependencies. Two real
+proposals subsequently encounter a superseded predecessor or metadata.
+Each of the eight recoveries must match an independent Lean file. Two
+must clear the metadata without an executable byte store. The state
+transition models atomic publication. The executable test writes each
+result into a separate directory.
+
+## Choosing what to copy
+
+The ordinary cache can compare a section with the preceding output.
+The incremental layout instead saves section hashes and extra
+relocation snapshots. [The command parser](../verification/LinkConfig.lean)
+distinguishes the two exact argument lists, and the
+[placement reader](../verification/LinkPlacement.lean) requires the
+corresponding cache mode and table geometry.
+
+For equal-size sections without relaxation, [the decision proof](../verification/LinkPatchDecision.lean)
+starts with **all** the comparison inputs, including sections that
+generated no operation. It skips matching sections. For non-executable
+data with multiple relocation windows it keeps only changed gaps up
+to eight. At nine it discards that partial list and copies around all
+windows. With disjoint contributions, either strategy produces the
+same complete file as copying every gap, for arbitrary prior bytes.
+The [checker](../verification/LinkPatchCompared.lean) compares every
+decision with the pre-validation trace and every selected range and
+byte with the validated writer. [Publication](../verification/LinkPatchEvidence.lean)
+connects both programs to the actual physical fields. The fresh link
+still checks whether the old bytes inside the holes are valid.
+
+[The native test](../verification/link_decision_history.py) checks six
+ordinary cache patches after a cold link. It found 24 comparisons,
+including executable data, a suffix-only change, eight selected runs
+and both nine and ten changes. It checked 84 complete live sections
+at the Bald and fresh Lean placements. Negative controls change a
+comparison operand, forge a skipped section, drop a verdict, keep
+a ninth change on the bounded path or switch the cache layout flag.
+
+### From the Rust comparison to the published fields
+
+The [Aeneas reference job](../scripts/check-aeneas.sh) translates
+[`compare_output`](../crates/bald-input-patch-compare/src/lib.rs),
+the explicit and regular window counts, and
+[`equal_gap`](../verification/aeneas/LinkDecisionEqual.lean). The
+equality proof covers the eight-byte array path and the general
+slice path. The fork cannot translate both borrowed iterator loops
+as functions. [The control checker](../verification/aeneas/LinkDecisionControl.lean)
+follows their normal branches from successful slice lookup through
+each back edge and return. It checks both operands of equality, the
+cursor update, the sentinel, the accumulator and all three fields of
+each pushed gap. It recovers the comparison limit from Rust. Changing
+that constant to nine changes the recovered limit. Swapping a branch
+or using the gap end as the output start fails the check.
+
+[The scan proof](../verification/aeneas/LinkDecisionLoop.lean) handles
+early exits, the trailing slice and fallback from a full accumulator.
+[The dispatcher theorem](../verification/aeneas/LinkDecisionPolicy.lean)
+uses these checked scans with the translated functions. Given in-bounds
+equal-size, unrelaxed contributions and a sorted disjoint union of
+windows, it derives the answer and the full list of selected bytes.
+[The history theorem](../verification/aeneas/LinkDecisionHistory.lean)
+constructs typed calls for every recorded section when the output
+and window tables fit the host. They all read the same predecessor.
+Their decisions match the recorded tags and their stores match the
+validated writer in order, including the effects at physical fields.
+A captured input slice can stand for a section in a larger object.
+The proof does not recover unrelated fingerprint fields from the
+trace.
+
+The projection assumes the recorded window order, the ordinary
+semantics of iterator, slice and vector operations, and successful
+initial lookups. Relaxation, allocation failure, abnormal exits and
+the choice to enter this comparison path are outside the conclusion.
+
+### A section that shrinks during relaxation
+
+[The RV64 replay](link-relaxed-history.md) follows the other branch of
+the comparison. It checks deleted ranges, moved gaps and retained
+instructions against fresh links and the ELF loader at each edit,
+including comparisons that produce an empty patch plan.
+
+## Both relocation writers at each edit
+
+[Publication.operands](../verification/LinkHistoryOperands.lean) recovers
+one admissible input extraction order for a checked native link and
+its fresh Lean counterpart. Each live named relocation uses the same
+winner. The address for the native field can be a retained entry that
+jumps to the winner. The fresh file uses its own placement directly.
+
+[Publication.translated](../verification/aeneas/LinkFreshHistory.lean)
+applies the functionally translated Rust fresh and replacement writers
+to every such field of a fast publication. At each placement both
+writers produce the bytes actually loaded from that image and preserve
+the rest of their input buffer. On the native side these bytes also
+come from the recorded stores or the preceding file. The proof is for
+ordinary supported x86-64 forms and any covering buffer and typed
+arguments satisfying the writer's value-table and machine bounds. It
+does not infer those arguments from the executable. The same job also
+checks the translated writer property for every successful ordinary
+Lean repair, independently of observation.
+
+## Whole input sections
+
+Use `LinkObservedReplay --sections` when each live input contribution
+survives as one contiguous range. [The checker](../verification/LinkHistorySections.lean)
+recovers separate layouts for Bald and the fresh runtime link.
+For a frame section it finds the active FDE through the search index,
+skipping retired entries. It checks the entire contribution and load
+mapping at that placement. Reusing one folded CIE as the start of two
+distinct sections fails this check.
+
+[The Aeneas proof](../verification/aeneas/LinkBatchHistory.lean)
+then starts from each physical input section and its ELF symbol and
+relocation tables. At both layouts, the translated fresh and replacement
+writers reproduce all mapped bytes of each initialized contribution.
+Zero-fill has its own storage guarantee. The result includes edits
+after a refusal. Given a valid shard partition and routing for
+the input names, `Checked.scanned` uses the translated ELF readers and
+ID assignment at both placements. `Checked.sharded` additionally uses
+the sharded COMDAT selection. A weak and a strong query for the
+same name can share a label when that revision has a winner.
+
+[The dedicated history](../verification/link_sections_history.py)
+keeps CFI on one unchanged caller through promotion, removal, archive
+pulls, GC and changed assignments. It verifies 221 contributions on
+each side in 26 publications and checks a duplicate-definition refusal.
+The main history still uses the per-operand and unwind checks for
+forwarding jumps and folded frames.
+
+The same command snapshots also exercise [verified fallback](link-history.md#recovering-from-an-untrusted-native-plan).
+This replay withholds fast-path outputs and supplies incorrect proposals
+to test recovery and reuse of the last successful file.
+
+## Validated field writes
+
+The same Aeneas job translates
+[`apply_validated_write`](../crates/bald-output-patch/src/lib.rs) and its
+range and payload getters as functions. [The field theorem](../verification/aeneas/LinkFieldWrite.lean)
+covers the range subtraction, mutable slice selection, access to the
+eight-byte source array, copy and write-back. [The byte theorem](../verification/aeneas/LinkFieldBytes.lean)
+proves that every address outside the destination keeps its value.
+
+[LinkPatch.Field.publication](../verification/aeneas/LinkFieldProgram.lean)
+applies to any accepted in-place patch of an addressable file. Its
+ordered replay uses the translated operation for every store up to
+eight bytes, including relocation fixups after a resize. For each such
+store there is a valid Rust argument, and every possible choice of the
+unused source bytes yields the same next slice. Larger copies use the
+byte-store semantics. This accounts for short copies by their effects
+even when Rust uses a bulk copy primitive. The proof permits overlap
+between successive operations. It starts at the validated plan and
+does not prove plan selection or file-system behavior.
+
+## Extracted copy loop
+
+The [Aeneas reference job](../scripts/check-aeneas.sh) translates the
+normal control graph and typed operands of the actual
+[`copy_window`](../crates/bald-output-patch-windows/src/lib.rs) from
+Charon ULLBC. Starting at the successful length assertion, the
+[operand interpreter](../verification/aeneas/LinkWindowOperands.lean)
+tracks bounds through copies, references, comparisons and slice
+indexing. The [graph check](../verification/aeneas/LinkWindowControl.lean)
+follows both branch arms to the loop back edge and both suffix paths
+to return. It recovers the initial cursor, both copy conditions,
+both pairs of source and destination ranges and both cursor updates.
+The controls change individual operands and reverse an edge.
+
+[The iteration proof](../verification/aeneas/LinkWindowRefines.lean)
+checks both slices of every copy for arbitrary input lengths and
+arbitrary valid window lists. Replacing the window walk by this
+projection [preserves replay](../verification/aeneas/LinkWindowHistory.lean),
+including errors, the entire final file and the origin of every live
+field byte. Explicit unprotected stores use the equivalent empty list
+case. This proof assumes equally long input and output slices, the
+iterator delivering the recorded relative ranges in order, the usual
+slice and reborrow semantics and the primitive `copy_gap` copying the
+two slices. The control projection does not model pointer aliasing,
+the implementation of the iterator or the machine copy instructions.
+
+## Parallel in-place writes
+
+[The worker check](../verification/LinkPatchParallel.lean) checks
+byte widths, protected ranges, file bounds and separation of the
+nonempty destinations. Empty destinations produce no stores. Expanding
+each copy into its gaps gives at most one writer for each byte.
+[The ordering proof](../verification/LinkPatchOrder.lean) allows any
+permutation of the pieces at any stride, including one-byte pieces.
+Every schedule completes with the serial writer's whole file.
+
+[Replay](../verification/LinkPatchSchedule.lean) uses reversed 8 KiB
+pieces. It reads only the previous publication and the captured plan
+to construct the result. Each protected byte comes from that publication,
+each uncovered byte comes from the new input, and every byte outside
+the destinations stays unchanged. [The extraction proof](../verification/aeneas/LinkWindowSchedule.lean)
+connects this result to the projected Rust loop and all live fields,
+including forwarding entries. This assumes immutable inputs and that
+the workers perform each specified copy once. It does not verify the
+Rayon scheduler, the slice splitter or the streaming copy primitive.
+
+With `--parallel`, [the fixture](../verification/link_parallel_history.py)
+links 65 live objects so the fast path has a worker pool. Each of 32
+contributions holds a different unaligned relocated pointer between
+two 65,537-byte runs. Edits and undo change all runs. The probe checks
+the actual return from `parallel_windows` on both one and four workers,
+the raw inputs, the protected ranges and the preceding publication.
+It compares the complete files of the ordinary and instrumented runs.
+Fresh Lean, cold Bald and both incremental files must contain every
+expected byte at their respective addresses and execute all 32 calls.
+The controls introduce an overlap, truncate a protected range, change
+the predecessor and then change both copies of the predecessor.
+
+[The cross-language frame history](link-unwind.md#frame-replacement-on-aarch64-and-risc-v)
+uses the same observed stores to check replacements with retired FDEs
+and in-place updates to RISC-V code.
+
 ## Reproduction and trust
 
 Use the toolchain and executable temporary filesystem described in
@@ -104,7 +396,21 @@ Use the toolchain and executable temporary filesystem described in
 With compiled Lean modules on `LEAN_PATH` and the default [history manifest](link-history.md#reproduction), run
 
 ```sh
+export BALD_LEAN_BIN="$LEAN_PATH"
+(cd verification && python3 ../scripts/compile-lean.py --deps \
+    LinkGuardRuntimeProofs LinkHistoryNativeProofs LinkAdoption LinkAllocation LinkFold \
+    LinkDiscovery LinkByteScan RelrObjects --exe LinkClosureReplay --exe LinkGuardReplay \
+    --exe LinkGuardRuntimeReplay --exe LinkReplay --exe LinkObservedReplay \
+    --exe LinkReferenceMain --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay)
 TMPDIR=/dev/shm python3 verification/link_observed.py --linker target/debug/bald-elf --baseline "$work/links"
+```
+
+The image suite also runs the parallel history. To include it here,
+build the additional replay and add `--parallel` to the command
+above.
+
+```sh
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay)
 ```
 
 These observations concern this test build. The inserted I/O, extra

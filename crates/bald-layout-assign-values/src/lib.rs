@@ -309,7 +309,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             b"__rela_iplt_start" | b"__rel_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_end"
                 if self.gnu_arrays && self.symbols.rela_iplt_bounds == (0, 0) =>
             {
-                self.prep.empty_statement_dots[2]
+                // GNU x86-64 ld aligns even an empty Elf64_Rela range after notes.
+                let align = if self.prep.arch == Arch::X86_64 { 8 } else { 1 };
+                self.prep.empty_statement_dots[2].checked_next_multiple_of(align).context("IPLT range overflow")?
             }
             b"__rela_iplt_start" if !self.lld && self.prep.arch.is_arm() => self.symbols.rela_iplt_bounds.1,
             b"__rela_iplt_start" | b"__rel_iplt_start" => self.symbols.rela_iplt_bounds.0,

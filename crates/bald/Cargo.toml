@@ -82,6 +82,7 @@ bald-test-support-python = { path = "../bald-test-support-python" }
 bald-test-support-dynamic = { path = "../bald-test-support-dynamic" }
 bald-test-support-elf = { path = "../bald-test-support-elf" }
 bald-test-support-macho = { path = "../bald-test-support-macho" }
+bald-test-support-macho-decode = { path = "../bald-test-support-macho-decode" }
 bald-test-support-pe = { path = "../bald-test-support-pe" }
 bald-test-support-lto = { path = "../bald-test-support-lto" }
 bald-test-support-lld = { path = "../bald-test-support-lld" }

@@ -54,7 +54,7 @@ theorem beginScan (args : Slice Str) (d : D) (p : P) (driver : Driver) (key : St
 
 def Yields (args : Slice Str) (d : D) (p : P) (xs : List Str) :=
   ∃ it, scan.controls choose want args d p = ok it ∧
-    (IteratorFilterMap groups (project choose want)).Yields it xs
+    Filtered groups (project choose want) it xs
 
 theorem full (args : Slice Str) (d : D) (p : P) (driver : Driver) (key : Str → Bool)
     (selected : later key args → choose.call_once d () = ok driver)

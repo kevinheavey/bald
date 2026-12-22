@@ -670,7 +670,13 @@ impl<'a> Parser<'a> {
             b'u' => {
                 self.pos += 1;
                 let name = self.source_name()?;
-                self.add(Kind::VendorType, Some(name), None)
+                if self.llvm && self.check(b'I') {
+                    let base = self.ty()?;
+                    self.check(b'E').then_some(())?;
+                    self.add(Kind::TransformedType, Some(name), Some(base))
+                } else {
+                    self.add(Kind::VendorType, Some(name), None)
+                }
             }
             b'F' => self.function_type()?,
             b'0'..=b'9' | b'N' | b'Z' => self.name()?,

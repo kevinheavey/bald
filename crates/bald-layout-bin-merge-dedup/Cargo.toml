@@ -15,7 +15,7 @@ bald-layout-bin-merge-names.workspace = true
 bald-cardinality.workspace = true
 bald-merge-radix.workspace = true
 anyhow.workspace = true
-bytemuck.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 hashbrown.workspace = true
 rayon.workspace = true
 bald-input-cache-format.workspace = true
@@ -29,7 +29,6 @@ bald-layout-bin-merge-core.workspace = true
 bald-layout-bin-merge-scan.workspace = true
 bald-layout-bin-names.workspace = true
 bald-layout-merge-types.workspace = true
-bald-parallel-write.workspace = true
 bald-performance-policy.workspace = true
 
 [lints]

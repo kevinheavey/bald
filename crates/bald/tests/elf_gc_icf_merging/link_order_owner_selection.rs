@@ -48,3 +48,42 @@ fn link_order_metadata_follows_the_live_owner_across_gc_partial_links_and_edits(
         }
     }
 }
+
+#[test]
+fn live_link_order_record_cannot_lose_its_owner() {
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 is not available");
+    let t = AsmLinks::new();
+    let records = t.obj(
+        "records",
+        r#"
+        .section .text.aux,"ax",@progbits
+        .globl owner
+        owner: ret
+        .section rows,"ao",@progbits,owner
+        .globl field
+        field: .long 42
+    "#,
+    );
+    let start = t.obj("consumer", ".globl _start\n_start: mov field(%rip),%edi\nmov $60,%eax\nsyscall\n");
+    let idle = t.obj("idle", ".globl _start\n_start: mov $42,%edi\nmov $60,%eax\nsyscall\n");
+    for (index, linker) in t.gnu_lld_and_bald().iter().enumerate() {
+        t.link_fails(linker, &["--gc-sections", &start, &records], "discarded section");
+        t.link_fails(linker, &["--gc-sections", "-u", "field", &start, &records], "discarded section");
+        let output = format!("ordered{index}");
+        t.checked(linker, &output, &["--gc-sections", "-u", "owner", &start, &records]);
+        assert_eq!(t.exit_code(&output), Some(42));
+        t.checked(linker, &output, &["--gc-sections", &idle, &records]);
+        assert!(!Image::read(&t.path(&output)).has("rows"));
+    }
+    // Without a live use, GNU ld lets the record follow its owner.
+    let args = ["--gc-sections", "-u", "field", &idle, &records];
+    let [gnu, lld] = t.pairs();
+    for linker in gnu {
+        t.checked(&linker, "forced", &args);
+        assert!(!Image::read(&t.path("forced")).has("rows"));
+    }
+    for linker in lld {
+        t.link_fails(&linker, &args, "discarded section");
+    }
+}

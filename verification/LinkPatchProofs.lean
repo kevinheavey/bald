@@ -1,0 +1,45 @@
+import Lean
+import LinkPatchEvidence
+
+open LinkPatch
+
+-- Unordered, backwards and overlong protected intervals must fail
+-- validation. Adjacent intervals and a fully protected copy are legal.
+#guard !valid 8 0 [⟨4,5⟩,⟨1,2⟩]
+#guard !valid 8 0 [⟨1,4⟩,⟨3,6⟩]
+#guard !valid 8 0 [⟨2,1⟩]
+#guard !valid 8 0 [⟨3,9⟩]
+#guard valid 8 0 [⟨1,3⟩,⟨3,6⟩]
+#guard (copies 0 [1,2,3,4] 0 [⟨0,4⟩]).isEmpty
+#guard (copies 7 [1,2,3,4,5] 0 [⟨0,1⟩,⟨2,3⟩]).map (fun w => (w.offset,w.bytes)) ==
+  [(8,[2]),(10,[4,5])]
+
+-- Sorting can put the workers in any order. Even two fully
+-- protected slices must not overlap. Empty jobs need no worker.
+#guard Parallel.prepare 4 [⟨2,[1,2],[]⟩,⟨1,[],[]⟩,⟨0,[5,6],[]⟩]
+#guard !Parallel.prepare 4 [⟨1,[1,2],[⟨0,2⟩]⟩,⟨0,[5,6],[⟨0,2⟩]⟩]
+#guard !Parallel.prepare 4 [⟨3,[1,2],[]⟩]
+#guard !Parallel.prepare 4 [⟨0,[256],[]⟩]
+#guard !Parallel.prepare 4 [⟨0,[5,6],[⟨1,3⟩]⟩]
+
+-- Nine one-byte writes, with the last after the final window.
+private def sample (code : Bool) : Decision.Source :=
+  ⟨⟨0,List.replicate 17 1,(List.range 8).map fun i => ⟨2*i+1,2*i+2⟩⟩,code⟩
+
+#guard Decision.decideFor (fun _ => 0) (sample false) == .window
+#guard Decision.decideFor (fun _ => 1) (sample false) == .unchanged
+#guard Decision.decideFor (fun i => if i = 0 then 1 else 0) (sample false) ==
+  .gaps ((List.range 8).map fun i => ⟨2*i+2,[1]⟩)
+#guard Decision.decideFor (fun i => if i = 0 then 1 else 0) (sample true) == .window
+
+run_cmd do
+  for name in [``LinkPatch.requirements, ``LinkPatch.outside, ``LinkPatch.execute,
+      ``Parallel.active, ``Parallel.isolation, ``Parallel.events_eq, ``Parallel.complete,
+      ``Parallel.total, ``Parallel.sound, ``Parallel.Result.produced, ``Parallel.Result.schedule,
+      ``Parallel.Result.outside, ``Parallel.Result.byte,
+      ``Decision.unchanged_iff, ``Decision.limited, ``Decision.trimmed, ``Decision.exact_queue,
+      ``Decision.exact, ``Decision.sound, ``Decision.Verified.byte, ``Decision.publication,
+      ``LinkObjects.Observed.produced, ``LinkObjects.Observed.Produced.fast] do
+    for ax in ← Lean.collectAxioms name do
+      unless [``propext,``Classical.choice,``Quot.sound].contains ax do
+        throwError "unexpected axiom {ax} in {name}"

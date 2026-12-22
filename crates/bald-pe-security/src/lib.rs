@@ -43,6 +43,7 @@ pub fn reserve(
     objects: &[CoffObject<'_>],
     prepared: &mut Prepared<'_>,
     opts: &PeOptions,
+    ec_thunks: Option<usize>,
 ) -> Result<Security> {
     let mut tables: [Table; 5] = std::array::from_fn(|_| Table {
         entries: Vec::new(),
@@ -165,6 +166,10 @@ pub fn reserve(
             table.entries.extend(entries);
         }
     }
+    // ARM64EC: the x64 export thunks are address-taken too, as lld-link
+    // lists them, with their targets; `resolve` adds them, within the bound
+    // the caller gives.
+    let thunks = ec_thunks.filter(|_| opts.guard_cf).unwrap_or_default();
     if opts.guard_cf {
         tables[0].entries.push(Target::Named(opts.image.entry.as_bytes().to_vec()));
         for export in &prepared.export_requests {
@@ -173,7 +178,7 @@ pub fn reserve(
             }
         }
     }
-    if tables.iter().any(|table| !table.entries.is_empty()) {
+    if thunks != 0 || tables.iter().any(|table| !table.entries.is_empty()) {
         // Distinct provisional ranges let resolution deduplicate target identity
         // before the actual output addresses and generated tables are assigned.
         let mut address = 0x10000u64;
@@ -188,10 +193,12 @@ pub fn reserve(
         let full = || -> Result<Vec<usize>> {
             let symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
             let weak = prepared.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect();
+            let no_thunks = FxHashMap::default();
+            let lookup = (&symbols, &weak, &no_thunks);
             Ok((tables.iter().enumerate())
                 .map(|(kind, table)| {
                     let mut values: Vec<_> = (table.entries.iter())
-                        .filter_map(|entry| target_rva(entry, kind, objects, prepared, &symbols, &weak, &imports))
+                        .filter_map(|entry| target_rva(entry, kind, objects, prepared, lookup, &imports))
                         .collect();
                     values.sort_unstable();
                     values.dedup();
@@ -211,6 +218,8 @@ pub fn reserve(
         for section in &mut prepared.outsecs {
             section.rva = 0;
         }
+        let mut counts = counts;
+        counts[0] += thunks;
         for (table, count) in tables.iter_mut().zip(counts) {
             if count == 0 {
                 continue;
@@ -247,6 +256,7 @@ impl Security {
         prepared: &Prepared<'_>,
         symbols: &mut Symbols<'_>,
         imports: &ImportAddresses,
+        thunks: &[GuardThunk],
     ) -> Result<()> {
         if self.recording {
             for (i, &name) in TABLE_NAMES.iter().enumerate() {
@@ -262,6 +272,7 @@ impl Security {
         } else {
             FxHashMap::default()
         };
+        let by_thunk: FxHashMap<u64, Option<u64>> = thunks.iter().map(|thunk| (thunk.rva, thunk.target)).collect();
         for (kind, table) in self.tables.iter_mut().enumerate() {
             // The generator already reserved this maximum table extent.
             // Reuse the same bound for transient rows, without repeated copies.
@@ -271,9 +282,10 @@ impl Security {
             }
             // Every entry's target in parallel, recorded in order.
             let shared: &Symbols<'_> = symbols;
+            let lookup = (shared, &local_weak, &by_thunk);
             let resolved: Vec<Option<u64>> = par
                 .iter(&table.entries)
-                .map(|entry| target_rva(entry, kind, objects, prepared, shared, &local_weak, imports))
+                .map(|entry| target_rva(entry, kind, objects, prepared, lookup, imports))
                 .collect();
             for (entry, resolved) in table.entries.iter().zip(resolved) {
                 if let Some(rva) = resolved {
@@ -292,6 +304,25 @@ impl Security {
                 {
                     self.pending
                         .push((objects[*oi].symbol_name(&objects[*oi].symbols[id.index()]).to_vec(), *oi as u32));
+                }
+            }
+            if kind == 0 {
+                // lld-link's `maybeAddAddressTakenFunction`: a thunk the
+                // entry point, an export or an address taken names, and the
+                // function it enters (a hybrid patchable one's `$hp_target`).
+                let listed = thunks.iter().filter(|thunk| thunk.listed).map(|thunk| thunk.rva);
+                let taken: Vec<u64> = (table.values.iter().map(|&rva| u64::from(rva)))
+                    .filter(|rva| by_thunk.contains_key(rva))
+                    .chain(listed)
+                    .collect();
+                let targets = taken.iter().filter_map(|rva| by_thunk.get(rva).copied().flatten());
+                let added: Vec<u64> = taken.iter().copied().chain(targets).collect();
+                for rva in added {
+                    let rva = u32::try_from(rva)?;
+                    table.values.push(rva);
+                    if self.recording {
+                        table.owners.push((u32::MAX, rva));
+                    }
                 }
             }
             par.sort_unstable(&mut table.values);
@@ -427,6 +458,19 @@ impl Security {
         Ok(())
     }
 }
+/// The resolved symbols, local weak fallbacks by name, and ARM64EC export
+/// thunks' targets by thunk RVA.
+type Lookup<'l, 's> = (&'l Symbols<'s>, &'l FxHashMap<&'l [u8], usize>, &'l FxHashMap<u64, Option<u64>>);
+
+/// An ARM64EC export thunk `/guard:cf` may list: its RVA, the RVA of the
+/// function it enters, for a thunk the link makes, and whether the entry
+/// point or an export lists it whatever else takes its address.
+pub struct GuardThunk {
+    pub rva: u64,
+    pub target: Option<u64>,
+    pub listed: bool,
+}
+
 /// The address a by-name CFG target resolves to. A `typed` one, an address
 /// an uninstrumented object takes or the entry or an export, is a function
 fn target_rva(
@@ -434,10 +478,10 @@ fn target_rva(
     kind: usize,
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
-    symbols: &Symbols<'_>,
-    local_weak: &FxHashMap<&[u8], usize>,
+    lookup: Lookup<'_, '_>,
     imports: &ImportAddresses,
 ) -> Option<u64> {
+    let symbols = lookup.0;
     match entry {
         Target::Input(oi, id, explicit) => {
             let symbol = &objects[*oi].symbols[id.index()];
@@ -449,10 +493,10 @@ fn target_rva(
                     .then_some(symbols.local_rvas[*oi][id.index()])
             } else {
                 let typed = kind == 0 && !*explicit;
-                named(name, kind, typed, objects, prepared, (symbols, local_weak), imports)
+                named(name, kind, typed, objects, prepared, lookup, imports)
             }
         }
-        Target::Named(name) => named(name, kind, kind == 0, objects, prepared, (symbols, local_weak), imports),
+        Target::Named(name) => named(name, kind, kind == 0, objects, prepared, lookup, imports),
         Target::Delay(_, offset) => {
             prepared.delay_layout.map(|layout| prepared.outsecs[layout.text.index()].rva + layout.text_off + offset)
         }
@@ -468,7 +512,7 @@ fn named(
     typed: bool,
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
-    (symbols, local_weak): (&Symbols<'_>, &FxHashMap<&[u8], usize>),
+    (symbols, local_weak, thunks): Lookup<'_, '_>,
     imports: &ImportAddresses,
 ) -> Option<u64> {
     // CFG is resolved before the general alias publication pass, because its
@@ -497,9 +541,9 @@ fn named(
                     })
                 })
             };
-            return (kind != 0
-                || prepared.outsecs[def.out.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0 && (!typed || function()))
-            .then_some(def.rva);
+            let executable = prepared.outsecs[def.out.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0;
+            return (kind != 0 || executable && (!typed || function() || thunks.contains_key(&def.rva)))
+                .then_some(def.rva);
         }
         if symbols.absolutes.contains_key(name) {
             return None;

@@ -1804,3 +1804,28 @@ fn linker_defined_list_bounds_replace_inputs_publics() {
         assert_eq!(publics.matches(&quoted).count(), 1, "{name}: {publics}");
     }
 }
+
+/// lld-link binds a `__buildid` the link knows, here a weak reference
+/// (compiler-rt's profile runtime declares one), to the CodeView record's
+/// GUID, 4 bytes past its `RSDS` signature.
+#[test]
+fn build_id_symbol_names_the_codeview_guid() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let object = t.assemble(
+        "weak",
+        "x86_64-pc-windows-msvc",
+        ".text\n.globl entry\nentry: ret\n.weak __buildid\n.data\n.quad __buildid\n",
+    );
+    let exe = t.path("weak.exe");
+    run(Command::new(bald_test_support_base::bald_executable())
+        .args(["-flavor", "link", "--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/build-id"])
+        .path_arg("/out", &exe)
+        .arg(&object));
+    let base = header_field(&exe, "ImageBase");
+    let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
+    let (_, bytes) = bald_test_support_pe::pe::pe_section(&exe, b".data");
+    let pointer = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+    assert_ne!(pointer, 0, "__buildid stayed null");
+    let signature = bald_test_support_pe::pe::read_at_rva(&exe, pointer - base - 4, 4);
+    assert_eq!(signature, b"RSDS");
+}

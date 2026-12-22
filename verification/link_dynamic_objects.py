@@ -4,6 +4,7 @@ import argparse
 from contextlib import chdir
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -115,6 +116,59 @@ def versions(ref, tools, cc):
         require(run(sys.executable, "-c", code, path) == "42\n", path)
 
 
+def zeroes(ref, tools, cc):
+    compile_c(cc, "arena.o", """
+        __attribute__((aligned(4096))) unsigned char arena[16777217];
+        unsigned char *limit = arena+16777216;
+        extern long visits;
+        int update(void) { return (int) ++visits + ++arena[16777216]; }
+    """)
+    compile_c(cc, "count.o", """
+        __attribute__((aligned(128))) long visits;
+        extern int update(void);
+        int advance(void) { return update(); }
+    """)
+    check = """
+import ctypes as c
+import sys
+lib = c.CDLL(sys.argv[1])
+arena = (c.c_ubyte * 16777217).in_dll(lib, "arena")
+count = c.c_long.in_dll(lib, "visits")
+end = c.POINTER(c.c_ubyte).in_dll(lib, "limit")
+assert c.addressof(arena) % 4096 == c.addressof(count) % 128 == 0
+assert c.addressof(end.contents) == c.addressof(arena)+16777216
+assert count.value == arena[0] == arena[4095] == arena[4096] == arena[-1] == 0
+assert lib.advance() == 2
+end[0] = 39
+print(lib.advance(), count.value, arena[-1])
+"""
+    for first, last in [("arena.o", "count.o"), ("count.o", "arena.o")]:
+        args = ["-shared", "-soname", "zero.so", first, last]
+        for name, tool in tools:
+            out = Path(f"{name}-{first}.so").resolve()
+            run(tool, "-o", out, *args)
+            require(out.stat().st_size < 65536, (out, out.stat().st_size))
+            require(run(sys.executable, "-c", check, out) == "42 2 40\n", out)
+            if tool != ref:
+                continue
+            run(ref, "--check", out, *args)
+            data = out.read_bytes()
+            table, = struct.unpack_from("<Q", data, 40)
+            section = table+64*(1+list(sections(data)).index(".bss"))
+            typ, flags, vaddr, _, size = struct.unpack_from("<IQQQQ", data, section+4)
+            require((typ, flags, vaddr % 4096) == (8, 3, 0) and size >= 16777225, out)
+            phnum, = struct.unpack_from("<H", data, 56)
+            [rw] = [p for p in range(64, 64+56*phnum, 56)
+                    if struct.unpack_from("<II", data, p) == (1, 6)]
+            start, _, filesz, memsz = struct.unpack_from("<QQQQ", data, rw+16)
+            require(start+filesz <= vaddr and start+memsz == vaddr+size, out)
+            for offset in [section+4, section+32, rw+40, rw+4]:
+                bad = bytearray(data)
+                bad[offset] ^= 1
+                Path("damaged").write_bytes(bad)
+                run(ref, "--check", "damaged", *args, failure="uncaught exception")
+
+
 def program(ref, tools, cc):
     compile_c(cc, "op.o", "int op(int x){return x+1;}")
     link(ref, "op.so", ["-shared", "-soname", "op.so", "--version", "OPS", "op.o"])
@@ -159,8 +213,9 @@ def main():
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             library(ref, tools, cc)
             versions(ref, tools, cc)
+            zeroes(ref, tools, cc)
             program(ref, tools, cc)
-    print("Multi-object Lean DSOs and PIEs passed alignment, frame, interposition and binding checks")
+    print("Multi-object Lean DSOs and PIEs passed zero-fill, alignment, frame, interposition and binding checks")
 
 
 if __name__ == "__main__":

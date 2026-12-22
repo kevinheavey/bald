@@ -17,7 +17,7 @@ def Reaches (j : Job) (b : ByteArray) (r : Fixup) : Prop :=
       number b (base.file + (off+4)) 4 = 0xd61f0200 ∧
       (number b (base.file + (off+8)) 8 : Int) = r.destination j
 
-private theorem at_site {j b r w delta} (ok : (image backend j).encode = some b)
+theorem branch_site {j b r w delta} (ok : (image backend j).encode = some b)
     (encoded : branch (opcode r) delta = .ok w)
     (row : word r.owner r.offset w ∈ sites j.source (oracle j.source.input)) :
     number b (r.file j) 4 / 67108864 = opcode r ∧
@@ -39,7 +39,7 @@ theorem transfer_read {j b r v ws} (ok : (image backend j).encode = some b)
   · rw [ite_eq_left skip] at more ⊢
     obtain ⟨w,br,done⟩ := bind_read more
     cases done
-    obtain ⟨op,d⟩ := at_site ok br (live _ (by simp))
+    obtain ⟨op,d⟩ := branch_site ok br (live _ (by simp))
     exact ⟨op,by rw [d]⟩
   rw [ite_eq_right skip] at more ⊢
   obtain ⟨_,bounds,next⟩ := bind_read more
@@ -48,13 +48,14 @@ theorem transfer_read {j b r v ws} (ok : (image backend j).encode = some b)
   | none =>
     obtain ⟨w,br,done⟩ := bind_read next
     cases done
-    obtain ⟨op,d⟩ := at_site ok br (live _ (by simp))
+    obtain ⟨op,d⟩ := branch_site ok br (live _ (by simp))
     exact ⟨op,.inl (by rw [d]; omega)⟩
   | some v =>
-    obtain ⟨_,_,more⟩ := bind_read next
+    obtain ⟨_,_,step⟩ := bind_read next
+    obtain ⟨_,_,more⟩ := bind_read step
     obtain ⟨w,br,done⟩ := bind_read more
     cases done
-    obtain ⟨op,d⟩ := at_site ok br (live _ (by simp))
+    obtain ⟨op,d⟩ := branch_site ok br (live _ (by simp))
     refine ⟨op,.inr ⟨v.offset,by rw [d]; omega,?_,?_,?_⟩⟩
     · exact word_read ok (live _ (by simp [veneerWords])) (by decide)
     · exact word_read ok (live _ (by simp [veneerWords])) (by decide)

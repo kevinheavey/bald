@@ -12,7 +12,7 @@ set_option maxHeartbeats 4000000
 
 abbrev Pair := SymbolValue × Std.U8
 private abbrev Values := Slice SymbolValue
-private abbrev Flags := Slice (Option Std.U8)
+private abbrev Flags := Slice Std.U8
 
 variable {α : Type} {fn : core.ops.function.Fn α (Std.Usize × Std.Usize × Std.U8) Pair}
   {slot : α} {s : Slice bald_elf_abi.Sym} {first : Std.Usize} {want : Nat → Pair}
@@ -33,7 +33,7 @@ private theorem loop_run (computes : Computes fn slot s first want)
     (vs : Values) (fs : Flags) (vl : vs.val.length = s.val.length) (fl : fs.val.length = s.val.length) :
     ∃ vs' fs', fill_globals_loop fn (cursor s first off) first vs fs slot = ok (vs',fs') ∧
       Written vs vs' (first.val + off.val) (fun i => (want i).1) ∧
-      Written fs fs' (first.val + off.val) (fun i => some (want i).2) := by
+      Written fs fs' (first.val + off.val) (fun i => (want i).2) := by
   induction remaining generalizing off vs fs with
   | zero =>
     have last : first.val + off.val = s.val.length := by omega
@@ -51,16 +51,16 @@ private theorem loop_run (computes : Computes fn slot s first want)
     have vr : i.val < vs.val.length := by omega
     have fr : i.val < fs.val.length := by omega
     obtain ⟨vs',fs',run,values,bytes⟩ := ih j (by omega)
-      (vs.set i (want i.val).1) (fs.set i (some (want i.val).2))
+      (vs.set i (want i.val).1) (fs.set i (want i.val).2)
       (by simpa using vl) (by simpa using fl)
     rw [show first.val + j.val = i.val + 1 by omega] at values bytes
     refine ⟨vs',fs',?_,?_,?_⟩
     · have step : fill_globals_loop.body fn first slot (cursor s first off) vs fs =
-          ok (cont (cursor s first j,vs.set i (want i.val).1,fs.set i (some (want i.val).2))) := by
+          ok (cont (cursor s first j,vs.set i (want i.val).1,fs.set i (want i.val).2)) := by
         generalize pair : want i.val = result at call ⊢
         obtain ⟨v,flag⟩ := result
         simp [fill_globals_loop.body,next pos read inc val,add,bald_elf_abi.Sym.impl.sym_type,
-          call,Slice.update,vr,fr,Slots.core.mem.maybe_uninit.MaybeUninit.impl.new,Slice.set,Slice.setAtNat]
+          call,Slice.update,vr,fr,Slice.set,Slice.setAtNat]
       unfold fill_globals_loop
       rw [loop.eq_1]
       simp only [step,bind_ok]
@@ -74,7 +74,7 @@ theorem fill_suffix (computes : Computes fn slot s first want) (bound : first.va
     (vs : Values) (fs : Flags) (vl : vs.val.length = s.val.length) (fl : fs.val.length = s.val.length) :
     ∃ vs' fs', fill_globals fn s first vs fs slot = ok (vs',fs') ∧
       Written vs vs' first.val (fun i => (want i).1) ∧
-      Written fs fs' first.val (fun i => some (want i).2) := by
+      Written fs fs' first.val (fun i => (want i).2) := by
   obtain ⟨vs',fs',run,values,bytes⟩ := loop_run computes 0#usize
     (s.val.length - first.val) (by simp; omega) vs fs vl fl
   refine ⟨vs',fs',?_,by simpa using values,by simpa using bytes⟩

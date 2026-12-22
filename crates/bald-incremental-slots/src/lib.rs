@@ -10,6 +10,21 @@ pub fn incremental_slot_of(size: u64) -> u64 {
     checked_incremental_slot(size).unwrap_or(size)
 }
 
+/// PE contributions from this size grow in place by a quarter instead of
+/// on the slot ladder, and take no share of the tail reserve: the ladder
+/// and that share made a 100 MiB array 400 MiB of image, and a 1 GiB one
+/// too large for a PE. An edit outgrowing the quarter links in full.
+pub const LARGE_PE_SLOT: u64 = 16 << 20;
+
+/// A slotted PE section's slot: the ladder's, or a quarter more for a
+/// large one (`LARGE_PE_SLOT`).
+pub fn pe_slot_of(size: u64) -> u64 {
+    match size {
+        LARGE_PE_SLOT.. => (size + size / 4).next_multiple_of(4096),
+        _ => incremental_slot_of(size),
+    }
+}
+
 /// What an `/INCREMENTAL` PE link reserves for a section of code or
 /// initialized data of an object it gives no slots: the section, and past
 /// a MiB a quarter more, which a patch grows it into in place. Such

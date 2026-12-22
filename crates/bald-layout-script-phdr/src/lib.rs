@@ -615,6 +615,9 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         }
     }
     warn_unallocatable(&members, outsecs, &out, &warnings);
+    if lld {
+        bald_layout_script_phdr_members::move_empty_loads_off_shared_pages(&mut out, page.max(1));
+    }
     // Every declared segment is emitted, even a LOAD whose sections are all
     // empty, as GNU ld does: LLD dropped it (LLD #94668).
     out.extend(implicit_phdrs(sc, outsecs, order, arch));

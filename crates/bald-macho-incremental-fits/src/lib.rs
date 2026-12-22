@@ -1,7 +1,9 @@
 //! Whether a Mach-O link's objects leave room to lay out incrementally.
 
-/// Whether `objects` laid out with incremental room stay within an arm64
-/// branch's reach (when `arm64`) and the image size the writer takes.
+pub const IMAGE_BUDGET_MIB: u64 = 448;
+
+/// Estimate whether the image fits the incremental size budget with room
+/// for incremental edits. Arm64 branches can use caller-owned islands.
 pub fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bool) -> bool {
     // Room for every function and the reserves past them, generously: the
     // ladder's, or on arm64 the tightest level's, which a layout falls back
@@ -23,6 +25,11 @@ pub fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bo
             if section.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0 {
                 ladder += bald_incremental_slots::incremental_slot_of(section.size);
                 tight += section.size + section.size / 16 + 15;
+                if arm64 {
+                    let branches =
+                        section.relocs.iter().filter(|r| r.r_type() == bald_macho_types::ARM64_RELOC_BRANCH26).count();
+                    tight += branches as u64 * 12;
+                }
                 // Only a big section can hold a function that matters here.
                 let atom = if section.size > 8 << 20 { largest_atom(object, index, section) } else { section.size };
                 largest = largest.max(atom + atom / 16 + 15);
@@ -33,7 +40,7 @@ pub fn incremental_fits(objects: &[bald_macho_input::MachoObject<'_>], arm64: bo
         (ladder, tight) = (ladder + functions * 48, tight + functions * 15);
     }
     let code = if arm64 { tight + (tight / 4).max(largest + largest / 8) + (1 << 20) } else { ladder + ladder / 8 };
-    !(arm64 && code > bald_incremental_slots::INCREMENTAL_ARM64_CODE) && code + image < 448 << 20
+    code + image < IMAGE_BUDGET_MIB << 20
 }
 
 /// The largest atom of an object's code section: the whole section unless

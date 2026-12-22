@@ -71,6 +71,9 @@ def archives(args):
             ("standalone", [full]),
             ("thin", [thin]),
             ("group", [start, "--start-group", left, right, "--end-group"]),
+            ("mixed-group", ["--start-group", left, start, right, "--end-group"]),
+            ("mixed-whole", ["--start-group", left, "--whole-archive", right, "--no-whole-archive",
+                             start, "--end-group"]),
             ("whole", ["--whole-archive", whole, "--no-whole-archive"]),
             ("gc", ["--gc-sections", "--whole-archive", whole]),
         ]:

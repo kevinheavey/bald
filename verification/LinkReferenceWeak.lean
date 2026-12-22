@@ -13,7 +13,7 @@ variable {r : Request} {j : Job} {l : Layout} {out : ByteArray} {a : Site} {k : 
 theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
     (reloc : a.key ≠ none ∨ a.kind ≠ .literal) :
     ∃ ms p idx b f s pos, r.members = .ok ms ∧ p ∈ j.parts ∧
-      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Record idx b f p.block.id pos a := by
+      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ RecordAt (LinkLegacy.destination b f s pos) idx b f p.block.id pos a := by
   obtain ⟨ms,archive,plan,_,origin⟩ := prepared ok
   obtain ⟨block,retained,member⟩ := List.mem_flatMap.mp live
   rw [← plan] at retained
@@ -25,7 +25,7 @@ theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (ora
     intro h
     obtain ⟨_,_,_,_,_,_,ty,_,read⟩ := src
     simp only [h,ite_true] at ty
-    simp only [sitesOf,ty,beq_self_eq_true,ite_true] at read
+    simp only [sitesOf,readSites,ty,beq_self_eq_true,ite_true] at read
     obtain ⟨_,_,tail⟩ := bind_read read
     simp [pure,Except.pure] at tail
     simp [tail] at member
@@ -40,7 +40,7 @@ theorem record_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (ora
 theorem site_origin (ok : prepare r = .ok j) (live : a ∈ sites j.source (oracle j.source.input))
     (named : a.key = some k) :
     ∃ ms p idx b f s pos, r.members = .ok ms ∧ p ∈ j.parts ∧
-      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ Denotes idx b f p.block.id pos a := by
+      Origin (r.regular ++ ms) p idx b f s ∧ Rela b f s pos ∧ DenotesAt (LinkLegacy.destination b f s pos) idx b f p.block.id pos a := by
   obtain ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,fields⟩ :=
     record_origin ok live (.inl (by simp [named]))
   rcases fields with ⟨_,_,_,_,none,_⟩ | ⟨_,normal⟩
@@ -66,7 +66,7 @@ theorem missing_weak (ok : prepare r = .ok j) (file : Implements j l out)
   have absent := (lookup_missing _ _).mp missing
   rw [lookup_oracle] at missing
   have weak := (live_binding file.2 live named).2 missing
-  refine ⟨absent,fun m => file.2.resolved.2 _ m rfl absent,?_,?_⟩
+  refine ⟨absent,(file.2.missing live named missing).2,?_,?_⟩
   · obtain ⟨ms,p,idx,b,f,s,pos,archive,mem,src,real,sym,row,_,_,_,name,add,flags⟩ :=
       site_origin ok live named
     rw [flags] at weak
@@ -76,7 +76,7 @@ theorem missing_weak (ok : prepare r = .ok j) (file : Implements j l out)
       (by rw [weak.1.1]; decide)
     rw [name] at named
     exact ⟨ms,p,idx,b,f,s,pos,sym,archive,mem,src,tables src.2.1,real,row,
-      weak.1.1,weak.1.2,ordinary.2,weak.2,by simpa [weak.1.1] using named.symm,add⟩
+      weak.1.1,weak.1.2,ordinary.2.ordinary (by rw [weak.1.2]; decide),weak.2,by simpa [weak.1.1] using named.symm,add⟩
   · simpa [place,named,missing,operand,Operand.field,Field.width] using
       (loaded file (supported ok) live).2
 

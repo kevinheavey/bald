@@ -4,14 +4,22 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from link_arch_frame_history import frame_history
 from link_byte_scan import NativeScan
 from link_history import History, Trace, movement, selection, config, stale, winners
 from link_observed_build import build
 from link_discovery import chronology
 from link_moving import moving
+from link_patch_history import windows
+from link_parallel_history import parallel
+from link_decision_history import decisions
+from link_relax_history import relaxed
+from link_sections_history import sections
 from link_folds import check as check_folds
 from link_rooms import check as check_rooms
+from link_runtime_guard import check as check_runtime
 import link_stores
+from lean_replay import lean_command
 from link_observe import check_insertions, instrument
 from link_observe_failures import check_failures
 
@@ -19,7 +27,7 @@ HERE = Path(__file__).resolve().parent
 
 
 def captures(work):
-    for pattern in ("obs-unit-*", "obs-pin-*", "obs-stores-*"):
+    for pattern in ("obs-unit-*", "obs-pin-*", "obs-stores-*", "obs-patch-*"):
         yield from work.glob(pattern)
 
 
@@ -42,6 +50,9 @@ class Observed(History):
         queues = [s for s in self.observations if s.startswith("BALD_QUEUE ")]
         if len(queues) != int((self.work / "obs-stores-queue").is_file()):
             raise ValueError("inconsistent mapped queue captures")
+        patches = [s for s in self.observations if s.startswith("BALD_PATCH ")]
+        if len(patches) != int((self.work / "obs-patch-plan").is_file()):
+            raise ValueError("inconsistent in-place patch captures")
         self.trace.allocations.extend(s for s in self.observations if s.startswith("BALD_ROOM "))
         rows = [s.removeprefix("BALD_OBS ") for s in self.observations if s.startswith("BALD_OBS ")]
         if not rows:
@@ -102,6 +113,7 @@ def main():
     cli.add_argument("--linker", type=Path, required=True)
     cli.add_argument("--baseline", type=Path, required=True)
     cli.add_argument("--triples", action="store_true", help="use with a link_history.py --triples baseline")
+    cli.add_argument("--parallel", action="store_true", help="also replay 4 MiB patches on one and four workers")
     args = cli.parse_args()
     check_insertions()
     with tempfile.TemporaryDirectory() as temp:
@@ -109,18 +121,30 @@ def main():
         observer = build(root, instrument)
         check_failures(observer)
         linker = args.linker.resolve(strict=True)
+        if args.parallel:
+            parallel(root / "parallel", linker, observer)
+        sampled = Observed(root / "decision", linker, observer, Capture(root / "decision-observed"))
+        decisions(root, linker, sampled, compare)
+        relaxed(root, linker, observer)
+        frame_history(root, linker, observer)
         chronology(root / "archive", linker, observer, args.baseline)
         scan = NativeScan(root)
         check_folds(root / "folds", linker, observer, scan)
         links, allocations = capture(root, linker, observer, args.triples)
         compare(links, args.baseline)
+        check_runtime(root / "runtime", links)
+        whole = Observed(root / "sections", linker, observer, Capture(root / "sections-observed"))
+        sections(root, linker, whole, compare, links[0])
         table = Observed(root / "table", linker, observer, Capture(root / "table-observed"))
         links.extend(moving(root, linker, table, compare))
         check_rooms(allocations + table.trace.allocations)
+        callers = Observed(root / "callers", linker, observer, Capture(root / "caller-observed"))
+        links.extend(windows(root, linker, callers, compare))
         link_stores.check(links, scan)
-        for replay in ("LinkObservedReplay.lean", "LinkPinsReplay.lean"):
-            subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / replay],
-                           input="\n".join(links) + "\n", text=True, check=True)
+        history = "\n".join(links) + "\n"
+        subprocess.run(lean_command("LinkObservedReplay"), input=history, text=True, check=True)
+        subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkPinsReplay.lean"],
+                       input=history, text=True, check=True)
 
 
 if __name__ == "__main__":

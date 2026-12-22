@@ -243,7 +243,8 @@ def scripts(ref, use, a, b):
         .section 7hooks,"a",@progbits
         .long 7
     """)
-    run(ref, "-o", "rejected", punctuated, failure="expected ordinary")
+    # This section can be linked, but its name is not a C identifier.
+    run(ref, "-o", "rejected", punctuated, failure="unresolved symbol")
     require(not Path("rejected").exists(), "a failed range left an image")
 
 

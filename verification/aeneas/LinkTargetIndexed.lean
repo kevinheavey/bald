@@ -39,7 +39,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
       Reads b f (number b (pos+12) 4) s spelling ∧
       k = key (spelling.val.map UScalar.val) ∧ a.owner = p.block.id ∧
       number b (pos+12) 4 < f.symbols.size ∧
-      a.offset = number b pos 8 ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
+      a.offset = LinkLegacy.destination b f sec pos ∧ kindOf (number b (pos+8) 4) = .ok a.kind ∧
       a.addend = signed64 (number b (pos+16) 8) ∧
       ∀ (bindings : Query) (u : Use), let q := { bindings with key := spelling }
         s.shndx ≠ 65521#u32 → s.shndx ≠ 65522#u32 →
@@ -68,7 +68,7 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
   subst part
   apply agree q s u _ args fixed mode small
   obtain ⟨answer,found,index⟩ := state.table
-  have regular := (bounds.1.resolve_left global).2
+  have allowed := (bounds.1.resolve_left global).2
   cases answer with
   | none =>
     have absent : lookup j.source.input k = none := by
@@ -82,23 +82,21 @@ theorem indexed_bytes (ok : prepare r = .ok j) (file : Executable j out) (host :
     have weak := (live_binding contract.2 live named).2 absent
     rw [flags] at weak
     simp only [weakZero,Bool.and_eq_true,beq_iff_eq] at weak
-    exact absent_source same weak.1.1 weak.1.2 regular weak.2
+    exact absent_source same weak.1.1 weak.1.2 (allowed.ordinary (by rw [weak.1.2]; decide)) weak.2
       ⟨state.preempt,state.own,found,state.fallback⟩ _
   | some g =>
     obtain ⟨d,win,addr,size,normal⟩ := image_winner ok file fits index
     change lookup j.source.input (key (spelling.val.map UScalar.val)) = _ at win
     rw [← query] at win
     rw [win]
-    have limit : sym.sect < 0xff00 := by
-      by_cases zero : sym.sect = 0
-      · rw [zero]; decide
-      have defn : defines f sym := by simp [defines,global,zero]
-      rcases (bounds.2 defn).2.2 with abs | ⟨sec,atSec,_⟩ | ⟨tag,_⟩
-      · exact False.elim (ordinary (UScalar.eq_of_val_eq (same.sect.trans abs)))
-      · exact Nat.lt_trans (Array.getElem?_eq_some_iff.mp atSec).choose table.2.1
-      exact False.elim (storage (UScalar.eq_of_val_eq (same.sect.trans tag)))
-    have ty := same.header.2.1.trans_le regular
-    refine .retained _ ⟨ordinary_of_bounds (same.sect.trans_lt limit) (by omega),?_,?_⟩
+    have ty := same.externalKind allowed
+    have input : Ordinary s := by
+      refine ⟨ordinary,storage,?_⟩
+      intro h
+      rw [h] at ty
+      revert ty
+      decide
+    refine .retained _ ⟨input,?_,?_⟩
       state.preempt state.own _ found state.bound normal addr size
     · intro h
       exact global (same.header.1.symm.trans (congrArg UScalar.val h))

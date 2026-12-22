@@ -31,27 +31,30 @@ def globAt (o : Dso) (site : Nat) :=
 def checkedGlob (j : Job) (site sym : Nat) (s : Relr.Dynamic.Symbol) :
     Except String Binding := do
   let some imp := j.imports[sym-1]? | throw "unknown GOT import"
-  need (!s.defined && !s.weak && s.name == imp.name && s.versionName == imp.version)
+  need (!s.defined && s.weak == j.weakImports.contains imp &&
+    s.name == imp.name && s.versionName == imp.version)
     "GOT reference differs"
   return ⟨site,s,false⟩
 
-def destination (code : Fetch) (p : Nat) : Except String Nat := do
+def destination (code : Fetch) (p : Nat) (width : Nat := 4) : Except String Nat := do
   let d := Relr.value (← code p 4)
-  let target := rip (p+4) d
-  need (disp target (p+4) == d) "RIP-relative address underflow"
+  let target := rip (p+width) d
+  need (disp target (p+width) == d) "RIP-relative address underflow"
   return target
 
 def decode (j : Job) (o : Dso) (code : Fetch) (base : Nat) (op : Operand) :
     Except String Binding := do
   match op with
   | .inl r =>
-    let site ← destination code (base+r.offset)
+    let site ← destination code (base+r.offset) r.operand.width
     let some s := globAt o site | throw "missing GLOB_DAT"
     checkedGlob j site r.sym s
   | .inr r =>
     let pc ← destination code (base+r.offset)
-    need ((← code pc 2) == [255,37]) "invalid indirect stub"
-    let site ← destination code (pc+2)
+    let jump := if j.ibt then pc+4 else pc
+    if j.ibt then need ((← code pc 4) == [243,15,30,250]) "missing ENDBR64 on indirect stub"
+    need ((← code jump 2) == [255,37]) "invalid indirect stub"
+    let site ← destination code (jump+2)
     if let some s := globAt o site then
       return ← checkedGlob j site r.sym s
     let (p,s) ← trace j o code base r

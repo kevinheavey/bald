@@ -443,6 +443,44 @@ fn merge_constants_keep_duplicate_alignment_when_gc_compacts_them() {
 }
 
 #[test]
+fn empty_iplt_range_after_note() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // The 20-byte note leaves the location counter four bytes short
+    // of the next Elf64_Rela boundary. Both endpoints must advance.
+    t.add_source(
+        "bounds.s",
+        r#"
+.section .note.test,"a",@note
+.balign 4
+.long 2, 1, 42
+.asciz "X"
+.balign 4
+.byte 1
+.balign 4
+note_end:
+.text
+.globl _start
+_start:
+    xor %edi, %edi
+    lea __rela_iplt_start(%rip), %rax
+    lea __rela_iplt_end(%rip), %rcx
+    cmp %rcx, %rax
+    jne done
+    lea note_end+4(%rip), %rdx
+    cmp %rdx, %rax
+    jne done
+    mov $42, %edi
+done:
+    mov $60, %eax
+    syscall
+.section .note.GNU-stack,"",@progbits
+"#,
+    );
+    let exe = t.link_ok(&["--build-id=none", "-static"]);
+    assert_eq!(run(&exe).status.code(), Some(42));
+}
+
+#[test]
 fn ifunc_irelative_static_protocol() {
     // Freestanding equivalent of what glibc's static startup does: walk
     // __rela_iplt_start..__rela_iplt_end, run each IRELATIVE resolver, patch

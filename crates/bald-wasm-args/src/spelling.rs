@@ -97,108 +97,73 @@ pub(super) fn split(arg: &str) -> Option<(&str, Option<&str>)> {
     }
 }
 
+// Only spellings with the same byte length can match.
+fn flag_only(key: &str) -> bool {
+    match key.len() {
+        2 => ["-M", "-S", "-h", "-r", "-s", "-t", "-v"].contains(&key),
+        3 => ["-dn", "-dy"].contains(&key),
+        4 => ["--dn", "--dy", "-pie"].contains(&key),
+        5 => ["--pie", "-fork", "-perf"].contains(&key),
+        6 => ["--fork", "--help", "--perf", "--time", "-repro"].contains(&key),
+        7 => ["--repro", "--stats", "--trace", "-shared", "-static"].contains(&key),
+        8 => ["--no-pie", "--shared", "--static", "-Bstatic", "-no-fork"].contains(&key),
+        9 => ["--Bstatic", "--end-lib", "--no-fork", "--verbose", "--version", "-Bdynamic"].contains(&key),
+        10 => ["--Bdynamic", "--demangle", "--help-all", "--no-entry", "-Bsymbolic"].contains(&key),
+        11 => ["--Bsymbolic", "--print-map", "--start-lib", "--strip-all", "-non_shared"].contains(&key),
+        12 => ["--export-all", "--no-threads", "--non_shared", "--save-temps", "-call_shared"].contains(&key),
+        13 => [
+            "--call_shared",
+            "--emit-relocs",
+            "--gc-sections",
+            "--help-hidden",
+            "--incremental",
+            "--no-demangle",
+            "--no-warnings",
+            "--relocatable",
+            "--stack-first",
+            "--strip-debug",
+        ]
+        .contains(&key),
+        14 => ["--export-table", "--import-table"].contains(&key),
+        15 => ["--shared-memory", "--whole-archive"].contains(&key),
+        16 => [
+            "--check-features",
+            "--disable-verify",
+            "--export-dynamic",
+            "--fatal-warnings",
+            "--growable-table",
+            "--no-gc-sections",
+            "--no-incremental",
+            "--no-stack-first",
+            "--noinhibit-exec",
+        ]
+        .contains(&key),
+        17 => ["--allow-undefined"].contains(&key),
+        18 => ["--experimental-pic", "--import-undefined", "--no-export-memory", "--no-whole-archive"].contains(&key),
+        19 => [
+            "--no-check-features",
+            "--no-export-dynamic",
+            "--no-fatal-warnings",
+            "--no-shlib-sigcheck",
+            "--print-gc-sections",
+        ]
+        .contains(&key),
+        20 => ["--no-growable-memory"].contains(&key),
+        21 => ["--merge-data-segments"].contains(&key),
+        22 => ["--compress-relocations", "--no-color-diagnostics", "--no-print-gc-sections"].contains(&key),
+        23 => ["--cooperative-threading"].contains(&key),
+        24 => ["--lto-debug-pass-manager", "--no-merge-data-segments"].contains(&key),
+        25 => ["--warn-unresolved-symbols"].contains(&key),
+        26 => ["--error-unresolved-symbols", "--thinlto-emit-index-files"].contains(&key),
+        27 => ["--allow-multiple-definition"].contains(&key),
+        28 => ["--thinlto-emit-imports-files"].contains(&key),
+        30 => ["--no-allow-multiple-definition"].contains(&key),
+        _ => false,
+    }
+}
+
 fn with_value<'a>(arg: &'a str, key: &'a str, value: &'a str) -> Option<(&'a str, &'a str)> {
-    if matches!(
-        key,
-        "--verbose"
-            | "--print-map"
-            | "-M"
-            | "--trace"
-            | "-t"
-            | "--time"
-            | "--stats"
-            | "--perf"
-            | "-perf"
-            | "--repro"
-            | "-repro"
-            | "--fork"
-            | "-fork"
-            | "--no-fork"
-            | "-no-fork"
-            | "--incremental"
-            | "--no-incremental"
-            | "--no-threads"
-            | "--print-gc-sections"
-            | "--no-print-gc-sections"
-            | "-r"
-            | "--relocatable"
-            | "--shared"
-            | "-shared"
-            | "--pie"
-            | "-pie"
-            | "--no-pie"
-            | "--Bsymbolic"
-            | "-Bsymbolic"
-            | "--demangle"
-            | "--no-demangle"
-            | "--Bstatic"
-            | "-Bstatic"
-            | "--static"
-            | "-static"
-            | "--non_shared"
-            | "-non_shared"
-            | "--dn"
-            | "-dn"
-            | "--Bdynamic"
-            | "-Bdynamic"
-            | "--call_shared"
-            | "-call_shared"
-            | "--dy"
-            | "-dy"
-            | "--experimental-pic"
-            | "--check-features"
-            | "--no-check-features"
-            | "--merge-data-segments"
-            | "--no-merge-data-segments"
-            | "--shared-memory"
-            | "--cooperative-threading"
-            | "--compress-relocations"
-            | "--no-growable-memory"
-            | "--emit-relocs"
-            | "--noinhibit-exec"
-            | "--allow-multiple-definition"
-            | "--no-allow-multiple-definition"
-            | "--save-temps"
-            | "--thinlto-emit-index-files"
-            | "--thinlto-emit-imports-files"
-            | "--lto-debug-pass-manager"
-            | "--disable-verify"
-            | "--stack-first"
-            | "--no-stack-first"
-            | "--help"
-            | "--help-all"
-            | "--help-hidden"
-            | "-h"
-            | "--version"
-            | "-v"
-            | "--export-dynamic"
-            | "--no-export-dynamic"
-            | "--fatal-warnings"
-            | "--no-fatal-warnings"
-            | "--no-shlib-sigcheck"
-            | "--no-color-diagnostics"
-            | "--warn-unresolved-symbols"
-            | "--error-unresolved-symbols"
-            | "--no-warnings"
-            | "--no-export-memory"
-            | "--import-table"
-            | "--export-table"
-            | "--growable-table"
-            | "--no-entry"
-            | "--export-all"
-            | "--allow-undefined"
-            | "--import-undefined"
-            | "--gc-sections"
-            | "--no-gc-sections"
-            | "--start-lib"
-            | "--end-lib"
-            | "--whole-archive"
-            | "--no-whole-archive"
-            | "--strip-all"
-            | "-s"
-            | "--strip-debug"
-            | "-S"
-    ) {
+    if flag_only(key) {
         // A flag-only long spelling cannot consume '=...'. With one dash,
         // wasm-ld can still match the joined -e and takes its entire suffix.
         return arg.strip_prefix("-e").map(|name| ("-e", name));
@@ -206,42 +171,41 @@ fn with_value<'a>(arg: &'a str, key: &'a str, value: &'a str) -> Option<(&'a str
     Some((key, value))
 }
 
-#[cfg(kani)]
-mod proofs {
-    use super::with_value;
+#[cfg(test)]
+mod tests {
+    use super::{flag_only, split, with_value};
 
-    #[kani::proof]
-    #[kani::unwind(32)]
-    fn joined_entry_preserves_the_original_operand() {
-        let choice = kani::any::<u8>() % 6;
-        let (key, full) = match choice {
-            0 => ("--emit-relocs", "--emit-relocs=a=bλ"),
-            1 => ("--end-lib", "--end-lib=a=bλ"),
-            2 => ("--error-unresolved-symbols", "--error-unresolved-symbols=a=bλ"),
-            3 => ("--export-dynamic", "--export-dynamic=a=bλ"),
-            4 => ("--entry", "--entry=a=bλ"),
-            _ => ("--export", "--export=a=bλ"),
-        };
-        let single: bool = kani::any();
-        let count = usize::from(kani::any::<u8>());
-        kani::assume(count <= "a=bλ".len());
-        let end = key.len() + 1 + count;
-        let Some(token) = full.get(usize::from(single)..end) else { return };
-        let value = &full[key.len() + 1..end];
-        let actual = with_value(token, key, value);
-        let expected = if choice >= 4 {
-            Some((key, value))
-        } else if single {
-            Some(("-e", &token[2..]))
-        } else {
-            None
-        };
-        assert_eq!(actual.is_some(), expected.is_some());
-        if let (Some((option, operand)), Some((expected_option, suffix))) = (actual, expected) {
-            assert_eq!(option, expected_option);
-            assert_eq!(operand.len(), suffix.len());
-            assert_eq!(operand.as_ptr(), suffix.as_ptr());
+    #[test]
+    fn joined_entry_borrows_the_original_operand() {
+        for (key, flag) in [
+            ("--emit-relocs", true),
+            ("--end-lib", true),
+            ("--error-unresolved-symbols", true),
+            ("--export-dynamic", true),
+            ("--entry", false),
+            ("--export", false),
+        ] {
+            assert_eq!(flag_only(key), flag);
+            for text in ["", "=", "a=bλ", "💚\0=e"] {
+                let full = format!("{key}={text}");
+                let value = &full[key.len() + 1..];
+                for single in [false, true] {
+                    let token = &full[usize::from(single)..];
+                    let direct = with_value(token, key, value);
+                    let parsed = split(token);
+                    if flag && !single {
+                        assert_eq!(direct, None);
+                        assert_eq!(parsed, None);
+                        continue;
+                    }
+                    let (expected_key, operand) = if flag { ("-e", &token[2..]) } else { (key, value) };
+                    let (option, actual) = direct.unwrap();
+                    assert_eq!(option, expected_key);
+                    assert!(std::ptr::eq(actual, operand));
+                    assert_eq!(parsed, Some((expected_key, Some(operand))));
+                    assert!(std::ptr::eq(parsed.unwrap().1.unwrap(), operand));
+                }
+            }
         }
-        kani::cover!(single && choice == 3 && count == "a=bλ".len());
     }
 }

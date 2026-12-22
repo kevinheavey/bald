@@ -9,7 +9,6 @@ use bald_output_apply_merge::{self as merge, MergeSlot};
 use bald_output_apply_riscv64 as riscv64;
 use bald_output_apply_routing::{discarded, tls};
 use bald_output_apply_types::{Job, RelocationLayout};
-use bald_output_apply_util::pc32_value;
 use bald_output_apply_x86_64 as x86_64;
 use bald_resolve_types::Resolution;
 use bald_veneer_routes::calls::{Backend, Visitor};
@@ -72,6 +71,7 @@ macro_rules! targets {
 targets!(X86_64, X86, Arm, Sh4, S390x, M68k, Aarch64, Amdgpu);
 
 mod amdgpu;
+mod scalar;
 
 fn apply_section<'link>(
     par: &bald_par::Par,
@@ -636,28 +636,19 @@ fn apply_relocations_loop<
             continue;
         }
         let p = (job.addr + (off + part.base) as u64) as i64;
-        if scalar_pc32
-            && (rtype == bald_elf_types::R_X86_64_PC32
-                || rtype == bald_elf_types::R_X86_64_PLT32 && s != 0 && branch_routes.is_none())
-        {
-            let field =
-                dst.get_mut(off..).and_then(|tail| tail.get_mut(..4)).ok_or_else(|| err("has out-of-bounds offset"))?;
-            let value = if !INSPECT {
-                pc32_value(s, a, p).map_err(|_| err("out of range (target too far)"))?
-            } else {
-                match pc32_value(s, a, p) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        bald_elf_error_policy::report(
-                            layout.report_errors,
-                            layout.lld,
-                            err("out of range (target too far)"),
-                        )?;
-                        s.wrapping_add(a).wrapping_sub(p) as u32
+        if scalar_pc32 && scalar::handles(rtype, s, branch_routes.is_some()) {
+            match scalar::write(dst, off, s, a, p) {
+                Ok(()) => {}
+                Err(scalar::Error::Bounds) => return Err(err("has out-of-bounds offset")),
+                Err(scalar::Error::Range) => {
+                    let error = err("out of range (target too far)");
+                    if !INSPECT {
+                        return Err(error);
                     }
+                    bald_elf_error_policy::report(layout.report_errors, layout.lld, error)?;
+                    bald_output_apply_util::write32_at_off(dst, off, s.wrapping_add(a).wrapping_sub(p) as u32);
                 }
-            };
-            field.copy_from_slice(&value.to_le_bytes());
+            }
             continue;
         }
         if matches!(T::FAMILY, Arch::Aarch64)

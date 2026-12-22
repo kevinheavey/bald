@@ -1,5 +1,6 @@
 import IndexedList
 import DynRuntime
+import DynRelro
 import DynLifecycle
 
 /-! Mixed x86-64 relocation batches over a breadth-first, versioned scope.
@@ -97,6 +98,10 @@ structure Record where
   plt : Bool
   deriving DecidableEq
 
+/-- GNU ld can leave an all-zero R_X86_64_NONE after replacing a
+dynamic relocation with an indirect PLT entry. It has no destination. -/
+def Record.padding (r : Record) := r == ⟨0,0,0,0,false⟩
+
 def record (b : ByteArray) (p : Nat) (plt : Bool) : Record :=
   ⟨number b p 8,number b (p+8) 4,number b (p+12) 4,number b (p+16) 8,plt⟩
 
@@ -118,6 +123,7 @@ def records (o : Image) : Except String (List Record) := do
   let all := front ++ rs ++ recordsAt b jumps true
   let metadata := [some ⟨d.dyn.vaddr,d.dyn.offset,d.dyn.filesz⟩,some d.strs,packed,main,jumps]
   for r in all do
+    if r.padding then continue
     let n := if r.kind == 5 then o.size r.index else if r.kind == 36 then 16 else 8
     need (metadata.all fun t => t.all fun a =>
       r.offset+n ≤ a.address || a.address+a.size ≤ r.offset) "metadata alias"
@@ -139,6 +145,16 @@ def tlsAction (cfg : Config) (mods : Modules) (r : Record) (owner : NameBytes)
   need (r.kind == 36 && cfg.descriptor != 0) "missing TLS descriptor resolver"
   return .data (word cfg.descriptor ++ off)
 
+/-- Separate lookup and validation from the value supplied by a resolver.
+Delayed jumps retain their plan until the first binding event. -/
+inductive Recipe where
+  | ready (a : Action)
+  | immediate (plan : Ifunc.Plan)
+
+def Recipe.action (answer : Ifunc.Returns) (site : Nat) : Recipe → Action
+  | .ready a => a
+  | .immediate p => .data (word (p.value answer site))
+
 /-- On glibc with the x86-64 PLT marker ABI, a nonzero JUMP_SLOT
 addend locates a PLT instruction. It is never added to the result. -/
 def marked (o : Image) (a : Nat) : Bool :=
@@ -149,9 +165,8 @@ def marked (o : Image) (a : Nat) : Bool :=
     (peek 2 (memory o.src o.dir) a == 0x25ff)
   | _, _, _ => false
 
-def lower (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
-    (r : Record) : Except String Action := do
-  let site := o.src.bias + r.offset
+def recipe (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
+    (r : Record) : Except String Recipe := do
   let a := r.addend
   let k := r.kind
   need (if r.plt then [7,36,37].contains k else [1,5,6,8,16,17,18,36,37].contains k)
@@ -159,9 +174,9 @@ def lower (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
   if k == 8 || k == 37 then
     need (r.index == 0) "symbolic relative relocation"
     let v := (o.src.bias+a) % 2^64
-    return .data (word (if k == 8 then v else cfg.answer site v))
+    return .immediate ⟨if k == 8 then .direct v else .invoke v,0⟩
   if r.index == 0 && [16,17,18,36].contains k then
-    return ← tlsAction cfg mods r o.dir.soname 0
+    return .ready (← tlsAction cfg mods r o.dir.soname 0)
   let some ref := atIndex o r.index | throw "bad relocation symbol"
   need (r.index > 0) "missing symbol"
   if k == 5 then
@@ -171,7 +186,7 @@ def lower (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
     let some x ← choose cfg.dynamicWeak (entries os.tail) ref.sym | throw "missing COPY source"
     need (x.raw.info % 16 == 1 && os.tail.any fun d => d.dir.soname == x.sym.owner &&
       holds d x.raw.value x.size && x.raw.shndx < 0xff00) "invalid COPY source"
-    return .copy x.sym.addr ref.size x.size
+    return .ready (.copy x.sym.addr ref.size x.size)
   let winner ← if ref.sym.bindLocal || ref.sym.visibility != 0 then do
       need ref.sym.defined "undefined local symbol"
       pure (some ref)
@@ -179,7 +194,7 @@ def lower (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
   if [16,17,18,36].contains k then
     let some x := winner | throw "missing TLS provider"
     need (x.raw.info % 16 == 6) "wrong TLS definition type"
-    return ← tlsAction cfg mods r x.sym.owner x.raw.value
+    return .ready (← tlsAction cfg mods r x.sym.owner x.raw.value)
   need (k == 1 || a == 0 || (k == 7 && marked o a)) "invalid GLOB_DAT or JUMP_SLOT addend"
   let a := if k == 7 then 0 else a
   let plan ← match winner with
@@ -193,9 +208,14 @@ def lower (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
     let m := memory o.src o.dir
     let stub := peek 8 m r.offset
     need (peek 8 m (got+8) == 0 && permission o stub 1 0) "invalid lazy target"
-    return .jump (o.src.bias+stub) plan
+    return .ready (.jump (o.src.bias+stub) plan)
   let some p := plan | throw "missing strong import"
-  return .data (word (p.value cfg.answer site))
+  return .immediate p
+
+def lower (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
+    (r : Record) : Except String Action := do
+  let p ← recipe cfg os mods o r
+  return p.action cfg.answer (o.src.bias+r.offset)
 
 def lowerCell (cfg : Config) (os : List Image) (mods : Modules) (o : Image)
     (r : Record) : Except String Cell := do
@@ -218,12 +238,41 @@ def reservation (c : Cell) := match c.action with
   | .copy _ n _ => n
   | _ => c.size
 
+/-- Stores after relocation must avoid every page sealed by the loader,
+including bytes preceding an unaligned PT_GNU_RELRO start. -/
+def outsideRelro (o : Image) (site n : Nat) :=
+  o.dir.ss.all fun s =>
+    let (p,len) := Lazy.protectedPages o.src.bias s
+    let start := o.src.bias+p
+    s.kind != 0x6474e552 || len == 0 || site+n ≤ start || start+len ≤ site
+
+def deferred (c : Cell) :=
+  match c.action with
+  | .jump .. => true
+  | _ => false
+
 def protects (os : List Image) (cs : List Cell) :=
   cs.all fun c =>
     (cs.all fun d => c.site == d.site || c.site + reservation c ≤ d.site ||
       d.site + reservation d ≤ c.site) &&
-    os.all fun o => (o.dir.ts.lookup 3).all fun got =>
-      c.site + reservation c ≤ o.src.bias + got || o.src.bias + got + 24 ≤ c.site
+    os.all fun o =>
+      (!deferred c || outsideRelro o c.site 8) &&
+      (o.dir.ts.lookup 3).all fun got =>
+        c.site + reservation c ≤ o.src.bias + got || o.src.bias + got + 24 ≤ c.site
+
+theorem unprotected {o : Image} {s : Segment} {site n : Nat} (ok : outsideRelro o site n)
+    (seg : s ∈ o.dir.ss) (kind : s.kind = 0x6474e552) :
+    let (p,len) := Lazy.protectedPages o.src.bias s
+    len = 0 ∨ site+n ≤ o.src.bias+p ∨ o.src.bias+p+len ≤ site := by
+  have h := List.all_eq_true.mp ok s seg
+  simpa [kind,or_assoc] using h
+
+theorem jumpOutside {os : List Image} {cs : List Cell} {o : Image} {c : Cell}
+    (safe : protects os cs) (image : o ∈ os) (cell : c ∈ cs) (jump : deferred c) :
+    outsideRelro o c.site 8 := by
+  have all := (Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp safe c cell)).2
+  have openSite := (Bool.and_eq_true _ _ |>.mp (List.all_eq_true.mp all o image)).1
+  simpa [jump] using openSite
 
 structure Group (cfg : Config) (root : Image) (files : List Image) where
   names : List NameBytes
@@ -262,7 +311,7 @@ def check (cfg : Config) (root : Image) (files : List Image) :
   let ⟨ts,hm⟩ ← witness (os.mapM (moduleOf cfg))
   let ⟨ht⟩ ← certifyTest (Tls.layout (ts.reduceOption.map Prod.snd)) "invalid TLS layout"
   let ⟨batches,hb⟩ ← witness (os.mapM (batch cfg os ts.reduceOption))
-  let ⟨hp⟩ ← certifyTest (protects os batches.flatten) "overlapping reserved storage"
+  let ⟨hp⟩ ← certifyTest (protects os batches.flatten) "overlapping reserved storage or protected lazy slot"
   let ⟨hs⟩ ← certifyTest (valid batches.flatten) "conflicting runtime cells"
   return ⟨names,os,ts,batches,hd,rfl,ho,ha,hm,ht,hb,hs,hp,hdso⟩
 

@@ -875,8 +875,18 @@ pub fn write_delay_imports(
     };
     // The helper is stdcall on x86: `___delayLoadHelper2@8`.
     let helper_name: &[u8] = if prepared.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" };
-    let helper = bald_pe_resolve_target::resolve_name(helper_name, &symbols.name_context(prepared, addresses), || None)
-        .with_context(|| format!("undefined delay import helper {}", String::from_utf8_lossy(helper_name)))?;
+    let context = symbols.name_context(prepared, addresses);
+    // An ARM64EC helper may be defined only in its ARM64EC spelling, which
+    // the plain name aliases as it does for the entry point.
+    let mut helper = bald_pe_resolve_target::resolve_name(helper_name, &context, || None);
+    if helper.is_err()
+        && let Some(ec) = bald_pe_arm64ec_names::mangled(helper_name).filter(|_| prepared.arm64ec)
+        && let Ok(found) = bald_pe_resolve_target::resolve_name(&ec, &context, || None)
+    {
+        helper = Ok(found);
+    }
+    let helper =
+        helper.with_context(|| format!("undefined delay import helper {}", String::from_utf8_lossy(helper_name)))?;
     let helper_rva = if helper.absolute() { helper.rva.wrapping_sub(image_base) } else { helper.rva };
     let rva = |id: bald_pe_write_types::OutputSectionId, offset| prepared.outsecs[id.index()].rva + offset;
     let output = bald_pe_import::delay::write(

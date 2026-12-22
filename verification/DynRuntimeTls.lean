@@ -197,10 +197,15 @@ private theorem tls_lower {os : List Image} {mods : Modules} {o : Image} {r : Re
   have ne : (r.kind == 8 || r.kind == 37) = false := by simp; omega
   have noCopy : (r.kind == 5) = false := by simp; omega
   unfold lower at h
-  obtain ⟨_,_,h⟩ := Dir.bound h
+  obtain ⟨p,plan,hp⟩ := Dir.bound h
+  cases hp
+  unfold recipe at plan
+  obtain ⟨_,_,h⟩ := Dir.bound plan
   simp only [ne,noCopy,kind,Bool.false_eq_true,ite_false,ite_true] at h
   split at h
-  · exact ⟨_,_,h⟩
+  · obtain ⟨a,ok,h⟩ := Dir.bound h
+    cases h
+    exact ⟨_,_,ok⟩
   · split at h
     · obtain ⟨_,_,h⟩ := Dir.bound h
       split at h
@@ -208,13 +213,17 @@ private theorem tls_lower {os : List Image} {mods : Modules} {o : Image} {r : Re
         obtain ⟨winner,e,h⟩ := Dir.bound h
         cases e
         obtain ⟨_,_,h⟩ := Dir.bound h
-        exact ⟨_,_,h⟩
+        obtain ⟨a,ok,h⟩ := Dir.bound h
+        cases h
+        exact ⟨_,_,ok⟩
       · obtain ⟨winner,_,h⟩ := Dir.bound h
         cases winner with
         | none => cases h
         | some x =>
           obtain ⟨_,_,h⟩ := Dir.bound h
-          exact ⟨_,_,h⟩
+          obtain ⟨a,ok,h⟩ := Dir.bound h
+          cases h
+          exact ⟨_,_,ok⟩
     · cases h
 
 /-- At every physical TLS relocation in every object of the group, the

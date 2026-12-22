@@ -28,7 +28,7 @@ structure Owner where
   payload : ByteArray
 
 private def named (b : ByteArray) (f : FileInfo) (sec : Section) : Except String String := do
-  let some names := f.sections[number b 62 2]? | throw "missing section names"
+  let some names := f.sections[sectionNames b]? | throw "missing section names"
   need (names.kind == 3 && names.start+names.size ≤ b.size) "bad section names"
   let n ← nameAt b names (number b (number b 40 8 + 64*sec.index) 4)
   return String.ofList (n.map Char.ofNat)
@@ -110,9 +110,9 @@ def prior (s : Snapshot) : Except String (Window × Nat × Nat) := do
   let f ← readInfoAs 8 2 s.image
   let sym ← table f
   let m ← Placement.decode s.invocation s.image s.cache s.side
-  let [p] := m.pieces.filter (fun p => p.base.id / 65536 == idx)
+  let [p] := m.pieces.filter (fun p => p.base.id / LinkIndex.stride == idx)
     | throw "unexpected placement owner"
-  need (p.base.id == idx*65536+o.sec && p.size == o.size && sym.value == p.base.address &&
+  need (p.base.id == o.sec + LinkIndex.stride * idx && p.size == o.size && sym.value == p.base.address &&
     sym.size == o.size && (s.image.extract p.base.file (p.base.file+o.size)).data == o.payload.data)
     "placement differs from pinned table"
   let w ← if s.side.isEmpty then initial s.image f else existing s f

@@ -231,3 +231,28 @@ fn validate_library<const VERSIONS: bool>(library: &Value, arch: Option<&str>) -
     }
     Ok(selected)
 }
+
+/// Read stub search paths only on an external re-export miss, like LC_RPATH.
+pub fn rpaths(data: &[u8], arch: Option<&str>) -> Vec<String> {
+    let Ok(root) = serde_json::from_slice::<Value>(data) else {
+        return Vec::new();
+    };
+    let Some(main) = root.get("main_library").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let strings = |entry: &'_ Value, key: &str| -> Vec<String> {
+        (entry.get(key).and_then(Value::as_array).map_or(&[][..], Vec::as_slice).iter())
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    (entries(main, "rpaths").iter())
+        .filter(|entry| {
+            entry.get("targets").is_none()
+                || arch.is_none_or(|a| {
+                    strings(entry, "targets").iter().any(|t| bald_macho_tbd_syntax::matches_target(a, t))
+                })
+        })
+        .flat_map(|entry| strings(entry, "paths"))
+        .collect()
+}

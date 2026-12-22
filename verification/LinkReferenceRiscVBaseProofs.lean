@@ -6,6 +6,70 @@ the live __global_pointer$ definition. -/
 namespace LinkReference.RiscV
 open LinkObjects LinkPlan LinkLayout Arch Relr.Elf
 
+/-- No incoming address operand resolves into the four bytes of
+a rebased low. This includes later users in a multi-instruction group. -/
+theorem no_incoming {j rs hi lows off t d} (ok : consumers j rs hi = some lows)
+    (low : off ∈ lows) (mem : t ∈ incoming j rs) (resolved : t.winner j = some d)
+    (same : d.sectionId = hi.owner) :
+    let x : Int := ↑d.value + if t.code == 41 then 0 else t.addend
+    x < ↑off ∨ ↑off + 4 ≤ x := by
+  have all := (Option.filter_eq_some_iff.mp ok).2
+  have excluded := List.all_eq_true.mp all off low
+  simp only [alternateEntry,Bool.not_eq_true',Bool.or_eq_false_iff] at excluded
+  have operand := List.any_eq_false.mp excluded.2 t mem
+  by_cases got : t.code = 41 <;> simp [resolved,same,got] at operand ⊢
+  all_goals omega
+
+/-- Every relocation operand denoting a byte of a rebased low is
+accounted for by a CFA advance in the retained frame contribution. -/
+theorem incoming_advance {j rs hi lows off r t d} (ok : consumers j rs hi = some lows)
+    (low : off ∈ lows) (row : r ∈ rs) (term : t ∈ r.terms) (resolved : t.winner j = some d)
+    (same : d.sectionId = hi.owner)
+    (inside : let x : Int := ↑d.value + if t.code == 41 then 0 else t.addend
+              ↑off ≤ x ∧ x < ↑off + 4) : frameAdvance j r := by
+  apply Classical.byContradiction
+  intro h
+  have mem : t ∈ incoming j rs :=
+    List.mem_flatMap.mpr ⟨r, List.mem_filter.mpr ⟨row, by simp [h]⟩, term⟩
+  have sep := no_incoming ok low mem resolved same
+  dsimp only at inside sep
+  omega
+
+/-- Changing only the upper instruction's destination cannot change
+either register read by an accepted store. The decoded base is sp
+in both the ordinary and compressed encodings. -/
+theorem stack_operands {j rs hi off inst} (ok : independent j rs hi off inst)
+    (before after : Nat → Nat)
+    (same : ∀ r, r ≠ hi.original / 128 % 32 → before r = after r) :
+    alternateEntry j rs hi.owner off = false ∧ before 2 = after 2 ∧
+      ((inst % 128 = 0x23 ∧ inst / 32768 % 32 = 2 ∧
+         (inst / 4096 % 8 = 2 ∨ inst / 4096 % 8 = 3) ∧
+         before (inst / 1048576 % 32) = after (inst / 1048576 % 32)) ∨
+       (hi.flags % 2 = 1 ∧ inst % 4 = 2 ∧ (inst / 8192 % 8 = 6 ∨ inst / 8192 % 8 = 7) ∧
+         before (inst / 4 % 32) = after (inst / 4 % 32))) := by
+  simp only [independent,stackSave,Bool.and_eq_true,Bool.or_eq_true,
+    Bool.not_eq_true',beq_iff_eq,bne_iff_ne] at ok
+  obtain ⟨⟨sp,fields⟩,entry⟩ := ok
+  refine ⟨entry,same 2 (Ne.symm sp),?_⟩
+  rcases fields with ⟨⟨⟨op,base⟩,size⟩,src⟩|⟨⟨⟨flag,op⟩,size⟩,src⟩
+  · exact .inl ⟨op,base,size,same _ src⟩
+  exact .inr ⟨flag,op,size,same _ src⟩
+
+/-- The same integer operation can run before and after dropping
+the upper. Both decoded inputs agree, the destination is distinct
+from the high register, and neither operation overwrites gp. -/
+theorem arithmetic_operands {compressed rd inst}
+    (ok : Arithmetic.independent compressed rd inst) (before after : Nat → Nat)
+    (same : ∀ r, r ≠ rd → before r = after r) :
+    ∃ r, Arithmetic.decode compressed inst = some r ∧ r.dest ≠ rd ∧ r.dest ≠ 3 ∧
+      before r.left = after r.left ∧ before r.right = after r.right := by
+  cases dec : Arithmetic.decode compressed inst with
+  | none => simp [Arithmetic.independent,dec] at ok
+  | some r =>
+    simp [Arithmetic.independent,dec] at ok
+    obtain ⟨⟨⟨⟨_,gp⟩,dest⟩,left⟩,right⟩ := ok
+    exact ⟨r,rfl,dest,gp,same _ left,same _ right⟩
+
 def signed12 (x : Nat) : Int := if x < 2048 then ↑x else ↑x - 4096
 
 def offset12 (store : Bool) (w : Nat) : Int :=
@@ -125,12 +189,37 @@ theorem relative_read {j l r t gp w} (ok : relative j l r t gp = .ok w) :
     rw [base,offset]
     exact choice_exact choice
 
+def LiResult (r : Fixup) (x : Int) (w : Nat) : Prop :=
+  w % 4 = 1 ∧ w / 8192 = 2 ∧ w / 128 % 32 = r.original / 128 % 32 ∧ liValue w = x
+
+theorem immediate16_read {r x w} (ok : immediate16 r x = .ok w) :
+    w < 2^16 ∧ LiResult r x w := by
+  obtain ⟨_,limits,done⟩ := bind_read ok
+  cases done
+  have range := checked limits
+  simp only [Bool.and_eq_true,fitsLi,decide_eq_true_eq] at range
+  unfold LiResult liValue
+  dsimp only
+  split <;> omega
+
+private theorem immediate_site {align j rs r t gp ws}
+    (enc : encode align j rs r = .ok ws)
+    (kind : r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28)
+    (base : r.relativeTo = some (t,gp)) (small : r.width = 2) :
+    ∃ w, immediate16 r (signed64 (t.destination j)) = .ok w ∧ half r.owner r.offset w = ws := by
+  rcases kind with h | h | h | h <;> simp [encode,h,arithmetic,base,small] at enc
+  all_goals
+    obtain ⟨_,_,more⟩ := bind_read enc
+    obtain ⟨w,rel,done⟩ := bind_read more
+    cases done
+    exact ⟨w,rel,rfl⟩
+
 private theorem relative_site {align j rs r t gp ws}
     (enc : encode align j rs r = .ok ws)
     (kind : r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28)
-    (base : r.relativeTo = some (t,gp)) :
+    (base : r.relativeTo = some (t,gp)) (wide : r.width ≠ 2) :
     ∃ w, relative j (layout j) r t gp = .ok w ∧ word r.owner r.offset w ∈ ws := by
-  rcases kind with h | h | h | h <;> simp [encode,h,arithmetic,base] at enc
+  rcases kind with h | h | h | h <;> simp [encode,h,arithmetic,base,wide] at enc
   all_goals
     obtain ⟨_,_,more⟩ := bind_read enc
     obtain ⟨w,rel,done⟩ := bind_read more
@@ -149,13 +238,22 @@ theorem relative_image {flags relax gp initial rs out b}
       ∀ r ∈ rs.map (moveFixup initial edits),
         (r.code = 24 ∨ r.code = 25 ∨ r.code = 27 ∨ r.code = 28) →
         ∀ t use, r.relativeTo = some (t,use) →
-          Access placed (layout placed) r t use (number b (r.file out) 4) := by
+          if r.width = 2 then
+            LiResult r (signed64 (t.destination placed)) (number b (r.file out) 2)
+          else Access placed (layout placed) r t use (number b (r.file out) 4) := by
   obtain ⟨last,edits,placed,pads,resized,stable,done⟩ := settled linked
   obtain ⟨_,placement,encoded⟩ := materialized done
   refine ⟨_,_,_,pads,resized,stable,placement,?_⟩
   intro r mem kind t use base
   obtain ⟨ws,enc,live⟩ := encoded r mem
-  obtain ⟨w,step,hit⟩ := relative_site enc kind base
+  split
+  · rename_i small
+    obtain ⟨w,step,rfl⟩ := immediate_site enc kind base small
+    obtain ⟨fits,li⟩ := immediate16_read step
+    rw [Fixup.file,half_read file live fits]
+    exact li
+  rename_i wide
+  obtain ⟨w,step,hit⟩ := relative_site enc kind base wide
   obtain ⟨fits,access⟩ := relative_read step
   rw [Fixup.file,word_read file (live _ hit) fits]
   exact access

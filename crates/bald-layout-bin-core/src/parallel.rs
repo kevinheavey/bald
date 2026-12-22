@@ -348,9 +348,7 @@ pub(super) fn bin<'link>(
             let rewrite = |slot: &mut PackedClass| *slot = bytemuck::cast(placement(slot.get()));
             match fb.active_secs {
                 Some(active) => active.iter().for_each(|(shndx, _)| {
-                    // SAFETY: pack_file checked each active index against this
-                    // class table or the mask bounded by its length above.
-                    rewrite(unsafe { classes.get_unchecked_mut(shndx) });
+                    rewrite(&mut classes[shndx]);
                 }),
                 None => (0..classes.len()).for_each(|i| rewrite(&mut classes[i])),
             }

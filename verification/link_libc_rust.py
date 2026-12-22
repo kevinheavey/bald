@@ -8,7 +8,7 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, sections
+from link_dynamic import damaged, frame_index, sections
 from link_libc import ARGS
 from link_reference_tools import at, require, run
 from link_reference_tls import tls_header
@@ -36,32 +36,6 @@ def execute(path, report):
 def relocations(data, label):
     off, size = sections(data)[label]
     return list(struct.iter_unpack("<QQq", data[off:off+size]))
-
-
-def frames(data, standard):
-    sec = sections(data)
-    off, size = sec[".eh_frame"]
-    header, length = sec[".eh_frame_hdr"]
-    pos = off
-    cies = []
-    records = []
-    while pos < off+size-4:
-        n, back = struct.unpack_from("<II", data, pos)
-        require(n >= 16 and n%4 == 0, "invalid Rust frame extent")
-        if back == 0:
-            cies.append(pos)
-        else:
-            require(pos+4-back == cies[-1], "backlink to wrong CIE group")
-            pc = pos+8+struct.unpack_from("<i", data, pos+8)[0]
-            records.append((pc, pos))
-        pos += 4+n
-    require(pos == off+size-4 and length == 12+len(records)*8, "invalid frame count")
-    keys = [(header+pc, header+fde) for pc, fde in
-            struct.iter_unpack("<ii", data[header+12:header+length])]
-    require(keys == sorted(records), "unsorted or incomplete Rust index")
-    names = [data[p+9:p+14].split(b"\0", 1)[0] for p in cies]
-    require(names == ([b"zR", b"zPLR"] if standard else [b"zPLR"]), names)
-    return cies[-1]-off
 
 
 def got_fields(source, data, sites, standard):
@@ -118,7 +92,7 @@ def inspect(ref, args, obj, path, runtime, standard):
     if standard:
         require("lang_start_internal" in symbols and "args_os" in symbols, "missing Rust startup")
     fields, loads = got_fields(obj.read_bytes(), data, sites, standard)
-    cie = frames(data, standard)
+    cie = frame_index(data, standard)
     changes = [(".text", off) for off in loads]
     changes.extend([
         (".text", fields[0]-1), (".text", fields[-1]), (".got", width-1), (".tdata", 1),
@@ -173,15 +147,19 @@ def replay(ref, bald, rustc, libdir, runtime, report, standard):
     run(rustc, "--edition=2024", "-Copt-level=2", "-Cprefer-dynamic", "-Cpanic=unwind",
         "-Crelocation-model=pie", "--emit=obj", *flags, SOURCE, "-o", obj)
     args = ["-rpath", libdir, *ARGS, "--rust-std", runtime, obj]
-    for mode, out in [([], path), (["-z", "now"], path.with_suffix(".now"))]:
+    for mode, out in [([], path), (["-z", "now"], path.with_suffix(".now")),
+                      (["-z", "relro", "-z", "pack-relative-relocs"], path.with_suffix(".packed"))]:
         run(ref, "-o", out, *mode, *args)
         run(ref, "--check", out, *mode, *args)
         execute(out, report)
+        if out.suffix == ".packed":
+            require(".relr.dyn" in sections(out.read_bytes()), "missing packed Rust pointers")
     inspect(ref, args, obj, path, runtime, standard)
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = path.with_suffix("."+linker)
         run("gcc", *extra, "-pie", "-Wl,-rpath,"+str(libdir), "-o", other, obj, runtime, "-lgcc_s")
         execute(other, report)
+        run(ref, "--compare-unwind", other, *args)
     if not report and not standard:
         invalid(ref, args, obj, runtime)
 

@@ -1,7 +1,8 @@
 //! GNU ld 2.44 PE: a definition the linker makes is final before archive
 //! members are chosen or collected.
-//! - A script assignment outside output sections (not PROVIDE) defines its
-//!   name, so no archive member is extracted to define it.
+//! - A script assignment (not PROVIDE), also inside an output section or in
+//!   an implicit script, defines its name, so no archive member is extracted
+//!   to define it.
 //! - `--gc-sections` never keeps the archive copy of a runtime list the
 //!   script defines (libgcc's `.bss` `__CTOR_LIST__`).
 
@@ -42,6 +43,18 @@ fn gnu_pe_script_assignment_does_not_extract_a_member_defining_it() {
     std::fs::write(t.path("provide.x"), format!("PROVIDE (foo = ADDR(.text));\n{sections}")).unwrap();
     gnu_ld(&t, &["-T", "provide.x", "a.o", "libm.a", "-o", "provide.exe"]);
     assert!(header_section_names(&t.path("provide.exe")).contains(&".data".to_string()));
+    // GNU ld 2.41: the same holds for an assignment inside an output section
+    // and for one in an implicit script.
+    std::fs::write(
+        t.path("inside.x"),
+        "SECTIONS\n{\n  .text __image_base__ + __section_alignment__ : { foo = .; *(.text) }\n}\n",
+    )
+    .unwrap();
+    gnu_ld(&t, &["-T", "inside.x", "a.o", "libm.a", "-o", "inside.exe"]);
+    assert!(!header_section_names(&t.path("inside.exe")).contains(&".data".to_string()), "m.o was extracted");
+    std::fs::write(t.path("implicit.x"), "foo = start;\n").unwrap();
+    gnu_ld(&t, &["a.o", "implicit.x", "libm.a", "-o", "implicit.exe"]);
+    assert!(!header_section_names(&t.path("implicit.exe")).contains(&".data".to_string()), "m.o was extracted");
 }
 
 #[test]

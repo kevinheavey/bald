@@ -1,14 +1,13 @@
 //! Exercise the real shard entry points and output encodings, including
 //! collisions that would be infeasible to produce by searching for inputs.
 use bald_layout_bin_merge_core::{
-    DEDUP_OWNED, FragScan, FragmentId, LARGE_MERGE_SHARDS, SMALL_MERGE_SHARDS, dedup_fragment_slice,
+    DEDUP_OWNED, ExactResult, FragScan, FragmentId, LARGE_MERGE_SHARDS, SMALL_MERGE_SHARDS, dedup_fragment_slice,
     dedup_fragment_slice_long, long_table::Table, merge_hash2, shard_of,
 };
-use bald_parallel_write::SharedInit;
 use hashbrown::HashTable;
 use rustc_hash::FxHasher;
 use std::hash::Hasher;
-use std::mem::MaybeUninit;
+use std::sync::atomic::AtomicU32;
 
 fn hash(bytes: &[u8]) -> u64 {
     let mut h = FxHasher::default();
@@ -40,28 +39,24 @@ fn main() {
             let align = 1 << exp;
             let rec = [FragScan { h, h2, fi: FragmentId::from_usize_unchecked(0), in_off: 0, len: bytes.len() as u32 }];
             let (out, owned) = if mode == 0 {
-                let mut row = [MaybeUninit::uninit()];
-                let args = (SharedInit::new(&mut row), 0);
+                let row = [ExactResult::default()];
                 if align == 1 {
-                    dedup_fragment_slice::<false>(&rec, bytes, &mut ordinary, args, align, &mut end, None);
+                    dedup_fragment_slice::<false>(&rec, bytes, &mut ordinary, &row, align, &mut end, None);
                 } else {
-                    dedup_fragment_slice::<true>(&rec, bytes, &mut ordinary, args, align, &mut end, None);
+                    dedup_fragment_slice::<true>(&rec, bytes, &mut ordinary, &row, align, &mut end, None);
                 }
-                // SAFETY: the single input record writes row zero.
-                let r = unsafe { row[0].assume_init() };
+                let r = row[0].fragment(&rec[0], 0);
                 assert_eq!(r.len as usize, bytes.len());
                 assert_eq!((r.in_off, r.shard), (0, 0));
                 (r.out_off, r.owned)
             } else {
-                let mut row = [MaybeUninit::uninit()];
-                let args = (SharedInit::new(&mut row), 0);
+                let row = [AtomicU32::new(0)];
                 if align == 1 {
-                    dedup_fragment_slice_long::<false, true>(&rec, bytes, &mut direct, args, align, &mut end, None);
+                    dedup_fragment_slice_long::<false, true>(&rec, bytes, &mut direct, &row, align, &mut end, None);
                 } else {
-                    dedup_fragment_slice_long::<true, true>(&rec, bytes, &mut direct, args, align, &mut end, None);
+                    dedup_fragment_slice_long::<true, true>(&rec, bytes, &mut direct, &row, align, &mut end, None);
                 }
-                // SAFETY: result range starts at zero and contains one element.
-                let word = unsafe { row[0].assume_init() };
+                let [word] = row.map(AtomicU32::into_inner);
                 (word & !DEDUP_OWNED, word & DEDUP_OWNED != 0)
             };
             println!("row {mode} {key} {exp} {h} {h2} {out} {} {end}", u8::from(owned));

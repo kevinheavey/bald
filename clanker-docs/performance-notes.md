@@ -87,6 +87,82 @@ Across 13,471 links on identical inputs the only byte changes were
 file offsets, padding and build IDs. The module checks also compared
 allocated contents, symbols and 21,394,333 relocations against GNU ld.
 
+### Initialized ELF relocation tables (Ryzen 9 7950X3D, 2026-12-21)
+
+With `--emit-relocs`, 64 objects of 8,192 data relocations each leave
+a 12 MiB table. Zeroing it on the caller before parallel writes caused
+over 3,000 minor page faults on that thread in a separate profile.
+At 24, 48 and 96 MiB the same synthetic case caused at most 25 faults
+in the zeroing step. Large mimalloc allocations can use fresh zero
+pages, but the result depends on the allocations that precede them.
+
+Compared release builds on `b6b18378cf` with the other changes in
+PR #68 held constant. Used the uninitialized writer as the control,
+four workers on CPUs 2–5, fresh ext4 outputs, no fork and no cache.
+After two warmups per build, balanced ABBA and BAAB blocks gave the
+following wall times. Changes are geometric means with individual 95%
+Student intervals on paired log ratios. Every output matched.
+
+| Initialization | Blocks | Wall time change |
+| --- | ---: | ---: |
+| One zeroed allocation | 96 | +26.82% [+25.11%, +28.56%] |
+| Same, binary paths exchanged | 64 | +24.63% [+22.42%, +26.87%] |
+| Parallel initialization prototype | 32 | +0.49% [−1.93%, +2.97%] |
+
+A separate parallel pass still cost 6.74% on 64 objects with
+unrestricted CPU affinity. For tables from 256 KiB to just under 32 MiB on
+64-bit GNU/Linux, use the per-file counts already needed to split
+the output slices. If one file contributes over half the records
+and multiple workers are available, initialize a reserved vector in
+parallel to distribute page faults. Otherwise let the writers fault in
+their own zeroed pages from an anonymous mapping. Fall back to the
+allocator if mapping fails.
+For other platforms and sizes request a zeroed allocation directly.
+Every path checks the byte count and supplies initialized records.
+
+Compared the complete revision against `bc49d94d48` with 48 blocks
+per case, four workers and the same output checks. Placement matters,
+especially when one input owns the table.
+
+| Inputs | CPUs 2–5 | Unrestricted affinity |
+| --- | ---: | ---: |
+| 64 objects | −1.84% [−3.87%, +0.23%] | +0.53% [−0.38%, +1.44%] |
+| 128 Clang debug objects | +0.33% [−0.77%, +1.44%] | −0.64% [−1.65%, +0.38%] |
+| One object | −6.34% [−7.59%, −5.06%] | +2.47% [+1.20%, +3.75%] |
+
+Large application links exposed the cost of stopping at 16 MiB.
+Blender release has a 25 MiB debug info relocation table. Godot
+debug has four tables of 22–28 MiB. Sampling every 37th minor page
+fault without forking, the 16 MiB limit gave 390 samples in memset
+on Blender and 1,261 on Godot. Raising the limit to 32 MiB reduced
+these to 189 and 573, close to the original writer's 209 and 558.
+
+With automatic worker counts and `--emit-relocs`, compared each
+limit against the uninitialized writer on `bc49d94d48`, holding the
+other changes in PR #68 constant. Each comparison used two warmups
+per build and 16 pairs. Both builds produced identical files.
+
+| Input | 16 MiB limit | 32 MiB limit |
+| --- | ---: | ---: |
+| Blender release | +3.96% [+3.01%, +4.91%] | −0.64% [−1.14%, −0.14%] |
+| Godot debug | +1.76% [+1.00%, +2.53%] | −0.75% [−1.75%, +0.27%] |
+
+### Initializing merge results (Ryzen 9 7950X3D, 2026-12-22)
+
+Mold debug took 5.3 ms longer with retained relocations on the checked
+linker than on `98c6e7d3d4`. Changing just the relocation writer had
+little effect. In 24 paired ordinary links, resolution took an extra
+5.6 ms on average. Sampling every 37th minor fault located 104 samples
+in `memset` under `record_and_dedup` on the checked build.
+
+The merge pass initializes the atomic results before sharding. Split
+this work across the pool on 64-bit GNU Linux for arrays from 1 MiB
+up to the 32 MiB allocator cutoff. Keep the zeroed allocation for small
+arrays, larger arrays and single-worker runs. With two warmups and 16
+pairs, changing just this initialization reduced the retained Mold link
+from 207.45 ms to 202.82 ms (−2.23% [−3.11%, −1.34%]). Output matched
+byte for byte, including all 6,119,240 retained records.
+
 ### Retaining relocations from many ELF objects (i9-14900K, 2026-12-21)
 
 Clang debug with `--emit-relocs` kept 210,308,981 records. In four
@@ -103,9 +179,11 @@ stay. For rebuilt unwind records check the previous record and its
 successor before repeating a binary search. Offsets may go backwards.
 
 Count surviving records per file after placement, then fill disjoint
-slices of the final tables in file order. Check every slice is filled
-before assuming initialization. Zeroing these buffers first cost 35 ms
-on Mold debug and 26 ms on Clang release in a separate experiment.
+slices of the final tables in file order. The original implementation
+checked each slice before assuming initialization. Zeroing these buffers
+first cost 35 ms on Mold debug and 26 ms on Clang release in a separate
+experiment. The initialized writer above keeps the short-write checks
+and distributes page faults for intermediate sizes.
 
 These were warm-input links on Linux ext4 with a fresh output and an
 empty private cache. Both plain release binaries used `cc4c9c4ec1`.
@@ -3400,6 +3478,45 @@ work there was no clear change over both links.
 Compare corresponding outputs. A first link can omit relink space,
 so its bytes can differ from the next full link's within either build.
 
+### First reuse of the default ELF cache (i9-14900K, 2026-12-21)
+
+For at least 64 ELF inputs estimated at 16 MiB or more, Bald can
+measure all the file sizes to choose workers and memory policy. If the
+link prepares the default cache, save that measurement in the
+existing 56-byte `.input-bytes` record after cache publication. Only a
+fresh measurement qualifies. A total read from an old cache cannot
+follow a replacement, and missing cache identity still means repricing.
+A deferred first link creates neither file.
+
+On the first unchanged link of firedancer-dev, `statx` calls on objects
+and archives fell from 1,384 to 768 (warm files on ext4, `442b191d24`).
+To isolate the saving, the test kept the binary, output and primary
+cache fixed. It removed just the size record before one link of each
+pair and checked that its regenerated bytes matched. The table
+gives median foreground milliseconds and paired geometric changes with
+automatic workers (72 pairs each, release build with the change).
+
+| Link | Missing | Present | Change |
+| --- | ---: | ---: | ---: |
+| firedancer-dev | 6.57 | 5.08 | -20.8% |
+| Ripgrep debug (W10) | 4.94 | 4.36 | -13.6% |
+| Rust `elf_gnu_resolution` test | 4.73 | 4.27 | -11.3% |
+| Clang release | 5.48 | 5.55 | +1.8% |
+| Mold debug | 7.36 | 5.80 | -17.1% |
+
+Clang showed no clear change. Repeating the test with the unmodified
+linker also saved time on firedancer-dev, Ripgrep and Mold. The cache
+checks the linker's build identity, so each build used its own cache.
+
+Separate trials started each build in a fresh directory and timed the
+first link, cache preparation and two reuses. Across 338 pairs
+using automatic, one or four workers, `--no-fork` or `bald-elf`, the first
+reuse improved clearly for Ripgrep debug with defaults (13%) and
+firedancer-dev with four workers (25%). The sum of all four calls and
+the later reuse showed no clear change (Holm at 5% across both directions
+and all three clocks). The extra write happens during teardown, which
+`--no-fork` includes in the caller's time.
+
 ## Worker counts and allocation
 
 - On an i9-14900K, 16 workers instead of 32 reduced wall time on six
@@ -3543,9 +3660,9 @@ Firefox) like an explicit request and skipped performance-core placement.
 On Linux, automatic one-shot x86-64 ELF links now prefer performance
 CPUs for those pools when the inherited mask allows at least one logical
 CPU per worker. A busy machine, another registered link or a route that
-uses both core types keeps the wider mask. Explicit limits still choose
-their own width and leave placement to the caller. As before, requests
-for the full host capacity normalize to automatic sizing.
+uses both core types keeps the wider mask. This change left explicit
+limits alone. See below for the subsequent measurements on small limits.
+Requests for the full host capacity normalize to automatic sizing.
 
 Plain release `bald` with warm inputs on ext4. Median foreground
 milliseconds in balanced interleaved rounds. Against 08427f6188, the
@@ -3572,6 +3689,56 @@ on the full mask in 10 of 12 starts with defaults and 10 of 12 with
 `BALD_THREADS=32`. Clang can still choose first while the other process
 parses arguments. A separate 36-round timing on defaults at 8762bedbbf
 gave 159.9 → 159.9 ms for the pair.
+
+### Small explicit ELF worker limits (i9-14900K, 2026-12-22)
+
+With `--threads=8`, 83% of W10 CPU samples ran on efficiency cores.
+The automatic pool already preferred the performance cores. An explicit
+width bypassed that choice. On a quiet host the one-shot driver can
+place the calling thread before pricing, so the pool inherits its mask.
+W10 then spent under 1% of samples on efficiency cores. The requested
+number of workers stays the same.
+
+Use this only on hybrid Linux hosts for x86-64 ELF, at least 64 inputs
+and a limit of 1–8 from the command line or `BALD_THREADS`. Require the
+whole online CPU set and enough quota to use it, no advertised jobserver,
+at most two other runnable tasks at the first check and at least two
+logical performance CPUs per requested worker. Register before checking
+for other links and reuse the usual placement and load checks. As with
+automatic placement, a later arrival can still start alongside the link.
+
+Plain release `bald` at d119edb73c with identical manifests, 24 balanced
+pairs per setting. Median foreground milliseconds on ext4 with warm
+inputs, new outputs and empty private caches.
+
+| Workers | Firedancer dev | W5 C++ debug | W10 Rust debug | rustc-driver |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 79.1 → 73.7 | 20.6 → 16.7 | 128.1 → 122.2 | 462.4 → 445.9 |
+| 2 | 51.8 → 43.9 | 17.4 → 13.0 | 77.0 → 71.0 | 264.4 → 256.5 |
+| 4 | 40.8 → 29.8 | 16.0 → 9.4 | 51.8 → 41.3 | 157.9 → 150.3 |
+| 8 | 35.7 → 23.7 | 13.6 → 8.1 | 42.5 → 30.0 | 112.5 → 105.1 |
+
+Across eight links at those four limits, 30 of 32 foreground times and
+30 of 32 times through exit improved beyond 1% (paired log ratios, Holm
+at 5% over both clocks, both directions and eight automatic controls).
+The two smaller limits on rustc-driver were inconclusive for foreground
+time. None of the automatic controls changed reliably.
+
+At eight workers, Clang, Mold, PyTorch and Firefox improved 7–8% in
+16 pairs each. Bevy and Zed were inconclusive. With the cache off and
+private input copies evicted before each run, Firedancer dev improved
+8.6% and Clang release 6.6% (12 pairs each).
+
+Build throughput is a separate question. With Make or the Python
+driver running 8 or 32 jobs, none of 24 settings showed a reliable
+elapsed or CPU change on 497 Firedancer links and 37 Rust test links
+(12 pairs each, fresh outputs). The two largest estimates of a
+slowdown on two-worker Firedancer links got separate repeats. With
+eight jobs under Python the change was +1.2% (95% interval −1.0 to
++3.3%, 48 pairs). With 32 jobs under Make it was +0.3% (−0.8 to
++1.4%, 40 pairs). This leaves room for small costs. Each pair used
+the same local GCC 13 startup objects. Two of those differ from the
+historical capture. All output hashes matched at a fixed path.
 
 ## Updating the x86-64 hot-function order (i9, 2026-12-20)
 
@@ -4431,6 +4598,30 @@ against 706; every input mapped with `MAP_POPULATE` 884; populate above
 16 KiB or 64 KiB 827 and 751. Populating synchronously under the mapping
 lock costs far more than the copy's faults. The copy stays; expand already
 matches Wild's input opening (~150 ms) on this host.
+
+## File reads when ELF starts the expansion pool late (i9-14900K, 2026-12-22)
+
+The input context sometimes had no initial worker count and still copied
+files up to 256 KiB in an eventual pool of 16 workers or fewer. On Linux
+x86-64 the actual expansion pool can lower that cutoff to the usual 16 KiB.
+A link already limited by its size keeps the lower limit.
+
+Changing the cutoff alone regressed cold links. For a 300-member C++ thin
+archive with one worker, a speculative read followed by a mapping added
+300 voluntary context switches and 300 major faults. With the file data
+evicted, 84 ms became 102 ms. Linux already checks the opened file's
+metadata to share mappings. When a regular file matches a size hint above
+the cutoff, skip the speculative read. Stale hints and streams still take
+the fallback. With both changes, two lazy archive links were 7.9% and
+8.6% faster on cold data with automatic workers (48 pairs each).
+
+Paired release builds at de5446b696 replayed 497 Firedancer links on ext4
+under GNU Make. Wall time fell 2.9% at eight jobs and 3.8% at 32 (20 pairs).
+A second replay replaced 2,700 lazy object groups with 23 LLVM thin
+archives in the same member order. On this input, wall time fell 27.7%
+and 27.2% (14 pairs). All 497 outputs matched across both forms at fixed
+paths. Two local GCC 13 startup objects differed from the recorded
+checksums and stayed the same across comparisons.
 
 ## Fully cold inputs
 
@@ -7914,6 +8105,73 @@ Warm relinks, 2026-12-17:
   full arm 0.979, incremental 0.990; rust-analyzer's (whose 634 MB
   incremental image had four) level.
 
+## ThinLTO jobs on a hybrid notebook (Core i9-13900HX, 2026-12-21)
+
+On this laptop LLVMgold 18 started 24 backend workers for 8 performance
+cores with SMT and 16 efficiency cores. Giving it all 32 logical CPUs
+reduced the time and package energy of the large C++ link under sustained
+load. The four-thread linker setting in the scorecard did not set the
+number of LLVMgold jobs. Count in the isolated plugin process, whose
+affinity can be wider than the linker's own worker pool.
+
+The change applies only to ordinary ELF ThinLTO compilation on Linux x86-64 hybrid
+notebooks with SMT, 16–32 online CPUs and the entire CPU budget available.
+Keep explicit plugin jobs, BALD_THREADS, build jobservers, cached or
+index-only links and unfamiliar options on their original paths. This is
+a scheduling choice. It does not depend on reading temperature sensors.
+
+Plain release builds against 7b176389ea on Linux 6.14, Clang 18.1.3, AC
+performance mode, cache off and fresh ext4 outputs. Two warm-ups per
+build followed by 12 order-balanced pairs per case, back to back. The inputs were
+the scorecard's C++ fixture, a smaller variant closing the same call
+chain at 64 units and a Zstandard 1.5.7 compression round trip (31 C
+units). Mean foreground milliseconds and Intel RAPL package joules
+through descendant exit. Changes use paired geometric means.
+
+| Input | Wall ms | Change | Package J | Change |
+| --- | ---: | ---: | ---: | ---: |
+| C++ 300, auto | 1,354.8 → 1,293.5 | -4.5% | 102.4 → 96.5 | -5.8% |
+| C++ 300, four linker threads | 1,416.0 → 1,346.9 | -4.9% | 99.6 → 94.5 | -5.1% |
+| Zstandard, auto | 1,958.0 → 1,965.5 | +0.4% | 71.6 → 72.1 | +0.7% |
+| C++ 64, auto | 337.0 → 320.8 | -4.8% | 26.2 → 24.0 | -8.1% |
+
+Both improvements on each C++ case cleared a 1% margin with Holm
+correction at 5% across both directions of all eight comparisons.
+Zstandard was inconclusive (individual 95% intervals of −0.8% to +1.5%
+for time and −0.3% to +1.7% for energy). All 20 scorecard outputs and
+seven additional comparisons were byte-identical. Traces confirmed
+unchanged worker counts for explicit jobs, restricted affinity,
+BALD_THREADS, a Make jobserver and full LTO.
+
+The C++ links used about 20% more aggregate CPU time. RAPL covers the
+whole package and includes background work. The CPU still throttled.
+Energy measurements cover this laptop only. Exploratory 16-, 20- and
+24-CPU trials with explicit LLVM jobs used affinity masks on the same
+chip.
+
+### Desktop worker counts (Ryzen 9 7950X3D, 2026-12-21)
+
+Applied the scheduling change to b6b18378cf and compared separate plain
+release builds on Linux 6.8 with all 32 CPUs available. The scorecard's
+C++ links used LLVMgold 18, no Bald cache, fresh outputs, two warmups
+per build and alternating paired order. Times are geometric means.
+The brackets give individual 95% Student intervals on paired log ratios.
+
+| Link | Pairs | Wall ms | Change |
+| --- | ---: | ---: | ---: |
+| ThinLTO, auto | 16 | 1,077.2 → 1,079.0 | +0.17% [−0.22%, +0.56%] |
+| ThinLTO, four linker threads | 16 | 1,082.3 → 1,085.3 | +0.28% [−0.04%, +0.61%] |
+| Full LTO, auto | 16 | 2,677.1 → 2,685.0 | +0.30% [−1.60%, +2.23%] |
+| Full LTO, repeat | 36 | 2,677.3 → 2,681.9 | +0.17% [−0.89%, +1.24%] |
+
+Both ThinLTO intervals fall within the 1% margin. The full LTO
+results are inconclusive at that margin. Every output matched byte
+for byte and ran successfully.
+
+Separate `strace -f` runs counted threads created by the process loading
+`LLVMgold.so`. Both builds started 16 backend threads in each timed
+ThinLTO configuration, two with explicit `jobs=2` and none for full LTO.
+
 ## LTO plugin loading in ELF links (Ryzen 9 7950X3D, 2026-12-18)
 
 Issue #48 asked how much of an ELF LTO link loading accounts for. Inputs:
@@ -8170,3 +8428,115 @@ new build compared against an older file of main can look 2% slower on
 small links (ripgrep debug) for no code reason; compare fresh copies of
 both, or check with an A/A run. And no timing beside a Cargo build: it
 moved rust-analyzer debug's main from 228 to 261 ms.
+
+## Mach-O workers and patch pauses on the Mac (Apple M4, 2026-12-22)
+
+The Mac is a fanless MacBook Air (4P+6E). Links run back to back throttle
+it: rust-analyzer release went from 70 to 112 ms within a few minutes. The
+cold-link figures below slept 0.35 s between links.
+
+**A null link was noted as a link in full.** `bald_elf_replace_spaced::linked`
+stores what the last link in full took, and `bald-patch-ledger` weighs
+patches against it. The Mach-O driver starts that clock before it knows
+whether anything changed, so a relink that changed nothing stored its own
+2 ms. Every patch after it then counted as lost, and after two edits the
+ledger paused patching for 4 links, then 8, up to 64. A paused link looks
+for no change either, so rebuilding with nothing changed cost a full link
+too. A resting link patched in place overwrote the time the same way. Such
+links now call `stood_in`. ELF and PE start the clock only once a relink
+is known to be needed in full, so they did not have this. Test:
+`only_a_link_in_full_is_what_patches_are_weighed_against`.
+
+One run each of a first link, then 11 relinks (one byte of the largest
+object edited in 8, nothing in 3), default settings, total ms of the 11:
+
+| | before | after |
+|---|---:|---:|
+| ripgrep debug | 241 (5 in full) | 93 (none) |
+| ruff debug | 713 (5) | 146 (none) |
+| typst debug | 994 (5) | 235 (none) |
+| rust-analyzer debug | 2,817 (5; a noisy run) | 341 (none) |
+
+Commit series rarely relink with nothing changed, so they showed little of
+this.
+
+**More workers while loading.** Links of 48 or more inputs loaded them on
+the 4 performance cores and moved to a 10-worker pool only after `dylibs`,
+if they had 750,000 relocations. `parse` and `extract` ran at ~3.8 CPUs for
+that reason, not for contention. Starting with 8 workers, 17 rotated
+rounds, 11 programs, against 4: 0.956 geomean (7 workers 0.963, 9 0.962,
+10 0.983), every row's interval below 1. ripgrep debug gained most (0.902),
+swift-format least (0.978).
+
+Links side by side do not want them: 20 ripgrep debug links, 4 at a time,
+were 12% slower with 8 workers each, 10 at a time 9%. So only the holder of
+a lock on `bald-link.lock` in the user's temporary directory starts wide
+(`bald-lone-link`); the rest keep 4. With the lock: 2 at a time 0.997, 4 at
+a time 1.022, 10 at a time 1.006, within noise. Links of fewer than 48
+inputs keep 4 workers: a Rust hello world was 10% slower with 8.
+
+**A one-byte edit waited for a read it did not need.** 49109e2c09 had the
+system read the whole incremental state (119 MB on rust-analyzer) while the
+inputs were proved, for the general patch. A patch of plain bytes reads only
+names there, and its own reads (old output pages, faulted in under a
+`memcmp`) then waited for the disk: `patch-plain` 34 ms at 0.3 CPUs. Now the
+first 8 MB are read then, and the rest once the stat sweep finds an input
+of another size, which a plain patch always refuses (its structure hash
+covers the length). Medians of 12 rotated rounds, ms, one byte of the largest object:
+
+| | before | after |
+|---|---:|---:|
+| rust-analyzer debug | 41.7 | 13.1 |
+| typst debug | 23.5 | 13.1 |
+| ruff debug | 16.0 | 10.4 |
+| ripgrep debug | 8.7 | 8.7 |
+
+An edit that resizes the object: 0.99, 1.03, 1.00, 1.01, within noise.
+With none of the state read before the sweep it lost 1-2 ms (1.01-1.07).
+An edit of the same size that still needs the general patch (a changed load
+command) now reads the rest late: 1.00-1.02 in the 8 MB prototype. Reading
+the plain patch's output pages ahead gained nothing more.
+
+**A patch left its own state cold.** After each patch the state was replaced
+by a clone with the changed blocks written. The clone is a new inode: none
+of its pages are in memory, so the next general patch read the whole state
+from disk again, however soon it came. `replace_changed` now writes the
+blocks into the file itself, under an exclusive `flock`. A link that maps
+the state holds a shared one (`bald_output_clone::hold`), and then, or if
+the file has a second name or is no longer the one read, the clone is made
+as before. A write cut short fails the state's checksum, and the next link
+runs in full. Medians of 10 rotated rounds, ms, an edit that resizes the
+largest object:
+
+| | clone | in place |
+|---|---:|---:|
+| rust-analyzer debug | 106.2 | 75.3 |
+| typst debug | 50.2 | 37.2 |
+| ruff debug | 32.4 | 26.1 |
+| ripgrep debug | 13.5 | 12.2 |
+
+These are relinks a second apart. After a build that fills memory the state
+may have left the page cache all the same (not measured). Outputs of 7-step
+edit sequences were byte-identical. 300 rounds of two links racing on one
+cache, 36 of them with one killed, left a correct image each time.
+
+The published image has the same trouble and cannot be written in place, as
+macOS ties a signature to the inode. A rust-analyzer patch reads about
+160 MB of its tables ahead (link-edit data 137, `__eh_frame` 17,
+`__unwind_info` 9). Reading them in another order, or from a second thread
+beside the state's, only moved the waiting between phases (0.99-1.00);
+leaving them to page faults cost 4-19%.
+With the state cached they are what a rust-analyzer patch waits for
+(`patch-body` 39 of 75 ms at 0.3 CPUs, comparing the unwind table). Tried
+again then: `__unwind_info` first, without `__eh_frame`, without the string
+table, and all before the state. None was faster (0.99-1.16 on
+rust-analyzer and typst, 0.96-1.03 on ruff, within its noise).
+
+**Tried and not kept.** Building extraction's name index in 64 hash shards,
+with a definition's global position as its ID: 0-1% on large links, where
+the serial insertions had looked like the critical path. The loading pool's
+4 workers were.
+
+**Benchmark lessons.** `--threads=N` with N at or above the CPU count is an
+automatic link, not one of N workers. Two copies of a binary can differ by
+0.6 ms on a C hello world (8%), which has none of the changed code to run.

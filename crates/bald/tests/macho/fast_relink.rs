@@ -473,6 +473,31 @@ fn link_incremental_with(p: &Project, inputs: &[&Path], chained: bool, extra: &[
     (out, stats)
 }
 
+/// A full link refuses an FDE that describes code outside every section of
+/// its object. A patch wrote one that pointed outside the image.
+#[test]
+fn an_edited_frame_outside_every_section_is_refused() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", "int f(void);\nint main(void) { return f(); }\n");
+    // `pc_begin` is a stored distance, with no relocation.
+    let frames = |distance: i64| {
+        format!(
+            ".text\n.globl _f\n.p2align 2\n_f: mov w0, #1\nret\n\
+             .section __TEXT,__eh_frame,coalesced,no_toc+strip_static_syms+live_support\n.p2align 3\n\
+             .long 16, 0\n.byte 1\n.asciz \"zR\"\n.byte 1, 0x78, 30, 1, 0x10\n.space 3\n\
+             .long 28, 24\n.quad {distance}, 8\n.byte 0\n.space 7\n"
+        )
+    };
+    let object = p.t.cc("f.s", &frames(-36));
+    link_incremental(&p, &[&main, &object], true);
+    p.settle();
+    let object = p.t.cc("f.s", &frames(0x7fff_0000));
+    let mut command = p.app_command(INCREMENTAL, Some("14.0"), &p.t.path("inc/app"), &[&main, &object]);
+    let result = command.env("BALD_CACHE", p.t.path("inc-cache")).output().unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success() && stderr.contains("outside every section"), "{stderr}");
+}
+
 /// ld64's `-stats` and `-print_statistics` only report, as `--stats` does:
 /// adding one to an unchanged link leaves it a null link.
 #[test]
@@ -1590,29 +1615,85 @@ fn incremental_patch_changes_absolute_values_as_a_full_link() {
     assert_eq!(values(&out, "_abs").0, ["0000000000005678"]);
 }
 
-/// Code that incremental room would spread past an arm64 branch's reach
-/// (128 MiB) links without the room, as a plain link does, rather than
-/// failing with a branch out of range.
+mod branch;
+
+/// The code alone fits a direct branch. Its tail reserve puts the
+/// import stubs out of reach, so the planner must include the reserve.
 #[test]
-fn incremental_links_too_much_code_for_room_without_it() {
+fn incremental_large_arm64_tail_reserve_before_stubs() {
+    use bald_test_support_macho::image::section;
+    use bald_test_support_macho::macho::sym_addr;
     let Some(p) = Project::new() else { return };
-    let main = p.object("main.c", "int far(int);\nint main(int argc, char **argv) { return far(argc); }\n");
     let big = p.t.cc(
         "big.s",
-        ".text\n.globl _filler\n_filler:\n.space 45*1024*1024\n\
-         .globl _filler2\n_filler2:\n.space 45*1024*1024\n\
-         .globl _far\n.p2align 2\n_far:\n    ret\n.subsections_via_symbols\n",
+        ".text\n.globl _filler\n_filler: .space 45*1024*1024\n\
+         .globl _filler2\n_filler2: .space 45*1024*1024\n.subsections_via_symbols\n",
     );
-    let (out, stats) = link_incremental(&p, &[&main, &big], true);
-    assert!(stats.contains("too large to keep incremental room"), "{stats}");
-    std::fs::remove_file(out).unwrap();
+    for (offset, padding) in [(0, ""), (4, "nop\n")] {
+        p.settle();
+        let main =
+            p.t.cc("main.s", &format!(".text\n.globl _main\n_main: {padding}b _puts\n.subsections_via_symbols\n"));
+        let (out, stats) = link_incremental(&p, &[&main, &big], true);
+        assert!(!stats.contains("too large to keep incremental room"), "{stats}");
+        assert_eq!(patched(&stats), offset != 0, "{stats}");
+        let bytes = std::fs::read(&out).unwrap();
+        let source = sym_addr(&out, "_main") + offset;
+        let stub = section(&bytes, "__stubs").unwrap().address;
+        assert!(stub - source >= 1 << 27);
+        assert_eq!(branch::arm64_branch_destination(&bytes, source), stub);
+    }
 }
 
-/// One large function keeps incremental room only where the room for it to
-/// move once, past its slot, stays within a branch's reach of the stubs
-/// after `__text`: a 36 MiB one took a slot twice its size and that room,
-/// and its call to an import ended out of reach; a 64 MiB one fit no
-/// level, and the link kept the room all the same.
+/// Two callers initially reach the same far function. Growing and
+/// retargeting one must neither overwrite nor redirect the other's island.
+#[test]
+fn incremental_large_arm64_callers_keep_independent_islands() {
+    use bald_test_support_macho::macho::sym_addr;
+    use branch::arm64_branch_destination;
+
+    let Some(p) = Project::new() else { return };
+    let main =
+        |body: &str| p.t.cc("main.s", &format!(".text\n.globl _main\n_main: {body}\n.subsections_via_symbols\n"));
+    let other = p.t.cc("other.s", ".text\n.globl _other\n_other: b _far\n.subsections_via_symbols\n");
+    let big = p.t.cc(
+        "big.s",
+        ".text\n.globl _filler\n_filler: .space 78*1024*1024\n\
+         .globl _filler2\n_filler2: .space 78*1024*1024\n\
+         .globl _far\n_far: ret\n.globl _second\n_second: ret\n.subsections_via_symbols\n",
+    );
+    let link = |body: &str| link_incremental(&p, &[&main(body), &other, &big], true);
+    let (out, stats) = link("b _far");
+    assert!(!stats.contains("too large to keep incremental room"), "{stats}");
+    let entry = sym_addr(&out, "_main");
+    let retained = sym_addr(&out, "_other");
+    let far = sym_addr(&out, "_far");
+    let second = sym_addr(&out, "_second");
+    assert!(far - retained > 1 << 27);
+    let check = |at, target| {
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(arm64_branch_destination(&bytes, at), target);
+        assert_eq!(arm64_branch_destination(&bytes, retained), far);
+    };
+    check(entry, far);
+    for (body, at, target) in [("nop\nb _second", entry + 4, second), ("b _far", entry, far)] {
+        p.settle();
+        let (_, stats) = link(body);
+        assert!(patched(&stats), "{stats}");
+        check(at, target);
+    }
+
+    // The 24-byte body fits its old slot, but the required island no
+    // longer does. Fall back without writing into the next caller.
+    p.settle();
+    let (_, stats) = link(".space 20\nb _second");
+    assert!(!patched(&stats), "{stats}");
+    let bytes = std::fs::read(&out).unwrap();
+    assert_eq!(arm64_branch_destination(&bytes, sym_addr(&out, "_main") + 20), sym_addr(&out, "_second"));
+    assert_eq!(arm64_branch_destination(&bytes, sym_addr(&out, "_other")), sym_addr(&out, "_far"));
+}
+
+/// A single large function and its reserve can push an import stub
+/// beyond direct branch range. Its call must still link successfully.
 #[test]
 fn incremental_room_keeps_a_large_functions_calls_in_reach() {
     let Some(p) = Project::new() else { return };

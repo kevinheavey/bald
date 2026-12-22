@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "8.0.0"
+version = "9.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-output-policy.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 bald-atomic-write.workspace = true
 bald-build-id-ledger.workspace = true

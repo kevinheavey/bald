@@ -24,6 +24,36 @@ def sections(image):
     return result
 
 
+def frame_groups(data, ordinary, personalities):
+    sec = sections(data)
+    off, size = sec[".eh_frame"]
+    header, length = sec[".eh_frame_hdr"]
+    pos = off
+    cies = []
+    records = []
+    while pos < off+size-4:
+        n, back = struct.unpack_from("<II", data, pos)
+        require(n >= 16 and n%4 == 0, "invalid frame extent")
+        if back == 0:
+            cies.append(pos)
+        else:
+            require(pos+4-back == cies[-1], "backlink to wrong CIE group")
+            pc = pos+8+struct.unpack_from("<i", data, pos+8)[0]
+            records.append((pc, pos))
+        pos += 4+n
+    require(pos == off+size-4 and length == 12+len(records)*8, "invalid frame count")
+    keys = [(header+pc, header+fde) for pc, fde in
+            struct.iter_unpack("<ii", data[header+12:header+length])]
+    require(keys == sorted(records), "unsorted or incomplete unwind index")
+    names = [data[p+9:p+14].split(b"\0", 1)[0] for p in cies]
+    require(names == ([b"zR"] if ordinary else []) + [b"zPLR"]*personalities, names)
+    return [p-off for p in cies[-personalities:]]
+
+
+def frame_index(data, ordinary):
+    return frame_groups(data, ordinary, 1)[0]
+
+
 def damaged(ref, path, args, label, delta, reason, mode="--check"):
     image = bytearray(Path(path).read_bytes())
     off, size = sections(image)[label]
@@ -79,8 +109,18 @@ print(c.c_long.in_dll(lib, 'quantity').value)""", "123456789 0\n123456790")
         observe(out, "print(c.c_long.in_dll(lib,'left').value, c.c_long.in_dll(lib,'right').value, lib.answer())",
                 "-4 64 71")
     hidden = assemble("private", ".data\n.globl item\n.hidden item\nitem: .quad 1")
-    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", hidden, failure="unsupported dynamic visibility")
-    bad = assemble("unsupported", ".bss\n.globl zero\nzero: .skip 8")
+    run(ref, "-o", "private.so", "-shared", "-soname", "private.so", hidden)
+    require("item" not in run("readelf", "--dyn-syms", "private.so"), "leaked a hidden symbol")
+    observe("private.so", """try:
+    c.c_long.in_dll(lib, 'item')
+except ValueError:
+    print('hidden')""", "hidden")
+    invalid = bytearray(Path(hidden).read_bytes())
+    symbols, size = sections(invalid)[".symtab"]
+    invalid[symbols+size-24+5] = 4
+    Path("other.o").write_bytes(invalid)
+    run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", "other.o", failure="unsupported external symbol or visibility")
+    bad = assemble("unsupported", '.section .unsupported,"aw",@nobits\n.globl zero\nzero: .skip 8')
     run(ref, "-o", "bad.so", "-shared", "-soname", "bad.so", bad, failure="expected ordinary")
     require(not Path("bad.so").exists(), "published failed link")
 
@@ -145,7 +185,7 @@ print(dlvsym(lib._handle, b'refs', b'API_1') == c.addressof(a),
     # These file bytes are overwritten by RELA at load time.
     damaged(ref, "refs0.so", flags + libs, ".data", 0, "changed ELF field")
     run(ref, "--compare-data", "damaged", *flags, *libs)
-    run(ref, "-o", "missing.so", *flags, "liba.so", failure="unresolved import")
+    run(ref, "-o", "missing.so", "-z", "defs", *flags, "liba.so", failure="unresolved import")
     run(ref, "--check", "refs0.so", *flags, *libs[::-1], failure="dynamic publication")
     run(ref, "-o", "wrong.so", "-shared", "-soname", "liba.so", "--version", "A_2", provider)
     run(ref, "--check", "refs0.so", *flags, "wrong.so", "libb.so", failure="missing provider version")

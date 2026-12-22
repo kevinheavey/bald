@@ -5,7 +5,7 @@ fn section_links_follow_header_order_and_preserve_missing_targets() {
     let section = OutputSectionId::from_u32;
     let order = [section(3), section(0), section(2), section(3), section(5), section(1)];
     let relocation =
-        |from, to| OutputRelocationSection { section: section(from), target: section(to), entries: Vec::new() };
+        |from, to| OutputRelocationSection { section: section(from), target: section(to), entries: Vec::new().into() };
     let ordered = |from, to| LinkOrderTarget { section: section(from), target: section(to) };
     let links = index_section_links(
         7,

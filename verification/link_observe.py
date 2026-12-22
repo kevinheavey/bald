@@ -2,13 +2,18 @@
 
 The input to instrument is the production lib.rs. Require every insertion
 point exactly once. Leave every production token and call operand in place.
-The line protocol is for the static fixture's whitespace-free arguments.
+The static and dynamic protocols use whitespace-free arguments.
 """
+
+import link_patch_capture
+import link_decision_capture
+import link_relax_capture
 
 CONFIG = '''
     {
         let (common, elf) = (args.common, args.elf);
-        assert!(elf.linking.ld_lld && elf.linking.static_mode && elf.linking.incremental);
+        assert!(elf.linking.ld_lld && elf.linking.static_mode);
+        assert_eq!(elf.linking.incremental, std::env::args_os().any(|a| a == "--incremental"));
         assert!(common.entry.explicit() && common.entry.as_bytes() == b"_start");
         assert!(common.output.as_os_str() == "out" && !common.relocatable);
         assert!(elf.dynamic.defsym_aliases.is_empty());
@@ -66,6 +71,11 @@ SELECTED = '''
     eprintln!("BALD_OBS selected {}", selected.join(" "));
 '''
 
+# Both observed calls are in the shared run closure of link_expanded.
+PARALLEL_WINDOWS = "let parallel = bald_output_patch_windows::parallel_windows(par, &mut map, &operations);"
+PREPARE_END = "            inputs,\n            layout_prepopulate,\n        )"
+FINISH_END = "            driver.execution.layout_tuning,\n            prepared,\n        )"
+
 PLAN = '''
     eprintln!("BALD_OBS plan {}", match &plan.verdict {
         FastVerdict::Full(_) => "full",
@@ -96,7 +106,7 @@ def inspect(name):
             f'.inspect_err(|_| eprintln!("BALD_OBS {name} err"))')
 
 
-def instrument(crate: str, source: str) -> str:
+def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> str:
     insertions = []
 
     def insert(anchor, code, *, before=False):
@@ -106,14 +116,15 @@ def instrument(crate: str, source: str) -> str:
         insertions.append((offset, code))
 
     if crate == "bald-elf-driver":
-        insert("let check = |par: &bald_par::Par| cached_elf_relink", CONFIG, before=True)
+        config, units, selected = driver
+        insert("let check = |par: &bald_par::Par| cached_elf_relink", config, before=True)
         insert("    complete_fast_relink(\n", "    let observed_fast = ", before=True)
         insert("        driver.diagnostics,\n        args.common.stats,\n        timer,\n    )",
                ";\n    " + option("fast", "observed_fast") + "\n    observed_fast")
-        insert("let mut prepared = prepare_link_expanded(", UNITS, before=True)
-        insert("            inputs,\n            layout_prepopulate,\n        )", inspect("prepare"))
-        insert("prepared.write_workers = write_workers;", SELECTED, before=True)
-        insert("            driver.execution.layout_tuning,\n            prepared,\n        )", inspect("finish"))
+        insert("let mut prepared = prepare_link_expanded(", units, before=True)
+        insert(PREPARE_END, inspect("prepare"))
+        insert("prepared.write_workers = write_workers;", selected, before=True)
+        insert(FINISH_END, inspect("finish"))
     elif crate == "bald-elf-archive-prepare":
         insert("    } = selection;", """
     for member in &order {
@@ -125,6 +136,17 @@ def instrument(crate: str, source: str) -> str:
             eprintln!("BALD_PULL {} {} {}", index.index(), member, String::from_utf8_lossy(symbol));
         } else {
             eprintln!("BALD_PULL - {} -", member);
+        }""")
+    elif crate == link_decision_capture.CRATE:
+        insert(link_decision_capture.ANCHOR, link_decision_capture.CAPTURE + link_relax_capture.CAPTURE,
+               before=True)
+    elif crate == "bald-output-patch":
+        insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
+        insert(PARALLEL_WINDOWS, """
+        {
+            let exact = operations.iter().all(|op| matches!(op,
+                ValidatedPatchOperation::Window(p) if p.slot().end() == p.output().end()));
+            eprintln!("BALD_WINDOWS {parallel} {exact} {}", operations.len());
         }""")
     elif crate == "bald-elf-relink":
         insert("if let Some(lazy) = plan.lazy {", PLAN, before=True)
@@ -160,19 +182,29 @@ def instrument(crate: str, source: str) -> str:
 
 
 def check_insertions():
-    """Exercise missing and repeated call sites before building test copies."""
+    """Check both driver protocols and reject missing or repeated call sites."""
     from pathlib import Path
+    from link_dynamic_sites import DRIVER
 
     crates = Path(__file__).resolve().parents[1] / "crates"
-    anchors = {
-        "bald-elf-archive-prepare": "    } = selection;",
-        "bald-resolve-extract-pipeline": "worklist.order.push(member);",
-        "bald-elf-driver": "prepared.write_workers = write_workers;",
-        "bald-elf-relink": "lazy.apply(par, cache, output, transaction)",
-        "bald-native-runtime": "output_transaction.commit(par)",
-        "bald-link-outcome": "transaction.rollback()",
-    }
-    for crate, anchor in anchors.items():
+    source = (crates / "bald-elf-driver/src/lib.rs").read_text()
+    dynamic = instrument("bald-elf-driver", source, driver=DRIVER)
+    if any(dynamic.count(fragment) != 1 for fragment in DRIVER):
+        raise ValueError("bald-elf-driver: expected each dynamic observer exactly once")
+
+    anchors = (
+        ("bald-elf-archive-prepare", "    } = selection;"),
+        ("bald-resolve-extract-pipeline", "worklist.order.push(member);"),
+        ("bald-elf-driver", "prepared.write_workers = write_workers;"),
+        ("bald-elf-driver", PREPARE_END),
+        ("bald-elf-driver", FINISH_END),
+        ("bald-output-patch", link_patch_capture.ANCHOR),
+        ("bald-output-patch", PARALLEL_WINDOWS),
+        ("bald-elf-relink", "lazy.apply(par, cache, output, transaction)"),
+        ("bald-native-runtime", "output_transaction.commit(par)"),
+        ("bald-link-outcome", "transaction.rollback()"),
+    )
+    for crate, anchor in anchors:
         source = (crates / crate / "src/lib.rs").read_text()
         instrument(crate, source)
         for replacement in ("", anchor + anchor):

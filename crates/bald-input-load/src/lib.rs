@@ -11,8 +11,10 @@ use bald_input_io::chunks::{READ_CHUNK, read_in_chunks};
 use bald_input_name::NoteTime;
 #[cfg(target_os = "linux")]
 use bald_input_snapshots::mapping;
+use bald_input_staged_transcode::transcode_staged;
 use bald_input_storage::LinkStorage;
 use bald_par::Mutex;
+use bald_performance_policy::input::PRODUCTION as INPUT_POLICY;
 use memmap2::Mmap;
 #[cfg(target_os = "linux")]
 use rustc_hash::FxHashMap;
@@ -38,6 +40,7 @@ pub struct InputContext<'a> {
     pub script_format: bald_script_targets::InputFormatPolicy,
     literal_input_mode: Option<Box<bald_args_common::NamedFilePosition>>,
     storage: &'a LinkStorage,
+    pub archive_indexes: bald_input_archive_index::catalog::Catalog<'a>,
     cache: cache::CacheRecorder<'a>,
     dependencies: bald_input_cache_notes::dependencies::Ledger,
     /// Whether reports (`--reproduce`, dependency files) need every file read.
@@ -66,7 +69,7 @@ pub struct InputContext<'a> {
     shared_mappings: [Mutex<FxHashMap<mapping::Key, mapping::Shared<'a>>>; mapping::SHARDS],
     read_medium_windows_inputs: AtomicBool,
     /// Known-length inputs up to this size are read instead of mapped.
-    read_cutoff: usize,
+    read_cutoff: AtomicUsize,
     racy_hash_limit: AtomicUsize,
     /// Best-effort jobs are discarded on failure before input storage drops.
     deferred: Mutex<Vec<(bool, DeferredJob<'a>)>>,
@@ -93,6 +96,7 @@ impl<'a> InputContext<'a> {
             script_format: bald_script_targets::InputFormatPolicy::default(),
             literal_input_mode: None,
             storage,
+            archive_indexes: Default::default(),
             no_standard_libraries: false,
             quiet_search_mismatch: false,
             diagnostics: None,
@@ -118,7 +122,7 @@ impl<'a> InputContext<'a> {
             #[cfg(target_os = "linux")]
             shared_mappings: std::array::from_fn(|_| Mutex::new(FxHashMap::default())),
             read_medium_windows_inputs: AtomicBool::new(false),
-            read_cutoff: bald_performance_policy::input::PRODUCTION.read_cutoff(None, None),
+            read_cutoff: AtomicUsize::new(INPUT_POLICY.read_cutoff(None, None)),
             racy_hash_limit: AtomicUsize::new(usize::MAX),
             deferred: Mutex::new(Vec::new()),
         }
@@ -246,8 +250,13 @@ impl<'a> InputContext<'a> {
     }
     /// Size the read-versus-map cutoff from total input bytes and worker count.
     pub fn with_read_cutoff(mut self, total_input_bytes: Option<u64>, workers: Option<usize>) -> Self {
-        self.read_cutoff = bald_performance_policy::input::PRODUCTION.read_cutoff(total_input_bytes, workers);
+        *self.read_cutoff.get_mut() = INPUT_POLICY.read_cutoff(total_input_bytes, workers);
         self
+    }
+    /// Apply the actual expansion pool's cutoff without raising an earlier size limit.
+    pub fn limit_reads_to_pool(&self, _par: &bald_par::Par) {
+        let workers = Some(rayon::current_num_threads());
+        self.read_cutoff.fetch_min(INPUT_POLICY.read_cutoff(None, workers), Ordering::Relaxed);
     }
     /// Skip racy digests above the consumer's budget; it must reject their untrusted proofs.
     pub fn set_racy_hash_limit(&self, bytes: u64) {
@@ -656,9 +665,14 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
         Some(metadata) if context.cache_recorder().captures_inputs() => file_note_racy(&file, metadata),
         _ => (NoteTime { mtime_ns: 0, stamp: 0 }, false),
     };
-    let known_len = meta.as_ref().filter(|m| m.is_file()).and_then(|m| usize::try_from(m.len()).ok());
-    let (data, content_hash, stable) =
-        mmap_opened_hinted(par, context, path, &file, known_len, meta.as_ref(), size_hint)?;
+    // Linux already stats mapped inputs for sharing. Skip the probe read only if
+    // the opened file confirms a large hint. Leave cache and dependency notes alone.
+    let verified = size_hint
+        .filter(|&n| cfg!(target_os = "linux") && meta.is_none() && n > context.read_cutoff.load(Ordering::Relaxed))
+        .and_then(|n| file.metadata().ok().filter(|m| m.is_file() && m.len() == n as u64));
+    let opened = meta.as_ref().or(verified.as_ref());
+    let known_len = opened.filter(|m| m.is_file()).and_then(|m| usize::try_from(m.len()).ok());
+    let (data, content_hash, stable) = mmap_opened_hinted(par, context, path, &file, known_len, opened, size_hint)?;
     let source_size = meta.as_ref().filter(|m| m.is_file()).map_or(data.len() as u64, |m| m.len());
     let content_hash = content_hash.or_else(|| {
         (racy && source_size > context.racy_hash_limit.load(Ordering::Relaxed) as u64)
@@ -807,9 +821,10 @@ fn mmap_opened_hinted<'link>(
         }
     }
     // Arena reads avoid mmap_lock and faults; known lengths allow larger reads.
+    let cutoff = context.read_cutoff.load(Ordering::Relaxed);
     let staged = match known_len {
         // Below the cutoff a known length allows one exact read.
-        Some(len) if len <= context.read_cutoff => context.storage().with_arena(|arena| {
+        Some(len) if len <= cutoff => context.storage().with_arena(|arena| {
             let buf = arena.read_buffer(file, len, None)?;
             if buf.len() != len {
                 return Err(std::io::Error::new(
@@ -817,28 +832,16 @@ fn mmap_opened_hinted<'link>(
                     "input changed size while being read",
                 ));
             }
-            Ok(Some(bald_input_staged_transcode::transcode_staged(
-                par,
-                context.storage(),
-                context.cache_recorder().is_enabled(),
-                buf,
-            )))
+            Ok(Some(transcode_staged(par, context.storage(), context.cache_recorder().is_enabled(), buf)))
         }),
         Some(_) => Ok(None),
         // An unsuccessful stat-free probe is abandoned: pread dirtied its arena bytes.
         None => context.storage().with_arena(|arena| {
-            let policy = bald_performance_policy::input::PRODUCTION;
-            let probe = size_hint
-                .filter(|&hint| hint <= context.read_cutoff)
-                .map_or(policy.optimistic_read_bytes(), |hint| hint.max(policy.optimistic_read_bytes()));
+            let optimistic = INPUT_POLICY.optimistic_read_bytes();
+            let probe = size_hint.filter(|&hint| hint <= cutoff).map_or(optimistic, |hint| hint.max(optimistic));
             let buf = arena.read_buffer(file, probe + 1, size_hint)?;
             if buf.len() <= probe {
-                return Ok(Some(bald_input_staged_transcode::transcode_staged(
-                    par,
-                    context.storage(),
-                    context.cache_recorder().is_enabled(),
-                    buf,
-                )));
+                return Ok(Some(transcode_staged(par, context.storage(), context.cache_recorder().is_enabled(), buf)));
             }
             Ok(None)
         }),

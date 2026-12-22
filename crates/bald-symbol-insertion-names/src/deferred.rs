@@ -1,17 +1,17 @@
 //! Borrow input views; expand archive catalogs only once ranks are planned.
-use crate::{Insertion, Insertions, NAMES_PER_PART, Name, Part, kind, push_names};
+use crate::{Batch, Catalog, Insertion, Insertions, Names, Part, kind};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazyRows, LazySym, RawInput};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(super) enum Source<'a> {
-    Archive(u32, &'a str),
+    Archive(u32, Names<'a>),
     Dso(u32, String),
     Opaque(u32, &'a str, bool),
     Symbols(u32, LazyRows<'a>, &'a [GsymMeta], bool),
 }
 
-pub fn capture<'a>(par: &bald_par::Par, storage: &'a LinkStorage, raw: &[RawInput<'a>]) -> Insertions<'a> {
+pub fn capture<'a>(par: &bald_par::Par, indexes: &Catalog<'a>, raw: &[RawInput<'a>]) -> Insertions<'a> {
     let mut out = Insertions::default();
     let mut archives = FxHashSet::default();
     let mut previous_archive = None;
@@ -24,10 +24,12 @@ pub fn capture<'a>(par: &bald_par::Par, storage: &'a LinkStorage, raw: &[RawInpu
                 if previous_archive == Some(archive) || archives.contains(archive) {
                     continue;
                 }
-                if !archive.is_empty() && storage.has_archive_symbols(par, archive) {
+                if !archive.is_empty()
+                    && let Some(names) = indexes.get(par, archive)
+                {
                     previous_archive = Some(archive);
                     if archives.insert(archive) {
-                        out.deferred.push(Source::Archive(position, archive));
+                        out.deferred.push(Source::Archive(position, names));
                     }
                 } else {
                     out.deferred.push(Source::Symbols(
@@ -88,9 +90,9 @@ impl<'a> Insertions<'a> {
             *self = Self::default();
             return;
         }
-        self.materialize(par, storage, dsos);
+        self.materialize(par, dsos);
     }
-    fn materialize(&mut self, par: &bald_par::Par, storage: &'a LinkStorage, dsos: &[bald_dynamic::SharedObject<'a>]) {
+    fn materialize(&mut self, par: &bald_par::Par, dsos: &[bald_dynamic::SharedObject<'a>]) {
         use bald_par::ParIteratorExt;
         use rayon::prelude::*;
         // Build one name index rather than searching every DSO for every source.
@@ -98,42 +100,24 @@ impl<'a> Insertions<'a> {
         for dso in dsos {
             dso_names.entry(dso.name.as_str()).or_insert(dso);
         }
-        {
-            // Count each source's names, then let each write its own slice of
-            // one array in parallel, in source order.
-            let sources = std::mem::take(&mut self.deferred);
-            let counts: Vec<usize> = par
-                .iter(&sources)
-                .with_max_len(1)
-                .map_par(|par, source| source_len(par, storage, source, &dso_names))
-                .collect();
-            let total: usize = counts.iter().sum();
-            let start = self.names.len();
-            self.names.reserve(total);
-            let mut rest = &mut self.names.spare_capacity_mut()[..total];
-            let mut slots = Vec::with_capacity(counts.len());
-            for &count in &counts {
-                let (head, tail) = std::mem::take(&mut rest).split_at_mut(count);
-                slots.push(head);
-                rest = tail;
-            }
-            let rows: Vec<usize> = (par.into_iter(sources).zip(slots))
-                .with_max_len(1)
-                .map_par(|par, (source, slot)| fill(par, storage, source, &dso_names, slot))
-                .collect();
-            // SAFETY: the slots partition the `total` spare elements, and `fill`
-            // checked that it wrote every element of its slot.
-            unsafe { self.names.set_len(start + total) };
-            let mut at = start;
-            for (count, rows) in counts.into_iter().zip(rows) {
-                push_names(&mut self.parts, at..at + count, rows);
-                at += count;
-            }
-            self.parts.sort_by_key(|part| match part {
-                Part::Object(position, _) => *position,
-                Part::Names(range, _) => self.names[range.start].0,
-            });
-        }
+        let sources = std::mem::take(&mut self.deferred);
+        let batches = par
+            .into_iter(sources)
+            .with_max_len(1)
+            .map_par(|par, source| match source {
+                Source::Opaque(..) => Batch::empty(),
+                Source::Dso(position, name) => {
+                    dso_names.get(name.as_str()).map_or_else(Batch::empty, |dso| crate::dso_names(par, position, dso))
+                }
+                Source::Archive(position, names) => Batch::Archive(position, names),
+                Source::Symbols(position, symbols, metadata, lazy) => symbol_names(position, symbols, metadata, lazy),
+            })
+            .collect();
+        self.append(par, batches);
+        self.parts.sort_by_key(|part| match part {
+            Part::Object(position, _) => *position,
+            Part::Names(range, _) => self.names[range.start].0,
+        });
     }
 }
 
@@ -162,110 +146,22 @@ fn defines_global_ifunc(
     })
 }
 
-/// How many names `source_names` gives `source`.
-fn source_len(
-    par: &bald_par::Par,
-    storage: &LinkStorage,
-    source: &Source<'_>,
-    dsos: &FxHashMap<&str, &bald_dynamic::SharedObject<'_>>,
-) -> usize {
-    match source {
-        Source::Opaque(..) => 0,
-        Source::Dso(_, name) => dsos.get(name.as_str()).map_or(0, |dso| {
-            dso.defs.len() + dso.refs.iter().filter(|r| r.kind != bald_dynamic::DsoRefKind::Needed).count()
-        }),
-        Source::Archive(_, name) => match storage.archive_symbol_spans(par, name) {
-            Some((_, spans)) => spans.len(),
-            None => storage.archive_symbols(par, name).map_or(0, |names| names.len()),
-        },
-        Source::Symbols(_, symbols, _, lazy) => symbols
-            .iter()
-            .filter(|symbol| !(*lazy && matches!(symbol, LazySym::StrongUndef(_) | LazySym::WeakUndef(_))))
-            .count(),
-    }
-}
-
-/// Write `source`'s names into `slot`, which `source_len` sized; returns
-/// their metadata rows' address.
-fn fill<'a>(
-    par: &bald_par::Par,
-    storage: &'a LinkStorage,
-    source: Source<'a>,
-    dsos: &FxHashMap<&str, &bald_dynamic::SharedObject<'a>>,
-    slot: &mut [std::mem::MaybeUninit<Name<'a>>],
-) -> usize {
-    use rayon::prelude::*;
-    if let Source::Archive(position, name) = source
-        && let Some((bytes, spans)) = storage.archive_symbol_spans(par, name)
-    {
-        // One index can hold hundreds of thousands of names.
-        assert_eq!(spans.len(), slot.len(), "an archive's index changed while written");
-        (par.chunks_mut(slot, NAMES_PER_PART).zip(par.chunks(spans, NAMES_PER_PART))).for_each(|(slot, spans)| {
-            for (row, &(at, len)) in slot.iter_mut().zip(spans) {
-                row.write((position, &bytes[at as usize..at as usize + len as usize], Insertion::Lazy, None));
-            }
-        });
-        return 0;
-    }
-    let (names, rows) = source_names(par, storage, source, dsos).unwrap_or_default();
-    {
-        assert_eq!(names.len(), slot.len(), "an input's LLD insertion names changed while written");
-        for (row, name) in slot.iter_mut().zip(names) {
-            row.write(name);
+fn symbol_names<'a>(position: u32, symbols: LazyRows<'a>, metadata: &'a [GsymMeta], lazy: bool) -> Batch<'a> {
+    let mut names = Vec::with_capacity(symbols.len());
+    for (index, symbol) in symbols.iter().enumerate() {
+        let (name, undefined, weak) = match symbol {
+            LazySym::Def(name) => (*name, false, true),
+            LazySym::StrongDef(name) | LazySym::Common(name) => (*name, false, false),
+            LazySym::StrongUndef(name) => (*name, true, false),
+            LazySym::WeakUndef(name) => (*name, true, true),
+        };
+        if lazy && undefined {
+            continue;
         }
-    };
-    rows
-}
-
-/// One source's names and their metadata rows' address (0 unless one member's).
-fn source_names<'a>(
-    par: &bald_par::Par,
-    storage: &'a LinkStorage,
-    source: Source<'a>,
-    dsos: &FxHashMap<&str, &bald_dynamic::SharedObject<'a>>,
-) -> Option<(Vec<Name<'a>>, usize)> {
-    match source {
-        Source::Opaque(..) => None,
-        Source::Dso(position, name) => {
-            let dso = dsos.get(name.as_str())?;
-            let mut symbols: Vec<_> = dso
-                .defs
-                .iter(par)
-                .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
-                .chain(
-                    dso.refs
-                        .iter()
-                        .filter(|r| r.kind != bald_dynamic::DsoRefKind::Needed)
-                        .map(|r| (r.symbol_index, r.name, kind(true, r.kind == bald_dynamic::DsoRefKind::Weak))),
-                )
-                .collect();
-            symbols.sort_unstable_by_key(|symbol| symbol.0);
-            Some((symbols.into_iter().map(|(_, name, kind)| (position, name, kind, None)).collect(), 0))
-        }
-        Source::Archive(position, name) => Some((
-            (storage.archive_symbols(par, name).into_iter().flatten())
-                .map(|name| (position, name, Insertion::Lazy, None))
-                .collect(),
-            0,
-        )),
-        Source::Symbols(position, symbols, metadata, lazy) => {
-            let mut names = Vec::with_capacity(symbols.len());
-            for (index, symbol) in symbols.iter().enumerate() {
-                let (name, undefined, weak) = match symbol {
-                    LazySym::Def(name) => (*name, false, true),
-                    LazySym::StrongDef(name) | LazySym::Common(name) => (*name, false, false),
-                    LazySym::StrongUndef(name) => (*name, true, false),
-                    LazySym::WeakUndef(name) => (*name, true, true),
-                };
-                if lazy && undefined {
-                    continue;
-                }
-                let meta = (metadata.len() == symbols.len()).then(|| &metadata[index]);
-                names.push((position, name, if lazy { Insertion::Lazy } else { kind(undefined, weak) }, meta));
-            }
-            Some((names, if metadata.len() == symbols.len() { metadata.as_ptr() as usize } else { 0 }))
-        }
+        let meta = (metadata.len() == symbols.len()).then(|| &metadata[index]);
+        names.push((position, name, if lazy { Insertion::Lazy } else { kind(undefined, weak) }, meta));
     }
+    Batch::Rows(names, if metadata.len() == symbols.len() { metadata.as_ptr() as usize } else { 0 })
 }
 
 #[cfg(test)]

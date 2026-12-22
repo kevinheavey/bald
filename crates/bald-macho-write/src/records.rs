@@ -8,7 +8,7 @@ use bald_macho_input::MachoObject;
 use bald_macho_names::NameId;
 use bald_macho_types::{
     N_ABS, N_EXT, N_FUN, N_GSYM, N_OSO, N_PEXT, N_SECT, N_SO, N_STSYM, N_WEAK_DEF, Nlist64, REFERENCED_DYNAMICALLY,
-    S_ATTR_PURE_INSTRUCTIONS,
+    S_ATTR_PURE_INSTRUCTIONS, SectionKind,
 };
 
 use crate::{is_exported, output_section_number};
@@ -209,6 +209,9 @@ fn debug_section<'data>(
     let Some(input_section) = object.sections.get(section_id.index()) else {
         return Ok(());
     };
+    if input_section.is_section(SectionKind::EhFrame) {
+        return Ok(());
+    }
     let Some(placement) = input.placements.get(AtomId::new(object_id, section_id)) else {
         return Ok(());
     };
@@ -246,6 +249,8 @@ fn debug_section<'data>(
     Ok(())
 }
 
+/// The local symbols of an object, but for labels in `__eh_frame`: pruning
+/// moves its records, and ld64.lld lists none of them either.
 pub(crate) fn local_symbols<'data>(
     input: &View<'_, 'data>,
     object_id: ObjectId,
@@ -293,6 +298,9 @@ pub(crate) fn local_symbols<'data>(
             continue;
         };
         let input_section = &object.sections[section_id.index()];
+        if input_section.is_section(SectionKind::EhFrame) {
+            continue;
+        }
         let address =
             input.out_secs[placement.out_sec.index()].addr + placement.offset + (symbol.n_value - input_section.addr);
         // An external ends up local as "was a private external", whether

@@ -59,8 +59,9 @@ pub fn absent_overlay_member(
     (address, at): (u64, Option<u64>),
 ) -> u64 {
     if overlay.group != Some(group) {
-        // Without AT, the lead keeps the previous section's VMA/LMA distance.
-        let lma = at.unwrap_or_else(|| last_load.map_or(address, |last| last.inherit(address).get()));
+        // BFD gives a lead it never allocated no part in the previous
+        // section's VMA/LMA distance: without AT it loads where it runs.
+        let lma = at.unwrap_or(address);
         *overlay = Overlay {
             explicit_lma: at.is_some(),
             interrupted: false,
@@ -171,17 +172,20 @@ pub fn load_address(
             },
         );
     }
-    let lma = if partial && (lld || at.is_none() && lma_region.is_none())
-        || in_overlay
-            && !lld
-            && (overlay.interrupted
-                || !overlay.explicit_lma
-                    && vma_region.is_some()
-                    && previous_load
-                    && at.is_none()
-                    && output.is_none_or(|o| o.lma_region.is_none()))
-    {
-        if in_overlay && !partial && !lld && !overlay.interrupted { last_end.unwrap_or(address) } else { address }
+    let lma = if partial && (lld || at.is_none() && lma_region.is_none()) {
+        address
+    } else if in_overlay && !partial && !lld && lma_region.is_none() {
+        // GNU loads a later member after the last section of its run-time
+        // region, an orphan placed between the members included. BFD leaves
+        // one that fits below that section at its VMA. That is only sound
+        // under AT: without it, the lead already loads there.
+        let below = |last: LoadAnchor| address < last.vma && size != 0 && address + size <= last.vma;
+        match last.zip(last_end).filter(|_| allocated) {
+            Some((last, _)) if overlay.explicit_lma && below(last) => address,
+            Some((_, end)) => align_up(end, declared_align),
+            None if overlay.interrupted || overlay.explicit_lma || vma_region.is_some() => address,
+            None => overlay.lma,
+        }
     } else if in_overlay {
         overlay.continuation_lma(address, partial && !lld)
     } else if let Some(value) = at_value {

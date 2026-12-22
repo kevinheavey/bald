@@ -1,4 +1,4 @@
-import LinkReferenceSectionNames
+import LinkReferenceAbsent
 
 /-! Determine section bounds from the producer's output groups. A
 different producer may move a whole group, preserving its geometry.
@@ -16,26 +16,40 @@ def recovered (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Option 
 
 /-- Recover the address from the named section independently of
 the symbol value. A section-relative endpoint must name that row. -/
-def published (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
+def published (j : Job) (b : ByteArray) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
   let f ← readInfoAs 8 2 b
-  let some strings := f.sections[number b 62 2]? | throw "missing output section names"
+  let some strings := f.sections[sectionNames b]? | throw "missing output section names"
   need (strings.kind == 3 && strings.start + strings.size ≤ b.size) "invalid output section names"
   let header := fun i => number b 40 8 + 64*i
   let parts ← f.sections.toList.filterM fun sec => do
     if sec.flags &&& 2 == 0 then return false
     return (← nameAt b strings (number b (header sec.index) 4)) == s.secName
+  let [sym] := f.symbols.toList.filter fun x =>
+    x.name == s.name.bytes && (x.binding != 0 || x.other == 1 || x.other == 2 || h.row.array.isSome)
+    | throw "missing or ambiguous section boundary"
+  -- GNU ld can omit an empty output and attach all its symbols to
+  -- another allocated row. Check the address against a live
+  -- reference or a separate input label attached to that row.
+  if parts.isEmpty && h.row.size == 0 then
+    let some host := f.sections[sym.sect]? | throw "missing empty section host"
+    need (host.flags &&& 2 != 0 && host.size != 0 &&
+      sym.value % max 1 h.row.alignment == 0 && sym.value < 2^47 &&
+      (recovered j b (Stripped.known j b) s == some sym.value ||
+        h.placed.pieces.any fun piece => piece.part.labels.any fun input =>
+          input.name != s.name.bytes && f.symbols.any fun x =>
+            x.name == input.name && x.sect == sym.sect && x.value == sym.value && x.size == 0))
+      "invalid omitted section boundary"
+    return sym.value
   let [row] := parts | throw "missing or split named section"
   let base := number b (header row.index + 16) 8
   let alignment := max 1 (number b (header row.index + 48) 8)
-  need (row.kind == (if h.row.zeroFill then 8 else 1) && row.flags &&& 7 == h.row.flags &&
+  let expected := OutputTables.allocatedHeader h.row
+  need (row.kind == expected.kind && row.flags &&& outputMask == h.row.flags &&
     row.size == h.row.size && maxAlignment % alignment == 0 && base % alignment == 0 &&
     alignment % max 1 h.row.alignment == 0 && (h.row.zeroFill ||
-      Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
+      row.size == 0 || Relr.Mapping.mapRange (segments b) b.size base row.size == some row.start))
     "invalid named section extent"
-  let [sym] := f.symbols.toList.filter fun x =>
-    x.name == s.name.bytes && (x.binding != 0 || x.other == 2)
-    | throw "missing or ambiguous section boundary"
-  need (sym.sect == shnAbs || sym.sect == row.index) "wrong section for boundary"
+  need (sym.sect == outputAbs b || sym.sect == row.index) "wrong section for boundary"
   return base
 
 def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=
@@ -48,7 +62,7 @@ def fromPiece (h : Packing.OutputSection) (known : Addresses) : Option Nat :=
 /-- A live reference to either end reveals every member of the
 group. Members can in turn contain references to other sections. -/
 def discover (j : Job) (b : ByteArray) (known : Addresses) (s : Edge) : Addresses := Id.run do
-  let some h := (region .ordinary j s).toOption | return []
+  let some h := (region (.audit b true) j s).toOption | return []
   let some value := recovered j b known s | return []
   let bias := if s.stop then h.row.size else 0
   if bias > value then return []
@@ -66,16 +80,16 @@ def evidence (v : View) (j : Job) (es : List Edge) : Addresses :=
   | .audit b true => followGroups j b es es.length (Stripped.known j b)
   | _ => []
 
-def baseAt (v : View) (known : Addresses) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
+def baseAt (j : Job) (v : View) (known : Addresses) (s : Edge) (h : Packing.OutputSection) : ResultOf Nat := do
   let .audit b stripped := v | return h.row.addr
   if stripped then
     let some addr := fromPiece h known | throw "no reachable section boundary"
     return addr
-  published b s h
+  published j b s h
 
 def measure (v : View) (j : Job) (known : Addresses) (s : Edge) : ResultOf Target := do
   let h ← region v j s
-  let base ← baseAt v known s h
+  let base ← baseAt j v known s h
   return s.atBase h base
 
 def binding (v : View) (j : Job) (known : Addresses) (s : Edge) : ResultOf Binding := do
@@ -84,13 +98,16 @@ def binding (v : View) (j : Job) (known : Addresses) (s : Edge) : ResultOf Bindi
 structure Plan where
   supplied : List Binding
   ignored : List Edge
+  absent : List Edge
   final : Boundaries.Plan
 
-/-- Resolve strong declarations even in dead code. Omit those stand-ins
-from the directory and require every live site to be independent of them. -/
+def Plan.omitted (p : Plan) := p.ignored ++ p.absent
+
+/-- Neither a declaration used only in dead code nor an absent weak
+boundary creates a definition in the output directory. -/
 def Plan.shown (p : Plan) : Boundaries.Plan :=
   let j := p.final.job
-  let defs := j.options.definitions.filter fun a => !p.ignored.any fun e => e.name.bytes == a.name.bytes
+  let defs := j.options.definitions.filter fun a => !p.omitted.any fun e => e.name.bytes == a.name.bytes
   { p.final with job := {j with options := {j.options with definitions := defs}} }
 
 def Plan.job (p : Plan) := p.shown.job
@@ -118,16 +135,19 @@ def provide (r : Request) (v : View) : ResultOf (Option Plan) := do
   if !checkable v then return none
   let .ok ms := r.members | return none
   let .ok (i,ps,_) := decodeWith r.regular ms r.options .reference | return none
-  let es := requests i ps
-  if es.isEmpty then return none
+  let es := requests r.options i ps
+  let absent := Absent.find r.options i ps es
+  if es.isEmpty && absent.isEmpty then return none
   let enabled := active r i ps es
   let ignored := es.filter fun s => !enabled.any fun e => e.name.bytes == s.name.bytes
-  let first ← Boundaries.resolveWith (supply r ignored (enabled.map trial)) v.loadMap
+  let omitted := ignored ++ absent
+  let first ← Boundaries.resolveWith (supply r omitted (enabled.map trial)) v.loadMap
   let xs ← enabled.mapM (binding v first.job (evidence v first.job enabled))
-  let final ← Boundaries.resolveWith (supply r ignored xs) v.loadMap
-  let p := Plan.mk xs ignored final
+  let final ← Boundaries.resolveWith (supply r omitted xs) v.loadMap
+  let p := Plan.mk xs ignored absent final
   need (decide ((select p.job.source.input).map Object.fileSlot = (select i).map Object.fileSlot))
     "section bounds changed archive selection"
+  need (Absent.check v p.absent) "unexpected definition of an absent section boundary"
   need (decide (Stable p v)) "unstable section bounds"
   return some p
 
@@ -140,23 +160,6 @@ def run (r : Request) (v : View) (initial : ResultOf α) (fallback : Plan → Re
   | .error e =>
     let some p ← provide r v | throw e
     fallback p
-
-def write (pool : Bool) (j : Job) : ResultOf ByteArray := do
-  if pool then return ← Merge.write j
-  let some b := build j | throw "unrepresentable layout or relocation"
-  return b
-
-def validateJob (pool : Bool) (j : Job) (b : ByteArray) :=
-  if pool then Merge.validateJob j b else validate j b
-
-def link (r : Request) (pool : Bool) :=
-  run r (if pool then .pooled else .ordinary)
-    (if pool then Merge.link r else Boundaries.link r) (fun p => write pool p.job)
-
-def check (r : Request) (pool : Bool) (b : ByteArray) : Bool :=
-  let normal := if pool then Merge.check r b else Boundaries.check r b
-  (run r (if pool then .pooled else .ordinary) (need normal "invalid image")
-    (fun p => need (validateJob pool p.job b) "invalid image")).toOption.isSome
 
 def audit (r : Request) (b : ByteArray) (stripped : Bool) :=
   run r (.audit b stripped) (Sharing.audit r b stripped) fun p => do

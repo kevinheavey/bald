@@ -31,7 +31,7 @@ def Summary.pending (s : Summary) : Bool :=
   s.seen && s.ordinary.winner.all Defn.weak
 
 def Summary.storage (s : Summary) (k : Nat) : Defn :=
-  Common.defn ⟨k,[],s.size,s.alignment⟩
+  Common.defn ⟨k,[],s.size,s.alignment,false⟩
 
 def Summary.effective (s : Summary) (k : Nat) : Binding :=
   if s.pending then ⟨some (s.storage k),s.ordinary.collision⟩ else s.ordinary
@@ -122,14 +122,14 @@ theorem effective (i : Input) (sound : Sound i) (k : Nat) :
       | cons y ys =>
         obtain ⟨_,hy⟩ := final y (by simp [eq])
         rw [eq] at unique
-        simp [strong,hx,hy,Summary.storage,Common.defn] at unique
+        simp [strong,hx,hy,Summary.storage,Common.defn,Defn.weak] at unique
         omega
     rw [only,hx,spec_step,Summary.effective,ite_eq_left yes]
     change _ = LinkResolve.bind (summary ds k).ordinary _
     have h := (Bool.and_eq_true _ _).mp yes |>.2
     change (summary ds k).ordinary.winner.all Defn.weak = true at h
     cases e : (summary ds k).ordinary.winner <;>
-      simp [LinkResolve.bind,e,Summary.storage,Common.defn] at h ⊢
+      simp [LinkResolve.bind,e,Summary.storage,Common.defn,Defn.weak] at h ⊢
     · exact ⟨rfl,rfl⟩
     rw [ite_eq_left h]
 
@@ -141,9 +141,9 @@ theorem representable (ok : prepare r = .ok j)
   obtain ⟨_,_,inputs⟩ := input_declarations ok
   obtain ⟨mem,yes,_⟩ := requests_iff.mp m
   obtain ⟨_,someName⟩ := Option.ne_none_iff_exists'.mp yes
-  obtain ⟨_,b,_,i,sym,_,_,raw,pos,_,_,kind,_,_,align,rfl,_⟩ := inputs.request mem someName
+  obtain ⟨_,b,_,i,sym,_,_,raw,pos,tag,_,_,_,align,rfl,_⟩ := inputs.request mem someName
   obtain ⟨st,_,_,_,_,_,_,table,_⟩ := raw.symbol pos
-  refine ⟨?_,Nat.dvd_of_mod_eq_zero align,kind⟩
+  refine ⟨?_,Nat.dvd_of_mod_eq_zero align,by simp [fromSymbol,tag]⟩
   change sym.size < _
   rw [table.2.2.2.2.2.2]
   exact (Metadata.number_octets b (st.start + i * 24 + 16) 8).1

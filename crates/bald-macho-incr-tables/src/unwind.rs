@@ -160,6 +160,7 @@ pub fn rewrite(
         imports: &mini.imports,
         object_names: &mini.object_names,
         personality_indices: &personality_indices,
+        globals: &mini.globals,
         fde_offsets: &fde_offsets,
         base,
         folds: None,

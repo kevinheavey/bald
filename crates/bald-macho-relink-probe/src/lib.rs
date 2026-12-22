@@ -55,7 +55,7 @@ impl ResizeProof for Check<'_> {
         }
         fits_archive(file, data)
     }
-    /// What a patch reads whole, read while the inputs are hashed. Started
+    /// What every patch reads, and the head of the state, read while the inputs are hashed. Started
     /// sooner, a link that declines before needing it (its command line
     /// changed) reads its inputs under these reads: on rust-analyzer, 140 MB
     /// a large build had pushed out of the cache took its parse from ~40 to
@@ -65,8 +65,20 @@ impl ResizeProof for Check<'_> {
         if !self.fixed
             && let Some(cache) = self.cache.cache_path()
         {
-            bald_macho_incr_read_ahead::read_patch_files_ahead(cache);
+            bald_macho_incr_read_ahead::read_state_ahead(cache, bald_macho_incr_read_ahead::StatePart::Head);
             bald_macho_patch_snapshot_ahead::decode_ahead(bald_macho_patch_snapshot::path_beside(cache));
+        }
+    }
+    /// The rest of the state, which only the general placer reads whole.
+    /// A patch of plain bytes changes no size: under the read of all of
+    /// rust-analyzer's 119 MB, its patch waited for the disk and a one-byte
+    /// edit's link took 41 ms, against 13 without.
+    fn resized(&self) {
+        #[cfg(unix)]
+        if !self.fixed
+            && let Some(cache) = self.cache.cache_path()
+        {
+            bald_macho_incr_read_ahead::read_state_ahead(cache, bald_macho_incr_read_ahead::StatePart::Rest);
         }
     }
 }

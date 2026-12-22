@@ -111,7 +111,7 @@ lengths of the identity and timestamp fields.
 This relies on rustc, Charon, Aeneas, event labels, correlated branches and
 the contracts of calls such as eager array mapping. The Lean [graph reader](../verification/LinkDispatchGraphReplay.lean)
 parses the normal successors in rustc output independently. It checks
-all 21 transaction tables and all 12 [driver tables](link-dispatch.md)
+all 21 transaction tables and all 14 [driver tables](link-dispatch.md)
 for missing and extra traces. The [sites](../verification/LinkTransactionSites.lean)
 supply labels and correlated branch choices. For a loop iteration, a
 second visit to the header marks the end of the item. The transaction

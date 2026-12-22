@@ -1,4 +1,4 @@
-"""Check the Lean writer's RUNPATH strings against glibc and the path search proof."""
+"""Check the Lean writer's RPATH and RUNPATH strings against glibc and the path search proof."""
 
 import argparse
 from contextlib import chdir
@@ -30,14 +30,15 @@ def function(label, body):
 """)
 
 
-def mutations(ref, out, args, without_path):
+def mutations(ref, out, args, without_path, legacy):
     original = Path(out).read_bytes()
     table = sections(original)
     pos, size = table[".dynamic"]
-    [row] = [p for p in range(pos, pos+size, 16) if struct.unpack_from("<Q", original, p) == (29,)]
-    # Both a legacy tag and a bad string offset must be distinguishable
-    # from an omitted RUNPATH, even if the call still resolves.
-    for field, value in [(row, 15), (row+8, table[".dynstr"][1])]:
+    tag = 15 if legacy else 29
+    [row] = [p for p in range(pos, pos+size, 16) if struct.unpack_from("<Q", original, p) == (tag,)]
+    # Both a changed tag and a bad string offset must be distinguishable
+    # from an omitted path, even if the call still resolves.
+    for field, value in [(row, 29 if legacy else 15), (row+8, table[".dynstr"][1])]:
         image = bytearray(original)
         struct.pack_into("<Q", image, field, value)
         Path("damaged").write_bytes(image)
@@ -47,7 +48,10 @@ def mutations(ref, out, args, without_path):
 
 def check(directory, ref, tools, case):
     missing = case == "missing"
-    override = case == "override"
+    override = case in {"override", "priority", "child"}
+    legacy = case in {"inherited", "priority", "child"}
+    option = "--disable-new-dtags" if legacy else "--enable-new-dtags"
+    opposite = "--enable-new-dtags" if legacy else "--disable-new-dtags"
     lib = Path("lib")
     env = Path("env")
     lib.mkdir()
@@ -55,9 +59,9 @@ def check(directory, ref, tools, case):
     for target, answer in [(lib, 42), (env, 73)]:
         obj = function("dyn_path_step", f"mov ${answer},%eax\nret")
         run(ref, "-o", target / LEAF, "-shared", "-soname", LEAF, "--version", "STEP_1", obj)
-    # Only the requesting object can supply a RUNPATH for this edge.
+    # A child without a path can inherit an ancestor's RPATH.
     middle = function("dyn_path_read", "jmp dyn_path_step@PLT")
-    paths = [] if missing else ["-rpath", "${ORIGIN}"]
+    paths = [] if case in {"missing", "inherited", "priority"} else ["-rpath", "${ORIGIN}"]
     run(ref, "-o", lib / WRAPPER, "-z", "now", *paths, "-shared", "-soname", WRAPPER,
         middle, lib / LEAF)
     probe = function("dyn_path_probe", "jmp dyn_path_read@PLT")
@@ -68,24 +72,31 @@ def check(directory, ref, tools, case):
     # The executable exercises both lazy and forced immediate binding.
     for out, flags, mode in [("main.so", shared, ["-z", "now"]), ("app", pie, [])]:
         inputs = [*flags, "--runtime", lib / LEAF]
-        args = [*mode, "-rpath", SEARCH, *inputs]
+        args = [*mode, opposite, "-rpath", SEARCH, *inputs, option]
         run(ref, "-o", out, *args)
         run(ref, "--check", out, *args)
-        changed = [*mode, "-rpath", "$ORIGIN/env", *inputs]
+        run(ref, "--compare-plt", out, *args)
+        run(ref, "--compare-plt", out, *args, opposite, failure="dynamic search paths differ")
+        changed = [*mode, option, "-rpath", "$ORIGIN/env", *inputs]
         run(ref, "--check", out, *changed, failure="dynamic publication differs")
         run(ref, "--compare-plt", out, *changed, failure="dynamic search paths differ")
-        if case == "direct":
-            mutations(ref, out, args, [*mode, *inputs])
+        if case in {"direct", "inherited"}:
+            mutations(ref, out, args, [*mode, option, *inputs], legacy)
             for tool in tools:
-                run(tool, "-o", "other", "--enable-new-dtags", "-rpath", SEARCH, "-rpath-link", lib, *flags)
+                run(tool, "-o", "other", option, "-rpath", SEARCH, "-rpath-link", lib, *flags)
                 run(ref, "--compare-plt", "other", *args)
+            for tool in ["ld.bfd", "ld.lld"]:
+                first, second = SEARCH.split(":")
+                paths = ["-rpath", first, "--rpath", second, "-rpath", first]
+                run(tool, "-o", "other", option, *paths, "-rpath-link", lib, *flags)
+                run(ref, "--flavor", tool, "--compare-plt", "other", option, *paths, *inputs)
     run(ref, "-o", "bad", "-rpath", "", *pie, failure="invalid RUNPATH")
     require(not Path("bad").exists(), "published an empty search path")
 
     config = {k: v for k, v in os.environ.items() if not k.startswith("LD_")}
     if override:
         config["LD_LIBRARY_PATH"] = str(env.resolve())
-    value = {"missing": 0, "override": 73, "direct": 42}[case]
+    value = 0 if missing else 73 if case in {"override", "child"} else 42
     for mode in [{}, {"LD_BIND_NOW": "1"}]:
         p = subprocess.run([directory / "app"], cwd=directory.parent, env={**config, **mode},
                            capture_output=True, text=True, timeout=5)
@@ -108,13 +119,13 @@ def main():
     tools = ["ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     with tempfile.TemporaryDirectory() as tmp:
         manifests = []
-        for case in ["direct", "override", "missing"]:
+        for case in ["direct", "override", "missing", "inherited", "priority", "child"]:
             directory = Path(tmp).resolve() / case
             directory.mkdir()
             with chdir(directory):
                 manifests.append(check(directory, ref, tools, case))
         run("lean", "-DwarningAsError=true", "--run", HERE / "DynSearchReplay.lean", *manifests)
-    print("Lean RUNPATH matched glibc on ORIGIN, environment precedence and direct-only search")
+    print("Lean RPATH and RUNPATH matched glibc on ORIGIN, precedence, inheritance and child overrides")
 
 
 if __name__ == "__main__":

@@ -15,11 +15,8 @@ use std::io::Write as _;
 /// Priced inputs from which a Windows link of few inputs hands its teardown
 /// to a worker process (see the early exit in [`link`]).
 const WORKER_INPUT_BYTES: u64 = 32 << 20;
-/// Links that price every input and answer the build before teardown make
-/// their pool threads ahead of the pool (`bald_thread_reservoir`): as many as
-/// a single cache domain of a large desktop CPU holds; wider pools spawn the
-/// rest. (Made for every link of 64 or more inputs, they cost 4-7 ms links
-/// 3-7%.)
+/// Start up to one cache domain of workers while pricing forked links.
+/// Starting them on every link of 64+ inputs cost 4–7 ms links 3–7%.
 #[cfg(target_os = "linux")]
 const RESERVOIR_THREADS: usize = 16;
 /// Run one link with the expanded command line `argv` (no program name).
@@ -394,15 +391,10 @@ fn run(
     if matches!(input_format, InputFormat::Macho | InputFormat::Coff) {
         bald_elf_replace_spaced::rested(cache_file.as_deref());
     }
+    let count = parsed.common.inputs.len();
     // A long input list can hide large objects beyond the sampled size prefix.
     // Restore the arena before pool startup even when that sample looks small.
-    if one_shot
-        && (!elf_input
-            || elf_dense
-            || bitcode_input
-            || parsed.elf.linking.plugin.is_some()
-            || parsed.common.inputs.len() >= 64)
-    {
+    if one_shot && (!elf_input || elf_dense || bitcode_input || parsed.elf.linking.plugin.is_some() || count >= 64) {
         bald_memory_advice::process_heap::advise();
     }
     // A GNU-style ELF link that fails with options only ld.lld takes may
@@ -411,7 +403,7 @@ fn run(
     let rollback = failure_cleanup.rollback();
     let linked = (move || -> Result<Completion, CliFailure> {
         let pe_route = (cfg!(windows) && input_format == InputFormat::Coff)
-            .then(|| pool::pe_route(worker_environment, parsed.common.threads, parsed.common.inputs.len()))
+            .then(|| pool::pe_route(worker_environment, parsed.common.threads, count))
             .flatten();
         let defer_pool = defer_pool && pe_route.is_none();
         let layout_tuning = if elf_input {
@@ -420,52 +412,54 @@ fn run(
         } else {
             bald_layout_options::Tuning::default()
         };
+        let automatic = pool::allows_automatic_route(worker_environment, parsed.common.threads);
         // Fixed-width Mach-O pools need no sampled input stats.
         let fixed_macho_pool = input_format == InputFormat::Macho
-            && (!pool::allows_automatic_route(worker_environment, parsed.common.threads)
-                || pool::threads(worker_environment, parsed.common.threads) <= 4);
-        let allow_automatic_route =
-            elf_input && pool::allows_automatic_route(worker_environment, parsed.common.threads);
-        // Register before pricing. Otherwise the quicker census can
-        // miss a link that started alongside it and take the performance CPUs.
+            && (!automatic || pool::threads(worker_environment, parsed.common.threads) <= 4);
+        let workers = parsed.common.threads.or(worker_environment.threads());
+        let allow_automatic_route = elf_input && automatic;
+        // Register before pricing so overlapping links see each other before choosing CPUs.
         #[cfg(target_os = "linux")]
-        let hybrid_pool = allow_automatic_route
+        let hybrid_link = elf_input
             && one_shot
-            && parsed.common.inputs.len() >= 64
+            && workers.is_none_or(|n| n <= 8)
+            && count >= 64
             && parsed.elf.optimization.emulation.or(elf_arch) == Some(ElfArch::X86_64)
             && bald_pool_topology::linux_hybrid_host();
         #[cfg(target_os = "linux")]
+        let hybrid_pool = hybrid_link && allow_automatic_route;
+        #[cfg(target_os = "linux")]
         if hybrid_pool {
             bald_exiting::register_linking();
+        } else if hybrid_link
+            && let Some(n) = workers
+            && bald_env::jobserver_auth().is_none()
+        {
+            bald_pool_topology::TopologySnapshot::prefer_performance_cores_for_limit(n);
         }
-        let workers = parsed.common.threads.or(worker_environment.threads());
         let mut pricing =
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
         let input_estimate =
             (!defer_pool && !fixed_macho_pool && pe_route.is_none()).then(|| pricing.estimate(allow_automatic_route));
         #[cfg(target_os = "linux")]
         let batch = hybrid_pool.then(bald_jobserver::HybridBatch::current).flatten();
-        let count = parsed.common.inputs.len();
         let compress = parsed.elf.layout.compress_debug != Default::default()
             && !(parsed.common.strip_debug || parsed.common.strip_all);
-        // Large links retain enough metadata to repay huge-page backing; small
-        // links stay on ordinary magazines.
+        let mut measured_bytes = None;
         let mut full_input_bytes = None;
         if one_shot && input_estimate.is_some_and(|estimate| estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20)) {
             bald_memory_advice::process_heap::advise();
         }
         if elf_input && count >= 64 && input_estimate.is_some_and(|e| e.bytes.is_some_and(|n| n >= 16 << 20)) {
-            // The sampled estimate above stats at most 64 inputs; price them all (once per cache).
-            let inputs = &parsed.common.inputs;
-            // Past the single-threaded forks above: make the pool's threads in
-            // the background while some of them price the inputs. Only where
-            // the build is answered before teardown: exiting the unused ones
-            // cost a 17 ms link that exits in place 0.3-0.6 ms.
+            // After the single-threaded forks, overlap pool setup with pricing.
+            // On a 17 ms link without a fork, exiting unused workers cost 0.3–0.6 ms.
             #[cfg(target_os = "linux")]
             if one_shot && !defer_pool && forked && batch.is_none() {
                 bald_execution::start_reservoir(RESERVOIR_THREADS);
             }
-            let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), inputs, || pricing.price_all());
+            let input_bytes = bald_priced_inputs::total(cache_file.as_deref(), &parsed.common.inputs, || {
+                *measured_bytes.insert(pricing.price_all())
+            });
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
             if allow_automatic_route && one_shot {
@@ -527,24 +521,21 @@ fn run(
         if hybrid_pool && let Some(workers) = sized_threads {
             bald_pool_topology::TopologySnapshot::prefer_performance_cores_for_pool(workers);
         }
+        let lone = (fixed_macho_pool && !defer_pool && automatic).then(bald_lone_link::claim).flatten();
         let initial_pool = if let Some(route) = pe_route {
             pool::build(worker_environment, Some(route.bootstrap_workers)).map(Some)
         } else if fixed_macho_pool && !defer_pool {
-            if one_shot && pool::threads(worker_environment, parsed.common.threads) == 1 {
-                pool::build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), true, None).map(Some)
-            } else {
-                pool::build(worker_environment, parsed.common.threads).map(Some)
-            }
+            bald_lone_link::pool(worker_environment, parsed.common.threads, one_shot, lone.as_ref()).map(Some)
         } else if let Some(estimate) = input_estimate.filter(|_| automatic_route.is_none()) {
             let builder = pool::sized_builder(
                 worker_environment,
                 sized_threads,
-                parsed.common.inputs.len(),
+                count,
                 estimate.bytes,
                 estimate.two_direct_files,
                 estimate.small_dynamic_link,
             );
-            let inputs = (parsed.common.inputs.len(), estimate.bytes);
+            let inputs = (count, estimate.bytes);
             // Only a link certain to be full: a re-placed rust-analyzer relink was
             // 2-5% slower with the wider pool.
             let builder = match elf_input && !parsed.elf.linking.incremental {
@@ -574,7 +565,7 @@ fn run(
                 let builder = if one_shot
                     && elf_input
                     && full_input_bytes.is_some_and(|bytes| (1 << 30..2 << 30).contains(&bytes))
-                    && (512..16384).contains(&parsed.common.inputs.len())
+                    && (512..16384).contains(&count)
                     && matches!(builder.get_num_threads(), 16 | 32)
                 {
                     arm_seeded_builder(builder, link_storage)
@@ -775,6 +766,7 @@ fn run(
             None => link(par),
         };
         bald_jobserver::JobSlots::release(job_slots, parsed.common.stats);
+        drop(lone);
         #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
         let mut handoff = Completion::default();
         #[cfg(windows)]
@@ -871,6 +863,13 @@ fn run(
                     retain,
                 ) {
                     bald_link_outcome::report_boundary_error(color, ErrorKind::InternalInvariant, error);
+                } else if let (bald_env::CacheMode::Default, Some(bytes)) = (&cache_mode, measured_bytes)
+                    && cache_handles.recorder().is_enabled()
+                    && cache_handles.commit().read().loaded().is_none()
+                    && let Some(path) = cache_handles.commit().cache_path()
+                {
+                    // Keep this link’s measurement with its new cache. Never carry an older total forward.
+                    bald_priced_inputs::total(Some(path), &parsed.common.inputs, || bytes);
                 }
                 drop(tearing_down);
                 bald_output_unmap::run_after_release(forked);

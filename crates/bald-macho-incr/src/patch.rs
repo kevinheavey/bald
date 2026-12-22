@@ -70,7 +70,11 @@ pub fn patch(
         }
         Err(_) => return Err("no incremental state".into()),
     };
-    // SAFETY: a read-only view of a state file that is only ever replaced by renaming a new one over it, which leaves this mapping intact.
+    if !bald_output_clone::hold(&state_file) {
+        return Err("the incremental state is being written".into());
+    }
+    // SAFETY: a read-only view of a state file that is replaced by renaming a new one over it, which leaves this
+    // mapping intact, or written in place only once no one holds it, as `state_file` does while open.
     let state_map = unsafe { memmap2::Mmap::map(&state_file) }.map_err(|_| "no incremental state")?;
     // A plain-byte patch reads only object names here, and renames them in
     // a checked copy after the link; the general placer checks it first.
@@ -890,9 +894,11 @@ pub fn patch(
                 next.optional_dylibs.dedup();
                 next
             });
+            let next = next.map(|next| next.encode(par));
+            // Nothing reads the mapped state again but the comparison below: let it be written in place.
+            drop(state_file);
             // Most of the state is as it was: write only what changed.
-            let saved = next
-                .and_then(|next| bald_output_clone::replace_changed(&state_path, &state_map, &next.encode(par)).ok());
+            let saved = next.and_then(|next| bald_output_clone::replace_changed(&state_path, &state_map, &next).ok());
             if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }

@@ -610,9 +610,15 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     // literal runtime segments do not require GC feature declarations.
     let modern = o.modern_types();
     let mut addressable = vec![false; o.data.len()];
-    for s in &o.symbols {
+    let any_tls = o.data.iter().any(|d| d.tls);
+    for s in &mut o.symbols {
         if s.kind == 1 && !s.undefined() && !s.absolute() && !s.common() {
             addressable[s.index as usize] = true;
+            // LLVM leaves the TLS flag off an alias of a thread-local
+            // variable. As in wasm-ld, its segment decides.
+            if any_tls && o.data[s.index as usize].tls {
+                s.flags |= 0x100;
+            }
         }
     }
     o.runtime_data_segments =

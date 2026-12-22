@@ -6,6 +6,28 @@ from pathlib import Path
 import struct
 import tempfile
 
+from link_reference_assignments import check_assignments
+from link_reference_cursors import check_cursors
+from link_reference_empty_sections import check_empty
+from link_reference_forward import check_forward
+from link_reference_memory import check_memory
+from link_reference_common_rules import check_common_rules
+from link_reference_discard import check_discard
+from link_reference_insert import check_insert
+from link_reference_load_addresses import check_load_addresses
+from link_reference_output_alignment import check_output_alignment
+from link_reference_sources import check_sources
+from link_reference_file_rules import check_file_rules
+from link_reference_patterns import check_patterns
+from link_reference_packed_inputs import check_packed_inputs
+from link_reference_phdr import check_phdr, many_outputs, without_sections
+from link_reference_vacant import check_vacant
+from link_reference_wide_bss import check_wide_bss
+from link_reference_provide import check_provide
+from link_reference_reservations import check_reservations
+from link_reference_roots import check_roots
+from link_reference_script_data import check_data
+from link_reference_script_symbols import check_globals, check_symbols
 from link_reference import (
     assemble, at, check_gaps, execute, named_sections, require, run, symbol_table, symbols,
 )
@@ -179,16 +201,28 @@ def check_keep(ref, linkers, files):
         .section .data.dead,"aw"
         .globl unused
         unused: .long 20
+        .section .data.sibling_target,"aw"
+        .globl sibling_target
+        sibling_target: .quad chain
+        .section .data.chain,"aw"
+        .globl chain
+        chain: .long 22
+        .section .data.unselected_target,"aw"
+        .globl unselected_target
+        unselected_target: .long 23
     """)
     loser = assemble("discarded", """
         .section .data.keep,"awG",@progbits,anchor,comdat
         .globl anchor
         anchor: .quad unused
+        .section .data.sibling,"awG",@progbits,anchor,comdat
+        .globl discarded_sibling
+        discarded_sibling: .quad sibling_target
     """)
     dormant = assemble("lazy", """
         .section .data.keep,"aw"
         .globl unrequested
-        unrequested: .long 21
+        unrequested: .quad unselected_target
     """)
     run("ar", "rcs", "lazy.a", dormant)
     script = Path("keep.ld")
@@ -204,14 +238,30 @@ def check_keep(ref, linkers, files):
         field = at(data, table["anchor"][0])
         require(struct.unpack_from("<Q", data, field)[0] == table["target"][0], "lost KEEP edge")
         run(ref, "--audit", image, *args)
-    # Selection precedes GC in Lean. A losing copy cannot add an outgoing edge.
-    run(ref, "-o", "winner", *args, loser)
-    chosen = symbols("winner")
-    require("unused" not in chosen and "target" in chosen, "discarded KEEP edge")
-    run(ref, "--audit", "winner", *args, loser)
+    # GNU ld scans every member of the matched group, even in a
+    # discarded copy. Only targets participate in subsequent placement.
+    for k, pattern in enumerate([".data.keep", ".data.sibling"]):
+        script.write_text(SCRIPT.replace("*(.data)", f"KEEP(*({pattern})) *(.data)"))
+        for i, linker in enumerate([[ref], *linkers]):
+            image = Path(f"losing-group-{k}-{i}")
+            run(*linker, "-o", image, *args, loser)
+            execute(image, 47)
+            chosen = symbols(image)
+            require({"unused", "sibling_target", "chain"} <= chosen.keys(), "lost COMDAT edges")
+            require(not {"discarded_sibling", "unrequested", "unselected_target"} & chosen.keys(),
+                    "revived discarded bytes or dormant member")
+            require(("anchor" in chosen) == ("target" in chosen) == (k == 0), "wrong KEEP winner")
+            data = image.read_bytes()
+            if k == 0:
+                field = at(data, chosen["anchor"][0])
+                require(struct.unpack_from("<Q", data, field)[0] == chosen["target"][0], "loser won")
+            run(ref, "--audit", image, *args, loser)
+            run(ref, "--audit-stripped", image, *args, loser)
+        run(ref, "--check", f"losing-group-{k}-0", *args, loser)
+    run(ref, "--check", "losing-group-0-0", *args, loser, failure="image does not satisfy")
     script.write_text(SCRIPT)
-    run(ref, "-o", "collected", *args)
-    require(not {"anchor", "target"} & symbols("collected").keys(), "stale KEEP roots")
+    run(ref, "-o", "collected", *args, loser)
+    require(not {"anchor", "target", "sibling_target", "chain", "unused"} & symbols("collected").keys(), "stale KEEP roots")
     run(ref, "--check", "retained-0", *args, failure="image does not satisfy")
 
 
@@ -297,6 +347,10 @@ def check_selectors(ref, linkers, files):
         (orphans, (0, 64, 72, 68)),
         (SCRIPT.replace(base, "*(SORT_BY_NAME(SORT_BY_ALIGNMENT(.data*)))"), (4, 0, 8, 12)),
         (SCRIPT.replace(base, "*(REVERSE(.data*))"), (8, 64, 4, 0)),
+        # Rebuild the exact-name index after a wildcard. It must not
+        # resurrect .data.z, or lose either occurrence of .data.
+        (SCRIPT.replace(base, "*(.data.z) *(.data.a*) *(.data.z) *(.data) *(.data*)"), (8, 64, 4, 0)),
+        (SCRIPT.replace(base, "KEEP(*(SORT_BY_ALIGNMENT(.data))) *(.data.a*) *(.data) *(.data.z)"), (4, 0, 8, 12)),
     ]
     for i, (source, offsets) in enumerate(cases):
         script.write_text(source)
@@ -435,18 +489,30 @@ def check_custom(ref, linkers):
         run(ref, "--audit", image, *args)
     run(ref, "--check", "custom-0", *args)
     run(ref, "--audit-stripped", "custom-0", *args)
-    run(ref, "-o", "no-script", *files, failure="expected ordinary")
-    # The archive is checked during the earlier group search. An orphan
-    # inserted by the planner must not widen the input profile.
+    run(ref, "-o", "no-script", *files)
+    execute(Path("no-script"), 42)
+    for check in ("--check", "--audit", "--audit-stripped"):
+        run(ref, check, "no-script", *files)
+    # The lookup member is extracted during the earlier group search.
+    # An orphan inserted by the planner must not widen the input profile.
     script.write_text(source.replace("*(.routine.*)", ""))
     run(ref, "-o", "unclaimed", *args, failure="expected ordinary")
     script.write_text(source)
     dormant = assemble("dormant", '.section .private,"a"\n.globl unused\nunused: .long 1')
     run("ar", "rcs", "dormant.a", dormant)
-    run(ref, "-o", "dormant-bad", *args, "dormant.a", failure="expected ordinary")
+    # An unused member needs no rule. Pulling the very same member into
+    # the link requires a selector for its otherwise private section.
+    run(ref, "-o", "dormant", *args, "dormant.a")
+    require(Path("dormant").read_bytes() == Path("custom-0").read_bytes(), "unused archive changed layout")
+    selected = ["-u", "unused", *args, "dormant.a"]
+    run(ref, "-o", "unclaimed-private", *selected, failure="expected ordinary")
     script.write_text(source.replace("*(.lookup*)", "*(.lookup*) *(.private)"))
     run(ref, "-o", "dormant-good", *args, "dormant.a")
     require("unused" not in symbols(Path("dormant-good")), "selector extracted a dormant member")
+    run(ref, "-o", "selected-private", *selected)
+    run(ref, "--check", "selected-private", *selected)
+    require(symbols(Path("selected-private"))["unused"][0] == 0x441004, "misplaced selected member")
+    execute(Path("selected-private"), 42)
     script.write_text(source)
     for flags, kind in [("awx", "progbits"), ("ax", "nobits"), ("aw", "init_array")]:
         bad = assemble("unsupported", f'.section .item.bad,"{flags}",@{kind}\n.globl illegal\nillegal: .skip 8')
@@ -495,8 +561,8 @@ def check_counter(ref, linkers, files):
         source.replace(". = . + 8", ". = . - 1"),
         SCRIPT.replace("*(.data)", ". = . + 64M; *(.data)"),
         source.replace(". = . + 16", ". = . + 64M"),
-        source.replace(". = . + 8", "here = ."),
-        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(get), \"defined\");"),
+        source.replace(". = . + 8", "here = . / 0"),
+        source.replace("*(.text.*)", "*(.text.*) ASSERT(DEFINED(missing), \"defined\");"),
         source.replace(".boot :", ".empty : { . = . + 1; } .boot :"),
     ]:
         script.write_text(bad)
@@ -519,14 +585,17 @@ def check_padding(ref):
     entry = assemble("read_gaps", """
         .global _start
         _start:
-            mov inner-1(%rip),%dil
+            mov first(%rip),%dil
+            xor $1,%dil
+            or inner-1(%rip),%dil
             or outer-1(%rip),%dil
             or zero-1(%rip),%dil
             or last-1(%rip),%dil
             mov $60,%eax
             syscall
         .data
-        .byte 1
+        .global first
+        first: .byte 1
         .section .data.x,"aw"
         .balign 64
         .global outer
@@ -546,28 +615,58 @@ def check_padding(ref):
         .global last
         last: .skip 1
     """)
-    image = Path("gaps")
-    run(ref, "-o", image, entry, extra)
+    padding_case(ref, "gaps", [entry, extra])
+    script = Path("padding.ld")
+    script.write_text("""
+        PHDRS {
+          code PT_LOAD FILEHDR PHDRS FLAGS(5);
+          data PT_LOAD FLAGS(6);
+          stack PT_GNU_STACK FLAGS(6);
+        }
+        SECTIONS {
+          .text 0x400000 + SIZEOF_HEADERS : { *(.text) } :code
+          .data 0x402000 : { *(.data) } :data
+          .more 0x402080 : { *(.data.x) }
+          .zero 0x4020c0 (NOLOAD) : { *(.bss) }
+        }
+    """)
+    padding_case(ref, "declared-gaps", ["-T", script, entry, extra])
+
+
+def padding_case(ref, name, args):
+    image = Path(name)
+    run(ref, "-o", image, *args)
     execute(image, 0)
-    data = bytearray(image.read_bytes())
+    original = image.read_bytes()
+    data = bytearray(original)
+    run(ref, "--check", image, *args)
+    run(ref, "--audit", image, *args)
+    run(ref, "--audit-stripped", without_sections(data), *args)
     table = symbols(image)
     addresses = [table[key][0] for key in ("inner", "outer", "zero", "last")]
     [(_, row, start, filesz, memsz)] = [p for p in loads(data) if p[0] == 6]
     require(addresses == [start + 64*i for i in range(1, 5)], "gap addresses")
     require((filesz, memsz) == (129, 257), "zero tail extent")
     off = struct.unpack_from("<Q", data, row+8)[0]
+    require(data[off+1:off+64] == data[off+65:off+128] == bytes(63), (name, "initialized padding"))
     # Bytes past p_filesz on the same page must be zero in memory even
     # if the physical file has nonzero data at those offsets.
     data[off+191] = data[off+255] = 0x40
     image.write_bytes(data)
-    run(ref, "--check", image, entry, extra)
+    run(ref, "--check", image, *args)
     execute(image, 0)
     # The constructor initializes file-backed padding.
     # Validation leaves such padding unconstrained.
     data[off+63], data[off+127] = 1, 2
     image.write_bytes(data)
-    run(ref, "--check", image, entry, extra)
+    run(ref, "--check", image, *args)
     execute(image, 3)
+    # A repair must restore every gap, including the intentionally
+    # corrupted padding that the field validator leaves unconstrained.
+    repaired = Path(name + "-repaired")
+    run(ref, "--repair", image, "-o", repaired, *args)
+    require(repaired.read_bytes() == original, (name, "repair retained stale padding"))
+    execute(repaired, 0)
 
 
 def check_mixed_alignment(ref):
@@ -669,6 +768,7 @@ def many_inputs(ref):
         values = struct.unpack_from("<I4Q", data, shoff+64*(3+i)+4)
         require(values == (8, 3, base+4+i, disk+4, 1), ("NOBITS row", i, values))
     require(section(data, f".bss.s{count-1}")[1][-3] == base+3+count, "last NOBITS address")
+    many_outputs(ref, loads, count, extra)
 
 
 def check(ref, bald):
@@ -678,10 +778,35 @@ def check(ref, bald):
         gnu.append([bald, "--flavor", "ld.bfd", "--no-incremental", *common])
     linkers = gnu + ([[bald, "--no-incremental", *common]] if bald else [])
     files = objects()
+    cursor_mutations = check_cursors(ref, linkers, loads)
     check_custom(ref, linkers)
     check_keep(ref, linkers, files)
     check_kept_table(ref, linkers)
     extra = check_selectors(ref, gnu, files)
+    extra += check_patterns(ref, linkers)
+    extra += check_file_rules(ref, linkers, gnu)
+    extra += check_sources(ref, linkers, gnu)
+    extra += check_insert(ref, linkers, gnu)
+    extra += check_common_rules(ref, linkers)
+    extra += check_discard(ref, linkers, gnu)
+    extra += check_symbols(ref, linkers, gnu)
+    extra += check_provide(ref, linkers, gnu)
+    extra += check_roots(ref, linkers, gnu)
+    segments, segment_mutations = check_phdr(ref, linkers, loads)
+    packed, packed_mutations = check_packed_inputs(ref, linkers)
+    vacant, vacant_mutations = check_vacant(ref, linkers, gnu)
+    wide, wide_mutations = check_wide_bss(ref, linkers, loads)
+    extra += segments + packed + vacant + wide
+    segment_mutations += packed_mutations + vacant_mutations + wide_mutations
+    extra += check_empty(ref, linkers)
+    extra += check_forward(ref, linkers)
+    extra += check_memory(ref, linkers, gnu, loads)
+    extra += check_load_addresses(ref, linkers, gnu, loads)
+    extra += check_output_alignment(ref, linkers, gnu)
+    extra += check_assignments(ref, linkers)
+    extra += check_reservations(ref, linkers, gnu, loads)
+    extra += check_globals(ref, linkers)
+    extra += check_data(ref, linkers, gnu)
     check_counter(ref, linkers, files)
     check_headers(ref, linkers, gnu, files)
     check_mixed_alignment(ref)
@@ -709,7 +834,9 @@ def check(ref, bald):
     run(ref, "--check", "scripted", *args, failure="image does not satisfy")
     for mode in ["--audit", "--audit-stripped"]:
         run(ref, mode, "scripted", *args, failure="load map")
-    run(ref, "-o", "refused", "--runtime", *args, failure="scripts with runtime")
+    run(ref, "-o", "runtime-script", "--runtime", *args)
+    run(ref, "--check", "runtime-script", "--runtime", *args)
+    execute(Path("runtime-script"), 47)
     run(ref, "-o", "refused", *args, "--script=placement.ld", failure="usage:")
 
     # Cross-section expressions and a distant NOBITS-only load.
@@ -725,19 +852,19 @@ def check(ref, bald):
 
     for bad in [
         "SECTIONS {",
-        SCRIPT.replace("0x410040", "0x410040 + DEFINED(get)"),
+        SCRIPT.replace("0x410040", "DEFINED(get) ? 1 : 0x410040"),
         SCRIPT.replace("0x410040", "0x400000"),
         SCRIPT.replace("0x410040", "0x410041").replace(".boot :", ".boot 0x410041 :"),
         SCRIPT.replace(". = ALIGN(4096);", "", 1),
         SCRIPT.replace("*(.text)", "*(.text .data)"),
         SCRIPT.replace("*(.data)", "*(.data .bss)"),
-        SCRIPT.replace("*(.data)", "BYTE(0) *(.data)"),
+        SCRIPT.replace("*(.data)", "BYTE(unknown) *(.data)"),
     ]:
         script.write_text(bad)
         run(ref, "-o", "refused", *args, failure="unsupported script")
         require(not Path("refused").exists(), "refusal wrote an output")
-    print(f"Packed layout: default, scripted, custom, GC and many-input links, {6*len(linkers)+extra} external links, "
-          "22 image mutations, padding, sparse BSS and script controls passed")
+    print(f"Packed layout: default, scripted, custom, GC and many-input links, {9*len(linkers)+extra} external links, "
+          f"{39 + cursor_mutations + segment_mutations} image mutations, padding, sparse BSS, separate cursors and script controls passed")
 
 
 def main():

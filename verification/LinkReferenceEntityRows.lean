@@ -50,7 +50,7 @@ theorem label_row (distinct : (j.parts.map (·.block.id)).Nodup) (part : p ∈ j
     let t := tables j xs
     let addr := (atId (placement j xs) p.block.id).address + sym.value
     ∃ s ∈ slots (physical j xs), ∃ i, readSymbol out 8 t.st t.strings i =
-      .ok ⟨sym.name,s.index+1,sym.info,j.other sym.name sym.info,addr,sym.size⟩ := by
+      .ok ⟨sym.name,sectionField (s.index+1),sym.info,j.other sym.name sym.info,addr,sym.size⟩ := by
   intro xs t addr
   by_cases copied : p.block.id ∈ xs.map (·.part.block.id)
   · obtain ⟨a,shared,eq⟩ := List.mem_map.mp copied
@@ -77,11 +77,13 @@ theorem label_row (distinct : (j.parts.map (·.block.id)).Nodup) (part : p ∈ j
     exact List.mem_map.mpr ⟨s.part,slot_part slot,lookup_base (b := s.base) ids (List.mem_map_of_mem slot)⟩
   let row := label j sym.name sym.info (s.index+1) addr sym.size
   have present : row ∈ rows j xs := by
+    change labelMatchesBy (winners j.forLabels.source.input).find p sym at chosen
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,slot,?_⟩))
     apply List.mem_append_left
     rw [eq]
     refine List.mem_filterMap.mpr ⟨sym,member,?_⟩
     simp only [chosen,↓reduceIte,row,addr,atSlot]
+    rfl
   obtain ⟨i,_,read,_⟩ := symbol_row ready file present
   exact ⟨s,slot,i,read⟩
 
@@ -95,7 +97,7 @@ theorem local_row (safe : Safe j es)
     let t := tables q xs
     let addr := (atId (placement q xs) e.id).address + (sym.value-e.span.start)
     ∃ s ∈ slots (physical q xs), ∃ i, readSymbol out 8 t.st t.strings i =
-      .ok ⟨sym.name,s.index+1,sym.info,0,addr,sym.size⟩ := by
+      .ok ⟨sym.name,sectionField (s.index+1),sym.info,0,addr,sym.size⟩ := by
   intro q xs t addr
   let fields := p.block.sites.map (move (oracle j.source.input) es)
   have chunk : e.part p fields ∈ q.parts := by
@@ -112,7 +114,7 @@ theorem local_row (safe : Safe j es)
   have kept : row ∈ (e.part p fields).labels :=
     List.mem_map_of_mem (List.mem_filter.mpr ⟨member,inside⟩)
   have binding : row.binding = 0 := localBinding
-  have chosen : labelMatches q (e.part p fields) row := by simp [labelMatches,binding]
+  have chosen : labelMatches q (e.part p fields) row := by simp [labelMatches,labelMatchesBy,binding]
   have distinct : (q.parts.map (·.block.id)).Nodup := (List.nodup_append.mp safe.2.1).1
   have g : q.other row.name row.info = 0 := ite_eq_left binding
   obtain ⟨s,slot,i,read⟩ := label_row distinct chunk ready file kept chosen

@@ -62,7 +62,7 @@ theorem Accurate.infer (h : Accurate l xs) (ok : Implements j l b) (scope : Supp
     Accurate l (inferred j b (segments b) xs) := by
   intro x mem
   obtain ⟨a,live,yes⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp mem)
-  unfold follow at yes
+  unfold follow followFrom at yes
   cases named : a.key with
   | none => simp [named] at yes
   | some k =>
@@ -151,7 +151,7 @@ theorem located (h : Accurate l seeds) (ok : Implements j l b) (scope : Supporte
       refine List.mem_filterMap.mpr ⟨a,live,?_⟩
       change follow j b (segments b) prev a = _
       change prev.lookup a.owner = _ at ih
-      simp [follow,named,win,old,ih,recovered ok scope live named win kind]
+      simp [follow,followFrom,named,win,old,ih,recovered ok scope live named win kind]
 
 end Hints
 end LinkReference

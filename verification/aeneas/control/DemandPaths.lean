@@ -114,8 +114,9 @@ private def publish : IO Unit := do
 
 open Control_bald_elf_replace_image in
 private def previous : IO Unit := do
-  require fn_globals [(7,"::symbols"),(43,"::next"),(47,".looked"),(63,".pinned"),
-    (66,".value"),(69,"::entry"),(70,"::and_modify"),(71,"::or_insert")]
+  require fn_globals [(7,"::symbols<"),(14,".tags"),(14,"::get_or_init"),
+    (43,"::next"),(47,".looked"),(63,".pinned"),(66,".value"),
+    (69,"::entry"),(70,"::and_modify"),(71,"::or_insert")]
   sequences "old size hits" fn_globals 1
     (fun b => [(44,arm (b 0) "Some" "None")])
     (fun b => if b 0 then [1,2,3] else [4])

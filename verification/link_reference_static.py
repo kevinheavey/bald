@@ -23,7 +23,7 @@ def symbol_position(data, name):
     return positions[0]
 
 
-def images(ref, producers, case, inputs, code):
+def images(ref, producers, case, inputs, code, *, bfd_flags=()):
     outputs = []
     for index, tool in enumerate([ref, *producers]):
         path = Path(f"static-{case}-{index}")
@@ -31,7 +31,7 @@ def images(ref, producers, case, inputs, code):
             run(ref, "-o", path, *inputs)
             run(ref, "--check", path, *inputs)
         else:
-            mode = [] if tool == "ld.bfd" else ["--no-incremental"]
+            mode = bfd_flags if tool == "ld.bfd" else ["--no-incremental"]
             run(tool, *mode, "-static", "--build-id=none", "-o", path, *inputs)
         execute(path, code)
         run(ref, "--audit", path, *inputs)
@@ -99,7 +99,7 @@ def visibility(ref, producers):
             blob = path.read_bytes()
             for name in ["answer", "total", "extra"]:
                 require(blob[symbol_position(blob, name)+5] == 2, (tool, case, name))
-    for invalid in (1, 4, 0x82):
+    for invalid in (4, 5, 0x82):
         blob = bytearray(Path(provider).read_bytes())
         blob[symbol_position(blob, "answer")+5] = invalid
         Path("bad-vis.o").write_bytes(blob)

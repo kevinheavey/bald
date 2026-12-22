@@ -17,17 +17,24 @@ def supported (d : Dso) :=
 def usable (os : List Dso) (d : Dso) :=
   Lazy.acceptable policy [] os d && bindNow os d
 
-/-- Each application call must name a function in a direct dependency.
+/-- The interpreter supplies system definitions. An optional import
+with no direct provider can also be missing at run time. -/
+def external (i : Import) := system rust i.provider || i.provider.isEmpty
+
+/-- Resolve each application function or object in a direct dependency.
 Require that the decoded import also selects it in the application scope. -/
 def matchesProvider (o : Dso) (ds : List Dso) (row : Nat × Import) : Bool :=
   let (k,i) := row
-  if system rust i.provider then
-    (start :: functions ++ Cxx.imports).contains i || rust.any (·.functions.contains i)
+  if external rust i then
+    if rust.any (·.soname == i.provider) then rust.any (·.exports.contains i)
+    else (start :: functions ++ Cxx.imports ++ unwindFunctions).contains i ||
+      (i.provider.isEmpty && i.version.isNone && o.symbols[k+1]?.any fun s =>
+        !s.defined && s.weak && s.name == i.name && s.versionName.isNone)
   else
-    i.kind == 2 && (applicationNode rust o).needed.contains i.provider &&
+    (i.kind == 1 || i.kind == 2) && (applicationNode rust o).needed.contains i.provider &&
     ds.any (fun d => (offers d).any (·.toImport == i)) &&
     o.symbols[k+1]?.any fun s =>
-      !s.defined && !s.weak && !s.bindLocal && s.visibility == 0 &&
+      !s.defined && !s.bindLocal && s.visibility == 0 &&
       s.name == i.name && s.versionName == i.version &&
       (search false (scopeOf (o::ds)) s).any fun w =>
         w.owner == i.provider && w.versionName == i.version

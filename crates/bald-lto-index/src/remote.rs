@@ -214,6 +214,8 @@ pub fn serve_file(channel: File) -> Result<()> {
     let result = (|| {
         let path = read_string(&mut input)?;
         let options = read_strings(&mut input)?;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let options = bald_lto_process::thinlto::worker_options(&path, options);
         let name = read_string(&mut input)?;
         let kind = bald_lto_session_wire::output_kind(read_number(&mut input)?)?;
         let wrap = read_strings(&mut input)?;

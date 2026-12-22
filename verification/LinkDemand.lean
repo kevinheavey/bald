@@ -147,14 +147,8 @@ theorem coverage (accepted : Accepted d c o rs p t)
     · rcases desc.resolve_left noPromo with same | ⟨r,row,rfl,flag,before,after⟩
       · exact same
       · exact (before _ ((stable accepted.done row notSeen).2 flag)).trans after.symm
-  refine ⟨old,?_,fun k key => (still k key).1⟩
-  unfold place
-  rw [base]
-  cases key : a.key with
-  | none => rfl
-  | some k =>
-    have same := (still k (by simp [key])).2
-    simp only [Option.bind,same]
+  refine ⟨old,place_fixed base ?_,fun k key => (still k key).1⟩
+  exact fun k key => (still k (by simp [key])).2
 
 end LinkDemand
 

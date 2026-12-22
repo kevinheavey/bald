@@ -227,6 +227,10 @@ fn copy(from: &Path, to: &Path, expected: MetadataIdentity) -> bool {
 fn data(file: &std::fs::File, size: u64) -> Vec<(u64, u64)> {
     use nix::errno::Errno;
     use nix::unistd::{Whence, lseek};
+    #[cfg(target_os = "linux")]
+    if bald_output_policy::on_zfs(file) {
+        return vec![(0, size)];
+    }
     let mut ranges = Vec::new();
     let mut at = 0;
     while at < size {

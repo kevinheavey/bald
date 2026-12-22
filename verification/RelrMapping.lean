@@ -29,9 +29,21 @@ malformed offsets. All certified translations below are overflow-free. -/
 def offsetOf (segments : List Segment) (p : Nat) : Option Nat :=
   (segments.find? (hit p)).map fun s => translate s p % (limit + 1)
 
+/-- A load with no file bytes never participates in file translation.
+GNU strip can leave its offset past the last byte. The offset must
+still be representable, and every nonempty file span must fit. -/
 def well (fileSize : Nat) (s : Segment) : Bool :=
   decide (s.filesz ≤ s.memsz ∧ s.vaddr + s.memsz ≤ limit ∧
-    s.offset + s.filesz ≤ fileSize ∧ fileSize ≤ limit)
+    (s.offset + s.filesz ≤ fileSize ∨ (s.filesz = 0 ∧ s.offset < 2^64)) ∧ fileSize ≤ limit)
+
+/-- A BSS-only PT_LOAD has no file bytes. Its p_offset can point into
+a different segment, as in GNU ld images with a non-page-aligned BSS. -/
+abbrev SeparateFiles (s t : Segment) :=
+  (s.offset + s.filesz ≤ t.offset ∨ t.offset + t.filesz ≤ s.offset) ∨
+    s.filesz = 0 ∨ t.filesz = 0
+
+theorem SeparateFiles.swap {s t} (h : SeparateFiles s t) : SeparateFiles t s :=
+  h.imp Or.symm Or.symm
 
 /-- Equal headers may repeat. Distinct PT_LOADs must have separated
 memory spans and file spans. The virtual test includes zero-fill tails. -/
@@ -39,7 +51,7 @@ def layoutOk (segments : List Segment) (fileSize : Nat) : Bool :=
   segments.all fun s => s.kind != 1 || (well fileSize s && segments.all fun t =>
     decide (t.kind ≠ 1 ∨ s = t ∨
       ((s.vaddr + s.memsz ≤ t.vaddr ∨ t.vaddr + t.memsz ≤ s.vaddr) ∧
-       (s.offset + s.filesz ≤ t.offset ∨ t.offset + t.filesz ≤ s.offset))))
+       (SeparateFiles s t))))
 
 /-- Check that the first matching segment contains the whole field.
 Even the empty table needs its starting address to map. -/
@@ -91,7 +103,7 @@ private theorem well_of_layout (ok : layoutOk segments fileSize) (mem : s ∈ se
 private theorem apart (ok : layoutOk segments fileSize)
     (sm : s ∈ segments) (tm : t ∈ segments) (sl : s.kind = 1) (tl : t.kind = 1) (ne : s ≠ t) :
     (s.vaddr + s.memsz ≤ t.vaddr ∨ t.vaddr + t.memsz ≤ s.vaddr) ∧
-    (s.offset + s.filesz ≤ t.offset ∨ t.offset + t.filesz ≤ s.offset) := by
+    (SeparateFiles s t) := by
   have row := List.all_eq_true.mp ok s sm
   simp only [sl, bne_self_eq_false, Bool.false_or, Bool.and_eq_true] at row
   have e := List.all_eq_true.mp row.2 t tm
@@ -126,6 +138,7 @@ theorem mapRange_disjoint (ok : layoutOk segments fileSize)
   · subst t; omega
   · have disjoint := (apart ok (List.mem_of_find?_eq_some ps)
       (List.mem_of_find?_eq_some qt) hs.1 ht.1 eq).2
+    unfold SeparateFiles at disjoint
     omega
 
 
@@ -218,6 +231,18 @@ theorem mapRange_subrange (ok : layoutOk segments fileSize)
 def loadedByte (segments : List Segment) (file : Nat → Nat) (p : Nat) : Option Nat := do
   let s ← segments.find? (resident p)
   return if p < s.vaddr + s.filesz then file (translate s p) else 0
+
+/-- Removing a vacuous header anywhere in the list leaves every
+file translation and every loaded byte unchanged, even when other
+headers overlap. This requires no validity assumption on the list. -/
+theorem empty_load {pre post : List Segment}
+    (empty : s.filesz = 0) (absent : s.memsz = 0) (file : Nat → Nat) :
+    offsetOf (pre ++ s :: post) p = offsetOf (pre ++ post) p ∧
+    mapRange (pre ++ s :: post) fileSize p n = mapRange (pre ++ post) fileSize p n ∧
+    loadedByte (pre ++ s :: post) file p = loadedByte (pre ++ post) file p := by
+  have miss : hit p s = false := by simp [hit,empty]; omega
+  have outside : resident p s = false := by simp [resident,absent]
+  simp [offsetOf,mapRange,loadedByte,List.find?_append,miss,outside]
 
 theorem loaded_range (ok : layoutOk segments fileSize) (h : mapRange segments fileSize p n = some a)
     (file : Nat → Nat) (i : Nat) (inside : i < n) :

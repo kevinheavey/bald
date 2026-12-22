@@ -103,7 +103,7 @@ model's strong demands from the same winners. -/
 def accepted (p : Policy) (i : Input) : Bool :=
   (surviving i).all (fun d =>
     (run p (candidates i d.key)).any fun s => !s.collision) &&
-  ((LinkResolve.select i).flatMap Object.refs).all
+  ((LinkResolve.select i).flatMap Object.required).all
     (fun r => r.weak || (winner p i r.key).isSome)
 
 theorem accepted_eq (p : Policy) (strict : p.allow = false) (i : Input) :

@@ -12,6 +12,7 @@ interact in memory.
 | Feature | Machine-checked result | Independent execution or image check |
 | --- | --- | --- |
 | [Lazy binding](dyn-lazy.md) | Initial PLT state, resolution on demand, failures, exact pending state and cached words after any finite call history in a fixed scope | 12 glibc histories with versioned functions, observed GOT contents, immediate modes and a missing strong import |
+| [Changing lookup scopes](dyn-namespace.md) | Local groups, global promotion, first binding, provider lifetime and generation changes after close and reopen | 20 histories, 171 operation prefixes and 324 live words per linker across four linkers |
 | [Thread-local storage](dyn-tls.md) | PT_TLS initialization, zero fill, isolation and address agreement for general-dynamic, initial-exec and static TLSDESC access | 20 relocated words, 48 addresses and eight blocks across four concurrent threads |
 | [Indirect functions](dyn-ifunc.md) | The winning definition determines whether to invoke a resolver. IRELATIVE uses the load bias and addend. Each site receives its own returned address | Versioned IFUNC and ordinary replacement providers, three calls per load and six words checked per load |
 | [COPY](dyn-copy.md) | Source selection excludes the executable. Provider references see the copy. The transfer preserves bytes beyond the copied prefix | 27 versioned size and hash combinations and 18 changed files |

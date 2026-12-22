@@ -564,6 +564,8 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     known_lengths: bool,
     sizes: &bald_input::PricedSizes,
 ) -> bald_error_core::Result<ExpandedInputs<'link>> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    input_context.limit_reads_to_pool(par);
     input_context.script_format.configure_modes(&args.elf.script.input_format_events);
     input_context.script_format.configure(
         args.elf
@@ -589,9 +591,8 @@ pub fn expand_inputs<'arg: 'link, 'link>(
         events,
         sizes,
     )?;
-    bald_parallel_write::set_prefetch_ahead(
-        bald_performance_policy::input::PRODUCTION.prefetch_ahead(expanded.object_bytes),
-    );
+    let prefetch = bald_performance_policy::input::PRODUCTION.prefetch_ahead(expanded.object_bytes);
+    bald_parallel_write::set_prefetch_ahead(prefetch);
     Ok(expanded)
 }
 
