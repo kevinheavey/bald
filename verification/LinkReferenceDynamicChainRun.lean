@@ -66,17 +66,17 @@ def observe (g : Group j b) (fuel := defaultFuel) : Except String Result := do
   let m := initial g
   run m fuel (← start g m)
 
-structure AgreementAt (j : Job) (b : ByteArray) (libs : List ByteArray) (status fuel : Nat)
+structure AgreementAt (j : Job) (b : ByteArray) (libs : List InputFile) (status fuel : Nat)
     extends Scope.Agreement j b libs where
   trace : List Event
   called : trace.any Event.called
   first : observe left fuel = .ok (trace,status)
   second : observe right fuel = .ok (trace,status)
 
-abbrev Agreement (j : Job) (b : ByteArray) (libs : List ByteArray) (status : Nat) :=
+abbrev Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat) :=
   AgreementAt j b libs status defaultFuel
 
-def certify {libs : List ByteArray} (a : Scope.Agreement j b libs) (status fuel : Nat) :
+def certify {libs : List InputFile} (a : Scope.Agreement j b libs) (status fuel : Nat) :
     Except String (AgreementAt j b libs status fuel) := do
   match l : observe a.left fuel, r : observe a.right fuel with
   | .error e,.error f => throw (if e == exhausted then f else e)
@@ -90,7 +90,7 @@ def certify {libs : List ByteArray} (a : Scope.Agreement j b libs) (status fuel 
       throw "different call trace or exit status"
     throw "expected an executed imported call"
 
-def compare (j : Job) (other : ByteArray) (libs : List ByteArray) (status : Nat) :
+def compare (j : Job) (other : ByteArray) (libs : List InputFile) (status : Nat) :
     Except String (Agreement j other libs status) := do
   certify (← Scope.compare j other libs) status defaultFuel
 

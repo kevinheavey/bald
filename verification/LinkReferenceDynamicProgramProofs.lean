@@ -9,7 +9,7 @@ memory read at the exact site reached by each input, in both layouts. -/
 namespace LinkReference.Dynamic.Publication.Program
 open Relr.Dynamic Relr.Elf Compare
 
-variable {j k : Job} {b d : ByteArray} {libs : List ByteArray} {o : Dso}
+variable {j k : Job} {b d : ByteArray} {libs : List InputFile} {o : Dso}
   {g : Group k d} {u : Use} {r : Relr.Dynamic.Request} {i : Nat}
 
 theorem routed (a : Publication j o) (row : (uses j)[i]? = some u) :

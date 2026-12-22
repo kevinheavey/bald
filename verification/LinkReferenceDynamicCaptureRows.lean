@@ -28,7 +28,7 @@ def sections (fs : List Batch.ObjectFile) :=
   (Batch.packAll fs parts 0).map Prod.fst
 
 def declarations (fs : List Batch.ObjectFile) (gs : List Batch.Group) : Except String Batch.Symbols := do
-  let files ← (snapshots p.files.direct []).mapM Provider.read
+  let files ← (InputFile.place p.files.direct []).mapM Provider.read
   let scope := files.flatMap (fun f => Provider.offersOf f.file)
   Batch.symbols fs gs none scope (startup p fs) p.command.script
 

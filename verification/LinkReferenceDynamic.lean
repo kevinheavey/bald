@@ -85,8 +85,8 @@ def plan (j : Job) := j.fixups.layout j
 def checkPath (path : Option Name) :=
   need (path.all fun p => !p.isEmpty && !p.contains 0) "invalid RUNPATH"
 
-def prepareMany (soname : Name) (version interp : Option Name) (objects libs : List ByteArray)
-    (runtime : List ByteArray := []) (now : Bool := false)
+def prepareMany (soname : Name) (version interp : Option Name) (objects : List ByteArray)
+    (libs : List InputFile) (runtime : List InputFile := []) (now : Bool := false)
     (runpath : Option Name := none) (script : VersionScript := {})
     (binding : LocalBinding := .ordinary) (output : OutputOptions := {})
     (allowHost : Bool := false) (exportDynamic : Bool := false) (scope : Pie.Scope := {}) :
@@ -100,7 +100,8 @@ def prepareMany (soname : Name) (version interp : Option Name) (objects libs : L
 def prepare (soname : Name) (version interp : Option Name) (b : ByteArray)
     (libs : List ByteArray) (runtime : List ByteArray := []) (now : Bool := false)
     (runpath : Option Name := none) (output : OutputOptions := {}) : Except String Job :=
-  prepareMany soname version interp [b] libs runtime now runpath (output := output)
+  prepareMany soname version interp [b] (libs.map InputFile.raw) (runtime.map InputFile.raw)
+    now runpath (output := output)
 
 def expected (j : Job) (m : Map := (plan j).spots) : List Relr.Dynamic.DynSym :=
   (symbols j m).map fun s => ⟨s.name,s.info,s.other,s.shndx,s.value⟩

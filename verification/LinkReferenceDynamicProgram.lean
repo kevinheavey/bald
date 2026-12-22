@@ -72,7 +72,7 @@ def inspect (j : Job) (o : Dso) : Except String (Publication j o) := do
     throw "dynamic symbols or versions differ from inputs"
   throw "different hash style, startup hooks or binding time"
 
-variable {j k : Job} {b d : ByteArray} {libs : List ByteArray}
+variable {j k : Job} {b d : ByteArray} {libs : List InputFile}
 
 def observation (g : Group k d) (r : Relr.Dynamic.Request) :=
   r.expr.ref.map (Scope.outcome (scopeOf g.objects) g.main r)
@@ -102,14 +102,14 @@ def frames (a : Scope.Agreement j b libs) : Except String (FramesMatch a) := do
         return .present p q fs l r src valid (← Unwind.inspect a.left fs p) (← Unwind.inspect a.right fs q)
       throw "uninterpretable input frames"
 
-structure Certificate (j : Job) (b : ByteArray) (libs : List ByteArray)
+structure Certificate (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Scope.Agreement j b libs where
   lean : Publication j left.main
   native : Publication j right.main
   calls : observations left lean = observations right native
   unwind : FramesMatch toAgreement
 
-def check (j : Job) (b : ByteArray) (libs : List ByteArray) :
+def check (j : Job) (b : ByteArray) (libs : List InputFile) :
     Except String (Certificate j b libs) := do
   let pair ← Scope.compare j b libs
   let first ← inspect j pair.left.main

@@ -100,14 +100,14 @@ def observe {j : Job} {b : ByteArray} (g : Group j b) (targets : List Code.Funct
     | throw "unsupported or incomplete execution"
   return result
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray) (status : Nat)
+structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile) (status : Nat)
     extends Code.Agreement j b libs where
   trace : List Code.Function
   invoked : trace ≠ []
   first : observe left values 1024 = .ok (trace,status)
   second : observe right values 1024 = .ok (trace,status)
 
-def compare (j : Job) (other : ByteArray) (libs : List ByteArray) (status : Nat) :
+def compare (j : Job) (other : ByteArray) (libs : List InputFile) (status : Nat) :
     Except String (Agreement j other libs status) := do
   let a ← Code.compare j other libs
   match l : observe a.left a.values 1024, r : observe a.right a.values 1024 with

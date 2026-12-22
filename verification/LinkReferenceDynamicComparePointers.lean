@@ -77,12 +77,12 @@ instance (j) (g : Group k b) (h : Group l d) (label) : Decidable (Same j g h lab
   unfold Same
   infer_instance
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray)
+structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Scope.Agreement j b libs where
   nonempty : sources j ≠ []
   fields : ∀ label ∈ sources j, Same j left right label
 
-def compare (j : Job) (other : ByteArray) (libs : List ByteArray) :
+def compare (j : Job) (other : ByteArray) (libs : List InputFile) :
     Except String (Agreement j other libs) := do
   let pair ← Scope.compare j other libs
   if used : sources j ≠ [] then

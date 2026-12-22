@@ -12,14 +12,14 @@ open LinkObjects
 
 /-- Leave language-specific roots, TLS, COMDAT and exception tables
 to the runtime collector. Ordinary PIC code needs no startup stub. -/
-def runtime (inputs : List (Bool × ByteArray)) (extra : List ByteArray) :
+def runtime (inputs : List (Bool × InputFile)) (extra : List InputFile) :
     Except String Bool := do
-  let (os,ds) := inputs.partition fun (_,b) => number b 16 2 == 1
-  let fs ← os.mapM fun (_,b) => readInfoAs 8 1 b
-  return SharedLanguage.requested fs || (← SharedLanguage.fragments (os.map Prod.snd) fs) ||
+  let (os,ds) := inputs.partition fun (_,b) => number b.bytes 16 2 == 1
+  let fs ← os.mapM fun (_,b) => readInfoAs 8 1 b.bytes
+  return SharedLanguage.requested fs || (← SharedLanguage.fragments (os.map (·.2.bytes)) fs) ||
     fs.any (fun f =>
     Tls.isProvider f || TlsUse.isConsumer f || f.sections.any (·.kind == 17)) ||
-    (ds.map Prod.snd ++ extra).any (fun b =>
+    ((ds.map Prod.snd ++ extra).map InputFile.bytes).any (fun b =>
       TlsStartup.languageDependency b || TlsUse.hasTemplate b)
 
 structure Input where
@@ -103,13 +103,13 @@ def select (flavor : Selection.Order) (pie : Bool) (run : List Pie.Demand → Ex
     required := more
   throw "unstable ordinary roots"
 
-def prepare (flavor : Selection.Order) (inputs : List (Bool × ByteArray))
-    (extra : List ByteArray) (soname : Name) (version interp : Option Name) (now : Bool)
+def prepare (flavor : Selection.Order) (inputs : List (Bool × InputFile))
+    (extra : List InputFile) (soname : Name) (version interp : Option Name) (now : Bool)
     (runpath : Option Name) (script : VersionScript) (binding : LocalBinding)
     (output : OutputOptions) (allowHost publish : Bool) :
     Except String (Selection.Inputs × Job) := do
   checkPath runpath
-  let objects := (inputs.filter fun (_,b) => number b 16 2 == 1).map Prod.snd
+  let objects := (inputs.filter fun (_,b) => number b.bytes 16 2 == 1).map (·.2.bytes)
   let p ← read objects version script interp.isSome publish
   let pick := fun names => Selection.prepare flavor inputs extra version [] script
     (some ((retained p names).flatMap strong))

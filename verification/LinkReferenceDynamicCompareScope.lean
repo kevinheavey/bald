@@ -51,11 +51,11 @@ instance (a b) : Decidable (Same a b) := by
   unfold Same
   infer_instance
 
-structure Agreement (j : Job) (b : ByteArray) (libs : List ByteArray)
+structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Independent j b libs where
   same : Same left.objects right.objects
 
-def compare (j : Job) (other : ByteArray) (libs : List ByteArray) :
+def compare (j : Job) (other : ByteArray) (libs : List InputFile) :
     Except String (Agreement j other libs) := do
   let pair ← independent j other libs
   if same : Same pair.left.objects pair.right.objects then

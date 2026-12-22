@@ -117,22 +117,22 @@ def pull (mode : ArchiveMode) (live : List Object) (ms : List Ar.Member) :
     ResultOf (List ByteArray) :=
   ((drain mode ms.length live (ms.map Ar.Member.object)).drop live.length).mapM (materialize ms)
 
-abbrev Files := List (Bool × ByteArray)
+abbrev Files := List (Bool × InputFile)
 
 def search (order : Selection.Order) (main : Bool) (abi : List Import)
     (files : Files) (pool : List Ar.Member) : ResultOf Files := do
-  let inputs := files.filter fun (_,b) => number b 16 2 == 1
+  let inputs := files.filter fun (_,b) => number b.bytes 16 2 == 1
   let os ← inputs.indexed.mapM fun (i,(_,b)) => do
-    return lookupView order {} (declarations i (← readInfoAs 8 1 b))
+    return lookupView order {} (declarations i (← readInfoAs 8 1 b.bytes))
   let ds ← Selection.candidates order files none abi
   let env := environment main abi (Selection.selected ds)
   let regular := os ++ [env]
   let mode := match order with | .gnu => ArchiveMode.gnu | .lld => .lazy
   let chosen ← pull mode regular (pool.map (indexedView order (known regular)))
-  return files ++ chosen.map (false,·)
+  return files ++ chosen.map (fun b => (false,InputFile.raw b))
 
 inductive Argument where
-  | file (asNeeded : Bool) (data : ByteArray)
+  | file (asNeeded : Bool) (data : InputFile)
   | archive (lib : Archive)
 
 def expand (order : Selection.Order) (main : Bool) (rust : Option ByteArray)

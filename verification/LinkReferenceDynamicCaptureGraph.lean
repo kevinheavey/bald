@@ -26,6 +26,9 @@ def inventory (xs : History) (pick : Pair → ByteArray) : Invocation.Files :=
 def lean (xs : History) := inventory xs Pair.reference
 def bald (xs : History) := inventory xs Pair.native
 
+def providers (xs : History) :=
+  (bald xs).map fun (n,b) => InputFile.mk b (some (ascii n))
+
 def decisions (ds : List Selection.Library) :=
   (Retention.marked ds).map fun d => (d.id,d.soname,d.used)
 
@@ -42,7 +45,7 @@ structure Checked (xs : History) (s : Step) where
   sameNeeded : plan.job.needed = alternate.job.needed
   packed : Packed plan
   sources : ∀ u ∈ Program.uses plan.job, Source packed u
-  pair : Program.Certificate plan.job s.bytes ((bald xs).map Prod.snd)
+  pair : Program.Certificate plan.job s.bytes (providers xs)
 
 def check (xs : History) (s : Step) : Except String (Checked xs s) := do
   let ⟨fresh⟩ ← (if h : s.output ∉ xs.map Pair.name then Except.ok (PLift.up h) else .error "reused output")
@@ -53,7 +56,7 @@ def check (xs : History) (s : Step) : Except String (Checked xs s) := do
       decisions p.libraries = decisions q.libraries ∧ p.job.needed = q.job.needed then
     let w ← pack p
     if rows : ∀ u ∈ Program.uses p.job, Source w u then
-      let pair ← Program.check p.job s.bytes ((bald xs).map Prod.snd)
+      let pair ← Program.check p.job s.bytes (providers xs)
       return ⟨p,q,fresh,agree.1,agree.2.1,agree.2.2.1,agree.2.2.2.1,agree.2.2.2.2,w,rows,pair⟩
     throw "missing original relocation"
   throw "inconsistent outputs, ordered inputs or retention decisions"

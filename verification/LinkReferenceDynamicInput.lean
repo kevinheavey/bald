@@ -168,6 +168,23 @@ def contributions (b : ByteArray) (f : FileInfo) (md : LinkObjects.Metadata)
   let tables := sections.filter fun t => t.kind == 4 && !frames.any (·.1 == t.info)
   return (parts,frames.reverse.flatMap Prod.snd,tables)
 
+/-- The command-line spelling is part of an input occurrence. Two
+different paths can have byte-identical files without DT_SONAME. -/
+structure InputFile where
+  bytes : ByteArray
+  path : Option Name
+  deriving DecidableEq
+
+def InputFile.raw (b : ByteArray) : InputFile := ⟨b,none⟩
+
+def InputFile.ofSource (s : Relr.Dynamic.Source) : InputFile := ⟨s.bytes,s.pathName⟩
+
+def InputFile.source (f : InputFile) (bias : Nat := 0) : Relr.Dynamic.Source :=
+  ⟨f.bytes,bias,f.path⟩
+
+def InputFile.place (libs runtime : List InputFile) :=
+  (libs ++ runtime).indexed.map fun (i,lib) => lib.source ((i+1)*2^32)
+
 def snapshots (libs runtime : List ByteArray) :=
   (libs ++ runtime).indexed.map fun (i,lib) => Relr.Dynamic.Source.mk lib ((i+1)*2^32) none
 

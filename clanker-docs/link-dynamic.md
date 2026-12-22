@@ -634,6 +634,15 @@ exports. A weak reference can bind to a retained library without causing
 its retention. A discarded file may still supply a runtime snapshot
 for a transitive dependency.
 
+For ordinary shared links and PIEs, an input without DT_SONAME supplies
+the exact command-line path as its dependency name. This includes a
+leading `./`, relative subdirectories and absolute paths. The
+[reader](../verification/LinkReferenceDynamicAdmission.lean) associates
+each occurrence with its bytes and path before selection, including
+runtime-only and comparison inputs. A physical SONAME takes precedence.
+The [replay](../verification/link_dynamic_soname.py) checks the names
+and executes the result, including a repair after moving a provider.
+
 `--flavor ld.bfd` (the default) considers regular inputs before each
 library and strong imports of previously retained DSOs. A DSO import
 does not add a direct edge to a library already named by a retained

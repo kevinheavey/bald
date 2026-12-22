@@ -8,7 +8,7 @@ namespace LinkHistoryDynamic.Read
 open LinkReference.Dynamic LinkReference.Dynamic.Compare
 open Chain (Cpu Event)
 
-variable {j : Job} {b : ByteArray} {libs : List ByteArray}
+variable {j : Job} {b : ByteArray} {libs : List InputFile}
   {g : Group j b} {es : List Event} {n : Nat} {e : Event}
 
 /-- The events leading to a read can include transfers into other DSOs.

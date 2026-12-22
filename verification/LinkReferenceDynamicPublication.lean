@@ -12,8 +12,8 @@ open Relr.Dynamic Compare
 def prepare (r : Invocation.Request) : Except String (String × Job) := do
   let c ← Invocation.parse r
   let p ← Invocation.predict r
-  let os := p.plan.os.map fun o => (false,o.b)
-  let ds := c.job.libraries.map fun b => (c.job.opts.asNeeded,b)
+  let os := p.plan.os.map fun o => (false,InputFile.raw o.b)
+  let ds := c.job.libraries.map fun b => (c.job.opts.asNeeded,InputFile.raw b)
   let order := if c.job.opts.cmd.lld then Selection.Order.lld else .gnu
   let j ← GcData.prepare order (os ++ ds) [] (ascii c.output) (output := {relro := true})
   return (c.output,j)

@@ -6,10 +6,10 @@ Supplied snapshots may differ in order, load bias and file layout. -/
 namespace LinkReference.Dynamic.Compare
 open Relr.Dynamic
 
-def alternative (j : Job) (libs : List ByteArray) : Job :=
-  {j with libraries := snapshots libs []}
+def alternative (j : Job) (libs : List InputFile) : Job :=
+  {j with libraries := InputFile.place libs []}
 
-structure Independent (j : Job) (other : ByteArray) (libs : List ByteArray) where
+structure Independent (j : Job) (other : ByteArray) (libs : List InputFile) where
   reference : ByteArray
   fresh : link j = .ok reference
   left : Group j reference
@@ -22,7 +22,7 @@ structure Independent (j : Job) (other : ByteArray) (libs : List ByteArray) wher
   protection : Ibt.Root j other
   providers : Ibt.Same (left.objects.tail.map Provider.image) (right.objects.tail.map Provider.image)
 
-def independent (j : Job) (other : ByteArray) (libs : List ByteArray) :
+def independent (j : Job) (other : ByteArray) (libs : List InputFile) :
     Except String (Independent j other libs) := do
   let ⟨props⟩ ← Ibt.checkRoot j other
   match h : link j with

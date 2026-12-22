@@ -249,7 +249,7 @@ structure Input where
 def Input.bases (x : Input) (m : Map) := x.groups.flatMap (Group.bases m)
 
 def assemble (soname : Name) (version interp : Option Name) (files : List ObjectFile)
-    (libs runtime : List ByteArray)
+    (libs runtime : List InputFile)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
   need (!boot.allowHost || interp.isNone) "host imports require a shared object"
@@ -263,7 +263,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
     "shared objects cannot have a preinit array"
   let (gs,routines) ← packAll files parts boot.space
   let (gs,storage) ← Handle.install gs files boot.handle
-  let sources := snapshots libs runtime
+  let sources := InputFile.place libs runtime
   let ds ← sources.mapM Provider.read
   let providers := (ds.take libs.length).map Provider.Library.file
   let scope := boot.functions.map (fun i => Offer.mk i false) ++
@@ -309,7 +309,7 @@ def assemble (soname : Name) (version interp : Option Name) (files : List Object
      needed := providers.map (·.dir.soname)}
   return ⟨j,files,gs,tls,imported,sites.filterMap Action.localUse,sites.filterMap Action.staticUse,storage.map Handle.offset⟩
 
-def inputs (soname : Name) (version interp : Option Name) (objects libs runtime : List ByteArray)
+def inputs (soname : Name) (version interp : Option Name) (objects : List ByteArray) (libs runtime : List InputFile)
     (boot : Startup := {}) (script : VersionScript := {}) (binding : LocalBinding := .ordinary) :
     Except String Input := do
   let files ← objects.indexed.mapM (fun (i,b) => read objects i b boot.tls)

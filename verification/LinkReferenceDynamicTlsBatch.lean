@@ -225,7 +225,7 @@ def assemble (soname : Name) (objects libs : List ByteArray)
   need (globals.all fun s => s.kind != 6 || s.sect != 0 || TlsLocal.moduleSymbol s ||
     globals.any (fun t => t.sect != 0 && t.kind == 6 && t.name == s.name) ||
     ds.offers.any fun t => t.kind == 6 && t.name == s.name) "unresolved TLS import"
-  let x ← Batch.assemble soname none none files ds.ordinary runtime
+  let x ← Batch.assemble soname none none files (ds.ordinary.map InputFile.raw) (runtime.map InputFile.raw)
     {functions := [service], offers := some ds.offers}
   need (!x.job.extended) "unsupported indirect TLS dependency"
   let us := x.imported

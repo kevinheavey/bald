@@ -43,9 +43,9 @@ def nodes (ds : List Mixed.Image) :=
 
 /-- Ignore unused snapshots, including discarded as-needed providers
 that the selected graph never visits. -/
-def demands (direct runtime : List ByteArray) (scope : Scope := {}) :
+def demands (direct runtime : List InputFile) (scope : Scope := {}) :
     Except String (List Demand) := do
-  let ds ← (direct ++ runtime).mapM fun b => Mixed.image ⟨b,0,none⟩
+  let ds ← (direct ++ runtime).mapM fun b => Mixed.image b.source
   let live ← discover (root direct.length ds) (nodes ds)
   let names := (ds.filter fun d => live.contains d.dir.soname).flatMap (visible scope.lld)
   return (names ++ scope.command).eraseDups
@@ -76,7 +76,7 @@ def finish (j : Job) (lld : Bool) : Except String Job := do
   return {j with exports := regular.map (fun e => {e with version := none}) ++
     j.exports.drop (boundary j)}
 
-def prepare (j : Job) (direct runtime : List ByteArray) (publish : Bool)
+def prepare (j : Job) (direct runtime : List InputFile) (publish : Bool)
     (scope : Scope := {}) : Except String Job := do
   if j.startup.isNone || publish then return ← finish j scope.lld
   finish (select j publish (← demands direct runtime scope)) scope.lld

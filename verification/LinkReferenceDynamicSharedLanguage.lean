@@ -38,7 +38,7 @@ def prepare (name : Name) (objects libs runtime : List ByteArray) (now : Bool)
   let boot : Batch.Startup :=
     {functions := TlsUse.service :: abi, handle := p.startup.handle,
      offers := some ds.offers, live := p.startup.live}
-  let x ← p.assemble name version none ds.ordinary runtime boot script binding
+  let x ← p.assemble name version none (ds.ordinary.map InputFile.raw) (runtime.map InputFile.raw) boot script binding
   let j := x.job
   need (x.tls.isEmpty && !j.extended && j.imports.all (fun i => abi.contains i || ds.accepts i))
     "unsupported shared language import or executable relocation"
