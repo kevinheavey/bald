@@ -694,7 +694,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchPredictBounds LinkPatchPartition LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchLaunch LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -805,20 +805,27 @@ patch_cuts() (
 patch_windows() (
     mkdir "$out/windows"
     cd "$out/windows"
-    export LEAN_PATH="$PWD:$out/fields:$out/reference:$libs"
+    export LEAN_PATH="$PWD:$out/fields:$out/comparisons:$out/reference:$libs"
     frontend --start-from crate::split_piece --start-from crate::copy_total --start-from crate::enough_work \
         --dest-file "$PWD/patch_split.llbc" -- --locked -p bald-output-patch-windows --lib --no-default-features
     extract patch_split -impl-namespace -checks -namespace PatchSplit
     frontend --ullbc --dest-file "$PWD/bald_output_patch_windows.ullbc" \
         -- --locked -p bald-output-patch-windows --lib --no-default-features
     "$aeneas" -backend lean -lean-control -dest . \
-        -control-function "copy=bald_output_patch_windows::copy_window" -control-data copy \
+        -control-function 'copy=bald_output_patch_windows::copy_window' -control-data copy \
+        -control-function 'parallel=bald_output_patch_windows::parallel_windows' -control-data parallel \
+        -control-function 'size=parallel_windows::{impl * for *::{closure}<*>}::call_mut' -control-data size \
+        -control-function 'key=parallel_windows::{impl * for *::{closure#1}<*>}::call_mut' -control-data key \
+        -control-function 'overlap=parallel_windows::{impl * for *::{closure#2}<*>}::call_mut' -control-data overlap \
+        -control-function 'launch=parallel_windows::{impl * for *::{closure#3}<*>}::call' -control-data launch \
         bald_output_patch_windows.ullbc
     cp "$src"/LinkWindow*.lean .
     local modules=(PatchSplit LinkWindowBudget LinkWindowSplit
         Control_bald_output_patch_windows LinkWindowOperands LinkWindowControl
         LinkWindowRefines LinkWindowHistory LinkWindowSchedule LinkWindowChecks
-        LinkWindowVolume LinkWindowLocal LinkWindowAssembly LinkWindowExecution)
+        LinkWindowVolume LinkWindowLocal LinkWindowAssembly LinkWindowExecution
+        LinkWindowDriverArgs LinkWindowDriverState LinkWindowDriverControl
+        LinkWindowDriverApply LinkWindowDriverChecks LinkWindowDecision)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
@@ -831,6 +838,10 @@ patch_windows() (
     for thm in total cutoff split counted copy assemble applied dispatch complete; do
         grep -Fxq "'LinkPatch.Workers.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
+    for thm in exactInputs refuse overlap parallel; do
+        grep -Fxq "'LinkPatch.Driver.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
+    done
+    grep -Fxq "'LinkPatch.Launch.execute' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     echo "Extracted Rust window copies agree with publication replay"
 )
 
@@ -945,8 +956,8 @@ reference_check() (
 reference_patches() {
     reference_model
     patch_fields
-    patch_windows
     patch_comparisons
+    patch_windows
     patch_cuts
 }
 
