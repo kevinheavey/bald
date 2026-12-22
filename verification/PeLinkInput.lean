@@ -25,7 +25,7 @@ inductive Selection where
 structure Comdat where
   selection : Selection
   /-- The symbol whose name identifies the group. Associative sections
-  have none. -/
+  have none, nor do the `.xdata$` and `.pdata$` sections that GCC writes. -/
   leader : Option Nat
   checksum : Nat
   deriving Repr, Inhabited
@@ -35,11 +35,15 @@ structure Section where
   name : String
   /-- IMAGE_SCN_*, without the alignment bits. -/
   flags : Nat
-  align : Nat
-  /-- In memory. Exceeds `data.size` only for uninitialized data. -/
+  /-- Absent when the header names none. LLD then uses 16 and GNU ld 4 on
+  i386, which decides whether pieces of `.idata` and `.CRT` stay adjacent. -/
+  align : Option Nat
+  /-- In memory. Exceeds `data.size` only for data the file does not store. -/
   size : Nat
   data : ByteArray
   fixups : Array Fixup
+  /-- Absent from some sections flagged IMAGE_SCN_LNK_COMDAT, since GCC
+  writes `.pdata$` and `.eh_frame$` ones that no symbol describes. -/
   comdat : Option Comdat
   deriving Inhabited
 
@@ -74,7 +78,10 @@ structure Symbol where
 
 structure ObjectFile where
   path : String
-  machine : Machine
+  /-- Absent in an object that suits every machine. -/
+  machine : Option Machine
+  /-- Those with headers, in order, then an empty one for each symbol that
+  declares a section, as Microsoft's import libraries do. -/
   sections : Array Section
   /-- Without auxiliary rows. The reader renumbers every reference. -/
   symbols : Array Symbol
@@ -111,6 +118,9 @@ inductive Input where
   | import (file : ImportFile)
   /-- `whole` is /wholearchive. -/
   | archive (path : String) (members : Array Input) (whole : Bool)
+  /-- An archive member that is neither an object nor an import record. The
+  link fails with the reason if it needs the member. -/
+  | other (path : String) (reason : String)
   deriving Inhabited
 
 end PeLink

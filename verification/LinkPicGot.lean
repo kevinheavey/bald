@@ -10,7 +10,7 @@ remove a frame section entirely. A stale reference to its ID must not
 start pointing to a newly allocated GOT or dynamic table. -/
 def freshId (j : Job) :=
   let last := j.source.blocks.foldl (fun n b => max n b.id) 0
-  ((j.parts.map (·.block.id)) ++ j.absoluteIds).foldl max last + 1
+  LinkIndex.after (((j.parts.map (·.block.id)) ++ j.absoluteIds).foldl max last)
 
 def synthetic (j : Job) (id : Nat) (name : String) (size flags align : Nat) : Part :=
   ⟨⟨j.options.command,id,[],false,false,[],none⟩,size,flags,false,LinkReserved.ascii name,align,[],0,[],false,none⟩
