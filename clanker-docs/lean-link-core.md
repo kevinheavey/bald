@@ -21,6 +21,12 @@ in memory. They never mention a format, and `scripts/check-lean-formats.py --imp
 `CoreLinkReplay` runs these parts by themselves. The tests named
 `verification/core_link_*.py` compare it with the usual tools.
 
+## Checks
+
+`require` fails with a message. `need` and `needAll` also keep the proof of what they
+checked, for a checker that returns a proof about a finished file. `each` runs a
+check on every member of a list, and `each_ok` says that all of them passed.
+
 ## Names
 
 A name is a `String` with one character for each byte. Text from a command

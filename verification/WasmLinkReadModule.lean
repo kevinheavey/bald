@@ -45,12 +45,6 @@ def whole (g : Get α) (b : ByteArray) : Result α :=
   | .ok (v, stop) => if stop = b.size then .ok v else .error s!"unexpected data at {stop}"
   | .error e => .error e
 
-def each (check : α → Result Unit) : List α → Result Unit
-  | [] => .ok ()
-  | x :: xs => match check x with
-    | .ok () => each check xs
-    | .error e => .error e
-
 /-- A value that ends with some bytes, and the position where they start. -/
 def ending (g : Get α) (bytes : α → ByteArray) : Get Nat := fun b p =>
   match g b p with
@@ -65,8 +59,8 @@ def Stands (contents item : ByteArray) (start : Nat) : Prop :=
 def itemStarts (g : Get Nat) (contents : ByteArray) (items : Array ByteArray) : Result (Array Nat) := do
   let starts ← whole (vec g) contents
   require (starts.size == items.size) "wrong number of items"
-  each (fun x : Nat × ByteArray => require (contents.extract x.1 (x.1+x.2.size) == x.2) "misplaced item")
-    (starts.toList.zip items.toList)
+  each (starts.toList.zip items.toList) fun x : Nat × ByteArray =>
+    require (contents.extract x.1 (x.1+x.2.size) == x.2) "misplaced item"
   return starts
 
 /-! No byte of a module goes unread, and items are where the starts say. -/
@@ -104,17 +98,6 @@ theorem readLayout_ok {b : ByteArray} {m : Module} {sections : Array Section}
   obtain ⟨rfl, rfl⟩ := h
   obtain ⟨more, same, tiles⟩ := readSections_tiles walked
   exact ⟨read, by simpa [same] using tiles⟩
-
-theorem each_ok {check : α → Result Unit} {xs : List α} (h : each check xs = .ok ()) :
-    ∀ x ∈ xs, check x = .ok () := by
-  induction xs with
-  | nil => simp
-  | cons x xs ih =>
-    rw [each] at h
-    split at h
-    · rename_i first
-      simpa using ⟨first, ih h⟩
-    · simp at h
 
 theorem itemStarts_ok {g : Get Nat} {contents : ByteArray} {items : Array ByteArray} {starts : Array Nat}
     (h : itemStarts g contents items = .ok starts) :

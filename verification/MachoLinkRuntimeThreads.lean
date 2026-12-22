@@ -4,7 +4,8 @@ import MachoLinkRuntimeHeader
 descriptor names and passes the descriptor. dyld replaces that function
 and copies the template for each thread. -/
 namespace MachoLink.Runtime
-open CoreLink Relr.Elf
+open CoreLink
+open Relr.Elf hiding need
 
 /-- Three words: `__tlv_bootstrap`, a key for dyld to fill in, and the
 variable's offset in the template. -/

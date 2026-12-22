@@ -9,9 +9,6 @@ The image checker's reader says what dyld fills in. --signed rejects an image wi
 signature, as the kernel does for arm64. `--sha256 FILE` prints a hash. -/
 open CoreLink MachoLink MachoLink.Runtime
 
-private def hex (b : ByteArray) : String :=
-  String.join (b.toList.map fun c => let s := String.ofList (Nat.toDigits 16 c.toNat); if s.length < 2 then "0" ++ s else s)
-
 private def shown (x : Option Nat) : String := (x.map toString).getD "-"
 
 private def report (c : Contents) (b : ByteArray) : List String :=

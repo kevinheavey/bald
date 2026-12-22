@@ -3,7 +3,8 @@ import MachoLinkRuntimeFrames
 /-! What the unwinder finds for a code address, from both tables, and a
 check that every row of the result is what it finds. -/
 namespace MachoLink.Runtime
-open CoreLink Relr.Elf
+open CoreLink
+open Relr.Elf hiding need
 
 structure Tables where
   compact : Option Compact.Index

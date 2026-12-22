@@ -6,9 +6,7 @@ gives a line with its name and then either its parts or one error. So does
 each member of an archive, after a line for the archive. -/
 open CoreLink WasmLink
 
-private def hex (b : ByteArray) : String :=
-  let digit (n : Nat) := (Nat.digitChar n).toUpper
-  String.ofList (b.toList.flatMap fun c => [digit (c.toNat/16), digit (c.toNat%16)])
+private def digits (b : ByteArray) : String := (CoreLink.hex b).toUpper
 
 private def valName : ValType → String
   | .i32 => "I32" | .i64 => "I64" | .f32 => "F32" | .f64 => "F64" | .v128 => "V128"
@@ -25,7 +23,7 @@ private def spaceName : Space → String
   | .func => "FUNCTION" | .table => "TABLE" | .memory => "MEMORY" | .global => "GLOBAL" | .tag => "TAG"
 
 private def placement : Placement → String
-  | .active i offset => s!"active {i} {hex offset}"
+  | .active i offset => s!"active {i} {digits offset}"
   | .passive => "passive"
   | .declared => "declared"
 
@@ -44,18 +42,18 @@ private def row (parts : List String) : IO Unit :=
   IO.println ("\t".intercalate (parts.map clean))
 
 private def printModule (bytes : Bool) (m : Module) : IO Unit := do
-  let contents (b : ByteArray) := if bytes then hex b else s!"{b.size}"
+  let contents (b : ByteArray) := if bytes then digits b else s!"{b.size}"
   for t in m.types do
     row ["type", ",".intercalate (t.params.map valName), ",".intercalate (t.results.map valName)]
   for i in m.imports do row ["import", i.module, i.name, spaceName i.item.space, externalText i.item]
   for t in m.tables do row ["table", tableText t]
   for l in m.memories do row ["memory", limitsText l]
   for t in m.tags do row ["tag", toString t]
-  for g in m.globals do row ["global", globalText g.type, hex g.init]
+  for g in m.globals do row ["global", globalText g.type, digits g.init]
   for e in m.exports do row ["export", e.name, spaceName e.space, toString e.index]
   if let some s := m.start then row ["start", toString s]
   for e in m.elements do
-    row ["element", placement e.placement, valName e.type, " ".intercalate (e.items.toList.map hex)]
+    row ["element", placement e.placement, valName e.type, " ".intercalate (e.items.toList.map digits)]
   for f in m.functions do row ["function", toString f.type, contents f.body]
   for d in m.data do row ["data", placement d.placement, contents d.bytes]
   for c in m.customs do row ["custom", c.name, contents c.data]
@@ -70,7 +68,7 @@ private def printFixups (what : String) (items : Array ByteArray) (all : Array (
     for f in all[i]! do
       let index := match f.target with | .symbol n | .type n => n
       let field := items[i]!.extract f.offset (f.offset+(rule f.kind).elim 0 (·.field.width))
-      row [what, toString i, toString f.offset, toString f.kind, toString index, toString f.addend, hex field]
+      row [what, toString i, toString f.offset, toString f.kind, toString index, toString f.addend, digits field]
 
 private def printObject (file : ObjectFile) : IO Unit := do
   let m := file.module

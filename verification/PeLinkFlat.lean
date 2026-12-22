@@ -140,9 +140,6 @@ structure Facts (x : Image) (b : ByteArray) : Prop where
   copied : ∀ p ∈ x.placed.toList, p.data.isEmpty = false →
     (wipe (b.extract (p.addr-x.start) (p.addr-x.start+p.data.size)) p.fields).data = (wipe p.data p.fields).data
 
-private def need (p : Prop) [Decidable p] (reason : String) : Result (PLift p) :=
-  if h : p then .ok ⟨h⟩ else .error reason
-
 /-- Only bytes that pass the check leave the linker. -/
 def Image.emit (x : Image) : Result {b : ByteArray // Facts x b} := do
   let b ← x.write

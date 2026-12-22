@@ -56,10 +56,6 @@ def unhex (s : String) : Result ByteArray := do
     out := out.push (16*(← digit (b.get! (2*i)))+(← digit (b.get! (2*i+1))))
   return out
 
-def hex (b : ByteArray) : String :=
-  let d (n : UInt8) : Char := "0123456789abcdef".toList.getD n.toNat '?'
-  String.ofList (b.toList.flatMap fun c => [d (c/16),d (c%16)])
-
 def put (b : ByteArray) (p : Patch) : ByteArray :=
   (List.range p.width).foldl (fun b i => b.set! (p.offset+i) (UInt8.ofNat (p.value/256^i))) b
 

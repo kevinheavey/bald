@@ -481,7 +481,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
 def Sound (x : Image) (b : ByteArray) : Prop := ∃ v, View.read b x.startup = .ok v ∧ Facts x b v
 
 private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) :=
-  if h : p then .ok ⟨h⟩ else .error s!"internal error: the output fails its {what} check"
+  CoreLink.need p s!"internal error: the output fails its {what} check"
 
 def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
   match seen : View.read b x.startup with

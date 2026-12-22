@@ -5,23 +5,12 @@ carry their proofs. -/
 namespace MachoLink.Runtime
 open CoreLink
 
-/-- Check a fact and keep its proof. -/
-def need (p : Prop) [Decidable p] (reason : String) : Result (PLift p) :=
-  if h : p then .ok ⟨h⟩ else .error reason
-
 /-- Check every number below `n`. -/
 def needBelow (n : Nat) (p : Nat → Prop) [DecidablePred p] (reason : Nat → String) :
     Result (PLift (∀ i, i < n → p i)) :=
   if h : (List.range n).all (fun i => decide (p i)) = true then
     .ok ⟨fun i lt => of_decide_eq_true (List.all_eq_true.mp h i (List.mem_range.mpr lt))⟩
   else .error (reason (((List.range n).find? fun i => !decide (p i)).getD 0))
-
-/-- Check every member of a list. -/
-def needAll (xs : List α) (p : α → Prop) [DecidablePred p] (reason : α → String) :
-    Result (PLift (∀ x ∈ xs, p x)) :=
-  if h : xs.all (fun x => decide (p x)) = true then
-    .ok ⟨fun x mem => of_decide_eq_true (List.all_eq_true.mp h x mem)⟩
-  else .error (((xs.find? fun x => !decide (p x)).map reason).getD "")
 
 /-- Whether each member of the first list has a partner in the second. The
 partners come in the same order, so one pass finds them. -/

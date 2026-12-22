@@ -119,24 +119,19 @@ private theorem importCounts_eq (m : Module) : importCounts m = m.imported := by
 def audit (file : ObjectFile) : Result Unit := do
   let m := file.module
   let imported := importCounts m
-  each (fun s => require (symbolOk m imported s) s!"symbol {s.name} has an invalid definition")
-    file.symbols.toList
+  each file.symbols.toList fun s => require (symbolOk m imported s) s!"symbol {s.name} has an invalid definition"
   require (repeated ((file.symbols.toList.filter (!local_ ·)).map (·.name)) ∅).isNone
     "two symbols that are not local share a name"
   require (file.segments.size == m.data.size) "wrong number of segment names"
   require (file.code.size == m.functions.size && file.data.size == m.data.size &&
     file.custom.size == m.customs.size) "relocations do not match the contents"
-  each (fun x => label "code" (checkFields file x.1.body.size 0 x.2.toList))
-    (m.functions.toList.zip file.code.toList)
-  each (fun x => label "data" (checkFields file x.1.bytes.size 0 x.2.toList))
-    (m.data.toList.zip file.data.toList)
-  each (fun x => label x.1.name (checkFields file x.1.data.size 0 x.2.toList))
-    (m.customs.toList.zip file.custom.toList)
+  each (m.functions.toList.zip file.code.toList) fun x => label "code" (checkFields file x.1.body.size 0 x.2.toList)
+  each (m.data.toList.zip file.data.toList) fun x => label "data" (checkFields file x.1.bytes.size 0 x.2.toList)
+  each (m.customs.toList.zip file.custom.toList) fun x => label x.1.name (checkFields file x.1.data.size 0 x.2.toList)
   let parts := file.comdats.flatMap (·.parts)
-  each (fun p => require (partOk m imported p) "invalid item in a COMDAT group") parts
+  each parts fun p => require (partOk m imported p) "invalid item in a COMDAT group"
   require (repeated parts ∅).isNone "an item is in two COMDAT groups"
-  each (fun x => require ((file.symbols[x.2]?).any (·.kind == .func)) "a constructor is not a function")
-    file.inits
+  each file.inits fun x => require ((file.symbols[x.2]?).any (·.kind == .func)) "a constructor is not a function"
 
 theorem label_ok {path : String} {r : Result α} {x : α} (h : label path r = .ok x) : r = .ok x := by
   cases r <;> simp_all [label, Except.mapError]

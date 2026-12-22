@@ -16,11 +16,6 @@ def origin : Origin → String
   | .flat => "flat"
   | .weak => "weak"
 
-def hex (b : ByteArray) : String :=
-  String.join (b.toList.map fun c =>
-    let d := String.ofList (Nat.toDigits 16 c.toNat)
-    if c < 16 then "0" ++ d else d)
-
 def pointerLine (p : Pointer) : String :=
   let word := match p.word with
     | .rebase a => s!"rebase {a}"

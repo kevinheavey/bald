@@ -7,20 +7,6 @@ system reads them. Addresses are relative to the image base. -/
 namespace PeLink
 open CoreLink
 
-/-- Run a check on every element. -/
-def each (xs : List α) (f : α → Result Unit) : Result Unit :=
-  match xs with
-  | [] => .ok ()
-  | x::xs => do f x; each xs f
-
-theorem each_ok {xs : List α} {f : α → Result Unit} (h : each xs f = .ok ()) : ∀ x ∈ xs, f x = .ok () := by
-  induction xs with
-  | nil => simp
-  | cons x xs ih =>
-    obtain ⟨_,hx,hs⟩ := bind_ok.mp h
-    simp only [List.mem_cons,forall_eq_or_imp]
-    exact ⟨hx,ih hs⟩
-
 /-- Named tests, which must all hold. -/
 def audit (tests : List (Bool × String)) : Result Unit := each tests fun t => require t.1 t.2
 

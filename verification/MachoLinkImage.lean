@@ -404,15 +404,6 @@ theorem clear_all {ps : List Pointer} (h : ordered Pointer.before (Pointer.sorte
     omega
   exact (List.Perm.pairwise_iff (fun h => Pointer.clear_symm h) (List.mergeSort_perm ps _)).mp all
 
-private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) :=
-  if h : p then .ok ⟨h⟩ else .error what
-
-/-- Check each element. The error names the first bad one. -/
-private def every (l : List α) (p : α → Prop) [DecidablePred p] (what : α → String) :
-    Result (PLift (∀ a ∈ l, p a)) :=
-  if h : ∀ a ∈ l, p a then .ok ⟨h⟩
-  else .error (((l.find? fun a => !decide (p a)).map what).getD "")
-
 /-- Prove `Facts` for a view, or say what is wrong. -/
 def facts (b : ByteArray) (v : View) : Result (PLift (Facts b v)) := do
   let places := HashSet.ofList v.places
@@ -425,36 +416,36 @@ def facts (b : ByteArray) (v : View) : Result (PLift (Facts b v)) := do
   let filled := HashSet.ofList (v.places.map (·.1))
   let memory ← need _ "two segments overlap in memory"
   let file ← need _ "two segments overlap in the file"
-  let fits ← every _ _ fun s => s!"segment {s.region.name} does not fit in memory or in the file"
-  let paged ← every _ _ fun s => s!"segment {s.region.name} does not start on a page"
-  let access ← every _ _ fun s => s!"segment {s.region.name} has access that it may not have"
+  let fits ← needAll _ _ fun s => s!"segment {s.region.name} does not fit in memory or in the file"
+  let paged ← needAll _ _ fun s => s!"segment {s.region.name} does not start on a page"
+  let access ← needAll _ _ fun s => s!"segment {s.region.name} has access that it may not have"
   let null ← need _ "the first page of a program is mapped"
   let header ← need _ "no segment maps the header and load commands"
-  let placed ← every _ _ fun i => s!"section {i.name} is misplaced in {i.segment}"
+  let placed ← needAll _ _ fun i => s!"section {i.name} is misplaced in {i.segment}"
   let sections ← need _ "two sections overlap"
   let last ← need _ "__LINKEDIT is not the last segment or does not hold every table"
   let tables ← need _ "two tables overlap"
   let entry ← need _ "the file type needs or forbids an entry point or a dylib name"
   let starts ← need _ "the entry point is not code, or no loader starts it"
-  let initializers ← every _ _ fun a => s!"the initializer at {a} is not code"
-  let writable ← every _ _ fun p => s!"the pointer at {p.address} is not writable or not in the file"
+  let initializers ← needAll _ _ fun a => s!"the initializer at {a} is not code"
+  let writable ← needAll _ _ fun p => s!"the pointer at {p.address} is not writable or not in the file"
   let once ← need (ordered Pointer.before (Pointer.sorted v.pointers.toList) = true) "two pointers overlap"
-  let origins ← every _ _ fun p => s!"the pointer at {p.address} is bound to a library that is not loaded"
-  let deferred ← every v.pointers.toList (v.Deferred b (· ∈ places)) fun p =>
+  let origins ← needAll _ _ fun p => s!"the pointer at {p.address} is bound to a library that is not loaded"
+  let deferred ← needAll v.pointers.toList (v.Deferred b (· ∈ places)) fun p =>
     s!"the lazy pointer at {p.address} does not start at its helper"
-  let exports ← every _ _ fun e => s!"export {e.name} leads nowhere"
-  let symbols ← every _ _ fun s => s!"symbol {s.name} is outside its section, or its library is not loaded"
-  let offered ← every (if Image.bit v.flags 2 then v.offers else []) (v.Offered (· ∈ answers) (· ∈ exported)) fun s =>
+  let exports ← needAll _ _ fun e => s!"export {e.name} leads nowhere"
+  let symbols ← needAll _ _ fun s => s!"symbol {s.name} is outside its section, or its library is not loaded"
+  let offered ← needAll (if Image.bit v.flags 2 then v.offers else []) (v.Offered (· ∈ answers) (· ∈ exported)) fun s =>
     s!"symbol {s.1} is not exported at {s.2.1}, or not as weak"
-  let imported ← every v.pointers.toList (·.Imported (· ∈ imports) (· ∈ names)) fun p =>
+  let imported ← needAll v.pointers.toList (·.Imported (· ∈ imports) (· ∈ names)) fun p =>
     s!"the name bound at {p.address} is not in the symbol table"
-  let slots ← every v.slots (v.Filled b (· ∈ words)) fun s =>
+  let slots ← needAll v.slots (v.Filled b (· ∈ words)) fun s =>
     s!"the slot at {s.1} does not hold what its indirect symbol says"
-  let stubs ← every v.stubs (v.Jumps b (· ∈ signed)) fun s =>
+  let stubs ← needAll v.stubs (v.Jumps b (· ∈ signed)) fun s =>
     s!"the stub at {s.1} does not jump through its symbol's slot"
-  let callbacks ← every v.callbacks (· ∈ filled) fun a => s!"the initializer slot at {a} holds no pointer"
+  let callbacks ← needAll v.callbacks (· ∈ filled) fun a => s!"the initializer slot at {a} holds no pointer"
   let functions := HashSet.ofList v.callbacks
-  let calls ← every v.pointers.toList (fun p => p.address ∈ functions → v.Calls p) fun p =>
+  let calls ← needAll v.pointers.toList (fun p => p.address ∈ functions → v.Calls p) fun p =>
     s!"the initializer slot at {p.address} does not lead to code"
   let weak ← need _ "the flags do not mention weak definitions or bindings"
   let threads ← need _ "the flags do not mention thread-local variables"

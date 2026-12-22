@@ -18,6 +18,32 @@ theorem bind_ok {x : Result α} {f : α → Result β} {y : β} :
 theorem require_ok {test : Bool} {reason : String} {u : Unit} : require test reason = .ok u ↔ test = true := by
   cases test <;> simp [require]
 
+/-- Check a fact and keep its proof. -/
+def need (p : Prop) [Decidable p] (reason : String) : Result (PLift p) :=
+  if h : p then .ok ⟨h⟩ else .error reason
+
+/-- Check a fact about every member of a list and keep the proof. The error
+names the first one that fails. -/
+def needAll (xs : List α) (p : α → Prop) [DecidablePred p] (reason : α → String) :
+    Result (PLift (∀ x ∈ xs, p x)) :=
+  if h : ∀ x ∈ xs, p x then .ok ⟨h⟩
+  else .error (((xs.find? fun x => !decide (p x)).map reason).getD "")
+
+/-- Run a check on every member of a list, up to the first that fails. -/
+def each (xs : List α) (check : α → Result Unit) : Result Unit :=
+  match xs with
+  | [] => .ok ()
+  | x::xs => do check x; each xs check
+
+theorem each_ok {xs : List α} {check : α → Result Unit} (h : each xs check = .ok ()) :
+    ∀ x ∈ xs, check x = .ok () := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    obtain ⟨_,hx,hs⟩ := bind_ok.mp h
+    simp only [List.mem_cons,forall_eq_or_imp]
+    exact ⟨hx,ih hs⟩
+
 /-- Name the file that an error is about. -/
 def label (path : String) (r : Result α) : Result α :=
   r.mapError fun e => s!"{path}: {e}"
@@ -105,6 +131,10 @@ theorem findZero_exact (b : ByteArray) (h : p ≤ stop) :
     · subst same; simpa using other
     · exact before i (by omega) lt
   | case3 => exact ⟨h,Nat.le_refl _,fun _ _ _ => by omega,fun _ => by omega⟩
+
+/-- Two digits for each byte. -/
+def hex (b : ByteArray) : String :=
+  String.ofList (b.toList.flatMap fun c => [Nat.digitChar (c.toNat/16),Nat.digitChar (c.toNat%16)])
 
 /-- The bytes from `p` up to the first NUL, or `limit` bytes without one.
 The end of the file also ends the name. -/
