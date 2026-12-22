@@ -1,5 +1,6 @@
 import LinkReferenceReader
 import SystemLink
+import LinkStaticLower
 
 /-! Links with a dynamic loader, and static PIEs. Read a job's settings
 and inputs for the SystemLink stages, which know no file names, options
@@ -107,6 +108,23 @@ private def openInputs [Disk m] : List ScriptSource.Argument → m (List Input)
   | [] => return []
   | x::xs => return (← openInput x)::(← openInputs xs)
 end
+
+/-- Whether a static executable has the startup files or library of a
+real system among its inputs. SystemLink handles their indirect functions,
+unwind records and weak thread-local names. Other static links keep the
+stages that know placement scripts and every architecture. -/
+def suits [Disk m] (j : Job) : m Bool := do
+  if (j.refuse unsupported).toOption.isNone || j.machine.any (· != 62) then return false
+  let (src,_) ← j.read
+  if src.machine.any (· != 62) then return false
+  for (path,_) in ScriptSource.filesOf src.files do
+    let b ← Disk.read path
+    let objects ←
+      if isArchive b then Disk.lift do
+        return (← SystemLink.archive path b).filterMap fun | .bytes _ data => some data | .external _ => none
+      else pure #[b]
+    if objects.any fun b => SystemLink.isElf b && StaticLower.needed [b] true then return true
+  return false
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m SystemLink.Image := do

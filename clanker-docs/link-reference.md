@@ -7,8 +7,9 @@ participates.
 
 This document covers the command and static x86-64 output. For the rest, see
 
-* [system links](system-link.md) for dynamic executables, shared objects and
-  static PIEs, including ordinary `gcc`, `g++` and `rustc` programs
+* [system links](system-link.md) for dynamic executables, shared objects,
+  static PIEs and static programs with a C library, including ordinary
+  `gcc`, `g++` and `rustc` programs
 * [x86-64 PIC](link-pic.md) for GOTPCREL and relaxation in static output
 * [dynamic ELF output](link-dynamic.md) and [glibc startup](link-tls.md#glibc-startup)
   for the older dynamic command, whose proofs cover execution as well
@@ -30,8 +31,7 @@ chmod +x tools/ld
 gcc -B$PWD/tools main.c functions.c -o program
 ```
 
-Ordinary dynamic, static PIE and [static](#static-c-library-programs) programs work.
-Linking all of a static libc takes about 12 seconds.
+Ordinary dynamic, static PIE and static programs work.
 
 `-static`, `-static-pie`, `-pie` and `-shared` select the output kind,
 as does a PIE with `--no-dynamic-linker`. Without one, `--dynamic-linker`
@@ -50,11 +50,9 @@ only option parser. Each option belongs to one of these groups:
   does. Examples are `--threads`, `-O1`, `--sort-common`, `-z noexecstack`
   and `-plugin`. Compilers pass the LTO plugin on every link, but slim LTO
   objects and LLVM bitcode are rejected when read.
-* Accepted with a warning. Only `--build-id` for a static executable and
-  `--eh-frame-hdr` for a [static C library program](#static-c-library-programs),
-  as GCC and Clang can pass both by default. That output has no build ID until
-  stream 6 adds one, and no unwind index. libgcc finds the records through
-  the table that `crtbeginT.o` registers.
+* Accepted with a warning. Only `--build-id` for a freestanding static
+  executable, as GCC and Clang can pass it by default. That output has no
+  build ID until stream 6 adds one.
 
 Any other option is an error, printed with the usage line.
 [The driver test](../verification/link_reference_driver.py) builds ordinary
@@ -79,7 +77,7 @@ or compare images from other linkers. New tests should use
 A link is one [Job](../verification/LinkReferenceJob.lean): output kind,
 machine, ordered inputs and options. It passes through six stages.
 
-| Stage | What happens | Static executable | Other output |
+| Stage | What happens | Freestanding static executable | Other output |
 | --- | --- | --- | --- |
 | Read | Expand response files, find `-l` names, open scripts, groups and archives | [Reader](../verification/LinkReferenceReader.lean) | [System](../verification/LinkReferenceSystem.lean) |
 | Select | Extract archive members, choose COMDAT groups and needed libraries, bind names | `Sequence.lower` | [Resolve](../verification/SystemLinkResolve.lean) |
@@ -2479,7 +2477,10 @@ the instructions.
 
 ## Static C library programs
 
-The linker accepts the files that `gcc -static` passes to `ld`, including
+The linker command links these programs with the
+[system link stages](system-link.md#static-executables). This section is about an
+earlier planner in the static stages, which `LinkReferenceMain` uses. It
+accepts the files that `gcc -static` passes to `ld`, including
 `crt1.o`, `crti.o`, `crtbeginT.o`, `crtend.o`, `crtn.o` and glibc's `libc.a`:
 
 ```sh

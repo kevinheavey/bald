@@ -62,6 +62,7 @@ def mentioned (r : Resolved) : HashSet String :=
 
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=
+  if o.static then [] else
   let used := mentioned l.source
   (List.range l.source.globals.size).filter fun k =>
     let g := l.source.globals[k]!

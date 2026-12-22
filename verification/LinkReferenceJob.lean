@@ -14,8 +14,9 @@ machine starts from this job and passes through the same stages:
 6. write: emit the ELF file, then reopen it and check that a loader
    would see the planned contents before publishing it
 
-LinkReferenceStaticLink carries out stages 2 to 5 for programs at a
-fixed address without a dynamic loader, and SystemLink for all others. -/
+SystemLink carries out stages 2 to 6 for all output with a loader, a C
+library or its own relocation code. LinkReferenceStaticLink does so for
+other programs at a fixed address. -/
 namespace LinkReference.Command
 open LinkObjects LinkResolve
 

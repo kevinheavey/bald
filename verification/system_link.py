@@ -283,17 +283,19 @@ def programs(clang):
             [*l, "-Wl,--gc-sections"], [{}]
         yield f"cxx-{tag}", "g++", [CXX], c, l, [{}]
         yield f"cxx-O2-{tag}", "g++", [CXX], ["-O2", *c], l, [{}]
-    # rcrt1.o and libc.a relocate the program without a loader.
-    static = ["-static-pie"]
-    for cc in ("gcc", clang):
-        yield f"static-stdio-{'clang' if cc == clang else cc}", cc, finish, ["-fPIE", "-O2"], [*static, "-lm", "-pthread"], [{}]
-    yield "static-start", "gcc", [START], ["-fcommon", "-fPIE"], static, [{}]
-    yield "static-jumps", "gcc", [JUMPS], ["-O2", "-fPIE", "-fno-plt"], [*static, "-lm"], [{}]
-    yield "static-relr", "gcc", finish, ["-O2", "-fPIE"], [*static, "-Wl,-z,pack-relative-relocs", "-lm"], [{}]
-    yield "static-gc", "gcc", [USES, UNUSED], ["-ffunction-sections", "-fPIE"], [*static, "-Wl,--gc-sections"], [{}]
-    yield "static-cxx", "g++", [CXX], ["-O2", "-fPIE"], static, [{}]
-    for model in ("-ftls-model=global-dynamic", "-ftls-model=local-dynamic", "-mtls-dialect=gnu2"):
-        yield f"static{model}", "gcc", [START], ["-fcommon", "-fPIC", "-O2", model], static, [{}]
+    # The startup code in rcrt1.o or crt1.o and libc.a relocates the program.
+    for tag, pie, static in (("static-pie", "-fPIE", "-static-pie"), ("static", "-fno-pie", "-static")):
+        for cc in ("gcc", clang):
+            yield f"{tag}-stdio-{'clang' if cc == clang else cc}", cc, finish, [pie, "-O2"], \
+                [static, "-lm", "-pthread"], [{}]
+        yield f"{tag}-start", "gcc", [START], ["-fcommon", pie], [static], [{}]
+        yield f"{tag}-jumps", "gcc", [JUMPS], ["-O2", pie, "-fno-plt"], [static, "-lm"], [{}]
+        yield f"{tag}-relr", "gcc", finish, ["-O2", pie], [static, "-Wl,-z,pack-relative-relocs", "-lm"], [{}]
+        yield f"{tag}-now", "gcc", finish, ["-O2", pie], [static, "-Wl,-z,now", "-lm"], [{}]
+        yield f"{tag}-gc", "gcc", [USES, UNUSED], ["-ffunction-sections", pie], [static, "-Wl,--gc-sections"], [{}]
+        yield f"{tag}-cxx", "g++", [CXX], ["-O2", pie], [static], [{}]
+        for model in ("-ftls-model=global-dynamic", "-ftls-model=local-dynamic", "-mtls-dialect=gnu2"):
+            yield f"{tag}{model}", "gcc", [START], ["-fcommon", "-fPIC", "-O2", model], [static], [{}]
     yield "alignment", "gcc", [START.replace("aligned(4096)", "aligned(65536)")], ["-fcommon"], [], [{}]
     yield "pages", "gcc", finish, ["-O2"], ["-Wl,-z,max-page-size=65536", "-lm"], [{}]
     yield "ctors", "gcc", [OLD], [], [], [{}]
@@ -413,7 +415,8 @@ def refusals(bench, where):
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
     refuse("-static conflicts with --dynamic-linker", "gcc", "-static", "-Wl,--dynamic-linker=/lib/ld.so", *good)
-    refuse("shared library in a static", "gcc", "-static-pie", *good, str(where/"libopen.so"))
+    for static in ("-static", "-static-pie"):
+        refuse("shared library in a static", "gcc", static, *good, str(where/"libopen.so"))
     # The code around a TLS descriptor has to be one of the known forms.
     odd = where/"odd"
     odd.mkdir()

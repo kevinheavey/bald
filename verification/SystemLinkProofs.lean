@@ -90,14 +90,15 @@ theorem spans_apart {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) :
 
 /-- Looking up a name in either hash table yields exactly the rows
 which define it. -/
-theorem lookup_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) :
+theorem lookup_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
+    (dynamic : x.plan.options.static = false) :
     ∃ tables, Dynamic.HashIndex.decode b v.segments v.tags = .ok (x.tables.rows.size,tables) ∧ tables ≠ [] ∧
       ∀ t ∈ tables, ∀ name i,
         i ∈ t.candidates (x.tables.rows.toList.map fun r => letters r.name)
             ((List.range x.tables.rows.size).filter fun i => x.tables.rows[i]!.defined) name ↔
           (i < x.tables.rows.size ∧ x.tables.rows[i]!.defined = true) ∧
             (x.tables.rows.toList.map fun r => letters r.name)[i]? = some name := by
-  obtain ⟨_,tables,decoded,nonempty,exact⟩ := Dynamic.hashes_exact h.hashed
+  obtain ⟨_,tables,decoded,nonempty,exact⟩ := Dynamic.hashes_exact (h.hashed dynamic)
   refine ⟨tables,by simpa using decoded,nonempty,fun t ht name i => ?_⟩
   rw [exact t ht name i]
   simp
@@ -181,10 +182,11 @@ theorem call_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
   exact ⟨_,eq,target_exact ok (fun _ => row) 0⟩
 
 /-- A program without a loader imports nothing, and its startup code
-meets only relative and indirect-function relocations. -/
+meets only relative and indirect-function relocations. At a fixed
+address it meets no relative ones. -/
 theorem alone_closed {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     (alone : x.plan.options.alone = true) {e : Entry} (mem : e ∈ v.entries) :
-    (e.code = 8 ∨ e.code = 37) ∧ e.row = 0 ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧ v.interp = none :=
+    (e.code = 8 ∧ x.plan.options.static = false ∨ e.code = 37) ∧ e.row = 0 ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧ v.interp = none :=
   ⟨((h.alone alone).2.2 e mem).1,((h.alone alone).2.2 e mem).2,(h.alone alone).2.1,(h.alone alone).1⟩
 
 /-- Where each thread-local symbol lives at run time, in agreement with

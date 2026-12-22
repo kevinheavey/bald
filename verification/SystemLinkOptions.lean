@@ -63,6 +63,10 @@ structure Options where
   deriving Inhabited
 
 /-- A program without a loader. Its startup code relocates it. -/
-def Options.alone (o : Options) : Bool := o.kind == .pie && o.interp.isNone
+def Options.alone (o : Options) : Bool := o.kind != .shared && o.interp.isNone
+
+/-- Startup code at a fixed address has no use for a dynamic section. It
+finds its relocations between two symbols instead. -/
+def Options.static (o : Options) : Bool := o.kind == .exec && o.interp.isNone
 
 end SystemLink

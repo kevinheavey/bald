@@ -185,8 +185,8 @@ private def order (a b : OutputSection) : Bool :=
 def headerCount (o : Options) (ss : Array OutputSection) : Nat :=
   let has := fun (p : OutputSection → Bool) => if ss.any p then 1 else 0
   let loads := ([.code,.constant,.sealed,.data].filter fun r => ss.any fun s => s.region == r && s.solid).length
-  -- The first load, the dynamic table and the stack are always there.
-  3 + loads + (if o.interp.isSome then 2 else 0) + (ss.filter (·.kind == 7)).size +
+  -- The first load and the stack are always there.
+  2 + loads + (if o.static then 0 else 1) + (if o.interp.isSome then 2 else 0) + (ss.filter (·.kind == 7)).size +
     has (·.name == propertyName) + has (·.name == ".eh_frame_hdr") + has (·.tls) + has (fun s => s.region == .sealed && s.solid)
 
 /-- Assign addresses in one pass over the ordered sections. -/
@@ -244,7 +244,7 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     let s := seg 1 flags page xs
     -- The loader protects whole pages, so this load has to fill its last.
     segments := segments.push (if r == .sealed then {s with memsz := alignUp (s.addr+s.memsz) page - s.addr} else s)
-  segments := segments.push (seg 2 6 8 (ss.filter (·.name == ".dynamic")))
+  if !o.static then segments := segments.push (seg 2 6 8 (ss.filter (·.name == ".dynamic")))
   for s in ss do
     if s.kind == 7 then segments := segments.push (seg 4 4 s.align #[s])
   for s in ss do

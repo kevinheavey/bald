@@ -91,7 +91,9 @@ private def directory (b : ByteArray) (s : Mapping.Segment) : Result Tags := do
   require (single.eraseDups.length == single.length) "repeated dynamic tag"
   return ts
 
-def read (b : ByteArray) : Result View := do
+/-- `startup` bounds the relocation table that the program itself reads,
+if it has no dynamic section. -/
+def read (b : ByteArray) (startup : Option (Nat × Nat)) : Result View := do
   require (b.size ≥ 64 && number b 0 8 % 2^56 == 0x10102464c457f && number b 18 2 == 62 && number b 54 2 == 56)
     "invalid ELF header"
   let start := number b 32 8
@@ -103,9 +105,16 @@ def read (b : ByteArray) : Result View := do
       number b (p+4) 4,number b (p+48) 8)
   let ss := access.map (·.1)
   require (layoutOk ss b.size) "overlapping load segments"
-  let [dyn] := ss.filter (·.kind == 2) | throw "expected one dynamic segment"
-  require (mapRange ss b.size dyn.vaddr dyn.filesz == some dyn.offset) "unmapped dynamic segment"
-  let ts ← directory b dyn
+  let (ts,direct) ← match ss.filter (·.kind == 2), startup with
+    | [dyn], none =>
+      require (mapRange ss b.size dyn.vaddr dyn.filesz == some dyn.offset) "unmapped dynamic segment"
+      pure (← directory b dyn,none)
+    | [], some (first,stop) =>
+      require (first ≤ stop && (stop-first) % 24 == 0) "invalid startup relocations"
+      if first == stop then pure ([],none) else
+        let some off := mapRange ss b.size first (stop-first) | throw "unmapped startup relocations"
+        pure ([],some ⟨first,off,stop-first⟩)
+    | _, _ => throw "expected one dynamic segment or none"
   let packed ← table b ss ts 36 35 37 8
   let some sites := readIncremental (payload b packed) | throw "invalid packed relocations"
   let mut packedEntries := []
@@ -114,7 +123,7 @@ def read (b : ByteArray) : Result View := do
     packedEntries := ⟨p,8,0,number b off 8⟩ :: packedEntries
   let main ← table b ss ts 7 8 9 24
   let jumps ← match ts.lookup 23, ts.lookup 2, ts.lookup 20 with
-    | none, none, none => pure none
+    | none, none, none => pure direct
     | some p, some n, some 7 =>
       let some off := mapRange ss b.size p n | throw "unmapped PLT relocations"
       pure (some ⟨p,off,n⟩)
@@ -312,6 +321,14 @@ def descriptor (k : Key) (n : Nat) : Entry :=
   if x.plan.dynamic k then ⟨x.word n,36,(x.tables.rowOf[k]?).getD 0,0⟩
   else ⟨x.word n,36,0,(((x.symbol k : Int)-x.layout.template) % 2^64).toNat⟩
 
+/-- The place that a field refers to is part of the output. Unwind records
+can move apart, so only the start of their section can have a label. -/
+def anchored (k : Key) : Bool :=
+  match x.plan.place k with
+  | .inside f n off => x.layout.located.contains (f,n) &&
+      (off == 0 || !Frames.named x.plan.link.source.files[f]!.sections[n]!)
+  | _ => true
+
 /-- Each frame description in the inputs, with the final address of the
 code that it names. -/
 def frames : Result (Array Frames.Row) := do
@@ -420,6 +437,11 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   /-- Each field holds its ABI value, which fits. -/
   fields : ∀ f ∈ x.fields.toList, f.rule.fit.holds f.rule.width f.value = true ∧
     ∃ p ∈ v.offset b f.addr f.rule.width, number b p f.rule.width = f.rule.word f.value
+  anchors : ∀ f ∈ x.fields.toList, x.anchored (x.fieldKey f) = true
+  /-- Reading the unwind records in sequence, as startup code asks libgcc
+  to, passes every record before the zero word at the end. -/
+  stream : ∀ s ∈ x.layout.find? ".eh_frame", ∃ p ∈ v.offset b s.addr s.size,
+    Unwind.walk b s.size p = some (p+s.size-4)
   /-- The thread pointer lies at the aligned end of the template. -/
   thread : ∀ t ∈ v.template, x.layout.template = t.1 ∧ x.layout.thread = alignUp (t.1+t.2.2.1) t.2.2.2 ∧
     t.1 % t.2.2.2 = 0
@@ -463,24 +485,24 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   needed : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
     x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)
   /-- Both hash tables find every name at its row. -/
-  hashed : Dynamic.checkHashes b v.segments v.tags (x.tables.rows.toList.map fun r => letters r.name)
+  hashed : x.plan.options.static = false → Dynamic.checkHashes b v.segments v.tags (x.tables.rows.toList.map fun r => letters r.name)
     ((List.range x.tables.rows.size).filter fun i => x.tables.rows[i]!.defined) = true
   directory : v.tags = x.dynamic.dropLast
   /-- Without a loader, the startup code only has to add the load address
   and call resolvers. It never looks for a symbol or a library. -/
   alone : x.plan.options.alone = true → v.interp = none ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧
-    ∀ e ∈ v.entries, (e.code = 8 ∨ e.code = 37) ∧ e.row = 0
+    ∀ e ∈ v.entries, (e.code = 8 ∧ x.plan.options.static = false ∨ e.code = 37) ∧ e.row = 0
   /-- Tools find the unloaded contents of the inputs by section name. -/
   unloaded : ∃ us ∈ x.unloaded.toOption, ∀ u ∈ us.toList, ∃ s ∈ v.others,
     s.1 = letters u.name ∧ (b.extract s.2.1 (s.2.1+s.2.2)).data = u.data.data
 
-def Sound (x : Image) (b : ByteArray) : Prop := ∃ v, View.read b = .ok v ∧ Facts x b v
+def Sound (x : Image) (b : ByteArray) : Prop := ∃ v, View.read b x.startup = .ok v ∧ Facts x b v
 
 private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error s!"internal error: the output fails its {what} check"
 
 def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
-  match seen : View.read b with
+  match seen : View.read b x.startup with
   | .error e => .error s!"internal error: unreadable output: {e}"
   | .ok v => do
     let kind ← need _ "kind"
@@ -491,6 +513,8 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let access ← need _ "permission"
     let relro ← need _ "RELRO"
     let fields ← need _ "relocation"
+    let anchors ← need _ "reference"
+    let stream ← need _ "unwind record"
     let thread ← need _ "thread pointer"
     let words ← need _ "address"
     let narrow ← need _ "short address"
@@ -510,7 +534,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let directory ← need _ "dynamic section"
     let alone ← need _ "startup relocation"
     let unloaded ← need _ "unloaded section"
-    return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,relro.down,fields.down,thread.down,
+    return ⟨v,seen,⟨kind.down,start.down,interp.down,apart.down,copied.down,access.down,relro.down,fields.down,anchors.down,stream.down,thread.down,
       words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,unwind.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
       needed.down,hashed.down,directory.down,alone.down,unloaded.down⟩⟩
 

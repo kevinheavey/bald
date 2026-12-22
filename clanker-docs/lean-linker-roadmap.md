@@ -83,8 +83,10 @@ the options compiler drivers pass. Leave linking features to the other streams.
 
 **Now:** [one command](link-reference.md#the-command) covers every output
 kind, with one parser, one [job type](link-reference.md#from-inputs-to-output)
-and no profiles. Static executables still select, collect and place
-sections with separate code from [all other output](system-link.md).
+and no profiles. [One set of stages](system-link.md) links dynamic output,
+static PIEs and static programs with a C library. Freestanding static
+executables, placement scripts and other architectures still use separate
+stages, which stream 10's theorems are about.
 The older dynamic command keeps its own stages and picks among special
 profiles, such as TLS provider, TLS consumer, glibc startup and language
 library. Only its tests, audits and proofs use them.
@@ -97,8 +99,6 @@ library. Only its tests, audits and proofs use them.
 - Retire the synthesized glibc startup stub and the fixed import list in
   `LinkReferenceDynamicLibcInput.lean`. System links need neither, but the
   C++, Rust and TLS proofs and tests of the old command still use them.
-- Build the unwind index that `clang -static` requests for programs with
-  library startup files. The link only warns today.
 - Give system links the features that only the old dynamic command has
   before moving its tests over.
 - Move the tests off the two older front ends, `LinkReferenceMain` and
@@ -152,8 +152,7 @@ and [dynamic TLS](link-tls.md).
 language runtimes. The programs use iostreams, containers, exceptions,
 `HashMap`, threads and panics. Unwind records are read by their format in system links
 and in [static programs](link-reference.md#unwind-record-streams), for every code
-model. `clang -static` passes `--eh-frame-hdr`, which that planner accepts with a
-warning until it can build the index. This is in [stream 1](#stream-1-one-linker). The old
+model. The old
 dynamic command still has lists of known records, which go away with its
 profiles in stream 1.
 

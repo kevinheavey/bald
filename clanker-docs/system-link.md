@@ -3,10 +3,12 @@
 [The linker command](link-reference.md#the-command) takes the arguments
 that `gcc`, `g++`, `clang` or `rustc` passes to `ld`. This document covers
 the stages it uses for a dynamic Linux x86-64 executable (PIE or not),
-a shared object or a static PIE. They read the installed
+a shared object, a static PIE or a static executable that uses
+a C library. They read the installed
 `libc.so.6` and other libraries, the C startup files (`Scrt1.o`, `crti.o`,
 `crtbeginS.o` and so on), archives and library scripts such as `libc.so`.
-For `-static-pie` it takes `rcrt1.o` and `libc.a` instead.
+For `-static-pie` they take `rcrt1.o` and `libc.a` instead, and for `-static`
+`crt1.o`, `crtbeginT.o` and `libc.a`.
 There are no profiles for particular programs or section names.
 
 ## Run it
@@ -135,6 +137,27 @@ The audit compares the output with the rewritten sections, so
 `byte_exact` is about those. `run_shape` proves that rewriting keeps the
 size and attributes of each section, and `direct_forms` lists the GOT
 replacements. `LinkTlsLowerProofs` runs the TLS forms on a small machine model.
+
+## Static executables
+
+`System.suits` in [LinkReferenceSystem](../verification/LinkReferenceSystem.lean)
+sends a static link here if one of its inputs, or a member of an archive, defines
+an indirect function or has general unwind records or weak TLS references.
+A placement script or an option that only the
+[other static stages](link-reference.md#from-inputs-to-output) know keeps the
+link there.
+
+A static executable is linked like a static PIE, at a fixed address and with
+three differences:
+
+- It has no dynamic section, symbols or hash tables.
+- `__rela_iplt_start` and `__rela_iplt_end` enclose `.rela.plt`, whose
+  IRELATIVE entries `crt1.o` applies. The audit reads the relocations through
+  these two addresses.
+- `crtbeginT.o` registers the unwind records by the address of its own, empty
+  `.eh_frame`. libgcc then reads them in sequence up to a zero word, so
+  they have no gaps. The audit makes the same walk. GCC does not ask for
+  `.eh_frame_hdr` here, and Clang does.
 
 ## Behavior worth knowing
 

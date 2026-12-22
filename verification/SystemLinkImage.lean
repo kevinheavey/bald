@@ -48,6 +48,10 @@ def boundary (name : String) : Nat :=
   | "__init_array_end" => l.stop ".init_array"
   | "__fini_array_start" => l.addr ".fini_array"
   | "__fini_array_end" => l.stop ".fini_array"
+  -- The startup code of a static PIE has already called the resolvers
+  -- when libc.a looks here, so its range is empty.
+  | "__rela_iplt_start" => if x.plan.options.static then l.addr ".rela.plt" else 0
+  | "__rela_iplt_end" => if x.plan.options.static then l.stop ".rela.plt" else 0
   | "__GNU_EH_FRAME_HDR" => l.addr ".eh_frame_hdr"
   | _ =>
     match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
@@ -141,12 +145,18 @@ def value (r : Row) : Nat :=
     else x.symbol k
   | .copy n => x.copyAddr n
 
+/-- The table that the startup code of a static executable reads, by its
+two boundary symbols. -/
+def startup : Option (Nat × Nat) :=
+  if x.plan.options.static then some (x.boundary "__rela_iplt_start",x.boundary "__rela_iplt_end") else none
+
 def entryPoint : Nat :=
   ((x.plan.link.source.index[x.plan.options.entry.getD "_start"]?).map x.symbol).getD 0
 
 /-- The dynamic section. The choice of tags does not depend on addresses. -/
 def dynamic : List (Nat × Nat) :=
   let o := x.plan.options
+  if o.static then [] else
   let l := x.layout
   let r := x.plan.link.source
   let text := fun s => x.tables.stringAt.getD s 0
@@ -208,9 +218,10 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   (o.interp.map fun s => #[generated ".interp" 1 2 1 (s.utf8ByteSize+1) 0 .headers 0]).getD #[] ++
   when (features p != 0) (lead propertyName 7 0 32 1) ++
   when o.buildId (generated ".note.gnu.build-id" 7 2 4 36 0 .headers 1) ++
-  when o.gnuHash (lead ".gnu.hash" 0x6ffffff6 0 t.gnu.size 2) ++
-  when o.sysvHash (lead ".hash" 5 4 t.sysv.size 2) ++
-  #[lead ".dynsym" 11 24 (24*t.rows.size) 3,generated ".dynstr" 3 2 1 t.strings.size 0 .headers 4] ++
+  when (o.gnuHash && !o.static) (lead ".gnu.hash" 0x6ffffff6 0 t.gnu.size 2) ++
+  when (o.sysvHash && !o.static) (lead ".hash" 5 4 t.sysv.size 2) ++
+  when (!o.static) (lead ".dynsym" 11 24 (24*t.rows.size) 3) ++
+  when (!o.static) (generated ".dynstr" 3 2 1 t.strings.size 0 .headers 4) ++
   when (t.needCount+t.defCount != 0) (lead ".gnu.version" 0x6fffffff 2 t.versions.size 5) ++
   when (t.defCount != 0) (lead ".gnu.version_d" 0x6ffffffd 0 t.defs.size 6) ++
   when (t.needCount != 0) (lead ".gnu.version_r" 0x6ffffffe 0 t.needs.size 6) ++
@@ -220,7 +231,7 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when (p.calls.size != 0) (generated ".plt" 1 6 16 (16*(p.calls.size+1)) 16 .code 1) ++
   when (jumps != 0) (generated ".plt.sec" 1 6 16 (16*jumps) 16 .code 2) ++
   when (o.frameHeader && frames != 0) (generated ".eh_frame_hdr" 1 2 4 (12+8*frames) 0 .constant 7) ++
-  #[generated ".dynamic" 6 3 8 (16*tags) 16 guarded 4] ++
+  when (!o.static) (generated ".dynamic" 6 3 8 (16*tags) 16 guarded 4) ++
   when (p.words != 0) (generated ".got" 1 3 8 (8*p.words) 8 guarded 5) ++
   when (ro != 0) (generated ".dynrelro" 1 3 64 ro 0 .sealed 3) ++
   #[generated ".got.plt" 1 3 8 (8*(3+jumps)) 8 (if o.now then guarded else .data) 2] ++

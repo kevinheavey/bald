@@ -40,6 +40,7 @@ while reading. -/
 def Job.prepare [Disk m] (j : Job) : m (Image × List String) := do
   match j.kind with
   | .executable =>
+    if ← System.suits j then return (.system (← System.plan j),[])
     let p ← StaticLink.plan j
     return (.static (← Disk.lift p.target),p.warnings)
   | .dynamic | .staticPie | .pie | .shared => return (.system (← System.plan j),[])
