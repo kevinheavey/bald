@@ -82,6 +82,27 @@ impl<'link> Cache<'link> {
         }
     }
 
+    /// GCC's libbacktrace requires one frame with the single-segment
+    /// bit and a content size. Keep large sections on the parallel path.
+    pub fn zstd_debug_parts(&self, par: &Par, data: &[u8]) -> Vec<Vec<u8>> {
+        if data.is_empty() || data.len() > 1 << super::SEGMENT_LOG {
+            return self.zstd_parts(par, data);
+        }
+        let Some(session) = self.for_data(data) else {
+            return vec![super::single_segment(data)];
+        };
+        // The same bytes may also occur as a shard in a larger section.
+        let mut key = Key::with_capacity(48);
+        key.bytes(b"zstd-single-segment");
+        key.bytes(data);
+        let frame = Self::piece::<1>(session, key.finish(), data, || super::single_segment(data));
+        vec![match frame {
+            Piece::Owned(bytes) => bytes,
+            Piece::Shared(bytes) => bytes.to_vec(),
+            Piece::Buffered(bytes) => Arc::unwrap_or_clone(bytes),
+        }]
+    }
+
     pub fn zlib(&self, par: &bald_par::Par, data: &[u8], level: u8) -> Vec<u8> {
         let Some(session) = self.for_data(data) else {
             return super::zlib(par, data, level);

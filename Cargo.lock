@@ -24019,6 +24019,7 @@ dependencies = [
  "memchr",
  "miniz_oxide",
  "ruzstd",
+ "zstd-safe",
 ]
 
 [[package]]

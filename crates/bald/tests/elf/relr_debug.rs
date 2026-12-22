@@ -282,6 +282,16 @@ fn compress_debug_sections_zstd_roundtrips() {
     assert!(section_line(&cs, ".debug_info").contains(" C "), "zstd .debug_info not compressed");
     assert!(section_line(&cs, ".debug_str").contains(" MSC "), "zstd .debug_str not compressed");
 
+    // GCC's libbacktrace rejects windowed frames even when readelf can decode them.
+    let image = std::fs::read(&zst).unwrap();
+    let elf = bald_elf64_view::Elf64View::parse(&image).unwrap();
+    for name in [b".debug_info".as_slice(), b".debug_str"] {
+        let section = elf.sections().find(|&s| elf.section_name_eq(s, name)).unwrap();
+        let bytes = &image[section.file_range(image.len()).unwrap()];
+        assert_eq!(&bytes[24..28], b"\x28\xb5\x2f\xfd");
+        assert_ne!(bytes[28] & 0x20, 0, "missing single-segment bit");
+    }
+
     // The ZSTD stream decodes back to the exact uncompressed DWARF.
     let dp = dwarf_info(&plain);
     let dz = dwarf_info(&zst);

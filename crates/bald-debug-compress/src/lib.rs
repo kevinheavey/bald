@@ -8,8 +8,8 @@
 //!   finishes the stream), so the shards concatenate into one deflate
 //!   stream inside one zlib header; the Adler-32 trailer combines the
 //!   shards' checksums.
-//! - zstd: each shard is an independent frame. The `native-zstd` feature
-//!   changes the encoding of shards of at least 128 KiB.
+//! - zstd: each shard is an independent frame. Final DWARF sections up
+//!   to 2 MiB use a single segment for readers such as GCC's libbacktrace.
 
 pub mod reuse;
 mod store;
@@ -105,21 +105,53 @@ fn compress_frame(shard: &[u8]) -> Vec<u8> {
         // Keep the frame header recognized by bald-input-decompress for
         // parallel decoding. On shorter tails libzstd can shrink the window
         // below 128 KiB, so those still use ruzstd.
-        use zstd_safe::CParameter;
-        let mut ctx = zstd_safe::CCtx::create();
-        for setting in [
-            CParameter::CompressionLevel(1),
-            CParameter::WindowLog(17),
-            CParameter::ContentSizeFlag(false),
-            CParameter::ChecksumFlag(true),
-        ] {
-            ctx.set_parameter(setting).expect("zstd frame parameter");
-        }
-        let mut out = Vec::with_capacity(zstd_safe::compress_bound(shard.len()));
-        ctx.compress2(&mut out, shard).expect("zstd frame within compress_bound");
-        return out;
+        return native_frame(shard, false);
     }
     ruzstd::encoding::compress_to_vec(shard, ruzstd::encoding::CompressionLevel::Fastest)
+}
+
+// GNU ld 2.47 writes a single segment through 2 MiB. Its larger
+// frames have an explicit window and fall outside libbacktrace's subset.
+const SEGMENT_LOG: u32 = 21;
+
+#[cfg(feature = "native-zstd")]
+fn native_frame(data: &[u8], single: bool) -> Vec<u8> {
+    use zstd_safe::CParameter;
+    let mut ctx = zstd_safe::CCtx::create();
+    for setting in [
+        CParameter::CompressionLevel(1),
+        CParameter::WindowLog(if single { SEGMENT_LOG } else { 17 }),
+        CParameter::ContentSizeFlag(single),
+        CParameter::ChecksumFlag(true),
+    ] {
+        ctx.set_parameter(setting).expect("zstd frame parameter");
+    }
+    let mut out = Vec::with_capacity(zstd_safe::compress_bound(data.len()));
+    ctx.compress2(&mut out, data).expect("zstd frame within compress_bound");
+    out
+}
+
+#[cfg(feature = "native-zstd")]
+fn single_segment(data: &[u8]) -> Vec<u8> {
+    native_frame(data, true)
+}
+
+#[cfg(not(feature = "native-zstd"))]
+fn single_segment(data: &[u8]) -> Vec<u8> {
+    // ruzstd streams to an unknown length. Replace its window byte with
+    // the content size. Leave room up front so the blocks never move.
+    let len = data.len();
+    let (descriptor, width, size) = match len {
+        0..=255 => (0x24, 1, len as u32),
+        256..=65_791 => (0x64, 2, len as u32 - 256),
+        _ => (0xa4, 4, len as u32),
+    };
+    let mut out = vec![0; width - 1];
+    ruzstd::encoding::compress(data, &mut out, ruzstd::encoding::CompressionLevel::Fastest);
+    assert!(out[width - 1..].starts_with(b"\x28\xb5\x2f\xfd\x04\x38"));
+    out[..5].copy_from_slice(&[0x28, 0xb5, 0x2f, 0xfd, descriptor]);
+    out[5..5 + width].copy_from_slice(&size.to_le_bytes()[..width]);
+    out
 }
 
 /// Raw deflate of one shard: a sync flush leaves it byte-aligned with no

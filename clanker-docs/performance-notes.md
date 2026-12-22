@@ -1358,6 +1358,39 @@ order-balanced pairs with fresh default caches went from 672 to 484 ms
 on the kernel partial link, 1,089 to 912 ms on the kernel final and
 528 to 304 ms on Mold debug. Treat these checks as descriptive.
 
+### Zstd frames for GCC libbacktrace (EPYC 9454P, 2026-12-22)
+
+GCC 16.2.1 needs one zstd frame per debug section with the single-segment
+bit and a content size. Its `ctestzstd` and `ctestzstd_alloc` each lost
+four of five checks with windowed frames. Changing just the frame header
+fixed both. Replacing the content size with a window descriptor in GNU
+ld's output reproduced both failures. The decoded bytes, compressed blocks
+and checksums stayed the same in each control.
+
+Final `.debug*` sections through 2 MiB now get one sized frame, the
+range observed with GNU ld 2.47. The GNU/Linux CLI uses libzstd level 1
+even for small sections. The Rust encoder replaces the window byte with
+the size. Larger sections keep the parallel 256 KiB shards. They remain
+outside this reader's subset, as do GNU ld's larger windowed frames.
+Partial links and other sections keep the previous strategy. Cache entries
+for single segments are distinct from those for parallel shards.
+
+The standalone suite went from 38 to 40 passes out of 40. Compare
+`1cc987e03b` with the compression change on the same revision. For
+`ctestzstd`, 18 ABBA rounds per worker count, cache off and no fork,
+gave the following median CPU times in milliseconds. Non-incremental
+replay reproduced each suite executable byte for byte. One and four
+workers produced identical files within each build and layout.
+
+| Layout | One worker | Four workers | Executable bytes |
+|---|---:|---:|---:|
+| Suite | 26.83 → 19.21 | 37.10 → 27.56 | 348,528 → 294,296 |
+| Incremental | 27.40 → 19.69 | 37.85 → 28.67 | 760,880 → 707,872 |
+
+These are local measurements on a busy build host. The measured link
+contains several small sections. Its improvement does not predict
+throughput on a single large section.
+
 ### Cache placement during debug compression (Ryzen 9 7950X3D, 2026-12-21)
 
 On this host a medium automatic link can run on just the cores

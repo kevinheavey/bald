@@ -134,7 +134,10 @@ Both drivers accept `--compress-debug-sections=zlib`, `zstd` and `none`
 on supported executable, PIE and shared-library layouts, including
 incremental executables. The final switch controls the codec. The checker
 bounds expansion by the selected files, validates headers, streams and
-alignment, and checks whether raw sections would have shrunk. The evidence
+alignment, and checks whether raw sections would have shrunk. Build the
+validator and linker with matching `native-zstd` settings (enabled by
+default on GNU/Linux). Encoder sizes can differ at the shrink threshold.
+The validator decodes zstd with the Rust reader in both builds. The evidence
 covers relocation values and intervening bytes. It does not certify the
 source-level meaning of DWARF expressions or debugger behavior.
 

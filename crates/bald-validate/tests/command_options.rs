@@ -1939,6 +1939,25 @@ value: .quad 1
 }
 
 #[test]
+fn compressed_debug_keeps_sections_that_would_grow() {
+    both(|f| {
+        // With the ELF header, a 42-byte run of zeros fits with the Rust
+        // encoder but grows with libzstd level 1. Check both raw and
+        // compressed sections on the actual build of the linker.
+        f.assemble(
+            "main.o",
+            ".globl _start\n_start: ret\n.section .debug_info,\"\",@progbits\n.zero 42\n\
+             .section .debug_str,\"\",@progbits\n.zero 13\n\
+             .section .debug_line,\"\",@progbits\n.zero 4096",
+        );
+        let flags = "-static --compress-debug-sections=zstd main.o";
+        f.verified(flags);
+        let raw = f.verified("-static main.o");
+        f.contradiction(flags, &raw);
+    });
+}
+
+#[test]
 fn compressed_debug_across_link_modes_and_codecs() {
     both(|f| {
         f.assemble(
