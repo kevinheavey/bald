@@ -82,7 +82,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 55 Kani harnesses:
+The suite replaced 62 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -187,6 +187,16 @@ The suite replaced 55 Kani harnesses:
   number reads back at its offset, and in sorted order the table holds exactly
   the names which no earlier name ends with. It does not show that equal names
   get equal offsets, which Kani checked for three names.
+- [WeakRecord](../verification/aeneas/WeakRecord.lean): a stored weak PE
+  candidate reads back unchanged. [WeakChoice](../verification/aeneas/WeakChoice.lean):
+  the incremental index elects the same definition as a fresh link, for any
+  number of candidates in any order, and an edit leaves the index a fresh one.
+- [MemtagDescriptor](../verification/aeneas/MemtagDescriptor.lean): a tagged
+  global's descriptor reads back, and is refused exactly when the format cannot
+  hold it. [MemtagRun](../verification/aeneas/MemtagRun.lean): the section
+  describes the sorted, distinct globals for any number of them in any order
+  (Kani checked four). It trusts Rust to sort the pairs, which the fork cannot
+  run, so no fault covers the restart after an unsorted global.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

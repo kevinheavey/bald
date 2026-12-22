@@ -54,7 +54,6 @@ bald-elf-replace-imports-kept = 90
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
 bald-elf-incr-endbr = 105
-bald-aarch64-memtag = 75
 bald-bucket-sort = 90
 bald-parallel-write = 65
 # Local estimates for the repair, installation and page-boundary suites.
@@ -165,7 +164,6 @@ bald-macho-chain-encoding = 8
 bald-macho-incr-slots = 8
 bald-pe-image-relocations = 8
 bald-pe-incr-place = 20
-bald-pe-incr-weak-frontier = 8
 bald-pe-write-types = 8
 bald-resolve-binding = 8
 bald-x86-got-relax = 8
@@ -308,7 +306,6 @@ actual_layout_keeps_resolved_table_identities = 130
 add_sub_bases_and_wrapped_coordinates = 75
 align_interval_counts_only_surviving_bytes = 45
 all_consumers_receive_one_aligned_shift = 20
-all_descriptor_widths_match_wide_endpoints = 15
 between_returns_every_overlapping_bin = 10
 both_chunks_initialize_even_skipped_and_invalid_rows = 10
 both_scatter_passes_preserve_stable_ranks = 25

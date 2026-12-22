@@ -191,3 +191,21 @@ modules = { Straight = [], PageBranch = ["encoded", "decoded"], PageScan = ["wor
 roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
 cases = "TailPackCases"
 modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }
+
+[pe-incr-weak-frontier]
+roots = [
+    "crate::source::Candidate::encode",
+    "crate::source::Candidate::decode",
+    "crate::Policy::index_entry",
+    "crate::Policy::choose",
+    "crate::initial_choice_with_policy",
+    "crate::order",
+]
+include = ["bald_binary_read::endian::_"]
+cases = "WeakChoiceCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], WeakRecord = ["restored"], WeakChoice = ["ordered", "edited", "elected"] }
+
+[aarch64-memtag]
+roots = ["crate::encode_descriptors", "crate::encode_descriptor", "crate::uleb"]
+cases = "MemtagRunCases"
+modules = { Straight = [], StubBytes = [], MemtagDescriptor = ["uleb_run", "describe_piece", "descriptor"], MemtagRun = ["decoded", "encoded"] }

@@ -118,3 +118,14 @@ TailKey	coff-tail-merge	src/lib.rs	&name[name.len() - kept..]	&name[..kept]	some
 TailTurn	coff-tail-merge	src/lib.rs	reversed_cmp(b, a)	reversed_cmp(a, b)	some (-1)	some 1	TailOrder	compared
 TailOffset	coff-tail-merge	src/lib.rs	start + previous.len() - name.len()	start	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [4, 15, 4])	TailPack	packed
 TailNul	coff-tail-merge	src/lib.rs	strings.push(0)	strings.push(1)	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1, 9, 0], [11, 15, 4])	some ([0, 0, 0, 0, 1, 9, 2, 3, 4, 5, 6, 7, 8, 9, 1, 1, 9, 1], [11, 15, 4])	TailPack	packed
+WeakSymbol	pe-incr-weak-frontier	src/source.rs	symbol: word(12)?	symbol: word(16)?	some (4, 5, 6)	some (4, 6, 6)	WeakRecord	restored
+WeakOrder	pe-incr-weak-frontier	src/lib.rs	u128::from(rank) << 32	u128::from(rank) << 31	some 4294967298	some 2147483650	WeakChoice	ordered
+WeakNonzero	pe-incr-weak-frontier	src/lib.rs	candidate.is_some_and(|c| !c.source.zero())	candidate.is_some()	some (3, false)	some (3, true)	WeakChoice	edited
+WeakStrong	pe-incr-weak-frontier	src/lib.rs	first.public && strong(first.fallback)?	first.public || strong(first.fallback)?	some (4, 2)	some (3, 1)	WeakChoice	elected
+WeakLast	pe-incr-weak-frontier	src/lib.rs	rows.iter().min_by_key(|row| policy.key(row.0))	rows.iter().min_by_key(|row| row.0)	some (4, 2)	some (3, 1)	WeakChoice	elected
+WeakSkip	pe-incr-weak-frontier	src/lib.rs	rows.iter().filter(|row| !row.1.source.zero())	rows.iter().filter(|row| row.1.source.zero())	some (4, 2)	some (3, 1)	WeakChoice	elected
+TagShift	aarch64-memtag	src/lib.rs	value >>= 7	value >>= 8	some [128, 128, 1]	some [128, 64]	MemtagDescriptor	uleb_run
+TagStep	aarch64-memtag	src/lib.rs	/ 16) << 3	/ 16) << 4	some [9]	some [17]	MemtagDescriptor	descriptor
+ELF4	aarch64-memtag	src/lib.rs	if granules < 8	if granules < 9	some [8, 7]	some [8]	MemtagDescriptor	descriptor
+TagCount	aarch64-memtag	src/lib.rs	uleb(granules - 1, bytes)	uleb(granules, bytes)	some [8, 15]	some [8, 16]	MemtagDescriptor	descriptor
+ELF5	aarch64-memtag	src/lib.rs	size == previous_size &&	size <= previous_size &&	none	some [18, 0]	MemtagRun	encoded

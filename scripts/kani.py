@@ -37,7 +37,7 @@ MINISAT = ("--solver", "minisat", "-Z", "unstable-options", "--cbmc-args", "--no
 EXPLICIT_ARRAYS = (*MINISAT, "--arrays-uf-never")
 # Use the same MiniSat settings in both full proofs and fault replays.
 MINISAT_CRATES = {
-    "bald-aarch64-memtag", "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-parse-pe",
+    "bald-args-diagnostics", "bald-args-parse-a", "bald-args-parse-b", "bald-args-parse-pe",
     "bald-args-values", "bald-elf-incr-endbr",
 }
 ARRAY_CRATES = {"bald-output-patch"}
@@ -88,7 +88,7 @@ SHARED_RUN = {
     "bald-layout-bin-chunks", "bald-lld-lto-options",
     "bald-llvm-lto-types", "bald-macho-chain-encoding", "bald-macho-incr-slots",
     "bald-memory-advice", "bald-pe-gnu-reach",
-    "bald-pe-incr-weak-frontier", "bald-pe-lto-support", "bald-pe-write-types",
+    "bald-pe-lto-support", "bald-pe-write-types",
     "bald-resolve-binding", "bald-validate-pool", "bald-validate-slots",
 }
 

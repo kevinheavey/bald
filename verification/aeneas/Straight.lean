@@ -54,6 +54,12 @@ theorem shlU64 (x : Std.U64) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 64) :
   change x.bv.shiftLeft _ = _
   exact congrArg x.bv.shiftLeft (count s 64 h)
 
+theorem shlU128 (x : Std.U128) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 128) :
+    Std.U128.wrapping_shl x (IScalar.hcast .U32 s) = ⟨x.bv <<< s.toNat⟩ := by
+  apply (UScalar.eq_equiv_bv_eq _ _).mpr
+  change x.bv.shiftLeft _ = _
+  exact congrArg x.bv.shiftLeft (count s 128 h)
+
 theorem shrU64 (x : Std.U64) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 64) :
     Std.U64.wrapping_shr x (IScalar.hcast .U32 s) = ⟨x.bv >>> s.toNat⟩ := by
   apply (UScalar.eq_equiv_bv_eq _ _).mpr
