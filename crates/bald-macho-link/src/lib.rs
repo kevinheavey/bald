@@ -48,7 +48,7 @@ pub fn link<'link>(
     par: &bald_par::Par,
     output: &Path,
     opts: &MachoOpts,
-    objects: Vec<MachoObject<'link>>,
+    (objects, interned): (Vec<MachoObject<'link>>, bald_macho_names_ahead::Ahead<'link>),
     dylibs: Vec<MachoDylib>,
     dylib_uses: &[bald_macho_core::DylibUse],
     phase: &mut dyn FnMut(&str),
@@ -140,7 +140,7 @@ pub fn link<'link>(
         resolved_imports,
         hidden_weak,
         symbol_order,
-    } = prepare(par, opts, &explicit_alias_roots, objects, dylibs, dylib_uses, phase)?;
+    } = prepare(par, opts, &explicit_alias_roots, (objects, interned), dylibs, dylib_uses, phase)?;
     let (page, stub_size) = (arch.page(), arch.stub_size());
     if let Some(live) = &live {
         aliases.retain(|(_, alias)| names.find(alias.as_bytes()).is_none_or(|name| live.name_is_referenced(name)));

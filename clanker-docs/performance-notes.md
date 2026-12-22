@@ -8530,3 +8530,26 @@ the serial insertions had looked like the critical path. The loading pool's
 **Benchmark lessons.** `--threads=N` with N at or above the CPU count is an
 automatic link, not one of N workers. Two copies of a binary can differ by
 0.6 ms on a C hello world (8%), which has none of the changed code to run.
+
+## Serial stretches of Mach-O cold links on the Mac (Apple M4, 2026-12-22)
+
+**Interning starts when the objects are loaded.** Interning rust-analyzer's
+932,700 symbol names (468,325 distinct) is serial. It takes 25 ms alone and
+35-38 ms beside the atom split, which it outlasted by 18 ms on one core (4 ms
+on typst and ruff, 3 ms on a release rust-analyzer). The names are final once
+the archive members are chosen, so a thread of its own
+(`bald-macho-names-ahead`) now starts there and runs beside the last object
+checks and the reading of dylibs too. Links under 32,768 symbols, or with one
+worker, intern beside the split as before. Medians of 37-40 rounds, ms:
+
+| cold link | before | after | ratio (95% interval) |
+|---|---:|---:|---:|
+| rust-analyzer debug | 234.8 | 229.0 | 0.975 (0.970-0.984) |
+| typst debug | 136.6 | 133.7 | 0.978 (0.972-0.984) |
+| ruff debug | 92.9 | 89.7 | 0.965 (0.954-0.971) |
+| rust-analyzer release | 69.3 | 67.5 | 0.974 (0.964-0.980) |
+
+**Benchmark lesson.** With another job running `cargo` now and then, the same
+two binaries measured 0.995 with intervals 5% wide over 30 rounds. Waiting
+until no `cargo`, `rustc` or linker runs, and dropping a round in which one
+appeared, gave the table above.

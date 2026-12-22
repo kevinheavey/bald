@@ -23,6 +23,7 @@ pub fn load<'link>(
     request: LoadRequest<'_, '_>,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     phase: &mut dyn FnMut(&str),
+    loaded_objects: &mut dyn FnMut(&[macho_input::MachoObject<'link>]),
 ) -> Result<LoadedInputs<'link>> {
     if request.options.dependency_info.is_some() {
         request.options.dependency_misses.with(Vec::clear);
@@ -67,8 +68,7 @@ pub fn load<'link>(
     }
     let mut duplicate_archives = Vec::new();
     if request.options.warn_duplicate_libraries {
-        let mut seen = FxHashSet::default();
-        let mut warned = FxHashSet::default();
+        let (mut seen, mut warned) = (FxHashSet::default(), FxHashSet::default());
         for ((path, _, _, _), input) in paths.iter().zip(&loaded) {
             if matches!(input, LoadedInput::Object(_) | LoadedInput::Bitcode(..) | LoadedInput::Dylib(..)) {
                 continue;
@@ -244,6 +244,7 @@ pub fn load<'link>(
     if state.objects.is_empty() && Arch::from_cputype(target_cputype).is_some() {
         state.objects.push(macho_input::MachoObject::empty(target_cputype));
     }
+    loaded_objects(&state.objects);
     // Personality and FDE target checks walk every `__eh_frame`, so they run in parallel;
     // the ordered pass below still reports the first failure in its place.
     let frame_check = |object: &macho_input::MachoObject| {
@@ -284,8 +285,7 @@ pub fn load<'link>(
     if request.options.arch_errors_fatal
         && let Some(error) = foreign_objects.first()
     {
-        let kind = bald_error_core::ErrorKind::InvalidInput;
-        return Err(bald_error::message(kind, error.clone()).into_anyhow());
+        return Err(bald_error::message(bald_error_core::ErrorKind::InvalidInput, error.clone()).into_anyhow());
     }
     if request.common.trace != 0 {
         trace_loaded_inputs(&state.objects, &state.dylibs).context("cannot write -t report")?;

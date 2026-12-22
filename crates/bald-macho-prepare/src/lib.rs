@@ -9,7 +9,8 @@ use bald_macho_core::{Arch, Def, MachoOpts, OutSec, OutputMode, validate_archite
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
+use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_names_ahead::{Ahead, Interned};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Prepared<'link> {
@@ -46,7 +47,7 @@ pub fn prepare<'link>(
     par: &bald_par::Par,
     opts: &MachoOpts<'_>,
     explicit_alias_roots: &[String],
-    mut objects: Vec<MachoObject<'link>>,
+    (mut objects, interned): (Vec<MachoObject<'link>>, Ahead<'link>),
     dylibs: Vec<MachoDylib>,
     dylib_uses: &[bald_macho_core::DylibUse],
     phase: &mut dyn FnMut(&str),
@@ -93,16 +94,6 @@ pub fn prepare<'link>(
     let dylib = mode.is_dylib_like();
     let base = opts.header.base_for(mode, arch);
 
-    // Interning reads only names, and atom splitting rewrites only sections
-    // and each symbol's section index, so the two run concurrently; so do
-    // literal folding and the unwind edges, which read only the atoms.
-    let symbol_names: Vec<_> = {
-        use rayon::prelude::*;
-        par.iter(&objects).map(MachoObject::symbol_names).collect()
-    };
-    // Most symbols repeat a name: half the count bounds a large link's
-    // distinct names without regrowing.
-    let mut names = NameTable::with_capacity(total_symbols / 2);
     let routing = bald_macho_section_renames::Routing::new(opts.header)?;
     let atom_options = atoms::AtomOptions {
         icf: opts.icf,
@@ -123,28 +114,13 @@ pub fn prepare<'link>(
         separate_cstring_literals: opts.header.separate_cstring_literals,
         routing: &routing,
     };
-    let ((mut object_names, mut boundary_names), split) = par.join(
-        |_| {
-            let mut object_names = ObjectNamesBuilder::with_capacity(symbol_names.len(), total_symbols);
-            // Names that may be section$ or segment$ bound references.
-            let mut boundary_names = Vec::new();
-            for object in &symbol_names {
-                let mut row = object_names.start_object();
-                for &symbol in object {
-                    let id = names.intern_hashed_unchecked(symbol);
-                    let name = symbol.bytes();
-                    row.push(id);
-                    if name.starts_with(b"section$") || name.starts_with(b"segment$") {
-                        boundary_names.push((id, name));
-                    }
-                }
-            }
-            (object_names.finish(), boundary_names)
-        },
-        |par| atoms::split(par, atom_options, &mut objects),
-    );
+    // Interning reads only names, and atom splitting rewrites only sections
+    // and each symbol's section index, so the two run concurrently; so do
+    // literal folding and the unwind edges, which read only the atoms.
+    let (interned, split) =
+        interned.finish(par, &mut objects, |par, objects| atoms::split(par, atom_options, objects));
+    let Interned { mut names, mut object_names, mut boundary_names } = interned;
     let split = split?;
-    drop(symbol_names);
     for (real, alias) in opts.aliases {
         names.intern_unchecked(real.as_bytes());
         names.intern_unchecked(alias.as_bytes());
