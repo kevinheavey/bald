@@ -490,7 +490,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         gnu_stack = Some(if first_missing { stack.with_partial_request(exec) } else { stack });
     }
     let build_id = args.elf.layout.build_id.as_ref();
-    let incremental = bald_elf_replace_admit::incremental(args, arch, files);
+    let incremental = bald_elf_replace_admit::incremental(par, args, arch, files);
     let image = ImageOptions {
         data_end: None,
         noinhibit_exec: args.elf.linking.noinhibit_exec,

@@ -3650,12 +3650,15 @@ dependencies = [
  "bald-elf-types",
  "bald-elf64-view",
  "bald-fast-relink-plan",
+ "bald-incremental-slots",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-cache-notes",
  "bald-input-fingerprint",
  "bald-input-types",
  "bald-layout-control",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 

@@ -5,6 +5,7 @@
 //! `.text` section gets a slot to grow in, which is all the in-place patch
 //! can do for an edit that changes a function's size.
 
+mod reach;
 pub mod warnings;
 
 use bald_args_elf::{Bsymbolic, LinkArgs, OutputKind};
@@ -62,12 +63,13 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
 /// `.text` section a slot: where its edits cannot be re-placed. A patch
 /// re-places only in an image with unwind tables, which no input without
 /// an `.eh_frame` makes. Slots double the code of a debug build, and edits
-/// to one were never seen to patch.
-pub fn slots(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool {
-    incremental(args, arch, files).uses_slots()
+/// to one were never seen to patch. Nor does an AArch64 link whose
+/// short-reach references the slots could part from their targets.
+pub fn slots(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool {
+    incremental(par, args, arch, files).uses_slots()
 }
 
-pub fn incremental(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> Incremental {
+pub fn incremental(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> Incremental {
     let elf = args.elf;
     // Archive-only device links have no direct object for the debug probe.
     if !elf.linking.incremental
@@ -87,7 +89,11 @@ pub fn incremental(args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -
         || !elf.layout.eh_frame_hdr
         || !files.iter().any(unwinds)
     {
-        Incremental::Slots
+        if arch == Arch::Aarch64 && reach::short_of_slots(par, files) {
+            Incremental::Replace
+        } else {
+            Incremental::Slots
+        }
     } else {
         Incremental::Replace
     }

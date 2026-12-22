@@ -21,7 +21,10 @@ rustc-hash.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
 bald-elf64-view.workspace = true
+bald-incremental-slots.workspace = true
 bald-input-types.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true
