@@ -126,6 +126,15 @@ def skipRow (b : ByteArray) (sec : Section) (p : Nat) : Bool :=
 def activeRows (b : ByteArray) (sec : Section) (ps : List Nat) :=
   ps.filter fun p => !skipRow b sec p
 
+/-- NONE has no field. Every other write to a note must leave the
+owner, type, lengths and record padding intact. The usual RELA and
+symbol checks still apply when decoding the sites. -/
+def noteFields (b : ByteArray) (sec : Section) (ps : List Nat) :=
+  (activeRows b sec ps).all fun p =>
+    number b 18 2 == 62 && (kindOf (number b (p+8) 4)).toOption.any fun k =>
+      LinkNote.descriptor b (sec.start+sec.size) (sec.start+number b p 8)
+        k.form.width (sec.size/12) sec.start
+
 abbrev RelocRow := Sum Site SizeSite
 
 def SizeSite.site (s : SizeSite) : Site :=
@@ -620,7 +629,7 @@ def partFrom (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
   let offsets := offsetsOf tables
   need ((sec.kind == 1 || (mode != .certificate && sec.kind == 8) ||
     (mode != .certificate && sec.kind == 7 && LinkNote.family name &&
-      LinkNote.valid b sec && tables.isEmpty) ||
+      LinkNote.valid b sec && noteFields b sec offsets) ||
     ((mode == .runtime || mode == .pic || mode == .picRuntime) && sec.kind == Cfi.x86Unwind && isUnwind name) ||
     (mode != .certificate && LinkArrays.valid name sec.kind sec.flags sec.size sec.stride (number b (off+48) 8))) &&
     (mode == .certificate || (LinkArrays.family name).isNone || LinkArrays.isArray sec.kind ||

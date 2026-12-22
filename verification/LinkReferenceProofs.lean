@@ -314,7 +314,7 @@ run_cmd do
       ``SectionOf.unique, ``labels_unique, ``global_unique,
       ``request_iff, ``local_visibility_byte, ``visibility_byte,
       ``LinkProperty.feature, ``LinkProperty.needed, ``LinkProperty.used, ``LinkProperty.listed,
-      ``LinkNote.records, ``Notes.source, ``Notes.selected, ``Notes.published,
+      ``LinkNote.records, ``LinkNote.within, ``Notes.source, ``Notes.selected, ``Notes.published,
       ``PropertyAudit.selected, ``PropertyAudit.written, ``PropertyAudit.merge_bytes, ``PropertyAudit.observed,
       ``read_programs, ``Boundaries.resolvedWith, ``Boundaries.winnerWith,
       ``Merge.separate_layout, ``Merge.matching_host, ``Merge.programs_read, ``Merge.verified,

@@ -540,7 +540,15 @@ sections too. [Tests](../verification/link_reference_notes.py) include
 coalescing, lazy selection, mixed property and ABI notes, a partial
 link, corrupted records and images with the section directory removed.
 Scripts can place these records with [explicit program headers](#explicit-program-headers).
-Ordinary notes with relocations remain unsupported.
+
+An ordinary note can use x86-64 static RELA fields in its descriptor.
+The [reader](../verification/LinkObjects.lean) and `Notes.source`
+check that each entire field belongs to one descriptor. Lengths, owner
+names, types and alignment padding remain fixed. The audit locates a
+record by its fixed bytes, then checks each relocated value against
+the selected definitions and mapped addresses. The tests include a
+pointer, a relative address and a size in the second record, all naming
+a definition pulled from an archive by the note alone.
 
 ## GNU x86 properties
 
