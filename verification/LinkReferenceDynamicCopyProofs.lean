@@ -49,7 +49,7 @@ theorem aliases (c : Certificate j main b answer) (row : j.copies[i]? = some x) 
     let m := Runtime.mapped c.scope
     ∃ s ∈ rows, s.sym.owner = x.source.provider ∧ s.sym.name = x.source.name ∧
       ∀ a ∈ rows, eligible j.regularNames rows s a →
-        (a.sym.hiddenVersion = false ∨ key a ∈ x.source::x.aliases) →
+        Included j a →
         ∃ d ∈ Runtime.entries [c.root], d.sym.name = a.sym.name ∧
           d.sym.versionName = a.sym.versionName ∧ d.raw.info = a.raw.info ∧
           d.size = a.size ∧ d.sym.addr = dest j x ∧
@@ -59,10 +59,10 @@ theorem aliases (c : Certificate j main b answer) (row : j.copies[i]? = some x) 
             Runtime.loaded m c.cells history (d.sym.addr+k) =
               Runtime.relocated m c.cells (a.sym.addr+k) := by
   have ix := List.mk_mem_indexed_iff_getElem?.mpr row
-  obtain ⟨_,_,_,_,d,_,_,nm,_,_,_,_,s,hs,_,_,owner,name,_,_,size,_,cell,all,_,bind⟩ :=
+  obtain ⟨_,_,_,_,d,_,_,nm,_,_,_,_,s,hs,_,_,owner,name,_,_,size,_,cell,_,all,_,bind⟩ :=
     c.slots _ ix
   refine ⟨s,hs,owner,name.trans nm,fun a ha eligibleA included => ?_⟩
-  have mem := included.elim (all a ha eligibleA) id
+  have mem := all a ha eligibleA included
   simp only [eligible,Bool.and_eq_true,beq_iff_eq] at eligibleA
   obtain ⟨fits,t,ht,n,_,ver,info,len,p,src,back⟩ := bind a ha mem eligibleA.1.1.1.1
   refine ⟨t,ht,n,ver,info,len,p,(selected_iff ..).mp src,

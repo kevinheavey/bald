@@ -238,9 +238,17 @@ lookup excluding the executable and reverse lookup including it.
 For every [eligible alias](../verification/LinkReferenceDynamicCopyAlias.lean),
 the proofs also establish its published address, both selections and
 the value of every byte within its extent after any modeled call history.
+The [storage proofs](../verification/LinkReferenceDynamicCopyStorage.lean)
+show that two published COPY names have the same destination exactly when
+their source addresses and providers agree. Otherwise their destination
+ranges are disjoint.
+
 The [alias replay](../verification/link_dynamic_copy_alias.py) checks
-writes through either name, earlier definitions, weak names, distinct
-versions and different sizes. The [COPY replay](../verification/link_dynamic_copy.py)
+writes through either name, earlier definitions, weak names and different
+sizes. Two versions of `count` share one COPY when they name the same
+storage in one library. The test also checks separate storage in one
+library and equal symbol values in two different libraries. The
+[COPY replay](../verification/link_dynamic_copy.py)
 checks two copies, a self-pointer, writes visible inside the provider,
 existing BSS, repair, eager and lazy calls, and damaged files. This path
 covers application data in supplied DSOs and excludes dynamic TLS,

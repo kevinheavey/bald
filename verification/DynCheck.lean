@@ -148,7 +148,7 @@ import LinkReferenceDynamicCompareUnwindProofs
 import LinkReferenceDynamicPltCfa
 import LinkReferenceDynamicExitProofs
 import LinkReferenceDynamicChainEffects
-import LinkReferenceDynamicCopyProofs
+import LinkReferenceDynamicCopyStorage
 import LinkReferenceDynamicResolverProofs
 import LinkReferenceDynamicResolverExecutionProofs
 import LinkReferenceDynamicHostProofs
@@ -299,6 +299,8 @@ run_cmd do
     ``LinkReference.Dynamic.Resolver.Execution.namedSlot,
     ``LinkReference.Dynamic.Copies.linked, ``LinkReference.Dynamic.Copies.direct,
     ``LinkReference.Dynamic.Copies.aliases, ``LinkReference.Dynamic.Copies.binding, ``LinkReference.Dynamic.Copies.loaded,
+    ``LinkReference.Dynamic.Copies.assignment, ``LinkReference.Dynamic.Copies.sameStorage,
+    ``LinkReference.Dynamic.Copies.disjointStorage,
     ``LinkReference.Dynamic.Copies.pointer, ``LinkReference.Dynamic.Copies.pc32,
     ``LinkReference.Dynamic.Compare.Local.pointer, ``LinkReference.Dynamic.Compare.Local.displacement,
     ``LinkReference.Dynamic.Protection.physical, ``LinkReference.Dynamic.Protection.slot,

@@ -35,9 +35,18 @@ instance (p o rows scope s a) : Decidable (Alias p o rows scope s a) := by
   unfold Alias
   infer_instance
 
+/-- An explicitly requested old version belongs to its address group
+even if it first appeared in a different direct reference. -/
+def Included (j : Job) (a : Entry) :=
+  a.sym.hiddenVersion = false ∨ ∃ y ∈ j.copies, key a ∈ y.source::y.aliases
+
+instance (j a) : Decidable (Included j a) := by
+  unfold Included
+  infer_instance
+
 def Aliases (j : Job) (x : CopySlot) (p : Nat) (o : Mixed.Image)
     (rows scope : List Entry) (s : Entry) :=
-  (∀ a ∈ rows, eligible j.regularNames rows s a → a.sym.hiddenVersion = false →
+  (∀ a ∈ rows, eligible j.regularNames rows s a → Included j a →
     key a ∈ x.source::x.aliases) ∧
   (∀ i ∈ x.source::x.aliases, ∃ a ∈ rows, key a = i ∧ eligible j.regularNames rows s a) ∧
   ∀ a ∈ rows, key a ∈ x.source::x.aliases → object a → Alias p o rows scope s a

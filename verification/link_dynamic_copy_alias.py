@@ -46,7 +46,74 @@ def inspect(path):
     return result
 
 
+def objects(path):
+    rows = [line.split() for line in run("readelf", "-WsD", path).splitlines()]
+    pairs = [(r[7], int(r[1], 16)) for r in rows if len(r) >= 8 and r[3] == "OBJECT" and r[6] != "ABS"]
+    require(len(dict(pairs)) == len(pairs), (path, pairs))
+    return dict(pairs)
+
+
+def check_pair(app, shared):
+    names = objects(app)
+    require(set(names) == {"count@V1", "count@V2", "twin"}, names)
+    require(names["twin"] == names["count@V2"], names)
+    require((names["count@V1"] == names["count@V2"]) == shared, names)
+    data = app.read_bytes()
+    sites = [p for _, p, k, _, _ in rela_entries(data, sections(data), ".rela.dyn") if k == 5]
+    require(sorted(sites) == sorted(set(names.values())), (sites, names))
+
+
+def version_pairs(ref, bald):
+    # Two versions of the same spelling can share storage, live apart
+    # in one library, or have identical st_value in different libraries.
+    old = """
+.globl old
+.type old,@object
+.size old,8
+.symver old,count@V1,remove
+old:
+"""
+    current = """
+.globl current, twin
+.type current,@object
+.type twin,@object
+current:
+twin: .quad 7
+.size current,8
+.size twin,8
+.symver current,count@@V2,remove
+"""
+    separate = old + ".quad 11\n"
+    Path("pair.map").write_text("V1 {}; V2 {} V1;")
+    for name, source in [("equal", old+current), ("apart", separate+current),
+                         ("first", separate), ("last", current)]:
+        obj = assemble(name, ".data\n" + source)
+        lib = name+".so"
+        link(ref, lib, ["-shared", "-soname", lib, "--version-script=pair.map", obj])
+    require(objects("first.so")["count@V1"] == objects("last.so")["count@@V2"], "expected equal st_value")
+    for store, read, initial in [("previous", "count", 7), ("count", "previous", 11)]:
+        caller = entry("paired", f"""
+    .symver previous,count@V1
+    movq $42,{store}(%rip)
+    mov {read}(%rip),%eax
+""")
+        for libs in [["equal.so"], ["apart.so"], ["first.so", "last.so"], ["last.so", "first.so"]]:
+            shared = libs == ["equal.so"]
+            args = ["--gc-sections", *PIE, caller, *libs]
+            for tool in [ref] + ([bald] if bald else []):
+                for mode in ["ld.bfd", "ld.lld"]:
+                    flags = ["--flavor", mode]
+                    app = Path("paired-app")
+                    app.unlink(missing_ok=True)
+                    run(tool, *flags, "-o", app, *args)
+                    if tool == ref:
+                        run(ref, *flags, "--check", app, *args)
+                    execute(app, 42 if shared else initial)
+                    check_pair(app, shared)
+
+
 def aliases(ref, bald):
+    version_pairs(ref, bald)
     compile_c("gcc", "names.o", SOURCE)
     compile_c("gcc", "shadow.o", "long twin=42;")
     link(ref, "shadow.so", ["-shared", "-soname", "shadow.so", "shadow.o"])

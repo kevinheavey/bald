@@ -19,6 +19,15 @@ instance (o p n) : Decidable (Reservation o p n) := by
 
 def dest (j : Job) (x : CopySlot) := addr (plan j).spots ".bss" + x.offset
 
+/-- The provider owns the entire relocated source range. Use absolute
+addresses so independently biased libraries can share an st_value. -/
+def SourceRange (libs : List Image) (s : Entry) (n : Nat) :=
+  ∃ r ∈ Runtime.spans libs, r.1 = s.sym.owner ∧ r.2.1 ≤ s.sym.addr ∧ s.sym.addr+n ≤ r.2.2
+
+instance (libs s n) : Decidable (SourceRange libs s n) := by
+  unfold SourceRange
+  infer_instance
+
 def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
     (i : Nat) (x : CopySlot) (p := dest j x) :=
   let rows := Runtime.entries libs
@@ -35,6 +44,7 @@ def Actual (j : Job) (o : Image) (libs : List Image) (cs : List Runtime.Cell)
     s.sym.versionName = d.sym.versionName ∧ s.sym.visibility = 0 ∧
     s.size = x.size ∧ s.raw.info = x.info ∧
     Runtime.Cell.mk p (.copy s.sym.addr x.size x.size) ∈ cs ∧
+    SourceRange libs s x.size ∧
     Aliases j x p o rows scope s
 
 instance (j o libs cs i x p) : Decidable (Actual j o libs cs i x p) := by
