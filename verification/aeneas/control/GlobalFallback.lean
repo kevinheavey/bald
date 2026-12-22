@@ -52,7 +52,7 @@ private theorem sectionCase (q : Tests) (kind : q.kind = .section) :
 
 theorem dispatch (q : Tests) : Trace actual q.ask 0 (expected q) := by
   apply (equivalent q _).mpr
-  let e := Exit.switch (.variant "(*_4).3") [(Kind.section.name,3)] (some 70)
+  let e := Exit.switch (.variant "(*_4).2") [(Kind.section.name,3)] (some 70)
   have firstStep : model 0 = some ([],e) := rfl
   by_cases eq : q.kind = .section
   · have step : successor q.ask e = some 3 := by

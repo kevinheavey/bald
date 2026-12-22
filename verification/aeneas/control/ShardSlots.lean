@@ -3,8 +3,8 @@ import Operands
 import Control_bald_resolve_shards
 
 /-! Shard resolution walks all records. Only the keyed branch can
-read the temporary slot. Both branches rebase and write through the
-same file pointer at the suffix index computed from the record. -/
+load the temporary slot. Both branches rebase and store through the
+slot borrowed at the suffix index computed from the record. -/
 open Aeneas.Control Aeneas.Control.Data Observe Control_bald_resolve_shards
 namespace ShardSlots
 
@@ -19,6 +19,13 @@ private def intoIter (x : String) :=
 private def deref (x : String) :=
   Rhs.call "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref" [.move x .other]
 
+private def atomic (op : String) (args : List Arg) :=
+  Rhs.call ("core::sync::atomic::{core::sync::atomic::Atomic<u32, " ++
+    "core::sync::atomic::private::Align4<u32>>}::" ++ op) args
+
+-- Ordering's first variant is Relaxed.
+private def relaxed := Rhs.construct "core::sync::atomic::Ordering" (some 0) []
+
 private def shard (t : Table) := writes t [
   (0,"_3",.use (.move "_2.0" .other)),(0,"_4",.use (.copy "_3.0" .usize)),
   (0,"_5",.use (.move "_3.1.0.0.2" .other)),(0,"_9",.use (.copy "_4" .usize)),
@@ -28,9 +35,9 @@ private def shard (t : Table) := writes t [
   (3,"_16",.other "&mut _13"),(3,"_15",.other "&two-phase-mut (*_16)"),
   (3,"_14",.call ("hashbrown#1::table::{impl core::iter::traits::iterator::Iterator<&'a mut T> " ++
     "for hashbrown#1::table::IterMut<'a, T>}::next") [.move "_15" .other]),
-  (343,"_17",.use (.move "(_14 as variant core::option::Option::Some)._0" .other)),
-  (343,"_19",.other "&two-phase-mut (*_17)"),(343,"_20",.use (.copy "_8" .u32)),
-  (343,"_18",.call "bald_resolve_names::{bald_resolve_names::ShardEntry}::rebase"
+  (341,"_17",.use (.move "(_14 as variant core::option::Option::Some)._0" .other)),
+  (341,"_19",.other "&two-phase-mut (*_17)"),(341,"_20",.use (.copy "_8" .u32)),
+  (341,"_18",.call "bald_resolve_names::{bald_resolve_names::ShardEntry}::rebase"
     [.move "_19" .other,.move "_20" .u32])]
 
 private def files (t : Table) := writes t [
@@ -73,42 +80,40 @@ private def records (t : Table) := writes t [
   (96,"_89",.call "bald_resolve_occ::{bald_resolve_occ::Lookahead<'a, 'link>}::step" [.move "_90" .other]),
   (99,"_92",.use (.copy "(*_86).0" .u32)),(99,"_91",.cast .usize (.move "_92" .u32)),
   (99,"_94",.use (.copy "_91" .usize)),(99,"_93",.other "&(*(*(*_47)).symbols)[copy _94]"),
-  (99,"_96",.use (.copy "_91" .usize)),(99,"_97",.use (.copy "_76" .usize)),
-  (99,"_98",.binary (.sub .panic) (.copy "_96" .usize) (.copy "_97" .usize)),
-  (99,"_95",.use (.move "_98" .usize)),(99,"_104",.other "&(*_86)"),
-  (99,"_103",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::keyed" [.move "_104" .other])]
+  (99,"_97",.use (.copy "_91" .usize)),(99,"_98",.use (.copy "_76" .usize)),
+  (99,"_99",.binary (.sub .panic) (.copy "_97" .usize) (.copy "_98" .usize)),
+  (99,"_96",.use (.move "_99" .usize)),
+  (99,"_95",.other "&(*_75)[copy _96]"),(99,"_105",.other "&(*_86)"),
+  (99,"_104",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::keyed" [.move "_105" .other])]
 
 private def keyed (t : Table) := writes t [
-  (101,"_109",.use (.copy "_75" .other)),
-  (101,"_108",.call "bald_parallel_write::{bald_parallel_write::SharedMut<'a, T>}::as_mut_ptr" [.move "_109" .other]),
-  (102,"_110",.use (.copy "_95" .usize)),
-  (102,"_107",.call "core::ptr::mut_ptr::{*mut T}::add" [.move "_108" .other,.move "_110" .usize]),
-  (103,"_106",.call "core::ptr::mut_ptr::{*mut T}::read" [.move "_107" .other]),
-  (104,"_111",.use (.copy "_106" .u32)),(104,"_112",.use (.copy "_8" .u32)),
-  (104,"_115",.other "&(*(*_1)._6)"),(104,"_114",deref "_115"),
-  (105,"_113",.other "&(*_114) with_metadata(read _114.metadata)"),
-  (105,"_118",.other "&(*(*_1)._7)"),(105,"_117",deref "_118"),
-  (106,"_116",.other "&(*_117) with_metadata(read _117.metadata)"),
-  (106,"_102",.call "bald_resolve_shards::keyed_local"
-    [.move "_111" .u32,.move "_112" .u32,.move "_113" .other,.move "_116" .other])]
+  (101,"_108",.other "&(*_95)"),(101,"_109",relaxed),
+  (101,"_107",atomic "load" [.move "_108" .other,.move "_109" .other]),
+  (102,"_110",.use (.copy "_107" .u32)),(102,"_111",.use (.copy "_8" .u32)),
+  (102,"_114",.other "&(*(*_1)._6)"),(102,"_113",deref "_114"),
+  (103,"_112",.other "&(*_113) with_metadata(read _113.metadata)"),
+  (103,"_117",.other "&(*(*_1)._7)"),(103,"_116",deref "_117"),
+  (104,"_115",.other "&(*_116) with_metadata(read _116.metadata)"),
+  (104,"_103",.call "bald_resolve_shards::keyed_local"
+    [.move "_110" .u32,.move "_111" .u32,.move "_112" .other,.move "_115" .other])]
 
 private def publish (t : Table) := writes t [
-  (108,"_105",.other "&(*_86)"),
-  (108,"_102",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::local" [.move "_105" .other]),
-  (110,"_120",.use (.copy "_102" .u32)),
-  (110,"_119",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::from_u32"
-    [.move "_120" .u32]),
-  (111,"_122",.other "&_75"),(111,"_123",.use (.copy "_95" .usize)),
-  (111,"_126",.use (.copy "_119" .other)),(111,"_127",.use (.copy "_8" .u32)),
-  (111,"_125",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::rebase"
-    [.move "_126" .other,.move "_127" .u32]),
-  (112,"_124",.call "bald_input_types::{bald_input_types::GlobalId}::get" [.move "_125" .other]),
-  (113,"_121",.call "bald_parallel_write::{bald_parallel_write::SharedMut<'a, T>}::write"
-    [.move "_122" .other,.move "_123" .usize,.move "_124" .u32])]
+  (106,"_106",.other "&(*_86)"),
+  (106,"_103",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::local" [.move "_106" .other]),
+  (108,"_119",.use (.copy "_103" .u32)),
+  (108,"_118",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::from_u32"
+    [.move "_119" .u32]),
+  (109,"_121",.other "&(*_95)"),
+  (109,"_124",.use (.copy "_118" .other)),(109,"_125",.use (.copy "_8" .u32)),
+  (109,"_123",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::rebase"
+    [.move "_124" .other,.move "_125" .u32]),
+  (110,"_122",.call "bald_input_types::{bald_input_types::GlobalId}::get" [.move "_123" .other]),
+  (111,"_126",relaxed),
+  (111,"_120",atomic "store" [.move "_121" .other,.move "_122" .u32,.move "_126" .other])]
 
 def checkFlow : IO Unit := do
   for (pc,test) in [(4,Test.variant "_14"),(19,.variant "_43"),(82,.value "move _66"),
-      (93,.variant "_83"),(95,.variant "(*_87)"),(100,.value "copy _103")] do
+      (93,.variant "_83"),(95,.variant "(*_87)"),(100,.value "copy _104")] do
     let some (some block) := fn_publish[pc]? | throw (IO.userError s!"missing bb{pc}")
     let .switch actual .. := block.exit | throw (IO.userError s!"missing switch at bb{pc}")
     unless actual == test do throw (IO.userError s!"unexpected test at bb{pc}")
@@ -116,7 +121,7 @@ def checkFlow : IO Unit := do
     [(0,"_8 =","base"),(1,"::into_iter","entries"),(3,"::next","next")] [] {stop := [3]}
   sequences "map entries" fn_publish 1 (fun b => [(4,arm (b 0) "Some" "None")])
     (fun b => if b 0 then ["rebase","next"] else ["files","enumerate","file"])
-    [(343,"::rebase","rebase"),(3,"::next","next"),(14,"::iter","files"),
+    [(341,"::rebase","rebase"),(3,"::next","next"),(14,"::iter","files"),
       (15,"::enumerate","enumerate"),(18,"::next","file")]
     {entry := 4,stop := [3,18]} [4]
   sequences "file range" fn_publish 2 (fun b => [(19,arm (b 0) "Some" "None"),(82,bit (b 1))])
@@ -129,18 +134,18 @@ def checkFlow : IO Unit := do
   sequences "file slot" fn_publish 3
     (fun b => [(93,arm (b 0) "Some" "None"),(95,arm (b 1) "Some" "*"),(100,bit (b 2))])
     (fun b => if b 0 then (if b 1 then ["ahead"] else []) ++ ["keyed"] ++
-      (if b 2 then ["ptr","offset","load","rank"] else ["local"]) ++
+      (if b 2 then ["load","rank"] else ["local"]) ++
       ["id","rebase","get","write","region"] else ["file"])
     [(18,"::next","file"),(96,"::step","ahead"),(99,"::keyed","keyed"),
-      (101,"::as_mut_ptr","ptr"),(102,"::add","offset"),(103,"::read","load"),
-      (106,"::keyed_local","rank"),(108,"::local","local"),(110,"::from_u32","id"),
-      (111,"::rebase","rebase"),(112,"::get","get"),(113,"::write","write"),(114,"::index","region")]
-    {entry := 93,stop := [18,114]} [93,95,100]
+      (101,"::load","load"),
+      (104,"::keyed_local","rank"),(106,"::local","local"),(108,"::from_u32","id"),
+      (109,"::rebase","rebase"),(110,"::get","get"),(111,"::store","write"),(112,"::index","region")]
+    {entry := 93,stop := [18,112]} [93,95,100]
 
 def checkInputs : IO Unit := do
   rejectChanges data_fn_publish shard [
     (0,"_9",.use (.int .usize 0)),(0,"_8",.use (.int .u32 0)),
-    (343,"_19",.other "&two-phase-mut _5"),(343,"_20",.use (.int .u32 0))]
+    (341,"_19",.other "&two-phase-mut _5"),(341,"_20",.use (.int .u32 0))]
   rejectChanges data_fn_publish files [
     (79,"_53",.use (.copy "_4" .usize)),(80,"_48",.other "&(*_50).1"),
     (80,"_60",.use (.copy "_46" .usize)),(80,"_64",.use (.copy "_46" .usize)),
@@ -151,21 +156,20 @@ def checkInputs : IO Unit := do
   rejectChanges data_fn_publish records [
     (89,"_79",.use (.copy "_4" .usize)),(90,"_76",.use (.int .usize 0)),
     (90,"_81",.use (.copy "_56" .other)),(99,"_92",.use (.copy "(*_86).1" .u32)),
-    (99,"_94",.use (.copy "_76" .usize)),(99,"_96",.use (.copy "_76" .usize)),
-    (99,"_97",.use (.copy "_91" .usize)),
-    (99,"_98",.binary (.add .panic) (.copy "_96" .usize) (.copy "_97" .usize)),
-    (99,"_104",.other "&(*_93)")]
+    (99,"_94",.use (.copy "_76" .usize)),(99,"_97",.use (.copy "_76" .usize)),
+    (99,"_98",.use (.copy "_91" .usize)),
+    (99,"_99",.binary (.add .panic) (.copy "_97" .usize) (.copy "_98" .usize)),
+    (99,"_95",.other "&(*_75)[copy _91]"),(99,"_105",.other "&(*_93)")]
   rejectChanges data_fn_publish keyed [
-    (101,"_109",.use (.copy "_54" .other)),(102,"_110",.use (.copy "_91" .usize)),
-    (103,"_106",.call "core::ptr::mut_ptr::{*mut T}::read" [.move "_108" .other]),
-    (104,"_111",.use (.copy "_92" .u32)),(104,"_112",.use (.int .u32 0)),
-    (104,"_115",.other "&(*(*_1)._7)"),(105,"_118",.other "&(*(*_1)._6)")]
+    (101,"_108",.other "&(*_75)[copy _91]"),
+    (101,"_107",atomic "store" [.move "_108" .other,.move "_109" .other]),
+    (102,"_110",.use (.copy "_92" .u32)),(102,"_111",.use (.int .u32 0)),
+    (102,"_114",.other "&(*(*_1)._7)"),(103,"_117",.other "&(*(*_1)._6)")]
   rejectChanges data_fn_publish publish [
-    (108,"_105",.other "&(*_93)"),(110,"_120",.use (.copy "_92" .u32)),
-    (111,"_122",.other "&_54"),(111,"_123",.use (.copy "_91" .usize)),
-    (111,"_127",.use (.copy "_102" .u32)),
-    (113,"_121",.call "bald_parallel_write::{bald_parallel_write::SharedMut<'a, T>}::write"
-      [.move "_122" .other,.move "_123" .usize,.move "_102" .u32])]
+    (106,"_106",.other "&(*_93)"),(108,"_119",.use (.copy "_92" .u32)),
+    (109,"_121",.other "&(*_75)[copy _91]"),
+    (109,"_125",.use (.copy "_103" .u32)),
+    (111,"_120",atomic "store" [.move "_121" .other,.move "_103" .u32,.move "_126" .other])]
 
 end ShardSlots
 

@@ -41,7 +41,7 @@ def tag (pc : Nat) : Nat :=
     (608,611), (610,610), (611,611), (612,612)]
 
 def dispatch : Exit :=
-  .switch (.variant "(*_4).3")
+  .switch (.variant "(*_4).2")
     [("bald_resolve_types::Definition::Section",9),
      ("bald_resolve_types::Definition::Common",186),
      ("bald_resolve_types::Definition::LinkerDefined",196),

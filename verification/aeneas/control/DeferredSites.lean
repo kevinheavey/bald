@@ -56,7 +56,7 @@ def operands (t : Table) : Bool := Id.run do
       (35,"_156",.call "bald_input_types::{bald_input_types::GlobalId}::index" [.move "_157" .other]),
       (36,"_154",.call "alloc::vec::{impl core::ops::index::IndexMut<I, Clause0_Output> for alloc::vec::Vec<T>}::index_mut"
         [.move "_155" .other,.move "_156" .usize]),
-      (37,"(*_154).3",.use (.move "_153" .other))]
+      (37,"(*_154).2",.use (.move "_153" .other))]
 
 def record : Region where
   entry := 80

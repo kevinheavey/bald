@@ -64,14 +64,14 @@ def overrideSection (t : Table) := writes t [
 def simple (t : Table) := writes t [
   (186,"_224",.use (.copy "(*_5)" .other)),
   (186,"_223",.call (symbolValue ++ "resolved_value") [.move "_224" .other]),
-  (406,"_234",.use (.copy "((*_4).3 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
+  (406,"_234",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
   (406,"_238",.use (.copy "_234" .u64)), (406,"_237",resolved "_238"), assignment 407 "_237"] &&
   [10,205,216,221,427,432,445,505,525,529,610].all fun i =>
     at? t i "(*_5)" == some (.use (.read (symbolValue ++ "ZERO") .other))
 
 def reenter (t : Table) := writes t [
   (440,"_292",.construct "bald_resolve_types::Definition" (some 2) []),
-  (440,"(*_4).3",.use (.move "_292" .other)), (440,"_293",.other "&(*_1)"),
+  (440,"(*_4).2",.use (.move "_292" .other)), (440,"_293",.other "&(*_1)"),
   (440,"_294",.use (.copy "_2" .usize)), (440,"_296",.other "&mut (*_4)"),
   (440,"_297",.other "&mut (*_5)"),
   (440,"_0",.call (resolver ++ "resolve_general") [.move "_293" .other,.move "_294" .usize,.move "_295" .other])] &&
