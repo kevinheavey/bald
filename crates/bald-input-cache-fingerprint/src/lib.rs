@@ -473,6 +473,15 @@ fn snapshotted(section: &bald_input_fingerprint::SecFp) -> bool {
 /// Flag bits 3-5: the section's `SectionCheck`, all clear for `Hashed`.
 const CHECK_BITS: u8 = 8 | 16 | 32;
 
+// Conflicting modes would decode as hashed without a stored hash or size.
+fn has_size_word(flag: u8) -> Option<bool> {
+    match flag & CHECK_BITS {
+        0 | 8 => Some(true),
+        16 | 32 => Some(false),
+        _ => None,
+    }
+}
+
 fn check_bits(check: SectionCheck) -> u8 {
     match check {
         SectionCheck::Hashed => 0,
@@ -555,7 +564,7 @@ pub fn decode_patch_blob(blob: &[u8]) -> Option<PatchBlobView<'_>> {
     let sizes_off = cursor.position();
     let mut sizes = Vec::with_capacity(nsec);
     for &flag in flags {
-        sizes.push(if matches!(flag & CHECK_BITS, 0 | 8) { cursor.read_u32_le()? } else { 0 });
+        sizes.push(if has_size_word(flag)? { cursor.read_u32_le()? } else { 0 });
     }
     align(&mut cursor)?;
     let sechash_off = cursor.position();

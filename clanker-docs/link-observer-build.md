@@ -231,6 +231,29 @@ These statements are about the actual branches on the supplied
 records. They leave fingerprint production, the identity of deferred
 tables and the additional admission checks for resize to the caller.
 
+### Reading the section cache
+
+Three flag bits encode a single comparison mode. A row with multiple
+mode bits could pass the length checks for an ignored section while
+the selection function treated it as hashed. The decoder now rejects
+those rows. [The regression](../crates/bald-input-cache-fingerprint/tests/patch_blob.rs)
+tries all 256 flag bytes between two hashed rows. It also checks the
+sparse offsets before and after every accepted mode.
+
+[The flag proof](../verification/aeneas/LinkBuilderCache.lean)
+computes Rust's result for every byte and for an absent index.
+[The size-word check](../verification/aeneas/LinkBuilderPrevious.lean)
+excludes precisely the conflicting patterns. For supported flags it
+agrees with the sparse size and hash columns. The assembled previous
+record uses the same index for all four fields.
+[The offset proof](../verification/aeneas/LinkBuilderOffsets.lean)
+checks both sparse slot lookups and their missing-index exits,
+including a section with only one hash. Each nonzero slot names the
+eight-byte word at its one-based index. Ordered slots cannot overlap.
+This uses the width of Rust `u64` and assumes that the offsets fit on
+the host. The proofs start from the decoded blob view. They do not
+establish the integrity of the entire cache.
+
 ### From the Rust comparison to the published fields
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates

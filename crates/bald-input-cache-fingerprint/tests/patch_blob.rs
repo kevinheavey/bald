@@ -3,7 +3,7 @@ use bald_elf_types::Arch;
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan, decode_patch_blob, geometry};
 use bald_input_cache_types::FdeOutputSlot;
 use bald_input_cache_types::patch_header::{PATCH_BLOB_HEADER_LEN, PatchArch, PatchBlobHeader, PatchSymtab};
-use bald_input_fingerprint::{EhFp, FdeRec, Fingerprint};
+use bald_input_fingerprint::{EhFp, FdeRec, Fingerprint, SectionCheck};
 use bald_input_types::SectionId;
 
 #[test]
@@ -44,6 +44,53 @@ fn patch_blob_header_round_trips_typed_fields() {
     let mut corrupt = bytes;
     corrupt[25] = 0;
     assert_eq!(PatchBlobHeader::decode(&corrupt), None);
+}
+
+#[test]
+fn patch_blob_modes_match_the_sparse_columns_or_reject_the_row() {
+    // Two hashed neighbors surround a row with arbitrary flag bits.
+    // Give illegal modes the shape of an ignored row. All the reads
+    // would still fit if the decoder silently defaulted to Hashed.
+    for flag in 0..=u8::MAX {
+        let mode = flag & 56;
+        let sized = matches!(mode, 0 | 8);
+        let hashed = mode == 0;
+        let relocated = flag & 4 != 0;
+        let mut blob = vec![0; PATCH_BLOB_HEADER_LEN + 8];
+        Le::put_at(&mut blob, 0, 3u32);
+        blob[25] = (PatchArch::X86_64 as u8) << 1;
+        blob[PATCH_BLOB_HEADER_LEN + 1] = flag;
+        for size in [Some(11u32), sized.then_some(22), Some(33)].into_iter().flatten() {
+            blob.extend_from_slice(&size.to_le_bytes());
+        }
+        blob.resize(blob.len().next_multiple_of(8), 0);
+        let start = blob.len();
+        for hash in [Some(41u64), hashed.then_some(42), Some(43), relocated.then_some(44)].into_iter().flatten() {
+            blob.extend_from_slice(&hash.to_le_bytes());
+        }
+        let result = decode_patch_blob(&blob);
+        if !matches!(mode, 0 | 8 | 16 | 32) {
+            assert!(result.is_none(), "accepted conflicting mode in {flag:#x}");
+            continue;
+        }
+        let decoded = result.unwrap();
+        let expected = match mode {
+            0 => SectionCheck::Hashed,
+            8 => SectionCheck::Output,
+            16 => SectionCheck::Ignored,
+            32 => SectionCheck::Aggregate,
+            _ => unreachable!(),
+        };
+        assert_eq!(decoded.check(SectionId::from_u32(1)), expected);
+        assert_eq!(decoded.sizes, [11, if sized { 22 } else { 0 }, 33]);
+        assert_eq!(decoded.sechash, [41, if hashed { 42 } else { 0 }, 43]);
+        assert_eq!(decoded.winhash, [0, if relocated { 44 } else { 0 }, 0]);
+        let fields = |i| decoded.hash_field_offsets(SectionId::from_u32(i)).unwrap();
+        assert_eq!(fields(0).section, Some(start));
+        assert_eq!(fields(1).section, hashed.then_some(start + 8));
+        assert_eq!(fields(1).relocation_window, relocated.then_some(blob.len() - 8));
+        assert_eq!(fields(2).section, Some(start + if hashed { 16 } else { 8 }));
+    }
 }
 
 #[test]

@@ -883,6 +883,39 @@ patch_cuts() (
     echo "Extracted GapCopy fields agree with relaxed publications and loaded bytes"
 )
 
+# Interpret the cached sparse columns in isolation from the ULLBC
+# graph over the full file builder.
+patch_storage() (
+    mkdir "$out/storage"
+    cd "$out/storage"
+    export LEAN_PATH="$PWD:$out/comparisons:$out/fields:$out/reference:$libs"
+    frontend --start-from crate::has_size_word --start-from 'crate::_::check' --start-from 'crate::_::hash_field_offsets' \
+        --start-from 'crate::_::section_sizes_offset' --include bald_input_types::SectionId \
+        --include bald_input_types::SymbolId --include bald_input_types::DynamicSymbolId \
+        --include bald_input_types::SymbolTableId --include bald_input_window_proof::WindowProofs \
+        --include 'bald_input_types::_::index' --dest-file "$PWD/patch_cache.llbc" \
+        -- --locked --no-default-features --lib -p bald-input-cache-fingerprint
+    mkdir PatchCache
+    "$aeneas" -backend lean -no-progress-bar -sequential -abort-on-error -checks -strict-joins \
+        -split-files -impl-namespace -namespace PatchCache -dest PatchCache patch_cache.llbc
+    cp "$src/PatchCache/"*External.lean PatchCache/
+    cp "$src"/LinkBuilder{Cache,Offsets,Previous}.lean .
+    local modules=(PatchCache/{TypesExternal,Types,FunsExternal,Funs}
+        LinkBuilderCache LinkBuilderOffsets LinkBuilderPrevious)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the patch cache proof" >&2
+        exit 1
+    fi
+    local m thm
+    for m in "${modules[@]}"; do compile "$m.lean"; done | tee storage.log
+    grep -Fxq "'LinkPatch.Builder.Cache.separated' depends on axioms: [propext, Quot.sound]" storage.log
+    grep -Fxq "'LinkPatch.Builder.Cache.hashFor' depends on axioms: [propext]" storage.log
+    for thm in reads fields missing incomplete loaded sizeFor stored accepted; do
+        grep -Fxq "'LinkPatch.Builder.Cache.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" storage.log
+    done
+    echo "Checked Rust cache mode selection, sparse hash offsets and section records"
+)
+
 # The iterator retains a borrow across its loop. Use the fork's typed
 # control projection here and check the operand and branch semantics
 # against the static history proof built by reference_model.
@@ -1107,6 +1140,7 @@ reference_patches() {
     reference_model
     patch_fields
     patch_comparisons
+    patch_storage
     patch_windows
     patch_mutation
     patch_validation
