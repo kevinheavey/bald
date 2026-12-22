@@ -115,6 +115,8 @@ structure Backend where
   selectRows : Job → List Fixup → Bool → ResultOf (List Fixup) := fun _ rs _ => pure rs
   relaxHint : Nat → Nat → Bool := fun _ _ => false
   extend : Nat → Bool := fun _ => false
+  -- Adjacent executable inputs whose sequential path crosses an edit.
+  continuations : List (Nat × Nat) := []
   got : Nat → Bool := fun _ => false
   gotBase : Nat → Bool := fun _ => false
   gotAddend : Nat → Bool := fun _ => false

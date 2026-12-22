@@ -263,8 +263,9 @@ private def readRequest (a : Arguments) (src : ScriptSource.State) (roots : Scri
         else pure arch
         let prepare := fun files => do
           let plan ← Arch.prepare arch files a.gc opt trial
-          if !a.extend then pure plan
-          else if arch.machine == 243 then RiscV.Expand.prepare plan
+          if arch.machine == 243 then
+            if a.extend then RiscV.Expand.prepare plan else pure (RiscV.Returns.protect plan plan false)
+          else if !a.extend then pure plan
           else AArch64.Dispatch.prepare plan
         let base ← prepare objects
         target.words trial base (fun b => prepare (objects ++ [b]))

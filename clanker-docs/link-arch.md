@@ -606,6 +606,27 @@ The [tests](../verification/link_arch_rv_range.py) exercise both
 directions, both outcomes, mixed relaxation, preserved raw branches,
 returning calls and damage to the instructions and pointer.
 
+### Returning across RV64 alignment gaps
+
+A call at the end of one input can return to the next input. An
+untaken test can reach it too. The [shared ordering](../verification/LinkReferenceArchFlow.lean)
+records adjacent code in packed order, including any script reordering.
+The [RV64 planner](../verification/LinkReferenceRiscVReturn.lean)
+follows these paths across intermediate inputs. When a branch needs
+extension, it also protects adjacent code displaced by that extension.
+
+After choosing widths the linker fills a new two-byte gap with C.NOP
+and a four-byte gap with ADDI x0,x0,0. It jumps across a larger gap
+using JAL x0. This step consumes existing alignment space outside
+the relaxation objective. It requires a reachable successor in the same
+executable load and cannot move other inputs or extend a function's
+symbol or frame. A script can pin the return point at a specific address.
+If shortening leaves a gap outside the natural alignment padding, the
+search can keep the wider call. The [proofs](../verification/LinkReferenceRiscVReturnProofs.lean)
+cover the original successor, placement and the loaded instruction.
+The [tests](../verification/link_arch_rv_returns.py) use both shortening
+and growth, execute the continuations and damage each kind of bridge.
+
 ## LoongArch64
 
 [The backend](../verification/LinkReferenceLoongArch.lean) accepts

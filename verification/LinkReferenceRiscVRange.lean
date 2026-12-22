@@ -1,4 +1,5 @@
 import LinkReferenceRiscVIsland
+import LinkReferenceRiscVReturn
 import LinkReferenceArchDecode
 
 /-! Try valid encodings for fixed RV64 controls without changing the
@@ -105,9 +106,11 @@ out-of-range rows last so their alternatives are revisited first. -/
 def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
   | [], cs => do
     guard (!cs.isEmpty)
-    if let some q := mixed p cs then
+    if let some inner := mixed p cs then
+      let q := Returns.protect p inner true
       if q.finish.isOk then return q
-    let q ← (Island.place p cs).toOption
+    let islands ← (Island.place p cs).toOption
+    let q := Returns.protect p islands true
     guard q.finish.isOk
     return q
   | r :: rest, cs =>
@@ -118,7 +121,7 @@ def tryForms (p : InputPlan) : List Fixup → List Change → Option InputPlan
 def prepare (p : InputPlan) : ResultOf InputPlan := do
   let controls := p.rows.filter fun r => !(forms r).isEmpty
   if controls.isEmpty then return p
-  let .error reason := p.finish | return p
+  let .error reason := p.finish | return Returns.protect p p false
   let (nearby,distant) := controls.partition (original p)
   -- Leave unrelated failures to the usual encoder. In particular a
   -- trial script can still have provisional symbol and section sizes.

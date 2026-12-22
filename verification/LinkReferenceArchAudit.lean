@@ -2,6 +2,7 @@ import LinkReferenceArchInfer
 import LinkReferenceArchFrameExtent
 import LinkReferencePPC64Omit
 import LinkReferenceRiscVAttributeAudit
+import LinkReferenceRiscVReturn
 
 /-! Audit static instruction relocations at a placement recovered from
 the file. The producer's section order and its relaxation choices are
@@ -173,7 +174,22 @@ def discover (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Input
   let initial := View.mk b (segments b) [] (choices p)
   let v := {initial with known := ← seeds p initial stripped}
   let (shape,known) ← measured p v
-  replay p {v with known} shape [] (p.job.parts.length+2)
+  let (observed,known) ← replay p {v with known} shape [] (p.job.parts.length+2)
+  let paths := p.arch.continuations
+  if paths.isEmpty then return (observed,known)
+  -- Anchor both endpoints. The symbol and stripped-load checks must
+  -- verify the very same addresses used for the padding instruction.
+  let mut bases := known
+  for path in paths do
+    let some start := bases.lookup path.1 | throw "missing RV64 continuation source"
+    if (bases.lookup path.2).isSome then continue
+    let some (a,b) := (Flow.neighbours observed.job).find? (fun (a,b) =>
+      a.part.block.id == path.1 && b.part.block.id == path.2) | throw "lost RV64 continuation"
+    let next := Packing.roundTo (Flow.alignment a b) (start + a.part.size)
+    bases := (path.2,next) :: bases
+  let l := bases.map fun (id,a) => LinkPlan.Base.mk id a 0
+  let job ← RiscV.Returns.complete p.arch.ialign paths observed.job l
+  return ({observed with job},bases)
 
 def locate (p : InputPlan) (b : ByteArray) (stripped : Bool) : ResultOf (Job × List Fixup × Layout) := do
   let (shape,known) ← discover p b stripped

@@ -113,6 +113,7 @@ theorem solve_result {align j rs choices s}
   obtain ⟨out,encoded,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,_,step⟩ := bind_read step
+  obtain ⟨_,_,step⟩ := bind_read step
   obtain ⟨_,bytes,last⟩ := bind_read step
   cases last
   simp only [need,beq_iff_eq] at unchanged bytes
