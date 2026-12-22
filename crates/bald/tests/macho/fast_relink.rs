@@ -1622,6 +1622,31 @@ fn incremental_patches_select_archive_members_as_a_full_link() {
     p.expect_no_patch(&[&main, &lib], true);
 }
 
+/// An alias of a thread-local in an object the edit did not touch stays
+/// thread-local in the exports: `dlsym` reads it from there.
+#[test]
+fn a_patch_keeps_an_alias_of_a_thread_local_one() {
+    let Some(p) = Project::new() else { return };
+    let runtime = "void _tlv_bootstrap(void) {}\n";
+    for visibility in ["", "__attribute__((visibility(\"hidden\")))"] {
+        let local = p.object("local.c", &format!("{runtime}{visibility} __thread int local = 3;\n"));
+        let main = |value: u32| p.object("main.c", &format!("int main(void) {{ return {value}; }}\n"));
+        let alias = ["-alias", "_local", "_alias"];
+        let kind = |image: &Path| {
+            let text = exports_text(image);
+            text.lines().find(|line| line.contains("_alias")).unwrap().contains("[per-thread]")
+        };
+        let (out, _) = link_incremental_with(&p, &[&main(1), &local], true, &alias);
+        assert!(kind(&out), "{visibility}");
+        p.settle();
+        let main = p.object("main.c", "int more(void) { return 1; }\nint main(void) { return more() + 1; }\n");
+        let (out, stats) = link_incremental_with(&p, &[&main, &local], true, &alias);
+        assert!(patched(&stats), "{stats}");
+        assert!(kind(&out), "{visibility}: {}", exports_text(&out));
+        p.settle();
+    }
+}
+
 /// A member loaded for its tentative definition stays out once nothing
 /// refers to that: the state records no definer for one, and a patch once
 /// kept the member and exported its names.

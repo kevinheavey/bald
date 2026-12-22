@@ -153,6 +153,15 @@ pub fn rewrite(
         if let Some(&at) = public.get(export.name) {
             export.addr = at - request.base;
         }
+        // An alias of what an unchanged object defines has its address, but
+        // not that it is thread-local.
+        if export.kind == ExportKind::Regular
+            && !request.aliases.is_empty()
+            && let Some(Some(old)) = lookup(request.trie, export.name)
+            && (old.kind, old.addr) == (ExportKind::ThreadLocal, export.addr)
+        {
+            export.kind = old.kind;
+        }
     }
     let wanted: FxHashMap<&[u8], Terminal> =
         (collected.exports.iter()).map(|export| (export.name, terminal(export))).collect();
