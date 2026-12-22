@@ -483,6 +483,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   inflate that table or wrap the location counter at high kernel addresses.
 - A `MEMORY` region declared twice is a warning (lld refuses). Region
   expressions depending on script symbols are unsupported in `TYPE`.
+- `MEMORY` without SECTIONS replaces the layout in GNU mode, with every
+  section an orphan. In LLD mode the default layout stays, and each section
+  enters the region its flags select, or continues the last one an INSERTed
+  description names with `>`. Like LLD, a region chosen by flags is not
+  passed on to the next section.
+- A plain number assigned to `.` inside an output section is an offset from
+  its start in LLD mode too (`. = 0x3000;` in `.data 0x2000` ends at 0x5000),
+  which is GNU ld's meaning. LLD reads an address: it refuses most such
+  scripts, but silently lays out one whose number lies ahead of `.`
+  differently. `ABSOLUTE(..)` and `. + n` mean the same to all.
 - `.tbss` takes no room in a `MEMORY` region, as in GNU ld, so the next
   section can share its address. LLD (23.1.5) moves the region past it, though
   not the location counter without regions (LLD #80336). A bare-metal script
