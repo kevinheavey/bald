@@ -41,7 +41,7 @@ This is the only roadmap for the Lean linker. To start a session, say
 
 Push small, tested commits directly to `main` unless your session was told
 to use a branch. If `main` moves, rebase, rerun the checks and push
-normally. Never force-push. Streams 12 and up [use branches](#rules-for-these-streams).
+normally. Never force-push. Streams 12 and up [have more rules](#rules-for-these-streams).
 
 ## Streams at a glance
 
@@ -313,10 +313,10 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
 - **Types have one owner.** The first stream listed with a type changes it.
   Others use a local workaround and describe the change they need in
   their commit message. Adding a field is cheap now, so ask early.
-- **Use branches.** Push to the branch your session was given, or to
-  `lean/stream-N`. End each commit message with a line `Stream: N`. Every pushed commit
-  must pass `scripts/check-lean-formats.py --format F` and be ready to merge.
-  Only stream 13 pushes this work to `main`. Merge `main` into your branch often.
+- **Mark your commits.** End each commit message with a line `Stream: N`. Push to `main`
+  if your session was told to, otherwise to its own branch or `lean/stream-N`, which
+  stream 13 merges. Every pushed commit must pass
+  `scripts/check-lean-formats.py --format F` on top of the latest `main`.
 - **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
   with both linkers under the same names. Its opening comment explains how. The `formats`
   job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
@@ -342,13 +342,13 @@ in two formats.
 Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 `.github/workflows/kani.yml`. Write no linker features.
 
-- Look for new commits on the streams' branches, whatever they are called:
-  fetch all branches, then `git log --remotes --not origin/main --grep='^Stream: '`.
-  Merge each into `main`
+- Run the full check on what streams push to `main`. For commits on branches, fetch all
+  of them, then `git log --remotes --not origin/main --grep='^Stream: '`. Merge each
   after the full check passes on the result. Return a broken one to its
   stream with the error, and fix only small conflicts.
+- Run the check with CI's version of Node and all of its packages, since some tests do less without them.
 - Add the packages that tests ask for to the CI job. It has Clang, the pinned LLD,
-  MinGW, Wine, WASI libraries, Node and Rust targets, but no macOS runner.
+  MinGW, Wine, WASI libraries, Node and Rust targets. `macho-programs.yml` runs Mach-O programs on a Mac.
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
 
