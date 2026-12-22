@@ -37,6 +37,56 @@ wide: .byte 32
     audit_damage(args.ref, opts, image, [at(image, after[k]) for k in ("small", "wide")])
     if qemu := shutil.which("qemu-riscv64"):
         execute(qemu, "layout-small", 42)
+    # AUIPC without a relocation reaches the original first data byte
+    # one page beyond the entry. Reordering only the data would break it.
+    raw = rv_object(args, "layout-fixed", """
+.globl _start,first,second
+_start:
+    .word 0x00001597
+    lbu a0,0(a1)
+    li a7,93
+    ecall
+.section .data.first,"aw",@progbits
+first: .byte 42
+.section .data.second,"aw",@progbits
+.p2align 10
+second: .byte 7
+""")
+    for flag in ([], ["--optimize-layout"]):
+        name = "layout-raw" + str(len(flag))
+        _, labels = reference(args.ref, name, 243, [*flag, raw])
+        require(labels["first"] == labels["_start"] + 4096, "moved a raw AUIPC target")
+        if qemu := shutil.which("qemu-riscv64"):
+            execute(qemu, name, 42)
+
+    # Swapping two terminal functions would reduce padding but open
+    # a two-byte hole between the two fixed parts of the entry path.
+    fall = rv_object(args, "layout-adjacent", """
+.option norelax
+.globl _start,finish,early,late
+.section .text.early,"ax",@progbits
+.type early,@function
+early: .word 0x00008067
+.section .text.entry,"ax",@progbits
+.p2align 1
+_start: .word 0x02a00513
+.section .text.stop,"ax",@progbits
+.p2align 3
+.type finish,@function
+finish:
+    li a7,93
+    ecall
+    ret
+.section .text.late,"ax",@progbits
+.p2align 6
+.type late,@function
+late: .2byte 0x8082
+""")
+    _, labels = reference(args.ref, "layout-path", 243, ["--optimize-layout", fall])
+    require(labels["finish"] == labels["_start"] + 4, "split a fallthrough path")
+    if qemu := shutil.which("qemu-riscv64"):
+        execute(qemu, "layout-path", 42)
+
     code = rv_object(args, "layout-functions", """
 .section .text.caller,"ax",@progbits
 .globl _start,site,padding,finish

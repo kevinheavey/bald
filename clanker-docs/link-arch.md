@@ -633,8 +633,11 @@ file-backed byte count including internal padding. Equal costs keep
 the first plan. It compares permutations of eligible `.data.*`,
 `.rodata.*` and separately named `.text.*` functions within their
 permission class. It requires explicit function entries and terminal
-transfers and keeps script order fixed. With `--extend-branches` it
-also compares direct, inline and guarded routes. Each candidate
+transfers and keeps script order fixed. A raw AUIPC, an undecodable
+instruction stream or an unrelocated branch leaving its contribution
+keeps the original order. Reordering must also preserve adjacent
+fallthrough paths. With `--extend-branches` the search compares direct,
+inline and guarded routes. Each candidate
 rebuilds the GOT and searches all eligible widths. The [proof](../verification/LinkReferenceRiscVLayoutProofs.lean)
 covers that inner optimization for a fixed placement and route.
 The outer search is factorial in movable sections and exponential
