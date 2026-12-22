@@ -1,4 +1,5 @@
 import LinkMutationFinish
+import LinkPatchSettlement
 import LinkWindowDecision
 
 /-! Semantics of the checked window-only mutation loop. The outer
@@ -10,7 +11,7 @@ open Aeneas Aeneas.Std Result Relr Relr.Elf Relr.Store Partition
 
 abbrev Ranges := List (Nat × Nat)
 
-def dirty (ops : List Copy) : Ranges := ops.flatMap fun c => [(c.base,finish c),(c.base,finish c)]
+abbrev dirty := Settlement.dirty
 
 def serial (handled : Bool) (ops : List Copy) : Option (List Write × Ranges) := do
   Commit.ready Commit.commit Commit.fill

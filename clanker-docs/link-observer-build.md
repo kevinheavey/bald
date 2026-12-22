@@ -523,8 +523,8 @@ twice the file size plus one on host arithmetic. The proof interprets
 the extracted calls and branches, with ordinary drops, successful
 allocation, stage, mapping, prefetch, vectors, iterators and time
 services supplied by their contracts. [Fourteen controls](../verification/aeneas/LinkMutationChecks.lean)
-perturb the actual operands and edges. Publication and recovery after
-the write are separate [transaction questions](link-transaction.md).
+perturb the actual operands and edges. The completion replay below connects
+these writes to the [transaction protocol](link-transaction.md).
 
 With `--parallel`, [the fixture](../verification/link_parallel_history.py)
 links 65 live objects so the fast path has a worker pool. Each of 32
@@ -557,6 +557,60 @@ and fails the queue comparison.
 uses the same observed stores to check replacements with retired FDEs
 and in-place updates to RISC-V code.
 
+### From a patch offer to the next invocation
+
+[Opening the patch](../verification/aeneas/LinkMutationOpen.lean)
+connects the descriptor, shared map, header reader and validation
+result to the fields of the image that enters commit. Failures here
+return before mutation. [Linux staging](../verification/aeneas/LinkMutationStage.lean)
+checks the lease, metadata eligibility, path reservation and guard.
+A successful rename requires a moved-file check and tracking at the
+working path. If no working path is available or the rename fails,
+the patch tracks the opened file at the visible path.
+
+[The patch verdict](../verification/aeneas/LinkMutationPublish.lean)
+calls publish on success and forwards the dirty vector through both
+Rust result combinators. A patch or publish error requests discard
+and returns control to the full linker. Only success reaches the
+optional digest update and the cache commit. [The proof](../verification/aeneas/LinkMutationRoute.lean)
+distinguishes failure to enter the write loop from failure of the
+timestamp or publication after mutation. [Twenty-one controls](../verification/aeneas/LinkMutationEntryChecks.lean)
+alter operands or edges in these functions.
+
+[The combined theorem](../verification/aeneas/LinkMutationVerified.lean)
+uses a nonempty forecast, its checked encoding, an independently
+placed fresh Lean link, and the [completion replay](../verification/LinkPatchReceipt.lean).
+It gives the same live observations as the fresh link, the selected
+worker branch, every dirty range in native order, the mapped and
+published bytes, and the final name, identity and cache effects.
+The four trials use a single executable and a dependency report.
+
+| Conditions | Visible file after the command | Cache | Next link |
+| --- | --- | --- | --- |
+| Completion succeeds | New bytes on the original inode | Published | Null |
+| Open reader blocks the lease, then the full link fails to write the report | Previous bytes on the original inode | Unchanged | Patch |
+| Published patch, then the report fails | Absent | Both keys withdrawn | Full |
+| Directory permissions prevent both rename and removal, then the report fails | New bytes on the original inode | Both keys withdrawn | Full after reverting the inputs |
+
+[The trials](../verification/link_parallel_commit.py) run each case on
+one and four workers with the ordinary and private linkers. A null link
+follows every recovery. The permissions case runs where an unwritable
+directory actually blocks creation. Eleven controls include changing
+only the second range for a window, inventing a mapped result for a
+lease refusal and corrupting one key after withdrawal.
+
+[Settlement](../verification/LinkPatchSettlement.lean) also accounts for
+a foreign file taking the name, a later sibling or commit failure, and
+independent short writes to each cache key. The observed late failures
+use full key writes. These results depend on the validator preserving
+the offered window program, the extracted normal control paths, and
+the contracts for file identity, coherent mappings and successful
+system calls. The histories check the operating system's actual
+responses on these runs. They assume no concurrent path substitution
+between an identity check and the corresponding system call. They
+make no guarantee about power loss or successful cleanup on every
+error path.
+
 ## Reproduction and trust
 
 Use the toolchain and executable temporary filesystem described in
@@ -578,7 +632,7 @@ build the forecast and replay and add `--parallel` to the command
 above.
 
 ```sh
-(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkPatchBulk)
+(cd verification && python3 ../scripts/compile-lean.py --deps LinkPatchProofs --exe LinkParallelReplay --exe LinkPatchBulk --exe LinkPatchReceiptReplay)
 ```
 
 These observations concern this test build. The inserted I/O, extra

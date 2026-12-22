@@ -771,7 +771,7 @@ reference_model() (
     mkdir "$out/reference"
     cd "$v"
     PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
-        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchQueue LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
+        python3 "$root/scripts/compile-lean.py" --deps LinkReferenceProofs LinkHistoryOperands LinkHistorySections LinkPatchEvidence LinkPatchReceipt LinkRetainedHistory LinkGuardHistory LinkHistoryArchProofs
 )
 
 # Translate the complete validated field operation, including the
@@ -1035,26 +1035,34 @@ patch_mutation() (
     mkdir "$out/mutation"
     cd "$out/mutation"
     export LEAN_PATH="$PWD:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
-    frontend --ullbc --dest-file "$PWD/bald_output_patch.ullbc" \
-        -- --locked -p bald-output-patch --lib --no-default-features
-    "$aeneas" -backend lean -lean-control -dest . \
-        -control-function 'commit={bald_output_patch::PatchImage*}::commit' -control-data commit \
-        -control-function 'fill=commit::{impl * for *::commit::{closure#1}*}::call' -control-data fill \
-        bald_output_patch.ullbc
+    local crate thm
+    for crate in bald-output-patch bald-output-io bald-fast-relink; do
+        frontend --ullbc --dest-file "$PWD/${crate//-/_}.ullbc" \
+            -- --locked --no-default-features --lib -p "$crate"
+        control_program "$aeneas" "$src/control/patch-commit.txt" "$crate"
+    done
     cp "$src"/LinkMutation*.lean .
     local modules=(Control_bald_output_patch LinkMutationMachine LinkMutationValues
         LinkMutationCalls LinkMutationStart LinkMutationIteration LinkMutationFinish
-        LinkMutationChecks LinkMutationWrites LinkMutationQueue)
+        LinkMutationChecks LinkMutationWrites LinkMutationQueue
+        Control_bald_output_io Control_bald_fast_relink
+        LinkMutationOpenValues LinkMutationOpen LinkMutationStageValues LinkMutationStage
+        LinkMutationPublishValues LinkMutationPublish LinkMutationEntryChecks
+        LinkMutationRoute LinkMutationForecast LinkMutationVerified)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch commit proof" >&2
         exit 1
     fi
-    local m thm
-    for m in "${modules[@]}"; do compile "$m.lean"; done | tee mutation.log
-    for thm in Commit.decoded execute unique mapped; do
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee mutation.log
+    for thm in Route.grants Route.committed; do
+        grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Quot.sound]" mutation.log
+    done
+    for thm in Open.decoded Stage.decoded Publish.decoded Commit.decoded execute unique mapped \
+        Route.deterministic Route.predict Route.verified; do
         grep -Fxq "'LinkPatch.Mutation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" mutation.log
     done
-    echo "Extracted Rust patch commit agrees with the predicted mapping and dirty ranges"
+    echo "Checked Rust patch entry, staging, writes, early publication and completion replay"
 )
 
 # Patch proofs need the standalone model, but no freshly translated writer.
