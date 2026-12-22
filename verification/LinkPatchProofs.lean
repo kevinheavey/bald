@@ -1,6 +1,6 @@
 import Lean
 import LinkPatchEvidence
-import LinkPatchQueue
+import LinkPatchReceipt
 
 open LinkPatch
 
@@ -69,6 +69,10 @@ run_cmd do
       ``Selection.safe, ``Selection.execute, ``Selection.readback, ``Selection.repair, ``Selection.agreement,
       ``Selection.indexed_eq, ``Queue.permutation, ``Queue.branch, ``Queue.transfer, ``Queue.applied,
       ``Launch.selected, ``Launch.safe, ``Launch.submitted, ``Launch.count,
+      ``Completion.dispatch, ``Completion.success, ``Completion.accepted, ``Completion.rollback,
+      ``Completion.dependency, ``Settlement.publication, ``Settlement.committed, ``Settlement.aborted,
+      ``Settlement.declined, ``Settlement.attempted, ``Settlement.withdrawal, ``Settlement.withdrawn,
+      ``Receipt.states, ``Receipt.cache_exact, ``Receipt.exact, ``Receipt.replayed,
       ``Predict.extent, ``Predict.coverage, ``Predict.sound, ``Predict.fresh,
       ``Decision.exact, ``Decision.sound, ``Decision.Verified.byte, ``Decision.publication,
       ``LinkObjects.Observed.produced, ``LinkObjects.Observed.Produced.fast] do

@@ -421,7 +421,7 @@ fi
         replays=(--exe RelrImages --exe RelrRawCheck --exe LinkInputsReplay
                  --exe LinkClosureReplay --exe LinkDemandReplay --exe LinkReplay --exe LinkObservedReplay
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
-                 --exe LinkParallelReplay --exe LinkPatchForecast --exe LinkPatchBulk
+                 --exe LinkParallelReplay --exe LinkPatchReceiptReplay --exe LinkPatchForecast --exe LinkPatchBulk
                  --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
                  --exe LinkReferenceMain --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi

@@ -6,6 +6,7 @@ The static and dynamic protocols use whitespace-free arguments.
 """
 
 import link_patch_capture
+import link_mutation_capture
 import link_decision_capture
 import link_relax_capture
 
@@ -142,6 +143,7 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
         insert(link_decision_capture.ANCHOR, ";" + link_decision_capture.CAPTURE + link_relax_capture.CAPTURE
                + "comparison }")
     elif crate == "bald-output-patch":
+        link_mutation_capture.patch(insert)
         insert(link_patch_capture.ANCHOR, link_patch_capture.CAPTURE)
         insert(PARALLEL_WINDOWS, """
         {
@@ -150,6 +152,7 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
             eprintln!("BALD_WINDOWS {parallel} {exact} {}", operations.len());
         }""")
     elif crate == "bald-elf-relink":
+        link_mutation_capture.relink(insert)
         insert("if let Some(lazy) = plan.lazy {", PLAN, before=True)
         insert("lazy.apply(par, cache, output, transaction)", inspect("lazy"))
         insert("bald_elf_replace_relink::run(par, attempt, context, cache, output, transaction, diagnostics, timer)",
@@ -202,6 +205,11 @@ def check_insertions():
         (link_decision_capture.CRATE, link_decision_capture.ANCHOR),
         ("bald-output-patch", link_patch_capture.ANCHOR),
         ("bald-output-patch", PARALLEL_WINDOWS),
+        ("bald-output-patch", link_mutation_capture.STAGE),
+        ("bald-output-patch", link_mutation_capture.DROP),
+        ("bald-output-patch", link_mutation_capture.STAMP),
+        ("bald-elf-relink", link_mutation_capture.PLAN),
+        ("bald-elf-relink", link_mutation_capture.RESULT),
         ("bald-elf-relink", "lazy.apply(par, cache, output, transaction)"),
         ("bald-native-runtime", "output_transaction.commit(par)"),
         ("bald-link-outcome", "transaction.rollback()"),

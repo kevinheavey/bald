@@ -6,6 +6,7 @@ import struct
 import subprocess
 
 from lean_replay import lean_command
+from link_parallel_commit import completions
 from link_history import Elf, assemble, install, mapped, require, symbols
 
 COUNT = 32
@@ -233,5 +234,12 @@ def parallel(root, linker, observer):
         subprocess.run([*lean_command("LinkReferenceMain"), "-o", path, *INPUTS],
                        cwd=root, check=True)
         audit(path, revision, expected)
+        if index == 0:
+            seed = root / "seed"
+            seed.mkdir()
+            for name in ["out", *INPUTS]:
+                install(seed / name, (root / "ordinary-1" / name).read_bytes())
+        elif index == 1:
+            completions(root, linker, observer, INPUTS)
     print(f"Predicted serial and parallel edits and undo across {COUNT} copies, "
           f"{2*SIDE*COUNT} copied bytes per edit, six rejected controls", flush=True)
