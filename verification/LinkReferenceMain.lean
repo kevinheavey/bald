@@ -113,8 +113,10 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
       if a.group.isSome then throw usage
       return { a with items := (rest.reverse.map fun s => .literal s a.whole) ++ a.items }
     | "--end-group" =>
-      let some (name :: names) := a.group | throw usage
-      parse { a with group := none, items := .input (.group (name :: names).reverse) :: a.items } rest
+      let some names := a.group | throw usage
+      -- Empty library lists from a build system have no search boundary.
+      let items := if names.isEmpty then a.items else .input (.group names.reverse) :: a.items
+      parse { a with group := none, items } rest
     | "--whole-archive" => parse { a with whole := true } rest
     | "--no-whole-archive" => parse { a with whole := false } rest
     | "--start-group" =>

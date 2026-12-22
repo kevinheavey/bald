@@ -62,6 +62,8 @@ def check_mixed(ref, producers):
 
     for label, inputs in [
         ("regular", group(use, answer, helper)),
+        ("empty", [*group(), use, *group(), "libmixed.a", *group()]),
+        ("empty-whole", [*group("--whole-archive"), "libwhole.a", "--no-whole-archive", "libmixed.a"]),
         ("before", group("libmixed.a", use)),
         ("between", group("libfirst.a", use, "libsecond.a")),
         ("after", group(use, "libmixed.a")),
@@ -76,7 +78,7 @@ def check_mixed(ref, producers):
         for tool, output in images(ref, producers, "mixed-"+label, inputs, 42):
             table = symbols(output)
             require("dormant" not in table and "answer" in table and "helper" in table, (tool, label, table))
-            if label in ("inside", "outside", "switch", "two"):
+            if label in ("inside", "outside", "switch", "two", "empty-whole"):
                 require("kept" in table, (tool, label, table))
             if label in ("between", "thin"):
                 stripped(ref, output, inputs)
@@ -135,6 +137,18 @@ def check_mixed(ref, producers):
             require(symbols(out)["store"][1] == "D", out)
         for out in compare(ref, f"fortran-{i}", items, "--fortran-common", lld, 42*i):
             require(symbols(out)["store"][1] == ("D" if i else "B"), out)
+
+    # A balanced empty group leaves the surrounding default archive
+    # search unchanged, including a dependency on an earlier library.
+    for suffix, args in [
+        ("plain", [use, "libfirst.a", "libsecond.a"]),
+        ("empty", [use, "libfirst.a", *group(), "libsecond.a"]),
+    ]:
+        run(ref, "-o", "mixed-search-"+suffix, *args)
+        run(ref, "--check", "mixed-search-"+suffix, *args)
+        run(ref, "-o", "forward-only", "--archive-mode=gnu", *args, failure="unresolved symbol")
+    require(Path("mixed-search-plain").read_bytes() == Path("mixed-search-empty").read_bytes(),
+            "an empty group interrupted the ordinary search")
 
     # A previously pulled strong member is not suppressed by a later
     # duplicate. A later input cannot reopen a closed group.

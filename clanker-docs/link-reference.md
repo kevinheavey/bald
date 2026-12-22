@@ -157,6 +157,10 @@ objects, GNU archives and thin archives.
 A regular input in a group can introduce new references and supply
 definitions. Each member under `--whole-archive` acts as a regular input.
 A lazy library retains its unused members until the group closes.
+A build system can emit an empty group when it has no libraries for
+a target. The delimiters then add no inputs and do not interrupt a
+run of ordinary archives. A `--whole-archive` inside still affects the
+following libraries.
 
 ```sh
 "$ref" -o app --start-group first.a caller.o second.a --end-group
@@ -3574,8 +3578,8 @@ locate each mandatory member between its neighbors, follow physical
 headers through the end of the file, and identify the precise regular
 object slot and declarations assigned to that input. By default
 a COMMON declaration supplies a name and does not request an archive
-upgrade. Explicit groups must be nonempty. Nested groups and script
-options inside a command-line group remain unsupported.
+upgrade. Nested groups and script options inside a command-line group
+remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. For large section tables

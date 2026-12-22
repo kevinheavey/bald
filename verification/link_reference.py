@@ -1785,7 +1785,7 @@ def check(ref, producers):
         ([start, "--start-group", strong, "bad.a", "--end-group"], "archive index mismatch"),
         ([start, "--start-group", *left, "--end-group"], "usage"),
         ([start, "--start-group", "lib.a"], "usage"),
-        ([start, "--start-group", "--end-group"], "usage"),
+        ([start, "--start-group", "--end-group", "--end-group"], "usage"),
         ([start, "--end-group"], "usage"),
         ([start, "suffix.a"], "bad archive name offset"),
         ([start, "bad-number.a"], "invalid archive number"),
