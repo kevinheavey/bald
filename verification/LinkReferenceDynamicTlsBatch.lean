@@ -181,9 +181,11 @@ instance (x o n p w) : Decidable (Safe x o n p w) := by
   unfold Safe
   infer_instance
 
-def prepare (soname : Name) (objects libs : List ByteArray)
+/-- Retain the source placement for comparisons with a second DSO.
+An ordinary link only needs the first component. -/
+def assemble (soname : Name) (objects libs : List ByteArray)
     (now : Bool := false) (runpath : Option Name := none)
-    (output : OutputOptions := {}) (runtime : List ByteArray := []) : Except String Image := do
+    (output : OutputOptions := {}) (runtime : List ByteArray := []) : Except String (Image × Batch.Input) := do
   checkPath runpath
   let ds ← inventory soname libs
   let files ← objects.indexed.mapM fun (i,b) => Batch.read objects i b true
@@ -208,6 +210,11 @@ def prepare (soname : Name) (objects libs : List ByteArray)
   let j ← FrameIndex.attach (layout us ls) j (files.flatMap Batch.ObjectFile.frames) x.bases
   let m := (layout us ls j).spots
   need (ls.all fun u => u.lookup || u.offset m < 2^31) "DTPOFF32 overflow"
-  return ⟨{j with pieces := j.pieces.map (patchLocal m j us ls)},us,ds.modules,ls,ds.direct,[service]⟩
+  return (⟨{j with pieces := j.pieces.map (patchLocal m j us ls)},us,ds.modules,ls,ds.direct,[service]⟩,x)
+
+def prepare (soname : Name) (objects libs : List ByteArray)
+    (now : Bool := false) (runpath : Option Name := none)
+    (output : OutputOptions := {}) (runtime : List ByteArray := []) : Except String Image := do
+  return (← assemble soname objects libs now runpath output runtime).1
 
 end LinkReference.Dynamic.TlsUse

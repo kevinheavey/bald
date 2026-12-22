@@ -22,6 +22,34 @@ theorem site (i : Imports c) (h : u ∈ x.imports) :
   obtain ⟨⟨_,a⟩,hit,rfl⟩ := List.mem_map.mp h
   exact ⟨a,hit,i.valid _ hit⟩
 
+/-- Loading can change the slots and the call destinations. The bytes
+that select the model and the operand keep their checked encoding. -/
+theorem encoding (t : Schedule s) (calls : List Call)
+    (caller : Caller s ref a.caller) (inside : Footprint a.caller.label u)
+    (pc : a.access.pc = a.caller.pc u.field)
+    (op : if a.access.relaxed then TlsCompare.Rewrite u (initial s.obj) a.access.pc
+      else TlsCompare.original u (initial s.obj) a.access.pc) :
+    if a.access.relaxed then TlsCompare.Rewrite u (t.mem calls) a.access.pc
+    else TlsCompare.original u (t.mem calls) a.access.pc := by
+  obtain ⟨bounds,pre,post,width⟩ := inside
+  simp only [covers,Bool.and_eq_true,decide_eq_true_eq] at bounds
+  unfold Position.pc at pc
+  have stable := caller.1.2.2.2.1.2.2.2.2
+  split at op <;> rename_i relax <;> simp only [relax,↓reduceIte]
+  · rcases op with ⟨gd,seq⟩ | ⟨desc,mov,nop⟩
+    · simp [Use.start,Use.stop,gd] at bounds width
+      exact .inl ⟨gd,(preserved t calls stable (by omega) (by omega)).trans seq⟩
+    · simp [Use.start,Use.stop,desc] at bounds width
+      exact .inr ⟨desc,(preserved t calls stable (by omega) (by omega)).trans mov,
+        (preserved t calls stable (by omega) (by omega)).trans nop⟩
+  · exact ⟨(preserved t calls stable (by omega) (by omega)).trans op.1,
+      (preserved t calls stable (by omega) (by omega)).trans op.2⟩
+
+theorem installed (t : Schedule s) (calls : List Call) (h : a.Valid s ref u) :
+    if a.access.relaxed then TlsCompare.Rewrite u (t.mem calls) a.access.pc
+    else TlsCompare.original u (t.mem calls) a.access.pc :=
+  encoding t calls h.1 h.2.1 h.2.2.1 h.2.2.2.1.1
+
 theorem service (t : Schedule s) (calls : List Call) (bias : Nat)
     (h : a.Valid s ref u) (gd : a.access.model u = .gd) :
     let z := a.access

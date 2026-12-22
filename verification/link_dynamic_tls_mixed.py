@@ -12,7 +12,7 @@ from link_dynamic import damaged, sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, exercise
+from link_libc import ARGS, INTERP, exercise
 from link_reference_tools import execute, rela_entries, require, run, symbol_name
 
 
@@ -45,10 +45,11 @@ def reference(ref, stem, *opts):
     return out, args
 
 
-def native(bald, files, status=42):
+def native(ref, bald, opts, files, status=42):
     for flag in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("gcc", flag, "-pie", "-Wl,-rpath,$ORIGIN", "-Wl,-rpath-link,.", "-o", "other", *files)
         execute(Path("other"), status)
+        run(ref, "--compare-unwind", "other", *opts)
 
 
 def regular(ref, bald, cc):
@@ -69,7 +70,7 @@ def regular(ref, bald, cc):
             inputs = ["--as-needed", "app.o", "unused.so", *libs]
             out, args = reference(ref, "app-"+label, *now, *ARGS, "main.o", *inputs)
             exercise(out, b"")
-            native(bald, ["main.o", "app.o", *libs])
+            native(ref, bald, args, ["main.o", "app.o", *libs])
             expected = ["libc.so.6", *libs] + (["ld-linux-x86-64.so.2"] if mode else [])
             require(needed(out) == expected, (out, needed(out)))
             require("MATH_1" in run("readelf", "-V", out), "lost ordinary version")
@@ -86,12 +87,15 @@ def regular(ref, bald, cc):
             damaged(ref, out, args, ".gnu.version", 2*idx, "uncaught exception")
             run(ref, "--check", out, *args[:-2], *libs[::-1], failure="uncaught exception")
             if mode:
-                client, _ = reference(ref, "client-"+label+".so", *now, "-shared", "-soname",
-                                      "client.so", *inputs)
+                client, options = reference(ref, "client-"+label+".so", *now, "-shared", "-soname",
+                                            "client.so", *inputs)
                 require(needed(client) == expected[1:], needed(client))
                 run(sys.executable, "-c", LOAD, client)
                 for tool in ["ld.bfd"] + ([bald] if bald else []):
-                    run(tool, "-o", "other.so", "-shared", "-rpath", "$ORIGIN", *now, *inputs)
+                    run(tool, "-o", "other.so", "--eh-frame-hdr", "-shared", "-soname", "client.so",
+                        "-rpath", "$ORIGIN", *now, *inputs, INTERP)
+                    run(ref, "--compare-tls", "other.so", *options)
+                    run(ref, "--compare-unwind", "other.so", *options)
                     run(sys.executable, "-c", LOAD, Path("other.so").resolve())
 
 
@@ -104,10 +108,10 @@ def competition(ref, bald, cc):
         int main(void) {return token + value() + tag();}
         """)
     for i, order in enumerate([["first.so", "second.so"], ["second.so", "first.so"]]):
-        out, _ = reference(ref, "pick-"+str(i), *ARGS, "--as-needed", "both.o", *order)
+        out, opts = reference(ref, "pick-"+str(i), *ARGS, "--as-needed", "both.o", *order)
         require(needed(out)[1:3] == order, needed(out))
         execute(out, 42+i)
-        native(bald, ["both.o", *order], 42+i)
+        native(ref, bald, opts, ["both.o", *order], 42+i)
     library(ref, cc, "conflict", "int token=37;")
     run(ref, "-o", "bad", *ARGS, "both.o", "first.so", "second.so", "conflict.so",
         failure="conflicting TLS and ordinary names")
@@ -122,13 +126,16 @@ def functions(ref, bald, cc):
         int answer(void) {return add(get());}
         """)
     files = ["wrap.o", "math.so", "getter.so"]
-    out, _ = reference(ref, "functions", *ARGS, "--as-needed", "main.o", *files)
+    out, opts = reference(ref, "functions", *ARGS, "--as-needed", "main.o", *files)
     require(needed(out) == ["libc.so.6", *files[1:]], needed(out))
     exercise(out, b"")
-    native(bald, ["main.o", *files])
-    lib, _ = reference(ref, "functions.so", "-shared", "-soname", "functions.so",
-                       "--as-needed", *files)
+    native(ref, bald, opts, ["main.o", *files])
+    lib, opts = reference(ref, "functions.so", "-shared", "-soname", "functions.so",
+                          "--as-needed", *files)
     require(needed(lib) == files[1:], needed(lib))
+    for tool in ["ld.bfd"] + ([bald] if bald else []):
+        run(tool, "-o", "other.so", "--eh-frame-hdr", *opts)
+        run(ref, "--compare-unwind", "other.so", *opts)
     result = run(sys.executable, "-c", "import ctypes,sys; print(ctypes.CDLL(sys.argv[1]).answer())", lib)
     require(int(result) == 42, result)
 
@@ -142,10 +149,10 @@ def chain(ref, bald, cc):
         int main(void){return calc()+state;}
         """)
     files = ["root.o", "outer.so", "state.so"]
-    out, _ = reference(ref, "chain", *ARGS, *files, "--runtime", "inner.so")
+    out, opts = reference(ref, "chain", *ARGS, *files, "--runtime", "inner.so")
     require(needed(out) == ["libc.so.6", "outer.so", "state.so"], needed(out))
     exercise(out, b"")
-    native(bald, files)
+    native(ref, bald, opts, files)
     run(ref, "-o", "missing", *ARGS, *files, failure="uncaught exception")
     library(ref, cc, "wrong", "int more(void){return 9;}")
     run(ref, "--check", out, "-rpath", "$ORIGIN", *ARGS, *files, "--runtime", "wrong.so",
@@ -164,7 +171,7 @@ def owner(ref, bald, cc):
     out, opts = reference(ref, "owned", *ARGS, "--as-needed", *files, "--runtime", "inner.so")
     require(needed(out) == ["libc.so.6", "owner.so"], needed(out))
     exercise(out, b"")
-    native(bald, files)
+    native(ref, bald, opts, files)
     # A later command-line copy of the DT_NEEDED edge is available
     # for runtime lookup, without becoming a second direct dependency.
     again, _ = reference(ref, "retained", *ARGS, "--as-needed", *files, "inner.so")
@@ -213,14 +220,15 @@ def copies(ref, bald, cc):
             size, = struct.unpack_from("<Q", image, sec[".dynsym"][0]+24*idx+16)
             require((kind, size, addend) == (5, 20, 0), (kind, size, addend))
             damaged(ref, out, opts, ".dynsym", 24*idx+16, "uncaught exception")
-        native(bald, inputs)
+            flags = ["-Wl,--gc-sections"] if gc else []
+            native(ref, bald, opts, [*flags, *inputs])
 
     # A sole ordinary data reference retains a library with PT_TLS.
     build(cc, "only.o", direct, "extern int values[5]; int main(void){return 37+values[4];}")
-    out, _ = reference(ref, "only", *ARGS, "only.o", "--as-needed", "pair.so")
+    out, opts = reference(ref, "only", *ARGS, "only.o", "--as-needed", "pair.so")
     require(needed(out) == ["libc.so.6", "pair.so"], needed(out))
     exercise(out, b"")
-    native(bald, ["only.o", "pair.so"])
+    native(ref, bald, opts, ["only.o", "pair.so"])
     image = bytearray(Path("pair.so").read_bytes())
     sec = sections(image)
     [idx] = [i for i in range(1, sec[".dynsym"][1]//24)
@@ -246,7 +254,7 @@ def copies(ref, bald, cc):
     exercise(out, b"")
     require("R_X86_64_COPY" in run("readelf", "-Wr", out), "missing exception input copy")
     damaged(ref, out, opts, ".gcc_except_table", 0, "uncaught exception")
-    native(bald, ["throw.o", "math.so", "-lstdc++"])
+    native(ref, bald, opts, ["-Wl,--gc-sections", "throw.o", "math.so", "-lstdc++"])
 
 
 def main():

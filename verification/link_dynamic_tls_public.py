@@ -11,6 +11,7 @@ from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
 from link_dynamic_tls_private import DATA, USE, SLOTS, OPTIONS, inspect, observe
+from link_libc import INTERP
 from link_reference_tools import rela_entries, require, run, symbol_name
 
 
@@ -36,6 +37,13 @@ def publication(ref, out, args, public):
         bad[pos] ^= 1
         Path("changed").write_bytes(bad)
         run(ref, "--check", "changed", *args, failure="uncaught exception")
+        if pos == sym+6:
+            # The loader treats both ordinary section numbers as
+            # defined. Only SHN_UNDEF changes this lookup.
+            run(ref, "--compare-tls", "changed", *args)
+            struct.pack_into("<H", bad, pos, 0)
+            Path("changed").write_bytes(bad)
+        run(ref, "--compare-tls", "changed", *args, failure="uncaught exception")
 
 
 def replay(ref, out, objects, trace, override):
@@ -57,7 +65,7 @@ def replay(ref, out, objects, trace, override):
         run(*args, failure="invalid module placement")
 
 
-def standalone(ref):
+def standalone(ref, tools):
     # Code can also publish TLS without taking its address or needing the loader.
     args = ["-shared", "-soname", "own.so", "own.o"]
     build("gcc", "own.o", [], "__thread int item = 42; int f(void) { return 18; }")
@@ -69,6 +77,10 @@ lib = c.CDLL("./own.so")
 assert c.c_int.in_dll(lib, "item").value == 42 and lib.f() == 18
 """
     run(sys.executable, "-c", code)
+    for tool in tools:
+        run(tool, "-o", "other.so", "--eh-frame-hdr", *args)
+        run(ref, "--compare-tls", "other.so", *args)
+        run(ref, "--compare-unwind", "other.so", *args)
     for attr in ["weak", 'visibility("protected")']:
         build("gcc", "own.o", [], f"__attribute__(({attr})) __thread int item; int *f(void) {{ return &item; }}")
         run(ref, "-o", "bad.so", *args, failure="uncaught exception")
@@ -85,7 +97,7 @@ def main():
     tools = [ref, "ld.bfd"] + ([args.bald.resolve()] if args.bald else [])
     flags = ["-ffunction-sections", "-fdata-sections"]
     with tempfile.TemporaryDirectory() as root, chdir(root):
-        standalone(ref)
+        standalone(ref, tools[1:])
         # The dependency offers both names. One is defined in the root
         # as well and has references both here and in different files.
         build("gcc", "vars.o", [], "__thread long s5_x = 42; __thread long s5_y;")
@@ -107,7 +119,10 @@ def main():
             options = [*OPTIONS, *objects, "tls.so"]
             for tool in tools:
                 image = Path(f"root-{public}-{Path(tool).name}.so")
-                run(tool, "-o", image, *options)
+                runtime = [] if tool == ref else ["--eh-frame-hdr", INTERP]
+                run(tool, "-o", image, *options, *runtime)
+                run(ref, "--compare-tls", image, *options)
+                run(ref, "--compare-unwind", image, *options)
                 if tool == ref:
                     run(ref, "--check", image, *options)
                     publication(ref, image, options, public)

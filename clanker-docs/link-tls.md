@@ -283,10 +283,11 @@ and TLSDESC rewritten to an IE load and a two-byte NOP. It also accepts
 descriptors in either DT_RELA or DT_JMPREL, and direct calls to a short
 `.plt.got` stub or an ordinary PLT entry.
 
-The [comparison](../verification/LinkReferenceDynamicTlsCompare.lean)
-requires eager binding, the same SONAME and ordered dependencies, and
-only unversioned imported TLS and the versioned resolver as relocation
-targets. Both images use the same direct TLS providers. The
+[The dedicated check](../verification/LinkReferenceDynamicTlsCompare.lean)
+applies to eagerly bound callers whose only ordinary slots bind the
+versioned resolver. It requires the same SONAME and ordered dependencies
+and allows only unversioned TLS imports alongside that resolver.
+By default both images use the same direct TLS providers. The
 [equivalence theorem](../verification/LinkReferenceDynamicTlsCompareProofs.lean)
 gives each input access the same provider byte in every valid thread
 layout shared by the two runs. It reads the installed words in each
@@ -298,17 +299,28 @@ runs all three linkers' outputs in three threads, changes provider
 order, and rejects damaged code, wrong symbol bindings, version changes
 and overlapping writes.
 
-### Comparing language libraries
+### Comparing shared libraries with code and TLS
 
-For [C++ and Rust shared libraries](link-unwind.md#exceptions-in-shared-libraries),
+For C callers and [C++ and Rust libraries](link-unwind.md#exceptions-in-shared-libraries),
 `--compare-tls` checks the template, public TLS symbols and all physical
-TLS requests. `--compare-unwind` includes these checks. Supply the same
-SONAME and binding options for the independent file. To use different
-direct libraries, list their paths after `--against`.
+TLS requests. `--compare-unwind` includes these checks and checks the
+indexed frames. Use `--eh-frame-hdr` in the independent link for the
+latter. Supply the same SONAME and binding options. To use different
+direct libraries, list their paths in dependency order after `--against`.
+This example reuses `read.o` and links a second copy of `vars.so`.
+
+```sh
+mkdir -p other-libs
+ld.bfd -shared -soname vars.so -o other-libs/vars.so vars.o
+ld.bfd --eh-frame-hdr -o other.so -z now -shared -soname read.so read.o other-libs/vars.so /lib64/ld-linux-x86-64.so.2
+"$ref" --compare-unwind other.so -z now -shared -soname read.so read.o vars.so --against other-libs/vars.so
+```
 
 [The shared reader](../verification/LinkReferenceDynamicRuntimeSharedSites.lean)
 checks named GD, IE and descriptor operands and the versioned resolver.
-It also follows private GD and local-dynamic accesses to module-only
+An IE rewrite in a DSO requires DF_STATIC_TLS. The checked caller
+contains the entire access, including the bytes that replace the call.
+The reader also follows private GD and local-dynamic accesses to module-only
 tuples. The [named access proof](../verification/LinkReferenceDynamicRuntimeSharedProofs.lean)
 covers the selected definition's size, offset, module and initial bytes,
 including an earlier definition in the search order. The
