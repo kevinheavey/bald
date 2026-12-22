@@ -46,8 +46,13 @@ selection use the [ordinary resolution rules](dyn-group.md).
   history across a close. The walk follows DT_NEEDED and successful
   relocation dependencies. Only reachable objects survive. Cycles
   without a root disappear. A promotion lasts until the mapping goes
-  away. A surviving dependency without a local group of its own gets one
-  in place of the first removed group.
+  away. If a surviving dependency has no search list of its own, its
+  [replacement list](../verification/DynNamespaceFrame.lean) takes the
+  place of the first departing list. It holds the object and its direct
+  DT_NEEDED entries, in file order. More distant dependencies remain
+  resident. A handle opened before the close keeps its full list.
+  Reopening or promoting a mapping after the close uses the surviving
+  list, including a replacement if one was installed.
 * A call names a mapping generation and an actual JUMP_SLOT offset.
   The [slot proof](dyn-lazy.md#changing-lookup-scopes) accounts for the
   target, pending bit, physical address and dependency on the selected
@@ -71,8 +76,8 @@ these operations use the direct handle and then the caller's scopes.
 ]
 ```
 
-* `handle` requires an open direct handle and searches the named
-  object and its breadth-first dependency group.
+* `handle` requires an open direct handle and searches that object's
+  list, normally the full breadth-first dependency group.
 * `RTLD_DEFAULT` searches the calling mapping's global and local
   lists. A caller with DT_SYMBOLIC or DF_SYMBOLIC searches itself first.
   With `-Bsymbolic-functions` alone, the ordinary list still applies.
@@ -146,6 +151,17 @@ the first empty non-base slot. Only namespace 0 accepts startup or
 `global`. A failed admission changes no namespace. Closing the last
 handle only frees a slot if no images survive. The counter continues
 on reuse. An old generation cannot name the new mapping.
+
+In a nonempty secondary namespace, a new mapping searches the first
+resident object's dependency group before its own. This applies to
+initial relocations, lazy calls and `RTLD_DEFAULT`. Direct handles and
+`RTLD_NEXT` retain their usual search orders. A newly loaded caller can
+therefore bind to an earlier local provider even though no mapping has
+been promoted. The [opening proofs](../verification/DynNamespaceWorldProofs.lean)
+identify the inherited group. When its root leaves, the
+[close proof](../verification/DynNamespaceClose.lean) removes that list
+from each surviving caller. Only new arrivals inherit the replacement
+group. Already bound slots keep their provider alive.
 
 Each event identifies its target namespace. Multi-namespace histories
 also report the complete list of nonempty `spaces`. In namespace n with

@@ -8,8 +8,8 @@ variable {c : Catalog} {st next : State c} {f : Frame c} {g : Group c}
     {key : NameBytes} {flags : Flags} {now boot : Bool} {added : List (Frame c)}
 
 def New (st : State c) (g : Group c) (now : Bool) (f : Frame c) :=
-  f.generation = st.serial+1 ∧ f.initial = (st.globals ++ g.order).eraseDups ∧
-  f.now = now ∧ f.locals = [g] ∧ f.calls = [] ∧
+  f.generation = st.serial+1 ∧ f.initial = searchOrder st.globals (st.opening g) ∧
+  f.now = now ∧ f.locals = st.opening g ∧ f.calls = [] ∧
   f.unique = st.register g now ∧ f.image = launch (c.config.policy now) f.symbols f.obj ∧
   f.origin = g
 
@@ -114,15 +114,40 @@ theorem Added.keys (h : Added st g added flags boot next) :
   rfl
 
 theorem Added.globalOrder (h : Added st g added flags boot next) :
-    next.globals = (if flags.publish then promote st.globals g.order else st.globals) ∧
+    next.globals = (if flags.publish then promote st.globals (st.exposed g).search else st.globals) ∧
     st.globals <+: next.globals ∧
     ∀ k, k ∈ next.globals ↔ k ∈ st.globals ∨ flags.publish ∧
-      Reach g.root.node (c.others g.root) k := by
+      (st.exposed g).Visible k := by
   rw [h.result]
-  have more := promoted st.globals g.order
+  have more := promoted st.globals (st.exposed g).search
   cases b : flags.publish
   · simp [State.add,b]
-  · simp [State.add,b,more.1,more.2,g.exact.exact]
+  · simp [State.add,b,more.1,more.2,Group.visible]
+
+/-- A first global load publishes the full dependency closure. -/
+theorem Added.firstGlobal (h : Added st g added flags boot next)
+    (publish : flags.publish) (fresh : st.get g.key = none) :
+    next.globals = promote st.globals g.order ∧
+    ∀ k, k ∈ next.globals ↔ k ∈ st.globals ∨ Reach g.root.node (c.others g.root) k := by
+  have order : next.globals = promote st.globals g.order := by
+    rw [h.globalOrder.1,ite_eq_left publish,State.exposed,fresh]
+    rfl
+  refine ⟨order,fun k => ?_⟩
+  rw [order,(promoted _ _).2,g.exact.exact]
+
+/-- Promoting an already resident group uses exactly the list a
+direct handle will search, even after a close replaced the list. -/
+theorem Added.promotion (h : Added st g added flags boot next)
+    (publish : flags.publish) (hit : st.get g.key = some f) :
+    next.globals = promote st.globals f.own.search := by
+  have eq : f.key = g.key := by simpa using List.find?_some hit
+  have root := Catalog.uniqueObject f.home.present g.present eq
+  have ord : f.home.order = g.order := by
+    have disc := f.home.discovered
+    rw [root,g.discovered] at disc
+    exact (Except.ok.inj disc).symm
+  rw [h.globalOrder.1,ite_eq_left publish,State.exposed,hit]
+  simp [Frame.own,Group.search,Group.key,root,ord]
 
 theorem Added.reference (h : Added st g added flags boot next) :
     next.handles = (if boot then st.handles else g.key::st.handles) ∧

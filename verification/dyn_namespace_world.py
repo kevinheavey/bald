@@ -68,7 +68,64 @@ def compare(files, ops, answers=()):
     return trace
 
 
+def secondary(files):
+    def first(op):
+        return within(1, op)
+
+    # The first group can interpose without an RTLD_GLOBAL promotion.
+    # This does not change a direct handle's order or the loader chain.
+    for tag, owner in [("red", "blue.so"), ("partial", "blue.so"), ("bound", "bound.so")]:
+        ops = [create("blue"), first(load(tag)), first(query(DEFAULT, tag, 2)),
+               first(query("handle", tag, 2)), first(query(NEXT, tag, 2))]
+        trace = compare(files, ops)
+        require([s["owner"] for s in trace[2:]] ==
+                [owner, tag+".so", None if tag == "red" else "red.so"], trace)
+        require(not trace[-1]["spaces"][0]["globals"], trace[-1])
+
+    # Losing an unrelated first group inserts a dependency's immediate
+    # list before its surviving original group. The grandchild red must
+    # not jump ahead of blue in that group's breadth-first search.
+    ops = [create("variants"), first(load("wings")), first(close("variants", 1)),
+           first(query(DEFAULT, "wrap", 2)), first(query(DEFAULT, "wrap", 2, "ns4_beta", "LOCAL")),
+           first(query(NEXT, "wrap", 2)), first(load("wrap")), first(query("handle", "wrap", 2))]
+    trace = compare(files, ops)
+    require([trace[i]["owner"] for i in (3, 4, 5, 7)] == ["blue.so"]*3+[None], trace)
+    require(trace[3]["search"] == ["wrap.so", "pair.so", "wings.so", "blue.so", "red.so"], trace[3])
+
+    # The first group's search list includes transitive dependencies.
+    # Resolving a definition can retain just the supplying dependency.
+    ops = [create("hub"), first(load("caller")), first(query(DEFAULT, "caller", 2)),
+           first(close("hub", 1)), first(query(DEFAULT, "caller", 2)),
+           first(load("weak")), first(query(DEFAULT, "weak", 3))]
+    trace = compare(files, ops)
+    require([trace[i]["owner"] for i in (2, 4, 6)] == ["red.so", None, "red.so"], trace)
+
+    # After the first mapping unloads, a caller that already exists
+    # loses that list. Only a new arrival sees the next first group.
+    ops = [create("red"), first(load("blue")), first(load("caller")), first(close("red", 1)),
+           first(query(DEFAULT, "caller", 3)), first(load("red")), first(query(DEFAULT, "caller", 3)),
+           first(query(DEFAULT, "red", 4))]
+    trace = compare(files, ops)
+    require([trace[i]["search"] for i in (4, 6, 7)] ==
+            [["caller.so"], ["caller.so"], ["blue.so", "red.so"]], trace)
+
+    # A pending lazy slot loses visibility of an unpinned interposer.
+    # An eager or previously called slot keeps its original binding.
+    for flags, early, results in [([], False, [42]), (["now"], False, [52]), ([], True, [51, 52])]:
+        ops = [create("weak"), first(load("hub", *flags))]
+        if early:
+            ops.append(first(call(files, "hub", 2, 0)))
+        ops += [first(close("weak", 1)), first(call(files, "hub", 2, 1)), first(close("hub", 2))]
+        trace = compare(files, ops, results)
+        frames = trace[1]["spaces"][0]["frames"]
+        hub, = [f for f in frames if f["name"] == "hub.so"]
+        require(hub["initial"] == ["weak.so", "hub.so", "red.so", "blue.so", "variants.so"], hub)
+        require(not trace[-1]["spaces"], trace[-1])
+
+
 def exercise(files):
+    secondary(files)
+
     def first(op):
         return within(1, op)
 
@@ -123,7 +180,7 @@ def main():
     args = parser.parse_args()
     for tool in (args.reference.resolve(), "ld.bfd", "ld.lld", args.bald.resolve()):
         with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
-            exercise(images(tool))
+            exercise(images(tool, args.reference.resolve()))
     print("Matched separate dlmopen mappings, addresses, words, cache states, retirement and ID reuse")
 
 

@@ -34,10 +34,19 @@ def promote (old more : Names) := old ++ more.filter (!old.contains ·)
 def State.fresh (st : State c) (g : Group c) :=
   g.order.filter (!st.keys.contains ·)
 
+/-- In a secondary namespace glibc adds the first live mapping's
+search list when creating a link map. Later changes to the head do
+not retroactively give old callers a new list. -/
+def State.opening (st : State c) (g : Group c) :=
+  if c.id = 0 then [g] else
+  match st.frames with
+  | [] => [g]
+  | first::_ => [first.own,g]
+
 /-- A failed load discards all tentative unique bindings. The
 registration order follows dependency relocation, before constructors. -/
 def State.newTargets (st : State c) (g : Group c) (now : Bool) :=
-  let symbols := c.symbols (st.globals ++ g.order).eraseDups
+  let symbols := c.symbols (searchOrder st.globals (st.opening g))
   if !symbols.any (·.unique) then [] else
   (c.objects (st.fresh g)).reverse.flatMap (Unique.targets (c.config.policy now) symbols)
 
@@ -47,7 +56,7 @@ def State.register (st : State c) (g : Group c) (now : Bool) :=
 def State.prepare (st : State c) (g : Group c) (now : Bool) (key : NameBytes) :
     Except String (Frame c) := do
   let ⟨home,_⟩ ← group c key
-  Frame.start home g (st.serial+1) st.globals now (st.register g now)
+  Frame.start home g (st.serial+1) st.globals (st.opening g) now (st.register g now)
 
 def State.reused (st : State c) (g : Group c) :=
   if st.frames.any (fun f => f.key == g.key && f.shares g.key) then st.frames
@@ -58,13 +67,18 @@ it into the namespace is ordinary. -/
 def fileRoots (added : List (Frame c)) :=
   (added.filter fun f => f.obj.dir.noDelete).map Frame.key
 
+/-- Promotion of an existing direct handle publishes the list that
+the handle already has, including one acquired on a previous close. -/
+def State.exposed (st : State c) (g : Group c) :=
+  {g with direct := (st.get g.key).any Frame.reduced}
+
 def State.add (st : State c) (g : Group c) (flags : Flags) (boot : Bool)
     (added : List (Frame c)) : State c :=
   let unique := st.register g flags.now
   {serial := st.serial+1
    startup := if boot then some g.key else st.startup
    unique
-   globals := if flags.publish then promote st.globals g.order else st.globals
+   globals := if flags.publish then promote st.globals (st.exposed g).search else st.globals
    handles := if boot then st.handles else g.key::st.handles
    permanent := promote
      (if boot || flags.noDelete then promote st.permanent [g.key] else st.permanent)

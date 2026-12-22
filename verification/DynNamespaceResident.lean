@@ -27,8 +27,11 @@ def State.live (st : State c) (k : NameBytes) :=
 def Coherent (st : State c) (f : Frame c) :=
   0 < f.generation ∧ f.generation ≤ st.serial ∧
   (∀ k ∈ f.node.needed, k ∈ st.keys) ∧
-  (f.locals.map Group.key).Nodup ∧ !f.locals.isEmpty ∧
-  ∀ g ∈ f.locals, g.key ∈ st.keys ∧ f.key ∈ g.order ∧ ∀ x ∈ g.order, x ∈ st.keys
+  (f.locals.map Group.key).Nodup ∧ (∃ g ∈ f.locals, f.key ∈ g.search) ∧
+  ∀ g ∈ f.locals, g.key ∈ st.keys ∧
+    (f.key ∈ g.search ∨ c.id ≠ 0 ∧ st.keys.head? = some g.key ∧
+      (f.locals.map Group.key).head? = some g.key) ∧
+    ∀ x ∈ g.search, x ∈ st.keys
 
 instance (st : State c) (f : Frame c) : Decidable (Coherent st f) := by
   unfold Coherent
@@ -118,16 +121,16 @@ theorem Valid.pinned (h : Valid st) (mem : f ∈ st.frames) (pin : key ∈ f.ima
 
 theorem Valid.visible (h : Valid st) (mem : f ∈ st.frames) (k : NameBytes) :
     k ∈ f.scope st.globals ↔ k ∈ st.globals ∨
-      ∃ g ∈ f.locals, g.key ∈ st.keys ∧ Reach g.root.node (c.others g.root) k := by
+      ∃ g ∈ f.locals, g.key ∈ st.keys ∧ g.Visible k := by
   rw [Frame.scope_exact]
   have localGroup := (h.listed.2.2.2 f mem).2.2.2.2.2
   constructor
   · rintro (pub|⟨g,hg,reach⟩)
     · exact .inl pub
-    exact .inr ⟨g,hg,(localGroup g hg).1,(g.exact.exact k).mp reach⟩
+    exact .inr ⟨g,hg,(localGroup g hg).1,(g.visible k).mp reach⟩
   · rintro (pub|⟨g,hg,_,reach⟩)
     · exact .inl pub
-    exact .inr ⟨g,hg,(g.exact.exact k).mpr reach⟩
+    exact .inr ⟨g,hg,(g.visible k).mpr reach⟩
 
 theorem Valid.present (h : Valid st) (mem : f ∈ st.frames)
     (visible : key ∈ f.scope st.globals) : st.live key := by

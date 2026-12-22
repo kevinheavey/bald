@@ -67,7 +67,7 @@ private theorem clock (old : current w id = .ok s) : s.state.serial = serial w i
   | none =>
     rw [h] at old
     unfold prepare at old
-    obtain ⟨⟨_,_,_⟩,_,rest⟩ := Dir.bound old
+    obtain ⟨⟨_,_,_,_⟩,_,rest⟩ := Dir.bound old
     dsimp only at rest
     split at rest <;> try contradiction
     cases rest
@@ -106,7 +106,7 @@ theorem reusable {key : NameBytes} {flags : Flags}
     | none =>
       rw [h] at old
       unfold prepare at old
-      obtain ⟨⟨_,_,_⟩,_,rest⟩ := Dir.bound old
+      obtain ⟨⟨_,_,_,_⟩,_,rest⟩ := Dir.bound old
       dsimp only at rest
       split at rest <;> try contradiction
       cases rest
@@ -121,6 +121,39 @@ theorem reusable {key : NameBytes} {flags : Flags}
       ↓reduceIte,List.map_nil,List.nil_append,previous,true_and]
     intro f hf
     simpa [previous] using (added.born f hf).1
+
+/-- A new mapping receives the first group's scope only in a nonempty
+secondary space, for its initial relocations and subsequent lookups. -/
+theorem opening {key : NameBytes} {flags : Flags} (ok : s.step (.load key flags) = .ok (.opened,t)) :
+    ∃ (next : State s.files) (ready : Valid next), t = {s with state := next,valid := ready} ∧
+      ∀ f ∈ next.frames, f.key ∉ s.state.keys →
+        f.origin.key = key ∧ f.initial = f.scope s.state.globals ∧
+        f.locals = (if id = 0 then [f.origin] else match s.state.frames with
+          | [] => [f.origin]
+          | first::_ => [first.own,f.origin]) := by
+  obtain ⟨next,move,ready,rfl⟩ := moved ok
+  refine ⟨next,ready,rfl,?_⟩
+  cases move with
+  | @load g xs _ _ added =>
+    intro f mem fresh
+    rw [added.result] at mem
+    rcases List.mem_append.mp mem with old|new
+    · exact False.elim (fresh (by
+        rw [← (reused s.state g).1]
+        exact List.mem_map_of_mem old))
+    obtain ⟨_,init,_,groups,_,_,_,orig⟩ := added.born _ new
+    rw [orig,groups,init,Frame.scope,groups,State.opening,s.number]
+    refine ⟨rfl,rfl,?_⟩
+    split <;> cases s.state.frames <;> rfl
+
+/-- The only group that can be searched without containing the caller
+is the current first map's group, at the very front of a secondary scope. -/
+theorem inherited (s : Space inv id) {f : Frame s.files} (mem : f ∈ s.state.frames)
+    {g : Group s.files} (has : g ∈ f.locals) (external : f.key ∉ g.search) :
+    id ≠ 0 ∧ s.state.keys.head? = some g.key ∧ (f.locals.map Group.key).head? = some g.key := by
+  obtain ⟨other,head,atFront⟩ :=
+    ((s.valid.listed.2.2.2 f mem).2.2.2.2.2 _ has).2.1.resolve_left external
+  exact ⟨s.number ▸ other,head,atFront⟩
 
 /-- Every byte of every mapped LOAD is in the namespace's own range.
 The same file and the same st_value can appear in two different spaces. -/

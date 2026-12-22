@@ -105,7 +105,7 @@ theorem invoked (old : Valid st) {f : Frame c} (mem : f ∈ st.frames)
     (pending : f.image.slots.pending site)
     (win : provider f.policy (c.symbols (f.scope st.globals)) s = some key) :
     st.live key ∧ (key ∈ st.globals ∨
-      ∃ g ∈ f.locals, g.key ∈ st.keys ∧ Reach g.root.node (c.others g.root) key) ∧
+      ∃ g ∈ f.locals, g.key ∈ st.keys ∧ g.Visible key) ∧
       key ∈ (f.invoke st.globals site s jump).image.pins := by
   have visible := (c.providerAt win).1
   exact ⟨old.present mem visible,(old.visible mem _).mp visible,pins.mpr (.inr ⟨pending,win⟩)⟩

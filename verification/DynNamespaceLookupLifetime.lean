@@ -51,12 +51,8 @@ theorem defaultScope (valid : Valid st) (mem : f ∈ st.frames) :
     order.Perm scope ∧ (if f.obj.dir.symbolic then order = f.key :: scope.erase f.key
                         else order = scope) := by
   have coherent := valid.listed.2.2.2 _ mem
-  obtain ⟨_,_,_,_,groups,all⟩ := coherent
-  have self : f.key ∈ f.scope st.globals := by
-    apply (f.scope_exact _ _).mpr
-    cases h : f.locals with
-    | nil => simp [h] at groups
-    | cons g gs => exact .inr ⟨g,by simp,(all g (by simp [h])).2.1⟩
+  have self : f.key ∈ f.scope st.globals :=
+    (f.scope_exact _ _).mpr (.inr coherent.2.2.2.2.1)
   dsimp only [path]
   split
   · exact ⟨(List.perm_cons_erase self).symm,rfl⟩
@@ -68,7 +64,7 @@ theorem liveScope (valid : Valid st) (mem : f ∈ st.frames) (mode : Mode) :
   have localGroups := (valid.listed.2.2.2 _ mem).2.2.2.2.2
   intro k hk
   cases mode with
-  | handle => exact valid.groupLive (g := f.home) (List.mem_map_of_mem (f := Frame.key) mem) hk
+  | handle => exact valid.groupLive (g := f.home) (List.mem_map_of_mem (f := Frame.key) mem) (f.own.subset hk)
   | defaultScope =>
     have visible := (defaultScope valid mem).1.mem_iff.mp hk
     rcases (f.scope_exact _ _).mp visible with global|⟨group,member,inside⟩
@@ -82,7 +78,7 @@ theorem liveScope (valid : Valid st) (mem : f ∈ st.frames) (mode : Mode) :
     split at belongs
     · exact globals k belongs
     exact valid.groupLive (g := (top st f.origin f).home)
-      (List.mem_map_of_mem (f := Frame.key) root) belongs
+      (List.mem_map_of_mem (f := Frame.key) root) ((top st f.origin f).own.subset belongs)
 
 theorem found (valid : Valid st) (move : Transition st (.lookup q) (.looked xs (some s)) t) :
     s.owner ∈ st.keys ∧ s.name = q.name ∧

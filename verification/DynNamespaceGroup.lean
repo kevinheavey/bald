@@ -17,17 +17,18 @@ def Settings.policy (config : Settings) (now : Bool) : Lazy.Policy :=
   ⟨now || config.bindNow,config.dynamicWeak,config.strict⟩
 
 structure Catalog where
+  id : Nat
   files : List Dso
   config : Settings
   unique : (files.map (·.node.soname)).Nodup
   compatible : ∀ o ∈ files, o.src.machine = 62 ∧ o.src.elfType = 3 ∧ o.node.soname ≠ []
 
-def catalog (inputs : List Source) (config : Settings) :
-    Except String {c : Catalog // c.files.map Dso.src = inputs ∧ c.config = config} := do
+def catalog (inputs : List Source) (config : Settings) (id : Nat := 0) :
+    Except String {c : Catalog // c.files.map Dso.src = inputs ∧ c.config = config ∧ c.id = id} := do
   let ⟨files,read⟩ ← readAllWith readLazyObject inputs
   if names : (files.map (·.node.soname)).Nodup then
     if kinds : ∀ o ∈ files, o.src.machine = 62 ∧ o.src.elfType = 3 ∧ o.node.soname ≠ [] then
-      return ⟨⟨files,config,names,kinds⟩,read,rfl⟩
+      return ⟨⟨id,files,config,names,kinds⟩,read,rfl,rfl⟩
     throw "expected named x86-64 shared objects"
   throw "ambiguous SONAME"
 
@@ -44,6 +45,7 @@ structure Group (c : Catalog) where
   order : Names
   discovered : discover root.node (c.others root) = .ok order
   loaded : (c.objects order).map (·.node.soname) = order
+  direct : Bool
 
 variable {c : Catalog}
 
@@ -57,7 +59,7 @@ def group (c : Catalog) (key : NameBytes) : Except String {g : Group c // g.key 
     | .error e => throw e
     | .ok order =>
       if ok : (c.objects order).map (·.node.soname) = order then
-        return ⟨⟨o,List.mem_of_find?_eq_some found,order,disc,ok⟩,by
+        return ⟨⟨o,List.mem_of_find?_eq_some found,order,disc,ok,false⟩,by
           have h := List.find?_some found
           exact eq_of_beq h⟩
       throw "inconsistent group order"
@@ -67,6 +69,32 @@ theorem Group.exact (g : Group c) : Discovery g.root.node (c.others g.root) g.or
 
 theorem Group.contains (g : Group c) : g.key ∈ g.order :=
   (g.exact.exact _).mpr .start
+
+/-- When a dependency outlives a loading group, glibc can reuse
+its immediate DT_NEEDED array as a search list. All transitive
+dependencies remain mapped, even when absent from that list. -/
+def Group.replacement (g : Group c) := {g with direct := true}
+
+def Group.search (g : Group c) :=
+  if g.direct then (g.key :: g.root.node.needed).eraseDups else g.order
+
+def Group.Visible (g : Group c) (k : NameBytes) :=
+  Reach g.root.node (c.others g.root) k ∧
+    (g.direct → k = g.key ∨ k ∈ g.root.node.needed)
+
+theorem Group.visible (g : Group c) (k : NameBytes) : k ∈ g.search ↔ g.Visible k := by
+  cases mode : g.direct
+  · simp [search,Visible,mode,g.exact.exact]
+  simp [search,Visible,mode]
+  rintro (rfl|needed)
+  · exact .start
+  exact .edge (n := g.root.node) (by simp) .start needed
+
+theorem Group.subset (g : Group c) : g.search ⊆ g.order :=
+  fun k mem => (g.exact.exact k).mpr ((g.visible k).mp mem).1
+
+theorem Group.self (g : Group c) : g.key ∈ g.search :=
+  (g.visible _).mpr ⟨.start,fun _ => .inl rfl⟩
 
 theorem Catalog.inScope (c : Catalog) {keys : Names} {o : Dso} :
     o ∈ c.objects keys ↔ o ∈ c.files ∧ o.node.soname ∈ keys := by

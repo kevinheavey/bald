@@ -32,7 +32,7 @@ DEFAULT = "RTLD_DEFAULT"
 NEXT = "RTLD_NEXT"
 
 
-def images(tool, ref=None):
+def images(tool, ref):
     files = {}
 
     def link(tag, body, deps=(), version=None, extra=(), flags=(), runtime=()):
@@ -54,11 +54,12 @@ def images(tool, ref=None):
     link("variants", PROVIDER.replace(",op@", ",ns4_op@").replace(",offset@", ",ns4_offset@"),
          version="API_1 {}; API_2 {} API_1;")
     link("hub", CALLS, ("red", "blue", "variants"))
-    if ref is not None:
-        link("pair", "", ("red", "blue"))
-        link("wrap", "", ("pair",), runtime=("red", "blue"))
-        link("mix", "", ("red", "pair", "blue"))
-        link("hood", "", ("hub", "pair"), runtime=("red", "blue", "variants"))
+    link("pair", "", ("red", "blue"))
+    link("wrap", "", ("pair",), runtime=("red", "blue"))
+    link("mix", "", ("red", "pair", "blue"))
+    link("hood", "", ("hub", "pair"), runtime=("red", "blue", "variants"))
+    link("wings", "", ("wrap", "blue"), runtime=("pair", "red"))
+    link("across", "", ("blue", "wrap"), runtime=("pair", "red"))
     link("caller", "")
     for tag, flags in [("bound", ["-Bsymbolic"]), ("partial", ["-Bsymbolic-functions"])]:
         link(tag, functions(80, False)+data("ns4_word", 80), ("red",),
@@ -113,6 +114,23 @@ def exercise(files):
             red, = [f for f in snap["frames"] if f["name"] == "red.so"]
             require(red["origin"] == root+".so" and red["generation"] == 1, red)
             require(snap["search"] == [name+".so" for name in remaining], snap)
+
+    # A replacement list is just wrap and its direct child pair.
+    # A handle acquired before the close preserves the full subtree.
+    # Promotion must publish the actual list in either case.
+    for early in (False, True):
+        ops = [load("wings"), load("across")]
+        if early:
+            ops.append(load("wrap"))
+        ops += [close("wings", 1), query(DEFAULT, "wrap", 1), query(NEXT, "wrap", 1),
+                load("wrap", "no-load", "global"), query("handle", "wrap", 1),
+                query(DEFAULT, "wrap", 1), load("caller"), query(DEFAULT, "caller", 4+int(early))]
+        trace = compare(files, ops, [], [])
+        expected = ["wrap.so", "pair.so"] + (["red.so", "blue.so"] if early else [])
+        require(trace[-7]["owner"] == "blue.so" and trace[-6]["search"] == expected[1:], trace[-7:-5])
+        require(trace[-4]["search"] == trace[-4]["globals"] == expected, trace[-4])
+        require(trace[-3]["owner"] == ("red.so" if early else "blue.so"), trace[-3])
+        require(trace[-1]["owner"] == ("red.so" if early else None), trace[-1])
 
     # DEFAULT adds a relocation dependency. Ordinary handle lookup
     # does not retain the library after the last direct close.

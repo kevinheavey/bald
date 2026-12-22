@@ -61,6 +61,6 @@ theorem top_live (mem : f ∈ st.frames) :
 /-- A startup root also sees subsequent RTLD_GLOBAL additions. -/
 def loader (st : State c) (f : Frame c) :=
   let root := top st f.origin f
-  if st.startup == some root.key then st.globals else root.home.order
+  if st.startup == some root.key then st.globals else root.own.search
 
 end Relr.Dynamic.Namespace.Lookup

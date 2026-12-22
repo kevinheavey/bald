@@ -22,7 +22,7 @@ structure Query where
 variable {c : Catalog}
 
 def path (st : State c) (f : Frame c) : Mode → Names
-  | .handle => f.home.order
+  | .handle => f.own.search
   | .defaultScope =>
     let scope := f.scope st.globals
     if f.obj.dir.symbolic then f.key :: scope.erase f.key else scope

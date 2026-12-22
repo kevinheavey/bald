@@ -27,13 +27,14 @@ structure Space (inv : Inventory) (id : Nat) where
   files : Catalog
   sources : files.files.map Dso.src = positioned inv id
   settings : files.config = inv.config
+  number : files.id = id
   separate : Fits inv id files
   state : State files
   valid : Valid state
 
 def prepare (inv : Inventory) (id : Nat) : Except String (Space inv id) := do
-  let ⟨c,read,cfg⟩ ← catalog (positioned inv id) inv.config
-  if h : Fits inv id c then return ⟨c,read,cfg,h,{},empty c⟩
+  let ⟨c,read,cfg,num⟩ ← catalog (positioned inv id) inv.config id
+  if h : Fits inv id c then return ⟨c,read,cfg,num,h,{},empty c⟩
   throw "image exceeds model address interval"
 
 abbrev Table (inv : Inventory) := (id : Nat) → Option (Space inv id)
