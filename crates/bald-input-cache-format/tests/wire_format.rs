@@ -34,6 +34,10 @@ fn header_codec_preserves_the_existing_wire_layout() {
     };
     header.encode_into(keys, &mut data);
     assert_eq!(CacheHeader::decode(&data), Some(header));
+    let prefix = &data[..CacheHeader::DATA_START];
+    assert_eq!(CacheHeader::decode_prefix(prefix, data.len()), Some(header));
+    assert!(CacheHeader::decode_prefix(prefix, data.len() + 1).is_none());
+    assert!(CacheHeader::decode_prefix(&prefix[1..], data.len()).is_none());
     assert_eq!(&data[44..60], &[0x19; 16]);
     assert_eq!(&data[200..216], &[0x39; 16]);
     let mut updated = data.clone();

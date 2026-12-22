@@ -1,5 +1,13 @@
 //! Bounded endian-aware metadata reads; instruction words are always little endian.
 use bald_binary_read::endian::{Endian, Int};
+/// The AArch64 output the relink cache describes.
+pub fn output(cache: bald_input_cache_state::CacheRead<'_>) -> Option<memmap2::Mmap> {
+    let file = bald_input_cache_io::open_regular::<false>(cache.output_path()?).ok()?;
+    // SAFETY: the native proof authenticated this output generation, and the
+    // view is read-only.
+    let image = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+    matches!(image.get(18..20)?, [183, 0] | [0, 183]).then_some(image)
+}
 struct Elf<'a> {
     bytes: &'a [u8],
     be: bool,

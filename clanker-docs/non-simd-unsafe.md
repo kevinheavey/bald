@@ -216,6 +216,26 @@ LLVMgold links of 40 generated C modules, with the relink cache off, took the
 same time as before (full LTO 0.98 s, ThinLTO 0.34 s) with identical output.
 The C API route was not timed.
 
+**Smaller removals.** Resolution finds the archive-name table through
+`bald_input_policy::Published`, a chain of set-once slots, where it used to
+turn a saved address back into a reference. The rows beside it still use
+addresses. `CacheHeader::decode_prefix` lets the output seal read the cache's
+header, not map the whole file. Windows output and map names split as UTF-16
+units, so they keep unpaired surrogates without unchecked `OsStr`
+conversions. `script_parent` and `sysroot_rest` return borrowed paths and
+still need the conversion. Duplicate blocks now share one function for section
+overrides (`Overrides::retain`), AArch64 erratum images, PE archive maps and
+Windows `0` settings. None runs more than once per link or per edited object,
+and links were not timed.
+
+Tried and rejected: reading files that are now mapped. Comparing a replayed
+artifact through a 64 KiB buffer was quicker than a mapping up to 64 KiB, but
+took 12-31% longer at 1 MB and 45-60% longer (about 5 ms) at 64 MB, the size
+kept for replay. `bald-elf-equiv` opens images near 1 GB, mostly debug data, so
+it keeps its mapping too. The version script's shared classifications keep
+their anonymous mapping: `zeroed_vec` would have Bald's allocator clear up to
+32 MB on one thread on Linux, 2 ms for Chrome.
+
 Tried and rejected: zeroed slots in the long-fragment merge table, which make
 its two `assume_init_ref` calls safe. Filling 32 tables with Bald's allocator
 took 14-127% longer up to 1,024 entries of capacity, 23% at 4,096 and 3-8% at

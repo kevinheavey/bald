@@ -15751,7 +15751,6 @@ dependencies = [
  "bald-retained-build-id",
  "bald-test-support-par",
  "libc",
- "memmap2",
  "tempfile",
 ]
 

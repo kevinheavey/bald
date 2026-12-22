@@ -68,6 +68,9 @@ impl LinkStorage {
     pub fn with_name_keys<R>(&self, f: impl FnOnce(&mut bald_input_policy::NameKeys) -> R + Send) -> R {
         self.parse.name_keys.with(f)
     }
+    pub fn name_tables(&self) -> &bald_input_policy::Published {
+        &self.parse.name_tables
+    }
     pub fn gc_names_enabled(&self) -> bool {
         self.parse.gc_names.load(Ordering::Relaxed)
     }

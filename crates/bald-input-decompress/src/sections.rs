@@ -26,6 +26,11 @@ enum Contents<'a> {
 pub struct Overrides<'link>(FxHashMap<u32, (Contents<'link>, u64)>);
 
 impl<'link> Overrides<'link> {
+    pub fn retain(self, storage: &'link LinkStorage) -> &'link Self {
+        // SAFETY: dropping the map does not read its borrowed section contents.
+        storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(self) })
+    }
+
     pub fn insert(&mut self, index: u32, (bytes, align): (&'link [u8], u64)) {
         self.0.insert(index, (Contents::Ready(bytes), align));
     }
@@ -45,13 +50,9 @@ impl<'link> Overrides<'link> {
 
     /// Keep diagnostic order independent of the hash map and worker scheduling.
     pub fn deferred_sections(&self) -> Vec<u32> {
-        let mut sections: Vec<_> = self
-            .0
-            .iter()
-            .filter_map(|(&k, (c, _))| {
-                matches!(c, Contents::Deferred(data) if !data.decoded.get().is_some_and(Result::is_ok)).then_some(k)
-            })
-            .collect();
+        let pending =
+            |c: &Contents| matches!(c, Contents::Deferred(data) if !data.decoded.get().is_some_and(Result::is_ok));
+        let mut sections: Vec<_> = self.0.iter().filter(|(_, (c, _))| pending(c)).map(|(&index, _)| index).collect();
         sections.sort_unstable();
         sections
     }
@@ -190,8 +191,7 @@ pub fn parse_for_link<'link>(
             .collect();
         results.into_iter().try_for_each(accept)?;
     }
-    // SAFETY: metadata teardown never reads the borrowed input data.
-    Ok((!sections.0.is_empty()).then(|| storage.with_arena(|arena| &*unsafe { arena.boxed_borrowed(sections) })))
+    Ok((!sections.0.is_empty()).then(|| sections.retain(storage)))
 }
 
 // A partial link can put all the large compressed sections next to one

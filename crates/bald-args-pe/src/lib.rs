@@ -4,25 +4,29 @@ use std::path::{Path, PathBuf};
 /// lld-link treats the final dot in a filename as the start of its extension,
 /// including a dot at the start of the name (e.g. `.obj` becomes `.exe`).
 pub fn coff_output_with_extension(path: &Path, extension: &str) -> PathBuf {
-    let bytes = path.as_os_str().as_encoded_bytes();
-    let separator = |byte| byte == b'/' || cfg!(windows) && byte == b'\\';
-    let boundary = bytes.iter().rposition(|&b| b == b'.' || separator(b));
-    let end = boundary.filter(|&i| bytes[i] == b'.').unwrap_or(bytes.len());
-    let mut name = Vec::with_capacity(end + 1 + extension.len());
-    name.extend_from_slice(&bytes[..end]);
-    name.push(b'.');
-    name.extend_from_slice(extension.as_bytes());
     #[cfg(unix)]
     {
-        use std::os::unix::ffi::OsStringExt;
-        std::ffi::OsString::from_vec(name).into()
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let stem = coff_stem(path.as_os_str().as_bytes());
+        std::ffi::OsString::from_vec([stem, b".", extension.as_bytes()].concat()).into()
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        // SAFETY: the native prefix ends at an ASCII dot or the end of
-        // the path, followed by a dot and a UTF-8 extension.
-        unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(name) }.into()
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let units: Vec<u16> = path.as_os_str().encode_wide().collect();
+        let mut name = std::ffi::OsString::from_wide(coff_stem(&units));
+        name.push(".");
+        name.push(extension);
+        name.into()
     }
+}
+
+/// `path` up to the final dot in its filename, if it has one.
+fn coff_stem<T: Copy + PartialEq + From<u8>>(path: &[T]) -> &[T] {
+    let is = |unit: T, byte: u8| unit == T::from(byte);
+    let separator = |unit| is(unit, b'/') || cfg!(windows) && is(unit, b'\\');
+    let boundary = path.iter().rposition(|&unit| is(unit, b'.') || separator(unit));
+    &path[..boundary.filter(|&at| is(path[at], b'.')).unwrap_or(path.len())]
 }
 
 /// First incompatible GNU option for each target when inputs determine the PE machine.

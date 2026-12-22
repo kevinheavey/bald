@@ -291,11 +291,13 @@ impl LayoutPrepopulate {
             (!reused && reserve && len >= bald_output_populate::GROWABLE_MIN).then(|| file.try_clone().ok()).flatten();
         #[cfg(not(target_os = "linux"))]
         let grow: Option<std::fs::File> = None;
-        let mapped = match grow {
-            Some(_) => unsafe { memmap2::MmapOptions::new().len(bald_output_populate::GROWABLE_SPAN).map_mut(&file) },
-            None => unsafe { MmapMut::map_mut(&file) },
-        };
-        let Ok(map) = mapped else {
+        let mut options = memmap2::MmapOptions::new();
+        if grow.is_some() {
+            options.len(bald_output_populate::GROWABLE_SPAN);
+        }
+        // SAFETY: the link owns this output. Workers stay below the length
+        // the file has been given.
+        let Ok(map) = (unsafe { options.map_mut(&file) }) else {
             cleanup();
             return Ok(None);
         };

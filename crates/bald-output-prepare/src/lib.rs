@@ -555,9 +555,13 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         check_reservation(fallocate(file, FallocateFlags::empty(), 0, allocation_len))?;
     }
 
-    let map = match prepared_map {
-        Some(map) if prepared_covers_output => map,
-        Some(map) => grow_prepared_mapping(map, file, path, mapped_len)?,
+    let prepared = match prepared_map {
+        Some(map) if !prepared_covers_output => grow_prepared_mapping(map, file, mapped_len)?,
+        prepared => prepared,
+    };
+    let map = match prepared {
+        Some(map) => map,
+        // SAFETY: the link owns this output, and any prepared mapping is gone.
         None => {
             unsafe { MmapMut::map_mut(file) }.with_context(|| format!("cannot mmap output file {}", path.display()))?
         }
@@ -665,7 +669,8 @@ fn stored_parts(file: &std::fs::File, start: usize, end: usize) -> Vec<(usize, u
     bald_output_populate::stored_extents(file, start, end).unwrap_or_else(|| vec![(start, end)])
 }
 
-fn grow_prepared_mapping(map: MmapMut, file: &std::fs::File, path: &Path, len: usize) -> Result<MmapMut> {
+/// `map` enlarged to `len` in place, or `None`, unmapped, if the output needs a new mapping.
+fn grow_prepared_mapping(map: MmapMut, file: &std::fs::File, len: usize) -> Result<Option<MmapMut>> {
     #[cfg(target_os = "linux")]
     {
         let mut map = map;
@@ -674,16 +679,16 @@ fn grow_prepared_mapping(map: MmapMut, file: &std::fs::File, path: &Path, len: u
         if file.metadata()?.len() >= len as u64
             && unsafe { map.remap(len, memmap2::RemapOptions::new().may_move(true)) }.is_ok()
         {
-            return Ok(map);
+            return Ok(Some(map));
         }
         drop(map);
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = len;
+        let _ = (file, len);
         drop(map);
     }
-    unsafe { MmapMut::map_mut(file) }.with_context(|| format!("cannot mmap output file {}", path.display()))
+    Ok(None)
 }
 
 fn validate_upfront_ranges(ranges: &[(u64, u64)], output_len: usize) -> Result<Vec<(usize, usize)>> {

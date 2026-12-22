@@ -1,7 +1,7 @@
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym, LoadedFile, MemberSymbols, MemberUnit};
 use bald_resolve_lazy_table::build_lazy_table;
-use bald_resolve_name_keys::{publish_rows, publish_table, rows};
+use bald_resolve_name_keys::{publish_rows, publish_table, rows, table as latest};
 use bald_resolve_types::{name_confirm, name_hash};
 
 #[test]
@@ -22,7 +22,9 @@ fn publication_preserves_typed_handles_and_their_key_words() {
     });
     let files = members.each_ref().map(LoadedFile::Lazy);
     let build = || bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&meta, 1), (&meta, 1)]));
+    assert!(latest(&storage).is_none());
     let table = publish_table(&storage, build());
+    assert!(std::ptr::eq(latest(&storage).unwrap(), table));
     let entry = table.entry_by_name(keys, b"name").unwrap();
     let bound = table.name_key_bound();
     let input = vec![Some(entry), None, Some(entry)];
@@ -37,7 +39,10 @@ fn publication_preserves_typed_handles_and_their_key_words() {
     assert_eq!(words[0].unwrap(), [word, 0]);
     assert_eq!(words[1].unwrap(), [word]);
     assert_eq!(words[2..], [None, None, None]);
-    publish_table(&storage, build());
+    for _ in 0..2 {
+        let newer = publish_table(&storage, build());
+        assert!(std::ptr::eq(latest(&storage).unwrap(), newer) && !std::ptr::eq(newer, table));
+    }
     assert!(rows(&storage, [(10, 2)].into_iter()).is_none());
     assert_eq!(published[2].unwrap().key(), entry.key());
     assert!(publish_rows(&storage, 0, vec![], &[]).is_empty());

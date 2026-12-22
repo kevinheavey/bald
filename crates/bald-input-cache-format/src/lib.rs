@@ -172,6 +172,12 @@ impl CacheHeader {
     }
 
     pub fn decode(data: &[u8]) -> Option<Self> {
+        Self::decode_prefix(data, data.len())
+    }
+
+    /// [`Self::decode`] from at least the first [`Self::DATA_START`] bytes of
+    /// a cache `len` bytes long.
+    pub fn decode_prefix(data: &[u8], len: usize) -> Option<Self> {
         if data.len() < ENTRIES_OFFSET || &data[..8] != MAGIC {
             return None;
         }
@@ -181,7 +187,7 @@ impl CacheHeader {
         let running_exe = exe_identity();
         if rd_u32(data, 8)? as usize != ENTRY_LEN
             || rd_u32(data, 12)? as usize != size_of::<GsymMeta>()
-            || usize::try_from(rd_u64(data, 24)?).ok()? != data.len()
+            || usize::try_from(rd_u64(data, 24)?).ok()? != len
             || running_exe == 0
             || rd_u64(data, HEADER_EXE_ID)? != running_exe
         {
@@ -214,7 +220,7 @@ impl CacheHeader {
             recent_relink: data[HEADER_RECENT_RELINK] != 0,
             size_relocations: data[HEADER_SIZE_RELOCATIONS] != 0,
         };
-        (Self::data_offset(header.entry_count)? <= data.len()).then_some(header)
+        (Self::data_offset(header.entry_count)? <= len).then_some(header)
     }
 
     pub fn decode_name_hash_keys(data: &[u8]) -> Option<[u64; NH_KEY_WORDS]> {

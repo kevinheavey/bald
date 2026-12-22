@@ -46,10 +46,11 @@ fn capture(cache: CacheCommit<'_>) -> Option<(PathBuf, CacheOutputIdentity)> {
     let at = if fast_relink_committed(cache.read()) {
         let loaded = cache.read().loaded()?;
         let file = open_loaded_cache(cache.cache_path()?, loaded.file)?;
-        // SAFETY: the cache session owns the mapping; the header is read
-        // after its successful commit and before the compiler is released.
-        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
-        let header = CacheHeader::decode(&map)?;
+        // Read after the successful commit and before the compiler is released.
+        let mut head = [0; CacheHeader::DATA_START];
+        read_exact_at(&file, &mut head, 0).ok()?;
+        let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
+        let header = CacheHeader::decode_prefix(&head, len)?;
         (header.generation.0 == loaded.generation
             && header.build_id_kind == 1
             && header.build_id_len as usize == OUTPUT_DIGEST_LEN)
