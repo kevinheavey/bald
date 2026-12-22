@@ -46,11 +46,11 @@ theorem Written.normal (h : Written j s l id exec idx b f size ps src dst) (w : 
 
 theorem Written.supplied (h : Written j s l id exec idx b f size ps src dst)
     {input : Direct.ApplyInput} (supports : Provides j l idx f s input)
-    (first : Bool) (obj : bald_output_apply_merge.bald_input_types.ObjectFile) (slots : Slots.Base) :
-    runRows (.fresh input (Slots.table slots s first obj)) l id exec idx b f size ps src =
+    {table : Dispatch.Values.Table} (values : SuppliesValues s table) :
+    runRows (.fresh input table) l id exec idx b f size ps src =
       ok (some dst) ∧
     runRows (.repair s) l id exec idx b f size ps src = ok (some dst) :=
-  ⟨h _ (.fresh first obj input slots supports),h _ .repair⟩
+  ⟨h _ (.fresh input table supports values),h _ .repair⟩
 
 end
 

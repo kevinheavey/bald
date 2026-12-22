@@ -2602,6 +2602,18 @@ enter the reconstruction proof.
    including unused slots. The [translated merge reader](../verification/aeneas/LinkEagerInput.lean)
    can fetch each completed value directly.
 
+   The [whole-section proof](../verification/aeneas/LinkEagerWriters.lean)
+   feeds those arrays and the physical SIZE tables to the **same
+   fresh writer**. All initialized sections share one resolution
+   and eager context. Each starts with its original input bytes
+   and produces the reference memory bytes, also recovered by the
+   normalized repair path. Zero-fill parts retain their separate
+   storage check. [The result](../verification/aeneas/LinkEagerImage.lean)
+   covers a fresh link and successful ordinary and stripped audits.
+   The LLD result keeps the static GNU dispatch profile and assumes
+   no GNU unique rows. The local visitor and the projection between
+   the separately translated Rust type families remain model code.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)

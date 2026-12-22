@@ -1,8 +1,9 @@
 import LinkDefiningSupply
 
 /-! Run the translated fresh writer with the shared resolution.
-The address arrays and the physical SIZE lookup use the very same
-file-global slice. Both writers produce the full loaded section. -/
+The physical SIZE lookup fixes the file-global slice. Any address
+table that provides the corresponding values can serve the fresh
+writer. Both writers produce the full loaded section. -/
 open Aeneas Aeneas.Std Result LinkObjects LinkLayout LinkPlan LinkResolve
 open LinkRepair.Extracted Relr.Extracted.Reader Relr.Elf Relr.Elf.Objects
 open LinkReference.Batch LinkReference.Binding
@@ -26,9 +27,8 @@ def Writes (ss : List Keys.Shard) (route : Router) (choose : SelectorFn)
               (contents dst).map some = memory out (atId l p.block.id).address p.size ∧
               runRows (.repair s) l p.block.id (sec.flags &&& 4 != 0) idx b f size
                 (rowOffsets f sec) (table b sec fits) = ok (some dst) ∧
-              ∀ flags, StaticFlags res flags → ∀ ambient first obj slots,
-                runRows (.fresh (applyInput ambient fs res flags j idx sec)
-                    (Slots.table slots s first obj))
+              ∀ flags, StaticFlags res flags → ∀ ambient values, SuppliesValues s values →
+                runRows (.fresh (applyInput ambient fs res flags j idx sec) values)
                   l p.block.id (sec.flags &&& 4 != 0) idx b f size
                   (rowOffsets f sec) (table b sec fits) = ok (some dst)
 
@@ -58,9 +58,9 @@ theorem Reader.writes (h : Reader lld r j addr ps (ws.map Keys.Work.shard) (d.ro
     apply Slice.ext
     exact ids.trans (dir.writer routed store).symm
   refine ⟨s,same,by rw [← equal]; exact slot,read,dst,len,bytes,run _ .repair,?_⟩
-  intro flags static ambient first obj slots
+  intro flags static ambient values supplied
   have provided : Provides j l idx f s (applyInput ambient fs res flags j idx sec) :=
     h.provides ready image host fits archive mem data src static ambient s
-  exact (run.supplied provided first obj slots).1
+  exact (run.supplied provided supplied).1
 
 end LinkReference.Defining

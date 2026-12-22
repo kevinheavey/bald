@@ -40,9 +40,23 @@ def Provides (j : Job) (l : Layout) (idx : Nat) (obj : FileInfo) (s : Symbols)
     Addressed t a.kind (place l (oracle j.source.input) a).target →
     ∃ ctx : Dispatch.Prepared x.row.sym (code x.kind) t.size, ctx.input = layout
 
+/-- The address and the flag at an original ELF slot must let the
+translated merge reader fetch the selected destination directly.
+The bits for wide addresses, imports and discards are immaterial. -/
+def SuppliesValues (s : Symbols) (table : Dispatch.Values.Table) :=
+  Slots.Shape s → ∀ {n : Std.U32} {t : Destination}, s.rows[n.val]? = some (some t) →
+    (t.weak_undefined → t.address.val = 0) →
+      ∃ i : Dispatch.Values.Input n t.address, i.toTable = table
+
+theorem normalized_values (s : Symbols) (slots : Slots.Base) (first : Bool)
+    (file : bald_output_apply_merge.bald_input_types.ObjectFile) :
+    SuppliesValues s (Slots.table slots s first file) := by
+  intro shape n t hit weak
+  exact ⟨Slots.input slots first file shape hit weak,rfl⟩
+
 inductive LoadedFor (j : Job) (l : Layout) (idx : Nat) (obj : FileInfo) (s : Symbols) : Loaded → Prop
-  | fresh (first file ambient slots) (provided : Provides j l idx obj s ambient) :
-      LoadedFor j l idx obj s (.fresh ambient (Slots.table slots s first file))
+  | fresh (ambient table) (provided : Provides j l idx obj s ambient)
+      (values : SuppliesValues s table) : LoadedFor j l idx obj s (.fresh ambient table)
   | repair : LoadedFor j l idx obj s (.repair s)
 
 theorem Writer.loaded (w : Writer) (j : Job) (l : Layout) (idx : Nat) (obj : FileInfo) (s : Symbols) :
@@ -50,7 +64,7 @@ theorem Writer.loaded (w : Writer) (j : Job) (l : Layout) (idx : Nat) (obj : Fil
   cases w with
   | repair => exact .repair
   | fresh first file ambient slots =>
-    refine .fresh first file _ slots ?_
+    refine .fresh _ _ ?_ (normalized_values s slots first file)
     intro a _ x _ _ t hit addressed
     exact ⟨Symbols.prepared ambient (code x.kind) hit fun h => (addressed.1 h).2,rfl⟩
 
@@ -159,7 +173,7 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
   intro s same w supplied
   rw [← same.rows] at hit
   cases supplied with
-  | fresh first object ambient slots provided =>
+  | fresh ambient table provided values =>
     obtain ⟨ctx,rfl⟩ := provided live action indexed hit validTarget
     have shape : Slots.Shape s := by
       constructor
@@ -167,9 +181,9 @@ theorem step_ok (ready : prepare r = .ok j) (file : Implements j l out)
         exact (Slots.shape partition symbols).boundary
       · rw [same.rows]
         exact (Slots.shape partition symbols).count
+    obtain ⟨input,rfl⟩ := values shape hit fun h => (weak h).1
     rw [step,cast,bind_ok,tag]
-    exact fresh x.row.sym ctx
-      (Slots.input slots first object shape hit fun h => (weak h).1)
+    exact fresh x.row.sym ctx input
   | repair =>
     change bald_elf_replace_reloc.apply buf (scalar (atId l p.block.id).address) exec
       (code x.kind,x.row.offset,x.row.addend) t staticMode = _ at repair
