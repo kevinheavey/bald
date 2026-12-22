@@ -7,6 +7,51 @@ relocation payloads and selected definitions at their original indices. -/
 namespace LinkReference.StaticVersion
 open LinkObjects Relr.Elf Relr.Elf.Objects
 
+private theorem joined_source {v s a} (h : a ∈ joined v s) :
+    a.target = v ∧ (a.name = v.base ∨ a.name = v.exact) := by
+  unfold joined at h
+  rcases List.mem_append.mp h with h | h <;> split at h <;> simp_all
+
+/-- Every redirected name is one of the two other spellings of a
+default definition among the selected inputs. -/
+theorem bindings_source {flavor vs rs requests as a} (ok : bindings flavor vs rs requests = .ok as)
+    (h : a ∈ as) : a.target ∈ vs ∧ (a.name = a.target.base ∨ a.name = a.target.exact) := by
+  unfold bindings at ok
+  split at ok
+  · cases ok
+    obtain ⟨v,m,rfl⟩ := List.mem_map.mp h
+    exact ⟨m,.inl rfl⟩
+  obtain ⟨_,_,next⟩ := bind_read ok
+  split at next
+  · cases next
+    obtain ⟨v,m,row⟩ := List.mem_flatMap.mp h
+    obtain ⟨rfl,name⟩ := joined_source row
+    exact ⟨m,name⟩
+  obtain ⟨_,_,last⟩ := bind_read next
+  cases last
+  obtain ⟨v,m,row⟩ := List.mem_flatMap.mp h
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at row
+  rcases row with rfl | rfl
+  · exact ⟨m,.inl rfl⟩
+  · exact ⟨m,.inr rfl⟩
+
+/-- Without a flavor, every admitted request for a versioned name
+reaches the same definition under the GNU ld rules. It also does so
+under the LLD rules unless LLD would report it as undefined. -/
+theorem bindings_agree {vs rs requests as n v} (ok : bindings none vs rs requests = .ok as)
+    (wanted : n ∈ requests) (selected : v ∈ vs) (spelled : v.spells n) :
+    reached as rs n = reached (gnuAliases vs rs) rs n ∧
+      (reached (lldAliases vs) rs n = none ∨
+        reached as rs n = reached (lldAliases vs) rs n) := by
+  unfold bindings at ok
+  simp only [reduceCtorEq,beq_iff_eq,ite_false] at ok
+  obtain ⟨_,_,next⟩ := bind_read ok
+  obtain ⟨_,cert,last⟩ := bind_read next
+  cases last
+  have h := List.all_eq_true.mp (checked cert) n wanted
+  have found : (vs.any fun v => v.spells n) = true := List.any_eq_true.mpr ⟨v,selected,spelled⟩
+  simpa [agrees,found] using h
+
 theorem rewrite_checked {vs b f out} (ok : rewrite vs b f = .ok out) :
     (out = b ∧ ∀ s ∈ f.symbols.toList, spelling vs s = s.name) ∨
     ∃ g, readInfoAs 8 1 out = .ok g ∧ g.table = f.table ∧ g.symbols.size = f.symbols.size ∧

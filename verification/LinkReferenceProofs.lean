@@ -421,6 +421,7 @@ run_cmd do
       ``LinkObjects.string_iff, ``LinkObjects.StringBytes.small, ``LinkObjects.external_key, ``LinkObjects.local_key,
       ``StaticVersion.view_slots, ``StaticVersion.alias_source, ``StaticVersion.canonical_source,
       ``StaticVersion.row_spelling, ``StaticVersion.rewrite_checked,
+      ``StaticVersion.bindings_source, ``StaticVersion.bindings_agree,
       ``LinkCrel.decode_checked, ``StaticRelocations.implicit_signed, ``StaticRelocations.expand_checked,
       ``LinkObjects.bytes_of_key, ``LinkObjects.key_unique, ``LinkObjects.local_unique, ``LinkObjects.separate_names,
       ``Follows.disjoint, ``Follows.translation, ``Follows.shared_page, ``Follows.header_padding,

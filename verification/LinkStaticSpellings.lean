@@ -1,4 +1,4 @@
-import LinkStaticVersion
+import LinkStaticBinding
 import LinkStaticBytes
 
 /-! Lower a selected file to ordinary static inputs. Preserve every
@@ -8,17 +8,17 @@ intact, including when Clang uses it as the section name table. -/
 namespace LinkReference.StaticVersion
 open LinkObjects Relr.Elf Relr.Elf.Objects
 
-def spelling (vs : List Default) (s : Symbol) :=
+def spelling (vs : List Alias) (s : Symbol) :=
   if s.binding == 0 then s.name else canonical vs s.name
 
-def sameRow (vs : List Default) (x y : Symbol) :=
+def sameRow (vs : List Alias) (x y : Symbol) :=
   y.name == spelling vs x && y.sect == x.sect && y.info == x.info &&
     y.other == x.other && y.value == x.value && y.size == x.size
 
 theorem row_spelling {vs x y} (ok : sameRow vs x y) :
     y = {x with name := spelling vs x} ∧
-    (y.name = x.name ∨ x.binding ≠ 0 ∧ ∃ v ∈ vs, (x.name = v.base ∨ x.name = v.exact) ∧
-      y.name = v.full) := by
+    (y.name = x.name ∨ x.binding ≠ 0 ∧ ∃ v ∈ vs, x.name = v.name ∧
+      y.name = v.target.full) := by
   simp only [sameRow,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨⟨⟨⟨⟨name,sect⟩,info⟩,other⟩,value⟩,size⟩ := ok
   refine ⟨?_,?_⟩
@@ -40,7 +40,7 @@ def separated (b : ByteArray) (f : FileInfo) (t : Section) : Bool :=
     f.sections.all fun s => s.kind == 0 || s.kind == 8 || s.size == 0 ||
       s.index == t.index || s.start+s.size ≤ t.start || t.start+t.size ≤ s.start
 
-private def extend (vs : List Default) (b : ByteArray) (f : FileInfo) : ResultOf ByteArray := do
+private def extend (vs : List Alias) (b : ByteArray) (f : FileInfo) : ResultOf ByteArray := do
   let some t := f.sections[f.table]? | throw "missing versioned symbol table"
   let some str := f.sections[t.link]? | throw "missing versioned strings"
   need (separated b f t && t.kind == 2 && t.stride == 24 && t.size == 24*f.symbols.size &&
@@ -63,7 +63,7 @@ def payload (s : Section) (b : ByteArray) := b.extract s.start (s.start+s.size)
 def unchanged (f : FileInfo) (b result : ByteArray) (s : Section) :=
   s.index == f.table || s.kind == 0 || s.kind == 8 || payload s b == payload s result
 
-def rewrite (vs : List Default) (b : ByteArray) (f : FileInfo) : ResultOf ByteArray := do
+def rewrite (vs : List Alias) (b : ByteArray) (f : FileInfo) : ResultOf ByteArray := do
   if f.symbols.toList.all (fun s => spelling vs s == s.name) then return b
   let result ← extend vs b f
   let actual ← readInfoAs 8 1 result

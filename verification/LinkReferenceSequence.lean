@@ -89,7 +89,7 @@ def profileFiles (opt : LinkOptions) (p : Profile) : List Stage → ResultOf Pro
   | .mixed items :: rest => do
     let regular ← Mixed.declarations indexUnit .runtime 0 (p.files.map Prod.fst)
     let batches ← Mixed.catalogue indexUnit .runtime p.files.length items
-    let aliases := StaticVersion.lookupView
+    let aliases := StaticVersion.lookupView opt.flavor
     let live := opt.extra .runtime ++ regular.map aliases
     let result := Mixed.finish opt.archiveMode live
       (batches.map fun b => {b with rows := b.rows.map aliases})
@@ -100,7 +100,7 @@ def profileFiles (opt : LinkOptions) (p : Profile) : List Stage → ResultOf Pro
     let files ← archiveGroup reg.length libs .runtime
     let rows ← (reg ++ files).indexed.mapM fun (n,b) => indexUnit n b .runtime
     let i := unitInput reg.length opt .runtime
-      (rows.map fun u => {u with object := StaticVersion.lookupView u.object})
+      (rows.map fun u => {u with object := StaticVersion.lookupView opt.flavor u.object})
     let p ← p.add files (some ((select i).drop i.regular.length))
     profileFiles opt p rest
 

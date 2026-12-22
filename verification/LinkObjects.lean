@@ -742,6 +742,12 @@ structure SectionMarker where
   name : SymbolName
   bases : List (Nat × Nat)
 
+/-- The external linker whose static symbol version rules apply. Without
+a choice, reject references that GNU ld and LLD bind differently. -/
+inductive Flavor where
+  | gnu | lld
+  deriving Repr, DecidableEq
+
 structure LinkOptions where
   /-- Merged only after physical input selection. Kept outside PT_LOAD. -/
   riscvAttributes : List Nat := []
@@ -749,6 +755,7 @@ structure LinkOptions where
   forced : List SymbolName := []
   definitions : List Assignment := []
   archiveMode : ArchiveMode := .lazy
+  flavor : Option Flavor := none
   script : Option String := none
   /-- Explicit NOTE declarations provide the mapped views of script notes. -/
   noteHeaders : Bool := false

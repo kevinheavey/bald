@@ -416,7 +416,8 @@ freestanding GCC and Clang programs.
 ## Static symbol versions
 
 For a selected x86-64 definition such as `answer@@V2`, references to
-`answer` and `answer@V2` both reach the default version. A definition
+`answer` and `answer@V2` both reach the default version unless another
+input defines one of those names. A definition
 of `answer@V1` answers only that version. The [selection pass](../verification/LinkReferenceSequence.lean)
 validates the physical archive index before adding [lookup names](../verification/LinkStaticVersion.lean).
 Only selected inputs contribute default versions to the final link.
@@ -432,9 +433,34 @@ extends the string table and redirects symbol names. The
 the original symbol indices and attributes, local spellings and
 non-symbol payloads, including relocation records.
 
-GNU ld accepts the explicit version of a default provider. LLD can
-reject that request, even when given the regular object. LLD can also
-publish several versions under one bare name. The [static audit](../verification/LinkStaticLabels.lean)
+GNU ld and LLD join these names differently when several inputs define
+them. `--flavor ld.bfd` and `--flavor ld.lld` select one linker's rules,
+as in the [dynamic linker](link-dynamic.md). [Bindings](../verification/LinkStaticBinding.lean)
+decides which spellings share a definition.
+
+* LLD always joins `answer` to `answer@@V2`. It keeps `answer@V2` apart,
+  so a default alone does not satisfy an explicit request.
+* GNU ld follows the order of the inputs. A weak default does not replace
+  an earlier definition of `answer` or `answer@V2`. A strong default
+  replaces earlier weak ones. Once joined, a later strong definition of
+  either name overrides a weak default. The first default also folds into
+  an earlier strong `answer@V2`, even if the default is weak.
+* The GNU flavor also selects `--archive-mode=gnu`. It rejects a
+  tentative `answer` next to a weak default, and one object that defines
+  several of these spellings. GNU ld has further rules for both.
+* Without a flavor, all three names share one definition. The linker
+  rejects a request that GNU ld or LLD would bind to another definition.
+  `bindings_agree` states this for every admitted request. Requests that
+  LLD would leave undefined are still accepted.
+
+On 2026-12-22 all three choices were compared with GNU ld 2.42 and LLD
+18.1.3 on 4,197 links with up to six definitions, one per object. Every
+accepted link reached the expected definition. Only the tentative
+mixtures above were rejected where GNU ld linked. Bald's LLD mode
+accepts an explicit request that only a default satisfies. The LLD
+flavor rejects it, so it cannot check those Bald outputs.
+
+LLD can also publish several versions under one bare name. The [static audit](../verification/LinkStaticLabels.lean)
 accounts for all those rows by address, binding, type, size and
 visibility. The [tests](../verification/link_reference_versions.py)
 cover direct and archived definitions, thin archives, mixed groups,

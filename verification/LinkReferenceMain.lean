@@ -36,7 +36,7 @@ private def usage :=
   "[-z pack-relative-relocs|nopack-relative-relocs] " ++
   "[--orphan-handling=place|warn|error|discard] " ++
   "[--whole-archive|--no-whole-archive] " ++
-  "[--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group INPUT... --end-group)..."
+  "[--flavor ld.bfd|ld.lld] [--fortran-common|--no-fortran-common|--archive-mode=gnu] (OBJ | ARCHIVE | --start-group INPUT... --end-group)..."
 
 private def symbol (raw : String) : ResultOf SymbolName := do
   let xs := raw.toUTF8.data.toList.map UInt8.toNat
@@ -103,6 +103,13 @@ private def option (a : Arguments) (flag arg : String) : ResultOf Arguments := d
   | "-L" | "--library-path" => return {a with dirs := arg :: a.dirs}
   | "-l" | "--library" =>
     return a.addFile ("-l" ++ arg)
+  | "--flavor" =>
+    match arg with
+    | "ld.bfd" => return {a with options.flavor := some .gnu, options.archiveMode := .gnu}
+    | "ld.lld" =>
+      let mode := if a.options.archiveMode == .gnu then .lazy else a.options.archiveMode
+      return {a with options.flavor := some .lld, options.archiveMode := mode}
+    | _ => throw usage
   | "-z" =>
     match arg with
     | "pack-relative-relocs" => return { a with pack := true }
@@ -144,13 +151,13 @@ private def parse (a : Arguments) : List String → ResultOf Arguments
     | "--gc-sections" => parse { a with gc := true } rest
     | "--no-gc-sections" => parse { a with gc := false } rest
     | _ =>
-      if ["-z","-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling"].contains arg then
+      if ["-z","-L","-l","--library-path","--library","-T","-e","--entry","-u","--undefined","--defsym","--script","--orphan-handling","--flavor"].contains arg then
         let value :: tail := rest | throw usage
         parse (← option a arg value) tail
       else if ["-T","-L","-l"].any (arg.startsWith ·) then
         parse (← option a (arg.take 2).toString (arg.drop 2).toString) rest
       else if arg.startsWith "-" then
-        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling"].find? (fun f => arg.startsWith (f ++ "="))
+        let some flag := ["--library-path","--library","--entry","--undefined","--defsym","--script","--orphan-handling","--flavor"].find? (fun f => arg.startsWith (f ++ "="))
           | throw usage
         parse (← option a flag (arg.drop (flag.length + 1)).toString) rest
       else parse (a.addFile arg) rest
