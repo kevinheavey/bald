@@ -211,6 +211,10 @@ impl Arch {
     pub const fn is_loongarch(self) -> bool {
         matches!(self, Arch::LoongArch64 | Arch::LoongArch32)
     }
+    /// Sizes shrink after the first layout: what overflows there may yet fit.
+    pub const fn relaxes_code(self) -> bool {
+        self.is_riscv() || self.is_loongarch()
+    }
     /// Both RISC-V widths share relocations, relaxation and PLT shape.
     pub const fn is_riscv(self) -> bool {
         matches!(self, Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be)

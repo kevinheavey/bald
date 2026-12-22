@@ -428,16 +428,12 @@ fn assign(
                 || segment_count as u64 == nseg
                 || segment_floor != 0 && segment_count as u64 <= nseg);
         if settled {
+            let mut overlap = None;
             if check_sections && !sc.noinhibit_exec && pass.address_diagnostics.iter().any(|(error, _)| *error) {
-                anyhow::bail!(
-                    "{}",
-                    pass.address_diagnostics
-                        .iter()
-                        .filter(|(error, _)| *error)
-                        .map(|(_, message)| message.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                );
+                let errors = pass.address_diagnostics.iter().filter(|(error, _)| *error);
+                let message = errors.map(|(_, message)| message.as_str()).collect::<Vec<_>>().join("\n");
+                anyhow::ensure!(arch.relaxes_code(), message);
+                overlap = Some(message);
             }
             let assertion_failure = if sc.noinhibit_exec {
                 for message in &pass.assertion_failures {
@@ -522,6 +518,7 @@ fn assign(
                     replayed: pass.replayed,
                     regions: pass.regions,
                     assertion_failure,
+                    overlap,
                 },
                 object_symbols: objsyms,
                 link_order_targets: None,

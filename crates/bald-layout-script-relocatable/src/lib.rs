@@ -103,7 +103,7 @@ pub fn assign(
         order.sort_by_key(|section| keys[section.index()]);
         anchors(&keys)
     };
-    bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
+    bald_layout_script_absorb::drop_absorbed(sc, outsecs, &fed, &mut order);
     let dots: FxHashMap<_, _> = bin.script_aux.dots().iter().map(|d| (d.assignment, d.offset)).collect();
     let mut object_symbols = bald_script_object_values::object_symbols(
         Some(sc),

@@ -140,6 +140,7 @@ pub fn assign_addresses(
         prepared_script.script_phdrs = plan.phdrs;
         prepared_script.script_regions = plan.regions;
         prepared_script.assertion_failure = plan.assertion_failure;
+        prepared_script.overlap = plan.overlap;
         script_relro = plan.relro;
         script_data = plan.replayed.data;
         script_fills = plan.replayed.fills;

@@ -60,6 +60,7 @@ pub struct PreparedScript {
     pub script_phdrs: Option<Vec<Phdr>>,
     pub script_regions: Vec<MemoryRegionUsage>,
     pub assertion_failure: Option<Vec<u8>>,
+    pub overlap: Option<String>,
 }
 
 pub struct PreparedSymbols {

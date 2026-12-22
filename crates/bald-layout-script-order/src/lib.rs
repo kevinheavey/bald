@@ -1,5 +1,4 @@
 use bald_layout_insert_contract as insert;
-use bald_script_claim::Claim;
 pub mod inputs;
 pub mod unwind;
 use bald_elf_abi::Phdr;
@@ -9,7 +8,7 @@ use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_state::Replayed;
 use bald_layout_script_types::MemoryRegionUsage;
 use bald_script_expr::eval::SymbolSection;
-use bald_script_sections::{Command, Place, Sections};
+use bald_script_sections::{Command, Sections};
 use rustc_hash::FxHashMap;
 pub struct Plan {
     pub segments: Vec<Segment>,
@@ -30,6 +29,8 @@ pub struct Plan {
     /// The first ASSERT that failed. Only the settled image's counts: sizes
     /// from the image's own addresses can still grow (`settle`).
     pub assertion_failure: Option<Vec<u8>>,
+    /// See `ScriptLayout::overlap`.
+    pub overlap: Option<String>,
 }
 
 impl Plan {
@@ -98,77 +99,6 @@ pub fn fed_sections(outsecs: &[OutputSection], placements: &[&mut [Placement]]) 
         }
     }
     fed
-}
-
-/// Resolve explicit input ownership before implicit same-name hosting.
-fn absorbed_into(
-    sc: &Sections,
-    outsecs: &[OutputSection],
-    fed: &[bool],
-    section: OutputSectionId,
-) -> Option<OutputSectionId> {
-    let o = &outsecs[section];
-    if let Some(host) = o.combined_host() {
-        return Some(host);
-    }
-    if (!sc.lld && o.script_index().is_some())
-        || (sc.lld && !o.backend_metadata.produced())
-        || fed.get(section.index()).copied().unwrap_or(false)
-    {
-        return None;
-    }
-    let named_host = |name: &[u8]| {
-        outsecs
-            .iter()
-            .position(|x| x.name.as_ref() == name && x.script_index().is_some())
-            .map(OutputSectionId::from_usize_unchecked)
-    };
-    // LLD's copy storage is a `.bss` input, placed where the script puts one.
-    if sc.lld && o.name.as_ref() == b".dynbss" && sc.place(sc.linker_file(), &o.name, o.flags).is_none() {
-        let placed = sc.place(sc.linker_file(), b".bss", o.flags);
-        return named_host(if let Some(Place::Into { name, .. }) = placed { name } else { b".bss" });
-    }
-    let claim = sc.claim_linker_made(&o.name).or_else(|| {
-        sc.place(sc.linker_file(), &o.name, o.flags).filter(|p| {
-            sc.lld && sc.insert().is_none()
-                || matches!(p, bald_script_sections::Place::Into { name, .. } if *name == o.name.as_ref())
-        })
-    });
-    if !sc.lld
-        && claim.is_none()
-        && !sc.default_precedes
-        && sc.insert().is_none()
-        && o.backend_metadata.produced()
-        && o.script_index().is_none()
-        && let Some(host) = named_host(&o.name)
-    {
-        return Some(host);
-    }
-    if sc.lld && claim.is_none() && !sc.default_precedes {
-        return named_host(&o.name);
-    }
-    match claim? {
-        bald_script_sections::Place::Into { rank, .. } => {
-            let command = sc.commands().iter().position(|c| matches!(c, Command::Output(o) if o.body.iter().any(|c| matches!(c, bald_script_sections::SecCommand::Input(i) if i.rank == rank))))?;
-            outsecs.iter().position(|x| x.script_index() == Some(command)).map(OutputSectionId::from_usize_unchecked)
-        }
-        bald_script_sections::Place::Discard => None,
-    }
-}
-
-/// Drop from `order` the linker-made sections that live inside a claimer.
-pub fn drop_absorbed(sc: &Sections, outsecs: &[OutputSection], fed: &[bool], order: &mut Vec<OutputSectionId>) {
-    order.retain(|s| {
-        ((!sc.lld && outsecs[*s].script_index().is_some())
-            || (sc.lld && !outsecs[*s].backend_metadata.produced())
-            || !sc.lld
-                && matches!(
-                    outsecs[*s].sh_type,
-                    bald_elf_types::SHT_REL | bald_elf_types::SHT_RELA | bald_elf_types::SHT_RELR
-                )
-            || sc.claim_linker_made(&outsecs[*s].name) != Some(bald_script_sections::Place::Discard))
-            && absorbed_into(sc, outsecs, fed, *s).is_none_or(|host| host == *s)
-    });
 }
 
 /// Sort keys for the output sections under a replacing script. `fed` says

@@ -20,7 +20,6 @@ use bald_layout_script_pass as script;
 use bald_layout_script_types::{EhFrames, OutSecs};
 use bald_layout_segments::{
     build_load_segments, has_phdr_header, has_property_header, has_tls_sections_in, validate_elf_program_header_count,
-    validate_section_addresses,
 };
 use bald_layout_types::{SectionLayout, SyntheticLayout};
 use bald_layout_user_placement as user_placement;
@@ -715,30 +714,15 @@ pub fn prepare<'link>(
         user_placement::apply_physical_image_base(physical, page, &mut segments, &mut outsecs);
     }
     let raw = opts.image.headerless && !opts.lld;
-    if opts.script.is_some_and(|script| script.noinhibit_exec) {
-        validate_section_addresses(&mut outsecs, &order, false, arch, (opts.lld, opts.image.gold, raw), opts.script)?;
-        if opts.image.check_sections
-            && let Err(error) = validate_section_addresses(
-                &mut outsecs,
-                &order,
-                true,
-                arch,
-                (opts.lld, opts.image.gold, raw),
-                opts.script,
-            )
-        {
-            diagnostics.warn(format_args!("{error}"));
-        }
-    } else {
-        validate_section_addresses(
-            &mut outsecs,
-            &order,
-            opts.image.check_sections,
-            arch,
-            (opts.lld, opts.image.gold, raw),
-            opts.script,
-        )?;
-    }
+    let overlap = bald_layout_section_overlap::check_sections(
+        diagnostics,
+        &mut outsecs,
+        &order,
+        (opts.image.check_sections, arch),
+        (opts.lld, opts.image.gold, raw),
+        opts.script,
+    )?;
+    script.overlap = script.overlap.or(overlap);
     if arch.is_32bit()
         && let Some(sections) = opts.script
     {

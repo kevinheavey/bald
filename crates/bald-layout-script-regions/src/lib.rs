@@ -84,7 +84,7 @@ impl RegionChecks {
         Err(bald_error::invalid_invocation(format!("linker script: {}", self.failures.join("\n"))))
     }
 }
-/// RISC-V alignment/call relaxation can shrink a provisional MEMORY overflow.
+/// RISC-V and LoongArch relaxation can shrink a provisional MEMORY overflow.
 /// Reject exhaustion only after the final layout has applied its deletions.
 pub fn check_spent(regions: &[bald_layout_script_types::MemoryRegionUsage]) -> Result<()> {
     let failures: Vec<_> = regions

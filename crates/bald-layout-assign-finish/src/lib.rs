@@ -109,6 +109,7 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
                 mut script_phdrs,
                 script_regions,
                 assertion_failure,
+                overlap,
             },
     } = prepared;
     let arch = opts.target.arch;
@@ -328,7 +329,14 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
             arm_v7a: metadata.arm_attributes.is_some_and(|a| a.v7a),
             arm_m_profile: metadata.arm_attributes.is_some_and(|a| a.m_profile),
         },
-        script: ScriptLayout { arm_exidx_spans, script_writes, script_regions, script_phdrs, assertion_failure },
+        script: ScriptLayout {
+            arm_exidx_spans,
+            script_writes,
+            script_regions,
+            script_phdrs,
+            assertion_failure,
+            overlap,
+        },
         sections: SectionLayout { icf_folded, ..sections },
         synthetic: SyntheticLayout {
             ppc64_toc,

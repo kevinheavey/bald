@@ -695,6 +695,9 @@ pub struct ScriptLayout {
     pub script_phdrs: Option<Vec<Phdr>>,
     /// A failed ASSERT, reported once the image's sizes settle.
     pub assertion_failure: Option<Vec<u8>>,
+    /// Output sections that share addresses, where relaxation may still part
+    /// them (`Arch::relaxes_code`): reported from the final layout.
+    pub overlap: Option<String>,
 }
 
 /// A surviving GNU link-warning section. Both slices borrow the link-owned

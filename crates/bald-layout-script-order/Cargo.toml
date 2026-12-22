@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-script-claim.workspace = true
 bald-script-inserts.workspace = true
 bald-input-types.workspace = true
 bald-error.workspace = true

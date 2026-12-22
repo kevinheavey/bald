@@ -7506,6 +7506,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-orphan-diagnostics",
  "bald-layout-placement",
+ "bald-layout-script-absorb",
  "bald-layout-script-order",
  "bald-layout-user-placement",
  "bald-script-empty-policy",
@@ -7552,6 +7553,7 @@ dependencies = [
  "bald-layout-script-phdr-members",
  "bald-layout-script-state",
  "bald-layout-script-types",
+ "bald-layout-section-overlap",
  "bald-layout-segments",
  "bald-layout-types",
  "bald-layout-unloaded",
@@ -9381,6 +9383,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-script-absorb"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-layout-merge-types",
+ "bald-script-claim",
+ "bald-script-sections",
+]
+
+[[package]]
 name = "bald-layout-script-body-index"
 version = "4.0.0"
 dependencies = [
@@ -9594,7 +9606,6 @@ dependencies = [
  "bald-layout-script-orphans",
  "bald-layout-script-state",
  "bald-layout-script-types",
- "bald-script-claim",
  "bald-script-decls",
  "bald-script-empty-policy",
  "bald-script-expr",
@@ -9783,6 +9794,7 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-script-absorb",
  "bald-layout-script-flags",
  "bald-layout-script-order",
  "bald-layout-script-pass",
@@ -9972,6 +9984,18 @@ dependencies = [
  "bald-output-section-bits",
  "bald-script-claim",
  "bald-script-class-state",
+ "bald-script-sections",
+]
+
+[[package]]
+name = "bald-layout-section-overlap"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-elf-types",
+ "bald-layout-merge-types",
+ "bald-layout-segments",
  "bald-script-sections",
 ]
 

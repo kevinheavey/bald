@@ -111,7 +111,7 @@ pub fn order_sections(
             let keys = order_keys(opts.arch, sc, outsecs, &fed, opts.retention, input_types, input_writable);
             script_anchors = anchors(&keys);
             order.sort_by_key(|section| keys[section.index()]);
-            bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
+            bald_layout_script_absorb::drop_absorbed(sc, outsecs, &fed, &mut order);
         }
         script => {
             if !opts.lld {
@@ -172,7 +172,7 @@ pub fn order_sections(
                             *slot = true;
                         }
                     }
-                    bald_layout_script_order::drop_absorbed(sc, outsecs, &fed, &mut order);
+                    bald_layout_script_absorb::drop_absorbed(sc, outsecs, &fed, &mut order);
                 }
             }
             if !control.section_order.is_empty() {

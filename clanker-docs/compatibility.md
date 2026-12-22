@@ -553,6 +553,19 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   with an assignment or `FILL` matches `w`. (GNU ld also makes the former
   match `w` if an earlier statement uses its `ADDR` or `LOADADDR`; Bald does
   not.)
+- In a scripted output section, branch veneers go beside code where a branch
+  reaches such a place, as in GNU ld and LLD, rather than into a table that the
+  script bounds with symbols.
+- RISC-V and LoongArch sections and `MEMORY` regions are checked for overlap
+  and overflow after relaxation. LLD mode still refuses a `.` that a script
+  computes from the size of code (`. = . + (N - (. - start))`) when the
+  unrelaxed code exceeds it; GNU ld refuses it too, LLD links it.
+- GNU mode refuses a loadable section without a `MEMORY` region on every
+  target. GNU ld 2.44 has the same check, but skips it wherever it may relax
+  (Arm, RISC-V, LoongArch, `--relax`) and puts the section at address 0.
+- LLD mode's `.eh_frame_hdr` has no rows for functions of no length. LLD 23
+  can list one in place of the function that follows it, whose exceptions
+  then end the program.
 - A global defined in an input section the link drops (`/DISCARD/`,
   `--gc-sections`) stays defined to GNU-mode `DEFINED` and `PROVIDE`, as in
   GNU ld. LLD demotes it to undefined, so its `PROVIDE` of the same name

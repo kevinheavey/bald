@@ -87,7 +87,14 @@ pub fn compute<'link>(
         bald_branch_chain::optimize(par, files, resolution, &mut layout, branch_to_branch)
             .with_kind(ErrorKind::InvalidInput)?;
     }
-    if inputs.options.target.arch.is_riscv()
+    if let Some(overlap) = layout.script.overlap.take() {
+        let error = bald_error::invalid_invocation(overlap);
+        match script.is_some_and(|script| script.noinhibit_exec) {
+            true => diagnostics.warn(format_args!("{error}")),
+            false => return Err(error).with_kind(malformed),
+        }
+    }
+    if inputs.options.target.arch.relaxes_code()
         && !inputs.options.script.sections.is_some_and(|script| script.noinhibit_exec && !script.lld)
     {
         bald_layout_script_regions::check_spent(&layout.script.script_regions)
