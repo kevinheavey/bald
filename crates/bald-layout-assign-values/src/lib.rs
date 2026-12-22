@@ -97,7 +97,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             .zip(layout.sections.order.iter())
             .filter(|(o, _)| o.flags & SHF_ALLOC != 0 && o.flags & SHF_TLS == 0)
             .filter(|_| !prep.sec_shndx.is_empty())
-            .map(|(o, section)| (o.addr, o.addr + o.size, prep.sec_shndx[section.index()]))
+            .map(|(o, section)| (o.addr, o.addr.saturating_add(o.size), prep.sec_shndx[section.index()]))
             .collect();
         by_addr.sort_unstable();
         let absolute_syms = policy

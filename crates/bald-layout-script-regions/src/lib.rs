@@ -261,7 +261,8 @@ pub fn spent(regions: &[Region]) -> Vec<bald_layout_script_types::MemoryRegionUs
             name: region.name.clone(),
             origin: region.origin,
             length: region.length,
-            used: region.cursor - region.origin,
+            // GNU ld wraps too when an explicit address is below the region.
+            used: region.cursor.wrapping_sub(region.origin),
         })
         .collect()
 }
