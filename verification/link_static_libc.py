@@ -473,6 +473,48 @@ CXX = """
 """
 
 
+# A destructor runs during the search, so both kinds of landing pad and
+# the type table in the LSDA are read.
+THROWS = """
+    #include <cstdio>
+    #include <stdexcept>
+    struct Guard { ~Guard() { puts("cleanup"); } };
+    __attribute__((noinline)) void thrower(int n) { Guard g; if (n) throw std::runtime_error("thrown"); }
+    int main(int argc, char **) {
+        try { thrower(argc); } catch (const std::exception &e) { puts(e.what()); return 3; }
+        return 0;
+    }
+"""
+
+
+def code_models(ref, producers, clang):
+    """Each code model has its own widths and bases for the pointers to the
+    code, the LSDA and the personality routine."""
+    seen = set()
+    jobs = []
+    for cc in ("g++", clang):
+        for model, pic in (("small", "-fno-pie"), ("medium", "-fno-pie"), ("medium", "-fPIE"),
+                           ("large", "-fno-pie"), ("large", "-fPIE")):
+            name = f"model-{Path(cc).name}-{model}{pic}"
+            run(cc, "-c", "-O1", f"-mcmodel={model}", pic, "-x", "c++", "-o", name+".o", "-", source=THROWS)
+            text = run("readelf", "--debug-dump=frames", name+".o")
+            # The P encoding and its pointer, then L and R.
+            words = re.search(r"Augmentation data: +([0-9a-f ]{20,})", text)[1].split()
+            seen.add((words[0], *words[-2:]))
+            args = driver_inputs("g++", name+".o")
+            jobs += [(name+"-ref", "reference", ["--gc-sections", *args]), *((f"{name}-{n}", t, args) for n, t in producers.items())]
+    require({("03", "03", "1b"), ("9c", "1c", "1c"), ("00", "00", "1c")} <= seen, ("missing encodings", seen))
+
+    def one(job):
+        name, tool, args = job
+        out = link(tool, ref, name, args, check=name == f"model-{Path(clang).name}-large-fPIE-ref")
+        got = subprocess.run([out.absolute()], capture_output=True, timeout=30)
+        require((got.returncode, got.stdout, got.stderr) == (3, b"cleanup\nthrown\n", b""), (name, got))
+
+    with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
+        list(pool.map(one, jobs))
+
+
 def driver_inputs(cc, *args):
     """The search paths, libraries and files in the ld command of `cc -static`."""
     p = subprocess.run([cc, "-static", "-###", *args], capture_output=True, text=True, timeout=60,
@@ -527,6 +569,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference")
     parser.add_argument("--bald")
+    parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     ref = Path(args.reference).absolute()
     producers = static_producers(args.bald and Path(args.bald).absolute())
@@ -537,7 +580,9 @@ def main():
         frames(ref, producers)
         tls(ref)
         programs(ref, producers)
-    print("PASS: static glibc and C++ programs, IFUNC tables, unwind streams and weak TLS")
+        clang = Path(args.clang)
+        code_models(ref, producers, str(clang.with_name(clang.name.replace("clang", "clang++", 1))))
+    print("PASS: static glibc and C++ programs, IFUNC tables, unwind streams, code models and weak TLS")
 
 
 if __name__ == "__main__":

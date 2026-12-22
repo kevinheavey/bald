@@ -2421,10 +2421,13 @@ returned. `stub_addresses` shows that two functions never share a stub.
 glibc and libgcc use several CIEs in one file, personality routines,
 LSDAs and signal frames. The [stream reader](../verification/LinkCfiStream.lean)
 checks the record boundaries and CIE references and parses the `R`, `P`, `L`
-and `S` augmentations. Every relocation must be a PC32 field that the
-augmentation describes, and every function must fit in its code section.
-Pointers use four-byte PC-relative encodings. The instructions stay opaque
-and are copied unchanged.
+and `S` augmentations. Each pointer has the width and base that its encoding
+byte gives: 4 or 8 bytes, absolute or PC-relative. Together these cover the
+small, medium and large code models of GCC and Clang, with and without PIC.
+Every relocation must fill such a field and have the one type that stores its encoding, and
+every function must fit in its code section. `Encoding.decode_exact` proves
+that an unwinder then reads `S + A`. The instructions stay opaque and are
+copied unchanged.
 
 `crtbeginT.o` registers the table by its first address, and libgcc then
 walks it up to a zero length. The [output](../verification/LinkStaticFrames.lean)
@@ -2445,7 +2448,7 @@ command that `gcc -static` or `g++ -static` prints. They compare programs using
 stdio, `malloc`, `qsort`, `libm`, threads, cancellation, signals and C++
 exceptions with GNU ld and Bald, with and without GC. Smaller cases cover
 each IFUNC binding in three code models and compare the unwind records of
-each function. Controls damage every record field and the finished tables.
+each function. C++ exceptions also run in every code model. Controls damage every record field and the finished tables.
 
 ## The claims
 

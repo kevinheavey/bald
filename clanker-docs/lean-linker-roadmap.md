@@ -54,7 +54,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [2](#stream-2-static-elf) | Static glibc programs | Finished |
 | [3](#stream-3-x86-64-pic) | Every x86-64 relocation, static PIE with libc | Now |
 | [4](#stream-4-dynamic-linking) | Dynamic programs against real shared libraries | Finished |
-| [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Now |
+| [5](#stream-5-tls-and-language-runtimes) | Ordinary C++ and Rust programs | Finished |
 | [6](#stream-6-output-options) | Debug info, symbol tables, `-r` and common options | Now |
 | [7](#stream-7-linker-scripts) | Scripts in every output mode | Static work now, the rest after 1's shared layout |
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | TLS now, dynamic after 1 |
@@ -157,23 +157,15 @@ PIE and non-PIE. Work that remains on the old dynamic command is in stream 1.
 Link ordinary C++ and Rust programs, including [unwinding](link-unwind.md)
 and [dynamic TLS](link-tls.md).
 
-**Now:** focused C++ exception, RTTI and TLS cases, Rust panics and threads
-with a shared `libstd`, and a Rust `staticlib` called from C.
-
-[System links](system-link.md#language-runtimes) run through the `g++`,
-`clang++` and `rustc` commands themselves in CI, with static and shared
-language runtimes. They read unwind records by their format, whatever the
-compiler. The old dynamic command still has lists of known records, which
-go away with its profiles in stream 1.
-
-**Next**
-- Read FDEs with 8-byte PC fields in the old static command, for
-  `clang -mcmodel=large -static`. It fails with "unsupported allocated section
-  type, flags or unwind record". Dynamic and static-pie links accept them.
-
-**Done when** the exact link commands from `g++` and `rustc` work for
-programs using iostreams, containers, exceptions, `HashMap`, threads and
-panics.
+**Finished.** [System links](system-link.md#language-runtimes) run through the
+`g++`, `clang++` and `rustc` commands themselves in CI, with static and shared
+language runtimes. The programs use iostreams, containers, exceptions,
+`HashMap`, threads and panics. Unwind records are read by their format in system links
+and in [static programs](link-reference.md#unwind-record-streams), for every code
+model. `clang -static` itself still fails, as it passes `--eh-frame-hdr`, which
+that planner lacks. This is in [stream 1](#stream-1-one-linker). The old
+dynamic command still has lists of known records, which go away with its
+profiles in stream 1.
 
 ## Stream 6: Output options
 
