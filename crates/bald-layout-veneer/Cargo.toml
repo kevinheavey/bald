@@ -21,7 +21,6 @@ bald-veneer-boundaries.workspace = true
 bald-veneer-pads.workspace = true
 bald-veneer-moves.workspace = true
 bald-veneer-islands.workspace = true
-bald-parallel-write.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-elf-types.workspace = true

@@ -4035,6 +4035,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-pdb-model",
  "bald-rayon",
+ "bytemuck",
  "rustc-hash",
 ]
 

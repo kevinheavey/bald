@@ -78,3 +78,33 @@ proofs, benchmarks, build tooling, SIMD implementations and their dispatch.
 It also excluded declarations such as `unsafe fn`, `unsafe impl` and
 function pointer types. Counts measure source sites, with no weighting for
 frequency, risk or number of operations within a block.
+
+## Changes since the snapshot
+
+The CSV still describes the snapshot. A later pass removed ten more blocks:
+
+- **Relaxed atomics for scattered `u32`s** (IDs 251, 253, 468, 490, 930, 931
+  and 934). Allocate `zeroed_vec::<AtomicU32>`, store with `Relaxed`, then
+  collect `into_inner`. The store is a plain `mov` plus a bounds check, and
+  on x86-64 the collect only moves the vector header. ICF partitioning, GNU
+  hash ordering and PDB deduplication matched the old code within the noise
+  of an old-against-old control (four threads, up to a million items). The
+  veneer planner's routes use the same pattern and were not timed. This
+  needs a vector allocated for the scatter: `Atomic*::from_mut_slice`, which
+  would cover borrowed `&mut [u32]`, is unstable in Rust 1.100.
+- **Safe splitting.** Per-file cursor rows use `chunks_mut`, and the ascending
+  ranges a reused output clears use `split_at_mut`. Neither was timed.
+- **`GcFileEdges::built`** (ID 229) is safe to call. Its readers all index
+  with bounds checks, so its conditions concern correctness, not memory.
+
+Tried and rejected: splitting the PDB global record stream into contiguous
+parts (IDs 932 and 933). With 400,000 publics and four threads, writing the
+records took about 7% longer with 4,096-record parts and 4% with 512.
+`MaybeUninit::write_filled` would replace a few fill-then-assume blocks once
+it is stable.
+
+Two Mach-O call sites deserve a soundness review: parallel relocation
+(`bald-macho-finish-relocate`) and optimization hints (`bald-macho-loh`) give
+each worker `&mut` to the whole image. Their writes are disjoint but the
+references overlap, which breaks `SharedMut::as_mut_slice`'s contract. The
+concurrent writers in `bald-output` do the same.

@@ -33,7 +33,6 @@ bald-input-cache-state.workspace = true
 bald-output-apply-types.workspace = true
 bald-output-build.workspace = true
 bald-output-io.workspace = true
-bald-parallel-write.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["thread"] }

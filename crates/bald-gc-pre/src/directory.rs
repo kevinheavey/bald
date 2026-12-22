@@ -69,10 +69,10 @@ pub(super) struct Complete<'a> {
 impl<'a> Complete<'a> {
     pub(super) fn renumber(self, referenced: &[u64], rank: &mut [u32]) -> GcFileEdges<'a> {
         rank_and_renumber(referenced, rank, self.edges);
-        // SAFETY: the serial or ordered chunk scan resolves local targets
+        // The serial or ordered chunk scan resolves local targets
         // against the input's sections. Its monotone starts and checked end
         // still describe this prefix because renumbering only changes globals.
-        unsafe { GcFileEdges::built(self.edges, self.offsets, self.offsets.len() - 1) }
+        GcFileEdges::built(self.edges, self.offsets, self.offsets.len() - 1)
     }
 }
 

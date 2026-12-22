@@ -618,18 +618,21 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
         const ZERO_CHUNK: usize = 2 << 20;
         let ranges =
             upfront_ranges.internal_context("internal error: reused output is missing its validated clear ranges")?;
-        let pieces: Vec<(usize, usize)> = ranges
+        // The ranges ascend without overlap, so each chunk splits off the front.
+        let (mut rest, mut at) = (map.bytes_mut(), 0);
+        let pieces: Vec<&mut [u8]> = ranges
             .into_iter()
             .flat_map(|(start, end)| stored_parts(file, start, end))
             .flat_map(|(start, end)| {
                 (start..end).step_by(ZERO_CHUNK).map(move |offset| (offset, offset.saturating_add(ZERO_CHUNK).min(end)))
             })
+            .map(|(start, end)| {
+                let (piece, tail) = std::mem::take(&mut rest)[start - at..].split_at_mut(end - start);
+                (rest, at) = (tail, end);
+                piece
+            })
             .collect();
-        let output = bald_parallel_write::SharedMut::new(map.bytes_mut());
-        par.iter(&pieces).for_each(|&(start, end)| {
-            // SAFETY: `pieces` partitions the selected upfront ranges into
-            // disjoint, in-bounds chunks.
-            let bytes = unsafe { output.range(start..end) };
+        par.into_iter(pieces).for_each(|bytes| {
             // A page that is zero already is not stored to: a room cleared
             // by an earlier link stays clean, and is not written out again.
             for page in bytes.chunks_mut(ZERO_PAGE.len()) {

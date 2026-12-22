@@ -1,7 +1,7 @@
 //! Exact initial partition with input-ordered representative verification.
-use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Partition by exact equivalence, retaining each class's earliest member.
 /// Hashes must be stable and equal for equivalent nodes. Every proposed
@@ -17,8 +17,8 @@ pub fn partition(
         return bald_icf_partition::partition(par, n, hash, equal);
     }
     let batches = bald_icf_partition::hash_shards(par, n, &hash);
-    let mut classes = vec![0; n];
-    let writer = SharedMut::new(&mut classes);
+    // Relaxed stores cost the same as plain ones; the join publishes them.
+    let classes = bytemuck::allocation::zeroed_vec::<AtomicU32>(n);
     let count: usize = par
         .into_iter(0..bald_icf_partition::SHARDS)
         .map(|shard| {
@@ -26,14 +26,13 @@ pub fn partition(
             for batch in &batches {
                 for &(value, node) in &batch[shard] {
                     let first = *firsts.entry(value).or_insert(node);
-                    // SAFETY: indexed batches cover each node once, and its
-                    // cached hash assigns it to exactly one shard.
-                    unsafe { writer.write(node as usize, first) };
+                    classes[node as usize].store(first, Ordering::Relaxed);
                 }
             }
             firsts.len()
         })
         .sum();
+    let mut classes: Vec<u32> = classes.into_iter().map(AtomicU32::into_inner).collect();
     // Revisit candidates in input order, keeping the current object's
     // section, relocation and unwind metadata useful across comparisons.
     let mut failed: Vec<_> = par

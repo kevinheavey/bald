@@ -36,7 +36,7 @@ fn nul_len(rest: &[u8]) -> usize {
 
 #[cfg(target_arch = "x86_64")]
 #[cold]
-unsafe fn nul_len_resolve(rest: &[u8]) -> usize {
+fn nul_len_resolve(rest: &[u8]) -> usize {
     // Respect Bald's CPU policy. The Fearless AVX2 token also requires the other
     // x86-64-v3 features. Check once and cache the specialized entry directly.
     let implementation: NulLenFn = if bald_x86_features::has_avx2() && fearless_simd::Level::new().as_avx2().is_some() {

@@ -295,14 +295,10 @@ fn build_jobs_in<'link, const RECORD: bool>(
         });
     };
     if in_place_cursors {
-        let starts_view = bald_parallel_write::SharedMut::new(&mut starts);
-        par.iter(&per_file).enumerate().for_each(|(f, (list, _))| {
-            // Reuse the prefix table as this file's mutable cursors rather
-            // than allocate a copy of its row per object.
-            // SAFETY: each file owns one distinct `nsec`-element row.
-            let cur = unsafe { starts_view.range(f * nsec..(f + 1) * nsec) };
-            scatter(f, list, cur);
-        });
+        // Reuse the prefix table as each file's mutable cursors rather
+        // than allocate a copy of its row per object.
+        let rows = par.chunks_mut(&mut starts[..per_file.len() * nsec], nsec.max(1));
+        par.iter(&per_file).zip(rows).enumerate().for_each(|(f, ((list, _), cur))| scatter(f, list, cur));
     } else {
         par.iter(&per_file).enumerate().for_each(|(f, (list, _))| {
             scatter(f, list, &mut starts[f * nsec..(f + 1) * nsec].to_vec());

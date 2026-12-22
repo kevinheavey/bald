@@ -97,8 +97,9 @@ pub fn digest_chunk_scalar(ci: usize, chunk: &[u8]) -> DigestPartial {
 #[target_feature(enable = "aes")]
 /// # Safety
 ///
-/// The caller must ensure that the current CPU supports AES-NI.
-pub unsafe fn digest_chunk_aes(ci: usize, chunk: &[u8]) -> DigestPartial {
+/// A caller without the `aes` target feature must ensure that the current CPU
+/// supports AES-NI.
+pub fn digest_chunk_aes(ci: usize, chunk: &[u8]) -> DigestPartial {
     use std::arch::x86_64::{__m128i, _mm_aesenc_si128};
 
     let mut states: [__m128i; DIGEST_LANES] = bytemuck::cast(digest_seeds(ci));

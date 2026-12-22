@@ -13,6 +13,7 @@ use bald_veneer_pads::Pads;
 use bald_veneer_routes::{first_use_targets, merge_keys};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
+use std::sync::atomic::{AtomicU32, Ordering};
 pub fn branch_reach(limit: i64, legacy_thumb: bool) -> BranchReach {
     BranchReach::for_target(limit, legacy_thumb)
 }
@@ -204,7 +205,7 @@ fn plan_spaced(
     let room = if planning == Planning::Roomy { range >> ROOM_SHIFT } else { 0 };
     let (direct, roomy_reach) = (range - room, leading_reach.saturating_sub(room));
     // Zeroed in parallel to spread page faults.
-    let mut planned_routes: Vec<u32> = par.into_iter(0..total).map(|_| 0).collect();
+    let planned_routes: Vec<AtomicU32> = par.into_iter(0..total).map(|_| AtomicU32::new(0)).collect();
     let mut groups = Vec::new();
     let mut unwind = Vec::new();
     let mut sections = Vec::new();
@@ -380,10 +381,8 @@ fn plan_spaced(
                 section.counts.push(count);
                 groups.push(island);
                 let id = groups.len() as u32;
-                let routes = bald_parallel_write::SharedMut::new(&mut planned_routes);
                 par.iter(&needed_calls).flatten().for_each(|&index| {
-                    // SAFETY: disjoint batches contain each call index once.
-                    unsafe { routes.write(index as usize, id) };
+                    planned_routes[index as usize].store(id, Ordering::Relaxed);
                 });
             }
             lower = batch_end;
@@ -400,7 +399,7 @@ fn plan_spaced(
         addresses: layout.outsecs.iter().map(|section| (section.addr, section.size)).collect(),
         skipped_near: skip_near,
         groups,
-        routes: planned_routes,
+        routes: planned_routes.into_iter().map(AtomicU32::into_inner).collect(),
     }))
 }
 

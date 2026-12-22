@@ -5664,9 +5664,9 @@ version = "3.0.0"
 dependencies = [
  "bald-icf-partition",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
+ "bytemuck",
  "rustc-hash",
 ]
 
@@ -5689,10 +5689,10 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-storage",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-test-support-par",
+ "bytemuck",
  "rustc-hash",
  "tempfile",
 ]
@@ -10100,7 +10100,6 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-records",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-reloc-scan-ppc64-calls",
  "bald-veneer-bins",
@@ -15296,7 +15295,6 @@ dependencies = [
  "bald-output-prepare-ranges",
  "bald-output-prepopulate",
  "bald-par",
- "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "libc",
@@ -16110,6 +16108,7 @@ dependencies = [
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
+ "bytemuck",
  "rustc-hash",
 ]
 
