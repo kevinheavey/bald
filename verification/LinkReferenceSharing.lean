@@ -150,7 +150,15 @@ theorem placed_sharing (l : Layout) (ps : List Part) :
 
 instance (j : Job) (xs : List Alias) (l : Layout) : Decidable (Preserves j xs l) := by
   unfold Preserves
-  rw [← placed_sharing,← containsFields_iff]
+  rw [← containsFields_iff]
+  -- Disjoint ranges never need a sharing witness. Use the full test
+  -- only when the sorted interval check finds an actual overlap.
+  by_cases clear : apart l j.parts
+  · have sharedOk := (apart_exact ..).mp clear
+    rw [iff_true_intro (show j.parts.Pairwise (fun p q => Apart l p q ∨ shared l p q = true)
+      from sharedOk.imp (fun h => .inl h))]
+    infer_instance
+  rw [← placed_sharing,← withBases_eq]
   infer_instance
 
 def Housed (j : Job) (l : Layout) (ps : List Program) :=
@@ -158,6 +166,7 @@ def Housed (j : Job) (l : Layout) (ps : List Program) :=
 
 instance (j : Job) (l : Layout) (ps : List Program) : Decidable (Housed j l ps) := by
   unfold Housed
+  rw [← all_placements]
   infer_instance
 
 def Verified (j : Job) (xs : List Alias) (l : Layout) (b : ByteArray) :=

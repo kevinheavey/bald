@@ -811,6 +811,12 @@ base for a repeated ID and the same default for a missing ID. Coverage
 checks still reject duplicate placements. These optimizations apply
 automatically when Lean compiles the linker.
 
+The [image checks](../verification/LinkReferenceSpec.lean) use those
+same bases to validate each contribution. When sorted byte ranges
+are disjoint, that establishes the separation check for the whole
+image. Only overlapping ranges need the [sharing rules](../verification/LinkReferenceSharing.lean)
+for aliases and pooled entries.
+
 A `PT_LOAD` with zero file size contributes no file bytes. GNU ld
 can place the offset of such a BSS segment inside the ELF header.
 [The mapping proof](../verification/RelrMapping.lean) still requires

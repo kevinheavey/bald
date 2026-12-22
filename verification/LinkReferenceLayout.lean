@@ -251,6 +251,38 @@ theorem layout_order (j : Job) (placed : covered j.source (layout j)) :
 Scanning the layout for both ends of every pair would take cubic time. -/
 def withBase (l : Layout) (p : Part) := (p,atId l p.block.id)
 
+/-- Fetch all input bases in one pass without assuming that the
+layout is valid. A missing ID still receives the specification's default. -/
+def withBases (l : Layout) (ps : List Part) :=
+  let t := AddressIndex.build l
+  ps.map fun p => (p,AddressIndex.atBase t p.block.id)
+
+theorem withBases_eq (l : Layout) (ps : List Part) :
+    withBases l ps = ps.map (withBase l) := by
+  simp only [withBases,AddressIndex.atBase_build]
+  rfl
+
+def registered (l : Layout) (ps : List Part) :=
+  let t := AddressIndex.build l
+  ps.all fun p => t.rows.contains p.block.id
+
+theorem registered_iff (l : Layout) (ps : List Part) :
+    registered l ps ↔ ∀ p ∈ ps, atId l p.block.id ∈ l := by
+  simp only [registered,List.all_eq_true,AddressIndex.member,List.contains_iff_mem]
+  apply forall_congr'
+  intro p
+  apply forall_congr'
+  intro _
+  constructor
+  · intro hit
+    have yes : (l.find? (fun b => b.id == p.block.id)).isSome := by
+      simp [List.mem_map] at hit
+      simpa [List.find?_isSome] using hit
+    obtain ⟨b,found⟩ := Option.isSome_iff_exists.mp yes
+    simpa [atId,found] using List.mem_of_find?_eq_some found
+  · intro used
+    exact List.mem_map.mpr ⟨_,used,id_eq l p.block.id⟩
+
 def ApartAt (p q : Part × Base) : Prop :=
   p.2.address + p.1.size ≤ q.2.address ∨ q.2.address + q.1.size ≤ p.2.address
 
@@ -272,10 +304,10 @@ theorem placed_apart (l : Layout) (ps : List Part) :
 /-- Check only adjacent ranges in address order. The projection is
 separate from ELF and script order, including for zero-length parts. -/
 def apart (l : Layout) (ps : List Part) :=
-  Intervals.check (ps.map fun p => ⟨(withBase l p).2.address,p.size⟩)
+  Intervals.check ((withBases l ps).map fun (p,b) => ⟨b.address,p.size⟩)
 
 theorem apart_exact (l : Layout) (ps : List Part) : apart l ps ↔ ps.Pairwise (Apart l) := by
-  rw [apart,Intervals.separated,List.pairwise_map]
+  rw [apart,Intervals.separated,withBases_eq,List.pairwise_map,List.pairwise_map]
   rfl
 
 /-- Recover script positions using the size of the candidate's own
@@ -299,7 +331,7 @@ def Positioned (j : Job) (l : Layout) (size : Nat) : Prop :=
 
 instance (j : Job) (l : Layout) (size : Nat) : Decidable (Positioned j l size) := by
   unfold Positioned
-  rw [← apart_exact]
+  rw [← registered_iff,← apart_exact]
   infer_instance
 
 theorem positioned {j : Job} {size : Nat} (placed : covered j.source (layout j))

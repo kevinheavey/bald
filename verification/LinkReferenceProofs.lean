@@ -241,6 +241,7 @@ run_cmd do
       ``LinkBuckets.exact_rows, ``LinkObjects.readParts_indexed, ``containedSites_iff,
       ``LinkPlan.AddressIndex.atBase_build, ``LinkPlan.AddressIndex.plan_fields,
       ``LinkPlan.AddressIndex.covered_checked, ``layout_indexed,
+      ``withBases_eq, ``registered_iff, ``all_placements, ``Pic.usesGot_indexed,
       ``LinkObjects.groupName_source, ``LinkObjects.groupName_small,
       ``LinkObjects.Declarations.group_rows, ``LinkObjects.Declarations.ordinary_rows,
       ``LinkObjects.indexed_declarations, ``LinkObjects.input_facts, ``LinkObjects.loaded_units, ``LinkObjects.indexed_selection,
