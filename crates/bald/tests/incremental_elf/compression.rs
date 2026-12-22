@@ -5,10 +5,13 @@ fn compression(triple: &str) {
     // bald-debug-compress's shard size.
     const SHARD: usize = 256 << 10;
     for partial in [false, true] {
-        for scheme in ["zlib", "zstd"] {
+        // A final link writes a zstd debug section through 2 MiB as one
+        // frame, for GCC's libbacktrace, and each shard of a larger one apart.
+        let small = if partial { 4 } else { 1 };
+        for (scheme, shards, pieces) in [("zlib", 3, 4), ("zstd", 3, small), ("zstd", 9, 10)] {
             let temp = fixture();
             let dir = temp.path();
-            let original: Vec<u8> = (0..3 * SHARD + 113).map(|i| (i % 251) as u8).collect();
+            let original: Vec<u8> = (0..shards * SHARD + 113).map(|i| (i % 251) as u8).collect();
             for step in 0..5 {
                 let mut payload = original.clone();
                 if step == 2 {
@@ -56,7 +59,10 @@ fn compression(triple: &str) {
                 assert_eq!(blob.split_whitespace().rev().nth(3), Some("C"), "{sections}");
                 if step > 0 {
                     let phase = log.lines().find(|line| line.contains("incremental compression: reused "));
-                    assert!(phase.is_some(), "triple={triple} partial={partial} scheme={scheme} step={step}: {log}");
+                    assert!(
+                        phase.is_some(),
+                        "triple={triple} partial={partial} scheme={scheme} shards={shards} step={step}: {log}"
+                    );
                     let reused = phase
                         .unwrap()
                         .split("reused ")
@@ -68,13 +74,13 @@ fn compression(triple: &str) {
                         .parse::<usize>()
                         .unwrap();
                     if step == 1 {
-                        assert_eq!(reused, 4, "{log}");
+                        assert_eq!(reused, pieces, "{log}");
                     }
                     if step == 2 {
-                        assert_eq!(reused, 3, "{log}");
+                        assert_eq!(reused, pieces - 1, "{log}");
                     }
                     if step == 3 {
-                        assert!(reused >= 2, "{log}");
+                        assert!(reused >= pieces.saturating_sub(2), "{log}");
                     }
                 }
                 fresh_equal(dir, &args);
