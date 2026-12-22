@@ -1329,6 +1329,7 @@ dependencies = [
  "bald-elf-hash",
  "bald-elf-types",
  "bald-env",
+ "bald-fill-regions",
  "bald-input-name",
  "bald-input-storage",
  "bald-par",
@@ -1872,6 +1873,14 @@ dependencies = [
  "bald-par",
  "bald-script-sections",
  "bald-script-sort-kind",
+]
+
+[[package]]
+name = "bald-fill-regions"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -4085,6 +4094,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-fill-regions",
  "bald-par",
  "bald-parallel-reads",
  "bald-pdb-model",
@@ -4139,6 +4149,7 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
+ "bald-fill-regions",
  "bald-par",
  "bald-rayon",
 ]

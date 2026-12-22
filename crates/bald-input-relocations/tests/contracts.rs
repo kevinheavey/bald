@@ -143,7 +143,7 @@ fn ordinary_rela_and_deferred_crel_keep_their_records() {
                 .unwrap();
                 if !alloc && kind == SHT_CREL {
                     assert_eq!(parsed.lazy.len(), 1);
-                    assert_eq!(parsed.lazy[0].decoded(&storage).unwrap().len(), 1);
+                    assert_eq!(parsed.lazy[0].decoded().unwrap().len(), 1);
                 } else {
                     assert_eq!(parsed.relas.get(1).len(), 1);
                 }

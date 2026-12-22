@@ -305,31 +305,30 @@ fn append_parallel(
     pieces: &[(usize, &[u8])],
     file_end: usize,
 ) -> Result<bool> {
-    use rayon::prelude::*;
-    use std::mem::MaybeUninit;
     let base = image.len();
     let Some(length) = file_end.checked_sub(base) else {
         return Ok(false);
     };
-    let mut spare = image.spare_capacity_mut().get_mut(..length).context("Mach-O image reservation is too small")?;
+    anyhow::ensure!(length <= image.capacity() - base, "Mach-O image reservation is too small");
     let mut jobs = Vec::new();
     if !plan_append(base, file_base, pieces, file_end, |_, source, len| {
-        let out = spare.split_off_mut(..len).expect("planned pieces fit the reserved suffix");
-        jobs.push((out, source));
+        jobs.push((source, len));
     }) {
         return Ok(false);
     }
-    assert!(spare.is_empty());
     // Four writers: more faulting in these new pages contend in the kernel.
-    let group = jobs.len().div_ceil(4).max(1);
-    par.chunks_mut(&mut jobs, group).flat_map_iter(|jobs| jobs.iter_mut()).for_each(|(out, source)| match source {
-        Some(bytes) => {
-            out.write_copy_of_slice(bytes);
+    let groups: Vec<_> = jobs.chunks(jobs.len().div_ceil(4).max(1)).collect();
+    let lens = groups.iter().map(|jobs| jobs.iter().map(|job| job.1).sum());
+    let Ok(_) = bald_fill_regions::append(par, image, lens, |index, mut out| {
+        for &(source, len) in groups[index] {
+            match source {
+                Some(bytes) => out.extend_from_slice(bytes),
+                None => out.extend_with(len, 0),
+            }
         }
-        None => out.fill(MaybeUninit::new(0)),
+        Ok::<_, std::convert::Infallible>((out.finish(), ()))
     });
-    // SAFETY: every byte up to `file_end` was initialized above.
-    unsafe { image.set_len(file_end) };
+    debug_assert_eq!(image.len(), file_end);
     Ok(true)
 }
 

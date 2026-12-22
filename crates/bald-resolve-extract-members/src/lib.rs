@@ -1,6 +1,7 @@
 //! Immutable archive-member lookup keys, reusable after definition-state reset.
 
 pub mod metadata;
+use bald_fill_regions::{append, chunk_lens};
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazyKind, LazyRows};
@@ -10,7 +11,6 @@ use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_types::{name_confirm, name_hash};
-use rayon::prelude::*;
 
 /// Every lazy member's symbols, resolved against the extraction table in
 /// symbol order. Undefined names are resolved after --wrap renaming. A large
@@ -218,29 +218,22 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
     // Each chunk's task clears its own slots before resolving them, rather
     // than a parallel pass of its own first: one thread faulting it all in
     // is slow, and a separate pass is another wait on the extraction path.
-    let mut entries = Vec::with_capacity(total);
-    let mut rest = &mut entries.spare_capacity_mut()[..total];
-    let mut slots = Vec::with_capacity(files.len());
-    for &(metadata, _) in resolver.lazy_metadata {
-        let (head, tail) = std::mem::take(&mut rest).split_at_mut(metadata.len());
-        slots.push(head);
-        rest = tail;
-    }
+    let mut entries = Vec::new();
     // Bounded chunks: members with hundreds of thousands of rows finished alone.
-    let chunks: Vec<_> = (slots.into_iter().enumerate())
-        .flat_map(|(index, slots)| slots.chunks_mut(4096).enumerate().map(move |(at, slots)| (index, at * 4096, slots)))
+    const ROWS: usize = 4096;
+    let chunks: Vec<(usize, usize, usize)> = (resolver.lazy_metadata.iter().enumerate())
+        .flat_map(|(index, &(metadata, _))| {
+            chunk_lens(metadata.len(), ROWS).enumerate().map(move |(at, len)| (index, at * ROWS, len))
+        })
         .collect();
-    par.into_iter(chunks).for_each(|(index, start, slots)| {
-        for slot in slots.iter_mut() {
-            slot.write(None);
-        }
-        // SAFETY: every slot of the chunk was just initialized.
-        let slots = unsafe { slots.assume_init_mut() };
-        resolver.resolve(index, start, lazy_syms(&files[index]), slots);
+    let lens = chunks.iter().map(|chunk| chunk.2);
+    let Ok(_) = append(par, &mut entries, lens, |chunk, mut slots| {
+        let (index, start, len) = chunks[chunk];
+        slots.extend_with(len, None);
+        let mut slots = slots.finish();
+        resolver.resolve(index, start, lazy_syms(&files[index]), &mut slots);
+        Ok::<_, std::convert::Infallible>((slots, ()))
     });
-    // SAFETY: the chunks cover every member's slots, and each chunk's task
-    // initialized all of its slots.
-    unsafe { entries.set_len(total) };
     ResolvedMembers { starts, entries, published: None, on_demand: None }
 }
 

@@ -9,7 +9,7 @@ use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_par::Par;
 use bald_reloc_records::Relocations;
-use lazy::LazyRelocations;
+use lazy::{LazyEncoding, LazyRelocations};
 use rayon::iter::IndexedParallelIterator;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated CREL/profile REL tables left encoded
@@ -240,7 +240,8 @@ fn parse_impl<'link, const LLD: bool>(
                     alloc_rela_count += count;
                 }
                 if count > 0 {
-                    lazy.push(LazyRelocations::wire(target as u32, bytes, count, (wire, machine, target_bytes)));
+                    let encoding = LazyEncoding::Wire { bytes, count, wire, machine, target: target_bytes };
+                    lazy.push(LazyRelocations::new(storage, target as u32, encoding));
                 }
                 continue;
             }
@@ -273,7 +274,7 @@ fn parse_impl<'link, const LLD: bool>(
                     let Some(nsyms) = std::num::NonZeroU32::new(nsyms) else {
                         return Err(msg(format!("{name}: profile REL has no symbol table entries")));
                     };
-                    lazy.push(LazyRelocations::profile(target as u32, bytes, nsyms));
+                    lazy.push(LazyRelocations::new(storage, target as u32, LazyEncoding::Profile(bytes, nsyms)));
                 }
                 continue;
             }
@@ -304,7 +305,7 @@ fn parse_impl<'link, const LLD: bool>(
                         // Non-allocated targets skip symbol validation (see
                         // above), so nothing needs the records before use.
                         tables.install(slots, vacant, Relocations::Full(&[]));
-                        lazy.push(LazyRelocations::new(target as u32, table));
+                        lazy.push(LazyRelocations::new(storage, target as u32, LazyEncoding::Crel(table)));
                         continue;
                     }
                     let (decoded, max_symbol) =
@@ -369,12 +370,7 @@ fn parse_impl<'link, const LLD: bool>(
     }
     pass?;
     lazy.sort_unstable_by_key(|table| table.target());
-    let lazy: &'link [LazyRelocations<'link>] = if lazy.is_empty() {
-        &[]
-    } else {
-        // SAFETY: metadata teardown drops owned containers without reading borrowed input.
-        unsafe { storage.retain_borrowed(lazy) }.as_slice()
-    };
+    let lazy: &'link [LazyRelocations<'link>] = if lazy.is_empty() { &[] } else { storage.retain_no_drop_slice(lazy) };
     let tables = tables.finish();
     let relas = RelaTables { slots, tables, deferred: deferred_any };
     Ok(Parsed { relas, alloc_rela_count, lazy, allocated_ordered })

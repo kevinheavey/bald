@@ -1939,6 +1939,7 @@ dependencies = [
  "bald-elf-hash",
  "bald-elf-types",
  "bald-env",
+ "bald-fill-regions",
  "bald-input-name",
  "bald-input-storage",
  "bald-par",
@@ -5275,6 +5276,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-fill-regions"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+]
+
+[[package]]
 name = "bald-folded-sections"
 version = "15.0.0"
 dependencies = [
@@ -8550,6 +8560,7 @@ dependencies = [
  "bald-elf-hash",
  "bald-elf-types",
  "bald-error",
+ "bald-fill-regions",
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
@@ -12640,6 +12651,7 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
+ "bald-fill-regions",
  "bald-macho-sign",
  "bald-macho-types",
  "bald-par",
@@ -13234,6 +13246,7 @@ version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
+ "bald-fill-regions",
  "bald-name-table",
  "bald-par",
  "bald-rayon",
@@ -16198,6 +16211,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-fill-regions",
  "bald-par",
  "bald-parallel-reads",
  "bald-pdb-model",
@@ -16256,6 +16270,7 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
+ "bald-fill-regions",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
@@ -21539,6 +21554,7 @@ dependencies = [
 name = "bald-resolve-extract-members"
 version = "3.0.0"
 dependencies = [
+ "bald-fill-regions",
  "bald-input-materialize",
  "bald-input-name",
  "bald-input-storage",
