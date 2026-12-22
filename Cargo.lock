@@ -11674,7 +11674,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-exports"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-macho-core",
  "bald-macho-dyld",
@@ -11702,7 +11702,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-finish"
-version = "4.0.0"
+version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-macho-atoms",
@@ -12035,7 +12035,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-exports"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bald-binary-read",
  "bald-macho-aliases",

@@ -24,6 +24,8 @@ pub struct ExportInputs<'a, 'image> {
     /// Names linked dylibs export as weak definitions.
     pub dylib_weak_exports: &'a FxHashSet<&'a [u8]>,
     pub mode: OutputMode,
+    /// `-export_dynamic`: an executable exports Rust's mangled names too.
+    pub export_dynamic: bool,
     /// The image's base address; see `HeaderOptions::base`.
     pub base: u64,
 }
@@ -39,12 +41,24 @@ pub struct Exports<'a> {
 
 /// The image's exports. Executables export too: dyld resolves `dlsym`,
 /// plugins' flat lookups and weak coalescing against the main image
-/// through its trie.
+/// through its trie. All but its strong definitions with Rust's mangled
+/// names ([`is_rust_name`]), unless `-export_dynamic` or an export list asks
+/// for them: a name with the compiler's hashes in it is none a program or
+/// plugin looks up, and a debug build has hundreds of thousands.
 pub fn collect<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Exports<'a> {
     if !input.mode.has_dyld() {
         return Exports { exports: Vec::new(), strong_overrides: Vec::new(), weak_exports: false };
     }
-    let mut exports = collect_exports(par, input);
+    // Names a dylib exports weak are few; only those defined here can be
+    // overridden, so the exports are scanned only if one is.
+    let overridden: FxHashSet<&[u8]> = (input.dylib_weak_exports.iter().copied())
+        .filter(|name| (input.names.find(name)).is_some_and(|name| input.globals.contains_key(&name)))
+        .collect();
+    let every_name = input.mode.is_dylib_like() || input.export_dynamic || input.exported.is_some();
+    let kept = |export: &Export<'_>| {
+        every_name || export.weak || !is_rust_name(export.name) || overridden.contains(export.name)
+    };
+    let mut exports = collect_exports(par, input, kept);
     if !input.mode.is_dylib_like() {
         exports.push(Export {
             name: b"__mh_execute_header",
@@ -55,11 +69,6 @@ pub fn collect<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Exports
         });
     }
     filter_exports(&mut exports, input.exported, input.unexported);
-    // Names a dylib exports weak are few; only those defined here can be
-    // overridden, so the exports are scanned only if one is.
-    let overridden: FxHashSet<&[u8]> = (input.dylib_weak_exports.iter().copied())
-        .filter(|name| (input.names.find(name)).is_some_and(|name| input.globals.contains_key(&name)))
-        .collect();
     let strong_overrides: Vec<_> = if overridden.is_empty() {
         Vec::new()
     } else {
@@ -73,9 +82,32 @@ pub fn collect<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Exports
     Exports { strong_overrides, exports, weak_exports }
 }
 
-fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
+/// Whether a Mach-O symbol name (with its leading underscore) is one rustc
+/// mangled: `_R` and a path with a crate's disambiguator (v0), or an Itanium
+/// path that ends in a 16-digit hash (legacy), either with LLVM's suffix.
+pub fn is_rust_name(name: &[u8]) -> bool {
+    let Some(name) = name.strip_prefix(b"_") else { return false };
+    if let Some(path) = name.strip_prefix(b"_R") {
+        return matches!(path.first(), Some(b'C' | b'M' | b'X' | b'Y' | b'N' | b'I'))
+            && path.windows(2).any(|pair| pair == b"Cs");
+    }
+    if !name.starts_with(b"_ZN") {
+        return false;
+    }
+    let end = name.windows(6).position(|part| part == b".llvm.").unwrap_or(name.len());
+    let Some((_, [b'1', b'7', b'h', hash @ .., b'E'])) = name[..end].split_last_chunk::<20>() else { return false };
+    hash.iter().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The exports of every definition, less those not `kept`, whose aliases are.
+fn collect_exports<'a>(
+    par: &bald_par::Par,
+    input: &ExportInputs<'a, '_>,
+    kept: impl Fn(&Export<'_>) -> bool + Sync,
+) -> Vec<Export<'a>> {
     let &ExportInputs { objects, globals, hidden_weak, object_names, common_symbols, names, aliases, base, .. } = input;
     use rayon::prelude::*;
+    let kept = &kept;
     // Per object in parallel, concatenated in object order.
     let mut exports: Vec<Export<'a>> = par
         .iter(objects)
@@ -119,6 +151,7 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
                     }
                 }
                 section_export(input, object_index, symbol_index, object.sym_name(symbol))
+                    .filter(|export| !aliases.is_empty() || kept(export))
             })
         })
         .collect();
@@ -216,6 +249,7 @@ fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec
             exports.push(export);
             queue.extend(waiting.remove(alias.as_bytes()).into_iter().flatten());
         }
+        exports.retain(|export| kept(export));
     }
     exports
 }
@@ -396,4 +430,30 @@ pub fn interposable_definitions(
         names.retain(|&name| policy.is_exported(&input.names[name]));
     }
     names
+}
+
+#[test]
+fn rust_names_are_those_with_the_compilers_hashes() {
+    for name in [
+        "__RNvCscfCIZuTU3mo_2dl18some_rust_function",
+        "__RINvNtCs1_4core3ptr13drop_in_placeE.llvm.123",
+        "__ZN4core3ptr13drop_in_place17h0123456789abcdefE",
+        "__ZN4core3ptr13drop_in_place17h0123456789abcdefE.llvm.99",
+    ] {
+        assert!(is_rust_name(name.as_bytes()), "{name}");
+    }
+    for name in [
+        "",
+        "_main",
+        "_R",
+        "__R",
+        "__RNvFoo",
+        "__Znwm",
+        "__ZN3foo3barE",
+        "__ZN3foo17h0123456789abcdeXE",
+        "__ZN17h0123456789abcdefE3fooEv",
+        "_h0123456789abcdefE",
+    ] {
+        assert!(!is_rust_name(name.as_bytes()), "{name}");
+    }
 }

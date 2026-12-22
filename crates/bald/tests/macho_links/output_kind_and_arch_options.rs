@@ -3,7 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{LC_ID_DYLIB, symbol_table};
 use bald_test_support_macho::lld_pairs::Image;
-use bald_test_support_macho::macho::{llvm_tool, objdump};
+use bald_test_support_macho::macho::{exports_text, llvm_tool, objdump};
 use std::ffi::OsStr;
 
 const CPU_SUBTYPE_X86_64_LIB64: u32 = 0x8000_0003;
@@ -130,6 +130,36 @@ fn an_executables_own_weak_slots_coalesce() {
             assert!(Image::read(&out).header_flags() & MH_BINDS_TO_WEAK != 0, "{arch} reference={reference}");
             let weak = objdump(&["--macho", "--weak-bind"], &out);
             assert!(weak.contains("_wv") && weak.contains("_wf"), "{arch} reference={reference}:\n{weak}");
+        }
+    }
+}
+
+/// An executable exports all but strong definitions with Rust's mangled
+/// names, which nothing looks up; `-export_dynamic` and export lists, and
+/// dylibs, keep those too (ld64 always does).
+#[test]
+fn executables_leave_out_rust_names() {
+    let Some(t) = Ld64Pairs::with_tools() else { return };
+    let source = "int v0(void) __asm__(\"__RNvCs1_4unit3one\"); int v0(void) { return 1; }\n\
+        int legacy(void) __asm__(\"__ZN4unit3two17h0123456789abcdefE\"); int legacy(void) { return 2; }\n\
+        __attribute__((weak)) int weak(void) __asm__(\"__RNvCs1_4unit4weak\"); int weak(void) { return 3; }\n\
+        int host_api(void) { return 4; }\nvoid *_Znwm(unsigned long n) { return 0; }\n\
+        int main(void) { return v0() + legacy() + weak(); }";
+    let obj = t.c("arm64", source, &[]);
+    let rust = ["__RNvCs1_4unit3one", "__ZN4unit3two17h0123456789abcdefE"];
+    for (flags, exported) in [
+        (&[][..], false),
+        (&["-export_dynamic"], true),
+        (&["-exported_symbol", "_*"], true),
+        (&["-dylib"], true),
+        (&["-bundle"], true),
+    ] {
+        let exports = exports_text(&t.link_as(false, "arm64", MACOS13, &[&obj], flags, true));
+        for name in rust {
+            assert_eq!(exports.contains(name), exported, "{flags:?}:\n{exports}");
+        }
+        for name in ["_host_api", "__Znwm", "__RNvCs1_4unit4weak", "_main"] {
+            assert!(exports.contains(name), "{flags:?} {name}:\n{exports}");
         }
     }
 }

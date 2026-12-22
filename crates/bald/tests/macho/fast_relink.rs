@@ -783,6 +783,25 @@ fn plain_snapshots_patch_an_output_rustc_deleted() {
     }
 }
 
+/// A patch leaves Rust's mangled names out of an executable's exports, as
+/// the full link does, and still exports a plain name.
+#[test]
+fn patches_do_not_export_rust_names() {
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", MAIN);
+    let offset_o = p.object("offset.c", &offset(2));
+    let unit = |add: u32, extra: &str| p.object("scale.c", &format!("{extra}\n{}", scale(add)));
+    link_incremental(&p, &[&main, &unit(1, ""), &offset_o], true);
+    p.settle();
+    let extra = "int helper(void) __asm__(\"__RNvCs1_4unit6helper\");\n\
+        int helper(void) { return 1; }\nint plain(void) { return 2; }";
+    let out = p.expect_patch(&[&main, &unit(5, extra), &offset_o], true);
+    let names: Vec<String> = exports(&out).into_iter().map(|(name, _)| name).collect();
+    assert!(names.iter().any(|name| name == "_plain"), "{names:?}");
+    assert!(!names.iter().any(|name| name.contains("helper")), "{names:?}");
+    assert!(defined_externals(&out).iter().any(|(name, _)| name.contains("helper")));
+}
+
 /// A patch that rewrites an atom in place with its pointers elsewhere must
 /// still chain the unchanged pointers on its page: walking the chain over the
 /// new bytes once lost them, and dyld never fixed them. The tables are

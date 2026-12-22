@@ -9115,11 +9115,26 @@ times: two copies of the old binary also differ (27 and 29). A small effect of
 the layout on the resting is not excluded; five lost patches cost far less
 than the first runs save. `macho_relink_fuzz` (3 seeds, 100 steps) passes.
 
-**What else is in the file.** An executable exports every global symbol, as
-with Apple's `ld` and lld: 5.6 MB of ruff's debug image and 33 MB of
-rust-analyzer's. `-no_exported_symbols` makes rust-analyzer's cold link 0.90 of
-the default's and its first run 0.86. In a small Cargo project it lost no
-symbols, stabs, panic backtraces or `lldb` breakpoints. It is not the default:
-`dlsym` on the executable, plug-ins and `-bundle_loader` need the exports.
-`-x` saves more (rust-analyzer 71 MB) but loses the program's names and lines
-in debug backtraces.
+**Executables leave Rust's mangled names out of their exports.** Apple's `ld`
+and lld export every global symbol of an executable, and Bald did: 5.6 MB of
+ruff's debug image and 33 MB of rust-analyzer's, almost all of it strong
+definitions with Rust's mangled names (248,471 of rust-analyzer's 248,474).
+Those hold the compiler's hashes, so no program or plugin looks one up. An
+executable now exports them only with `-export_dynamic` or an export list;
+dylibs and bundles are unchanged, and the symbol table keeps every name.
+`is_rust_name` in `bald-macho-exports` decides, and a patch follows it.
+
+| debug program | size | first run, fastest of 24 | link, first quartile |
+|---|---:|---:|---:|
+| rust-analyzer | 201.8 -> 168.3 MB | 1382 -> 1173 ms | 224 -> 210 ms |
+| typst | 102.6 -> 94.6 MB | 834 -> 786 ms | 137 -> 132 ms |
+| ruff | 54.9 -> 49.3 MB | 569 -> 535 ms | 99 -> 92 ms |
+
+Exporting nothing (`-no_exported_symbols` as the default) saves no more and
+breaks programs, some silently: a C++ program's own `operator new` is no longer
+called by libc++ (dyld coalesces weak definitions through the exports), and
+`dlsym` and plugins no longer find the host's functions. All of those work with
+the rule above. So do panic backtraces, `dladdr`, `lldb` breakpoints, and
+executables linked to Rust dylibs (`-C prefer-dynamic`). `-x` would save more
+(rust-analyzer 71 MB) but loses the program's names and lines in debug
+backtraces.

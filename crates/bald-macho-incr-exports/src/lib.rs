@@ -124,9 +124,20 @@ pub fn rewrite(
             // Only the changed objects' names are taken: the header symbol an
             // executable exports is not one of them.
             mode: OutputMode::Dylib,
+            export_dynamic: false,
             base: request.base,
         },
     );
+    // An executable without an export list leaves out strong definitions with
+    // Rust's mangled names (`collect`; `-export_dynamic` links are never
+    // patched). One the trie has overrides a dylib's weak definition.
+    if request.exported.is_none() && lookup(request.trie, b"__mh_execute_header").flatten().is_some() {
+        collected.exports.retain(|export| {
+            export.weak
+                || !bald_macho_exports::is_rust_name(export.name)
+                || lookup(request.trie, export.name).flatten().is_some()
+        });
+    }
     let public = bald_macho_incr_refs::public_entries(
         &mini.names,
         mini.thunks.iter().map(|thunk| (thunk.name, thunk.at)),

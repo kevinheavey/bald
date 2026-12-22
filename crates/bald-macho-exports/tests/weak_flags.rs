@@ -103,6 +103,7 @@ fn exported_weak_definitions_and_strong_dylib_overrides_remain_distinct() {
                                     unexported: hidden.then_some(patterns.as_slice()),
                                     dylib_weak_exports: &dylib_weak_exports,
                                     mode,
+                                    export_dynamic: false,
                                     base: 0,
                                 },
                             )

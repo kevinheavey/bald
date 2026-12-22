@@ -759,9 +759,9 @@ bald-macho-dylib-search = { path = "crates/bald-macho-dylib-search", version = "
 bald-macho-dylib-stamp = { path = "crates/bald-macho-dylib-stamp", version = "9.0.0" }
 bald-macho-eh-prune = { path = "crates/bald-macho-eh-prune", version = "8.0.0" }
 bald-macho-export-trie = { path = "crates/bald-macho-export-trie", version = "1.0.0" }
-bald-macho-exports = { path = "crates/bald-macho-exports", version = "6.0.0" }
+bald-macho-exports = { path = "crates/bald-macho-exports", version = "7.0.0" }
 bald-macho-fat = { path = "crates/bald-macho-fat", version = "1.0.1" }
-bald-macho-finish = { path = "crates/bald-macho-finish", version = "4.0.0" }
+bald-macho-finish = { path = "crates/bald-macho-finish", version = "4.0.1" }
 bald-macho-finish-dyld = { path = "crates/bald-macho-finish-dyld", version = "6.0.0" }
 bald-macho-finish-emit = { path = "crates/bald-macho-finish-emit", version = "4.0.0" }
 bald-macho-finish-relocate = { path = "crates/bald-macho-finish-relocate", version = "6.0.0" }
@@ -779,7 +779,7 @@ bald-macho-incr-changed = { path = "crates/bald-macho-incr-changed", version = "
 bald-macho-incr-churn = { path = "crates/bald-macho-incr-churn", version = "1.0.0" }
 bald-macho-incr-clear = { path = "crates/bald-macho-incr-clear", version = "2.0.0" }
 bald-macho-incr-data = { path = "crates/bald-macho-incr-data", version = "7.0.0" }
-bald-macho-incr-exports = { path = "crates/bald-macho-incr-exports", version = "2.0.0" }
+bald-macho-incr-exports = { path = "crates/bald-macho-incr-exports", version = "2.0.1" }
 bald-macho-incr-image = { path = "crates/bald-macho-incr-image", version = "7.0.0" }
 bald-macho-incr-ranges = { path = "crates/bald-macho-incr-ranges", version = "1.0.0" }
 bald-macho-incr-read-ahead = { path = "crates/bald-macho-incr-read-ahead", version = "2.0.0" }
