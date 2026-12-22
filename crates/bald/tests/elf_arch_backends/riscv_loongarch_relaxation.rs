@@ -245,6 +245,22 @@ fn riscv_gp_leaves_offsets_into_merged_sections_alone() {
     }
 }
 
+/// ld.lld's `w@plt - .` of a weak name nothing defines is its addend, a null
+/// a relative pointer's reader can test for, wherever the word lies.
+#[test]
+fn riscv_lld_relative_word_to_an_undefined_weak_function_is_null() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n.weak w\n_start: ret\n.data\n.word w@plt - .\n.word w@plt - . + 8\n";
+    let object = assemble(dir, "riscv64", "", "weak-word", source);
+    for data in ["0x20000", "0x100001000"] {
+        let text = if data == "0x20000" { "0x10000" } else { "0x100000000" };
+        let args = ["-Ttext", text, "-Tdata", data, object.to_str().unwrap(), "-o", "weak-word"];
+        linked(dir, "ld.lld", &args);
+        let address = u64::from_str_radix(&data[2..], 16).unwrap();
+        assert_eq!(read_at_va(&dir.join("weak-word"), address, 8), [0, 0, 0, 0, 8, 0, 0, 0], "{data}");
+    }
+}
+
 fn disassemble(image: &Path) -> String {
     let out = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(image).checked_output();
     String::from_utf8(out.stdout).unwrap()
