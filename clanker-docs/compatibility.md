@@ -88,6 +88,13 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - IFUNC/IRELATIVE: an x86-64 PIC image's word naming its own IFUNC with a
   non-zero addend is the `.iplt` stub plus addend, as in lld (GNU ld refuses
   it).
+- In an x86-64 PIE, static PIE or shared library, a PC-relative address of
+  the image's own IFUNC (`lea f(%rip)`) is its `.iplt` stub, and GOT slots,
+  data words and the `.dynsym` export (a `FUNC` at the stub) share it in both
+  modes, as lld does. GNU ld 2.44 gives the GOT slot and data words the
+  resolver's answer (`IRELATIVE`) and exports the IFUNC, so `&f` taken in two
+  translation units compares unequal. Without such a reference GNU mode keeps
+  GNU ld's `IRELATIVE` words and IFUNC export.
 - A PIE or shared library refuses an absolute `.eh_frame` pointer to anything
   that moves, and a shared library a PC-relative one to a preemptible symbol
   ("recompile with -fPIC"). LLD mode refuses them even under `-z notext`; GNU
@@ -354,7 +361,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   to them are `RELATIVE` relocations and their GOT slots need no dynamic
   relocation or relax away, on every target. GNU ld 2.44 keeps them
   symbolic (`R_X86_64_64`, `GLOB_DAT`; PR 33260). A protected IFUNC's words
-  take the resolver's result (`IRELATIVE`) and it stays an IFUNC export; on
+  take the resolver's result (`IRELATIVE`) and it stays an IFUNC export
+  (unless an x86-64 PC-relative address makes its stub canonical, above); on
   s390x and LoongArch, whose words name the `.iplt` stub, the library exports
   that stub as a `FUNC` instead, so every module sees one address. A
   position-dependent executable's canonical PLT address for such a function
