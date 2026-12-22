@@ -2,7 +2,7 @@
 use bald_elf_types::STT_TLS;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{FileRef, GlobalId, SymbolValue};
+use bald_input_types::{FileRef, GlobalId, SymbolValue, split_default_version};
 use bald_resolve_types::{
     Definition, Global, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
 };
@@ -34,17 +34,17 @@ fn capture_provides<'a, 'link: 'a>(
     let lazy: FxHashSet<_> =
         inputs.lazy_definitions.iter().copied().filter(|name| provided_names.contains(name)).collect();
     // A default-version definition also defines its unversioned lookup name.
-    // Build this index once, rather than scanning globals per PROVIDE.
-    let versioned = inputs.files.iter().any(|file| file.versioned_globals);
-    let defaults: FxHashSet<_> = globals
-        .iter()
-        .take(if versioned { globals.len() } else { 0 })
-        .filter(|g| g.rank != RANK_UNDEF)
-        .map(|g| g.name())
-        .chain(inputs.just_symbols.0.iter().map(|symbol| symbol.name.as_slice()))
-        .filter_map(|name| name.windows(2).position(|w| w == b"@@").map(|at| &name[..at]))
-        .filter(|name| provided_names.contains(name))
-        .collect();
+    // Read the names of files that have versions, not every global's.
+    let base = |name: &'a [u8]| provided_names.get(split_default_version(name)?.0).copied();
+    let mut defaults: FxHashSet<_> =
+        inputs.just_symbols.0.iter().filter_map(|symbol| base(symbol.name.as_slice())).collect();
+    for file in inputs.files.iter().filter(|file| file.versioned_globals) {
+        defaults.extend(file.symbols[file.first_global..].iter().filter_map(|symbol| {
+            let name = file.sym_name(symbol);
+            base(name)
+                .filter(|_| lookup_gidx(shards, keys, name).is_some_and(|id| globals[id.index()].rank != RANK_UNDEF))
+        }));
+    }
     for &(name, _) in &inputs.script_reads.provides {
         let global = lookup_gidx(shards, keys, name).map(|index| &globals[index.index()]);
         if defaults.contains(name)

@@ -171,10 +171,8 @@ pub fn check_script_discarded_references(
         return Ok(());
     };
     // `--orphan-handling=discard` discards as `/DISCARD/` does.
-    let script = script.filter(|script| {
-        script.discards_orphans()
-            || script.commands().iter().any(|command| matches!(command, bald_script_sections::Command::Discard(_)))
-    });
+    let discards = script.and_then(bald_script_claim::Discards::new);
+    let script = script.filter(|_| discards.is_some());
     let excluded = |file: &FileRef<'_>, shdr: &Shdr| {
         !relocatable
             && bald_section_class::features::excluded(
@@ -191,9 +189,8 @@ pub fn check_script_discarded_references(
         !name_irrelevant_type(shdr.sh_type)
             && (excluded(file, shdr)
                 || !dropped(fi, si)
-                    && script.is_some_and(|script| {
-                        script.place(file.origin.source(file.name), file.section_name(shdr), shdr.sh_flags)
-                            == Some(Place::Discard)
+                    && discards.is_some_and(|discards| {
+                        discards.contains(file.origin.source(file.name), file.section_name(shdr), shdr.sh_flags)
                     }))
     };
     // Without script patterns, inspect winning definitions before allocating
@@ -260,12 +257,12 @@ pub fn check_script_discarded_references(
             if object.sym_real_section(id.sym.index()).is_some_and(|section| {
                 gone[id.file.index()].get(section.index()) == Some(&true)
                     && object.sections[section.index()].sh_flags & SHF_EXCLUDE != 0
-                    && !script.is_some_and(|sc| {
-                        sc.place(
+                    && !discards.is_some_and(|discards| {
+                        discards.contains(
                             object.origin.source(object.name),
                             object.section_name(&object.sections[section.index()]),
                             object.sections[section.index()].sh_flags,
-                        ) == Some(Place::Discard)
+                        )
                     })
             }) {
                 global.def = Definition::Dynamic {

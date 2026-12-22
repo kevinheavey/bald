@@ -655,6 +655,7 @@ bald-layout-sequence = { path = "crates/bald-layout-sequence", version = "10.0.0
 bald-layout-settle = { path = "crates/bald-layout-settle", version = "2.0.0" }
 bald-layout-shape = { path = "crates/bald-layout-shape", version = "1.0.0" }
 bald-layout-symbol-range = { path = "crates/bald-layout-symbol-range", version = "4.0.0" }
+bald-layout-address-dependence = { path = "crates/bald-layout-address-dependence", version = "1.0.0" }
 bald-layout-types = { path = "crates/bald-layout-types", version = "18.0.0" }
 bald-layout-unloaded = { path = "crates/bald-layout-unloaded", version = "11.0.0" }
 bald-layout-unwind = { path = "crates/bald-layout-unwind", version = "15.0.0" }
@@ -1354,7 +1355,7 @@ bald-script-aliases = { path = "crates/bald-script-aliases", version = "4.0.0" }
 bald-script-append = { path = "crates/bald-script-append", version = "12.0.0" }
 bald-script-assignments = { path = "crates/bald-script-assignments", version = "9.0.0" }
 bald-script-class-spill = { path = "crates/bald-script-class-spill", version = "13.0.0" }
-bald-script-claim = { path = "crates/bald-script-claim", version = "2.0.0" }
+bald-script-claim = { path = "crates/bald-script-claim", version = "2.1.0" }
 bald-script-class-state = { path = "crates/bald-script-class-state", version = "4.0.0" }
 bald-script-clause-policy = { path = "crates/bald-script-clause-policy", version = "2.0.0" }
 bald-script-decls = { path = "crates/bald-script-decls", version = "9.0.0" }
