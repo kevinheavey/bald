@@ -26,6 +26,7 @@ from link_reference_link_order import check_link_order
 from link_reference_live import check_live
 from link_reference_rust_archive import check_rust_archive
 from link_reference_lazy import check_lazy
+from link_reference_versions import check_versions
 from link_reference_excluded import check_excluded
 from link_reference_groups import check_groups
 from link_reference_linkonce import check_linkonce
@@ -1845,6 +1846,7 @@ def main():
             check_live(ref, producers)
             check_rust_archive(ref, producers)
             check_lazy(ref, producers)
+            check_versions(ref, producers)
             check_excluded(ref, producers)
             check_groups(ref, producers)
             check_linkonce(ref, producers)

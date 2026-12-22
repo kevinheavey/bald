@@ -387,6 +387,34 @@ archive extraction, visibility precedence and C++ COMDAT selection.
 The [static cases](../verification/link_reference_static.py) include
 freestanding GCC and Clang programs.
 
+## Static symbol versions
+
+For a selected x86-64 definition such as `answer@@V2`, references to
+`answer` and `answer@V2` both reach the default version. A definition
+of `answer@V1` answers only that version. The [selection pass](../verification/LinkReferenceSequence.lean)
+validates the physical archive index before adding [lookup names](../verification/LinkStaticVersion.lean).
+Only selected inputs contribute default versions to the final link.
+Two selected defaults with different version tags for one base name
+are rejected.
+
+The [input adapter](../verification/LinkStaticInputs.lean) preserves
+member origins for script selectors. It resolves references under the
+default definition's full spelling. The original input files stay
+unchanged. For an affected object the [private copy](../verification/LinkStaticSpellings.lean)
+extends the string table and redirects symbol names. The
+[readback proof](../verification/LinkStaticVersionProofs.lean) checks
+the original symbol indices and attributes, local spellings and
+non-symbol payloads, including relocation records.
+
+GNU ld accepts the explicit version of a default provider. LLD can
+reject that request, even when given the regular object. LLD can also
+publish several versions under one bare name. The [static audit](../verification/LinkStaticLabels.lean)
+accounts for all those rows by address, binding, type, size and
+visibility. The [tests](../verification/link_reference_versions.py)
+cover direct and archived definitions, thin archives, mixed groups,
+entry points and two versions in one executable. Shared-library
+version tables belong to the [dynamic linker](link-dynamic.md).
+
 ## Undefined symbols and live references
 
 [Resolution](../verification/LinkResolve.lean) uses all strong undefined

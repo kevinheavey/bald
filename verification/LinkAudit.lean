@@ -1,4 +1,5 @@
 import LinkDefinitionIndex
+import LinkStaticLabels
 import LinkLocalAudit
 import LinkEmptyLocal
 import LinkStartupAudit
@@ -119,6 +120,10 @@ private def labelBaseWith (j : Job) (find : Resolve) (rows : NamedRows)
       ((s.binding == 0) == (sym.binding == 0) || localized other s ||
         scriptLocal j other s) && s.sect > 0 && s.sect < out.sections.size)
     if matchesName.isEmpty && temporary p sym then continue
+    -- An output may have two versions with the same bare spelling.
+    -- The collective check below accounts for every such output row.
+    if sym.binding != 0 && matchesName.length > 1 && matchesName.all (·.name != sym.name) then
+      continue
     if sym.binding == 0 && matchesName.length > 1 then
       if p.flags &&& 16 != 0 then continue  -- checked together by mergeLabels
       deferred := (sym,matchesName) :: deferred
@@ -173,7 +178,10 @@ private def locateParts (j sections : Job) (b : ByteArray) (hints : Hints.Addres
     (out : FileInfo) (ps : List Segment) : ResultOf (Part → ResultOf Nat) := do
   let labels := j.forLabels
   let find := winners labels.source.input
-  let rows := byName out
+  let names := byName out
+  let rows := if number b 18 2 == 62 then
+      NamedRows.mk (LinkReference.StaticVersion.candidates find.find names.find)
+    else names
   let locate := fun (p : Part) (hint : Option Nat) => do
     match EmptyLocal.base b out ps j.parts rows.find (labelMatchesBy find.find) p with
     | none => labelBaseWith labels find.find rows p out hint
@@ -306,6 +314,9 @@ def placeParts (j : Job) (b : ByteArray)
       (flags &&& 2 == 2) == (p.flags &&& 1 == 1)) "load permissions"
     layout := Base.mk p.block.id a off :: layout
   mergeLabels j f layout
+  if number b 18 2 == 62 && LinkReference.StaticVersion.present j then
+    let find := (winners j.source.input).find
+    LinkReference.StaticVersion.checkRows j layout f (byName f).find (labelMatchesBy find)
   need (number b 24 8 == target layout j.start) "wrong entry point"
   return layout
 
