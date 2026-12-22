@@ -295,6 +295,26 @@ to differ. The proof assumes the blob and fingerprint services, the
 host capacity bound and successful forecast. It needs no observed
 section decisions, validation result, queue or successor file.
 
+[The projection](../verification/aeneas/LinkCandidateProjection.lean)
+matches the two readers at the level of raw records, before either
+selects a section. The contract covers the bytes, extents, flags,
+fingerprints, windows, table identities, placements and sparse hash
+addresses in file and section order. It assumes the x86-64 case without
+deletions and representable, nonzero stored hash offsets.
+[The alignment theorem](../verification/aeneas/LinkCandidateAligned.lean)
+then derives the builder audit from the standalone cache check.
+
+[The execution proof](../verification/aeneas/LinkCandidateExecute.lean)
+uses those records for both the ordered output writes and the
+[hash notes](../verification/aeneas/LinkCandidateNotes.lean) of a
+successful repair. Hash offsets come from the translated Rust lookup.
+Both an absent field and a matching hash suppress a note. The absolute
+offsets fit the host. [Publication](../verification/aeneas/LinkCandidatePublication.lean)
+adds the window validator, mutation route and agreement with a separate
+fresh link. The raw-record contract specifies the services that the
+native differential tests exercise. It leaves decoding, hashing and
+the system calls outside the theorem.
+
 ### From the Rust comparison to the published fields
 
 The [Aeneas reference job](../scripts/check-aeneas.sh) translates
