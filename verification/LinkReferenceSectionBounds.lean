@@ -1,4 +1,5 @@
 import LinkReferenceAbsent
+import LinkReferenceWeakDynamic
 
 /-! Determine section bounds from the producer's output groups. A
 different producer may move a whole group, preserving its geometry.
@@ -99,15 +100,17 @@ structure Plan where
   supplied : List Binding
   ignored : List Edge
   absent : List Edge
+  weakDynamic : Bool
   final : Boundaries.Plan
 
 def Plan.omitted (p : Plan) := p.ignored ++ p.absent
 
-/-- Neither a declaration used only in dead code nor an absent weak
-boundary creates a definition in the output directory. -/
+/-- Do not publish a definition for a dead request, an absent weak
+boundary or an absent dynamic table. -/
 def Plan.shown (p : Plan) : Boundaries.Plan :=
   let j := p.final.job
-  let defs := j.options.definitions.filter fun a => !p.omitted.any fun e => e.name.bytes == a.name.bytes
+  let defs := j.options.definitions.filter fun a =>
+    !(p.omitted.any fun e => e.name.bytes == a.name.bytes) && !WeakDynamic.omitted p.weakDynamic a
   { p.final with job := {j with options := {j.options with definitions := defs}} }
 
 def Plan.job (p : Plan) := p.shown.job
@@ -137,17 +140,20 @@ def provide (r : Request) (v : View) : ResultOf (Option Plan) := do
   let .ok (i,ps,_) := decodeWith r.regular ms r.options .reference | return none
   let es := requests r.options i ps
   let absent := Absent.find r.options i ps es
-  if es.isEmpty && absent.isEmpty then return none
+  let dyn := WeakDynamic.missing r.options i
+  if es.isEmpty && absent.isEmpty && !dyn then return none
   let enabled := active r i ps es
   let ignored := es.filter fun s => !enabled.any fun e => e.name.bytes == s.name.bytes
   let omitted := ignored ++ absent
-  let first ← Boundaries.resolveWith (supply r omitted (enabled.map trial)) v.loadMap
+  let base := WeakDynamic.supply r dyn
+  let first ← Boundaries.resolveWith (supply base omitted (enabled.map trial)) v.loadMap
   let xs ← enabled.mapM (binding v first.job (evidence v first.job enabled))
-  let final ← Boundaries.resolveWith (supply r omitted xs) v.loadMap
-  let p := Plan.mk xs ignored absent final
+  let final ← Boundaries.resolveWith (supply base omitted xs) v.loadMap
+  let p := Plan.mk xs ignored absent dyn final
   need (decide ((select p.job.source.input).map Object.fileSlot = (select i).map Object.fileSlot))
     "section bounds changed archive selection"
   need (Absent.check v p.absent) "unexpected definition of an absent section boundary"
+  need (WeakDynamic.check v dyn) "unexpected definition of _DYNAMIC"
   need (decide (Stable p v)) "unstable section bounds"
   return some p
 

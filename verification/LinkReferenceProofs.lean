@@ -305,6 +305,7 @@ run_cmd do
       ``SectionBounds.Absent.roundtrip, ``SectionBounds.Absent.decoded,
       ``SectionBounds.Absent.missing, ``SectionBounds.Absent.undefined,
       ``SectionBounds.weak_zero, ``SectionBounds.weak_relocated,
+      ``WeakDynamic.eligible, ``WeakDynamic.undefined, ``SectionBounds.dynamic_zero,
       ``SectionBounds.provided, ``SectionBounds.unused, ``SectionBounds.winner,
       ``SectionBounds.extent, ``SectionBounds.constructed, ``SectionBounds.rooted,
       ``SectionBounds.run_ok, ``SectionBounds.audited, ``SectionBounds.visibility,

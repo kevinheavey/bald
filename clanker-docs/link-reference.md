@@ -789,6 +789,25 @@ definitions. The full and stripped audits check the relocated
 addresses against the load map. Two equal but misplaced endpoints
 fail that check.
 
+### Weak probes for a dynamic table
+
+The x86-64 entry code in musl can take the address of a weak hidden
+`_DYNAMIC` to tell whether a loader supplied a dynamic table. An ordinary
+static executable has no `PT_DYNAMIC`. With no script, if all selected
+requests are weak and there is no winning definition, the
+[static resolver](../verification/LinkReferenceWeakDynamic.lean) uses
+zero for this address. It leaves the name out of the output directory.
+A strong declaration, including a command-line root, still needs a
+definition. Static PIE has a dynamic table and cannot use this fallback.
+
+[The proof](../verification/LinkReferenceSectionProofs.lean) checks the
+original declarations, the selected file slots, the internal zero base
+and the absence of a published assignment. The full audit also accepts
+an undefined weak symbol or a localized hidden declaration with zero
+value and size. [Tests](../verification/link_reference_weak_dynamic.py)
+use direct and PC-relative fields, corrupt the references and symbol
+rows, and repair links as a real definition appears and disappears.
+
 ### Named section ranges
 
 A freestanding C program can collect entries from several translation
@@ -2240,8 +2259,9 @@ exception data.
   alone never pull a provider out of an archive. The fallback excludes
   [reserved names](../verification/LinkReserved.lean), the frame header
   and section boundaries. The CLI [supplies load boundaries](#linker-defined-symbols)
-  such as `_end`. Other unresolved reserved names such as `_DYNAMIC` still
-  fail on live uses. An explicit winner or a discarded use needs no fallback.
+  such as `_end` and resolves [weak probes](#weak-probes-for-a-dynamic-table)
+  in fixed images. Other unresolved reserved names such as `__rel_iplt_end`
+  still fail on live uses. An explicit winner or a discarded use needs no fallback.
 * [kept_sibling](../verification/LinkPlan.lean) proves that reaching
   one member of a surviving [ELF section group](#elf-section-groups) retains all its selected
   siblings. [path_iff](../verification/LinkResolveTargets.lean) characterizes

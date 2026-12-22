@@ -48,6 +48,7 @@ from link_reference_relocated_constants import check_relocated_constants
 from link_reference_subranges import check_subranges
 from link_reference_sections import check_sections
 from link_reference_absent import check_absent
+from link_reference_weak_dynamic import check_weak_dynamic
 from link_reference_entities import check_entities
 from link_reference_arrays import check_arrays
 from link_reference_startup import check_startup
@@ -1725,7 +1726,7 @@ def check(ref, producers):
         run(ref, "--check", "local-names", *inputs, failure="image does not satisfy")
         rejected += 2
     # A weak reference can still denote a nonzero, linker-provided value.
-    for spelling in ["_DYNAMIC", "__rel_iplt_end",
+    for spelling in ["_TLS_MODULE_BASE_", "__rel_iplt_end",
                      "__GNU_EH_FRAME_HDR", "__start_bad.name", "__stop_bad.name"]:
         reserved = assemble("reserved", f"""
             .weak {spelling}
@@ -1856,6 +1857,7 @@ def main():
             check_subranges(ref, producers)
             check_sections(ref, producers)
             check_absent(ref, producers)
+            check_weak_dynamic(ref, producers)
             check_entities(ref, producers)
             check_arrays(ref, producers)
             check_startup(ref, producers)
