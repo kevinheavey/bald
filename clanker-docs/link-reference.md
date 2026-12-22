@@ -130,6 +130,16 @@ The entire contribution must fit in the indicated output section with
 matching permissions. [Tests](../verification/link_reference_local_rows.py)
 include two unaccounted rows and changed sizes and section indices.
 
+GNU ld can omit an empty writable section and its local object labels,
+as with GCC's `.tm_clone_table`. In x86-64 static executables the
+[empty section audit](../verification/LinkEmptyLocal.lean) requires
+the section name and all of those labels to be absent. One other
+empty input with the same section name and alignment must define
+a surviving global object at the aligned end of a mapped writable
+section. The audit checks references against that address.
+[Tests](../verification/link_reference_empty_local.py) cover GCC and
+custom names, including damage to the surviving symbol and section.
+
 Use [`--audit-stripped`](../verification/LinkReferenceStripped.lean)
 when checking just the load image. It needs neither output symbols
 nor section headers. The input entry symbol's offset and the executable's
