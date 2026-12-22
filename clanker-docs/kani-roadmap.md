@@ -1524,7 +1524,7 @@ preparation paths matched the previous implementations.
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L146) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L151) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
 | ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L173) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-tokens/src/proofs.rs#L9) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-tokens/src/proofs.rs#L60) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [rejected](../verification/aeneas/SessionDrain.lean#L34) · [drained](../verification/aeneas/SessionDrain.lean#L50) | Lean checks callback order and draining after an error, for a batch of any length. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
-| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L81) | [references_and_literals_restore_exact_bytes](../crates/bald-debug-compress/src/proofs.rs#L5) · [combine_matches_one_adler_step](../crates/bald-debug-compress/src/proofs.rs#L35) | Kani checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
+| ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L81) | [unpacked](../verification/aeneas/RunRestore.lean#L339) · [combined](../verification/aeneas/AdlerJoin.lean#L74) | Lean checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L321) | [automatic](../verification/aeneas/PoolRoutes.lean#L108) · [single](../verification/aeneas/PoolRoutes.lean#L231) · [refinement](../verification/aeneas/PoolRoutes.lean#L303) · [explicit](../verification/aeneas/PoolRoutes.lean#L337) | Lean proves the worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
 | ALT6 | C | Unsuitable | [output-populate::wait_for_progress](../crates/bald-output-populate/src/control.rs#L225) | — | Loom checks bounded interleavings for start, progress, file growth and cancellation. Native tests exercise the real condition variable. Scheduler fairness and arbitrary worker counts remain outside both checks. |
 
@@ -1671,15 +1671,14 @@ cargo test --locked -p bald-lto-index -p bald-lto-session-wire -p bald-link-lto-
 
 ### ALT4 compressed debug streams
 
-Both codecs use the same cache record decoder. Kani checks that two
-two-byte references around a literal reconstruct exactly five bytes
-from a four-byte source, for arbitrary source bytes, literal, byte-sized
-offsets and every truncation of that record. References can overlap,
-repeat or appear in reverse order. A second proof checks combining an
-arbitrary reduced Adler-32 state with one byte against the RFC 1950
-recurrence. All seven coverage goals were reached. Mutations that
-accepted a short result, changed a literal or shifted the Adler sum
-each failed the intended assertion.
+Both codecs use the same cache record decoder. Lean proves that it never
+panics and returns some bytes exactly if the input is a record of them, for
+any number of runs over any source shorter than half the address space.
+References can overlap, repeat or appear in reverse order. A second theorem
+shows that combining the Adler-32 checksums of two byte strings gives the
+checksum of both together, by the RFC 1950 recurrence, for any lengths.
+Seven mutations are rejected, including one that accepts a short result
+and one that shifts the Adler sum.
 
 The [decoder tests](../crates/bald-debug-compress/tests/levels.rs#L65)
 check byte-identical compression with one and four workers for 12 edge
@@ -1693,12 +1692,10 @@ failed at 262,145 input bytes. Flipping the final Adler-32 sum failed
 the independent zlib check.
 
 These tests require both tools for full coverage and skip the respective
-decoder if absent. The proofs cover the record shape and checksum step
-above. Codec interoperability and longer inputs rely on testing.
+decoder if absent. Codec interoperability relies on testing.
 
 ```sh
-python3 scripts/kani.py --parallel bald-debug-compress
-python3 scripts/kani-mutations.py ALT4
+scripts/check-crates-aeneas.py /path/to/aeneas debug-compress
 cargo test --locked -p bald-debug-compress -- --nocapture
 ```
 

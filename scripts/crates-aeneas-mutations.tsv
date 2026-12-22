@@ -142,3 +142,10 @@ ScalarFlag	elf-incr-endbr-scalar	src/numeric.rs	value != stored	value == stored	
 ScalarPlt	elf-incr-endbr-scalar	src/numeric.rs	matches!(old, R_X86_64_PC32 | R_X86_64_PLT32)	matches!(old, R_X86_64_PC32)	some true	some false	ScalarWord	compatible
 ScalarBetween	elf-incr-endbr-scalar	src/numeric.rs	target(new) - target(old)	target(new) + target(old)	some 5	some 25	ScalarWord	between
 ScalarField	elf-incr-endbr-scalar	src/coverage.rs	R_X86_64_64 | R_X86_64_PC64 => 8	R_X86_64_64 | R_X86_64_PC64 => 4	some (16, 24)	some (16, 20)	ScalarWord	owned
+FrameStart	debug-compress	src/store.rs	source.get(start..start.checked_add(size)?)?	source.get(start..start.checked_add(size - 1)?)?	some [2, 3, 9]	none	RunRestore	unpacked
+FrameKind	debug-compress	src/store.rs	0 => {	2 => {	some [2, 3, 9]	none	RunRestore	unpacked
+FrameLength	debug-compress	src/store.rs	(out.len() == len)	(out.len() <= len)	none	some [9]	RunRestore	unpacked
+FrameMinimum	debug-compress	src/store.rs	len < minimum	len > minimum	none	some [9]	RunRestore	unpacked
+FrameVersion	debug-compress	src/store.rs	if kind != 1 {	if kind == 1 {	none	some [9]	RunRestore	unpacked
+AdlerLow	debug-compress	src/lib.rs	u64::from(second & 0xffff) + BASE - 1	u64::from(second & 0xffff) + BASE	some 393220	some 393221	AdlerJoin	combined
+AdlerHigh	debug-compress	src/lib.rs	sum1 | sum2 << 16	sum1 | sum2 << 15	some 393220	some 196612	AdlerJoin	combined

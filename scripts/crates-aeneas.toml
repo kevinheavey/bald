@@ -231,3 +231,8 @@ roots = [
 ]
 cases = "ScalarWordCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ScalarWord = ["encoded", "between", "repaired", "compatible", "owned"] }
+
+[debug-compress]
+roots = ["crate::store::unpack", "crate::adler32_combine"]
+cases = "RunRestoreCases"
+modules = { Straight = [], StubBytes = [], RunRestore = ["unpacked"], AdlerJoin = ["combined"] }

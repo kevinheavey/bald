@@ -203,7 +203,6 @@ bald-native-argv = 105
 a_listed_worker_never_closes_an_unrelated_handle = 10
 arbitrary_relr_slot_partitions_the_reserved_output = 10
 cached_short_page_accepts_only_complete_chunks = 10
-combine_matches_one_adler_step = 5
 custom_array_repair_publishes_the_cursor_without_private_room = 10
 debug_map_keeps_each_size_with_its_own_function = 10
 declined_patch_releases_the_full_link_destination = 10
