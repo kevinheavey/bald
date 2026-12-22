@@ -6,6 +6,7 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 
 pub fn sort_toc(
+    par: &bald_par::Par,
     files: &[FileRef],
     deletions: &Deletions,
     outsecs: &mut [OutputSection],
@@ -48,7 +49,7 @@ pub fn sort_toc(
         is_small(input)?;
     }
     inputs.sort_by_key(|&(offset, input)| (small[input.file().index()] != Some(true), offset, input));
-    super::lay_out_reordered(files, deletions, placements, &mut outsecs[section], &inputs, incremental);
+    super::lay_out_reordered(par, files, deletions, placements, &mut outsecs[section], &inputs, incremental);
     Ok(())
 }
 

@@ -100,6 +100,7 @@ impl<'a, 'link> CodeRebin<'a, 'link> {
         )?;
         if !self.options.mode.lld() && core.gnu_text_groups != 0 {
             bald_layout_bin_ordering::gnu_text::sort(
+                par,
                 self.files,
                 deletions,
                 &mut core.outsecs,

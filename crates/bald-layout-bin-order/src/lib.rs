@@ -218,6 +218,7 @@ fn input_geometry(
 /// Apply a sorted list of (old offset, input) pairs. Preserve the original
 /// slot policy when recomputing both the input offsets and the output size.
 pub fn lay_out_reordered(
+    par: &bald_par::Par,
     files: &[FileRef],
     deletions: &Deletions,
     placements: &mut [&mut [Placement]],
@@ -225,13 +226,17 @@ pub fn lay_out_reordered(
     inputs: &[(u64, InputSectionId)],
     incremental: bool,
 ) {
-    output.size = lay_out(
-        files,
-        deletions,
-        placements,
-        inputs.iter().map(|&(_, section)| section),
-        incremental.then_some(&output.name),
-    );
+    use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+    let slots = incremental.then_some(&*output.name);
+    let geometry: Vec<(u64, u64)> = (par.iter(inputs).with_min_len(1024))
+        .map(|&(_, section)| input_geometry(files, deletions, section, slots))
+        .collect();
+    output.size = 0;
+    for (&(_, section), (advance, align)) in inputs.iter().zip(geometry) {
+        let offset = align_up(output.size, align);
+        placements[section.file().index()][section.section().index()].offset = offset;
+        output.size = offset + advance;
+    }
 }
 
 /// Lay `sections` out back to back in this order, returning the total size.

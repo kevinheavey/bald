@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-symbol-list.workspace = true
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 bald-symbol-order.workspace = true
 bald-dynamic.workspace = true
 bald-script-sections.workspace = true

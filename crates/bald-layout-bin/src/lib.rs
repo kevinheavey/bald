@@ -130,7 +130,7 @@ pub fn bin_finish<'link>(
         && (opts.lld || opts.toc_sort)
         && files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_PPC64)
     {
-        bald_layout_bin_order::ppc64::sort_toc(files, deletions, &mut outsecs.secs, &mut placements, incremental)?;
+        bald_layout_bin_order::ppc64::sort_toc(par, files, deletions, &mut outsecs.secs, &mut placements, incremental)?;
     }
     ordering::sort_init_priority(
         files,
@@ -158,7 +158,7 @@ pub fn bin_finish<'link>(
             || core_options.orphan_policy.unique()
             || files.iter().any(|file| file.section_features.has_gnu_mbind()))
     {
-        ordering::gnu_text::sort(files, deletions, &mut outsecs, &mut placements, incremental);
+        ordering::gnu_text::sort(par, files, deletions, &mut outsecs, &mut placements, incremental);
     }
     ordering::apply_section_ordering(
         par,
@@ -171,6 +171,7 @@ pub fn bin_finish<'link>(
         incremental,
     )?;
     let early_shuffle = ordering::shuffle_before_ordering(
+        par,
         diagnostics,
         files,
         (opts.lld, relocatable, scripted, incremental),
@@ -228,6 +229,7 @@ pub fn bin_finish<'link>(
             scripted
         };
         ordering::apply_section_order(
+            par,
             diagnostics,
             files,
             relocatable,

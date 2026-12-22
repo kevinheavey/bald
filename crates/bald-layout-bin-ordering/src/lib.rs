@@ -340,6 +340,7 @@ impl CodeOrder<'_, '_> {
 }
 #[expect(clippy::too_many_arguments, reason = "section ordering keeps phase state and independent policies explicit")]
 pub fn apply_section_order(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     relocatable: bool,
@@ -410,18 +411,12 @@ pub fn apply_section_order(
                             }
                         }
                     }
-                    bald_args_elf::SectionOrder::SortByName => list.sort_by(|a, b| {
-                        let name = |(_, s): &(u64, InputSectionId)| {
-                            let file = &files[s.file().index()];
-                            file.section_name(&file.sections[s.section().index()])
-                        };
-                        let (a, b) = (name(a), name(b));
-                        if outsecs.secs[output_section].name.as_ref() == b".text" {
-                            gnu_text::group(a).cmp(&gnu_text::group(b)).then_with(|| a.cmp(b))
-                        } else {
-                            a.cmp(b)
-                        }
-                    }),
+                    bald_args_elf::SectionOrder::SortByName => {
+                        let text = outsecs.secs[output_section].name.as_ref() == b".text";
+                        gnu_text::sort_by_name(par, files, &mut list, |name| {
+                            (if text { gnu_text::group(name) } else { 0 }, name)
+                        });
+                    }
                     bald_args_elf::SectionOrder::SortByAlignment => list.sort_by_key(|&(_, s)| {
                         let file = &files[s.file().index()];
                         let section = &file.sections[s.section().index()];
@@ -434,7 +429,15 @@ pub fn apply_section_order(
                     }),
                     bald_args_elf::SectionOrder::Input => {}
                 }
-                lay_out_reordered(files, deletions, placements, &mut outsecs.secs[output_section], &list, incremental);
+                lay_out_reordered(
+                    par,
+                    files,
+                    deletions,
+                    placements,
+                    &mut outsecs.secs[output_section],
+                    &list,
+                    incremental,
+                );
             }
         }
     }
@@ -778,6 +781,7 @@ fn shuffle_plans(
     }
 }
 pub fn shuffle_before_ordering(
+    par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
     files: &[FileRef],
     (lld, relocatable, scripted, incremental): (bool, bool, bool, bool),
@@ -796,7 +800,18 @@ pub fn shuffle_before_ordering(
         if scripted {
             shuffle_plans(files, plans, order, outsecs);
         } else {
-            apply_section_order(diagnostics, files, false, false, order, deletions, outsecs, placements, incremental);
+            apply_section_order(
+                par,
+                diagnostics,
+                files,
+                false,
+                false,
+                order,
+                deletions,
+                outsecs,
+                placements,
+                incremental,
+            );
         }
     }
     early
