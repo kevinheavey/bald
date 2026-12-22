@@ -36,6 +36,7 @@ import LinkDefiningLocal
 import LinkDefiningOutputs
 import LinkSlotStatic
 import LinkEagerGlobals
+import LinkEagerInput
 import LinkStorageBlock
 import Lean
 
@@ -137,6 +138,10 @@ run_cmd do
       ``LinkReference.Eager.length, ``LinkReference.Eager.boundary, ``LinkReference.Eager.Files.use,
       ``LinkReference.Eager.transfer_ok, ``LinkReference.Eager.winner, ``LinkReference.Eager.copied,
       ``LinkReference.Eager.mapped,
+      ``LinkReference.Eager.tables, ``LinkReference.Eager.agrees, ``LinkReference.Eager.Tables.live,
+      ``LinkReference.Eager.Tables.source, ``LinkReference.Eager.Tables.slot, ``LinkReference.Eager.Tables.rows,
+      ``LinkReference.Eager.Tables.complete, ``LinkReference.Eager.Complete.entry,
+      ``LinkReference.Eager.Complete.fetched,
       ``LinkReference.Keys.shard_count, ``LinkReference.Keys.local_check,
       ``LinkReference.Keys.prepared_counts, ``LinkReference.Keys.guard_counts,
       ``NameData.Faithful.permutation, ``GatheredImage.shard_size, ``GatheredImage.worker_checks,

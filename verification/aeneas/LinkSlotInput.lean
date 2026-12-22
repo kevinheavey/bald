@@ -32,12 +32,14 @@ theorem complete (b : Base) (valid : Shape s) :
 
 /-- Model exposing the initialized flag slice. The diagnostic sentinel
 and empty arrays cannot be reached on the inputs covered by complete. -/
-def table (b : Base) (s : Symbols) (first : Bool)
+def expose (result : Result (Slice SymbolValue × Slice (Option Std.U8))) (first : Bool)
     (file : bald_output_apply_merge.bald_input_types.ObjectFile) : Table :=
-  match (populate b s).match with
+  match result.match with
   | .ok (vs,fs) => ⟨first,file,vs,
       .from (fs.val.map fun flag => flag.getD symbol_flags.DEFERRED) (by simp)⟩
   | _ => ⟨first,file,.new _,.new _⟩
+
+def table (b : Base) (s : Symbols) := expose (populate b s)
 
 theorem filled (b : Base) (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
     (valid : Shape s) (hit : s.rows[n.val]? = some (some t))
@@ -49,7 +51,7 @@ theorem filled (b : Base) (first : Bool) (file : bald_output_apply_merge.bald_in
   obtain ⟨vs,fs,run,_,_,all⟩ := complete b valid
   obtain ⟨v,f⟩ := all n.val (List.getElem?_eq_some_iff.mp hit).choose
   rw [expected_hit b.wide hit weak] at v f
-  simp [table,run,v,f]
+  simp [table,expose,run,v,f]
 
 def input (b : Base) (first : Bool) (file : bald_output_apply_merge.bald_input_types.ObjectFile)
     (valid : Shape s) (hit : s.rows[n.val]? = some (some t)) (weak : t.weak_undefined → t.address.val = 0) :

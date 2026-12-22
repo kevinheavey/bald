@@ -2589,6 +2589,19 @@ enter the reconstruction proof.
    including both physical indices or both COMMON fields. Dynamic and
    deferred variants fail the projection.
 
+   The [shared eager context](../verification/aeneas/LinkEagerContext.lean)
+   evaluates the selected addresses in global ID order, copies the
+   SIZE reader's file-global vectors and uses an empty GC bitmap.
+   A [file slot](../verification/aeneas/LinkEagerLive.lean) recovers
+   the same address as its normalized representative. This works
+   with any placement slice per selected file. At zero the Rust
+   [global loop](../verification/aeneas/LinkEagerRows.lean) can set
+   the import and discard bits independently. The [array proof](../verification/aeneas/LinkEagerArrays.lean)
+   starts with the same local prefix as before and loads the physical
+   file by its compact ID. It checks every address and flag byte,
+   including unused slots. The [translated merge reader](../verification/aeneas/LinkEagerInput.lean)
+   can fetch each completed value directly.
+
    [Whole-link numbering](../verification/aeneas/LinkBatchShards.lean)
    shares this allocation across every initialized contribution in a
    fresh link. [The input proof](../verification/aeneas/LinkBatchInputs.lean)
