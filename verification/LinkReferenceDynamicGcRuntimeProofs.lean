@@ -33,6 +33,14 @@ theorem cell (g : Graph) (es : List Exceptions.Input) (f : Batch.ObjectFile) (ro
   · rintro ⟨p,hp,users,mem,dead⟩
     exact ⟨_,users,⟨p,hp,mem⟩,dead,rfl⟩
 
+/-- Optional helpers come from actual selected members and cannot
+account for any FDE whose code was reached by the reference graph. -/
+theorem omitted (g : Graph) (fs : List Batch.ObjectFile) (h : GcHelpers.Helper) :
+    h ∈ GcHelpers.omitted fs (mark g) ↔
+      (∃ e ∈ fs.indexed, ∃ s ∈ e.2.info.symbols.toList, GcHelpers.extract e.1 e.2 s = some h) ∧
+      ¬Reach g h.id := by
+  simp [GcHelpers.omitted,List.mem_flatMap,List.mem_filterMap,Prod.exists,(fixed g).2]
+
 theorem reachable {p : Libc.Program} {pie exports : Bool} {ns : List Name} {g : Graph}
     (ok : graph p pie exports ns = .ok g)
     {e : Exceptions.Input} (he : e ∈ p.exceptions) {r : Exceptions.Record}

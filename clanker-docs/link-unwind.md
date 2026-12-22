@@ -409,7 +409,9 @@ The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
 checks each CIE, backlink, code extent and FDE boundary against the
 loaded GNU index. Every input frame needs a sized function and a
 decodable CFA program. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
-at the startup entry, the lazy PLT or GOT stubs. The
+at the startup entry, the lazy PLT or GOT stubs. A collected Rust
+staticlib can also have [private compiler helpers](#rust-panic-support-from-a-staticlib)
+retained by another linker. The
 [coverage proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
 selects the same caller rule from loaded bytes at every offset, even
 if the two FDEs have different amounts of NOP padding. The
@@ -924,6 +926,18 @@ listed in `LinkReferenceDynamicLibcInput`.
 panic through a destructor on two pthreads, and checks the caught payload.
 It checks the function, the dynamic dependencies, the frame index
 and the relative addend in explicit and packed relocation formats.
+It also runs `--compare-unwind` on GNU ld and Bald executables using
+the same static library. Both the code and unwind metadata can move.
+
+GNU ld sometimes keeps extra hidden weak functions such as `__udivti3`
+when linking against libgcc_s. During GC [the reader](../verification/LinkReferenceDynamicGcHelpers.lean)
+keeps comparison evidence for a whole function with one plain FDE
+and no code relocations. [The liveness proof](../verification/LinkReferenceDynamicGcRuntimeProofs.lean)
+restricts these records to discarded code in selected objects.
+The candidate must keep the symbol hidden, weak and absent from the
+dynamic symbol table. The [loaded range proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
+requires the complete original function bytes and decoded CFA program.
+The replay changes an instruction in a retained helper and checks rejection.
 
 ### Unwinding between Rust and C++
 

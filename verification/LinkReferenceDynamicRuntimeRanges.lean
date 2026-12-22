@@ -29,7 +29,8 @@ def visit (d : Catalog s) (syms : List Objects.Symbol) (ref : Bool) (l : Runtime
 
 def Complete (d : Catalog s) (ref : Bool) (vs : List Visit) :=
   (vs.map (·.caller.address)).Nodup ∧ (∀ v ∈ vs, v.Valid d ref) ∧
-  ∀ f ∈ d.frames, f ∈ vs.map Visit.frame ∨ (ref = false ∧ Generated s f)
+  ∀ f ∈ d.frames, f ∈ vs.map Visit.frame ∨
+    (ref = false ∧ (Generated s f ∨ ∃ h ∈ helpers x, Retained s f h))
 
 instance (d : Catalog s) (ref vs) : Decidable (Complete d ref vs) := by
   unfold Complete

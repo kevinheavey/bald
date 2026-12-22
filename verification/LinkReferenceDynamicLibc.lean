@@ -1,4 +1,4 @@
-import LinkReferenceDynamicLibcDeps
+import LinkReferenceDynamicGcHelpers
 
 /-! Connect the external runtime ABI to the ordinary dynamic writer and
 reader. Check the executable and the supplied application DSOs. The
@@ -19,6 +19,7 @@ structure Image where
   classes : List Rtti.Entry
   handle : Option Nat
   labels : List RuntimeLabel
+  helpers : List GcHelpers.Helper
 
 def Image.layout (x : Image) := x.fixups.layout x.job
 
@@ -65,7 +66,7 @@ def prepare (loader : Name) (b : ByteArray) (now : Bool := false)
   need (locations == x.groups.flatMap (Group.bases final.spots) &&
     x.fixups.fields l.spots == x.fixups.fields final.spots && threadPointer l == threadPointer final) "unstable PIE placement"
   let exceptions ← x.exceptions.toList.mapM (Exceptions.place · (addr final.spots ".eh_frame") locations)
-  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,← x.localTls,[],none,x.labels⟩
+  return ⟨j,fields,base+x.entry,exceptions,x.fixups,std,← x.localTls,[],none,x.labels,[]⟩
 
 def Image.physical (x : Image) (b : ByteArray) : LinkLayout.Image :=
   ⟨b.size,x.fields,bytes b⟩
