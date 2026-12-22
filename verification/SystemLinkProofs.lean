@@ -24,34 +24,13 @@ theorem link_sound {x : Image} {b : ByteArray} (ok : x.emit = .ok b) : Sound x b
 def Relocated (rs : List Reloc) (j : Nat) : Prop :=
   ∃ r ∈ rs, ∃ k, rule r.code = some k ∧ r.offset ≤ j ∧ j < r.offset+k.width
 
-private theorem get_set (d : ByteArray) (i j : Nat) (v : UInt8) (ne : i ≠ j) :
-    (d.set! i v).data[j]? = d.data[j]? := by
-  change (d.data.set! i v)[j]? = d.data[j]?
-  rw [Array.set!_eq_setIfInBounds,Array.getElem?_setIfInBounds_ne ne]
-
-private theorem wipe (is : List Nat) (d : ByteArray) (off j : Nat) (out : ∀ i ∈ is, off+i ≠ j) :
-    (is.foldl (fun d i => d.set! (off+i) 0) d).data[j]? = d.data[j]? := by
-  induction is generalizing d with
-  | nil => rfl
-  | cons i is ih =>
-    rw [List.foldl_cons,ih _ fun n hn => out n (List.mem_cons_of_mem _ hn)]
-    exact get_set _ _ _ _ (out i List.mem_cons_self)
-
 theorem clear_outside (rs : List Reloc) (d : ByteArray) (j : Nat) (out : ¬Relocated rs j) :
     (clear d rs).data[j]? = d.data[j]? := by
-  induction rs generalizing d with
-  | nil => rfl
-  | cons r rs ih =>
-    have rest : ¬Relocated rs j := fun ⟨q,hq,h⟩ => out ⟨q,List.mem_cons_of_mem _ hq,h⟩
-    unfold clear at ih ⊢
-    rw [List.foldl_cons,ih _ rest]
-    cases h : rule r.code with
-    | none => rfl
-    | some k =>
-      apply wipe
-      intro i hi e
-      have := List.mem_range.mp hi
-      exact out ⟨r,List.mem_cons_self,k,h,by omega,by omega⟩
+  apply CoreLink.Patch.wipe_outside
+  intro s hs
+  obtain ⟨r,mem,eq⟩ := List.mem_filterMap.mp hs
+  obtain ⟨k,hk,rfl⟩ := Option.map_eq_some_iff.mp eq
+  exact Classical.byContradiction fun h => out ⟨r,mem,k,hk,by omega,by omega⟩
 
 /-- Each input byte that no relocation covers reaches the file unchanged,
 at the position the loader maps to the address of its section. -/
@@ -68,25 +47,9 @@ theorem byte_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {i j
   refine ⟨p,mem,?_⟩
   rw [← clear_outside _ _ _ out,same,clear_outside _ _ _ out]
 
-private theorem separate_after {spans : List (Nat × Nat)} : ∀ {low : Nat}, separate low spans = true →
-    (∀ s ∈ spans, low ≤ s.1) ∧ spans.Pairwise fun s t => s.1+s.2 ≤ t.1 := by
-  induction spans with
-  | nil => intro low _; exact ⟨by simp,.nil⟩
-  | cons s rest ih =>
-    intro low h
-    obtain ⟨a,n⟩ := s
-    simp only [separate,Bool.and_eq_true,decide_eq_true_eq] at h
-    obtain ⟨far,pairs⟩ := ih h.2
-    refine ⟨?_,List.pairwise_cons.mpr ⟨far,pairs⟩⟩
-    intro t ht
-    rcases List.mem_cons.mp ht with rfl | ht
-    · exact h.1
-    · have := far t ht
-      omega
-
 /-- No two parts of the image overlap in memory. -/
 theorem spans_apart {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) :
-    x.spans.Pairwise fun s t => s.1+s.2 ≤ t.1 := (separate_after h.apart).2
+    x.spans.Pairwise fun s t => s.1+s.2 ≤ t.1 := (CoreLink.Layout.separate_apart h.apart).2
 
 /-- Looking up a name in either hash table yields exactly the rows
 which define it. -/

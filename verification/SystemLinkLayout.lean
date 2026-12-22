@@ -1,4 +1,5 @@
 import SystemLinkScan
+import CoreLinkLayout
 
 /-! Output sections and their addresses. A file offset is the address
 minus the base of the image, so each load segment maps one contiguous
@@ -6,7 +7,7 @@ part of the file. Segments with different permissions never share a page. -/
 namespace SystemLink
 open Std
 
-def alignUp (n a : Nat) := (n+a-1)/a*a
+export CoreLink.Layout (alignUp)
 
 /-- Load segments in address order. `sealed` becomes read-only after
 relocation. -/
@@ -125,18 +126,15 @@ def collect (p : Plan) : Result (Array OutputSection) := do
         (members[n]!.toList.mergeSort fun a b =>
           decide (priority p.atoms[a]!.data.name ≤ priority p.atoms[b]!.data.name)).toArray
       else members[n]!
-    let mut size := 0
     let mut align := if s.name == ".eh_frame" then 8 else 1
-    let mut pieces := #[]
     for i in order do
       let c := p.atoms[i]!.data
       require (!isArray s.name || c.size%8 == 0) s!"invalid size of {c.name}"
-      let start := alignUp size c.align
-      pieces := pieces.push (i,start)
-      size := start+c.size
       align := max align c.align
+    let spans := CoreLink.Layout.place 0 (order.toList.map fun i => (p.atoms[i]!.data.size,p.atoms[i]!.data.align))
+    let pieces := order.zipWith (fun i span => (i,span.1)) spans.toArray
     -- The unwinder reads records up to a zero length word.
-    if s.name == ".eh_frame" then size := size+4
+    let size := CoreLink.Layout.stop 0 spans + if s.name == ".eh_frame" then 4 else 0
     out := out.set! n {s with pieces, size, align}
   return out
 

@@ -10,7 +10,25 @@ open Aeneas.Control Observe
 
 open Control_bald_resolve_comdat LinkComdat.Mir in
 private def ownership : IO Unit := do
-  require fn_groups [(40, "closure#4"), (40, "::map"), (44, "closure#5"), (44, "::map")]
+  -- The shards and the caller's other work share one scope. The masks are
+  -- built from the same losers after it returns.
+  require fn_groups [(49, "_58 = bald_resolve_comdat::dedup_comdats::{closure#4}"),
+    (49, "end: read bald_resolve_types::NSHARDS"), (50, "_64 ← "), (50, "::collect"),
+    (51, "_72 = &mut _64"), (51, "_73 = &_58"), (51, "closure#6} { _0: move _72, _1: move _73"),
+    (51, "::in_place_scope_fifo"), (53, "_86 = &_64"), (54, "::discards")]
+  require fn_queue [(0, "&mut (*_1._0)"), (1, "::iter_mut"), (2, "::enumerate"), (5, "::next"),
+    (12, "::Some)._0.0"), (12, "::Some)._0.1"), (12, "_17 = &(*_1._1)"),
+    (12, "closure#6}::{closure} { _0: move _16, _1: copy _17, _2: copy _15 }"),
+    (7, "closure#6}::{closure#1} {")]
+  -- Every slot queues its own shard. The other work comes after the last one.
+  sequences "COMDAT queue" fn_queue 1 (fun b => [(6, arm (b 0) "Some" "None")])
+    (fun b => if b 0 then [0] else [1])
+    [(12, "::spawn_fifo", 0), (7, "::spawn_fifo", 1)]
+    { entry := 6, stop := [5, 9] } [6]
+  require fn_store [(0, "_8 = copy _1._2"), (0, "closure#4}"), (0, "::call"),
+    (2, "(*_1._0) = move _5")]
+  require fn_masks [(1, "::enumerate"), (2, "discards::{closure} { _0: move _16 }"), (2, "::map"),
+    (3, "::par_collect_ok")]
   require fn_key [(0, "copy (*_3).0")]
   require fn_lookup [(0, ".confirm"), (0, ".sig_len"), (0, "::same_name"),
     (0, "move _4, move _5, move _7, move _8")]

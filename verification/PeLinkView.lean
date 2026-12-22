@@ -6,6 +6,11 @@ Addresses are relative to the image base unless they say otherwise. -/
 namespace PeLink
 open CoreLink
 
+/-- Bytes in a pointer. -/
+def Machine.width : Machine → Nat
+  | .i386 => 4
+  | .x64 | .arm64 => 8
+
 structure Import where
   library : String
   /-- Loaded at the first call and not at startup. -/
@@ -66,11 +71,16 @@ structure View where
   /-- Reserve, then commit. -/
   stack : Nat × Nat
   heap : Nat × Nat
+  /-- Names are as in the section table, where a long one is a reference
+  such as `/4` to the string table. -/
   regions : Array Region
   /-- Address and size by IMAGE_DIRECTORY_ENTRY_*. The certificate table
   is the exception and gives a file position. -/
   directories : Array (Nat × Nat)
   imports : Array Import
+  /-- Where the handle of each delayed DLL is stored once it is loaded, in
+  the order of `imports`. -/
+  handles : Array Nat
   /-- The name the DLL gives itself. -/
   exportName : Option String
   exports : Array Export

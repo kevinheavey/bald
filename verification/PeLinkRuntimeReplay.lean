@@ -1,5 +1,4 @@
-import PeLinkRuntimeFile
-import PeLinkRuntime
+import PeLinkImageRuntime
 
 /-! Check the runtime tables of PE files, and print what they hold.
 
@@ -7,7 +6,8 @@ import PeLinkRuntime
     PeLinkRuntimeReplay --damage FILE < PATCHES
 
 Each line of PATCHES has a file position and bytes in hexadecimal. The
-second form applies each line alone to the file and prints `ok` or the error. -/
+second form applies each line alone to the file and prints `ok` or the error.
+It clears the checksum first, which would otherwise refuse every change. -/
 open CoreLink PeLink
 
 def names (id : ResourceId) : String := match id with
@@ -52,15 +52,16 @@ def report (m : Memory) (r : Runtime) : IO Unit := do
           IO.println s!"resource {names type} {names name} {names language} {x.address} {x.size} {x.codePage}"
 
 def check (b : ByteArray) : Result (Memory × Runtime) := do
-  let m ← Memory.read b
-  return (m,← m.checkRuntime)
+  let ⟨(v,r),_⟩ ← examine b
+  return (v.memory b,r)
 
 def digit (c : Char) : Nat := if c.isDigit then c.toNat-48 else c.toNat-87
 
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["--damage",path] =>
-    let b ← IO.FS.readBinFile path
+    let file ← IO.FS.readBinFile path
+    let b := (List.range 4).foldl (fun b i => b.set! (PeLink.optional b+64+i) 0) file
     let input ← (← IO.getStdin).readToEnd
     for line in input.splitOn "\n" do
       let [at_,hex] := line.splitOn " " | continue

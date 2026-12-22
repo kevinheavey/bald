@@ -65,6 +65,38 @@ LLD and Bald, an object with 70,000 relocations in one section and a bigobj with
 cover the rest. Files edited by hand check rarer forms and that damage is
 rejected.
 
+## Choosing definitions and live sections
+
+[PeLinkResolve](../verification/PeLinkResolve.lean) and
+[PeLinkLive](../verification/PeLinkLive.lean) give the
+[shared core](lean-link-core.md#names-and-files) the rules of COFF. They read no
+command line, and neither sets addresses, so the x64 linker can start from them.
+
+- All inputs form one group, as Windows linkers go back to earlier libraries.
+- The leader of a COMDAT group always enters the table, so that groups are
+  compared. Other symbols of a group that lost do not.
+- A weak external is an offer that every real definition beats, and stands for its
+  fallback. As in LLD, no library member is loaded for a name that has one, whatever
+  its search type says.
+- `/opt:ref` drops only COMDAT sections. An associative section goes with its
+  parent, as do the `.pdata$F` and `.xdata$F` that GCC writes for a function `F`.
+- `/include:` in a `.drectve` section counts. Other directives are not read yet.
+- `newest` groups are an error.
+- With a `largest` group, a file whose section loses to a later one has
+  already offered the other symbols of that section. A reference to
+  one is then an error.
+
+[PeLinkFlat](../verification/PeLinkFlat.lean) goes on to place the sections, copy
+them and apply relocations, without headers or loader tables. It is a test of the
+core and not the start of a linker. `byte_exact` proves that input bytes
+outside relocated fields reach the memory image unchanged, and `spans_apart` that
+sections do not overlap. A name from a DLL is an error, since that needs a loader.
+
+[pe_link_core.py](../verification/pe_link_core.py) runs such images in its own
+memory. Objects from Clang, for MSVC and MinGW, and from MinGW GCC must
+compute what the same sources compute as Linux code. The files and sections
+kept must be those in LLD's map file, also for each COMDAT selection that LLD accepts.
+
 ## Writing tables
 
 The `PeLinkTables*` modules under `verification/` write the tables that the

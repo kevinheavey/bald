@@ -17,17 +17,17 @@ file. It covers x64, ARM64 and i386, for images from any linker.
 | `PeLinkRuntimeTls` | The template, index and callbacks. A loop over the loaded list calls exactly the decoded callbacks |
 | `PeLinkRuntimeConfig` | Stack cookie, i386 exception handlers and control flow guard tables |
 | `PeLinkRuntimeResources` | A search by type, name and language finds exactly the listed resources |
-| `PeLinkRuntimeFile` | Finds sections, directories and base relocations |
 
-`PeLinkRuntimeFile` is trusted. It is a small header reader that stands in
-for the image checker of [stream 15](lean-linker-roadmap.md#pecoff-streams-14-to-19).
-That checker should build a `Memory` from its `View` and replace it.
+The command uses `examine` in [`PeLinkImageRuntime`](../verification/PeLinkImageRuntime.lean).
+It runs the [image checker](link-pe-image.md) first and builds `Memory` from its
+checked `View`. `loaded_agrees` proves that a pointer in this `Memory` is what the
+loader leaves there.
 
 ## Run it
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps --exe PeLinkRuntimeReplay PeLinkRuntime)
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe PeLinkRuntimeReplay)
 "$LEAN_PATH/PeLinkRuntimeReplay" program.exe
 scripts/check-lean-formats.py --format pe
 ```

@@ -269,15 +269,7 @@ end View
 
 /-- Section contents with the relocated fields cleared. -/
 def clear (data : ByteArray) (rs : List Reloc) : ByteArray :=
-  rs.foldl (fun d r =>
-    match rule r.code with
-    | some k => (List.range k.width).foldl (fun d i => d.set! (r.offset+i) 0) d
-    | none => d) data
-
-/-- Spans in order, without overlap. -/
-def separate : Nat → List (Nat × Nat) → Bool
-  | _, [] => true
-  | low, (a,n)::rest => low ≤ a && separate (a+n) rest
+  CoreLink.Patch.wipe data (rs.filterMap fun r => (rule r.code).map fun k => (r.offset,k.width))
 
 namespace Image
 variable (x : Image)
@@ -414,7 +406,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   start : v.start = x.entryPoint
   interp : v.interp = x.plan.options.interp.map fun s => (s.toUTF8.push 0).toList.map UInt8.toNat
   /-- Different contents never share memory. -/
-  apart : separate 0 x.spans = true
+  apart : CoreLink.Layout.separate 0 x.spans = true
   /-- Input bytes outside relocated fields are copied, and zero-filled
   storage starts out as zero. -/
   copied : ∀ i ∈ List.range x.plan.atoms.size,

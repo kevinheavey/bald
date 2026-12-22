@@ -16,7 +16,10 @@ on arbitrary confirmation and length values within one shard.
 [Control checks](../verification/aeneas/control/Selection.lean) compare the
 normal branches in [dedup_comdats](../crates/bald-resolve-comdat/src/lib.rs)
 and its callbacks with the group, owner and mask decisions below. They
-also check the key fields and reject reversed branches. The digest covers
+also check the key fields and reject reversed branches. One scope queues a
+job for every shard ahead of the caller's other work. The checks follow
+each shard's number and losers to its own slot, and the slots to `discards`,
+which fills the masks. The digest covers
 the selected programs including their operands.
 
 [The contract](../verification/LinkComdatMir.lean) supplies the decisions

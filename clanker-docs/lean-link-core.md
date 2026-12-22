@@ -1,14 +1,21 @@
 # The shared core of the Lean linkers
 
 The `CoreLink*` modules hold what the linkers for every format need. The
-[ELF system linker](system-link.md) was their first user. They never mention
-a format, and `scripts/check-lean-formats.py --imports` checks what they import.
+[ELF system linker](system-link.md) uses all of them, and so does a
+[small PE link](link-pe.md#choosing-definitions-and-live-sections) that runs code
+in memory. They never mention a format, and `scripts/check-lean-formats.py --imports` checks what they import.
 
 | Module | Work | Main theorems |
 | --- | --- | --- |
 | [`CoreLink`](../verification/CoreLink.lean) | Errors, byte fields, names and the types that formats share | `plain_spell`: a name keeps every byte |
 | [`CoreLinkDisk`](../verification/CoreLinkDisk.lean) | File access, in IO or on a fixed set of files | |
 | [`CoreLinkArchive`](../verification/CoreLinkArchive.lean) | Archive files | `read_exact`: members are parts of the file that share no bytes |
+| [`CoreLinkTable`](../verification/CoreLinkTable.lean) | Global names, who needs them and the chosen definition | `add_sound`: every choice is a definition of that name in a file, and every defined name has one. `resolved`: without undefined names, each strict demand is met |
+| [`CoreLinkSearch`](../verification/CoreLinkSearch.lean) | Which archive members and optional libraries take part | `settle_exact`: nothing left in a group is wanted, and what was loaded was wanted at the time. `run_exact`: nothing is loaded twice |
+| [`CoreLinkLive`](../verification/CoreLinkLive.lean) | Which pieces of the inputs are needed | `needed_exact`: exactly those that a root leads to |
+| [`CoreLinkLayout`](../verification/CoreLinkLayout.lean) | Alignment, placing pieces in order, and checking that spans are apart | `place_separate`, `place_exact`: spans are aligned, have the size asked for and do not overlap. `separate_apart`: what the check means |
+| [`CoreLinkPatch`](../verification/CoreLinkPatch.lean) | Encode a relocated value and write it into contents | `puts_exact`: every piece arrives and other bytes stay. `wipe_outside`: clearing fields leaves the rest. `signed_exact`: sign extension gives back a value that fits |
+| [`CoreLinkCommand`](../verification/CoreLinkCommand.lean) | Response files, and splitting text into arguments | `splitGnu_quote`, `splitWindows_quote`: any list of arguments can be written so that it reads back the same |
 
 `CoreLinkReplay` runs these parts by themselves. The tests named
 `verification/core_link_*.py` compare it with the usual tools.
@@ -32,3 +39,57 @@ is skipped, as in LLD's ELF linker. A linker reads the members' own symbols.
   padded with NULs. Darwin's `ar` pads contents too, and that padding stays.
 - Thin archives inside thin archives, which GNU `ar` writes as `/POSITION:OFFSET`,
   are an error.
+
+## Names and files
+
+A format describes each file by a `Summary`: the names it offers and demands.
+`Table.add` enters it, and the format's `Join` decides between two definitions
+of a name. The claims that `Join` compares belong to the format. ELF's say weak,
+tentative or shared, and PE's hold COMDAT selections and weak externals. A format combines
+anything else, such as ELF visibility, by reading the files again at the end.
+
+`Search` has two parts that the format supplies: when a candidate is wanted, and
+what loading it does to the state. `Table.wants` is the usual answer for an
+archive member. A file that must be linked is always wanted, so objects,
+`--whole-archive`, optional libraries and archives need no separate cases.
+
+- A command line is a list of groups. A group is a list of pools, each one an
+  archive's members or a single file. An archive outside `--start-group` is a
+  group by itself. LLD never leaves an archive behind, so a linker that
+  follows it puts all inputs in one group.
+- A pool is searched until a whole pass loads nothing before the next pool
+  is looked at. A group repeats its pools until a round loads nothing.
+- Groups do not nest, as in GNU ld.
+- Candidates keep their summaries, since a big archive is looked through often.
+
+## Live code
+
+A format numbers its pieces in one sequence and gives `Live.needed` the roots and
+a function from a piece to what it needs. Every other rule becomes an edge. In
+ELF, code needs what its unwind records refer to, and the members of a section
+group need each other. PE's associative sections and Mach-O's
+`live_support` atoms fit the same way, as edges from what they belong to.
+
+## Layout and fixups
+
+The core places one run of pieces and leaves the order of sections, segments
+and pages to the format. `Layout.place` turns sizes and alignments into spans.
+`Layout.separate` is the check that an auditor should make on the finished
+image, in address order, whatever computed the addresses.
+
+`Patch.put` refuses to write past the end. A format computes the value of a
+fixup, checks it with `Fit.holds` and writes the bytes of `Patch.word`. Fields
+that pack bits into an instruction, or LEB numbers, need the format's own
+encoding, and `put` writes the result. To check copied contents, compare both
+sides after `Patch.wipe` has cleared the fields.
+
+## Response files
+
+`Command.expand` replaces `@FILE` arguments, also inside other response files. A
+name that cannot be opened stays an argument, and then the linker reports it as a
+missing input. Options that change how response files are read, such as
+`--rsp-quoting`, belong to the format.
+
+`Command.splitWindows` also suits the text of a `.drectve` section. Windows
+response files can be UTF-16. LLD's Unix linkers treat a form feed or vertical
+tab as part of a word, where GNU ld and the core separate words.

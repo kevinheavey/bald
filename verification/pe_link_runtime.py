@@ -228,7 +228,7 @@ def damages(path, arch):
     if arch == "x64":
         rows = [struct.unpack_from("<III", f.data, f.at(table + p)) for p in range(0, size, 12)]
         entry(3, word(table) + word(size - 1), "invalid extent of the exception directory")
-        entry(3, word(table) + word(0x7ffffff8), "invalid extent of the exception directory")
+        entry(3, word(table) + word(0x7ffffff8), "a directory is reserved or not in one section")
         for i in {0, len(rows) // 2, len(rows) - 2}:
             p, a, b = table + 12 * i, rows[i], rows[i + 1]
             add(p, struct.pack("<6I", *b, *a), "out of order")
