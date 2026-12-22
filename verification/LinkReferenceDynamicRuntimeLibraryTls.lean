@@ -1,5 +1,4 @@
-import LinkReferenceDynamicRuntimeScope
-import LinkReferenceDynamicRuntimeCrt
+import LinkReferenceDynamicRuntimeRoutines
 
 /-! A dependency can refer to its own TLS without any public TLS
 symbol. Preserve its template and private relocation targets across
@@ -11,9 +10,6 @@ open Crt (View)
 open TlsCompare (initial)
 
 def owns (r : Record) := r.index == 0 && [16,18,36].contains r.kind
-
-def offset (s : View) (r : Record) :=
-  if r.kind == 16 then peek 8 (initial s.obj) (r.offset+8) else r.addend
 
 def views (libs : List Mixed.Image) :=
   libs.filterMap fun o => do
@@ -31,11 +27,6 @@ def Compatible (l r : View) :=
       Relr.Store.read (bytes b.file) b.segment.offset b.segment.filesz
 
 instance (l r) : Decidable (Compatible l r) := by unfold Compatible; infer_instance
-
-inductive Form where
-  | ie (op : Nat)
-  | gd | ld | desc
-  deriving DecidableEq
 
 /-- Match a tuple use to the rewritten TP load and IE add, or a
 descriptor to the load padded with a two-byte NOP. Keep the beginning
@@ -74,11 +65,66 @@ def uses (s : View) (r : Record) :=
       guard (dest s.obj (p+3) == r.offset && decide (Target s.obj (p+3) r.offset))
       return (d.name,n,op)
 
+/-- A constructor or finalizer can contain the only dynamic use of a
+private variable. Pair such requests by execution position, even if
+neither library has a symbol for the routine. -/
+structure Callback where
+  tag : Nat
+  index : Nat
+  pc : Nat
+  deriving DecidableEq
+
+def callbacks (s : View) : List Callback :=
+  [true,false].flatMap fun init =>
+    let tag := if init then 12 else 13
+    let array := if init then 25 else 26
+    let entries := (Routines.slots s init).indexed.filterMap fun (i,r) =>
+      if r == Record.mk r.offset 8 0 r.addend false then some (Callback.mk array i r.addend) else none
+    let calls := if decide (Crt.Checked s tag) then
+      (Crt.trace s tag).fields.indexed.filterMap fun (i,f) =>
+        if (Initializers.jump s f).isNone && decide (Target s.obj f (dest s.obj f)) then
+          some (Callback.mk tag i (dest s.obj f)) else none
+      else []
+    entries ++ calls
+
+def sizes (s : View) (pc : Nat) :=
+  let names := (Routines.namesAt s pc).map (·.size)
+  let indexed := (directory s.obj).toOption.toList.flatMap fun h =>
+    (h.rows.filter (·.span.start == pc)).map (·.span.size)
+  (names ++ indexed).eraseDups
+
+def At (s : View) (r : Record) (c : Callback) (n : Nat) (a : Routines.Operation) :=
+  Code s.obj s.rows c.pc n ∧ a.target = .owned (offset s r) ∧
+    dest s.obj (c.pc+a.site.field) = r.offset ∧ a.Row s r.offset r
+
+instance (s r c n a) : Decidable (At s r c n a) := by unfold At; infer_instance
+
+def InFunctions (l r : View) (x y : Record) (f g : Callback) (n : Nat) :=
+  ∃ a ∈ Routines.operations l f.pc n, At l x f n a ∧
+    ∃ b ∈ Routines.operations r g.pc n, At r y g n b ∧ a.key = b.key
+
+instance (l r x y f g n) : Decidable (InFunctions l r x y f g n) := by
+  unfold InFunctions
+  infer_instance
+
+def CommonCallback (l r : View) (x y : Record) :=
+  ∃ f ∈ callbacks l, ∃ g ∈ callbacks r, f.tag = g.tag ∧ f.index = g.index ∧
+    ∃ n ∈ sizes l f.pc, n ∈ sizes r g.pc ∧ InFunctions l r x y f g n
+
+instance (l r x y) : Decidable (CommonCallback l r x y) := by
+  unfold CommonCallback
+  infer_instance
+
+def Common (l r : View) (x y : Record) :=
+  (∃ u ∈ uses l x, u ∈ uses r y) ∨ CommonCallback l r x y
+
+instance (l r x y) : Decidable (Common l r x y) := by unfold Common; infer_instance
+
 /-- An IE word can serve several different sequences. A change of
 relocation kind requires a common, decoded caller. -/
 def SameTarget (l r : View) (a b : Record) :=
   owns b = true ∧
-    (a.kind = b.kind ∨ ((a.kind = 18 ∨ b.kind = 18) ∧ ∃ u ∈ uses l a, u ∈ uses r b)) ∧
+    (a.kind = b.kind ∨ ((a.kind = 18 ∨ b.kind = 18) ∧ Common l r a b)) ∧
     offset l a = offset r b ∧ offset l a < (TlsLocal.segment l.obj).memsz
 
 instance (l r a b) : Decidable (SameTarget l r a b) := by unfold SameTarget; infer_instance

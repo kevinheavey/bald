@@ -1,13 +1,27 @@
-import LinkReferenceDynamicRuntimeLibraryTls
+import LinkReferenceDynamicRuntimeCrt
 
 /-! Decode the straight-line prefix of a private startup function.
 Only a complete instruction sequence backed by checked relocations can
 stand for an address-independent request. Keep every other byte. -/
-namespace LinkReference.Dynamic.RuntimeCompare.Application.Routines
+namespace LinkReference.Dynamic.RuntimeCompare.Application
 open Relr.Elf
 open Relr.Dynamic.Runtime (Record)
 open Crt (View)
 open TlsCompare (initial)
+
+namespace PrivateTls
+
+def offset (s : View) (r : Record) :=
+  if r.kind == 16 then peek 8 (initial s.obj) (r.offset+8) else r.addend
+
+inductive Form where
+  | ie (op : Nat)
+  | gd | ld | desc
+  deriving DecidableEq
+
+end PrivateTls
+
+namespace Routines
 
 /-- GD calls use either PLT32 or a GOT load. LD has different
 instruction lengths in these two cases. The IE rewrites retain the
@@ -208,4 +222,5 @@ def token (s : View) (p n : Nat) : Nat → Token :=
 
 def body (s : View) (p n : Nat) := (List.range n).map (token s p n)
 
-end LinkReference.Dynamic.RuntimeCompare.Application.Routines
+end Routines
+end LinkReference.Dynamic.RuntimeCompare.Application

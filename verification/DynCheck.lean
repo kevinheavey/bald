@@ -420,6 +420,7 @@ run_cmd do
     ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.sameByte,
     ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.sameUse,
     ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.changedModel,
+    ``LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls.callbackUse,
     ``LinkReference.Dynamic.RuntimeCompare.Application.sameLookup,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.sameCallbacks,
     ``LinkReference.Dynamic.RuntimeCompare.Application.Initializers.installed,

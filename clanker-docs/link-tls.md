@@ -529,8 +529,12 @@ zero-filled suffix. It also compares the positions and destinations
 of recognizable accesses in sized function exports to catch a swap
 of two valid offsets. An IE slot may serve several callers after GD
 or descriptor relaxation. A change of relocation kind requires a
-matching decoded sequence in both files. The versioned resolver
-entry can survive even if all GD calls were relaxed away. A PIE
+matching decoded sequence in both files. When only a private startup
+routine uses GD or TLSDESC, the checker pairs its access by dynamic
+tag, execution order, function size and instruction position. This
+works for both the arrays and the local calls in `.init` and `.fini`.
+The versioned resolver entry can survive even if all GD calls were
+relaxed away. A PIE
 that calls the library without importing TLS directly can still
 use `--compare-tls` to compare these private records.
 
@@ -609,6 +613,10 @@ eager and repeated binding. Two constructors turn 1 into 7 and then 42.
 Reversing them returns 12. Directing just the first store to another
 valid TLS object returns 6. The checker rejects both substitutions
 and also checks each separate resolver call in an unoptimized body.
+The same replay exercises libraries in which only startup and teardown
+code uses GD or TLSDESC. GNU ld shares each variable's initial-exec
+word with an exported reader. Both directions of replacement pass.
+Changing the rewritten address calculation or padding fails.
 
 The weak startup hooks for profiling, TM clone registration and
 finalization require a GLOB_DAT slot. Only `__cxa_finalize` can also

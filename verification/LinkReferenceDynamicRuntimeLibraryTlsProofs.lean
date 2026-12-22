@@ -33,8 +33,21 @@ theorem sameUse {l r : View} {x y : Record} {u} (h : Compatible l r)
 
 theorem changedModel {l r : View} {x y : Record}
     (e : SameTarget l r x y) (changed : x.kind ≠ y.kind) :
-    (x.kind = 18 ∨ y.kind = 18) ∧ ∃ u ∈ uses l x, u ∈ uses r y :=
+    (x.kind = 18 ∨ y.kind = 18) ∧ Common l r x y :=
   e.2.1.resolve_left changed
+
+/-- Without a common exported use, a model change has witnesses
+in two independently decoded functions at the same startup position. -/
+theorem callbackUse {l r : View} {x y : Record}
+    (e : SameTarget l r x y) (changed : x.kind ≠ y.kind)
+    (privateOnly : ¬ ∃ u ∈ uses l x, u ∈ uses r y) :
+    ∃ f ∈ callbacks l, ∃ g ∈ callbacks r, f.tag = g.tag ∧ f.index = g.index ∧
+      ∃ n, ∃ a b : Routines.Operation, a.Valid l f.pc n ∧ At l x f n a ∧
+        b.Valid r g.pc n ∧ At r y g n b ∧ a.key = b.key := by
+  obtain ⟨f,hf,g,hg,tag,idx,n,_,_,a,ha,first,b,hb,second,eq⟩ :=
+    (changedModel e changed).2.resolve_left privateOnly
+  exact ⟨f,hf,g,hg,tag,idx,n,a,b,of_decide_eq_true (List.mem_filter.mp ha).2,first,
+    of_decide_eq_true (List.mem_filter.mp hb).2,second,eq⟩
 
 private theorem physical {os : List Mixed.Image} {v : View} (member : v ∈ views os) :
     v.obj ∈ os ∧ Runtime.records v.obj = .ok v.rows := by
