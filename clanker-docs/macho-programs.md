@@ -29,6 +29,18 @@ Linux only links the Objective-C and Rust programs, because the emulator does
 not have the libraries that they call. Programs which need the C or C++
 standard library, `dlopen` or Foundation are left to a Mac.
 
+The Mac workflow runs every night and by hand:
+`gh workflow run macho-programs.yml --ref BRANCH`. macOS runners are
+sometimes scarce, and GitHub cancels a job that waits too long for one.
+
+These differences come from macOS and not from a linker, so the programs
+avoid them:
+
+- Linkers sign arm64 images but not x86-64 ones, unless asked.
+- dyld aligns thread-locals to 16 bytes at most.
+- Apple's Clang makes `int x;` a tentative definition, and Apple's `ar`
+  leaves those out of an archive's index. LLD then does not find them.
+
 ## Captured commands
 
 The driver calls a script which saves each link and then runs the linker.
