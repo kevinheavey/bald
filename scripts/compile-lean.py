@@ -68,7 +68,8 @@ def build(modules, executables, dependencies=False):
         # Without its own main, leanc can pull in Lake's entry point and
         # exit successfully without running the checker.
         symbols = subprocess.check_output(["nm", "-g", "--defined-only", out / f"{name}.o"], text=True)
-        if not any(line.endswith(" T main") for line in symbols.splitlines()):
+        # Mach-O names have an underscore in front.
+        if not any(line.endswith((" T main", " T _main")) for line in symbols.splitlines()):
             raise ValueError(f"{name} did not define a main function")
         objects = [out / f"{n}.o" for n in sorted(closure(name))]
         subprocess.run(["leanc", "-o", out / name, *objects], check=True)
