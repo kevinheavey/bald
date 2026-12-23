@@ -8973,6 +8973,27 @@ sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
 LLD 9 s, Mold 0.8 s) until `bald-icf-partition` learned to compare only the
 members a split affects (`peel`).
 
+Other shapes found later the same day (4-core cloud machine, CPU time and
+peak memory, cache off):
+
+| Shape | Before | After | LLD |
+|---|---:|---:|---:|
+| 10,000 Thumb functions, calls to labels without `%function` | 4.45 s | 0.07 s | refused |
+| The same, 40,000 ARM functions | over 39 s | 0.48 s | 0.25 s |
+| `--oformat=binary`, two sections 1 GiB apart | 1,172 MiB | 28 MiB | 53 MiB |
+| `--fix-cortex-a53-843419`, 160 MiB of code | 1.27 s, 814 MiB | 0.21 s, 405 MiB | 0.27 s, 419 MiB |
+| 2,000 `NAME.o(...)` rules, 4,000 files of 40 sections | 11.0 s | 1.8 s | 10.5 s |
+
+- `MappedStates` (`bald-arm-symbol-state`) sorts an object's mapping symbols
+  once. Each such call used to read all of the object's local symbols.
+- A raw image with gaps of 1 MiB or more is written as runs into a sparse
+  file, never assembled in memory.
+- Erratum stubs of an output section beyond branch reach share groups of whole
+  pages. A stub behind each input moved later code to other page offsets,
+  which made new sites, and the link was laid out 88 times.
+- `FileClaims` (`bald-script-claim`) narrows a script's rules to one file once
+  that file's sections have tried as many rules as there are.
+
 `subprocess.run(timeout=...)` in Python polls with sleeps that double up to
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
 114 ms. Use `timeout 60 COMMAND` instead.
