@@ -43,6 +43,7 @@ mod gnu_pe_script_statements;
 mod gnu_pe_section_creation;
 mod guard_cf_delay_load_pdb;
 mod guard_table_contributors;
+mod icf_equality;
 mod import_debug_coordinates;
 mod import_descriptor_edges;
 mod import_libraries_output_def;
