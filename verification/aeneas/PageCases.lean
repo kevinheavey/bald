@@ -40,4 +40,26 @@ def MapSecond := maps 8#usize 24 (by scalar_tac)
 /-- The second interval of the map has the bits of pages 24 to 47. -/
 def MapInterval := maps 25#usize 75 (by scalar_tac)
 
+def filled (n : Nat) (x : Std.U8) (h : n ≤ Std.Usize.max := by scalar_tac) : Slice Std.U8 := .from (List.replicate n x) (by simpa using h)
+def shown (r : Result (Slice Std.U8)) (from_ n : Nat) : Option (List Nat) :=
+  match r.match with
+  | .ok s => some (((s.val.drop from_).take n).map (·.val))
+  | _ => none
+
+/-- Five bytes on two-byte pages, the last two of which are adjacent, in a buffer that starts at page 4. -/
+def copied := shown (write.copy_stream (filled 10 0#u8) (.from [1#u8,2#u8,3#u8,4#u8,5#u8] (by simp; scalar_tac)) (.from [4#u32,6#u32,7#u32] (by simp; scalar_tac)) 4#u32 2#usize) 0 10
+def CopyRun := copied
+def CopyFirst := copied
+
+/-- The front of a file of 66 pages of 64 bytes, whose directory is on two pages. Page 65 is a map for pages that the file does not have. -/
+def front := write.write_front (filled 4224 0#u8) 64#u32 66#u32 100#u32 (.from [4#u32,5#u32] (by simp; scalar_tac))
+def FrontList := shown front 192 8
+def FrontFree := shown front 4160 2
+
+/-- The words of the directory of two streams, of 700 bytes and of none. -/
+def DirectorySizes : Option (List Nat) :=
+  match (write.encode_directory (.from [700#u32,0#u32] (by simp; scalar_tac)) (.from [.from [4#u32,5#u32] (by simp; scalar_tac),alloc.vec.Vec.new _] (by simp; scalar_tac)) 20#usize).match with
+  | .ok d => some ((List.range 5).map fun i => ((d.val.drop (4*i)).take 4).foldr (fun b n => b.val + 256 * n) 0)
+  | _ => none
+
 end PageCases
