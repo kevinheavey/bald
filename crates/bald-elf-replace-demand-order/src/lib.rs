@@ -162,8 +162,17 @@ pub fn unchanged(
     };
     let ordered_or_loose =
         |object: &&bald_elf_replace_state::Object| !object.key.ends_with(')') || object.ranges.iter().any(in_table);
+    // One that patches only added sections to is as the link recorded it,
+    // its initializers where the link put them: the record tells below, as
+    // it does of one no patch has placed.
+    let as_recorded = |object: &bald_elf_replace_state::Object| {
+        let member = object.present.is_some() && object.key.ends_with(')');
+        member && recorded.iter().any(|(path, _)| ***path == *object.key.as_bytes())
+    };
     let placed = state.iter().flat_map(|state| &state.objects).filter(loaded_when_asked).filter(ordered_or_loose);
-    if placed.flat_map(|object| &object.names).any(|name| differing.contains(&key(&name.name))) {
+    let asked =
+        |object: &&bald_elf_replace_state::Object| object.names.iter().any(|name| differing.contains(&key(&name.name)));
+    if placed.filter(asked).any(|object| !as_recorded(object)) {
         return Err("the edit changes what it asks of an input a patch has placed".into());
     }
     let ordered = ordered(image, |section| section.offset);
