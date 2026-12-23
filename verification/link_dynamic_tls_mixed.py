@@ -116,7 +116,7 @@ def competition(ref, bald, cc):
         native(ref, bald, opts, ["both.o", *order], 42+i)
     library(ref, cc, "conflict", "int token=37;")
     run(ref, "-o", "bad", *hosted("both.o", "conflict.so", "second.so", "first.so"),
-        failure="disagrees about whether token is thread-local")
+        failure="token is thread-local in one definition and not in another")
 
 
 def functions(ref, bald, cc):

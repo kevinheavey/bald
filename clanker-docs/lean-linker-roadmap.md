@@ -1314,12 +1314,12 @@ Links that others refuse, or files that differ without another result:
 - GNU ld refuses a program if a library's name or version is in none of the libraries that it can find. We link it, and also
   one that needs a library which `--as-needed` dropped, which LLD refuses. `chain` in `link_dynamic.py`, `link_dynamic_app.py` and
   `link_dynamic_tls_mixed.py` find such names with `SystemLinkRunMain` or the loader instead.
-- LLD exports a program's definitions that only a dropped `--as-needed` library mentions, from [stream 112](#stream-112-input-selection-proofs). No test has it.
+- LLD exports a program's definitions that only a dropped `--as-needed` library mentions, even if no
+  other library loads that one, from [stream 112](#stream-112-input-selection-proofs). No test has it.
 - GNU ld refuses a wrong archive index. We ignore the index, like LLD.
   `link_runtime_archives.py` expects the same output for a wrong index.
 - GNU ld refuses a section group with member 0 or a member without `SHF_GROUP`, the address of an indirect function plus an offset,
-  `R_X86_64_NONE` for a dynamic name, a name that is thread-local in one library and data in a later
-  one, and TLS code whose sequence is damaged. LLD takes most of them. No test has them.
+  `R_X86_64_NONE` for a dynamic name, and TLS code whose sequence is damaged. LLD takes most of them. No test has them.
 - LLD refuses a relocation to a strong definition in a dropped COMDAT group. `link_libc_inline.py` expects the same output as without the change.
 
 In the comparison:

@@ -670,7 +670,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
     have := Resolved.finish_revised (defs := defs) (spare := o.spares) (request o) ((request o).collect c)
     rwa [← eq] at this
   have exact_ : ((request o).collect c).Indexed := fun n k hk => (noted.index n k).mp hk
-  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
+  have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, asked := (mentioned (r.indirect inputs).toArray).toList}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
   have a2 : Revised defs o.spares r1 r2 := Resolved.localize_revised two
   have all := (r0.trans a1).trans a2
   have store := Linkage.allocate_stored r2
@@ -684,7 +684,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       rw [hk] at x; cases x; cases eq
     · have := store.same k _ hr fun n a e => com ⟨n,a,e⟩
       rw [hk] at this; cases this; exact com ⟨n,a,eq⟩
-  have carried := (Thunk.add_carried {o with script} (Linkage.make r2) free).trans (Fate.make_carried {o with script} _)
+  have carried := (Thunk.add_carried {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2) free).trans (Fate.make_carried {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} _)
   refine ⟨files,c,es,log,searched,h,?_,marks,fun k g hg => ?_⟩
   · rw [carried.libraries,Linkage.make_source,store.libraries,all.libraries,noted.same.2.2.1]
   rw [carried.globals,Linkage.make_source] at hg
@@ -694,8 +694,8 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
   -- What the row says before it gets storage.
   have before : p.name = g.name ∧ p.strong = g.strong ∧ (((g.owner = p.owner ∧ g.weak = p.weak) ∧ ∀ n a, p.owner ≠ .common n a) ∨
       ∃ n a f i, p.owner = .common n a ∧ g.owner = .regular f i ∧
-        (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
-        ∃ first, (((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
+        (((Fate.make {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Thunk.add {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2))).link.source.files[f]!).symbols[i]!) = ⟨g.name,1,1,0,.inside i,0,n,0⟩ ∧
+        ∃ first, (((Fate.make {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Thunk.add {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2))).link.source.files[f]!).sections[i]?) =
           some ⟨i,".bss",8,3,a,n,0,first,.empty,#[]⟩) := by
     by_cases com : ∃ n a, p.owner = .common n a
     · obtain ⟨n,a,e⟩ := com
@@ -711,7 +711,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
       obtain ⟨x,hx⟩ := some_
       rw [show (Linkage.allocate r2).files[r2.files.size]! = x by simp [getElem!_def,hx]] at y z
       obtain ⟨w,hw,s1,s2⟩ := carried.files _ x hx (store.data x hx)
-      rw [show ((Fate.make {o with script} (Thunk.add {o with script} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
+      rw [show ((Fate.make {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Thunk.add {o with script, asked := (mentioned (r.indirect inputs).toArray).toList} (Linkage.make r2))).link.source.files[r2.files.size]!) = w by
         simp [getElem!_def,hw],s1,s2]
       exact ⟨y,first,z⟩
     · have := store.same k p hr fun n a e => com ⟨n,a,e⟩

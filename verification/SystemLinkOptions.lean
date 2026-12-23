@@ -105,6 +105,8 @@ structure Options where
   required : List String := []
   /-- Where sections go, instead of the usual layout. -/
   script : Option Scripted.Source := none
+  /-- What libraries ask for that the link leaves out, but which its own libraries load. -/
+  asked : List String := []
   /-- What to do with a section that the script does not mention. -/
   orphans : Orphans := .place
   deriving Inhabited

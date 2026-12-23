@@ -102,13 +102,14 @@ def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
   if !o.loose.getD (o.kind == .shared) then r.complete inputs o.ignored
+  if !o.lazy then r.consistent
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
 
 /-- The files, names and options that the rest of the link works with. -/
 def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap String Nat) := do
   let (r,script) ← resolve o (supplied o inputs)
-  let o := {o with script}
+  let o := {o with script, asked := (mentioned (r.indirect inputs).toArray).toList}
   let r ← r.adjust o
   let _ ← closed o inputs r
   let r ← r.localize o

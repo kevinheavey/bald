@@ -375,6 +375,20 @@ def _root_.SystemLink.SharedSymbol.request (s : SharedSymbol) : String :=
 def shadowed (r : Resolved) (l : Nat) (s : SharedSymbol) : Bool :=
   (r.libraries.toList.take l).any fun lib => lib.symbols.any fun x => x.defined && x.name == s.name && x.version == s.version
 
+/-- GNU ld refuses a name that is thread-local in one definition and not in another, even if a
+library has the one that loses. -/
+def consistent (r : Resolved) : Result Unit := do
+  for lib in r.libraries do
+    for s in lib.symbols do
+      if !s.defined || s.hidden then continue
+      let some k := r.index[s.name]? | continue
+      let thread := match r.globals[k]!.owner with
+        | .shared l i => r.libraries[l]!.symbols[i]!.kind == 6
+        | .regular f i => r.files[f]!.symbols[i]!.kind == 6
+        | .common .. => false
+        | _ => s.kind == 6
+      require ((s.kind == 6) == thread) s!"{lib.path}: {s.name} is thread-local in one definition and not in another"
+
 /-- Library variables can have several names of different sizes, and the loader copies as much as
 the name in the request covers. The longest name of each variable that the program uses. -/
 def longest (r : Resolved) : List String := Id.run do

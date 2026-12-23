@@ -291,7 +291,7 @@ theorem settleNames_come {o : Options} {inputs : List Input} {fate : Fate} {inde
   cases ok
   have h := resolve_come chosen
   rw [machine,show supplied o inputs = inputs by unfold supplied; simp [machine]] at h
-  rw [thunk_same (o := {o with script}) machine]
+  rw [thunk_same (o := {o with script, asked := _}) machine]
   exact (Fate.make_come (Linkage.make_come (by rw [Resolved.localize_files two]; exact Resolved.adjust_come h one))).1
 
 /-- The machine and the kind of output are what the options say. -/

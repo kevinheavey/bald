@@ -197,7 +197,7 @@ def SharedSymbol.Asks (s : SharedSymbol) (n : String) : Prop :=
   (s.name = n ∧ ¬(s.defined = true ∧ s.hidden = true)) ∨
     ∃ v, s.version = some v ∧ s.name ++ "@" ++ v = n ∧ ¬(s.defined = true ∧ s.hidden = false)
 
-theorem mentioned_iff (r : Resolved) (n : String) : n ∈ mentioned r ↔ ∃ lib ∈ r.libraries, ∃ s ∈ lib.symbols, s.Asks n := by
+theorem mentioned_iff (libraries : Array SharedFile) (n : String) : n ∈ mentioned libraries ↔ ∃ lib ∈ libraries, ∃ s ∈ lib.symbols, s.Asks n := by
   unfold mentioned
   rw [← Array.foldl_toList]
   simp only [← Array.foldl_toList]
@@ -229,7 +229,7 @@ theorem mentioned_iff (r : Resolved) (n : String) : n ∈ mentioned r ↔ ∃ li
   simp
 
 /-- An executable publishes exactly the definitions of its own for which a library of
-the link asks, by any name to which they answer, or that an option names. Hidden and internal ones stay private
+the link asks, or one that these load, by any name to which they answer, or that an option names. Hidden and internal ones stay private
 in any case, and `x@@V` is published under its plain name. -/
 theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic = false) (functions : o.exportData = false)
     (loader : o.static = false) {link : Linkage} {k : Key} :
@@ -238,14 +238,14 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
       ((∃ f n v, link.place k = .inside f n v) ∨ (∃ v, link.place k = .absolute v) ∨ ∃ moves, link.place k = .layout moves) ∧
       (g.name.contains '@' = true → ∀ d, link.definition k = some d → d.2.name = g.name) ∧
       ((∃ n, (n = g.name ∨ ∃ d, link.definition k = some d ∧ n ∈ definedNames d.2.name) ∧
-          ∃ lib ∈ link.source.libraries, ∃ s ∈ lib.symbols, s.Asks n) ∨
+          ((∃ lib ∈ link.source.libraries, ∃ s ∈ lib.symbols, s.Asks n) ∨ n ∈ o.asked)) ∨
         listed o g.name = true) := by
   intro g
   have kind : (o.kind == .shared) = false := by simpa using program
   unfold exported
   rw [ite_eq_right (by simp [loader]),List.mem_filter,List.mem_range]
   simp only [kind,quiet,functions,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,Bool.false_or,Bool.false_and,Bool.or_false,
-    HashSet.contains_iff_mem,mentioned_iff,and_assoc]
+    HashSet.contains_iff_mem,HashSet.mem_insertMany_list,List.contains_iff_mem,mentioned_iff,and_assoc]
   refine and_congr_right fun _ => and_congr_right fun _ => and_congr ?_ (and_congr ?_ (or_congr_left ?_))
   · cases link.place k <;> simp
   · change ((!g.name.contains '@') = true ∨ _) ↔ _
@@ -253,7 +253,7 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
   · cases link.definition k with
     | none => simp [g]
     | some d =>
-      simp only [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,mentioned_iff,Option.some.injEq,exists_eq_left',or_and_right,exists_or,
+      simp only [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,HashSet.mem_insertMany_list,List.contains_iff_mem,mentioned_iff,Option.some.injEq,exists_eq_left',or_and_right,exists_or,
         exists_eq_left]
       exact Iff.rfl
 

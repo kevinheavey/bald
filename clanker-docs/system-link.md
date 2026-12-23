@@ -315,7 +315,7 @@ These results start at the command line and hold for every image that `prepare` 
 - **Weak imports.** An import is weak in the file exactly if no object needs it (`import_binding`). If the loader finds nothing for it,
   its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
 - **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes only
-  what a library mentions or an option asks for.
+  what a library mentions or an option asks for. This includes a library that `--as-needed` drops, if another library loads it.
 
 ### Where each relocation comes from
 

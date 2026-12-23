@@ -66,8 +66,8 @@ def listed (o : Options) (name : String) : Bool :=
 /-- Library symbols that the executable has to publish, whether to
 satisfy a reference or to take the place of a library definition. A library
 version kept for old programs only stands for the same version here. -/
-def mentioned (r : Resolved) : HashSet String :=
-  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s =>
+def mentioned (libraries : Array SharedFile) : HashSet String :=
+  libraries.foldl (fun set l => l.symbols.foldl (fun set s =>
     let set := if s.defined && s.hidden then set else set.insert s.name
     match s.version with
     | some v => if s.defined && !s.hidden then set else set.insert (s.name ++ "@" ++ v)
@@ -76,7 +76,7 @@ def mentioned (r : Resolved) : HashSet String :=
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=
   if o.static then [] else
-  let used := mentioned l.source
+  let used := (mentioned l.source.libraries).insertMany o.asked
   (List.range l.source.globals.size).filter fun k =>
     let g := l.source.globals[k]!
     (g.visibility == 0 || g.visibility == 3) &&
