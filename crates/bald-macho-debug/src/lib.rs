@@ -50,10 +50,13 @@ impl OsoPathResolver {
             } else {
                 &file[..]
             };
+            let thin = bytes.starts_with(bald_ar::THIN_MAGIC);
             let wanted = bald_input_file_name::restore(member.as_bytes());
             let (mut offset, mut names, mut first) = (8, &[][..], None);
             while let Ok(header) = bald_ar::Header::at(bytes, offset) {
-                let Some(found) = header.regular_member(bytes, &mut names) else {
+                let found =
+                    if thin { header.thin_member(bytes, &mut names) } else { header.regular_member(bytes, &mut names) };
+                let Some(found) = found else {
                     break;
                 };
                 if found.name == Some(wanted.as_ref()) {

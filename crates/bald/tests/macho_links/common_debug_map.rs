@@ -213,6 +213,18 @@ fn archive_debug_map_dates_are_the_members_own() {
         "{:?}",
         image.stabs()
     );
+    // A thin archive holds its members' dates, not their contents: a lookup
+    // that stepped over each member's size refused to link.
+    let thin = t.path("thin.a");
+    ar(&["rcUT".as_ref(), "--format=gnu".as_ref(), thin.as_os_str(), first.as_os_str(), second.as_os_str()]);
+    assert!(std::fs::read(&thin).unwrap().starts_with(b"!<thin>\n"));
+    let both = t.cc("arm64", "int one(int), two(int);\nint api(void) { return one(two(1)); }\n", &["-g"], "c");
+    let image = link(&[&both, &thin]);
+    let dates: BTreeSet<u64> = (image.stabs().into_iter())
+        .filter(|stab| stab.n_type == N_OSO && stab.name.contains("thin.a("))
+        .map(|stab| stab.n_value)
+        .collect();
+    assert_eq!(dates, BTreeSet::from([1_704_067_200, 1_735_689_600]), "{:?}", image.stabs());
     // A universal archive with an x86_64 slice beside the arm64 one.
     let x86 = t.cc("x86_64", "int one(int x) { return x + 1; }\n", &["-g"], "c");
     let (arm_archive, x86_archive, fat) = (t.path("la.a"), t.path("lx.a"), t.path("fat.a"));
