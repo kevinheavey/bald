@@ -58,6 +58,10 @@ pub struct GlobalResolveContext<'a, 'link> {
     linker_aliases: &'a [(&'a [u8], &'a [u8])],
     start_stop_renamed: &'a [(&'a [u8], &'a [u8])],
     alias_targets: FxHashMap<&'a [u8], (u64, u8)>,
+    /// Where each alias chain ends: at a script symbol, for a value, or at
+    /// an alias target, for a type.
+    value_ends: FxHashMap<&'a [u8], &'a [u8]>,
+    type_ends: FxHashMap<&'a [u8], &'a [u8]>,
     headers: bald_elf_reserved_symbols::headers::Policy,
     script_metadata: Option<Box<FxHashMap<GlobalId, (u8, u64)>>>,
     script_thumb: Option<Box<FxHashSet<GlobalId>>>,
@@ -128,6 +132,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             linker_aliases: policy.linker_aliases,
             start_stop_renamed: policy.start_stop_renamed,
             alias_targets: FxHashMap::default(),
+            value_ends: FxHashMap::default(),
+            type_ends: FxHashMap::default(),
             files,
             layout,
             symbols,
@@ -143,6 +149,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         resolution: &Resolution<'link>,
         bulk: Option<&[CopyRelocation]>,
     ) -> Result<()> {
+        self.value_ends = bald_layout_symbol_range::alias_ends(self.linker_aliases, |name| {
+            self.symbols.script_syms.contains_key(name)
+        });
         for &(_, target) in self.linker_aliases {
             let Some(index) = resolution.lookup_idx(target) else {
                 continue;
@@ -181,22 +190,15 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             (self.alias_targets).insert(target, (copy_value.resolved_value(), sym_type));
         }
+        if !self.alias_targets.is_empty() {
+            self.type_ends =
+                bald_layout_symbol_range::alias_ends(self.linker_aliases, |name| self.alias_targets.contains_key(name));
+        }
         Ok(())
     }
-    fn alias_type<'n>(&self, mut name: &'n [u8]) -> u8
-    where
-        'a: 'n,
-    {
-        for _ in 0..=self.linker_aliases.len() {
-            if let Some(&(_, sym_type)) = self.alias_targets.get(name) {
-                return sym_type;
-            }
-            match self.linker_aliases.iter().find(|(alias, _)| *alias == name) {
-                Some(&(_, target)) => name = target,
-                None => break,
-            }
-        }
-        STT_NOTYPE
+    fn alias_type(&self, name: &[u8]) -> u8 {
+        let end = self.type_ends.get(name).copied().unwrap_or(name);
+        self.alias_targets.get(end).map_or(STT_NOTYPE, |&(_, sym_type)| sym_type)
     }
     fn linker_value(&self, mut name: &'a [u8]) -> Result<u64> {
         if let Some(at) = name.iter().position(|&byte| byte == b'@') {
@@ -205,18 +207,13 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             name = &name[..at];
         }
-        for _ in 0..=self.linker_aliases.len() {
-            if let Some(&value) = self.symbols.script_syms.get(name) {
-                anyhow::ensure!(
-                    !(self.lld && name == b"_GLOBAL_OFFSET_TABLE_"),
-                    "cannot redefine linker defined symbol '_GLOBAL_OFFSET_TABLE_'"
-                );
-                return Ok(value);
-            }
-            match self.linker_aliases.iter().find(|(alias, _)| *alias == name) {
-                Some(&(_, target)) => name = target,
-                None => break,
-            }
+        name = self.value_ends.get(name).copied().unwrap_or(name);
+        if let Some(&value) = self.symbols.script_syms.get(name) {
+            anyhow::ensure!(
+                !(self.lld && name == b"_GLOBAL_OFFSET_TABLE_"),
+                "cannot redefine linker defined symbol '_GLOBAL_OFFSET_TABLE_'"
+            );
+            return Ok(value);
         }
         if let Some(&(value, _)) = self.alias_targets.get(name) {
             return Ok(value);

@@ -10383,6 +10383,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-order",
  "bald-layout-script-types",
+ "bald-resolve-names",
  "bald-resolve-types",
  "bald-script-env",
  "bald-test-support-output-section",
