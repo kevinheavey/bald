@@ -246,3 +246,39 @@ fn user_definitions_of_image_base_and_msvc_constructor_lists_win() {
         assert_eq!(image.pointer(), image.address(b".data") + addend);
     }
 }
+
+/// A weak external's static default is its object's own symbol: a library
+/// that happens to define that name is not loaded for it, and a reference
+/// from discarded code to a default in a discarded COMDAT is no error.
+#[test]
+fn static_defaults_are_not_looked_up_by_name() {
+    let Some(f) = Fixture::with_tools(&["llvm-lib"]) else { return };
+    let entry = f.raw_entry();
+    let reference = f.raw_reference("value", 0x8664, 0, 1, 8);
+    let default = weak(&f, "weak", "helper", 0, 1, &[0; 8], false);
+    let unrelated = [section(".data", &[0; 8], DATA, &[(0, 1, 1)])];
+    let unrelated = f.object("unrelated", &unrelated, &[sym("helper", 0, 1, 2), sym("absent", 0, 0, 2)], 0x8664);
+    let library = f.path("unrelated.lib");
+    let made = std::process::Command::new("llvm-lib")
+        .arg(format!("/out:{}", library.display()))
+        .arg(&unrelated)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+
+    let comdats =
+        [section(".data", &[0; 8], DATA | 0x1000, &[]), section(".rdata", &[0; 8], READ | 0x1000, &[(0, 3, 1)])];
+    let symbols = [
+        sym(".data", 0, 1, 3).aux(section_aux(8, 0, 2)),
+        sym("helper", 0, 1, 3),
+        sym("value", 0, 0, 105).aux(weak_aux(2, 3)),
+        sym(".rdata", 0, 2, 3).aux(section_aux(8, 0, 2)),
+        sym("unused", 0, 2, 2),
+    ];
+    let discarded = f.object("discarded", &comdats, &symbols, 0x8664);
+    for linker in LINKERS {
+        let image = f.raw(linker, &[&entry, &reference, &default, &library], &[]);
+        assert_eq!(image.pointer(), image.address(b".data"), "{linker:?}");
+        f.raw(linker, &[&entry, &discarded], &["/opt:ref"]);
+    }
+}
