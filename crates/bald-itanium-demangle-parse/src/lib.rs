@@ -708,11 +708,13 @@ impl<'a> Parser<'a> {
                     } else {
                         let (pos, subs, nodes, last) =
                             (self.pos, self.subs.len(), self.tree.nodes.len(), self.last_name);
-                        let args = self.template_args();
+                        let attempt = self.context.attempts.start((pos, self.is_expression, last.is_some()));
+                        let args = attempt.and_then(|_| self.template_args());
                         if args.is_some() && self.peek() == b'I' {
                             self.add_substitution(ret);
                             ret = self.add(Kind::Template, Some(ret), args);
                         } else {
+                            self.context.attempts.failed(attempt, self.pos - pos, self.budget.exhausted())?;
                             self.pos = pos;
                             self.subs.truncate(subs);
                             self.tree.nodes.truncate(nodes);
@@ -980,6 +982,7 @@ impl<'a> Parser<'a> {
         if c == b'_' || c.is_ascii_digit() || c.is_ascii_uppercase() {
             let (id, length) = bald_itanium_context::substitution_number(&self.tree.input[self.pos - 1..])?;
             self.pos += length - 1;
+            self.context.attempts.lookups += 1;
             return self.subs.get(id).copied();
         }
         let verbose = PREFIX && matches!(self.peek(), b'C' | b'D');

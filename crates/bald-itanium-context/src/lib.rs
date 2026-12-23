@@ -1,7 +1,41 @@
 //! LLVM template levels, synthetic parameters, constraint identities, and what names mean.
 use bald_itanium_demangle_ast::{Id, Kind, Numbered, StaticName, Text, Tree};
+use std::collections::HashSet;
+/// The most bytes read again where an attempt cannot be remembered.
+const MAX_REREAD: usize = 1 << 26;
+/// Where a conversion operator's `T_` was found not to own the template
+/// arguments after it. They are then read again as the operator's own, so
+/// without this, nested ones would double the work at each level.
+#[derive(Default)]
+pub struct Attempts {
+    failed: HashSet<State>,
+    /// Substitutions read so far. What they name depends on the way here.
+    pub lookups: usize,
+    reread: usize,
+}
+/// What an attempt depends on: the position, whether it is in an expression,
+/// and whether a constructor there would have a name.
+type State = (usize, bool, bool);
+impl Attempts {
+    /// The attempt and the lookups before it, or `None` if it is known to fail.
+    pub fn start(&self, state: State) -> Option<(State, usize)> {
+        (!self.failed.contains(&state)).then_some((state, self.lookups))
+    }
+    /// Remember a failure that would happen again; give up on the name after
+    /// too much work on others.
+    pub fn failed(&mut self, attempt: Option<(State, usize)>, work: usize, exhausted: bool) -> Option<()> {
+        let Some((state, lookups)) = attempt else { return Some(()) };
+        if lookups == self.lookups && !exhausted {
+            self.failed.insert(state);
+        } else {
+            self.reread += work;
+        }
+        (self.reread <= MAX_REREAD).then_some(())
+    }
+}
 #[derive(Default)]
 pub struct Context {
+    pub attempts: Attempts,
     pub levels: Vec<Option<Vec<Id>>>,
     pub lambda: Option<usize>,
     pub incomplete: bool,
