@@ -728,6 +728,11 @@ after each links through the relink cache into `live/` and with
 program must run, except for some PE and Mach-O patches that match only in
 behaviour.
 
+Without a PDB, PE images are compared only by running them, so where
+Wine cannot run them every link writes one: its section contributions name the
+parts of both images, and each relocated field, export, import, exception row,
+symbol address and line must refer to the same part.
+
 The test suite runs a few short seeds per format. The environment turns that
 into a long run:
 

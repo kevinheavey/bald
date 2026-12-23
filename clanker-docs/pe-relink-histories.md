@@ -18,7 +18,11 @@ ARM64 with lld-link's. Wine runs all but ARM64's. They have
 - PDBs, control-flow guard tables, `/merge`, `/order`, `/opt:ref` and fixed images.
 
 A patch that moves code is compared by what the program prints, its exports,
-its resources and its PDB's records. Other links must match byte for byte.
+its resources and its PDB's records: types written out, and each address and
+line as the place in an object file that it stands for. An image with a PDB is
+also compared by its parts, each relocated field by the place it refers to; that
+is all there is for ARM64, so its links always write a PDB. Other links must
+match byte for byte, patches in place included.
 
 About a quarter of the links are patches. Most of the rest are full links because
 the edit changed the arguments or could change what the archives supply.
@@ -39,6 +43,9 @@ runs leave them out.
 The checker of inputs found the alignment and the library search. The comparison with a fresh link had missed them, since
 the programs ran all the same, and a fresh link searched wrongly too. This checker also sees where a moved function's jump leads and that pointers to it stay
 equal. CI runs a few edits with it on all five targets, in the `histories-pe` job.
+
+Until 2026-12-23 the addresses in PDBs were not compared, and nothing at all
+looked at ARM64 code after a patch that moved some.
 
 The image checker refused none of Bald's images. The first three bugs left a well-formed image,
 which the comparison with a fresh link caught and the checker cannot. Short runs
