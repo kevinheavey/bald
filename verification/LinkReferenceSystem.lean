@@ -102,7 +102,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     flags1 := l.flags ||| bit out.loader.origin 0x80 ||| bit out.loader.noDelete 0x8 ||| bit out.loader.noOpen 0x40
     origin := out.loader.origin
     tags := l.tags.map fun (n,s) => (n,SystemLink.named s)
-    stack := l.stack, forced := l.properties, base := l.base
+    stack := l.stack, forced := l.properties, base := l.base, starts := l.starts
     copies := l.copies, multiple := l.multiple, unique := l.unique
     definitions := l.definitions.map fun d => ⟨SystemLink.named d.name,d.target.map SystemLink.named,d.value⟩
     required := l.required.map SystemLink.named
@@ -217,7 +217,8 @@ private partial def asksForStack : Input → Bool
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
-  Disk.lift (j.refuse unsupported)
+  -- A comparison writes nothing.
+  Disk.lift (j.refuse (if j.finish.loadedOnly then unsupported else Command.foreignSettings ++ unsupported))
   let (src,text) ← j.read
   let o ← settings j (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files

@@ -56,6 +56,24 @@ int main(void) { return *first(1) == 2 && bump() == 7 && bump() == 9 && *outside
 """
 
 
+STARTS = """
+.globl _start, word, space, fixed
+.text
+_start: mov word(%rip), %rax
+ mov space(%rip), %rbx
+ mov fixed(%rip), %rcx
+ jmp _start
+.data
+word: .quad fixed
+.bss
+space: .skip 16
+.section .fixed, "aw", @progbits
+fixed: .quad 7
+.section .debug_str, "", @progbits
+.fill 4096, 1, 65
+.section .note.GNU-stack, "", @progbits
+"""
+
 # Rust makes tables of the distances from the table to merged strings.
 DISTANCES = """
 .section .rodata.str1.1,"aMS",@progbits,1
@@ -407,6 +425,58 @@ def empty(bench, check, clang, where):
     refuse_copies(check.tool, where/"lld", good, copies, ["--flavor=ld.lld", *args], ["missing frame", "unsorted search table"])
 
 
+def starts(bench, check, where):
+    """Addresses that the command gives to sections, and a program without an entry symbol."""
+    obj = where/"starts.o"
+    run("as", "-o", str(obj), source=STARTS)
+    named = ["-Ttext=0x500000", "-Tdata", "600000", "-Tbss=0x610000", "--section-start=.fixed=0x620000"]
+    for who, linker in bench.linkers.items():
+        # Placement scripts do this in our own linker.
+        if who == "reference":
+            run(linker, *named, str(obj), "-o", str(where/who), failure="--Ttext")
+            continue
+        out = where/who
+        flavor = [] if who == "gnu" else ["--flavor=ld.lld"]
+        run(linker, *named, str(obj), "-o", str(out))
+        places = [address(out.read_bytes(), n)[0] for n in (".text", ".data", ".bss", ".fixed")]
+        require(places == [0x500000, 0x600000, 0x610000, 0x620000], (who, places))
+        check(out, [*flavor, *named, str(obj)])
+        # The last address counts.
+        check(out, [*flavor, "-Ttext=0x700000", *named, str(obj)])
+        for other, name in (("-Ttext=0x500010", ".text"), ("-Tdata=0x600008", ".data"), ("-Tbss=0x610008", ".bss"),
+                            ("--section-start=.fixed=0x620008", ".fixed")):
+            check(out, [*flavor, *named, other, str(obj)], failure=f"({name}) is not at the address")
+        # The addresses come from the section headers, so those have to tell the truth.
+        good = out.read_bytes()
+        headers, = struct.unpack_from("<Q", good, 40)
+        count, = struct.unpack_from("<H", good, 60)
+        row = next(p for p in range(headers, headers+64*count, 64) if struct.unpack_from("<Q", good, p+16)[0] == 0x500000)
+        moved, short, bare = bytearray(good), bytearray(good), bytearray(good)
+        struct.pack_into("<Q", moved, row+16, 0x500010)
+        struct.pack_into("<Q", short, row+32, 1)
+        struct.pack_into("<Q", bare, 40, 0)
+        refuse_copies(check.tool, out, good, [moved, short], [*flavor, *named, str(obj)],
+                      ["is not at the address", "does not hold its contents"])
+        (where/"bare").write_bytes(bare)
+        run(check.tool, where/"bare", *flavor, *named, str(obj), failure="unsupported address")
+        # Debug information is not loaded, so how it is packed does not matter here.
+        packed = where/(who+"-zstd")
+        zstd = ["--compress-debug-sections=zstd", str(obj)]
+        run(linker, *zstd, "-o", str(packed))
+        name = sections(packed.read_bytes())[".debug_str"][0]
+        require(struct.unpack_from("<I", packed.read_bytes(), name)[0] == 2, (who, "expected zstd"))
+        check(packed, [*flavor, *zstd])
+    unnamed = where/"unnamed.o"
+    run("as", "-o", str(unnamed), source=STARTS.replace("_start", "other"))
+    out = where/"unnamed"
+    run(bench.linkers["gnu"], str(unnamed), "-o", str(out))
+    check(out, [str(unnamed)])
+    good = out.read_bytes()
+    bad = bytearray(good)
+    struct.pack_into("<Q", bad, 24, struct.unpack_from("<Q", good, 24)[0]+1)
+    refuse_copies(check.tool, out, good, [bad], [str(unnamed)])
+
+
 def rust(bench, check, where):
     """The standard library has older objects, tables of distances and many private functions."""
     (where/"main.rs").write_text('fn main() { println!("{:?}", std::env::args().count().checked_add(1)); }')
@@ -566,6 +636,7 @@ def main():
                 pool.submit(folds, bench, check, options.clang, folder("folds")),
                 pool.submit(kept, bench, check, options.clang, folder("kept")),
                 pool.submit(empty, bench, check, options.clang, folder("empty")),
+                pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(rust, bench, check, folder("rust"))]
         special = len(jobs)
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]

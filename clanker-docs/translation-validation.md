@@ -66,10 +66,11 @@ Each such program still works.
   each link alone, so it accepts any old bytes that nothing reaches.
 - One long process that checked hundreds of links measured memory growth. The workflow for it never ran, and it is gone.
 
-**Now unsupported (exit status 2).** `-Ttext` and `--section-start`, zstd debug sections, a PIE without an interpreter,
+**Now unsupported (exit status 2).** The contents of zstd debug sections, a PIE without an interpreter,
 `-z retpolineplt`, `-z [no]dynamic-undefined-weak`, `--strip-all` with `--emit-relocs`,
 SIZE relocations that the loader resolves, REL and CREL groups, and `INCLUDE` and `ASSERT` in a script found by `-l`.
 
-**Rare correct files that Lean rejects.** A GNU common symbol that pulls in an archive member, a GNU ld script without `ENTRY`,
-an `--emit-relocs` section that was folded, a named LLD section with mixed flags, `DTPOFF` in code without a local-dynamic access, and
+**Rare correct files that Lean rejects.** `DTPOFF` in code without a local-dynamic access.
+Lean accepted a small example of each other kind that was once listed here: a GNU common symbol that pulls in an archive member,
+a GNU ld script without `ENTRY`, an `--emit-relocs` section that was folded, a named LLD section with mixed flags, and
 a static program that does not apply its own IFUNC relocations.

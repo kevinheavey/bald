@@ -112,6 +112,8 @@ structure Loading where
   properties : Nat := 0
   /-- The address of an executable that cannot move. -/
   base : Option Nat := none
+  /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
+  starts : List (String × Nat) := []
   copies : Bool := true
   /-- Keep the first of several definitions. -/
   multiple : Bool := false
@@ -167,6 +169,9 @@ def standardDirs (machine : SystemLink.Machine) : List String :=
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)
 
+/-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
+def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd"]
+
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
   "--dynamic-list-cpp-typeinfo","--export-dynamic-symbol","--export-dynamic-symbol-list","--allow-shlib-undefined",
@@ -174,7 +179,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
-  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"]
+  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

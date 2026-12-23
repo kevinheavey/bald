@@ -2,6 +2,7 @@ import SystemLinkCompareMoved
 import SystemLinkCompareStatic
 import SystemLinkCompareNear
 import SystemLinkCompareFold
+import SystemLinkCompareStarts
 import LinkReferenceCfa
 import LinkTlsForms
 import CoreLinkTasks
@@ -1186,8 +1187,12 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     out := out ++ if plain then (start k s.value true relay).toArray else #[]
     if x.plan.place k matches .layout _ || !plain then out := out.push (← c.direct k s.value 0)
   if x.plan.options.kind != .shared then
-    if let some k := x.plan.link.source.index[x.plan.options.entry.getD "_start"]? then
-      out := out ++ (start k c.v.start false false).toArray
+    let entry := x.plan.link.source.index[x.plan.options.entry.getD "_start"]?
+    if let some k := entry then out := out ++ (start k c.v.start false false).toArray
+    -- Without a definition of that name, GNU ld starts the program at the first code.
+    if !x.plan.options.lazy && entry.all (x.plan.place · matches .missing) then
+      if let some s := x.layout.sections.find? (·.name == ".text") then
+        if let some piece := s.pieces.find? fun (i,_) => (origin x i).size != 0 then out := out.push (section_ c.v.start piece)
   -- The code of a static program leads to these.
   if c.startup.isSome then return out
   for (name,tag,size) in [(".preinit_array",32,33),(".init_array",25,27),(".fini_array",26,28)] do
@@ -1479,6 +1484,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
     c.headers r
+    started x b r.sections
     for (i,base) in r.sections.toList do
       if !Frames.named (origin x i) then continue
       -- The startup files have a symbol here. Records of files before them do not count.
