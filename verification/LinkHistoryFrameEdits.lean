@@ -2,10 +2,13 @@ import LinkHistoryFrameAgreement
 import LinkHistoryStores
 import LinkReferenceAArch64Relax
 import LinkReferenceRiscV
+import LinkFinishStage
 
 /-! Direct static commands with section GC and default relaxations.
 A failed edit must preserve the preceding publication. A successful fast
-edit supplies stores, never the output, to the comparison. -/
+edit supplies stores, never the output, to the comparison. The repaired
+file comes from the command, which adds symbols and other unloaded parts to
+the linked image. -/
 namespace LinkHistoryFrames
 open LinkObjects LinkObjects.Observed LinkReference Relr.Elf
 
@@ -36,7 +39,7 @@ def check (old : Option ByteArray) : Edit → ResultOf Unit
     let p ← prepare r
     let out ← plan.apply old k
     let s ← compare p out
-    need (decide (s.fresh.data = repaired.data)) "different sparse frame link"
+    need (LinkFinish.extended s.fresh repaired) "different sparse frame link"
     need (decide (out.data = file.data)) "different frame publication"
   | .refused r b => do
     match fresh r with
@@ -54,7 +57,7 @@ def replay : Option ByteArray → List Edit → ResultOf (Option ByteArray)
 inductive Verified (old : Option ByteArray) : Edit → Prop where
   | publish {r k plan file repaired p s} (input : prepare r = .ok p)
       (writes : Produced old k plan file) (ok : Agreement p file s)
-      (same : s.fresh = repaired) : Verified old (.publish r k plan file repaired)
+      (same : LinkFinish.Extends s.fresh repaired) : Verified old (.publish r k plan file repaired)
   | refused {r b msg} (prior : old = some b) (failed : fresh r = .error msg) :
       Verified old (.refused r b)
 
@@ -70,7 +73,7 @@ theorem checked_edit {old x u} (ok : check old x = .ok u) : Verified old x := by
     obtain ⟨s,compared,more⟩ := bind_read more
     obtain ⟨_,refeq,posted⟩ := bind_read more
     cases eq_bytes posted
-    exact .publish input (produced wrote) (sound compared) (eq_bytes refeq)
+    exact .publish input (produced wrote) (sound compared) (LinkFinish.extended_sound (LinkObjects.checked refeq))
   | refused r b =>
     simp only [check] at ok
     split at ok

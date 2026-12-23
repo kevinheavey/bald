@@ -177,7 +177,10 @@ def controls(edits, target):
                          (fast / "sparse", "different sparse frame link"),
                          (refused / "app", "frame failure lost previous output")]:
         saved = path.read_bytes()
-        path.write_bytes(saved[:-1])
+        broken = bytearray(saved)
+        # The comparison of the repaired file covers what a loader reads.
+        broken[at(saved, symbols(path)["cxx"][0])] ^= 1
+        path.write_bytes(broken)
         if path.parent == refused:
             run(*replay, first, fast, refused, failure=reason)
         else:

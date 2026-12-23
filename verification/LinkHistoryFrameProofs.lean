@@ -28,15 +28,17 @@ theorem Agreement.read {p file s} (h : Agreement p file s) {x : Part}
   exact ⟨by omega,a.1,b.1,read⟩
 
 /-- The same edit both implements the preceding-output store plan and
-answers queries like the fresh link at each instruction offset. -/
+answers queries like the fresh link at each instruction offset. The
+repaired file is the same program as the fresh link. -/
 theorem publication {old final pre post r k plan file repaired}
     (ok : replay old (pre ++ .publish r k plan file repaired :: post) = .ok final) :
-    Produced (pre.foldl advance old) k plan file ∧ fresh r = .ok repaired ∧
-    ∃ p s, prepare r = .ok p ∧ Agreement p file s ∧ s.fresh = repaired := by
+    Produced (pre.foldl advance old) k plan file ∧
+    ∃ p s, prepare r = .ok p ∧ Agreement p file s ∧ fresh r = .ok s.fresh ∧
+      LinkFinish.Extends s.fresh repaired := by
   cases at_edit ok with
   | publish input writes agree same =>
-    refine ⟨writes,?_,_,_,input,agree,same⟩
-    simp only [fresh,input,Except.bind,agree.linked,same]
+    refine ⟨writes,_,_,input,agree,?_,same⟩
+    simp only [fresh,input,Except.bind,agree.linked]
 
 run_cmd do
   for thm in [``publication, ``at_edit, ``sound, ``Agreement.read, ``Agreement.lookup,

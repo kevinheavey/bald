@@ -137,6 +137,44 @@ def Extends (own new : ByteArray) : Prop :=
   new = own ∨ ∃ x, Image.read own = .ok x ∧ ∀ i < x.cut, ¬ directoryField i →
     (∀ p n, x.identity = some (p,n) → i < p ∨ p+n ≤ i) → new.data[i]? = own.data[i]?
 
+instance (i : Nat) : Decidable (directoryField i) := by unfold directoryField; infer_instance
+
+/-- Whether byte `i` belongs to the value of the build ID. -/
+def within (id : Option (Nat × Nat)) (i : Nat) : Bool :=
+  match id with
+  | some (p,n) => decide (p ≤ i ∧ i < p+n)
+  | none => false
+
+/-- Decide `Extends` from the two files. -/
+def extended (own new : ByteArray) : Bool :=
+  decide (new.data = own.data) || match Image.read own with
+    | .error _ => false
+    | .ok x =>
+      let id := x.identity
+      (List.range x.cut).all fun i =>
+        decide (directoryField i) || within id i || decide (new.data[i]? = own.data[i]?)
+
+theorem extended_sound {own new : ByteArray} (ok : extended own new = true) : Extends own new := by
+  unfold extended at ok
+  rcases (Bool.or_eq_true _ _).mp ok with same | ok
+  · exact .inl (congrArg ByteArray.mk (of_decide_eq_true same))
+  · split at ok
+    · cases ok
+    · next x read =>
+      refine .inr ⟨x,read,fun i here other apart => ?_⟩
+      have each := List.all_eq_true.mp ok i (List.mem_range.mpr here)
+      simp only [Bool.or_eq_true,decide_eq_true_eq] at each
+      rcases each with (field | inside) | same
+      · exact absurd field other
+      · unfold within at inside
+        split at inside
+        · next p n found =>
+          have away := apart p n found
+          simp only [decide_eq_true_eq] at inside
+          omega
+        · cases inside
+      · exact same
+
 theorem read_file {b : ByteArray} {y : Image} (ok : Image.read b = .ok y) : y.file = b := by
   unfold Image.read at ok
   repeat

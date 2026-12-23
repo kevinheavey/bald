@@ -91,9 +91,11 @@ interpreting them.
 starts from the preceding successful output. An in-place patch or
 replacement must have exactly that preimage, resized for a replacement.
 Only a full link can supply the candidate file directly. The checker
-compares the candidate with the published file and the fresh link with
-a separate sparse repair. A rejection requires a failed reference link
-and preservation of the old output. These conclusions depend on
+compares the candidate with the published file. It also checks that a
+separate sparse repair has the same loaded part as the fresh link. The rest
+can differ, since the command adds [symbols and other unloaded
+data](link-output.md). A rejection requires a failed reference link and
+preservation of the old output. These conclusions depend on
 successful replay of the captured inputs and plans.
 
 [The instrumented test](../verification/link_arch_frame_history.py)
