@@ -135,6 +135,9 @@ def step (o : Options) (arg : String) (rest : List String) : Result (Options × 
   if arg.startsWith "-F" then return ← joined 2 fun x => { o with frameworks := o.frameworks ++ [x] }
   if quiet.contains arg || arg.startsWith "--threads=" then return (o,rest)
   if quietPair.contains arg then return ← value fun _ => return o
+  -- How hard to try for a small output. Clang passes its own level.
+  if let some level := arg.dropPrefix? "-O" then
+    if level.toString.isNat then return (o,rest)
   match arg with
   | "-arch" => value fun x => do
     let some a := [("arm64",Arch.arm64),("x86_64",.x64),("arm64e",.arm64e)].lookup x | throw s!"unsupported architecture {x}"

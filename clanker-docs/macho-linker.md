@@ -76,7 +76,7 @@ right files were found and that resolution follows ld64's order is only tested.
 
 These are errors:
 
-- DWARF unwind records, which Rust's libraries have (stream 45), Objective-C (46),
+- DWARF unwind records, which Rust's libraries and C++ built with Apple's headers have (stream 45), Objective-C (46),
   and x86-64 (47).
 - Aliases, symbols with a resolver and LTO.
 - Branches beyond 128 MB, since there are no range extension thunks.
@@ -99,5 +99,6 @@ reads, such as padding after names and the UUID.
 dylib, and compares what they print with LLD's. It found that Clang can leave thread-local
 descriptors unaligned, so the linker aligns them.
 
-The `lean` job of `macho-programs.yml` links the same programs, and those that need
-the real C and C++ libraries, against the macOS SDK. It runs them on Apple silicon.
+The `lean` job of `macho-programs.yml` links the same programs, and the C ones that need
+the real libraries or a bundle, against the macOS SDK. It runs them on Apple silicon. It leaves out
+`cxx-library`, which needs DWARF unwind records.

@@ -67,6 +67,7 @@ OPTIONS = [
     ("-Wl,-rpath,/one -Wl,-rpath,/two", r"path /one .*(?s:.)*path /two ", None),
     ("-Wl,-undefined,dynamic_lookup", r"TWOLEVEL|cmd LC_MAIN", None),
     ("-Wl,-all_load -Wl,-search_paths_first", r"cmd LC_MAIN", None),
+    ("-Wl,-O0 -Wl,-O2", r"cmd LC_MAIN", None),
     ("-Wl,-u,_printf", r"cmd LC_MAIN", None),
     ("-Wl,-exported_symbol,_main", r"cmd LC_DYLD_EXPORTS_TRIE", None),
     ("-Wl,-no_fixup_chains", r"LC_DYLD_INFO_ONLY", r"LC_DYLD_CHAINED_FIXUPS"),
@@ -107,6 +108,7 @@ int main(void) { return printf("%d %d %lx\\n", *(int *)((unsigned long)tagged <<
 BASIC = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-o", "out"]
 ERRORS = [
     (["main.o", "-frobnicate"], "unsupported option -frobnicate"),
+    (["main.o", "-Ox"], "unsupported option -Ox"),
     (["main.o", "-order_file", "x"], "unsupported option -order_file"),
     (["main.o", "-undefined", "suppress"], "unsupported option -undefined suppress"),
     (["main.o", "-e"], "missing argument of -e"),
