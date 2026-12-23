@@ -444,6 +444,9 @@ The suite replaced 377 Kani harnesses:
   file exactly when the reference linker finds no loaded definition that serves it. This
   assumes that the byte of the name records its strongest loaded definition and that no shared
   library defines it.
+  [LateSettled](../verification/aeneas/LateSettled.lean): under the same assumptions the drain
+  drops a queued reference (`QueueEntry::settled`) if it is blocked, or if it comes after its
+  provider's archive or from a script and a loaded definition serves it.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives
   each loaded file of a GNU link a number of its own, and the smaller one to the file that GNU
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.

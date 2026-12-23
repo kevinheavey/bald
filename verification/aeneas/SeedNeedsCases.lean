@@ -39,4 +39,16 @@ def SeedPlain := kept false false
 def SeedUpgrade := kept true false
 def SeedHidden := kept false true
 
+/-- An ordinary reference, one after its provider's archive, one from a script and a blocked one. -/
+def dropped (after script blocked : Bool) : List (Option Bool) :=
+  [4#usize,8#usize,16#usize].attach.map fun ⟨n,h⟩ =>
+    match (bald_resolve_extract_queue.QueueEntry.settled
+        {entry n false false (by simp at h; rcases h with h | h | h <;> subst h <;> scalar_tac) with
+          after_provider := after, expression := script, blocked := blocked} table).match with
+    | .ok b => some b
+    | _ => none
+
+def LateAfter := [dropped false false false,dropped true false false]
+def LateScript := dropped false true false
+
 end SeedNeedsCases
