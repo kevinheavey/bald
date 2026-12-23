@@ -24,7 +24,7 @@ pub struct ClassSpills {
     pub stubs: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClassMember {
     Input(InputSectionId),
     /// A merged block, by its number.

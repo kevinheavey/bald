@@ -23843,6 +23843,7 @@ dependencies = [
  "bald-script-class-spill-types",
  "bald-script-name",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]

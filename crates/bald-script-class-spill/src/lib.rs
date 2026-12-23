@@ -7,6 +7,7 @@ use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::{MemoryRegionUsage, ScriptItem, ScriptSecPlan};
 use bald_script_class_spill_types::{ClassMember, ClassSpill};
 use bald_script_sections::{Command, InputSpecId, Sections};
+use rustc_hash::FxHashMap;
 
 /// How many walks can spill. Each spill moves an input one output on: a class
 /// list without repeats settles within this.
@@ -76,15 +77,14 @@ pub fn spill(
             }
             moved.push((index, rank, target));
         }
-        // Descending item indices: each insertion in front of the last keeps
-        // the members' order at their next reference.
-        for &(index, rank, target) in &moved {
-            let member = member(&plans[source].items[index]).expect("class spill member");
-            let outputs = (plans[source].out_sec, plans[target].out_sec);
-            move_member((source, index), (target, rank), sections, plans, placements);
-            spills.push(ClassSpill { member, rank, source: outputs.0, target: outputs.1 });
-        }
+        spills.extend(moved.iter().map(|&(index, rank, target)| ClassSpill {
+            member: member(&plans[source].items[index]).expect("class spill member"),
+            rank,
+            source: plans[source].out_sec,
+            target: plans[target].out_sec,
+        }));
         spilled |= !moved.is_empty();
+        move_members(source, &moved, sections, plans, placements);
     }
     spilled
 }
@@ -99,26 +99,40 @@ fn member(item: &ScriptItem) -> Option<ClassMember> {
     }
 }
 
-/// Move the item at `index` of the plan `source` in front of the members the
-/// class reference `rank` of the plan `target` holds.
-fn move_member(
-    (source, index): (usize, usize),
-    (target, rank): (usize, InputSpecId),
+/// Move items of the plan `source`, each (index, rank, target): in front of
+/// the members the class reference `rank` of the plan `target` holds, those
+/// moved before it included.
+fn move_members(
+    source: usize,
+    moved: &[(usize, InputSpecId, usize)],
     sections: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
     placements: &mut [&mut [Placement]],
 ) {
-    let item = plans[source].items.remove(index);
-    if let ScriptItem::Input { section, .. } = &item {
-        placements[section.file().index()][section.section().index()].out_sec = plans[target].out_sec.into();
-    } else {
-        sections[plans[target].out_sec].inputs.add_merged();
+    if moved.is_empty() {
+        return;
     }
-    let slot = |item: &ScriptItem| matches!(item, ScriptItem::ClassSlot { rank: slot, end: false } if *slot == rank);
-    let at = plans[target].items.iter().position(slot).expect("class spill target selector") + 1;
-    plans[target].items.insert(at, item);
-    // Replay computes exact alignment and size on the next address walk.
-    plans[target].order_groups.clear();
+    for run in moved.chunk_by(|a, b| (a.1, a.2) == (b.1, b.2)) {
+        let (_, rank, target) = run[0];
+        let items: Vec<_> = run.iter().rev().map(|&(index, ..)| plans[source].items[index].clone()).collect();
+        for item in &items {
+            if let ScriptItem::Input { section, .. } = item {
+                placements[section.file().index()][section.section().index()].out_sec = plans[target].out_sec.into();
+            } else {
+                sections[plans[target].out_sec].inputs.add_merged();
+            }
+        }
+        let slot =
+            |item: &ScriptItem| matches!(item, ScriptItem::ClassSlot { rank: slot, end: false } if *slot == rank);
+        let at = plans[target].items.iter().position(slot).expect("class spill target selector") + 1;
+        plans[target].items.splice(at..at, items);
+        // Replay computes exact alignment and size on the next address walk.
+        plans[target].order_groups.clear();
+    }
+    let mut stays = vec![true; plans[source].items.len()];
+    moved.iter().for_each(|&(index, ..)| stays[index] = false);
+    let mut stays = stays.into_iter();
+    plans[source].items.retain(|_| stays.next().unwrap());
     plans[source].order_groups.clear();
 }
 
@@ -144,14 +158,16 @@ pub fn replay(spills: &[ClassSpill], bin: &mut Bin<'_>) -> anyhow::Result<()> {
         let listed = replay_script_section(&bin.script_plans[plan], 0, &made, &mut bin.placements, None)?.size;
         tails.push((plan, bin.outsecs.secs[output].size.saturating_sub(listed)));
     }
-    for spill in spills {
-        let source = plan_of(&bin.script_plans, spill.source).ok_or_else(missing)?;
-        let target = plan_of(&bin.script_plans, spill.target).ok_or_else(missing)?;
-        let items = &bin.script_plans[source].items;
-        // Spills take the last members first.
-        let index = items.iter().rposition(|item| member(item) == Some(spill.member)).ok_or_else(missing)?;
-        let (sections, plans) = (&mut bin.outsecs.secs, &mut bin.script_plans);
-        move_member((source, index), (target, spill.rank), sections, plans, &mut bin.placements);
+    for run in spills.chunk_by(|a, b| a.source == b.source) {
+        let source = plan_of(&bin.script_plans, run[0].source).ok_or_else(missing)?;
+        let items = bin.script_plans[source].items.iter().enumerate();
+        let mut members: FxHashMap<_, _> = items.filter_map(|(index, item)| Some((member(item)?, index))).collect();
+        let mut moved = Vec::with_capacity(run.len());
+        for spill in run {
+            let target = plan_of(&bin.script_plans, spill.target).ok_or_else(missing)?;
+            moved.push((members.remove(&spill.member).ok_or_else(missing)?, spill.rank, target));
+        }
+        move_members(source, &moved, &mut bin.outsecs.secs, &mut bin.script_plans, &mut bin.placements);
     }
     for (plan, tail) in tails {
         let plan = &bin.script_plans[plan];
@@ -194,4 +210,62 @@ pub fn relink(
         Some(&positions),
     )
     .map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bald_input_types::InputSectionId;
+
+    /// Moves in runs leave what moving each item on its own does.
+    #[test]
+    fn moves_match_one_insertion_each() {
+        let slot = |rank, end| ScriptItem::ClassSlot { rank: InputSpecId::from_u32(rank), end };
+        let input = |id| ScriptItem::Input {
+            section: InputSectionId::from_u32(0, id),
+            align: 1,
+            advance: 1,
+            sh_type: 1,
+            merge: false,
+            scripted: true,
+        };
+        let plan = |out_sec, items| ScriptSecPlan {
+            input_policy: 0,
+            memory_eligible: true,
+            zero_contents: false,
+            address_sensitive: true,
+            out_sec: OutputSectionId::from_u32(out_sec),
+            subalign: None,
+            items,
+            order_groups: vec![],
+        };
+        let plans = [
+            plan(0, (0..12).map(input).collect()),
+            plan(1, vec![slot(0, false), input(20), slot(0, true), slot(1, false), slot(1, true)]),
+            plan(2, vec![input(21), slot(1, false), input(22), slot(1, true)]),
+        ];
+        for moved in [
+            vec![(11, 0, 1)],
+            vec![(11, 0, 1), (9, 0, 1), (8, 0, 1), (3, 1, 1), (2, 1, 1)],
+            vec![(11, 1, 2), (10, 0, 1), (9, 1, 2), (8, 1, 1), (0, 1, 2)],
+            (0..12).rev().map(|index| (index, 1, 1 + index % 2)).collect(),
+        ] {
+            let moved: Vec<_> = moved.into_iter().map(|(at, rank, to)| (at, InputSpecId::from_u32(rank), to)).collect();
+            let mut expected = plans.to_vec();
+            for &(index, rank, target) in &moved {
+                let item = expected[0].items.remove(index);
+                let slot =
+                    |item: &ScriptItem| matches!(item, ScriptItem::ClassSlot { rank: r, end: false } if *r == rank);
+                let at = expected[target].items.iter().position(slot).unwrap() + 1;
+                expected[target].items.insert(at, item);
+            }
+            let mut found = plans.to_vec();
+            let mut rows = vec![Placement { out_sec: OutputSectionId::from_u32(0).into(), offset: 0 }; 30];
+            move_members(0, &moved, &mut [], &mut found, &mut [&mut rows]);
+            assert_eq!(format!("{found:?}"), format!("{expected:?}"));
+            for (index, _, target) in moved {
+                assert_eq!(rows[index].out_sec.output_section(), Some(plans[target].out_sec));
+            }
+        }
+    }
 }

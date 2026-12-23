@@ -22,5 +22,6 @@ bald-layout-placement.workspace = true
 bald-layout-bin-ordering.workspace = true
 bald-input-types.workspace = true
 bald-par.workspace = true
+rustc-hash.workspace = true
 [lints]
 workspace = true
