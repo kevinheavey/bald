@@ -329,11 +329,11 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             align = align.max(o.align);
         }
         let mut spanned = secs.as_slice();
-        if lld && sized && d.flags.is_none() && flags & PF_W == 0 {
-            spanned = bald_layout_script_phdr_members::without_empty_tail(outsecs, secs);
-            if spanned.len() != secs.len() {
-                mem_end = spanned.iter().map(|&si| outsecs[si].addr + outsecs[si].size).max().unwrap_or(0);
-            }
+        let moved = d.p_type == PT_LOAD && paddr != vaddr;
+        if lld && sized && (moved || d.flags.is_none() && flags & PF_W == 0) {
+            let end;
+            (spanned, end) = bald_layout_script_phdr_members::without_empty_tail(outsecs, secs, moved);
+            mem_end = end.unwrap_or(mem_end);
         }
         if lld && let (Some(&first), Some(&last)) = (spanned.first(), spanned.last()) {
             // LLD spans the first and last member offsets, including bytes

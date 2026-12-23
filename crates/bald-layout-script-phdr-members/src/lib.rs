@@ -539,14 +539,23 @@ pub fn gnu_segment_checks(
 /// An empty `.bss` gives a read-only segment no write permission. Memory up to
 /// it, past the file's bytes, would have to be zeroed, which loaders cannot do
 /// there: they refuse the image. The segment ends at its other members.
-pub fn without_empty_tail<'a>(outsecs: &[OutputSection], mut sections: &'a [usize]) -> &'a [usize] {
+/// Under `moved`, the segment is loaded elsewhere than it runs (`AT>`). Padding
+/// up to any empty section would then go over what is loaded next, which took
+/// no notice of it.
+/// Gives the members left and, if that dropped any, where their memory ends.
+pub fn without_empty_tail<'a>(outsecs: &[OutputSection], all: &'a [usize], moved: bool) -> (&'a [usize], Option<u64>) {
+    let mut sections = all;
     while let [rest @ .., last] = sections
         && outsecs[*last].size == 0
-        && outsecs[*last].is_nobits()
+        && (moved || outsecs[*last].is_nobits())
     {
         sections = rest;
     }
-    sections
+    let end = (sections.len() != all.len()).then(|| {
+        let loaded = sections.iter().map(|&index| &outsecs[index]).filter(|o| o.flags & SHF_TLS == 0 || !o.is_nobits());
+        loaded.map(|o| o.addr + o.size).max().unwrap_or(0)
+    });
+    (sections, end)
 }
 
 /// The load address of an LLD-mode LOAD at `vaddr` that `.tbss` leads. Loading
