@@ -306,7 +306,7 @@ functions of Bald have a theorem, for any input:
 | `is_pinned`, `keeps_pin` | [keeps_pinned](../verification/aeneas/SectionPins.lean) | As GNU ld with its own script, Bald keeps a section for its flags, its type or its name. That covers the names that the reference keeps |
 | `symbol_edge` | [edge_exact](../verification/aeneas/SymbolEdge.lean) | A relocation gives an edge to its symbol if that is global, else to the section that defines it |
 | `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
-| `EdgeFilter` | [keeps_edges](../verification/aeneas/EdgeFilter.lean) | The scan drops an edge only if the section already has it |
+| `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -316,7 +316,7 @@ functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `scan_section` calls `symbol_edge` for each relocation, and what it notes for unwind records.
+* `scan_section`, which decides what to scan. Its part for `.eh_frame` is also needed by stage 88.
 * `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and makes
   roots of the kept sections. It is one parallel closure over several tables.
 * `StartStop`, for references to `__start_x`.

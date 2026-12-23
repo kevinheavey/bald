@@ -126,4 +126,33 @@ def SymbolEdges : Option (List (Option Nat)) :=
     | .ok e => some (e.map (UScalar.val (ty := .U32)))
     | _ => none
 
+/-! Edges 0 and 34 share a place in the table. -/
+
+private def filtered : List Std.U32 → bald_gc_section_scan.EdgeFilter → Result (List Bool)
+  | [],_ => ok []
+  | e :: es,f => do
+    let (new,f) ← bald_gc_section_scan.EdgeFilter.insert f e
+    let rest ← filtered es f
+    ok (new :: rest)
+
+/-- Whether the filter passes on each edge. -/
+def CollidingEdges : Option (List Bool) :=
+  match (bald_gc_section_scan.EdgeFilter.new 6#usize >>= filtered [0#u32,0#u32,1#u32,34#u32,0#u32]).match with
+  | .ok out => some out
+  | _ => none
+
+/-! A list as a sink. It keeps edges and drops the rest. -/
+
+private def list : bald_gc_section_scan.Sink (List Nat) :=
+  ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,
+    fun s _ => ok s⟩
+
+/-- Relocations of type 0 against symbol 1 and of type 1 against symbols 2, 2 and 3, in a loaded section. -/
+def ScannedRows : Option (List Nat) :=
+  let row (symbol kind : Nat) (h : symbol * 2^32 + kind < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32 + kind) h,0#i64⟩
+  let rows := [row 1 0 (by decide),row 2 1 (by decide),row 2 1 (by decide),row 3 1 (by decide)]
+  match (bald_gc_section_scan.scan_rows list file (.Full (.from rows (by simp [rows]; scalar_tac))) false []).match with
+  | .ok out => some out.2
+  | _ => none
+
 end GcClosureCases

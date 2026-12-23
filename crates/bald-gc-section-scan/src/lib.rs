@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
-use bald_elf_abi::Sym;
+use bald_elf_abi::{Rela, Sym};
 use bald_elf_types::STT_SECTION;
 use bald_gc_edges::{GcEdge, MergeOffset};
 use bald_input_relocations::Walked;
@@ -281,31 +281,55 @@ fn scan_section_walk<'a, S: Sink>(obj: &ObjectFile<'a>, si: usize, sink: &mut S)
     if relas.is_empty() {
         return Ok(None);
     }
+    let maxima = scan_rows(obj, relas, !class.alloc(), sink);
+    Ok(Some(Walked::scanned(relas, maxima)))
+}
+
+/// The edges of one table, each noted at least once and seldom twice, and
+/// the largest symbol index and offset in it. `note` skips relocations of
+/// type 0, which an unloaded section can have.
+fn scan_rows<S: Sink>(obj: &ObjectFile<'_>, relas: &Relocations<'_>, note: bool, sink: &mut S) -> (u32, u64) {
     // Exact comparisons retain colliding edges. Each section
     // needs its own edges, whichever section eventually lives.
     let mut filter = EdgeFilter::new(relas.len());
-    macro_rules! scan_relas {
-        ($note:literal) => {
-            Walked::scan(relas, |rela| {
-                if $note && rela.rtype() == 0 {
-                    return;
-                }
-                let Some(edge) = symbol_edge(obj, rela.sym()) else {
-                    return;
-                };
-                if !filter.insert(edge) {
-                    return;
-                }
-                let symbol = rela.sym() as usize;
-                if symbol >= obj.first_global {
-                    sink.referenced(symbol);
-                }
-                sink.edge(edge);
-            })
-        };
+    let mut maxima = (0, 0);
+    match *relas {
+        Relocations::Full(rows) => {
+            for rela in rows {
+                scan_row(obj, *rela, note, &mut filter, sink);
+                maxima = widen(maxima, *rela);
+            }
+        }
+        Relocations::Compact(rows) => {
+            for row in rows {
+                let rela = row.decode();
+                scan_row(obj, rela, note, &mut filter, sink);
+                maxima = widen(maxima, rela);
+            }
+        }
     }
-    let walked = if class.alloc() { scan_relas!(false) } else { scan_relas!(true) };
-    Ok(Some(walked))
+    maxima
+}
+
+#[inline(always)]
+fn widen(maxima: (u32, u64), rela: Rela) -> (u32, u64) {
+    (maxima.0.max(rela.sym()), maxima.1.max(rela.r_offset))
+}
+
+#[inline(always)]
+fn scan_row<S: Sink>(obj: &ObjectFile<'_>, rela: Rela, note: bool, filter: &mut EdgeFilter, sink: &mut S) {
+    if note && rela.rtype() == 0 {
+        return;
+    }
+    let symbol = rela.sym();
+    if let Some(edge) = symbol_edge(obj, symbol)
+        && filter.insert(edge)
+    {
+        if symbol as usize >= obj.first_global {
+            sink.referenced(symbol as usize);
+        }
+        sink.edge(edge);
+    }
 }
 
 /// GNU ld conservatively retains the targets of a relocated zero length
