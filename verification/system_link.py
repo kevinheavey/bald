@@ -213,6 +213,9 @@ int main(int argc, char **argv) {
 
 
 class Bench:
+    # The command that runs a program for another machine.
+    runner = ()
+
     def __init__(self, reference, bald):
         self.linkers = {"reference": reference, "gnu": shutil.which("ld.bfd") or shutil.which("ld"),
                         "bald": bald}
@@ -226,7 +229,7 @@ class Bench:
         require(p.returncode == 0, (driver, p.stderr))
         # GCC escapes characters such as $ and ? even inside its quotes.
         rows = [shlex.split(re.sub(r'\\([^\\"])', r"\1", row)) for row in p.stderr.splitlines() if row.startswith((" ", '"', "/"))]
-        rows = [row for row in rows if row and re.fullmatch(r"(.*/)?(collect2|ld(\.\w+)?)", row[0])]
+        rows = [row for row in rows if row and re.fullmatch(r"(.*/)?(collect2|([\w-]+-)?ld(\.\w+)?)", row[0])]
         require(len(rows) == 1, (driver, p.stderr))
         return rows[0][1:]
 
@@ -246,9 +249,9 @@ def compile_all(cc, sources, flags, where):
     return objects
 
 
-def observe(path, *args, env=()):
+def observe(path, *args, env=(), runner=()):
     # argv[0] differs between the linkers, so programs do not print it.
-    p = subprocess.run([path, *args], capture_output=True, timeout=20, env={**os.environ, **dict(env)})
+    p = subprocess.run([*runner, path, *args], capture_output=True, timeout=60 if runner else 20, env={**os.environ, **dict(env)})
     return p.returncode, p.stdout, p.stderr
 
 
@@ -259,7 +262,7 @@ def compare(bench, where, make, args=(), envs=({},), skip=()):
         if who not in skip:
             out = where/f"{who}.out"
             make(who, out)
-            seen[who] = [observe(out, *args, env=e) for e in envs]
+            seen[who] = [observe(out, *args, env=e, runner=bench.runner) for e in envs]
     require(seen["reference"][0][0] >= 0, seen["reference"])
     require(all(v == seen["reference"] for v in seen.values()), seen)
     return where/"reference.out"

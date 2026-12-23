@@ -39,6 +39,8 @@ Dynamic section: `h` `soname` `R` `rpath` `enable-new-dtags` `disable-new-dtags`
 `discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
 `no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file`
 
+For AArch64, and an error elsewhere: `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
+
 Details that differ from GNU ld or LLD:
 
 - `--defsym` takes a number, a symbol, or a symbol plus or minus a number. Other
@@ -119,7 +121,7 @@ Compiling LTO inputs, which are rejected when they are read: `g` `plugin` `plugi
 ## Static executables only
 
 These need the [static stages](link-reference.md#from-inputs-to-output), which
-link freestanding x86-64 programs and other architectures. For any
+link freestanding programs. For any
 other output they are an error.
 
 - RISC-V relaxation through the global pointer: `relax-gp` `no-relax-gp`
@@ -163,7 +165,7 @@ Changes to generated code: `branch-to-branch` `no-branch-to-branch` `tls-optimiz
 `basic-block-sections` `inline-optimize` `no-inline-optimize` `optimize-bb-jumps` `no-optimize-bb-jumps`
 
 Other architectures: `EB` `be8` `be32` `fix-arm1176` `no-fix-arm1176` `fix-cortex-a8` `no-fix-cortex-a8`
-`fix-cortex-a53-835769` `no-fix-cortex-a53-835769` `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
+`fix-cortex-a53-835769` `no-fix-cortex-a53-835769`
 `fix-stm32l4xx-629360` `fix-v4bx` `fix-v4bx-interworking` `vfp11-denorm-fix` `use-blx` `long-plt` `no-long-plt`
 `merge-exidx-entries` `no-merge-exidx-entries` `target1-abs` `target1-rel` `target2` `thumb-entry` `pic-veneer`
 `stub-group-size` `stub-group-multi` `no-stub-group-multi` `execute-only` `mips-got-size` `embedded-relocs`

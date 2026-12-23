@@ -21,23 +21,44 @@ theorem link_sound {x : Image} {b : ByteArray} (ok : x.emit = .ok b) : Sound x b
       exact sound.down
 
 /-- A byte that some relocation of the section writes. -/
-def Relocated (rs : List Reloc) (j : Nat) : Prop :=
-  ∃ r ∈ rs, ∃ k, rule r.code = some k ∧ r.offset ≤ j ∧ j < r.offset+k.width
+def Relocated (m : Machine) (rs : List Reloc) (j : Nat) : Prop :=
+  ∃ r ∈ rs, ∃ k, m.rule r.code = some k ∧ r.offset ≤ j ∧ j < r.offset+k.width
 
-theorem clear_outside (rs : List Reloc) (d : ByteArray) (j : Nat) (out : ¬Relocated rs j) :
-    (clear d rs).data[j]? = d.data[j]? := by
-  apply CoreLink.Patch.wipe_outside
-  intro s hs
-  obtain ⟨r,mem,eq⟩ := List.mem_filterMap.mp hs
-  obtain ⟨k,hk,rfl⟩ := Option.map_eq_some_iff.mp eq
-  exact Classical.byContradiction fun h => out ⟨r,mem,k,hk,by omega,by omega⟩
+private theorem get_set (d : ByteArray) (i j : Nat) (v : UInt8) (ne : i ≠ j) :
+    (d.set! i v).data[j]? = d.data[j]? := by
+  change (d.data.set! i v)[j]? = d.data[j]?
+  rw [Array.set!_eq_setIfInBounds,Array.getElem?_setIfInBounds_ne ne]
+
+private theorem wipe (is : List Nat) (f : Nat → UInt8) (d : ByteArray) (off j : Nat) (out : ∀ i ∈ is, off+i ≠ j) :
+    (is.foldl (fun d i => d.set! (off+i) (f i)) d).data[j]? = d.data[j]? := by
+  induction is generalizing d with
+  | nil => rfl
+  | cons i is ih =>
+    rw [List.foldl_cons,ih _ fun n hn => out n (List.mem_cons_of_mem _ hn)]
+    exact get_set _ _ _ _ (out i List.mem_cons_self)
+
+theorem clear_outside (m : Machine) (rs : List Reloc) (d : ByteArray) (j : Nat) (out : ¬Relocated m rs j) :
+    (clear m d rs).data[j]? = d.data[j]? := by
+  induction rs generalizing d with
+  | nil => rfl
+  | cons r rs ih =>
+    have rest : ¬Relocated m rs j := fun ⟨q,hq,h⟩ => out ⟨q,List.mem_cons_of_mem _ hq,h⟩
+    unfold clear at ih ⊢
+    rw [List.foldl_cons,ih _ rest]
+    cases h : m.rule r.code with
+    | none => rfl
+    | some k =>
+      apply wipe
+      intro i hi e
+      have := List.mem_range.mp hi
+      exact out ⟨r,List.mem_cons_self,k,h,by omega,by omega⟩
 
 /-- Each input byte that no relocation covers reaches the file unchanged,
 at the position the loader maps to the address of its section. -/
 theorem byte_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {i j : Nat}
     (hi : i < x.plan.atoms.size) (stored : (x.plan.atoms[i]!).data.zero = false)
     (nonempty : (x.plan.atoms[i]!).data.size ≠ 0)
-    (out : ¬Relocated (x.plan.atoms[i]!).data.relocs.toList j) :
+    (out : ¬Relocated x.machine (x.plan.atoms[i]!).data.relocs.toList j) :
     ∃ p, v.offset b x.layout.atoms[i]! (x.plan.atoms[i]!).data.size = some p ∧
       (b.extract p (p+(x.plan.atoms[i]!).data.size)).data[j]? = (x.plan.atoms[i]!).data.data.data[j]? := by
   have row := h.copied i (List.mem_range.mpr hi)
@@ -45,7 +66,7 @@ theorem byte_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {i j
   simp only [stored,size,Bool.and_false,Bool.false_eq_true,Bool.or_self,ite_false] at row
   obtain ⟨p,mem,same⟩ := row
   refine ⟨p,mem,?_⟩
-  rw [← clear_outside _ _ _ out,same,clear_outside _ _ _ out]
+  rw [← clear_outside _ _ _ _ out,same,clear_outside _ _ _ _ out]
 
 /-- No two parts of the image overlap in memory. -/
 theorem spans_apart {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) :
@@ -121,12 +142,14 @@ theorem denotes_exact {x : Image} {c : View.Choice} {address : Key → Nat} (ok 
       omega
 
 /-- After loading, each pointer in the inputs holds S + A for the
-run-time address of its symbol, wherever the loader puts the image. -/
+run-time address of its symbol, wherever the loader puts the image. The exception is
+a weak name that was absent from the link, in read-only storage. -/
 theorem pointer_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {f : Image.Field}
-    (mem : f ∈ x.fields) (kind : f.rule.value = .address) (wide : f.rule.width = 8) :
+    (mem : f ∈ x.fields) (kind : f.rule.value = .address) (wide : f.rule.width = 8)
+    (present : ¬x.absent f) :
     ∃ n, v.word b f.addr = some n ∧ (n.eval c : Int) = (address (x.fieldKey f)+f.reloc.addend) % 2^64 :=
-  denotes_exact ok (h.words f (Array.mem_toList_iff.mpr mem) kind wide)
+  denotes_exact ok ((h.words f (Array.mem_toList_iff.mpr mem) kind wide).resolve_right fun a => present a.1)
 
 /-- After loading, each address entry of the GOT holds the run-time
 address of its symbol. -/
@@ -149,16 +172,16 @@ meets only relative and indirect-function relocations. At a fixed
 address it meets no relative ones. -/
 theorem alone_closed {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     (alone : x.plan.options.alone = true) {e : Entry} (mem : e ∈ v.entries) :
-    (e.code = 8 ∧ x.plan.options.static = false ∨ e.code = 37) ∧ e.row = 0 ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧ v.interp = none :=
+    (e.code = x.machine.number .relative ∧ x.plan.options.static = false ∨ e.code = x.machine.number .indirect) ∧ e.row = 0 ∧ (∀ t ∈ v.tags, t.1 ≠ 1) ∧ v.interp = none :=
   ⟨((h.alone alone).2.2 e mem).1,((h.alone alone).2.2 e mem).2,(h.alone alone).2.1,(h.alone alone).1⟩
 
 /-- Where each thread-local symbol lives at run time, in agreement with
-the loader: its module, its offset in the block of that module, and its
+the loader: its module, the offset that `__tls_get_addr` needs for it, and its
 offset from the thread pointer if the block is at a fixed distance. -/
 structure Threaded (x : Image) (c : View.Choice) (module block thread : Key → Nat) : Prop where
   own : ∀ k, x.plan.dynamic k = false →
     module k = (if x.plan.shared then c.module 0 else 1) ∧
-    (block k : Int) = ((x.symbol k : Int)-x.layout.template) % 2^64 ∧
+    (block k : Int) = ((x.symbol k : Int)-x.layout.block) % 2^64 ∧
     (thread k : Int) % 2^64 = (if x.plan.shared then (c.thread 0 : Int)+((x.symbol k : Int)-x.layout.template)
       else (x.symbol k : Int)-x.layout.thread) % 2^64
   found : ∀ k row, x.plan.dynamic k = true → x.tables.rowOf[k]? = some row →

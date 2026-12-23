@@ -1,5 +1,4 @@
 import SystemLinkLive
-import SystemLinkReloc
 
 /-! Decide how each reference is satisfied: by a fixed address, a GOT
 or PLT entry, a copy of library data or a relocation left to the loader.
@@ -27,14 +26,16 @@ inductive Amount where
   | resolver (key : Key)
   /-- A thread-local symbol relative to the TLS template. -/
   | template (key : Key)
-  /-- The same relative to the thread pointer. -/
+  /-- The same with the bias of `__tls_get_addr`. -/
+  | block (key : Key)
+  /-- The symbol relative to the thread pointer. -/
   | thread (key : Key)
   deriving DecidableEq, Repr, Inhabited
 
 /-- One dynamic relocation. -/
 structure Action where
   spot : Spot
-  code : Nat
+  request : LoaderRequest
   symbol : Option Key
   addend : Amount
   deriving DecidableEq, Repr, Inhabited
@@ -100,6 +101,7 @@ structure Plan where
 namespace Plan
 variable (p : Plan)
 
+def machine := p.options.machine
 def shared := p.options.kind == .shared
 def place (k : Key) := p.link.place k
 def label (k : Key) := p.link.name k
@@ -197,9 +199,9 @@ private def fix (what : String) (k : Key) : Result Plan := do
     return p
 
 private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result Plan := do
-  if marker r.code then return p
+  if p.machine.marker r.code then return p
   let file := p.link.source.files[a.file]!
-  let some rule := rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
+  let some rule := p.machine.rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
   let k := p.link.key a.file r.symbol
   let what := s!"{file.path}: relocation type {r.code} in {a.data.name}"
   require (r.offset+rule.width ≤ a.data.size) s!"{what} is outside the section"
@@ -214,14 +216,22 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result Plan := do
   if let .inside f n _ := place then
     require (!p.link.source.dropped[f]!.contains n && p.link.source.files[f]!.sections[n]!.alloc)
       s!"{what} refers to {p.label k} in a discarded section"
-  if place != .missing && rule.value != .size && rule.value != .slotRelative .module then
+  if place != .missing && rule.value != .size && rule.value.slot != some .module then
     require (rule.value.tls == p.threadLocal k) s!"{what} disagrees about whether {p.label k} is thread-local"
   let dynamic := p.dynamic k
+  if let some s := rule.value.slot then
+    let q := p.addResolver k
+    return {q.addSlot s k with staticThread := q.staticThread || s == .threadOffset}
+  if rule.value == .difference then
+    -- Both labels must move together or not at all. The second is local.
+    require (!dynamic && p.moves k == p.moves (p.link.key a.file (r.less.getD 0)))
+      s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
+    let some j := r.less | throw s!"{what} lacks its second label"
+    if let .inside f n _ := p.place (p.link.key a.file j) then
+      require (!p.link.source.dropped[f]!.contains n) s!"{what} refers to a discarded section"
+    return p
   let q := p.addResolver k
   match rule.value with
-  | .slotRelative s =>
-    return {q.addSlot s k with staticThread := q.staticThread || s == .threadOffset}
-  | .slotOffset => return q.addSlot .address k
   | .branch | .branchFromTable => return if dynamic then q.addCall k else q
   | .tableRelative => return q
   | .size =>
@@ -231,22 +241,23 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result Plan := do
     require (!dynamic) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
     require (rule.value == .templateOffset || !p.shared) s!"{what} is not allowed in a shared object"
     return q
-  | .relative | .fromTable =>
+  | .relative | .fromTable | .pageRelative _ | .pageOffset | .pageRest _ =>
     if dynamic then return ← q.fix what k
     require (!p.options.kind.pic || p.moves k) s!"{what} cannot refer to the fixed address of {p.label k}"
     return q
   | .address =>
-    let field := fun (code : Nat) (symbol : Option Key) (addend : Amount) =>
-      {q with fields := q.fields.push ⟨.field atom r.offset,code,symbol,addend⟩}
+    let field := fun (request : LoaderRequest) (symbol : Option Key) (addend : Amount) =>
+      {q with fields := q.fields.push ⟨.field atom r.offset,request,symbol,addend⟩}
     if dynamic then
-      if rule.width == 8 && a.data.writes then return field 1 (some k) (.constant r.addend)
+      if rule.width == 8 && a.data.writes then return field .pointer (some k) (.constant r.addend)
       -- The address of a PLT entry or copy still moves with the image.
       require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
       return ← q.fix what k
     if !p.moves k then return q
     require (rule.width == 8) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
     require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
-    return field 8 none (.address k r.addend)
+    return field .relative none (.address k r.addend)
+  | _ => throw s!"{what} is not supported here"
 
 def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan := do
   let mut p : Plan := {options, link, atoms}
@@ -261,38 +272,47 @@ def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan
 relocations which complete it at run time. Thread-local storage of the
 executable is always module one. -/
 def entry (s : Slot) (k : Key) (word : Nat) : List Amount × List Action :=
-  let act := fun (i code : Nat) (symbol : Option Key) (a : Amount) => Action.mk (.table (word+i)) code symbol a
+  let act := fun (i : Nat) (r : LoaderRequest) (symbol : Option Key) (a : Amount) => Action.mk (.table (word+i)) r symbol a
   let dynamic := p.dynamic k
   match s with
   | .address =>
-    if dynamic then ([.zero],[act 0 6 (some k) .zero])
-    else if p.moves k then ([.address k 0],[act 0 8 none (.address k 0)])
+    if dynamic then ([.zero],[act 0 .slot (some k) .zero])
+    else if p.moves k then ([.address k 0],[act 0 .relative none (.address k 0)])
     else ([.address k 0],[])
   | .threadOffset =>
-    if dynamic then ([.zero],[act 0 18 (some k) .zero])
-    else if p.shared then ([.zero],[act 0 18 none (.template k)])
+    if dynamic then ([.zero],[act 0 .thread (some k) .zero])
+    else if p.shared then ([.zero],[act 0 .thread none (.template k)])
     else ([.thread k],[])
   | .general =>
-    if dynamic then ([.zero,.zero],[act 0 16 (some k) .zero,act 1 17 (some k) .zero])
-    else if p.shared then ([.zero,.template k],[act 0 16 none .zero])
-    else ([.constant 1,.template k],[])
-  | .module => if p.shared then ([.zero,.zero],[act 0 16 none .zero]) else ([.constant 1,.zero],[])
+    if dynamic then ([.zero,.zero],[act 0 .module (some k) .zero,act 1 .block (some k) .zero])
+    else if p.shared then ([.zero,.block k],[act 0 .module none .zero])
+    else ([.constant 1,.block k],[])
+  | .module => if p.shared then ([.zero,.zero],[act 0 .module none .zero]) else ([.constant 1,.zero],[])
   | .descriptor =>
-    if dynamic then ([.zero,.zero],[act 0 36 (some k) .zero])
-    else ([.zero,.zero],[act 0 36 none (.template k)])
+    if dynamic then ([.zero,.zero],[act 0 .descriptor (some k) .zero])
+    else ([.zero,.zero],[act 0 .descriptor none (.template k)])
+
+/-- Fill the slots of indirect functions. -/
+def resolutions : Array Action :=
+  p.resolvers.mapIdx fun i k => ⟨.jump (p.calls.size+i),.indirect,none,.resolver k⟩
+
+/-- Whether these follow the PLT relocations. With lazy binding, some
+loaders do not expect them there. -/
+def lateResolvers : Bool := !(p.machine == .power || p.machine == .loongarch) || p.options.static
 
 /-- Everything in the main relocation table, relative ones first. -/
 def actions : Array Action :=
   let table := p.slots.flatMap fun (s,k,n) => (p.entry s k n).2.toArray
-  let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) 5 (some c.key) .zero
+  let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) .copy (some c.key) .zero
   let all := p.fields ++ table ++ copies
-  all.filter (·.code == 8) ++ all.filter (·.code != 8)
+  all.filter (·.request == .relative) ++ all.filter (·.request != .relative) ++
+    if p.lateResolvers then #[] else p.resolutions
 
 /-- The PLT relocations follow the entries. Indirect functions come
 last, so a resolver runs when everything else is in place. -/
 def jumps : Array Action :=
-  p.calls.mapIdx (fun i k => ⟨.jump i,7,some k,.zero⟩) ++
-    p.resolvers.mapIdx fun i k => ⟨.jump (p.calls.size+i),37,none,.resolver k⟩
+  p.calls.mapIdx (fun i k => ⟨.jump i,.jump,some k,.zero⟩) ++
+    if p.lateResolvers then p.resolutions else #[]
 
 end Plan
 

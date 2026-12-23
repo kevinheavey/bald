@@ -50,7 +50,8 @@ def OutputSection.solid (s : OutputSection) := !(s.tls && s.zero)
 the usual output name. Every other name is kept. -/
 def outputName (name : String) : String :=
   let families := [".text",".rodata",".data.rel.ro",".data",".bss.rel.ro",".bss",".tdata",".tbss",".init_array",
-    ".fini_array",".preinit_array",".ctors",".dtors",".gcc_except_table",".ldata",".lbss",".lrodata",".ltext"]
+    ".fini_array",".preinit_array",".ctors",".dtors",".gcc_except_table",".ldata",".lbss",".lrodata",".ltext",
+    ".sdata",".sbss",".srodata"]
   let once := [(".gnu.linkonce.t.",".text"),(".gnu.linkonce.r.",".rodata"),(".gnu.linkonce.d.rel.ro.",".data.rel.ro"),
     (".gnu.linkonce.d.",".data"),(".gnu.linkonce.b.",".bss"),(".gnu.linkonce.td.",".tdata"),(".gnu.linkonce.tb.",".tbss")]
   let base := match families.find? fun f => name == f || name.startsWith (f++".") with
@@ -86,9 +87,9 @@ def reversed (c : Contribution) : Contribution :=
 
 private def region (relro : Bool) (name : String) (c : Contribution) : Region × Nat :=
   if c.writes then
-    let fixed := c.tls || isArray name || name == ".data.rel.ro" || name == ".jcr"
+    let fixed := c.tls || isArray name || [".data.rel.ro",".jcr",".toc"].contains name
     if fixed && relro then
-      (.sealed,if c.tls then 0 else if isArray name then 1 else 2)
+      (.sealed,if c.tls then 0 else if isArray name then 1 else if name == ".toc" then 6 else 2)
     else (.data,if c.tls then 0 else if isArray name then 1 else if c.zero && !fixed then 9 else 4)
   else if c.code then (.code,if name == ".init" then 0 else if name == ".fini" then 9 else 5)
   else if c.kind == 7 then (.headers,1)
@@ -99,6 +100,15 @@ would have to be merged with them. -/
 def reserved : List String :=
   [".interp",".gnu.hash",".hash",".dynsym",".dynstr",".gnu.version",".gnu.version_d",".gnu.version_r",".rela.dyn",".relr.dyn",
    ".rela.plt",".plt",".plt.sec",".eh_frame_hdr",".dynamic",".got",".got.plt",".dynrelro",".dynbss",".shstrtab"]
+
+/-- Place code so that no fragile sequence lies at the end of a page. -/
+def carefully (low : Nat) : List Contribution → List (Nat × Nat)
+  | [] => []
+  | c::rest =>
+    let first := alignUp low c.align
+    let start := (((List.range (4096/c.align)).map fun i => first+c.align*i).find? fun a =>
+      AArch64.sturdy c.data 0 c.size a).getD first
+    (start,c.size) :: carefully (start+c.size) rest
 
 /-- Group the contributions by output name, permission and TLS use. -/
 def collect (p : Plan) : Result (Array OutputSection) := do
@@ -135,11 +145,16 @@ def collect (p : Plan) : Result (Array OutputSection) := do
           decide (priority p.atoms[a]!.data.name ≤ priority p.atoms[b]!.data.name)).toArray
       else members[n]!
     let mut align := if s.name == ".eh_frame" then 8 else 1
+    -- With whole pages, the place of an instruction in its page is known here.
+    let careful := p.options.erratum && s.flags &&& 4 != 0
+    if careful then align := 4096
     for i in order do
       let c := p.atoms[i]!.data
       require (!isArray s.name || c.size%8 == 0) s!"invalid size of {c.name}"
       align := max align c.align
-    let spans := CoreLink.Layout.place 0 (order.toList.map fun i => (p.atoms[i]!.data.size,p.atoms[i]!.data.align))
+    let contents := order.toList.map fun i => p.atoms[i]!.data
+    let spans := if careful then carefully 0 contents else
+      CoreLink.Layout.place 0 (contents.map fun c => (c.size,c.align))
     let pieces := order.zipWith (fun i span => (i,span.1)) spans.toArray
     -- The unwinder reads records up to a zero length word.
     let size := CoreLink.Layout.stop 0 spans + if s.name == ".eh_frame" then 4 else 0
@@ -178,6 +193,8 @@ structure Layout where
   /-- Where the TLS template starts and its extent in memory. -/
   template : Nat
   thread : Nat
+  /-- The address that offsets for `__tls_get_addr` count from. -/
+  block : Nat
   /-- End of all loaded file contents. -/
   fileEnd : Nat
   /-- Symbols that a script defines. -/
@@ -217,9 +234,10 @@ def Layout.make (p : Plan) (base headers : Nat) (sections : Array OutputSection)
       at_ := at_.insert name i
       parts := parts.insert name (sections[i]!.addr+off,size)
   let (template,thread) := match segments.find? (·.kind == 7) with
-    | some s => (s.addr,alignUp (s.addr+s.memsz) tlsAlign)
+    | some s => (s.addr,p.options.machine.threadPointer s.addr s.memsz tlsAlign)
     | none => (0,0)
-  return {base, sections, at_, parts, atoms, offsets, located, segments, template, thread, fileEnd}
+  return {base, sections, at_, parts, atoms, offsets, located, segments, template, thread, fileEnd
+          block := template+p.options.machine.blockBias}
 
 private def order (a b : OutputSection) : Bool :=
   let key := fun (s : OutputSection) => (s.region.rank*16+s.order)*4 + (if s.tls && s.zero then 1 else 0) +

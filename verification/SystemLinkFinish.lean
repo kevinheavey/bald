@@ -17,7 +17,9 @@ def records (x : Image) : List Record :=
   let slots := x.plan.atoms.zipIdx.foldl (init := (Std.HashMap.emptyWithCapacity : Std.HashMap Nat (List (Nat × Nat))))
     fun acc (a,i) => acc.insert a.file ((a.data.index,x.layout.atoms[i]!)::acc.getD a.file [])
   x.plan.link.source.files.toList.zipIdx.filterMap fun (f,i) =>
-    if made f then none else some ⟨f.path,f.bytes,slots.getD i [],none⟩
+    if made f then none else some {
+      name := f.path, file := f.bytes, sections := slots.getD i []
+      moved := fun s off => ((f.cuts[s]?).map (shift · off)).getD off}
 
 def versioned (row : Row) : ByteArray :=
   raw (row.name ++ row.version.elim "" fun (_,v) => "@" ++ v)
@@ -28,7 +30,7 @@ def storage (x : Image) : List Symbol :=
   let commons := r.files.toList.zipIdx.flatMap fun (f,i) =>
     if !made f then [] else f.symbols.toList.filterMap fun s =>
       match s.location with
-      | .inside n => (x.layout.located[(i,n)]?).map fun a => {name := raw s.name, info := 17, sect := 0, value := a+s.value, size := s.size}
+      | .inside n => (x.layout.located[(i,n)]?).map fun a => {name := raw s.name, info := 16+s.kind, sect := 0, value := a+s.value, size := s.size}
       | _ => none
   let copies := x.tables.rows.toList.filterMap fun row =>
     match row.source with
@@ -90,8 +92,13 @@ def conceal (x : Image) (symbols : Array Symbol) : Array Symbol :=
     let name := spell s.name
     if !s.isLocal && s.sect != 0 && hidden.contains ((definedNames name).headD name) then {s with other := s.other-s.other%4+2} else s
 
+/-- Objects for RISC-V and LoongArch keep every label, because the linker can
+move code. GNU ld drops these labels unless it is told to keep them. -/
+def settle (o : LinkFinish.Options) (x : Image) : LinkFinish.Options :=
+  if o.discard == .merged && (x.machine == .riscv || x.machine == .loongarch) then {o with discard := .temporaries} else o
+
 def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
-  options := o
+  options := settle o x
   linked y := do
     supported x o
     let (l,symbols) ← LinkFinish.recorded y (records x) (storage x) (imports x) o.discard

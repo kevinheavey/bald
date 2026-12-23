@@ -10,7 +10,7 @@ def assign (r : Resolved) (d : Definition) : Result Resolved := do
     | some k => (r,k)
     | none => ({r with globals := r.globals.push {name := d.name}, index := r.index.insert d.name r.globals.size},r.globals.size)
   let (file,row) ← match d.target with
-    | none => pure (r.files.size,(⟨d.name,1,0,0,.absolute,(d.value%2^64).toNat,0⟩ : InputSymbol))
+    | none => pure (r.files.size,(⟨d.name,1,0,0,.absolute,(d.value%2^64).toNat,0,0⟩ : InputSymbol))
     | some t =>
       let owner := (r.index[t]?).bind fun i => match r.globals[i]!.owner with
         | .regular f s => some (f,r.files[f]!.symbols[s]!)
@@ -18,7 +18,7 @@ def assign (r : Resolved) (d : Definition) : Result Resolved := do
       let some (file,s) := owner | throw s!"--defsym {d.name}: no object defines {t}"
       pure (file,{s with name := d.name, binding := 1, visibility := 0, value := ((s.value+d.value)%2^64).toNat})
   let r := if file < r.files.size then r else
-    {r with files := r.files.push ⟨"--defsym",#[default],#[default],[],[],3,false,.empty⟩
+    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,false,.empty,#[]⟩
             names := r.names.push #[none], dropped := r.dropped.push {}}
   let n := r.files[file]!.symbols.size
   return {r with

@@ -14,18 +14,18 @@ import subprocess
 WORKERS = 3
 
 
-def compile_module(name, out, native):
+def compile_module(name, out, native, level):
     args = ["lean", "-DwarningAsError=true", "-o", out / f"{name}.olean"]
     if native:
         source = out / f"{name}.c"
         args.extend(["-c", source])
     subprocess.run([*args, f"{name}.lean"], check=True)
     if native:
-        compile_object(source)
+        compile_object(source, level)
 
 
-def compile_object(source):
-    subprocess.run(["leanc", "-O0", "-c", source, "-o", source.with_suffix(".o")], check=True)
+def compile_object(source, level):
+    subprocess.run(["leanc", f"-O{level}", "-c", source, "-o", source.with_suffix(".o")], check=True)
 
 
 def local_imports(name):
@@ -33,7 +33,7 @@ def local_imports(name):
     return set(re.findall(r"^\s*import\s+(\w+)", source, re.MULTILINE))
 
 
-def build(modules, executables, dependencies=False):
+def build(modules, executables, dependencies=False, level=0):
     out = Path(os.environ["LEAN_PATH"])
     # Local imports use one unqualified module per line. Lean itself
     # resolves library imports and rejects any missing prerequisites.
@@ -83,7 +83,7 @@ def build(modules, executables, dependencies=False):
             ready.sort(key=depth, reverse=True)
             while ready and len(running) < WORKERS:
                 name = ready.pop(0)
-                running[pool.submit(compile_module, name, out, name in native)] = name
+                running[pool.submit(compile_module, name, out, name in native, level)] = name
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for task in done:
                 task.result()
@@ -99,5 +99,6 @@ if __name__ == "__main__":
     parser.add_argument("modules", nargs="+")
     parser.add_argument("--exe", action="append", default=[])
     parser.add_argument("--deps", action="store_true", help="also build transitive local imports")
+    parser.add_argument("--opt", type=int, default=0, help="optimization level of the executables")
     args = parser.parse_args()
-    build(args.modules, args.exe, args.deps)
+    build(args.modules, args.exe, args.deps, args.opt)

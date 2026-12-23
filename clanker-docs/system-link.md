@@ -2,9 +2,9 @@
 
 [The linker command](link-reference.md#the-command) takes the arguments
 that `gcc`, `g++`, `clang` or `rustc` passes to `ld`. This document covers
-the stages it uses for a dynamic Linux x86-64 executable (PIE or not),
+the stages it uses for a dynamic Linux executable (PIE or not),
 a shared object, a static PIE or a static executable that uses
-a C library. They read the installed
+a C library, on x86-64 and [four other machines](#other-machines). They read the installed
 `libc.so.6` and other libraries, the C startup files (`Scrt1.o`, `crti.o`,
 `crtbeginS.o` and so on), archives and library scripts such as `libc.so`.
 For `-static-pie` they take `rcrt1.o` and `libc.a` instead, and for `-static`
@@ -43,6 +43,11 @@ thread-local storage. They are built with a static and a shared `libstd` or
 [placement scripts](#placement-scripts), and
 [a fourth](../verification/system_link_efi.py) builds a UEFI program.
 
+`python3 scripts/check-lean-machines.py` builds the linker and does both for the
+other machines with their cross compilers, and runs the programs in QEMU.
+It needs the packages and Rust targets that the `machines` job in
+`.github/workflows/kani.yml` installs. `--arch` picks a machine.
+
 ## Stages
 
 | Module | Work |
@@ -50,16 +55,19 @@ thread-local storage. They are built with a static and a shared `libstd` or
 | `LinkReferenceSystem`, `LinkReferenceScriptSource` | Read the settings ([option list](link-options.md)) and inputs of a job, including library scripts |
 | `LinkReferenceSystemScript`, `SystemLinkScriptRead` | Read placement scripts |
 | `SystemLinkInput` | Read objects, shared libraries and archives |
+| `SystemLinkMachine`, `SystemLinkRules` | What the ABI of each machine fixes, and its relocations |
+| `SystemLinkTidy` | Finish what RISC-V and LoongArch assemblers leave open |
 | `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
-| `SystemLinkLower` | Make GOT and TLS code of a static PIE direct |
-| `SystemLinkReloc` | The ABI formula, width and range of each relocation type |
+| `SystemLinkThunk`, `SystemLinkPowerSave` | Add code that calls need and that no input has |
+| `SystemLinkLower`, `SystemLinkEdit` | Make GOT and TLS code of a static PIE direct, and other code changes |
+| `SystemLinkReloc` | The formula, width, range and bit positions of a relocation |
 | `SystemLinkScan` | Decide on GOT and PLT entries, copies and dynamic relocations |
 | `SystemLinkLayout`, `SystemLinkTables`, `SystemLinkImage` | Place sections, build symbol tables and settle addresses |
 | `SystemLinkScriptSelect`, `SystemLinkScript`, `SystemLinkSegments` | Place sections by a script instead |
-| `SystemLinkWrite` | Write the bytes |
+| `SystemLinkPlt`, `SystemLinkWrite` | Write PLT code and all other bytes |
 | `SystemLinkUnwind` | The unwinder's search |
-| `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs` | State and check what the bytes mean |
+| `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
@@ -74,12 +82,16 @@ it for a whole run of the command. The output stage runs after the audit. It
 changes nothing in the loaded part, except for the build ID and the place of
 the section headers (`Stage.run_extends`). In particular:
 
-- Input bytes outside relocated fields are copied unchanged (`byte_exact`),
+- Input bits outside relocated fields are copied unchanged, including the
+  operation and registers of an instruction (`byte_exact` states it for bytes),
   zero-filled storage is zero, and no two parts overlap (`spans_apart`).
   Contents have the access and alignment that they ask for.
-- Each relocated field holds the value of its ABI formula, and it fits.
+- Each relocated field holds the value of its ABI formula, or the part of it
+  that the instruction has room for, and it fits.
 - Wherever the image is loaded, each pointer in the inputs holds the run-time address of its
-  symbol plus the addend (`pointer_exact`). The same is true of GOT address
+  symbol plus the addend (`pointer_exact`). The one exception is a weak name
+  absent from the link, in read-only storage of a program at a fixed address,
+  which stays zero. The same is true of GOT address
   entries (`slot_exact`), and of PLT jump slots once bound (`call_exact`).
 - The two words passed to `__tls_get_addr` are the module and block offset of the
   symbol (`general_exact`). An initial-exec entry holds its distance from
@@ -246,6 +258,55 @@ since its addresses are at the top of the address space. `FLAGS` in `PHDRS` can
 take away access that a section asks for. And `.got.plt` is
 left out of a fixed-address program that does not use it.
 
+## Other machines
+
+AArch64, 64-bit RISC-V, LoongArch64 and little-endian PowerPC64 (ELFv2) use the
+same stages and theorems. The machine comes from `-m`, a script or the first
+input, and files for two machines never mix. A static program comes here
+if it has thread-local storage, an indirect function or a C library. Others keep the
+[older stages](link-arch.md), which know relaxation and overlays.
+
+A relocation of an instruction is a list of parts: which bits of the value go
+where. The writer fills them in, and the audit compares each part and all
+other bits. [`SystemLinkMachineProofs`](../verification/SystemLinkMachineProofs.lean)
+shows that the parts of a rule never overlap (`rules_tidy`), and that the pairs
+of instructions which build an address add up to it (`pair_exact` of each machine).
+
+Some work depends on the machine:
+
+- RISC-V and LoongArch objects have padding for the worst case, and distances
+  between labels as chains of relocations. `SystemLinkTidy` cuts
+  the padding and computes the distances for each object alone, which needs no
+  address, as sections start aligned. `cut_exact` says that every other byte
+  stays, at the place that symbols move to. Code is never shortened.
+- In an executable, a TLS descriptor of its own variable becomes the offset
+  from the thread pointer. On LoongArch, one of a library's variable becomes a
+  load from the GOT, as glibc before 2.40 cannot process descriptors there. The
+  general and local-dynamic models call `__tls_get_addr` in every kind of
+  program, which works without relaxation.
+- A PowerPC call that can leave the module restores the TOC pointer afterwards.
+  Calls between Power10 code without a TOC pointer and older code go through
+  a thunk. So does every call on PowerPC or AArch64 if the program has more
+  code than a branch can span. Thunks are ordinary sections with relocations, so
+  the audit covers them.
+- PowerPC functions such as `_savegpr0_20`, which GCC calls with `-Os`, come from
+  the linker unless an input has them.
+- `--fix-cortex-a53-843419`, which Debian's GCC passes, moves code so that the
+  fragile sequence never starts in the last two words of a page. The audit
+  looks for it in the finished code. LLD and GNU ld patch the instruction.
+- With lazy binding, the loaders of PowerPC and LoongArch do not expect IRELATIVE
+  entries among the PLT relocations, so they are in `.rela.dyn`.
+- A direct call of a weak function that no input defines goes to the next instruction. Its
+  own address, zero, can be out of reach.
+- A function that uses more registers than usual (`.variant_pcs`, `.variant_cc`)
+  gets the dynamic tag that makes the loader bind it early.
+
+Known differences from the other linkers: LLD 18 links some of the RISC-V and
+LoongArch tests wrongly, so they need LLD 23. LLD 23 does not read the `-mlongcall` or
+`-fno-plt` code of PowerPC, lacks `_savefpr_20` and its siblings, and rejects the
+static LoongArch `libstdc++`. With `--no-relax`, GNU ld 2.42 and LLD 23 fail on
+LoongArch objects made for relaxation, or their programs crash.
+
 ## Behavior worth knowing
 
 - An indirect function that a program exports is published as its PLT entry, so
@@ -274,7 +335,7 @@ left out of a fixed-address program that does not use it.
 - An executable link checks a library's own undefined references when all
   its dependencies are part of the link, as in LLD.
 - `.ctors` and `.dtors` become `.init_array` and `.fini_array`, as in GNU ld.
-- Only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
+- On x86-64, only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
 - An input section with the name of a linker-made one, such as `.got` or
   `.interp`, is an error.
 
@@ -282,6 +343,7 @@ left out of a fixed-address program that does not use it.
 
 These fail with an error, except where noted.
 
-- Targets other than x86-64, LTO objects that still need compiling, and
+- 32-bit and big-endian targets, LTO objects that still need compiling, and
   compressed allocated sections.
 - The [options out of scope](link-options.md#out-of-scope).
+- `.riscv.attributes` is dropped without an error. Only tools such as `objdump` read it.

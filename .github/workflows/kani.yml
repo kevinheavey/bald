@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [static, dynamic, formats]
+        suite: [static, dynamic, formats, machines]
     runs-on: ubuntu-24.04
     container:
       image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
@@ -107,6 +107,8 @@ jobs:
             clang gdb llvm-dev python3-pycparser ${{ matrix.suite == 'dynamic' && 'gnu-efi' || '' }}
             ${{ matrix.suite == 'formats' && 'llvm python3-yaml mingw-w64 wine wine32:i386 wine64 wasi-libc
             libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32' || '' }}
+            ${{ matrix.suite == 'machines' && 'g++-aarch64-linux-gnu g++-riscv64-linux-gnu g++-powerpc64le-linux-gnu
+            g++-14-loongarch64-linux-gnu qemu-user-static' || '' }}
       # Ubuntu's Node 18 cannot give a WASI module its imports.
       - uses: actions/setup-node@v6
         if: matrix.suite == 'formats'
@@ -117,6 +119,11 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads \
             x86_64-pc-windows-gnu aarch64-apple-darwin x86_64-apple-darwin
+      - name: Install the Rust targets of the other machines
+        if: matrix.suite == 'machines'
+        run: |
+          rustup target add aarch64-unknown-linux-gnu riscv64gc-unknown-linux-gnu \
+            loongarch64-unknown-linux-gnu powerpc64le-unknown-linux-gnu
       # Freestanding fixtures call the loader's finalizer without linking
       # libc. Ubuntu 24.04's glibc 2.39 asserts in _dl_fini on those images.
       - name: Extract the pinned Debian glibc 2.41 loader for freestanding ELF tests

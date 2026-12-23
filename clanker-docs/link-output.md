@@ -64,7 +64,7 @@ versioned names. Hidden definitions become local symbols, as in LLD.
 | `-S`, `--strip-debug` | No debug sections |
 | `-x`, `--discard-all` | No local symbols |
 | `-X`, `--discard-locals` | No local symbols that start with `.L` |
-| `--discard-none` | Keep all local symbols. By default, dynamic output leaves out `.L` names in mergeable sections |
+| `--discard-none` | Keep all local symbols. By default, dynamic output leaves out `.L` names in mergeable sections, and system links for RISC-V and LoongArch leave out all of them, as in GNU ld |
 
 ## Build IDs
 

@@ -1,4 +1,4 @@
-import SystemLinkInput
+import SystemLinkTidy
 import SystemLinkScriptSelect
 import CoreLinkTable
 import CoreLinkSearch
@@ -40,10 +40,15 @@ structure Global where
   regular : Bool := false
   /-- A library has a strong undefined reference. -/
   wanted : Bool := false
+  /-- Some object says that calls need more than the usual registers. -/
+  variant : Bool := false
   visibility : Nat := 0
   deriving Inhabited
 
 structure Resolved where
+  machine : Machine := .x86
+  /-- The combined e_flags, once there is an object with code. -/
+  flags : Option Nat := none
   files : Array ObjectFile := #[]
   /-- The global of each nonlocal symbol, by file and symbol index. -/
   names : Array (Array (Option Nat)) := #[]
@@ -86,6 +91,12 @@ def layoutNames : List String :=
    "__preinit_array_start", "__preinit_array_end", "__init_array_start", "__init_array_end",
    "__fini_array_start", "__fini_array_end", "__GNU_EH_FRAME_HDR",
    "__rela_iplt_start", "__rela_iplt_end", moduleBase]
+
+/-- The values that the ABI gives to a base register. -/
+def registerNames : Machine → List String
+  | .riscv => ["__global_pointer$"]
+  | .power => [".TOC."]
+  | _ => []
 
 /-- The more restrictive of two ELF visibilities. -/
 def strict (a b : Nat) : Nat := if a == 0 then b else if b == 0 then a else min a b
@@ -174,6 +185,8 @@ inductive Loaded where
 
 /-- The files chosen so far. -/
 structure Choosing where
+  machine : Machine := .x86
+  flags : Option Nat := none
   table : Table Claim := {}
   order : Array Loaded := #[]
   files : Array ObjectFile := #[]
@@ -197,15 +210,22 @@ def wants (c : Choosing) : Candidate → Bool
 
 def load (c : Choosing) : Candidate → Result Choosing
   | .object file _ summary => do
+    require (file.machine == c.machine) s!"{file.path}: expected a file for {c.machine.describe}, found {file.machine.describe}"
+    let file ← Tidy.run file
+    -- A file without code can leave the flags at zero.
+    let flags ← if file.sections.any fun s => s.code && s.size != 0 then
+        label file.path (some <$> c.machine.joinFlags (c.flags.getD file.flags) file.flags)
+      else pure c.flags
     let mut comdats := c.comdats
     let mut dropped : HashSet Nat := {}
     for g in file.comdats do
       if comdats.contains g.signature then dropped := dropped.insertMany g.members
       else comdats := comdats.insert g.signature
     let table ← c.table.add (Claim.join c.multiple) (if dropped.isEmpty then summary else file.summary dropped)
-    return {c with table, comdats, order := c.order.push (.object c.files.size)
+    return {c with table, flags, comdats, order := c.order.push (.object c.files.size)
                    files := c.files.push file, dropped := c.dropped.push dropped}
   | .shared lib _ summary => do
+    require (lib.machine == c.machine) s!"{lib.path}: expected a file for {c.machine.describe}, found {lib.machine.describe}"
     return {c with table := ← c.table.add (Claim.join c.multiple) summary, order := c.order.push (.shared c.libraries.size)
                    libraries := c.libraries.push lib}
 
@@ -236,7 +256,7 @@ def intern (c : Choosing) (r : Resolved) (name : String) (f : Global → Global)
 
 /-- Number the names that the files mention, and note how. -/
 def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
-  let mut r : Resolved := {files := c.files, dropped := c.dropped, libraries := c.libraries}
+  let mut r : Resolved := {machine := c.machine, flags := c.flags, files := c.files, dropped := c.dropped, libraries := c.libraries}
   for name in roots do r := (r.intern c name fun g => {g with strong := true}).1
   for loaded in c.order do
     match loaded with
@@ -254,7 +274,8 @@ def collect (c : Choosing) (roots : List String) : Resolved := Id.run do
         let undefined := s.location == .undefined
         let see := fun (g : Global) => {g with
           regular := true, visibility := strict g.visibility s.visibility
-          strong := g.strong || (undefined && s.binding != 2)}
+          strong := g.strong || (undefined && s.binding != 2)
+          variant := g.variant || r.machine.variant s.other}
         let answers := if undefined then [referenceName s.name] else definedNames s.name
         let (r',k) := r.intern c (answers.headD s.name) see
         r := r'
@@ -361,6 +382,7 @@ end Resolved
 
 /-- What a link asks for before it reads a file. -/
 structure Request where
+  machine : Machine := .x86
   /-- Names that the command refers to. -/
   roots : List String := []
   source : Option Scripted.Source := none
@@ -380,7 +402,8 @@ def assigned : List String :=
 
 private def offers : List String := (q.assignments.filter (·.provide)).map (·.name)
 
-private def boundaries : List String := if q.source.isSome then Resolved.scriptNames else layoutNames
+private def boundaries : List String :=
+  registerNames q.machine ++ if q.source.isSome then Resolved.scriptNames else layoutNames
 
 /-- Names that no library supplies, because the layout gives them. -/
 def supplied : HashSet String := HashSet.ofList (q.boundaries ++ q.assigned ++ q.offers)
@@ -394,7 +417,7 @@ def wanted : List String :=
 def begin_ : Result Choosing := do
   let table ← Table.add (Claim.join q.multiple) {}
     ⟨"linker script",(q.assigned.map fun n => ⟨n,0,.assigned⟩).toArray,#[]⟩
-  return {table, multiple := q.multiple, order := #[.script]}
+  return {machine := q.machine, table, multiple := q.multiple, order := #[.script]}
 
 def collect (c : Choosing) : Resolved :=
   q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)

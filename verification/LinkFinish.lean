@@ -94,10 +94,13 @@ def compressed (e : Extra) : ResultOf Extra := do
   let head := .empty |> push 4 1 |> push 4 0 |> push 8 e.data.size |> push 8 (max 1 e.align)
   return {e with flags := e.flags+0x800, align := 8, data := head ++ small}
 
+/-- Labels that an assembler makes up. The second form is LoongArch's. -/
+def temporary (n : Name) : Bool := hasPrefix n ".L" || hasPrefix n "L0\x01"
+
 def keepSymbol (d : Discard) (s : Symbol) : Bool :=
   !s.isLocal || s.kind == 4 || (match d with
     | .nothing | .merged => true
-    | .temporaries => !hasPrefix s.name ".L"
+    | .temporaries => !temporary s.name
     | .all => false)
 
 /-- No other module can refer to a hidden definition. -/

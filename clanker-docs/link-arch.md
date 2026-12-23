@@ -1,5 +1,8 @@
 # Static instruction relocations in the Lean linker
 
+These stages link programs without a C library or thread-local storage. Anything
+else on these machines uses the [system link stages](system-link.md#other-machines).
+
 [LinkReferenceMain](../verification/LinkReferenceMain.lean) selects the
 backend from the first object's ELF machine, including the first
 member of an archive. It accepts little-endian ELF64 objects and GNU

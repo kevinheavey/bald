@@ -1,6 +1,7 @@
 import LinkReferenceScriptSource
 import LinkReferenceDynamicSymbolic
 import LinkFinishOptions
+import SystemLinkMachine
 
 /-! One link, as the command line describes it. Every output kind and
 machine starts from this job and passes through the same stages:
@@ -68,6 +69,9 @@ structure Missing where
   fatal : Bool := false
 
 structure Loading where
+  /-- Keep a certain sequence of AArch64 instructions away from the end of
+  a page, where some processors execute it wrongly. -/
+  erratum843419 : Bool := false
   interpreter : Option String := none
   soname : Option String := none
   init : String := "_init"
@@ -158,12 +162,13 @@ structure Job where
   given : List String := []
 
 /-- Searched after every -L, as by GNU ld on Debian and Ubuntu. -/
-def standardDirs : List String :=
-  ["=/usr/local/lib/x86_64-linux-gnu","=/lib/x86_64-linux-gnu","=/usr/lib/x86_64-linux-gnu",
+def standardDirs (machine : SystemLink.Machine) : List String :=
+  let name := machine.triple
+  ["=/usr/local/lib/"++name,"=/lib/"++name,"=/usr/lib/"++name,
    "=/usr/local/lib64","=/lib64","=/usr/lib64","=/usr/local/lib","=/lib","=/usr/lib"]
 
 def Job.searchDirs (j : Job) : List String :=
-  (j.dirs ++ if j.systemDirs then standardDirs else []).map (ScriptSource.rooted j.sysroot)
+  (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)
 
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
@@ -172,7 +177,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
-  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk"]
+  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"]
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

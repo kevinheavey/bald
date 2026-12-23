@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Check the Lean ELF system linker on machines other than x86-64.
+
+Builds the linker and its proofs, then links and runs C, C++ and Rust programs
+in QEMU, as described in clanker-docs/system-link.md. Every machine needs its
+cross compiler, qemu-user-static and Rust target. `--arch` picks some of them.
+"""
+
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from reference_lld import reference_lld_dir
+
+ROOT = Path(__file__).resolve().parent.parent
+MACHINES = ("aarch64", "riscv64", "loongarch64", "ppc64le")
+TESTS = ("system_link_arch.py", "system_link_arch_languages.py")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arch", action="append", choices=MACHINES, help="check only this machine")
+    args = parser.parse_args()
+    subprocess.run([ROOT/"scripts/check-lean-version.sh"], check=True)
+    with tempfile.TemporaryDirectory() as out:
+        env = {**os.environ, "LEAN_PATH": out}
+        subprocess.run([sys.executable, ROOT/"scripts/compile-lean.py", "--deps", "--opt=1", "--exe", "LinkReferenceLinker",
+                        "LinkReferenceCommandProofs", "SystemLinkMachineProofs"], cwd=ROOT/"verification", env=env, check=True)
+        subprocess.run(["cargo", "build", "--quiet", "--locked", "-p", "bald-elf", "--no-default-features"],
+                       cwd=ROOT, check=True)
+        bald = Path(os.environ.get("CARGO_TARGET_DIR", ROOT/"target"), "debug/bald-elf")
+        for test in TESTS:
+            subprocess.run([sys.executable, ROOT/"verification"/test, Path(out, "LinkReferenceLinker"), "--bald", bald,
+                            # Lean's own Clang can come first in PATH, without these targets.
+                            "--clang", os.environ.get("CLANG", "clang"), "--lld", reference_lld_dir()/"ld.lld",
+                            *(f"--arch={a}" for a in args.arch or MACHINES)], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    main()
