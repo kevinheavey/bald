@@ -76,7 +76,7 @@ theorem bytes_ok {d s : Slice Std.U8} {off : Std.U64} {n : Std.Usize} (h : group
 def wanted (hs : List Shdr) (lld : Bool) (ids : List SectionId) : List SectionId := ids.filter fun id => lld || wordsIn hs id != 0
 
 /-- What `places` returns. -/
-structure Placed (d : List Std.U8) (hs : List Shdr) (lld : Bool) (ids : List SectionId) (ps : List Place) (words : Nat) : Prop where
+structure Listing (d : List Std.U8) (hs : List Shdr) (lld : Bool) (ids : List SectionId) (ps : List Place) (words : Nat) : Prop where
   sections : ps.map (·.section) = wanted hs lld ids
   spaced : Spaced (wordsIn hs) ps 0 words
   stored : ∀ p ∈ ps, ∀ start, p.copy = some start → ∃ x, hs[p.section.val]? = some x ∧ Stored d x
@@ -104,11 +104,11 @@ theorem place_step {d : Slice Std.U8} {hs : Slice Shdr} {lld : Bool} {ids : Slic
     (fits : ∀ x ∈ hs.val, x.sh_type.val = 17 → x.sh_size.val ≤ d.val.length)
     (groups : ∀ id ∈ ids.val, ∀ x, hs.val[id.val]? = some x → x.sh_type.val = 17)
     (roomy : ids.val.length * d.val.length ≤ Std.Usize.max) (at_ : it = ⟨ids,k⟩) (le : k ≤ ids.val.length)
-    (inv : Placed d.val hs.val lld (ids.val.take k) ps.val words.val) (bound : words.val ≤ k * d.val.length)
+    (inv : Listing d.val hs.val lld (ids.val.take k) ps.val words.val) (bound : words.val ≤ k * d.val.length)
     (h : places_loop.body (σ := σ) d hs lld it ps words = ok y) :
     (y = .done (ps,words) ∧ k = ids.val.length) ∨
       ∃ ps' words', y = .cont (⟨ids,k+1⟩,ps',words') ∧ k < ids.val.length ∧
-        Placed d.val hs.val lld (ids.val.take (k+1)) ps'.val words'.val ∧ words'.val ≤ (k+1) * d.val.length := by
+        Listing d.val hs.val lld (ids.val.take (k+1)) ps'.val words'.val ∧ words'.val ≤ (k+1) * d.val.length := by
   subst at_
   unfold places_loop.body at h
   peel h with r next
@@ -138,7 +138,7 @@ theorem place_step {d : Slice Std.U8} {hs : Slice Shdr} {lld : Bool} {ids : Slic
   have pushed : ∀ {copy : Option Std.Usize} {words' : Std.Usize} {ps' : alloc.vec.Vec Place},
       alloc.vec.Vec.push ps ({ «section» := id, copy } : Place) = ok ps' → (lld || wordsIn hs.val id != 0) = true →
       ((copy = none ∧ words' = words) ∨ (copy = some words ∧ Stored d.val x ∧ words'.val = words.val + x.sh_size.val/4)) →
-      Placed d.val hs.val lld (ids.val.take (k+1)) ps'.val words'.val ∧ words'.val ≤ (k+1) * d.val.length := by
+      Listing d.val hs.val lld (ids.val.take (k+1)) ps'.val words'.val ∧ words'.val ≤ (k+1) * d.val.length := by
     intro copy words' ps' push keep which
     have grown : ps'.val = ps.val ++ [{ «section» := id, copy }] := by
       unfold alloc.vec.Vec.push at push
@@ -218,15 +218,15 @@ theorem places_ok {hd : bald_input_parse_tables.Headers} {lld : Bool} {ids : Sli
     (fits : ∀ x ∈ hd.sections.val, x.sh_type.val = 17 → x.sh_size.val ≤ hd.data.val.length)
     (groups : ∀ id ∈ ids.val, ∀ x, hd.sections.val[id.val]? = some x → x.sh_type.val = 17)
     (roomy : ids.val.length * hd.data.val.length ≤ Std.Usize.max) (h : places (σ := σ) hd ids lld = ok (ps,words)) :
-    Placed hd.data.val hd.sections.val lld ids.val ps.val words.val := by
+    Listing hd.data.val hd.sections.val lld ids.val ps.val words.val := by
   unfold places at h
   dsimp only at h
   peel h with it into
   cases same into
   unfold places_loop at h
   refine loop_ok (Inv := fun x => ∃ k, x.1 = ⟨ids,k⟩ ∧ k ≤ ids.val.length ∧
-      Placed hd.data.val hd.sections.val lld (ids.val.take k) x.2.1.val x.2.2.val ∧ x.2.2.val ≤ k * hd.data.val.length)
-    (left := fun x => ids.val.length - x.1.i) (Post := fun r => Placed hd.data.val hd.sections.val lld ids.val r.1.val r.2.val)
+      Listing hd.data.val hd.sections.val lld (ids.val.take k) x.2.1.val x.2.2.val ∧ x.2.2.val ≤ k * hd.data.val.length)
+    (left := fun x => ids.val.length - x.1.i) (Post := fun r => Listing hd.data.val hd.sections.val lld ids.val r.1.val r.2.val)
     ?_ ?_ _ _ ⟨0,rfl,Nat.zero_le _,⟨by simp [wanted,alloc.vec.Vec.with_capacity,alloc.vec.Vec.new],by simp [Spaced,alloc.vec.Vec.with_capacity,alloc.vec.Vec.new],by simp [alloc.vec.Vec.with_capacity,alloc.vec.Vec.new]⟩,by simp⟩ h
   · rintro ⟨it,ps,words⟩ y ⟨k,at_,le,inv,bound⟩ step
     obtain ⟨e,_⟩ | ⟨ps',words',e,lt,new,more⟩ := place_step fits groups roomy at_ le inv bound step
@@ -487,7 +487,7 @@ omit [Calls σ] in
 theorem copies_ok {storage} {hd : bald_input_parse_tables.Headers} {lld ids} {ps : Slice Place} {words : Std.Usize} {out}
     (fits : ∀ x ∈ hd.sections.val, x.sh_type.val = 17 → x.sh_size.val ≤ hd.data.val.length)
     (groups : ∀ id ∈ ids, ∀ x, hd.sections.val[id.val]? = some x → x.sh_type.val = 17)
-    (placed : Placed hd.data.val hd.sections.val lld ids ps.val words.val)
+    (placed : Listing hd.data.val hd.sections.val lld ids ps.val words.val)
     (h : copies (σ := σ) storage hd ps words = ok out) : out.val.length = words.val ∧
       ∀ p ∈ ps.val, Right hd.data hd.sections.val out.val words.val p := by
   have member (p) (mem : p ∈ ps.val) : p.section ∈ ids := by

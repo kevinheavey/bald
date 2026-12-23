@@ -15,7 +15,7 @@ variable {σ : Type} [Foreign σ] [Calls σ] {τ : Type} [bald_output_apply_type
 theorem words_of (layouts : Layouts σ) {o : Object (σ := σ)} {lld ids} {ps : Slice Place} {words : Std.Usize} {kept : Slice Std.U32}
     (fits : ∀ x ∈ o.headers.sections.val, x.sh_type.val = 17 → x.sh_size.val ≤ o.headers.data.val.length)
     (groups : ∀ id ∈ ids, ∀ x, o.headers.sections.val[id.val]? = some x → x.sh_type.val = 17)
-    (placed : Placed o.headers.data.val o.headers.sections.val lld ids ps.val words.val)
+    (placed : Listing o.headers.data.val o.headers.sections.val lld ids ps.val words.val)
     (copied : copies (σ := σ) o.storage o.headers ps words = ok kept) {p x w} (mem : p ∈ ps.val)
     (here : o.headers.sections.val[p.section.val]? = some x) (h : group_words o x p kept = ok (.Ok w)) : Words o.headers.data x w := by
   obtain ⟨size,right⟩ := copies_ok fits groups placed copied
