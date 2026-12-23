@@ -638,3 +638,39 @@ fn arm64ec_auto_imports_and_exports() {
         assert!(dump.contains(expected), "{expected}\n{dump}");
     }
 }
+
+/// Clang aliases `#callee` to `callee` in an object that only takes the
+/// address, and to `#callee$exit_thunk` in one that calls the function. The
+/// call uses the exit thunk in either order: an ARM64EC branch cannot reach
+/// x64 code. lld-link 23 takes the first alias, and branches into it.
+#[test]
+fn calls_use_the_exit_thunk_when_another_object_takes_the_address_first() {
+    let Some(mut test) = Case::start("COFF/arm64ec-codemap.test", &["aarch64", "x86"], &[]) else { return };
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    let alias = ".weak_anti_dep callee\n.set callee, \"#callee\"\n.weak_anti_dep \"#callee\"\n";
+    let address = format!("{alias}.set \"#callee\", callee\n.data\n.globl pointer\npointer:\n .xword callee\n");
+    let call = format!(
+        "{alias}.set \"#callee\", \"#callee$exit_thunk\"\n.text\n.globl \"#caller\"\n.p2align 2\n\"#caller\":\n \
+         bl \"#callee\"\n ret\n.section .wowthk$aa,\"xr\",discard,\"#callee$exit_thunk\"\n\
+         .globl \"#callee$exit_thunk\"\n.p2align 2\n\"#callee$exit_thunk\":\n adrp x11, callee\n \
+         add x11, x11, :lo12:callee\n brk #0x77\n"
+    );
+    for (name, text) in [("address.s", address), ("call.s", call), ("x64.s", ".globl callee\ncallee:\n retq\n".into())]
+    {
+        std::fs::write(test.path(name), text).unwrap();
+    }
+    test.assemble("-triple=arm64ec-windows", "address.s", "address.obj");
+    test.assemble("-triple=arm64ec-windows", "call.s", "call.obj");
+    test.assemble("-triple=x86_64-windows", "x64.s", "x64.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    let common = ["x64.obj", "loadconfig-arm64ec.obj", "-include:#caller", "-include:pointer"];
+    for objects in [["address.obj", "call.obj"], ["call.obj", "address.obj"]] {
+        test.link(&[&["-out:out.dll", "-machine:arm64ec", "-dll", "-noentry"][..], &objects, &common].concat());
+        let code = normalized(&mut test, &["llvm-objdump", "-d", "--no-show-raw-insn", "out.dll"]);
+        let after = |what: &str| code.lines().skip_while(|line| !line.contains(what)).take(4).collect::<String>();
+        let target = code.lines().find_map(|line| line.split_once(" bl 0x")).expect("no call").1;
+        let target = target.split(' ').next().unwrap();
+        assert!(after(&format!("{target}:")).contains("brk #0x77"), "{objects:?}\n{code}");
+    }
+}
