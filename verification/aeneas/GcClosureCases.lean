@@ -190,4 +190,15 @@ def TargetRows : Option (List Nat) :=
   | .ok out => some (out.val.map (UScalar.val (ty := .U64)))
   | _ => none
 
+/-- The words for a CIE at 0 that names symbol 2, an FDE at 12 against symbol 3, and a terminator. -/
+def FrameRecords : Option (List Nat) :=
+  let words : bald_gc_section_scan.Sink (List Nat) := {list with
+    edge := fun s _ => ok s, fde := fun s w => ok (s ++ [w.val]), fdes := fun s ws => ok (s ++ ws.val.map (·.val))}
+  let bytes := [8,0,0,0, 0,0,0,0, 0,0,0,0, 12,0,0,0, 16,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0].map fun n : Nat => UScalar.ofNatCore (ty := .U8) (n % 2^8) (Nat.mod_lt _ (by decide))
+  let rows : List bald_elf_abi.Rela := [⟨8#u64,8589934593#u64,0#i64⟩,⟨20#u64,12884901889#u64,0#i64⟩]
+  match (bald_gc_section_scan.scan_records plain words file 5#usize ⟨.from bytes (by simp [bytes]; scalar_tac),0#usize,false,false⟩
+      (.from rows (by simp [rows]; scalar_tac)) []).match with
+  | .ok out => some out
+  | _ => none
+
 end GcClosureCases

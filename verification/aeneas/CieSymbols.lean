@@ -309,6 +309,21 @@ theorem add_exact {p p' : Personalities} {g : Groups} (h : Holds p g) (cie : Std
       · rw [List.mem_singleton.mp mem]
         omega
 
+theorem add_length {p p' : Personalities} {cie : Std.Usize} {symbol : Std.U32} (run : Personalities.add p cie symbol = ok p') :
+    p'.symbols.val.length = p.symbols.val.length + 1 := by
+  unfold Personalities.add at run
+  dsimp only at run
+  obtain ⟨_,-,run⟩ := split run
+  obtain ⟨_,-,run⟩ := split run
+  obtain ⟨_,-,run⟩ := split run
+  obtain ⟨w,push,run⟩ := split run
+  rw [← ok_injective run]
+  unfold alloc.vec.Vec.push at push
+  dsimp only at push
+  split at push
+  · rw [← ok_injective push]; simp
+  · simp at push
+
 #print axioms range_exact
 #print axioms add_exact
 end CieSymbols

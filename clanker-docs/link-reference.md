@@ -317,8 +317,7 @@ functions of Bald have a theorem, for any input:
 | `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
 | `scan_rows` | [rows_exact](../verification/aeneas/ScanRows.lean) | The scan of a relocation table notes the edge of each relocation, and no other |
 | `start_section` | [start_exact](../verification/aeneas/ScanRows.lean) | The scan notes a pin and whether GC can collect the section, from what `section_facts` says about its name |
-| `first_from`, `scan_fde` | [first_exact, fde_exact](../verification/aeneas/ScanFrames.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of its CIE |
-| `Personalities` | [add_exact, range_exact](../verification/aeneas/CieSymbols.lean) | An FDE finds exactly the symbols of its CIE |
+| `scan_records` | [records_exact](../verification/aeneas/FrameRecord.lean) | Each `.eh_frame` record gets the relocations inside it. For an FDE the scan notes its function, its other symbols and those of the CIE that it names. This assumes that the reader goes forward |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -329,8 +328,7 @@ functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* `scan_records` as a whole, `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section`
-  only fetches the data.
+* `merge_edges` and `terminator_edges`. They translate. The rest of `scan_section` only fetches the data.
 * That `prepare_gc` calls `file_targets` for each file and `pin_is_root` for each pinned section.
 * `chase_indexed`, which finishes links with long chains of conditional edges, and the loop in `fde_fixpoint`.
 * `StartStop`, for references to `__start_x`.
