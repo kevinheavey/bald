@@ -221,3 +221,26 @@ fn mingw_references_to_globals_of_removed_sections_are_undefined() {
     let target = usize::try_from(7 + displacement).unwrap();
     assert_eq!(text[target - 1..=target], [0x90, 0xc3], "{address:#x}: {text:02x?}");
 }
+
+/// `ld.lld -m i386pep` dropped the dependency without a word.
+#[test]
+fn a_manifest_dependency_makes_a_manifest_in_ld_lld_too() {
+    let Some(t) = P::with_tools() else { return };
+    mingw(&t, "d.o", &directives("/manifestdependency:name='x'"));
+    mingw(&t, "a.o", MAIN);
+    let manifest = t.path("out.exe.manifest");
+    for (inputs, written) in [
+        (&["d.o"][..], true),
+        (&["a.o", "--Xlink=/manifestdependency:name='x'"], true),
+        (&["a.o"], false),
+        (&["d.o", "--Xlink=/manifest:no"], false),
+    ] {
+        for command in both(&t, Flavor::LdLld) {
+            let (result, text) = output(&t, command, &[&MINGW[..], inputs].concat());
+            assert!(result.status.success(), "{inputs:?}: {text}");
+            let xml = std::fs::read_to_string(&manifest).unwrap_or_default();
+            assert_eq!(xml.contains("name='x'"), written, "{inputs:?}: {xml}");
+            let _ = std::fs::remove_file(&manifest);
+        }
+    }
+}

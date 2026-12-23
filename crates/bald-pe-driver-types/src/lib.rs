@@ -203,7 +203,7 @@ impl<'view> LinkRequest<'view, '_> {
 
     /// Only lld-link's Default mode honors implicit dependency manifests.
     pub fn implicit_manifest(&self) -> bool {
-        self.options.lld_link && !self.options.manifest_explicit
+        self.lld() && !self.options.manifest_explicit
     }
 
     /// The PDB, import library, .def and manifest outputs written beside
