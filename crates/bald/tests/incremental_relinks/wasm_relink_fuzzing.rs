@@ -6,7 +6,7 @@
 use bald_test_support_base::bald_executable;
 use bald_test_support_relink::session::{fuzz, scenario};
 use bald_test_support_relink_program::edits::Edit;
-use bald_test_support_relink_wasm::{PIE, SHARED, STATIC, THREADS, UNITS, Variant, WIDE, Wasm};
+use bald_test_support_relink_wasm::{PIE, RUST, SHARED, STATIC, THREADS, UNITS, Variant, WIDE, Wasm};
 
 fn run(variant: Variant, seeds: u64, steps: usize) {
     if let Some(wasm) = Wasm::new(bald_executable(), variant) {
@@ -42,6 +42,11 @@ fn wasm64_relinks_match_scratch_links() {
 #[test]
 fn wasm_codegen_unit_relinks_behave_as_scratch_links() {
     run(UNITS, 3, 15);
+}
+
+#[test]
+fn wasm_rust_like_relinks_behave_as_scratch_links() {
+    run(RUST, 3, 15);
 }
 
 const SCENARIO: &[Edit] = &[

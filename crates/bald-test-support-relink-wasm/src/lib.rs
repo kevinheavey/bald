@@ -27,11 +27,21 @@ pub struct Variant {
     /// Objects named `*.rcgu.o`, in an rlib if archived, and always
     /// `--incremental`: rustc's codegen units, which a re-placing patch takes.
     units: bool,
+    /// Units as rustc's mostly are: each name defined once, no constructors
+    /// and only `run` exported. The rest makes most changes of size link in full.
+    plain: bool,
 }
 
-pub const STATIC: Variant =
-    Variant { name: "static", compile: &["--target=wasm32"], link: &["-mwasm32"], run: &[], units: false };
+pub const STATIC: Variant = Variant {
+    name: "static",
+    compile: &["--target=wasm32"],
+    link: &["-mwasm32"],
+    run: &[],
+    units: false,
+    plain: false,
+};
 pub const UNITS: Variant = Variant { name: "units", units: true, ..STATIC };
+pub const RUST: Variant = Variant { name: "rust", plain: true, ..UNITS };
 pub const SHARED: Variant = Variant {
     name: "shared",
     compile: &["--target=wasm32", "-fPIC"],
@@ -99,19 +109,23 @@ impl Wasm {
             linker,
             dialect: Dialect {
                 tls: variant.name == "threads",
-                weak: true,
+                weak: !variant.plain,
                 visibilities: HIDDEN_VISIBILITIES,
                 opt_levels: &["-O1", "-O2", "-Os", "-g"],
                 hub_tail: "__attribute__((export_name(\"run\"))) unsigned run(void) \
                            { return fuzz_check(); }\n",
                 call_hook: None,
                 data_hook: None,
-                table: Some("fuzz_table"),
+                table: (!variant.plain).then_some("fuzz_table"),
                 custom_section: None,
                 imports: &["fuzz_host_a", "fuzz_host_b"],
                 shapes: true,
-                archives: true,
-                wasm: Some(dialect::Wasm { indirect_calls: !wide, globals: !variant.compile.contains(&"-fPIC") }),
+                archives: !variant.plain,
+                wasm: Some(dialect::Wasm {
+                    indirect_calls: !wide,
+                    globals: !variant.compile.contains(&"-fPIC"),
+                    comdats: !variant.plain,
+                }),
                 cxx: false,
             },
             node,
@@ -128,6 +142,7 @@ impl Wasm {
         // A re-placing patch needs the room an `--incremental` link keeps,
         // which `--emit-relocs` gives up.
         flags.retain(|f| !self.variant.units || *f != "--emit-relocs");
+        flags.retain(|f| !self.variant.plain || !["--export-dynamic", "--export-all"].contains(f));
         if self.variant.units && !flags.contains(&"--incremental") {
             flags.push("--incremental");
         }
@@ -147,7 +162,7 @@ impl Wasm {
             return Err(format!("the module is not valid: {verdict}"));
         }
         // What a shared or threaded module means is not defined yet.
-        if [STATIC.name, UNITS.name, WIDE.name].contains(&self.variant.name) {
+        if [STATIC.name, UNITS.name, RUST.name, WIDE.name].contains(&self.variant.name) {
             let mut command = Command::new(checkers.join("WasmLinkMeaningReplay"));
             let result = output(command.arg(path).args(self.arguments(spec)), 300)?;
             if !result.status.success() {
@@ -173,7 +188,7 @@ impl Format for Wasm {
     }
 
     fn duplicates(&self) -> Option<&'static str> {
-        Some(if self.variant.units { "libdup.rlib" } else { "libdup.a" })
+        (!self.variant.plain).then_some(if self.variant.units { "libdup.rlib" } else { "libdup.a" })
     }
 
     fn dialect(&self) -> &Dialect {

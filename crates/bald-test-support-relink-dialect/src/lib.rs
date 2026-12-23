@@ -69,6 +69,9 @@ pub struct Wasm {
     /// Whether units may define globals, which Clang cannot use in
     /// position-independent code.
     pub globals: bool,
+    /// Whether units have inline functions, which several define, and
+    /// constructors.
+    pub comdats: bool,
 }
 
 /// Visibilities for a target that has none to speak of.

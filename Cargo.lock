@@ -13410,7 +13410,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symtab-events"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-macho-names",
  "bald-macho-types",
@@ -22740,7 +22740,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-env"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-name",
  "bald-script-relro-types",
@@ -22748,7 +22748,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-env-methods"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-script-env",
  "bald-script-env-methods",
@@ -22757,7 +22757,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-error",
  "bald-error-core",

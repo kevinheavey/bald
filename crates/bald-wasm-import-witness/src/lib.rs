@@ -237,15 +237,26 @@ fn explore<'s, 'a>(
 /// another.
 const ROUNDS: usize = 4;
 
+/// What several inputs have parts of, in the inputs' order.
+#[derive(PartialEq, Eq, Hash)]
+enum Shared {
+    Priority(u32),
+    Bounds,
+    Custom,
+}
+
 /// The archive members whose place among the link's `active` inputs shows
-/// in its image: another input has constructors of the same priority, or
-/// data in the same section with `__start_` and `__stop_` symbols.
+/// in its image: another input has constructors of the same priority, data
+/// in the same section with `__start_` and `__stop_` symbols, or a part of
+/// the same custom section.
 pub fn ordered(objects: &[Object<'_>], active: &[bool]) -> Vec<String> {
-    let mut sharing: HashMap<(u32, &str), Vec<usize>> = HashMap::new();
+    let mut sharing: HashMap<(Shared, &str), Vec<usize>> = HashMap::new();
     for (oi, object) in objects.iter().enumerate().filter(|&(oi, _)| active[oi]) {
-        let constructors = object.constructors.iter().map(|&(priority, _)| (priority, ""));
+        let constructors = object.constructors.iter().map(|&(priority, _)| (Shared::Priority(priority), ""));
         let bounded = object.data_names.iter().filter(|name| bald_wasm_replace_facts::bounded(name));
-        for key in constructors.chain(bounded.map(|&name| (0, name))) {
+        let bounded = bounded.map(|&name| (Shared::Bounds, name));
+        let customs = bald_wasm_replace_facts::customs(object).map(|c| (Shared::Custom, c.name.as_str()));
+        for key in constructors.chain(bounded).chain(customs) {
             let inputs = sharing.entry(key).or_default();
             if inputs.last() != Some(&oi) {
                 inputs.push(oi);
@@ -383,11 +394,7 @@ fn ways(
 fn effects(object: &Object<'_>) -> bool {
     !object.exports.is_empty()
         || object.symbols.iter().any(|s| !s.undefined() && s.flags & 0xa0 != 0)
-        || object.custom.iter().any(|c| {
-            !c.name.starts_with(".debug_")
-                && !c.name.starts_with("reloc.")
-                && !matches!(c.name.as_str(), "linking" | "name" | "producers" | "target_features")
-        })
+        || bald_wasm_replace_facts::customs(object).next().is_some()
 }
 
 /// The name symbol `si` of `r`'s object has.

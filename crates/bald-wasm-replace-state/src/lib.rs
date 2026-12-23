@@ -153,7 +153,7 @@ pub struct Facts {
     pub strings: Vec<(u64, u64)>,
 }
 
-const MAGIC: &[u8; 8] = b"BWAREPLC";
+const MAGIC: &[u8; 8] = b"BWAREPLD";
 const ROOTS: [Root; 4] = [Root::Option, Root::Export, Root::Constructor, Root::Retained];
 type Checksum = bald_cache_codec::Checksum<0>;
 

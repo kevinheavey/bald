@@ -854,7 +854,7 @@ bald-macho-sign = { path = "crates/bald-macho-sign", version = "3.1.0" }
 bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "7.0.0" }
 bald-macho-stubs = { path = "crates/bald-macho-stubs", version = "8.0.0" }
 bald-macho-symbol-plan = { path = "crates/bald-macho-symbol-plan", version = "5.0.0" }
-bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "8.0.0" }
+bald-macho-symtab-events = { path = "crates/bald-macho-symtab-events", version = "9.0.0" }
 bald-macho-tbd-cache = { path = "crates/bald-macho-tbd-cache", version = "12.0.0" }
 bald-macho-tbd-json-schema = { path = "crates/bald-macho-tbd-json-schema", version = "2.0.0" }
 bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.0.0" }
@@ -1378,9 +1378,9 @@ bald-script-dot-offset = { path = "crates/bald-script-dot-offset", version = "15
 bald-script-locations = { path = "crates/bald-script-locations", version = "15.0.0" }
 bald-script-early = { path = "crates/bald-script-early", version = "15.0.0" }
 bald-script-empty-policy = { path = "crates/bald-script-empty-policy", version = "15.0.0" }
-bald-script-env = { path = "crates/bald-script-env", version = "4.1.0" }
-bald-script-env-methods = { path = "crates/bald-script-env-methods", version = "4.0.0" }
-bald-script-expr = { path = "crates/bald-script-expr", version = "8.0.0" }
+bald-script-env = { path = "crates/bald-script-env", version = "5.0.0" }
+bald-script-env-methods = { path = "crates/bald-script-env-methods", version = "5.0.0" }
+bald-script-expr = { path = "crates/bald-script-expr", version = "9.0.0" }
 bald-script-file-match = { path = "crates/bald-script-file-match", version = "4.0.0" }
 bald-script-fill-eval = { path = "crates/bald-script-fill-eval", version = "15.0.0" }
 bald-script-fold = { path = "crates/bald-script-fold", version = "8.0.0" }

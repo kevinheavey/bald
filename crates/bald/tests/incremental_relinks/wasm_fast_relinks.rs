@@ -2101,6 +2101,80 @@ fn a_tag_an_edit_stops_defining_is_no_longer_exported() {
     relinks_as_scratch(&["--export-dynamic"], &[("hub", hub, hub), ("f", throws, "int f(int x) { return x; }")], &[]);
 }
 
+/// A member that an edit comes to need brings its custom sections, and those of
+/// several members keep the order in which a full link loads them.
+#[test]
+fn a_member_an_edit_loads_brings_its_custom_sections() {
+    let member = "__asm__(\".section .custom_section.notes,\\\"\\\",@\\n.ascii \\\"member\\\"\\n.text\\n\");
+        int part(void) { return 7; }";
+    let before = "__attribute__((export_name(\"t_run\"))) int t_run(void) { return 1; }";
+    let after = "int part(void); __attribute__((export_name(\"t_run\"))) int t_run(void) { return part(); }";
+    relinks_as_scratch(&[], &[("hub", before, after)], &[&[member]]);
+    let other = &member.replace("\\\"member", "\\\"other").replace("part", "rest");
+    let rest = "int rest(void); __attribute__((export_name(\"t_run\"))) int t_run(void) { return rest(); }";
+    let both = "int part(void), rest(void); __attribute__((export_name(\"t_run\"))) int t_run(void) {
+        return part() + rest(); }";
+    relinks_as_scratch(&[], &[("hub", rest, both)], &[&[member, other]]);
+}
+
+/// Constructors run in the order in which a full link loads the archive members
+/// that have them, though an edit to the archive or an object changes it.
+#[test]
+fn constructors_run_in_the_order_members_load() {
+    if skip() {
+        return;
+    }
+    let hub = |declared: &str, more: &str| {
+        format!(
+            "unsigned order; {declared} int k(void) {{ return f2() + 3; }} {more}
+             __attribute__((export_name(\"t_run\"))) unsigned t_run(void) {{ return order + f1() + f2(); }}"
+        )
+    };
+    let member = |i: u32, more: &str| {
+        format!(
+            "extern unsigned order; int f3(void); {more} int f{i}(void) {{ return 0; }}
+             __attribute__((constructor)) static void start(void) {{ order = order * 10 + {i}; }}"
+        )
+    };
+    let (up, down) = ("int f1(void), f2(void), f3(void);", "int f2(void), f1(void), f3(void);");
+    let first = "int f3(void); int j(void) { return f3(); }";
+    // Before and after: the hub, the archive's members, whether it comes first.
+    let cases = [
+        ((hub(up, ""), [1, 2, 3], ""), (hub(up, ""), [2, 1, 3], ""), false),
+        ((hub(up, first), [1, 2, 3], ""), (hub(up, first), [3, 1, 2], ""), false),
+        ((hub(up, ""), [1, 2, 3], ""), (hub(down, ""), [1, 2, 3], ""), true),
+        // The first member asks for the last, and then the hub does or the member stops.
+        ((hub(up, ""), [1, 2, 3], "int g(void) { return f3(); }"), (hub(up, first), [1, 2, 3], ""), false),
+        ((hub(up, first), [1, 2, 3], ""), (hub(up, first), [1, 2, 3], "int g(void) { return f3(); }"), false),
+    ];
+    for (i, (before, after, archive_first)) in cases.into_iter().enumerate() {
+        let mut t = Relink::new(&["--incremental"]);
+        let build = |t: &mut Relink, (hub, members, more): &(String, [u32; 3], &str)| {
+            let flags = ["-O1", "-ffunction-sections"];
+            let object = t.compile("hub.rcgu.c", hub, &flags).to_string_lossy().into_owned();
+            let mut compile =
+                |&i: &u32| t.compile(&format!("m{i}.rcgu.c"), &member(i, if i == 1 { more } else { "" }), &flags);
+            let objects: Vec<_> = members.iter().map(&mut compile).collect();
+            let archive = t.path("libm.rlib");
+            let _ = std::fs::remove_file(&archive);
+            assert!(pack_archive(&archive, &objects), "llvm-ar");
+            t.inputs = vec![object, archive.to_string_lossy().into_owned()];
+            if archive_first {
+                t.inputs.reverse();
+            }
+        };
+        build(&mut t, &before);
+        assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+        build(&mut t, &after);
+        let relinked = t.link("out.wasm", &[]);
+        let scratch = t.link("scratch/out.wasm", &[]);
+        let log = String::from_utf8_lossy(&relinked.stderr).into_owned();
+        assert!(relinked.status.success() && scratch.status.success(), "{log}");
+        let ran = (behaviour(&t.path("out.wasm")), behaviour(&t.path("scratch/out.wasm")));
+        assert_eq!(ran.0, ran.1, "case {i}: {log}");
+    }
+}
+
 /// The module's custom sections, but for debug information, names and
 /// the incremental image's own.
 fn custom_section_bytes(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {

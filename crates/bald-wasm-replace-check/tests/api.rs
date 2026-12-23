@@ -1,8 +1,8 @@
 //! The public binding, move and export checks of a re-placing patch.
 use bald_wasm_object::object::Object;
 use bald_wasm_replace_check::{binding, moved};
-use bald_wasm_replace_selection::BindingStrength;
 use bald_wasm_replace_facts::adds_exports;
+use bald_wasm_replace_selection::BindingStrength;
 use bald_wasm_replace_state::State;
 use hashbrown::{HashMap, HashSet};
 
