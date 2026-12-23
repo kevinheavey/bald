@@ -187,3 +187,27 @@ fn metadata_sections_follow_the_data_section_in_order() {
         assert!(error.contains("out of order"), "{labels:?}: {error}");
     }
 }
+
+/// Relocations whose section index names metadata were dropped, leaving the
+/// section they were for unrelocated. wasm-ld finds "invalid relocation offset".
+#[test]
+fn relocations_of_metadata_sections_are_refused() {
+    let object = |target: u8, count: u8| {
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        for (label, body) in [
+            (".debug_x", vec![0; 8]),
+            ("linking", vec![2, 8, 4, 1, 3, 2, 0]),
+            ("reloc.x", [&[target, count][..], if count == 0 { &[] } else { &[9, 4, 0, 0] }].concat()),
+        ] {
+            let mut payload = Vec::new();
+            name(&mut payload, label);
+            payload.extend(body);
+            section(&mut bytes, 0, &payload);
+        }
+        parse("relocs.o".into(), &bytes).map(|_| ())
+    };
+    object(0, 1).unwrap();
+    object(1, 0).unwrap();
+    let error = format!("{:#}", object(1, 1).unwrap_err());
+    assert!(error.contains("relocations against a metadata section"), "{error}");
+}
