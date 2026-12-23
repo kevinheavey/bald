@@ -11,7 +11,7 @@ use bald_wasm_reports::reports;
 use bald_wasm_resolution::link::signature_mismatch;
 use bald_wasm_signature_stubs::{
     declare_absorbed_definitions, make_signature_stub, normalize_import_signatures, recover_signature_mismatches,
-    stub_unwrapped_variants,
+    stub_unwrapped_variants, symbols_named, unexport,
 };
 use bald_wasm_wrap::wrap;
 use hashbrown::HashSet;
@@ -299,24 +299,16 @@ fn link_impl<'a>(
     }
     // wasm-ld's --wrap redirects the references bound to the variant that held the name before LTO. When it loses,
     // they reach the wrapper, not a trap, the selected variant's stay put, and __real_ reaches the trap.
-    let (mut kept, mut trapped_reals) = (HashSet::new(), Vec::new());
+    let (mut kept, mut trapped_reals) = (HashSet::new(), HashSet::new());
+    let variant_symbols = symbols_named(&objects, variants.keys().map(String::as_str));
     for (name, resolution) in variants {
         let split = resolution.wrapped_stub.is_some() && wrapped.names().contains(&name);
         // wasm-ld keeps the exports of the variant that holds the name, unless
         // that variant loses to the first definition.
         let losing: HashSet<(usize, usize)> =
             resolution.stubs.iter().flat_map(|(_, refs)| refs.iter().copied()).collect();
-        for (oi, object) in objects.iter_mut().enumerate() {
-            let indices: Vec<_> = (object.symbols.iter_mut().enumerate())
-                .filter(|(si, s)| {
-                    s.kind == 0 && s.name == name && (resolution.primary_loses || losing.contains(&(oi, *si)))
-                })
-                .map(|(_, symbol)| {
-                    symbol.flags &= !0x20;
-                    symbol.index
-                })
-                .collect();
-            object.exports.retain(|(_, index)| !indices.contains(index));
+        if let Some(refs) = variant_symbols.get(name.as_str()) {
+            unexport(&mut objects, refs, |r| resolution.primary_loses || losing.contains(r));
         }
         if resolution.primary_loses {
             suppressed_exports.insert(name.clone());
@@ -324,7 +316,7 @@ fn link_impl<'a>(
         declare_absorbed_definitions(&mut objects, resolution.selected, &resolution.selected_refs)?;
         if split {
             kept.extend(resolution.selected_refs);
-            trapped_reals.push(format!("__real_{name}"));
+            trapped_reals.insert(format!("__real_{name}"));
         }
         for (k, (variant, refs)) in resolution.stubs.into_iter().enumerate() {
             let message = signature_mismatch(&objects, &name, variant, resolution.selected)?;
@@ -361,7 +353,7 @@ fn link_impl<'a>(
         })?;
     }
     // Variants that split before LTO are resolved above: their __real_ traps.
-    let split = |name: &str| trapped_reals.iter().any(|real| real.strip_prefix("__real_") == Some(name));
+    let split = |name: &str| !trapped_reals.is_empty() && trapped_reals.contains(&format!("__real_{name}"));
     let unsplit: Vec<&str> = wrapped.names().iter().map(String::as_str).filter(|name| !split(name)).collect();
     stub_unwrapped_variants(&mut objects, &active, &defs, &unsplit, diagnostics, storage, &mut definition_stubs)?;
     wrap::apply(&wrapped, opts.relocatable(), &mut objects, &mut active, &mut defs, storage, &kept)?;
@@ -369,7 +361,7 @@ fn link_impl<'a>(
         for si in 0..objects[oi].symbols.len() {
             let s = &objects[oi].symbols[si];
             let alias = defs.get(s.name) == Some(&(oi, si));
-            if s.kind == 0 && s.undefined() && !s.local() && !alias && trapped_reals.iter().any(|real| real == s.name) {
+            if s.kind == 0 && s.undefined() && !s.local() && !alias && trapped_reals.contains(s.name) {
                 make_signature_stub(&mut objects, (oi, si), storage)?;
                 definition_stubs.insert((oi, si));
             }

@@ -379,6 +379,42 @@ pub fn stub_unwrapped_variants<'a>(
     }
     Ok(())
 }
+/// The function symbols of each of `names`, in object and symbol order. Every
+/// symbol in the link is looked at once, and none when there are no names.
+pub fn symbols_named<'a, 'n>(
+    objects: &[Object<'a>],
+    names: impl ExactSizeIterator<Item = &'n str>,
+) -> HashMap<&'a str, Vec<Ref>> {
+    let mut found = HashMap::<_, Vec<_>>::new();
+    if names.len() == 0 {
+        return found;
+    }
+    let names: Vec<_> = names.collect();
+    // Comparing with a few names is faster than hashing every symbol's.
+    let set = (names.len() > 8).then(|| names.iter().copied().collect::<HashSet<_>>());
+    for (oi, object) in objects.iter().enumerate() {
+        for (si, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.kind == 0) {
+            if set.as_ref().map_or_else(|| names.contains(&symbol.name), |set| set.contains(symbol.name)) {
+                found.entry(symbol.name).or_default().push((oi, si));
+            }
+        }
+    }
+    found
+}
+/// Drop the exports of those of `refs`, one name's symbols, that `lose` it.
+pub fn unexport(objects: &mut [Object<'_>], refs: &[Ref], lose: impl Fn(&Ref) -> bool) {
+    for refs in refs.chunk_by(|a, b| a.0 == b.0) {
+        let object = &mut objects[refs[0].0];
+        let losing = refs.iter().filter(|r| lose(r)).map(|&(_, si)| {
+            object.symbols[si].flags &= !0x20;
+            object.symbols[si].index
+        });
+        let indices: Vec<_> = losing.collect();
+        if !indices.is_empty() {
+            object.exports.retain(|(_, index)| !indices.contains(index));
+        }
+    }
+}
 pub fn make_signature_stub<'a>(
     objects: &mut [Object<'a>],
     (oi, si): Ref,
@@ -415,6 +451,35 @@ pub fn make_signature_stub<'a>(
 mod tests {
     use super::*;
     use bald_wasm_object::object::Import;
+
+    /// Short name lists are compared and long ones hashed: both find what a
+    /// scan for each name finds.
+    #[test]
+    fn symbols_are_found_as_by_a_scan_for_each_name() {
+        let names: Vec<_> = (0..20).map(|i| format!("f{}", i % 13)).collect();
+        let objects: Vec<_> = (0..3)
+            .map(|oi| Object {
+                symbols: (names.iter().enumerate())
+                    .map(|(i, name)| {
+                        let kind = u8::from((i + oi) % 4 == 0);
+                        Symbol { name, flags: 0, kind, index: 0, size: 0, offset: 0, alignment: 0 }
+                    })
+                    .collect(),
+                ..Object::default()
+            })
+            .collect();
+        for count in 0..=13 {
+            let found = symbols_named(&objects, names[..count].iter().map(String::as_str));
+            for name in &names[..count] {
+                let expected: Vec<Ref> = (objects.iter().enumerate())
+                    .flat_map(|(oi, o)| (0..o.symbols.len()).map(move |si| (oi, si)))
+                    .filter(|&(oi, si)| objects[oi].symbols[si].kind == 0 && objects[oi].symbols[si].name == name)
+                    .collect();
+                assert_eq!(found[name.as_str()], expected);
+            }
+            assert_eq!(found.len(), count);
+        }
+    }
 
     /// Two objects' types: plain ones, some repeated, a recursive one, one
     /// that names another, and a group of two.

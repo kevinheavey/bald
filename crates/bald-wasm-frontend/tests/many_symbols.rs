@@ -40,6 +40,8 @@ struct Input {
     functions: Vec<(String, u32, Vec<u32>)>,
     data: Vec<String>,
     constructors: Vec<u32>,
+    /// Whether the functions are weak.
+    weak: bool,
 }
 
 impl Input {
@@ -68,7 +70,7 @@ impl Input {
         put(11, counted(self.data.iter().map(segment)));
         let undefined = (0..self.undefined.len()).map(|i| numbers(&[0, 0x10, i as u32]));
         let functions = self.functions.iter().enumerate().map(|(i, (n, _, _))| {
-            [numbers(&[0, 0, (self.undefined.len() + i) as u32]), text(n)].concat()
+            [numbers(&[0, self.weak.into(), (self.undefined.len() + i) as u32]), text(n)].concat()
         });
         let data = self.data.iter().enumerate();
         let data = data.map(|(i, n)| [vec![1, 0], text(&format!("in {n}")), numbers(&[i as u32, 0, 4])].concat());
@@ -249,6 +251,21 @@ fn members_whose_constructors_reach_the_next() {
     let module = link(dir.path(), &[&a, &archive], None).unwrap();
     assert!(has(&module, "c0") && has(&module, &format!("c{}", last - 1)));
     assert!(!has(&module, &format!("c{last}")));
+}
+
+#[test]
+fn functions_defined_with_two_types() {
+    let dir = tempfile::tempdir().unwrap();
+    let object = |file: &str, inputs, start: Option<&str>| {
+        let functions = each("f").chain(start.map(str::to_owned)).map(|n| (n, 0, vec![])).collect();
+        save(dir.path(), file, Input { types: plain(&[inputs]), functions, weak: true, ..Input::default() }.bytes())
+    };
+    let (a, b) = (object("a.o", 0, Some("_start")), object("b.o", 1, None));
+    let module = link(dir.path(), &[&a, &b, "--export-all"], None).unwrap();
+    // As in wasm-ld, a definition that loses its name is not exported.
+    assert!(has(&module, "_start") && !has(&module, "f0"));
+    let module = link(dir.path(), &[&a, &b, "-r"], None).unwrap();
+    assert!(has(&module, &format!("signature_mismatch:f{}", MANY - 1)));
 }
 
 #[test]
