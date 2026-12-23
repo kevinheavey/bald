@@ -403,6 +403,11 @@ The suite replaced 377 Kani harnesses:
   without a relink cache or an archive scan before it.
 - [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
   shard in the order of the file.
+- [GroupRead](../verification/aeneas/GroupRead.lean): `read_group` keeps the members, the COMDAT flag and the hash of the
+  signature that the reference reads. The signature can be the name of a symbol or, for an unnamed section symbol, of its section.
+  [GroupCopies](../verification/aeneas/GroupCopies.lean): `places` gives each unaligned group its own part of one buffer, and
+  `copies` fills it with the words of that group. [GroupList](../verification/aeneas/GroupList.lean) joins them for all groups of a
+  file under 4 GiB without a relink cache. `is_aligned` is arbitrary, so the theorems hold wherever the file lies in memory.
 - [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
   reference decodes it to the same rows, for any table, and no symbol is above the maximum that
   it returns. The model of `MaybeUninit` fails on a slot that was not written.
