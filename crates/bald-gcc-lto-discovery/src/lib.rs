@@ -43,7 +43,7 @@ pub fn default_lto_wrapper() -> Option<PathBuf> {
 /// user's cache directory (`remembered`): links whose relink cache is on.
 pub fn select_llvm_plugin<'a>(
     configured: Option<String>,
-    bitcode: impl Iterator<Item = &'a [u8]>,
+    bitcode: impl Iterator<Item = (&'a str, &'a [u8])>,
     verbose: bool,
     minimum: Option<u32>,
     remember: bool,
@@ -53,7 +53,7 @@ pub fn select_llvm_plugin<'a>(
     };
     let file = Path::new(&path);
     anyhow::ensure!(file.is_file(), "BALD_LLVM_PLUGIN is not a file: {path}");
-    let required = bitcode.filter_map(bald_llvm_irsymtab::producer_major).chain(minimum).max();
+    let required = newest(bitcode).map(|(major, _)| major).max(minimum);
     if let Some(required) = required
         && let Some(major) = plugin_llvm_major(file)
     {
@@ -98,6 +98,12 @@ fn numeric_version(version: &str) -> bool {
     version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The newest LLVM that wrote any of `bitcode`, and the first file it wrote.
+fn newest<'a>(bitcode: impl Iterator<Item = (&'a str, &'a [u8])>) -> Option<(u32, &'a str)> {
+    let written = bitcode.filter_map(|(name, bytes)| Some((bald_llvm_irsymtab::producer_major(bytes)?, name)));
+    written.reduce(|first, next| if next.0 > first.0 { next } else { first })
+}
+
 /// The LLVM gold plugin, for LLVM bitcode when the driver passed no
 /// `-plugin` (as clang does for `-fuse-ld=lld`): the installed clang's own,
 /// else the newest LLVM's under `/usr/lib`. LLVM reads only bitcode from its
@@ -106,18 +112,18 @@ fn numeric_version(version: &str) -> bool {
 /// supplies it instead (see `bald_llvm_locate`), and failing that the link
 /// stops with what to install.
 pub fn default_llvm_plugin<'a>(
-    bitcode: impl Iterator<Item = &'a [u8]>,
+    bitcode: impl Iterator<Item = (&'a str, &'a [u8])>,
     verbose: bool,
     minimum: Option<u32>,
     remember: bool,
 ) -> anyhow::Result<Option<String>> {
     let found = installed_llvm_plugin(remember);
     // Reading each file's producer is one block at its start.
-    let producer = bitcode.filter_map(bald_llvm_irsymtab::producer_major).max();
-    let Some(required) = producer.into_iter().chain(minimum).max() else {
+    let newest = newest(bitcode);
+    let Some(required) = newest.map(|(major, _)| major).max(minimum) else {
         return Ok(found);
     };
-    let producer = producer.unwrap_or(required);
+    let (producer, name) = newest.map_or((required, String::new()), |(major, name)| (major, format!("{name}: ")));
     let mut selection = Selection::new(Some(required));
     let found_major = found.as_deref().and_then(|path| bald_llvm_locate::major_of_file(Path::new(path)));
     if let Some(path) = found.as_deref()
@@ -148,7 +154,7 @@ pub fn default_llvm_plugin<'a>(
         );
     }
     anyhow::bail!(
-        "LLVM {producer} wrote this bitcode, which needs LLVMgold.so from LLVM {producer} or \
+        "{name}LLVM {producer} wrote this bitcode, which needs LLVMgold.so from LLVM {producer} or \
          newer, but {found}; install LLVM {producer}'s gold plugin (on Debian and Ubuntu, \
          llvm-{producer}-linker-tools, which puts it in /usr/lib/llvm-{producer}/lib), put \
          its clang-{producer} on PATH, or set BALD_LLVM_PLUGIN"

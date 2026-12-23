@@ -11272,7 +11272,6 @@ dependencies = [
  "bald-lto-section-metadata",
  "bald-memory-advice",
  "bald-par",
- "bald-process-lifetime",
  "nix",
  "tempfile",
 ]
@@ -11458,6 +11457,7 @@ name = "bald-lto-plugin-messages"
 version = "2.0.0"
 dependencies = [
  "bald-par",
+ "bald-process-lifetime",
 ]
 
 [[package]]

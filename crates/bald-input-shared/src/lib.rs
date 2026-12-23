@@ -1,5 +1,5 @@
 #![forbid(clippy::pub_use)]
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use bald_input_elf32 as elf32;
 use bald_input_expansion_group::RawGroup;
 use bald_input_load::InputContext;
@@ -49,7 +49,8 @@ pub fn shared_object<'link>(
             as_needed,
             context.lld(),
         )
-    }?;
+        .with_context(|| format!("failed to parse {path}"))?
+    };
     if !context.lld() && !dso.has_section_headers() {
         bail!("{path}: file in wrong format (no section headers)");
     }
