@@ -5159,6 +5159,7 @@ name = "bald-elf-string-table"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-error",
  "bald-input-name",
 ]
@@ -6775,23 +6776,19 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
- "bald-byte-search",
  "bald-elf-abi",
- "bald-elf-amdgpu",
- "bald-elf-string-table",
  "bald-elf-types",
- "bald-elf64-view",
  "bald-error",
  "bald-input-cache-format",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-decompress",
- "bald-input-elf32",
  "bald-input-facts",
  "bald-input-fingerprint",
  "bald-input-groups",
  "bald-input-name",
  "bald-input-origin",
+ "bald-input-parse-tables",
  "bald-input-policy",
  "bald-input-relocations",
  "bald-input-scan",
@@ -6799,10 +6796,7 @@ dependencies = [
  "bald-input-splice",
  "bald-input-storage",
  "bald-input-types",
- "bald-memory-advice",
  "bald-par",
- "bald-parallel-write",
- "bald-performance-policy",
  "bald-reloc-records",
  "bald-section-class",
  "bald-test-support-elf-images",
@@ -6825,6 +6819,35 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-test-support-par",
+]
+
+[[package]]
+name = "bald-input-parse-tables"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-byte-search",
+ "bald-elf-abi",
+ "bald-elf-amdgpu",
+ "bald-elf-string-table",
+ "bald-elf-types",
+ "bald-elf64-view",
+ "bald-error",
+ "bald-input-decompress",
+ "bald-input-elf32",
+ "bald-input-facts",
+ "bald-input-name",
+ "bald-input-policy",
+ "bald-input-scan",
+ "bald-input-section-classify",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-memory-advice",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-performance-policy",
+ "bald-section-class",
 ]
 
 [[package]]
@@ -7028,6 +7051,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-policy",
  "bald-input-relocations",
+ "bald-input-storage",
  "bald-input-types",
  "bald-par",
  "bald-rayon",

@@ -29,7 +29,7 @@ fn decode(machine: u16, kind: u32, field: &[u8], big: bool, offset: u64, symbols
             "test",
             &data,
             &headers,
-            (symbols as usize, Some(&headers[1])),
+            (symbols as usize, Some(1)),
             1,
             true,
         )?;

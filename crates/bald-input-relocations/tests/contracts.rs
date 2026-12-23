@@ -25,7 +25,7 @@ fn error(sections: &[Shdr], bytes: &[u8]) -> String {
             "contract.o",
             bytes,
             sections,
-            (1, Some(&sections[2])),
+            (1, Some(2)),
             sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
         )
         .err()
@@ -53,7 +53,7 @@ fn llvm_profile_rel_keeps_its_metadata_reader_and_table_contract() {
             "profile.o",
             &[],
             &sections,
-            (1, Some(&sections[2])),
+            (1, Some(2)),
             sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
         )
         .unwrap();
@@ -138,7 +138,7 @@ fn ordinary_rela_and_deferred_crel_keep_their_records() {
                     "valid.o",
                     bytes,
                     &sections,
-                    (1, Some(&sections[2])),
+                    (1, Some(2)),
                     sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
                 )
                 .unwrap();
@@ -168,7 +168,7 @@ fn aligned_native_rela_remains_borrowed_without_compact_conversion() {
             "borrow.o",
             bytes,
             &sections,
-            (1, Some(&sections[2])),
+            (1, Some(2)),
             sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
         )
         .unwrap();
@@ -196,7 +196,7 @@ fn zero_count_crel_is_validated_eagerly_including_trailing_bytes() {
                     "empty.o",
                     &data,
                     &sections,
-                    (1, Some(&sections[2])),
+                    (1, Some(2)),
                     sections.iter().filter(|s| matches!(s.sh_type, SHT_REL | SHT_RELA | SHT_CREL)).count(),
                 )
                 .unwrap();
@@ -234,8 +234,7 @@ fn ordering_proof_covers_native_compact_and_unobserved_tables() {
                     sections[3].sh_offset = 32;
                     sections[3].sh_size = (data.len() - 32) as u64;
                     let storage = LinkStorage::new();
-                    let parsed =
-                        parse(par, &storage, "ordered.o", &data, &sections, (1, Some(&sections[2])), 1).unwrap();
+                    let parsed = parse(par, &storage, "ordered.o", &data, &sections, (1, Some(2)), 1).unwrap();
                     assert_eq!(parsed.allocated_ordered, ordered && machine != 62);
                     assert_eq!(parsed.relas.get(1).iter().map(|r| r.r_offset).collect::<Vec<_>>(), offsets);
                 }
@@ -263,7 +262,7 @@ fn later_ordered_tables_cannot_erase_an_unordered_table() {
             sections[5].sh_info = 4;
             sections[5].sh_offset = 80;
             let storage = LinkStorage::new();
-            let parsed = parse(par, &storage, "mixed.o", &data, &sections, (1, Some(&sections[2])), 2).unwrap();
+            let parsed = parse(par, &storage, "mixed.o", &data, &sections, (1, Some(2)), 2).unwrap();
             assert!(!parsed.allocated_ordered);
         }
     })
@@ -280,7 +279,7 @@ fn unallocated_ungrouped_note_relocations_have_gc_capacity_in_both_encodings() {
                 sections[1].sh_flags = if grouped { bald_elf_types::SHF_GROUP } else { 0 };
                 let bytes: &[u8] = if kind == SHT_CREL { &[8, 0] } else { &[0; 24] };
                 sections[3].sh_size = bytes.len() as u64;
-                let parsed = parse(par, &storage, "note.o", bytes, &sections, (1, Some(&sections[2])), 1).unwrap();
+                let parsed = parse(par, &storage, "note.o", bytes, &sections, (1, Some(2)), 1).unwrap();
                 assert_eq!(parsed.alloc_rela_count, usize::from(!grouped));
             }
         }
@@ -304,7 +303,7 @@ fn lld_rela_uses_fixed_records_and_the_selected_symtab() {
                     "lld.o",
                     &bytes,
                     &sections,
-                    (1, Some(&sections[2])),
+                    (1, Some(2)),
                     1,
                     true,
                 )
@@ -318,7 +317,7 @@ fn lld_rela_uses_fixed_records_and_the_selected_symtab() {
                         "lld.o",
                         &bytes,
                         &sections,
-                        (1, Some(&sections[2])),
+                        (1, Some(2)),
                         1,
                         true,
                     )

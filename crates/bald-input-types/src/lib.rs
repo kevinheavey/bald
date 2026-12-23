@@ -425,7 +425,7 @@ pub fn aligned_slice<'link, T: bytemuck::Pod>(
     match bytemuck::try_cast_slice(bytes) {
         Ok(s) => Ok(s),
         // Misaligned: copy this range into an aligned buffer and cast that.
-        Err(_) => Ok(bytemuck::cast_slice(storage.with_arena(|arena| arena.aligned_copy(bytes)))),
+        Err(_) => Ok(bytemuck::cast_slice(storage.aligned_copy(bytes))),
     }
 }
 
