@@ -17,6 +17,7 @@ mod documented_gnu_and_lld_script_differences;
 mod dropped_descriptions;
 mod dynamic_relocation_claims;
 mod embedded_memory_region_fuzzing;
+mod eh_frame_with_other_inputs;
 mod empty_alias_overlay_members;
 mod empty_output_section_queries;
 mod empty_removed_sections;
