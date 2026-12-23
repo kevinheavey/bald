@@ -64,6 +64,8 @@ fn word_role(driver: Driver, arg: &str, skip_empty: bool, coff_only: bool) -> Wo
 // A second slash before the colon identifies a nested absolute path.
 fn file_or_switch(arg: &str, pe: bool) -> WordRole {
     match arg.as_bytes() {
+        // A file of this name, for GNU ld and lld alike.
+        b"-" => WordRole::File,
         [b'-', ..] => WordRole::Switch,
         [b'/', ..] if pe && !slash::is_nested_absolute_path(arg) => WordRole::Switch,
         _ => WordRole::File,
