@@ -50,7 +50,7 @@ with offline validation of actual incremental and fresh executables.
 
 Run `python3 scripts/check-kani-roadmap.py` to check references and count
 the rows in the working tree. Add `--open` to list outstanding S and A
-rows. For Rust harnesses run `python3 scripts/kani.py bald-CRATE` with
+rows, or `--fix` to update the line numbers of functions that moved. For Rust harnesses run `python3 scripts/kani.py bald-CRATE` with
 the pinned Kani toolchain. ELF1, ELF2 and ELF8 now run with
 [`scripts/check-relr-aeneas.sh PATH_TO_FORK`](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
 They retain their IDs, [original faults](../scripts/relr-aeneas-mutations.tsv)

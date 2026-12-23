@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 import runpy
 import subprocess
 import tempfile
@@ -440,6 +441,18 @@ class Mutations(unittest.TestCase):
                 roadmap["check_lean"](link, runner_words - {theorem})
             with self.assertRaisesRegex(ValueError, "stale Lean theorem"):
                 roadmap["check_lean"](link.split("#")[0] + "#L1)", runner_words)
+
+    def test_roadmap_follows_functions_that_moved(self):
+        roadmap = runpy.run_path(str(Path(__file__).with_name("check-kani-roadmap.py")))
+        text = roadmap["DOC"].read_text()
+        stale = re.sub(r"(\.(?:rs|lean)#L)\d+\)", r"\g<1>1)", text)
+        fixed, current = (roadmap["moved_lines"](rows) for rows in (stale, text))
+        # A name declared more than once stays stale, for its author to fix.
+        kept = [pair for pair in zip(fixed.splitlines(), current.splitlines(), strict=True) if "#L1)" not in pair[0]]
+        self.assertGreater(sum("#L" in line for line, _ in kept), 50)
+        for line, expected in kept:
+            self.assertEqual(line, expected)
+        self.assertGreater(stale.count("#L1)"), 10 * fixed.count("#L1)"))
 
     def test_incomplete(self):
         self.assertTrue(runner["baseline"](0, success))
