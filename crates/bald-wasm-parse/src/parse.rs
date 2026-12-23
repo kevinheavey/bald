@@ -61,14 +61,16 @@ fn validate_exports(exports: &[(String, u32)], function_count: usize) -> Result<
 fn parse_checked<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<Object<'a>> {
     let object = parse_inner(name, bytes, strip_debug)?;
     let mut r = Reader::new(&bytes[8..]);
-    let mut previous_rank = 0u8;
+    let mut order = bald_wasm_section_rank::Order::default();
     while !r.done() {
         let id = r.byte()?;
-        r.blob()?;
+        let body = r.blob()?;
         if id != 0 {
-            let rank = bald_wasm_section_rank::section_rank(id).with_context(|| format!("unknown section {id}"))?;
-            ensure!(rank > previous_rank, "section {id} is out of order");
-            previous_rank = rank;
+            ensure!(bald_wasm_section_rank::section_rank(id).is_some(), "unknown section {id}");
+            ensure!(order.known(id), "section {id} is out of order");
+        } else {
+            let name = Reader::new(body).name_ref()?;
+            ensure!(order.custom(name), "section {name} is out of order");
         }
     }
     if !object.exports.is_empty() {

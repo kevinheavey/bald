@@ -114,7 +114,9 @@ fn producer_object(fields: &[(&str, &[&str])]) -> Vec<u8> {
             name(&mut payload, "1");
         }
     }
-    object(&[(0, &payload)])
+    let mut bytes = object(&[]);
+    section(&mut bytes, 0, &payload);
+    bytes
 }
 #[test]
 fn producer_fields_and_names_follow_the_object_contract() {
@@ -142,4 +144,46 @@ fn future_linking_subsections_are_opaque_but_not_repeatable() {
     let mut repeated = b"\0asm\x01\0\0\0".to_vec();
     section(&mut repeated, 0, &linking);
     assert!(parse("duplicate.o".into(), &repeated).is_err());
+}
+
+/// LLVM's reader, and so wasm-ld, refuses "out of order section type: 0".
+#[test]
+fn metadata_sections_follow_the_data_section_in_order() {
+    let custom = |label: &str| {
+        let mut body = Vec::new();
+        name(&mut body, label);
+        match label {
+            "linking" => body.push(2),
+            "reloc.x" => body.extend([1, 0]),
+            "name" | "x" => {}
+            _ => body.push(0),
+        }
+        body
+    };
+    let read = |labels: &[&str]| {
+        let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+        section(&mut bytes, 1, b"\0");
+        for &label in labels {
+            match label {
+                "data" => section(&mut bytes, 11, b"\0"),
+                _ => section(&mut bytes, 0, &custom(label)),
+            }
+        }
+        parse("order.o".into(), &bytes).map(|_| ())
+    };
+    let ordered = ["x", "data", "x", "linking", "reloc.x", "name", "producers", "x", "target_features", "reloc.x"];
+    read(&ordered).unwrap();
+    for labels in [
+        &["linking", "data"][..],
+        &["producers", "linking"],
+        &["target_features", "linking"],
+        &["name", "linking"],
+        &["linking", "producers", "name"],
+        &["linking", "target_features", "producers"],
+        &["x", "reloc.x", "linking"],
+        &["linking", "producers", "producers"],
+    ] {
+        let error = format!("{:#}", read(labels).unwrap_err());
+        assert!(error.contains("out of order"), "{labels:?}: {error}");
+    }
 }

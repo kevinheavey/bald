@@ -594,8 +594,8 @@ fn unknown_name_subsections_are_skipped_without_validating_their_payload() {
     let mut names = vec![];
     name(&mut names, "name");
     section(&mut names, 255, &[0x80]);
-    section(&mut bytes, 0, &names);
     section(&mut bytes, 0, &linking(&[]));
+    section(&mut bytes, 0, &names);
     assert!(parse::parse("unknown.o".into(), &bytes).unwrap().debug_names.is_empty());
 }
 
