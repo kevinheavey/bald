@@ -24,9 +24,6 @@ LINKER = {"pe": "lld-link", "macho": "ld64.lld", "wasm": "wasm-ld"}
 LEAN = {"pe": "PeLinkMain", "macho": "MachoLinkMain", "wasm": "WasmLinkMain"}
 TAG = 0x5AFEC0DE
 FIRST = 0x5AFEC0DF  # The same for constructors.
-# Of two weak definitions, Bald keeps the one in the member that the other's member asked
-# for. LLD keeps the first that it read. Copies of a weak definition should be equal.
-KNOWN = {("macho", "bald", 175)}
 
 
 def tool(name):
@@ -176,6 +173,11 @@ class Case:
         first = found(FIRST) if self.form == "pe" else [self.show(word(p+4)) for p in initializers(data)]
         return sorted(found(TAG)), first
 
+    def placed_as_ld64(self):
+        """Whether Bald places the files by the command line, as ld64 does and ld64.lld does not."""
+        kinds = ["o" if x in self.whole else x[0] for x in self.line]
+        return self.form == "macho" and "l" in kinds and "o" in kinds[kinds.index("l"):]
+
     def show(self, number):
         file, name = list(self.files)[number//16], number % 16
         return file if name == 15 else f"{file}:{self.names[name]}"
@@ -292,8 +294,8 @@ def check(form, seed, linkers):
     def same(name):
         a, b = seen["lld"], seen[name]
         if form == "macho" and name == "bald" and isinstance(a, tuple) and isinstance(b, tuple):
-            # Bald can run the constructors of members in another order, which C++ allows.
-            return a[0] == b[0] or (form, name, int(seed)) in KNOWN
+            # The constructors can run in another order then, which C++ allows.
+            return a[0] == b[0] and (a[1] == b[1] or case.placed_as_ld64())
         return a == b
     wrong = [name for name in seen if not same(name)]
     if isinstance(seen["lld"], str):
