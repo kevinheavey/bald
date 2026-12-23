@@ -12,9 +12,11 @@ pub struct Staged(tempfile::NamedTempFile);
 pub struct StageTarget<'a>(&'a Path);
 
 impl<'a> StageTarget<'a> {
-    pub fn for_options(opts: &'a bald_wasm_options::Options) -> Option<Self> {
+    /// `data` is the size of the module's literal data.
+    pub fn for_options(opts: &'a bald_wasm_options::Options, data: usize) -> Option<Self> {
         let whole = opts.relocatable() || opts.emit_relocs || opts.print_map || opts.map.is_some();
-        (!whole && opts.build_id.is_none() && !opts.reserves_room()).then_some(Self(&opts.module.output))
+        let room = opts.reserves_room() && data < bald_wasm_room::LARGE;
+        (!whole && opts.build_id.is_none() && !room).then_some(Self(&opts.module.output))
     }
 
     pub fn stage<'b>(
@@ -126,10 +128,20 @@ fn only_final_modules_can_stream() {
     let mut opts = bald_wasm_options::Options::default();
     for kind in [OutputKind::Executable, OutputKind::Pie, OutputKind::Shared] {
         opts.module.kind = kind;
-        assert!(StageTarget::for_options(&opts).is_some());
+        assert!(StageTarget::for_options(&opts, 0).is_some());
     }
     for kind in [OutputKind::Relocatable, OutputKind::RelocatableShared] {
         opts.module.kind = kind;
-        assert!(StageTarget::for_options(&opts).is_none());
+        assert!(StageTarget::for_options(&opts, 0).is_none());
     }
+}
+
+/// Room for patches takes two more copies of the module in memory: a link
+/// with 2 GiB of data ran out of memory making it.
+#[test]
+fn large_incremental_modules_stream_without_room() {
+    let opts = bald_wasm_options::Options { incremental: true, ..Default::default() };
+    assert!(opts.reserves_room());
+    assert!(StageTarget::for_options(&opts, bald_wasm_room::LARGE - 1).is_none());
+    assert!(StageTarget::for_options(&opts, bald_wasm_room::LARGE).is_some());
 }

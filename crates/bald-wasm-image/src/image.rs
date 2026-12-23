@@ -683,8 +683,9 @@ pub fn image(
         // Code-heavy links and consumers of the complete in-memory module
         // keep the contiguous path.
         if code_offset < 256 * 1024
-            && let Some(target) = bald_wasm_output::output::StageTarget::for_options(opts)
-            && segments.clone().map(|(_, bytes)| bytes.len()).sum::<usize>() >= 1024 * 1024
+            && let data = segments.clone().map(|(_, bytes)| bytes.len()).sum::<usize>()
+            && data >= 1024 * 1024
+            && let Some(target) = bald_wasm_output::output::StageTarget::for_options(opts, data)
         {
             staged = Some(target.stage(&output, segments, memory64)?);
             output.clear();

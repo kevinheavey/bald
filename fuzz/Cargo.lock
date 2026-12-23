@@ -6834,6 +6834,7 @@ dependencies = [
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",
  "bald-wasm-replace-state",
+ "bald-wasm-room",
  "bald-wasm-segments",
  "tempfile",
 ]

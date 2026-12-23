@@ -255,10 +255,17 @@ fn push_padded<const COUNTED: bool>(out: &mut Vec<u8>, image: &[u8], s: Section)
     Some(())
 }
 
+/// The size from which an image gets no room: making it takes a second copy
+/// of the image in memory.
+pub const LARGE: usize = 512 << 20;
+
 /// `image` with room after the sections a re-placing patch grows, or `None`
-/// if it is not an image this can lay out (one that already has room, or
-/// whose sections do not fit five-byte sizes).
+/// if it is not an image this lays out (a [`LARGE`] one, one that already
+/// has room, or one whose sections do not fit five-byte sizes).
 pub fn reserve(image: &[u8]) -> Option<Vec<u8>> {
+    if image.len() >= LARGE {
+        return None;
+    }
     let sections = sections(image)?;
     let is_room = |s: &Section| s.id == 0 && custom_name(image, *s).is_some_and(|(name, _)| name == NAME.as_bytes());
     if sections.iter().any(is_room) {
