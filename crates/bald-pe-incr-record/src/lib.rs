@@ -334,6 +334,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             .filter(|name| !inputs.definitions.contains_key(name))
             .map(|name| name_key(name)),
     );
+    new_names.undefined = !inputs.unresolved.is_empty();
     if inputs.options.gnu_ld {
         new_names = new_names.by_type(inputs.objects, name_key);
     }

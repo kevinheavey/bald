@@ -742,10 +742,10 @@ pub fn place(
                 public[i] = pin.rva;
             }
             None => {
-                // A full link would export it; the patch writes no exports.
-                if state.new_names.exports_all && state.resolve_key(name_key).is_none() {
+                // A full link would export it or bind undefined uses to it.
+                if state.new_names.refused() && state.resolve_key(name_key).is_none() {
                     return Err(format!(
-                        "{} defines `{}`, which a link exporting every symbol would export",
+                        "{} defines `{}`, which a full link may export or bind undefined uses to",
                         object.name,
                         String::from_utf8_lossy(name)
                     )

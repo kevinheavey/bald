@@ -115,7 +115,8 @@ fn resolve(
             }
             Some(Resolved::Gone) | None => {}
         }
-        if matches!(name, b"__ImageBase" | b"___ImageBase" | b"__image_base__") {
+        // Its aliases depend on the driver: the state has those in use.
+        if name == b"__ImageBase" {
             return Ok(Target::image(0, None));
         }
         match fallback.take() {

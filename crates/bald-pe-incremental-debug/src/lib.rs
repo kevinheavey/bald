@@ -37,10 +37,7 @@ impl Place {
         if let Self::Section { offset, .. } = self { Some(offset) } else { None }
     }
     fn number(self) -> Option<u16> {
-        match self {
-            Self::Section { number, .. } | Self::NumberOnly(number) => Some(number),
-            Self::None => None,
-        }
+        if let Self::Section { number, .. } | Self::NumberOnly(number) = self { Some(number) } else { None }
     }
     fn read(kind: u16, absolute: bool, offset: usize, number: usize) -> Option<Self> {
         let section_number = matches!(kind, 10 | 13);
@@ -438,7 +435,10 @@ pub fn record(
             && !placement.folded
             && sh.size_of_raw_data != 0
             && sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-            && [b".text".as_slice(), b".data", b".rdata", b".xdata", b".pdata"].iter().any(|prefix| is(name, prefix));
+            && [b".text".as_slice(), b".data", b".rdata", b".xdata", b".pdata"].iter().any(|prefix| is(name, prefix))
+            // Its size places the name that ends `.data` under ld.lld.
+            && (symbols.definitions.get(b"__data_end__".as_slice()))
+                .is_none_or(|end| end.rva != output.rva + placement.off + u64::from(sh.size_of_raw_data));
         // `.debug$H` holds the compiler's type-record hashes, which no link
         // output reads; it changes whenever `.debug$T` does.
         let debug = has_pdb && !sensitive && matches!(name, b".debug$S" | b".debug$T" | b".debug$P" | b".debug$H");

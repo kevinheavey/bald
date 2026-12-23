@@ -104,9 +104,105 @@ fn generated_lto_name(name: &str) -> bool {
     })
 }
 
+/// Whether the patch's `objects`, changed or pulled in, leave alone every
+/// name that only a full link defines right.
+pub fn keeps_linker_names(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+    keeps_build_id(state, objects)?;
+    keeps_bounds(state, objects)?;
+    keeps_imports(state, objects)?;
+    keeps_lto(state, objects)
+}
+
+/// Whether no name that `objects` define or import by its `__imp_` pointer
+/// comes to be both: a full link loads the import, whose own definition of
+/// the name is a duplicate.
+fn keeps_imports(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+    use bald_pe_incr_model::Resolved;
+    use bald_pe_incr_state::state::name_key;
+    let importable = |key: u128| state.importable.names.binary_search_by_key(&key, |entry| entry.0).is_ok();
+    if state.importable.names.is_empty() {
+        return Ok(());
+    }
+    let externals = || {
+        objects.iter().flat_map(|(_, object)| {
+            (object.symbols.iter())
+                .filter(|symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL)
+                .map(|symbol| (object.symbol_name(symbol), symbol.section_number != 0 || symbol.value != 0))
+        })
+    };
+    let mut imported = BTreeSet::new();
+    for (name, defined) in externals() {
+        if let Some(plain) = name.strip_prefix(b"__imp_").filter(|_| !defined && importable(name_key(name))) {
+            let plain = name_key(plain);
+            if matches!(state.resolve_key(plain), Some(Resolved::Defined { .. } | Resolved::Absolute(_))) {
+                return Err(duplicate_import(name));
+            }
+            imported.insert(plain);
+        }
+    }
+    for (name, _) in externals().filter(|&(_, defined)| defined) {
+        let key = name_key(name);
+        let pointer = || name_key(&[b"__imp_", name].concat());
+        if imported.contains(&key)
+            || state.resolve_key(key).is_none() && matches!(state.resolve_key(pointer()), Some(Resolved::Address(_)))
+        {
+            return Err(duplicate_import(name));
+        }
+    }
+    Ok(())
+}
+
+#[cold]
+fn duplicate_import(name: &[u8]) -> String {
+    format!("`{}` may name both an import and a definition", String::from_utf8_lossy(name))
+}
+
+/// Whether the bounds of `.data` and `.bss` hold what the patch may add at
+/// the end of their section, or nothing but `objects` uses them. GNU's hold
+/// the whole section; bald's for ld.lld end with the last contribution.
+fn keeps_bounds(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+    use bald_pe_incr_model::Resolved;
+    use bald_pe_incr_state::state::name_key;
+    for (name, end) in
+        [(b"__data_start__".as_slice(), 0), (b"__data_end__", 1), (b"__bss_start__", 0), (b"__bss_end__", 1)]
+    {
+        let key = name_key(name);
+        let Some(Resolved::Defined { rva, out }) = state.resolve_key(key) else { continue };
+        let output = &state.outputs[out as usize];
+        let used = || {
+            !state.movable(key)
+                || objects.iter().any(|(_, object)| object.symbols.iter().any(|s| object.symbol_name(s) == name))
+        };
+        if rva != output.rva + end * output.size && used() {
+            return Err(format!("`{}` bounds what the patch may add to", String::from_utf8_lossy(name)));
+        }
+    }
+    Ok(())
+}
+
+/// Whether the patch's `objects` first define the `__buildid` that a full link
+/// points at the image's GUID: a patch would leave them their own.
+fn keeps_build_id(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+    let i386 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    let build_id: &[u8] = if i386 { b"___buildid" } else { b"__buildid" };
+    let defines = |object: &bald_coff::CoffObject<'_>| {
+        object.symbols.iter().any(|symbol| {
+            symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                && symbol.section_number != 0
+                && object.symbol_name(symbol) == build_id
+        })
+    };
+    match objects.iter().find(|(_, object)| defines(object)) {
+        Some((_, object)) if state.resolve(build_id).is_none() => {
+            Err(format!("{} defines `__buildid`, which a full link points at the GUID", object.name))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Whether the patch's `objects`, changed or pulled in, define a name whose
 /// bitcode definition LTO used up: its generated code may hold a weak one.
-pub fn keeps_lto(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
+fn keeps_lto(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
     if !state.new_names.has_lto() {
         return Ok(());
     }

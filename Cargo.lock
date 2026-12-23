@@ -19254,6 +19254,7 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-pe-incr-archive",
+ "bald-pe-incr-model",
  "bald-pe-incr-state",
 ]
 
