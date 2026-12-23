@@ -16,7 +16,10 @@ pub fn prepare(
 ) -> (Vec<MachoDylib>, FxHashSet<Vec<u8>>, usize) {
     let locations: Vec<_> =
         dylib.inlined.iter().map(|lib| (lib.install_name.clone(), public(&lib.install_name))).collect();
-    let (mut implicit, hidden) = directives::apply_with_hidden(dylib, target);
+    let separate: Vec<bool> = (dylib.inlined.iter().zip(&locations))
+        .map(|(inlined, &(_, public))| public && !inlined.allowable_clients)
+        .collect();
+    let (mut implicit, hidden) = directives::apply_with_hidden(dylib, target, &separate);
     let redirected = implicit.len();
     if let Some(first) = dylib.inlined.first() {
         dylib.own_exports = first.exports.start;

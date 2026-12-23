@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, bail};
 use bald_macho_tbd_syntax::documents::{Boundary, Documents};
-use bald_macho_tbd_syntax::schema::SymbolKey as Key;
+use bald_macho_tbd_syntax::schema;
 use bald_macho_tbd_syntax::{objc_name, tbd_list, tbd_records, tbd_unquote};
+use schema::SymbolKey as Key;
 use std::ops::Range;
 
 use crate::{Inlined, MachoDylib, reexports};
@@ -61,7 +62,7 @@ struct Document {
     reexport_start: usize,
     /// Which spelling the objc-class lists use: see `objc_name`.
     tbd_version: u32,
-    schema_section: bald_macho_tbd_syntax::schema::Section,
+    schema_section: schema::Section,
     section: Section,
     entry: Entry,
 }
@@ -82,7 +83,7 @@ impl Document {
             live: true,
             reexport_start: lists.reexported.len(),
             tbd_version,
-            schema_section: bald_macho_tbd_syntax::schema::Section::Root,
+            schema_section: schema::Section::Root,
             section: Section::Other,
             entry: Entry { live: true, clients_live: true, clients: ClientCheckpoint::default() },
         };
@@ -139,13 +140,15 @@ struct Stub {
     inlined: Vec<Inlined>,
 }
 
+/// The stub, or None if it writes its records in YAML flow style
+/// (`exports: [ { targets: ..., symbols: ... } ]`), which needs a full parse.
 #[inline(never)]
 pub(crate) fn parse_records<const EXPORTS: bool>(
     text: &str,
     arch: Option<&str>,
     keep: &dyn Fn(&[u8]) -> bool,
     implicit: bool,
-) -> Result<MachoDylib> {
+) -> Result<Option<MachoDylib>> {
     let policy = bald_macho_tbd_policy::Yaml::new(text, arch, implicit);
     let mut app_extension_unsafe = false;
     let mut lists = Lists::default();
@@ -195,14 +198,14 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
             if root && let Some(flags) = trimmed.strip_prefix("flags:") {
                 app_extension_unsafe = tbd_list(flags).any(|flag| flag == "not_app_extension_safe");
             }
-            if let Some((key, _)) = trimmed.split_once(':') {
-                bald_macho_tbd_syntax::schema::key(
-                    document.tbd_version,
-                    bald_macho_tbd_syntax::schema::Section::Root,
-                    key,
-                )?;
-                document.schema_section = bald_macho_tbd_syntax::schema::Section::of(key)
-                    .unwrap_or(bald_macho_tbd_syntax::schema::Section::Root);
+            if let Some((key, value)) = trimmed.split_once(':') {
+                if matches!(key, "exports" | "reexports" | "reexported-libraries" | "parent-umbrella")
+                    && value.trim_ascii_start().starts_with(['[', '{'])
+                {
+                    return Ok(None);
+                }
+                schema::key(document.tbd_version, schema::Section::Root, key)?;
+                document.schema_section = schema::Section::of(key).unwrap_or(schema::Section::Root);
             }
             document.start_entry(&lists);
             document.section = match trimmed {
@@ -263,16 +266,19 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
             }
             continue;
         }
+        let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
+        if body.trim_ascii_start().starts_with(['[', '{']) {
+            return Ok(None);
+        }
         if document.section != Section::Exports
-            && let Some((key, _)) = trimmed.strip_prefix("- ").unwrap_or(trimmed).split_once(':')
+            && let Some((key, _)) = body.split_once(':')
         {
-            bald_macho_tbd_syntax::schema::key(document.tbd_version, document.schema_section, key.trim())?;
+            schema::key(document.tbd_version, document.schema_section, key.trim())?;
         }
         // Entries start with "- "; keys may sit on the same line as the dash.
         if trimmed.starts_with("- ") {
             document.start_entry(&lists);
         }
-        let body = trimmed.strip_prefix("- ").unwrap_or(trimmed);
         let Some((key, value)) = body.split_once(':') else {
             continue;
         };
@@ -332,7 +338,7 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
         ..MachoDylib::default()
     };
     reexports::resolve(&mut dylib, &mut reexported, &stub.child_ranges);
-    Ok(dylib)
+    Ok(Some(dylib))
 }
 
 /// One `key: value` field of an exports entry.
@@ -346,7 +352,7 @@ fn export_field<const EXPORTS: bool>(
     value: &str,
 ) -> Result<()> {
     let tbd_version = document.tbd_version;
-    let field = bald_macho_tbd_syntax::schema::symbol(tbd_version, key.trim())
+    let field = schema::symbol(tbd_version, key.trim())
         .ok_or_else(|| anyhow::anyhow!("unknown key `{}` in TBD v{tbd_version} exports", key.trim()))?;
     let live = document.live && document.entry.live;
     let root = doc_index == 0;
