@@ -100,6 +100,8 @@ structure Resolved where
   /-- dyld may look for any missing name in every image. -/
   lookup : Bool := false
   dynamic : List String := []
+  /-- The file that `MachoLinkObjc` made, if any. -/
+  made : Option Nat := none
   deriving Inhabited
 
 namespace Resolved
@@ -223,6 +225,10 @@ Aliases of each other lead to one of them, which has no address. -/
 def follow (r : Resolved) (name : String) : String := followFrom r r.table.globals.size name
 
 def named (r : Resolved) (name : String) : Referent := .global (r.follow name)
+
+/-- The files that the linker did not make. -/
+def given (r : Resolved) : List ObjectFile :=
+  (r.files.toList.zipIdx.filter fun (_,i) => r.made != some i).map (·.1)
 
 def referent (r : Resolved) (file symbol : Nat) : Referent :=
   match (r.files[file]?).bind (·.symbols[symbol]?) with

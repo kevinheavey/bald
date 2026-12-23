@@ -62,9 +62,9 @@ jobs:
           mkdir "$LEAN_PATH"
           cd verification
           python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain --opt 2
-      - name: Link and run the C, C++ and Rust programs
+      - name: Link and run the C, C++, Objective-C and Rust programs
         run: |
-          python3 verification/macho_link_programs.py --only '^(c|cxx|rust)(-|$)' \
+          python3 verification/macho_link_programs.py --only '^(c|cxx|objc|rust)(-|$)' \
             --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean
 
   apps:

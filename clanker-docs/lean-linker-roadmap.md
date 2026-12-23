@@ -398,8 +398,8 @@ finished too. The linker rejects nothing in the corpus any more.
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
-the C++ programs that Linux can run already pass too, and **stream 44** added symbols passed on
-from other libraries, aliases and resolvers. Objective-C and Swift are left for 46. No stream has the
+the C++ programs that Linux can run already pass too, and so does Objective-C. **Stream 44** added
+symbols passed on from other libraries, aliases and resolvers. Swift is left for 46. No stream has the
 debug map for `-g` or the merging of equal literals yet.
 
 **Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that

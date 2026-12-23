@@ -76,7 +76,6 @@ def ObjectFile.supported (f : ObjectFile) : Result Unit := label f.path do
     if s.dropped then continue
     let name := s!"{s.segment},{s.name}"
     require (known.contains s.type) s!"{name}: unsupported section type {s.type}"
-    require (!s.name.startsWith "__objc_") s!"{name}: Objective-C is unsupported"
   for s in f.symbols do
     if let .alias target := s.location then require (!s.weak) s!"{s.name}: a weak alias of {target} is unsupported"
 
@@ -167,7 +166,8 @@ def make (r : Resolved) : Result Pieces := do
     let mut first := #[]
     for k in [0:f.sections.size] do
       let s := f.sections[k]!
-      if s.dropped then first := first.push none; continue
+      -- The image has one record about compilers, in the file that the linker made.
+      if s.dropped || isInfo s && r.made != some file then first := first.push none; continue
       first := first.push (some all.size)
       for a in atoms[k]! do
         let data := if Read.zeroFilled s.flags then .empty else s.data.extract a.start (a.start+a.size)

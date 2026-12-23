@@ -15,7 +15,8 @@ The programs cover fixup formats, archives, dylibs that pass on other dylibs,
 single symbols passed on from another library, aliases, resolvers,
 weak symbols, unusual instructions, constructors, thread-locals, export lists, bundles, calls
 across more than 128 MB, C++ exceptions within and between images and through frames that only
-DWARF records describe, Objective-C classes and categories, and Rust programs, dylibs and static libraries. Two links must fail.
+DWARF records describe, selector stubs, Objective-C classes and categories, and Rust programs,
+dylibs and static libraries. Two links must fail.
 
 A program's `without` names linkers that cannot link it. LLD ignores `-reexported_symbols_list`
 and `-alias_list`. Neither it nor Bald supports `.symbol_resolver`, so only Apple's linker and the Lean
@@ -34,7 +35,7 @@ Linux only links the Objective-C and Rust programs, because the emulator does
 not have the libraries that they call. Programs which need the C or C++
 standard library, `dlopen` or Foundation are left to a Mac.
 
-[The Lean linker](macho-linker.md) links the C, C++ and Rust programs for both machines in both places.
+[The Lean linker](macho-linker.md) links the C, C++, Objective-C and Rust programs for both machines in both places.
 
 The Mac workflow runs every night and by hand:
 `gh workflow run macho-programs.yml --ref BRANCH`. macOS runners are
