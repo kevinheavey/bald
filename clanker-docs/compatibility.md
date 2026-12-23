@@ -546,6 +546,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page of an address inside one, over the neighbour's contents.
   One whose sections were all dropped gets the first page boundary after the
   LOADs before it, since glibc refuses a library whose last LOAD ends at zero.
+  When a LOAD holds the headers, an empty one declared before every other, or
+  whose address is past the next one's, is dropped as in ld.lld: loaders take
+  the first LOAD for the start of the image and want ascending addresses.
 - In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
   extend its memory past its file bytes, which loaders refuse. ld.lld drops
   the section when `--gc-sections` leaves it no input, or makes the segment
