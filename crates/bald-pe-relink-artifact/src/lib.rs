@@ -355,11 +355,18 @@ pub fn forget(context: &bald_input_load::InputContext<'_>) {
     bald_relink_artifact::forget(context);
 }
 
+/// The file at `path`, less its change time: publication renames it.
+fn written(path: &Path) -> Option<[u64; 4]> {
+    let (_, id) = bald_input_cache_io::stat_path(path)?;
+    Some([id.size, id.mtime_ns, id.inode, id.device])
+}
+
 /// Capture the full link's maps and side identities once its outputs are
 /// committed. That waits for the build's release: hashing every input for
 /// the manifest took Debug clang's link 0.17 s. The manifest still reads
 /// the bytes this link mapped, so an input rebuilt since cannot pass for
-/// what was linked.
+/// what was linked, and a side output deleted or changed since the link
+/// wrote it is not this link's: it leaves no proof.
 pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_>, request: &LinkRequest<'_, '_>) {
     if !context.cache_read().is_enabled() {
         return;
@@ -379,12 +386,16 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     let maps: Vec<_> = request.map_files().map(Path::to_path_buf).collect();
     let args_hash = bald_input_cache_state::args_identity(cache.read()).map(|a| a.args_hash());
     let cache_path = cache.cache_path().map(Path::to_path_buf);
+    let before: Vec<_> = paths.iter().map(|path| written(&request.output_transaction.resolve(path))).collect();
     // Deferred jobs run only after a commit, before the cache consumes the
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
             let manifest = bald_relink_artifact::record_manifest(par, context);
             let proof = output_proof(&paths)?;
+            if !paths.iter().map(|path| written(path)).eq(before) {
+                return None;
+            }
             let payload = args_hash.and_then(|args| {
                 cache_path
                     .as_deref()
