@@ -115,6 +115,8 @@ fn native_reports_protect_resolved_libraries_and_failed_link_inputs() {
             "-flavor",
             "ld.lld",
             "--cache=cache",
+            // The next link may not wait for a busy host to write the cache.
+            "--no-fork",
             "--stats",
             "-m",
             "elf_x86_64",

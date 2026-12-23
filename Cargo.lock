@@ -2565,6 +2565,7 @@ dependencies = [
  "bald-elf-memory",
  "bald-elf-prepare",
  "bald-elf-relink",
+ "bald-elf-relink-map",
  "bald-env",
  "bald-error",
  "bald-error-core",
@@ -3575,6 +3576,7 @@ dependencies = [
  "bald-elf-image-headers",
  "bald-elf-incr-endbr",
  "bald-elf-incr-errata",
+ "bald-elf-relink-map",
  "bald-elf-replace-old",
  "bald-elf-replace-relink",
  "bald-elf-replace-state",
@@ -3601,6 +3603,35 @@ dependencies = [
  "bald-script-claim",
  "bald-script-sections",
  "bald-timing",
+]
+
+[[package]]
+name = "bald-elf-relink-map"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-atomic-write",
+ "bald-binary-read",
+ "bald-elf-types",
+ "bald-elf64-view",
+ "bald-env",
+ "bald-fast-relink-plan",
+ "bald-input-cache-format",
+ "bald-input-cache-io",
+ "bald-input-cache-patch",
+ "bald-input-cache-state",
+ "bald-input-cache-store",
+ "bald-input-fingerprint",
+ "bald-input-load",
+ "bald-input-name",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-output-io",
+ "bald-output-stat",
+ "bald-par",
+ "bald-relink-artifact",
+ "bald-test-support-par",
+ "tempfile",
 ]
 
 [[package]]
@@ -20831,7 +20862,6 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
- "bald-input-note",
  "bald-input-storage",
  "bald-output-io",
  "bald-par",

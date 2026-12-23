@@ -9,7 +9,8 @@ use bald_input_cache_state::CacheRead;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
-fn path(cache: &Path) -> PathBuf {
+/// The record beside `cache` that holds a link's map.
+pub fn record_path(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".relink-map")
 }
 
@@ -67,7 +68,7 @@ pub fn input_manifest(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<u64> 
 /// vetoes cache reuse, rather than certifying an old map with a new output.
 pub fn forget(context: &bald_input_load::InputContext<'_>) {
     if let Some(cache) = context.cache_read().cache_path() {
-        let path = path(cache);
+        let path = record_path(cache);
         if std::fs::remove_file(&path).is_err() && path.exists() {
             bald_input_cache_state::veto_null(context.cache_recorder());
         }
@@ -80,7 +81,7 @@ const PAYLOAD_LIMIT: u64 = (64 << 20) - 56;
 /// The cached map after the shared cache has proved its output generation.
 pub fn load(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<Vec<u8>> {
     cache.loaded()?;
-    let path = path(cache.cache_path()?);
+    let path = record_path(cache.cache_path()?);
     let size = std::fs::metadata(&path).ok()?.len();
     if size > 64 << 20 {
         return None;
@@ -151,19 +152,18 @@ pub fn save_payload(par: &bald_par::Par, cache: &Path, output: &Path, payload: &
         sealed.extend_from_slice(payload);
         bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&sealed).to_le_bytes());
         bytes.extend(sealed);
-        bald_atomic_write::replace(&path(cache), &bytes).ok()
+        bald_atomic_write::replace(&record_path(cache), &bytes).ok()
     };
     let result = record();
     if result.is_none() {
-        let _ = std::fs::remove_file(path(cache));
+        let _ = std::fs::remove_file(record_path(cache));
     }
     result
 }
 
 /// Recreate the map of a link in which nothing changed, no input's name
-/// either. The record `load`
-/// read it from still describes that output and those inputs, so unlike
-/// [`replay`] this does not write the record again.
+/// either. The record `load` read it from still describes that output and
+/// those inputs, so unlike [`replay`] this does not write the record again.
 pub fn replay_unchanged(
     par: &bald_par::Par,
     map: &Path,
@@ -195,7 +195,7 @@ static TAKEN: bald_par::Mutex<Option<Taken>> = bald_par::Mutex::new(None);
 /// `load` last hashed it: a relink loads the retained map for its proof and
 /// again for its commit, before it writes, and the commit trusts the same
 /// identity before writing.
-fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
+pub fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
     let (_, before) = bald_input_cache_io::stat_path(output)?;
     let hit = TAKEN.with(|taken| match taken {
         Some((path, identity, digest)) if path == output && *identity == before => Some(*digest),
@@ -221,51 +221,8 @@ pub fn save(par: &bald_par::Par, cache: &Path, output: &Path, map: &Path, manife
         save_payload(par, cache, output, &bytes, manifest)
     };
     if record().is_none() {
-        let _ = std::fs::remove_file(path(cache));
+        let _ = std::fs::remove_file(record_path(cache));
     }
-}
-
-/// Map and input bytes up to which a full link keeps its map before the
-/// build's release: about a millisecond's work, where a relink right after
-/// it may not wait for what is left to do (`bald-teardown-marker`).
-const AT_ONCE: u64 = 4 << 20;
-
-/// Keep a copy of a full link's map once its outputs are published, or, if
-/// that takes long, once the build is released: hashing every input for the
-/// manifest took Debug clang's link 0.3 s. A map changed since the link
-/// wrote it is not this link's, and is not kept.
-pub fn after_link(
-    par: &bald_par::Par,
-    context: &bald_input_load::InputContext<'_>,
-    output: &Path,
-    map: &Path,
-    transaction: &bald_output_io::OutputTransaction,
-) {
-    let identity = |path: &Path| bald_input_cache_io::stat_path(path).map(|(_, identity)| identity);
-    // Neither a map too large to keep nor one of a link whose cache no
-    // later link may reuse is worth the manifest.
-    let written = identity(&transaction.resolve(map)).filter(|written| written.size <= PAYLOAD_LIMIT);
-    let Some(written) = written.filter(|_| bald_input_cache_state::null_allowed(context.cache_read())) else {
-        return;
-    };
-    let unhashed = |notes: &[bald_input_note::Note<'_>]| -> u64 {
-        notes.iter().filter(|note| note.content_hash.is_none()).map(|note| note.data.len() as u64).sum()
-    };
-    if written.size + context.cache_read().with_recorded_inputs(unhashed) <= AT_ONCE {
-        return after_publish(par, context.cache_read(), output, map, transaction);
-    }
-    let (output, map) = (output.to_owned(), map.to_owned());
-    // Before the cache consumes the notes the manifest is made of, and so
-    // that a link which finds the cache finds the map.
-    context.defer_before_cache(move |par, context| {
-        let cache = context.cache_read();
-        if let Some(path) = cache.cache_path()
-            && identity(&map) == Some(written)
-            && let Some(manifest) = input_manifest(par, cache)
-        {
-            save(par, path, &output, &map, manifest);
-        }
-    });
 }
 
 /// Keep a copy of the map once it and the output are published.
@@ -284,13 +241,13 @@ pub fn after_publish(
         let keep = bald_input_cache_state::null_allowed(cache_read)
             && std::fs::metadata(transaction.resolve(&map)).is_ok_and(|map| map.len() <= PAYLOAD_LIMIT);
         let manifest = if keep { input_manifest(par, cache_read) } else { None };
-        let retract = path(&cache);
+        let retract = record_path(&cache);
         transaction.after_publish(
             move |par| {
                 if let Some(manifest) = manifest {
                     save(par, &cache, &output, &map, manifest);
                 } else {
-                    let _ = std::fs::remove_file(path(&cache));
+                    let _ = std::fs::remove_file(record_path(&cache));
                 }
             },
             move || {

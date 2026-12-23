@@ -880,6 +880,7 @@ bald-macho-write-signed = { path = "crates/bald-macho-write-signed", version = "
 bald-memory-advice = { path = "crates/bald-memory-advice", version = "2.1.0" }
 bald-merge-eligibility = { path = "crates/bald-merge-eligibility", version = "2.0.0" }
 bald-merge-radix = { path = "crates/bald-merge-radix", version = "12.0.0" }
+bald-elf-relink-map = { path = "crates/bald-elf-relink-map", version = "1.0.0" }
 bald-merge-starts = { path = "crates/bald-merge-starts", version = "1.0.0" }
 bald-msvc-demangle = { path = "crates/bald-msvc-demangle", version = "1.0.0" }
 bald-msvc-reader = { path = "crates/bald-msvc-reader", version = "1.1.0" }

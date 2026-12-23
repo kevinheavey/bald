@@ -8950,9 +8950,27 @@ than a full link:
 No other Mach-O, PE or Wasm shape grew faster than about four times for four
 times the input, and none lost to LLD.
 
-Left alone: with `--no-fork` the cache omits the hashes of inputs over a
-size limit, so a link with a map and such an input never reuses its output.
-Maps over 64 MB are never reused either.
+### Reusing a link with a large map
+
+A link whose map was over 64 MB, or one with `--no-fork` and an input over
+4 MB (whose hash the cache then omits), was never reused. The ELF record
+(`bald-elf-relink-map`) now names the recording's generation instead of a
+hash of every input, and a map over the limit by its file's identity
+instead of a copy. Such a map is reused where it is, with a new time, if
+nothing has touched it; if something has, the link is a full one.
+
+| Unchanged relink with `-Map` | Map | Before (ms) | After (ms) |
+|---|---:|---:|---:|
+| Clang release | 113 MB | 176 | 13 |
+| Firefox release | 210 MB | 322 | 16 |
+| Godot debug | 224 MB | 765 | 51 |
+| Godot debug, `--no-fork` | 224 MB | 1,310 | 51 |
+| Clang debug | 788 MB | 3,150 | 170 |
+
+First links are level. What is left is hashing the output, which the record
+also names: a patch that dies before it records its map must not leave the
+old map standing for the new output. The other formats still copy up to
+64 MB and hash their inputs.
 
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
