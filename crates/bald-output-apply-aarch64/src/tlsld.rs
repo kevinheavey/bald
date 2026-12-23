@@ -26,6 +26,7 @@ use bald_output_apply_util::read32;
 
 const MRS_X0_TPIDR_EL0: u32 = 0xd53b_d040;
 const ADD_X0_X0_IMM: u32 = 0x9100_0000;
+const LSL_12: u32 = 1 << 22;
 const NOP: u32 = 0xd503_201f;
 
 /// Apply one relocation of a sequence; whether it rewrote the call, whose
@@ -38,10 +39,13 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> Error) -> 
     let ApplyInput { offset: off, rtype, symbol, place: p, thread_pointer: tp, got_slot, .. } = input;
     let Some(slot) = got_slot else {
         let block = symbol.wrapping_sub(tp);
-        if !(0..(1i64 << 12)).contains(&block) {
-            return Err(err("TLS block offset out of 12-bit range"));
-        }
-        let add = ADD_X0_X0_IMM | (block as u32) << 10;
+        // The block's offset is a multiple of its alignment, so from a page
+        // on it has no low part and one shifted `add` holds it.
+        let add = match block {
+            0..0x1000 => ADD_X0_X0_IMM | (block as u32) << 10,
+            0x1000..0x100_0000 if block & 0xfff == 0 => ADD_X0_X0_IMM | LSL_12 | (block as u32 >> 12) << 10,
+            _ => return Err(err("TLS block offset out of a shifted 12-bit range")),
+        };
         let (first, call) = match rtype {
             R_AARCH64_TLSLD_ADR_PAGE21 => (MRS_X0_TPIDR_EL0, None),
             R_AARCH64_TLSLD_ADD_LO12_NC => (add, Some(NOP)),

@@ -237,7 +237,17 @@ pub fn write(
                     let value = if addend < 0 || addend as u64 >= size { addend.wrapping_neg() as u64 } else { 0 };
                     put(output, output_offset(), value);
                 } else if !imports.as_ref().is_some_and(|imports| loader_fills(layout, imports, target)) {
-                    put(output, output_offset(), target_value(target)?.wrapping_add(addend as u64));
+                    let merged = bald_reloc::merged_got_value(
+                        layout.files,
+                        layout.placements,
+                        (layout.merge, layout.outsecs),
+                        (target, addend),
+                    )?;
+                    let value = match merged {
+                        Some(value) => value,
+                        None => target_value(target)?.wrapping_add(addend as u64),
+                    };
+                    put(output, output_offset(), value);
                 }
             }
             GotEntry::DtpOff(_) | GotEntry::DtpOffAt(..) => {

@@ -49,6 +49,8 @@ pub fn write_relative(
                 layout.values[file.index()][symbol.index()].resolved_value()
             }
         };
+        let merged =
+            bald_reloc::merged_got_value(files, layout.placements, (layout.merge, layout.outsecs), (target, addend))?;
         let packed = relr_active
             && !match target {
                 GotTarget::Local(file, sym) => tags.size(files, resolution, InputSymbolId::new(file, sym)).is_some(),
@@ -58,7 +60,11 @@ pub fn write_relative(
             layout.put(
                 out,
                 relative_offset,
-                Rela { r_offset: address, r_info: relative_type, r_addend: value.wrapping_add(addend as u64) as i64 },
+                Rela {
+                    r_offset: address,
+                    r_info: relative_type,
+                    r_addend: merged.unwrap_or(value.wrapping_add(addend as u64)) as i64,
+                },
             )?;
         }
     }

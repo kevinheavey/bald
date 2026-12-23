@@ -12,8 +12,8 @@ use bald_input_types::{
     DynamicSymbolId, FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionRelocationId,
     SymbolValue,
 };
-use bald_layout_merge_types::OutputSection;
-use bald_layout_placement::Deletions;
+use bald_layout_merge_types::{FragMap, OutputSection};
+use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::{CopyRelocation, DynamicMetadata, DynsymMap, GlobalSet, PltSlotId};
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_RELAXABLE, GF_UNDEFINED_WEAK, target_of,
@@ -636,6 +636,26 @@ pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[
         GotTarget::Global(global_index) => resolution.values.get(global_index).resolved_value(),
         GotTarget::Local(file, symbol) => values[file.index()][symbol.index()].resolved_value(),
     }
+}
+/// What a GOT slot for a section symbol plus `addend` holds, where the section's
+/// strings or constants were merged: each piece has its own place, so the
+/// address is not the symbol's plus the addend.
+pub fn merged_got_value(
+    files: &[FileRef<'_>],
+    placements: &[&mut [Placement]],
+    (merge, outsecs): (&[FragMap<'_>], &[OutputSection]),
+    (target, addend): (GotTarget, i64),
+) -> Result<Option<u64>> {
+    let GotTarget::Local(file, symbol) = target else { return Ok(None) };
+    let object = files[file.index()];
+    let input = &object.symbols[symbol.index()];
+    let Some(section) = object.sym_real_section(symbol.index()).filter(|_| addend != 0) else { return Ok(None) };
+    let placement = &placements[file.index()][section.index()];
+    if input.sym_type() != bald_elf_types::STT_SECTION || placement.out_sec != bald_layout_placement::MERGE_SEC {
+        return Ok(None);
+    }
+    let mapped = merge[placement.merge_map().index()].map_addr(outsecs, input.st_value.wrapping_add_signed(addend));
+    mapped.map(Some).map_err(|error| anyhow::anyhow!("{}: {error}", object.name))
 }
 /// Whether an undefined reference the user chose to ignore
 /// (`--unresolved-symbols`, `--noinhibit-exec`) stays a dynamic import, so

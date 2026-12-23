@@ -290,7 +290,12 @@ fn plan_spaced(
             let any = |reach| group_boundary(first_offset, reach, below).map(|position| (position, reach));
             let reached = (code(roomy_reach).or_else(|| code(leading_reach)))
                 .or_else(|| any(roomy_reach))
-                .or_else(|| any(leading_reach));
+                .or_else(|| any(leading_reach))
+                // Beside an input larger than the range the only boundary may
+                // lie inside the margin: there the group's own bytes set the
+                // bound.
+                .or_else(|| code(range))
+                .or_else(|| any(range));
             let (mut group_position, leading_reach) = reached.ok_or_else(|| {
                 anyhow::anyhow!(
                     "{arch} branch at {:#x} to {:#x} is out of range and no thunk \
@@ -348,7 +353,7 @@ fn plan_spaced(
                     pads.shift::<false>(output, group_position).saturating_sub(pads.shift::<true>(output, first_offset))
                 };
                 let bytes = own + pads_between;
-                if bytes <= margin {
+                if bytes <= margin && leading_reach < range {
                     break (needed_calls, count, keys);
                 }
                 if backward {

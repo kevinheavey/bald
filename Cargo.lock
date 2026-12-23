@@ -14723,6 +14723,7 @@ dependencies = [
 [[package]]
 name = "bald-output-content-validate"
 version = "6.0.0"
+ "bald-reloc",
 dependencies = [
  "anyhow",
  "bald-address-domains",

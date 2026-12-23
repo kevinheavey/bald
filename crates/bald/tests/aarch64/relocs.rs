@@ -456,3 +456,65 @@ fn incremental_slots_keep_short_branches_in_reach() {
         }
     }
 }
+
+/// The exit status of a static program of `source` under QEMU, linked by
+/// `linker`; `None` without QEMU.
+fn status_of(t: &A, linker: &std::path::Path, options: &[&str], source: &str) -> Option<i32> {
+    let object = clang_object(&t.path("program.s"), source, &["-target", "aarch64-linux-gnu"]);
+    let exe = t.path("program");
+    uncached(linker).args(["--no-fork", "-o"]).arg(&exe).args(options).arg(&object).checked_output();
+    let qemu = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu))?;
+    Some(Command::new(qemu).arg(&exe).status().unwrap().code().unwrap_or(-1))
+}
+
+fn both_linkers(t: &A) -> [std::path::PathBuf; 2] {
+    let (bfd, lld) = (bald_test_support_base::bald_bfd_executable(), t.path("ld.lld"));
+    bald_test_support_lld::stage_elf_linker(&bfd, &lld).unwrap();
+    [bfd, lld]
+}
+
+/// GNU as names a local string as its section plus an offset, for a GOT load
+/// too. The slot held the section's address plus that offset, though merging
+/// had moved the string elsewhere.
+#[test]
+fn got_slot_of_a_merged_string_follows_the_string() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    // "Aaaaaaaa" comes twice, so the last string moves down.
+    let source = ".section .rodata.str1.1,\"aMS\",%progbits,1\n.asciz \"Aaaaaaaa\"\n.asciz \"Aaaaaaaa\"\n\
+                  .asciz \"Bbbb\"\n.data\n.balign 8\nword: .quad .rodata.str1.1+18\n.text\n.globl _start\n\
+                  _start: adrp x1, :got:.rodata.str1.1+18\n ldr x1, [x1, :got_lo12:.rodata.str1.1+18]\n\
+                  adrp x2, word\n ldr x2, [x2, :lo12:word]\n ldrb w0, [x1]\n cmp x1, x2\n\
+                  b.eq 1f\n mov x0, #1\n1: mov x8, #93\n svc #0\n";
+    for linker in both_linkers(&t) {
+        if let Some(status) = status_of(&t, &linker, &[], source) {
+            assert_eq!(status, i32::from(b'B'), "{}", linker.display());
+        }
+    }
+}
+
+/// An executable turns local-dynamic code into the thread pointer plus the
+/// block's offset. TLS aligned to a page or more puts the block past what an
+/// unshifted `add` holds, which was refused.
+#[test]
+fn local_dynamic_code_reaches_a_page_aligned_block() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let t = A::new();
+    let linkers = both_linkers(&t);
+    for align in [64, 4096, 65536] {
+        // No thread pointer is set up: compare the block with local-exec's.
+        let source = format!(
+            ".section .tdata,\"awT\",%progbits\n.balign {align}\nv: .word 7\n.text\n.globl _start\n\
+             _start: .reloc ., R_AARCH64_TLSLD_ADR_PAGE21, v\n adrp x0, 0\n\
+             .reloc ., R_AARCH64_TLSLD_ADD_LO12_NC, v\n add x0, x0, #0\n bl __tls_get_addr\n nop\n\
+             add x0, x0, :dtprel_hi12:v\n add x0, x0, :dtprel_lo12_nc:v\n mrs x1, tpidr_el0\n\
+             add x1, x1, :tprel_hi12:v\n add x1, x1, :tprel_lo12_nc:v\n cmp x0, x1\n cset x0, ne\n\
+             mov x8, #93\n svc #0\n"
+        );
+        for linker in &linkers {
+            if let Some(status) = status_of(&t, linker, &[], &source) {
+                assert_eq!(status, 0, "{} align {align}", linker.display());
+            }
+        }
+    }
+}

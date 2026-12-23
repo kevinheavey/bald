@@ -718,3 +718,23 @@ fn size_placed_section_keeps_islands_its_route_needs() {
         assert!(reached, "{top}: _start {start:#x} cannot reach g {g:#x}");
     }
 }
+
+/// A branch in the last MiB of its reach, with an input larger than the range
+/// after it: the only boundary for an island lies inside the margin a plan
+/// keeps. The link was refused; lld links it.
+#[test]
+fn island_before_an_oversized_input_may_use_the_whole_range() {
+    let Some(t) = A::with_tools() else { return };
+    let source = ".text\n.globl _start\n_start: bl f\n mov x8, #93\n svc #0\n.section .text.a,\"ax\"\n\
+                  .space 0x7f80000\nf: mov x19, x30\n bl g\n mov x30, x19\n ret\n.space 0x8000000\n\
+                  .section .text.b,\"ax\"\ng: mov x0, #42\n ret\n";
+    let object = clang_object(&t.path("big.s"), source, &["-target", "aarch64-linux-gnu"]);
+    let exe = t.path("big");
+    bald_ok(&exe, &["-e", "_start"], &[&object]);
+    if let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"]
+        .into_iter()
+        .find(|qemu| Command::new(qemu).arg("--version").output().is_ok())
+    {
+        assert_eq!(Command::new(qemu).arg(&exe).status().unwrap().code(), Some(42));
+    }
+}
