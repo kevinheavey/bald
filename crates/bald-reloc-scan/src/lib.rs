@@ -818,6 +818,10 @@ pub fn refuse_ifunc(object: &ObjectFile<'_>, symbol: SymbolId, arch: &str) -> an
 }
 pub mod import_filter;
 
+fn hidden_section(global: &bald_resolve_types::Global<'_>) -> bool {
+    matches!(global.visibility(), 1 | 2) && matches!(global.def, Definition::Section(_))
+}
+
 /// GNU PIE call demands localize hidden definitions without changing ELF visibility.
 #[inline]
 pub fn record_hidden_call(
@@ -829,7 +833,7 @@ pub fn record_hidden_call(
         && let Some(id) = target.0
     {
         let global = &cx.resolution.globals[id.index()];
-        if matches!(global.visibility(), 1 | 2) && matches!(global.def, Definition::Section(_)) {
+        if hidden_section(global) {
             calls.get_or_insert_with(Default::default).push((id, target.1));
         }
     }

@@ -357,6 +357,9 @@ InitDefault	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a =
 InitDigits	layout-script-input-order	src/lib.rs	if !digit.is_ascii_digit() {	if digit < b'0' {	[some 101, some 101, none, none]	[some 101, some 101, some 59, none]	InitPriorities	decimal_exact
 InitLegacy	layout-script-input-order	src/lib.rs	65535u64.wrapping_sub(value)	65536u64.wrapping_sub(value)	[some 101, some 65534, some 7]	[some 102, some 65535, some 7]	InitPriorities	priority_exact
 ScanClass	reloc-scan-x86-64-classes	src/lib.rs	set!(full[index], RC_FULL, RK_NONE);	set!(full[index], RC_FULL, RK_DIRECT);	some [some 17, some 49, some 9, some 113]	some [some 17, some 49, some 25, some 113]	ScanClasses	static_class
+ScanTable	reloc-scan-x86-64-classes	src/lib.rs	link & 4 != 0, link & 2 != 0	link & 8 != 0, link & 2 != 0	[some 17, some 145]	[some 17, some 17]	ScanClasses	classes_exact
+ScanPlaces	reloc-scan-walk	src/lib.rs	if place == DROPPED || place == MERGE_SEC {	if place == DROPPED && place == MERGE_SEC {	[some [], some [0], some [], some [2]]	[none, some [0], none, some [2]]	ScanWalk	walk_keeps
+ScanUnloaded	reloc-scan-walk	src/lib.rs	outputs[place.output_index()] & headers	outputs[place.output_index()] | headers	some [1]	some [2]	ScanWalk	walk_keeps
 ScanCall	reloc-scan-x86-64	src/lib.rs	Some(bald_reloc_scan::LdForm::Direct) => (5, false, false),	Some(bald_reloc_scan::LdForm::Direct) => (6, false, false),	some (1, 0)	none	ScanCalls	call
 ScanDescriptor	reloc-scan-x86-64	src/lib.rs	if interposable || initial_exec {	if interposable || !initial_exec {	some (0, 0)	some (0, 1)	ScanAccess	access
 ScanJump	reloc-scan-x86-64	reloc-scan:src/lib.rs	sec[off - 4] == 0xd5 && rex & 0xbb == 0x08	sec[off - 4] == 0xd5 && rex & 0x08 != 0	[some true, some false]	[some true, some true]	ScanLoads	tlsdesc_exact

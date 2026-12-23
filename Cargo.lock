@@ -21868,6 +21868,7 @@ dependencies = [
  "bald-reloc-ifunc-address",
  "bald-reloc-records",
  "bald-reloc-scan",
+ "bald-reloc-scan-walk",
  "bald-resolve-types",
 ]
 
@@ -22045,6 +22046,16 @@ dependencies = [
  "bald-rayon",
  "bald-reloc-scan",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-reloc-scan-walk"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-layout-placement",
 ]
 
 [[package]]

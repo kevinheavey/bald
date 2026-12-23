@@ -267,4 +267,175 @@ theorem static_class (symbols absolute : Bool) : ∃ t, build_rclass false false
         ne 50 (by decide),ne 51 (by decide),or_self,ite_false,ne_eq,not_true_eq_false,false_and]
 
 #print axioms static_class
+
+/-! The table of a link. -/
+
+private theorem go {a : Row} {i : Std.U32} {v : Std.U8} {f : Row → Result Row} (n : Nat) (is : i.val = n) (lt : n < 256)
+    (h : ∀ b, ∃ t, f b = ok t) : ∃ t, (Array.update a (UScalar.cast .Usize i) v >>= f) = ok t := by
+  obtain ⟨t,run,_⟩ := step (P := fun _ => True) (a := a) (v := v) n is lt (fun b _ => (h b).elim fun t e => ⟨t,e,trivial⟩)
+  exact ⟨t,run⟩
+
+private theorem choose_ {α : Type} (c : Bool) (a b : α) : (if c = true then ok a else ok b : Result α) = ok (if c = true then a else b) := by
+  cases c <;> rfl
+
+private theorem kind (k : Std.U8) : k <<< RK_SHIFT = ok ⟨k.bv <<< 4⟩ := shifted k _ rfl
+
+private theorem after {α β : Type} {x : Result α} {f : α → Result β} (h : ∃ a, x = ok a) (g : ∀ a, ∃ b, f a = ok b) :
+    ∃ b, (x >>= f) = ok b := by
+  obtain ⟨a,rfl⟩ := h
+  simpa only [bind_ok,bind_tc_ok] using g a
+
+private theorem filling_ (symbols : Bool) (a : Row) : ∃ t, filling symbols a = ok t :=
+  (filled symbols a).elim fun t h => ⟨t,h.1⟩
+
+set_option maxRecDepth 8192 in
+/-- The table has a class for every combination of options. -/
+theorem every_class (pie shared symbols noOverflow absolute : Bool) :
+    ∃ t, build_rclass pie shared symbols noOverflow absolute = ok t := by
+  unfold build_rclass
+  simp only [known,abs64,pieAbs,everything,symbol,kind,choose_,bind_ok,bind_tc_ok,lift]
+  refine go 0 (by number) (by decide) fun _ => ?_
+  refine go 1 (by number) (by decide) fun _ => ?_
+  refine go 2 (by number) (by decide) fun _ => ?_
+  refine go 4 (by number) (by decide) fun _ => ?_
+  refine go 24 (by number) (by decide) fun _ => ?_
+  refine go 13 (by number) (by decide) fun _ => ?_
+  refine go 15 (by number) (by decide) fun _ => ?_
+  refine go 26 (by number) (by decide) fun _ => ?_
+  refine go 29 (by number) (by decide) fun _ => ?_
+  refine go 25 (by number) (by decide) fun _ => ?_
+  refine go 31 (by number) (by decide) fun _ => ?_
+  refine go 10 (by number) (by decide) fun _ => ?_
+  refine go 11 (by number) (by decide) fun _ => ?_
+  refine go 12 (by number) (by decide) fun _ => ?_
+  refine go 14 (by number) (by decide) fun _ => ?_
+  refine go 21 (by number) (by decide) fun _ => ?_
+  refine go 17 (by number) (by decide) fun _ => ?_
+  refine go 23 (by number) (by decide) fun _ => ?_
+  refine go 18 (by number) (by decide) fun _ => ?_
+  refine go 32 (by number) (by decide) fun _ => ?_
+  refine go 33 (by number) (by decide) fun _ => ?_
+  have none_ : (⟨RK_NONE.bv <<< 4⟩ : Std.U8) = 0#u8 := by simp only [RK_NONE]; rfl
+  have none_' : Std.U8.wrapping_shl RK_NONE (UScalar.cast .U32 RK_SHIFT) = 0#u8 := shifted' _ _ (by simp only [RK_NONE]; rfl)
+  try rw [none_]
+  try rw [none_']
+  refine after (filling_ symbols _) fun a => ?_
+  split
+  swap
+  · exact ⟨_,rfl⟩
+  split
+  swap
+  · exact ⟨_,rfl⟩
+  have at_ : (UScalar.cast .Usize bald_elf_types.R_X86_64_32 : Std.Usize).val = 10 := by
+    rw [UScalar.cast_val_eq]
+    simp only [bald_elf_types.R_X86_64_32]
+    exact Nat.mod_eq_of_lt (by have := System.Platform.numBits_eq; rcases this with h | h <;> simp only [UScalarTy.numBits,h] <;> decide)
+  obtain ⟨c,rc,_⟩ := Straight.result (Array.index_usize_spec a (UScalar.cast .Usize bald_elf_types.R_X86_64_32) (by rw [at_]; simp))
+  refine after ⟨c,rc⟩ fun c => ?_
+  refine go 10 (by number) (by decide) fun b => ?_
+  have eleven : (UScalar.cast .Usize bald_elf_types.R_X86_64_32S : Std.Usize).val = 11 := by
+    rw [UScalar.cast_val_eq]
+    simp only [bald_elf_types.R_X86_64_32S]
+    exact Nat.mod_eq_of_lt (by have := System.Platform.numBits_eq; rcases this with h | h <;> simp only [UScalarTy.numBits,h] <;> decide)
+  obtain ⟨t,rt,_⟩ := put b (UScalar.cast .Usize bald_elf_types.R_X86_64_32S) _ (by rw [eleven]; decide)
+  exact ⟨t,rt⟩
+
+/-- The options that belong to a number. -/
+def ofNumber (n : Nat) : Result Row :=
+  build_rclass (n &&& 16 != 0) (n &&& 8 != 0) (n &&& 4 != 0) (n &&& 2 != 0) (n &&& 1 != 0)
+
+/-- Row `n` of the table has the classes for number `n`. -/
+theorem tables_exact : ∃ t, RCLASS = ok t ∧ ∀ n < 32, ∃ row, t.val[n]? = some row ∧ ofNumber n = ok row := by
+  suffices go : ∀ k, ∀ (i : Std.Usize) (a : Std.Array Row 32#usize), i.val + k = 32 →
+      (∀ n < i.val, ∃ row, a.val[n]? = some row ∧ ofNumber n = ok row) →
+        ∃ t, tables_loop false a i = ok t ∧ ∀ n < 32, ∃ row, t.val[n]? = some row ∧ ofNumber n = ok row by
+    unfold RCLASS tables
+    exact go 32 0#usize _ rfl (fun n h => absurd h (Nat.not_lt_zero n))
+  intro k
+  induction k with
+  | zero =>
+    intro i a at_ done_
+    have over : ¬i < Slice.len (Array.to_slice a) := by
+      have : (Slice.len (Array.to_slice a)).val = 32 := by simp [Array.to_slice]
+      change ¬i.val < _; omega
+    refine ⟨a,?_,fun n h => done_ n (by omega)⟩
+    unfold tables_loop
+    refine LoopRounds.last ?_
+    simp only [tables_loop.body,over,ite_false,lift,bind_ok,bind_tc_ok]
+  | succ k ih =>
+    intro i a at_ done_
+    have size : (Slice.len (Array.to_slice a)).val = 32 := by simp [Array.to_slice]
+    have more : i < Slice.len (Array.to_slice a) := by change i.val < _; omega
+    have len : a.val.length = 32 := a.property
+    obtain ⟨row,made⟩ := every_class (i.val &&& 16 != 0) (i.val &&& 8 != 0) (i.val &&& 4 != 0) (i.val &&& 2 != 0) (i.val &&& 1 != 0)
+    have bit (m : Std.Usize) : (i &&& m != 0#usize) = (i.val &&& m.val != 0) := by
+      rw [← UScalar.val_and]
+      by_cases h : i &&& m = 0#usize
+      · rw [h]; rfl
+      · have : ¬(i &&& m).val = 0 := fun e => h (UScalar.eq_of_val_eq e)
+        rw [(bne_iff_ne (a := i &&& m)).mpr h,(bne_iff_ne (a := (i &&& m).val)).mpr this]
+    obtain ⟨b,wrote,is⟩ := Straight.result (Array.update_spec a i row (by change i.val < a.val.length; omega))
+    obtain ⟨j,add,add',vj⟩ := Straight.plusSize i 1#usize (by change i.val + 1 ≤ _; scalar_tac)
+    replace vj : j.val = i.val + 1 := vj
+    have rows : ∀ n < j.val, ∃ row, b.val[n]? = some row ∧ ofNumber n = ok row := by
+      intro n lt
+      rw [is]
+      by_cases h : n = i.val
+      · subst h
+        exact ⟨row,by simp [len,show i.val < 32 by omega],made⟩
+      · obtain ⟨r,x,y⟩ := done_ n (by omega)
+        exact ⟨r,by simp [List.getElem?_set_ne (Ne.symm h),x],y⟩
+    obtain ⟨t,run,final⟩ := ih j b (by omega) rows
+    refine ⟨t,?_,final⟩
+    unfold tables_loop at run ⊢
+    refine (LoopRounds.more ?_).trans run
+    have made' : build_rclass (i &&& 16#usize != 0#usize) (i &&& 8#usize != 0#usize) (i &&& 4#usize != 0#usize) (i &&& 2#usize != 0#usize)
+        (i &&& 1#usize != 0#usize) = ok row := by rw [bit,bit,bit,bit,bit]; exact made
+    simp only [tables_loop.body,more,ite_true,made',wrote,add,add',lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+
+/-- The number of a combination of options. -/
+def number_ (pie shared symbols noOverflow absolute : Bool) : Nat :=
+  (((((if pie then 16 else 0) + if shared then 8 else 0) + if symbols then 4 else 0) + if noOverflow then 2 else 0) + if absolute then 1 else 0)
+
+theorem numbered : ∀ a b c d e : Bool, number_ a b c d e < 32 ∧ (number_ a b c d e &&& 16 != 0) = a ∧ (number_ a b c d e &&& 8 != 0) = b ∧
+    (number_ a b c d e &&& 4 != 0) = c ∧ (number_ a b c d e &&& 2 != 0) = d ∧ (number_ a b c d e &&& 1 != 0) = e := by decide
+
+/-- A link gets the classes for its options. -/
+theorem classes_exact (link : Link) (wide : link.x32 = false) : ∃ t, Link.classes link = ok t ∧
+    build_rclass link.pie link.shared link.symbols link.no_overflow link.absolute = ok t := by
+  obtain ⟨all,run,rows⟩ := tables_exact
+  obtain ⟨x32,pie,shared,symbols,over,absolute⟩ := link
+  replace wide : x32 = false := wide
+  subst wide
+  obtain ⟨small,p,s,y,o,a⟩ := numbered pie shared symbols over absolute
+  obtain ⟨row,is,made⟩ := rows _ small
+  refine ⟨row,?_,?_⟩
+  swap
+  · rw [← made,ofNumber,p,s,y,o,a]
+  have size : all.val.length = 32 := all.property
+  have value (c : Bool) (m : Std.Usize) : (if c = true then m else 0#usize : Std.Usize).val = if c = true then m.val else 0 := by cases c <;> rfl
+  have most (c : Bool) (m : Nat) : (if c = true then m else 0) ≤ m := by cases c <;> simp
+  have h16 := most pie 16; have h8 := most shared 8; have h4 := most symbols 4; have h2 := most over 2; have h1 := most absolute 1
+  have v16 : (if pie = true then 16#usize else 0#usize : Std.Usize).val = if pie = true then 16 else 0 := value _ _
+  have v8 : (if shared = true then 8#usize else 0#usize : Std.Usize).val = if shared = true then 8 else 0 := value _ _
+  have v4 : (if symbols = true then 4#usize else 0#usize : Std.Usize).val = if symbols = true then 4 else 0 := value _ _
+  have v2 : (if over = true then 2#usize else 0#usize : Std.Usize).val = if over = true then 2 else 0 := value _ _
+  have v1 : (if absolute = true then 1#usize else 0#usize : Std.Usize).val = if absolute = true then 1 else 0 := value _ _
+  have plus (x y : Std.Usize) (h : x.val + y.val ≤ 31) : ∃ z, x + y = ok z ∧ Std.Usize.wrapping_add x y = z ∧ z.val = x.val + y.val :=
+    Straight.plusSize x y (by scalar_tac)
+  obtain ⟨a1,r1,w1,e1⟩ := plus (if pie = true then 16#usize else 0#usize) (if shared = true then 8#usize else 0#usize) (by omega)
+  obtain ⟨a2,r2,w2,e2⟩ := plus a1 (if symbols = true then 4#usize else 0#usize) (by omega)
+  obtain ⟨a3,r3,w3,e3⟩ := plus a2 (if over = true then 2#usize else 0#usize) (by omega)
+  obtain ⟨a4,r4,w4,e4⟩ := plus a3 (if absolute = true then 1#usize else 0#usize) (by omega)
+  have at_ : a4.val = number_ pie shared symbols over absolute := by unfold number_; omega
+  obtain ⟨x,rx,vx⟩ := Straight.result (Array.index_usize_spec all a4 (by change a4.val < all.val.length; omega))
+  have same : x = row := by
+    have here := List.getElem?_eq_getElem (l := all.val) (i := a4.val) (by omega)
+    rw [← vx] at here
+    exact Option.some.inj (here.symm.trans ((congrArg (all.val[·]?) at_).trans is))
+  unfold Link.classes
+  simp only [Link.classes.closure.Insts.CoreOpsFunctionFnPairBoolUsizeUsize.call,uncurry,Bool.false_eq_true,ite_false,run,choose_,bind_ok,bind_tc_ok,
+    lift,r1,w1,r2,w2,r3,w3,r4,w4,rx,same]
+
+#print axioms classes_exact
 end Scan.Classes

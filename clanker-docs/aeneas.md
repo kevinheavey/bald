@@ -420,12 +420,17 @@ The suite replaced 377 Kani harnesses:
   x86-64 relocation scan recognizes exactly the thread-local accesses that the reference rewrites to
   local-exec. The writer decides with the same functions.
   [ScanClasses](../verification/aeneas/ScanClasses.lean) gives the class of each relocation type in a
-  position-dependent executable. [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
+  position-dependent executable (`static_class`), and that a link gets the table for its options (`classes_exact`).
+  [ScanTypes](../verification/aeneas/ScanTypes.lean) joins these: in a static
   link at fixed addresses, one relocation that the reference accepts is accepted, needs no GOT slot, and a call
   to `__tls_get_addr` also takes the relocation of the call (`no_slot`).
   [ScanLoop](../verification/aeneas/ScanLoop.lean) runs the shipped loop over a whole loaded section with that
-  result (`section_slots`). The loop asks its target through the small trait `Rows`, since Aeneas rejects
-  `RelocScan`, whose type `Section<'a>` has a lifetime.
+  result (`section_slots`). It also proves that the relocations behind a relaxed access ask for no slot
+  (`note_consumed_same`). [ScanWalk](../verification/aeneas/ScanWalk.lean): the scan visits each section of a file
+  in order, except dropped and merged ones, and tells loaded sections from others (`walk_keeps`).
+  [ScanFile](../verification/aeneas/ScanFile.lean) joins these for a whole file (`file_slots`). The loops ask
+  their target through the small traits `Rows` and `Sections`, since Aeneas rejects `RelocScan`, whose type
+  `Section<'a>` has a lifetime.
   [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the

@@ -11,7 +11,7 @@ use bald_eh_field::EhField;
 use bald_elf_abi::Rela;
 use bald_elf_types::SHF_ALLOC;
 use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
-use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, ScanTargets};
+use bald_layout_placement::ScanTargets;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{
@@ -475,7 +475,7 @@ pub fn scan_file<A: RelocScan>(
 }
 
 /// Scan consecutive ranges into separate demands and combine them in section order.
-#[inline]
+#[inline(never)]
 pub fn scan_sections<A: RelocScan>(
     arch: &mut A,
     cx: &FileCx<'_>,
@@ -483,51 +483,49 @@ pub fn scan_sections<A: RelocScan>(
     sections: Range<usize>,
     out: &mut Demands,
 ) -> Result<()> {
-    assert!(sections.start <= sections.end && sections.end <= placements.indices().end);
-    for shndx in sections {
-        let target = placements.get(shndx).unwrap();
-        if target == DROPPED || target == MERGE_SEC {
-            continue;
-        }
-        if target == EH_FRAME_SEC {
-            arch.eh_frame(cx, shndx, out)?;
-            continue;
-        }
-        // A script can put an unloaded input (`.note.stapsdt`, by `.note.*`)
-        // in a loaded output. As in GNU ld and LLD, its words keep their
-        // link-time values: the loader has nothing to relocate there.
-        let flags = cx.common.section_flags[target.output_index()] & cx.obj.sections[shndx].sh_flags;
-        let alloc = flags & SHF_ALLOC != 0;
+    let file = &mut File { arch, cx, out };
+    bald_reloc_scan_walk::walk(file, placements, sections, cx.common.section_flags, cx.obj.sections)
+}
+
+struct File<'x, A> {
+    arch: &'x mut A,
+    cx: &'x FileCx<'x>,
+    out: &'x mut Demands,
+}
+impl<A: RelocScan> bald_reloc_scan_walk::Sections for File<'_, A> {
+    #[inline(always)]
+    fn frames(&mut self, shndx: usize) -> Result<()> {
+        self.arch.eh_frame(self.cx, shndx, self.out)
+    }
+    #[inline(always)]
+    fn section(&mut self, shndx: usize, alloc: bool) -> Result<()> {
         if !A::DEBUG && !alloc {
-            continue;
+            return Ok(());
         }
+        // Copies, so that the loop's state stays in registers.
+        let (arch, cx, out) = (&mut *self.arch, self.cx, &mut *self.out);
         let relas = cx.obj.relas_for(shndx)?;
         let section = &mut arch.section(cx, shndx, relas)?;
         let words = out.absolute.len();
         // Most links have no IFUNC: they get a copy of the loop without the
         // check, and the copy with it stays out of their way.
         if cx.has_ifuncs {
-            scan_rows_with_ifuncs(&mut Scanner::<A, true> { arch, section }, cx, shndx, *relas, alloc, out)?;
+            let (relas, out) = (*relas, &mut *out);
+            apart(move || scan_rows(&mut Scanner::<A, true> { arch, section }, cx, shndx, relas, alloc, out))?;
         } else {
             scan_rows(&mut Scanner::<A, false> { arch, section }, cx, shndx, *relas, alloc, out)?;
         }
         // An empty section has no copy, whose bounds check would refuse its words.
         let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
         anyhow::ensure!(copied, "{}: relocation of an address in empty section {shndx}", cx.obj.name);
+        Ok(())
     }
-    Ok(())
 }
 
+/// Keep a copy of the loop out of its caller.
 #[inline(never)]
-fn scan_rows_with_ifuncs<T: Rows>(
-    target: &mut T,
-    cx: &FileCx<'_>,
-    shndx: usize,
-    relas: Relocations<'_>,
-    alloc: bool,
-    out: &mut Demands,
-) -> Result<()> {
-    scan_rows(target, cx, shndx, relas, alloc, out)
+fn apart<T>(run: impl FnOnce() -> T) -> T {
+    run()
 }
 
 /// What the loop asks about one section: [`RelocScan`] with the section's
@@ -620,12 +618,10 @@ fn scan_row<T: Rows>(
 /// What a reference to an IFUNC needs, before the target's own hook.
 #[inline(always)]
 fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<()> {
-    use bald_elf_types::{EM_386, EM_ARM, EM_PPC64, EM_RISCV, EM_X86_64};
     let &Site { cx, shndx, rela, alloc, .. } = site;
     let (machine, abi) = (cx.obj.e_machine, cx.obj.e_flags & 3);
     if arch.collect_ifunc(class)
-        && !((matches!(machine, EM_386 | EM_X86_64 | EM_ARM | EM_RISCV)
-            || machine == EM_PPC64 && abi == 2 && site.flags() & bald_reloc_scan::GF_RELAXABLE == 0)
+        && !(bald_reloc_ifunc_address::may_import(machine, abi, site.flags() & bald_reloc_scan::GF_RELAXABLE != 0)
             && arch.absolute(class)
             && site.gidx().is_some_and(|id| {
                 cx.global_flags[id.index()] & (bald_reloc_scan::GF_IFUNC | GF_INTERPOSABLE)
@@ -693,14 +689,23 @@ fn direct_ifunc_word(site: Site<'_>) -> Result<bool> {
 #[cold]
 #[inline(never)]
 pub fn note_consumed(cx: &FileCx<'_>, shndx: usize, relas: &Relocations<'_>, out: &mut Demands) {
-    for rela in relas {
-        let Some(global) = cx.global(rela.sym() as usize) else { continue };
-        if cx.global_flags[global.index()] & bald_reloc_scan::GF_DYNAMIC != 0 {
-            out.relaxed_imports.push(global);
-        }
-        // A deferred `__tls_get_addr` is reported only where a reference survives.
-        if matches!(cx.common.resolution.globals[global.index()].def, bald_resolve_types::Definition::DeferredUndef) {
-            out.consumed_deferred.get_or_insert_with(Default::default).push((shndx, rela.r_offset));
-        }
+    let (relas, mut index) = (*relas, 0);
+    while index < relas.len() {
+        note_reference(cx, shndx, &relas.at(index), out);
+        index += 1;
     }
+}
+
+/// One of the relocations of [`note_consumed`].
+fn note_reference(cx: &FileCx<'_>, shndx: usize, rela: &Rela, out: &mut Demands) {
+    let Some(global) = cx.global(rela.sym() as usize) else { return };
+    let deferred = cx.common.resolution.globals[global.index()].is_deferred();
+    if cx.global_flags[global.index()] & bald_reloc_scan::GF_DYNAMIC != 0 {
+        out.relaxed_imports.push(global);
+    }
+    // A deferred `__tls_get_addr` is reported only where a reference survives.
+    if !deferred {
+        return;
+    }
+    out.consumed_deferred.get_or_insert_with(Default::default).push((shndx, rela.r_offset));
 }

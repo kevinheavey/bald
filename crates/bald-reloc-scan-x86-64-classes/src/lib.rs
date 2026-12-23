@@ -93,26 +93,41 @@ pub const fn build_rclass(pie: bool, shared: bool, symbols: bool, no_overflow: b
     }
     classes
 }
-pub type ClassTables = [[[[[[u8; 256]; 2]; 2]; 2]; 2]; 2];
-pub static RCLASS: ClassTables = build_rclasses();
-pub static X32_RCLASS: ClassTables = tables(true);
-pub const fn build_rclasses() -> ClassTables {
-    tables(false)
-}
+/// The classes for each [`Link`], in the order of its number.
+type ClassTables = [[u8; 256]; 32];
+static RCLASS: ClassTables = tables(false);
+static X32_RCLASS: ClassTables = tables(true);
 const fn tables(x32: bool) -> ClassTables {
-    let mut tables = [[[[[[0u8; 256]; 2]; 2]; 2]; 2]; 2];
-    let mut bits = 0;
-    while bits < 32 {
-        let [pie, shared, symbols, no_overflow, absolute] =
-            [bits & 16 != 0, bits & 8 != 0, bits & 4 != 0, bits & 2 != 0, bits & 1 != 0];
-        let mut classes = build_rclass(pie, shared, symbols, no_overflow, absolute);
+    let mut tables = [[0u8; 256]; 32];
+    let mut link = 0;
+    while link < tables.len() {
+        let mut classes = build_rclass(link & 16 != 0, link & 8 != 0, link & 4 != 0, link & 2 != 0, link & 1 != 0);
         // An x32 pointer is a full dynamic word. Select the table once per
         // object so the relocation loop keeps its single class lookup.
         if x32 {
             classes[R_X86_64_32 as usize] = classes[R_X86_64_64 as usize];
         }
-        tables[pie as usize][shared as usize][symbols as usize][no_overflow as usize][absolute as usize] = classes;
-        bits += 1;
+        tables[link] = classes;
+        link += 1;
     }
     tables
+}
+/// What decides the classes of a file's relocation types.
+pub struct Link {
+    pub x32: bool,
+    pub pie: bool,
+    pub shared: bool,
+    /// Some symbols need a look at their flags.
+    pub symbols: bool,
+    pub no_overflow: bool,
+    pub absolute: bool,
+}
+impl Link {
+    #[inline]
+    pub fn classes(&self) -> &'static [u8; 256] {
+        let &Self { x32, pie, shared, symbols, no_overflow, absolute } = self;
+        let tables = if x32 { &X32_RCLASS } else { &RCLASS };
+        let bit = |on, bit| if on { bit } else { 0 };
+        &tables[bit(pie, 16) + bit(shared, 8) + bit(symbols, 4) + bit(no_overflow, 2) + bit(absolute, 1)]
+    }
 }

@@ -75,6 +75,13 @@ pub fn gnu_riscv_canonical(pic: bool, kind: u32) -> bool {
         || !pic && matches!(kind, R_RISCV_32 | R_RISCV_64)
 }
 
+/// Whether the loader binds an absolute word that names an interposable IFUNC.
+#[inline]
+pub fn may_import(machine: u16, abi: u32, relaxable: bool) -> bool {
+    use bald_elf_types::{EM_386, EM_ARM, EM_PPC64, EM_RISCV, EM_X86_64};
+    matches!(machine, EM_386 | EM_X86_64 | EM_ARM | EM_RISCV) || machine == EM_PPC64 && abi == 2 && !relaxable
+}
+
 /// A reference to an IFUNC from an allocated section.
 pub struct Reference {
     pub machine: u16,

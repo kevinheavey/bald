@@ -334,6 +334,10 @@ impl<'link> Global<'link> {
     pub fn set_name(&mut self, name: &'link [u8]) {
         self.name = bald_global_name::ShortBytes::new(name);
     }
+    /// Undefined, for the diagnosis of `__tls_get_addr` to come.
+    pub fn is_deferred(&self) -> bool {
+        matches!(self.def, Definition::DeferredUndef)
+    }
     #[inline]
     pub fn strong_ref(&self) -> Option<StrongReference> {
         match self.strong {
