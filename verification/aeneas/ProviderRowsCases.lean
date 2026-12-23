@@ -1,0 +1,3 @@
+import ResolveLazyProviders
+namespace ProviderRowsCases
+end ProviderRowsCases
