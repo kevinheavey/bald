@@ -2,7 +2,9 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
+use bald_test_support_macho::macho::llvm_tool;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -287,6 +289,45 @@ fn patches_do_not_hide_warnings_a_changed_object_brings() {
     let log = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{log}");
     assert!(log.contains("newer than target minimum"), "{log}");
+}
+
+/// The same holds for an archive member. One whose oldest system changes
+/// but is no newer than the target brings no warning, and is patched.
+#[test]
+fn members_for_another_system_are_patched_unless_a_full_link_would_warn() {
+    let sdk = bald_test_support_macho::macho::Sdk::stand_in();
+    let flags = [
+        "-platform_version",
+        "macos",
+        "13.0",
+        "13.0",
+        "-fatal_warnings",
+        "-L",
+        sdk.lib_dir(),
+        "-L.",
+        "-lmember",
+        "-lSystem",
+    ];
+    let p = Project::new();
+    p.compile("edit", ".text\n.globl _main\n_main: bl _member\nret\n.subsections_via_symbols\n");
+    let member = |system: &str, value: u32| {
+        let source = format!(".text\n.globl _member\n_member: mov w0,#{value}\nret\n.subsections_via_symbols\n");
+        bald_test_support_incremental::compile_asm(p.dir(), system, "member", &source);
+        let archive = p.dir().join("libmember.a");
+        let _ = std::fs::remove_file(&archive);
+        llvm_tool("llvm-ar").arg("rcs").arg(&archive).arg(p.dir().join("member.o")).checked_output();
+    };
+    member("arm64-apple-macos12", 1);
+    p.ok(&flags, false);
+    for (system, value) in [("arm64-apple-macos13", 2), ("arm64-apple-macos11", 3)] {
+        member(system, value);
+        let log = p.ok(&flags, false);
+        assert!(log.contains("patch-link:"), "{system}: {log}");
+    }
+    member("arm64-apple-macos14", 4);
+    let output = p.link(&flags, false);
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && log.contains("newer than target minimum"), "{log}");
 }
 
 #[test]
