@@ -106,8 +106,18 @@ pub fn run_lto<'link>(
     // libLTO's C API names none): keep what an earlier round's generated code
     // referenced and only bitcode defines.
     let mut generated_references = std::collections::BTreeSet::new();
+    let mut selected_before = false;
     loop {
-        select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
+        select_bitcode_archive_members(
+            par,
+            state,
+            std::mem::replace(&mut selected_before, true),
+            roots,
+            &lto,
+            objc_members.as_deref_mut(),
+            request,
+            dylib_exports,
+        )?;
         if bald_macho_lto_tentative::load_overrides(state, &lto)? {
             continue;
         }
@@ -368,7 +378,16 @@ pub fn run_lto<'link>(
         }
         let generated_end = state.objects.len();
         // Include internalized IR providers so generated references retain archive precedence.
-        select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
+        select_bitcode_archive_members(
+            par,
+            state,
+            true,
+            roots,
+            &lto,
+            objc_members.as_deref_mut(),
+            request,
+            dylib_exports,
+        )?;
         let selected = state.objects.len() != generated_end || state.bitcode.len() != bitcode_count;
         let mut dropped = dropped_definitions(state, native_count..generated_end, &lto)?;
         // Kept already and still not emitted: another round would not help.
@@ -420,9 +439,11 @@ fn external_names<'a>(object: &'a macho_input::MachoObject<'_>, undefined: bool)
     symbols.map(|symbol| object.sym_name(symbol))
 }
 
+#[expect(clippy::too_many_arguments, reason = "the selection reads the whole link's inputs and options")]
 fn select_bitcode_archive_members<'link>(
     par: &bald_par::Par,
     state: &mut LoadedState<'link>,
+    selected_before: bool,
     roots: &[&[u8]],
     lto: &Session,
     objc: Option<&mut FxHashMap<(usize, usize), u8>>,
@@ -434,6 +455,9 @@ fn select_bitcode_archive_members<'link>(
     }
     let mut names = NameTable::default();
     let mut eager = archive::eager(state, &mut names, lto)?;
+    if selected_before {
+        archive::read_already(&mut eager);
+    }
     for root in roots {
         intern_lto_name(&mut names, root)?;
     }

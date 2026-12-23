@@ -168,3 +168,36 @@ fn bitcode_references_load_archive_members_in_module_order() {
         }
     }
 }
+
+/// Selecting archive members again for the generated code must not look at
+/// the loaded members as if they came before the later inputs: `shared`,
+/// which the first member needs, is the program's own.
+#[test]
+fn reselection_after_code_generation_keeps_later_inputs_definitions() {
+    let Some(links) = Links::new("_unused") else { return };
+    let duplicate = "int shared(void) { return 2; }\nint unwanted = 1;\n";
+    let weak = format!("__attribute__((weak)) {duplicate}");
+    for arch in ARCHES {
+        for mode in MODES {
+            let user = "int shared(void);\nint first(void) { return shared(); }\n";
+            let user = links.cc(arch, "user", user, &[mode]);
+            let main = "int first(void);\nint shared(void) { return 1; }\nint main(void) { return first(); }\n";
+            let main = links.cc(arch, "sharing", main, &[mode]);
+            for (kind, source) in [("strong", duplicate), ("weak", &weak)] {
+                for flags in [&[][..], &[mode]] {
+                    let other = links.cc(arch, kind, source, flags);
+                    let archive = links.archive(&format!("{kind}_{arch}{mode}{}.a", flags.len()), &[&user, &other]);
+                    let args = [archive.as_os_str(), main.as_os_str(), "-lSystem".as_ref()];
+                    for linker in [reference_lld_path(Flavor::Ld64Lld), bald_executable()] {
+                        let image = links.link(&linker, arch, &args, "reselected");
+                        assert!(
+                            !Image::read(&image).has("_unwanted"),
+                            "{} {arch} {mode} {kind} {flags:?}",
+                            linker.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

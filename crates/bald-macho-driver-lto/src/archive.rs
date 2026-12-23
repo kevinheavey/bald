@@ -40,6 +40,19 @@ pub fn eager(state: &LoadedState<'_>, names: &mut NameTable<'_>, lto: &Session) 
     Ok(eager)
 }
 
+/// Treat every input as read before any archive: once a selection has loaded
+/// the members its inputs asked for, only what generated code adds is new. A
+/// member that is now an input would otherwise ask at its archive's place for
+/// names that a later input defines, and load another member for them.
+pub fn read_already(eager: &mut Vec<Eager>) {
+    let mut all = Symbols::default();
+    for (_, symbols) in eager.drain(..) {
+        all.defined.extend(symbols.defined);
+        all.undefined.extend(symbols.undefined);
+    }
+    eager.push(((0, 0), all));
+}
+
 /// For each member that loads, the index of the name that asked for it, or
 /// `usize::MAX` for a forced one.
 pub fn select(
