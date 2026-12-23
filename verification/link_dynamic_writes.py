@@ -9,7 +9,7 @@ import tempfile
 from link_dynamic_chain import DATA as DATA_NAME, LEAF as LEAF_NAME, START, WRAPPER as WRAPPER_NAME, chain, check
 from link_dynamic_objects import compile_c
 from link_dynamic_scope import library
-from link_reference_tools import assemble, run
+from link_reference_tools import assemble, run, same_run
 
 
 WRAPPER = """
@@ -127,15 +127,15 @@ def mutations(ref, tools, clang):
     args, _ = chain(ref, ref, Path("compact-loop"), variant, data=True, answer=short)
     other = Path("expanded-loop")
     _, files = chain(dict(tools).get("bald", "ld.lld"), ref, other, variant, data=True, now=True, answer=expanded)
-    check(ref, args, other, files, "instruction budget exhausted")
-    run(ref, "--compare-exit", other/"app", "42", "--until-exit", *args, "--against", *files)
+    same_run(ref, other/"app", 42, args, files, "--max-steps=1024", failure="instruction budget exhausted")
+    same_run(ref, other/"app", 42, args, files)
 
     # Two calls and 258 load/store pairs agree. A redundant store
     # before the final load changes only the trace, after a retry.
     extra = leaf("extra", split_loop.replace("jne 1b;", "jne 1b; movq $298,8(%rdi);"))
     changed = Path("extra-store")
     _, files = chain(ref, ref, changed, variant, data=True, answer=extra)
-    run(ref, "--compare-exit", changed/"app", "42", "--until-exit", *args, "--against", *files,
+    same_run(ref, changed/"app", 42, args, files,
         failure="event 519 (load and store)")
 
     # The initial read must see a zero from BSS. The increment preserves

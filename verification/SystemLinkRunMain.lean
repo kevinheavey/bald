@@ -11,13 +11,17 @@ private def libraries (paths : List String) : IO (List Relr.Dynamic.Source) := d
   return Dynamic.InputFile.place files []
 
 /-- Our libraries come after `--with=`, and those of the other program after `--against=`.
-With `--leaf`, all calls are to functions that call nothing, and are compared as a whole. -/
+With `--leaf`, all calls are to functions that call nothing, and are compared as a whole. Without
+`--max-steps=`, the limit on instructions grows for as long as nothing else is wrong. -/
 def runBoth (status : Nat) (path : String) (args : List String) : IO Unit := do
-  let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map (·.toString)
+  let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
   let own := named "--with="
   let other := named "--against="
   let leaf := args.contains "--leaf"
-  let s ← interpret (args.filter fun a => a != "--leaf" && !a.startsWith "--with=" && !a.startsWith "--against=")
+  let limit ← (named "--max-steps=").head?.mapM fun (s : String) => match s.toNat? with
+    | some n => pure n
+    | none => throw (IO.userError "expected an instruction limit")
+  let s ← interpret (args.filter fun a => a != "--leaf" && !["--with=","--against=","--max-steps="].any (a.startsWith ·))
   let (x,_) ← System.plan s.job.unfolded
   let one ← IO.ofExcept x.emit
   let two ← IO.FS.readBinFile path
@@ -27,8 +31,8 @@ def runBoth (status : Nat) (path : String) (args : List String) : IO Unit := do
     let r ← IO.ofExcept (sameCalls x one two files others ⟨s.job.folding,false⟩ status)
     IO.println s!"Both called {r.twin.trace.length} leaf functions and stopped with status {status}."
     return
-  for attempt in [:12] do
-    match sameRun x one two files others ⟨s.job.folding,false⟩ status (Dynamic.Compare.Chain.budget attempt) with
+  for attempt in [:if limit.isSome then 1 else 12] do
+    match sameRun x one two files others ⟨s.job.folding,false⟩ status (limit.getD (Dynamic.Compare.Chain.budget attempt)) with
     | .ok r =>
       IO.println s!"Both made {(r.twin.trace.filter Dynamic.Compare.Chain.Event.called).length} calls and stopped with status {status}."
       return
@@ -118,8 +122,9 @@ def main (args : List String) : IO UInt32 := do
     | "both"::path::rest => LinkReference.Command.checkBoth path rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
+    unless status < 256 do throw (IO.userError "exit status must fit in one byte")
     LinkReference.Command.runBoth status path rest
     return 0
   catch e =>

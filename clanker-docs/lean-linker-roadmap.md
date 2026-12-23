@@ -905,8 +905,8 @@ link. The others do not mention it, but some are about functions that only the o
 been dropped.
 
 **Next**
-- Stream 1 moved every script but those that run `--compare-exit` to `LinkReferenceCompare`, and removed
-  the other `--compare` modes. `SystemLinkRunMain --leaf` can take over `--compare-exit`. The comparison of TLS providers in
+- The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
+  replaced its `--compare` modes. The comparison of TLS providers in
   `LinkReferenceDynamicRuntimeLeafProofs.lean` has no command any more and still needs a port.
 - Find a planned counterpart for what is not in the table below: GNU properties other than processor features
   (`Property*`: the largest stack request and the copy marker, which our linker drops so far), the startup stub
