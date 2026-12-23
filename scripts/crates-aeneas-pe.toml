@@ -30,3 +30,9 @@ roots = ["crate::base_blocks"]
 include = ["bald_pe_write_plan::IMAGE_REL_BASED_ABSOLUTE"]
 cases = "BaseBlockCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"] }
+
+[pe-import]
+roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
+cases = "ImportCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }

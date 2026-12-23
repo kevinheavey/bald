@@ -324,6 +324,21 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   32 bits, a type over four bits and a block over 4 GiB. It starts from sorted
   sites. The parallel sort in `build_reloc` is trusted, since the fork has no
   model of it.
+- [ImportTables](../verification/aeneas/ImportTables.lean): a loader reads the
+  planned libraries, names, hints and ordinals back from the import table, and the same
+  names from the slots, in all three ways to write it: a new table, one whose
+  address tables are apart, and an overlay on a section with other contents. An overlay that fails
+  changes nothing, and one that succeeds changes only its own parts. No plan
+  makes the writers of new tables panic.
+
+The theorem assumes that the plan is sound: its parts are inside the table and do not overlap,
+strings have no zero byte, and addresses fit. The
+planner fills hash maps that the fork cannot model, so its layout is not
+proved, but an `example` in the file shows a plan that meets the conditions.
+[PeParts](../verification/aeneas/PeParts.lean) has the general argument: parts that are
+stored one after another and do not overlap are all there in the end.
+To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
+formats.
 
 ### WebAssembly inline operands
 

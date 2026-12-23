@@ -13,12 +13,12 @@ theorem lookups_names (w q : Nat) (names : List ImportName) :
   | cons x r ih => cases x <;> simp [lookups,ih]
 
 /-- What an import name needs to be written with a given value. -/
-private def Sound (m : Memory) (w : Nat) (x : ImportName × Nat) : Prop :=
+def Sound (m : Memory) (w : Nat) (x : ImportName × Nat) : Prop :=
   match x with
   | (.ordinal n,v) => n < 65536 ∧ v = 2^(8*w-1)+n
   | (.named s hint,v) => 0 < v ∧ v < 2^31 ∧ m.number v 2 = .ok hint ∧ m.text (v+2) = .ok s
 
-private theorem read_name {m : Memory} {w a : Nat} {x : ImportName × Nat} (hw : w = 4 ∨ w = 8)
+theorem read_name {m : Memory} {w a : Nat} {x : ImportName × Nat} (hw : w = 4 ∨ w = 8)
     (s : Sound m w x) (h : m.Holds a (leBytes w x.2)) : m.importName w a = .ok (some x.1) := by
   obtain ⟨x,v⟩ := x
   cases x with
