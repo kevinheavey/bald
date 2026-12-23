@@ -14,6 +14,14 @@ def call : String → List V → Option V
   | "bald_output_io::stage_for_patch",[.path,.file,.tx,.mode] => some .stage
   | "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch",[.stage] => some .staged
   | "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual",[.stageFailed] => some .failStage
+  | "dyn Fn(&File) -> bool",[.proved,.proofArgs] => some .proven
+  | "anyhow::__private::not",[.proven] => some .changed
+  | "std::path::{std::path::Path}::display",[.path] => some .shown
+  | "core::fmt::rt::{core::fmt::rt::Argument<'_0>}::new_display",[.shown] => some .desc
+  | "core::fmt::{core::fmt::Arguments<'a>}::new",[.text,.desc] => some .format
+  | "alloc::fmt::format",[.format] => some .format
+  | "core::hint::must_use",[.format] => some .format
+  | "anyhow::error::{anyhow::Error}::msg",[.format] => some .changed
   | "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref",[.operations] => some .slice
   | "core::slice::{[T]}::iter",[.slice] => some .windows
   | "core::iter::traits::iterator::Iterator::filter_map",[.windows,.filterFn] => some .filtered
@@ -32,7 +40,7 @@ def call : String → List V → Option V
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedRange}::end",[.slot] => some .limit
   | "core::slice::index::{impl core::ops::index::IndexMut<I, Clause0_Output> for [T]}::index_mut",[.mutable,.interval] => some .indexed
   | "bald_output_patch_windows::copy_window",[.indexed,.patch] => some .copied
-  | "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{impl core::ops::function::Fn<(&'_7 mut [u8], usize, usize), ()> for bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{closure#1}<'a, '_1, '_2, '_3, '_4, '_5, '_6>}::call",[.fillFn,.fillArgs] => some .refill
+  | "bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{impl core::ops::function::Fn<(&'_8 mut [u8], usize, usize), ()> for bald_output_patch::{bald_output_patch::PatchImage<'a>}::commit::{closure#1}<'a, '_1, '_2, '_3, '_4, '_5, '_6, '_7>}::call",[.fillFn,.fillArgs] => some .refill
   | "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend",[.dirty,.pairOfRanges] => some .extend
   | "bald_output_patch_validate::{bald_output_patch_validate::ValidatedGapsPatch<'a>}::copies",[.gaps] => some .copies
   | "core::slice::iter::{impl core::iter::traits::collect::IntoIterator<&'a T, core::slice::iter::Iter<'a, T>> for &'a [T]}::into_iter",[.copies] => some .cursor
@@ -55,12 +63,18 @@ def call : String → List V → Option V
   | "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual",[.stampFailed] => some .failStamp
   | _,_ => none
 
+/-- A call through `&dyn Fn(&File) -> bool`, without its region numbers. -/
+def indirect (name : String) : String :=
+  if name.startsWith "core::ops::function::Fn<(dyn for<'_0_2> core::ops::function::Fn<(&'_0_2 std::fs::File,), bool> + '" &&
+      name.endsWith " std::fs::File,), bool>::call" then "dyn Fn(&File) -> bool" else name
+
 def eval (e : Env V) : Rhs → Option V
   | .use a => arg e a
-  | .other "&((*_73) as variant bald_output_patch_validate::ValidatedPatchOperation::Window)._0" =>
-    takeAs (e.lookup "_73") .op .patch
-  | .other "&((*_73) as variant bald_output_patch_validate::ValidatedPatchOperation::Gaps)._0" =>
-    takeAs (e.lookup "_73") .op .gaps
+  | .other "&((*_95) as variant bald_output_patch_validate::ValidatedPatchOperation::Window)._0" =>
+    takeAs (e.lookup "_95") .op .patch
+  | .other "&((*_95) as variant bald_output_patch_validate::ValidatedPatchOperation::Gaps)._0" =>
+    takeAs (e.lookup "_95") .op .gaps
+  | .other "&(*_47.0)" => takeAs (e.lookup "_47") .shownArgs .shown
   | .other s => do e.lookup (← borrowed s)
   | .binary (.mul .panic) a (.int .usize 2) => takeAs (arg e a) .count .twice
   | .binary (.add .panic) a (.int .usize 1) => takeAs (arg e a) .twice .capacity
@@ -68,14 +82,16 @@ def eval (e : Env V) : Rhs → Option V
     guard (arg e a = some .limit)
     takeAs (arg e b) .stop .noSlack
   | .construct ty id fields => do pack ty id (← fields.mapM (arg e))
+  | .array [x] => takeAs (arg e x) .desc .desc
   | .array xs => do
+    if xs.all (fun a => match a with | .int .u8 _ => true | _ => false) then return .text
     guard ((← xs.mapM (arg e)) = [.interval,.reserved])
     return .pairOfRanges
-  | .call name xs => do call name (← xs.mapM (arg e))
+  | .call name xs => do call (indirect name) (← xs.mapM (arg e))
   | _ => none
 
 def record : V → Bool
-  | .release | .stage | .populate | .handled | .dirty | .iter | .next
+  | .release | .stage | .proven | .populate | .handled | .dirty | .iter | .next
   | .cursor | .item | .streamed | .noted
   | .copied | .refill | .extend | .closed | .timestamp => true
   | _ => false

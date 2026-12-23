@@ -12,8 +12,8 @@ section
 open Open
 
 -- A failed open enters commit, or commit gets a different transaction.
-#guard (wrapper (entry.redirect 2 (checked "_8" 3 3))).isNone
-#guard (wrapper (entry.edit 4 "_16" (.other "&(*_2)"))).isNone
+#guard (wrapper (entry.redirect 2 (checked "_9" 3 3))).isNone
+#guard (wrapper (entry.edit 4 "_17" (.other "&(*_2)"))).isNone
 -- Change the file mapped, the plan validated, a failure edge or the
 -- map bundled with the plan after validation.
 #guard (descriptor (image.edit 9 "_22" (.other "&_1"))).isNone
@@ -42,15 +42,17 @@ end
 section
 open Publish
 
+-- Pass something other than the proof about the staged file.
+#guard (patch (mode.edit 76 "_66" (.other "&(*_5)"))).isNone
 -- Change publication's transaction, the returned dirty argument,
 -- the error test, the discard path, digest input, or cache plan.
 #guard (forward (publish.edit 0 "_5" (.other "&(*_1._1)")) preserve).isNone
 #guard (forward publish (preserve.edit 0 "_0" (.use (.move "_3" .other)))).isNone
-#guard (patch (mode.redirect 79 (branch "_77" 83 80))).isNone
-#guard (patch (mode.edit 80 "_81" (.other "&(*_5)"))).isNone
+#guard (patch (mode.redirect 79 (branch "_82" 83 80))).isNone
+#guard (patch (mode.edit 80 "_86" (.other "&(*_5)"))).isNone
 #guard (rejected (mode.redirect 111 (.jump 116))).isNone
-#guard (digests (mode.edit 88 "_94" (.other "&_61"))).isNone
-#guard (accepted (mode.edit 94 "_106" (.other "&_2"))).isNone
+#guard (digests (mode.edit 88 "_99" (.other "&_61"))).isNone
+#guard (accepted (mode.edit 94 "_111" (.other "&_2"))).isNone
 
 end
 end LinkPatch.Mutation
