@@ -259,6 +259,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         .collect();
     Some(IncrState {
         optional_dylibs: link.optional_dylibs.clone(),
+        left_out_dylibs: link.left_out_dylibs.clone(),
         has_weak_exports: link.has_weak_exports,
         has_weak_dylib_exports: link.has_weak_dylib_exports,
         has_weak_rust_dylib_exports: link.has_weak_rust_dylib_exports,

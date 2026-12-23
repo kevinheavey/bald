@@ -1,0 +1,63 @@
+# Long histories of incremental Mach-O links
+
+The [relink fuzzer](../scripts/README.md#relink-fuzzing) edits a generated
+program hundreds of times, relinks it through the cache after each edit and
+compares the result with a link from scratch. On 2026-12-22 and 23 it ran on
+Mach-O files with the proved checkers of [images](macho-image-check.md) and of
+their [runtime tables](macho-runtime.md) judging every cached file.
+
+## What it covers
+
+Programs in C for arm64 and x86-64, and for arm64 also programs of
+rustc-like codegen units, C++ programs, and C++ dylibs with a program that uses
+them. They have
+
+- weak and hidden definitions, overrides, COMMONs, thread-locals, archives,
+  symlinked inputs and debug maps;
+- in C++, exceptions, vtables, inline functions with static variables, jump
+  tables, arrays of pointers, Objective-C classes and selector stubs;
+- `-dead_strip`, chained and classic fixups, and other flags that edits toggle.
+
+`macho_dyld_emulator.py` runs the programs on Linux. They do not send
+Objective-C messages, so only the comparison and the checkers see selector stubs.
+
+After a patch, which may move code, the files are compared by symbols,
+arm64 instructions, initial values, fixups, exports and unwind entries, and by
+what the program prints. Other links must match byte for byte.
+
+About a third of the links are patches. The runs left out `--no-incremental`,
+`-export_dynamic`, order files and changes of the compiler's flags, which make
+every link full. Editing an object with an Objective-C class also links in full,
+as does a program when its dylib changed.
+
+## What it found
+
+| Bug | Effect | Test |
+| --- | --- | --- |
+| A patch that added a selector zeroed the reference of another | Code sent a null selector | `a_selector_a_patch_adds_leaves_the_others_and_keeps_its_symbol` |
+| A later patch dropped the added stub's symbol | Backtraces lacked its name | The same |
+| Bald opened its output while it held a lease on it | SIGIO ended the link without a message, about once in thousands | `opening_a_file_while_it_is_checked_does_not_end_the_process` |
+| A weak definition became strong, and lookups of the weak one stayed | The image's flags no longer named weak definitions, which dyld's weak lookup needs | `a_definition_weak_no_longer_leaves_no_weak_lookups` |
+| A patch left zeros in the slack of `__eh_frame` | Debuggers that walk the section missed later functions | `frames_walk_through_slack_and_moved_functions_keep_one_fde` |
+
+The lease is taken in links of every format, and another program that opened the
+output at that moment could end the link too.
+
+The image checker found the weak definition and the runtime checker the
+frames. The comparison with a fresh link found the selectors.
+
+These differences from a fresh link are allowed: with `-dead_strip`, a patch
+keeps functions a fresh link drops; and a GOT slot that nothing loads any
+more may stay bound to a name the image defines.
+
+## Runs
+
+Each seed is 300 edits, or fewer where the fuzzer stopped it at a difference. Both runs used four cores.
+
+| Seeds from | Minutes | Patches | Found |
+| --- | --- | --- | --- |
+| 4000 | 45 | 4,055 | The weak lookup, and mistakes in the comparison |
+| 5000 | 45 | 4,717 | The selectors, the lease, and mistakes in the comparison |
+
+The seeds that stopped pass since the fixes. The frames were found by a shorter run before these.
+A longer run with new seeds has not finished yet.

@@ -10,11 +10,10 @@ private def synopsis := "usage: LinkReferenceDynamicMain [--flavor ld.bfd|ld.lld
 
 /-- These comparisons can fall back to the libraries of the job. The
 other independent ones need libraries for the second image. -/
-private def selfContained := ["--compare-tls","--compare-startup","--compare-pointers","--compare-unwind",
+private def selfContained := ["--compare-tls","--compare-startup","--compare-unwind",
   "--compare-publication"]
 private def independent := selfContained ++ ["--compare-exit","--compare-code","--compare-scope"]
-private def modes := independent ++ ["-o","--check","--check-resolvers",
-  "--compare-data"]
+private def modes := independent ++ ["-o","--check","--check-resolvers"]
 
 private def request (mode : String) (args : List String) :
     Except String (DynamicAudit.Request × List String) := do

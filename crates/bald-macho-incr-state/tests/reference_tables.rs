@@ -32,6 +32,7 @@ fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
     });
     let state = IncrState {
         optional_dylibs: vec![1],
+        left_out_dylibs: Vec::new(),
         strings_used: 7,
         object_bytes: 4096,
         globals: [("_z", 0), ("_a", 1), ("_é", u32::MAX)]

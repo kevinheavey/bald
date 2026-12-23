@@ -116,7 +116,7 @@ def check(ref, tools):
     for i, producer in enumerate([ref, *tools]):
         opts = [] if producer == ref else ["--version-script=api.map"]
         run(producer, "-o", library, *opts, *shared)
-        run(ref, "--compare-data", library, *shared)
+        compare_file(ref, library, "--version-script=api.map", *shared)
         observe(library, LOOKUP, "14 7\n20 1\n14 7")
         app, ptr = f"app{i}", f"ptr{i}.so"
         run(ref, "-o", app, *pie)
@@ -126,7 +126,7 @@ def check(ref, tools):
         execute(app, 42)
         observe(ptr, "print(*(p[0] for p in (c.POINTER(c.c_long)*3).in_dll(lib,'values')))", "1 7 7")
         compare_file(ref, swapped(app), *pie, failure="reference to `op")
-        run(ref, "--compare-data", swapped(ptr), *data, failure="dynamic observations differ")
+        compare_file(ref, swapped(ptr), *data, failure="differs")
         if producer == ref:
             run(ref, "--check", library, *shared)
             for tool in tools:
@@ -135,7 +135,7 @@ def check(ref, tools):
                 compare_file(ref, "external", *pie)
                 execute("external", 42)
                 run(tool, "-o", "other.so", *data)
-                run(ref, "--compare-data", "other.so", *data)
+                compare_file(ref, "other.so", *data)
             unknown = assemble("unknown", CALLER.replace("op@API_1", "op@API_3"))
             run(ref, "-o", "bad", *pie[:3], unknown, library, failure="unresolved import")
         Path(library).unlink()

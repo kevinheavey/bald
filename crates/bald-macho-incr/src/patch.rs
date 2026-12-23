@@ -261,8 +261,8 @@ pub fn patch(
     bald_macho_incr_read_ahead::read_ranges_apart(&file, merged);
     let old_bytes =
         |address: u64, len: usize| image.file_offset(address).and_then(|at| OutputImage::read_at(&file, at, len));
-    // Weak names this image exports (MH_WEAK_DEFINES) may have been coalesced with by other images; its own references to weak names
-    // (MH_BINDS_TO_WEAK) go through dyld.
+    let dylibs = (request.context, &image, &request.dylibs);
+    // Other images may coalesce with weak exports (MH_WEAK_DEFINES); dyld binds our own weak references (MH_BINDS_TO_WEAK).
     let header_flags = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default());
     let split = bald_macho_incr_place::place::Split {
         weak_exports: header_flags & 0x8000 != 0,
@@ -364,8 +364,9 @@ pub fn patch(
                     &mut changed,
                     &state,
                 )?;
+                let needed = wanted.iter().chain(&imports);
+                bald_macho_incr_imports::check_left_out(par, dylibs, state.left_out_dylibs(), needed)?;
                 if !wanted.is_empty() {
-                    let dylibs = (request.context, &image, &request.dylibs);
                     bald_macho_incr_imports::unexported(par, dylibs, &wanted, &wanted)?;
                     imports.retain(|name| !defines.contains(name));
                 }
@@ -737,7 +738,7 @@ pub fn patch(
             &read
         }
     };
-    let weak_names = || bald_macho_incr_imports::weak_exports(par, request.context, &image, &request.dylibs);
+    let weak_names = || bald_macho_incr_imports::weak_exports(par, dylibs, state.left_out_dylibs());
     let exports = bald_macho_incr_exports::rewrite(
         par,
         &bald_macho_incr_exports::Request {

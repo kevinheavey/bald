@@ -112,6 +112,7 @@ fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
         .collect();
     IncrState {
         optional_dylibs: vec![1, 3],
+        left_out_dylibs: Vec::new(),
         uuid: [7; 16],
         strings_used: 123,
         object_bytes: count as u64 * 4096,

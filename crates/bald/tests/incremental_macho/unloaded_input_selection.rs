@@ -548,3 +548,131 @@ fn weak_copies_dead_in_the_image_follow_link_order() {
         t.agrees(&["first.o", "second.o", "-dead_strip", "-exported_symbol", "_main"], true);
     }
 }
+
+/// Write `umbrella.tbd`, which re-exports a public library that defines
+/// `_value` and that it holds itself.
+fn umbrella(t: &Project) {
+    let targets = "targets: [ arm64-macos ]";
+    let stub = |install: &str, rest: &str| {
+        format!("--- !tapi-tbd\ntbd-version: 4\n{targets}\ninstall-name: '{install}'\n{rest}")
+    };
+    let public = "/usr/lib/libInlinedValue.dylib";
+    let list = format!("reexported-libraries:\n  - {targets}\n    libraries: [ '{public}' ]\n");
+    let exports = format!("exports:\n  - {targets}\n    symbols: [ _value ]\n");
+    let text = stub("/test/umbrella.dylib", &list) + &stub(public, &exports) + "...\n";
+    std::fs::write(t.path().join("umbrella.tbd"), text).unwrap();
+}
+
+/// A new import comes from the first library that exports it. The state
+/// recorded a provider for each name a dylib exports, used or not, but links
+/// read only the names they need of a stub: a patch bound the name to a
+/// dylib after the stub that comes first.
+#[test]
+fn new_imports_prefer_an_earlier_stub_to_a_later_dylib() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("second", "arm64", ".text\n.globl _value,_keep\n_value: ret\n_keep: ret\n");
+    t.dylib("second.o", "libsecond.dylib", "/test/second.dylib");
+    umbrella(&t);
+    for call in ["nop", "bl _value"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
+        t.agrees(&["anchor.o", "umbrella.tbd", "libsecond.dylib"], true);
+    }
+}
+
+/// A dylib dropped as unused (`-dead_strip_dylibs`) is still searched in
+/// command-line order by a fresh link. A patch knew only the loaded ones:
+/// it bound a new import to a later library that exports the name too.
+#[test]
+fn new_imports_prefer_an_earlier_dylib_the_link_left_out() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("first", "arm64", ".text\n.globl _value\n_value: ret\n");
+    t.compile("second", "arm64", ".text\n.globl _value,_keep\n_value: ret\n_keep: ret\n");
+    for name in ["first", "second"] {
+        t.dylib(&format!("{name}.o"), &format!("lib{name}.dylib"), &format!("/test/{name}.dylib"));
+    }
+    for call in ["nop", "bl _value"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
+        t.agrees(&["anchor.o", "-dead_strip_dylibs", "libfirst.dylib", "libsecond.dylib"], true);
+    }
+    // One whose stub holds a public library it re-exports, with no file of
+    // its own: nothing can read it by its name, and only a full link loads it.
+    umbrella(&t);
+    for call in ["nop", "bl _value"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _keep\n{call}\nret\n"));
+        t.agrees(&["anchor.o", "-dead_strip_dylibs", "umbrella.tbd", "libsecond.dylib"], true);
+    }
+}
+
+/// A strong definition overriding a weak one of a dylib dropped as unused
+/// marks the image MH_WEAK_DEFINES, without which dyld does not coalesce the
+/// two. A patch asked only the loaded dylibs.
+#[test]
+fn definitions_can_override_a_weak_export_of_a_dylib_the_link_left_out() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("weak", "arm64", ".text\n.globl _value\n.weak_definition _value\n_value: ret\n");
+    t.dylib("weak.o", "libweak.dylib", "/test/weak.dylib");
+    let args = ["anchor.o", "-dead_strip_dylibs", "libweak.dylib"];
+    for extra in ["", ".globl _value\n_value: ret\n", ".globl _value\n_value: ret\n.globl _more\n_more: ret\n"] {
+        t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: ret\n{extra}"));
+        let log = success(t.link(&args, true, false)).stderr;
+        success(t.link(&args, true, true));
+        let weak_defines = |name: &str| std::fs::read(t.path().join(name)).unwrap()[25] & 0x80 != 0;
+        assert_eq!(weak_defines("fresh/out"), !extra.is_empty());
+        assert_eq!(weak_defines("out"), !extra.is_empty(), "{extra}: {}", String::from_utf8_lossy(&log));
+    }
+}
+
+/// A member whose last demanded definition moved elsewhere is no longer
+/// loaded, though it also declares a common some loose object declares: the
+/// proof that members stay loaded took the common for the member's own.
+#[test]
+fn a_common_a_loose_object_declares_does_not_keep_a_member() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    let value = ".globl _value\n_value: ret\n";
+    t.compile("loose", "arm64", ".text\n.globl _loose\n_loose: ret\n.comm _shared,8,3\n");
+    let load = "adrp x8, _shared@GOTPAGE\nldr x8, [x8, _shared@GOTPAGEOFF]";
+    t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: bl _value\n{load}\nret\n"));
+    for (mover, member) in [("", value), (value, "")] {
+        t.compile("mover", "arm64", &format!(".text\n.globl _mover\n_mover: ret\n{mover}.subsections_via_symbols\n"));
+        let member = format!(".text\n.globl _member\n_member: ret\n{member}.comm _shared,8,3\n");
+        t.compile("unused", "arm64", &format!("{member}.subsections_via_symbols\n"));
+        t.archive();
+        t.agrees(&["anchor.o", "mover.o", "loose.o", "libunused.a"], true);
+    }
+}
+
+/// `-dead_strip` drops an absolute symbol nothing refers to any more; it has
+/// no atom, and a patch kept it.
+#[test]
+fn dead_absolute_symbols_leave_the_image() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    t.compile("holder", "arm64", ".text\n.globl _used\n_used: ret\n.globl _constant\n_constant = 42\n");
+    for word in ["_constant", "0"] {
+        let data = format!(".data\n.p2align 3\n_word: .quad {word}\n");
+        let code = ".text\n.globl _anchor\n_anchor: bl _used\nadrp x8, _word@PAGE\nldr x8, [x8, _word@PAGEOFF]\nret\n";
+        t.compile("anchor", "arm64", &format!("{code}{data}.subsections_via_symbols\n"));
+        t.agrees(&["anchor.o", "holder.o", "-dead_strip", "-exported_symbol", "_anchor"], true);
+    }
+}
+
+/// A common is searched for in archives once more, for a member that defines
+/// it as data. A member the link left out can come to do so without its
+/// names changing: a patch kept the common, and the program read zero.
+#[test]
+fn unused_members_can_start_overriding_a_common() {
+    skip_unless!(have_arm64_clang());
+    for incremental in [false, true] {
+        let t = Project::new();
+        t.compile("anchor", "arm64", ".text\n.globl _anchor\n_anchor: ret\n.comm _shared,8,3\n");
+        for shared in [
+            ".comm _shared,8,3\n",
+            ".data\n.globl _shared\n_shared: .quad 42\n",
+            ".globl _shared\n_shared: ret\n",
+            ".data\n.globl _shared\n_shared: .quad 42\n",
+        ] {
+            t.compile("unused", "arm64", &format!(".text\n.globl _unused\n_unused: ret\n{shared}"));
+            t.archive();
+            t.agrees(&["anchor.o", "libunused.a"], incremental);
+        }
+    }
+}

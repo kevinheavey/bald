@@ -125,7 +125,15 @@ fn fast(
         .map(|index| {
             let global = state.global_at(index);
             let name = global.name.as_bytes();
-            if left_out(name) { Edge::Fail } else { resolve(name, global.definer.map(|d| d.index())) }
+            if left_out(name) {
+                Edge::Fail
+            } else if global.flags & GlobalState::COMMON != 0 {
+                // Which unchanged units declare it is not recorded: a loose
+                // one that does needs no member for it.
+                Edge::None
+            } else {
+                resolve(name, global.definer.map(|d| d.index()))
+            }
         })
         .collect();
     let imports: Vec<_> = state.imports().collect();

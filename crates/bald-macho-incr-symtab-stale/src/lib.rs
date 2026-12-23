@@ -230,15 +230,17 @@ pub struct OwnedCommon {
 /// common's declarations (see `bald_macho_incr_refs::commons::check`), so
 /// the object that owned one, by the largest declaration, still does. The
 /// rest are listed under no object, for their section alone. `paths`
-/// holds the debug-map path each changed object had.
+/// holds the debug-map path each changed object had, and `groups` those
+/// that had a group. An object that gains one may now own a common, which
+/// only the full link's choice among every declaration tells.
 pub fn changed_commons(
     objects: &[MachoObject<'_>],
     (names, object_names): (&NameTable<'_>, &ObjectNames),
     globals: &FxHashMap<NameId, Def>,
-    owned: &[OwnedCommon],
+    (owned, groups): (&[OwnedCommon], &FxHashSet<&[u8]>),
     paths: &[Vec<u8>],
     image: &OutputImage,
-) -> Vec<CommonSymbol> {
+) -> Result<Vec<CommonSymbol>, String> {
     let owners: FxHashMap<NameId, usize> = (owned.iter())
         .filter_map(|owned| Some((names.find(&owned.name)?, paths.iter().position(|object| *object == owned.path)?)))
         .collect();
@@ -249,15 +251,21 @@ pub fn changed_commons(
     };
     let mut commons: Vec<CommonSymbol> = Vec::new();
     for (index, object) in objects.iter().enumerate() {
+        let mapped = object.symbols.iter().any(Nlist64::is_stab)
+            || object.sections.iter().any(|section| section.in_segment(bald_macho_types::Segment::Dwarf));
+        let gains_group = mapped && !groups.contains(paths[index].as_slice());
         for (symbol_index, _) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.is_common()) {
             let name = object_names.get(InputSymbolId::from_indices_unchecked(index, symbol_index));
             let Some(&Def::Common { addr }) = globals.get(&name) else { continue };
             let Some(section) = section_of(addr) else { continue };
+            if gains_group {
+                return Err(format!("{} gains debug information for a common", object.name));
+            }
             if commons.iter().all(|common| common.name != name) {
                 let object = owners.get(&name).copied().unwrap_or(usize::MAX);
                 commons.push(CommonSymbol { object, name, address: addr, section, private: false });
             }
         }
     }
-    commons
+    Ok(commons)
 }

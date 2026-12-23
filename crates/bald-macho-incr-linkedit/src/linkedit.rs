@@ -191,6 +191,7 @@ pub fn rebuild(
     let (mut maps_hole, mut locals_hole) = (SymbolHole::default(), SymbolHole::default());
     // The common N_GSYMs of the changed objects' groups, by group path.
     let (mut owned_commons, mut group) = (Vec::new(), &[][..]);
+    let mut old_groups: FxHashSet<&[u8]> = FxHashSet::default();
     let mut visits = doubtful(0..nlocal).into_iter();
     let mut from = 0;
     while from < nlocal {
@@ -216,6 +217,9 @@ pub fn rebuild(
         {
             dropping = dropped.contains(path);
             group = path;
+            if dropping {
+                old_groups.insert(path);
+            }
             // An unchanged object that was renamed keeps its group, which
             // now names it so: its N_OSO by path, and an N_SO naming the
             // object itself when its DWARF names no source.
@@ -288,10 +292,10 @@ pub fn rebuild(
             &mini.objects,
             names,
             &mini.globals,
-            &owned_commons,
+            (&owned_commons, &old_groups),
             &paths,
             image,
-        )
+        )?
     } else {
         Vec::new()
     };

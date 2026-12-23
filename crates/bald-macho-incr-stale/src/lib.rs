@@ -119,6 +119,22 @@ pub fn stale_name(
     });
     candidates.sort_unstable();
     candidates.dedup();
+    // An absolute definition has no atom to judge it by.
+    for (oi, object) in objects.iter().enumerate() {
+        for (si, symbol) in object.symbols.iter().enumerate() {
+            if symbol.is_stab() || !symbol.is_ext() || symbol.is_private_ext() || !symbol.is_absolute() {
+                continue;
+            }
+            let (name, global) = (object.sym_name(symbol), resolved(oi, si));
+            let kept = symbol.n_desc & bald_macho_types::N_NO_DEAD_STRIP != 0
+                || referenced_names.contains(name)
+                || global.is_some_and(|global| referenced.contains(&global) || used(global))
+                || rooted(name, global);
+            if !kept {
+                return Some(Stale::Name(String::from_utf8_lossy(name).into_owned()));
+            }
+        }
+    }
     let mut definers = Vec::new();
     // The first stale name of each kind, by byte order.
     let mut first: Option<&[u8]> = None;

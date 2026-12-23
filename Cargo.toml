@@ -463,7 +463,7 @@ bald-input-cache-index = { path = "crates/bald-input-cache-index", version = "2.
 bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "20.0.0" }
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "11.0.0" }
 bald-input-cache-merge-scan = { path = "crates/bald-input-cache-merge-scan", version = "13.0.0" }
-bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "6.0.0" }
+bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "6.1.0" }
 bald-input-cache-patch = { path = "crates/bald-input-cache-patch", version = "11.0.0" }
 bald-input-cache-prepare = { path = "crates/bald-input-cache-prepare", version = "12.0.0" }
 bald-input-cache-records = { path = "crates/bald-input-cache-records", version = "11.0.0" }
@@ -1589,7 +1589,7 @@ bald-wasm-why-replay = { path = "crates/bald-wasm-why-replay", version = "7.0.0"
 bald-wasm-wrap = { path = "crates/bald-wasm-wrap", version = "6.0.0" }
 bald-wrap-rename = { path = "crates/bald-wrap-rename", version = "18.0.0" }
 bald-write-pressure = { path = "crates/bald-write-pressure", version = "2.0.0" }
-bald-x86-features = { path = "crates/bald-x86-features", version = "1.0.0" }
+bald-x86-features = { path = "crates/bald-x86-features", version = "1.1.0" }
 bald-x86-got-relax = { path = "crates/bald-x86-got-relax", version = "6.1.0" }
 bald-x86-retpoline = { path = "crates/bald-x86-retpoline", version = "1.0.0" }
 [profile.release]

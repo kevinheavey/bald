@@ -9,7 +9,7 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import compile_c, link
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, require, run
 
 
 DEFS = """
@@ -63,7 +63,7 @@ def altered(ref, out, args):
     image[flags+8] ^= 2
     Path("changed").write_bytes(image)
     run(ref, "--check", "changed", *args, failure="dynamic publication differs")
-    run(ref, "--compare-data", "changed", *args, failure="symbolic binding differs")
+    compare_file(ref, "changed", *args, failure="symbolic binding differs")
 
 
 def check(ref, tools):
@@ -95,8 +95,8 @@ def check(ref, tools):
         out = name+"-data.so"
         opts = ["-shared", "-soname", "data.so", "defs.o"]
         run(tool, "-o", out, "-Bsymbolic", *opts)
-        run(ref, "--compare-data", out, "-Bsymbolic", *opts)
-        run(ref, "--compare-data", out, *opts, failure="symbolic binding differs")
+        compare_file(ref, out, "-Bsymbolic", *opts)
+        compare_file(ref, out, *opts, failure="symbolic binding differs")
 
 
 def main():

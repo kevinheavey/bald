@@ -351,3 +351,20 @@ fn local_absolute_symbols_are_not_duplicated_by_relinks() {
     }
     assert_eq!(relink("", 4), 0);
 }
+
+/// An object that gains debug information may own a common's `N_GSYM`, which
+/// a patch left out.
+#[test]
+fn objects_gaining_debug_information_list_their_commons() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    for flags in [&["-O1", "-fcommon"][..], &["-O1", "-fcommon", "-g"]] {
+        let source = "int gc;\nint fa(int x) { return x + gc; }\n";
+        let object = t.compile(&["clang", "-target", "arm64-apple-macos11"], "a.c", source, flags);
+        link(&t, &[&object], false);
+        link(&t, &[&object], true);
+        let commons = |path| symbols(&t, path).iter().filter(|s| s.n_type == N_GSYM && s.name == "_gc").count();
+        assert_eq!(commons("out"), commons("fresh/out"), "{flags:?}");
+    }
+}

@@ -1,4 +1,6 @@
 //! Library load commands observe declarations, including discarded code.
+pub mod provider;
+
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use rustc_hash::FxHashMap;

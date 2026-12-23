@@ -7,6 +7,7 @@ fn recorded(referenced: bool) -> Vec<u8> {
     bald_test_support_par::par(|par| {
         IncrState {
             optional_dylibs: Vec::new(),
+            left_out_dylibs: Vec::new(),
             uuid: [0; 16],
             strings_used: 0,
             object_bytes: 0,

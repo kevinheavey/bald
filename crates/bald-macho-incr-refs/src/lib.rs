@@ -232,17 +232,30 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
         let atom = AtomId::from_indices_unchecked(oi, si);
         source.placements.get(atom).is_some() && !source.folds.contains_key(&atom)
     });
+    let private: FxHashSet<(NameId, u32)> = (source.objects.iter().enumerate())
+        .flat_map(|(oi, object)| {
+            (object.symbols.iter().enumerate())
+                .filter(|(_, symbol)| !symbol.is_stab() && symbol.is_ext() && symbol.is_private_ext())
+                .map(move |(si, _)| (link.object_names.get(InputSymbolId::from_indices_unchecked(oi, si)), oi as u32))
+        })
+        .collect();
     let mut globals: Vec<GlobalState> = (link.globals.iter())
         .map(|(&name, &def)| {
             let weak = weak_definitions.contains(&name);
+            let definer = definer(name, &def);
             GlobalState {
                 name: bald_macho_names::lossy_string(link.names.get(name)),
                 addr: bald_macho_reloc_target::final_addr(&link.sections, &source.placements, &source.objects, def),
-                definer: definer(name, &def),
+                definer,
                 flags: if seen_outside.contains(&name) { GlobalState::SEEN_OUTSIDE } else { 0 }
                     | if weak { GlobalState::WEAK } else { 0 }
                     | if interior.contains(&name) { GlobalState::INTERIOR } else { 0 }
                     | if commons.contains(&name) { GlobalState::COMMON } else { 0 }
+                    | if definer.is_some_and(|d| private.contains(&(name, d.get()))) {
+                        GlobalState::PRIVATE
+                    } else {
+                        0
+                    }
                     | if matches!(def, Def::Absolute { .. }) { GlobalState::ABSOLUTE } else { 0 },
             }
         })

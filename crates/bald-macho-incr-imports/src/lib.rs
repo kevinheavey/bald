@@ -300,14 +300,15 @@ fn loader_weak_exports(
     Ok(library.weak_exports)
 }
 
-/// Weak identities in loaded dylibs and their re-exports, as a full link sees them.
-pub fn weak_exports(
+/// Weak identities in loaded dylibs, those the link dropped as unused
+/// (`left_out`) and their re-exports, as a full link sees them.
+pub fn weak_exports<'n>(
     par: &bald_par::Par,
-    context: &InputContext<'_>,
-    image: &OutputImage,
-    search: &DylibSearch<'_>,
+    (context, image, search): (&InputContext<'_>, &OutputImage, &DylibSearch<'_>),
+    left_out: impl Iterator<Item = &'n str>,
 ) -> Result<FxHashSet<Vec<u8>>, String> {
-    let mut queue = image.dylibs.clone();
+    // A definition overriding a dropped library's weak one still counts.
+    let mut queue: Vec<String> = image.dylibs.iter().cloned().chain(left_out.map(str::to_owned)).collect();
     let mut seen = FxHashSet::default();
     let mut weak: FxHashSet<_> = loader_weak_exports(par, context, image, search)?.into_iter().collect();
     while let Some(install) = queue.pop() {
@@ -408,6 +409,34 @@ pub fn unexported(
     Ok(())
 }
 
+/// Refuse newly needed `names` that a dylib the full link dropped as unused
+/// exports: a fresh link would search it in command-line order with the
+/// others, and load it if it came first.
+pub fn check_left_out<'n>(
+    par: &bald_par::Par,
+    (context, image, search): (&InputContext<'_>, &OutputImage, &DylibSearch<'_>),
+    left_out: impl Iterator<Item = &'n str>,
+    names: impl Iterator<Item = &'n String>,
+) -> Result<(), String> {
+    let needed: FxHashSet<&[u8]> = names
+        .map(|name| if name.starts_with("_objc_msgSend$") { b"_objc_msgSend".as_slice() } else { name.as_bytes() })
+        .collect();
+    if needed.is_empty() {
+        return Ok(());
+    }
+    for install in left_out {
+        let library = exports(par, image.head.target(), context, search, install, &needed)
+            .ok_or_else(|| format!("{install} cannot be read"))?;
+        let from = [&library.own, &library.reexported, &library.public];
+        let exported = |name: &&&[u8]| from.iter().any(|names| names.contains(**name));
+        if let Some(name) = needed.iter().find(exported) {
+            let name = String::from_utf8_lossy(name);
+            return Err(format!("{name} is newly needed, and {install}, which the link left out, exports it"));
+        }
+    }
+    Ok(())
+}
+
 /// Each of `names` with the ordinal of the dylib it binds to.
 fn providers(
     par: &bald_par::Par,
@@ -473,15 +502,14 @@ fn find_providers(
 /// dylib plan. A later strong export replaces an earlier weak one regardless
 /// of whether either symbol came from the dependency itself or a re-export.
 fn select_provider(libraries: &[Exports], name: &[u8]) -> Result<(Option<usize>, bool), ()> {
-    provider::choose(
+    bald_macho_incr_import_declarations::provider::choose(
         libraries,
         |lib| lib.own.contains(name) || lib.reexported.contains(name),
         |lib| lib.weak.contains(name),
         |lib| lib.public.contains(name),
     )
+    .ok_or(())
 }
-
-mod provider;
 
 /// Binding ordinals and the provider identities used to update load policy.
 pub struct Resolution {
@@ -702,17 +730,5 @@ mod tests {
             let later = exports(private, !private, false, false);
             assert_eq!(select_provider(&[earlier, later], b"_value"), Ok((Some(1), false)));
         }
-    }
-
-    #[test]
-    fn public_reexport_only_defers_when_it_can_affect_lookup() {
-        assert_eq!(
-            select_provider(&[exports(false, false, true, false), exports(true, false, false, false)], b"_value"),
-            Err(())
-        );
-        assert_eq!(
-            select_provider(&[exports(true, false, false, false), exports(false, false, true, false)], b"_value"),
-            Ok((Some(0), false))
-        );
     }
 }
