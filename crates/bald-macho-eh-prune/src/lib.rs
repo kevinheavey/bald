@@ -95,10 +95,9 @@ pub fn prune_eh_frame(
         let mut malformed = false;
         for entry in bald_eh_frame_read::records(&bytes, Endian::Little) {
             let record = match entry {
-                Ok(bald_eh_frame_read::Entry::Terminator { offset }) => {
-                    tail = offset;
-                    break;
-                }
+                // One between records goes with a dropped neighbour's bytes;
+                // those after the last stay, as the tail.
+                Ok(bald_eh_frame_read::Entry::Terminator { .. }) => continue,
                 Ok(bald_eh_frame_read::Entry::Record(record))
                     if record.format() == bald_eh_frame_read::Format::Dwarf32 =>
                 {
@@ -259,7 +258,8 @@ pub fn prune_eh_frame(
             Some(
                 eh_addr
                     + entries.get(k).map_or(new_size, |&(start, _, _)| {
-                        moved[k] as u64 + if keep[k] { offset - start as u64 } else { 0 }
+                        // An offset between records goes to the next one.
+                        moved[k] as u64 + if keep[k] { offset.saturating_sub(start as u64) } else { 0 }
                     }),
             )
         };

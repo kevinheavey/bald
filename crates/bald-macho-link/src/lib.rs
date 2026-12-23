@@ -474,8 +474,12 @@ pub fn link<'link>(
         |out_secs: &mut [bald_macho_core::OutSec], placements: &bald_macho_core::MachoPlacements| -> Result<()> {
             let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
             // No entry lies further from the first than the whole image,
-            // aligned.
-            let span = (out_secs.iter()).map(|section| section.extent.allocated().saturating_add(1 << 16)).sum();
+            // aligned, by -sectalign too.
+            let sectalign = args.sectalign.iter().map(|&(.., align)| align).max().unwrap_or(0);
+            let span = (out_secs.iter()).fold(0u64, |span, section| {
+                let align = 1u64.checked_shl(section.align_pow2.max(sectalign).max(16)).unwrap_or(u64::MAX);
+                span.saturating_add(section.extent.allocated()).saturating_add(align)
+            });
             let inputs = bald_macho_unwind_bound::Inputs {
                 arch,
                 objects: &objects,

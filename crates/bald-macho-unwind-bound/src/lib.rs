@@ -348,7 +348,8 @@ impl Bounder<'_, '_, '_> {
         for entry in bald_eh_frame_read::records(bytes, bald_binary_read::endian::Endian::Little) {
             let record = match entry {
                 Ok(bald_eh_frame_read::Entry::Record(record)) => record,
-                Ok(bald_eh_frame_read::Entry::Terminator { .. }) => break,
+                // Encoding reads on past a terminator too.
+                Ok(bald_eh_frame_read::Entry::Terminator { .. }) => continue,
                 Err(_) => {
                     // Discovery counted every FDE of an unreadable section.
                     object.unplaced += 2 * fde_count(bytes);
