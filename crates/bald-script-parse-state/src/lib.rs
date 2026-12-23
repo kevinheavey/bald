@@ -799,6 +799,10 @@ impl<'a> Parser<'a> {
     }
     /// Probe an unquoted keyword without allocating a temporary name.
     pub fn unquoted_word_is(&mut self, word: &str) -> bool {
+        // An error would count the lines up to here.
+        if !self.peek().is_some_and(|byte| byte == b'"' || pattern_char(byte)) {
+            return false;
+        }
         self.token_bytes(pattern_char, "a name")
             .is_ok_and(|bytes| bytes == word.as_bytes() && self.src[self.pos - 1] != b'"')
     }
