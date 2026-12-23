@@ -243,3 +243,22 @@ fn empty_sections_may_align_dot() {
         }
     }
 }
+
+/// An address computed between sections had no section, so its distance to
+/// one in a section came out gigabytes long and the link was refused.
+#[test]
+fn distances_from_addresses_between_sections() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble("a", target, "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.long 1\n");
+        let mark = "mark = ADDR(.text) + 32;";
+        for (before, after) in [(mark, ""), ("", mark)] {
+            let script = format!(
+                "SECTIONS {{ .text __image_base__ + 0x1000 : {{ *(.text) }} {before}
+                 .data BLOCK(0x1000) : {{ . += mark - ADDR(.text); from = .; *(.data) }} {after} }}"
+            );
+            let image = link(&t, target, &script, &[], &[&object]);
+            assert_eq!(symbol(&image, "from").1, 32, "{target}: {script}");
+        }
+    }
+}
