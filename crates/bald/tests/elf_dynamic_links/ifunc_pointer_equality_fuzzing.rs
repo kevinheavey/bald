@@ -2,7 +2,7 @@
 
 use bald_test_support_base::elf_tools::m32_links;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::gcc::{ARM, I386, RISCV64, Target, X86_64, bald_bin};
+use bald_test_support_drivers::gcc::{AARCH64, ARM, I386, PPC32, PPC64LE, RISCV64, Target, X86_64, bald_bin};
 use bald_test_support_host_tools::skip_unless;
 
 /// A `-Bsymbolic-functions` library defining an exported IFUNC `f`, a data
@@ -355,5 +355,109 @@ fn riscv64_gnu_medany_ifunc_address_is_the_one_everything_sees() {
     gcc(&[&own[..], &["lib.o", "-static", "-o", "static"]].concat(), "link a static program");
     for program in ["dynamic", "static"] {
         assert_eq!(RISCV64.run(dir.path(), program), "got=1 table=1 library=1 calls=6\n", "{program}");
+    }
+}
+
+/// Instructions of [`gnu_pic_code_address_of_an_ifunc_is_the_one_everything_sees`] for a target:
+/// the implementation's `return x + 1`, then the code address of `NAME` and
+/// what its GOT slot holds, each returned.
+struct IfuncAddresses {
+    arch: &'static str,
+    target: Target,
+    implementation: &'static str,
+    direct: &'static str,
+    got: &'static str,
+    word: &'static str,
+}
+
+const IFUNC_ADDRESSES: [IfuncAddresses; 4] = [
+    IfuncAddresses {
+        arch: "AArch64",
+        target: AARCH64,
+        implementation: "add w0, w0, 1\nret",
+        direct: "adrp x0, NAME\nadd x0, x0, :lo12:NAME\nret",
+        got: "adrp x0, :got:NAME\nldr x0, [x0, :got_lo12:NAME]\nret",
+        word: ".xword",
+    },
+    IfuncAddresses {
+        arch: "ARM",
+        target: ARM,
+        implementation: "add r0, r0, #1\nbx lr",
+        direct: "ldr r0, 1f\n2: add r0, pc, r0\nbx lr\n1: .word NAME - (2b + 8)",
+        got: "ldr r0, 1f\nldr r1, 2f\n3: add r1, pc, r1\nldr r0, [r1, r0]\nbx lr\n\
+              1: .word NAME(GOT)\n2: .word _GLOBAL_OFFSET_TABLE_ - (3b + 8)",
+        word: ".word",
+    },
+    IfuncAddresses {
+        arch: "PowerPC",
+        target: PPC32,
+        implementation: "addi 3, 3, 1\nblr",
+        direct: "mflr 0\nbcl 20, 31, 1f\n1: mflr 3\nmtlr 0\naddis 3, 3, (NAME - 1b)@ha\n\
+                 addi 3, 3, (NAME - 1b)@l\nblr",
+        got: "mflr 0\nbcl 20, 31, 1f\n1: mflr 3\nmtlr 0\naddis 3, 3, (_GLOBAL_OFFSET_TABLE_ - 1b)@ha\n\
+              addi 3, 3, (_GLOBAL_OFFSET_TABLE_ - 1b)@l\nlwz 3, NAME@got(3)\nblr",
+        word: ".long",
+    },
+    IfuncAddresses {
+        arch: "PowerPC64 LE",
+        target: PPC64LE,
+        implementation: "addi 3, 3, 1\nblr",
+        direct: "0: addis 2, 12, .TOC. - 0b@ha\naddi 2, 2, .TOC. - 0b@l\n.localentry SELF, . - 0b\n\
+                 addis 3, 2, NAME@toc@ha\naddi 3, 3, NAME@toc@l\nblr",
+        got: "0: addis 2, 12, .TOC. - 0b@ha\naddi 2, 2, .TOC. - 0b@l\n.localentry SELF, . - 0b\n\
+              addis 3, 2, NAME@got@ha\nld 3, NAME@got@l(3)\nblr",
+        word: ".quad",
+    },
+];
+
+/// An address that code computes for its own module's IFUNC can only be the
+/// stub, so a PIE's or a library's GOT slots, data words and export are that
+/// stub too. GNU mode gave them the resolver's answer on these targets, and
+/// two pointers to the function compared unequal.
+#[test]
+fn gnu_pic_code_address_of_an_ifunc_is_the_one_everything_sees() {
+    for IfuncAddresses { arch, target, implementation, direct, got, word } in IFUNC_ADDRESSES {
+        if !target.usable() {
+            eprintln!("skipping: no {arch} tools");
+            continue;
+        }
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bin = bald_bin(dir.path(), &["ld"]);
+        let function = |name: &str, kind: &str, body: &str, of: &str| {
+            let body = body.replace("NAME", of).replace("SELF", name);
+            format!(".globl {name}\n.type {name}, %{kind}\n.p2align 3\n{name}:\n{body}\n")
+        };
+        for (visibility, modes) in [("hidden", &["-pie"][..]), ("protected", &["-pie", "-shared"])] {
+            let source = [
+                ".text\n".to_string(),
+                function("impl", "function", implementation, "").replace(".globl impl", ".hidden impl\n.globl impl"),
+                function("f", "gnu_indirect_function", direct, "impl"),
+                format!(".{visibility} f\n"),
+                function("direct", "function", direct, "f"),
+                function("got", "function", got, "f"),
+                format!(".data\n.p2align 3\n.globl word\nword: {word} f\n.section .note.GNU-stack,\"\",%progbits\n"),
+            ];
+            std::fs::write(dir.path().join("f.s"), source.concat()).expect("write f.s");
+            std::fs::write(
+                dir.path().join("main.c"),
+                "#include <stdio.h>\ntypedef int (*fn)(int);\nfn direct(void), got(void);\nextern fn word;\nint f(int);\n\
+                 int main(void) {\n  fn d = direct(), g = got(), m = f;\n\
+                 printf(\"got=%d word=%d main=%d calls=%d\\n\", g == d, word == d, m == d, d(1) + g(1) + word(1) + m(1));\n\
+                 return 0;\n}\n",
+            )
+            .expect("write main.c");
+            let gcc = |args: &[&str]| target.gcc(dir.path(), &bin).args(["-O2", "-fPIC"]).args(args).checked_as("gcc");
+            for &mode in modes {
+                let definition = if mode == "-shared" {
+                    gcc(&["-shared", "f.s", "-o", "libf.so"]);
+                    "./libf.so"
+                } else {
+                    "f.s"
+                };
+                gcc(&["-pie", "main.c", definition, "-Wl,-rpath,.", "-o", "prog"]);
+                let printed = target.run(dir.path(), "prog");
+                assert_eq!(printed, "got=1 word=1 main=1 calls=8\n", "{arch} {visibility} {mode}");
+            }
+        }
     }
 }

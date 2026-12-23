@@ -73,7 +73,7 @@ fn t_tls_exe_native_process_detach() {
     if cfg!(windows) {
         t.expect(&image, &[], 0, "native process detach\n");
     } else {
-        eprintln!("skipping execution: the process-detach status override requires native Windows");
+        eprintln!("skipping: execution: the process-detach status override requires native Windows");
     }
 }
 
@@ -91,7 +91,7 @@ fn imported_native_callback(name: &str, process_detach: bool) {
     if !process_detach || cfg!(windows) {
         t.expect(&image, &[], 0, if process_detach { "native process detach\n" } else { "" });
     } else {
-        eprintln!("skipping execution: the process-detach status override requires native Windows");
+        eprintln!("skipping: execution: the process-detach status override requires native Windows");
     }
 }
 

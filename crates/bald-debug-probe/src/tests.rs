@@ -48,7 +48,7 @@ fn every_object_format_reports_its_debug_information() {
             object(dir.path(), &format!("{name}_g"), target, &["-g", debug]),
             object(dir.path(), &name, target, &["-g0"]),
         ) else {
-            eprintln!("skipping {target}: no clang for it");
+            eprintln!("skipping: {target}: no clang for it");
             continue;
         };
         assert_eq!(probe(&with), Some(true), "{target}");
@@ -142,7 +142,7 @@ fn many_sections_are_read_from_the_end() {
             compiled(dir.path(), &format!("{name}_g"), &text, target, &[&flags[..], &["-g", debug]].concat()),
             compiled(dir.path(), &name, &text, target, &["-ffunction-sections", "-g0"]),
         ) else {
-            eprintln!("skipping {target}: no clang for it");
+            eprintln!("skipping: {target}: no clang for it");
             continue;
         };
         assert!(std::fs::metadata(&without).unwrap().len() > 2 * super::WHOLE_NAMES, "{target}");
@@ -163,7 +163,7 @@ fn bitcode_reports_its_debug_information() {
                 object(dir.path(), &format!("{name}_lines"), target, &[lto, "-gline-tables-only"]),
                 object(dir.path(), &name, target, &[lto, "-g0"]),
             ) else {
-                eprintln!("skipping {target}: no clang for it");
+                eprintln!("skipping: {target}: no clang for it");
                 continue;
             };
             assert_eq!(probe(&with), Some(true), "{target} {lto}");

@@ -67,16 +67,13 @@ fn undefined_originals_keep_the_same_module_wrapper_visible() {
 }
 
 #[test]
-fn surviving_strong_ir_demands_use_final_lld_reference_names() {
+fn surviving_strong_ir_demands_use_final_reference_names() {
     let original = vec![b"target".as_slice(), b"__real_target".as_slice(), b"other".as_slice()];
     let wrapped = ["target".to_owned()];
-    let names = undefined(original.clone(), &wrapped, true);
+    let names = undefined(original.clone(), &wrapped);
     assert_eq!(
         names.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
         [b"__wrap_target".as_slice(), b"target", b"other"]
     );
-    assert_eq!(
-        undefined(original.clone(), &wrapped, false).iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
-        original
-    );
+    assert_eq!(undefined(original.clone(), &[]).iter().map(|name| name.as_bytes()).collect::<Vec<_>>(), original);
 }

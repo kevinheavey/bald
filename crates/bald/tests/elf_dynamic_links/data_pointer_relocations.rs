@@ -136,7 +136,7 @@ fn ppc64_pc_relative_runtime(dir: &Path, bin: &Path, image: &Path) {
     let sysroot = std::env::var_os("BALD_A34_SYSROOT_PPC64LE")
         .map_or_else(|| PathBuf::from("/usr/powerpc64le-linux-gnu"), PathBuf::from);
     if !sysroot.join("lib64/ld64.so.2").exists() || !available("qemu-ppc64le-static") || !available("clang") {
-        println!("not run: ppc64le loader, qemu or clang missing (dynamic records checked)");
+        println!("skipping: not run: ppc64le loader, qemu or clang missing (dynamic records checked)");
         return;
     }
     write(

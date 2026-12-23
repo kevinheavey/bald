@@ -203,7 +203,7 @@ impl<'view> LinkRequest<'view, '_> {
 
     /// Only lld-link's Default mode honors implicit dependency manifests.
     pub fn implicit_manifest(&self) -> bool {
-        self.options.lld_link && !self.options.manifest_explicit
+        self.lld() && !self.options.manifest_explicit
     }
 
     /// The PDB, import library, .def and manifest outputs written beside
@@ -296,10 +296,18 @@ impl<'view> LinkRequest<'view, '_> {
     /// optional outputs are sealed as missing.
     pub fn cache_side_outputs(&self) -> Vec<std::path::PathBuf> {
         let mut paths = self.side_outputs();
-        paths.extend(self.default_implib().filter(|path| !paths.contains(path)));
+        paths.extend(self.optional_outputs());
+        paths
+    }
+
+    /// The outputs of [`Self::cache_side_outputs`] that only some links with
+    /// these options write: one there may be left from an earlier link.
+    pub fn optional_outputs(&self) -> Vec<std::path::PathBuf> {
+        let sides = self.side_outputs();
+        let mut paths: Vec<_> = self.default_implib().filter(|path| !sides.contains(path)).into_iter().collect();
         if self.implicit_manifest() {
             let path = self.manifest_path();
-            if !paths.contains(&path) {
+            if !sides.contains(&path) && !paths.contains(&path) {
                 paths.push(path);
             }
         }

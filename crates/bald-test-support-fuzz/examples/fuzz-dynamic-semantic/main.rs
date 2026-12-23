@@ -4,6 +4,7 @@ mod model;
 mod source;
 use anyhow::{Context, Result, ensure};
 use bald_test_support_fuzz::{Case, Rng, checked, finding, run, semantic_random};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use model::{List, Names, Plan, Program};
 use std::path::Path;
 
@@ -155,9 +156,9 @@ fn case(c: &Case, rng: &mut Rng) -> Result<()> {
         ensure!(model == &reference, "reference {reference:?}, model {model:?}");
     }
     // A program Bald links gives canonical PLT entries only where pointer
-    // equality needs them; GNU ld's RISC-V backend gives every imported
-    // function one ([`model`]'s RISC-V note).
-    let bald_program = if c.target.name == "riscv64" && c.mode == "gnu" {
+    // equality needs them; GNU ld's RISC-V and LoongArch backends give every
+    // imported function one ([`model`]'s RISC-V note).
+    let bald_program = if matches!(c.target.name, "riscv64" | "loongarch64") && c.mode == "gnu" {
         Program { canonical_plts: p.pointer_equality_plts.clone(), ..reference.clone() }
     } else {
         reference.clone()
@@ -176,8 +177,7 @@ fn case(c: &Case, rng: &mut Rng) -> Result<()> {
 
 fn main() {
     if !LOADERS.iter().any(|s| Path::new(s).exists()) {
-        println!("skipping semantic dynamic fuzzing: no x86-64 dynamic loader");
-        return;
+        nothing_checked("no x86-64 dynamic loader");
     }
     semantic_random("semantic dynamic", &["gcc", "readelf"], false, case);
 }

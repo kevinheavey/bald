@@ -10,7 +10,7 @@ use std::process::Command;
 
 #[test]
 fn a_set_aside_as_needed_library_needed_by_a_kept_one_binds_weak_references() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::create_dir(t.path("hidden")).unwrap();
     let shared = |t: &TestDir, name: &str, object: &std::path::Path, needed: &[&str]| {
         command_in(bald_bfd_executable(), t.dir.path())
@@ -50,7 +50,7 @@ fn a_set_aside_as_needed_library_needed_by_a_kept_one_binds_weak_references() {
 /// `liban1.so` entry, which runtime-only systems would not resolve.
 #[test]
 fn a_set_aside_library_named_by_its_dev_symlink_answers_to_its_soname() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::create_dir(t.path("hidden")).unwrap();
     let shared = |t: &TestDir, file: &str, soname: &str, object: &std::path::Path, needed: &[&str]| {
         command_in(bald_bfd_executable(), t.dir.path())

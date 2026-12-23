@@ -9,7 +9,7 @@ fn initial_exec_loads_preserve_register_data_flow() {
         [("aarch64-linux-gnu", "qemu-aarch64-static"), ("aarch64_be-linux-gnu", "qemu-aarch64_be-static")]
     {
         if !available("clang") || !available(qemu) {
-            eprintln!("skip: clang or {qemu} unavailable");
+            eprintln!("skipping: clang or {qemu} unavailable");
             continue;
         }
         let t = TestDir::new();

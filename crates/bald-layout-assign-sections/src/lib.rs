@@ -240,7 +240,7 @@ pub fn prepare<'link>(
     } = shape;
     bald_layout_script_input_order::own::append_copy_storage(
         opts.lld && by_name.contains_key(b".dynbss".as_slice()),
-        &outsecs,
+        &mut outsecs,
         &mut script_plans,
         opts.script,
     );
@@ -353,7 +353,8 @@ pub fn prepare<'link>(
             Some(sc) if !sc.default_precedes => sc.makes_relro() || lld_relro.is_some(),
             _ => dyn_info.is_some() || !opts.image.headerless,
         };
-    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, opts.script, opts.section_start);
+    let anchored = (opts.script, script_anchors.as_slice());
+    let note_groups = bald_layout_segments::note_groups_for(&outsecs, &order, anchored, opts.section_start);
     let note_runs: Vec<_> =
         (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
     let relro_phdr = !opts.image.headerless
@@ -849,6 +850,7 @@ pub fn prepare<'link>(
         layout: PreparedLayout {
             sections: SectionLayout {
                 debug_twins: Default::default(),
+                arm_states: Default::default(),
                 icf_folded: Default::default(),
                 common_sec,
                 outsecs,

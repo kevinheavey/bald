@@ -1,20 +1,6 @@
 import LinkReferenceDynamicHostIndirect
 import LinkReferenceDynamicResolverProofs
 
-namespace LinkReference.Dynamic.Plugin
-
-theorem linked {j : Job} {exe : Option ByteArray} {b : ByteArray} (ok : link j exe = .ok b) :
-    (plan j).Present b ∧ ∃ c, audit j b exe = .ok c := by
-  unfold link at ok
-  split at ok
-  · rename_i image made
-    obtain ⟨c,read,ok⟩ := Relr.Dynamic.Dir.bound ok
-    cases ok
-    exact ⟨built made,c,read⟩
-  · contradiction
-
-end LinkReference.Dynamic.Plugin
-
 namespace LinkReference.Dynamic.Host.Indirect
 open Relr.Dynamic Relr.Dynamic.Runtime
 
@@ -78,37 +64,5 @@ theorem binding (c : Scoped j link root (some exe) answer)
   exact ⟨raw,effect⟩
 
 end Scoped
-
-variable {j : Job} {b exe : ByteArray} {i : Import} {k : Nat} {answer : Ifunc.Returns}
-
-private theorem row_mem (row : j.imports[k]? = some i) : (k+1,i) ∈ j.asked.rows :=
-  List.mem_map.mpr ⟨(k,i),List.mk_mem_indexed_iff_getElem?.mpr row,rfl⟩
-
-theorem forAnswers {h : Option ByteArray} (c : Certificate j b h answer) (f : Ifunc.Returns) :
-    ∃ d : Certificate j b h f, d.root = c.root ∧ d.hosts = c.hosts ∧ d.group.libs = c.group.libs := by
-  obtain ⟨d,hosts,libs⟩ := c.scope.forAnswers f
-  exact ⟨⟨c.toChecked,d⟩,rfl,hosts,libs⟩
-
-theorem pending (c : Certificate j b none answer) (row : j.imports[k]? = some i)
-    (req : required j i) :
-    i.version = none ∧ ∃ s, atIndex c.root (k+1) = some s ∧
-      s.sym.name = i.name ∧ s.sym.defined = false ∧ s.sym.weak = false ∧
-      s.sym.versionName = none ∧ ∃ r ∈ Resolver.Records c.root, r.index = k+1 ∧
-        Extended.application j none c.root r (context none c.hosts) = false :=
-  c.scope.pending (row_mem row) req c.publication.1 ⟨by omega,row⟩ req
-
-theorem binding (c : Certificate j b (some exe) answer)
-    (row : j.imports[k]? = some i) (req : required j i) :
-    let scope := c.hosts ++ c.root::c.group.libs
-    ∃ s x, atIndex c.root (k+1) = some s ∧ s.sym.name = i.name ∧
-      x ∈ entries scope ∧ Kind j (k+1) i (functionType x.raw) ∧
-      (∃ h ∈ c.hosts, x.sym.owner = h.dir.soname) ∧
-      Selected ((entries scope).map Entry.sym) s.sym x.sym ∧
-      (∃ r ∈ Resolver.Records c.root, r.index = k+1) ∧
-      ∀ r ∈ Resolver.Records c.root, r.index = k+1 → PhysicalRecord c.root r ∧
-        ∀ history, Relr.Store.read (Resolver.memoryAfter c.group history)
-          (c.root.src.bias+r.offset) 8 =
-            word (Runtime.result (Extended.config answer) c.root r x history) :=
-  c.scope.binding (row_mem row) req
 
 end LinkReference.Dynamic.Host.Indirect

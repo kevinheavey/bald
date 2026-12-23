@@ -161,7 +161,7 @@ impl Jobserver for Shared {
 
     fn wait_writable(&self) {
         let mut fds = [PollFd::new(self.writer.as_fd(), PollFlags::POLLOUT)];
-        let _ = poll(&mut fds, PollTimeout::NONE);
+        let _ = poll(&mut fds, 100u8);
     }
 
     fn signal(&self) {
@@ -631,6 +631,20 @@ mod tests {
             returned.sort_unstable();
             assert_eq!(returned, issued);
         }
+    }
+
+    /// A token taken from a full pipe leaves no room to return it: Linux
+    /// frees a pipe's room a page at a time. The link must end all the same.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_pipe_that_stays_full_does_not_hold_the_link() {
+        let (read, mut write) = std::io::pipe().unwrap();
+        let size = nix::fcntl::fcntl(&write, nix::fcntl::FcntlArg::F_GETPIPE_SZ).unwrap();
+        write.write_all(&vec![b'+'; size as usize]).unwrap();
+        let slots = Slots::start(&format!("{},{}", read.as_raw_fd(), write.as_raw_fd()), true).unwrap();
+        assert!(slots.shared.gate.lease_for(Duration::from_secs(2)));
+        drop(slots);
+        assert!(rustix::io::ioctl_fionread(&read).unwrap() < size as u64);
     }
 
     #[test]

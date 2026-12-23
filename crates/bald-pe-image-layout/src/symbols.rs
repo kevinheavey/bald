@@ -10,10 +10,14 @@ use bald_pe_write_prepare::Prepared;
 use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 pub struct Symbols<'a> {
     pub absolutes: FxHashMap<&'a [u8], u64>,
     pub unresolved: FxHashSet<&'a [u8]>,
+    /// GNU-style links: names whose only value is a weak reference's null.
+    pub null_weak: FxHashSet<&'a [u8]>,
     pub definitions: NameMap<'a, Def>,
     pub local_rvas: Vec<Vec<u64>>,
     pub public_sources: Option<Vec<Vec<usize>>>,
@@ -45,6 +49,7 @@ impl<'a> Symbols<'a> {
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),
+            null_weak: &self.null_weak,
         }
     }
 
@@ -343,6 +348,7 @@ pub fn resolve_with_synthetics<'a>(
     }
     let mut symbols = Symbols {
         unresolved: FxHashSet::default(),
+        null_weak: FxHashSet::default(),
         local_import_publics: Vec::new(),
         alias_publics,
         absolutes,
@@ -379,6 +385,12 @@ pub fn resolve_with_synthetics<'a>(
         }
     }
     before_aliases(&mut symbols)?;
+    if prepared.gnu_ld {
+        let names = prepared.weak_aliases.iter().map(|&(name, _)| name);
+        symbols.null_weak = names
+            .filter(|name| !symbols.absolutes.contains_key(name) && !symbols.definitions.contains_key(name))
+            .collect();
+    }
     resolve_local_weak_aliases(
         objects,
         prepared,
@@ -387,6 +399,8 @@ pub fn resolve_with_synthetics<'a>(
         &mut symbols.absolutes,
     );
     resolve_aliases(&mut symbols.definitions, &mut symbols.absolutes, prepared);
+    let absolutes = &symbols.absolutes;
+    symbols.null_weak.retain(|name| absolutes.get(name) == Some(&0));
     if collect_aliases {
         let roots = std::iter::once(options.image.entry.as_bytes())
             .chain(prepared.forced_symbols.iter().copied())
@@ -482,6 +496,10 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
             symbols.definitions.insert_if_absent(name, Def::synthetic(base + offset, common));
         }
     }
+    for (common, (out, offset)) in prepared.script_commons.iter().filter_map(|c| Some((c, c.elsewhere?))) {
+        let rva = prepared.outsecs[out.index()].rva + offset;
+        symbols.definitions.insert_if_absent(common.name, Def::synthetic(rva, out));
+    }
     for (name, out) in [
         (b"__CTOR_LIST__".as_slice(), prepared.ctor_list_out),
         (b"__DTOR_LIST__".as_slice(), prepared.dtor_list_out),
@@ -545,26 +563,47 @@ fn resolve_aliases<'a>(
         );
         return;
     }
-    loop {
-        let before = definitions.len();
-        for &(name, fallback) in &prepared.weak_aliases {
-            if name != b"__ImageBase"
-                && !definitions.contains_key(name)
-                && let Some(definition) = definitions.get(fallback).copied()
-            {
-                definitions.insert(name, definition);
-            }
+    let weak = prepared.weak_aliases.iter().filter(|(name, _)| *name != b"__ImageBase");
+    let directives =
+        prepared.directive_aliases.iter().filter(|(from, _)| !prepared.coff_weak_by_source.contains_key(from));
+    settle(weak.chain(directives), |name, fallback| {
+        if !definitions.contains_key(name)
+            && let Some(definition) = definitions.get(fallback).copied()
+        {
+            definitions.insert(name, definition);
+            return true;
         }
-        for &(from, to) in &prepared.directive_aliases {
-            if !definitions.contains_key(from)
-                && !prepared.coff_weak_by_source.contains_key(from)
-                && let Some(target) = definitions.get(to).copied()
-            {
-                definitions.insert(from, target);
-            }
+        false
+    });
+}
+
+/// Define aliases in order, pass after pass, until a pass defines none.
+/// `define` returns whether it did. Past a few passes, only the aliases of
+/// newly defined names are tried again, at their turns.
+fn settle<'a: 'b, 'b>(
+    aliases: impl Iterator<Item = &'b (&'a [u8], &'a [u8])> + Clone,
+    mut define: impl FnMut(&'a [u8], &'a [u8]) -> bool,
+) {
+    for _ in 0..4 {
+        let mut defined = false;
+        for &(name, fallback) in aliases.clone() {
+            defined |= define(name, fallback);
         }
-        if definitions.len() == before {
-            break;
+        if !defined {
+            return;
+        }
+    }
+    let aliases: Vec<_> = aliases.collect();
+    let mut dependents: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
+    for (at, (_, fallback)) in aliases.iter().enumerate() {
+        dependents.entry(fallback).or_default().push(at);
+    }
+    let mut turns: BinaryHeap<_> = (0..aliases.len()).map(|at| Reverse((0, at))).collect();
+    while let Some(Reverse((pass, at))) = turns.pop() {
+        let &(name, fallback) = aliases[at];
+        if define(name, fallback) {
+            let dependents = dependents.get(name).into_iter().flatten();
+            turns.extend(dependents.map(|&next| Reverse((pass + usize::from(next <= at), next))));
         }
     }
 }
@@ -577,23 +616,20 @@ pub fn resolve_absolute_aliases<'a>(
     alternate: &[(&'a [u8], &'a [u8])],
     coff_weak: &FxHashMap<&'a [u8], &'a [u8]>,
 ) {
-    loop {
-        let before = definitions.len() + absolutes.len();
-        let eligible = alternate.iter().filter(|(name, _)| !coff_weak.contains_key(name));
-        for &(name, fallback) in weak.iter().chain(eligible) {
-            if name == b"__ImageBase" || definitions.contains_key(name) || absolutes.contains_key(name) {
-                continue;
-            }
-            if let Some(definition) = definitions.get(fallback).copied() {
-                definitions.insert(name, definition);
-            } else if let Some(value) = absolutes.get(fallback).copied() {
-                absolutes.insert(name, value);
-            }
+    let eligible = alternate.iter().filter(|(name, _)| !coff_weak.contains_key(name));
+    settle(weak.iter().chain(eligible), |name, fallback| {
+        if name == b"__ImageBase" || definitions.contains_key(name) || absolutes.contains_key(name) {
+            return false;
         }
-        if definitions.len() + absolutes.len() == before {
-            break;
+        if let Some(definition) = definitions.get(fallback).copied() {
+            definitions.insert(name, definition);
+        } else if let Some(value) = absolutes.get(fallback).copied() {
+            absolutes.insert(name, value);
+        } else {
+            return false;
         }
-    }
+        true
+    });
 }
 
 /// [`import_addresses`] for a count of distinct addresses before layout: in

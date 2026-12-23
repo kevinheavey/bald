@@ -75,22 +75,23 @@ against the production code in two ways.
   zero, the final half rung and the unpadded fallback for oversized
   requests. The proofs quantify over byte slices and machine integers.
 * [The control manifest](../verification/aeneas/control/merge.txt)
-  selects bodies, closures and constants from 11 crates. Lean evaluates
-  [the name switches](../verification/aeneas/control/MergeNames.lean)
-  and [rank decisions](../verification/aeneas/control/MergeRank.lean)
-  using the extracted literals and successors. It checks 524 name
-  inputs and 308 rank inputs across 64 combinations of flags and type.
+  selects bodies, closures and constants from 10 crates, which Lean
+  evaluates with the extracted literals and successors.
   [The lookup checks](../verification/aeneas/control/MergeLookup.lean)
   include the destructor and constructor array type overrides.
   [Packing checks](../verification/aeneas/control/MergePacking.lean)
   read the padding table, compare ordering paths and prove the two
   cursor expressions on successful arithmetic.
+* [OutputNames](../verification/aeneas/OutputNames.lean) proves for every
+  name that `Rust.canonical` is the translated `output_name`.
+  [RankNames](../verification/aeneas/RankNames.lean) proves for every
+  name, all flags and every type that `Rust.rank` is the translated
+  `section_rank`.
 
 These checks trust rustc, Charon, Aeneas and the relevant standard library
-models. The full name and rank trees have finite coverage. The control
-checks treat external decisions and the success of slice accesses as
+models. The control checks treat external decisions and the success of slice accesses as
 inputs. Changes to any selected graph or operand table require review.
-The suite also changes byte constants, aliases, ranks, lookup branches,
+The suite also changes byte constants, aliases, lookup branches,
 arithmetic operations and slot thresholds and requires the checks to fail.
 
 [The production probe](../verification/dyn_merge_probe.rs) directly

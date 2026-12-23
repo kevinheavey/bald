@@ -468,7 +468,7 @@ fn a_relinked_shared_library_in_use_gets_a_new_file() {
     // process with the old file mapped sees the new bytes. A running
     // executable is protected by ETXTBSY; a loaded shared library is not, so
     // one is overwritten only while nothing has it open or mapped.
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.compile("lib.c", "int f(void) { return 42; }\n", &["-fPIC"]);
     let link = || {
         let status = bald_ld()
@@ -497,7 +497,7 @@ fn a_relinked_shared_library_in_use_gets_a_new_file() {
 fn strip_all_leaves_out_the_symbol_table_headers() {
     // GNU ld and lld write no `.symtab`/`.strtab` headers under -s; the
     // section-name table stays last and is still found.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("m.c", "int main(void) { return 3; }\n");
     for flags in [&["-s"][..], &["-s", "-static"], &["-s", "-shared", "-fPIC"]] {
         let out = t.path("m.out");

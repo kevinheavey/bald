@@ -6,6 +6,7 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::tools_available;
 use bald_test_support_drivers::{CheckedCommand, command_in, scratch_dir};
+use bald_test_support_host_tools::asm_links::AsmLinks;
 use std::path::Path;
 use std::process::Command;
 
@@ -223,4 +224,40 @@ fn shared_whole_program_visibility_devirtualizes() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(!text.contains("jmp\t*") && !text.contains("jmpq\t*"), "the virtual call stayed indirect:\n{text}");
+}
+
+/// LLVM's ThinLTO cache key omits its command line options, so LLVMgold
+/// reused a module compiled under others from a `--thinlto-cache-dir`: the
+/// link's `-mllvm` options and `--lto-basic-block-sections` had no effect.
+#[test]
+fn a_named_thinlto_cache_keeps_the_modules_of_other_llvm_options_apart() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let source = "int sum(int *a, int n) { int s = 0; for (int i = 0; i < n; i++) s += a[i]; return s; }\n";
+    let object = t.compile("clang", "sum.c", &["-O2", "-fPIC", "-flto=thin"], source);
+    let [_, [_, lld]] = t.pairs();
+    let link = |options: &[&str]| {
+        t.link_to_ok(&lld, "image.so", &[&["-shared", object.as_str()][..], options].concat(), false);
+        std::fs::read(t.path("image.so")).unwrap()
+    };
+    let cached = |options: &[&str]| link(&[options, &["--thinlto-cache-dir=modules"]].concat());
+    let settings: [&[&str]; 5] = [
+        &[],
+        &["-mllvm", "-unroll-count=2"],
+        &["-mllvm", "-unroll-count=3"],
+        &["--lto-basic-block-sections=all"],
+        &["-plugin-opt=-function-sections=1"],
+    ];
+    let expected = settings.map(link);
+    for at in 1..4 {
+        assert!(!expected[..at].contains(&expected[at]), "{:?} changes the code", settings[at]);
+    }
+    // Twice, so that each link also finds its own modules.
+    for _ in 0..2 {
+        for (options, expected) in settings.iter().zip(&expected) {
+            assert!(cached(options) == *expected, "{options:?} read a module of other options");
+        }
+    }
+    let shared = std::fs::read_dir(t.path("modules")).unwrap().map(|entry| entry.unwrap().file_name());
+    let shared: Vec<_> = shared.filter(|name| name.to_str().unwrap().starts_with("llvmcache-")).collect();
+    assert_eq!(shared.len(), 1, "options LTO already implies share the directory itself: {shared:?}");
 }

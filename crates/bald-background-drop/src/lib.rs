@@ -3,7 +3,7 @@
 
 /// A value being dropped on another thread, joined when this is dropped.
 #[derive(Default)]
-pub struct BackgroundDrop(Option<std::thread::JoinHandle<()>>);
+pub struct BackgroundDrop(Option<bald_execution::threads::Join<'static, ()>>);
 
 impl BackgroundDrop {
     pub fn start<T: Send + 'static>(value: T) -> Self {
@@ -12,7 +12,7 @@ impl BackgroundDrop {
             drop(value);
             return Self(None);
         }
-        Self(Some(std::thread::spawn(move || drop(value))))
+        Self(Some(bald_execution::threads::spawn(move || drop(value))))
     }
 }
 

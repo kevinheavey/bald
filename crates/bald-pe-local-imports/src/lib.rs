@@ -15,7 +15,7 @@ use bald_pe_write_prepare::Prepared;
 use bald_pe_write_prepare::reserve_rdata;
 use bald_pe_write_types::OutputSectionId;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The pointers reserved: each `__imp_X` with its offset in `out`.
 pub struct LocalImports<'a>(Option<Reservation<'a>>);
@@ -60,8 +60,7 @@ fn local_imports<'a>(
         prepared.coff_weak_by_source.contains_key(name) || prepared.alternate_by_source.contains_key(name)
     };
     let kinds = || imports.iter().map(|import| (import.name.as_slice(), import.import_type));
-    let kinds: rustc_hash::FxHashMap<&[u8], u16> =
-        if prepared.arm64ec { kinds().collect() } else { Default::default() };
+    let kinds: FxHashMap<&[u8], u16> = if prepared.arm64ec { kinds().collect() } else { Default::default() };
     // An ARM64EC image's import defines `__imp_aux_X` too.
     let ec_import =
         |name: &[u8]| prepared.arm64ec && bald_pe_arm64ec_imports::classify(name, |n| kinds.get(n).copied()).is_some();
@@ -227,6 +226,7 @@ impl<'a> LocalImports<'a> {
         };
         let rva = prepared.outsecs[out.index()].rva;
         let names: FxHashSet<&[u8]> = slots.iter().map(|&(name, _)| name).collect();
+        let commons = std::cell::OnceCell::new();
         let warn = |warnings: &mut Vec<bald_pe_warning::Warning>, file: &str, name: &[u8]| {
             let all = targets(name, prepared.arm64ec);
             let target = (all.iter().find(|target| symbols.definitions.get(target).is_some()))
@@ -241,7 +241,8 @@ impl<'a> LocalImports<'a> {
                 }
                 None => (
                     target,
-                    common_definer(objects, target).map_or("<internal>", |object| objects[object].name.as_str()),
+                    (commons.get_or_init(|| common_definers(objects)).get(target))
+                        .map_or("<internal>", |&(_, object)| objects[object].name.as_str()),
                 ),
             };
             warnings.push(bald_pe_warning::Warning::LocalImport {
@@ -298,6 +299,7 @@ impl<'a> LocalImports<'a> {
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),
+            null_weak: &symbols.null_weak,
         };
         let section = &prepared.outsecs[out.index()];
         let mut base_relocations = Vec::with_capacity(slots.len());
@@ -326,21 +328,48 @@ impl<'a> LocalImports<'a> {
     }
 }
 
-/// The object whose common symbol `name` the link keeps, as lld-link
-/// does: the first of the largest.
-fn common_definer(objects: &[CoffObject<'_>], name: &[u8]) -> Option<usize> {
-    let mut best: Option<(u32, usize)> = None;
+/// Each common symbol's size and the object whose symbol the link keeps, as
+/// lld-link does: the first of the largest.
+fn common_definers<'a>(objects: &'a [CoffObject<'_>]) -> FxHashMap<&'a [u8], (u32, usize)> {
+    let mut best = FxHashMap::default();
     for (oi, object) in objects.iter().enumerate() {
         for symbol in &object.symbols {
-            if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && symbol.section_number == 0
-                && symbol.value != 0
-                && object.symbol_name(symbol) == name
-                && best.is_none_or(|(size, _)| symbol.value > size)
-            {
-                best = Some((symbol.value, oi));
+            if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value != 0 {
+                let (size, definer) = best.entry(object.symbol_name(symbol)).or_insert((symbol.value, oi));
+                if symbol.value > *size {
+                    (*size, *definer) = (symbol.value, oi);
+                }
             }
         }
     }
-    best.map(|(_, oi)| oi)
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_common_symbols_definer_is_the_first_of_the_largest() {
+        let object = |symbols: &[(&[u8; 8], u32)]| {
+            let mut bytes = vec![0; 20];
+            bytes[..2].copy_from_slice(&0x8664u16.to_le_bytes());
+            bytes[8] = 20;
+            bytes[12] = symbols.len() as u8;
+            for &(name, size) in symbols {
+                bytes.extend_from_slice(name);
+                bytes.extend_from_slice(&size.to_le_bytes());
+                bytes.extend_from_slice(&[0, 0, 0, 0, IMAGE_SYM_CLASS_EXTERNAL, 0]);
+            }
+            bytes.extend_from_slice(&4u32.to_le_bytes());
+            bytes
+        };
+        let (a, b, c) = (b"aaaaaaaa", b"bbbbbbbb", b"cccccccc");
+        let bytes = [object(&[(a, 4), (b, 8), (c, 0)]), object(&[(b, 8), (a, 16)]), object(&[(a, 16), (b, 4)])];
+        let objects = bytes.each_ref().map(|bytes| CoffObject::parse("common.obj", bytes).unwrap());
+        let definers = common_definers(&objects);
+        assert_eq!(definers.get(a.as_slice()), Some(&(16, 1)));
+        assert_eq!(definers.get(b.as_slice()), Some(&(8, 0)));
+        assert_eq!(definers.get(c.as_slice()), None);
+    }
 }

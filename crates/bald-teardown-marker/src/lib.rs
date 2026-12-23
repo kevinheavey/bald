@@ -14,6 +14,9 @@ use std::time::Duration;
 /// Smaller outputs tear down faster than a build system starts a link.
 pub const MIN_OUTPUT: u64 = 32 << 20;
 
+/// The longest any teardown is waited for.
+const LONGEST: Duration = Duration::from_secs(5);
+
 #[cfg(unix)]
 fn path(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".busy")
@@ -25,7 +28,23 @@ fn path(cache: &Path) -> PathBuf {
 /// link beats neither.
 #[cfg(unix)]
 fn patience(bytes: u64, linked: u64) -> Duration {
-    Duration::from_millis((bytes >> 20).max(linked).clamp(50, 5000))
+    Duration::from_millis((bytes >> 20).max(linked).max(50)).min(LONGEST)
+}
+
+/// Lock `file`, which another link's teardown may hold, for as long as the
+/// largest output's teardown is waited for. False if that link still holds
+/// it: one stopped by a signal never lets go.
+pub fn lock_with_patience(file: &std::fs::File) -> bool {
+    let started = std::time::Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return true,
+            Err(std::fs::TryLockError::WouldBlock) if started.elapsed() < LONGEST => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(_) => return false,
+        }
+    }
 }
 
 /// The teardown's mark, removed when dropped.

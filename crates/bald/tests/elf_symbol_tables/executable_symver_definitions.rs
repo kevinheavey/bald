@@ -24,7 +24,7 @@ fn success(out: &Output) -> String {
 /// record, when no script declares them; lld does not.
 #[test]
 fn executable_symver_versions_get_definitions_in_gnu_mode() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "e.s",
         ".text\n.globl _start, foo_old, foo_new\n_start: ret\nfoo_old: ret\nfoo_new: ret\n\

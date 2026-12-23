@@ -98,7 +98,7 @@ pub struct Cross {
 impl Cross {
     /// The harness for `<prefix>gcc` (and `<prefix>g++` when `CXX`), one of
     /// `qemus`, and a sysroot with a static glibc; `None`, after printing
-    /// `skip`, when the host lacks any of them.
+    /// `skip` ("skipping: ..."), when the host lacks any of them.
     pub fn glibc<const CXX: bool>(
         prefix: &'static str,
         qemus: &[&'static str],
@@ -112,7 +112,7 @@ impl Cross {
         match qemu.filter(|_| usable) {
             Some(qemu) => Some(Cross::new(prefix, sysroot, qemu)),
             None => {
-                eprintln!("{skip}");
+                crate::print_skip(skip);
                 None
             }
         }

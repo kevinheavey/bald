@@ -79,3 +79,64 @@ fn corrupt_entry_path_cannot_transfer_an_objects_output_slots() {
     link(dir, args, false);
     fresh_equal(dir, args);
 }
+
+/// A patch that lays an edited object out again reads where the last link put
+/// it, and which names it defines and uses, from the cache.
+#[test]
+fn a_damaged_record_of_an_object_is_not_laid_out_again() {
+    let temp = fixture();
+    let dir = temp.path();
+    let function = |name: &str, body: &str| {
+        format!(
+            ".section .note.GNU-stack,\"\",@progbits\n.section .text.{name},\"ax\"\n.globl {name}\n{name}:.cfi_startproc\n{body}\nret\n.cfi_endproc\n"
+        )
+    };
+    object(
+        dir,
+        "start",
+        ".text\n.globl _start\n_start:.cfi_startproc\ncall edited\ncall kept\nmov $60,%eax\nsyscall\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    object(dir, "kept", &function("kept", "add $2,%edi"));
+    let edited = |padding: &str| {
+        let body = format!("{padding}\nmov pointer(%rip),%rax\nmov (%rax),%edi");
+        format!("{}.data\npointer:.quad value\nvalue:.long 40\n", function("edited", &body))
+    };
+    let args = ["--no-fork", "--threads=1", "--stats", "--incremental", "--eh-frame-hdr", "-e", "_start"];
+    let args = [&args[..], &["start.o", "edited.o", "kept.o"]].concat();
+    let link_edited = |damage: Option<(usize, u8)>| {
+        for file in ["out", "cache"] {
+            let _ = std::fs::remove_file(dir.join(file));
+        }
+        object(dir, "edited", &edited(""));
+        link(dir, &args, false);
+        let path = dir.join("cache");
+        let mut bytes = std::fs::read(&path).unwrap();
+        if let Some((at, bit)) = damage {
+            bytes[at] ^= bit;
+            std::fs::write(path, &bytes).unwrap();
+        }
+        object(dir, "edited", &edited(".zero 40, 0x90"));
+        (link(dir, &args, false), bytes)
+    };
+    let (log, bytes) = link_edited(None);
+    assert!(log.contains("replace-link:"), "{log}");
+    let u32_at = |at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let u64_at = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) as usize;
+    let entry = (0..u64_at(16))
+        .map(|index| bald_input_cache_format::CacheHeader::data_offset(index).unwrap())
+        .find(|&at| &bytes[u64_at(at)..u64_at(at) + u32_at(at + 8)] == b"edited.o")
+        .unwrap();
+    // Global symbols, section lengths and the patch blob: offset, count and width.
+    let mut damaged = 0;
+    for (offset, count, width) in [(48, 64, 24), (88, 96, 4), (136, 144, 1)] {
+        let (start, len) = (u64_at(entry + offset), u32_at(entry + count) * width);
+        assert_ne!(len, 0);
+        for at in (start..start + len).step_by(12) {
+            let (log, _) = link_edited(Some((at, 1 << (at % 8))));
+            assert!(!log.contains("replace-link:") && !log.contains("patch-link:"), "byte {}: {log}", at - start);
+            fresh_equal(dir, &args);
+            damaged += 1;
+        }
+    }
+    assert!(damaged > 40);
+}

@@ -191,6 +191,7 @@ impl Imports {
         if let (Some(layout), Some((offset, _))) = (&mut prepared.delay_layout, delay_code) {
             layout.text_off = offset;
         }
+        move_delay_data(prepared, text);
         let section = |prepared: &mut Prepared<'_>, name: &'static [u8], align: u64, size: u64| {
             let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
             prepared.outsecs.push(OutSec::unplaced(name, 0x4000_0040, align, size, true));
@@ -481,13 +482,21 @@ fn place_thunks(
             break layout;
         }
     };
-    // What `.text` holds itself stays ahead of the thunks, empty or not.
+    // What `.text` holds itself stays ahead of the thunks, empty or not. The
+    // section reaches an empty x64 contribution on the page after that.
+    let mut size = layout.size;
     for (object, placements) in objects.iter().zip(&mut prepared.placements) {
         for (si, placement) in placements.iter_mut().enumerate() {
             let own = || bald_pe_write_plan::canonical(object.section_name_at(si)) == b".text";
             let range = Range::of_section(object, si);
-            if !placement.dropped() && placement.out == text && !(range == Range::Arm64Ec && own()) {
+            if placement.dropped() || placement.out != text {
+                continue;
+            }
+            if !(range == Range::Arm64Ec && own()) {
                 placement.off = layout.moved(placement.off, range);
+            }
+            if !placement.folded {
+                size = size.max(placement.off);
             }
         }
     }
@@ -500,11 +509,30 @@ fn place_thunks(
         }
     }
     let section = &mut prepared.outsecs[text.index()];
-    section.size = layout.size;
+    section.size = size;
     section.align = section.align.max(4);
     section.has_raw = true;
     section.initialized_size = None;
     Ok(layout.delay)
+}
+
+/// Move the delay-load data a `/merge` put in `.text` to its new end: the
+/// thunks and the x64 code took its place.
+fn move_delay_data(prepared: &mut Prepared<'_>, text: OutputSectionId) {
+    let plan = &prepared.delay_plan;
+    let sizes = [(plan.writable_size, 8), (plan.dlls.len() as u64 * 12, 4), (plan.unwind_size(), 4)];
+    let Some(layout) = &mut prepared.delay_layout else { return };
+    let section = &mut prepared.outsecs[text.index()];
+    let parts = [
+        (layout.writable, &mut layout.writable_off),
+        (layout.pdata, &mut layout.pdata_off),
+        (layout.xdata, &mut layout.xdata_off),
+    ];
+    for ((_, offset), (size, align)) in parts.into_iter().zip(sizes).filter(|((out, _), _)| *out == text) {
+        *offset = section.size.next_multiple_of(align);
+        section.size = *offset + size;
+        section.align = section.align.max(align);
+    }
 }
 
 /// Where the thunks go and the contributions move, the thunks' offsets set.

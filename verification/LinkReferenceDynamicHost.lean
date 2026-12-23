@@ -16,16 +16,6 @@ structure Asked where
 
 def required (j : Asked) (i : Import) := j.required i
 
-def requested (j : Asked) := j.rows.any fun r => required j r.2
-
-def _root_.LinkReference.Dynamic.Job.asked (j : Job) : Asked where
-  soname := j.soname
-  rows := j.imports.indexed.map fun (k,i) => (k+1,i)
-  required := Extended.deferred j
-  branch sym := j.calls.any (·.sym == sym) || j.fixups.indirect.any (fun a => a.sym == sym && a.operand.branch)
-
-instance : Coe Job Asked := ⟨Job.asked⟩
-
 /-- A plugin may use STT_NOTYPE for a call. Check the use as well as
 the imported type, so that a same-named data object cannot be called. -/
 def Kind (j : Asked) (k : Nat) (i : Import) (r : DynSym) :=
@@ -111,16 +101,6 @@ structure Scoped (j : Asked) (src : Source) (libraries : List Source) (exe : Opt
   requiredRows : ∀ ki ∈ j.rows, Obligation j obj hosts objects ki.1 ki.2
   valid : objects.all (ready j hosts objects)
 
-structure Certificate (j : Job) (b : ByteArray) (exe : Option ByteArray) extends Scoped j (j.root b) j.libraries exe where
-  published : Publishes j obj
-  covered : Covered j obj
-  present : (plan j).Present b
-  protection : Protection.Matches j (plan j).spots b
-  calls : Calls j (plan j).spots b
-  frames : Frames.check j.ranges b true
-  installed : j.fixups.Installed (plan j).spots b obj
-  fields : LocalFields j (plan j).spots b obj
-
 private def ensure (p : Prop) [Decidable p] (msg : String) : Except String (PLift p) :=
   if h : p then .ok ⟨h⟩ else .error msg
 
@@ -146,26 +126,5 @@ def openIn (j : Asked) (root : Source) (libraries : List Source) (exe : Option B
     "missing or incompatible host definition"
   let ⟨ready⟩ ← ensure (os.all (ready j hs os)) "invalid plugin dependencies or bindings"
   return ⟨o,src,files,filesRead,order,hd,os,rfl,ord,hs,hh,root,present,distinct,separate,openable,obligations,ready⟩
-
-def audit (j : Job) (b : ByteArray) (exe : Option ByteArray) :
-    Except String (Certificate j b exe) := do
-  need (j.startup.isNone && (requested j || exe.isSome)) "expected a plugin or host executable"
-  let s ← openIn j (j.root b) j.libraries exe
-  let o := s.obj
-  let l := plan j
-  let ⟨pub⟩ ← ensure (Publishes j o) "dynamic publication differs"
-  let ⟨coverage⟩ ← ensure (Covered j o) "unmapped contribution"
-  let ⟨bytes⟩ ← ensure (l.Present b) "changed ELF field or payload"
-  let prot ← Protection.check j l.spots b
-  let ⟨calls⟩ ← ensure (Calls j l.spots b) "invalid plugin PLT"
-  let ⟨frames⟩ ← ensure (Frames.check j.ranges b true) "invalid unwind index"
-  let ⟨installed⟩ ← ensure (j.fixups.Installed l.spots b o) "invalid GOT or pointer"
-  let ⟨fields⟩ ← ensure (LocalFields j l.spots b o) "invalid displacement"
-  return ⟨s,pub,coverage,bytes,prot.down,calls,frames,installed,fields⟩
-
-def link (j : Job) (exe : Option ByteArray) : Except String ByteArray := do
-  let some b := (plan j).build | throw "invalid dynamic layout"
-  let _ ← audit j b exe
-  return b
 
 end LinkReference.Dynamic.Host

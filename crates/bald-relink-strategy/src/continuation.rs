@@ -47,7 +47,7 @@ fn inspect<'a>(
     let work = loaded_work(loaded)?;
     let path = bald_input_cache_io::side_file(main.cache_path(), ".relink-policy");
     let scope = History {
-        executable: bald_input_cache_format::exe_identity(),
+        executable: bald_running_build_id::exe_identity(),
         arguments: main.arguments().args_hash(),
         ..History::default()
     };

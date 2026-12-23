@@ -168,7 +168,7 @@ private theorem doubled (x : Std.I128) (s : Std.U32) (small : s.val < 64)
   exact Int.bmod_eq_of_le (by change -(2 ^ 128 / 2 : Int) ≤ _; omega) (by change _ < ((2 ^ 128 + 1) / 2 : Int); omega)
 
 /-- `movz` as Rust assembles it. -/
-private theorem movz (w v : Std.U32) (h : v.val < 65536) :
+private theorem movz_word (w v : Std.U32) (h : v.val < 65536) :
     ∃ y, v <<< 5#i32 = ok y ∧ Std.U32.wrapping_shl v (IScalar.hcast .U32 5#i32) = y ∧
       ((3531603968#u32 ||| y) ||| (w &&& 31#u32)).val = PeLink.Reloc.movz w.val v.val := by
   refine ⟨_,Straight.shl v 5#i32 (by decide),Straight.shlU32 v 5#i32 (by decide),?_⟩
@@ -240,7 +240,7 @@ theorem patch_constant (file : Slice Std.U8) (p : Std.Usize) (target site : Std.
       by_cases room' : 0 ≤ z.val ∧ z.val < 65536
       · have cut : (IScalar.hcast .U32 z).val = z.val.toNat := by
           rw [cut32,low,Int.emod_eq_of_lt room'.1 (by change _ < (2 ^ 32 : Int); omega)]
-        obtain ⟨m,p3,p3',v3⟩ := movz (core.num.U32.from_le_bytes a) (IScalar.hcast .U32 z) (by rw [cut]; omega)
+        obtain ⟨m,p3,p3',v3⟩ := movz_word (core.num.U32.from_le_bytes a) (IScalar.hcast .U32 z) (by rw [cut]; omega)
         refine ⟨_,_,by follow [arm64.patch_constant,run,find,reach,fits,decide_false,Bool.false_eq_true,p1,p1',p2,p2',
             core.ops.range.RangeInclusive.new,within,room',and_self,decide_true,p3,p3'],
           stored room ((ite_eq_right (vu ▸ fits)).trans (ite_eq_left (is ▸ room'))) ((put _).is ?_)⟩

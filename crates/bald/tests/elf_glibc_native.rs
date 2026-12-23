@@ -91,7 +91,7 @@ int main(int argc, char **argv) {
 
 #[test]
 fn tst_linkall_static() {
-    skip_unless!(glibc_static_available(), "skipping static linkall: static glibc development files unavailable");
+    skip_unless!(glibc_static_available(), "skipping: static linkall: static glibc development files unavailable");
     let mut t = TestDir::new();
     let exe = app(
         &mut t,
@@ -120,7 +120,7 @@ int main(void) {
 
 #[test]
 fn tst_dl_printf_static() {
-    skip_unless!(glibc_static_available(), "skipping loader format check: static glibc development files unavailable");
+    skip_unless!(glibc_static_available(), "skipping: loader format check: static glibc development files unavailable");
     let mut t = TestDir::new();
     let mut source = String::from("#include <limits.h>\nvoid _dl_dprintf(int, const char *, ...);\nint main(void) {\n");
     let mut expected = String::new();
@@ -280,7 +280,7 @@ fn tst_protected1b() {
 
 fn rseq_ranges(alignment: usize, static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static rseq ranges: static glibc development files unavailable");
+        eprintln!("skipping: static rseq ranges: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -393,7 +393,7 @@ fn tst_rseq_tls_range_4096_static() {
 fn tst_dst_static() {
     skip_unless!(
         glibc_static_available(),
-        "skipping static dynamic string tokens: static glibc development files unavailable"
+        "skipping: static dynamic string tokens: static glibc development files unavailable"
     );
     let mut t = TestDir::new();
     let exe = app(&mut t, "int main(void) {return 0;}", &[], &["-static", "-no-pie"]);
@@ -404,7 +404,7 @@ fn tst_dst_static() {
 fn tst_create_format1() {
     skip_unless!(
         glibc_static_available(),
-        "skipping static loader exception formatting: static glibc development files unavailable"
+        "skipping: static loader exception formatting: static glibc development files unavailable"
     );
     let mut t = TestDir::new();
     let source = r#"
@@ -584,7 +584,7 @@ fn valgrind() -> Option<Command> {
             if !probe.status.success() {
                 let error = String::from_utf8_lossy(&probe.stderr);
                 if error.contains("A must-be-redirected function") {
-                    eprintln!("skipping glibc memory check: valgrind requires matching glibc debug symbols");
+                    eprintln!("skipping: glibc memory check: valgrind requires matching glibc debug symbols");
                     return None;
                 }
                 panic!("valgrind startup failed: {error}");
@@ -594,7 +594,7 @@ fn valgrind() -> Option<Command> {
             Some(command)
         }
         _ => {
-            eprintln!("skipping glibc memory check: valgrind unavailable");
+            eprintln!("skipping: glibc memory check: valgrind unavailable");
             None
         }
     }
@@ -725,7 +725,7 @@ int main(void) {
 fn static_tls_allocation(limited: bool) {
     skip_unless!(
         glibc_static_available(),
-        "skipping static TLS allocation: static glibc development files unavailable"
+        "skipping: static TLS allocation: static glibc development files unavailable"
     );
     let mut t = TestDir::new();
     let image = app(

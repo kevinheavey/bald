@@ -33,7 +33,7 @@ structure Contribution where
   size : Nat
   stride : Nat
   link : Nat
-  /-- Empty for NOBITS storage, otherwise `size` bytes. -/
+  /-- `size` bytes. Empty for NOBITS storage, and for sections which are neither loaded nor `studied`. -/
   data : ByteArray
   relocs : Array Reloc
   deriving Inhabited
@@ -154,6 +154,10 @@ def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Sect
       if r.code != 0 then out := out.push r
   return out
 
+/-- Whether a comparison reads the section although no loader does. Its bytes are kept too: rustc's metadata, and
+the compiler's list of symbols whose address matters, `SHT_LLVM_ADDRSIG`. -/
+def studied (name : String) (kind : Nat) : Bool := name == ".rustc" || kind == 0x6fff4c03
+
 def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
   let f' := m.format
   let head := f'.sections b + f'.section_*s.index
@@ -163,7 +167,7 @@ def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashM
   require (s.flags &&& 0x800 == 0 || s.flags &&& 2 == 0) s!"compressed section {name} is allocated"
   let live := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
   require (!live || s.kind != 9) "unexpected allocated relocation table"
-  let data := if live && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
+  let data := if (live || studied name s.kind) && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
   let relocs ← if live then readRelocs m b f (tables.getD s.index #[]) s else pure #[]
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩
@@ -253,6 +257,12 @@ structure SharedSymbol where
   size : Nat
   deriving Inhabited, Repr, DecidableEq
 
+/-- The name that an undefined symbol asks for. One with a version only wants that version. -/
+def SharedSymbol.wanted (s : SharedSymbol) : String :=
+  match s.version with
+  | some v => s.name ++ "@" ++ v
+  | none => s.name
+
 structure SharedFile where
   path : String
   machine : Machine
@@ -263,6 +273,8 @@ structure SharedFile where
   versions : List String
   /-- Address ranges which are read-only once relocated. -/
   readonly : List (Nat × Nat)
+  /-- Where the loader looks for the needed libraries, with entries separated by colons. -/
+  runpath : Option String
   deriving Inhabited
 
 private def text (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
@@ -298,17 +310,19 @@ def SharedFile.tags (m : Machine) (b : ByteArray) (dyn : Section) : List (Nat ×
   let w := m.word
   ((List.range (dyn.size/(2*w))).map fun i => (m.read b (dyn.start+2*w*i) w,m.read b (dyn.start+2*w*i+w) w)).takeWhile (·.1 != 0)
 
-/-- The SONAME and the needed libraries. `name` is recorded for a library without a SONAME. -/
-def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String) := do
+/-- The SONAME, the needed libraries and the search path for them. `name` is recorded for a library without
+a SONAME. DT_RUNPATH takes the place of DT_RPATH. -/
+def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String × Option String) := do
   let some dyn := f.sections.toList.find? (·.kind == 6) | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
   let tags := tags m b dyn
   require (tags.all fun t => t.1 != 0x6ffffffb || t.2 &&& 0x08000000 == 0) "expected a shared library, found an executable"
   let needed ← (tags.filter (·.1 == 1)).mapM fun t => text b strings t.2
+  let path ← ((tags.find? (·.1 == 29)) <|> tags.find? (·.1 == 15)).mapM fun t => text b strings t.2
   let own ← match (tags.filter (·.1 == 14)).getLast? with
     | some t => text b strings t.2
     | none => .ok name
-  return (own,needed)
+  return (own,needed,path)
 
 /-- The symbols with their versions, and the versions that the library defines. -/
 def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Result (Array SharedSymbol × List String) := do
@@ -351,9 +365,9 @@ def SharedFile.protected_ (machine : Machine) (b : ByteArray) : List (Nat × Nat
 def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
   let some machine := Machine.ofFile b | throw "unsupported ELF machine"
   let f ← machine.format.readInfo 3 machine.code b 11
-  let (soname,needed) ← identity machine name b f
+  let (soname,needed,runpath) ← identity machine name b f
   let (symbols,versions) ← contents machine b f
-  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b⟩
+  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b,runpath⟩
 
 def isElf (b : ByteArray) : Bool := Relr.Elf.number b 0 4 == 0x464c457f
 

@@ -565,15 +565,18 @@ fn load_resolved_inputs<'link>(
                 (objc_load, arch_errors_fatal),
                 diagnostics,
             )?;
-            Ok(if *lazy && !*whole { lazy_input(input) } else { input })
+            Ok(if *lazy && !*whole { lazy_input(input, objc_load) } else { input })
         }),
     )
 }
 
 // --start-lib contributes lazy providers. Consume the input while it is
 // still paired with its own path options, before ordered collection.
-fn lazy_input(input: LoadedInput<'_>) -> LoadedInput<'_> {
+fn lazy_input(input: LoadedInput<'_>, objc_load: bool) -> LoadedInput<'_> {
     match input {
+        LoadedInput::Object(object) if objc_load && bald_macho_driver_archive::has_objc_definitions(&object) => {
+            LoadedInput::Object(object)
+        }
         LoadedInput::Object(object) => LoadedInput::Archive(vec![ArchiveMember::Parsed(object)]),
         LoadedInput::Bitcode(name, data) => LoadedInput::ArchiveBitcode {
             source_order: vec![data.as_ptr() as usize],
@@ -663,7 +666,8 @@ fn load_resolved_input<'link>(
             bald_input_cache_state::veto_rename(input_context.cache_recorder());
             return Ok(LoadedInput::Archive(Vec::new()));
         };
-        return load_archive(par, input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics);
+        let flags = (objc_load, arch_errors_fatal);
+        return load_archive(par, input_context, path, data, whole, flags, Some(target_cputype), diagnostics);
     }
 
     Ok(LoadedInput::Object(
@@ -982,10 +986,10 @@ mod tests {
     #[test]
     fn lazy_conversion_preserves_empty_archives_and_source_order() {
         let empty = LoadedInput::Archive(Vec::new());
-        assert!(matches!(lazy_input(empty), LoadedInput::Archive(members) if members.is_empty()));
+        assert!(matches!(lazy_input(empty, false), LoadedInput::Archive(members) if members.is_empty()));
         let data = b"bitcode";
         let input = LoadedInput::Bitcode("a.bc".into(), data);
-        let LoadedInput::ArchiveBitcode { source_order, bitcode, whole, .. } = lazy_input(input) else {
+        let LoadedInput::ArchiveBitcode { source_order, bitcode, whole, .. } = lazy_input(input, false) else {
             panic!("expected a lazy bitcode archive")
         };
         assert!(!whole);

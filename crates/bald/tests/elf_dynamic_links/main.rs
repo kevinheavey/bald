@@ -50,6 +50,7 @@ mod lld_dynamic_no_spare_tags;
 mod lld_dynamic_symbol_tables;
 mod lld_dynsym_and_compact_layouts;
 mod lld_export_lists_and_version_wildcards;
+mod lld_exports_that_change_programs;
 mod lld_pie_ignored_undefined_imports;
 mod loader_matrix_across_arches;
 mod loader_semantics;

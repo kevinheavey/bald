@@ -736,6 +736,7 @@ pub fn patch(
             aliases: request.symbols.aliases,
             base: image.base(),
             weak_defines: header_flags & 0x8000 != 0,
+            flat: crate::coalescing::flat(request, &image),
         },
         state.has_weak_dylib_exports.then_some(&weak_names as &dyn Fn() -> _),
     )?

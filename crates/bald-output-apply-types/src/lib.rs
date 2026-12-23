@@ -291,6 +291,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub placements: &'a [&'link mut [Placement]],
     /// Discarded debug COMDAT members and their kept twins.
     pub debug_twins: &'a DebugTwins<'link>,
+    pub arm_states: &'a bald_arm_symbol_state::MappedStates,
     pub merge: &'a [FragMap<'link>],
     pub values: &'a [&'link [SymbolValue]],
     pub symbol_flags: &'a [&'link [u8]],
@@ -393,6 +394,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             placements: &layout.sections.placements,
             icf_folded: &layout.sections.icf_folded,
             debug_twins: &layout.sections.debug_twins,
+            arm_states: &layout.sections.arm_states,
             merge: &layout.sections.merge,
             values: &layout.symbols.values,
             symbol_flags: &layout.symbols.symbol_flags,

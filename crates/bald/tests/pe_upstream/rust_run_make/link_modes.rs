@@ -95,6 +95,7 @@ pub fn memrchr() {
 #[test]
 fn msvc_wholearchive() {
     if !msvc_std() || !has("llvm-readobj") {
+        eprintln!("skipping: requires the MSVC SDK and llvm-readobj");
         return;
     }
     let case = Case::new(MSVC);
@@ -135,7 +136,7 @@ pub extern "C" fn number() -> u32 { 42 }
 #[test]
 fn native_link_modifier_whole_archive() {
     if !has("clang") || !has("llvm-ar") {
-        eprintln!("requires clang and llvm-ar");
+        eprintln!("skipping: requires clang and llvm-ar");
         return;
     }
     for case in windows_cases() {

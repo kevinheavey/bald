@@ -58,7 +58,7 @@ pub fn prepare(
         for member in &mut members {
             let path =
                 if member.name.is_empty() { old_path.to_owned() } else { format!("{old_path}({})", member.name) };
-            let patch = loaded.index.get(path.as_bytes())?.patch;
+            let patch = loaded.index.get(path.as_bytes())?.patch();
             let blob = (patch.as_ptr() as usize).checked_sub(loaded.base)?;
             let old_blob = bald_input_cache_fingerprint::decode_patch_blob(patch)?;
             let changes: MatchedRoutes<_> =

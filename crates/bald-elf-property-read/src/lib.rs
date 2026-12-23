@@ -25,7 +25,17 @@ pub fn read<const ELF32: bool>(
     sh_addralign: u64,
     valid_size: impl Fn(u32, u32) -> bool,
 ) -> Result<Vec<(u32, &[u8])>, String> {
-    read_checked(data, big, ELF32, sh_addralign, false, valid_size).map_err(|error| error.message)
+    read_checked(data, big, ELF32, sh_addralign, Reader::Gnu, valid_size).map_err(|error| error.message)
+}
+
+/// Whose rules frame the notes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reader {
+    Gnu,
+    /// LLD reading an object, which refuses a partial note at the end.
+    LldObject,
+    /// LLD reading a shared library, which ignores one, as GNU ld does.
+    LldLibrary,
 }
 
 /// Structured failures let target-specific consumers reject a malformed known
@@ -33,6 +43,9 @@ pub fn read<const ELF32: bool>(
 #[derive(Debug)]
 pub struct ReadError {
     pub kind: Option<u32>,
+    /// Data ends before a note, a property or a feature word does: LLD
+    /// refuses the object. It accepts properties of other unexpected sizes.
+    pub truncated: bool,
     pub message: String,
 }
 
@@ -41,7 +54,7 @@ pub fn read_checked(
     big: bool,
     elf32: bool,
     sh_addralign: u64,
-    lld: bool,
+    reader: Reader,
     valid_size: impl Fn(u32, u32) -> bool,
 ) -> Result<Vec<(u32, &[u8])>, ReadError> {
     let u32at = |bytes: &[u8], off: usize| {
@@ -49,7 +62,7 @@ pub fn read_checked(
         Some(if big { word.swap_bytes() } else { word })
     };
     let mut props = Vec::new();
-    let alignment = if lld && sh_addralign.is_power_of_two() {
+    let alignment = if reader != Reader::Gnu && sh_addralign.is_power_of_two() {
         usize::try_from(sh_addralign.max(4)).ok()
     } else {
         note_alignment(sh_addralign)
@@ -62,6 +75,8 @@ pub fn read_checked(
     // A section may hold several notes (glibc's abi-note.o has one for the
     // ISA level and one for the CET features); GNU ld reads them all.
     let mut note = 0usize;
+    let too_short =
+        |note: usize| ReadError { kind: None, truncated: true, message: format!("note at {note:#x} is too short") };
     while let (Some(namesz), Some(descsz), Some(ntype)) =
         (u32at(data, note), u32at(data, note.saturating_add(4)), u32at(data, note.saturating_add(8)))
     {
@@ -69,8 +84,14 @@ pub fn read_checked(
         // descriptor follows the name's padding to the section alignment.
         let framed = |start: usize, size: u32| start.checked_add(size as usize)?.checked_next_multiple_of(align);
         let Some((desc, next)) = framed(note + 12, namesz).and_then(|desc| Some((desc, framed(desc, descsz)?))) else {
+            if reader == Reader::LldObject {
+                return Err(too_short(note));
+            }
             break;
         };
+        if reader == Reader::LldObject && next > data.len() {
+            return Err(too_short(note));
+        }
         if namesz != 4 || ntype != 5 || data.get(note + 12..note + 16) != Some(b"GNU\0") {
             note = next;
             continue;
@@ -80,16 +101,19 @@ pub fn read_checked(
             .checked_add(descsz as usize)
             .and_then(|end| data.get(desc..end))
             .filter(|bytes| bytes.len() >= 8 && bytes.len() % property_align == 0)
-            .ok_or_else(|| ReadError { kind: None, message: corrupt_size() })?;
+            .ok_or_else(|| ReadError { kind: None, truncated: (1..8).contains(&descsz), message: corrupt_size() })?;
         let mut rest = descriptor;
         while !rest.is_empty() {
             let (Some(pr_type), Some(pr_datasz)) = (u32at(rest, 0), u32at(rest, 4)) else {
-                return Err(ReadError { kind: None, message: corrupt_size() });
+                return Err(ReadError { kind: None, truncated: true, message: corrupt_size() });
             };
             let payload = &rest[8..];
             if pr_datasz as usize > payload.len() || !valid_size(pr_type, pr_datasz) {
                 return Err(ReadError {
                     kind: Some(pr_type),
+                    // x86's FEATURE_1_AND, and AArch64's and RISC-V's.
+                    truncated: pr_datasz as usize > payload.len()
+                        || pr_datasz < 4 && matches!(pr_type, 0xc000_0002 | 0xc000_0000),
                     message: format!("corrupt GNU_PROPERTY_TYPE ({ntype}) type ({pr_type:#x}) datasz: {pr_datasz:#x}"),
                 });
             }
@@ -100,6 +124,9 @@ pub fn read_checked(
             rest = payload.get(padded..).unwrap_or_default();
         }
         note = next;
+    }
+    if reader == Reader::LldObject && note < data.len() {
+        return Err(too_short(note));
     }
     Ok(props)
 }

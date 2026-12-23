@@ -81,11 +81,22 @@ pub struct Pinned {
 pub enum ObjectOrigin {
     Loose = 1,
     ArchiveMember = 2,
+    /// An object between `/start-lib` and `/end-lib`, loaded as a member is.
+    LazyObject = 3,
 }
 
 impl ObjectOrigin {
     pub fn of(object: &bald_coff::CoffObject<'_>) -> Self {
-        if object.origin.archive_name_len() == 0 { Self::Loose } else { Self::ArchiveMember }
+        match object.origin.archive_name_len() {
+            0 if object.origin.extracted() => Self::LazyObject,
+            0 => Self::Loose,
+            _ => Self::ArchiveMember,
+        }
+    }
+
+    /// Whether the link loaded it only for a name it defines.
+    pub fn on_demand(self) -> bool {
+        self != Self::Loose
     }
 
     pub fn decode(bits: usize, name: &str) -> Option<Self> {
@@ -94,6 +105,7 @@ impl ObjectOrigin {
             0 if !name.ends_with(')') => Some(Self::Loose),
             1 => Some(Self::Loose),
             2 => Some(Self::ArchiveMember),
+            3 => Some(Self::LazyObject),
             _ => None,
         }
     }

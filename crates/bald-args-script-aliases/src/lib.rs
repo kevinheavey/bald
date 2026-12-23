@@ -22,6 +22,54 @@ pub fn section_overrides(script: &Sections, starts: &[(String, u64)]) -> Vec<(St
         .collect()
 }
 
+/// Take the aliases whose targets are assigned, directly or by an alias taken
+/// before: always the first one there is, as each assignment can enable others.
+pub fn take_assigned_aliases(aliases: &mut Vec<(String, String)>, assigned: Vec<Vec<u8>>) -> Vec<(String, String)> {
+    let mut assigned: rustc_hash::FxHashSet<_> = assigned.into_iter().collect();
+    let mut waiting: rustc_hash::FxHashMap<Vec<u8>, Vec<usize>> = Default::default();
+    let mut ready = std::collections::BinaryHeap::new();
+    for (index, (_, target)) in aliases.iter().enumerate() {
+        if assigned.contains(target.as_bytes()) {
+            ready.push(std::cmp::Reverse(index));
+        } else {
+            waiting.entry(target.as_bytes().to_vec()).or_default().push(index);
+        }
+    }
+    let mut taken = Vec::new();
+    let mut left: Vec<_> = std::mem::take(aliases).into_iter().map(Some).collect();
+    while let Some(std::cmp::Reverse(index)) = ready.pop() {
+        let alias = left[index].take().unwrap();
+        if assigned.insert(alias.0.as_bytes().to_vec()) {
+            ready.extend(waiting.remove(alias.0.as_bytes()).into_iter().flatten().map(std::cmp::Reverse));
+        }
+        taken.push(alias);
+    }
+    aliases.extend(left.into_iter().flatten());
+    taken
+}
+
+#[test]
+fn assigned_aliases_are_taken_first_ready_first() {
+    // Every target of five aliases, one of which repeats a name.
+    let names = ["a", "b", "c", "d", "a", "x", "y"];
+    for case in 0..7usize.pow(5) {
+        let all: Vec<(String, String)> =
+            (0..5).map(|i| (names[i].into(), names[case / 7usize.pow(i as u32) % 7].into())).collect();
+        let (mut left, mut taken, mut assigned) = (all.clone(), Vec::new(), vec![String::from("x")]);
+        while let Some(at) = left.iter().position(|(_, target)| assigned.contains(target)) {
+            let alias = left.remove(at);
+            assigned.push(alias.0.clone());
+            taken.push(alias);
+        }
+        let mut aliases = all;
+        assert_eq!(take_assigned_aliases(&mut aliases, vec![b"x".to_vec()]), taken);
+        assert_eq!(aliases, left);
+    }
+    // Dependents before their targets.
+    let mut aliases: Vec<_> = (0..100_000).rev().map(|i| (format!("s{}", i + 1), format!("s{i}"))).collect();
+    assert_eq!(take_assigned_aliases(&mut aliases, vec![b"s0".to_vec()]).len(), 100_000);
+}
+
 /// Promote aliases read by an implicit script, discovered after CLI parsing.
 pub fn implicit_assignments(script: Option<&Sections>, aliases: &mut Vec<(String, String)>) -> Vec<Assign> {
     if aliases.is_empty() {

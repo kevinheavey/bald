@@ -120,7 +120,7 @@ compile_modules() {
         DynScanMir DynScan DynScanInput DynScanSynthetic DynScanFlow DynScanImage \
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
-        DynCheck DynAuditAll LinkDeltaDynamicProofs LinkHistoryPlannedGuard \
+        DynCheck DynAuditAll LinkHistoryPlannedGuard \
         LinkReferenceCommandProofs SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll
 }
 
@@ -138,6 +138,16 @@ prepare_mir() {
     local packages=(bald-layout-script-regions bald-layout-dyn-loader "$@")
     BALD_MIR_PACKAGES="${packages[*]}" RUSTC_WRAPPER="$PWD/scripts/emit-proof-mir.sh" \
         cargo build --locked -p bald-elf --no-default-features
+}
+
+# Lean still compiles when the linker for the MIR is ready. Build meanwhile what
+# check_dynamic_mir and prepare_images ask Cargo for later.
+build_ahead() {
+    cargo test --locked --no-run -p bald-output-dyn-meta --test version_writer
+    cargo test --locked --no-run -p bald-layout-dyn-strings --lib
+    cargo test --locked --no-run -p bald-resolve-extract-drain --test equivalence
+    cargo build --locked -p bald-validate-capture --example link_snapshot
+    cargo build --locked -p bald-elf --features lto
 }
 
 check_dynamic_mir() {
@@ -229,6 +239,7 @@ check_dynamic_programs() {
     python3 verification/link_libc_repeated.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_ifunc.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/dyn_namespace_lookup.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/link_dynamic_behind.py "$out/LinkReferenceLinker"
     python3 verification/link_libc_tls_relax.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_libc_catch.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_host.py "$out/LinkReferenceLinker" --bald "$linker"
@@ -438,6 +449,7 @@ if [[ "$mode" == --dynamic ]]; then
     ) &
     modules=$!
     prepare_mir
+    build_ahead
     wait "$modules"
     check_dynamic_mir
     prepare_images
@@ -456,7 +468,7 @@ fi
                  --exe LinkRetainedReplay --exe LinkGuardReplay --exe LinkGuardRuntimeReplay
                  --exe LinkParallelReplay --exe LinkPatchReceiptReplay --exe LinkPatchForecast --exe LinkPatchBulk
                  --exe LinkHistoryArchReplay --exe LinkHistoryFrameReplay
-                 --exe LinkReferenceMain --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
+                 --exe LinkReferenceMain --exe LinkReferenceMalformedMain --exe LinkReferenceLinker --exe LinkReferenceCompare --exe LinkReferenceExtendedOutput --exe LinkCfaReplay)
     fi
     compile_modules "${replays[@]}" RelrCodec RelrHistory RelrPublished RelrScan RelrRefinement RelrDecisions RelrOrder \
         RelrConvergence RelrStoreCore RelrStoreReads RelrStore RelrMapping RelrFileHistory RelrMappedHistory RelrDirectory RelrEndToEnd \
@@ -477,7 +489,7 @@ fi
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
-        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveAgreed LinkResolveArchives LinkResolveContest LinkResolveClaims LinkResolveReplay LinkResolveAlike LinkReferenceRenumber LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \
@@ -601,11 +613,19 @@ check_static_images() (
     export out linker reference_lld
     reference_lld=$(cd scripts && python3 -c 'from reference_lld import reference_lld_dir; print(reference_lld_dir() / "ld.lld")')
     export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
-    run_pool 2 <<'CHECKS'
+    run_pool 3 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
+    python3 verification/link_reference_malformed.py "$out/LinkReferenceMalformedMain" --bald "$linker"
     python3 verification/link_reference_layout.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_arch.py "$out/LinkReferenceMain" --bald "$linker" --lld "$reference_lld"
+    python3 verification/link_partial.py --linker "$linker"
+    python3 verification/link_retained_history.py --linker "$linker"
+    python3 verification/link_transaction.py --linker "$linker"
+    python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
+    python3 verification/link_demand.py --linker "$linker"
+    python3 verification/link_rollback.py
+    python3 verification/link_prefilter.py
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"
     "$out/LinkReferenceExtendedOutput"
     python3 verification/link_static_repair.py "$out/LinkReferenceMain"
@@ -639,8 +659,6 @@ check_static_histories() (
     trap wait EXIT
     local linker=$1
     python3 verification/link_history.py --linker "$linker" --lean --manifest "$out/links"
-    python3 verification/link_retained_history.py --linker "$linker"
-    python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
     # Both consumers read the completed history and work in private directories.
     python3 verification/link_driver.py --linker "$linker" "$out/links" &
     driver=$!
@@ -649,11 +667,6 @@ check_static_histories() (
     python3 verification/link_inputs.py "$out/links"
     python3 verification/link_discovery.py --linker "$linker" "$out/links"
     python3 verification/link_closure.py --manifest "$out/links"
-    python3 verification/link_demand.py --linker "$linker"
-    python3 verification/link_transaction.py --linker "$linker"
-    python3 verification/link_rollback.py
-    python3 verification/link_partial.py --linker "$linker"
-    python3 verification/link_prefilter.py
     wait "$driver"
     wait "$observed"
 )

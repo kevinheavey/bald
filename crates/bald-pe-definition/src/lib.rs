@@ -411,6 +411,13 @@ fn export_spec(source: &str, tokens: &[(usize, Token)], at: &mut usize, gnu: boo
             if !gnu {
                 bail!("{source}:{line}: unknown directive `,`");
             }
+            // GNU ld's grammar has one comma between attributes.
+            if matches!(token(*at + 1), Some(Token::Comma))
+                && let Some((_, attribute)) = tokens.get(*at + 2)
+                && ["DATA", "PRIVATE", "CONSTANT", "NONAME"].iter().any(|word| is_attribute(attribute, word, gnu))
+            {
+                bail!("{source}:{line}: unexpected `,` in export definition");
+            }
             attributed = true;
             *at += 1;
             continue;

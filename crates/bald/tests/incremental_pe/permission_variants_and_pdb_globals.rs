@@ -1,7 +1,7 @@
 //! Incremental lld-link relinks whose edits change `.data` permission
 //! variants or PDB global records.
 
-use crate::support::pdb_publics;
+use crate::support::{pdb_publics, read_pdb_publics};
 use bald_test_support_base::bald_executable;
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;
@@ -187,4 +187,37 @@ fn alias_publics_follow_the_references_to_the_alias() {
             "referenced before: {referenced_before}: {log}"
         );
     }
+}
+
+/// The first reference to an alias of a function an earlier patch moved adds
+/// a public that names the function's new place, as the function's own does.
+#[test]
+fn alias_publics_name_a_moved_function() {
+    bald_test_support_host_tools::skip_unless!(tools());
+    let target = "x86_64-pc-windows-msvc";
+    let t = P::new();
+    let mut publics = Default::default();
+    for (step, (size, call)) in [(4, ""), (200, ""), (200, "call alias\n")].into_iter().enumerate() {
+        let provider = format!(
+            ".section .text,\"xr\",one_only,body\n.globl body\n.def body;.scl 2;.type 32;.endef\n\
+             body:\n.rept {size}\naddl $5, %eax\n.endr\nret\n\
+             .section .drectve,\"yn\"\n.ascii \" /alternatename:alias=body\"\n"
+        );
+        t.cc_target(target, "a.s", &provider);
+        t.cc_target(target, "m.s", &format!(".text\n.globl entry\nentry: nop\ncall body\n{call}ret\n"));
+        let output = Command::new(bald_executable())
+            .args(["--no-fork", "--stats", "/incremental", "/debug", "/nodefaultlib"])
+            .args(["/entry:entry", "/subsystem:console"])
+            .arg(format!("/out:{}", t.path("warm.exe").display()))
+            .args([t.path("a.obj"), t.path("m.obj")])
+            .env("BALD_CACHE", t.path("warm.cache"))
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert_eq!(log.contains("patch-link"), step != 0, "step {step}: {log}");
+        publics = read_pdb_publics(&t.path("warm.pdb"), &t.path("warm.exe"));
+    }
+    assert_eq!(publics["alias"].1, 2, "{publics:?}");
+    assert_eq!(publics["alias"], publics["body"], "{publics:?}");
 }

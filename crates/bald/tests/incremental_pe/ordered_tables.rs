@@ -2,8 +2,10 @@
 //! would hold: no null inside the loader's TLS callback array, and no loss of
 //! the linker's own entries between a registry's pieces.
 use crate::support::{coff_imports, link_retained};
+use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
-use bald_test_support_pe::pe::{P, has, pe_section_bytes, tools};
+use bald_test_support_pe::pe::{P, has, header_field, pe_section_bytes, read_at_rva, stderr, tools};
 use std::process::Command;
 
 /// The loader stops at the first null TLS callback, so a shrunken entry may
@@ -95,5 +97,56 @@ fn crt_changes_keep_imports_between_gnu_import_library_pieces() {
         });
         assert!(warm.contains("hlp.dll") && warm.contains("h7"), "generation {generation}: {warm}");
         assert_eq!(warm, fresh, "generation {generation}");
+    }
+}
+
+/// The entries that the program finds between a table's markers.
+fn entries(t: &P, image: &str) -> Vec<u64> {
+    let image = t.path(image);
+    let base = u64::from_str_radix(header_field(&image, "ImageBase").trim_start_matches("0x"), 16).unwrap();
+    let words = |bytes: &[u8]| bytes.as_chunks().0.iter().map(|&word| u64::from_le_bytes(word)).collect::<Vec<_>>();
+    let [begin, end] = words(&pe_section_bytes(&image, b".bounds")[..16])[..] else { unreachable!() };
+    assert!(begin <= end, "{image:?}: {begin:#x}..{end:#x}");
+    let mut entries = words(&read_at_rva(&image, begin - base, (end - begin) as usize));
+    entries.retain(|&entry| entry != 0);
+    entries
+}
+
+/// Its begin and end markers may be empty, or known to their object alone.
+#[test]
+fn a_growing_table_stays_between_its_markers() {
+    let Some(t) = P::with_tools() else { return };
+    for (case, begin, middle, end, flags) in [
+        ("initializers", ".CRT$XCA", ".CRT$XCU", ".CRT$XCZ", "dr"),
+        ("earlier-table", ".CRT$XPA", ".CRT$XIU", ".CRT$XPZ", "dr"),
+        ("data", ".data$a", ".data$bb", ".data$z", "dw"),
+    ] {
+        for (kind, linkage, zero) in
+            [("empty-global", ".globl first, last\n", ""), ("empty-local", "", ""), ("null-local", "", ".quad 0\n")]
+        {
+            let own = if case == "earlier-table" { ".section .CRT$XPX,\"dr\"\n.quad 0x77\n" } else { "" };
+            let entry = format!(
+                ".text\n.globl entry\nentry: ret\n{linkage}.section {begin},\"{flags}\"\nfirst: {zero}{own}\
+                 .section {end},\"{flags}\"\nlast: {zero}.section .bounds,\"dr\"\n.quad first, last\n"
+            );
+            let entry = t.assemble("entry", "x86_64-pc-windows-msvc", &entry);
+            let cache = t.path(&format!("cache-{case}-{kind}"));
+            for (step, values) in ["", ".quad 1, 2\n", ".quad 1, 2, 3\n", ".quad 4\n"].into_iter().enumerate() {
+                let source = format!(".section {middle},\"{flags}\"\n.p2align 3\n{values}");
+                let edited = t.assemble("edited", "x86_64-pc-windows-msvc", &source);
+                let found = ["warm.exe", "fresh.exe"].map(|image| {
+                    let output = command_in(bald_executable(), t.path(""))
+                        .args(["-flavor", "lld-link", "--no-fork", "/incremental", "/nodefaultlib", "/entry:entry"])
+                        .args(["/subsystem:console", &format!("/out:{image}")])
+                        .args([&entry, &edited])
+                        .env("BALD_CACHE", if image == "warm.exe" { cache.as_os_str() } else { "0".as_ref() })
+                        .output()
+                        .unwrap();
+                    assert!(output.status.success(), "{}", stderr(&output));
+                    entries(&t, image)
+                });
+                assert_eq!(found[0], found[1], "{case} {kind} {step}");
+            }
+        }
     }
 }

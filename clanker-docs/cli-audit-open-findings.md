@@ -23,6 +23,8 @@ not only a fix.
 - i386 `--image-base` above 4 GiB is refused. i386 `--stack`/`--heap` above
   4 GiB are refused too, where GNU ld and LLD truncate to 0.
 - ld.lld `--rpath` with no value is an error; LLD only warns.
+- GNU `-Trodata-segment=3` fails with an internal error about program-header
+  counts; GNU ld warns and links.
 - GNU `-N -pie` is refused even with a script whose `PHDRS` places the headers.
 - A few bad ARM/AArch64 values (`--target2=bogus`) are refused where GNU ld
   complains and links.
@@ -43,7 +45,6 @@ not only a fix.
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above
   4096. Mach-O also accepts unknown `-mllvm` options without bitcode.
 - MinGW ignores `-plugin-opt=O4`.
-- Mach-O `--cs-profile-generate` is ignored for bitcode instead of refused.
 - `--use-blx` does nothing.
 - ld.lld mode accepts GNU-only `-m` emulation names.
 - GNU PE mode accepts ELF-only options without a warning.
@@ -57,6 +58,27 @@ not only a fix.
 - GNU `-N` layouts place `.data` slightly differently from GNU ld (0x4002c0
   against 0x4002a8 in one fixture).
 - GNU `-q` drops an empty `.note.GNU-stack`.
+- ELF, both modes: COMDAT copies of one name, one thread-local and one not,
+  link without a word; LLD and GNU ld report a TLS mismatch. The fix is to
+  call `record_definition` before the `discarded_copy` return of
+  `resolve_symbol` (`bald-resolve-walk`), which
+  `verification/aeneas/SymbolStep.lean` follows step by step.
+- ld.lld mode accepts `ASSERT(. != 0, ...)` before `SECTIONS`, `AT(nosuch)` and
+  `AT(1/0)` under `-r`, `/DISCARD/ : { *(*) }`, and a third part in
+  `--thinlto-prefix-replace=` with `--thinlto-index-only`; LLD refuses each.
+  It does not warn about `-z force-ibt` on AArch64.
+- GNU mode accepts a script holding only `INSERT AFTER .nosuch;`, a positional
+  script whose `OUTPUT_ARCH` is another machine, forward references in
+  `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`, and `-T` of a file that
+  an earlier `-T` script INCLUDEs; GNU ld refuses each.
+- ARM `-r` zeroes the rebased addend of an R_ARM_ABS12 or R_ARM_BREL_ADJ; GNU ld
+  keeps it.
+- lld-link gives no "/machine is not specified" warning for a DLL made of a
+  `.res` file and an import library it loads nothing from.
+- wasm-ld mode reads only a shared library's interface, so it accepts a damaged
+  data section or initializer there; wasm-ld refuses the file.
+- Mach-O: a `.tbd` without `targets`, `archs` or `tbd-version`, and one with
+  duplicate keys, is accepted; ld64.lld refuses it.
 - `-r --orphan-handling=error` lists fewer orphans than the references (same
   exit status). `--print-gc-sections -r` does not list rela sections.
 - SPARC64's maximum page size differs from LLD's.
@@ -100,8 +122,7 @@ not only a fix.
 - GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
   and the "static version" hint after `-Bstatic -lX`; aarch64 undefined
   references name `$d` as the function.
-- Mach-O: `-v` lists no search paths; no deprecation warning for
-  `-no_dead_strip_inits_and_terms`; no "cannot export hidden symbol" for
+- Mach-O: `-v` lists no search paths; no "cannot export hidden symbol" for
   `-hidden-l`; the `-application_extension` warning names the install name;
   only the first unmatched `-sub_library`/`-sub_umbrella` is reported; a
   wrong-architecture `-bundle_loader` is an error where a wrong-architecture

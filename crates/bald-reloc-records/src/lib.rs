@@ -1,4 +1,5 @@
 //! Checked compact decoded records; full ELF RELA remains the semantic view.
+pub mod bounds;
 pub mod iter;
 
 use bald_elf_abi::Rela;

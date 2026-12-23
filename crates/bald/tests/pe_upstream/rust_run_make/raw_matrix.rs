@@ -11,7 +11,7 @@ macro_rules! stage {
 fn windows32_cases() -> impl Iterator<Item = Case> {
     let gnu = has_target(GNU32) && has("i686-w64-mingw32-gcc");
     if !gnu {
-        eprintln!("requires {GNU32} and i686-w64-mingw32-gcc for the GNU lane");
+        eprintln!("skipping: requires {GNU32} and i686-w64-mingw32-gcc for the GNU lane");
     }
     [msvc_std_target(MSVC32).then_some(MSVC32), gnu.then_some(GNU32)].into_iter().flatten().map(Case::new)
 }
@@ -22,7 +22,7 @@ fn link_importer(case: &Case, source: &str, output: &str) -> Option<String> {
         let arch = case.target.split('-').next().unwrap();
         let dlltool = mingw_tool(arch, "dlltool");
         if !has(&dlltool) {
-            eprintln!("requires {dlltool}");
+            eprintln!("skipping: requires {dlltool}");
             return None;
         }
         command.arg(format!("-Cdlltool={dlltool}"));
@@ -59,7 +59,7 @@ fn c_provider(case: &Case, source: &str, dll: &str, def: Option<&str>) {
 
 fn expected_runtime(case: &Case, image: &str, args: &[&str], expected: &str) {
     if !cfg!(windows) && matches!(case.target, MSVC32 | GNU32) {
-        eprintln!("PE32 runtime assertion requires Windows");
+        eprintln!("skipping: PE32 runtime assertion requires Windows");
         return;
     }
     if let Some(output) = case.execute(image, args, 0) {
@@ -70,7 +70,7 @@ fn expected_runtime(case: &Case, image: &str, args: &[&str], expected: &str) {
 #[test]
 fn raw_dylib_c() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     const EXPECTED: &str = include_str!("fixtures/raw-dylib-c/output.txt");
@@ -96,7 +96,7 @@ fn raw_dylib_c() {
 #[test]
 fn raw_dylib_link_ordinal() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows_cases() {
@@ -108,7 +108,7 @@ fn raw_dylib_link_ordinal() {
 #[test]
 fn raw_dylib_stdcall_ordinal() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows32_cases() {
@@ -145,7 +145,7 @@ fn check_ordinals(case: &Case, def: &str, ordinals: &[u16], expected: &str) {
 #[test]
 fn raw_dylib_alt_calling_convention() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows32_cases() {
@@ -181,7 +181,7 @@ fn raw_dylib_alt_calling_convention() {
 #[test]
 fn raw_dylib_import_name_type() {
     if !has("clang") || !has("llvm-readobj") {
-        eprintln!("requires clang and llvm-readobj");
+        eprintln!("skipping: requires clang and llvm-readobj");
         return;
     }
     for case in windows32_cases() {

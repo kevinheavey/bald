@@ -61,3 +61,27 @@ fn gnu_absolute_notype_targets_use_arm_state() {
     bald_ld().args(["--no-fork", "--section-start=.text=0x10000", "-o"]).arg(&image).arg(object).checked_as("GNU link");
     assert_eq!(start_calls(&image).first().map(String::as_str), Some("blx"));
 }
+
+/// Each call to an untyped label once read all local symbols of the object
+/// that defines it: 40,000 calls took minutes. The limit is CPU time, of
+/// which the link now takes a fraction of a second.
+#[test]
+fn many_calls_to_untyped_labels_read_the_mapping_symbols_once() {
+    use std::fmt::Write as _;
+    const CALLS: usize = 40_000;
+    let t = TestDir::new();
+    let mut source = ".arch armv7-a\n.syntax unified\n.arm\n.text\n.globl _start\n_start:\n".to_owned();
+    (0..CALLS).for_each(|i| writeln!(source, "bl f{i}").unwrap());
+    source.push_str(".section .text.callees,\"ax\"\n");
+    // Every other label names Thumb code, so each has its mapping symbol.
+    (0..CALLS).for_each(|i| writeln!(source, "{}\nf{i}: bx lr\n.balign 4", [".arm", ".thumb"][i % 2]).unwrap());
+    let object = clang_object(&t.path("many.s"), &source, &["--target=armv7a-linux-gnueabihf"]);
+    let (image, lld) = (t.path("many"), t.path("ld.lld"));
+    bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &lld).unwrap();
+    let limited = ["-c", "ulimit -t 15 && exec \"$@\"", "sh"];
+    let mut link = Command::new("sh");
+    link.args(limited).arg(lld).args(["--no-fork", "--cache=0", "-o"]).arg(&image).arg(object);
+    link.checked_as("ARM link within its CPU time");
+    let calls = start_calls(&image);
+    assert!(calls.is_empty() || calls == ["bl", "blx", "bl", "blx"], "{calls:?}");
+}

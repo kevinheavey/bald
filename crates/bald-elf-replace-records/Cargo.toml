@@ -1,0 +1,22 @@
+[package]
+name = "bald-elf-replace-records"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-binary-read.workspace = true
+bald-input-cache-types.workspace = true
+
+[dev-dependencies]
+bald-elf-types.workspace = true
+bald-input-cache-fingerprint.workspace = true
+bald-input-fingerprint.workspace = true
+bald-input-types.workspace = true
+
+[lints]
+workspace = true

@@ -96,6 +96,7 @@ impl<'link, 'table> Memo<'link, 'table> {
         chosen.load_at = end.load_at;
         // Set by what follows a round, which is to come.
         (chosen.released_late, chosen.missed_late, chosen.released_needed) = (false, false, false);
+        worklist.drawing = std::mem::take(&mut chosen.drawing);
         (worklist.live, worklist.order) = (end.live, end.order);
         worklist.queue.clear();
         worklist.causes.clear();

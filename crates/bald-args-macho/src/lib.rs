@@ -292,6 +292,9 @@ pub struct MachoArgs {
     /// ld.lld's LTO options and ld64's LTO cache pruning, in order: each
     /// as given, with the LLVM gold plugin options it stands for.
     pub lld_lto: Vec<(String, Vec<String>)>,
+    /// `--cs-profile-generate` or `--cs-profile-path`, which Mach-O LTO
+    /// refuses. As in ld64.lld, neither matters without bitcode.
+    pub cs_profile: Option<&'static str>,
     /// `--lto-CGO<level>` in an ld64 command line: LTO's code-generation
     /// optimization level.
     pub lto_cgo: Option<u8>,

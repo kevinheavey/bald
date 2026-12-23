@@ -772,7 +772,7 @@ class Checker:
                             self.bad("export-address", f"export {label} at {self.base + address:#x} is in no section")
                         elif kind == 1 and section["type"] not in (S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_ZEROFILL,
                                                                     0x13):
-                            self.bad("export-address", f"thread-local export {label} is in {section['name']}")
+                            self.bad("export-thread-local", f"thread-local export {label} is in {section['name']}")
                         if prefix in defined and defined[prefix] != self.base + address and not flags & 0x10:
                             self.bad("export-symtab", f"export {label} at {self.base + address:#x}, its symbol "
                                      f"at {defined[prefix]:#x}")

@@ -57,6 +57,7 @@ fn merge(inputs: &[&[(u64, u64)]]) -> anyhow::Result<Attributes> {
 #[test]
 fn a34_attrs_14_ppc_attributes_keep_only_the_known_fields() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(merge(&[&[(6, 1)], &[(4, 1)]]).unwrap(), BTreeMap::from([(4, object_attributes::Value::Int(1))]));

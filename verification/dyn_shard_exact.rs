@@ -1,27 +1,30 @@
 //! Verification-only byte-exact substitute for the direct table.
 use std::marker::PhantomData;
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct Slot<'link> {
+/// Owns its bytes, since the callers lend a fragment for one lookup only.
+#[derive(Clone, Default)]
+struct Slot {
     hash: u64,
-    bytes: &'link [u8],
+    bytes: Box<[u8]>,
     out: u32,
+}
+
+pub struct Table<'link> {
+    slots: Vec<Slot>,
+    occupied: Vec<u64>,
+    used: usize,
     lifetime: PhantomData<&'link [u8]>,
 }
 
-const EMPTY: Slot<'static> = Slot { hash: 0, bytes: &[], out: 0, lifetime: PhantomData };
-
-pub struct Table<'link> {
-    slots: Vec<Slot<'link>>,
-    occupied: Vec<u64>,
-    used: usize,
-}
-
-impl<'link> Table<'link> {
+impl Table<'_> {
     pub fn with_capacity(entries: usize) -> Self {
         let buckets = entries.saturating_mul(2).max(16).next_power_of_two();
-        Self { slots: vec![EMPTY; buckets], occupied: vec![0; buckets.div_ceil(64)], used: 0 }
+        Self {
+            slots: vec![Slot::default(); buckets],
+            occupied: vec![0; buckets.div_ceil(64)],
+            used: 0,
+            lifetime: PhantomData,
+        }
     }
 
     #[inline]
@@ -45,7 +48,7 @@ impl<'link> Table<'link> {
     pub fn get_or_insert<const CHECK_ALIGN: bool>(
         &mut self,
         (hash, _second): (u64, u64),
-        fragment: &'link [u8],
+        fragment: &[u8],
         align: u64,
         local: &mut u64,
     ) -> (u64, bool) {
@@ -59,13 +62,13 @@ impl<'link> Table<'link> {
                 }
                 let out = bald_arithmetic::align_up_pow2(*local, align);
                 *local = out + fragment.len() as u64;
-                self.slots[index] = Slot { hash, bytes: fragment, out: out as u32, lifetime: PhantomData };
+                self.slots[index] = Slot { hash, bytes: fragment.into(), out: out as u32 };
                 self.occupied[index / 64] |= 1 << (index % 64);
                 self.used += 1;
                 return (out, true);
             }
             let slot = &self.slots[index];
-            if slot.hash == hash && (!CHECK_ALIGN || (slot.out as u64) & (align - 1) == 0) && slot.bytes == fragment {
+            if slot.hash == hash && (!CHECK_ALIGN || (slot.out as u64) & (align - 1) == 0) && *slot.bytes == *fragment {
                 return (slot.out as u64, false);
             }
             index = (index + 1) & (self.slots.len() - 1);
@@ -74,7 +77,7 @@ impl<'link> Table<'link> {
 
     #[cold]
     fn grow(&mut self) {
-        let mut slots = vec![EMPTY; self.slots.len().checked_mul(2).expect("merge table too large")];
+        let mut slots = vec![Slot::default(); self.slots.len().checked_mul(2).expect("merge table too large")];
         let mut occupied = vec![0u64; slots.len().div_ceil(64)];
         // Start at a gap to visit each probe cluster in insertion order
         // for a given hash, even when it wraps past the last bucket. Two
@@ -83,15 +86,15 @@ impl<'link> Table<'link> {
             (0..self.slots.len()).find(|&i| self.occupied[i / 64] & (1 << (i % 64)) == 0).expect("bounded occupancy");
         for delta in 0..self.slots.len() {
             let old = (start + delta) & (self.slots.len() - 1);
-            let slot = &self.slots[old];
             if self.occupied[old / 64] & (1 << (old % 64)) == 0 {
                 continue;
             }
+            let slot = std::mem::take(&mut self.slots[old]);
             let mut index = slot.hash as usize & (slots.len() - 1);
             while occupied[index / 64] & (1 << (index % 64)) != 0 {
                 index = (index + 1) & (slots.len() - 1);
             }
-            slots[index] = *slot;
+            slots[index] = slot;
             occupied[index / 64] |= 1 << (index % 64);
         }
         self.slots = slots;

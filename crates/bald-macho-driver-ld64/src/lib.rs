@@ -106,7 +106,11 @@ pub fn validate_renames(args: &MachoArgs, diagnostics: &Diagnostics) -> Result<(
 /// Report option warnings on full links; retained links replay their diagnostics.
 /// They come before loading inputs, as ld64.lld reports them while parsing, so
 /// a link that later fails, or that only emits LTO output, still shows them.
-pub fn warn_ignored_options(diagnostics: &Diagnostics, args: &MachoArgs, shared: bool) {
+pub fn warn_ignored_options(diagnostics: &Diagnostics, args: &MachoArgs, shared: bool, repeated_rpaths: &[Vec<u8>]) {
+    for rpath in repeated_rpaths.iter().filter(|_| !args.no_warn_duplicate_rpath) {
+        let rpath = String::from_utf8_lossy(rpath);
+        diagnostics.warn(format_args!("duplicate -rpath '{rpath}' ignored [--warn-duplicate-rpath]"));
+    }
     for warning in &args.warnings {
         diagnostics.warn(format_args!("{warning}"));
     }
@@ -182,23 +186,16 @@ pub fn warn_hidden_exports(diagnostics: &Diagnostics, args: &MachoArgs, objects:
 }
 
 /// `-rpath`s, each once: dyld rejects an image that repeats one. lld drops
-/// the repeats and, unless `--no-warn-duplicate-rpath`, says so.
-pub fn rpaths(diagnostics: &Diagnostics, args: &MachoArgs, rpaths: &[String]) -> Vec<Vec<u8>> {
+/// the repeats, which come second here.
+pub fn rpaths(rpaths: &[String]) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let mut unique: Vec<Vec<u8>> = Vec::with_capacity(rpaths.len());
+    let mut repeated = Vec::new();
     for rpath in rpaths {
         let bytes = bald_input_file_name::decode(rpath);
-        if unique.iter().any(|seen| seen.as_slice() == bytes.as_ref()) {
-            if !args.no_warn_duplicate_rpath {
-                diagnostics.warn(format_args!(
-                    "duplicate -rpath '{}' ignored [--warn-duplicate-rpath]",
-                    String::from_utf8_lossy(&bytes)
-                ));
-            }
-        } else {
-            unique.push(bytes.into_owned());
-        }
+        let seen = unique.iter().any(|seen| seen.as_slice() == bytes.as_ref());
+        if seen { &mut repeated } else { &mut unique }.push(bytes.into_owned());
     }
-    unique
+    (unique, repeated)
 }
 
 /// What the options make of this output, once its target is known.
@@ -224,7 +221,7 @@ pub fn apply(
     // As lld: ld64 ignores -no_pie for arm64, which is always PIE, and a
     // dylib or bundle is position-independent whatever is asked.
     let no_pie = args.no_pie && executable && arch != Some(Arch::Arm64);
-    if args.no_pie && executable && arch == Some(Arch::Arm64) {
+    if args.no_pie && arch == Some(Arch::Arm64) {
         diagnostics.warn(format_args!("-no_pie ignored for arm64"));
     }
     if args.preload && args.fixup_chains == Some(true) {

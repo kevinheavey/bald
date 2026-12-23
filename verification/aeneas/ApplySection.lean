@@ -1,5 +1,5 @@
 import ApplyRun
-import ApplyMerged
+import ApplyAbsent
 import SystemLinkMachine
 import SectionFields
 
@@ -64,74 +64,102 @@ def Known.field (x : Known) : Field :=
 variable (M : Bool) (look : Lookups L) (S : Section (σ := σ)) (size : Nat)
 
 /-- What both kinds of symbol have in common: the linker's tables say what the
-reference says, and the field holds the value and is in the section. -/
+reference says, and the field is in the section. -/
 structure Agrees (x : Known) : Prop where
   rule : SystemLink.X86.rule x.type.val = some x.rule
   finds : ∀ s, Finds s (input S x.rela x.type x.symbol x.offset x.value x.addend) x.meaning x.type.val
   place : At (input S x.rela x.type x.symbol x.offset x.value x.addend).place x.address
-  holds : x.rule.holds x.field.value = true
   room : x.offset.val + x.rule.width ≤ size
 
-/-- The symbol is an ordinary one, or in a merged section. Looking a fragment
+/-- The symbol is an ordinary one, weak and undefined, or in a merged section. Looking a fragment
 up changes the state of the lookups. -/
 inductive Reads (x : Known) : L → L → Prop
   | plain {l} (p : Plain M look l S x.rela x.type x.symbol x.offset x.value x.addend)
       (words : S.direct_words = true → x.addend = x.rela.r_addend) : Reads x l l
+  | absent {l} (p : Absent M look l S x.rela x.type x.symbol x.offset x.addend) (zero : x.value = 0#i64) : Reads x l l
   | merged {l l' w} (p : Merged M look l l' S x.rela x.type x.symbol x.offset w) (value : x.value = UScalar.hcast .I64 w)
       (none_ : x.addend = 0#i64)
       (flag : ∃ f, S.symbol_flags.val[x.symbol.val]? = some f ∧ f &&& SPECIAL ≠ 0#u8) : Reads x l l'
 
-/-- Every relocation agrees, with the lookups as the ones before it left them. -/
-inductive Follows : List Known → L → L → Prop
-  | nil {l} : Follows [] l l
-  | cons {x xs l l1 l'} (agrees : Agrees S size x) (reads : Reads M look S x l l1) (rest : Follows xs l1 l') : Follows (x :: xs) l l'
+/-- The records of the table that are not `R_X86_64_NONE` agree, with the lookups as the ones before them left them. -/
+inductive Follows : List bald_elf_abi.Rela → List Known → L → L → Prop
+  | nil {l} : Follows [] [] l l
+  | skip {r rs xs l l'} (quiet : Quiet S r size) (rest : Follows rs xs l l') : Follows (r :: rs) xs l l'
+  | cons {x rs xs l l1 l'} (agrees : Agrees S size x) (reads : Reads M look S x l l1) (rest : Follows rs xs l1 l') :
+      Follows (x.rela :: rs) (x :: xs) l l'
 
 variable {M look S size}
 
 theorem stored_length (r : SystemLink.Rule) (m : SystemLink.Meaning) (a : Int) (f o : Nat) : (stored r m a f o).length = r.width := little_length _ _
 
+omit [ForeignCalls σ] in
+/-- A symbol with a special flag takes the slow path. -/
+theorem slow_special {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} {s : Slice Std.U8} (rec : Record S r t n k)
+    (same : S.values.val.length = S.symbol_flags.val.length) (flag : ∃ f, S.symbol_flags.val[n.val]? = some f ∧ f &&& SPECIAL ≠ 0#u8) :
+    row.Section.direct S s r = ok (false, s) := by
+  obtain ⟨f, flag, special⟩ := flag
+  rcases direct_word (s := s) rec same with h | ⟨_, _, _, g, _, _, flag', free, _⟩
+  · exact h
+  · rw [flag] at flag'; cases flag'; exact absurd free special
+
+/-- The loop stores the field of one record, if the value fits. -/
+theorem known_step (D I d : Bool) (same : S.values.val.length = S.symbol_flags.val.length) {x : Known} {l l1 : L} {s : Slice Std.U8}
+    (a : Agrees S s.val.length x) (reads : Reads M look S x l l1) (holds : x.rule.holds x.field.value = true) (big : Roomy s) :
+    ∃ u : Slice Std.U8, u.val = s.val.setSlice! x.offset.val (stored x.rule x.meaning x.addend.val x.address
+      (SystemLink.Machine.x86.read (bytes s.val) x.offset.val x.rule.width)) ∧ (row.Section.direct S s x.rela = ok (true, u) ∧ l1 = l ∨
+        row.Section.direct S s x.rela = ok (false, s) ∧ row.Section.row M D I look S l d s x.rela = ok (.Ok false, l1, d, u)) := by
+  have room := a.room
+  have old := number_small s.val x.offset.val x.rule.width room
+  cases reads with
+  | plain p words =>
+    obtain ⟨u, is, way⟩ := field_step D I d p same words x.meaning x.address _ a.rule (a.finds s) a.place holds old big room
+    exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
+  | absent p zero =>
+    have finds := a.finds s
+    have place := a.place
+    rw [zero] at finds place
+    obtain ⟨u, is, slow, way⟩ := absent_step D I d p same x.meaning x.address _ a.rule finds place holds old big room
+    exact ⟨u, is, .inr ⟨slow, way⟩⟩
+  | @merged _ w p value none_ flag =>
+    have finds := a.finds s
+    have place := a.place
+    simp only [Known.field] at holds
+    rw [value, none_] at finds place
+    rw [none_] at holds ⊢
+    obtain ⟨u, put, is⟩ := merged_written I p.toRecord x.meaning x.address _ a.rule finds place holds old big room
+    exact ⟨u, is, .inr ⟨slow_special p.toRecord same flag, row_kept D I d p.unedited (general_merged D I d p (by omega) put)⟩⟩
+
 /-- The loop writes what the reference's loop over the same fields writes. -/
 theorem fields_written (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
-    (stop : Std.Usize) {xs : List Known} {l l' : L} (all : Follows M look S size xs l l') (first : Std.Usize) (s : Slice Std.U8) (d : Bool)
-    (count : first.val + xs.length = stop.val)
-    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
+    (stop : Std.Usize) {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (all : Follows M look S size rs xs l l')
+    (fit : ∀ x ∈ xs, x.rule.holds x.field.value = true) (first : Std.Usize) (s : Slice Std.U8) (d : Bool)
+    (count : first.val + rs.length = stop.val)
+    (read : ∀ j (h : j < rs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok rs[j])
     (long : s.val.length = size) (big : Roomy s) :
     ∃ u ps, Turns M D I look S relas stop l' d u first l d s ps ∧ (xs.map Known.field).foldlM Field.put (bytes s.val) = .ok (bytes u.val) := by
   induction all generalizing first s with
   | nil => exact ⟨s, [], .done (by simpa using count.ge), rfl⟩
-  | @cons x xs l l1 l' a reads _ ih =>
+  | @skip r rs xs l l' quiet _ ih =>
+    simp only [List.length_cons] at count
+    have top : stop.val ≤ Std.Usize.max := by scalar_tac
+    obtain ⟨m, _, _, next⟩ := Straight.plusSize first 1#usize (by simp; omega)
+    have next : m.val = first.val + 1 := next
+    obtain ⟨w, ps, rest, puts⟩ := ih fit m s (by omega)
+      (fun j h i at_ => by have := read (j + 1) (by simp; omega) i (by omega); simpa using this) long big
+    obtain ⟨slow, way⟩ := row_quiet (M := M) (look := look) (l := l) D I d (long ▸ quiet)
+    exact ⟨w, _, .turn (by omega) ⟨r, read 0 (by simp) first (by simp), Stores.none s, .inr ⟨false, slow, way, by simpa using next⟩⟩ rest, by simpa using puts⟩
+  | @cons x rs xs l l1 l' a reads _ ih =>
+    subst long
     have room := a.room
-    rw [← long] at room
-    have old := number_small s.val x.offset.val x.rule.width room
-    obtain ⟨u, is, way⟩ : ∃ u : Slice Std.U8, u.val = s.val.setSlice! x.offset.val (stored x.rule x.meaning x.addend.val x.address
-        (SystemLink.Machine.x86.read (bytes s.val) x.offset.val x.rule.width)) ∧ (row.Section.direct S s x.rela = ok (true, u) ∧ l1 = l ∨
-          row.Section.direct S s x.rela = ok (false, s) ∧ row.Section.row M D I look S l d s x.rela = ok (.Ok false, l1, d, u)) := by
-      cases reads with
-      | plain p words =>
-        obtain ⟨u, is, way⟩ := field_step D I d p same words x.meaning x.address _ a.rule (a.finds s) a.place a.holds old big room
-        exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
-      | @merged _ w p value none_ flag =>
-        obtain ⟨f, flag, special⟩ := flag
-        have slow : row.Section.direct S s x.rela = ok (false, s) := by
-          rcases direct_word (s := s) p.toRecord same with h | ⟨_, _, _, g, _, _, flag', free, _⟩
-          · exact h
-          · rw [flag] at flag'; cases flag'; exact absurd free special
-        have finds := a.finds s
-        have place := a.place
-        have holds := a.holds
-        simp only [Known.field] at holds
-        rw [value, none_] at finds place
-        rw [none_] at holds ⊢
-        obtain ⟨u, put, is⟩ := merged_written I p.toRecord x.meaning x.address _ a.rule finds place holds old big room
-        exact ⟨u, is, .inr ⟨slow, row_kept D I d p.unedited (general_merged D I d p (by omega) put)⟩⟩
+    obtain ⟨u, is, way⟩ := known_step D I d same a reads (fit x (by simp)) big
     have len : u.val.length = s.val.length := by rw [is, List.length_setSlice!]
     simp only [List.length_cons] at count
     have top : stop.val ≤ Std.Usize.max := by scalar_tac
     obtain ⟨m, _, _, next⟩ := Straight.plusSize first 1#usize (by simp; omega)
     have next : m.val = first.val + 1 := next
-    obtain ⟨w, ps, rest, puts⟩ := ih m u (by omega)
+    obtain ⟨w, ps, rest, puts⟩ := ih (fun y m => fit y (List.mem_cons_of_mem _ m)) m u (by omega)
       (fun j h i at_ => by have := read (j + 1) (by simp; omega) i (by omega); simpa using this)
-      (by rw [len]; exact long) (by unfold Roomy at big ⊢; rw [len]; exact big)
+      len (by unfold Roomy at big ⊢; rw [len]; exact big)
     have st : Stores s [(x.offset.val, _)] u := Stores.one (by rw [stored_length]; exact room) is
     refine ⟨w, _, .turn (by omega) ⟨x.rela, read 0 (by simp) first (by simp), st, ?_⟩ rest, ?_⟩
     · rcases way with ⟨h, k⟩ | ⟨h, g⟩
@@ -144,13 +172,14 @@ theorem fields_written (D I : Bool) (same : S.values.val.length = S.symbol_flags
 
 /-- The whole loop over a section of such relocations. -/
 theorem section_written (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
-    (first stop : Std.Usize) {xs : List Known} {l l' : L} (s : Slice Std.U8) (all : Follows M look S s.val.length xs l l')
-    (count : first.val + xs.length = stop.val)
-    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
+    (first stop : Std.Usize) {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (s : Slice Std.U8)
+    (all : Follows M look S s.val.length rs xs l l') (fit : ∀ x ∈ xs, x.rule.holds x.field.value = true)
+    (count : first.val + rs.length = stop.val)
+    (read : ∀ j (h : j < rs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok rs[j])
     (big : Roomy s) :
     ∃ u : Slice Std.U8, run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧
       (xs.map Known.field).foldlM Field.put (bytes s.val) = .ok (bytes u.val) := by
-  obtain ⟨u, _, turns, puts⟩ := fields_written D I same relas stop all first s false count read rfl big
+  obtain ⟨u, _, turns, puts⟩ := fields_written D I same relas stop all fit first s false count read rfl big
   exact ⟨u, turns.run, puts⟩
 
 /-- The field that the static reference (`LinkLayout`) plans for a relocation: the same place and addend, and a
@@ -184,41 +213,48 @@ theorem Planned.like {start : Nat} {x : Known} {f : LinkLayout.Field} (h : Plann
     rw [← place]
     exact field_thread kind rule target addend file
 
-theorem Follows.agree {xs : List Known} {l l' : L} (h : Follows M look S size xs l l') : ∀ x ∈ xs, Agrees S size x := by
+theorem Follows.agree {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (h : Follows M look S size rs xs l l') : ∀ x ∈ xs, Agrees S size x := by
   induction h with
   | nil => simp
+  | skip _ _ ih => exact ih
   | cons a _ _ ih => exact List.forall_mem_cons.mpr ⟨a, ih⟩
 
-/-- The loop stores the fields that the static reference plans for the section, and all of them fit. These are
-`run` and `holds` of `Relocated` in BaldStageFields. -/
+/-- Both references accept the same values. -/
+theorem planned_fit {start : Nat} {xs : List Known} {fs : List LinkLayout.Field} (agree : ∀ x ∈ xs, Agrees S size x)
+    (plan : List.Forall₂ (Planned start) xs fs) :
+    (∀ f ∈ fs, (fieldOf start f).rule.holds (fieldOf start f).value = true) ↔ ∀ x ∈ xs, x.rule.holds x.field.value = true := by
+  induction plan with
+  | nil => simp
+  | cons h _ ih =>
+    rw [List.forall_mem_cons, List.forall_mem_cons, ih fun y m => agree y (List.mem_cons_of_mem _ m),
+      ← (h.like (agree _ (by simp)).rule).holds]
+    rfl
+
+/-- The loop stores the fields that the static reference plans for the section, if all of them fit. This is
+`run` of `Relocated` in BaldStageFields. -/
 theorem section_planned (D I : Bool) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
-    (first stop : Std.Usize) {xs : List Known} {l l' : L} (s : Slice Std.U8) (all : Follows M look S s.val.length xs l l')
-    (count : first.val + xs.length = stop.val)
-    (read : ∀ j (h : j < xs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok xs[j].rela)
-    (big : Roomy s) (start : Nat) {fs : List LinkLayout.Field} (plan : List.Forall₂ (Planned start) xs fs) :
+    (first stop : Std.Usize) {rs : List bald_elf_abi.Rela} {xs : List Known} {l l' : L} (s : Slice Std.U8)
+    (all : Follows M look S s.val.length rs xs l l')
+    (count : first.val + rs.length = stop.val)
+    (read : ∀ j (h : j < rs.length) (i : Std.Usize), i.val = first.val + j → bald_reloc_records.Relocations.at relas i = ok rs[j])
+    (big : Roomy s) (start : Nat) {fs : List LinkLayout.Field} (plan : List.Forall₂ (Planned start) xs fs)
+    (fit : ∀ f ∈ fs, (fieldOf start f).rule.holds (fieldOf start f).value = true) :
     ∃ u : Slice Std.U8, run M D I look S l s relas first stop = ok (.Ok false, l', u) ∧
-      (fs.map (fieldOf start)).foldlM Field.put (bytes s.val) = .ok (bytes u.val) ∧
-      ∀ f ∈ fs, (fieldOf start f).rule.holds (fieldOf start f).value = true := by
-  obtain ⟨u, runs, puts⟩ := section_written D I same relas first stop s all count read big
+      (fs.map (fieldOf start)).foldlM Field.put (bytes s.val) = .ok (bytes u.val) := by
   have agree := all.agree
-  refine ⟨u, runs, ?_, ?_⟩
-  · rw [← puts]
-    generalize bytes s.val = b
-    clear puts runs read count all
-    induction plan generalizing b with
-    | nil => rfl
-    | @cons x f xs fs h _ ih =>
-      simp only [List.map_cons, List.foldlM_cons]
-      rw [(h.like (agree x (by simp)).rule).put b]
-      congr 1
-      funext c
-      exact ih (fun y m => agree y (List.mem_cons_of_mem _ m)) c
-  · intro f m
-    obtain ⟨x, mx, h⟩ := (List.forall₂_iff_get.mp plan |> fun ⟨len, each⟩ => by
-      obtain ⟨i, lt, rfl⟩ := List.mem_iff_getElem.mp m
-      exact ⟨xs[i], List.getElem_mem (by omega), each i (by omega) lt⟩ : ∃ x ∈ xs, Planned start x f)
-    rw [← (h.like (agree x mx).rule).holds]
-    exact (agree x mx).holds
+  obtain ⟨u, runs, puts⟩ := section_written D I same relas first stop s all ((planned_fit agree plan).mp fit) count read big
+  refine ⟨u, runs, ?_⟩
+  rw [← puts]
+  generalize bytes s.val = b
+  clear puts runs read count all fit
+  induction plan generalizing b with
+  | nil => rfl
+  | @cons x f xs fs h _ ih =>
+    simp only [List.map_cons, List.foldlM_cons]
+    rw [(h.like (agree x (by simp)).rule).put b]
+    congr 1
+    funext c
+    exact ih (fun y m => agree y (List.mem_cons_of_mem _ m)) c
 
 #print axioms section_written
 #print axioms section_planned

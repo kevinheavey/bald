@@ -560,9 +560,10 @@ fn changed_at(md: &std::fs::Metadata) -> Option<std::time::SystemTime> {
     md.modified().ok()
 }
 
-fn fold_stamp(a: u64, b: u64) -> u32 {
+/// Never zero, which a cache records for a file whose times did not settle.
+pub fn fold_stamp(a: u64, b: u64) -> u32 {
     let mixed = (a ^ b.rotate_left(29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (mixed >> 32) as u32
+    ((mixed >> 32) as u32).max(1)
 }
 
 /// Strong by-handle identity for race-sensitive cache proofs.

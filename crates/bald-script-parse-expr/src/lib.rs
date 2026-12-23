@@ -652,7 +652,7 @@ impl<'a> ExprParser for Parser<'a> {
                 pages: self.st.pages.into(),
                 regions: &self.st.fill_regions,
                 aliases: &self.st.fill_aliases,
-                active: std::cell::RefCell::new(Vec::new()),
+                queries: Default::default(),
                 missing_regions: Some(&missing),
             },
         )
@@ -850,6 +850,9 @@ impl<'a> ExprParser for Parser<'a> {
                 if name == "DEFINED" {
                     let quoted = self.peek() == Some(b'"');
                     let arg = self.symbol_name()?;
+                    if !self.st.lld && !quoted && arg.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+                        return Err("expected a symbol name, found a number".into());
+                    }
                     if !self.st.lld
                         && !quoted
                         && (bald_script_parse_policy::expression_reserved(&arg.to_string())

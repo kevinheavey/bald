@@ -13,7 +13,7 @@ def loadLocal (t : Keys.Table) (base : Std.U32) (slots : List (Option Std.U32)) 
   let keyed ← Occ.impl.keyed o
   if keyed then
     match slots[i]? with
-    | some (some word) => KeyNumbers.keyed_local word base t.bases t.words
+    | some (some word) => KeyNumbers.bald_resolve_walk.region.keyed_local word base t.bases t.words
     | _ => fail .panic
   else Occ.impl.local o
 
@@ -38,7 +38,7 @@ private theorem from_key (installed : s.Installed base t) (occ : s.Occurs (.key 
   have space := installed.fit
   refine ⟨v,?_,?_⟩
   · rw [loadLocal,keyed,bind_ok,ite_eq_left (rfl : true = true),slot]
-    simp only [KeyNumbers.keyed_local,Keys.mark,lift,bind_ok,Keys.untagged k small,found]
+    simp only [KeyNumbers.bald_resolve_walk.region.keyed_local,Keys.mark,lift,bind_ok,Keys.untagged k small,found]
     exact sub
   · rw [val,show id.val = base.val + s.ordinal (.key k) from Keys.narrow_val (by omega),
       Nat.add_sub_cancel_left]

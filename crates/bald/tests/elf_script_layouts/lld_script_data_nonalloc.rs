@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn data_commands_do_not_allocate_a_section_of_nonalloc_inputs() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "t.s",
         ".globl _start\n.text\n_start: ret\n.section .nonalloc,\"\",@progbits\n.byte 1\n.section .note.GNU-stack,\"\",@progbits\n");

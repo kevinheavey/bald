@@ -1,5 +1,5 @@
 #!/bin/bash
-# Linux x86-64. Pass bald, link_snapshot, bald-validate and optionally a new transfer directory.
+# Linux x86-64. Pass bald, link_snapshot, LinkReferenceCaptureMain and optionally a new transfer directory.
 set -euo pipefail
 linker=$(realpath "$1")
 snapshot=$(realpath "$2")
@@ -25,9 +25,9 @@ chmod +x shim/ld.bfd
 ln -s ld.bfd shim/ld.lld
 printf '.text\n.globl hello\nhello: ret\n.section .note.GNU-stack,"",@progbits\n' | as -o hello.o
 ar crs 'sdk/lib extra/libhello.a' hello.o
-echo 'SEARCH_DIR("sdk/lib extra") INCLUDE "inner inc.ld"' >sdk/lib/libscript.a
-echo 'GROUP(-lhello) ASSERT(ADDR(.text) == ALIGN(ADDR(.text), 0x1000), "unexpected text address")' >'sdk/lib extra/inner inc.ld'
-echo '-L=/early -L=/early -L=/lib -lscript' >'compiler inner'
+echo 'GROUP("inner inc.ld")' >sdk/lib/libscript.a
+echo 'GROUP(-lhello)' >'sdk/lib extra/inner inc.ld'
+echo '-L=/early -L=/early -L=/lib "-L=/lib extra" -lscript' >'compiler inner'
 echo '@compiler\ inner --no-incremental' >'rsp dir/outer'
 echo 'extern void hello(void); void _start(void) { hello(); }' >'start c.c'
 cat >start.rs <<'RS'
@@ -88,12 +88,15 @@ if [[ -n $bundle ]]; then
     exit 0
 fi
 compilers=(gcc clang rustc)
+libraries=()
+for name in libc.so.6 libm.so.6 libpthread.so.0 libdl.so.2 librt.so.1; do
+    libraries+=(--ro-bind "/lib/x86_64-linux-gnu/$name" "/lib/x86_64-linux-gnu/$name")
+done
 pids=()
 for compiler in "${compilers[@]}"; do
-    bwrap --clearenv --ro-bind "$validator" /check --ro-bind "$transfer/saved/$compiler" /capture \
+    bwrap --clearenv --dev /dev --ro-bind "$validator" /check --ro-bind "$transfer/saved/$compiler" /capture \
         --ro-bind /lib64/ld-linux-x86-64.so.2 /lib64/ld-linux-x86-64.so.2 \
-        --ro-bind /lib/x86_64-linux-gnu/libc.so.6 /lib/x86_64-linux-gnu/libc.so.6 \
-        --ro-bind /lib/x86_64-linux-gnu/libgcc_s.so.1 /lib/x86_64-linux-gnu/libgcc_s.so.1 \
+        "${libraries[@]}" \
         -- /check --replay-capture /capture "$(cat "$compiler.pin")" >"$root/$compiler.replay.log" 2>&1 &
     pids+=($!)
 done

@@ -152,6 +152,7 @@ fn check(roots: u8, global: bool, local: bool, phase: Phase) -> u8 {
                 ],
                 lsdas: vec![node(4), node(3)],
             }],
+            start_stop: false,
         }
     };
     mark(&live, roots);
@@ -233,7 +234,7 @@ fn partition(reverse: bool) -> ArmedFdes {
     let edge =
         |i| ArmedFdeGroup { fdes: vec![Fde { func: node(i), lsda_start: 0, lsda_len: 1 }], lsdas: vec![node(i + 1)] };
     let (first, second) = if reverse { (3, 2) } else { (2, 3) };
-    ArmedFdes { groups: vec![edge(first), edge(second)] }
+    ArmedFdes { groups: vec![edge(first), edge(second)], start_stop: false }
 }
 
 // Only the section count and the COMDAT membership matter after resolution.
@@ -282,5 +283,86 @@ fn file<'a>(storage: &'a LinkStorage, sections: &'a [Shdr], comdat_groups: &'a [
         version_codes: &[],
         place_hints: &[],
         decompressed: None,
+    }
+}
+
+/// Chains of conditional edges, `__start_` markers with many referrers and
+/// hits on both, against the closure found by repeated scans.
+#[test]
+fn long_conditional_chains_match_a_plain_closure() {
+    let storage = LinkStorage::new();
+    for (seed, count) in (0..60usize).map(|seed| (seed, 100)).chain([(1, 40_000)]) {
+        let mut state = seed as u64 * 2 + 1;
+        let mut random = |bound: usize| {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (state >> 33) as usize % bound
+        };
+        let sections = vec![<Shdr as bytemuck::Zeroable>::zeroed(); count + 1];
+        let object = file(&storage, &sections, &[]);
+        let files = [&object];
+        // An ordinary edge from about one section in four.
+        let (mut edges, mut offsets, mut plain) = (Vec::new(), vec![0, 0], Vec::new());
+        for from in 1..=count {
+            if random(4) == 0 {
+                let to = 1 + random(count);
+                edges.push(GcEdge::local(SectionId::from_usize_unchecked(to)));
+                plain.push((from, to));
+            }
+            offsets.push(edges.len() as u32);
+        }
+        let pre = GcPre {
+            per_file: vec![GcFileEdges::validated(&edges, &offsets, count + 1).unwrap()],
+            referenced: vec![],
+            rank: vec![],
+            fdes: vec![],
+            fde_groups: vec![],
+            pinned: vec![],
+            personalities: vec![],
+            collectable: vec![],
+        };
+        // Each section keeps the next, listed last to first in two groups.
+        let section = |at: usize| node(at as u32);
+        let mut groups: Vec<_> =
+            (0..1 + seed % 2).map(|_| ArmedFdeGroup { fdes: Vec::new(), lsdas: Vec::new() }).collect();
+        for from in (1..count).rev().filter(|from| from % 97 != seed) {
+            let group = &mut groups[from % (1 + seed % 2)];
+            group.fdes.push(Fde { func: section(from), lsda_start: group.lsdas.len() as u32, lsda_len: 1 });
+            group.lsdas.push(section(from + 1));
+            plain.push((from, from + 1));
+        }
+        // Markers, one of them selecting nothing.
+        let mut marker = ArmedFdeGroup { fdes: Vec::new(), lsdas: Vec::new() };
+        for size in [2, 0, 3] {
+            let start = marker.lsdas.len();
+            marker.lsdas.extend((0..size).map(|_| section(1 + random(count))));
+            for _ in 0..5 {
+                let from = 1 + random(count);
+                marker.fdes.push(Fde { func: section(from), lsda_start: start as u32, lsda_len: size as u32 });
+                plain.extend(marker.lsdas[start..].iter().map(|to| (from, to.section().index())));
+            }
+        }
+        groups.push(marker);
+        let fdes = ArmedFdes { groups, start_stop: true };
+        let root = 1 + random(count / 2);
+        let mut expected = vec![false; count + 1];
+        let mut next: Vec<Vec<usize>> = vec![Vec::new(); count + 1];
+        plain.iter().for_each(|&(from, to)| next[from].push(to));
+        let mut queue = vec![root];
+        while let Some(at) = queue.pop() {
+            if !std::mem::replace(&mut expected[at], true) {
+                queue.extend(&next[at]);
+            }
+        }
+        let live = Live::recording(&files, false);
+        assert!(live.mark_root(section(root)));
+        let (tables, rings) = ([&[][..]], [group_ring(&files[0])]);
+        let graph = GcGraphView::new(&pre, &tables, &rings, &files);
+        bald_test_support_par::par(|par| {
+            let mut queue = vec![section(root)];
+            drain_pre(par, graph, &live, &mut queue);
+            fde_fixpoint(par, graph, &live, &fdes, &mut queue);
+            assert!(queue.is_empty());
+        });
+        assert!((1..=count).all(|at| live.get(section(at)) == expected[at]), "seed {seed}");
     }
 }

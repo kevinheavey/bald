@@ -71,9 +71,9 @@ pub struct Image<'a> {
     /// dynamically): `globals` then answers for those too.
     localized: Option<Localized<'a>>,
     /// The names of functions patches have moved, each with its pinned
-    /// address, where a jump to its body is. `.symtab` names the body;
-    /// `globals` answers with the address everything refers to.
-    pub pinned: FxHashMap<Vec<u8>, u64>,
+    /// address, where a jump to its body is, and the body's. `.symtab` and
+    /// pointers name the body; `globals` answers with the address calls do.
+    pub pinned: FxHashMap<Vec<u8>, (u64, u64)>,
     imported: RaceOnce<FxHashSet<&'a [u8]>>,
     /// What the image's link folded, if it folded identical sections.
     pub folds: Option<std::sync::Arc<bald_elf_replace_folds::Folds>>,
@@ -301,7 +301,7 @@ impl<'a> Image<'a> {
         self.add_folded(names, &mut found);
         self.add_localized(par, names, &mut found);
         for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
-            if let (Some(symbol), Some(&address)) = (symbol.as_mut(), self.pinned.get(name)) {
+            if let (Some(symbol), Some(&(address, _))) = (symbol.as_mut(), self.pinned.get(name)) {
                 symbol.value = address;
             }
         }

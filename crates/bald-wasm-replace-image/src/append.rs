@@ -6,13 +6,12 @@ use bald_binary_write::write_uleb128 as leb;
 use bald_wasm_replace_check::indices::{FunctionIndex, TableSlot};
 use bald_wasm_room::uleb;
 
-/// A slot's body: `bytes` with `nop`s before its closing `end` to `span`.
+/// A slot's body: `bytes` filled to `span` (`fill_slot`).
 pub fn padded(bytes: &[u8], span: usize) -> Option<Vec<u8>> {
-    let (head, end) = bytes.split_at(bytes.len().checked_sub(1)?);
-    (end == [0x0b] && bytes.len() <= span).then(|| {
-        let mut body = vec![0x01; span];
-        body[..head.len()].copy_from_slice(head);
-        body[span - 1] = 0x0b;
+    (bytes.last() == Some(&0x0b) && bytes.len() <= span).then(|| {
+        let mut body = vec![0; span];
+        body[..bytes.len()].copy_from_slice(bytes);
+        bald_wasm_incr_fingerprint::fill_slot(&mut body, bytes.len());
         body
     })
 }
@@ -44,7 +43,7 @@ pub fn code(
     bytes: &[u8],
     bodies: &[(u32, Vec<u8>, u32)],
     writes: &mut Writes,
-    placed_at: &mut hashbrown::HashMap<u32, usize>,
+    placed_at: &mut hashbrown::HashMap<u32, (usize, usize)>,
 ) -> Result<(), String> {
     if bodies.is_empty() {
         return Ok(());
@@ -66,7 +65,7 @@ pub fn code(
         let slot = bald_wasm_incr_fingerprint::slot(body.len() as u64) as usize;
         let body = padded(body, slot).ok_or("a function does not end")?;
         leb(&mut tail, body.len() as u64);
-        placed_at.insert(*ordinal, code.end + tail.len());
+        placed_at.insert(*ordinal, (code.end + tail.len(), slot));
         tail.extend(body);
     }
     let left =

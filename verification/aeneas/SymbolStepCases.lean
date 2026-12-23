@@ -1,7 +1,7 @@
-import ResolveShards
+import ResolveWalk
 
 /-! The files of one name, in two orders of a walk. -/
-open Aeneas Aeneas.Std Result bald_resolve_shards
+open Aeneas Aeneas.Std Result bald_resolve_walk
 open bald_input_types (ObjectFile)
 namespace SymbolStepCases
 
@@ -92,5 +92,23 @@ def FirstWeak := [walk false [0#usize,1#usize],walk false [1#usize,0#usize]]
 
 /-- A strong definition wins, unless its section is excluded. -/
 def OneStrong := [walk false [0#usize,2#usize,1#usize],walk true [0#usize,2#usize,1#usize]]
+
+/-- A shard with one name, which every file has as its only symbol. -/
+def table : Table (σ := Unit) (Option (bald_resolve_types.Global (σ := Unit))) where
+  enter t _ := ok ((0#usize,1#usize),t)
+  excludes _ _ := ok false
+  number t _ _ := ok (⟨0#usize,0#u32,false⟩,t)
+  global t _ _ _ := ok (t.getD fresh,some)
+
+/-- The files with a second definition that was reported. -/
+def reports : Report (σ := Unit) (List Nat) := ⟨fun r _ f _ _ => ok (r ++ [f.val])⟩
+
+/-- The whole loop: the rank of the name, the file that defines it and the reports. The strong file comes twice. -/
+def WholeShard : Option (Option (Nat × Option Nat) × List Nat) :=
+  let files := list [file 2#u32 (symbol 0x20#u8),file 3#u32 (symbol 0x10#u8),file 1#u32 (symbol 0x20#u8),file 3#u32 (symbol 0x10#u8)]
+  match (walk_shard table reports ⟨files,list [none,none,none,none],⟨false,false⟩⟩ none (list [])
+      ⟨⟨alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ []).match with
+  | .ok (g,_,_,r) => some (g.map fun g => (g.rank.val,match g.def with | .Section s => some (let f : Std.U32 := s.file; f.val) | _ => none),r)
+  | _ => none
 
 end SymbolStepCases

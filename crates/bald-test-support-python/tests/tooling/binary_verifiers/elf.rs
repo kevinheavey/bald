@@ -170,7 +170,7 @@ fn reference_elf_links_pass_and_each_invalid_field_reports_its_rule() {
 fn lazy_relro(root: &Path) {
     let version = run(Command::new("ld").arg("--version"));
     if !version.status.success() || !String::from_utf8_lossy(&version.stdout).contains("GNU ld") {
-        eprintln!("skipping GNU lazy-GOTPLT layout: requires GNU ld");
+        eprintln!("skipping: GNU lazy-GOTPLT layout: requires GNU ld");
         return;
     }
     successful(Command::new("ld").current_dir(root).args([

@@ -1,6 +1,7 @@
 //! LTO claims, wrapping, aliasing, and archive extraction across slim IR and assembly.
 use anyhow::{Result, ensure};
 use bald_test_support_fuzz::{Case, Rng, checked, finding, run, semantic_native, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -339,8 +340,7 @@ fn main() {
             .output()
             .is_ok_and(|o| o.status.success() && Path::new(String::from_utf8_lossy(&o.stdout).trim()).is_file())
     {
-        println!("skipping LTO resolution fuzzing: no GCC LTO plugin");
-        return;
+        nothing_checked("no GCC LTO plugin");
     }
     semantic_native("LTO resolution", &["gcc", "cc", "ar", "ld", "readelf"], case);
 }

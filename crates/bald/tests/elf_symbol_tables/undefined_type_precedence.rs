@@ -21,7 +21,7 @@ fn metadata(image: &Path) -> Vec<String> {
 
 #[test]
 fn undefined_type_precedence_matches_each_native_frontend() {
-    let Some(mut t) = TestDir::with_tools_quiet(&["cc", "ld", "llvm-readelf"]) else { return };
+    let Some(mut t) = TestDir::with_tools(&["cc", "ld", "llvm-readelf"]) else { return };
     let specifications = [
         ("weak", Some("function")),
         ("globl", None),
@@ -85,7 +85,7 @@ fn undefined_type_precedence_matches_each_native_frontend() {
 
 #[test]
 fn repeated_untyped_references_still_merge_hidden_and_protected_visibility() {
-    let Some(mut t) = TestDir::with_tools_quiet(&["cc", "ld"]) else { return };
+    let Some(mut t) = TestDir::with_tools(&["cc", "ld"]) else { return };
     let first = t.object("first.s", ".data\n.globl external\n.quad external\n");
     let driver = bald_as(t.dir.path(), "ld.lld");
     for visibility in ["hidden", "internal", "protected"] {

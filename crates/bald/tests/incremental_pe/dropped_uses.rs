@@ -96,6 +96,12 @@ fn an_import_whose_last_use_goes_leaves_the_import_table() {
     let fresh = imported_names(&t.path("fresh.exe"));
     assert!(!fresh.iter().any(|line| line.starts_with("Symbol: two ")), "{fresh:?}");
     assert_eq!(imported_names(&t.path("app.exe")), fresh, "{log}");
+    // Nor does the image still hold its name, as a fresh link's does not.
+    let image = std::fs::read(t.path("app.exe")).unwrap();
+    for (name, present) in [("one", true), ("two", false), ("three", true)] {
+        let bytes = format!("\0{name}\0").into_bytes();
+        assert_eq!(image.windows(bytes.len()).any(|window| window == bytes), present, "{name}");
+    }
 }
 
 /// An archive member that stops using a name only it used, as an edit that
@@ -284,4 +290,49 @@ fn retiring_an_import_keeps_the_iat_directory_off_added_tables() {
         address <= start && start + size <= address + length
     });
     assert!(size == 0 || within, "IAT directory {start:#x}+{size:#x} crosses sections:\n{headers}");
+}
+
+/// An object between `/start-lib` and `/end-lib` is loaded, as an archive
+/// member is, for a name it defines. A patch kept one after an edit removed
+/// the last call to it, and with it the image's export of a name, or an
+/// initializer the program would still have run.
+#[test]
+fn a_lazy_object_nothing_asks_for_any_more_takes_its_effects_along() {
+    let Some(t) = P::with_extra_tools(&["llvm-readobj"]) else { return };
+    let link = |image: &str, cache: &std::ffi::OsStr| {
+        let output = Command::new(bald_executable())
+            .args(["--no-fork", "--stats"])
+            .args(crate::support::RETAIN_INPUTS)
+            .args(["/machine:x64".to_owned(), format!("/out:{}", t.path(image).display())])
+            .arg(t.path("entry.obj"))
+            .arg("/start-lib")
+            .arg(t.path("work.obj"))
+            .arg("/end-lib")
+            .env("BALD_CACHE", cache)
+            .checked_output();
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let listed = |image: &str| {
+        let report = run(Command::new("llvm-readobj").args(["--coff-exports", "--sections"]).arg(t.path(image)));
+        let names = report.lines().map(str::trim).filter(|line| line.starts_with("Name: "));
+        names.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let export = ".section .drectve,\"yn\"\n.ascii \" /export:work\"\n";
+    let initializer = ".section .CRT$XCU,\"dr\"\n.quad work\n";
+    for (kind, effect, patches) in [("export", export, false), ("initializer", initializer, false), ("none", "", true)]
+    {
+        let entry = |body: &str| assemble(&t, "entry", &format!(".text\n.globl entry\nentry: {body}\nret\n"));
+        assemble(&t, "work", &format!(".text\n.globl work\nwork: ret\n{effect}"));
+        let cache = t.path(&format!("{kind}.cache"));
+        entry("call work");
+        link("warm.exe", cache.as_os_str());
+        entry("nop\ncall work");
+        let log = link("warm.exe", cache.as_os_str());
+        assert!(log.contains("patch-link"), "{kind}: {log}");
+        entry("nop");
+        let log = link("warm.exe", cache.as_os_str());
+        assert_eq!(log.contains("patch-link"), patches, "{kind}: {log}");
+        link("fresh.exe", "0".as_ref());
+        assert_eq!(listed("warm.exe"), listed("fresh.exe"), "{kind}: {log}");
+    }
 }

@@ -21,6 +21,7 @@ bald-input-cache-fingerprint.workspace = true
 bald-input-cache-format.workspace = true
 bald-cache-output-identity.workspace = true
 bald-input-cache-io.workspace = true
+bald-input-cache-lookup.workspace = true
 bald-input-cache-merge-scan.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-cache-prepare.workspace = true

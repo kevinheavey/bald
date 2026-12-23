@@ -443,8 +443,8 @@ pub fn missing_entry(
     }
 }
 
-/// BFD's `bfd_scan_vma` with base 0, accepting only a whole number: hex
-/// after `0x`, octal after a leading `0`, decimal otherwise.
+/// ld.lld's entry address, a whole 64-bit number: hex after `0x`, octal
+/// after a leading `0`, decimal otherwise.
 fn scan_vma(text: &str) -> Option<u64> {
     if text.is_empty() {
         return Some(0);
@@ -457,10 +457,8 @@ fn scan_vma(text: &str) -> Option<u64> {
     if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
         return None;
     }
-    // BFD wraps an oversized number rather than refusing it.
-    Some(digits.chars().fold(0u64, |value, c| {
-        value.wrapping_mul(u64::from(radix)).wrapping_add(u64::from(c.to_digit(radix).unwrap_or(0)))
-    }))
+    // An oversized number is no address: lld looks for a symbol of that name.
+    u64::from_str_radix(digits, radix).ok()
 }
 
 #[cfg(test)]

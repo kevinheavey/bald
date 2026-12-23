@@ -135,7 +135,7 @@ fn gnu_shared_protected_ifunc_address_binds_locally_on_other_targets() {
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        "skipping the s390x run: no toolchain, sysroot or qemu-s390x",
+        "skipping: the s390x run: no toolchain, sysroot or qemu-s390x",
     ) {
         std::fs::create_dir_all(cross.path("lib")).unwrap();
         cross.write("l.c", &format!("{PROTECTED_IFUNC_LIB}\nvoid *tab[] = {{ (void *)prot }};\n"));

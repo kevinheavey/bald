@@ -610,7 +610,7 @@ fn i386_ifunc_resolves_at_startup() {
     .expect("write");
     let obj = t.path("ifunc.o");
     if !cc32(&src, &obj, &[]).status.success() {
-        eprintln!("note: this compiler cannot build a 32-bit ifunc, skipping");
+        eprintln!("skipping: this compiler cannot build a 32-bit ifunc");
         return;
     }
 
@@ -631,7 +631,7 @@ fn i386_ifunc_resolves_at_startup() {
     // Static: glibc's startup walks __rel_iplt_start..end itself, and this
     // libc has fourteen of its own records in there too.
     if !Path::new(lib32.as_str()).join("libc.a").exists() {
-        eprintln!("note: no 32-bit libc.a, static half skipped");
+        eprintln!("skipping: the static half: no 32-bit libc.a");
         return;
     }
     let exe = t.path("ifunc-static");

@@ -396,11 +396,12 @@ fn parse_inner<const EARLY: bool>(
         let mut froms: Vec<ReexportSource<'_>> = Vec::new();
         if !queue.is_empty() {
             froms.push((path.clone(), data, matches!(kind, DylibKind::Tbd), hidden));
-        }
-        if !queue.is_empty() {
             searched.store(true, Ordering::Relaxed);
         }
         let mut seen: FxHashSet<(PathBuf, Option<usize>)> = Default::default();
+        // Public libraries whose next visit adds nothing, as each owns what it
+        // re-exports, and whether their missing re-exports were errors.
+        let mut settled: FxHashMap<PathBuf, bool> = Default::default();
         while let Some((install_name, owner, from)) = queue.pop() {
             // ld64 re-exports such a dependency only if it is found and
             // names the re-exporting dylib's file leaf as its umbrella.
@@ -426,10 +427,10 @@ fn parse_inner<const EARLY: bool>(
                     // An unreadable file records no miss: relink fully until it is readable.
                     bald_input_cache_state::veto_null(cache);
                 }
-                let text =
-                    format!("ignoring -dylib_file option {install_name}:{}: cannot open replacement", path.display());
-                eprintln!("bald: warning: {text}");
-                bald_input_cache_state::note_warning(cache, &text);
+                dylib.warnings.push(format!(
+                    "ignoring -dylib_file option {install_name}:{}: cannot open replacement",
+                    path.display()
+                ));
                 false
             });
             let explicit = replacement.is_some();
@@ -450,7 +451,9 @@ fn parse_inner<const EARLY: bool>(
                 Some(direct) => direct.identity.clone(),
                 None => std::fs::canonicalize(&stub).unwrap_or_else(|_| stub.clone()),
             };
-            if !seen.insert((identity, owner)) {
+            if !seen.insert((identity.clone(), owner))
+                || settled.get(&identity).is_some_and(|&all| all || !froms[from].2)
+            {
                 continue;
             }
             let nested =
@@ -500,6 +503,9 @@ fn parse_inner<const EARLY: bool>(
                 dependency_paths.push(stub);
             }
             let owner = if is_public && nested.allowable_clients.is_empty() {
+                if !record_paths && nested.warnings.is_empty() {
+                    *settled.entry(identity).or_default() |= froms[from].2 || is_tbd;
+                }
                 nested.own_exports = nested.exports.len();
                 if let Some(index) = implicit.iter().position(|(lib, _)| lib.install_name == nested.install_name) {
                     bald_macho_dylib_merge::merge(&mut implicit[index].0, nested);
@@ -518,18 +524,12 @@ fn parse_inner<const EARLY: bool>(
                         .push(format!("using '-application_extension' with unsafe dylib: {}", nested.install_name));
                 }
                 into.warnings.append(&mut nested.warnings);
-                let strong = bald_macho_stub_prepare::strong_own_exports(into, &nested.weak_exports);
-                nested.weak_exports.retain(|name| !strong.contains(name.as_slice()));
-                let strong = bald_macho_stub_prepare::strong_own_exports(into, &nested.thread_local_exports);
-                nested.thread_local_exports.retain(|name| !strong.contains(name));
-                into.thread_local_exports.append(&mut nested.thread_local_exports);
                 if flat_namespace
                     && flat_only.with(|map| map.get(&froms[from].0).is_some_and(|names| names.contains(&install_name)))
                 {
                     into.flat_inherited.extend(nested.exports.iter().cloned());
                 }
-                into.exports.append(&mut nested.exports);
-                into.weak_exports.append(&mut nested.weak_exports);
+                bald_macho_stub_prepare::absorb(into, &mut nested);
                 owner
             };
             queue.extend(reexported.into_iter().map(|name| (name, owner, nested_from)));

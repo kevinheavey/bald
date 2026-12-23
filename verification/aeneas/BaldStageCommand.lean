@@ -1,5 +1,5 @@
 import CommandPlain
-import CommandSpelled
+import CommandTaken
 import CommandStart
 import BaldStageNames
 
@@ -27,7 +27,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5,l6⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8⟩ := CommandStart.link
   obtain ⟨y,y0,y1⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
   obtain rfl : i = b.input := by simpa using i0.symm.trans d.input
@@ -38,14 +38,14 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_,by simpa [z7,z8] using short⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]
   · rw [i9]; rfl
   · rw [i9]; exact ⟨rfl,rfl⟩
   · rw [i9]
-  · rw [i7]; exact ⟨[],[],0,rfl,.nil,.nil,by simp [defaults]⟩
+  · rw [i7]; exact ⟨[],[],0,rfl,.nil,.nil,by simp [defaults],by simp [defaults],nofun⟩
   · rw [z1]; nofun
   · rw [c2,toStr_str]
   · exact c3
@@ -267,17 +267,24 @@ theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_e
       bald_args_output_mode.Gnu.kind,bald_args_elf.OutputKind.is_shared,bald_args_elf.OutputKind.is_pie,
       bald_args_elf.OutputKind.is_relocatable] at shared
 
-/-- **The stage.** Bald accepts each covered command line that the reference
-accepts, whatever iterator holds its words. Every list of inputs, setting and
+/-- What `words::read` returns if it read all of the line. The machine that `-m` names is the only
+other thing it changes. -/
+def ReadAll (line : Slice Str) (b b' : Bald σ) : Prop := ∃ n e, n.val = line.val.length ∧ (e = none ∨ e = some .X86_64) ∧
+  bald_args_plain.words.read line b.input b.stack b.common b.layout b.link b.dynamic b.macho none =
+    ok (n,b'.input,b'.common,b'.stack,b'.layout,b'.link,b'.dynamic,b'.macho,e)
+
+/-- **The stage.** Bald reads each covered command line that the reference
+accepts to its end. Every list of inputs, setting and
 option below then says the same as the reference's job, and no group is open. -/
-theorem command {words : List String} (covered : Covered words) {args : List Str} (texts : List.Forall₂ Text args words)
+theorem command {raw words : List String} (spelled : CommandSpelled.Spelled raw words) {line : Slice Str}
+    (texts : List.Forall₂ Text line.val raw)
     {t : State} (accepted : parse defaults words = .ok t) (short : words.length ≤ U32.max)
     {b : Bald σ} (start : Default b) :
-    ∃ b', Run args b b' ∧ Carries t b' ∧ t.groups = [] ∧
+    ∃ b', ReadAll line b b' ∧ Carries t b' ∧ t.groups = [] ∧
       ∃ k, bald_args_output_mode.OutputMode.resolve b'.common.mode false = ok (.Ok k) ∧ same k t.job.kind := by
   obtain ⟨carries,spare⟩ := starts start short
-  obtain ⟨b',run,h,closed⟩ := runs covered texts accepted carries spare
-  exact ⟨b',run,h,closed,settles h false⟩
+  obtain ⟨b',e,n,run,all,h,closed,machine⟩ := CommandTaken.read_all spelled texts accepted carries spare none
+  exact ⟨b',⟨n,e,all,machine,run⟩,h,closed,settles h false⟩
 
 open LinkReference.Command (interpret)
 open CoreLink (Files Snapshot)
@@ -304,17 +311,20 @@ theorem symbol_bytes {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .
   · cases h; rfl
   · cases h
 
+/-- Where both programs look for libraries: the directories of the command, then the usual ones. -/
+def searched (dirs : List String) : List String := (dirs ++ standardDirs .x86).map (LinkReference.ScriptSource.rooted "")
+
 /-- **Stage 90, for the options of covered lines.** They say the same in both programs, and so do the
 inputs and search directories. `raw` is the command without response files, and `words` has
 each value in a word of its own. -/
 theorem options {files : Files} {args raw words : List String}
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
-    (spelled : CommandSpelled.Spelled raw words) {rust : List Str} (texts : List.Forall₂ Text rust words) {s : State}
+    (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : State}
     (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max)
     {b : Bald σ} (start : Default b) :
-    ∃ b' last, Run rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
+    ∃ b' last, ReadAll rust b b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
-      Path b'.common.args.output s.job.output := by
+      Path b'.common.args.output s.job.output ∧ s.job.sysroot = "" ∧ s.job.searchDirs = searched s.job.dirs := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files) := rfl
@@ -329,11 +339,16 @@ theorem options {files : Files} {args raw words : List String}
   have covered := CommandSpelled.covered spelled
   have plain := CommandPlain.plain covered parsed CommandPlain.start_plain
   obtain ⟨_,same,_⟩ := CommandPlain.finish_plain plain finished
-  obtain ⟨b',run,h,closed,_⟩ := command covered texts parsed short start
+  obtain ⟨b',run,h,closed,_⟩ := command spelled texts parsed short start
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
   rw [closed,shut] at items
-  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output⟩
+  refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact plain.2.2.2.2.1,?_⟩
+  rotate_left
+  · rw [same]
+    unfold Job.searchDirs searched
+    simp only [plain.2.2.2.2.1,plain.2.2.2.2.2.1]
+    rcases plain.2.2.2.1 with m | m <;> rw [m] <;> rfl
   rw [same]
   refine ⟨?_,?_,?_,h.gc,h.header,?_⟩
   · have e := h.entry

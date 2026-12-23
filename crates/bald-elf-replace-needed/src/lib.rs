@@ -66,7 +66,7 @@ pub fn unchanged(
                     object.undefined.iter().filter(|name| !weak.contains(name.as_slice())).map(|name| key(name)),
                 );
             }
-            (None, Some(entry)) => before.extend(entry.meta.iter().filter(|m| strong(m)).map(|m| (m.len, m.c))),
+            (None, Some(entry)) => before.extend(entry.meta().iter().filter(|m| strong(m)).map(|m| (m.len, m.c))),
             (None, None) => {}
         }
     }

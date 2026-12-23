@@ -10,7 +10,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 /// address in RAM, so startup code copied nothing from flash.
 #[test]
 fn an_unallocated_section_passes_on_its_load_region() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n_start: ret\n.data\n.long 3\n\
@@ -42,7 +42,7 @@ fn an_unallocated_section_passes_on_its_load_region() {
 /// read their size before anything fills them; other names stay errors.
 #[test]
 fn the_size_of_an_unused_linker_table_is_zero() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("a.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (table, links) in [(".plt", true), (".dynbss", true), (".data.rel.ro", true), (".pltt", false)] {
         let script = t.write("s.ld", format!("SECTIONS {{ .text : {{ *(.text) }} . = . + SIZEOF({table}); }}"));
@@ -55,7 +55,7 @@ fn the_size_of_an_unused_linker_table_is_zero() {
 /// before its own: it takes no room there, nor leaves the region below its origin.
 #[test]
 fn a_removed_aligned_section_leaves_its_region_alone() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n_start: ret\n.section .e,\"aw\",@nobits\n.data\n.long 3\n\
@@ -80,7 +80,7 @@ fn a_removed_aligned_section_leaves_its_region_alone() {
 /// padding overlapped the next one, which loaders refuse or overwrite.
 #[test]
 fn padding_up_to_an_empty_section_is_not_loaded() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n_start: ret\n.data\n.quad 3\n.section .far,\"ax\"\nnop\n\

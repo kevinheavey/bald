@@ -3,11 +3,23 @@
 
 pub mod order;
 pub mod repeats;
+use bald_input_types::LazySym;
 use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_lazy_providers::MemberIndex;
 use bald_resolve_lazy_table::{Definition, EntryRef, LazyTable};
 
 pub type Cause<'link> = (&'link [u8], WhyReferrer);
+
+/// How a member's symbol defines its name, if it does.
+#[inline(always)]
+pub fn defines(symbol: &LazySym<'_>) -> Option<Definition> {
+    match symbol {
+        LazySym::Def(_) => Some(Definition::Weak),
+        LazySym::Common(_) => Some(Definition::Common),
+        LazySym::StrongDef(_) => Some(Definition::Real),
+        LazySym::StrongUndef(_) | LazySym::WeakUndef(_) => None,
+    }
+}
 
 /// Borrow a queue with its optional parallel trace. Eager seed collection
 /// retains names only for reports. Ordered replay needs causes even when
@@ -147,6 +159,24 @@ impl<'table> QueueEntry<'table> {
         }
     }
 
+    /// The reference to queue for an undefined name of the extracted member
+    /// `referrer`; none if its provider is extracted already.
+    #[inline]
+    pub fn from_member(
+        lazy: &LazyTable,
+        entry: EntryRef<'table>,
+        referrer: usize,
+        live: &[bool],
+        local: bool,
+    ) -> Option<Self> {
+        let provider = lazy.pick(entry, referrer);
+        if live[provider.index()] {
+            return None;
+        }
+        let blocked = lazy.order().blocks(provider.index(), referrer);
+        Some(Self { blocked, local, ..Self::picked(entry, provider) })
+    }
+
     /// The member a plain reference extracts.
     #[inline]
     pub fn target(&self) -> usize {
@@ -162,6 +192,17 @@ impl<'table> QueueEntry<'table> {
         } else {
             self.entry.definition_state(lazy)
         }
+    }
+
+    /// The member that a plain reference extracts now, in an archive walk
+    /// with these extracted members.
+    #[inline]
+    pub fn wanted(&self, lazy: &LazyTable, live: &[bool]) -> Option<usize> {
+        if self.settled(lazy) {
+            return None;
+        }
+        let member = self.member?.index();
+        if live[member] { None } else { Some(member) }
     }
 
     /// Whether a reference read after its provider's archive needs nothing

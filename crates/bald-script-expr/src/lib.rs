@@ -37,19 +37,6 @@ pub fn eval(e: &Expr, env: &dyn Env) -> bald_error_core::Result<u64> {
     eval::eval_absolute(e, env)
         .map_err(|diagnostic| bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, diagnostic))
 }
-fn segment_align(max: &Expr, common: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic> {
-    let max = eval::eval_absolute(max, env)?.max(1);
-    eval::eval_absolute(common, env)?;
-    let base = bald_script_operators::data_segment_base(
-        env.dot(),
-        max,
-        env.lld(),
-        env.relro_enabled(),
-        env.relro_adjustment(),
-    );
-    env.note_data_segment(base, max);
-    Ok(base)
-}
 macro_rules! children {
     ($expr:expr, $boxed:ident, $optional:ident, $iter:ident) => {{
         // Clippy skips this expansion, so an `expect` would go unfulfilled.

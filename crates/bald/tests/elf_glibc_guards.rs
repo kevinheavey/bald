@@ -61,7 +61,7 @@ fn guard_freshness(pointer: bool, static_link: bool) {
     for index in 0..SAMPLES {
         let Some((fallback, tag)) = guard_tag(&test, &key) else {
             assert_eq!(index, 0, "kernel hashing stopped working during test");
-            eprintln!("skipping guard check: AF_ALG HMAC unavailable");
+            eprintln!("skipping: guard check: AF_ALG HMAC unavailable");
             return;
         };
         tags.insert(tag);

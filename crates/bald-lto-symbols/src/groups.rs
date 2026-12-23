@@ -7,7 +7,7 @@ use bald_input_types::{FileRef, GsymMeta, LazySym, RawInput};
 use bald_lto_abi::{LDPK_COMMON, LDPK_DEF, LDPK_WEAKDEF};
 use bald_lto_comdat::{IrInput, NativeInput, Place, Selection};
 use bald_lto_resolution::{ClaimedFile, NativeSymbols};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
 enum Candidate<'link> {
@@ -196,11 +196,41 @@ pub fn preserve<'link, 'keys>(
     selection: Option<&Selection>,
     claimed: &[ClaimedFile<'_>],
     keys: impl Fn(&ClaimedFile<'_>) -> &'keys [(usize, Vec<u8>)],
-    suppress_late: bool,
+    // LLD's prevailing IR names; GNU instead suppresses late native groups,
+    // and has the IR names that other native definitions replace.
+    prevailing: Option<&mut FxHashMap<Vec<u8>, u8>>,
+    preempted: Option<&FxHashSet<&[u8]>>,
 ) -> Result<usize> {
     let Some(selection) = selection else {
         return Ok(0);
     };
+    let suppress_late = prevailing.is_none();
+    let objects: Vec<_> = raw[generated.clone()]
+        .iter()
+        .filter_map(|unit| match unit {
+            RawInput::Object(object) => Some(*object),
+            RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+        })
+        .collect();
+    let ir: Vec<_> = claimed
+        .iter()
+        .map(|file| IrInput { position: file.position, symbols: &file.symbols, keys: keys(file) })
+        .collect();
+    let mut missing = selection.missing(&objects, &ir);
+    let hashes = storage.name_hash().keys();
+    let natives = raw.iter().enumerate().filter_map(|(index, unit)| match unit {
+        RawInput::Object(object) => (!generated.contains(&index)).then_some(*object),
+        RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+    });
+    let replaced = |name: &[u8]| {
+        prevailing.as_ref().is_some_and(|names| !names.contains_key(name))
+            || preempted.is_some_and(|names| names.contains(name))
+    };
+    let vacated = selection.vacated(hashes, &missing, &objects, natives, &ir, replaced);
+    missing.retain(|key| !vacated.contains(hashes, key));
+    if let Some(prevailing) = prevailing {
+        prevailing.retain(|name, _| !vacated.names.contains(name.as_slice()));
+    }
     for (index, unit) in raw.iter_mut().enumerate() {
         if generated.contains(&index) {
             continue;
@@ -222,7 +252,7 @@ pub fn preserve<'link, 'keys>(
         let RawInput::Object(object) = unit else {
             continue;
         };
-        let Some(mask) = selection.native_ir_mask(object) else {
+        let Some(mask) = selection.native_ir_mask(object, &vacated) else {
             continue;
         };
         let Some(bytes) = bald_lto_wrap::discard_groups(object.data, &mask) else {
@@ -230,18 +260,6 @@ pub fn preserve<'link, 'keys>(
         };
         *unit = crate::rewritten_object(par, storage, object, bytes)?;
     }
-    let objects: Vec<_> = raw[generated.clone()]
-        .iter()
-        .filter_map(|unit| match unit {
-            RawInput::Object(object) => Some(*object),
-            RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
-        })
-        .collect();
-    let ir: Vec<_> = claimed
-        .iter()
-        .map(|file| IrInput { position: file.position, symbols: &file.symbols, keys: keys(file) })
-        .collect();
-    let missing = selection.missing(&objects, &ir);
     if missing.is_empty() {
         return Ok(0);
     }

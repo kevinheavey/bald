@@ -89,19 +89,30 @@ def layoutOps (t : Table) := writes t [
 def subtract (t : Table) := writes t [
   (3,"_10",.binary (.sub .panic) (.copy "_9" .u64) (.int .u64 1))]
 
+/-- LLD's relaxed code counts from the block, unless the block needs more than
+a signed 32-bit immediate. -/
+def countOps (t : Table) := writes t [
+  (0,"_2",.use (.copy "(*_1.layout).35" .bool)),
+  (1,"_3",.call "core::num::{i64}::wrapping_sub" [.move "_4" .i64,.move "_5" .i64]),
+  (1,"_4",.use (.copy "_1.thread_pointer" .i64)),
+  (1,"_5",.use (.copy "_1.dynamic_thread_pointer" .i64)),
+  (2,"_6",.call "core::convert::num::{impl core::convert::From<i32> for i64}::from"
+    [.read "core::num::{i32}::MAX" .i32]),
+  (3,"_0",.binary .gt (.move "_3" .i64) (.move "_6" .i64)), (5,"_0",.use (.bool true))]
+
 theorem flags : flag data_fn_shfAlloc = some 2 ∧ flag data_fn_shfTls = some 1024 ∧
     flag data_fn_execFlag = some 4 ∧ compareOps data_fn_includeFile ∧ layoutOps data_fn_layout ∧
     subtract data_fn_align ∧ writes data_fn_dtpBase [
-      (0,"_2",.use (.copy "(*_1.layout).34" .bool)),
-      (1,"_3",.use (.copy "(*_1.layout).21" .bool)),
-      (4,"_5",.binary .and (.move "_6" .u64) (.read "bald_elf_types::SHF_EXECINSTR" .u64)),
-      (4,"_4",.binary .ne (.move "_5" .u64) (.int .u64 0)),
-      (5,"_0",.use (.copy "_1.thread_pointer" .i64)),
-      (8,"_15",.use (.copy "_1.dynamic_thread_pointer" .i64))] ∧
+      (0,"_2",.use (.copy "(*_1.layout).22" .bool)),
+      (5,"_6",.binary .and (.move "_7" .u64) (.read "bald_elf_types::SHF_EXECINSTR" .u64)),
+      (5,"_5",.binary .ne (.move "_6" .u64) (.int .u64 0)),
+      (6,"_0",.use (.copy "_1.thread_pointer" .i64)),
+      (10,"_16",.use (.copy "_1.dynamic_thread_pointer" .i64))] ∧
+    countOps data_fn_counts ∧
     writes data_fn_dtpOffset [
       (1,"_5",.call "bald_output_apply_x86_64::tls::dtp_base" [.move "_6" .other])] ∧
     writes data_fn_localOffset [
-      (2,"_7",.use (.copy "(*_1.layout).34" .bool)), (2,"_8",.use (.copy "_1.addend" .i64)),
+      (2,"_7",.use (.copy "(*_1.layout).35" .bool)), (2,"_8",.use (.copy "_1.addend" .i64)),
       (2,"_6",.call "bald_output_apply_x86_64::tls::tls_bias" [.move "_7" .bool,.move "_8" .i64])] ∧
     writes data_fn_applyTls [
       (2,"_0",.call "bald_output_apply_x86_64::tls::put_i32"
@@ -126,9 +137,12 @@ def main : IO Unit := do
     [(6,"move _14 < move _15",true), (10,"const false",false)] {} [1,3,4,5]
   require fn_tpOffset [(0,"::tls_symbol")]
   decisions "DTP base" fn_dtpBase 3
-    (fun b => [(0,bit (b 0)),(1,bit (b 1)),(4,bit (b 2))])
-    (fun b => dtpBase (b 0) (b 1) (b 2) 1 0)
-    [(5,"copy _1.thread_pointer",1),(8,"::weak_dtp_base",0)] {} [0,1,4]
+    (fun b => [(0,bit (b 0)),(2,bit (b 1)),(5,bit (b 2))])
+    (fun b => dtpBase (!b 1) (b 0) (b 2) 1 0)
+    [(6,"copy _1.thread_pointer",1),(10,"::weak_dtp_base",0)] {} [0,2,5]
+  decisions "relaxed code counts from the thread pointer" fn_counts 1
+    (fun b => [(0,bit (b 0))]) (fun b => !b 0)
+    [(3,"move _3 > move _6",false),(5,"const true",true)] {} [0]
   for (kind,n) in ["Tp32","Tp64","Dtp32","Dtp64"].zip widths do
     check "TLS offset source" fn_applyTls [[kind.startsWith "Tp"]]
       [(1,"::tp_offset",true),(4,"::tp_offset",true),(7,"::dtp_offset",false),(10,"::dtp_offset",false)] []
@@ -136,6 +150,9 @@ def main : IO Unit := do
     check "TLS store width" fn_applyTls [[n]]
       [(2,"::put_i32",4),(8,"::put_i32",4),(5,"::write64_at_off",8),(11,"::write64_at_off",8)] []
       {choices := [[(0,kind)]]}
+  rejectChanges data_fn_counts Tls.countOps [
+    (0,"_2",.use (.copy "(*_1.layout).22" .bool)),
+    (3,"_0",.binary .ge (.move "_3" .i64) (.move "_6" .i64))]
   rejectChanges data_fn_layout Tls.layoutOps [
     (33,"_36",.binary .ge (.move "_37" .u64) (.move "_38" .u64)),
     (38,"_44",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [.move "_45" .u64,.move "_46" .u64]),

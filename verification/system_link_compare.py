@@ -56,6 +56,24 @@ int main(void) { return *first(1) == 2 && bump() == 7 && bump() == 9 && *outside
 """
 
 
+STARTS = """
+.globl _start, word, space, fixed
+.text
+_start: mov word(%rip), %rax
+ mov space(%rip), %rbx
+ mov fixed(%rip), %rcx
+ jmp _start
+.data
+word: .quad fixed
+.bss
+space: .skip 16
+.section .fixed, "aw", @progbits
+fixed: .quad 7
+.section .debug_str, "", @progbits
+.fill 4096, 1, 65
+.section .note.GNU-stack, "", @progbits
+"""
+
 # Rust makes tables of the distances from the table to merged strings.
 DISTANCES = """
 .section .rodata.str1.1,"aMS",@progbits,1
@@ -73,6 +91,24 @@ main:
   setne %al
   movzbl %al,%eax
   ret
+.section .note.GNU-stack,"",@progbits
+"""
+
+# Two unwind records for one address, as subsection 0 is empty. LLD makes room for both in the search
+# table, and then keeps only the first.
+EMPTY = """
+.section .text.main,"ax",@progbits
+.subsection 1
+.globl main
+.type main,@function
+main: .cfi_startproc
+  xor %eax,%eax
+  ret
+.cfi_endproc
+.size main,.-main
+.subsection 0
+nothing: .cfi_startproc
+.cfi_endproc
 .section .note.GNU-stack,"",@progbits
 """
 
@@ -369,6 +405,121 @@ def kept(bench, check, clang, where):
         refuse_copies(check.tool, out, good, copies, args, list(spots.values()))
 
 
+def empty(bench, check, clang, where):
+    (where/"empty.s").write_text(EMPTY)
+    run(clang, "-c", str(where/"empty.s"), "-o", str(where/"empty.o"))
+    args = bench.argv("gcc", "-pie", str(where/"empty.o"), "-o", str(where/"lld"))
+    run(bench.linkers["lld"], *args)
+    check(where/"lld", ["--flavor=ld.lld", *args])
+    good = (where/"lld").read_bytes()
+    header, = [p for p in range(64, 64+56*struct.unpack_from("<H", good, 56)[0], 56) if struct.unpack_from("<I", good, p)[0] == 0x6474e550]
+    table, size = (struct.unpack_from("<Q", good, header+at)[0] for at in (8, 32))
+    count, = struct.unpack_from("<I", good, table+8)
+    # Room for one row less than the count, and a count that includes the space behind the rows.
+    changes = [(header+32, "<Q", 4+8*count, "missing frame")]
+    if size > 12+8*count:  # LLD 23 leaves no space.
+        changes.append((table+8, "<I", (size-12)//8, "unsorted search table"))
+    copies = []
+    for at, form, value, _ in changes:
+        bad = bytearray(good)
+        struct.pack_into(form, bad, at, value)
+        copies.append(bad)
+    refuse_copies(check.tool, where/"lld", good, copies, ["--flavor=ld.lld", *args], [change[3] for change in changes])
+
+
+def members(bench, check, where):
+    """The constructors of archive members have LLD's order, or Bald's, and no other."""
+    def compile_(name, code):
+        run("gcc", "-O1", "-fno-pie", "-c", "-xc", "-", "-o", str(where/f"{name}.o"), source="extern int seen[], count;\n"+code)
+    start = "__attribute__((constructor)) static void run_%s(void) { seen[count++] = %d; }\n"
+    order = "int seen[4], count; int two(void);\n"+start % ("main", 1)
+    compile_("main", order+"""int printf(const char *, ...);
+int main(void) { for (int i = 0; i < count; i++) printf("%d", seen[i]); return !two(); }""")
+    for shared in (False, True):
+        # Bald keeps LLD's order if two members define a name weakly, as inline functions of C++ do.
+        weak = "__attribute__((weak)) int common(void) { return 7; }\n" if shared else ""
+        compile_("one", weak+start % ("one", 3)+"int one(void) { return 5; }")
+        compile_("two", weak+start % ("two", 2)+"int one(void); int two(void) { return one(); }")
+        archive = where/f"lib{shared}.a"
+        run("ar", "rcs", str(archive), *(str(where/f"{n}.o") for n in ("one", "two")))
+        for who, wanted in (("lld", "123"), ("bald", "123" if shared else "132")):
+            args = bench.argv("gcc", "-no-pie", str(where/"main.o"), str(archive), "-o", str(where/who))
+            driver = where/f"{who}-{shared}"
+            driver.mkdir()
+            (driver/"ld.lld").symlink_to(shutil.which(bench.linkers[who]) or bench.linkers[who])
+            run(driver/"ld.lld", *args)
+            require(run(where/who) == wanted, (who, shared, "another order of constructors"))
+            flavor = ["--flavor=ld.lld", *args]
+            check(where/who, flavor)
+            good = (where/who).read_bytes()
+            (_, at), size = address(good, ".init_array"), sections(good)[".init_array"][1]
+            words = [good[p:p+8] for p in range(at, at+size, 8)]
+            require(len(words) == 4, (who, "expected the array of the startup files and three constructors"))
+            named = dict(zip(wanted, words[1:]))
+            copies = {}
+            for digits in ("123", "132", "213", "231", "312", "321"):
+                bad = bytearray(good)
+                bad[at+8:at+32] = b"".join(named[d] for d in digits)
+                copies[digits] = bad
+            allowed = {"123"} if shared else {"123", "132"}
+            for digits in allowed:
+                (where/"other").write_bytes(copies.pop(digits))
+                check(where/"other", flavor)
+            refuse_copies(check.tool, where/who, good, list(copies.values()), flavor)
+
+
+def starts(bench, check, where):
+    """Addresses that the command gives to sections, and a program without an entry symbol."""
+    obj = where/"starts.o"
+    run("as", "-o", str(obj), source=STARTS)
+    named = ["-Ttext=0x500000", "-Tdata", "600000", "-Tbss=0x610000", "--section-start=.fixed=0x620000"]
+    for who, linker in bench.linkers.items():
+        # Placement scripts do this in our own linker.
+        if who == "reference":
+            run(linker, *named, str(obj), "-o", str(where/who), failure="--Ttext")
+            continue
+        out = where/who
+        flavor = [] if who == "gnu" else ["--flavor=ld.lld"]
+        run(linker, *named, str(obj), "-o", str(out))
+        places = [address(out.read_bytes(), n)[0] for n in (".text", ".data", ".bss", ".fixed")]
+        require(places == [0x500000, 0x600000, 0x610000, 0x620000], (who, places))
+        check(out, [*flavor, *named, str(obj)])
+        # The last address counts.
+        check(out, [*flavor, "-Ttext=0x700000", *named, str(obj)])
+        for other, name in (("-Ttext=0x500010", ".text"), ("-Tdata=0x600008", ".data"), ("-Tbss=0x610008", ".bss"),
+                            ("--section-start=.fixed=0x620008", ".fixed")):
+            check(out, [*flavor, *named, other, str(obj)], failure=f"({name}) is not at the address")
+        # The addresses come from the section headers, so those have to tell the truth.
+        good = out.read_bytes()
+        headers, = struct.unpack_from("<Q", good, 40)
+        count, = struct.unpack_from("<H", good, 60)
+        row = next(p for p in range(headers, headers+64*count, 64) if struct.unpack_from("<Q", good, p+16)[0] == 0x500000)
+        moved, short, bare = bytearray(good), bytearray(good), bytearray(good)
+        struct.pack_into("<Q", moved, row+16, 0x500010)
+        struct.pack_into("<Q", short, row+32, 1)
+        struct.pack_into("<Q", bare, 40, 0)
+        refuse_copies(check.tool, out, good, [moved, short], [*flavor, *named, str(obj)],
+                      ["is not at the address", "does not hold its contents"])
+        (where/"bare").write_bytes(bare)
+        run(check.tool, where/"bare", *flavor, *named, str(obj), failure="unsupported address")
+        # Debug information is not loaded, so how it is packed does not matter here.
+        packed = where/(who+"-zstd")
+        zstd = ["--compress-debug-sections=zstd", str(obj)]
+        run(linker, *zstd, "-o", str(packed))
+        name = sections(packed.read_bytes())[".debug_str"][0]
+        require(struct.unpack_from("<I", packed.read_bytes(), name)[0] == 2, (who, "expected zstd"))
+        check(packed, [*flavor, *zstd])
+    unnamed = where/"unnamed.o"
+    run("as", "-o", str(unnamed), source=STARTS.replace("_start", "other"))
+    out = where/"unnamed"
+    run(bench.linkers["gnu"], str(unnamed), "-o", str(out))
+    check(out, [str(unnamed)])
+    good = out.read_bytes()
+    bad = bytearray(good)
+    struct.pack_into("<Q", bad, 24, struct.unpack_from("<Q", good, 24)[0]+1)
+    refuse_copies(check.tool, out, good, [bad], [str(unnamed)])
+
+
 def rust(bench, check, where):
     """The standard library has older objects, tables of distances and many private functions."""
     (where/"main.rs").write_text('fn main() { println!("{:?}", std::env::args().count().checked_add(1)); }')
@@ -527,6 +678,9 @@ def main():
                 pool.submit(tables, bench, check, folder("tables")),
                 pool.submit(folds, bench, check, options.clang, folder("folds")),
                 pool.submit(kept, bench, check, options.clang, folder("kept")),
+                pool.submit(empty, bench, check, options.clang, folder("empty")),
+                pool.submit(members, bench, check, folder("members")),
+                pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(rust, bench, check, folder("rust"))]
         special = len(jobs)
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]

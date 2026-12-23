@@ -52,6 +52,11 @@ def pack : Nat → List Item → List Nat × Nat
     let (os,stop) := pack (start + x.room) xs
     (start :: os,stop)
 
+/-- Each input ends below 2^64, and so does the padding before it. -/
+def Fits : Nat → List Item → Prop
+  | _, [] => True
+  | n, x :: xs => n + (x.align - 1) < 2^64 ∧ up x.align n + x.room < 2^64 ∧ Fits (up x.align n + x.room) xs
+
 theorem pack_length (n : Nat) (xs : List Item) : (pack n xs).1.length = xs.length := by
   induction xs generalizing n with
   | nil => rfl

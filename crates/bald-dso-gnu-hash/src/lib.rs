@@ -57,6 +57,20 @@ impl<'a> GnuHash<'a> {
         })
     }
 
+    /// Whether some chain is so long that walking it for each name would be
+    /// slow: names that share a hash, or too few buckets. A map of every
+    /// definition answers the same without the walks. A chain of more
+    /// than 64 symbols has one at a multiple of 64 that does not end it.
+    pub fn crowded(&self) -> bool {
+        const LONG: usize = 64;
+        let open = |&&value: &&u32| value & 1 == 0;
+        (0..self.chains.len()).step_by(LONG).any(|at| {
+            let (before, after) = self.chains.split_at(at);
+            let after = after.iter().take_while(open).take(LONG).count();
+            after != 0 && after + before.iter().rev().take_while(open).take(LONG).count() >= LONG
+        })
+    }
+
     /// The first symbol index the table covers.
     fn symoffset(&self) -> usize {
         self.symoffset as usize
@@ -344,6 +358,24 @@ mod tests {
         // Read at the wrong width, a 32-bit table does not cover the symbols.
         let words = table(hash, 4);
         assert!(GnuHash::parse(bytemuck::cast_slice(&words), 2, false).is_none());
+    }
+
+    #[test]
+    fn only_long_chains_are_crowded() {
+        let crowded = |chains: &[u32]| {
+            GnuHash { symoffset: 1, shift: 5, bloom: Bloom::Wide(&[0]), buckets: &[1], chains }.crowded()
+        };
+        assert!(!crowded(&[]));
+        for start in 0..130 {
+            for (length, long) in [(1, false), (63, false), (64, true), (65, true), (300, true)] {
+                // `length` symbols before the one that ends the chain.
+                let mut chains = vec![1; start];
+                chains.resize(start + length, 2);
+                assert_eq!(crowded(&chains), long, "{start} {length}");
+                chains.extend([3; 70]);
+                assert_eq!(crowded(&chains), long, "{start} {length}");
+            }
+        }
     }
 
     #[test]

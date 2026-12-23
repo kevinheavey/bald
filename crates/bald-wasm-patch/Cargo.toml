@@ -18,6 +18,7 @@ bald-wasm-resolution.workspace = true
 bald-wasm-values.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-compress.workspace = true
+bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-segments.workspace = true
 anyhow.workspace = true

@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-types.workspace = true
+bald-elf64-view.workspace = true
 bald-macho-incr-import-strength.workspace = true
 bald-macho-section-name.workspace = true
 bald-symbol-pattern.workspace = true

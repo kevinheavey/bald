@@ -31,7 +31,7 @@ fn fails_cleanly(output: &Output, what: &str) {
 
 #[test]
 fn wrapping_addresses_are_errors() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("t.s", SOURCE, &[]);
     for personality in ["ld.bfd", "ld.lld"] {
         let backwards = "SECTIONS { .text : { . += -0x1000; *(.text*) } .data : { *(.data*) } }";

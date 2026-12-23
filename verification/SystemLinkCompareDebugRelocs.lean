@@ -75,6 +75,8 @@ def Context.leads (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) (i
         if d.sect != 0 && d.sect < 0x100000000 && !at_.contains (j,d.sect-1) then return true
     if !customary.contains (text s.name) then return false
   if s.sect == 0 && r.sym == 0 then return k.sym == 0 && k.addend == r.addend%2^64
+  -- All sections that are not loaded have the address 0, so a place there does not say which one is meant.
+  if owned && k.sym != 0 && (c.file.rows[t.sect]?).map (·.name) != (u.object.sections[s.sect-1]?).map (·.name) then return false
   -- Start-up code finds the unwind table by its first or last byte.
   if s.isLocal && s.sect != 0 && s.sect < 0x100000000 && (u.object.sections[s.sect-1]?).any (·.name == ascii ".eh_frame") then
     -- LLD writes a record without a target.
@@ -149,6 +151,40 @@ def Context.learn (c : Context) (at_ : Std.HashMap Key Nat) (i : Nat) (u : Input
   guard (solid d && decide (c.file.Has d base))
   return at_.insert key base) at_
 
+/-- What the records of the unwind table have led to so far. -/
+structure Unwound where
+  at_ : Std.HashMap Key Nat
+  left : Rows
+  /-- Records of the common parts, which several functions use. -/
+  shared : Std.HashSet Kept := {}
+  count : Nat := 0
+
+/-- Match the relocations of the frame description `r` in section `s`, and of its common part at `cie`, with the
+records for `home`, the description of the same function in the finished table `t`. -/
+def Context.frameRecords (c : Context) (sheet : Sheet c) (x : Unwound) (loaded : Std.HashMap Nat (Option Nat)) (threads : Nat)
+    (n : Nat) (t : Row) (i j : Nat) (u : Input) (s : LinkEdit.Section) (r : Frame) (cie : Nat) (home : Frame) : Check Unwound := do
+  let part := "retained relocations"
+  let mut ⟨at_,left,shared,count⟩ := x
+  for q in s.relocs do
+    if q.kind == 0 then continue
+    let own := r.start ≤ q.offset && q.offset < r.start+r.size
+    if !own && !(cie ≤ q.offset && q.offset < cie+4+number s.data cie 4) then continue
+    let site := t.addr+(if own then home.start+(q.offset-r.start) else (home.cie.getD 0)+(q.offset-cie))
+    let where_ := s!"offset {q.offset} of {c.label (i,j)}"
+    let rows := left.getD (n,site) []
+    let mut found := none
+    for k in rows do
+      if k.kind != q.kind then continue
+      at_ := c.learn at_ i u q k
+      if ← c.leads sheet at_ i u q k then found := some k
+    let some k := found | wrong part s!"missing or wrong for {where_}"
+    must (c.agrees loaded k site threads) part s!"{where_} has a record of another value"
+    if own then
+      left := left.insert (n,site) (rows.erase k)
+      count := count+1
+    else shared := shared.insert k
+  return ⟨at_,left,shared,count⟩
+
 /-- The records of the unwind table. Linkers share the common parts, so each function's record
 is found by its address. This also places exception tables that no name leads to. -/
 def Context.unwound (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) (left : Rows) (n : Nat)
@@ -169,6 +205,10 @@ def Context.unwound (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) 
   let mut left := left
   let mut shared : Std.HashSet Kept := {}
   let mut count := 0
+  let crowds := c.crowds at_
+  let mut settled : Std.HashSet Nat := {}
+  let mut failed : Std.HashMap Nat Problem := {}
+  let mut dropped : Array (Nat × LinkEdit.Section × Frame) := #[]
   for h : i in [:c.units.size] do
     let u := c.units[i]
     for (s,j) in u.object.sections.toList.zipIdx do
@@ -179,32 +219,41 @@ def Context.unwound (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) 
         let (targets,_) ← c.targets sheet at_ i u first (.set 8)
         let some a := targets.findSome? (fun | .value a => some (a%2^64) | _ => none) | continue
         let some home := homes[a]? | wrong part s!"no unwind record for offset {r.start} of {c.label (i,j)}"
-        for q in s.relocs do
-          if q.kind == 0 then continue
-          let own := r.start ≤ q.offset && q.offset < r.start+r.size
-          if !own && !(cie ≤ q.offset && q.offset < cie+4+number s.data cie 4) then continue
-          let site := t.addr+(if own then home.start+(q.offset-r.start) else (home.cie.getD 0)+(q.offset-cie))
-          let where_ := s!"offset {q.offset} of {c.label (i,j)}"
-          let rows := left.getD (n,site) []
-          let mut found := none
-          for k in rows do
-            if k.kind != q.kind then continue
-            at_ := c.learn at_ i u q k
-            if ← c.leads sheet at_ i u q k then found := some k
-          let some k := found | wrong part s!"missing or wrong for {where_}"
-          must (c.agrees loaded k site threads) part s!"{where_} has a record of another value"
-          if own then
-            left := left.insert (n,site) (rows.erase k)
-            count := count+1
-          else shared := shared.insert k
+        -- Folded functions share a description, which has the records of one of them.
+        let crowd := ((c.holder i u first).bind (at_[·]?)).any crowds.contains
+        if crowd && settled.contains home.start then
+          dropped := dropped.push (i,s,r)
+          continue
+        match c.frameRecords sheet ⟨at_,left,shared,count⟩ loaded threads n t i j u s r cie home with
+        | .ok x =>
+          at_ := x.at_
+          left := x.left
+          shared := x.shared
+          count := x.count
+          if crowd then settled := settled.insert home.start
+        | .error e =>
+          if !crowd then throw e
+          failed := failed.insertIfNew home.start e
+          dropped := dropped.push (i,s,r)
+  for (start,e) in failed.toList do
+    if !settled.contains start then throw e
   -- LLD repeats the records of a shared part, once for each input.
   for k in shared do
     let rows := (left.getD (n,k.site) []).filter (!shared.contains ·)
     must (c.linker == .lld || (left.getD (n,k.site) []).length == rows.length+1) part "repeated"
     left := left.insert (n,k.site) rows
     count := count+1
-  -- LLD gives the records of a shared part without a use the start of the table.
+  -- LLD gives the records of a shared part without a use the start of the table, and also those
+  -- of the descriptions that folded functions do not need.
   if c.linker == .lld then
+    for (i,s,r) in dropped do
+      let some u := c.units[i]? | continue
+      for q in s.relocs do
+        if q.offset < r.start || r.start+r.size ≤ q.offset then continue
+        let site := t.addr+(q.offset-r.start)
+        let rows := left.getD (n,site) []
+        if let some k ← rows.findM? fun k => return k.kind == q.kind && (← c.leads sheet at_ i u q k) then
+          left := left.insert (n,site) (rows.erase k)
     for h : i in [:c.units.size] do
       let u := c.units[i]
       for s in u.object.sections do
@@ -216,6 +265,48 @@ def Context.unwound (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) 
             let site := t.addr+(q.offset-r.start)
             let rows ← (left.getD (n,site) []).filterM fun k => return k.kind != q.kind || !(← c.leads sheet at_ i u q k)
             left := left.insert (n,site) rows
+  return (at_,left,count)
+
+/-- Match each relocation of a section with one record. `n` is the output section and `base` the place in it.
+Returns the records that are left, and how many were used. -/
+def Context.sectionRecords (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) (left : Rows) (loaded : Std.HashMap Nat (Option Nat))
+    (threads : Nat) (like : Bool) (i j n base : Nat) (u : Input) (s : LinkEdit.Section) : Check (Std.HashMap Key Nat × Rows × Nat) := do
+  let part := "retained relocations"
+  let mut at_ := at_
+  let mut left := left
+  let mut count := 0
+  let mut call := false
+  for r in s.relocs do
+    if r.kind == 0 then continue
+    let site := base+r.offset
+    let where_ := s!"offset {r.offset} of {c.label (i,j)}"
+    let rows := left.getD (n,site) []
+    let after := call
+    call := [19,20].contains r.kind
+    let mut found : Option Kept := none
+    if s.allocated then
+      for k in rows do at_ := c.learn at_ i u r k
+    for k in rows do
+      if k.kind == r.kind && (← c.leads sheet at_ i u r k like) then found := some k
+    let changed := s.allocated && c.changed s r base
+    let wide := r.offset ≥ 3 && s.data.get! (r.offset-3) &&& 0xf8 == 0x48
+    if found.isNone && changed then
+      for k in rows do
+        if (simpler r.kind wide).contains k.kind &&
+          ((← c.leads sheet at_ i u r k like) || (← c.leads sheet at_ i u {r with addend := r.addend+4} k like)) then found := some k
+    match found with
+    | some k =>
+      -- What the record says is what the program has.
+      if s.allocated && !changed || k.kind != r.kind then
+        must (c.agrees loaded k site threads) part s!"{where_} has a record of another value"
+      left := left.insert (n,site) (rows.erase k)
+      count := count+1
+    | none =>
+      -- The call after a thread-local access goes away with it.
+      if changed && after || rows.isEmpty && after && s.allocated then continue
+      let some k := rows.head? | wrong part s!"missing for {where_}"
+      must (k.kind == r.kind || changed && (simpler r.kind wide).contains k.kind) part s!"another type for {where_}"
+      wrong part s!"{where_} leads to {((c.symbols[k.sym]?).map fun t => if t.name.isEmpty then s!"section {t.sect}" else text t.name).getD "?"}+{k.addend}"
   return (at_,left,count)
 
 /-- `gc` says that sections without a use are gone. LLD keeps no records of the unwind table then.
@@ -264,6 +355,7 @@ def Context.retained (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat)
       let some base := place | wrong part s!"missing or wrong for {c.label (i,j)}"
       at_ := at_.insert (i,j) base
       taken := taken.insert base
+  let crowds := c.crowds at_
   for h : i in [:c.units.size] do
     let u := c.units[i]
     for (s,j) in u.object.sections.toList.zipIdx do
@@ -277,38 +369,24 @@ def Context.retained (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat)
           | _ => none
       let some (n,base) := spot
         | if s.allocated && !solid s && c.kept (i,j) then unsupported s!"relocations in {text s.name}" else continue
-      let mut call := false
-      for r in s.relocs do
-        if r.kind == 0 then continue
-        let site := base+r.offset
-        let where_ := s!"offset {r.offset} of {c.label (i,j)}"
-        let rows := left.getD (n,site) []
-        let after := call
-        call := [19,20].contains r.kind
-        let mut found : Option Kept := none
-        if s.allocated then
-          for k in rows do at_ := c.learn at_ i u r k
-        for k in rows do
-          if k.kind == r.kind && (← c.leads sheet at_ i u r k like) then found := some k
-        let changed := s.allocated && c.changed s r base
-        let wide := r.offset ≥ 3 && s.data.get! (r.offset-3) &&& 0xf8 == 0x48
-        if found.isNone && changed then
-          for k in rows do
-            if (simpler r.kind wide).contains k.kind &&
-              ((← c.leads sheet at_ i u r k like) || (← c.leads sheet at_ i u {r with addend := r.addend+4} k like)) then found := some k
-        match found with
-        | some k =>
-          -- What the record says is what the program has.
-          if s.allocated && !changed || k.kind != r.kind then
-            must (c.agrees loaded k site threads) part s!"{where_} has a record of another value"
-          left := left.insert (n,site) (rows.erase k)
-          count := count+1
-        | none =>
-          -- The call after a thread-local access goes away with it.
-          if changed && after || rows.isEmpty && after && s.allocated then continue
-          let some k := rows.head? | wrong part s!"missing for {where_}"
-          must (k.kind == r.kind || changed && (simpler r.kind wide).contains k.kind) part s!"another type for {where_}"
-          wrong part s!"{where_} leads to {((c.symbols[k.sym]?).map fun t => if t.name.isEmpty then s!"section {t.sect}" else text t.name).getD "?"}+{k.addend}"
+      let own : Key := (i,j)
+      -- Only one of several folded sections has records. The bytes there have to suit them all, see `linked`.
+      match if s.allocated then crowds[base]? else none with
+      | none =>
+        let (places,rows,k) ← c.sectionRecords sheet at_ left loaded threads like i j n base u s
+        at_ := places
+        left := rows
+        count := count+k
+      | some ks =>
+        if ks.getLast? != some own then continue
+        let results := ks.filterMap fun (i,j) => do
+          let u ← c.units[i]?
+          return c.sectionRecords sheet at_ left loaded threads like i j n base u (← u.object.sections[j]?)
+        let some result := (results.find? fun r => r matches .ok _).or results.head? | continue
+        let (places,rows,k) ← result
+        at_ := places
+        left := rows
+        count := count+k
   for (_,ks) in left.toList do
     if let some k := ks.head? then
       wrong part s!"one of no input, at {k.site} in {((f.rows[k.section_]?).map (text ·.name)).getD "?"}"

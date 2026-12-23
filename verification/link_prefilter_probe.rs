@@ -69,8 +69,8 @@ fn main() {
             let key = std::str::from_utf8(key).unwrap();
             assert_eq!(bald_elf_replace_old::stable(key), key);
             let placed = state.as_ref().is_some_and(|s| s.objects.iter().any(|o| o.key == key));
-            let hit = entry.meta.iter().any(|m| wanted.contains(&(m.len, m.h, m.c)));
-            println!("entry {key} {} {} {}", u8::from(entry.meta.is_empty()), u8::from(hit), u8::from(placed));
+            let hit = entry.meta().iter().any(|m| wanted.contains(&(m.len, m.h, m.c)));
+            println!("entry {key} {} {} {}", u8::from(entry.meta().is_empty()), u8::from(hit), u8::from(placed));
         }
         let tables = shelf.holding(par, &names);
         let users = tables.users(par, &names).unwrap();

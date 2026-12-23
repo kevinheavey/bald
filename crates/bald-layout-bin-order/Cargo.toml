@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-symbol-order-warnings.workspace = true
+bald-dynamic.workspace = true
 bald-symbol-list.workspace = true
 bald-stable-buckets.workspace = true
 rayon.workspace = true

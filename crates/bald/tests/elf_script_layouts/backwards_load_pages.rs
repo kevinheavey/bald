@@ -293,7 +293,7 @@ fn fixed_backwards_sections_match_gnu_and_have_complete_load_coverage() {
 /// overwrote the other's in the file. LLD 23.1.5 gives each its own LOAD.
 #[test]
 fn lld_banks_that_reuse_addresses_keep_their_own_bytes() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let banks = [(".code0", "ax"), (".data0", "aw"), (".code1", "ax"), (".data1", "aw")];
     let source: String = (banks.iter().enumerate())
         .map(|(i, (name, flags))| format!(".section {name},\"{flags}\"\n.fill 16,1,{}\n", 0x11 * (i + 1)))

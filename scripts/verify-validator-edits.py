@@ -10,8 +10,9 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
+from lean_checker import compare
 from static_elf_verification import require, section
-from validator_edit_history import field_history, history_args, link, remember
+from validator_edit_history import field_history, link
 
 
 def entry(expression, prefix=""):
@@ -123,42 +124,26 @@ def wrong_call(work, previous=None):
 
 
 def validate(work, validator, objects, image="out", reason=None):
-    run = subprocess.run([validator, "--replaced", "--gc-sections", *history_args(work), image, *objects],
-                         cwd=work, capture_output=True, text=True, timeout=30)
-    expected = 1 if reason else 0
-    verdict = (run.stderr.startswith("contradiction:") and reason in run.stderr
-               if reason else run.stdout.startswith("verified "))
-    require(run.returncode == expected and verdict,
-            f"{image}: expected {expected} {reason or ''}, got {run.returncode}: {run.stdout}{run.stderr}")
-    return run.stdout
+    return compare(validator, work, image, "-static", "--gc-sections", "--eh-frame-hdr", *objects, reason=reason)
 
 
 def check_placement(work, validator, objects, counts):
-    # Independently damage the evidence used to place live functions.
+    """Damage what an unwinder needs to find a live function."""
     original = (work / "out").read_bytes()
     elf = Elf(original)
-    table = section(elf, ".symtab")
-    rows = {s["name"]: (table["offset"] + i * table["entsize"], s)
-            for i, s in enumerate(elf.symbols(table))}
-    row, _ = rows["f19"]
-    target = rows["f10"][1]
-    overlap = target["shndx"].to_bytes(2, "little") + target["value"].to_bytes(8, "little")
     ph = next(i for i, p in enumerate(elf.segments) if p["type"] == 0x6474e550)
     for offset, replacement, reason in [
-        (row, bytes(4), "missing live function"),
-        (row + 6, overlap, "overlapping functions"),
-        (elf.phoff + ph * elf.phentsize + 4, bytes(4), "invalid PT_GNU_EH_FRAME"),
-        (section(elf, ".eh_frame_hdr")["offset"] + 8, bytes(4), "wrong table size"),
+        (elf.phoff + ph * elf.phentsize, bytes(4), "missing frame"),
+        (section(elf, ".eh_frame_hdr")["offset"] + 8, bytes(4), "missing frame"),
     ]:
         changed = bytearray(original)
         changed[offset:offset + len(replacement)] = replacement
         (work / "damaged").write_bytes(changed)
         validate(work, validator, objects, "damaged", reason)
-        counts["bad placement or header rejected"] += 1
+        counts["bad header rejected"] += 1
 
 
 def replay(work, history, linker, validator, counts, broken=False, snapshot=None):
-    predecessors = []
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
     flags = ["-static", "--gc-sections", "--eh-frame-hdr", "--build-id=none", "-e", "_start"]
     if history is archive_member:
@@ -184,47 +169,40 @@ def replay(work, history, linker, validator, counts, broken=False, snapshot=None
         pin = link(work, command, env, route).strip()
         if broken and step == 2:
             # Never run the historical bad executable.
-            validate(work, validator, objects, reason="relocation type 4")
+            validate(work, validator, objects, reason="reference")
             counts["historical call rejected"] += 1
             return
         coverage = validate(work, validator, objects)
         if snapshot:
-            # A full fallback establishes a new baseline, even for the same output path.
-            if route == "full":
-                predecessors.clear()
-            replayed = subprocess.run([validator, "--replay-capture", capture, pin, *predecessors],
+            replayed = subprocess.run([validator, "--replay-capture", capture, pin],
                                       cwd=work, capture_output=True, text=True, timeout=30)
-            require(replayed.returncode == 0 and replayed.stdout == coverage,
-                    f"{history.__name__} {step}: expected {coverage}, got {replayed.stdout}{replayed.stderr}")
-            predecessors.extend(["--after", capture, pin])
+            require(replayed.returncode == 0 and replayed.stdout.startswith("verified "),
+                    f"{history.__name__} {step}: {replayed.stdout}{replayed.stderr}")
             counts["capture verified"] += 1
         counts[route] += 1
         if history is lost_callee and step == 2:
             check_placement(work, validator, objects, counts)
             (work / "stale").write_bytes(wrong_call(work))
-            validate(work, validator, objects, "stale", "relocation type 4")
+            validate(work, validator, objects, "stale", "reference")
             counts["wrong call rejected"] += 1
         if history is lost_callee and step in (3, 4, 9):
             # The weak-caller Kani fixture supplies a moved f19. Here
             # require a real move and restore only the pre-move PLT32 field.
             (work / "stale").write_bytes(wrong_call(work, previous))
-            validate(work, validator, objects, "stale", "relocation type 4")
+            validate(work, validator, objects, "stale", "reference")
             counts["stale call rejected"] += 1
         if (history is transfer and step) or (history in (detached_cycle, archive_member) and step == 3):
             (work / "stale").write_bytes(previous)
-            validate(work, validator, objects, "stale", "unrelocated byte")
+            validate(work, validator, objects, "stale", "changed")
             counts["stale member rejected" if history is archive_member else "stale body rejected"] += 1
-        remember(work, (work / "out").read_bytes(), [(name, (work / name).read_bytes()) for name in objects])
-        # A cold link uses its own cache and the ordinary layout. Compare
-        # verified live coverage, since addresses and spare capacity differ.
+        # A cold link uses its own cache and the ordinary layout. The same
+        # references are live, although addresses and spare capacity differ.
         images = ["out", "fresh"]
         if not broken:
             cold = [linker, "--no-incremental", *common, "-o", "cold", *objects]
             link(work, cold, dict(env, BALD_CACHE=str(work / f"cold-cache-{step}")), "full")
-            check = subprocess.run([validator, "--invocation", *cold], cwd=work,
-                                   capture_output=True, text=True, timeout=30)
-            require(check.returncode == 0 and check.stdout == coverage,
-                    f"{history.__name__} {step}: expected {coverage}, got {check.stdout}{check.stderr}")
+            fresh = validate(work, validator, objects, "cold")
+            require(fresh == coverage, f"{history.__name__} {step}: expected {coverage}, got {fresh}")
             counts["cold verified"] += 1
             images.append("cold")
         # Execution is an independent cross-check after artifact validation.

@@ -8,6 +8,7 @@ mod model;
 mod validation;
 use anyhow::Result;
 use bald_test_support_fuzz::{Case, Rng, checked, finding, interrupt, is_finding, root, run, semantic_native, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use bald_test_support_host_tools::elf_image::{Image, PT_TLS};
 use bald_test_support_host_tools::elf_symbols::Symbol;
 use bald_test_support_incremental::loader_view::loader_view;
@@ -420,8 +421,7 @@ fn case(c: &Case, rng: &mut Rng, clang: bool, cycles: &mut Tally, performed: &mu
 
 fn main() {
     if !Path::new(LOADER).exists() {
-        println!("skipping incremental dynamic fuzzing: no x86-64 dynamic loader");
-        return;
+        nothing_checked("no x86-64 dynamic loader");
     }
     let clang = which("clang").is_some();
     let mut cycles = Tally::new();

@@ -1,9 +1,13 @@
 # Checking an LLVM LTO link
 
-Validate an x86-64 Linux ELF link at two boundaries. First, derive the
+Check what the linker tells the compiler in an x86-64 Linux link. Derive the
 prevailing functions from the ordered inputs and compare each decision
-with LLVM's resolution transcript. Then give the generated ELF objects to
-the [native validator](../bald-validate/README.md) to check the executable.
+with LLVM's resolution transcript.
+
+This does not read the executable. To check it too, compare it
+[in Lean](../../clanker-docs/system-link.md#comparing-other-linkers) with a link of the
+compiler's objects. [This test](../../verification/system_link_compare_lto.py) does so for GCC and
+Clang, and the [minigzip test](#rebuild-minigzip-with-a-different-thinlto-import) for its own links.
 
 The **compiler remains trusted** for function bodies, optimizations, which
 eligible functions to import, and generated instructions. A successful
@@ -63,7 +67,7 @@ in the working directory. Clang must pass the x86-64 plugin settings and
 `--save-temps`. ThinLTO requires the post-import files. Ordinary native
 objects can precede or follow the modules. Strong native definitions may
 override weak IR definitions. External IR calls must survive in generated
-code and pass native dynamic provider and PLT checks. The profile excludes
+code. The profile excludes
 native archive extraction, additional plugin-claimable objects, response files,
 section GC, ICF, incremental links and shared-library outputs.
 
@@ -119,10 +123,7 @@ The example reads `app.resolution.txt` and either `app.lto.o` or
 `app.lto.a.o` and `app.lto.b.o`. For ThinLTO, `--check-imports` adds
 `a.o.3.import.bc` and `b.o.3.import.bc`. Without it no import identities
 are claimed. Select `--reference-lld18` for LLVM 18 LLD's different
-nonprevailing flags. Supply matching native options before the mode,
-including `--gc-sections`, `--strip-all`, `--emit-relocs`, `--eh-frame-hdr`
-or explicit `--build-id=STYLE` when used. Native validator restrictions
-still apply. This direct mode trusts the association of the supplied files.
+nonprevailing flags. This direct mode trusts the association of the supplied files.
 
 ## Coverage and tests
 
@@ -149,20 +150,20 @@ The first run defaults to LLVM 18 LLD. Use matched Clang, LLD and
 `llvm-dis` tools. The Bald runs require [LTO support](../../clanker-docs/LTO.md).
 Tests change a function body and move the prevailing definition between
 modules while leaving the importer unchanged. They reject stale resolutions,
-misplaced backend definitions, changed post-import snapshots and damaged
-native links. Hosted tests also execute the output, remove the build
+misplaced backend definitions and changed post-import snapshots. Hosted tests also execute the output, remove the build
 tree, replay the snapshot and check that a changed compiler blob fails.
 
 ## Rebuild minigzip with a different ThinLTO import
 
 Use the [pinned zlib 1.3.1 archive](../../scripts/verify-validator-minigzip.py),
 an LTO-enabled Bald, and Clang with matching LLVMgold. Build the capture
-example above and supply an unused destination.
+example above and the [Lean checker](../../clanker-docs/link-capture.md), and supply an unused destination.
 
 ```sh
 python3 scripts/verify-validator-thinlto.py \
   --linker "$BALD_INTERNAL_TEST_LTO_LINKER" \
   --capture "$BALD_INTERNAL_TEST_LTO_CAPTURE" \
+  --validator "$OUT/LinkReferenceCaptureMain" \
   --zlib "$ZLIB_ARCHIVE" --destination /tmp/minigzip-thin
 ```
 
@@ -170,13 +171,14 @@ The harness extracts gzip's initial compression strategy into three
 ThinLTO modules. It changes one cross-module call from fixed coding to
 Huffman-only coding and back. It links the ordinary native zlib objects
 directly. Every stage runs minigzip in both directions and checks the
-stream independently with Python gzip. The command line, driver and
+stream independently with Python gzip. It also compares minigzip with a link of the
+compiler's objects, and expects the first object from before the edit to be rejected. The command line, driver and
 other input digests must remain fixed. The final manifest must match
 the initial one exactly.
 
 After removing the build tree, replay checks all three full GNU links.
 Freshly sealed variants of the edited capture substitute the original
-resolution transcript, post-import module and native importer object
+resolution transcript and post-import module
 one at a time. Each must yield a semantic contradiction. The harness
 writes the capture pins and results to `results.json`. With `--archive thin`,
 a cache hit must match a previous miss for the same compiler, ordered IR

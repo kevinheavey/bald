@@ -322,6 +322,48 @@ fn weak_externals_do_not_keep_archive_members_out() {
     }
 }
 
+/// An optional reference does not make another object's strong one optional:
+/// GNU ld reports the name that nothing defines, in either input order.
+#[test]
+fn optional_references_do_not_satisfy_strong_ones() {
+    for triple in ["x86_64-w64-mingw32", "i686-w64-mingw32"] {
+        let gcc = &format!("{triple}-gcc");
+        if !have(gcc) {
+            eprintln!("skipping: {gcc} not installed");
+            continue;
+        }
+        let t = P::new();
+        let main = "__attribute__((weak)) int gone(int); int other(void);\n\
+                    int main(void) { return (gone ? gone(1) : 40) + other(); }\n";
+        compile(&t, gcc, "main.c", main, &[]);
+        compile(&t, gcc, "call.c", "int gone(int); int other(void) { return gone(1); }\n", &[]);
+        let table = "int gone(int); int (*table[])(int) = { gone }; int other(void) { return table[0](1); }\n";
+        compile(&t, gcc, "table.c", table, &[]);
+        compile(&t, gcc, "none.c", "int other(void) { return 2; }\n", &[]);
+        for strong in ["call.o", "table.o"] {
+            for objects in [["main.o", strong], [strong, "main.o"]] {
+                let args = [objects[0], objects[1], "-o", "missing.exe"];
+                let gnu = command_in(gcc, t.dir.path()).args(args).output().unwrap();
+                assert!(!gnu.status.success() && stderr(&gnu).contains("undefined reference to `gone'"), "{gnu:?}");
+                let bald = gcc_bald(gcc, t.dir.path(), &args).output().unwrap();
+                assert!(!bald.status.success(), "{triple} {objects:?}: bald calls a null `gone`");
+                let error = stderr(&bald);
+                assert!(error.contains("undefined symbol `") && error.contains("gone`"), "{objects:?}: {error}");
+            }
+        }
+        run(&mut gcc_bald(gcc, t.dir.path(), &["main.o", "none.o", "-o", "optional.exe"]));
+        // Nor does a relink after an edit that adds the first strong one.
+        for strong in ["call.o", "table.o"] {
+            for (object, links) in [("none.o", true), (strong, false), ("none.o", true)] {
+                std::fs::copy(t.path(object), t.path("edited.o")).unwrap();
+                let args = ["main.o", "edited.o", "-Wl,--no-fork,--incremental", "-o", "edited.exe"];
+                let bald = gcc_bald(gcc, t.dir.path(), &args).output().unwrap();
+                assert_eq!(bald.status.success(), links, "{triple} {object}: {}", stderr(&bald));
+            }
+        }
+    }
+}
+
 /// A member that defines a name weakly does not end GNU ld's search either:
 /// a later member's strong definition is loaded too, and wins.
 #[test]
@@ -1451,9 +1493,10 @@ fn lld_mingw_relinks_name_why_the_last_link_recorded_no_patch_state() {
 /// unchanged relink still finds the output proven, and an edit links in full.
 #[test]
 fn mingw_links_leave_room_only_when_a_patch_could_use_it() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let gcc = "x86_64-w64-mingw32-gcc";
     if !has(gcc) {
+        eprintln!("skipping: {gcc} is not available");
         return;
     }
     let source = |value: u32| format!("int start(void) {{ return {value}; }}\n");
@@ -1597,7 +1640,7 @@ fn i386_import_trampolines_named_by_exports_or_weak_fallbacks_stay() {
         eprintln!("skipping: no i686 libkernel32.a");
         return;
     }
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     t.assemble(
         "weak",
         "i686-w64-mingw32",
@@ -1621,7 +1664,7 @@ fn i386_import_trampolines_named_by_exports_or_weak_fallbacks_stay() {
 /// groups, after `.CRT$XT*`.
 #[test]
 fn gnu_script_bounds_crt_xd_entries() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     t.assemble(
         "xd",
         "x86_64-w64-mingw32",
@@ -1643,7 +1686,7 @@ fn gnu_script_bounds_crt_xd_entries() {
 /// under its decorated name.
 #[test]
 fn ld_lld_auto_export_skips_the_load_configuration() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (triple, emulation, prefix, entry) in [
         ("x86_64-w64-mingw32", "i386pep", "", "DllMainCRTStartup"),
         ("i686-w64-mingw32", "i386pe", "_", "_DllMainCRTStartup@12"),
@@ -1667,7 +1710,7 @@ fn ld_lld_auto_export_skips_the_load_configuration() {
 /// them: one name directory holds both languages.
 #[test]
 fn gnu_resource_merge_folds_names_differing_in_case() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let res = |name: &str, language: u16, data: &[u8]| {
         let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
         out.resize(32, 0);

@@ -130,7 +130,7 @@ pub fn link<'link>(
         );
         aliases = selected.into_iter().map(|index| std::mem::take(&mut aliases[index])).collect();
         hidden_aliases
-            .extend(hidden_sources.into_iter().filter(|pair| aliases.contains(pair)).map(|(_, name)| name.into()));
+            .extend(bald_macho_aliases::kept(hidden_sources, &aliases).into_iter().map(|(_, name)| name.into()));
         if !hidden_aliases.is_empty() {
             hidden_aliases.extend_from_slice(opts.unexported_symbols.unwrap_or_default());
             effective.unexported_symbols = Some(&hidden_aliases);
@@ -446,7 +446,8 @@ pub fn link<'link>(
     section_boundaries.complete(&mut out_secs, opts.header)?;
     // Remapped images cannot place new atoms by their original section names.
     // Synthetic reserves would also collide with explicit rename destinations.
-    if opts.header.incremental && opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty() {
+    let renamed = !(opts.header.section_renames.is_empty() && opts.header.segment_renames.is_empty());
+    if opts.header.incremental && !renamed && bald_macho_incremental_fits::empty_sections_fit(out_secs.len()) {
         bald_macho_core::add_incremental_sections(&mut out_secs);
     }
     // armv7k objects carry compact unwind, which bald cannot yet turn into

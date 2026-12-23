@@ -76,8 +76,6 @@ structure Loading where
   soname : Option String := none
   init : String := "_init"
   fini : String := "_fini"
-  /-- Attached to each export that has no version of its own. -/
-  defaultVersion : Option String := none
   versionScript : Option String := none
   /-- Names that the version script makes public must have a definition. -/
   strictVersions : Bool := false
@@ -95,6 +93,8 @@ structure Loading where
   strongOnly : Bool := false
   output : Dynamic.OutputOptions := {}
   rpaths : List String := []
+  /-- Where to look for the libraries that other libraries need. -/
+  nearby : List String := []
   exportDynamic : Bool := false
   noUndefined : Bool := false
   /-- Whether libraries may keep unresolved references. By default only
@@ -112,6 +112,8 @@ structure Loading where
   properties : Nat := 0
   /-- The address of an executable that cannot move. -/
   base : Option Nat := none
+  /-- Addresses of output sections, from -Ttext and --section-start. The last one for a name counts. -/
+  starts : List (String × Nat) := []
   copies : Bool := true
   /-- Keep the first of several definitions. -/
   multiple : Bool := false
@@ -120,12 +122,6 @@ structure Loading where
   definitions : List Definition := []
   required : List String := []
   missing : Missing := {}
-  host : Option String := none
-  /-- Bind to the fixed table of glibc functions instead of a file. -/
-  glibc : Bool := false
-  rustStd : Option String := none
-  /-- Libraries reached only through another library's DT_NEEDED. -/
-  runtime : List String := []
 
 /-- What a link tells the caller besides its output. -/
 structure Notes where
@@ -173,6 +169,9 @@ def standardDirs (machine : SystemLink.Machine) : List String :=
 def Job.searchDirs (j : Job) : List String :=
   (j.dirs ++ if j.systemDirs then standardDirs ((j.machine.bind SystemLink.Machine.ofCode).getD .x86) else []).map (ScriptSource.rooted j.sysroot)
 
+/-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
+def foreignSettings := ["--Ttext","--Tdata","--Tbss","--section-start","--compress-debug-sections=zstd"]
+
 /-- Settings of a dynamic image that only the SystemLink stages apply. -/
 def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data","--dynamic-list-cpp-new",
   "--dynamic-list-cpp-typeinfo","--export-dynamic-symbol","--export-dynamic-symbol-list","--allow-shlib-undefined",
@@ -180,7 +179,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "--allow-multiple-definition","--image-base","--Ttext-segment","--no-gnu-unique","--filter","--auxiliary","--audit",
   "--depaudit","--Bgroup","--Bsymbolic-non-weak","--Bsymbolic-non-weak-functions","-z execstack","-z max-page-size",
   "-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
-  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"]
+  "-z muldefs","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

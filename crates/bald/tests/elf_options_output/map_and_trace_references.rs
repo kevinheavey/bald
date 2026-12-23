@@ -159,3 +159,21 @@ fn an_empty_map_name_is_judged_after_the_whole_command_line() {
         }
     }
 }
+
+/// GNU ld puts the address on a line of its own behind a name of 15 bytes or more.
+#[test]
+fn a_gnu_map_breaks_the_line_after_a_long_section_name() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let names = (13..=18).map(|n| format!(".{}", "abcdefghijklmnopqrstuvwxyz".get(..n - 1).unwrap()));
+    let sections: String = names.map(|name| format!(".section {name},\"a\",@progbits\n.long 1\n")).collect();
+    let input = t.obj("long", &format!("{sections}.section .note.GNU-stack,\"\",@progbits\n"));
+    let [gnu, bald] = [gnu_ld(), t.bald("ld.bfd")].map(|linker| {
+        t.run_ok(&linker, &["entry.o", &input, "-Map=map", "-o", "out"]);
+        let map = std::fs::read_to_string(t.path("map")).unwrap();
+        // Whether each output section's name has its line to itself.
+        let lines = map.lines().filter(|line| line.starts_with(".abc"));
+        lines.map(|line| !line.contains(' ')).collect::<Vec<_>>()
+    });
+    assert_eq!(gnu, [false, false, true, true, true, true]);
+    assert_eq!(bald, gnu);
+}

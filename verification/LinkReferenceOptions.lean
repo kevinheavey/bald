@@ -181,11 +181,13 @@ def nullary (name : String) : Option (State → ResultOf State) :=
     return {s with flags,saved}
   | "start-lib" => some fun s => do
     if s.lib then invalid "nested --start-lib"
+    if !s.groups.isEmpty then invalid "--start-lib inside a group"
     return {s with groups := #[]::s.groups, lib := true}
   | "end-lib" => some fun s => do
     let xs::outer := s.groups | invalid "--end-lib without --start-lib"
     unless s.lib do invalid "--end-lib without --start-lib"
-    return {s with groups := outer, lib := false}.addInput (.lib xs.toList)
+    let s := {s with groups := outer, lib := false}
+    return if xs.isEmpty then s else s.addInput (.lib xs.toList)
   | "start-group" => some fun s => do
     if s.lib then invalid "--start-group after --start-lib"
     return {s with groups := #[]::s.groups}
@@ -193,7 +195,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
     if s.lib then invalid "--end-group after --start-lib"
     let xs::outer := s.groups | invalid "--end-group without --start-group"
     let s := {s with groups := outer}
-    -- Empty library lists from a build system have no search boundary.
+    -- Build systems can leave a list empty. It has no search boundary.
     return if xs.isEmpty then s else s.addInput (.group xs.toList)
   | "fortran-common" => flag (·.options ({· with archiveMode := .fortran}))
   | "no-fortran-common" => flag (·.options ({· with archiveMode := .lazy}))
@@ -241,7 +243,6 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-allow-multiple-definition" => flag (·.loading ({· with multiple := false}))
   | "gnu-unique" => flag (·.loading ({· with unique := true}))
   | "no-gnu-unique" => flag (·.loading ({· with unique := false}))
-  | "glibc" => flag (·.loading ({· with glibc := true}))
   | "relocatable" => flag (·.finishing ({· with relocatable := true}))
   | "strip-all" => flag (·.finishing ({· with strip := .all}))
   | "strip-debug" => flag (·.finishing ({· with strip := .debug}))
@@ -260,6 +261,9 @@ def nullary (name : String) : Option (State → ResultOf State) :=
 /-- Options whose argument is present only after "=". -/
 def optionalValue := ["build-id","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
+
+/-- GNU ld and LLD read the addresses after -T and --section-start as hexadecimal. -/
+def hexadecimal (x : String) : ResultOf Nat := number (if x.toLower.startsWith "0x" then x else "0x"++x)
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
@@ -294,12 +298,17 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let base ← number x
     return s.loading ({· with base})
   | "Ttext-segment" => some fun s x => do
-    -- GNU ld reads the number after -T as hexadecimal.
-    let base ← number (if x.toLower.startsWith "0x" then x else "0x"++x)
+    let base ← hexadecimal x
     return s.loading ({· with base})
+  | "Tbss" | "Tdata" | "Ttext" => some fun s x => do
+    let start ← hexadecimal x
+    return s.loading fun l => {l with starts := ("." ++ (name.drop 1).toString,start)::l.starts}
+  | "section-start" => some fun s x => do
+    let [section_,start] := x.splitOn "=" | invalid "expected --section-start=NAME=ADDRESS"
+    let start ← hexadecimal start
+    return s.loading fun l => {l with starts := (section_,start)::l.starts}
   -- The scripts after -T would otherwise take these.
-  | "Tbss" | "Tdata" | "Ttext" | "Tldata-segment" | "Trodata-segment" => some fun _ _ =>
-    invalid s!"-{name} is not supported"
+  | "Tldata-segment" | "Trodata-segment" => some fun _ _ => invalid s!"-{name} is not supported"
   | "architecture" | "format" | "oformat" => some fun s x => do
     unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --{name}={x}"
     return s
@@ -337,6 +346,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "dynamic-linker" => some fun s x =>
     pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
   | "soname" => some fun s x => pure (s.loading ({· with soname := some x}))
+  | "rpath-link" => some fun s x => pure (s.loading fun l => {l with nearby := l.nearby ++ [x]})
   | "rpath" => some fun s x => pure (s.loading fun l => {l with rpaths := l.rpaths ++ [x]})
   | "version-script" => some fun s x => do
     if s.job.loading.versionScript.isSome then invalid "only one version script is supported"
@@ -362,6 +372,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let id ← LinkFinish.readBuildId x
     return s.finishing ({· with buildId := id})
   | "compress-debug-sections" => some fun s x => do
+    if x == "zstd" then return s.link fun j => {j with given := j.given ++ ["--compress-debug-sections=zstd"]}
     let compress ← LinkFinish.compression x
     return s.finishing ({· with compress})
   | "wrap" => some fun s x => do
@@ -381,10 +392,6 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
-  | "default-version" => some fun s x => pure (s.loading ({· with defaultVersion := some x}))
-  | "host" => some fun s x => pure (s.loading ({· with host := some x}))
-  | "rust-std" => some fun s x => pure (s.loading ({· with rustStd := some x}))
-  | "runtime-library" => some fun s x => pure (s.loading fun l => {l with runtime := l.runtime ++ [x]})
   | _ => none
 
 def short : List (Char × String) :=
@@ -425,7 +432,9 @@ def parse (s : State) : List String → ResultOf State
     return s
   | "--" :: rest => do
     if !s.groups.isEmpty then invalid "-- inside a group"
-    return s.link fun j => {j with inputs := j.inputs ++ rest.map (.literal · s.flags)}
+    -- GNU ld ignores them, and lld has no such option.
+    if !rest.isEmpty then invalid s!"words after --: {rest}"
+    return s
   | arg :: rest => do
     if let some raw := longName arg then
       let (name,value) := cut raw
@@ -450,6 +459,8 @@ def parse (s : State) : List String → ResultOf State
     if arg.length > 2 then return ← parse (← apply s name (f · (arg.drop 2).toString)) rest
     let value::tail := rest | invalid s!"missing argument to {arg}"
     parse (← apply s name (f · value)) tail
+
+#guard (parse {} ["a.o","--"]).isOk && !(parse {} ["a.o","--","b.o"]).isOk
 
 /-- Settle the output kind once every option has been read. A PIE
 without an interpreter has to relocate itself. -/

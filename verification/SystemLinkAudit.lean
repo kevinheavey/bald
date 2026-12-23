@@ -363,7 +363,8 @@ def exidx : List Nat :=
     (s.vaddr+8*i+raw+if raw < 2^30 then 0 else v.machine.space-2^31) % v.machine.space)
 
 /-- The table for unwinding: the address of `.eh_frame`, then rows with
-absolute addresses. Entries are 4-byte offsets from the table. -/
+absolute addresses. Entries are 4-byte offsets from the table. LLD leaves space behind them
+if it drops rows for the same address, and the unwinder only reads as many as the count says. -/
 def unwind : Option (Nat × Array Unwind.Row) := do
   let s ← v.segments.find? (·.kind == 0x6474e550)
   let p ← v.offset b s.vaddr s.filesz
@@ -371,7 +372,7 @@ def unwind : Option (Nat × Array Unwind.Row) := do
   let number := v.machine.read
   let far := fun (base q : Nat) => (base+number b q 4+if number b q 4 < 2^31 then 0 else space-2^32) % space
   -- Version 1, a PC-relative pointer, a 4-byte count and offsets from the table.
-  if s.filesz < 12 || Elf.number b p 4 != 0x3b031b01 || s.filesz != 12+8*number b (p+8) 4 then none
+  if s.filesz < 12 || Elf.number b p 4 != 0x3b031b01 || s.filesz < 12+8*number b (p+8) 4 then none
   return (far (s.vaddr+4) (p+4),(Array.range (number b (p+8) 4)).map fun i =>
     (far s.vaddr (p+12+8*i),far s.vaddr (p+16+8*i)))
 

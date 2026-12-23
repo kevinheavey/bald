@@ -444,9 +444,9 @@ class Checker:
                 begin, unwind = struct.unpack_from("<II", blob, 8 * i)
                 begin &= ~1  # Thumb bit
                 end = begin + (4 * (unwind >> 2 & 0x7FF) if unwind & 3 else 0)
-            if begin <= previous_begin:
-                self.bad("pdata-sorted", f"exception entry {i} at {begin:#x} is not above {previous_begin:#x}")
-            if width == 12 and begin < previous_end:
+            if begin < previous_begin:
+                self.bad("pdata-sorted", f"exception entry {i} at {begin:#x} is below {previous_begin:#x}")
+            if begin == previous_begin or width == 12 and begin < previous_end:
                 self.bad("pdata-overlap", f"exception entry {i} at {begin:#x} starts inside the previous one")
             if not self.executable(begin) or (end > begin and not self.executable(end - 1)):
                 self.bad("pdata-range", f"exception entry {i} {begin:#x}..{end:#x} is not in executable code")

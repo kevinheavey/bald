@@ -338,7 +338,9 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                     if !weak_defs.is_empty() && matches!(import_ref_kind(arch, r.r_type()), Some(ImportRef::Call)) {
                         let symbol_id = SymbolId::from_raw(r.symbolnum());
                         let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        if weak_defs.contains(&name) {
+                        // A local symbol is its own object's, whatever a
+                        // global of the same name coalesces to.
+                        if obj.symbols[symbol_id.index()].is_ext() && weak_defs.contains(&name) {
                             events.push(SlotEvent::WeakCall(name));
                         }
                         continue;
@@ -385,7 +387,7 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                                 bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGE21
                                     | bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGEOFF12
                             )
-                    ) && !weak_defs.contains(&name)
+                    ) && !(sym.is_ext() && weak_defs.contains(&name))
                         && !sym.is_absolute()
                         && (sym.is_defined_sect() || !matches!(globals.get(&name), Some(Def::Absolute { .. })))
                     {

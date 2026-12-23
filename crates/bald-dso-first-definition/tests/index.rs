@@ -1,0 +1,69 @@
+use bald_dso_definitions::Map;
+use bald_dso_first_definition::{FirstDefinitions, mention::FirstMentions};
+use bald_dynamic::{DsoRef, DsoRefKind, SharedObject, first_definition};
+use bald_input_storage::LinkStorage;
+
+const NAMES: [&[u8]; 9] = [b"a", b"b", b"c", b"a@V1", b"b@V2", b"a@@V1", b"a@@V2", b"b@@V2", b"missing"];
+
+#[test]
+fn an_index_answers_as_the_walk_does() {
+    let storage = LinkStorage::new();
+    let image = bald_test_support_elf_images::shared_image(0x12);
+    bald_test_support_par::par(|par| {
+        let one = SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
+        let symbol = **one.defs.get(b"f1").unwrap();
+        // Library `i` defines the keys in the bits of a scrambled `i`, so names
+        // repeat, and each definition's value says whose it is.
+        let dsos: Vec<_> = (0..200usize)
+            .map(|i| {
+                let bits = (i * 37 % 64) & !(i % 7);
+                let mut defs = Map::default();
+                for (bit, &name) in NAMES[..5].iter().enumerate().filter(|(bit, _)| bits & (1 << bit) != 0) {
+                    let version = [Some(&b"V1"[..]), Some(b"V2"), None][(i + bit) % 3];
+                    let mut symbol = symbol;
+                    (symbol.value, symbol.version) = (i as u64, version);
+                    defs.insert(name, &*Box::leak(Box::new(symbol)));
+                }
+                let mut dso = one.with_defs(defs);
+                for (_, name) in NAMES.into_iter().enumerate().skip(5).filter(|(at, _)| (at + i) % 31 == 0) {
+                    let kind = [DsoRefKind::Strong, DsoRefKind::Weak, DsoRefKind::Needed][i % 3];
+                    dso.refs.push(DsoRef {
+                        variant_cc: false,
+                        symbol_index: 0,
+                        versioned: false,
+                        name,
+                        kind,
+                        sym_type: (i / 3 % 2) as u8,
+                    });
+                }
+                dso
+            })
+            .collect();
+        for from in 0..dsos.len() {
+            let dsos: Vec<_> = dsos[from..].iter().collect();
+            let walk = FirstDefinitions::new(par, dsos.clone(), 1);
+            let index = FirstDefinitions::new(par, dsos.clone(), usize::MAX);
+            assert!(!walk.is_indexed() && index.is_indexed());
+            let mentions = FirstMentions::new(par, dsos.clone(), usize::MAX, true);
+            for name in NAMES {
+                let typed = |dso: &&SharedObject<'_>| {
+                    (dso.refs.iter()).any(|r| r.name == name && r.kind != DsoRefKind::Needed && r.sym_type != 0)
+                };
+                let first = first_definition(dsos.iter().copied().enumerate(), name).map(|(at, _)| at);
+                let first = first.or_else(|| dsos.iter().position(typed)).unwrap_or(dsos.len());
+                let indexed = dsos.iter().any(|dso| !dso.refs.is_empty());
+                assert_eq!(
+                    mentions.skip(name),
+                    if indexed || first < dsos.len() { first } else { mentions.skip(name) }
+                );
+                let place =
+                    |found: Option<(usize, &bald_dso_definitions::DsoSym<'_>)>| found.map(|(at, s)| (at, s.value));
+                let expected = place(first_definition(dsos.iter().copied().enumerate(), name));
+                assert_eq!(place(walk.get(name)), expected);
+                assert_eq!(place(index.get(name)), expected);
+                let has = dsos.iter().any(|dso| dso.defs.contains_key(name));
+                assert_eq!((walk.has_key(name), index.has_key(name)), (has, has));
+            }
+        }
+    });
+}

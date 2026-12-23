@@ -147,7 +147,7 @@ impl<'link> Strategy<'link> {
             strategy.before_null = cache.output_path().and_then(inputs::output_identity);
             strategy.path = Some(bald_input_cache_io::side_file(&recovery.path, ".relink-policy"));
             strategy.history = Some(History {
-                executable: bald_input_cache_format::exe_identity(),
+                executable: bald_running_build_id::exe_identity(),
                 arguments: recovery.arguments.args_hash(),
                 ..History::default()
             });
@@ -303,7 +303,7 @@ impl<'link> Strategy<'link> {
             return;
         };
         let scope = History {
-            executable: bald_input_cache_format::exe_identity(),
+            executable: bald_running_build_id::exe_identity(),
             arguments: recovery.arguments.args_hash(),
             ..History::default()
         };
@@ -394,7 +394,9 @@ impl<'link> Strategy<'link> {
                             clippy::disallowed_methods,
                             reason = "a root: the output is copied on a thread of its own"
                         )]
-                        let copying = beside.map(|job| scope.spawn(move || bald_par::Par::enter(|par| job(par))));
+                        let copying = beside.map(|job| {
+                            bald_execution::threads::spawn_scoped(scope, move || bald_par::Par::enter(|par| job(par)))
+                        });
                         bald_input_cache_store::persist_best_effort(
                             par,
                             finalized.with_dependency_order(dependencies),
@@ -580,7 +582,7 @@ fn mark(cache: &std::path::Path, output: &std::path::Path) {
 
 fn fresh_history(cache: CacheCommit<'_>) -> History {
     History {
-        executable: bald_input_cache_format::exe_identity(),
+        executable: bald_running_build_id::exe_identity(),
         arguments: bald_input_cache_state::args_identity(cache.read()).map_or(0, |args| args.args_hash()),
         ..History::default()
     }
@@ -647,7 +649,7 @@ fn broad_edit<'a>(
     for index in 0..notes.counts.notes {
         let note = notes.cursor.next_note()?;
         let entry = loaded.index.get(note.path.as_bytes())?;
-        if entry.patch.is_empty() || !entry.mergescan.is_empty() {
+        if entry.unchecked_patch().is_empty() || !entry.mergescan.is_empty() {
             return None;
         }
         let path = std::path::Path::new(note.path);

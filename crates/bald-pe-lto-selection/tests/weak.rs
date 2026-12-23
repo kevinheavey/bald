@@ -36,7 +36,6 @@ fn bindings(position: usize) -> Bindings {
         weak: vec![[b"hook".to_vec()].into_iter().collect()],
         weak_winners: [(b"hook".to_vec(), 0)].into_iter().collect(),
         strong: Default::default(),
-        strong_positions: Default::default(),
         definition_positions: [(b"hook".to_vec(), position)].into_iter().collect(),
     }
 }
@@ -82,6 +81,24 @@ fn a_native_alias_stays_where_every_bitcode_copy_is_dropped() {
         selection.restore(&[&object], left.iter().map(|&kept| (b"hook".as_slice(), kept)));
         selection.apply(&mut object);
         assert_eq!(object.symbols[2].storage_class, class, "{left:?}");
+    }
+}
+
+/// A bitcode common is neither weak nor strong, but still stands between two
+/// native defaults, which would otherwise meet before the LTO object.
+#[test]
+fn an_ir_common_between_native_weak_defaults_prevents_a_false_duplicate() {
+    let bytes = [weak_object(b".weak.1"), weak_object(b".weak.2")];
+    let objects =
+        [CoffObject::parse("first.obj", &bytes[0]).unwrap(), CoffObject::parse("second.obj", &bytes[1]).unwrap()];
+    for (position, duplicates) in [(3, 0), (9, 1)] {
+        let mut common = bindings(position);
+        common.weak[0].clear();
+        common.weak_winners.clear();
+        let mut selection = Selection::default();
+        assert!(selection.select(&[&objects[0], &objects[1]], &common, &[0, 4]).is_empty());
+        assert_eq!(selection.duplicates.len(), duplicates);
+        assert!(selection.has_losers());
     }
 }
 

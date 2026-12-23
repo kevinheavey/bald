@@ -17,7 +17,7 @@ def modeLabels : Labels := ⟨
    (27, "::and_then", .publishOnOk),
    (30, "OutputTransaction::discard(", .discard),
    (41, " = commit_patch(", .commitPatch),
-   (47, "::Some(move _81)", .success),
+   (47, "::Some(move _85)", .success),
    (53, "::None", .decline),
    (80, "::None", .decline)],
   [(0, "0", .full),

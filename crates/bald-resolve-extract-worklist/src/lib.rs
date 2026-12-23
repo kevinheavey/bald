@@ -10,7 +10,7 @@ use bald_resolve_extract_chosen::{Chosen, DrainOrder};
 use bald_resolve_extract_queue::{Cause, QueueEntry, QueueWriter, ReadDefinition};
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_shadows::DsoShadows;
-use bald_resolve_extract_types::WhyReferrer;
+use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyReferrer};
 use bald_resolve_lazy_table::{Definition, LazyTable};
 use bald_resolve_types::{name_confirm, name_hash};
 use filtered::Run;
@@ -29,6 +29,8 @@ pub struct Worklist<'link, 'table> {
     pub causes: Vec<Cause<'link>>,
     pub live: Vec<bool>,
     pub order: Vec<usize>,
+    /// The input that each reference to draw a member in is from, if known.
+    pub drawing: Vec<usize>,
 }
 /// Choose speculative restart policy once for the process topology.
 #[inline]
@@ -59,6 +61,35 @@ pub fn initial_choice<'link>(ld_lld: bool, compact: bool) -> Chosen<'link> {
     };
     chosen.restart_on_conflict = compact && !lld_order;
     chosen
+}
+/// The queue holds at most a reference per archive member symbol. Reserve
+/// that up front: untouched capacity costs address space only, and growth
+/// by copying sits on the serial drain.
+pub fn queue_bound<'link, T: ExtractionInput<'link>>(files: &[T]) -> usize {
+    (files.iter())
+        .map(|file| match file.extraction_view() {
+            ExtractionView::Summary { syms, lazy: true, .. } => syms.len(),
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => 0,
+        })
+        .sum()
+}
+/// Note the --as-needed libraries whose references the archives answered: of
+/// the `holdable` those no longer `held`, and the `released`. Draining in scan
+/// order it is known whose references drew a member in.
+pub fn note_followed<'a>(
+    chosen: &mut Chosen<'_>,
+    holdable: Vec<usize>,
+    held: &[HeldReferences<'_, '_, '_>],
+    released: impl Iterator<Item = &'a usize>,
+    drawing: &mut Vec<usize>,
+) {
+    let still = |library: &usize| held.iter().any(|held| held.library == *library);
+    chosen.followed = holdable.into_iter().filter(|library| !still(library)).chain(released.copied()).collect();
+    chosen.drawing = std::mem::take(drawing);
+    if chosen.in_order() {
+        let drawing: rustc_hash::FxHashSet<_> = chosen.drawing.iter().collect();
+        chosen.followed.retain(|library| drawing.contains(library));
+    }
 }
 /// Seed regular owners and the visibility-aware shared COMMON providers.
 pub fn seed_definitions(chosen: &mut Chosen<'_>, file_seeds: &[FileSeed<'_, '_>], shadows: &DsoShadows) {

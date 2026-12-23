@@ -6,6 +6,7 @@ use bald_elf_replace_headers::{Address, ByteLen, FileOffset, LoadedTable, Rela a
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
+use bald_elf_replace_stage::{Stage, resolvers_last, stage};
 use bald_elf_replace_state::State;
 use bald_elf_types::{DT_RELA, DT_RELACOUNT, DT_RELASZ, PF_R, PF_W, PF_X, PT_GNU_EH_FRAME, PT_LOAD};
 use rayon::prelude::*;
@@ -22,7 +23,7 @@ pub fn rewrite(
     first: bool,
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
-    dynamic_relas: &[Rela],
+    (dynamic_relas, repointed): (&[Rela], &Old),
     exports: Option<&bald_elf_replace_dynsym::Rebuilt>,
     packs_relative: bool,
     writes: &mut Writes,
@@ -39,8 +40,10 @@ pub fn rewrite(
         align: 4,
     };
     writes.put(segment_at(image, index), hdr.encode().to_vec());
+    // The words that are `repointed` have new entries, as what is laid out again has.
+    let renewed: Vec<_> = objects.iter().copied().chain(objects.first().map(|o| (o.0, repointed))).collect();
     let (rela_dyn, relr) =
-        rela_dyn(par, image, state, objects, (plan, dynamic_relas), (exports, packs_relative), writes)?;
+        rela_dyn(par, image, state, &renewed, (plan, dynamic_relas), (exports, packs_relative), writes)?;
     // A thread-local template laid out afresh: the loader's segment, and
     // the two sections that are its parts.
     let mut moved = exports.map(|e| e.sections.clone()).unwrap_or_default();
@@ -221,6 +224,8 @@ fn rela_dyn(
     let mut records: Vec<Rela> = current.into_iter().filter(kept).collect();
     bald_elf_replace_tls::retell(image, &plan.thread_own, &mut records, writes)?;
     records.extend_from_slice(&new);
+    // The records name the image's own symbols until the renumbering below.
+    resolvers_last(image, &mut records);
     // Each names its symbol where the patch put it: an export among the
     // others again, an import the patch adds after the image's.
     // A slot that bound an export the patch removes goes with it: nothing
@@ -290,7 +295,28 @@ fn retained_table(
         };
         let kept = par.chunks(rows, 8192 * RELA_SIZE).map(copy).collect::<Option<Vec<_>>>()?;
         parts.extend(kept);
-        parts.push(new.iter().filter(|r| (r.kind == relative) == first).flat_map(|r| r.encode()).collect());
+        let coming = || new.iter().filter(|r| (r.kind == relative) == first);
+        let mut after = Vec::new();
+        if !first {
+            // The rows that run resolvers end the table, in one short run.
+            let late = |r: &Rela| stage(image, r) > Stage::Ordinary;
+            if coming().any(late) {
+                return None;
+            }
+            for part in parts.iter_mut().rev() {
+                let rows = part.as_chunks::<RELA_SIZE>().0;
+                let ordinary = rows
+                    .iter()
+                    .rposition(|row| !Rela::read(row, 0).is_some_and(|r| late(&r)))
+                    .map_or(0, |last| last + 1);
+                after.push(part.split_off(ordinary * RELA_SIZE));
+                if ordinary != 0 {
+                    break;
+                }
+            }
+        }
+        parts.push(coming().flat_map(|r| r.encode()).collect());
+        parts.extend(after.into_iter().rev());
         if first {
             count = parts.iter().map(|p| (p.len() / RELA_SIZE) as u64).sum();
         }
@@ -348,8 +374,9 @@ macro_rules! fill_relatives {
 /// records at addresses `gone` holds of go, and `new` come. A
 /// position-independent image has a million, of which a patch changes a
 /// few, and the loader takes them in any order with the relative ones
-/// first: a record that comes takes the place of one that goes, and the
-/// few that are not relative are written after the others. Returns the
+/// first and those that run a resolver last: a relative record that comes
+/// takes the place of one that goes, and the few that are not relative are
+/// written after the others, in the order of their `Stage`. Returns the
 /// table's size and how many are relative, or `None` where the table is
 /// not one to change so.
 fn in_place(
@@ -379,6 +406,7 @@ fn in_place(
     );
     let kept = (split..count).filter_map(record).filter(|record| !gone(record.offset));
     others.splice(0..0, kept);
+    resolvers_last(image, &mut others);
     let size = ((relatives + others.len()) * SIZE) as u64;
     let bytes: Vec<u8> = others.iter().flat_map(|record| record.encode()).collect();
     writes.put(area.offset() + (relatives * SIZE) as u64, bytes);

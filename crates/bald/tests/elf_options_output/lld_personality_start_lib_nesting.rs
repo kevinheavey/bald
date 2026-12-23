@@ -6,7 +6,7 @@ use bald_test_support_elf::elf_harness::bald_ld;
 
 #[test]
 fn unbalanced_lib_brackets_fail() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.object("m.s", ".globl _start\n_start: call f\nret\n.section .note.GNU-stack,\"\",@progbits\n");
     let lib = t.object("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let (main, lib) = (main.to_str().unwrap(), lib.to_str().unwrap());

@@ -102,7 +102,7 @@ theorem group_mandatory (ts : List (Tree Batch)) : mandatory [.group ts] = manda
 
 /-- A pass moves members from the group to the link. It admits each
 mandatory object once, in order, however often the group is scanned. -/
-private def Scans (live : List Object) (ts : List (Tree Batch)) (next : List Object)
+def Scans (live : List Object) (ts : List (Tree Batch)) (next : List Object)
     (us : List (Tree Batch)) :=
   (live ++ mandatory ts).Sublist next ∧ (next ++ rows us).Perm (live ++ rows ts) ∧ mandatory us = []
 
@@ -121,7 +121,7 @@ private theorem once_ok (live : List Object) (b : Batch) :
     obtain ⟨_,sub,perm,_⟩ := search_trace .gnu ⟨live,b.rows⟩
     simpa [h] using And.intro sub perm
 
-private theorem across_ok {f : List Object → Tree Batch → List Object × Tree Batch}
+theorem across_ok {f : List Object → Tree Batch → List Object × Tree Batch}
     (ok : ∀ live t, Scans live [t] (f live t).1 [(f live t).2]) (live : List Object)
     (ts : List (Tree Batch)) : Scans live ts (across f live ts).1 (across f live ts).2 := by
   induction ts generalizing live with
@@ -166,7 +166,7 @@ private theorem spend_ok (live : List Object) (bs : List Batch) :
       rw [← List.append_assoc,← List.append_assoc]
       exact List.perm_append_comm.append_right _
 
-private theorem pass_ok (n : Nat) (live : List Object) (t : Tree Batch) :
+theorem pass_ok (n : Nat) (live : List Object) (t : Tree Batch) :
     Scans live [t] (pass n live t).1 [(pass n live t).2] := by
   induction n generalizing live t with
   | zero =>

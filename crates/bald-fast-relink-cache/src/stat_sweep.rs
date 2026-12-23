@@ -1,7 +1,7 @@
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_input_cache_io::stat_id;
 use bald_input_generation_note::path_note;
-use bald_input_name::MetadataIdentity;
+use bald_input_name::{MetadataIdentity, NoteTime};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum FileVerdict {
@@ -86,24 +86,11 @@ fn file_verdict(
         return None;
     }
     // Archives retain their authoritative selected-member inspection.
-    if fixed && identity.size != check.size {
-        let mut magic = [0; 4];
-        if std::fs::File::open(check.disk_path.as_ref())
-            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
-            .is_ok()
-            && magic == [0xcf, 0xfa, 0xed, 0xfe]
-        {
-            return None;
-        }
+    if fixed && identity.size != check.size && is_macho(&check.disk_path) {
+        return None;
     }
     let time = path_note(std::path::Path::new(check.disk_path.as_ref()), &metadata);
-    let verdict = if identity.size != check.size {
-        FileVerdict::Candidate(CandidateKind::SizeChanged)
-    } else if (!check.renamed || renamed_unit(check)) && time == check.time() {
-        FileVerdict::Unchanged
-    } else {
-        FileVerdict::Candidate(CandidateKind::SameSize)
-    };
+    let verdict = judge(check, identity.size, time);
     #[cfg(windows)]
     let (identity, verdict) = if matches!(verdict, FileVerdict::Candidate(_)) {
         use bald_input_cache_io::stat_file;
@@ -114,6 +101,24 @@ fn file_verdict(
         (identity, verdict)
     };
     Some((verdict, Some(identity)))
+}
+
+/// What the size and times of a file say of the one that the cached link read.
+#[inline(always)]
+fn judge(check: &FileCheck<'_>, size: u64, time: NoteTime) -> FileVerdict {
+    if size != check.size {
+        FileVerdict::Candidate(CandidateKind::SizeChanged)
+    } else if (!check.renamed || renamed_unit(check)) && time == check.time() {
+        FileVerdict::Unchanged
+    } else {
+        FileVerdict::Candidate(CandidateKind::SameSize)
+    }
+}
+
+fn is_macho(path: &str) -> bool {
+    let mut magic = [0; 4];
+    std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic)).is_ok()
+        && magic == [0xcf, 0xfa, 0xed, 0xfe]
 }
 
 #[cold]

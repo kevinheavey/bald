@@ -53,12 +53,12 @@ impl Fixture {
 
     fn new(target: &'static str) -> Option<Self> {
         if !available("clang") || !available(readelf()) {
-            eprintln!("skip: clang or readelf unavailable");
+            eprintln!("skipping: clang or readelf unavailable");
             return None;
         }
         let t = Self { dir: tempfile::tempdir().unwrap(), target };
         if !t.assemble("probe", ".text\nnop\n").status.success() {
-            eprintln!("skip: clang {target} assembler unavailable");
+            eprintln!("skipping: clang {target} assembler unavailable");
             return None;
         }
         Some(t)

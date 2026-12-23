@@ -23,7 +23,7 @@ fn loads(image: &std::path::Path) -> Vec<(u64, String)> {
 
 #[test]
 fn gnu_headers_go_below_a_section_start_under_a_placed_text() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     // The assembler's empty `.data` and `.bss` follow `.text`.
     let object = t.object(
         "far.s",

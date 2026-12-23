@@ -1,4 +1,6 @@
+pub mod chains;
 pub mod names;
+pub mod prefixes;
 
 /// GNU PE diagnostics strip i386's platform prefix before demangling.
 pub fn diagnostic_symbol(name: &[u8], i386: bool, demangle: bool) -> std::borrow::Cow<'_, str> {

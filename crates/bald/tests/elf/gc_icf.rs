@@ -937,7 +937,7 @@ void _start(void) {{ exit(sum_a() - sum_b() + sum_c() - 131); }}"
 #[test]
 fn icf_deep_chains_converge_without_losing_valid_folds() {
     use std::fmt::Write as _;
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let depth = 64;
     let mut source = String::from(
         ".section .text._start,\"ax\",@progbits\n.globl _start\n_start:\n\

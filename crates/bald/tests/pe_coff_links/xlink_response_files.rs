@@ -7,7 +7,7 @@ use std::time::Duration;
 
 fn check_pe_runtime(t: &P, image: &str, expected: i32) {
     let Some(mut command) = pe_command(&t.path(image)) else {
-        eprintln!("skipping run: no PE execution tool");
+        eprintln!("skipping: run: no PE execution tool");
         return;
     };
     command.current_dir(t.dir.path()).env("WINEDLLOVERRIDES", "winedbg.exe=d");
@@ -98,7 +98,7 @@ fn xlink_response_option_changes_invalidate_incremental_cache() {
 
 #[test]
 fn mingw_generated_runtime_lists_allow_native_body_patches_and_response_changes() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let link = bald_as(t.dir.path(), "ld.lld");
     let mut previous = None;
     for (value, subsystem, patch) in

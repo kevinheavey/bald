@@ -1,4 +1,6 @@
-import LinkReferenceDynamicProofs
+import LinkReferenceDynamic
+import DynTlsElf
+import DynSearch
 
 /-! NOBITS contributions can span many more pages than the entire
 output file. Use the decoded PT_LOAD extent, without visiting a byte
@@ -46,23 +48,6 @@ theorem packedZero (ok : packZero parts = .ok g) :
     exact ⟨hi,aligned,compat y hy⟩
   · contradiction
 
-theorem loadedZero {j : Job} {b : ByteArray} (c : Certificate j b)
-    (made : packZero parts = .ok g) (piece : g.piece ∈ j.pieces)
-    {x : Packing.Piece} (mem : x ∈ g.slots) (calls : List Request) :
-    let base := addr (plan j).spots g.piece.label + x.addr
-    base % max 1 x.part.alignment = 0 ∧
-    ∀ i < x.part.size, Relr.Mapping.offsetOf c.obj.dir.ss (base+i) = none ∧
-      Relr.Mapping.loadedByte c.obj.dir.ss (bytes b) (base+i) = some 0 ∧
-      (c.group.after c.obj calls).mem (base+i) = 0 := by
-  obtain ⟨name,_,_,_,_,slots⟩ := packedZero made
-  obtain ⟨bound,aligned,div⟩ := slots x mem
-  obtain ⟨s,_,pos,al,_,_,zero⟩ := c.covered g.piece piece
-  rw [pos] at al zero
-  have base := Nat.dvd_trans (Nat.dvd_of_mod_eq_zero div) (Nat.dvd_of_mod_eq_zero al)
-  refine ⟨Nat.mod_eq_zero_of_dvd (Nat.dvd_add base (Nat.dvd_of_mod_eq_zero aligned)),?_⟩
-  intro i lt
-  rw [Nat.add_assoc]
-  exact zeroAfter c.group (zero name) calls (Nat.lt_of_lt_of_le (Nat.add_lt_add_left lt _) bound)
-
 end Batch
+
 end LinkReference.Dynamic

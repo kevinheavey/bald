@@ -99,6 +99,11 @@ jobs:
             g++-14-loongarch64-linux-gnu g++-i686-linux-gnu g++-x86-64-linux-gnux32 g++-arm-linux-gnueabihf
             g++-s390x-linux-gnu g++-m68k-linux-gnu g++-sh4-linux-gnu g++-powerpc-linux-gnu g++-sparc64-linux-gnu
             qemu-user-static' || '' }}
+      # GNU nm, ranlib and ar load every plugin in this directory each time they start,
+      # and LLVM's takes over 10 ms. The checks run them thousands of times, and never on
+      # Clang's bitcode. Clang names the plugin itself when it links.
+      - name: Keep the GNU tools from loading LLVM
+        run: rm -f /usr/lib/bfd-plugins/LLVMgold-*.so
       # Ubuntu's Node 18 cannot give a WASI module its imports.
       - uses: actions/setup-node@v6
         if: matrix.suite == 'formats wasm macho'
@@ -171,6 +176,14 @@ jobs:
         with:
           resolution-strategy: lowest
           enable-cache: false
+      # Object files of C code that Lean generated, by its content. Clang takes over two
+      # minutes of a job for them, and few change. Lean still checks every module.
+      - name: Restore the object files of the Lean programs
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/lean-objects
+          key: lean-objects-${{ matrix.suite }}-${{ hashFiles('lean-toolchain') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lean-objects-${{ matrix.suite }}-${{ hashFiles('lean-toolchain') }}-
       - name: Check the Lean linkers and proofs against linked files
         env:
           CLANG: /usr/bin/clang
@@ -179,8 +192,23 @@ jobs:
           CARGO_INCREMENTAL: '0'
           SUITE: ${{ matrix.suite }}
         run: |
+          export BALD_LEAN_OBJECTS="$RUNNER_TEMP/lean-objects"
           read -ra suite <<< "--$SUITE"
           scripts/check-relr-proof.sh "${suite[@]}"
+      # A few missing files are not worth another copy of the cache.
+      - name: Count the new object files
+        id: lean-objects
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          added=$(awk '{ n += $1 } END { print n + 0 }' "$RUNNER_TEMP/lean-objects.added" || echo 0)
+          echo "added=$added" >> "$GITHUB_OUTPUT"
+      - name: Save the object files of the Lean programs
+        if: always() && steps.lean-objects.outputs.added >= 30
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/lean-objects
+          key: lean-objects-${{ matrix.suite }}-${{ hashFiles('lean-toolchain') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # clanker-docs/macho-apps.md. The step above built Bald.
       - name: Compare larger Mach-O programs
         if: matrix.suite == 'formats wasm macho'

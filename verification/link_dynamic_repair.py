@@ -1,4 +1,4 @@
-"""Check sparse ELF repair across ordinary, TLS and libc output profiles."""
+"""Check sparse ELF repair across ordinary, TLS and libc output."""
 from contextlib import chdir
 from pathlib import Path
 import sys
@@ -89,7 +89,7 @@ def check(ref):
             objects.reverse()
             libs.reverse()
     edit(shared("lib"))
-    history.report("dynamic images across six profiles")
+    history.report("dynamic images of six kinds")
 
 
 if __name__ == "__main__":

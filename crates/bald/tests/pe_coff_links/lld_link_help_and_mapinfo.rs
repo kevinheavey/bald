@@ -14,6 +14,7 @@ fn help_switches_and_mapinfo_values_are_accepted() {
         assert!(!output.stdout.is_empty(), "{switch}");
     }
     if Command::new("clang").arg("--version").output().is_err() {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let dir = tempfile::tempdir().unwrap();

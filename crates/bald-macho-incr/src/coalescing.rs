@@ -8,6 +8,12 @@ use bald_macho_incr_state::StateView;
 use bald_macho_types::{ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_UNSIGNED};
 use rustc_hash::FxHashSet;
 
+/// Whether dyld binds the image's own exports by flat lookup.
+pub(crate) fn flat(request: &PatchRequest<'_, '_, '_>, image: &OutputImage) -> bool {
+    let flags = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default());
+    request.symbols.header_symbol != b"__mh_execute_header" && flags & 0x80 == 0
+}
+
 pub(crate) fn check(
     request: &PatchRequest<'_, '_, '_>,
     image: &OutputImage,
@@ -17,8 +23,7 @@ pub(crate) fn check(
     old_trie: &[u8],
 ) -> Result<(), String> {
     let flags = u32::from_le_bytes(image.head[24..28].try_into().unwrap_or_default());
-    let dylib_like = request.symbols.header_symbol != b"__mh_execute_header";
-    let flat = dylib_like && flags & 0x80 == 0;
+    let flat = flat(request, image);
     if !flat && flags & 0x8000 == 0 {
         return Ok(());
     }

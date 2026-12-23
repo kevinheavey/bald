@@ -150,7 +150,7 @@ def manifests(replay, good, output, where):
     case("inconsistent", twice, 3, "inconsistent observations")
     case("undefined", lambda m: file(m, "/second/libfar.a").pop("sha256"), 3, "missing field sha256")
     case("surplus", lambda m: m.update(note="x"), 3, "unknown field note")
-    case("version", lambda m: m.update(version=2), 3, "version")
+    case("version", lambda m: m.update(version=1), 3, "version")
     case("setting", lambda m: m["record"]["environment"].update(LD_RUN_PATH="/x"), 3, "LD_RUN_PATH")
     case("option", lambda m: m["record"]["argv"].append("--no-such-option"), 2, "--no-such-option")
     case("linker", lambda m: m.update(driver="/usr/bin/mold"), 2, "unknown linker")
@@ -172,6 +172,25 @@ def usage(replay, good, pin):
         require(p.returncode == 3 and "usage" in p.stderr and not p.stdout, (args, p))
     text = run(replay.tool, "--replay-capture", good, pin)
     require(text.startswith("verified ") and " 0 sections" not in text, text)
+
+
+def behind(replay, linkers, build, saved):
+    """GNU ld also opens a library that only another one needs. It gets a name from the program."""
+    (build/"deep").mkdir()
+    for name, source, extra in [("deep/inner.so", "int hook(void); int inner(void) { return hook(); }", []),
+                                ("outer.so", "int inner(void); int outer(void) { return inner(); }",
+                                 ["deep/inner.so", "-Wl,-rpath,$ORIGIN/deep", "-Wl,--allow-shlib-undefined"])]:
+        run("gcc", "-shared", "-fPIC", "-nostdlib", "-x", "c", "-", "-x", "none", *(str(build/e) if "/" in e and e[0] != "-" else e for e in extra),
+            "-Wl,-soname,"+Path(name).name, "-o", str(build/name), source=source)
+    source = '__asm__(".globl _start\\n_start: call begin"); int outer(void); int hook(void) { return 0; }' \
+             'void begin(void) { __asm__("syscall" :: "a"(60), "D"(outer())); }'
+    run("gcc", "-c", "-fPIE", "-fcf-protection=none", "-fno-asynchronous-unwind-tables", "-x", "c", "-", "-o", str(build/"behind.o"), source=source)
+    args = ["-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-rpath", str(build), "-rpath-link", "none", "behind.o", "outer.so", "-o", "behind"]
+    pins = {}
+    for who, linker in linkers.items():
+        pins[f"{who}-behind"] = replay.record(saved/f"{who}-behind", linker, args, build)
+    run(build/"behind")
+    return pins
 
 
 def main():
@@ -228,6 +247,7 @@ def main():
         run("gcc", "-c", "-x", "assembler", "-o", str(build/"start.o"), "-", source=".globl _start\n_start: ret\n")
         partial = replay.record(saved/"partial", tools/linkers["gnu"][0], ["-r", "start.o", "-o", "partial"], build)
 
+        chained = behind(replay, {who: tools/linkers[who][0] for who in ("lld", "bald-lld", "gnu")}, build, saved)
         output = (build/"gnu-pie").read_bytes()
         shutil.rmtree(build)
         shutil.rmtree(tools)
@@ -244,6 +264,15 @@ def main():
         files = damages(replay, good, pin, root)
         manifests(replay, good, output, root)
         usage(replay, good, pin)
+        for name, digest in chained.items():
+            replay.check((moved/name, digest))
+        # Both the library and the places before it that do not have it matter.
+        for path in ("/deep/inner.so", f"{build}/inner.so"):
+            def forget(manifest, path=path):
+                rows = [row for row in manifest["files"] if row["path"].endswith(path)]
+                require(len(rows) == 1, (path, manifest["files"]))
+                manifest["files"].remove(rows[0])
+            replay.check(edit(moved/"gnu-behind", root/f"forgotten{len(path)}", forget), code=3, reason="unrecorded lookup")
         replay.check((moved/"partial", partial), code=2, reason="relocatable")
 
         full = replay.check(history[2], *history[:2])
@@ -258,7 +287,7 @@ def main():
             manifest["output_sha256"] = old
         bad = edit(history[1][0], root/"stale", stale)
         require(replay.check(history[2], history[0], bad, code=1)["failed_capture"] == 2, "wrong capture blamed")
-    print(f"replayed {len(pins)} links by three linkers and a history of 3, and rejected each of {files} damaged files")
+    print(f"replayed {len(pins)+len(chained)} links by three linkers and a history of 3, and rejected each of {files} damaged files")
 
 
 if __name__ == "__main__":

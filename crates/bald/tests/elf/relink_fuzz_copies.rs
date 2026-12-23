@@ -4,7 +4,8 @@
 //! classes and variables: each edit's link is compared with a link of the
 //! same objects from scratch. The copies differ from object to object, as
 //! the language forbids and a stale object or another option makes them, so
-//! that the program prints whose copy the link kept.
+//! that the program prints whose copy the link kept. It also looks at the
+//! code of functions through pointers to them, which is not to be a jump.
 //!
 //! `BALD_RELINK_FUZZ_STEPS`, `_SEED`, `_SEEDS`, `_SECONDS` and `_KEEP` are
 //! those of `scripts/README.md`'s relink fuzzing.
@@ -205,19 +206,27 @@ impl Unit {
     }
 }
 
+/// Whether a function starts with a jump, as compiled code may as well: a
+/// link from scratch says which.
+const JUMPS: &str = "static unsigned jump(const unsigned char *code) {\n\
+    #if defined __x86_64__\n  if (code[0] == 0xf3 && code[1] == 0x0f) code += 4;\n  return code[0] == 0xe9;\n\
+    #elif defined __aarch64__\n  unsigned word = *(const unsigned *)code;\n\
+    \x20 return word >> 26 == 5 || (word & 0x9f00001fu) == 0x90000010u;\n\
+    #else\n  return (code[0] & 0x7f) == 0x17 || (code[0] & 0xff) == 0x6f;\n#endif\n}\n";
+
 fn hub(units: usize) -> String {
     let mut text = format!(
-        "volatile unsigned fuzz_sink = 1;\nstatic unsigned (*kept[{}])(unsigned);\nstatic unsigned differ;\n\
-         extern \"C\" int printf(const char *, ...);\n\
+        "volatile unsigned fuzz_sink = 1;\nstatic unsigned (*kept[{}])(unsigned);\nstatic unsigned differ, jumps;\n\
+         extern \"C\" int printf(const char *, ...);\n{JUMPS}\
          void fuzz_same(int n, unsigned (*f)(unsigned)) {{\n  if (kept[n] && kept[n] != f) ++differ;\n\
-         \x20 kept[n] = f;\n}}\n\
+         \x20 kept[n] = f; jumps = jumps * 3u + jump((const unsigned char *)f);\n}}\n\
          unsigned fuzz_through(int n, unsigned a) {{ return kept[n](a); }}\n",
         SHARED + units
     );
     (0..units).for_each(|i| text += &format!("unsigned u{i}(unsigned);\n"));
     text += "unsigned fuzz_check() {\n  unsigned h = 7;\n";
     (0..units).for_each(|i| text += &format!("  h = h * 31u + u{i}(h); printf(\"{i} %x %x\\n\", h, fuzz_sink);\n"));
-    text + "  printf(\"%u\\n\", differ);\n  return h;\n}\n"
+    text + "  printf(\"%u %x\\n\", differ, jumps);\n  return h;\n}\n"
 }
 
 const MAIN: &str = "unsigned fuzz_check();\nint main() { return fuzz_check() == 0x12345678u; }\n";

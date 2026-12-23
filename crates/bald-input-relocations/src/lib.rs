@@ -2,11 +2,15 @@ mod decoded;
 pub mod lazy;
 use anyhow::{Context, Result};
 use bald_elf_abi::{Rela, Shdr};
-use bald_elf_types::{SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
+use bald_elf_types::{
+    SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_NULL, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB,
+    SHT_SYMTAB_SHNDX,
+};
 use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
 use bald_par::Par;
 use bald_reloc_records::Relocations;
+use bald_reloc_records::bounds::{Walked, check_allocated};
 use lazy::{LazyEncoding, LazyRelocations};
 use rayon::iter::IndexedParallelIterator;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
@@ -25,7 +29,7 @@ pub struct Parsed<'link> {
 pub struct RelaTables<'link> {
     /// Per section: 0 for none, else one past its index in `tables`.
     slots: &'link [u32],
-    tables: &'link [Relocations<'link>],
+    tables: &'link [Table<'link>],
     /// Allocated targets' tables are not proved in range yet: section GC's
     /// precompute reads every one of them anyway and proves them there (see
     /// [`Walked::check_deferred`]) before any scan or applier indexes by them.
@@ -45,7 +49,7 @@ impl<'link> RelaTables<'link> {
             let slots = arena.slice(count, 0u32);
             slots[section] = 1;
             let rows = arena.copy_slice(rows);
-            let tables = arena.copy_slice(&[Relocations::Full(rows)]);
+            let tables = arena.copy_slice(&[Table::new(rows)]);
             Self { slots, tables, deferred: false }
         })
     }
@@ -58,12 +62,12 @@ impl<'link> RelaTables<'link> {
         })
     }
     #[inline(always)]
-    fn replace_into(self, slots: &mut [u32], section: usize, rows: &'link [Rela]) -> Vec<Relocations<'link>> {
+    fn replace_into(self, slots: &mut [u32], section: usize, rows: &'link [Rela]) -> Vec<Table<'link>> {
         slots[..self.slots.len()].copy_from_slice(self.slots);
         let mut tables = Vec::with_capacity(self.tables.len() + 1);
         tables.extend_from_slice(self.tables);
         slots[section] = tables.len() as u32 + 1;
-        tables.push(Relocations::Full(rows));
+        tables.push(Table::new(rows));
         tables
     }
     /// Whether allocated targets' tables still need [`Walked::check_deferred`].
@@ -74,37 +78,9 @@ impl<'link> RelaTables<'link> {
     #[inline]
     pub fn get(self, section: usize) -> &'link Relocations<'link> {
         match self.slots.get(section) {
-            Some(&slot) if slot != 0 => &self.tables[slot as usize - 1],
+            Some(&slot) if slot != 0 => &self.tables[slot as usize - 1].rows,
             _ => &Relocations::Full(&[]),
         }
-    }
-}
-/// Consumed by installation. Empty and deferred tables claim a target too.
-struct VacantTarget(usize);
-impl VacantTarget {
-    #[inline(always)]
-    fn check(slots: &[u32], target: usize) -> Option<Self> {
-        (slots[target] == 0).then_some(Self(target))
-    }
-}
-/// Section tables written into an arena slice bounded by the table count.
-/// Its unused tail is never touched.
-struct TableBuilder<'link> {
-    buf: &'link mut [std::mem::MaybeUninit<Relocations<'link>>],
-    len: usize,
-}
-impl<'link> TableBuilder<'link> {
-    /// Set `target`'s table after proving no earlier section installed one.
-    fn install(&mut self, slots: &mut [u32], VacantTarget(target): VacantTarget, table: Relocations<'link>) {
-        debug_assert_eq!(slots[target], 0);
-        self.buf[self.len].write(table);
-        self.len += 1;
-        slots[target] = self.len as u32;
-    }
-    fn finish(self) -> &'link [Relocations<'link>] {
-        let written = &self.buf[..self.len];
-        // SAFETY: `install` initialized every entry below `len`.
-        unsafe { written.assume_init_ref() }
     }
 }
 fn is_relocation_table(sh_type: u32) -> bool {
@@ -140,6 +116,137 @@ pub fn parse_with_mode<'link>(
         parse_impl::<false>(par, storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
     }
 }
+/// The object that the relocation tables belong to.
+#[derive(Clone, Copy)]
+struct Source<'link, 'a> {
+    storage: &'link LinkStorage,
+    name: &'a str,
+    data: &'link [u8],
+    sections: &'link [Shdr],
+    symbols: u32,
+    symbol_table: Option<usize>,
+    machine: u16,
+    /// Whether the image came from ELF32 and from big-endian input.
+    kind: (bool, bool),
+}
+/// One table and the section that it relocates.
+#[derive(Clone, Copy)]
+struct Header<'link> {
+    table: &'link Shdr,
+    target_header: &'link Shdr,
+    /// Section GC scans the target's edges.
+    graph_source: bool,
+}
+/// When to prove the tables of allocated targets.
+#[derive(Clone, Copy)]
+struct Policy {
+    /// With --gc-sections, the GC precompute reads every allocated table
+    /// right after this and proves it in range on the way (one cold read of
+    /// the relocations instead of two).
+    gc_proves: bool,
+    /// Only the relaxers of these targets need ordered records, so others
+    /// retain the vectorized maxima pass.
+    ordered_machine: bool,
+    /// A huge object's allocated tables (a fat-LTO crate's) are checked in
+    /// parallel once every one is read.
+    postpone: bool,
+}
+impl Policy {
+    fn new(source: Source<'_, '_>, relocation_tables: usize) -> Self {
+        let ordered_machine = matches!(source.machine, bald_elf_types::EM_RISCV | bald_elf_types::EM_LOONGARCH);
+        let gc_proves = !ordered_machine && source.storage.gc_names_enabled();
+        Self { gc_proves, ordered_machine, postpone: !ordered_machine && relocation_tables >= 1024 }
+    }
+}
+/// What is known about a table that was read, one bit for each fact. No bit
+/// is set if its rows are proved and in order.
+type Verdict = u8;
+/// The offsets are not in order.
+const UNORDERED: Verdict = 1;
+/// Section GC has to prove the table.
+const UNPROVED: Verdict = 2;
+/// No rows yet: `encoding` finds them again.
+const LAZY: Verdict = 4;
+/// `check_postponed` has to prove the table.
+const POSTPONED: Verdict = 8;
+/// The symbols of a postponed table are proved already.
+const SYMBOLS_CHECKED: Verdict = 16;
+/// Allocated targets' offsets are proved here, once, so the relocation
+/// scans and appliers can index by them unchecked. A branch-free pass of
+/// maxima vectorizes; only a failure searches for the culprit.
+#[inline(always)]
+fn check_rows(
+    source: Source<'_, '_>,
+    header: Header<'_>,
+    rows: Relocations<'_>,
+    symbols_checked: bool,
+    policy: Policy,
+) -> Result<Verdict> {
+    if header.target_header.sh_flags & SHF_ALLOC == 0 {
+        return Ok(0);
+    }
+    if policy.gc_proves {
+        return Ok(UNPROVED);
+    }
+    prove_rows(source, header, rows, symbols_checked, policy)
+}
+#[inline(always)]
+fn prove_rows(
+    source: Source<'_, '_>,
+    header: Header<'_>,
+    rows: Relocations<'_>,
+    symbols_checked: bool,
+    policy: Policy,
+) -> Result<Verdict> {
+    let size = header.target_header.sh_size;
+    if policy.postpone {
+        return Ok(if symbols_checked { POSTPONED | SYMBOLS_CHECKED } else { POSTPONED });
+    }
+    if !policy.ordered_machine {
+        Walked::scan(&rows, |_| {}).check(source.name, source.symbols, symbols_checked, size)?;
+        return Ok(0);
+    }
+    let (symbol, offset, _, ordered) = rows.iter().fold((0, 0, 0, true), |(symbol, offset, previous, ordered), r| {
+        (r.sym().max(symbol), offset.max(r.r_offset), r.r_offset, ordered & (previous <= r.r_offset))
+    });
+    check_allocated(source.name, source.symbols, rows, symbols_checked, size, (symbol, offset))?;
+    Ok(if ordered { 0 } else { UNORDERED })
+}
+fn check_postponed(par: &Par, source: Source<'_, '_>, tables: &[Table<'_>]) -> Result<()> {
+    let check = |table: &Table<'_>| {
+        if table.verdict & POSTPONED == 0 {
+            return Ok(());
+        }
+        let symbols_checked = table.verdict & SYMBOLS_CHECKED != 0;
+        let size = source.sections[table.target as usize].sh_size;
+        Walked::scan(&table.rows, |_| {}).check(source.name, source.symbols, symbols_checked, size)
+    };
+    let total: usize = tables.iter().map(|table| table.rows.len()).sum();
+    let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
+        par.iter(tables).with_min_len(64).position_first(|table| check(table).is_err())
+    } else {
+        tables.iter().position(|table| check(table).is_err())
+    };
+    first_bad.map_or(Ok(()), |index| check(&tables[index]))
+}
+/// One table that was read.
+#[derive(Clone, Copy)]
+struct Table<'link> {
+    rows: Relocations<'link>,
+    target: u32,
+    verdict: Verdict,
+    /// Section GC scans the target's edges.
+    graph_source: bool,
+}
+impl<'link> Table<'link> {
+    fn new(rows: &'link [Rela]) -> Self {
+        Self { rows: Relocations::Full(rows), target: 0, verdict: 0, graph_source: false }
+    }
+    #[inline(always)]
+    fn edges(&self) -> usize {
+        if self.graph_source { self.rows.len() } else { 0 }
+    }
+}
 fn parse_impl<'link, const LLD: bool>(
     par: &Par,
     storage: &'link LinkStorage,
@@ -157,283 +264,305 @@ fn parse_impl<'link, const LLD: bool>(
     // relocations on a -g link) are exempt: their consumers
     // (`apply_relocations`, gc's `target_of`, the -r rewriter) each
     // bounds-check per relocation anyway.
-    // Written with zeros rather than trusted to be zero: `install` reads a
-    // slot before writing it, and reading a fresh page first maps the shared
+    // Written with zeros rather than trusted to be zero: `claim_targets` reads
+    // a slot before writing it, and reading a fresh page first maps the shared
     // zero page, so the write then copies it and flushes every CPU's TLB.
-    let slots: &'link mut [u32] = storage.with_arena(|arena| arena.slice(sections.len(), 0u32));
-    let mut tables = TableBuilder {
-        buf: if relocation_tables != 0 {
-            storage.with_arena(|arena| arena.slice_uninit(relocation_tables))
-        } else {
-            &mut []
-        },
-        len: 0,
-    };
-    let mut alloc_rela_count = 0usize;
-    let mut lazy: Vec<LazyRelocations<'link>> = Vec::new();
-    let nsyms = symbol_count as u32;
-    // With --gc-sections, the GC precompute reads every allocated table
-    // right after this and proves it in range on the way (one cold read of
-    // the relocations instead of two).
-    let defer_allocated = storage.gc_names_enabled();
-    let mut deferred_any = false;
-    // The normalized ELF header is little-endian. Only these relaxers need
-    // ordered records, so other targets retain the vectorized maxima pass.
-    let machine = data.get(18..20).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
-    let mut allocated_ordered = matches!(machine, bald_elf_types::EM_RISCV | bald_elf_types::EM_LOONGARCH);
-    // A huge object's allocated tables (a fat-LTO crate's) are checked in
-    // parallel once every header is read. A header error is reported only
-    // after the earlier tables' checks pass, as a serial pass would.
-    let defer = !allocated_ordered && relocation_tables >= 1024;
-    let mut deferred: Vec<(Relocations<'link>, bool, u64)> = Vec::new();
-    // A transcoded image keeps some tables in its input's form.
-    let kind = bald_reloc_wire::image_kind(data);
-    let wire_form = |shdr: &Shdr| bald_reloc_wire::form(kind, shdr.sh_type, shdr.sh_entsize);
-    let mut header_pass = || -> Result<()> {
-        for shdr in sections {
-            if !is_relocation_table(shdr.sh_type) {
-                continue;
+    let slots = storage.slice(sections.len(), 0u32);
+    let (machine, kind) = (object_machine(data), bald_reloc_wire::image_kind(data));
+    let source = Source { storage, name, data, sections, symbols: symbol_count as u32, symbol_table, machine, kind };
+    let policy = Policy::new(source, relocation_tables);
+    let (order, claimed) = claim_targets::<LLD>(source, relocation_tables, slots);
+    let tables = read_tables::<LLD>(source, &order, policy)?;
+    if policy.postpone {
+        check_postponed(par, source, tables)?;
+    }
+    // A header error is reported only after those of the tables before it.
+    claimed?;
+    let (edges, seen) = totals(tables);
+    let allocated_ordered = policy.ordered_machine && seen & UNORDERED == 0;
+    let relas = RelaTables { slots, tables, deferred: seen & UNPROVED != 0 };
+    let (lazy, more) = if seen & LAZY != 0 { lazy_tables(source, &order)? } else { (&[][..], 0) };
+    Ok(Parsed { relas, alloc_rela_count: edges + more, lazy, allocated_ordered })
+}
+/// The number of rows that GC may scan, and every fact about some table.
+fn totals(tables: &[Table<'_>]) -> (usize, Verdict) {
+    let (mut edges, mut seen) = (0, 0);
+    for table in tables {
+        edges += table.edges();
+        seen |= table.verdict;
+    }
+    (edges, seen)
+}
+/// The tables that are decoded later, sorted by target, and the rows of
+/// those among them that section GC may scan.
+#[cold]
+fn lazy_tables<'link>(source: Source<'link, '_>, order: &[usize]) -> Result<(&'link [LazyRelocations<'link>], usize)> {
+    let mut lazy = Vec::new();
+    let mut edges = 0;
+    for &index in order {
+        let header = Header::at(source, index);
+        if let Some(encoding) = encoding(source, header)? {
+            // A GC source (a link-order or note section) still has its
+            // edges scanned from the decoded rows: size the edge column.
+            if let LazyEncoding::Wire { count, .. } = encoding
+                && header.graph_source
+            {
+                edges += count;
             }
+            lazy.push(LazyRelocations::new(source.storage, header.table.sh_info, encoding));
+        }
+    }
+    lazy.sort_unstable_by_key(|table| table.target());
+    Ok((if lazy.is_empty() { &[] } else { source.storage.retain_no_drop_slice(lazy) }, edges))
+}
+fn object_machine(data: &[u8]) -> u16 {
+    data.get(18..20).map_or(0, |bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+/// The relocation sections in order. Each one's slot gets its number,
+/// counted from one. Stops at the first malformed header.
+fn claim_targets<const LLD: bool>(
+    source: Source<'_, '_>,
+    relocation_tables: usize,
+    slots: &mut [u32],
+) -> (Vec<usize>, Result<()>) {
+    let mut order = Vec::with_capacity(relocation_tables);
+    if relocation_tables == 0 {
+        return (order, Ok(()));
+    }
+    for (index, table) in source.sections.iter().enumerate() {
+        if is_relocation_table(table.sh_type) {
             // Validate before the lazy CREL path too: neither an empty nor
             // a deferred table may bypass its target/symbol-table contract.
-            let target = shdr.sh_info as usize;
-            let Some(target_header) = sections
-                .get(target)
-                .filter(|header| target != 0 && !std::ptr::eq(*header, shdr) && !is_relocation_table(header.sh_type))
-            else {
-                return Err(msg(format!("{name}: relocation section names invalid target section {target}")));
-            };
-            let graph_source = bald_section_class::gc_source_header(target_header);
-            let Some(vacant) = VacantTarget::check(slots, target) else {
-                return Err(msg(format!(
-                    "{name}: multiple relocation sections for target section {target} are not supported"
-                )));
-            };
-            let link = shdr.sh_link as usize;
-            if !(LLD && shdr.sh_type == SHT_RELA)
-                && !(symbol_table == Some(link)
-                    && sections.get(link).is_some_and(|linked| linked.sh_type == SHT_SYMTAB))
-            {
-                return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
+            if let Err(error) = check_header::<LLD>(source, index, slots) {
+                return (order, Err(error));
             }
-            // A table a transcoded image keeps in its input's form, for a
-            // section the loader never maps: decoded when it is applied.
-            if let Some(wire) = wire_form(shdr) {
-                if target_header.sh_flags & SHF_ALLOC != 0 || target_header.sh_type == SHT_NOBITS {
-                    return Err(msg(format!("{name}: input-form relocations for a loaded section")));
-                }
-                let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
-                    .with_context(|| format!("{name}: bad relocation section"))?;
-                let target_bytes = bald_binary_read::slice_u64(data, target_header.sh_offset, target_header.sh_size)
-                    .with_context(|| format!("{name}: bad relocated section"))?;
-                let count =
-                    wire.count(bytes.len()).ok_or_else(|| msg(format!("{name}: truncated relocation table")))?;
-                tables.install(slots, vacant, Relocations::Full(&[]));
-                // A GC source (a link-order or note section) still has its
-                // edges scanned from the decoded rows: size the edge column.
-                if graph_source {
-                    alloc_rela_count += count;
-                }
-                if count > 0 {
-                    let encoding = LazyEncoding::Wire { bytes, count, wire, machine, target: target_bytes };
-                    lazy.push(LazyRelocations::new(storage, target as u32, encoding));
-                }
-                continue;
-            }
-            if shdr.sh_type == SHT_REL {
-                if storage.lld_input_validation() && target_header.sh_type != SHT_LLVM_CALL_GRAPH_PROFILE {
-                    let rows = decoded::implicit(storage, data, shdr, target_header, nsyms, machine)?;
-                    if graph_source {
-                        alloc_rela_count += rows.len();
-                    }
-                    allocated_ordered = false;
-                    tables.install(slots, vacant, rows);
-                    continue;
-                }
-                // LLVM profiles use raw symbol pairs, decoded by the ordering
-                // reader rather than applied to section contents.
-                if target_header.sh_type != SHT_LLVM_CALL_GRAPH_PROFILE || target_header.sh_flags & SHF_ALLOC != 0 {
-                    return Err(msg(format!("{name}: ELF64 REL relocations are not supported (use RELA or CREL)")));
-                }
-                if shdr.sh_entsize != 16 {
-                    return Err(msg(format!("{name}: invalid call-graph profile REL entry size (expected 16)")));
-                }
-                let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
-                    .with_context(|| format!("{name}: bad call-graph profile REL section"))?;
-                if !(bytes.len().is_multiple_of(16)) {
-                    return Err(msg(format!("{name}: truncated profile REL record")));
-                };
-                tables.install(slots, vacant, Relocations::Full(&[]));
-                if !bytes.is_empty() {
-                    let Some(nsyms) = std::num::NonZeroU32::new(nsyms) else {
-                        return Err(msg(format!("{name}: profile REL has no symbol table entries")));
-                    };
-                    lazy.push(LazyRelocations::new(storage, target as u32, LazyEncoding::Profile(bytes, nsyms)));
-                }
-                continue;
-            }
-            // Whether the arm already proved every symbol index in range.
-            let (secrelas, symbols_checked): (Relocations<'link>, bool) = match shdr.sh_type {
-                SHT_RELA => {
-                    if !LLD && shdr.sh_entsize != size_of::<Rela>() as u64 {
-                        let size = shdr.sh_entsize;
-                        return Err(msg(format!(
-                            "{name}: invalid RELA entry size {size} (expected {})",
-                            size_of::<Rela>()
-                        )));
-                    }
-                    let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
-                        .with_context(|| format!("{name}: bad relocation section"))?;
-                    let relocations = bald_reloc_records::rela_records(bytes)
-                        .ok_or_else(|| msg(format!("{name}: truncated RELA record")))?;
-                    (Relocations::Full(relocations), false)
-                }
-                SHT_CREL => {
-                    let bytes = bald_binary_read::slice_u64(data, shdr.sh_offset, shdr.sh_size)
-                        .with_context(|| format!("{name}: bad CREL section"))?;
-                    let invalid = || format!("{name}: invalid CREL relocation table");
-                    let table = bald_elf_crel::CrelTable::parse(bytes).with_context(invalid)?;
-                    let count = table.count();
-                    let elf32 = data.get(bald_elf_types::EI_WIDENED_ELF32) == Some(&bald_elf_types::ELFCLASS32);
-                    let (decoded, max_symbol) = if elf32 {
-                        decoded::retained32(storage, bytes)
-                    } else if table.explicit().is_none() {
-                        table
-                            .decode()
-                            .and_then(|rows| decoded::addends(storage, data, target_header, machine, LLD, rows))
-                    } else if count > 0 && !graph_source {
-                        // Only explicit CREL is independent of the target's bytes.
-                        tables.install(slots, vacant, Relocations::Full(&[]));
-                        lazy.push(LazyRelocations::new(storage, target as u32, LazyEncoding::Crel(table)));
-                        continue;
-                    } else {
-                        decoded::retained(storage, table)
-                    }
-                    .with_context(invalid)?;
-                    if count > 0 && max_symbol >= nsyms && target_header.sh_flags & SHF_ALLOC != 0 {
-                        return Err(msg(format!(
-                            "{name}: relocation references symbol {} but the table has {}",
-                            decoded.iter().find(|r| r.sym() >= nsyms).map_or(max_symbol, |record| record.sym()),
-                            nsyms
-                        )));
-                    }
-                    (decoded, true)
-                }
-                _ => continue,
-            };
-            if target_header.sh_flags & SHF_ALLOC != 0 && defer_allocated && !allocated_ordered {
-                deferred_any = true;
-            } else if target_header.sh_flags & SHF_ALLOC != 0 {
-                // Allocated targets' offsets are proved here, once, so the
-                // relocation scans and appliers can index by them unchecked.
-                // A branch-free pass of maxima vectorizes; only a failure
-                // searches for the culprit.
-                let size = target_header.sh_size;
-                if defer {
-                    deferred.push((secrelas, symbols_checked, size));
-                } else if allocated_ordered {
-                    let (symbol, offset, _, ordered) =
-                        secrelas.iter().fold((0, 0, 0, true), |(symbol, offset, previous, ordered), r| {
-                            (
-                                r.sym().max(symbol),
-                                offset.max(r.r_offset),
-                                r.r_offset,
-                                ordered & (previous <= r.r_offset),
-                            )
-                        });
-                    allocated_ordered = ordered;
-                    check_allocated(name, nsyms, secrelas, symbols_checked, size, (symbol, offset))?;
-                } else {
-                    check_allocated(name, nsyms, secrelas, symbols_checked, size, Walked::scan(&secrelas, |_| {}).1)?;
-                }
-            }
-            if graph_source {
-                alloc_rela_count += secrelas.len();
-            }
-            tables.install(slots, vacant, secrelas);
+            order.push(index);
+            slots[table.sh_info as usize] = order.len() as u32;
         }
-        Ok(())
-    };
-    let pass = if relocation_tables != 0 { header_pass() } else { Ok(()) };
-    let total: usize = deferred.iter().map(|(table, _, _)| table.len()).sum();
-    let check = |&(table, checked, size): &(Relocations<'link>, bool, u64)| {
-        check_allocated(name, nsyms, table, checked, size, Walked::scan(&table, |_| {}).1)
-    };
-    let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
-        par.iter(&deferred).with_min_len(64).position_first(|table| check(table).is_err())
-    } else {
-        deferred.iter().position(|table| check(table).is_err())
-    };
-    if let Some(index) = first_bad {
-        check(&deferred[index])?;
     }
-    pass?;
-    lazy.sort_unstable_by_key(|table| table.target());
-    let lazy: &'link [LazyRelocations<'link>] = if lazy.is_empty() { &[] } else { storage.retain_no_drop_slice(lazy) };
-    let tables = tables.finish();
-    let relas = RelaTables { slots, tables, deferred: deferred_any };
-    Ok(Parsed { relas, alloc_rela_count, lazy, allocated_ordered })
+    (order, Ok(()))
 }
-
-/// The maxima and the original table used for an exact error on failure.
-pub struct Walked<'a>(&'a Relocations<'a>, (u32, u64));
-
-impl<'a> Walked<'a> {
-    #[inline]
-    pub fn scan(table: &'a Relocations<'a>, mut visit: impl FnMut(Rela)) -> Self {
-        let maxima = table
-            .iter()
-            .inspect(|&r| visit(r))
-            .fold((0, 0), |(symbol, offset), r| (r.sym().max(symbol), offset.max(r.r_offset)));
-        Self(table, maxima)
+fn check_header<const LLD: bool>(source: Source<'_, '_>, index: usize, slots: &[u32]) -> Result<()> {
+    let table = &source.sections[index];
+    let (name, target) = (source.name, table.sh_info as usize);
+    if !relocates(source.sections, index, target) {
+        return Err(msg(format!("{name}: relocation section names invalid target section {target}")));
     }
-
-    /// A table that the caller has walked, with the largest symbol index and
-    /// offset that it met.
-    #[inline]
-    pub fn scanned(table: &'a Relocations<'a>, maxima: (u32, u64)) -> Self {
-        Self(table, maxima)
+    // An empty or lazy table claims its target too.
+    if slots[target] != 0 {
+        return Err(msg(format!("{name}: multiple relocation sections for target section {target} are not supported")));
     }
-
-    pub fn check_deferred(self, name: &str, nsyms: usize, size: u64) -> Result<()> {
-        check_allocated(name, u32::try_from(nsyms).unwrap_or(u32::MAX), *self.0, false, size, self.1)
-    }
-}
-
-/// Prove every deferred allocated table of an object, for readers that do
-/// not walk them (a GC precompute served from the relink cache).
-pub fn check_all_deferred(name: &str, nsyms: usize, sections: &[Shdr], relas: RelaTables<'_>) -> Result<()> {
-    if !relas.deferred {
-        return Ok(());
-    }
-    for (index, header) in sections.iter().enumerate() {
-        let table = *relas.get(index);
-        if header.sh_flags & SHF_ALLOC != 0 && !table.is_empty() {
-            Walked::scan(&table, |_| {}).check_deferred(name, nsyms, header.sh_size)?;
-        }
+    if !(LLD && table.sh_type == SHT_RELA || links_symbols(source, table)) {
+        return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
     }
     Ok(())
 }
-
-/// Prove an allocated target's offsets (and, unless already checked, its
-/// symbol indices) in range, so the scans and appliers can index unchecked.
-/// Only a failure searches for the culprit.
-fn check_allocated(
-    name: &str,
-    nsyms: u32,
-    table: Relocations<'_>,
-    symbols_checked: bool,
-    size: u64,
-    (max_symbol, max_offset): (u32, u64),
-) -> Result<()> {
-    if ((!symbols_checked && max_symbol >= nsyms) || max_offset > size)
-        && let Some(bad) = table.iter().find(|r| (!symbols_checked && r.sym() >= nsyms) || r.r_offset > size)
-    {
-        let offset = bad.r_offset;
-        if offset > size {
-            return Err(msg(format!("{name}: relocation offset {offset:#x} is outside its {size}-byte section")));
-        }
-        return Err(msg(format!("{name}: relocation references symbol {} but the table has {}", bad.sym(), nsyms)));
+/// Read the tables at these sections. The error is that of the first table
+/// with one, also if a check was postponed.
+fn read_tables<'link, const LLD: bool>(
+    source: Source<'link, '_>,
+    order: &[usize],
+    policy: Policy,
+) -> Result<&'link [Table<'link>]> {
+    let tables = read_each::<LLD>(source, order, policy);
+    if tables.is_err() && policy.postpone {
+        return read_each::<LLD>(source, order, Policy { postpone: false, ..policy });
     }
-    Ok(())
+    tables
+}
+#[inline(never)]
+fn read_each<'link, const LLD: bool>(
+    source: Source<'link, '_>,
+    order: &[usize],
+    policy: Policy,
+) -> Result<&'link [Table<'link>]> {
+    source.storage.try_fill(order.len(), |n| read_table::<LLD>(source, order[n], policy))
+}
+impl<'link> Header<'link> {
+    #[inline(always)]
+    fn at(source: Source<'link, '_>, index: usize) -> Self {
+        let table = &source.sections[index];
+        let target_header = &source.sections[table.sh_info as usize];
+        Header { table, target_header, graph_source: bald_section_class::gc_source_header(target_header) }
+    }
+    #[inline(always)]
+    fn read(self, rows: Relocations<'link>, verdict: Verdict) -> Table<'link> {
+        Table { rows, target: self.table.sh_info, verdict, graph_source: self.graph_source }
+    }
+}
+#[inline(always)]
+fn read_table<'link, const LLD: bool>(source: Source<'link, '_>, index: usize, policy: Policy) -> Result<Table<'link>> {
+    let header = Header::at(source, index);
+    if header.table.sh_type != SHT_RELA || wire(source, header).is_some() {
+        return read_other::<LLD>(source, index, policy);
+    }
+    let rows = Relocations::Full(read_rela::<LLD>(source, header.table)?);
+    let verdict = check_rows(source, header, rows, false, policy)?;
+    Ok(header.read(rows, verdict))
+}
+/// Whether the table at `index` can name `target`, a section whose bytes a linker copies.
+fn relocates(sections: &[Shdr], index: usize, target: usize) -> bool {
+    let kind = sections.get(target).map_or(SHT_NULL, |header| header.sh_type);
+    let table = is_relocation_table(kind) || matches!(kind, SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_SYMTAB_SHNDX);
+    target != 0 && target != index && !table
+}
+fn links_symbols(source: Source<'_, '_>, table: &Shdr) -> bool {
+    let link = table.sh_link as usize;
+    source.symbol_table == Some(link) && source.sections.get(link).is_some_and(|linked| linked.sh_type == SHT_SYMTAB)
+}
+#[inline(never)]
+fn read_other<'link, const LLD: bool>(source: Source<'link, '_>, index: usize, policy: Policy) -> Result<Table<'link>> {
+    let header = Header::at(source, index);
+    if encoding(source, header)?.is_some() || wire(source, header).is_some() || is_profile(header) {
+        return Ok(header.read(Relocations::Full(&[]), LAZY));
+    }
+    if header.table.sh_type != SHT_CREL {
+        // The reader proved the fields, which hold the addends.
+        return Ok(header.read(read_rel(source, header)?, UNORDERED));
+    }
+    let rows = read_crel::<LLD>(source, header)?;
+    let verdict = check_rows(source, header, rows, true, policy)?;
+    Ok(header.read(rows, verdict))
+}
+/// The form of a table that a transcoded image keeps as its input had it.
+#[inline(always)]
+fn wire(source: Source<'_, '_>, header: Header<'_>) -> Option<bald_reloc_wire::Wire> {
+    bald_reloc_wire::form(source.kind, header.table.sh_type, header.table.sh_entsize)
+}
+/// LLVM profiles use raw symbol pairs, decoded by the ordering
+/// reader rather than applied to section contents.
+fn is_profile(header: Header<'_>) -> bool {
+    header.table.sh_type == SHT_REL && header.target_header.sh_type == SHT_LLVM_CALL_GRAPH_PROFILE
+}
+/// The table's bytes, if it is decoded when a consumer asks for its rows.
+fn encoding<'link>(source: Source<'link, '_>, header: Header<'link>) -> Result<Option<LazyEncoding<'link>>> {
+    if let Some(wire) = wire(source, header) {
+        return wire_encoding(source, header, wire);
+    }
+    if is_profile(header) {
+        return profile_encoding(source, header);
+    }
+    if header.table.sh_type != SHT_CREL || header.graph_source || source.kind.0 {
+        return Ok(None);
+    }
+    // Only explicit CREL is independent of the target's bytes.
+    let table = parse_crel(source, header)?.1;
+    if table.explicit().is_none() || table.count() == 0 {
+        return Ok(None);
+    }
+    Ok(Some(LazyEncoding::Crel(table)))
+}
+fn wire_encoding<'link>(
+    source: Source<'link, '_>,
+    header: Header<'link>,
+    wire: bald_reloc_wire::Wire,
+) -> Result<Option<LazyEncoding<'link>>> {
+    let Source { name, data, machine, .. } = source;
+    let Header { table, target_header, .. } = header;
+    if target_header.sh_flags & SHF_ALLOC != 0 || target_header.sh_type == SHT_NOBITS {
+        return Err(msg(format!("{name}: input-form relocations for a loaded section")));
+    }
+    let bytes = bald_binary_read::slice_u64(data, table.sh_offset, table.sh_size)
+        .with_context(|| format!("{name}: bad relocation section"))?;
+    let target = bald_binary_read::slice_u64(data, target_header.sh_offset, target_header.sh_size)
+        .with_context(|| format!("{name}: bad relocated section"))?;
+    let count = wire.count(bytes.len()).ok_or_else(|| msg(format!("{name}: truncated relocation table")))?;
+    Ok((count > 0).then_some(LazyEncoding::Wire { bytes, count, wire, machine, target }))
+}
+fn profile_encoding<'link>(source: Source<'link, '_>, header: Header<'link>) -> Result<Option<LazyEncoding<'link>>> {
+    let (name, table) = (source.name, header.table);
+    if header.target_header.sh_flags & SHF_ALLOC != 0 {
+        return Err(msg(format!("{name}: ELF64 REL relocations are not supported (use RELA or CREL)")));
+    }
+    if table.sh_entsize != 16 {
+        return Err(msg(format!("{name}: invalid call-graph profile REL entry size (expected 16)")));
+    }
+    let bytes = bald_binary_read::slice_u64(source.data, table.sh_offset, table.sh_size)
+        .with_context(|| format!("{name}: bad call-graph profile REL section"))?;
+    if !bytes.len().is_multiple_of(16) {
+        return Err(msg(format!("{name}: truncated profile REL record")));
+    }
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    let Some(symbols) = std::num::NonZeroU32::new(source.symbols) else {
+        return Err(msg(format!("{name}: profile REL has no symbol table entries")));
+    };
+    Ok(Some(LazyEncoding::Profile(bytes, symbols)))
+}
+fn read_rel<'link>(source: Source<'link, '_>, header: Header<'link>) -> Result<Relocations<'link>> {
+    let Source { storage, name, data, symbols, machine, .. } = source;
+    if !storage.lld_input_validation() {
+        return Err(msg(format!("{name}: ELF64 REL relocations are not supported (use RELA or CREL)")));
+    }
+    decoded::implicit(storage, data, header.table, header.target_header, symbols, machine)
+}
+#[inline(always)]
+fn read_rela<'link, const LLD: bool>(source: Source<'link, '_>, table: &Shdr) -> Result<&'link [Rela]> {
+    if !LLD && table.sh_entsize != size_of::<Rela>() as u64 {
+        return Err(bad_rela::<LLD>(source, table));
+    }
+    let Some(bytes) = bald_binary_read::slice_u64(source.data, table.sh_offset, table.sh_size) else {
+        return Err(bad_rela::<LLD>(source, table));
+    };
+    let Some(rows) = bald_reloc_records::rela_records(bytes) else {
+        return Err(bad_rela::<LLD>(source, table));
+    };
+    Ok(rows)
+}
+/// What `read_rela` refuses, in the order of its tests.
+#[cold]
+#[inline(never)]
+fn bad_rela<const LLD: bool>(source: Source<'_, '_>, table: &Shdr) -> anyhow::Error {
+    let (name, size) = (source.name, table.sh_entsize);
+    if !LLD && size != size_of::<Rela>() as u64 {
+        return msg(format!("{name}: invalid RELA entry size {size} (expected {})", size_of::<Rela>()));
+    }
+    if bald_binary_read::slice_u64(source.data, table.sh_offset, table.sh_size).is_none() {
+        return msg(format!("{name}: bad relocation section"));
+    }
+    msg(format!("{name}: truncated RELA record"))
+}
+fn parse_crel<'link>(
+    source: Source<'link, '_>,
+    header: Header<'link>,
+) -> Result<(&'link [u8], bald_elf_crel::CrelTable<'link>)> {
+    let (name, table) = (source.name, header.table);
+    let bytes = bald_binary_read::slice_u64(source.data, table.sh_offset, table.sh_size)
+        .with_context(|| format!("{name}: bad CREL section"))?;
+    let crel = bald_elf_crel::CrelTable::parse(bytes).with_context(|| invalid_crel(name))?;
+    Ok((bytes, crel))
+}
+fn invalid_crel(name: &str) -> String {
+    format!("{name}: invalid CREL relocation table")
+}
+fn read_crel<'link, const LLD: bool>(source: Source<'link, '_>, header: Header<'link>) -> Result<Relocations<'link>> {
+    let (bytes, crel) = parse_crel(source, header)?;
+    let (rows, max_symbol) =
+        decode_crel::<LLD>(source, header, bytes, crel).with_context(|| invalid_crel(source.name))?;
+    if crel.count() > 0 && max_symbol >= source.symbols && header.target_header.sh_flags & SHF_ALLOC != 0 {
+        return Err(missing_symbol(source, rows, max_symbol));
+    }
+    Ok(rows)
+}
+fn decode_crel<'link, const LLD: bool>(
+    source: Source<'link, '_>,
+    header: Header<'link>,
+    bytes: &[u8],
+    crel: bald_elf_crel::CrelTable<'_>,
+) -> Result<(Relocations<'link>, u32)> {
+    let Source { storage, data, machine, .. } = source;
+    if source.kind.0 {
+        return decoded::retained32(storage, bytes);
+    }
+    if crel.explicit().is_some() {
+        return decoded::retained(storage, crel);
+    }
+    decoded::addends(storage, data, header.target_header, machine, LLD, crel.decode()?)
+}
+#[cold]
+fn missing_symbol(source: Source<'_, '_>, rows: Relocations<'_>, max_symbol: u32) -> anyhow::Error {
+    let (name, symbols) = (source.name, source.symbols);
+    let symbol = rows.iter().find(|r| r.sym() >= symbols).map_or(max_symbol, |record| record.sym());
+    msg(format!("{name}: relocation references symbol {symbol} but the table has {symbols}"))
 }

@@ -55,6 +55,46 @@ fn global_bases_past_the_signed_range_are_refused() {
     }
 }
 
+/// `--table-base` is a signed 64-bit number too. Links that never place a
+/// table (`-r`, or wasm64 code that takes no function address) took a larger
+/// one without a word.
+#[test]
+fn table_bases_past_the_signed_range_are_refused() {
+    let Some(t) = W::new() else { return };
+    let narrow = t.cc("table_base", "int x = 1;\nint run(void) { return x; }");
+    let wide = t.obj("table_base64", "int x = 1;\nint run(void) { return x; }", &["--target=wasm64"]);
+    for base in ["9223372036854775808", "18446744073709551615"] {
+        let base = format!("--table-base={base}");
+        for (object, flags) in [(&narrow, &["-r"][..]), (&wide, &["--export=run", "-mwasm64", "--no-entry"])] {
+            for linker in [BALD, LLD] {
+                let out = t.try_link(linker, &[object], &[flags, &[&base]].concat(), &t.path("table.wasm"));
+                assert!(!out.ok(), "{flags:?} {base} {linker:?}");
+                assert!(out.stderr.contains("number expected"), "{linker:?}: {}", out.stderr);
+            }
+        }
+    }
+}
+
+/// A shared library's function and an object's variable of the same name are
+/// a type mismatch in either order; Bald linked them, and the library's
+/// calls to its function would have found an address.
+#[test]
+fn shared_library_functions_do_not_share_names_with_data() {
+    let Some(t) = W::new() else { return };
+    let function = t.pic("kind_function", "int f0(void) { return 1; }");
+    let library = t.link_named(&[&function], &["-shared", "--no-entry", "--export=f0"], LLD, "libkind.so");
+    let data = t.pic("kind_variable", "int f0 = 7;\nint *run(void) { return &f0; }");
+    let same = t.pic("kind_same", "int f0(void) { return 2; }\nint run(void) { return f0(); }");
+    for linker in [BALD, LLD] {
+        for inputs in [[&data, &library], [&library, &data]] {
+            let out = t.try_link(linker, &inputs, &["-pie", "--no-entry", "--export=run"], &t.path("kinds.wasm"));
+            assert!(!out.ok(), "{linker:?} linked");
+            assert!(out.stderr.contains("symbol type mismatch"), "{linker:?}: {}", out.stderr);
+        }
+        t.link(&[&same, &library], &["-pie", "--no-entry", "--export=run"], linker);
+    }
+}
+
 /// The room an incremental link leaves after its data stops below 4 GiB:
 /// data that fits links, as without the room.
 #[test]

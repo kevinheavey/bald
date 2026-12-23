@@ -677,17 +677,16 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             break;
         }
         let declared = sorted(&queue.selection.declared);
-        let target = |queue: &Queue<'_>, mut name: usize| {
-            for _ in 0..=declared.len() {
+        let fallback: FxHashMap<usize, usize> = declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
+        // Whether each name followed this round leads to one that resolves.
+        let mut resolves = FxHashMap::default();
+        let mut target = |queue: &Queue<'_>, name: usize| {
+            bald_pe_names::chains::end(&mut resolves, name, false, |name| {
                 if queue.selection.alternate_target(name) {
-                    return true;
+                    return Err(true);
                 }
-                match declared.iter().find(|&&(_, from, _)| from == name) {
-                    Some(&(_, _, to)) => name = to,
-                    None => return false,
-                }
-            }
-            false
+                fallback.get(&name).copied().ok_or(false)
+            })
         };
         let mut new = false;
         for &(_, from, to) in &declared {

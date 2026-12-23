@@ -24,11 +24,11 @@ def fields (t : Table) := writes t [
   (3,"_22",.binary .and (.move "_23" .u32) (.int .u32 255)),
   (4,"_25",.binary (.shr .panic) (.move "_26" .u64) (.int .i32 32)),
   (4,"_27",.cast .u32 (.move "_28" .u64)),
-  (9,"_29",tag 3),(14,"_29",tag 2),(17,"_29",tag 0),(18,"_29",tag 1),
-  (21,"_46",.use (.copy "_29" .other)),(21,"_47",.use (.copy "_15" .u64)),
-  (21,"_48",.use (.copy "_8" .u64)),
-  (21,"_0",.construct "()<bald_output_reloc_order::Category, u64, u64>" none
-    [.move "_46" .other,.move "_47" .u64,.move "_48" .u64])]
+  (9,"_29",tag 3),(13,"_29",tag 2),(15,"_29",tag 0),(16,"_29",tag 1),
+  (19,"_45",.use (.copy "_29" .other)),(19,"_46",.use (.copy "_15" .u64)),
+  (19,"_47",.use (.copy "_8" .u64)),
+  (19,"_0",.construct "()<bald_output_reloc_order::Category, u64, u64>" none
+    [.move "_45" .other,.move "_46" .u64,.move "_47" .u64])]
 
 def symbolGuard (t : Table) := writes t [
   (1,"_4",.binary .eq (.move "_5" .u8) (.read "bald_elf_types::STT_GNU_IFUNC" .u8)),
@@ -65,7 +65,7 @@ def format : IO Unit := do
 
 def key : IO Unit := do
   require fn_key [(2,"== const 4usize"),(5,".irelative"),(7,".auth_irelative"),
-    (10,".lld"),(11,"::get"),(12,"::is_some_and"),(16,".relative")]
+    (10,"::get"),(11,"::is_some_and"),(14,".relative")]
   decisions "ELF info" fn_key 1 (fun b => [(2,bit (b 0))])
     (fun b => Mir.parts (if b 0 then 4 else 8) 0x12345678)
     [(3,"const 8i32",(0x123456,0x78)),(4,"const 32i32",(0,0x12345678))] {stop := [5]} [2]
@@ -73,15 +73,15 @@ def key : IO Unit := do
     decisions "resolver type" fn_definedSym 1 (fun b => [(1,bit (b 0))])
       (fun b => Mir.ifunc (if b 0 then 10 else 2) (if defined then 1 else 0))
       [(2,"::SHN_UNDEF",defined),(3,"const false",false)] {} (if defined then [1] else [])
-  decisions "category" fn_key 5
-    (fun b => [(5,bit (b 0)),(7,bit (b 1)),(10,bit (b 2)),(13,bit (b 3)),(16,bit (b 4))])
-    (fun b => Mir.category 0 (if b 4 then 0 else 1) (if b 0 then 0 else 2)
-      (if b 1 then 0 else 3) (b 2) (b 3))
-    [(9,"::Irelative",3),(14,"::Ifunc",2),(17,"::Relative",0),(18,"::Ordinary",1)]
-    {entry := 5} [5,7,10,13,16]
+  decisions "category" fn_key 4
+    (fun b => [(5,bit (b 0)),(7,bit (b 1)),(12,bit (b 2)),(14,bit (b 3))])
+    (fun b => Mir.category 0 (if b 3 then 0 else 1) (if b 0 then 0 else 2)
+      (if b 1 then 0 else 3) (b 2))
+    [(9,"::Irelative",3),(13,"::Ifunc",2),(15,"::Relative",0),(16,"::Ordinary",1)]
+    {entry := 5} [5,7,12,14]
   rejectChanges data_fn_key fields [
     (3,"_20",.binary (.shr .panic) (.move "_21" .u64) (.int .i32 9)),
-    (4,"_25",.binary (.shr .panic) (.move "_26" .u64) (.int .i32 31)),(14,"_29",tag 1)]
+    (4,"_25",.binary (.shr .panic) (.move "_26" .u64) (.int .i32 31)),(13,"_29",tag 1)]
   rejectChanges data_fn_definedSym symbolGuard [
     (2,"_0",.binary .eq (.move "_7" .u16) (.read "bald_elf_types::SHN_UNDEF" .u16))]
 

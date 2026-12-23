@@ -131,7 +131,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let discard_locals = common.discard_locals || common.strip_all;
     bald_macho_driver_ld64::validate_namespace(macho_args)?;
     bald_macho_driver_ld64::validate_renames(macho_args, diagnostics)?;
-    let rpaths = &bald_macho_driver_ld64::rpaths(diagnostics, macho_args, &common.rpath)[..];
+    let (rpaths, repeated_rpaths) = &bald_macho_driver_ld64::rpaths(&common.rpath);
     let executable = kind == OutputKind::Executable;
     let static_output = static_executable && executable;
     // LLD's LTO options are checked whether or not an input is bitcode.
@@ -233,7 +233,15 @@ fn link_inner<'scope, 'link: 'scope>(
         if incremental && matches!(verdict, ForeignVerdict::Full(_)) {
             let _ = bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path());
         }
+        // Another link of this output may be writing it: neither trust its file nor touch it.
+        let claim = bald_output_claim::for_relink(input_context.cache_read(), output, &verdict);
         match verdict {
+            ForeignVerdict::Null(_) | ForeignVerdict::Changed(_) if claim.is_none() => {
+                if stats {
+                    let _ =
+                        writeln!(std::io::stderr(), "bald: fast relink declined: another link is writing the output");
+                }
+            }
             ForeignVerdict::Null(plan) => {
                 // chmod changes ctime, not the output identity used by the
                 // null-link proof, so restore an accidentally cleared
@@ -420,7 +428,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_macho_incr_read_ahead::cancel();
         settle(false);
     }
-    bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared);
+    bald_macho_driver_ld64::warn_ignored_options(diagnostics, macho_args, shared, repeated_rpaths);
     // Full links record fresh input notes; old notes cannot certify a replacement.
     bald_relink_artifact::forget(input_context);
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
@@ -531,10 +539,10 @@ fn link_inner<'scope, 'link: 'scope>(
             macho_args.exported_symbols.as_deref(),
             macho_args.unexported_symbols.as_deref(),
         )?;
-        let reuse = bald_relink_reuse::Session::open_derived(
-            input_context.cache_read(),
-            bald_relink_reuse::ReuseStore::MachoPartial,
-        );
+        let counts = objects.iter().flat_map(|object| object.sections.iter().map(|section| section.relocs.len()));
+        let store = bald_relink_reuse::ReuseStore::MachoPartial;
+        let few = bald_relink_reuse::few_records(counts);
+        let reuse = few.then(|| store.open_derived(input_context.cache_read())).flatten();
         let platform_version = match macho_args.has_platform_version() {
             true => macho_args.platform.version,
             false => objects
@@ -568,23 +576,15 @@ fn link_inner<'scope, 'link: 'scope>(
     // Compact selector stubs have no retained-patch representation yet.
     let arm = target_cputype == bald_macho_types::CPU_TYPE_ARM;
     anyhow::ensure!(!arm || macho_args.fixup_chains != Some(true), "chained fixups are not supported for 32-bit ARM");
-    let incremental = incremental
-        && !arm
-        && !macho_args.objc_stubs_small
-        && {
-            let fits = bald_macho_incremental_fits::incremental_fits(
-                &objects,
-                target_cputype == bald_macho_types::CPU_TYPE_ARM64,
-            );
-            if !fits && stats {
-                let budget = bald_macho_incremental_fits::IMAGE_BUDGET_MIB;
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "bald: the image is too large to keep incremental room (estimated at least {budget} MiB); linked without it"
-                );
-            }
-            fits
-        };
+    let incremental = incremental && !arm && !macho_args.objc_stubs_small && {
+        let fits =
+            bald_macho_incremental_fits::incremental_fits(&objects, target_cputype == bald_macho_types::CPU_TYPE_ARM64);
+        if !fits && stats {
+            let _ =
+                writeln!(std::io::stderr(), "bald: the image is too large to keep incremental room; linked without it");
+        }
+        fits
+    };
     let parsed_dylibs = parse_dylibs(
         par,
         DylibRequest {
@@ -669,12 +669,15 @@ fn link_inner<'scope, 'link: 'scope>(
         Some(".") => Some(format!("{}/", std::env::current_dir().context("cannot resolve -oso_prefix .")?.display())),
         other => other.map(str::to_string),
     };
+    #[cfg(unix)]
+    let claimed = (!cfg!(target_os = "macos") && executable).then(|| bald_output_claim::alone(output)).flatten();
     // Rollback removes the staged image and may restore the previous output.
     #[cfg(unix)]
     let output_file = {
         // Darwin caches signatures by inode; full images need fresh inodes.
         // A loaded dylib or bundle must not change under its process.
-        if cfg!(target_os = "macos") || !executable {
+        // Nor may one that another link is patching, which has it open.
+        if claimed.is_none() {
             output_transaction.reuse_in_place_only_when_unused();
         }
         let (file, _) = bald_output_io::open_output(output, output_transaction)?;

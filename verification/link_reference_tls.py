@@ -9,7 +9,7 @@ import tempfile
 
 from link_reference_frame_audit import audit, without_sections
 from link_reference import assemble, at, execute, named_sections, require, run, symbol_table
-from link_reference_tools import check_failure
+from link_reference_tools import check_failure, static_link
 
 
 # Walk the kernel's auxiliary vector. Copy only p_filesz to each fresh
@@ -174,12 +174,12 @@ def damage(ref, inputs, data, positions, *, check_audit=False):
 def trial(ref, bald, name, args, expected, result, *, reorder=False):
     out = Path(name)
     args = ["--eh-frame-hdr", *args]
-    run(ref, "-o", out, *args)
+    run(*static_link(ref), "-o", out, *args)
     run(ref, "--check", out, *args)
     execute(out, result)
     data = out.read_bytes()
     repeat = out.with_suffix(".repeat")
-    run(ref, "-o", repeat, *args)
+    run(*static_link(ref), "-o", repeat, *args)
     require(data == repeat.read_bytes(), "unstable TLS link")
     fields = inspect(data, expected)
     audit(ref, out, args)
@@ -295,7 +295,7 @@ def reject(ref, start, first, init):
         ([wrong, init], "inconsistent TLS"),
         ([first, huge], "unrepresentable"),
     ]:
-        run(ref, "-o", "bad", start, *inputs, failure=error)
+        run(*static_link(ref), "-o", "bad", start, *inputs, failure=error)
         require(not Path("bad").exists(), "failed TLS link published a file")
 
     raw = Path(first).read_bytes()
@@ -308,7 +308,7 @@ def reject(ref, start, first, init):
         bad = bytearray(raw)
         struct.pack_into("<I", bad, pos+delta, value)
         Path("broken.o").write_bytes(bad)
-        run(ref, "-o", "bad", start, "broken.o", init, failure=error)
+        run(*static_link(ref), "-o", "bad", start, "broken.o", init, failure=error)
         require(not Path("bad").exists(), "malformed relocation published a file")
 
 

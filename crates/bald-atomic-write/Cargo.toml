@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "2.3.0"
+version = "2.4.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -12,6 +12,9 @@ rust-version.workspace = true
 bald-output-rename.workspace = true
 bald-path-exchange.workspace = true
 tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 bald-par.workspace = true

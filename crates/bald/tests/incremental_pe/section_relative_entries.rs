@@ -27,7 +27,7 @@ fn pointer(t: &P, image: &str, name: &str) -> u64 {
 
 #[test]
 fn section_relative_function_addresses_keep_the_public_entry() {
-    if P::with_tools_quiet().is_none() {
+    if P::with_tools().is_none() {
         return;
     }
     for (target, nop) in
@@ -68,7 +68,7 @@ fn section_relative_function_addresses_keep_the_public_entry() {
 /// unwound through a moved function.
 #[test]
 fn unwind_tables_follow_a_moved_body() {
-    if P::with_tools_quiet().is_none() {
+    if P::with_tools().is_none() {
         return;
     }
     let tables = [

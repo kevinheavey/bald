@@ -22,6 +22,7 @@ use bald_macho_patch_snapshot::Snapshot;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+pub mod contested;
 pub mod order;
 pub mod slow;
 
@@ -128,10 +129,13 @@ fn fast(
             let name = global.name.as_bytes();
             if left_out(name) {
                 Edge::Fail
-            } else if global.flags & (GlobalState::COMMON | GlobalState::SUPPLIED) != 0 {
+            } else if global.flags & (GlobalState::COMMON | GlobalState::SUPPLIED) != 0
+                || contested::contested(state, index)
+            {
                 // Which unchanged units declare a common is not recorded: a
                 // loose one that does needs no member for it, and nor does a
-                // reference a library met first.
+                // reference a library met first. A copy that lost may
+                // likewise be what a reference loads.
                 Edge::None
             } else {
                 resolve(name, global.definer.map(|d| d.index()))

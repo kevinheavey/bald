@@ -39,12 +39,23 @@ structure Is (g : Nat) (i : bald_args_common.Input) (e : Entry) : Prop where
   group : i.group.val = g
   plain : i.copy_needed = false ∧ i.binary = false ∧ i.weak = false ∧ i.script_applied = false
 
+/-- What a bracket can hold: at least one file, and no `--start-lib` list inside another bracket. -/
+inductive Solid : Argument → Prop
+  | file (p : String) (f : Flags) : Solid (.file p f)
+  | lib {ps : List (String × Flags)} : ps ≠ [] → Solid (.lib (ps.map fun x => .file x.1 x.2))
+  | group {xs : List Argument} : xs ≠ [] → (∀ x ∈ xs, Solid x) → (∀ ys, .lib ys ∉ xs) → Solid (.group xs)
+
+/-- The brackets that are still open. -/
+def Open (gs : List (Array Argument)) (lib : Bool) : Prop :=
+  (∀ g ∈ gs, ∀ x ∈ g.toList, Solid x ∧ ∀ ys, x ≠ .lib ys) ∧
+    (lib = true → ∃ g, gs = [g] ∧ ∃ ps : List (String × Flags), g.toList = ps.map fun x => .file x.1 x.2)
+
 /-- The inputs before any open group. Each bracket has its own number, and no
 earlier one has a number above `n`. -/
 inductive Closed : List Item → List bald_args_common.Input → Nat → Prop
   | nil : Closed [] [] 0
   | file {js is n p f i} : Closed js is n → Is 0 i (p,f,false) → Closed (js ++ [.input (.file p f)]) (is ++ [i]) n
-  | bracket {js is n a xs g} : Closed js is n → n < g → (∀ p f, a ≠ .file p f) →
+  | bracket {js is n a xs g} : Closed js is n → n < g → (∀ p f, a ≠ .file p f) → Solid a →
       List.Forall₂ (Is g) xs (entries false a) → Closed (js ++ [.input a]) (is ++ xs) g
 
 /-- The entries of the open brackets, whose innermost one comes first. -/
@@ -57,7 +68,7 @@ brackets. All open brackets share the last number given out, `last`. -/
 def Items (js : List Item) (gs : List (Array Argument)) (lib : Bool) (last : Nat)
     (xs : List bald_args_common.Input) : Prop :=
   ∃ done rest n, xs = done ++ rest ∧ Closed js done n ∧ List.Forall₂ (Is last) rest (opened gs lib) ∧
-    if gs = [] then n ≤ last else n < last
+    (if gs = [] then n ≤ last else n < last) ∧ Open gs lib
 
 section items
 variable {js : List Item} {gs : List (Array Argument)} {lib : Bool} {last : Nat} {xs : List bald_args_common.Input}
@@ -71,47 +82,81 @@ def added (js : List Item) (gs : List (Array Argument)) (a : Argument) : List It
 theorem Items.push (h : Items js gs lib last xs) {x : bald_args_common.Input} {p : String} {f : Flags}
     (outside : gs = [] → lib = false) (i : Is (if gs = [] then 0 else last) x (p,f,lib)) :
     Items (added js gs (.file p f)).1 (added js gs (.file p f)).2 lib last (xs ++ [x]) := by
-  obtain ⟨done,rest,n,rfl,closed,open_,le⟩ := h
+  obtain ⟨done,rest,n,rfl,closed,open_,le,solid,files⟩ := h
   cases gs with
   | nil =>
     cases outside rfl
     cases open_
-    exact ⟨done ++ [x],[],n,by simp,closed.file (by simpa using i),.nil,by simpa [added] using le⟩
+    exact ⟨done ++ [x],[],n,by simp,closed.file (by simpa using i),.nil,by simpa [added] using le,
+      by simp [added],nofun⟩
   | cons g outer =>
-    refine ⟨done,rest ++ [x],n,by simp,closed,?_,by simpa [added] using le⟩
+    refine ⟨done,rest ++ [x],n,by simp,closed,?_,by simpa [added] using le,?_,fun l => ?_⟩
+    rotate_left
+    · intro g' m y my
+      simp only [added,List.mem_cons] at m
+      rcases m with rfl | m
+      · simp only [Array.toList_push,List.mem_append,List.mem_singleton] at my
+        rcases my with my | rfl
+        · exact solid g (by simp) y my
+        · exact ⟨.file p f,nofun⟩
+      · exact solid g' (by simp [m]) y my
+    · obtain ⟨g',e,ps,shape⟩ := files l
+      cases e
+      exact ⟨g.push (.file p f),rfl,ps ++ [(p,f)],by simp [shape]⟩
     have : opened ((g.push (.file p f))::outer) lib = opened (g::outer) lib ++ [(p,f,lib)] := by
       simp [opened,entriesOf_append,entriesOf,entries]
     simp only [added,this]
     exact List.rel_append open_ (.cons (by simpa using i) .nil)
 
-theorem Items.begin (h : Items js gs false last xs) (inner : Bool) :
+theorem Items.begin (h : Items js gs false last xs) (inner : Bool) (outside : inner = true → gs = []) :
     Items js (#[]::gs) inner (if gs = [] then last+1 else last) xs := by
-  obtain ⟨done,rest,n,rfl,closed,open_,le⟩ := h
-  refine ⟨done,rest,n,rfl,closed,?_,?_⟩
+  obtain ⟨done,rest,n,rfl,closed,open_,le,solid,_⟩ := h
+  refine ⟨done,rest,n,rfl,closed,?_,?_,by simpa using solid,fun l => ⟨#[],by simp [outside l],[],rfl⟩⟩
   · cases gs with
     | nil => simpa [opened,entriesOf] using open_
     | cons g outer => simpa [opened,entriesOf] using open_
   · split at le <;> simp_all
 
 theorem Items.close {g : Array Argument} {outer : List (Array Argument)} (h : Items js (g::outer) lib last xs)
-    {a : Argument} (same : entries false a = entriesOf lib g.toList) (list : ∀ p f, a ≠ .file p f) :
+    {a : Argument} (same : entries false a = entriesOf lib g.toList) (list : ∀ p f, a ≠ .file p f)
+    (whole : Solid a) (inner : outer = [] ∨ ∀ ys, a ≠ .lib ys) :
     Items (added js outer a).1 (added js outer a).2 false last xs := by
-  obtain ⟨done,rest,n,rfl,closed,open_,lt⟩ := h
+  obtain ⟨done,rest,n,rfl,closed,open_,lt,solid,_⟩ := h
   simp only [reduceCtorEq,↓reduceIte] at lt
   cases outer with
   | nil =>
-    refine ⟨_,[],last,(List.append_nil _).symm,closed.bracket lt list ?_,.nil,by simp [added]⟩
+    refine ⟨_,[],last,(List.append_nil _).symm,closed.bracket lt list whole ?_,.nil,by simp [added],by simp [added],nofun⟩
     simpa [opened,same] using open_
   | cons g' o =>
-    refine ⟨done,rest,n,rfl,closed,?_,by simpa [added] using lt⟩
+    refine ⟨done,rest,n,rfl,closed,?_,by simpa [added] using lt,?_,nofun⟩
+    rotate_left
+    · intro h m y my
+      simp only [added,List.mem_cons] at m
+      rcases m with rfl | m
+      · simp only [Array.toList_push,List.mem_append,List.mem_singleton] at my
+        rcases my with my | rfl
+        · exact solid g' (by simp) y my
+        · exact ⟨whole,inner.resolve_left (by simp)⟩
+      · exact solid h (by simp [m]) y my
     simpa [added,opened,entriesOf_append,entriesOf,same] using open_
 
-theorem Items.drop {outer : List (Array Argument)} (h : Items js (#[]::outer) false last xs) :
+theorem Items.drop {outer : List (Array Argument)} (h : Items js (#[]::outer) lib last xs) :
     Items js outer false last xs := by
-  obtain ⟨done,rest,n,rfl,closed,open_,lt⟩ := h
+  obtain ⟨done,rest,n,rfl,closed,open_,lt,solid,_⟩ := h
   simp only [reduceCtorEq,↓reduceIte] at lt
-  refine ⟨done,rest,n,rfl,closed,by simpa [opened,entriesOf] using open_,?_⟩
+  refine ⟨done,rest,n,rfl,closed,by simpa [opened,entriesOf] using open_,?_,fun g m => solid g (by simp [m]),nofun⟩
   split <;> omega
+
+theorem Items.solid (h : Items js gs lib last xs) : ∀ g ∈ gs, ∀ x ∈ g.toList, Solid x ∧ ∀ ys, x ≠ .lib ys := by
+  obtain ⟨_,_,_,_,_,_,_,h,_⟩ := h
+  exact h
+
+theorem Items.files {g : Array Argument} {outer : List (Array Argument)} (h : Items js (g::outer) true last xs) :
+    outer = [] ∧ ∃ ps : List (String × Flags), g.toList = ps.map fun x => .file x.1 x.2 := by
+  obtain ⟨_,_,_,_,_,_,_,_,h⟩ := h
+  obtain ⟨g',e,ps,shape⟩ := h rfl
+  cases e
+  exact ⟨rfl,ps,shape⟩
 
 end items
 
@@ -311,13 +356,13 @@ theorem start_group (h : Inputs s i stack) (l : s.lib = false) {k : Nat} (room :
   have empty : d.val = 0 ↔ s.groups = [] := by rw [deep,List.length_eq_zero_iff]
   refine ⟨⟨.Gnu d',n',b,none⟩,eq,⟨argv,settings,plain,saved,rfl,p,⟨o,e⟩,⟨d',rfl,by simp [l,dv,deep]⟩,?_⟩,⟨by simp only; omega,by omega,?_,?_⟩⟩
   · simp only [nv,empty,l]
-    exact (l ▸ items).begin false
+    exact (l ▸ items).begin false nofun
   · simp only [nv]
     split <;> omega
   · rintro d'' ⟨⟩
     omega
 
-theorem start_lib (h : Inputs s i stack) (l : s.lib = false) {k : Nat} (room : Room i stack (k+1)) :
+theorem start_lib (h : Inputs s i stack) (l : s.lib = false) (alone : s.groups = []) {k : Nat} (room : Room i stack (k+1)) :
     ∃ g, bald_args_brackets.InputGroups.advance i.groups .StartLib = ok (.Ok (),g) ∧
       Inputs {s with groups := #[]::s.groups, lib := true} {i with groups := g} stack ∧
       Room {i with groups := g} stack k := by
@@ -335,7 +380,7 @@ theorem start_lib (h : Inputs s i stack) (l : s.lib = false) {k : Nat} (room : R
   have empty : d.val = 0 ↔ s.groups = [] := by rw [deep,List.length_eq_zero_iff]
   refine ⟨⟨.Gnu d,n',b,none⟩,eq,⟨argv,settings,plain,saved,rfl,p,⟨o,e⟩,⟨d,rfl,by simp [deep]⟩,?_⟩,⟨by simp only; omega,by omega,?_,?_⟩⟩
   · simp only [nv,empty]
-    exact (l ▸ items).begin true
+    exact (l ▸ items).begin true fun _ => alone
   · simp only [nv]
     split <;> omega
   · rintro d'' ⟨⟩
@@ -364,9 +409,12 @@ theorem end_group (h : Inputs s i stack) (l : s.lib = false) {g : Array Argument
       have : g = #[] := by simpa using none_
       subst this
       exact ⟨argv,settings,plain,saved,rfl,p,⟨o,e'⟩,⟨d',rfl,by simp [l]; omega⟩,by simpa only [l] using items.drop⟩
-    · rw [addInput_eq]
+    · rename_i some_
+      rw [addInput_eq]
+      have whole : Solid (.group g.toList) := .group (by simpa using some_)
+        (fun x m => (items.solid g (by simp) x m).1) fun ys m => (items.solid g (by simp) _ m).2 ys rfl
       refine ⟨argv,settings,plain,saved,rfl,p,⟨o,e'⟩,⟨d',rfl,?_⟩,
-        by simpa only [l] using items.close (a := .group g.toList) rfl nofun⟩
+        by simpa only [l] using items.close (a := .group g.toList) rfl nofun whole (.inr nofun)⟩
       simp only [l,added]
       split <;> simp_all
   · rintro d'' ⟨⟩
@@ -375,7 +423,8 @@ theorem end_group (h : Inputs s i stack) (l : s.lib = false) {g : Array Argument
 theorem end_lib (h : Inputs s i stack) (l : s.lib = true) {g : Array Argument} {outer : List (Array Argument)}
     (e : s.groups = g::outer) {k : Nat} (room : Room i stack (k+1)) :
     ∃ g', bald_args_brackets.InputGroups.advance i.groups .EndLib = ok (.Ok (),g') ∧
-      Inputs ({s with groups := outer, lib := false}.addInput (.lib g.toList)) {i with groups := g'} stack ∧
+      Inputs (if g.isEmpty then {s with groups := outer, lib := false}
+        else {s with groups := outer, lib := false}.addInput (.lib g.toList)) {i with groups := g'} stack ∧
       Room {i with groups := g'} stack k := by
   obtain ⟨d,gnu,deep⟩ := h.depth
   obtain ⟨argv,settings,plain,saved,coff,lib,⟨libOpen,libError⟩,_,items⟩ := h
@@ -389,10 +438,17 @@ theorem end_lib (h : Inputs s i stack) (l : s.lib = true) {g : Array Argument} {
   simp only [l,Bool.toNat_true,e,List.length_cons] at deep
   refine ⟨⟨.Gnu d,ordinal,b,none⟩,lib_ends (ordinal := ordinal) (d := d) adv,?_,⟨by simp only; omega,by omega,by simp only; omega,?_⟩⟩
   · rw [l,e] at items
-    rw [addInput_eq]
-    refine ⟨argv,settings,plain,saved,rfl,p,⟨o,e'⟩,⟨d,rfl,?_⟩,items.close (a := .lib g.toList) rfl nofun⟩
-    simp only [added]
-    split <;> simp_all
+    split
+    · rename_i none_
+      have : g = #[] := by simpa using none_
+      subst this
+      exact ⟨argv,settings,plain,saved,rfl,p,⟨o,e'⟩,⟨d,rfl,by simpa using deep⟩,items.drop⟩
+    · rw [addInput_eq]
+      obtain ⟨outside,ps,shape⟩ := items.files
+      refine ⟨argv,settings,plain,saved,rfl,p,⟨o,e'⟩,⟨d,rfl,?_⟩,items.close (a := .lib g.toList) rfl nofun
+        (by rw [shape]; exact .lib (by rintro rfl; simp_all)) (.inl outside)⟩
+      simp only [added]
+      split <;> simp_all
   · rintro d'' ⟨⟩
     omega
 
@@ -406,11 +462,13 @@ def changed : bald_args_state.scope.ScopeOption → State → LinkObjects.Result
     return {s with flags,saved}
   | .Bracket .StartLib, s => do
     if s.lib then invalid "nested --start-lib"
+    if !s.groups.isEmpty then invalid "--start-lib inside a group"
     return {s with groups := #[]::s.groups, lib := true}
   | .Bracket .EndLib, s => do
     let xs::outer := s.groups | invalid "--end-lib without --start-lib"
     unless s.lib do invalid "--end-lib without --start-lib"
-    return {s with groups := outer, lib := false}.addInput (.lib xs.toList)
+    let s := {s with groups := outer, lib := false}
+    return if xs.isEmpty then s else s.addInput (.lib xs.toList)
   | .Bracket .StartGroup, s => do
     if s.lib then invalid "--start-group after --start-lib"
     return {s with groups := #[]::s.groups}
@@ -491,7 +549,12 @@ theorem change (h : Inputs s i stack) {k : Nat} (room : Room i stack (k+1)) {o :
         exact ⟨_,stack,by simp [bald_args_state.scope.InputState.change_scope,eq],l ▸ inputs,room,rfl⟩
     · exact (invalid_not e).elim
   · cases l : s.lib <;> simp only [changed,l] at e
-    · obtain ⟨g,eq,inputs,room⟩ := start_lib h l room
+    · by_cases alone : s.groups = []
+      swap
+      · rw [ite_eq_right nofun,ite_eq_left (by simpa using alone)] at e
+        exact (invalid_not e).elim
+      obtain ⟨g,eq,inputs,room⟩ := start_lib h l alone room
+      rw [ite_eq_right nofun,ite_eq_right (by simp [alone])] at e
       cases e
       exact ⟨_,stack,by simp [bald_args_state.scope.InputState.change_scope,eq],inputs,room,rfl⟩
     · exact (invalid_not e).elim

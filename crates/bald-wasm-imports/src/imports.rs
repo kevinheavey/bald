@@ -2,7 +2,7 @@ use crate::{
     Options,
     object::{Import, Stub, Symbol},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
@@ -226,27 +226,32 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let dynamic = opts.import_dynamic() || opts.pic();
     let report_dynamic = opts.pic() && opts.reports_unresolved();
     let mut dynamic_unresolved = Vec::new();
+    // The objects whose live code or data call each missing --wrap wrapper.
+    let wrapper_callers = std::cell::LazyCell::new(|| {
+        let mut callers: HashMap<(usize, usize), BTreeSet<usize>> = HashMap::new();
+        let code = live_code.iter().map(|(oi, ci)| (oi, &objects[oi].code[ci]));
+        for (oi, chunk) in code.chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di]))) {
+            for i in objects[oi].relocs(chunk).iter().filter_map(|rel| rel.symbol_index()) {
+                let r = resolve(symbol_ref(oi, i));
+                if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0]) {
+                    callers.entry(r).or_default().insert(oi);
+                }
+            }
+        }
+        callers
+    });
     // A missing --wrap wrapper is undefined in the object that wrapping adds
-    // for it, so name the objects whose live code or data call it instead.
+    // for it, so name the objects that call it instead.
     let undefined = |r: (usize, usize)| {
         let name = display_name(
             bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name),
             opts.diagnostics.demangle,
         );
         let mut referrers = BTreeSet::from([r.0]);
-        if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0]) {
-            let callers: BTreeSet<_> = (live_code.iter())
-                .map(|(oi, ci)| (oi, &objects[oi].code[ci]))
-                .chain(live_data.iter().map(|(oi, di)| (oi, &objects[oi].data[di])))
-                .filter(|&(oi, chunk)| {
-                    (objects[oi].relocs(chunk).iter())
-                        .any(|rel| rel.symbol_index().is_some_and(|i| resolve(symbol_ref(oi, i)) == r))
-                })
-                .map(|(oi, _)| oi)
-                .collect();
-            if !callers.is_empty() {
-                referrers = callers;
-            }
+        if bald_wasm_wrap::wrap::is_missing_wrapper(&objects[r.0])
+            && let Some(callers) = wrapper_callers.get(&r)
+        {
+            referrers.clone_from(callers);
         }
         (referrers.into_iter())
             .map(|oi| {
@@ -291,14 +296,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         if let Some(&index) = shared {
             let library = &libraries[index];
             let export = &library.exports[external];
+            let tls = export.flags & 0x100 != 0;
+            let declared_tls =
+                s.flags & 0x100 != 0 || (s.kind == 1 && tls && bald_wasm_resolution::link::may_be_tls(objects, *r));
+            ensure!(s.kind != 1 || declared_tls == tls, "TLS attribute mismatch for {} in {}", s.name, library.name);
             ensure!(
-                s.kind != 1 || (s.flags ^ export.flags) & 0x100 == 0,
-                "TLS attribute mismatch for {} in {}",
-                s.name,
-                library.name
-            );
-            ensure!(
-                export.flags & 0x100 == 0 || (opts.shared_memory() && s.kind == 1 && s.flags & 0x100 != 0),
+                !tls || (opts.shared_memory() && s.kind == 1 && declared_tls),
                 "dynamic TLS import {} requires a TLS declaration and --shared-memory",
                 s.name
             );
@@ -690,12 +693,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                             // data, which no loader convention resolves
                             // through GOT.mem: use an internal entry.
                             && (s.flags & 0x100 == 0 || opts.multithreaded())));
-                ensure!(
-                    !(relative && preempted),
-                    "{}: a relative pointer cannot reach {}, which the loader may preempt",
-                    objects[oi].name,
-                    s.name
-                );
+                // The field moves with __memory_base; null and absolute addresses do not.
+                if relative && (preempted || s.undefined() || s.absolute()) {
+                    let why = if preempted { "the loader may preempt" } else { "has no address in this module" };
+                    bail!("{}: a relative pointer cannot reach {}, which {why}", objects[oi].name, s.name);
+                }
                 if preempted && !relative && seen_addresses.insert(r) {
                     imported_addresses.push(r);
                 }

@@ -238,3 +238,23 @@ fn elf_32_bit_rel_records_ignore_rebased_input_offsets() {
 fn elf_32_bit_big_endian_rela_records_ignore_rebased_input_offsets() {
     coordinate_proof("powerpc-linux-gnu", false, false);
 }
+
+/// A partial link of many relocations is edited over and over. Its records
+/// took a hundred times the output's size, and more to look up and write
+/// than the links they were kept for.
+#[test]
+fn large_macho_partial_links_keep_no_record_per_relocation() {
+    let dir = bald_test_support_incremental::fixture();
+    let dir = dir.path();
+    for (step, count) in [600, 601, 602, 7].into_iter().enumerate() {
+        for (name, value) in [("prefix", "_target"), ("fixed", "_other")] {
+            let source = format!(".data\n.globl {value}\n{value}: .long 1\n.rept {count}\n.quad {value}\n.endr\n");
+            compile(dir, "arm64-apple-macos11", name, &source);
+        }
+        link(dir, true, true, false);
+        link(dir, true, true, true);
+        bald_test_support_incremental::assert_scratch(dir);
+        let store = dir.join("cache.macho-partial-reuse");
+        assert_eq!(store.exists(), step == 3, "step={step}");
+    }
+}

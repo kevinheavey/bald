@@ -39,7 +39,7 @@ const MAIN: &str = ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n";
 /// PE signature starts at 120; LLD 18 and 23 agree.
 #[test]
 fn a34_lldlinkopts_01_lld_link_writes_lld_dos_program() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "a", MAIN);
     let image = std::fs::read(link(&t, "a.exe", &[&object], &[])).unwrap();
     assert_eq!(Le::get_at::<u32>(&image, 0x3c), 0x78, "e_lfanew");
@@ -53,7 +53,7 @@ fn a34_lldlinkopts_01_lld_link_writes_lld_dos_program() {
 /// sections referenced in the gfid table are 16-byte aligned").
 #[test]
 fn a34_lldlinkopts_02_guard_cf_aligns_only_address_taken_chunks() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "t2",
@@ -88,7 +88,7 @@ r: .byte 0x90
 /// section.
 #[test]
 fn a34_lldlinkopts_03_guard_tables_take_only_resolved_entries() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "t1", MAIN);
     let image = link(&t, "g.exe", &[&object], &["/guard:cf", "/opt:noref"]);
     assert!(!pe_has_section(&image, b".rdata"), "no CFG table entries, so no table and no .rdata");
@@ -101,7 +101,7 @@ fn a34_lldlinkopts_03_guard_tables_take_only_resolved_entries() {
 /// after them.
 #[test]
 fn a34_lldlinkopts_04_merged_sections_follow_linker_chunks() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "m1",
@@ -123,7 +123,7 @@ fn a34_lldlinkopts_04_merged_sections_follow_linker_chunks() {
 /// `'false'`, single quotes).
 #[test]
 fn a34_lldlinkopts_05_generated_manifest_is_lld_default_xml() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "a", MAIN);
     let image = link(&t, "a.exe", &[&object], &["/manifest"]);
     let manifest = std::fs::read_to_string(image.with_extension("exe.manifest")).unwrap();
@@ -174,7 +174,7 @@ fn res_file(entries: &[(u16, u16, &[u8])]) -> Vec<u8> {
 /// type's table, then the name tables, then the language tables.
 #[test]
 fn a34_lldlinkopts_06_resource_directories_are_breadth_first() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "a", MAIN);
     let res = write_fixture(t.path("r.res"), res_file(&[(10, 1, b"hello"), (10, 2, b"w"), (24, 5, b"<assembly/>")]));
     let image = link(&t, "r.exe", &[&object, &res], &[]);
@@ -188,7 +188,7 @@ fn a34_lldlinkopts_06_resource_directories_are_breadth_first() {
 /// 0x58-byte tree the data starts at 0x60.
 #[test]
 fn a34_lldlinkopts_07_resource_data_is_16_aligned_and_8_padded() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "a", MAIN);
     let res = write_fixture(t.path("r.res"), res_file(&[(10, 1, b"hello")]));
     let image = link(&t, "r.exe", &[&object, &res], &[]);
@@ -202,7 +202,7 @@ fn a34_lldlinkopts_07_resource_data_is_16_aligned_and_8_padded() {
 /// `/FORCE:MULTIPLERES` still keeps the first of two duplicates.
 #[test]
 fn res_files_with_flagged_null_entries_merge_like_others() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "a", MAIN);
     let mut flagged = res_file(&[(10, 1, b"other")]);
     flagged[20] = 0x30;
@@ -219,7 +219,7 @@ fn res_files_with_flagged_null_entries_merge_like_others() {
 /// (LLD 18 and 23).
 #[test]
 fn a34_lldlinkopts_08_export_dll_name_follows_the_directory() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "d", ".text\n.globl fx\nfx: ret\n");
     let image = t.path("x.dll");
     let out = format!("/out:{}", image.display());
@@ -234,7 +234,7 @@ fn a34_lldlinkopts_08_export_dll_name_follows_the_directory() {
 /// too"), ARM64 4, x86 1 (LLD 18 and 23 agree).
 #[test]
 fn a34_lldlinkopts_11_import_thunks_take_lld_alignment() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let cases = [
         ("x64", "x86_64-pc-windows-msvc", "mainCRTStartup", "call kf1\ncall kf2\nret", 0x26),
@@ -261,7 +261,7 @@ fn a34_lldlinkopts_11_import_thunks_take_lld_alignment() {
 /// string table first and the symbol names after them (LLD 18 and 23).
 #[test]
 fn a34_lldlinkopts_12_section_names_lead_the_string_table() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object =
         x64(&t, "st", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.section .debug_xyzzy,\"dr\"\n.byte 2\n");
     let image = std::fs::read(link(&t, "st.exe", &[&object], &["/debug:dwarf"])).unwrap();
@@ -280,7 +280,7 @@ fn a34_lldlinkopts_12_section_names_lead_the_string_table() {
 /// command line or a later `/entry` chooses another entry point.
 #[test]
 fn a34_lldlinkopts_13_directive_entry_is_a_root_even_when_overridden() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = x64(&t, "m1", MAIN);
     let directive = x64(&t, "dr", ".section .drectve,\"yn\"\n.ascii \" /entry:foo\"\n");
     let member = x64(&t, "fm", ".text\n.globl foo\nfoo: nop\nret\n.data\n.ascii \"FOOMEMBER\"\n");
@@ -296,7 +296,7 @@ fn a34_lldlinkopts_13_directive_entry_is_a_root_even_when_overridden() {
 /// ...`.
 #[test]
 fn a34_lldlinkopts_14_delay_load_code_is_lld_tail_merge() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     write_fixture(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\n  kf1\n  kf2\n");
     let lib = t.path("k.lib");
     let status = std::process::Command::new("llvm-lib")
@@ -342,7 +342,7 @@ fn k_lib(t: &P, machine: &str) -> PathBuf {
 /// machine (LLD 18 and 23).
 #[test]
 fn a34_lldlinkopts_15_i386_delay_handles_and_terminators_are_8_bytes() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let lib = k_lib(&t, "x86");
     let object = t.assemble(
         "a",
@@ -368,7 +368,7 @@ fn pe_data_directory_32(image: &Path, index: usize) -> (u32, u32) {
 /// an exception or stack walk.
 #[test]
 fn a34_lldlinkopts_16_arm64_delay_helper_has_precise_unwind() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let lib = k_lib(&t, "arm64");
     // LLVM independently assembles the frame/epilogue annotations for the
     // exact resolver body. Compare its encoded metadata, not an emitter constant.
@@ -467,7 +467,7 @@ fn a34_lldlinkopts_16_arm64_delay_helper_has_precise_unwind() {
 /// `/OPT:ICF` (the default with `/OPT:REF`).
 #[test]
 fn a34_lldlinkopts_17_icf_folds_read_only_data_without_address_significance() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "icf",
@@ -492,7 +492,7 @@ cb: .long 1, 2, 3, 4
 
 #[test]
 fn icf_repeated_target_indices_are_local_to_each_object() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = x64(
         &t,
         "entry",

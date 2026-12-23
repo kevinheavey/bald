@@ -113,6 +113,9 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     intro s t e h
     rw [read_machine] at e
     exact ih e ⟨h.1,h.2.1,h.2.2.1,.inr rfl,h.2.2.2.2⟩
+  | level l _ ih => intro s t e h; rw [read_level l] at e; exact ih e h
+  | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
+  | hint _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
 theorem start_plain : Plain defaults := ⟨rfl,⟨_,_,_,_,_,_,rfl⟩,⟨_,_,_,rfl⟩,.inl rfl,rfl,rfl,rfl,fun _ => rfl⟩
 

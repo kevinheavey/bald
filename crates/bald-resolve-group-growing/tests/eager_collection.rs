@@ -3,7 +3,7 @@ use bald_dynamic::SharedObject;
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
 use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
-use bald_resolve_group_growing::{Event, eager};
+use bald_resolve_group_growing::{EagerName, Event, eager};
 use bald_resolve_scan_order::ScanOrder;
 use rayon::ThreadPoolBuilder;
 
@@ -139,6 +139,14 @@ fn serial_and_parallel_collectors_preserve_complete_grouped_wrapped_events() {
                 first,
                 bald_test_support_par::install(&parallel, |_| collect()),
                 "keys={cached}, cached prefix={length}"
+            );
+            let keep = |name: &EagerName<'_>| name.bytes.contains(&b'o');
+            let kept = bald_test_support_par::par(|par| {
+                eager::collect_where(par, &files, &order, cached.then_some(keys), &rename, &keep)
+            });
+            assert!(
+                (kept.iter().map(|(visit, name, kind)| (*visit, name.bytes, name.confirm, *kind)))
+                    .eq(first.iter().filter(|row| row.1.contains(&b'o')).map(|row| (row.0, &row.1[..], row.2, row.3)))
             );
             assert_eq!(first.len(), if retained { 15 } else { 12 }, "only retained DSOs add eager events");
             let expected_summary = [

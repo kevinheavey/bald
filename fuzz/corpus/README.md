@@ -17,7 +17,7 @@ descriptive names.
 | `pe_text_input/` | PE module-definition and export-directive parsing |
 | `version_script/` | GNU version scripts, dynamic lists, and symbol classification |
 | `pdb_codeview/` | PDB/MSF and embedded CodeView record decoders |
-| `coff_structured/` | Valid COFF objects plus structure-aware mutations |
+| `coff_structured/` | Valid COFF objects, compared field by field with what was written, plus structure-aware mutations |
 | `wasm_input/` | Wasm object, archive-member, and shared-module parsers, with raw and structure-aware mutations |
 | `coff_input/` | COFF objects, archives and import libraries |
 | `macho_input/` | Mach-O objects, dylibs, fat files and TAPI text stubs |

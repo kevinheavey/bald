@@ -1,0 +1,25 @@
+[package]
+name = "bald-test-support-upstream"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "upstream-elf"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+iced-x86 = { version = "1.21", default-features = false, features = ["decoder", "std"] }
+object = { version = "0.38.1", default-features = false, features = ["read_core", "archive", "elf", "std", "unaligned"] }
+serde_json = "1"
+sha2 = "0.11"
+tempfile.workspace = true
+
+[lints]
+workspace = true

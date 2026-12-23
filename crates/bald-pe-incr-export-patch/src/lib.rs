@@ -174,6 +174,12 @@ pub fn rewrite(state: &mut State, headers: &Headers, image: &mut Image<'_>) -> R
         }
     };
     let at = headers.directory_at(DIRECTORY_EXPORT);
+    // Nothing uses the old table's place again: leave no removed name there.
+    if let (Some(old), Some(len)) = (image.read_u32(at), image.read_u32(at + 4))
+        && let Some(file) = state.file_offset(u64::from(old), u64::from(len))
+    {
+        image.fill(file, len as usize, 0)?;
+    }
     image.write(at, &rva.to_le_bytes())?;
     image.write(at + 4, &size.to_le_bytes())?;
     let machine = state.machine;

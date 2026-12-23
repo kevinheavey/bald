@@ -54,13 +54,6 @@ pub fn output_final_at_write(args: &LinkArgs<'_, '_>) -> bool {
         && !args.elf.diagnostics.debug_names
         && args.elf.diagnostics.separate_debug_file.is_none()
 }
-pub fn apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> bool {
-    args.elf
-        .layout
-        .content
-        .apply_dynamic_relocs
-        .unwrap_or(!matches!(arch, Arch::Riscv64 | Arch::Riscv64Be | Arch::Sparc64 | Arch::Amdgpu))
-}
 
 pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<Options<'a>> {
     let LinkOptionsInputs {
@@ -211,7 +204,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             if rela { "REL" } else { "RELA" },
         )));
     }
-    bald_elf_target_defaults::check_apply_dynamic_relocs(args, arch)?;
+    bald_elf_target_defaults::check_combinations(args, arch, dsos, diagnostics)?;
     let recover = args.elf.linking.noinhibit_exec;
     let silent = !args.elf.linking.ld_lld && args.elf.linking.z_flags.no_warn_mismatch;
     if !args.elf.linking.z_flags.no_warn_mismatch {

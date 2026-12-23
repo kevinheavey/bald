@@ -9,9 +9,9 @@ namespace LinkReference.Binding
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-def imported (i : slots.LinkedImport) (own : Option Pinned) : Target :=
-  ⟨(own.map (·.address)).getD i.address,0#u64,false,i.got.or i.plt_got,some i.index,
-    false,false,false,false,false,none⟩
+def imported (i : slots.LinkedImport) (own : Option Pinned) (canonical : Option Std.U64) : Target :=
+  ⟨(own.map (·.address)).getD i.address,0#u64,false,i.got.or i.plt_got,some i.index,canonical,
+    false,false,false,false,false,none,none⟩
 
 private theorem slotsFor (i : slots.LinkedImport) :
     slots.LinkedImport.impl.address_slot i = ok (i.got.or i.plt_got) := by
@@ -36,7 +36,7 @@ theorem preemptible {q : Query} {s : Sym} {i : slots.LinkedImport} {p : Option P
     (sym : External s)
     (preempt : q.imports.preemptible q.context.imports q.key = ok (some i))
     (own : q.changed.named q.context.changed q.key = ok p) :
-    q.run s = ok (.Ok (imported i p)) := by
+    q.run s = ok (.Ok (imported i p none)) := by
   enter_lookup sym preempt
   simp only [own,ownFor q,bind_ok,slots.LinkedImport.impl.address,slotsFor,
     addressFor,slots.LinkedImport.impl.index,defaults,lift]
@@ -47,11 +47,12 @@ theorem imported_fallback {q : Query} {s : Sym} {i : slots.LinkedImport} (sym : 
     (own : q.changed.named q.context.changed q.key = ok none)
     (image : q.globals.named q.context.globals q.key = ok none)
     (found : q.imports.get q.context.imports q.key = ok (some i)) :
-    q.run s = ok (.Ok (imported i none)) := by
+    q.run s = ok (.Ok (imported i none (if i.address = 0#u64 then none else some i.address))) := by
   enter_lookup sym preempt
   simp only [own,image,found,bind_ok,slots.LinkedImport.impl.address,slotsFor,
-    addressFor,slots.LinkedImport.impl.index,defaults]
-  rfl
+    addressFor,slots.LinkedImport.impl.index,defaults,core.option.Option.filter,
+    Bindings.target.closure_4.Insts.CoreOpsFunctionFnOnceTupleShared5U64Bool.call_once]
+  by_cases zero : i.address = 0#u64 <;> simp [zero,imported]
 
 theorem escaped {q : Query} {s g : Sym} (sym : External s)
     (preempt : q.imports.preemptible q.context.imports q.key = ok none)

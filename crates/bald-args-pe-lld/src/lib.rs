@@ -69,7 +69,9 @@ pub fn finish_xlink(
     if options.is_empty() {
         return Ok(());
     }
-    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| diagnostics.warn(format_args!("{warning}")));
+    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| {
+        diagnostics.mingw_driver_warning(format_args!("{warning}"));
+    });
     state.pe.mingw_guard = (None, None);
     // The MinGW driver implicitly adds /DEBUG:DWARF, adjusted by -s/-S.
     state.pe.debug_dwarf = !state.common.args.strip_all && !state.common.args.strip_debug;
@@ -112,7 +114,9 @@ impl BuildId {
             Self::Enabled => true,
             Self::Disabled => false,
             Self::Style(style) => {
-                diagnostics.warn(format_args!("unsupported build id hashing: {style}, using default hashing."));
+                diagnostics.mingw_driver_warning(format_args!(
+                    "unsupported build id hashing: {style}, using default hashing."
+                ));
                 true
             }
         }

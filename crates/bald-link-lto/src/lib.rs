@@ -298,6 +298,7 @@ fn claim_inputs<'link: 'names, 'names>(
             }
         }
     }
+    wrapping::move_reference_visibility(&mut claimed, symbol_options.wrap, symbol_options.extraction.ld_lld);
     forget_hidden_dso_references(&mut native, &claimed, dso_only);
     bald_lto_symbols::initial_bindings::prepare_commons(&claimed, &mut native);
     let comdats = bald_lto_symbols::groups::select(
@@ -321,6 +322,7 @@ fn claim_inputs<'link: 'names, 'names>(
         // 31956), so an unreferenced one is IR-only and LTO may drop it.
         // GCC lists no builtin (`malloc`) its IR calls, so there a wrapper
         // that calls `__real_` counts as used.
+        // LLD wraps an object's calls to its own definition too.
         let gnu = !symbol_options.extraction.ld_lld;
         let wrapper = storage.retain(format!("__wrap_{name}").into_bytes()).as_slice();
         let real = storage.retain(format!("__real_{name}").into_bytes()).as_slice();
@@ -333,6 +335,7 @@ fn claim_inputs<'link: 'names, 'names>(
             })
         };
         if native.references.contains(name.as_bytes())
+            || !gnu && native.defines(name.as_bytes(), true)
             || ir_reference(name.as_bytes())
             || (gnu || plugins.iter().any(|plugin| plugin.gcc))
                 && (native.references.contains(real) || ir_reference(real))
@@ -734,7 +737,7 @@ pub fn run<'link: 'options, 'options>(
             (options.symbols.extraction.keep_commons, &native),
         )?;
     }
-    let prevailing = options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&resolutions));
+    let mut prevailing = options.symbols.extraction.ld_lld.then(|| bald_lto_symbols::order::prevailing(&resolutions));
     let native_preempted = (!options.symbols.extraction.ld_lld)
         .then(|| bald_link_lto_generated::preemption::native_names(&resolutions, &native));
     let mut generated_at = if options.symbols.extraction.ld_lld {
@@ -878,7 +881,8 @@ pub fn run<'link: 'options, 'options>(
         comdats.as_ref(),
         &claimed,
         |file| plugins[file.id.owner.0].plugin.comdat_keys(file.id.local),
-        !options.symbols.extraction.ld_lld,
+        prevailing.as_mut(),
+        native_preempted.as_ref(),
     )?;
     if options.symbols.extraction.ld_lld && !visibility.is_empty() {
         let names: Vec<_> = visibility
@@ -908,6 +912,7 @@ pub fn run<'link: 'options, 'options>(
         storage,
         &mut out,
         &visibility,
+        if options.symbols.extraction.ld_lld { &[] } else { options.symbols.wrap },
         &lto_undefined,
         native.weak_references.as_deref(),
     )?;
@@ -946,7 +951,7 @@ pub fn run<'link: 'options, 'options>(
                 library_rescan: library_rescan.map(|at| at + held),
                 rescan_original: claimed_member && !options.symbols.extraction.ld_lld,
                 references: lto_references.into_iter().map(|name| String::from_utf8_lossy(name).into_owned()).collect(),
-                undefined: wrapping::undefined(lto_undefined, options.symbols.wrap, options.symbols.extraction.ld_lld),
+                undefined: wrapping::undefined(lto_undefined, options.symbols.wrap),
                 version_definitions,
             })),
         },

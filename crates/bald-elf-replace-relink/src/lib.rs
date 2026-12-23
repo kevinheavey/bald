@@ -80,6 +80,14 @@ impl FinalImage {
     }
 }
 
+/// Refuse if the patch asked the cache for a record that is damaged on disk.
+/// Such a record reads as an empty one, which can look like an object that
+/// uses no name. So this has to follow every read of the cache and precede
+/// every write to the output or the cache.
+fn intact(loaded: &bald_input_cache_format::Loaded<'_>) -> Result<(), String> {
+    if loaded.reads_intact() { Ok(()) } else { Err("the relink cache is damaged".into()) }
+}
+
 pub struct Attempt<'a> {
     began: std::time::Instant,
     changes: ForeignChanges,
@@ -107,6 +115,8 @@ pub struct Attempt<'a> {
     property_options: bald_elf_replace_properties::Options,
     provided: rustc_hash::FxHashSet<Vec<u8>>,
     required: rustc_hash::FxHashSet<Vec<u8>>,
+    /// The names `--defsym` gives another name to.
+    aliased: rustc_hash::FxHashSet<Vec<u8>>,
     inputs: &'a [bald_args_common::Input<'a>],
     exports: Option<std::sync::Arc<exports::Policy>>,
     /// The link's version script, which makes the names it does not keep
@@ -194,6 +204,12 @@ pub fn prepare<'cmd>(
         State::fetch_for_image(state_path(path), identity, args.common.threads != Some(1))
     };
     let state = read.loaded().zip(read.cache_path()).map(fetch);
+    // The verdict has no renames to check: the refused proof took them with it.
+    let root = context.cache_read().chroot();
+    let named = |changes: ForeignChanges| match bald_fast_relink_probe::changes_are_name_free(&changes, root) {
+        true => Ok(changes),
+        false => Err(Some("the name of a renamed input can reach the output".to_owned())),
+    };
     let attempt = |changes: ForeignChanges| Attempt {
         began,
         elf,
@@ -229,6 +245,7 @@ pub fn prepare<'cmd>(
             bald_args_elf::SectionOrder::Shuffle(_) | bald_args_elf::SectionOrder::ShuffleMatching(_)
         ),
         required,
+        aliased: elf.dynamic.defsym_aliases.iter().map(|(_, name)| name.as_bytes().to_vec()).collect(),
         inputs: &args.common.inputs,
         exports,
         script,
@@ -246,12 +263,13 @@ pub fn prepare<'cmd>(
             return Err(Some("a dependency file needs a full link".into()));
         }
         return bald_elf_replace_churn::churned(par, context.cache_read(), previous, &args.common.inputs)
-            .map(attempt)
-            .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
+            .map_err(|reason| Some(format!("the relink needs a full link: {reason}")))
+            .and_then(named)
+            .map(attempt);
     }
     let inspect = || bald_fast_relink_probe::cached_replace_relink(par, context.cache_read(), &args.common.inputs);
     match retry.and_then(|retry| retry.inspect(par, context.cache_read())).unwrap_or_else(inspect) {
-        ForeignVerdict::Changed(changes) => Ok(attempt(changes)),
+        ForeignVerdict::Changed(changes) => named(changes).map(attempt),
         ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
             Err(bald_elf_replace_spaced::waiting().err())
         }
@@ -342,7 +360,7 @@ fn place(
     let remembered: Vec<(String, u64)> = remembered.into_iter().chain(noted).collect();
     let file =
         std::fs::OpenOptions::new().read(true).write(true).open(output).map_err(|_| "the output cannot be opened")?;
-    // SAFETY: the output, whose identity the relink proof checked; the patch reads it before it writes anything.
+    // SAFETY: the output, whose identity is checked once it is staged; the patch reads it before it writes anything.
     let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the output cannot be mapped")?;
     let image: &[u8] = &map;
     // Null archive edits recover no old owner, so they never load this proof.
@@ -379,6 +397,7 @@ fn place(
         let (inputs, _) = changed_objects(par, loaded, &parsed, Some(s), &attempt.changes, (&[], &Default::default()))?;
         if let Some(quiet) = { bald_elf_replace_again::plan(par, &parsed, Some(s), &inputs, false, precomputed.take()) }
         {
+            intact(loaded)?;
             drop(parsed);
             drop(map);
             timer.phase("replace-inputs");
@@ -429,6 +448,7 @@ fn place(
     timer.phase("replace-inputs");
     if inputs.is_empty() && !replay {
         demand.unchanged()?;
+        intact(loaded)?;
         drop(parsed);
         drop(map);
         if let Some(mut state) = state {
@@ -462,6 +482,7 @@ fn place(
             precomputed,
         )
     } {
+        intact(loaded)?;
         // (The output is staged only with no mapping of it left.)
         drop((tables, parsed));
         drop(shelf);
@@ -510,7 +531,7 @@ fn place(
         }
     }
     let moved = |name: &bald_elf_replace_state::Name| {
-        (name.body.0 != name.address.0).then(|| (name.name.clone(), name.address.0))
+        (name.body.0 != name.address.0).then(|| (name.name.clone(), (name.address.0, name.body.0)))
     };
     parsed.pinned =
         state.iter().flat_map(|state| &state.objects).flat_map(|o| o.names.iter().filter_map(moved)).collect();
@@ -536,6 +557,7 @@ fn place(
         attempt.property_options.verify_selected(par, &mut parsed, inputs, context, attempt.lld)?;
     }
     if replay && changed.is_empty() && matches!(&gc, complete::gc::Collection::Archive(s) if s.unchanged()) {
+        intact(loaded)?;
         commit(par, cache, &attempt.changes, &[], None);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
@@ -572,7 +594,7 @@ fn place(
             complete::gc::Collection::Archive(s) => Some(s.rebound()),
             complete::gc::Collection::Unknown | complete::gc::Collection::Direct(_) => None,
         };
-        checked.apply(par, (&parsed, &attempt.required), &shelf, &gc, &mut unused, calls.proof())?;
+        checked.apply(par, (&parsed, &attempt.required, attempt.elf), &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
         bald_elf_replace_imports::defined(&hidden, changed)?;
         visibility.kept(
@@ -602,7 +624,7 @@ fn place(
             rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
         let removable = state.as_ref().map_or(&[][..], |s| &s.imports);
-        let complete::Bindings { bounds_unused, imports, unimported, library_bound } =
+        let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } =
             complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
@@ -709,6 +731,10 @@ fn place(
                 unimported: &unimported,
                 size_relocations: loaded.size_relocations,
                 movable: closure.names(),
+                pointed: &|plan| {
+                    let held = (closure.names(), &attempt.aliased);
+                    bald_elf_replace_pointers::pointers(par, &parsed, &shelf, changed, plan, held)
+                },
                 promotions: closure.promotions(),
                 order: shelf.order,
                 recorded_order: &|par, key| bald_elf_replace_old::order(par, loaded, key),
@@ -719,7 +745,7 @@ fn place(
                 export_stands: if loads { Some(&stands) } else { None },
                 kept: if gc { Some(&kept) } else { None },
                 routes: &routes,
-                library_bound: library_bound.as_deref(),
+                exported_bounds: &exported_bounds,
                 packs_relative: attempt.packs_relative,
             };
             // Data that must move is read by objects the relink did not change:
@@ -785,6 +811,7 @@ fn place(
     let update = calls::finish(hidden_call_proof.into_inner(), empty)?;
     let old_id =
         patched.build_id.and_then(|(at, len)| Some((image.len(), image.get(at as usize..at as usize + len)?.to_vec())));
+    intact(loaded)?;
     let copies = patched.writes.prepare_copies(image, patched.length).map_err(|error| error.to_string())?;
     drop(map);
     if update.is_some() {
@@ -793,6 +820,9 @@ fn place(
     #[cfg(target_os = "linux")]
     bald_output_spare::release(output, cache_path);
     let provisional = bald_elf_replace_again::ProvisionalImage::stage(output, &file, transaction)?;
+    if !bald_input_cache_state::holds_loaded_output(cache.read(), &file) {
+        return Err("the output changed since the relink proof".into());
+    }
     let mut dirty = Vec::with_capacity(patched.writes.bytes.len());
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;

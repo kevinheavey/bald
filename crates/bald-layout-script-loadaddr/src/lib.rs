@@ -13,8 +13,24 @@ enum Effect {
     Assert(Vec<u8>),
     Nested(usize),
 }
-fn commit(effects: &[Effect], arena: &[Vec<Effect>], env: &dyn Env) -> Option<()> {
+/// The effects of one evaluated expression.
+struct Log {
+    effects: Vec<Effect>,
+    /// Only header reads, if any. These need no second replay.
+    headers: bool,
+}
+fn record(arena: &mut Vec<Log>, effects: Vec<Effect>) -> usize {
+    let headers = effects.iter().all(|effect| match effect {
+        Effect::Headers => true,
+        Effect::Nested(index) => arena[*index].headers,
+        Effect::Data(..) | Effect::Relro(..) | Effect::Assert(_) => false,
+    });
+    arena.push(Log { effects, headers });
+    arena.len() - 1
+}
+fn commit(effects: &[Effect], arena: &[Log], env: &dyn Env) -> Option<()> {
     let mut stack = vec![effects.iter()];
+    let mut replayed = FxHashSet::default();
     while let Some(events) = stack.last_mut() {
         match events.next() {
             Some(Effect::Headers) => env.note_headers_read(),
@@ -25,7 +41,12 @@ fn commit(effects: &[Effect], arena: &[Vec<Effect>], env: &dyn Env) -> Option<()
                     return None;
                 }
             }
-            Some(Effect::Nested(index)) => stack.push(arena[*index].iter()),
+            Some(Effect::Nested(index)) => {
+                let log = &arena[*index];
+                if !log.headers || replayed.insert(*index) {
+                    stack.push(log.effects.iter());
+                }
+            }
             None => {
                 stack.pop();
             }
@@ -150,8 +171,7 @@ pub fn evaluate<'a>(
                         break 'frames;
                     };
                     let yes_taken = value != 0;
-                    let log = arena.len();
-                    arena.push(context.effects.into_inner());
+                    let log = record(&mut arena, context.effects.into_inner());
                     truths.insert(identity(condition), (yes_taken, log));
                     stack.last_mut().unwrap().walk.push(Task::Visit(if yes_taken { yes } else { no }));
                 }
@@ -188,10 +208,8 @@ pub fn evaluate<'a>(
                 return commit(&context.effects.into_inner(), &arena, env).map(|()| value);
             }
             let page = context.page.get();
-            let effects = context.effects.into_inner();
-            let index = arena.len();
-            arena.push(effects);
-            completed.insert(current_key, Completed { value, page, effects: index });
+            let effects = record(&mut arena, context.effects.into_inner());
+            completed.insert(current_key, Completed { value, page, effects });
             active.remove(&identity(current));
             stack.pop();
         }

@@ -211,6 +211,8 @@ fn collect_pdb_module<'a>(
         };
         debug.clear();
         debug.extend_from_slice(object.section_data(section));
+        // lld-link ends the link too: there is no room for the signature.
+        anyhow::ensure!(fpo || !(1..4).contains(&debug.len()), "{}: the section is too short: .debug$S", object.name);
         relocate_debug_section(origin, section_index, &mut debug, origin_index, context)?;
         if fpo {
             // x86 FPO_DATA records, their RVAs relocated, go to the old FPO

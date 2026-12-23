@@ -2,6 +2,7 @@
 
 use crate::{ArchiveMember, Changed};
 use bald_id::NonMaxU32;
+use bald_macho_incr_retention::contested;
 use bald_macho_incr_retention::{Archive, Member, Unit, slow::Inputs};
 use bald_macho_incr_state::{GlobalState, StateView};
 use bald_macho_input::MachoObject;
@@ -24,10 +25,14 @@ pub fn check(
     candidates: bool,
 ) -> Result<bool, String> {
     let demands = globals(par, state, parsed, bald_macho_types::Nlist64::is_undef);
-    let defines = globals(par, state, parsed, |symbol| !symbol.is_undef());
-    let moved = moved(state, changed, defines, removed);
+    let mut defines = globals(par, state, parsed, |symbol| !symbol.is_undef());
+    defines.iter_mut().for_each(|globals| globals.sort_unstable());
+    let member_copies = std::cell::LazyCell::new(|| contested::member_copies(state));
+    let now: Vec<_> = changed.iter().zip(&defines).map(|(changed, now)| (changed.index, now.as_slice())).collect();
+    let moved = contested::moved(state, &now, removed, |global| member_copies.contains(&global))?;
     crate::check_new_references(state, inputs.1, archives, changed, &demands, &moved)?;
-    let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some());
+    let held = |global: usize| contested::contested(state, global) && member_copies.contains(&global);
+    let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some(), held);
     // A new weak definition could make the old winning-copy proof stale.
     let weak = parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()));
     if result.is_err()
@@ -38,27 +43,6 @@ pub fn check(
         return Ok(false);
     }
     result.map(|()| false).or_else(|error| if candidates && !weak { Ok(true) } else { Err(error) })
-}
-
-/// The recorded globals that a changed object defines in place of the changed
-/// or removed one that did, as `(global, old definer, new one)`.
-fn moved(
-    state: &StateView<'_>,
-    changed: &[Changed],
-    mut defines: Vec<Vec<usize>>,
-    removed: &[usize],
-) -> Vec<(usize, usize, usize)> {
-    defines.iter_mut().for_each(|globals| globals.sort_unstable());
-    let positions: rustc_hash::FxHashMap<_, _> = changed.iter().enumerate().map(|(at, c)| (c.index, at)).collect();
-    let lost = |global: usize, old: usize| match positions.get(&old) {
-        Some(&at) => defines[at].binary_search(&global).is_err(),
-        None => removed.contains(&old),
-    };
-    (changed.iter().zip(&defines))
-        .flat_map(|(changed, globals)| globals.iter().map(|&global| (global, changed.index)))
-        .filter_map(|(global, new)| Some((global, state.global_at(global).definer?.index(), new)))
-        .filter(|&(global, old, new)| old != new && lost(global, old))
-        .collect()
 }
 
 /// The recorded globals among each changed object's external symbols that
@@ -143,6 +127,7 @@ fn unchanged(
     parsed: &[MachoObject<'_>],
     removed: &[usize],
     churn: bool,
+    held: impl Fn(usize) -> bool,
 ) -> Result<(), String> {
     // Recorded archive objects use archive(member) names. A loose path with
     // that shape is conservatively replanned too; renames retain the shape.
@@ -156,6 +141,10 @@ fn unchanged(
     let common_member =
         std::cell::LazyCell::new(|| (0..state.object_count()).any(|i| state.object_commons(i) != 0 && member(i)));
     let archive_demand = |object: usize, global: usize| {
+        // A member's copy that lost may be what loaded for it.
+        if held(global) {
+            return true;
+        }
         let global = state.global_at(global);
         // Which objects declare a common is not recorded: any member with
         // one may have loaded for it.

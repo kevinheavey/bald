@@ -122,7 +122,7 @@ private def committed (cache b : ByteArray) (keys : List String) : ResultOf (Lis
 
 private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) :=
   if b.size = 0 then absent cache
-  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPS".toUTF8.data then
+  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPV".toUTF8.data then
     if current cache b then committed cache b keys else absent cache
   else .error "invalid replacement state"
 
@@ -246,10 +246,8 @@ def definitions (b : ByteArray) (j : Job) (l : Layout) (r : Replacement) : Bool 
     let some win := oracle j.source.input k | return false
     if win.sectionId / LinkIndex.stride != r.idx || target l win != d.body then return false
     if k != Forward.name then return d.entry == d.body
-    -- A public entry may move independently of its symbol table body.
-    let some ptr := (Forward.usesOf j).find? (fun a =>
-      a.key == some k && a.kind == .abs64 && a.addend == 0) | return false
-    return number b (Forward.directField j l ptr).file 8 == d.entry
+    -- Calls may name the jump that the body in the symbol table left.
+    return Forward.callee j l b == some d.entry
 
 def Matches (j : Job) (l : Layout) (m : Metadata) : Prop :=
   (layout j m = l ∧ Safe (fun _ => false) m.pieces) ∧ (m.pieces.map (fun p => p.base.id)).Nodup ∧
@@ -332,7 +330,7 @@ or output size has exactly the effect of an absent side file. None of
 its counts, names or coordinates can influence the proposal. -/
 theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray)
     (size : 32 ≤ side.size)
-    (magic : (side.extract 0 8).data == "BALDERPS".toUTF8.data)
+    (magic : (side.extract 0 8).data == "BALDERPV".toUTF8.data)
     (stale : current cache side = false) :
     audit v j l b cache side = audit v j l b cache ByteArray.empty := by
   have ignored : replacements cache side = replacements cache ByteArray.empty := by

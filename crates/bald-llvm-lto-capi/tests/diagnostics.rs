@@ -51,7 +51,7 @@ fn sdk() -> Option<(Lib, PathBuf)> {
 fn capi_rejects_duplicate_strong_thin_definitions_and_keeps_weak_control() {
     let directory = tempfile::tempdir().unwrap();
     let Some((lib, tools)) = sdk() else {
-        eprintln!("skip: LLVM SDK unavailable");
+        eprintln!("skipping: LLVM SDK unavailable");
         return;
     };
     let a = bitcode(directory.path(), &tools, "a", "define i32 @foo() { ret i32 1 }", true);
@@ -66,7 +66,7 @@ fn capi_rejects_duplicate_strong_thin_definitions_and_keeps_weak_control() {
 fn capi_treats_codegen_error_diagnostic_as_failure() {
     let directory = tempfile::tempdir().unwrap();
     let Some((lib, tools)) = sdk() else {
-        eprintln!("skip: LLVM SDK unavailable");
+        eprintln!("skipping: LLVM SDK unavailable");
         return;
     };
     let bad =
@@ -174,7 +174,7 @@ fn a_later_module_reports_diagnostics_without_the_disposed_generator() {
         .output()
         .unwrap();
     if output.status.code() == Some(77) {
-        eprintln!("skip: LLVM SDK unavailable");
+        eprintln!("skipping: LLVM SDK unavailable");
         return;
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -220,7 +220,7 @@ fn thin_link_rejects_a_corrupt_symbol_table() {
         .output()
         .unwrap();
     if output.status.code() == Some(77) {
-        eprintln!("skip: LLVM SDK unavailable");
+        eprintln!("skipping: LLVM SDK unavailable");
         return;
     }
     assert_eq!(output.status.code(), Some(42), "{:?}: {}", output.status, String::from_utf8_lossy(&output.stderr));

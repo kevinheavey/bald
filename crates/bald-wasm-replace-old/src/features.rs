@@ -87,6 +87,19 @@ pub fn check<'a>(
     }
 }
 
+/// Nor does a patch merge producers: they must be those the link had.
+pub fn same_producers<'a>(
+    had: &[Record],
+    kept: impl Iterator<Item = &'a Record>,
+    new: impl Iterator<Item = &'a Object<'a>>,
+) -> Result<(), String> {
+    let now = kept.map(|o| o.producers).chain(new.map(bald_wasm_replace_facts::producers));
+    let had: HashSet<u64> = had.iter().map(|o| o.producers).filter(|&hash| hash != 0).collect();
+    (now.filter(|&hash| hash != 0).collect::<HashSet<_>>() == had)
+        .then_some(())
+        .ok_or_else(|| "producers changed".into())
+}
+
 /// A claim of the inputs a link `had`, or has `now`, that may go with an
 /// archive member. A claim stays while a direct input makes it. Where none
 /// did, it stays with the members that make it, whose retiring is checked,

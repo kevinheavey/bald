@@ -55,7 +55,7 @@ fn wild_3003_masked_instruction_relocations_in_short_sections() {
     ];
     for (target, emulation, relocation) in cases {
         if !clang_targets(target) {
-            eprintln!("skipping {target}");
+            eprintln!("skipping: {target}: clang cannot assemble for it");
             continue;
         }
         check_lengths(target, emulation, relocation, &[1, 2, 3, 4], |len| {
@@ -105,7 +105,7 @@ fn wild_3004_add_sub_relocations_on_undersized_fields() {
     ];
     for (target, emulation, relocations) in cases {
         if !clang_targets(target) {
-            eprintln!("skipping {target}");
+            eprintln!("skipping: {target}: clang cannot assemble for it");
             continue;
         }
         for &(relocation, width) in relocations {
@@ -176,7 +176,7 @@ fn wild_2992_2986_call_pairs_missing_their_second_instruction() {
     ];
     for (target, emulation, prologue, first, second, relocs, ret) in cases {
         if !clang_targets(target) {
-            eprintln!("skipping {target}");
+            eprintln!("skipping: {target}: clang cannot assemble for it");
             continue;
         }
         for complete in [true, false] {

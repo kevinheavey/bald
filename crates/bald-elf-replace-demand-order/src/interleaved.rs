@@ -32,7 +32,7 @@ pub(super) fn check(
     };
     for (&path, entry) in &shelf.loaded.index {
         if let Some(&at) = std::str::from_utf8(path).ok().and_then(|p| shelf.order.get(p)) {
-            for m in entry.meta.iter().filter(|m| m.flags & (1 << 20) != 0) {
+            for m in entry.meta().iter().filter(|m| m.flags & (1 << 20) != 0) {
                 definition((m.len, m.h, m.c), at);
             }
         }

@@ -9,7 +9,7 @@ use std::process::Command;
 
 #[test]
 fn missing_file_symbols_are_synthesized_without_shifting_relocation_targets() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     for file in [false, true] {
         let object = t.object("assembly.s", &format!("{}\n.text\n.globl _start\n_start: ret\n.data\n.type local,@object\nlocal: .quad 7\n.globl pointer\npointer: .reloc .,R_X86_64_64,local\n.quad 0\n", if file { ".file \"provided.c\"" } else { "" }));
         for unique in [false, true] {
@@ -35,7 +35,7 @@ fn missing_file_symbols_are_synthesized_without_shifting_relocation_targets() {
 
 #[test]
 fn retained_got_relocations_describe_the_relaxed_instruction_and_addend() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     for absolute in [false, true] {
         let definition = if absolute {
             ".globl target\n.set target,0x1234\n"

@@ -387,9 +387,10 @@ def harmless(data, row, at, bit):
 
 
 def scan(check, where):
-    """Change single bits: some everywhere, and two in each byte of the section
-    headers. Some of the file only runs, which other checks cover."""
-    objects = compiled(where, "gcc", "-g")
+    """Change single bits: some everywhere, and each one of the section headers.
+    Some of the file only runs, which other checks cover."""
+    # The folder's name would change the layout, and with it which bits matter.
+    objects = compiled(where, "gcc", "-g", f"-ffile-prefix-map={where}=.", f"-ffile-prefix-map={Path.cwd()}=.")
     argv = [*PLAIN, *objects]
     data = link(check, "bald", where/"app", *argv)
     runs = [span(data, ".eh_frame"), (64, 0x1000), (0x1000, 0x2000)]
@@ -397,7 +398,7 @@ def scan(check, where):
     headers = {row[10]+at: (row, at) for row in rows(data) for at in range(64)}
     places = [(p, 1) for p in range(16, len(data), 7)
               if p not in headers and (text[0] <= p < text[1] or not any(a <= p < b for a, b in runs))]
-    places += [(p, bit) for p, (row, at) in headers.items() for bit in sorted({1, 1 << (row[10]//64+at) % 8})
+    places += [(p, bit) for p, (row, at) in headers.items() for bit in (1 << n for n in range(8))
                if not harmless(data, row, at, bit)]
     missed = check.missed(where/"app", [(p, flipped(data, *p), "") for p in places], argv)
     require(not missed, missed)
@@ -405,7 +406,7 @@ def scan(check, where):
 
 
 def separate(check, where, cc):
-    """The damaged files of `bald-validate-debug`."""
+    """Damaged pairs of a program and its debug file."""
     a, b = compiled(where, cc, "-gdwarf-5")
     argv = [*PLAIN, "--separate-debug-file=app.debug", "a.o", "b.o"]
     here = {"cwd": where}
@@ -1075,7 +1076,8 @@ def retained(check, where):
         check(plain, argv, check.style(who), wrong=kept)
         check(out, [a for a in argv if a != "--emit-relocs"], check.style(who), wrong=kept)
         check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
-        check(out, [*argv, "--icf=all"], check.style(who), unsupported="folded functions")
+        # Nothing here is folded, which the option allows.
+        check(out, [*argv, "--icf=all"], check.style(who))
 
     (where/"library.c").write_text(LIBRARY)
     (where/"program.cc").write_text(THROWS)
@@ -1094,6 +1096,108 @@ def retained(check, where):
     modes = (["-shared"], ["-pie"], ["-static"], ["-static", "-Wl,--gc-sections"])
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         list(pool.map(real, itertools.product(names, modes)))
+
+
+FOLDED = """
+extern const int source;
+__attribute__((noinline)) static int hidden(int x) {{__asm__ volatile(""); return x*{factor}+source;}}
+__attribute__((noinline)) int leaf_{name}(int x) {{__asm__ volatile(""); return hidden(x)+1;}}
+int top_{name}(int x) {{return leaf_{name}(x)+2;}}
+"""
+FOLDS = """
+extern int top_a(int), top_b(int), other(int);
+int (*volatile pointer)(int) = other;
+const int source = 42;
+int other(int x) {return x-source;}
+void _start(void) {long rc=top_a(1)+top_b(2)+pointer(3); __asm__ volatile ("syscall"::"a"(60L),"D"(rc):"rcx","r11","memory");}
+"""
+
+
+def folded(check, where, clang):
+    """Functions that `--icf` has given one address. Their names, debug information and kept records still
+    have to say which is which."""
+    lld = where/"ld.lld"
+    lld.symlink_to(Path(check.bench.linkers["bald"]).resolve())
+    linkers = {**check.bench.linkers, "bald as lld": str(lld)}
+
+    def compile_(name, text):
+        (where/f"{name}.c").write_text(text)
+        run(clang, "-c", "-g", "-gdwarf-5", "-O1", "-ffreestanding", "-fPIE", "-ffunction-sections", "-fno-stack-protector",
+            "-fasynchronous-unwind-tables", str(where/f"{name}.c"), "-o", str(where/f"{name}.o"))
+        return str(where/f"{name}.o")
+    start, one, two = compile_("start", FOLDS), compile_("a", FOLDED.format(name="a", factor=7)), compile_("b", FOLDED.format(name="b", factor=7))
+    # The same sizes and names, but another function.
+    changed = compile_("changed", FOLDED.format(name="b", factor=9))
+    for who, mode, more in itertools.product(("lld", "bald", "bald as lld"), (["-static"], ["-pie", "--no-dynamic-linker"]),
+                                             ([], ["--emit-relocs"], ["--gc-sections"])):
+        what = who, mode[0], *more
+        out = where/"".join(what)
+        table = where/f"{out.name}.map"
+        flavor = ["--flavor=ld.lld"] if who == "bald as lld" else []
+        common = [*flavor, *mode, *more, "-e", "_start", "--build-id=none", "--eh-frame-hdr", f"-Map={table}"]
+        argv = [*common, "--icf=all", start, one, two]
+        own = ["--no-incremental", "--no-fork"] if who.startswith("bald") else []
+        run(linkers[who], *own, *[a for a in argv if not a.startswith("--flavor")], "-o", str(out))
+        style = check.style(who)
+        check(out, argv, style)
+        data = out.read_bytes()
+        value = {n: symbol(data, n)[0] for n in ("top_a", "top_b", "leaf_a", "leaf_b", "other", "_start")}
+        require(value["top_a"] == value["top_b"] and value["leaf_a"] == value["leaf_b"], (what, value))
+        # Only the option allows it, and only for equal functions.
+        check(out, [a for a in argv if a != "--icf=all"], style, wrong="")
+        check(out, [*common, "--icf=all", start, one, changed], style, wrong="")
+        # A file without folding is right too.
+        plain = where/f"{out.name}plain"
+        apart = [a.replace(str(table), f"{plain}.map") for a in argv]
+        run(linkers[who], *own, *[a for a in apart if a != "--icf=all" and not a.startswith("--flavor")], "-o", str(plain))
+        check(plain, apart, style)
+        copies = []
+        wrong = lambda name, bad, part, copies=copies: copies.append((name, bad, part))
+        for name in value:
+            at = symbol(data, name)[1]
+            # The first and last byte of the name, value and size, the type and the section.
+            for i in (0, 4, 6, 8, 11, 15, 16, 23):
+                wrong((name, i), flipped(data, at+i), "")
+        # The names of folded functions stay on their own function.
+        for a, b in (("top_a", "leaf_a"), ("top_b", "leaf_b"), ("top_b", "other")):
+            wrong((a, "as", b), written(data, symbol(data, a)[1]+8, "<Q", value[b]), "")
+        at, to = symbol(data, "top_a")[1], symbol(data, "leaf_b")[1]
+        wrong("swapped names", written(written(data, at, "<I", struct.unpack_from("<I", data, to)[0]), to, "<I",
+                                       struct.unpack_from("<I", data, at)[0]), "")
+        # A folded function can be gone from the debug information, but not every one at the address.
+        first, stop = span(data, ".debug_addr")
+        for name in ("top_a", "leaf_a", "other"):
+            word = struct.pack("<Q", value[name])
+            bad = bytearray(data)
+            spots = [p for p in range(first, stop-7) if data[p:p+8] == word]
+            require(spots, (what, name))
+            for p in spots:
+                bad[p:p+8] = bytes(8)
+            wrong((name, "gone"), bytes(bad), "debug information")
+            wrong((name, "elsewhere"), written(data, spots[0], "<Q", value["_start"]), "")
+        if more == ["--emit-relocs"]:
+            rank = numbered(data)
+            # The one call to a leaf is in a folded function, so its record can come from either copy.
+            twin = {rank["leaf_a"], rank["leaf_b"]}
+            for row in [r for r in rows(data) if r[1] == 4 and not r[2] & 2]:
+                begin, size = row[4], row[5]
+                for at in range(begin, begin+size, 24):
+                    if struct.unpack_from("<I", data, at+8)[0] == 0:
+                        continue
+                    target, = struct.unpack_from("<I", data, at+12)
+                    for i in (0, 7, 8, 11, 12, 15, 16, 23):
+                        if i != 12 or {target, target ^ 1} != twin:
+                            wrong((row[0], (at-begin)//24, i), flipped(data, at+i), "retained relocations")
+                    other = begin+(at-begin+24) % size
+                    if data[at:at+24] != data[other:other+24]:
+                        wrong((row[0], (at-begin)//24, "repeated"), data[:at]+data[other:other+24]+data[at+24:], "retained relocations")
+            # Both names have the same address, but the call names one of them.
+            for old, new in (("top_a", "top_b"), ("top_b", "top_a")):
+                at = [p for p in range(*span(data, ".rela.text"), 24) if struct.unpack_from("<I", data, p+12)[0] == rank[old]]
+                require(at, (what, old))
+                wrong((old, "called", new), written(data, at[0]+12, "<I", rank[new]), "retained relocations")
+        missed = check.missed(out, copies, argv, style)
+        require(not missed, (what, len(missed), missed[:20]))
 
 
 def twins(check, where, clang):
@@ -1164,6 +1268,7 @@ def main():
             "digests": digests, "identities": identities, "notes": notes,
             "gcc": lambda c, w: separate(c, w, "gcc"), "clang": lambda c, w: separate(c, w, clang), "tables": tables,
             "units": lambda c, w: split_units(c, w, clang), "twins": lambda c, w: twins(c, w, clang),
+            "folded": lambda c, w: folded(c, w, clang),
             "packages": lambda c, w: packages(c, w, clang), "objects": objects, "orders": orders, "retained": retained,
         }
         # These two fill every processor by themselves.

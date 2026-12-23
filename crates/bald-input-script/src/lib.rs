@@ -11,6 +11,7 @@ use bald_script_sections::{Command, Sections};
 use bald_script_types::{IncludeLoader, Script};
 use bald_version_script_lex::ImplicitVersion;
 pub mod cli;
+pub mod library;
 pub mod opening;
 pub mod provide;
 pub mod registration;
@@ -159,6 +160,14 @@ pub fn parse_with_memory_and_dirs(
 ) -> Result<Option<Script>> {
     if data.contains(&0) || data.starts_with(b"\x7fELF") {
         return Ok(None);
+    }
+    if !lld
+        && !binary_inputs
+        && memory.is_none()
+        && let Some(script) = library::parse(data)
+    {
+        bald_memory_advice::process_heap::advise();
+        return Ok(Some(script));
     }
     let mut script = bald_script_parse::parse_linking_bytes_with_context(
         data,

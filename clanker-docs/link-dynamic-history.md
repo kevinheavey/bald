@@ -233,11 +233,13 @@ that every possible native link will pass replay.
 
 ## Theorems of the earlier audits
 
-There used to be a separate audit for each profile of the older dynamic command. This is what replaced their theorems.
+There used to be a separate audit for each profile of the older dynamic linker. They were deleted, and this is what replaced their theorems.
 
 | Old theorem | New theorem |
 | --- | --- |
 | `LinkDelta.Dynamic`: `Request.fresh_link`, `repair_link`, `requests` | `LinkDelta.Planned.installed`, `project` |
+| `LinkDelta.Dynamic`: `exact_target`, `exact_repair`, `edits` | `exact_repair`, `edits` in `LinkDelta.System` and `LinkDelta.Planned` |
+| `LinkDelta.Dynamic`: `certified`, `no_stores` | `LinkDelta.finish_cache`, `patch_whole`, `patch_whole_null` |
 | `LinkHistoryDynamic`: `Publication.dispatch` | `dispatched` |
 | `Publication.result`, `repaired`, `both`, `fast_publication` | `repaired` |
 | `providers` | `installed`, `rejected`, `LinkGuardDynamic.last` |

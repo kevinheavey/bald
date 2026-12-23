@@ -1567,6 +1567,34 @@ fn partial_scripts_write_data_and_fill_in_nonallocated_sections() {
     }
 }
 
+/// `INPUT_SECTION_FLAGS(SHF_EXECINSTR) *(*)` took common symbols, which it does
+/// not match, into the read-only code segment.
+#[test]
+fn flagged_wildcards_do_not_take_leftover_commons() {
+    let Some((mut t, ld)) = x86_64_script_fixture() else { return };
+    let object = t.object(
+        "wild-common.s",
+        ".text\n.globl _start\n_start: movl $5, datum(%rip)\nmovl $60, %eax\nmovl datum(%rip), %edi\nsyscall\n\
+         .comm datum,8,8\n.data\n.quad 1\n",
+    );
+    for bss in ["", ".bss : { *(.bss) }", ".bss : { *(.bss COMMON) }"] {
+        let script = t.write(
+            "wild-common.ld",
+            format!(
+                "ENTRY(_start) PHDRS {{ code PT_LOAD FLAGS(5); data PT_LOAD FLAGS(6); }} SECTIONS {{ . = 0x400000;
+                 .code : {{ INPUT_SECTION_FLAGS(SHF_EXECINSTR) *(*) }} :code . = 0x500000;
+                 .init : {{ INPUT_SECTION_FLAGS(SHF_WRITE) *(*) }} :data {bss} }}"
+            ),
+        );
+        for linker in [PathBuf::from(ld), bald_bfd_executable()] {
+            let output = script_output(&mut Command::new(linker), &script, &[&object]);
+            assert!(symbol_value(&output, "datum").unwrap() >= 0x500000, "{bss}");
+            assert_eq!(contents(&output, ".init"), 1u64.to_le_bytes(), "{bss}");
+            assert_eq!(Command::new(&output).status().unwrap().code(), Some(5), "{bss}");
+        }
+    }
+}
+
 #[test]
 fn common_placement_honors_input_section_flags() {
     let Some((mut t, ld)) = x86_64_script_fixture() else { return };
@@ -8404,6 +8432,7 @@ fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
 fn lld_header_table_holds_the_settled_headers() {
     let Some(t) = TestDir::x86_64() else { return };
     if !available("clang") {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let source = ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n";
@@ -9024,6 +9053,7 @@ fn lld_empty_linker_made_section_does_not_stretch_its_load() {
 fn lld_orphan_region_skips_discarded_empty_descriptions() {
     let Some(t) = TestDir::x86_64() else { return };
     if !available("clang") {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let source = "\t.syntax unified\n\t.thumb\n\t.section .Reset,\"ax\",%progbits\n\t.globl Reset\n\

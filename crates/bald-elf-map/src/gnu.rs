@@ -87,7 +87,7 @@ pub fn render(
     for &id in layout.order {
         let section = &layout.outsecs[id];
         let name = String::from_utf8_lossy(&section.name);
-        if name.len() > 16 {
+        if name.len() > 14 {
             let _ = writeln!(out, "{name}");
             let _ = write!(out, "{:16}", "");
         } else {

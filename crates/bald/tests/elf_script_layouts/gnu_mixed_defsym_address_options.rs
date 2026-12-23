@@ -9,7 +9,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn ordered_defsyms_see_the_address_options() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (option, expression, expected) in [
         ("-Ttext-segment=0x500000", "SEGMENT_START(\"text-segment\",0x1000)", 0x500000u64),
@@ -31,7 +31,7 @@ fn ordered_defsyms_see_the_address_options() {
 
 #[test]
 fn positional_layouts_inherit_the_same_page_size_as_ordered_defsyms() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("e.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     for (name, script) in [
         ("assign.ld", "pages = CONSTANT(COMMONPAGESIZE);"),

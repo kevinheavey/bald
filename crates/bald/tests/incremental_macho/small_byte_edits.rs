@@ -6,7 +6,7 @@ use bald_test_support_macho::macho::Md;
 /// placer's layout would leave no plain-byte coordinates for the next edit.
 #[test]
 fn small_same_size_edits_take_the_plain_patch_and_keep_taking_it() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     std::fs::create_dir(t.path("fresh")).unwrap();
     let object = |value: u32| {
         t.cc_for(

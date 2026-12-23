@@ -7,7 +7,7 @@ use super::*;
 /// Checks that a name the table misses still binds, in both personalities.
 #[test]
 fn edited_library_name_binds_despite_its_stale_gnu_hash() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let assemble = |name: &str, source: &str| {
         let object = t.path(&format!("{name}.o"));
         checked(Command::new("as").arg(t.write(&format!("{name}.s"), source)).arg("-o").arg(&object));

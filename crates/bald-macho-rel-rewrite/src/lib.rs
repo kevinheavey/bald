@@ -33,6 +33,8 @@ pub fn rewrite(
     ),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<()> {
+    // Where the relocations of each atom start, by output section.
+    let mut runs = vec![Vec::new(); out.len()];
     for (object_index, object) in objects.iter().enumerate() {
         let mut arm_ranges = None;
         for (section_index, section) in object.sections.iter().enumerate() {
@@ -41,6 +43,10 @@ pub fn rewrite(
             let Some(placement) = place.get(atom).filter(|_| !folded.contains(&atom)) else {
                 continue;
             };
+            if !section.relocs.is_empty() {
+                let output = placement.out_sec.index();
+                runs[output].push((placement.offset, out[output].relocs.len()));
+            }
             for (relocation_index, relocation) in section.relocs.iter().enumerate() {
                 if arch == Arch::Arm && relocation.r_type() == ARM_RELOC_PAIR {
                     continue;
@@ -126,7 +132,23 @@ pub fn rewrite(
             }
         }
     }
+    for (section, runs) in out.iter_mut().zip(&runs) {
+        descend(&mut section.relocs, runs);
+    }
     Ok(())
+}
+
+/// List the atoms' relocations from the last atom to the first, as clang's
+/// assembler does. Readers can then find an atom's relocations by its address.
+/// Those of one atom keep their order, which holds pairs together.
+fn descend(relocs: &mut Vec<RelocationInfo>, runs: &[(u64, usize)]) {
+    if runs.is_sorted_by(|before, after| before.0 >= after.0) {
+        return;
+    }
+    let ends = runs.iter().skip(1).map(|run| run.1).chain([relocs.len()]);
+    let mut ordered: Vec<_> = runs.iter().zip(ends).map(|(&(offset, start), end)| (offset, start..end)).collect();
+    ordered.sort_by_key(|run| std::cmp::Reverse(run.0));
+    *relocs = ordered.into_iter().flat_map(|(_, run)| &relocs[run]).copied().collect();
 }
 
 #[expect(clippy::too_many_arguments, reason = "the current symbol mapping and cache are independent inputs")]

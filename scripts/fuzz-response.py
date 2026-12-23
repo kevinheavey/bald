@@ -26,6 +26,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from script_support import nothing_checked
+
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BALD = ROOT / "target" / "release" / "bald"
@@ -352,19 +354,14 @@ def run_malformed(directory: Path, rng: random.Random, bald: Path, mode: int) ->
         raise Finding(f"{description}: malformed response unexpectedly succeeded")
 
 
-def host_supported(bald: Path) -> bool:
+def require_host(bald: Path) -> None:
     missing = [tool for tool in ("cc", "ld") if shutil.which(tool) is None]
     if missing:
-        print(f"skipping: response fuzzer needs {', '.join(missing)}")
-        print("skipping: this is a loud skip, not a pass: response files were NOT fuzzed")
-        return False
+        nothing_checked(f"response fuzzer needs {', '.join(missing)}")
     if sys.platform != "linux" or platform.machine().lower() not in ("x86_64", "amd64"):
-        print("skipping: semantic response oracle needs a Linux x86-64 host")
-        print("skipping: this is a loud skip, not a pass: response files were NOT fuzzed")
-        return False
+        nothing_checked("semantic response oracle needs a Linux x86-64 host")
     if not os.access(bald, os.X_OK):
         raise SystemExit(f"build the release binary first ({bald} missing)")
-    return True
 
 
 def main() -> int:
@@ -378,8 +375,7 @@ def main() -> int:
     # Cases run with their own working directory, so retain an absolute path
     # to a caller-supplied candidate just as the default already does.
     args.bald = args.bald.resolve()
-    if not host_supported(args.bald):
-        return 0
+    require_host(args.bald)
 
     root = Path(tempfile.mkdtemp(prefix="bald-rspfuzz-"))
     fixture = root / "fixture objects"

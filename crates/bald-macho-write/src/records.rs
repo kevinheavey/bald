@@ -163,8 +163,9 @@ fn debug_object<'data>(
     let source = bald_macho_debug::dwarf_source_path(object).unwrap_or_else(|| object.name.clone());
     let source = bald_input_file_name::restore(source.as_bytes()).into_owned();
     let mut events = vec![symbol(Name::Owned(source), N_SO, 0, 0)];
-    let mut object_path =
-        oso_paths.resolve(&object.name).with_context(|| format!("cannot resolve debug object path {}", object.name))?;
+    let mut object_path = oso_paths
+        .resolve_object(object)
+        .with_context(|| format!("cannot resolve debug object path {}", object.name))?;
     bald_macho_debug::strip_oso_prefix(&mut object_path, input.oso_prefix);
     events.push(Event::Symbol {
         name: Name::Owned(object_path),

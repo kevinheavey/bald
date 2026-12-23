@@ -35,3 +35,7 @@ downloads.haskell.org
 opam.ocaml.org
 code.dlang.org
 gitlab.com
+# Toolchains and models that tests download
+dl.google.com
+mise-versions.jdx.dev
+us.aws.cdn.hf.co

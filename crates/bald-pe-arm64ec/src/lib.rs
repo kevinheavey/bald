@@ -107,11 +107,10 @@ impl Image {
         let ExportThunks(export_thunks) = export_thunks;
         // The export table lists an exported function's export thunk.
         if let Some(plan) = &mut prepared.edata_plan {
-            for (at, thunk) in export_thunks.iter().enumerate() {
-                for name in &thunk.exports {
-                    plan.rekey(name, &export_key(at));
-                }
-            }
+            let exports = (export_thunks.iter().enumerate())
+                .flat_map(|(at, thunk)| thunk.exports.iter().map(move |name| (name.as_slice(), at)));
+            let thunks: rustc_hash::FxHashMap<&[u8], usize> = exports.collect();
+            plan.rekey(|name| Some(Vec::from(export_key(*thunks.get(name)?)).into()));
         }
         let thunk_count = export_thunks.len() as u64;
         let generated = export_thunks.iter().filter(|thunk| thunk.custom.is_none()).count() as u64;

@@ -34,8 +34,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let imports = report.imports.unwrap_or(0);
             let suffix = if imports == 1 { "" } else { "s" };
             println!(
-                "verified {} LLVM decisions, {imports} imported definition{suffix}, {} native contributions, {} fields and {} loader writes. Compiler output trusted.",
-                report.resolutions, report.native.sections, report.native.fields, report.native.dynamic_fields
+                "verified {} LLVM decisions, {imports} imported definition{suffix}. Compiler output trusted, native link not compared.",
+                report.resolutions
             );
         }
         _ => return Err("expected run DIR DRIVER ARGS... | replay DIR SHA256".into()),

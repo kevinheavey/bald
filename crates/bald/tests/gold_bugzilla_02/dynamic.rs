@@ -49,7 +49,7 @@ fn pr_10842_lto_plugin_whole_program_gc_sections_links() {
     if has_m32 {
         modes.push("-m32");
     } else {
-        eprintln!("skipping -m32: no 32-bit crt1.o");
+        eprintln!("skipping: -m32: no 32-bit crt1.o");
     }
     for mode in modes {
         let suffix = if mode.is_empty() { "64" } else { "32" };

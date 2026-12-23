@@ -11,7 +11,7 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 6000000
 
 private def destination (address size : Std.U64) : Destination :=
-  ⟨address,size,false,none,none,false,false,false,false,false,none⟩
+  ⟨address,size,false,none,none,none,false,false,false,false,false,none,none⟩
 
 def find (j : Job) (l : Layout) (idx : Nat) (b : ByteArray) (f : FileInfo) (i : Nat) :
     Result Destination := do

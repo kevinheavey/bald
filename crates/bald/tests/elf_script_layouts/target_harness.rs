@@ -87,7 +87,7 @@ fn with_targets(targets: &[Target], files: &[(&str, &str)], mut check: impl FnMu
     let mut ran = false;
     for target in targets {
         if !available(target) {
-            eprintln!("skipping {}: toolchain or qemu missing", target.cc);
+            eprintln!("skipping: {}: toolchain or qemu missing", target.cc);
             continue;
         }
         ran = true;

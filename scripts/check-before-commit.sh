@@ -45,7 +45,7 @@ format=$!
 
 for check in check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
     check-env-reads check-pub-use check-rayon-in-once check-publish-deps check-git-size \
-    check-lockfiles; do
+    check-lockfiles check-skip-messages check-test-runners; do
     echo "check-before-commit: $check"
     python3 "scripts/$check.py" || fail "$check"
 done
@@ -56,6 +56,10 @@ if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
     grep -E ' line [0-9]+ |^[\w.-]+\.md:|Error|^FAIL|FAILED' <<<"$plan" >&2 || echo "$plan" >&2
     fail "check-kani-plan"
 fi
+
+# An edit to a line that a mutation of the Lean catalogs replaces fails this.
+echo "check-before-commit: check-crates-aeneas --check"
+python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
 
 echo "check-before-commit: check-format"
 wait "$format" || {

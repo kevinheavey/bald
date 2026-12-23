@@ -46,7 +46,7 @@ pub fn parse(
 ) -> bald_error_core::Result<MachoDylib> {
     let cache = context.cache_read().cache_path();
     let identity = if cache.is_some() && (64 << 10..=4 << 20).contains(&data.len()) {
-        bald_input_cache_format::exe_identity()
+        bald_running_build_id::exe_identity()
     } else {
         0
     };

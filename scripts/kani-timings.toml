@@ -42,7 +42,6 @@ bald-macho-incr-state = 48
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
 bald-section-hints = 50
-bald-validate-slots = 10
 
 # Full runs 49557978264 and 49577038700.
 

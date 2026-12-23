@@ -29,7 +29,7 @@ fn order(image: &Path) -> Vec<String> {
 
 #[test]
 fn gnu_orphan_bss_follows_the_scripts_last_nobits_output() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "nobits.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.long 1\n\
@@ -69,7 +69,7 @@ fn gnu_orphan_bss_follows_the_scripts_last_nobits_output() {
 /// orphan `.bss` passes it by for the NOBITS output before it.
 #[test]
 fn gnu_orphan_bss_does_not_follow_a_noload_output() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "noload.s",
         ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.quad 1\n.data\n.quad 5\n\
@@ -97,7 +97,7 @@ fn gnu_orphan_bss_does_not_follow_a_noload_output() {
 /// orphans, NOBITS ones included, follow `.tdata` while no `.tbss` exists.
 #[test]
 fn gnu_insert_around_an_empty_builtin_statement_keeps_its_orphans_behind() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "empty.s",
         ".text\n.globl _start\n_start: ret\n.section .ro_o,\"a\"\n.long 1\n.section .t_o,\"awT\"\n.long 3\n\

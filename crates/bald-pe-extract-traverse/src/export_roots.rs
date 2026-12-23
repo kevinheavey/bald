@@ -1,7 +1,8 @@
 use anyhow::Result;
 use bald_archive_extract::{IdState, SymbolIds as _};
 use bald_pe_extract_types::{ArchiveSymbols, ExportRoots, ParsedCoff, names::ArchiveNames};
-use bald_pe_write_types::{find_mangle_bytes as find_mangle, lld_decorated};
+use bald_pe_names::prefixes::Prefixes;
+use bald_pe_write_types::{find_mangle_by as find_mangle, lld_decorated};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{borrow::Cow, sync::Arc};
 
@@ -46,7 +47,9 @@ fn native(
     known: impl Fn(usize) -> bool,
     missing: &mut FxHashSet<usize>,
     pending: &mut bool,
-    symbol: &mut Vec<u8>,
+    // A buffer, and the known names a decorated spelling can match, which are
+    // the same for each root.
+    (symbol, decorated): (&mut Vec<u8>, &mut Option<Prefixes>),
 ) -> usize {
     if known(root) || options.i386 && options.msvc && lld_decorated(target, options.mingw) {
         return root;
@@ -67,10 +70,14 @@ fn native(
         root
     };
     if options.msvc || options.i386 && options.fixup {
-        let mut definitions: Vec<_> = names.iter().filter(|&(id, _)| known(id)).collect();
-        definitions.sort_unstable_by_key(|&(id, _)| id);
-        if let Some(name) = find_mangle(symbol, options.i386, !options.msvc, definitions.iter().map(|&(_, n)| n)) {
-            return names.lookup(name).unwrap();
+        let names = &*names;
+        let decorated = decorated.get_or_insert_with(|| {
+            let known = names.iter().filter(|&(id, name)| name.contains(&b'@') && known(id));
+            Prefixes::new(known.map(|(id, _)| id))
+        });
+        let first = |prefix: &[u8]| decorated.first(prefix, |id| names.name(id).unwrap());
+        if let Some(id) = find_mangle(symbol, options.i386, !options.msvc, first) {
+            return id;
         }
         *pending = true;
     }
@@ -90,6 +97,7 @@ pub(super) fn activate(
     *pending = false;
     let mut added = false;
     let mut symbol = Vec::new();
+    let mut decorated = None;
     for &(root, ref target, by) in roots {
         let id = native(
             (root, target),
@@ -104,7 +112,7 @@ pub(super) fn activate(
             },
             missing,
             pending,
-            &mut symbol,
+            (&mut symbol, &mut decorated),
         );
         // A command-line object's weak name keeps libraries out. A member's
         // does only if it loads before the exports are looked up, which the
@@ -165,6 +173,7 @@ pub(super) fn gnu(
         definitions.extend(symbols.weak_indices.iter().map(|&i| names.intern(object.symbol_name(&object.symbols[i]))));
     }
     let mut symbol = Vec::new();
+    let mut decorated = None;
     roots
         .iter()
         .map(|(root, target, _)| {
@@ -175,7 +184,7 @@ pub(super) fn gnu(
                 |id| definitions.contains(&id) || index.get(id).is_some_and(Option::is_some),
                 missing,
                 pending,
-                &mut symbol,
+                (&mut symbol, &mut decorated),
             )
         })
         .collect()

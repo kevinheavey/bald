@@ -20,8 +20,6 @@ structure Manifest where
   driver : String
   driverDigest : String
   rows : List Row
-  /-- Options that the recorder keeps without judging them. -/
-  unchecked : List String
   output : String
 
 /-! ## Reading a manifest -/
@@ -71,8 +69,8 @@ private def harmless (name value : String) : Bool :=
 
 def Manifest.parse (source : String) : Result Manifest := do
   let j ← Json.parse source
-  let get ← members "manifest" ["version","record","driver","driver_sha256","files","unchecked","output_sha256"] j
-  require (get "version" == 1) "unsupported version of the capture format"
+  let get ← members "manifest" ["version","record","driver","driver_sha256","files","output_sha256"] j
+  require (get "version" == 2) "unsupported version of the capture format"
   let record ← members "record" ["cwd","argv","environment"] (get "record")
   let .ok variables := (record "environment").getObj? | throw "environment: expected an object"
   let environment ← variables.toList.mapM fun (name,value) => return (name,← text name value)
@@ -85,7 +83,6 @@ def Manifest.parse (source : String) : Result Manifest := do
     driver := ← absolute "driver" (get "driver")
     driverDigest := ← digest "driver" (get "driver_sha256")
     rows := ← (← list "files" (get "files")).mapM row
-    unchecked := ← (← list "unchecked" (get "unchecked")).mapM (text "unchecked")
     output := ← digest "output" (get "output_sha256")}
 
 /-- The arguments for our own link. Bald behaves like LLD unless it is told or

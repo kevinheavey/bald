@@ -255,16 +255,12 @@ impl P {
         Self::requiring(&[tool], "tools unavailable")
     }
 
-    pub fn with_tools_quiet() -> Option<Self> {
-        Self::with_extra_tools(&[])
-    }
-
     pub fn requiring(extra: &[&str], reason: &str) -> Option<Self> {
-        Self::with_extra_tools(extra).or_else(|| bald_test_support_base::skip(reason))
+        (tools() && extra.iter().copied().all(has)).then(Self::new).or_else(|| bald_test_support_base::skip(reason))
     }
 
     pub fn with_extra_tools(extra: &[&str]) -> Option<Self> {
-        (tools() && extra.iter().copied().all(has)).then(Self::new)
+        Self::requiring(extra, &format!("clang COFF target, llvm-readobj or one of {extra:?} unavailable"))
     }
 
     pub fn new() -> Self {

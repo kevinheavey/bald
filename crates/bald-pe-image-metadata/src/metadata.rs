@@ -501,9 +501,11 @@ pub fn pdb<'a>(
             image,
             inputs: &contributions,
             library: &library,
-            groups: !options.gnu_symbols,
+            groups: !options.mingw_symbols(),
         },
     );
+    let section_names: Vec<(u16, &[u8])> =
+        prepared.outsecs.iter().filter_map(|out| Some((out.number?.get(), out.name.as_slice()))).collect();
     phase("pe-pdb-synthetic");
     let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let type_imports = ltcg.imports(&pdb_objects)?;
@@ -526,6 +528,7 @@ pub fn pdb<'a>(
             exe,
             pdb,
             command,
+            sections: &section_names,
         }),
     };
     // Without a mapped-output writer, the PDB is built in memory.
@@ -679,6 +682,11 @@ fn import_publics(
             Some((name.to_vec(), section, offset, false))
         }));
     }
+    publics.extend(prepared.script_commons.iter().filter(|common| common.elsewhere.is_some()).filter_map(|common| {
+        let definition = symbols.definitions.get(common.name).filter(|definition| definition.source().is_none())?;
+        let (section, offset) = place(definition.rva)?;
+        Some((common.name.to_vec(), section, offset, false))
+    }));
     publics.extend(symbols.local_import_publics.iter().filter_map(|&name| {
         let definition = symbols.definitions.get(name)?;
         let (section, offset) = place(definition.rva)?;

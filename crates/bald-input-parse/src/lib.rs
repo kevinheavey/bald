@@ -1,25 +1,19 @@
 use anyhow::Result;
-use bald_elf_abi::{Shdr, Sym};
-use bald_elf_types::{
-    EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELFCLASS32, ELFDATA2MSB, ELFOSABI_GNU, GRP_COMDAT, SHN_XINDEX,
-    STT_SECTION,
-};
+use bald_elf_abi::Shdr;
+use bald_elf_types::{EI_OSABI, EI_TRANSCODED_MSB, EI_WIDENED_ELF32, ELFCLASS32, ELFDATA2MSB, ELFOSABI_GNU};
 use bald_error::implementation::{anyhow_context_message as context_error, literal, message as msg};
-use bald_input_cache_format::Key;
+use bald_input_cache_format::{CachedTables, Key};
 use bald_input_cache_state::{CacheRead, CacheRecorder};
-use bald_input_cache_store::{CachedParseTables, ParsedFileRecord, lookup, record};
+use bald_input_cache_store::{ParsedFileRecord, lookup, record};
 use bald_input_fingerprint::probe_hash;
-use bald_input_name::{NameHashKeys, c_str, c_str_hash2};
+use bald_input_name::{NameHashKeys, c_str};
+use bald_input_parse_groups::{Object, comdat_tables, hash_globals};
 use bald_input_parse_tables::{
-    Headers, Policy, SectionScan, SymbolTables, Walk, name_at, parse_headers, scan_sections, symbol_tables,
+    Headers, Policy, SymbolTables, Walk, name_at, parse_headers, scan_sections, symbol_tables,
 };
 use bald_input_scan::is_bitcode;
 use bald_input_storage::LinkStorage;
-use bald_input_types::{
-    COMDAT_OFFSETS_ZERO, CacheRecordId, ComdatGroup, ComdatGroupId, GsymMeta, NAME_SHARDS, ObjectFile, SectionId,
-    SectionNameLength, aligned_slice,
-};
-use std::mem::size_of;
+use bald_input_types::{CacheRecordId, GsymMeta, ObjectFile, SectionNameLength};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LtoPolicy {
     Probe,
@@ -36,14 +30,8 @@ struct ParseOptions<'link> {
 }
 #[derive(Clone, Copy)]
 struct CacheLookup<'link> {
-    tables: Option<CachedParseTables<'link>>,
+    tables: Option<CachedTables<'link>>,
     probe: u64,
-}
-struct ComdatTables<'link> {
-    groups: &'link [ComdatGroup<'link>],
-    order: &'link [ComdatGroupId],
-    offsets: &'link [u32; NAME_SHARDS + 1],
-    signatures: &'link [GsymMeta],
 }
 fn require_object<'link>(parsed: Option<&'link mut ObjectFile<'link>>) -> Result<&'link mut ObjectFile<'link>> {
     parsed.ok_or_else(|| literal("object parsing unexpectedly stopped at the LTO probe"))
@@ -101,29 +89,47 @@ fn lookup_cache<'link>(
     }
     CacheLookup { tables, probe }
 }
-// Most objects already run in parallel. Split an unusually large symbol
-// table as well, keeping each hash beside the symbol that produced it.
-fn hash_globals(par: &bald_par::Par, keys: &NameHashKeys, names: &[u8], globals: &[Sym], rows: &mut [GsymMeta]) {
-    if globals.len() > 8_192 {
-        let mid = globals.len() / 2;
-        let (left, right) = rows.split_at_mut(mid);
-        par.join(
-            |par| hash_globals(par, keys, names, &globals[..mid], left),
-            |par| hash_globals(par, keys, names, &globals[mid..], right),
-        );
-        return;
-    }
-    for (row, sym) in rows.iter_mut().zip(globals) {
-        let (nm, h, c) = c_str_hash2(keys, names, sym.st_name);
-        *row = GsymMeta {
-            len: nm.len() as u32,
-            flags: GsymMeta::replace_flags(u32::from(sym.st_shndx), sym.st_info, sym.st_other),
-            h,
-            c,
-        };
-    }
+fn cached_signatures<'link>(lookup: CacheLookup<'link>) -> Option<&'link [GsymMeta]> {
+    lookup.tables.map(|tables| tables.comdat_signatures)
 }
-
+/// Whether the only global is a function that nothing else in the file uses.
+fn standalone<'link>(
+    symbols: SymbolTables<'link>,
+    headers: Headers<'link>,
+    lengths: &[SectionNameLength],
+    row: GsymMeta,
+) -> bool {
+    let symbol = symbols.symbols[symbols.first_global];
+    headers.ehdr.e_machine == bald_elf_types::EM_X86_64
+        && bald_input_facts::symbol_features::standalone_function(
+            &symbol,
+            name_at(symbols.strtab, symbol.st_name).get(..row.len as usize).unwrap_or_default(),
+            headers.sections,
+            |i, s| match lengths[i].get() {
+                Some(len) => name_at(headers.shstrtab, s.sh_name).get(..len).unwrap_or_default(),
+                None => c_str(headers.shstrtab, s.sh_name),
+            },
+        )
+}
+/// Hash the name of each global.
+fn fresh_metadata<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    name_hash_keys: &NameHashKeys,
+    symbols: SymbolTables<'link>,
+    headers: Option<(Headers<'link>, &[SectionNameLength])>,
+) -> &'link [GsymMeta] {
+    let globals = &symbols.symbols[symbols.first_global..];
+    let rows = storage.slice_zeroed::<GsymMeta>(globals.len());
+    hash_globals(par, name_hash_keys, symbols.strtab, globals, rows);
+    if globals.len() == 1
+        && let Some((headers, lengths)) = headers
+        && standalone(symbols, headers, lengths, rows[0])
+    {
+        rows[0].flags |= GsymMeta::STANDALONE_FUNCTION;
+    }
+    rows
+}
 fn global_symbol_metadata<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -146,29 +152,13 @@ fn global_symbol_metadata<'link>(
         return tables.globals;
     }
     // An archive scan measured the raw names, before lld renamed references.
-    let prehashed_globals = prehashed_globals.filter(|_| !symbols.renamed_references);
-    if let Some(metadata) = prehashed_globals.filter(|metadata| metadata.len() == nglobals) {
+    if let Some(metadata) = prehashed_globals
+        && !symbols.renamed_references
+        && metadata.len() == nglobals
+    {
         return metadata;
     }
-    let m = storage.with_arena(|arena| arena.slice_zeroed::<GsymMeta>(nglobals));
-    hash_globals(par, name_hash_keys, symbols.strtab, &symbols.symbols[symbols.first_global..], m);
-    if let [row] = &mut m[..]
-        && let Some((headers, lengths)) = headers
-        && headers.ehdr.e_machine == bald_elf_types::EM_X86_64
-        && let sym = symbols.symbols[symbols.first_global]
-        && bald_input_facts::symbol_features::standalone_function(
-            &sym,
-            name_at(symbols.strtab, sym.st_name).get(..row.len as usize).unwrap_or_default(),
-            headers.sections,
-            |i, s| match lengths[i].get() {
-                Some(len) => name_at(headers.shstrtab, s.sh_name).get(..len).unwrap_or_default(),
-                None => c_str(headers.shstrtab, s.sh_name),
-            },
-        )
-    {
-        row.flags |= GsymMeta::STANDALONE_FUNCTION;
-    }
-    m
+    fresh_metadata(par, storage, name_hash_keys, symbols, headers)
 }
 /// Classify defined globals under the version script while names are cached, avoiding later name reads.
 /// Empty without a classifier.
@@ -196,141 +186,6 @@ fn version_codes<'link>(storage: &'link LinkStorage, symbols: SymbolTables<'link
         }
     }
     codes
-}
-#[inline]
-fn group_bytes(data: &[u8], offset: u64, count: usize) -> Option<&[u8]> {
-    let offset = usize::try_from(offset).ok()?;
-    let end = bald_binary_read::array_end(data, offset, count, size_of::<u32>())?;
-    Some(&data[offset..end])
-}
-
-/// One aligned buffer for every group table that cannot be borrowed as
-/// `u32`s (members of 2-aligned archives), instead of one arena copy each.
-fn group_spill<'link>(storage: &'link LinkStorage, headers: Headers<'link>, groups: &[SectionId]) -> &'link mut [u32] {
-    let words = groups
-        .iter()
-        .filter_map(|gsec| {
-            let shdr = &headers.sections[gsec.index()];
-            let count = (shdr.sh_size / 4) as usize;
-            group_bytes(headers.data, shdr.sh_offset, count)
-                .filter(|bytes| !bytes.as_ptr().cast::<u32>().is_aligned())
-                .map(|_| count)
-        })
-        .sum::<usize>();
-    if words == 0 {
-        return &mut [];
-    }
-    storage.with_arena(|arena| arena.slice_zeroed::<u32>(words))
-}
-
-#[expect(clippy::too_many_arguments, reason = "COMDAT parsing needs nine independent table views and policies")]
-fn parse_comdat_tables<'link>(
-    storage: &'link LinkStorage,
-    name_hash_keys: &NameHashKeys,
-    name: &str,
-    headers: Headers<'link>,
-    scan: &SectionScan<'link>,
-    symbols: SymbolTables<'link>,
-    globals: &'link [GsymMeta],
-    lookup: CacheLookup<'link>,
-    record_signatures: bool,
-) -> Result<ComdatTables<'link>> {
-    if scan.groups.is_empty() {
-        return Ok(ComdatTables { groups: &[], order: &[], offsets: &COMDAT_OFFSETS_ZERO, signatures: &[] });
-    }
-    // The signature copy exists only for the relink cache's record.
-    let signature_rows = usize::from(record_signatures) * scan.groups.len();
-    let (out, sig_out) = storage.with_arena(|arena| {
-        (arena.slice(scan.groups.len(), ComdatGroup::default()), arena.slice_zeroed::<GsymMeta>(signature_rows))
-    });
-    let cached_sigs = lookup.tables.map(|tables| tables.comdat_signatures);
-    let mut spill = group_spill(storage, headers, &scan.groups);
-    let mut shard_counts = [0u32; NAME_SHARDS];
-    let mut n = 0usize;
-    for &gsec in &scan.groups {
-        let shdr = &headers.sections[gsec.index()];
-        let count = (shdr.sh_size / 4) as usize;
-        let content = match group_bytes(headers.data, shdr.sh_offset, count) {
-            Some(bytes) if !bytes.as_ptr().cast::<u32>().is_aligned() && spill.len() >= count => {
-                let (copy, rest) = std::mem::take(&mut spill).split_at_mut(count);
-                spill = rest;
-                bytemuck::cast_slice_mut::<u32, u8>(copy).copy_from_slice(bytes);
-                &*copy
-            }
-            _ => aligned_slice::<u32>(storage, headers.data, shdr.sh_offset, count, "section group")
-                .map_err(|e| context_error(e, format!("{name}: bad section group")))?,
-        };
-        if storage.lld_input_validation() {
-            bald_input_groups::check(name, gsec.index(), (shdr.sh_entsize, shdr.sh_size), content.first().copied())?;
-        }
-        let Some((&flags, members)) = content.split_first() else {
-            continue;
-        };
-        let last = headers.sections.len() - 1;
-        if members.iter().any(|&m| m.wrapping_sub(1) as usize >= last) {
-            return Err(msg(format!("{name}: section group references a missing section")));
-        }
-        let sig_idx = shdr.sh_info as usize;
-        if sig_idx >= symbols.symbols.len() {
-            return Err(msg(format!("{name}: group signature symbol index out of range")));
-        }
-        let st_name = symbols.symbols[sig_idx].st_name as usize;
-        if st_name >= symbols.strtab.len() {
-            return Err(msg(format!("{name}: group signature name offset out of range")));
-        }
-        // Cached row n is emitted group n: validated input bytes determine that order.
-        let known = cached_sigs
-            .and_then(|s| s.get(n))
-            .copied()
-            .or_else(|| (sig_idx >= symbols.first_global).then(|| globals[sig_idx - symbols.first_global]));
-        let (sig, hash, confirm) = known
-            .and_then(|GsymMeta { len, h, c, .. }| {
-                symbols.strtab.get(st_name..).and_then(|rest| rest.get(..len as usize)).map(|sig| (sig, h, c))
-            })
-            .unwrap_or_else(|| {
-                // An unnamed section symbol stands for its section's name,
-                // as lld reads old gold `-r` output.
-                let symbol = &symbols.symbols[sig_idx];
-                let ext = symbols.shndx_ext.get(sig_idx).filter(|_| symbol.st_shndx == SHN_XINDEX);
-                let shndx = ext.map_or(usize::from(symbol.st_shndx), |&index| index as usize);
-                let unnamed = symbol.sym_type() == STT_SECTION && symbols.strtab[st_name] == 0;
-                match headers.sections.get(shndx).filter(|_| unnamed) {
-                    Some(section) => c_str_hash2(name_hash_keys, headers.shstrtab, section.sh_name),
-                    None => c_str_hash2(name_hash_keys, symbols.strtab, symbol.st_name),
-                }
-            });
-        if let Some(row) = sig_out.get_mut(n) {
-            *row = GsymMeta { len: sig.len() as u32, flags: 0, h: hash, c: confirm };
-        }
-        let shard = (hash as usize & (NAME_SHARDS - 1)) as u8;
-        out[n] = ComdatGroup {
-            confirm,
-            members: bytemuck::cast_slice(members),
-            sig_len: sig.len() as u32,
-            shard,
-            comdat: flags & GRP_COMDAT != 0,
-        };
-        shard_counts[usize::from(shard)] += 1;
-        n += 1;
-    }
-    let mut offsets = [0u32; NAME_SHARDS + 1];
-    for sh in 0..NAME_SHARDS {
-        offsets[sh + 1] = offsets[sh] + shard_counts[sh];
-    }
-    let groups = &out[..n];
-    let order = storage.with_arena(|arena| arena.slice_zeroed::<ComdatGroupId>(groups.len()));
-    let mut cursor = offsets;
-    for (gi, g) in groups.iter().enumerate() {
-        let sh = g.shard_index();
-        order[cursor[sh] as usize] = ComdatGroupId::from_usize_unchecked(gi);
-        cursor[sh] += 1;
-    }
-    Ok(ComdatTables {
-        groups,
-        order: &*order,
-        offsets: storage.with_arena(|arena| &*arena.boxed(offsets)),
-        signatures: &sig_out[..n.min(sig_out.len())],
-    })
 }
 /// The tables that a relink cache keeps besides the file.
 struct Recorded<'a> {
@@ -418,21 +273,13 @@ fn object_file<'link>(
     )?;
     let cache_key = usable_cache_key(options, symbols);
     let lookup = lookup_cache(options.cache.read(), headers, symbols, cache_key);
-    let cached = options.cache.is_enabled().then_some((headers, scan.names.lengths()));
+    let lengths = options.cache.is_enabled().then_some((headers, scan.names.lengths()));
     let gsym_meta =
-        global_symbol_metadata(par, storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
+        global_symbol_metadata(par, storage, name_hash_keys, symbols, lookup, lengths, options.prehashed_globals);
     let version_codes = version_codes(storage, symbols, gsym_meta);
-    let comdats = parse_comdat_tables(
-        storage,
-        name_hash_keys,
-        name,
-        headers,
-        &scan,
-        symbols,
-        gsym_meta,
-        lookup,
-        options.cache_key.is_some(),
-    )?;
+    let cached = cached_signatures(lookup);
+    let object = Object { storage, keys: name_hash_keys, name, headers, symbols, globals: gsym_meta, cached };
+    let comdats = comdat_tables(&object, &scan.groups, options.cache_key.is_some())?;
     // Measured by the section walk; a relink cache's lengths are the same.
     let sec_name_lens = scan.names.lengths();
     let bald_input_section_classify::Classified { classes, hints, link_order_sections, summary } =

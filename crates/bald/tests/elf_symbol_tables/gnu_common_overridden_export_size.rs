@@ -8,7 +8,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn an_overridden_common_keeps_its_size_and_type_in_dynsym() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let common = t.object("c.s", ".comm a,4,4\n");
     let definition = t.object("d.s", ".globl a\n.data\n.p2align 3\na: .long 42\n");
     for (name, inputs) in [("one", [&common, &definition]), ("two", [&definition, &common])] {

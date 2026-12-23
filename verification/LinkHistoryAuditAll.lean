@@ -1,5 +1,12 @@
 import Lean
-import LinkDeltaDynamicProofs
+import LinkDeltaHistory
+import LinkReferenceDynamic
+import DynTlsElf
+import LinkReferenceDynamicTlsBatch
+import LinkReferenceDynamicTlsScope
+import LinkReferenceDynamicCopy
+import LinkReferenceDynamicHostIndirect
+import LinkReferenceDynamicLibcObjects
 import LinkDeltaFrontendProofs
 import LinkGuardDynamic
 import LinkGuardProofs

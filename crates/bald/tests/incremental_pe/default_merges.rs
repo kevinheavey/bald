@@ -51,7 +51,7 @@ fn default_aliases_and_generated_exports_keep_native_patch_proofs() {
 
 #[test]
 fn gnu_readonly_runtime_tables_keep_native_patches_and_callback_bounds() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let fixed = t.assemble(
         "fixed",
         "x86_64-w64-windows-gnu",
@@ -123,8 +123,9 @@ fn gnu_import_library_members_are_not_reordered_by_a_patch() {
 }
 
 fn gnu_import_library_relinks(code: impl Fn(u32) -> String) {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     if !bald_test_support_pe::pe::has("x86_64-w64-mingw32-dlltool") || !bald_test_support_pe::pe::has("llvm-readobj") {
+        eprintln!("skipping: needs x86_64-w64-mingw32-dlltool and llvm-readobj");
         return;
     }
     std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\nimported\n").unwrap();
@@ -169,8 +170,9 @@ fn gnu_import_library_relinks(code: impl Fn(u32) -> String) {
 /// leaves that order, and the descriptor's pointers into it, as they were.
 #[test]
 fn gnu_import_tables_keep_their_order_when_another_table_grows() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     if !bald_test_support_pe::pe::has("x86_64-w64-mingw32-dlltool") || !bald_test_support_pe::pe::has("llvm-readobj") {
+        eprintln!("skipping: needs x86_64-w64-mingw32-dlltool and llvm-readobj");
         return;
     }
     std::fs::write(t.path("k.def"), "LIBRARY k.dll\nEXPORTS\nimported\nother\n").unwrap();

@@ -354,7 +354,7 @@ fn unexported_symbols_list_hides_what_it_names() {
             assert!(trie.contains("_pub_fn"), "_pub_fn is not in the export trie:\n{trie}");
             assert!(!trie.contains("_priv_fn"), "_priv_fn is still in the export trie:\n{trie}");
         }
-        _ => eprintln!("skipping the trie half: dyld_info unavailable"),
+        _ => eprintln!("skipping: the trie half: dyld_info unavailable"),
     }
 }
 
@@ -561,8 +561,10 @@ fn a_universal_binary_builds_and_both_slices_run() {
     let x = Command::new("arch").arg("-x86_64").arg(&out_path).output();
     match x {
         Ok(x) if x.status.code() == Some(42) => {}
-        Ok(x) => eprintln!("note: the x86_64 slice did not run ({:?}); Rosetta may be unavailable", x.status.code()),
-        Err(_) => eprintln!("note: `arch` unavailable, x86_64 slice not exercised"),
+        Ok(x) => {
+            eprintln!("skipping: the x86_64 slice did not run ({:?}); Rosetta may be unavailable", x.status.code())
+        }
+        Err(_) => eprintln!("skipping: `arch` unavailable, x86_64 slice not exercised"),
     }
 }
 

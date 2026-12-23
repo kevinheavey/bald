@@ -39,6 +39,26 @@ impl ShardEntry {
 
 const _: [(); 16] = [(); std::mem::size_of::<ShardEntry>()];
 
+/// The targets along a chain of `--defsym` aliases that starts at `name`.
+/// Each alias has one row, which follows its target's unless they are in a
+/// cycle, so that a chain costs one pass over the rows and not one for each
+/// step. A cycle ends after a step for each row.
+pub fn alias_targets<'link: 'rows, 'rows>(
+    aliases: &'rows [(&'link [u8], &'link [u8])],
+    mut name: &'rows [u8],
+) -> impl Iterator<Item = &'link [u8]> {
+    let mut row = aliases.len();
+    std::iter::from_fn(move || {
+        let (before, rest) = aliases.split_at(row);
+        let named = |(alias, _): &(&[u8], &[u8])| *alias == name;
+        let at = before.iter().rposition(named).or_else(|| Some(row + rest.iter().position(named)?))?;
+        let target = aliases[at].1;
+        (row, name) = (at, target);
+        Some(target)
+    })
+    .take(aliases.len())
+}
+
 pub type Shard = hashbrown::HashTable<ShardEntry, bald_input_storage::ArenaAlloc>;
 
 /// Keys are numbered in words of this many: each word's keys belong to one

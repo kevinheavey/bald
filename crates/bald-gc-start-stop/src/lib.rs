@@ -7,16 +7,19 @@
 //! reference keeps nothing.
 
 pub mod exports;
+mod selection;
 use bald_args_elf::Unresolved;
-use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
-use bald_gc_edges::GcEdgeTarget;
+use bald_elf_abi::Shdr;
+use bald_elf_types::SHF_ALLOC;
 use bald_gc_pre::GcPre;
+use bald_gc_pre::markers::{Markers, marked_ranks, referring_sections};
 use bald_input_types::{FileRef, GlobalId, InputSectionId, ObjectFile};
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::{Definition, DynamicSource, Resolution};
 use bald_section_class::names::identifier_prefix;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use selection::{Selection, Wanted, length_bit};
 
 /// Export nomination and GC retention have different GNU marker policies.
 pub struct DynamicGlobals {
@@ -109,6 +112,18 @@ impl<'a> Names<'a> {
             self.list.push(name);
             self.list.len() as u32 - 1
         })
+    }
+}
+
+impl Wanted for Names<'_> {
+    #[inline]
+    fn number(&self, name: &[u8]) -> Option<u32> {
+        self.index.get(name).copied()
+    }
+
+    #[inline]
+    fn prefetch(&self, header: &Shdr) {
+        prefetch_read(header);
     }
 }
 
@@ -274,7 +289,7 @@ pub fn unbracket_script(
             let input = file.section_name(header);
             // GNU requires an unchanged name. LLD also accepts renamed inputs.
             if !script.lld
-                && (lengths & (1u64 << input.len().min(63)) == 0
+                && (lengths & length_bit(input.len()) == 0
                     || !pending.as_ref().map_or_else(|| names.list.contains(&input), |map| map.contains_key(input)))
             {
                 continue;
@@ -435,11 +450,7 @@ impl<'a> StartStop<'a> {
 
     /// The index in `targets` of what a marker global selects.
     pub fn marker(&self, gi: GlobalId) -> Option<u32> {
-        if self.filter & 1u64 << (gi.index() % 64) == 0 {
-            return None;
-        }
-        let at = (self.markers).binary_search_by_key(&gi.index(), |(g, _)| g.index());
-        at.ok().map(|at| self.markers[at].1)
+        Markers { rows: &self.markers, filter: self.filter }.name(gi)
     }
 
     /// Each allocated section that refers to a marker, with the name its
@@ -462,29 +473,15 @@ impl<'a> StartStop<'a> {
         let words: Vec<(usize, usize)> = (pre.referenced.iter().enumerate())
             .flat_map(|(fi, words)| split(words.len(), WORDS).map(move |first| (fi, first)))
             .collect();
-        // The dense indices each file's edges give its referenced markers:
-        // the rank of their bits in `referenced`.
+        let markers = Markers { rows: &self.markers, filter: self.filter };
         let dense: Vec<(usize, u32, u32)> = (par.iter(&words))
             .flat_map_iter(|&(fi, first)| {
                 let globals = resolution.file_globals.get(fi).map_or(&[][..], |g| &g[..]);
-                let first_global = files[fi].first_global;
-                let mut found = Vec::new();
-                for (index, &word) in pre.referenced[fi].iter().enumerate().skip(first).take(WORDS) {
-                    let mut rank = pre.rank[fi][index];
-                    let mut bits = word;
-                    while bits != 0 {
-                        let symbol = index * 64 + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        let name = (symbol.checked_sub(first_global))
-                            .and_then(|local| globals.get(local))
-                            .and_then(|&gi| self.marker(gi));
-                        if let Some(name) = name {
-                            found.push((fi, rank, name));
-                        }
-                        rank += 1;
-                    }
-                }
-                found
+                let last = pre.referenced[fi].len().min(first + WORDS);
+                let words = pre.referenced[fi];
+                marked_ranks(markers, words, pre.rank[fi], files[fi].first_global, globals, first, last)
+                    .into_iter()
+                    .map(move |(rank, name)| (fi, rank, name))
             })
             .collect();
         let parts: Vec<_> = (dense.chunk_by(|a, b| a.0 == b.0))
@@ -495,28 +492,18 @@ impl<'a> StartStop<'a> {
         (par.iter(&parts))
             .flat_map_iter(|&(dense, first)| {
                 let fi = dense[0].0;
-                let graph = &pre.per_file[fi];
-                let offsets = graph.offsets();
-                let mut found = Vec::new();
-                for si in first..graph.section_count().min(first + SECTIONS) {
-                    let edges = &graph.edges()[offsets[si] as usize..offsets[si + 1] as usize];
-                    let section = InputSectionId::from_usize_unchecked(fi, si);
-                    for edge in edges {
-                        if let GcEdgeTarget::Global(index) = edge.target()
-                            && let Ok(at) = dense.binary_search_by_key(&index, |&(_, rank, _)| rank as usize)
-                        {
-                            found.push((section, dense[at].2));
-                        }
-                    }
-                }
-                found
+                let graph = pre.per_file[fi];
+                let last = graph.section_count().min(first + SECTIONS);
+                referring_sections(graph.edges(), graph.offsets(), dense, first, last)
+                    .into_iter()
+                    .map(move |(section, name)| (InputSectionId::from_usize_unchecked(fi, section), name))
             })
             .collect()
     }
 }
 
 fn name_lengths(names: &Names<'_>) -> u64 {
-    names.list.iter().fold(0, |bits, name| bits | 1u64 << name.len().min(63))
+    names.list.iter().fold(0, |bits, name| bits | length_bit(name.len()))
 }
 
 fn may_select(object: &ObjectFile<'_>, name: &[u8], link_order: bool) -> bool {
@@ -630,38 +617,10 @@ fn selected_file<'a>(
     link_order: bool,
     lengths: u64,
 ) -> impl Iterator<Item = (usize, InputSectionId)> + 'a {
-    // Cached lengths reject most sections without reading headers or names.
-    let may_match = move |length: Option<usize>| length.is_none_or(|length| lengths & 1u64 << length.min(63) != 0);
-    // The length test, then SHF_ALLOC from the dense class
-    // table: the unmeasured relocation and symbol tables pass
-    // the length test and are never allocated.
-    let candidate = move |si: usize| {
-        let shdr = obj.sections.get(si)?;
-        (obj.sec_name_lens.get(si).is_none_or(|length| may_match(length.get()))
-            && obj.sec_class.get(si).map_or(shdr.sh_flags & SHF_ALLOC != 0, |class| class.alloc()))
-        .then_some(shdr)
-    };
-    // Sparse candidates defeat the hardware prefetcher: each
-    // section's test runs `AHEAD` sections early, prefetching
-    // a candidate's header, and its result waits in a ring.
-    const AHEAD: usize = 8;
-    let mut ring = [false; AHEAD];
-    for (si, slot) in ring.iter_mut().enumerate() {
-        *slot = candidate(si).inspect(|shdr| prefetch_read(*shdr)).is_some();
-    }
-    (0..obj.sections.len()).filter_map(move |si| {
-        let ahead = candidate(si + AHEAD);
-        if let Some(shdr) = ahead {
-            prefetch_read(shdr);
-        }
-        let here = std::mem::replace(&mut ring[si % AHEAD], ahead.is_some());
-        let shdr = obj.sections.get(si).filter(|_| here)?;
-        if !link_order && shdr.sh_flags & SHF_LINK_ORDER != 0 {
-            return None;
-        }
-        let name = obj.section_name(shdr);
-        let &index = names.index.get(name)?;
-        Some((index as usize, InputSectionId::from_usize_unchecked(fi, si)))
+    let mut selection = Selection::start(obj, names, link_order, lengths);
+    std::iter::from_fn(move || {
+        let (section, name) = selection.advance(obj, names)?;
+        Some((name as usize, InputSectionId::from_usize_unchecked(fi, section)))
     })
 }
 

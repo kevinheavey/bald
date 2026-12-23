@@ -26,6 +26,10 @@ impl Symbol<'_> {
     fn common(&self) -> bool {
         self.flags & 4 != 0
     }
+    /// Listed in `llvm.used`, or a name code generation may call.
+    fn used(&self) -> bool {
+        self.flags & 8 != 0
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -34,6 +38,26 @@ pub enum Mode {
     Coff,
     Probe,
     NativePrevailing,
+}
+
+/// The `llvm.used` names of the copies about to be `rejected`. LLVM keeps a
+/// name that any module marks used, but discarding the copy also discards the
+/// mark, while a probe's `/INCLUDE` for it may already be on its way.
+pub fn used_in(files: &[File<'_>], rejected: &[(usize, Vec<u8>)]) -> Vec<Vec<u8>> {
+    let used = files.iter().enumerate().flat_map(|(module, file)| {
+        file.symbols.iter().filter(|symbol| symbol.used()).map(move |symbol| (module, file, symbol))
+    });
+    let mut used = used.peekable();
+    if rejected.is_empty() || used.peek().is_none() {
+        return Vec::new();
+    }
+    let rejected: BTreeSet<_> = rejected.iter().map(|(module, name)| (*module, name.as_slice())).collect();
+    used.filter(|(module, file, symbol)| match usize::try_from(symbol.comdat) {
+        Ok(group) => rejected.contains(&(*module, file.groups[group].name.as_ref())),
+        Err(_) => rejected.contains(&(*module, [b"\0".as_slice(), symbol.name.as_ref()].concat().as_slice())),
+    })
+    .map(|(_, _, symbol)| symbol.name.to_vec())
+    .collect()
 }
 
 pub fn plan(
@@ -141,11 +165,8 @@ pub fn plan(
                     && winner == Some(&(i, j))
                     && !(mode == Mode::NativePrevailing && symbol.weak() && in_native && symbol.flags & 32 == 0);
                 let selected_group = symbol.comdat >= 0 && file.groups[symbol.comdat as usize].flags & 6 == 4;
-                let visible = probe
-                    || visible.contains(symbol.name.as_ref())
-                    || symbol.flags & 8 != 0
-                    || in_native
-                    || selected_group;
+                let visible =
+                    probe || visible.contains(symbol.name.as_ref()) || symbol.used() || in_native || selected_group;
                 // The COFF selector only compared native contributions for groups
                 // whose leader collides. Unrelated associates remain interposable.
                 let collision = in_native

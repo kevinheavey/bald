@@ -21,6 +21,7 @@ import tempfile
 from dataclasses import dataclass
 
 import difftest as native
+from script_support import nothing_checked
 
 # Compare links without incremental layout slack.
 os.environ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL"] = "0"
@@ -768,8 +769,7 @@ def main():
     selected = TARGETS.values() if args.target == "all" else (TARGETS[args.target],)
     selected = [t for t in selected if target_available(t)]
     if not selected:
-        print("skipping: no cross-ELF target can be tested")
-        return
+        nothing_checked("no cross-ELF target can be tested")
     failures = run_targets(selected, args.bald)
     total = len(selected) * len(CASES)
     print(f"done: {total - failures}/{total} cross-ELF semantic cases passed")

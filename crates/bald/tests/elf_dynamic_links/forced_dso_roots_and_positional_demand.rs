@@ -19,7 +19,7 @@ fn link(t: &TestDir, name: &str, objects: &[&Path], flags: &[&str]) -> std::path
 }
 #[test]
 fn forced_dso_roots_follow_gc_and_as_needed_selection() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.object("a.s", ".globl foo\n.type foo,@function\nfoo: ret\n");
     let v = script(&t, "a.map", "VA { global: foo; local: *; };");
     let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so", &v]);
@@ -55,7 +55,7 @@ fn an_earlier_object_answers_a_request_before_an_as_needed_library() {
     // Bald kept the library though the program had its own `foo`, so the
     // program needed a library it had no use for (GNU ld 2.44 drops it).
     // An object after the library is too late, as for any reference.
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let source = ".globl foo\n.type foo,@function\nfoo: ret\n";
     let a = t.object("a.s", source);
     let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so"]);
@@ -78,7 +78,7 @@ fn a_weak_hidden_reference_leaves_an_archives_definition_to_other_references() {
     // non-default visibility, so the other object's plain reference
     // extracts the archive's. Bald took the library to answer it, then
     // failed with "hidden symbol `foo' isn't defined".
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.object("a.s", ".globl foo\n.type foo,@function\nfoo: mov $9,%eax\nret\n");
     let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so"]);
     let member = t.object("member.s", ".globl foo\n.hidden foo\nfoo: mov $7,%eax\nret\n");
@@ -105,7 +105,7 @@ fn a_weak_hidden_reference_leaves_an_archives_definition_to_other_references() {
 
 #[test]
 fn earlier_script_scoped_plain_definition_stays_separate() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let v = script(&t, "v.map", "VE { global: get; local: *; }; V {};");
     for weak in [false, true] {
         let plain =
@@ -122,7 +122,7 @@ fn earlier_script_scoped_plain_definition_stays_separate() {
 
 #[test]
 fn dso_references_override_export_dynamic_symver_local_filter() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.object("a.s", ".globl call_foo\ncall_foo: jmp foo@PLT\n");
     let lib = link(&t, "libA.so", &[&a], &["-shared"]);
     let main = t.object("main.s", ".globl _start,impl\n_start: ret\nimpl: ret\n.symver impl,foo@@V\n");
@@ -134,7 +134,7 @@ fn dso_references_override_export_dynamic_symver_local_filter() {
 
 #[test]
 fn script_override_preserves_positional_as_needed_demand() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.object("a.s", ".data\n.globl foo\nfoo: .quad 5\n");
     let lib = link(&t, "libA.so", &[&a], &["-shared", "-soname", "libA.so"]);
     let main = t.object("main.s", ".globl _start\n_start: mov foo(%rip),%eax\nret\n");
@@ -152,7 +152,7 @@ fn script_override_preserves_positional_as_needed_demand() {
 
 #[test]
 fn empty_bss_location_symbols_keep_section_identity() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.object("main.s", ".globl _start\n_start: ret\n.section .rodata,\"a\"\n.long 1\n");
     let out = link(&t, "out", &[&main], &["-pie", "-E"]);
     for table in ["--dyn-syms", "--syms"] {
@@ -164,7 +164,7 @@ fn empty_bss_location_symbols_keep_section_identity() {
 
 #[test]
 fn indirect_providers_do_not_impose_version_requirements() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let c = t.object("c.s", ".globl opt,cfun\n.type opt,@function\nopt: ret\ncfun: ret\n");
     let v = script(&t, "c.map", "VC { global: opt; cfun; local: *; };");
     let c = link(&t, "libC.so", &[&c], &["-shared", "-soname", "libC.so", &v]);
@@ -180,7 +180,7 @@ fn indirect_providers_do_not_impose_version_requirements() {
 
 #[test]
 fn undefined_tls_export_is_below_gnu_hash_symoffset() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.object("main.s", ".weak optional_tls\n.type optional_tls,@tls_object\n.globl _start\n_start: mov optional_tls@gottpoff(%rip),%rax\nret\n");
     for export in ["-E", "--export-dynamic-symbol=optional_tls"] {
         let out = link(&t, "out", &[&main], &["-pie", export, "--dynamic-linker=/lib64/ld-linux-x86-64.so.2"]);
@@ -198,6 +198,7 @@ fn undefined_tls_export_is_below_gnu_hash_symoffset() {
 #[test]
 fn target_default_end_aliases_keep_section_identity_without_bss() {
     if Command::new("llvm-mc").arg("--version").output().is_err() {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     let t = TestDir::new();

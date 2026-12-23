@@ -1,0 +1,109 @@
+# What runs each `#[ignore]` test target and each fuzzer: kind, name, and the
+# workflow or script, or `manual:` and why none does. Checked by
+# scripts/check-test-runners.py. A test target counts as run when its runner
+# runs any of its ignored tests.
+ignored	bald-arm-exidx-walk/walk	manual: component timing, not a check
+ignored	bald-call-graph-sort/lib	manual: component timing, not a check
+ignored	bald-elf-crel/lib	manual: component timing, not a check
+ignored	bald-gnu-property-metadata/lld_pauth	manual: needs LLD 23 and AArch64 binutils 2.44, which no job installs together
+ignored	bald-macho-incr-exports/lib	scripts/bench-private-components.py
+ignored	bald-output-dyn-relocs/relr_file_history	scripts/check-relr-proof.sh
+ignored	bald-output-dyn-relocs/relr_trace	scripts/check-relr-proof.sh
+ignored	bald-output-dyn-relocs/relr_writes	scripts/check-relr-proof.sh
+ignored	bald-pdb-globals/lib	manual: component timing, not a check
+ignored	bald-pdb-msf-write/lib	manual: component timing, not a check
+ignored	bald-pdb-msf/lib	manual: component timing, not a check
+ignored	bald-pe-incr-symtab/lib	manual: component timing, not a check
+ignored	bald-pe-incr-weak-state/lib	scripts/bench-weak-owner.py
+ignored	bald-pe-lib/msvc_ltcg	.github/workflows/ci-msvc-ltcg.yml
+ignored	bald-pe-write-exports/lib	manual: component timing, not a check
+ignored	bald-sha256/lib	manual: component timing, not a check
+ignored	bald-test-support-base/standalone_dependencies	scripts/test-all.sh
+ignored	bald-test-support-drivers/installed_linkers	.github/workflows/ci-source-install.yml
+ignored	bald-test-support-drivers/linux_portability	scripts/test-all.sh
+ignored	bald-test-support-drivers/pdb_debugger	.github/workflows/ci-windows.yml
+ignored	bald-test-support-drivers/process_heap_policy	scripts/test-all.sh
+ignored	bald-test-support-drivers/rad_reader	.github/workflows/deep-rad.yml
+ignored	bald-test-support-drivers/relink_crash_prefixes	manual: needs a Bald built with the mapped-crash-test feature (scripts/README.md has the commands)
+ignored	bald-test-support-drivers/wasm_lto_companion	scripts/test-all.sh
+ignored	bald-test-support-drivers/wasm_toolchains	.github/workflows/wasm.yml
+ignored	bald-test-support-fuzz/fuzz-incremental	.github/workflows/deep-validation.yml
+ignored	bald-test-support-fuzz/fuzz-incremental-dynamic	.github/workflows/deep-validation.yml
+ignored	bald-test-support-python/elf_version_bytes	manual: persistent report against GNU ld and LLD (scripts/README.md has the commands)
+ignored	bald-test-support-python/incremental_fallbacks	manual: needs Unicorn and a scratch directory to keep (scripts/README.md has the command)
+ignored	bald-test-support-python/pe_coordinates	scripts/test-all.sh
+ignored	bald-test-support-python/relocations	scripts/test-all.sh
+ignored	bald-test-support-python/standalone_formats	scripts/test-all.sh
+ignored	bald-test-support-python/tooling	scripts/test-all.sh
+ignored	bald-test-support-python/wasm_acceptance	.github/workflows/wasm.yml
+ignored	bald-test-support-python/wasm_invalid_inputs	manual: crates/bald-wasm/TESTING.md has the command
+ignored	bald-test-support-python/wasm_package	.github/workflows/wasm.yml
+ignored	bald-test-support-python/wasm_package_isolated	.github/workflows/wasm.yml
+ignored	bald-test-support-python/wasmparser_oracle	.github/workflows/ci.yml
+ignored	bald-test-support-relink-macho/checked	manual: verification/macho_link_histories.py, which no workflow runs
+ignored	bald-test-support-relink-wasm/checked	manual: verification/wasm_link_histories.py, which no workflow runs
+ignored	bald-test-support-relink/riscv_relaxation	.github/workflows/ci-linux.yml
+ignored	bald-test-support-relink/wasm_relink	.github/workflows/wasm.yml
+ignored	bald-validate-lto/hosted	.github/workflows/deep-validation.yml
+ignored	bald-validate-lto/interactions	.github/workflows/deep-validation.yml
+ignored	bald-wasm-data-order/lib	manual: component timing, not a check
+ignored	bald/elf_debug_unwind	manual: writes benchmark inputs, not a check
+ignored	bald/elf_gcc_c_lto	manual: needs several GiB of scratch space
+ignored	bald/elf_glibc_ordering	manual: builds 600 shared objects
+ignored	bald/elf_llvmgold	manual: a failure that upstream expects as well
+ignored	bald/incremental_elf	.github/workflows/ci-workspace.yml
+ignored	bald/pe_upstream	manual: known differences from lld-link; each test's attribute says which
+fuzzer	fuzz-archive	scripts/test-all.sh
+fuzzer	fuzz-archive-members-pe	scripts/test-all.sh
+fuzzer	fuzz-as-needed-semantic	scripts/test-all.sh
+fuzzer	fuzz-coff	scripts/test-all.sh
+fuzzer	fuzz-comdat-semantic	scripts/test-all.sh
+fuzzer	fuzz-dso	scripts/test-all.sh
+fuzzer	fuzz-dynamic-semantic	scripts/test-all.sh
+fuzzer	fuzz-emit-relocs	scripts/test-all.sh
+fuzzer	fuzz-export-relink-pe	scripts/test-all.sh
+fuzzer	fuzz-gc-semantic	scripts/test-all.sh
+fuzzer	fuzz-gc-semantic-pe	scripts/test-all.sh
+fuzzer	fuzz-icf-semantic	scripts/test-all.sh
+fuzzer	fuzz-icf-semantic-pe	scripts/test-all.sh
+fuzzer	fuzz-incremental	scripts/test-all.sh
+fuzzer	fuzz-incremental-dynamic	scripts/test-all.sh
+fuzzer	fuzz-incremental-foreign	manual: scripts/nightly.sh, which no workflow runs
+fuzzer	fuzz-incremental-lua	scripts/test-all.sh
+fuzzer	fuzz-init-order	scripts/test-all.sh
+fuzzer	fuzz-init-order-pe	scripts/test-all.sh
+fuzzer	fuzz-link-inputs	manual: scripts/nightly.sh, which no workflow runs
+fuzzer	fuzz-lto-resolution	scripts/test-all.sh
+fuzzer	fuzz-macho	scripts/test-all.sh
+fuzzer	fuzz-macho-options	manual: scripts/nightly.sh, which no workflow runs
+fuzzer	fuzz-macho-semantic	scripts/test-all.sh
+fuzzer	fuzz-manifest	scripts/test-all.sh
+fuzzer	fuzz-options-pe	manual: scripts/nightly.sh, which no workflow runs
+fuzzer	fuzz-options-wasm	scripts/test-all.sh
+fuzzer	fuzz-pdb-semantic-pe	scripts/test-all.sh
+fuzzer	fuzz-pdb-type-server	scripts/test-all.sh
+fuzzer	fuzz-pe-cache	scripts/test-all.sh
+fuzzer	fuzz-pe-relink-behavior	scripts/test-all.sh
+fuzzer	fuzz-relocatable	scripts/test-all.sh
+fuzzer	fuzz-relocations	manual: compares two Bald builds, so it needs a baseline
+fuzzer	fuzz-resolution-semantic	scripts/test-all.sh
+fuzzer	fuzz-resolution-wasm	scripts/test-all.sh
+fuzzer	fuzz-response	scripts/test-all.sh
+fuzzer	fuzz-script-exact	scripts/test-all.sh
+fuzzer	fuzz-script-lma	scripts/test-all.sh
+fuzzer	fuzz-script-replace	scripts/test-all.sh
+fuzzer	fuzz-script-sections	scripts/test-all.sh
+fuzzer	fuzz-script-synthetic	manual: scripts/nightly.sh, which no workflow runs
+fuzzer	fuzz-semantic	scripts/test-all.sh
+fuzzer	fuzz-symbol-options	scripts/test-all.sh
+fuzzer	fuzz-symbolized-elf	scripts/test-all.sh
+fuzzer	fuzz-symbolized-macho	scripts/test-all.sh
+fuzzer	fuzz-symbolized-pe	scripts/test-all.sh
+fuzzer	fuzz-text	scripts/test-all.sh
+fuzzer	fuzz-text-semantic	scripts/test-all.sh
+fuzzer	fuzz-tls-semantic	scripts/test-all.sh
+fuzzer	fuzz-tls-semantic-pe	scripts/test-all.sh
+fuzzer	fuzz-unwind-semantic	scripts/test-all.sh
+fuzzer	fuzz-unwind-semantic-pe	scripts/test-all.sh
+fuzzer	fuzz-version-binding	scripts/test-all.sh
+fuzzer	fuzz-weak-resolution-pe	scripts/test-all.sh

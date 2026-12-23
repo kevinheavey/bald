@@ -409,7 +409,7 @@ impl LtoCase {
         ["gcc", "clang"].into_iter().filter(|driver| {
             let available = self.lto(driver);
             if !available {
-                eprintln!("skipping {driver}: no -flto support");
+                eprintln!("skipping: {driver}: no -flto support");
             }
             available
         })

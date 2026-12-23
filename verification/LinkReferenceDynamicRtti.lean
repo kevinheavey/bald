@@ -18,13 +18,7 @@ def table (count : Nat) := ascii (match count with
   | 1 => "_ZTVN10__cxxabiv120__si_class_type_infoE"
   | _ => "_ZTVN10__cxxabiv121__vmi_class_type_infoE")
 
-def imports : List Import := [0,1,2].map fun d => ⟨table d,1,Cxx.stdlib,some Cxx.abi⟩
-
 def spelling (name : Name) := ascii "_ZTS" ++ name.drop 4
-
-def localType (s : Objects.Symbol) :=
-  s.info == 0x21 && s.other == 0 && s.sect != 0 && s.value == 0 &&
-    (s.size == 16 || s.size == 24 || (s.size ≥ 40 && s.size % 16 == 8)) && user s.name
 
 structure Base where
   name : Name
@@ -58,77 +52,7 @@ structure Node where
   text : Nat
   deriving DecidableEq
 
-def Node.inFile (i : Nat) (d : Node) :=
-  {d with id := d.id + LinkIndex.stride * i, text := d.text + LinkIndex.stride * i}
-
 def Node.ids (d : Node) := [d.id,d.text]
-
-private def target (b : ByteArray) (f : FileInfo) (p offset addend : Nat) :
-    ResultOf Objects.Symbol := do
-  need (number b p 8 == offset && number b (p+8) 4 == 1 && number b (p+16) 8 == addend)
-    "invalid class pointer relocation"
-  let some t := f.symbols[number b (p+12) 4]? | throw "missing class pointer symbol"
-  return t
-
-def readNode (b : ByteArray) (f : FileInfo) (md : Metadata) (s : Objects.Symbol) :
-    ResultOf Node := do
-  let some info := f.sections[s.sect]? | throw "missing class descriptor"
-  let [r] := tablesFor f info | throw "expected class pointer table"
-  let count := if s.size == 16 then 0 else if s.size == 24 then 1 else (s.size-24)/16
-  let vmi := s.size > 24
-  let form := if vmi then max count 2 else count
-  let h := number b 40 8+64*s.sect
-  need (localType s && info.kind == 1 && info.flags == 0x203 && info.size == s.size &&
-    number b (h+48) 8 == 8 && number b info.start 16 == 0 &&
-    (← nameAt b md.strings (number b h 4)) == ascii ".data.rel.ro." ++ s.name &&
-    r.size == 24*(count+2) && (r.flags == 0x200 || r.flags == 0x240) &&
-    md.object.groups.contains ⟨key s.name,[s.sect,r.index]⟩) "invalid class descriptor"
-  let vt ← target b f r.start 0 16
-  need (vt.name == table form && vt.info == 0x10 && vt.sect == 0 && vt.other == 0 &&
-    vt.value == 0 && vt.size == 0) "unexpected class vtable"
-  let n ← target b f (r.start+24) 8 0
-  let some str := f.sections[n.sect]? | throw "missing class name"
-  let bytes' := s.name.drop 4 ++ [0]
-  let off := number b 40 8+64*n.sect
-  need (n.name == spelling s.name && n.info == 0x21 && n.other == 0 &&
-    n.value == 0 && n.size == bytes'.length && str.kind == 1 && str.flags == 0x202 &&
-    str.size == n.size && (tablesFor f str).isEmpty &&
-    (← nameAt b md.strings (number b off 4)) == ascii ".rodata." ++ n.name &&
-    Relr.Store.read (bytes b) str.start str.size == bytes' &&
-    md.object.groups.contains ⟨key n.name,[n.sect]⟩) "invalid class name"
-  let hierarchy := if vmi then number b (info.start+16) 4 else 0
-  if vmi then
-    need (hierarchy < 4 && number b (info.start+20) 4 == count)
-      "invalid class hierarchy header"
-  let parents : List Base ← (List.range count).mapM fun i => do
-    let atBase := pointer form i
-    let base ← target b f (r.start+24*(i+2)) atBase 0
-    need (localType base && number b (info.start+atBase) 8 == 0) "expected class base"
-    let word := if vmi then number b (info.start+atBase+8) 8 else 2
-    let virt := word % 2 == 1
-    let off := if virt then 2^56-word/256 else word/256
-    let a := Base.mk base.name off virt (word.testBit 1)
-    need (decide a.valid && a.word == word) "invalid class base offset or flags"
-    return a
-  let direct : List Base := parents.filter (fun a => !a.isVirtual)
-  -- A dynamic primary base can occur later in declaration order.
-  -- It occupies offset zero even when an earlier base follows the vptr.
-  -- Without such a base, leave room for the class's own vptr.
-  need (shape parents == form && decide (parents.map Base.name).Nodup &&
-    (direct.any (·.offset == 0) || direct.all (·.offset ≥ 8)) &&
-    decide (direct.Pairwise fun (a b : Base) => a.offset ≤ b.offset ∨ b.offset = 0))
-    "unsupported base offsets"
-  return ⟨s.name,parents,hierarchy,s.sect,n.sect⟩
-
-def read (b : ByteArray) (f : FileInfo) (md : Metadata) : ResultOf (List Node) := do
-  let types := f.symbols.toList.filter fun s =>
-    s.binding != 0 && s.sect != 0 && (ascii "_ZTI").isPrefixOf s.name
-  let ds ← types.mapM (readNode b f md)
-  need (decide (ds.flatMap Node.ids).Nodup && decide (ds.map Node.name).Nodup &&
-    ds.all fun d => f.symbols.all fun s => s.binding == 0 ||
-      ((s.sect != d.id || s.name == d.name) &&
-       (s.sect != d.text || s.name == spelling d.name))) "duplicate or aliased class descriptor"
-  return ds
 
 def find (ds : List Node) (name : Name) := ds.find? (·.name == name)
 
@@ -239,4 +163,5 @@ def validate (ds : List Node) : ResultOf (List Node) := do
   return keep
 
 end Rtti
+
 end LinkReference.Dynamic

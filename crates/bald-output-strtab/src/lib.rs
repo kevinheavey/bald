@@ -151,7 +151,7 @@ pub fn with_background<T>(
 
 fn alongside<T, U: Send>(write: impl FnOnce() -> T, worker: impl FnOnce() -> U + Send) -> std::thread::Result<(T, U)> {
     std::thread::scope(|scope| {
-        let handle = scope.spawn(worker);
+        let handle = bald_execution::threads::spawn_scoped(scope, worker);
         let result = write();
         handle.join().map(|output| (result, output))
     })

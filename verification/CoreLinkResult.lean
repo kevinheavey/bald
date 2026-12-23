@@ -4,7 +4,8 @@ namespace CoreLink
 
 abbrev Result := Except String
 
-def require (test : Bool) (reason : String) : Result Unit :=
+/-- Compiled code only makes the text of the reason if the test fails. -/
+@[macro_inline] def require (test : Bool) (reason : String) : Result Unit :=
   if test then .ok () else .error reason
 
 /-- A successful computation succeeded at every step. -/

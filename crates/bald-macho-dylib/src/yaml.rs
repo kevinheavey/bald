@@ -224,10 +224,8 @@ pub(crate) fn parse_records<const EXPORTS: bool>(
                     lists.allowable_clients.extend(tbd_list(value).map(str::to_owned));
                 }
             }
-            if let Some(v) = trimmed.strip_prefix("tbd-version:")
-                && let Ok(n) = v.trim().parse::<u32>()
-            {
-                document.tbd_version = n;
+            if let Some(v) = trimmed.strip_prefix("tbd-version:") {
+                document.tbd_version = tbd_unquote(v).parse().ok().context("invalid tbd-version")?;
             }
             if let Some(v) = trimmed.strip_prefix("targets:").or_else(|| trimmed.strip_prefix("archs:")) {
                 document.live &= policy.matches(v, doc_index);
@@ -356,6 +354,7 @@ fn export_field<const EXPORTS: bool>(
         .ok_or_else(|| anyhow::anyhow!("unknown key `{}` in TBD v{tbd_version} exports", key.trim()))?;
     let live = document.live && document.entry.live;
     let root = doc_index == 0;
+    bald_macho_tbd_policy::ensure_list(tbd_version, key, value)?;
     match field {
         Key::Targets => {
             document.entry.live = policy.matches(value, doc_index);

@@ -19,7 +19,7 @@ impl Fixture {
         {
             Some(t)
         } else {
-            eprintln!("skip: clang's s390x assembler unavailable");
+            eprintln!("skipping: clang's s390x assembler unavailable");
             None
         }
     }
@@ -98,7 +98,7 @@ fn negative_absolute_and_got_displacements_execute() {
     let Some(t) = Fixture::new() else { return };
     bald_test_support_host_tools::skip_unless!(
         Command::new("qemu-s390x-static").arg("--version").output().is_ok_and(|out| out.status.success()),
-        "skip: qemu-s390x-static unavailable"
+        "skipping: qemu-s390x-static unavailable"
     );
     for (code, relocation) in [
         ("lghi %r3,84\nfield: lay %r2,0(%r3)\n", "R_390_20,-42"),

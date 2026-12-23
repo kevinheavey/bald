@@ -8,6 +8,7 @@ use std::process::Command;
 #[test]
 fn a_patched_pdb_gives_each_type_one_declaration_line() {
     if !tools() || Command::new("llvm-pdbutil").arg("--version").output().is_err() {
+        eprintln!("skipping: needs the COFF tools and llvm-pdbutil");
         return;
     }
     let t = P::new();

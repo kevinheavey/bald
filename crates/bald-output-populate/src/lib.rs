@@ -79,18 +79,19 @@ pub fn stored_extents(_file: &std::fs::File, _start: usize, _end: usize) -> Opti
 
 static ZEROS: [u8; 4096] = [0; 4096];
 
-pub fn start(
-    file: std::fs::File,
-    mut map: MmapMut,
-    control: Arc<Control>,
-    workers: usize,
-    reused: bool,
-) -> std::thread::JoinHandle<(std::fs::File, MmapMut)> {
+/// A preparation that hands its file and mapping back once it stops.
+pub type Preparing = bald_execution::threads::Join<'static, (std::fs::File, MmapMut)>;
+
+/// Prepare `map`'s pages on threads of their own. Where none can be made, the
+/// preparation has failed and is over: it cannot run here instead, since it
+/// waits for what the caller does with `control`.
+pub fn start(file: std::fs::File, map: MmapMut, control: Arc<Control>, workers: usize, reused: bool) -> Preparing {
     let workers = bald_execution::helpers(workers);
     let page_size = page_size();
     let started = std::time::Instant::now();
     let deferred = control.deferred_start.load(Ordering::Relaxed);
-    std::thread::spawn(move || {
+    let refused = control.clone();
+    let prepare = move |(file, mut map): (std::fs::File, MmapMut)| {
         #[cfg(target_os = "linux")]
         if let reserve @ 1.. = control.reserve.load(Ordering::Acquire) {
             use nix::fcntl::{FallocateFlags, fallocate};
@@ -131,7 +132,8 @@ pub fn start(
                         stored.get(after).is_none_or(|&(start, _)| start >= end)
                     })
                 };
-                scope.spawn(move || {
+                // Fewer workers, or none, only leave more pages to the write.
+                let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
                     let mut slot = bald_execution::HelperSlot::new(index);
                     loop {
                         if control.stopped() {
@@ -203,6 +205,10 @@ pub fn start(
             }
         });
         (file, map)
+    };
+    bald_execution::threads::spawn_with((file, map), prepare).unwrap_or_else(|prepared| {
+        refused.failed.store(true, Ordering::Release);
+        Preparing::finished(prepared)
     })
 }
 

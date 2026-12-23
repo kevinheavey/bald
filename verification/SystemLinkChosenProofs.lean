@@ -30,7 +30,7 @@ theorem needed_chosen (ok : prepare o inputs = .ok x) (h : Facts x b v) :
         i.Has (request o).supplied (.shared lib (!asNeeded) s) ∧
         Choosing.Reason (request o).base (request o).needs before (.shared lib (!asNeeded) s) := by
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,options,link,_⟩ := prepare_steps ok
-  obtain ⟨files,c,es,_,searched,chosen,libs,_⟩ := settleNames_exact one
+  obtain ⟨files,c,es,_,searched,chosen,⟨libs,_⟩,_⟩ := settleNames_exact one
   obtain ⟨first,two,rule⟩ := trimmed.exact_
   have eq : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
       ((List.range c.libraries.size).filter stays).map (fun n => some (letters c.libraries[n]!.soname)) := by
@@ -191,54 +191,22 @@ theorem import_binding (h : Facts x b v) {k : Key} {row : Nat} (at_ : x.tables.r
 
 /-! ## What other modules can see -/
 
-/-- A library symbol asks the program for this name: the plain one, unless it is the definition of a
-version kept for old programs, and `name@V`, unless it is the definition of the default version. -/
-def SharedSymbol.Asks (s : SharedSymbol) (n : String) : Prop :=
-  (s.name = n ∧ ¬(s.defined = true ∧ s.hidden = true)) ∨
-    ∃ v, s.version = some v ∧ s.name ++ "@" ++ v = n ∧ ¬(s.defined = true ∧ s.hidden = false)
+theorem mentioned_iff (lld : Bool) (r : Resolved) (n : String) : n ∈ mentioned lld r ↔ r.Known lld n := by
+  unfold mentioned Resolved.Known
+  rw [HashSet.mem_ofList]
+  simp [or_and_right,exists_or]
 
-theorem mentioned_iff (r : Resolved) (n : String) : n ∈ mentioned r ↔ ∃ lib ∈ r.libraries, ∃ s ∈ lib.symbols, s.Asks n := by
-  unfold mentioned
-  rw [← Array.foldl_toList]
-  simp only [← Array.foldl_toList]
-  generalize hf : (fun (set : HashSet String) (s : SharedSymbol) =>
-    let set := if s.defined && s.hidden then set else set.insert s.name
-    match s.version with
-    | some v => if s.defined && !s.hidden then set else set.insert (s.name ++ "@" ++ v)
-    | none => set) = f
-  have one : ∀ (set : HashSet String) (s : SharedSymbol), n ∈ f set s ↔ n ∈ set ∨ s.Asks n := by
-    intro set s
-    subst hf
-    unfold SharedSymbol.Asks
-    cases hv : s.version <;> cases hd : s.defined <;> cases hh : s.hidden <;> simp [hv,hd,hh] <;> grind
-  have inner : ∀ (ss : List SharedSymbol) (set : HashSet String), n ∈ ss.foldl f set ↔ n ∈ set ∨ ∃ s ∈ ss, s.Asks n := by
-    intro ss
-    induction ss with
-    | nil => simp
-    | cons s ss ih => intro set; rw [List.foldl_cons,ih,one]; simp only [List.mem_cons,or_and_right,exists_or,exists_eq_left,or_assoc]
-  have outer : ∀ (ls : List SharedFile) (set : HashSet String), n ∈ ls.foldl (fun set l => l.symbols.toList.foldl f set) set ↔
-      n ∈ set ∨ ∃ lib ∈ ls, ∃ s ∈ lib.symbols, s.Asks n := by
-    intro ls
-    induction ls with
-    | nil => simp
-    | cons l ls ih =>
-      intro set
-      rw [List.foldl_cons,ih,inner]
-      simp only [Array.mem_toList_iff,List.mem_cons,or_and_right,exists_or,exists_eq_left,or_assoc]
-  rw [outer]
-  simp
-
-/-- An executable publishes exactly the definitions of its own for which a library of
-the link asks, by any name to which they answer, or that an option names. Hidden and internal ones stay private
-in any case, and `x@@V` is published under its plain name. -/
+/-- An executable publishes exactly the definitions of its own that a library knows by a name to which they answer, or
+that an option names. `program_around` says which libraries count besides those of the link. Hidden and internal definitions stay private
+in any case, and `x@@V` is published under its plain name. For LLD it does not answer to `x@V`. -/
 theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic = false) (functions : o.exportData = false)
     (loader : o.static = false) {link : Linkage} {k : Key} :
     let g := link.source.globals[k]!
     k ∈ exported o link ↔ k < link.source.globals.size ∧ (g.visibility = 0 ∨ g.visibility = 3) ∧
       ((∃ f n v, link.place k = .inside f n v) ∨ (∃ v, link.place k = .absolute v) ∨ ∃ moves, link.place k = .layout moves) ∧
       (g.name.contains '@' = true → ∀ d, link.definition k = some d → d.2.name = g.name) ∧
-      ((∃ n, (n = g.name ∨ ∃ d, link.definition k = some d ∧ n ∈ definedNames d.2.name) ∧
-          ∃ lib ∈ link.source.libraries, ∃ s ∈ lib.symbols, s.Asks n) ∨
+      ((∃ n, (n = g.name ∨ o.lazy = false ∧ ∃ d, link.definition k = some d ∧ n ∈ definedNames d.2.name) ∧
+          link.source.Known o.lazy n) ∨
         listed o g.name = true) := by
   intro g
   have kind : (o.kind == .shared) = false := by simpa using program
@@ -253,9 +221,8 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
   · cases link.definition k with
     | none => simp [g]
     | some d =>
-      simp only [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,mentioned_iff,Option.some.injEq,exists_eq_left',or_and_right,exists_or,
-        exists_eq_left]
-      exact Iff.rfl
+      cases o.lazy <;>
+        simp [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,mentioned_iff,or_and_right,exists_or,g]
 
 /-- The file defines exactly its exports and the copies of library data. -/
 theorem published_exact (h : Facts x b v) :

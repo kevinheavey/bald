@@ -34,7 +34,7 @@ int main(void) {
 /// unless dynamic weak binding is explicitly requested.
 #[test]
 fn weak_undefined_words_bind_at_run_time_in_a_pie() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let hook = t.obj("hook.c", "int hook = 42;", &["-fPIC"]);
     let library = t.path("libhook.so");
     Command::new("cc").args(["-shared", "-o"]).arg(&library).arg(&hook).checked_output();
@@ -95,7 +95,7 @@ fn weak_references_to_an_unneeded_library_stay_unbound() {
 
 #[test]
 fn weak_call_only_import_debug_words_keep_plt_address() {
-    let Some(mut lib) = TestDir::x86_64_quiet() else { return };
+    let Some(mut lib) = TestDir::x86_64() else { return };
     lib.compile("lib.s", ".globl dfun\n.type dfun,@function\ndfun: ret\n", &[]);
     let library = lib.link_ok(&["-shared"]);
     let mut t = TestDir::new();

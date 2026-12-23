@@ -1,4 +1,5 @@
 //! Unchanged objects' references and definitions for names affected by a relink.
+pub mod ahead;
 pub mod live;
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
@@ -83,7 +84,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             .collect();
         let entries: Vec<_> = self.loaded.index.values().collect();
         let used = |m: &bald_input_types::GsymMeta| m.flags & 1 << 20 == 0 && wanted.contains(&(m.len, m.h, m.c));
-        par.into_iter(entries).any(|entry| entry.meta.iter().any(used))
+        par.into_iter(entries).any(|entry| entry.meta().iter().any(used))
     }
     /// [`Self::may_use`], or whether one may define one of `strong`
     /// strongly (bit 19 marks a weak definition), in the same pass.
@@ -103,7 +104,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             m.flags & (1 << 19 | 1 << 20) != (1 << 19 | 1 << 20)
                 && (wanted.get(&(m.len, m.h, m.c))).is_some_and(|&strong| m.flags & 1 << 20 == 0 || strong)
         };
-        par.into_iter(entries).any(|entry| entry.meta.iter().any(meets))
+        par.into_iter(entries).any(|entry| entry.meta().iter().any(meets))
     }
     /// One of `names` an input or a placed object defines strongly, the
     /// objects with `keys` aside: a link that collects an unused definition
@@ -141,7 +142,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         let entries: Vec<_> = self.loaded.index.iter().collect();
         par.into_iter(entries).find_map_any(|(input, entry)| {
             let strong = |m: &&bald_input_types::GsymMeta| m.flags & (1 << 19 | 1 << 20) == 1 << 20;
-            let name = entry.meta.iter().filter(strong).find_map(|m| wanted.get(&(m.len, m.h, m.c)).copied())?;
+            let name = entry.meta().iter().filter(strong).find_map(|m| wanted.get(&(m.len, m.h, m.c)).copied())?;
             other(input).then_some(name)
         })
     }
@@ -163,7 +164,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
                 let kinds = 1 << 19 | 1 << 20 | GsymMeta::NON_DATA_DEFINITION;
                 bald_elf_replace_old::recorded(par, self.loaded, key)
                     .iter()
-                    .flat_map(|entry| entry.meta.iter())
+                    .flat_map(|entry| entry.meta().iter())
                     .filter(|m| m.flags & kinds == 1 << 19 | 1 << 20)
                     .map(|m| (m.len, m.h, m.c))
                     .collect()
@@ -178,7 +179,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         }
         let entries: Vec<_> = self.loaded.index.values().collect();
         let common = |m: &GsymMeta| m.flags & GsymMeta::REPLACE_FULL_LINK != 0 && gone.contains(&(m.len, m.h, m.c));
-        par.into_iter(entries).any(|entry| entry.meta.iter().any(common))
+        par.into_iter(entries).any(|entry| entry.meta().iter().any(common))
     }
     /// Those of `names` an input or a placed object names, the objects with `keys` aside.
     pub fn named(
@@ -197,7 +198,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         let mut named: FxHashSet<Vec<u8>> = (par.into_iter(entries))
             .filter(|(key, _)| other(key))
             .flat_map_iter(|(_, entry)| {
-                entry.meta.iter().filter_map(|m| wanted.get(&(m.len, m.h, m.c)).copied().cloned())
+                entry.meta().iter().filter_map(|m| wanted.get(&(m.len, m.h, m.c)).copied().cloned())
             })
             .collect();
         for object in self.state.iter().flat_map(|state| &state.objects).filter(|object| !keys.contains(&object.key)) {
@@ -228,7 +229,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             .filter_map(|(key, entry)| Some((std::str::from_utf8(key).ok().filter(|key| keep(key, entry))?, entry)))
             .filter(|(key, _)| !key.ends_with(')') && !changed.contains(key))
             .filter(|(key, _)| noted.is_none_or(|noted| noted.contains(key)))
-            .map(|(key, entry)| (key.to_owned(), entry.meta.is_empty()))
+            .map(|(key, entry)| (key.to_owned(), entry.meta().is_empty()))
             .collect();
         // A codegen unit a re-placing patch added has no record of its names
         // but the manifest's note: it is read whole, as a record naming
@@ -252,9 +253,11 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         par.into_iter(paths)
             .filter_map(|(path, nameless)| {
                 let now = renamed.get(path.as_str()).copied().unwrap_or(&path);
-                // A thin archive's members are inputs of their own (thousands, in a large link).
-                if nameless && bald_elf_replace_others::thin(std::path::Path::new(now)) {
-                    return None;
+                // A thin archive's members are inputs of their own (thousands,
+                // in a large link), but those of an archive it nests are
+                // recorded as its own, which nothing here reads.
+                if nameless && let Some(nests) = bald_elf_replace_others::thin(std::path::Path::new(now)) {
+                    return nests.then_some((path, None));
                 }
                 let map = bald_input_load::shared::read_raw(self.context, std::path::Path::new(now)).ok();
                 Some((path, map))
@@ -337,8 +340,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         // The record of an object a patch has placed is of what it was.
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
         let names = |key: &str, entry: &bald_input_cache_format::EntryView<'_>| {
-            entry.meta.is_empty()
-                || entry.meta.iter().any(|m| wanted.contains(&(m.len, m.h, m.c)))
+            entry.meta().is_empty()
+                || entry.meta().iter().any(|m| wanted.contains(&(m.len, m.h, m.c)))
                 || placed.contains(bald_elf_replace_old::stable(key).as_str())
         };
         self.tables_of(par, &self.mapped(par, &names))
@@ -350,8 +353,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         let wanted: FxHashSet<_> = names.iter().map(|n| bald_input_name::name_key(self.keys, n)).collect();
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
         let named = |key: &str, entry: &bald_input_cache_format::EntryView<'_>| {
-            entry.meta.is_empty()
-                || entry.meta.iter().any(|m| wanted.contains(&(m.len, m.h, m.c)))
+            entry.meta().is_empty()
+                || entry.meta().iter().any(|m| wanted.contains(&(m.len, m.h, m.c)))
                 || placed.contains(bald_elf_replace_old::stable(key).as_str())
         };
         let mut archives: FxHashMap<&str, bool> = FxHashMap::default();
@@ -366,6 +369,20 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             None => named(key, entry),
         };
         self.tables_of(par, &self.mapped(par, &keep))
+    }
+    /// The link's objects with one of the stable names `keys`, and no
+    /// others read: each one's stable name and bytes.
+    pub fn keyed(&self, par: &bald_par::Par, keys: &FxHashSet<String>) -> Vec<(String, &[u8])> {
+        let archives: FxHashSet<&str> =
+            keys.iter().filter_map(|key| key.strip_suffix(')')?.rsplit_once('(')).map(|(archive, _)| archive).collect();
+        let keep = |key: &str, _: &bald_input_cache_format::EntryView<'_>| {
+            let key = bald_elf_replace_old::stable(key);
+            keys.contains(&key) || archives.contains(key.as_str())
+        };
+        let (objects, _) = self.objects(par, &self.mapped(par, &keep));
+        let keyed = |member: &Member<'_>| Some(bald_elf_replace_old::stable(member.recorded.as_deref()?));
+        let objects = objects.into_iter().filter_map(|member| Some((keyed(&member)?, member.data)));
+        objects.filter(|(key, _)| keys.contains(key)).collect()
     }
     /// The tables to ask about `names`: all if read, else the namers', in `narrowed`.
     pub fn asked<'t, 's: 't>(
@@ -495,7 +512,7 @@ impl Shelf<'_, '_, '_> {
         // Only a selected member defining one can go: the records say so, no input read.
         let defines = |m: &bald_input_types::GsymMeta| m.flags & (1 << 20 | 256) != 0 && risky.contains(&m.c);
         let member = |(key, entry): &(&&[u8], &bald_input_cache_format::EntryView<'_>)| {
-            key.ends_with(b")") && entry.meta.iter().any(defines)
+            key.ends_with(b")") && entry.meta().iter().any(defines)
         };
         let confirmed = |name: &Vec<u8>| risky.contains(&bald_input_name::name_confirm(self.keys, name));
         let named = |object: &&bald_elf_replace_state::Object| {
@@ -522,7 +539,7 @@ impl Shelf<'_, '_, '_> {
             let Some(key) = table.member.recorded.as_deref().filter(|_| table.member.name.is_some()) else {
                 return Ok(None);
             };
-            let meta = self.loaded.index.get(key).map(|entry| entry.meta);
+            let meta = self.loaded.index.get(key).map(|entry| entry.meta());
             let confirm = |name: &[u8]| bald_input_name::name_confirm(self.keys, name);
             bald_elf_replace_elf::first_risked(
                 (table.symtab, table.strtab, table.first_global),
@@ -532,6 +549,16 @@ impl Shelf<'_, '_, '_> {
             )
         };
         let risked: Vec<_> = par.iter(tables.tables()).map(risked).collect();
+        // An archive inside a thin one is no input of its own: its members are in no table.
+        let tabled: FxHashSet<&str> = tables.tables().iter().map(|table| table.member.path.as_str()).collect();
+        let edited = |path: &str| self.changes.files.iter().any(|file| file.cache_path == path);
+        let nested = |key: &&String| {
+            let archive = key.strip_suffix(')').and_then(|key| key.rsplit_once('(')).map(|(archive, _)| archive);
+            archive.is_some_and(|path| !tabled.contains(path) && !edited(path))
+        };
+        if let Some(member) = defined.iter().filter(nested).min() {
+            return Err(format!("a name that goes may have selected {member}, whose archive is not an input"));
+        }
         let mut selected = None;
         // GNU ld takes a name from the first archive after what asks for it,
         // not from the first there is. A member stays this archive's while
@@ -579,8 +606,11 @@ impl Shelf<'_, '_, '_> {
                 continue;
             }
             if selected.is_none() {
-                selected =
-                    Some(bald_elf_replace_inputs_tables::selection::selected::<PROVIDER_ONLY>(par, tables, changed)?);
+                let archives = tables.tables().iter().filter(|table| table.member.recorded.is_some());
+                let archives = archives.filter(|table| table.member.name.is_some()).map(|t| t.member.path.as_str());
+                let settled = self.settled_ahead(par, archives)?;
+                use bald_elf_replace_inputs_tables::selection;
+                selected = Some(selection::selected::<PROVIDER_ONLY>(par, tables, changed, settled)?);
             }
             if selected.as_ref().is_some_and(|s| !s.contains(&k)) || !self.context.lld() && disputed(k) {
                 let name = name.map_or("a name that goes".into(), String::from_utf8_lossy);

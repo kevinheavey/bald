@@ -33,7 +33,7 @@ fn pr_23856_undefined_weak_is_zero_in_non_pic_executable() {
         let out = f.exec("w32");
         assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
     } else {
-        eprintln!("skipping the i386 half: no working gcc -m32");
+        eprintln!("skipping: the i386 half: no working gcc -m32");
     }
 }
 

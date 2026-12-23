@@ -66,22 +66,10 @@ fn check<'o>(
     unsupported: &mut dyn FnMut(Vec<u8>, &'o String),
 ) -> Result<()> {
     if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
-        // Every `.drectve` section's options, as parsed with the object:
-        // those GNU acts on, then those extraction set aside (one of the two
-        // holds every unsupported option).
-        let kept = object.directive_sources().filter(|_| object.has_non_gnu_directives());
-        let sources = kept.chain(object.non_gnu_directives());
-        for source in sources.filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
-            // GNU ld quotes the option up to the next one, trailing
-            // blanks included; the section's NUL padding ends it.
-            let tail = source.raw_tail();
-            let tail = &tail[..tail.iter().position(|&b| b == 0).unwrap_or(tail.len())];
-            let end = (1..tail.len())
-                .find(|&at| tail[at] == b'-' && tail[at - 1].is_ascii_whitespace())
-                .unwrap_or(tail.len());
-            let text = &tail[..end];
+        // GNU ld quotes the option with the blanks that follow it.
+        bald_pe_gnu_directives::unrecognized(object, |text| {
             diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
-        }
+        });
         return Ok(());
     }
     for (name, value) in object.directives() {
@@ -109,6 +97,9 @@ fn check<'o>(
         {
             ensure!(value[..at] != value[at + 1..], "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
         }
+        if !gnu && let Some(option) = option {
+            check_value(option, name, value, &object.name, native_msvc)?;
+        }
         if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
             continue;
         }
@@ -124,6 +115,68 @@ fn check<'o>(
         unsupported(lower, &object.name);
     }
     Ok(())
+}
+
+/// As lld-link's option table: an option that needs a value is not one
+/// without it, nor is a flag given one. Those no pass reads a value of
+/// would otherwise be dropped silently.
+fn check_value(
+    option: bald_coff_directive_option::DirectiveOption,
+    name: &[u8],
+    value: Option<&[u8]>,
+    object: &str,
+    native_msvc: bool,
+) -> Result<()> {
+    use bald_coff_directive_option::DirectiveOption as Directive;
+    let allowed = match option {
+        Directive::Include
+        | Directive::Export
+        | Directive::AlternateName
+        | Directive::DefaultLib
+        | Directive::FailIfMismatch
+        | Directive::ManifestDependency
+        | Directive::ExcludeSymbols
+        | Directive::AlignComm
+        | Directive::GuardSym => value.is_some(),
+        Directive::Release | Directive::EditAndContinue | Directive::ThrowingNew => value.is_none(),
+        // lld-link has no `:YES`, which RAD's linker takes for the bare option.
+        Directive::InferAsanLibs => value
+            .is_none_or(|value| value.eq_ignore_ascii_case(b"no") || native_msvc && value.eq_ignore_ascii_case(b"yes")),
+        // Their readers refuse a missing value; /INCREMENTAL is link.exe's.
+        Directive::NoDefaultLib
+        | Directive::Section
+        | Directive::Merge
+        | Directive::DisallowLib
+        | Directive::Entry
+        | Directive::Subsystem
+        | Directive::Stack
+        | Directive::Incremental
+        | Directive::Heap
+        | Directive::Attr => true,
+    };
+    let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
+    ensure!(
+        allowed,
+        "/{}{} is not allowed in .drectve ({object})",
+        text(name),
+        value.map(|value| format!(":{}", text(value))).unwrap_or_default()
+    );
+    ensure!(
+        option != Directive::AlignComm || value.is_none_or(names_alignment),
+        "{object}: /aligncomm: invalid argument: {}",
+        text(value.unwrap_or_default())
+    );
+    Ok(())
+}
+
+/// Whether an `/ALIGNCOMM` value ends in `,` and a number.
+fn names_alignment(value: &[u8]) -> bool {
+    let Some(comma) = value.iter().rposition(|&byte| byte == b',') else { return false };
+    let digits = &value[comma + 1..];
+    match digits.strip_prefix(b"0x") {
+        Some(hex) => !hex.is_empty() && hex.iter().all(u8::is_ascii_hexdigit),
+        None => !digits.is_empty() && digits.iter().all(u8::is_ascii_digit),
+    }
 }
 
 /// The image settings lld-link takes from `.drectve` (`#pragma
@@ -443,5 +496,18 @@ mod tests {
         let mut symbols = vec!["cli".to_owned()];
         excluded_symbols(&objects, &mut symbols);
         assert_eq!(symbols, ["cli", "a", "b"]);
+    }
+
+    #[test]
+    fn only_native_link_mode_takes_an_explicit_yes_for_asan_libraries() {
+        let allowed = |value: Option<&[u8]>, native_msvc| {
+            let option = bald_coff_directive_option::DirectiveOption::InferAsanLibs;
+            check_value(option, b"INFERASANLIBS", value, "a.obj", native_msvc).is_ok()
+        };
+        for native_msvc in [false, true] {
+            assert!(allowed(None, native_msvc) && allowed(Some(b"no"), native_msvc));
+            assert!(!allowed(Some(b"x"), native_msvc) && !allowed(Some(b""), native_msvc));
+            assert_eq!(allowed(Some(b"YES"), native_msvc), native_msvc);
+        }
     }
 }

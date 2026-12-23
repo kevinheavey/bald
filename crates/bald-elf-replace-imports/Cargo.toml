@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-args-elf.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-format.workspace = true

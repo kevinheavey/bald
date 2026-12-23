@@ -9,7 +9,7 @@ import subprocess
 from script_support import save_json, sha256_file
 
 PROFILES = ("release", "static", "archives", "hosted", "cargo", "cross", "histories", "differential")
-BINARIES = ("bald", "bald-elf", "bald-validate", "examples/link_snapshot")
+BINARIES = ("bald", "bald-elf", "LinkReferenceCaptureMain", "LinkReferenceCompare", "examples/link_snapshot")
 TOOLS = ("rustc", "cargo", "gcc", "clang", "ld", "ld.lld", "musl-gcc")
 
 
@@ -82,7 +82,7 @@ def check(path, expected_digest):
 
 def finish(path, profiles, expected_digest, run_id):
     report = dict(revision=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"],
-                  attempt=os.environ["GITHUB_RUN_ATTEMPT"], profiles=profiles, scale="deferred",
+                  attempt=os.environ["GITHUB_RUN_ATTEMPT"], profiles=profiles,
                   validation_job=os.environ.get("VALIDATION_JOB") or "missing",
                   excluded=["Windows", "macOS"], harness_profile="ci-test", candidate="missing", proofs=dict(result="missing"))
     try:

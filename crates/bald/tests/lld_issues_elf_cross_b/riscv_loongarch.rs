@@ -260,6 +260,40 @@ fn emitted_low_parts_name_their_labels_under_discard_all() {
     }
 }
 
+/// So do the other parts of a TLS descriptor's sequence, with or without
+/// `-x`: section + offset names no `R_RISCV_TLSDESC_HI20` to the next reader.
+#[test]
+fn emitted_tls_descriptor_parts_name_their_label() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.Ldesc: auipc a0, %tlsdesc_hi(x)\nld t0, %tlsdesc_load_lo(.Ldesc)(a0)\n\
+                  addi a0, a0, %tlsdesc_add_lo(.Ldesc)\njalr t0, 0(t0), %tlsdesc_call(.Ldesc)\n\
+                  .section .tbss,\"awT\",@nobits\n.globl x\nx: .zero 4\n";
+    let Some(object) = c.mc("riscv64", "a.s", source, &["-mattr=-relax"]) else { return };
+    for options in [&["-shared", "-q"][..], &["-shared", "-q", "-x"]] {
+        let out = c.link_ok("out", options, &[&object]);
+        let records = view("llvm-readelf", &["-rW"], &out);
+        for part in ["TLSDESC_LOAD_LO12", "TLSDESC_ADD_LO12", "TLSDESC_CALL"] {
+            let record = records.lines().find(|line| line.contains(part)).expect(part);
+            assert!(record.contains(".Ldesc + 0"), "{options:?}: {record}");
+        }
+    }
+}
+
+/// The address of an undefined weak becomes `lui`, out of reach of 0 or in a
+/// PIE: the emitted relocations are of that pair, not of an `auipc`.
+#[test]
+fn emitted_relocations_describe_an_undefined_weaks_lui() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = ".weak w\n.hidden w\n.globl _start\n_start: lla a0, w\n";
+    for (target, options) in [("riscv64", &["-Ttext=0x90000000"][..]), ("riscv64", &["-pie"]), ("riscv32", &["-pie"])] {
+        let Some(object) = c.mc(target, "a.s", source, &["-mattr=-relax"]) else { return };
+        let out = c.link_ok("out", &[&["-q", "--no-relax"], options].concat(), &[&object]);
+        let records = view("llvm-readelf", &["-rW"], &out);
+        assert!(!records.contains("PCREL"), "{target} {options:?}: {records}");
+        assert!(records.contains("R_RISCV_HI20") && records.contains("R_RISCV_LO12_I"), "{records}");
+    }
+}
+
 /// `ld.lld -r -x` drops a group's signature symbol and writes 0; GNU ld and
 /// LLD take such an object in another partial link.
 #[test]

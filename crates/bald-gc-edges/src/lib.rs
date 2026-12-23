@@ -117,24 +117,6 @@ impl GcEdge {
 
 const _: [(); 4] = [(); std::mem::size_of::<GcEdge>()];
 
-/// Offset stored in a packed SHF_MERGE edge.
-///
-/// Fragment maps use `u32`; a larger but otherwise valid ELF offset is kept
-/// as `OVERFLOW` so the final fragment lookup retains its existing diagnostic
-/// instead of silently losing the root.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MergeOffset(pub u32);
-
-impl MergeOffset {
-    pub const OVERFLOW: Self = Self(u32::MAX);
-
-    #[inline]
-    pub fn from_relocation(value: i128) -> Option<Self> {
-        (0..=u64::MAX as i128).contains(&value).then(|| u32::try_from(value).map(Self).unwrap_or(Self::OVERFLOW))
-    }
-}
-
 #[inline]
 pub fn gc_edges(words: &[u32]) -> &[GcEdge] {
     bytemuck::cast_slice(words)

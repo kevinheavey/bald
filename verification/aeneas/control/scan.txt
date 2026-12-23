@@ -1,5 +1,8 @@
 reloc-scan-loop +sections bald_reloc_scan_loop::scan_sections
-reloc-scan-loop +relocs bald_reloc_scan_loop::scan_relocations
+reloc-scan-loop +row bald_reloc_scan_loop::scan_row
+reloc-scan-loop +word {impl * for bald_reloc_scan_loop::Scanner*}::absolute
+reloc-scan-loop +hook {impl * for bald_reloc_scan_loop::Scanner*}::scan
+reloc-scan-loop +reference bald_reloc_scan_loop::scan_ifunc
 reloc-scan-loop +direct bald_reloc_scan_loop::direct_ifunc_word
 reloc-scan-loop +note bald_reloc_scan_loop::note_consumed
 reloc-scan-dispatch +dispatch bald_reloc_scan_dispatch::scan_file
@@ -18,9 +21,9 @@ elf-sparc64 +got bald_elf_sparc64::R_SPARC_GOT10
 reloc-scan-loop +zeros direct_ifunc_word::{promoted_const}
 reloc-scan-loop +preemptible direct_ifunc_word::{impl * for *::{closure*}<*>}::call_once @preemptible.contains
 reloc-scan-loop +wordSlice direct_ifunc_word::{impl * for *::{closure*}<*>}::call_once @bytes.get(offset..end)
-reloc-scan-loop +globalIfunc scan_relocations::{impl * for *::{closure}<*>[TraitClause0]}::call_once
-reloc-scan-loop +ifuncMode scan_relocations::{promoted_const#1}
-reloc-scan-loop +collect scan_relocations::{promoted_const}
+reloc-scan-loop +globalIfunc scan_ifunc::{impl * for *::{closure}<*>[TraitClause0]}::call_once
+reloc-scan-loop +ifuncMode scan_ifunc::{promoted_const#1}
+reloc-scan-loop +collect scan_ifunc::{promoted_const}
 reloc-scan-loop +merged scan_sections::{promoted_const#1}
 reloc-scan-loop +dropped scan_sections::{promoted_const#2}
 reloc-scan-loop +ehFrame scan_sections::{promoted_const}

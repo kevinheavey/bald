@@ -243,7 +243,10 @@ def Context.mapped (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) (
         | [] => []
       out := {out with symbols := out.symbols+1}
   if let r::_ := rows then wrong part s!"missing {text r.name}"
-  if let k::_ := due.toList then wrong part s!"missing {c.label k}"
+  -- One of several folded sections stands for all of them.
+  let crowds := c.crowds at_
+  let absent := due.toList.filter fun k => ((at_[k]?).bind (crowds[·]?)).all fun ks => ks.all due.contains
+  if let k::_ := absent then wrong part s!"missing {c.label k}"
   for (k,ns) in found do
     for (n,a) in globals.getD k [] do
       if temporary n || (c.owners[n]?).any (·.1 != k.1) then continue

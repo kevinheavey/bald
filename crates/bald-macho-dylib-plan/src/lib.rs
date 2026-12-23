@@ -175,7 +175,14 @@ pub fn plan_with_previous(
     let exports: Vec<Vec<Vec<u8>>> = (dylibs.iter_mut())
         .map(|dylib| {
             // Inlined libraries moved to separate load commands leave this set too.
-            dylib.thread_local_exports.retain(|name| dylib.exports.contains(name));
+            if dylib.thread_local_exports.len() <= 8 {
+                dylib.thread_local_exports.retain(|name| dylib.exports.contains(name));
+            } else {
+                let wanted: FxHashSet<&[u8]> = dylib.thread_local_exports.iter().map(Vec::as_slice).collect();
+                let exported: FxHashSet<&[u8]> =
+                    dylib.exports.iter().map(Vec::as_slice).filter(|name| wanted.contains(name)).collect();
+                dylib.thread_local_exports.retain(|name| exported.contains(name.as_slice()));
+            }
             dylib.thread_local_exports.sort_unstable();
             dylib.thread_local_exports.dedup();
             std::mem::take(&mut dylib.exports)
@@ -243,9 +250,10 @@ pub fn prefer_own_exports(dylibs: &mut [MachoDylib]) {
         .collect();
     for dylib in dylibs.iter_mut().filter(|dylib| !dylib.flat_inherited.is_empty()) {
         let own_count = dylib.own_exports.min(dylib.exports.len());
+        let own_here: FxHashSet<&[u8]> = dylib.exports[..own_count].iter().map(Vec::as_slice).collect();
         let flat: FxHashSet<&[u8]> = (dylib.flat_inherited.iter())
             .map(Vec::as_slice)
-            .filter(|name| own.contains(*name) && !dylib.exports[..own_count].iter().any(|own| own == name))
+            .filter(|name| own.contains(*name) && !own_here.contains(name))
             .collect();
         if flat.is_empty() {
             continue;

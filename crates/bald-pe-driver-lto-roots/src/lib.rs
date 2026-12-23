@@ -5,7 +5,8 @@ use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_pe_auto_export::filter::AutoExportFilter;
 use bald_pe_export_request::parse_export;
-use bald_pe_write_types::{StdcallExports, find_mangle, lld_decorated};
+use bald_pe_names::prefixes::Prefixes;
+use bald_pe_write_types::{StdcallExports, find_mangle_by, lld_decorated};
 use bstr::ByteSlice;
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
@@ -34,6 +35,7 @@ impl Roots<'_> {
         // Preserve definition order for findMangle's first match. Only
         // links with exports that need decoration build this symbol view.
         let definitions = OnceCell::new();
+        let mut decorated = None;
         let defined = || {
             objects.iter().flat_map(|object| {
                 object
@@ -69,9 +71,16 @@ impl Roots<'_> {
             }
             let exact: &FxHashSet<&[u8]> = definitions.get_or_init(|| defined().collect());
             if !exact.contains(symbol.as_bytes())
-                && let Some(mangled) = find_mangle(&symbol, self.i386, !self.stdcall.msvc, defined())
+                && let (names, prefixes) = decorated.get_or_insert_with(|| {
+                    let names: Vec<_> = defined().filter(|name| name.contains(&b'@')).collect();
+                    let prefixes = Prefixes::new(0..names.len());
+                    (names, prefixes)
+                })
+                && let Some(mangled) = find_mangle_by(symbol.as_bytes(), self.i386, !self.stdcall.msvc, |prefix| {
+                    prefixes.first(prefix, |at| names[at])
+                })
             {
-                roots.insert(String::from_utf8_lossy(mangled).into_owned());
+                roots.insert(String::from_utf8_lossy(names[mangled]).into_owned());
             }
             Ok(())
         };

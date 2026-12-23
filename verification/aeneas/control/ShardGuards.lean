@@ -54,15 +54,15 @@ def fastInputs := [
 
 def exactInputs := [
     (0,"_6",Rhs.use (.copy "_2.0" .u64)),
-    (15,"_71",.use (.copy "(*_66).hash" .u64)),
-    (15,"_72",.use (.copy "_6" .u64)),
-    (15,"_70",.binary .eq (.move "_71" .u64) (.move "_72" .u64)),
-    (16,"_73",.use (.constant "const CHECK_ALIGN")),
-    (20,"_82",.other "&(*_66).bytes"),
-    (20,"_83",.other "&_3"),
-    (20,"_81",.call "core::cmp::impls::{impl core::cmp::PartialEq<&'_0 B> for &'_1 A}::eq"
+    (22,"_71",.use (.copy "(*_66).hash" .u64)),
+    (22,"_72",.use (.copy "_6" .u64)),
+    (22,"_70",.binary .eq (.move "_71" .u64) (.move "_72" .u64)),
+    (23,"_73",.use (.constant "const CHECK_ALIGN")),
+    (27,"_82",.other "&(*(*_66).bytes) with_metadata(read (*_66).bytes.metadata)"),
+    (27,"_83",.other "&(*_3) with_metadata(read _3.metadata)"),
+    (27,"_81",.call "core::slice::cmp::{impl core::cmp::PartialEq<[U]> for [T]}::eq"
       [.move "_82" .other,.move "_83" .other])] ++
-  alignment 17 "(*_66)" 74 ++ hit 22 "(*_66)" "_84" "_85"
+  alignment 24 "(*_66)" 74 ++ hit 29 "(*_66)" "_84" "_85"
 
 def fastRegion : Region where
   entry := 18
@@ -76,13 +76,13 @@ def fastRegion : Region where
     | _, _ => none
 
 def exactRegion : Region where
-  entry := 15
-  stop := stopAt 22 26
+  entry := 22
+  stop := stopAt 29 33
   external pc w := match pc, w.place with
-    | 15, "_70" => some (.input "first")
-    | 16, "_73" => some (.input "strict")
-    | 17, "_74" => some (.input "aligned")
-    | 20, "_81" => some (.input "bytes")
+    | 22, "_70" => some (.input "first")
+    | 23, "_73" => some (.input "strict")
+    | 24, "_74" => some (.input "aligned")
+    | 27, "_81" => some (.input "bytes")
     | _, _ => none
 
 def recover (g : Graph) (inputs : List Observe.Definition) (r : Region) : Option Expr := do

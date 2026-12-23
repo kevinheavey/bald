@@ -82,7 +82,6 @@ fn a_moved_snapshot_replays_without_any_of_the_original_files() {
     assert_eq!(cmd.driver, Driver::Gnu);
     assert_eq!(cmd.argv[0], original.join("ld.bfd"));
     assert_eq!(cmd.responses.len(), 2);
-    assert!(cmd.unchecked.is_empty() && cmd.gc_sections && cmd.no_incremental);
     assert_eq!(cmd.inputs[1].missing, [original.join("early/libpick.a")]);
     assert_eq!(cmd.inputs[1].path, original.join("late/libpick.a"));
     assert_eq!(cmd.inputs[1].bytes.as_ref(), b"!<arch>\n");
@@ -286,7 +285,7 @@ fn unrecorded_environment_and_unknown_input_dependencies_block_capture() {
 
 #[test]
 #[cfg(target_arch = "x86_64")]
-fn inventory_retains_unchecked_switches_and_seals_unused_thin_members() {
+fn unused_thin_members_are_sealed() {
     use std::process::Command;
 
     let temp = tempfile::tempdir().unwrap();
@@ -299,7 +298,6 @@ fn inventory_retains_unchecked_switches_and_seals_unused_thin_members() {
     let dir = root.join("snapshot");
     let pin = record.prepare(&root.join("ld.bfd")).unwrap().seal(&dir).unwrap();
     let saved = replay(&dir, &pin).unwrap();
-    assert_eq!(saved.invocation.unchecked, ["--strip-debug"]);
     let member = fs::read(root.join("member.o")).unwrap();
     assert_eq!(saved.invocation.inputs[2].thin[0].as_ref(), member);
     fs::remove_file(dir.join(hash(&member))).unwrap();
@@ -472,109 +470,6 @@ fn prelinked_blobs_require_the_exact_bytes_and_no_extras() {
 }
 
 #[test]
-fn a_second_replay_can_reuse_equal_inputs_only_after_rechecking_the_blob() {
-    use bald_validate_capture::replay_reusing;
-    use std::sync::Arc;
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let driver = root.join("ld.bfd");
-    let cold = root.join("cold");
-    let changed = root.join("changed");
-    let pin = fixture(root).prepare(&driver).unwrap().seal(&cold).unwrap();
-    let initial = replay(&cold, &pin).unwrap().invocation;
-    write(root.join("entry.o"), b"\x7fELFother").unwrap();
-    write(root.join("app"), b"new output").unwrap();
-    let pin = record_for(root).prepare(&driver).unwrap().seal(&changed).unwrap();
-    let checked = replay_reusing(&changed, &pin, Some(&initial)).unwrap();
-    assert_eq!(checked.invocation, replay(&changed, &pin).unwrap().invocation);
-    assert_eq!(checked.image, b"new output");
-    assert_eq!(checked.invocation.inputs[0].bytes.as_ref(), b"\x7fELFother");
-    assert!(!Arc::ptr_eq(&checked.invocation.inputs[0].bytes, &initial.inputs[0].bytes));
-    assert!(Arc::ptr_eq(&checked.invocation.inputs[1].bytes, &initial.inputs[1].bytes));
-    let unchanged = changed.join(hash(&initial.inputs[1].bytes));
-    write(&unchanged, b"!<arch>X").unwrap();
-    assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
-    fs::remove_file(unchanged).unwrap();
-    assert!(replay_reusing(&changed, &pin, Some(&initial)).is_err());
-}
-
-#[test]
-fn command_line_replays_in_history_order_and_requires_every_snapshot() {
-    use bald_validate_capture::files::captures;
-    use std::ffi::OsString;
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let driver = root.join("ld.bfd");
-    fixture(root);
-    let mut args = Vec::<OsString>::new();
-    for name in ["latest", "cold", "edit"] {
-        let dir = root.join(name);
-        write(root.join("app"), name).unwrap();
-        let pin = record_for(root).prepare(&driver).unwrap().seal(&dir).unwrap();
-        if !args.is_empty() {
-            args.push("--after".into());
-        }
-        args.extend([dir.into_os_string(), pin.into()]);
-    }
-    let (first, rest) = captures(args.clone().into_iter()).unwrap();
-    let start = first.load(None).unwrap();
-    assert_eq!(start.image, b"cold");
-    assert_eq!(rest.len(), 2);
-    let edit = rest[0].load(Some(start)).unwrap();
-    assert_eq!(edit.image, b"edit");
-    let current = rest[1].load(Some(edit)).unwrap();
-    assert_eq!(current.image, b"latest");
-    fs::remove_file(root.join("edit/manifest.json")).unwrap();
-    assert!(rest[0].load(Some(current)).is_err());
-
-    let (single, empty) = captures(args[..2].iter().cloned()).unwrap();
-    assert!(empty.is_empty());
-    assert_eq!(single.load(None).unwrap().image, b"latest");
-    for cut in [0, 1, 3, 4, 6, 7] {
-        assert!(captures(args[..cut].iter().cloned()).is_err());
-    }
-    for i in [1, 2, 4, 5, 7] {
-        let mut bad = args.clone();
-        bad[i] = "unknown".into();
-        assert!(captures(bad.into_iter()).is_err());
-    }
-}
-
-#[test]
-fn retained_members_are_exact_views_of_the_original_inputs() {
-    use bald_validate_capture::members::Members;
-    use std::sync::Arc;
-    let temp = tempfile::tempdir().unwrap();
-    let root = temp.path();
-    let driver = root.join("ld.bfd");
-    let cold = root.join("cold");
-    let pin = fixture(root).prepare(&driver).unwrap().seal(&cold).unwrap();
-    let mut files = replay(&cold, &pin).unwrap().invocation.inputs;
-    files[1].thin.push(Arc::from(&b"thin"[..]));
-    let whole = files[0].bytes.as_ref();
-    let part = &files[1].bytes[2..6];
-    let thin = files[1].thin[0].as_ref();
-    let order = [part, whole, part, thin];
-    let saved = Members::record(&files, &order).unwrap();
-    assert_eq!(saved.whole_path(1), Some(files[0].path.as_path()));
-    for i in [0, 2, 3] {
-        assert!(saved.whole_path(i).is_none());
-    }
-    let mut alias = files[0].clone();
-    alias.path = root.join("alias.o");
-    let duplicated = Members::record(&[files[0].clone(), alias], &[whole]).unwrap();
-    assert!(duplicated.whole_path(0).is_none());
-    for (&actual, expected) in saved.views().iter().zip(order) {
-        assert!(std::ptr::eq(actual, expected));
-    }
-    let copy = part.to_vec();
-    assert!(Members::record(&files, &[&copy]).is_none());
-    assert!(Members::record(&files, &[&part[..0]]).is_none());
-    drop(files);
-    assert_eq!(saved.views(), [b"arch".as_slice(), b"\x7fELFentry", b"arch", b"thin"]);
-}
-
-#[test]
 fn rooted_response_snapshot_rechecks_prior_candidates_and_needs_no_host_tree() {
     let source = tempfile::tempdir().unwrap();
     let destination = tempfile::tempdir().unwrap();
@@ -694,7 +589,6 @@ fn nested_responses_and_scripts_survive_removing_a_symlinked_sdk() {
         assert_eq!(cmd.scripts[0].inputs, 1..2);
         assert_eq!(cmd.scripts[1].inputs, 1..2);
         assert!(cmd.inputs[1].group.is_some());
-        assert!(cmd.unchecked.is_empty());
         fs::remove_file(moved.join(hash(b"GROUP( -lhello )"))).unwrap();
         assert!(replay(&moved, &pin).is_err());
     }
@@ -821,6 +715,7 @@ with open('alias','r+b') as f, mmap.mmap(f.fileno(),0) as m:
 #[test]
 fn unobservable_search_directory_is_not_an_ordinary_search_miss() {
     if !Path::new("/proc/version").exists() {
+        eprintln!("skipping: /proc/version is not available");
         return;
     }
     let source = tempfile::tempdir().unwrap();

@@ -45,7 +45,7 @@ number: .long 32
 #[test]
 fn spilled_members_still_run() {
     for r1 in [0x10, 0x18, 0x20, 0x30, 0x40, 0x100] {
-        let Some(mut t) = TestDir::x86_64_quiet() else { return };
+        let Some(mut t) = TestDir::x86_64() else { return };
         t.add_source("a.s", PROGRAM);
         let script = t.write(
             "s.ld",
@@ -92,7 +92,7 @@ fn classes_keep_their_members_beside_other_commands() {
         (MAIN, Some(("", "SECTIONS { .z 0x5000 : { *(.late) *(.k.*) } }")), Some((".z", 0x5000))),
         (overwrite.as_str(), None, None),
     ] {
-        let Some(mut t) = TestDir::x86_64_quiet() else { return };
+        let Some(mut t) = TestDir::x86_64() else { return };
         t.add_source("a.s", &source);
         let script = t.write("s.ld", script);
         let mut args = vec!["-flavor".to_owned(), "ld.lld".into(), "-T".into(), script.to_str().unwrap().into()];

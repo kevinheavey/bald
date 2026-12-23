@@ -4,8 +4,7 @@ The [reference linker](link-reference.md) first lays out the loaded image.
 A second stage, in the [LinkFinish modules](../verification/LinkFinish.lean),
 then writes everything behind it: debug sections, `.comment`, tool notes, the symbol
 table, emitted relocations and the section directory. Every kind of output
-uses [this stage](../verification/LinkFinishStage.lean). Only the older
-[`LinkReferenceDynamicMain`](link-dynamic.md) refuses these options.
+uses [this stage](../verification/LinkFinishStage.lean).
 
 [`finish_loaded`](../verification/LinkFinish.lean) proves that the stage leaves
 the loaded image alone. Below the cut between the two parts, only the location

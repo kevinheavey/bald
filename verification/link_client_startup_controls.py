@@ -54,7 +54,7 @@ def controls(c, tool, first, bridge, app, patch, finish, pair, indirect, packed)
     # Both constructor orders add four. Their intermediate stores differ.
     changed = exchanged((pair / "warm").read_bytes(), ".init_array")
     check(app, leaf, changed, 10)
-    reject(pair, "warm", changed, "main.o:(.text): relocated field is not in the file")
+    reject(pair, "warm", changed, "two addresses for main.o:(.text)")
 
     # Move only a partial alias. Every instruction, scalar and relocation
     # is unchanged, including the pointer to the real state object.
@@ -63,7 +63,7 @@ def controls(c, tool, first, bridge, app, patch, finish, pair, indirect, packed)
     shifted = bytearray(image)
     struct.pack_into("<Q", shifted, at, struct.unpack_from("<Q", image, at)[0]+1)
     check(indirect, shifted, (pair / "warm").read_bytes(), 13)
-    reject(packed, "warm", shifted, "main.o:(.data): misaligned section")
+    reject(packed, "warm", shifted, "two addresses for main.o:(.data)")
 
     reject(app, "inputs/lib3.so", image, "stale input DSO or runtime snapshot")
     reject(patch, "obs-unit-0", (first / "obs-unit-0").read_bytes(),

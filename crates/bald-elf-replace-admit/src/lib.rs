@@ -34,11 +34,12 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     // A shared library whose own references bind through the loader, as
     // they do by default: `-Bsymbolic` and a dynamic list bind some of
     // them directly, which the image does not show.
-    let shared = elf.output_kind == OutputKind::Shared;
+    let kind = elf.output_kind;
+    let shared = kind == OutputKind::Shared;
     if shared && (elf.dynamic.bsymbolic != Bsymbolic::Off || elf.dynamic.dynamic_list.is_some()) {
         return Some("a shared library that binds symbolically is not re-placed");
     }
-    if !matches!(elf.output_kind, OutputKind::Executable | OutputKind::Pie | OutputKind::Shared)
+    if !matches!(kind, OutputKind::Executable | OutputKind::Pie | OutputKind::Shared)
         || elf.script.script_sections.is_some()
         || !elf.dynamic.wrap.is_empty()
         || elf.optimization.emit_relocs

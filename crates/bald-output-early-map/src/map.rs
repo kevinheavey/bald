@@ -73,7 +73,7 @@ impl EarlyMap {
         for _ in 0..helpers {
             let (range, stop, faulted, base) =
                 (range.clone(), self.mapping.stop.clone(), self.mapping.faulted.clone(), self.mapping.base);
-            self.mapping.helpers.push(std::thread::spawn(move || {
+            let helper = std::thread::Builder::new().spawn(move || {
                 bald_execution::lower_thread_priority();
                 loop {
                     let from = range.fetch_add(CHUNK, Ordering::Relaxed);
@@ -91,7 +91,9 @@ impl EarlyMap {
                     }
                     faulted.fetch_add((from + CHUNK).min(end) - from, Ordering::Relaxed);
                 }
-            }));
+            });
+            // Without its helpers, the writer faults the pages itself.
+            self.mapping.helpers.extend(helper);
         }
         Ok(())
     }

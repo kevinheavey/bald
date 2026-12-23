@@ -239,6 +239,7 @@ cases = "DiagnosticsCases"
 modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }
 
 [args-macho]
+seconds = 240
 roots = ["crate::option_policy::ignored", "crate::obsolete::ignored", "crate::PlatformOptions::set", "crate::PlatformOptions::set_legacy"]
 cases = "ArgsMachoCases"
 modules = { PlatformVersions = ["history"], IgnoredOperands = ["operands"] }

@@ -32,6 +32,7 @@ pub fn bindings(
     archives: &dyn Inputs<'_>,
 ) -> Result<(Vec<bald_wasm_replace_state::Witness>, HashSet<String>), String> {
     exported(all, named, state, replaced, inputs)?;
+    referenced(named, state, replaced, inputs)?;
     if let Some(exports) = dynamic {
         exported_dynamic(exports, state, replaced, inputs)?;
     }
@@ -120,10 +121,19 @@ pub fn bindings(
     // (Its copies the link left out count: they keep their place.)
     let had_names: HashSet<&str> = old.iter().flat_map(|o| definitions(o)).collect();
     changed.extend(now.iter().filter(|name| !had_names.contains(*name)));
-    let gone: HashSet<&str> =
-        old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name).filter(|n| !now.contains(n)).collect();
+    // An archive member's definition the link left out counts: dead code that
+    // refers to it may alone have selected the member.
+    let member = |o: &&&bald_wasm_replace_state::Object| o.name.ends_with(')');
+    let gone: HashSet<&str> = (old.iter().flat_map(|o| strengths(o)).map(|(name, _)| name))
+        .chain(old.iter().filter(member).flat_map(|o| definitions(o)))
+        .filter(|n| !now.contains(n))
+        .collect();
     if changed.is_empty() && gone.is_empty() {
         return Ok((witnesses, retired));
+    }
+    let mut requests = inputs.iter().flat_map(|o| &o.symbols).filter(|s| s.undefined() && !s.weak()).map(|s| s.name);
+    if let Some(name) = requests.find(|name| gone.contains(name)) {
+        return Err(format!("the edit removes `{name}`, which it still uses"));
     }
     for o in &unchanged {
         // Its copies the link left out (a COMDAT another input's won) too.
@@ -289,6 +299,45 @@ fn exported(
     }
 }
 
+/// `--export` accepts a name the link only refers to, as a missing weak
+/// function's, and is an error for one it has not heard of: whether the edit
+/// neither adds nor drops a reference to such a name (of those `named`).
+fn referenced(named: &[&str], state: &State, replaced: &HashSet<&str>, inputs: &[&Object<'_>]) -> Result<(), String> {
+    if named.is_empty() {
+        return Ok(());
+    }
+    let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
+    let after: HashSet<String> = inputs.iter().flat_map(|o| uses(o)).collect();
+    let changed = |name: &&&str| old.iter().any(|o| o.uses.iter().any(|n| n == **name)) != after.contains(**name);
+    let known = |name: &&&str| unchanged.iter().any(|o| strengths(o).any(|(n, _)| n == **name));
+    match named.iter().filter(changed).find(|name| !known(name)) {
+        Some(name) => Err(format!("the command line exports `{name}`, to which the edit adds or drops a reference")),
+        None => Ok(()),
+    }
+}
+
+/// Whether a patch can place `object`'s data.
+pub fn placeable_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
+    if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {
+        return Err(format!("{} has passive or thread-local data", object.name));
+    }
+    plain_data(object, opts)
+}
+
+/// Whether the strings `object` has for merging end in a null, which a full
+/// link requires, and its data symbols lie in its segments: absolute ones
+/// have no segment to place.
+fn plain_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
+    let unterminated = |di: usize| object.mergeable(di) && object.data[di].bytes.last() != Some(&0);
+    if opts.module.optimize != 0 && (0..object.data.len()).any(unterminated) {
+        return Err(format!("{} has an unterminated string", object.name));
+    }
+    if object.symbols.iter().any(|s| s.kind == 1 && s.absolute()) {
+        return Err(format!("{} has an absolute symbol", object.name));
+    }
+    Ok(())
+}
+
 /// With `--export-dynamic` the link exports every global definition not
 /// hidden: whether the names the `replaced` objects defined that the image
 /// `exports` are those `inputs` define and do not hide.
@@ -349,6 +398,7 @@ pub fn pulls_chunks_alone(
     if !state.ordered.is_empty() && name.ends_with(')') {
         return Err(format!("{name} may change the order of members"));
     }
+    plain_data(object, opts)?;
     let live = |r: &bald_wasm_replace_state::Object| !r.functions.is_empty() || !r.data.is_empty();
     if record.is_some_and(|r| !r.name.ends_with(')') || live(r))
         || !adds_exports(object, opts)
@@ -549,6 +599,26 @@ pub fn binding<T: Copy>(placed: Option<(T, BindingStrength)>, kept: impl FnOnce(
     }
 }
 
+/// The value of `r`, a function's address in debug section `name`: of `len`
+/// bytes in its object, it was placed at `at`, filling `span`, which debug
+/// ranges of the whole function cover as a full link's do. A length that
+/// follows the address in `bytes`, the section's, is set.
+pub fn covered(
+    bytes: &mut [u8],
+    name: &str,
+    r: &bald_wasm_object::object::Reloc,
+    (len, (at, span)): (usize, (u64, u64)),
+) -> u64 {
+    let field = r.offset + r.width();
+    if bald_wasm_incr_fingerprint::debug_lengths(name)
+        && r.addend == 0
+        && let Some(length) = bald_wasm_incr_fingerprint::debug_length(bytes, field, len, span)
+    {
+        bytes[field..field + 4].copy_from_slice(&length);
+    }
+    at.wrapping_add_signed(bald_wasm_incr_fingerprint::debug_offset(r.addend, len, span))
+}
+
 /// The fields of a pulled input's debug information, which the image holds
 /// as `record` says the link wrote it, that name a chunk the patch places
 /// anew (`want`): where in the file each goes, and its bytes. `contents` is
@@ -559,7 +629,7 @@ pub fn pulled_debug(
     record: &bald_wasm_replace_state::Object,
     want: &(Vec<bool>, Vec<bool>),
     contents: impl Fn(&str) -> Option<usize>,
-    body: impl Fn(usize) -> Option<u64>,
+    body: impl Fn(usize) -> Option<(u64, u64)>,
     mut value: impl FnMut(&bald_wasm_object::object::Reloc) -> Option<u64>,
 ) -> Result<Vec<(u64, Vec<u8>)>, String> {
     let debug = |name: &str| name.starts_with(".debug_") && name != ".debug_str";
@@ -581,13 +651,21 @@ pub fn pulled_debug(
             if !new {
                 continue;
             }
-            let field = match r.kind {
-                8 => code.and_then(&body).map(|at| at.wrapping_add_signed(r.addend)),
+            // A function's length may follow its address.
+            let end = custom.chunk.bytes.len().min(r.offset + r.width() + 4);
+            let mut bytes = custom.chunk.bytes[r.offset..end].to_vec();
+            let field = match (r.kind, code) {
+                (8, Some(ci)) => body(ci).map(|at| {
+                    let first = bald_wasm_object::object::Reloc { offset: 0, ..r.clone() };
+                    covered(&mut bytes, &custom.name, &first, (object.code[ci].bytes.len(), at))
+                }),
                 _ => value(&r),
             };
-            let mut bytes = vec![0; r.width()];
             let field = field.ok_or("a pulled input's debug field has no value")?;
-            r.write_value(&mut bytes, field & 0xffff_ffff).map_err(|e| e.to_string())?;
+            r.write_value(&mut bytes[..r.width()], field & 0xffff_ffff).map_err(|e| e.to_string())?;
+            if bytes[r.width()..] == custom.chunk.bytes[r.offset + r.width()..end] {
+                bytes.truncate(r.width());
+            }
             writes.push((base + r.offset as u64, bytes));
         }
     }

@@ -9,9 +9,15 @@ mergeable fragments by output name and content shard.
 [DynShard](../verification/DynShard.lean) first packs each file from
 relative offset zero. The maximum alignment of a chunk determines its
 base. For example, when the preceding file ends at offset 5 and the
-next one begins with a byte followed by a four-byte-aligned claim,
-the byte starts at 8. Flat packing would put it at 5.
+next one begins with a byte followed by a four-byte-aligned claim, one
+chunk of both would put the byte at 8 and leave a gap that no reference linker
+leaves. `runs` therefore starts another chunk at each claim that is stricter
+than the first of the current one, as `pack_section` in
+[the classifier](../crates/bald-layout-bin-classify/src/lib.rs) does. The byte stays at 5.
 
+* `runs_exact` shows that no claim is lost or moved to another place in the order.
+  `flat` proves that the runs of all files get exactly the addresses of flat
+  packing, also with incremental reservations. So large links leave no other gaps than small ones.
 * `boundary` proves that each base is the least permitted offset.
   `file` and `bounded` show that rebasing preserves alignment, bounds
   and pairwise separation, including incremental slot reservations.

@@ -46,7 +46,7 @@ class Report:
             report["mutations"] = self.mutations.totals()
         self.path.write_text(json.dumps(report, indent=2) + "\n")
         self.rows.append(self.row(project, counts))
-        print(f"{project}: {counts['verified']}/{len(programs)} verified by bald-validate, "
+        print(f"{project}: {counts['verified']}/{len(programs)} verified in Lean, "
               f"{counts['unsupported']} unsupported, {counts['contradiction']} contradictions, "
               f"{counts['error']} errors", flush=True)
         for name, result in programs.items():
@@ -74,8 +74,8 @@ class Report:
             with Path(summary).open("a") as stream:
                 stream.write(text)
         if self.totals["contradiction"] or self.totals["error"]:
-            raise SystemExit("bald-validate found contradictions or could not complete a check")
+            raise SystemExit("the Lean checker found contradictions or could not complete a check")
         if self.require_verified and self.totals["unsupported"]:
-            raise SystemExit(f"bald-validate does not support {self.totals['unsupported']} required program(s)")
+            raise SystemExit(f"the Lean checker does not support {self.totals['unsupported']} required program(s)")
         if self.mutations:
             self.mutations.finish()

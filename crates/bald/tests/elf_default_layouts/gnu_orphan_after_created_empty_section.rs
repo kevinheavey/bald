@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn an_orphan_does_not_follow_an_empty_section_that_assigns() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n.text\n_start: ret\n.section foo,\"aw\"\n.byte 1\n.data\n.byte 2\n\

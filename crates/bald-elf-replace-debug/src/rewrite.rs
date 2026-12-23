@@ -1,4 +1,5 @@
-use crate::{EMPTY_ABBREVIATIONS, Resolved, empty_frames, empty_names, empty_ranges, empty_units, relocate, supported};
+use crate::{EMPTY_ABBREVIATIONS, Resolved, empty_frames, empty_names, empty_ranges, empty_units, jumps};
+use crate::{relocate, supported};
 use bald_elf_replace_elf::{Writes, span};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -14,6 +15,7 @@ pub type Contributions = Vec<(Vec<u8>, u64, u64)>;
 
 /// Room a moved debug section has to grow, past three quarters of its size.
 const SLACK: u64 = 1 << 18;
+const OUT_OF_RANGE: &str = "a patch's debug units are out of range";
 
 /// An output debug section a patch changes.
 struct Output<'n> {
@@ -126,7 +128,9 @@ fn resolve_symbol(
         }
     }
     Ok(match laid.targets.get(s).copied().flatten() {
-        Some(target) if symbol.binding() != STB_LOCAL && !target.weak_undefined => Resolved::Address(target.address),
+        Some(target) if symbol.binding() != STB_LOCAL && !target.weak_undefined => {
+            Resolved::Address(target.pointer.unwrap_or(target.address))
+        }
         _ => Resolved::Discarded,
     })
 }
@@ -220,16 +224,23 @@ pub fn rewrite(
     if image.elf.find(b".debug_names").is_some() || image.elf.find(b".gdb_index").is_some() {
         return Err("the image's debug index would name old units".into());
     }
+    // The jumps of the objects that have lines.
+    let jumps: Vec<Vec<u64>> = (objects.iter().zip(&sections).enumerate())
+        .map(|(k, ((object, _), own))| {
+            let has = |name: &[u8]| own.iter().any(|&i| object.section_name(i) == name);
+            if has(b".debug_info") && has(b".debug_line") { jumps::of(plan, k) } else { Vec::new() }
+        })
+        .collect();
     let mut outputs = Vec::new();
     for ((_, old), &afresh) in objects.iter().zip(&afresh) {
         for (name, _, _) in gone(old, afresh) {
             output(&mut outputs, image, state, name)?;
         }
     }
-    // Emptied units share one abbreviation table, added once.
+    // Emptied units and jumps' share one abbreviation table, added once.
     let mut abbreviations = state.empty_abbreviations;
     let mut new_abbreviations = None;
-    if emptied && abbreviations.is_none() {
+    if (emptied || jumps.iter().any(|jumps| !jumps.is_empty())) && abbreviations.is_none() {
         let o = output(&mut outputs, image, state, b".debug_abbrev")?;
         abbreviations = Some(outputs[o].size);
         new_abbreviations = Some((o, outputs[o].size));
@@ -247,6 +258,26 @@ pub fn rewrite(
             placed.push((o, start));
         }
         starts.push(placed);
+    }
+    // And each jump's unit and line table, the object's own.
+    let jump_size = u8::try_from(image.thunk_size()).map_err(|_| "a jump is too long to describe")?;
+    let mut jumped: Vec<[(usize, u64, Vec<u8>); 2]> = Vec::new();
+    for jumps in &jumps {
+        let (mut units, mut tables) = ((0, 0, Vec::new()), (0, 0, Vec::new()));
+        if !jumps.is_empty() {
+            let u = output(&mut outputs, image, state, b".debug_info")?;
+            let t = output(&mut outputs, image, state, b".debug_line")?;
+            (units.0, units.1, tables.0, tables.1) = (u, outputs[u].size, t, outputs[t].size);
+            let abbreviations = u32::try_from(abbreviations.unwrap_or(0)).map_err(|_| OUT_OF_RANGE)?;
+            for &at in jumps {
+                let lines = u32::try_from(tables.1 + tables.2.len() as u64).map_err(|_| OUT_OF_RANGE)?;
+                units.2.extend_from_slice(&jumps::unit(at, jump_size, abbreviations, lines));
+                tables.2.append(&mut jumps::lines(at, jump_size));
+            }
+            outputs[u].size += units.2.len() as u64;
+            outputs[t].size += tables.2.len() as u64;
+        }
+        jumped.push([units, tables]);
     }
     for output in &mut outputs {
         let existed = state.regions.iter().any(|r| r.name == output.name);
@@ -280,8 +311,7 @@ pub fn rewrite(
         writes.put(outputs[o].offset + at, EMPTY_ABBREVIATIONS.to_vec());
         state.empty_abbreviations = Some(at);
     }
-    let abbreviations =
-        u32::try_from(abbreviations.unwrap_or(0)).map_err(|_| "the emptied units' abbreviations are out of range")?;
+    let abbreviations = u32::try_from(abbreviations.unwrap_or(0)).map_err(|_| OUT_OF_RANGE)?;
     for ((_, old), &afresh) in objects.iter().zip(&afresh) {
         for (name, at, size) in gone(old, afresh) {
             let o = output(&mut outputs, image, state, name)?;
@@ -326,6 +356,13 @@ pub fn rewrite(
             relocate(par, object, i, &mut bytes, &resolve, tls, lld, dead_reloc)?;
             own.push((object.section_name(i).to_vec(), start, bytes.len() as u64));
             writes.put(outputs[o].offset + start, bytes);
+        }
+        // Last, as an edit in place counts the object's own sections.
+        for (o, start, bytes) in std::mem::take(&mut jumped[k]) {
+            if !bytes.is_empty() {
+                own.push((outputs[o].name.to_vec(), start, bytes.len() as u64));
+                writes.put(outputs[o].offset + start, bytes);
+            }
         }
         recorded.push(own);
     }

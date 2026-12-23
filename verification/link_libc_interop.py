@@ -9,7 +9,6 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import INTERP
 from link_libc_unwind_compare import directory
 from link_reference_tools import (
     compare_linked, hosted, refuse_copies, refuse_linked, rela_entries, require, run, symbol_name,
@@ -85,7 +84,7 @@ def replay(ref, bald, clang, rustc, libdir, runtime):
         for i, flags in enumerate([["-z", "lazy"], ["-z", "now", "-z", "pack-relative-relocs"]]):
             order = -1 if i else 1
             files = ["rust.o", "cpp.o"][::order]
-            args = hosted(*flags, "-z", "relro", "-rpath", libdir, *files, runtime, "-lgcc_s", INTERP)
+            args = hosted(*flags, "-z", "relro", "-rpath", libdir, *files, runtime)
             out = Path(f"pie-{Path(cc).name}-{i}")
             link(ref, out, args)
             execute(out)
@@ -96,7 +95,7 @@ def replay(ref, bald, clang, rustc, libdir, runtime):
             inspect(ref, gc, ["--gc-sections", *args], NAMES[::order], compare=cc == clang and i == 1)
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("g++", option, "-pie", "-pthread", "-Wl,-rpath,"+str(libdir), "-o", "other",
-                    *files, runtime, "-lgcc_s")
+                    *files, runtime)
                 execute(Path("other"))
                 compare_linked(ref, "other")
 

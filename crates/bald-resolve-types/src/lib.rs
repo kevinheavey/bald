@@ -749,15 +749,14 @@ impl<'link> Resolution<'link> {
     }
 
     /// An alias target whose address is assigned during layout.
-    pub fn aliased_layout_target(&self, mut name: &'link [u8]) -> Option<GlobalId> {
-        for _ in 0..self.linker_aliases.len() {
-            let &(_, target) = self.linker_aliases.iter().find(|(alias, _)| *alias == name)?;
+    pub fn aliased_layout_target(&self, name: &'link [u8]) -> Option<GlobalId> {
+        for target in bald_resolve_names::alias_targets(&self.linker_aliases, name) {
             let index = self.lookup_idx(target)?;
             match self.globals[index.index()].def {
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } | Definition::Dynamic { .. } => {
                     return Some(index);
                 }
-                Definition::LinkerDefined => name = target,
+                Definition::LinkerDefined => {}
                 Definition::Section(_)
                 | Definition::Absolute { .. }
                 | Definition::WeakUndef
@@ -867,9 +866,9 @@ pub fn start_stop_spells(section: &[u8], suffix: &[u8]) -> bool {
 /// undefined, so a weak reference to it reads 0.
 pub fn is_other_iplt_bound(name: &[u8], rela: bool) -> bool {
     if rela {
-        matches!(name, b"__rel_iplt_start" | b"__rel_iplt_end")
+        name == b"__rel_iplt_start" || name == b"__rel_iplt_end"
     } else {
-        matches!(name, b"__rela_iplt_start" | b"__rela_iplt_end")
+        name == b"__rela_iplt_start" || name == b"__rela_iplt_end"
     }
 }
 

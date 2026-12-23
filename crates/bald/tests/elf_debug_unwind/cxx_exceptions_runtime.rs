@@ -84,7 +84,7 @@ fn empty_functions_do_not_hide_the_next_from_the_unwinder() {
     for triple in ["riscv64-linux-gnu", "loongarch64-linux-gnu"] {
         let (cxx, qemu) = (format!("{triple}-g++"), format!("qemu-{}-static", triple.split('-').next().unwrap()));
         if !available(&cxx) || !available(&qemu) {
-            eprintln!("skipping {triple}: toolchain or qemu missing");
+            eprintln!("skipping: {triple}: toolchain or qemu missing");
             continue;
         }
         let dir = scratch_dir();

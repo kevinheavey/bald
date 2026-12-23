@@ -54,6 +54,10 @@ pub struct Chosen<'link> {
     /// Per input: the pass of its group that keeps an --as-needed library, as
     /// far as is known (0 for all others). Empty without any in a group.
     pub library_passes: Vec<Option<u32>>,
+    /// The inputs whose references drew members in, draining in scan order.
+    pub drawing: Vec<usize>,
+    /// The --as-needed libraries whose references the archives answered.
+    pub followed: Vec<usize>,
     /// A drain had finished when references that an --as-needed library
     /// might have answered were released to the archives.
     pub released_late: bool,

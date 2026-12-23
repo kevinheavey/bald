@@ -1,8 +1,9 @@
 #![cfg(target_os = "linux")]
 use crate::support::{cc, paired_linkers, run_ok as ok};
+use bald_test_support_base::bald_as;
 use bald_test_support_drivers::{CheckedCommand, command_in, uncached_in};
 use bald_test_support_host_tools::skip_unless;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn gnu_ld() -> PathBuf {
@@ -140,4 +141,88 @@ fn gnu_ir_comdat_also_defined_by_an_as_needed_library_is_not_forced_global() {
     }
     assert_eq!(results[0], ("prog lib\n".to_owned(), false), "GNU ld 2.44 reference");
     assert_eq!(results[1], results[0], "bald: (output, exports _Z5whichv)");
+}
+
+/// GCC may emit a virtual thunk without the function it belongs to: here
+/// `a.o`'s group `B::f` holds only the thunk, because `main` speculatively
+/// calls it, while `b.o`'s also holds `B::f`. The first group wins, and GNU ld
+/// 2.44 then answers `UNDEF` for `b.o`'s `B::f`, so GCC still emits it. Bald
+/// answered `PREEMPTED_REG`, GCC dropped the function and the link failed with
+/// an undefined reference to `B::f(int)`.
+#[test]
+fn gcc_keeps_a_group_member_the_winning_group_lacks() {
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
+    let dir = paired_linkers(&gnu_ld());
+    skip_unless!(cc(&dir, "probe", &["-flto"], "int probe;\n"), "skipping: gcc -flto unavailable");
+    write_thunk_sources(&dir);
+    command_in("g++", &dir).args(["-O2", "-fno-inline", "-flto", "-c", "a.cc", "b.cc"]).checked_output();
+    for linker in ["ref", "bald"] {
+        uncached_in("g++", &dir)
+            .arg(format!("-B{}", dir.join(linker).display()))
+            .args(["-O2", "-fno-inline", "-flto", "a.o", "b.o", "-o", &format!("{linker}.out")])
+            .checked_output();
+        ok(&mut Command::new(dir.join(format!("{linker}.out"))), linker);
+    }
+}
+
+/// As above with a native `b.o`: `a.o`'s group `B::f` wins, but GCC cannot
+/// emit its thunk without `B::f` and drops it. `b.o`'s virtual table needs
+/// both. GNU ld 2.44 reports the thunk as undefined; Bald linked a null
+/// pointer in its place and the program crashed. `b.o`'s group serves.
+#[test]
+fn a_native_group_replaces_the_winning_ir_group_gcc_emitted_nothing_for() {
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
+    let dir = paired_linkers(&gnu_ld());
+    skip_unless!(cc(&dir, "probe", &["-flto"], "int probe;\n"), "skipping: gcc -flto unavailable");
+    write_thunk_sources(&dir);
+    command_in("g++", &dir).args(["-O2", "-fno-inline", "-flto", "-c", "a.cc"]).checked_output();
+    command_in("g++", &dir).args(["-O2", "-fno-inline", "-c", "b.cc"]).checked_output();
+    command_in("ar", &dir).args(["rcs", "libb.a", "b.o"]).checked_output();
+    for name in ["ld.bfd", "ld.lld"] {
+        bald_as(&dir, name);
+    }
+    for fuse in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        for inputs in [["a.o", "b.o"], ["b.o", "a.o"], ["a.o", "libb.a"]] {
+            for pie in ["-pie", "-no-pie"] {
+                uncached_in("g++", &dir)
+                    .arg(format!("-B{}/", dir.display()))
+                    .args(["-O2", "-fno-inline", "-flto", fuse, pie, "-o", "out"])
+                    .args(inputs)
+                    .checked_output();
+                ok(&mut Command::new(dir.join("out")), &format!("{fuse} {inputs:?} {pie}"));
+            }
+        }
+    }
+}
+
+fn write_thunk_sources(dir: &Path) {
+    let header = "struct A { int a = 0; virtual int f(int x) { return x + a; } virtual ~A() {} };\n\
+                  struct B : virtual A { int b = 1; int f(int x) override { return x + b; } };\n\
+                  A *make();\n";
+    std::fs::write(dir.join("h.h"), header).unwrap();
+    std::fs::write(dir.join("a.cc"), "#include \"h.h\"\nint main() { return make()->f(2) - 3; }\n").unwrap();
+    std::fs::write(dir.join("b.cc"), "#include \"h.h\"\nA *make() { return new B; }\n").unwrap();
+}
+
+/// `ld -r` of a native and a GCC LTO object keeps the native part in
+/// `.gnu_object_only`. When both define a weak `f`, GNU ld 2.44 takes the
+/// native one in the final link, whatever the `-r` order was; Bald took the
+/// IR's, though it gave a COMDAT group in both to the native part.
+#[test]
+fn the_native_part_of_a_mixed_partial_link_wins_a_weak_tie() {
+    skip_unless!(gnu_ld().is_file(), "skipping: GNU ld 2.44 missing");
+    let dir = paired_linkers(&gnu_ld());
+    let native = "__attribute__((weak, noipa)) int f(void) { return 1; }\nint main(void) { return f() - 1; }\n";
+    let ir = "__attribute__((weak, noipa)) int f(void) { return 2; }\nint g(void) { return f(); }\n";
+    skip_unless!(cc(&dir, "native", &[], native) && cc(&dir, "ir", &["-flto"], ir), "skipping: gcc -flto unavailable");
+    for inputs in [["native.o", "ir.o"], ["ir.o", "native.o"]] {
+        for linker in ["ref", "bald"] {
+            command_in(dir.join(linker).join("ld"), &dir).args(["-r", "-o", "mixed.o"]).args(inputs).checked_output();
+            uncached_in("gcc", &dir)
+                .arg(format!("-B{}", dir.join(linker).display()))
+                .args(["-O2", "-flto", "mixed.o", "-o", "out"])
+                .checked_output();
+            ok(&mut Command::new(dir.join("out")), &format!("{linker} {inputs:?}"));
+        }
+    }
 }

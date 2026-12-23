@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import chdir
 from pathlib import Path
 import re
+import struct
 import tempfile
 
 from link_identical import ALWAYS, FLAGS, FUNCTIONS, NEVER, addresses
@@ -91,6 +92,25 @@ def metadata(bench):
         require(found and len(found[1]) == size and int(found[1], 16), (style, found))
         ids.add(found[1])
     require("000102030405060708090a0b" in ids and len(ids) == 5, ids)
+    # A program without a C library takes other stages, unless its ID is short.
+    (where/"start.s").write_text(".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n")
+    run("gcc", "-c", where/"start.s", "-o", where/"start.o")
+    for value in ("010203", "01020304", "0102030405"):
+        out = Path("bare")
+        run(bench.linkers["reference"], "-static", f"--build-id=0x{value}", "-o", out, where/"start.o")
+        data = bytes.fromhex(value)
+        require(struct.pack("<III4s", 4, len(data), 3, b"GNU")+data in out.read_bytes(), value)
+        require(observe(out.resolve())[0] == 7, value)
+    # Like GNU ld and LLD, a short ID has no padding. readelf warns about such a note.
+    for who in bench.linkers:
+        for kind in ("pie", "static"):
+            out = Path("short")
+            bench.link(who, out, "gcc", *KINDS[kind], *objects, "-Wl,--build-id=0x010203", "-lm", "-pthread")
+            place = re.search(r"\.note\.gnu\.build-id\s+NOTE\s+\w+ (\w+) (\w+)", run("readelf", "-SW", out))
+            require(place and int(place[2], 16) == 19, (who, kind, place))
+            at = int(place[1], 16)
+            require(out.read_bytes()[at:at+19] == b"\4\0\0\0\3\0\0\0\3\0\0\0GNU\0\1\2\3", (who, kind))
+            require(observe(out.resolve())[0] == 7, (who, kind))
     link("--build-id=none")
     require("Build ID" not in run("readelf", "-n", "out"), "unwanted build ID")
     link("-Map=map")
@@ -107,6 +127,53 @@ def metadata(bench):
     old.mkdir()
     ctors = compile_all("gcc", ['__attribute__((section(".ctors"), used)) static void *p = (void *)&p; int live(void) {return 1;}'], [], old)
     bench.link("reference", Path("bad"), "gcc", *objects, *ctors, "-lm", "-Wl,-q", failure=".ctors")
+
+
+def own_note(bench):
+    """The build ID goes into the linker's own note, whatever notes the inputs have."""
+    where = Path("notes")
+    where.mkdir()
+    reserved = ".note.bald.build-id"
+    note = lambda name, fill=0x5a: f'.section {name},"a",@note\n.balign 4\n.long 4,20,3\n.asciz "GNU"\n.fill 20,1,{fill}\n'
+    contents = lambda fill: struct.pack("<III4s", 4, 20, 3, b"GNU")+bytes([fill])*20
+    cases = {"reserved": [(reserved, 0x5a)], "longer": [(reserved+"..", 0x5a), (reserved, 0x5b)], "blank": [(reserved, 0)],
+             "other": [(".note.other", 0x5a)]}
+    # One output section for every note. Only LLD cannot read GNU ld's own script.
+    script = run("ld.bfd", "-static", "--verbose").split("="*50)[1].strip("=\n")
+    script, count = re.subn(r"(?m)^ *\.note\.gnu\.build-id.*$", "  .notes : { *(.note.*) }", script)
+    require(count == 1, "the script of GNU ld has no build ID")
+    (where/"joined.ld").write_text(script)
+    (where/"start.s").write_text(".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n")
+    main = compile_all("gcc", ["int main(void) { return 7; }"], [], where)
+    run("gcc", "-c", where/"start.s", "-o", where/"start.o")
+    joined = [*KINDS["static"], f"-Wl,-T,{where/'joined.ld'}"]
+    for name, notes in cases.items():
+        source = where/f"{name}.s"
+        source.write_text("".join(note(*n) for n in notes))
+        run("gcc", "-c", source, "-o", where/f"{name}.o")
+        for who in bench.linkers:
+            forms = {"bare": None, "static": KINDS["static"], "pie": KINDS["pie"], **({"joined": joined} if who != "lld" else {})}
+            for kind, flags in forms.items():
+                out = where/"out"
+                if flags is None:
+                    run(bench.linkers[who], "-static", "--build-id=sha1", "-o", out, where/"start.o", where/f"{name}.o")
+                else:
+                    bench.link(who, out, "gcc", *flags, *main, where/f"{name}.o", "-Wl,--build-id=sha1")
+                require(observe(out.resolve())[0] == 7, (who, name, kind))
+                data = out.read_bytes()
+                rows = re.findall(r"\] (\S+)\s+NOTE\s+\w+ (\w+) (\w+) \w+ +A ", run("readelf", "-SW", out))
+                loaded = [(n, data[int(a, 16):int(a, 16)+int(s, 16)]) for n, a, s in rows]
+                found = sum(len(re.findall(rb"\x04\0\0\0\x14\0\0\0\x03\0\0\0GNU\0", d)) for _, d in loaded)
+                require(found == len(notes)+1, (who, name, kind, loaded))
+                for section, fill in notes:
+                    home = ".notes" if kind == "joined" else section
+                    require(any(n == home and contents(fill) in d for n, d in loaded), (who, name, kind, loaded))
+                if kind != "joined":
+                    require([len(d) for n, d in loaded if n == ".note.gnu.build-id"] == [36], (who, name, kind, loaded))
+                    require(not any(contents(0) in d for n, d in loaded if n == ".note.gnu.build-id"), (who, name, kind))
+                else:
+                    blank = sum(d.count(contents(0)) for _, d in loaded)
+                    require(blank == (name == "blank"), (who, name, kind, loaded))
 
 
 def symbols(bench):
@@ -194,7 +261,7 @@ def main():
     bench = Bench(args.reference.resolve(strict=True), args.bald.resolve(strict=True))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         with ThreadPoolExecutor(4) as pool:
-            jobs = [pool.submit(debugging, bench, args.clang), *(pool.submit(f, bench) for f in (metadata, symbols, folding))]
+            jobs = [pool.submit(debugging, bench, args.clang), *(pool.submit(f, bench) for f in (metadata, own_note, symbols, folding))]
             for job in jobs:
                 job.result()
     print("Lean system links passed the debugger, symbol, build ID, map, --wrap, -r, --emit-relocs and --icf tests")

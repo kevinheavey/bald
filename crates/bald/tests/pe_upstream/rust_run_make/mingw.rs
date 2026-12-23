@@ -8,7 +8,7 @@ use super::support::{Case, GCC, GNU, gnu_tools};
 fn compiler_rt_works_on_mingw() {
     let cxx = "x86_64-w64-mingw32-g++";
     if !gnu_tools() || !has(cxx) || !has("llvm-ar") || !has("llvm-readobj") {
-        eprintln!("requires MinGW g++, llvm-ar and llvm-readobj");
+        eprintln!("skipping: requires MinGW g++, llvm-ar and llvm-readobj");
         return;
     }
     let case = Case::new(GNU);
@@ -50,7 +50,7 @@ fn main() {
 #[test]
 fn mingw_export_call_convention() {
     if !gnu_tools() || !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     let case = Case::new(GNU);

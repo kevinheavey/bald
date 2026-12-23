@@ -27,7 +27,7 @@ fn image(t: &TestDir, linker: &Path, script: &str, args: &[&str]) -> PathBuf {
 /// `main`. LLD 23 writes the tag for every such output, padded or not.
 #[test]
 fn padding_alone_does_not_make_a_startup_array() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("o.s", ".globl _start\n_start: ret\n.section .init_array,\"aw\",@init_array\n.quad _start\n");
     let script = "SECTIONS { . = SIZEOF_HEADERS; .dynsym : { *(.dynsym) } .dynstr : { *(.dynstr) }
         .hash : { *(.hash) } .gnu.hash : { *(.gnu.hash) } .rela.dyn : { *(.rela.dyn) } .text : { *(.text) }
@@ -50,7 +50,7 @@ fn padding_alone_does_not_make_a_startup_array() {
 /// data segment still starts on the page GNU ld picks before it packs RELRO.
 #[test]
 fn an_unclosed_data_segment_has_no_relro() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("o.s", ".globl _start\n_start: ret\n.section .ro,\"aw\"\n.quad 1\n.data\n.quad 2\n");
     for (open, close, gnu, lld) in [
         ("DATA_SEGMENT_ALIGN(4096, 4096)", ". = DATA_SEGMENT_END(.);", true, true),

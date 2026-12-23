@@ -275,6 +275,9 @@ fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Regist
             bald_process_lifetime::unix::exit_now(1);
         }
     }
+    if let Some((directory, _)) = &publication {
+        bald_process_lifetime::unix::stage_directory(directory.clone());
+    }
     let active = Arc::new(AtomicBool::new(true));
     let argument = Box::into_raw(Box::new(Completion { publication, active: active.clone() }));
     // SAFETY: glibc retains the owned context until complete receives it once.
@@ -347,6 +350,30 @@ mod tests {
         assert_eq!(output.status.code(), Some(1));
         let diagnostic = String::from_utf8_lossy(&output.stderr);
         assert!(diagnostic.contains("cannot finish LTO output: LLVMgold produced no assembly outputs"), "{diagnostic}");
+    }
+
+    /// A plugin's fatal message runs no exit hook.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[test]
+    fn abandoning_the_process_removes_the_staged_directory() {
+        const CHILD: &str = "BALD_TEST_ABANDONED_DIRECTORY";
+        if let Some(directory) = std::env::var_os(CHILD) {
+            let staged = Publication { directory: directory.into(), files: Vec::new(), sidecars: None };
+            let _active = super::register(staged).unwrap().unwrap();
+            bald_process_lifetime::unix::abandon(3);
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let staged = directory.path().join("staged");
+        std::fs::create_dir(&staged).unwrap();
+        std::fs::write(staged.join("part.s"), b"assembly").unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, &staged)
+            .args(["--exact", "tests::abandoning_the_process_removes_the_staged_directory"])
+            .output()
+            .unwrap()
+            .status;
+        assert_eq!(status.code(), Some(3));
+        assert!(!staged.exists());
     }
 
     #[test]

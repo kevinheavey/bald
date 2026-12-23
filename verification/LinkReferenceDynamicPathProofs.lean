@@ -1,4 +1,6 @@
-import LinkReferenceDynamicProofs
+import LinkReferenceDynamic
+import DynTlsElf
+import DynSearch
 
 /-! Reopening a file can change its load bias and fallback name.
 Prove that the chosen search tag still determines both directory
@@ -79,21 +81,5 @@ theorem searched {d : Dso} {path : Name} {newDtags : Bool} (same : e.src.bytes =
     refine ⟨ds,dirs,by simp [Opened.chain,run,inheritance],?_⟩
     intro n hn
     simp [Search.candidates,hn,run]
-
-theorem directories {j : Job} {b : ByteArray} (c : Certificate j b) {path : Name} (specified : j.runpath = some path)
-    (same : e.src.bytes = b) (opened : openFile s e file parents = .ok o) :
-    ∃ ds, expandDirs s file path = .ok ds ∧
-      o.chain = (if j.output.newDtags then parents else ds ++ parents) ∧
-      ∀ n : Name, 47 ∉ n →
-        Search.candidates s o n =
-          filesIn s n (if j.output.newDtags then s.environment ++ ds
-            else ds ++ parents ++ s.environment) ++
-          (s.cache.lookup n).toList ++ filesIn s n s.defaults := by
-  have src : c.obj.src.bytes = b := congrArg Source.bytes c.group.rootRead
-  obtain ⟨missing,tag,_⟩ := searchPath c e same
-  rw [specified] at tag
-  refine searched (d := c.obj) (same.trans src.symm) ?_ ?_ opened <;>
-    cases mode : j.output.newDtags <;> simp only [Job.searchTag,Job.otherTag,mode] at missing tag <;>
-      first | exact missing | exact tag
 
 end LinkReference.Dynamic.Path

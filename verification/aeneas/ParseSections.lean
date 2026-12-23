@@ -1,4 +1,5 @@
 import ParseTables
+import ParseLoops
 
 /-! The walk over the section headers finds the symbol table, its table of
 extended section indices and whether any section holds relocations. -/
@@ -9,51 +10,6 @@ open Relr.Elf (number)
 open bald_elf_abi (Shdr)
 open bald_input_parse_tables (SectionScan)
 variable {σ : Type} [Foreign σ] [Calls σ]
-
-/-- To prove something about the result of a loop, keep an invariant while
-some number goes down. -/
-theorem loop_ok {α β : Type} {body : α → Result (ControlFlow α β)} (Inv : α → Prop) (left : α → Nat) (Post : β → Prop)
-    (goes : ∀ x y, Inv x → body x = ok (.cont y) → Inv y ∧ left y < left x)
-    (stops : ∀ x z, Inv x → body x = ok (.done z) → Post z) :
-    ∀ x z, Inv x → loop body x = ok z → Post z := by
-  intro x
-  induction h : left x using Nat.strongRecOn generalizing x with
-  | _ n ih =>
-    intro z inv run
-    rw [loop] at run
-    peel run with r step
-    cases r with
-    | cont y =>
-      obtain ⟨inv,less⟩ := goes x y inv step
-      exact ih _ (h ▸ less) y rfl z inv run
-    | done y =>
-      obtain rfl := same run
-      exact stops x _ inv step
-
-/-- An iterator over a slice and its positions, before position `k`. -/
-def Before {T : Type} (l : Slice T) (k : Nat) (it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter T)) : Prop :=
-  it.iter = ⟨l,k⟩ ∧ it.count.val = k
-
-theorem next_ok {T : Type} {l : Slice T} {k it o it'} (at_ : Before l k it)
-    (h : core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) it = ok (o,it')) :
-    (o = none ∧ l.val.length ≤ k) ∨ ∃ i x, o = some (i,x) ∧ i.val = k ∧ l.val[k]? = some x ∧ Before l (k+1) it' := by
-  obtain ⟨iter,count⟩ := at_
-  unfold core.iter.adapters.enumerate.IteratorEnumerate.next at h
-  simp only [core.slice.iter.IteratorSliceIter.next,iter] at h
-  by_cases lt : k < l.val.length
-  · simp only [show k < l.len.val from lt,_root_.dite_true] at h
-    replace h := bind_ok.mp h
-    obtain ⟨r,first,h⟩ := h
-    cases same first
-    peel h with n sum
-    cases same h
-    exact .inr ⟨_,_,rfl,count,List.getElem?_eq_getElem lt,rfl,by dsimp only; rw [plus sum,count]; rfl⟩
-  · simp only [show ¬k < l.len.val from lt,_root_.dite_false] at h
-    replace h := bind_ok.mp h
-    obtain ⟨r,first,h⟩ := h
-    cases same first
-    cases same h
-    exact .inl ⟨rfl,by omega⟩
 
 /-- What the scan knows about the sections before `k`. -/
 structure Seen (l : List Shdr) (k : Nat) (s : SectionScan (σ := σ)) : Prop where
@@ -66,14 +22,15 @@ structure Seen (l : List Shdr) (k : Nat) (s : SectionScan (σ := σ)) : Prop whe
   rows : s.relocation_tables.val = 0 → ∀ (j : Nat) x, j < k → l[j]? = some x →
     x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014
   few : s.relocation_tables.val ≤ min k l.length
+  groups : l.length ≤ 4294967296 → s.groups.val.map (·.val) = (List.range k).filter fun j => (l[j]?).any (·.sh_type.val == 17)
 
 /-- The three results that the proofs need. -/
 def SameFinds (s t : SectionScan (σ := σ)) : Prop :=
-  t.symtab = s.symtab ∧ t.shndx_ext = s.shndx_ext ∧ t.relocation_tables = s.relocation_tables
+  t.symtab = s.symtab ∧ t.shndx_ext = s.shndx_ext ∧ t.relocation_tables = s.relocation_tables ∧ t.groups = s.groups
 
 omit [Calls σ] in
 theorem Seen.of {l k} {s t : SectionScan (σ := σ)} (h : Seen l k s) (e : SameFinds s t) : Seen l k t := by
-  obtain ⟨a,b,c⟩ := e
+  obtain ⟨a,b,c,d⟩ := e
   constructor
   · rw [a]; exact h.table
   · rw [a]; exact h.noTable
@@ -81,6 +38,15 @@ theorem Seen.of {l k} {s t : SectionScan (σ := σ)} (h : Seen l k s) (e : SameF
   · rw [a,b]; exact h.noExtra
   · rw [c]; exact h.rows
   · rw [c]; exact h.few
+  · rw [d]; exact h.groups
+
+omit [Calls σ] in
+/-- The list of groups after a section of another type. -/
+theorem Seen.same {l : List Shdr} {k} {s : SectionScan (σ := σ)} (seen : Seen l k s) {x} (here : l[k]? = some x) (other : x.sh_type.val ≠ 17)
+    (small : l.length ≤ 4294967296) :
+    s.groups.val.map (·.val) = (List.range (k+1)).filter fun j => (l[j]?).any (·.sh_type.val == 17) := by
+  rw [List.range_succ,List.filter_append,seen.groups small]
+  simp [here,other]
 
 theorem gnu_same {s t : SectionScan (σ := σ)} {x nm p b}
     (h : SectionScan.note_gnu s x nm p = ok (b,t)) : SameFinds s t := by
@@ -89,20 +55,20 @@ theorem gnu_same {s t : SectionScan (σ := σ)} {x nm p b}
   peel h with ir _ir
   rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
   · rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
-    · cases same h; exact ⟨rfl,rfl,rfl⟩
+    · cases same h; exact ⟨rfl,rfl,rfl,rfl⟩
     peel h with c _c
     rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
-    · cases same h; exact ⟨rfl,rfl,rfl⟩
+    · cases same h; exact ⟨rfl,rfl,rfl,rfl⟩
     peel h with u1 _1
     peel h with u2 _2
     peel h with u3 _3
     peel h with u4 _4
-    cases same h; exact ⟨rfl,rfl,rfl⟩
+    cases same h; exact ⟨rfl,rfl,rfl,rfl⟩
   · peel h with u1 _1
     peel h with u2 _2
     peel h with u3 _3
     peel h with u4 _4
-    cases same h; exact ⟨rfl,rfl,rfl⟩
+    cases same h; exact ⟨rfl,rfl,rfl,rfl⟩
 
 theorem note_ok {s t : SectionScan (σ := σ)} {i x nm p} (h : SectionScan.note s i x nm p = ok (false,t)) :
     ∃ r, SameFinds s r ∧ SectionScan.note_kind r i x nm = ok t := by
@@ -123,14 +89,14 @@ theorem note_ok {s t : SectionScan (σ := σ)} {i x nm p} (h : SectionScan.note 
     cases same h
     have := gnu_same gnu
     refine ⟨_,?_,kind⟩
-    exact ⟨this.1,this.2.1,this.2.2⟩
+    exact this
   · peel h with u1 _1
     peel h with u2 _2
     peel h with u3 _3
     peel h with r2 kind
     cases same h
     refine ⟨_,?_,kind⟩
-    exact ⟨rfl,rfl,rfl⟩
+    exact ⟨rfl,rfl,rfl,rfl⟩
 
 /-- The object has at most one table of extended section indices. -/
 def OneExtra (l : List Shdr) : Prop :=
@@ -140,7 +106,7 @@ omit [Calls σ] in
 /-- Nothing that the scan looks for is in a section of another type. -/
 theorem Seen.next {l : List Shdr} {k} {s : SectionScan (σ := σ)} (seen : Seen l k s) {x} (here : l[k]? = some x)
     (a : x.sh_type.val ≠ 2 ∨ s.symtab ≠ none) (b : x.sh_type.val ≠ 18)
-    (c : x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014) : Seen l (k+1) s := by
+    (c : x.sh_type.val ≠ 4 ∧ x.sh_type.val ≠ 9 ∧ x.sh_type.val ≠ 0x40000014) (g : x.sh_type.val ≠ 17) : Seen l (k+1) s := by
   have old {j y} (lt : j < k+1) (at_ : l[j]? = some y) : j < k ∨ y = x := by
     by_cases e : j = k
     · rw [e,here] at at_; exact .inr (Option.some.inj at_).symm
@@ -165,12 +131,13 @@ theorem Seen.next {l : List Shdr} {k} {s : SectionScan (σ := σ)} (seen : Seen 
     · exact seen.rows zero j y h at_
     · exact c
   · have := seen.few; omega
+  · exact seen.same here g
 
 omit [Calls σ] in
 /-- Another table of relocations. -/
 theorem Seen.count {l : List Shdr} {k} {s t : SectionScan (σ := σ)} (seen : Seen l k s) {x} (here : l[k]? = some x)
     (more : t.relocation_tables.val = s.relocation_tables.val + 1) (a : x.sh_type.val ≠ 2) (b : x.sh_type.val ≠ 18)
-    (c : t.symtab = s.symtab) (d : t.shndx_ext = s.shndx_ext) : Seen l (k+1) t := by
+    (c : t.symtab = s.symtab) (d : t.shndx_ext = s.shndx_ext) (e : t.groups = s.groups) (g : x.sh_type.val ≠ 17) : Seen l (k+1) t := by
   have old {j y} (lt : j < k+1) (at_ : l[j]? = some y) : j < k ∨ y = x := by
     by_cases e : j = k
     · rw [e,here] at at_; exact .inr (Option.some.inj at_).symm
@@ -200,7 +167,10 @@ theorem Seen.count {l : List Shdr} {k} {s t : SectionScan (σ := σ)} (seen : Se
   · have := seen.few
     have := (List.getElem?_eq_some_iff.mp here).1
     omega
+  · rw [e]; exact seen.same here g
 
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
 theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (σ := σ)} (seen : Seen l.val k s) {i x nm}
     (at_ : i.val = k) (here : l.val[k]? = some x) (h : SectionScan.note_kind s i x nm = ok t) : Seen l.val (k+1) t := by
   have old {j y} (lt : j < k+1) (at_ : l.val[j]? = some y) : j < k ∨ (j = k ∧ y = x) := by
@@ -211,10 +181,10 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
   split at h
   · rename_i kind
     cases same h
-    exact seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)
+    exact seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)
   · rename_i kind
     cases same h
-    exact seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)
+    exact seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)
   · rename_i kind
     rcases tested h with ⟨none_,h⟩ | ⟨some_,h⟩
     · have none_ : s.symtab = none := by simpa using none_
@@ -276,8 +246,9 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
         · exact seen.rows zero j y h at'
         · rw [kind]; decide
       · have := seen.few; dsimp only; omega
+      · exact seen.same here (by rw [kind]; decide)
     · cases same h
-      exact seen.next here (.inr (by simpa using some_)) (by rw [kind]; decide) (by rw [kind]; decide)
+      exact seen.next here (.inr (by simpa using some_)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)
   · rename_i kind
     have empty : s.shndx_ext = none := by
       cases before : s.shndx_ext with
@@ -292,10 +263,10 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
     peel h with link wide
     obtain rfl := same wide
     peel h with b pick
-    have set : ∀ {r : SectionScan (σ := σ)}, r.symtab = s.symtab → r.relocation_tables = s.relocation_tables →
+    have set : ∀ {r : SectionScan (σ := σ)}, r.symtab = s.symtab → r.relocation_tables = s.relocation_tables → r.groups = s.groups →
         r.shndx_ext = some (i,UScalar.cast .Usize x.sh_link) →
         (∀ q, s.symtab = some q → (UScalar.cast .Usize x.sh_link : Usize) = q) → Seen l.val (k+1) r := by
-      intro r a b c link
+      intro r a b g c link
       constructor
       · intro j e
         rw [a] at e
@@ -318,6 +289,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
         · exact seen.rows zero j y h at'
         · rw [kind]; decide
       · have := seen.few; rw [b]; omega
+      · rw [g]; exact seen.same here (by rw [kind]; decide)
     have skip : (∃ q, s.symtab = some q ∧ x.sh_link.val ≠ q.val) → Seen l.val (k+1) s := by
       intro other
       constructor
@@ -338,6 +310,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
         · exact seen.rows zero j y h at'
         · rw [kind]; decide
       · have := seen.few; omega
+      · exact seen.same here (by rw [kind]; decide)
     unfold bald_elf64_view.select_symtab_companion at pick
     cases table : s.symtab with
     | none =>
@@ -348,7 +321,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
       peel h with wide _w
       cases same _w
       cases same h
-      exact set rfl rfl rfl (by intro q e; rw [table] at e; cases e)
+      exact set rfl rfl rfl rfl (by intro q e; rw [table] at e; cases e)
     | some q =>
       rw [table] at pick
       dsimp only at pick
@@ -360,7 +333,7 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
         peel h with wide _w
         cases same _w
         cases same h
-        refine set rfl rfl rfl ?_
+        refine set rfl rfl rfl rfl ?_
         intro p e
         rw [table] at e
         cases e
@@ -377,41 +350,86 @@ theorem kind_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (
     have := (List.getElem?_eq_some_iff.mp here).1
     have more : n.val = s.relocation_tables.val + 1 := by sum sum under l.len
     cases same h
-    exact seen.count here more (by rw [kind]; decide) (by rw [kind]; decide) rfl rfl
+    exact seen.count here more (by rw [kind]; decide) (by rw [kind]; decide) rfl rfl rfl (by rw [kind]; decide)
   · rename_i kind
     peel h with f _f
     cases same h
-    exact (seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)).of ⟨rfl,rfl,rfl⟩
+    exact (seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)).of ⟨rfl,rfl,rfl,rfl⟩
   · rename_i kind
-    have seen := seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)
+    have seen := seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)
     peel h with a _a
     peel h with b _b
     rcases tested h with ⟨_,h⟩ | ⟨_,h⟩ <;> cases same h
-    · exact seen.of ⟨rfl,rfl,rfl⟩
+    · exact seen.of ⟨rfl,rfl,rfl,rfl⟩
     · exact seen
   · rename_i kind
     cases same h
-    exact (seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)).of ⟨rfl,rfl,rfl⟩
+    exact (seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)).of ⟨rfl,rfl,rfl,rfl⟩
   · rename_i kind
-    have seen := seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)
+    have seen := seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide) (by rw [kind]; decide)
     rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
     · peel h with a _a
       peel h with b _b
       cases same h
-      exact seen.of ⟨rfl,rfl,rfl⟩
+      exact seen.of ⟨rfl,rfl,rfl,rfl⟩
     · cases same h
       exact seen
   · rename_i kind
-    have seen := seen.next here (.inl (by rw [kind]; decide)) (by rw [kind]; decide) (by rw [kind]; decide)
-    peel h with a _a
-    peel h with b _b
+    peel h with id number_
+    peel h with v push
     cases same h
-    exact seen.of ⟨rfl,rfl,rfl⟩
+    have old_ {j : Nat} {y} (lt : j < k+1) (at' : l.val[j]? = some y) : j < k ∨ y.sh_type.val = 17 := by
+      rcases old lt at' with h | ⟨_,rfl⟩
+      · exact .inl h
+      · exact .inr (by rw [kind]; decide)
+    constructor
+    · intro j e
+      obtain ⟨lt,rest⟩ := seen.table j e
+      exact ⟨by omega,rest⟩
+    · intro e j y lt at'
+      rcases old_ lt at' with h | h
+      · exact seen.noTable e j y h at'
+      · omega
+    · intro j n e
+      obtain ⟨lt,rest⟩ := seen.extra j n e
+      exact ⟨by omega,rest⟩
+    · intro e j y lt at' extra
+      rcases old_ lt at' with h | h
+      · exact seen.noExtra e j y h at' extra
+      · omega
+    · intro zero j y lt at'
+      rcases old_ lt at' with h | h
+      · exact seen.rows zero j y h at'
+      · omega
+    · have := seen.few; dsimp only; omega
+    · intro small
+      have lt := (List.getElem?_eq_some_iff.mp here).1
+      have id_ : id.val = k := by
+        unfold bald_input_types.SectionId.from_usize_unchecked at number_
+        have cast : (UScalar.cast .U32 i : Std.U32) = id := by
+          first
+            | (peel number_ with a _a; exact (same _a).trans (same number_))
+            | (peel number_ with a _a; peel number_ with b _b; peel number_ with c _c; exact (same _c).trans (same number_))
+        rw [← cast,UScalar.cast_val_eq,at_]
+        exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le lt small)
+      have grown : v.val = s.groups.val ++ [id] := by
+        unfold alloc.vec.Vec.push at push
+        dsimp only at push
+        split at push
+        · cases same push; simp
+        · simp at push
+      have yes : ((l.val[k]?).any fun y => y.sh_type.val == 17) = true := by 
+        rw [here]
+        show (x.sh_type.val == 17) = true
+        rw [kind]; decide
+      dsimp only
+      rw [grown,List.map_append,seen.groups small,List.range_succ,List.filter_append,List.filter_cons_of_pos (p := fun j => (l.val[j]?).any fun y : Shdr => y.sh_type.val == 17) yes]
+      simp [id_]
   · cases same h
     have differs {v : Std.U32} (h : x.sh_type = v → False) : x.sh_type.val ≠ v.val := fun e => h (UScalar.eq_of_val_eq e)
     exact seen.next here (.inl (differs (v := 2#u32) (by assumption))) (differs (v := 18#u32) (by assumption))
       ⟨differs (v := 4#u32) (by assumption),differs (v := 9#u32) (by assumption),
-        differs (v := 0x40000014#u32) (by assumption)⟩
+        differs (v := 0x40000014#u32) (by assumption)⟩ (differs (v := 17#u32) (by assumption))
 
 /-- Read one section header, keeping what is known. -/
 theorem walked_ok {l : Slice Shdr} (one : OneExtra l.val) {k} {s t : SectionScan (σ := σ)} (seen : Seen l.val k s) {i x nm p}
@@ -472,7 +490,16 @@ theorem steps_ok {nm : Str} {d : Slice Std.U8} {e l names policy} {it back s ns 
           · intro e j x lt
             exact seen.rows e j x (by omega)
           · have := seen.few; omega
-        exact this.of ⟨rfl,rfl,rfl⟩
+          · intro small
+            have more : ((List.range (k - l.val.length)).map (l.val.length + ·)).filter (fun j => (l.val[j]?).any (·.sh_type.val == 17)) = [] := by
+              refine List.filter_eq_nil_iff.mpr fun j mem => ?_
+              obtain ⟨i,_,rfl⟩ := List.mem_map.mp mem
+              rw [List.getElem?_eq_none (Nat.le_add_right _ _)]
+              simp
+            rw [seen.groups small]
+            conv => lhs; rw [show k = l.val.length + (k - l.val.length) by omega]
+            rw [List.range_add,List.filter_append,more,List.append_nil]
+        exact this.of ⟨rfl,rfl,rfl,rfl⟩
       · intro x mem
         obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mem
         exact old j _ (by omega) (List.getElem?_eq_getElem lt)
@@ -621,7 +648,7 @@ theorem walk_ok {storage} {nm : Str} {headers policy z} (one : OneExtra headers.
     peel h with it start
     cases same start
     refine loop_seen one ⟨rfl,rfl⟩ ?_ h
-    constructor <;> intros <;> first | omega | contradiction | simp
+    constructor <;> intros <;> first | omega | contradiction | simp [alloc.vec.Vec.new]
 
 /-- An alignment that is not a power of two is replaced by its lowest set bit. -/
 def Repaired (x y : Shdr) : Prop :=

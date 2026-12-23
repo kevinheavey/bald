@@ -20,7 +20,7 @@ const TARGETS: &str = ".text\n.globl fx, fr, fw\nfx: mov $2, %eax\n  ret\nfr: mo
 
 #[test]
 fn lld_declares_script_symbols_under_their_own_spelling_before_wrapping() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("main.s", MAIN);
     let targets = t.obj("targets.s", TARGETS, &[]);
     let x = t.obj("x.s", ".text\n.globl x\nx: mov $1, %eax\n  ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);

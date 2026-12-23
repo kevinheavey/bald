@@ -133,6 +133,8 @@ structure Merged (s : Sections) (m : Match) (b : Binding σ) (t : Target) (g : P
   /-- The sections with a table are the divided ones. -/
   tabled : ∀ file sec p n, file < m.slots.length → s.placements file sec = some p → p.checked_merge_map = .ok (some n) →
     ∀ q ∈ g.parts t, q.block.id = m.section file sec → g.divided q.block.id
+  /-- No new entry has the number of the note for a build ID. -/
+  fresh : ∀ e ∈ g.entries, ∀ n, m.note = some n → e.serial ≠ 1 + LinkIndex.stride * n
   follows : ∀ x, t.runtime = some x → g.entries = [] ∨ Frames.Audit.Follows x (Named.store x.job g.stored) g.entries
   spots : ∀ p ∈ g.parts t, g.divided p.block.id → Spot s m b t.job.source.input g.entries p.block.id (g.place p.block.id)
   fits : ∀ p ∈ g.parts t, g.divided p.block.id → Fits s g (g.cut t).parts p
@@ -170,9 +172,12 @@ def Plan.base (g : Plan) (a : Addresses) (p : Part) : Base :=
 def Plan.layout (g : Plan) (a : Addresses) (t : Target) : Layout :=
   (g.parts t).map (g.base a) ++ (g.cut t).absoluteBases
 
-/-- The alignment that the program header of a segment states. -/
+/-- The alignment that the program header of a segment states. An ordinary program is not moved, so
+its loader ignores all but the page. A segment without bytes in the file that does not start on a
+wider boundary asks for the page only. -/
 def Addresses.step (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
-  if a.page = 1 then max 1 s.align.val else max a.page s.align.val
+  if a.page = 1 then max 1 s.align.val else
+    if s.filesz.val = 0 ∧ ¬max a.page s.align.val ∣ s.vaddr.val then a.page else max a.page s.align.val
 
 /-- The file offset that the program header of a segment states. A segment
 without bytes in the file can share a page with the bytes of an earlier one. The loader
@@ -222,15 +227,6 @@ structure Sound (h : LinkReference.Program) : Prop where
   /-- Only a script can choose another load address. -/
   physical : h.physical = h.segment.vaddr
 
-/-- A LOAD without file bytes gets the lowest offset that agrees with its
-address. This lies past the end of the file only if a zero-filled part needs
-more than a page. -/
-def Wide (a : Addresses) (t : Target) (g : Plan) (h : LinkReference.Program) : Prop :=
-  h.segment.filesz = 0 ∧ page < h.align ∧ h.segment.offset < h.align ∧ h.segment.offset < 2^64 ∧
-    ∃ p ∈ (g.cut t).parts, (∀ x ∈ g.aliases, x.part.block.id ≠ p.block.id) ∧
-      p.zeroFill = true ∧ 0 < p.size ∧ p.alignment = h.align ∧
-      ∃ o, a.outputs[(g.place p.block.id).1]? = some o ∧ Carries o h
-
 /-- The address of a definition. In a divided section it lies in the
 entry that contains it, or at the end of the last one. -/
 def Plan.address (g : Plan) (l : Layout) (t : Defn) : Option Nat :=
@@ -249,9 +245,9 @@ def Target.Uses (t : Target) (n : List Nat) : Prop :=
 structure Table (a : Addresses) (b : ByteArray) : Prop where
   loaded : (loads b).filter (·.segment.kind == 1) = a.loads
   tls : Tls.Audit.headerRows b = a.block.toList.map (fun h => (4,h))
-  /-- PT_GNU_EH_FRAME leads to the index of the unwind records. -/
-  index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (·.segment) =
-    a.index.toList.map fun s => ⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩
+  /-- PT_GNU_EH_FRAME leads to the index of the unwind records, which is read-only. -/
+  index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (fun h => (h.segment,h.flags)) =
+    a.index.toList.map fun s => (⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,4)
 
 /-- Stage 85. Addresses keep the output sections apart, inside segments
 that a loader accepts, and symbols get the values of their definitions. -/
@@ -269,7 +265,7 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
       o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
   segments : ∀ h ∈ a.loads, Sound h
-  extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish ∨ Wide a t g h
+  extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish
   /-- Only a script can choose another load address. -/
   thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
   order : a.loads.Pairwise NextLoad

@@ -161,19 +161,19 @@ private theorem ceil (x y : Std.Usize) (h : y.val ≠ 0) : ∃ z, core.num.Usize
 
 /-- The streams one after another, whose page lists follow each other in the directory. -/
 private theorem streams_run (d : alloc.vec.Vec Std.U8) (W : List Nat) (is : d.val = W.flatMap num) (size blocks : Std.Usize) (pos : size.val ≠ 0)
-    (ss : List (List Std.U8)) : ∀ (pp : List (List Std.U32)) (iter : core.ops.range.Range Std.Usize) (k : Std.Usize) (j : Nat) (acc : alloc.vec.Vec Found),
+    (ss : List (List Std.U8)) : ∀ (pp : List (List Std.U32)) (iter : core.ops.range.Range Std.Usize) (k : Std.Usize) (j : Nat) (acc : alloc.vec.Vec Found) (free : Std.Usize),
       List.Forall₂ (fun data ps => ps.length = up data.length size.val ∧ ∀ p ∈ ps, p.val < blocks.val) ss pp →
       iter.end.val - iter.start.val = ss.length → (∀ s ∈ ss, s.length < 2^32 - 1) →
       (∀ i s, ss[i]? = some s → W[1 + iter.start.val + i]? = some s.length) → k.val = 4 * j → j ≤ W.length → W.drop j = pp.flatten.map (·.val) →
-      acc.val.length + ss.length ≤ Std.Usize.max →
-      ∃ acc', msf.streams_loop0_loop0 iter size blocks d k acc = ok (acc',none,0#u32) ∧
+      acc.val.length + ss.length ≤ Std.Usize.max → pp.flatten.length ≤ free.val →
+      ∃ acc', msf.streams_loop0_loop0 iter size blocks d k acc free = ok (acc',none,0#u32) ∧
         acc'.val.map seen = acc.val.map seen ++ (ss.zip pp).map fun (s,ps) => some (s.length,ps) := by
   have dl : d.val.length = 4 * W.length := by rw [is,flat_length]
   have bound : d.val.length ≤ Std.Usize.max := d.property
   have dlen : (alloc.vec.Vec.len d).val = d.val.length := by simp
   induction ss with
   | nil =>
-    intro pp iter k j acc each size _ _ kv le here _
+    intro pp iter k j acc free each size _ _ kv le here _ _
     obtain rfl := List.forall₂_nil_left_iff.mp each
     obtain ⟨⟨_,_⟩,nx,rfl,rfl⟩ := Straight.result (core.iter.range.IteratorRange.next_Usize_none_spec iter (by simp at size; omega))
     have over : W.length ≤ j := List.drop_eq_nil_iff.mp here
@@ -184,7 +184,7 @@ private theorem streams_run (d : alloc.vec.Vec Std.U8) (W : List Nat) (is : d.va
     simp only [msf.streams_loop0_loop0.body,nx,lift,uncurry,bind_ok,bind_tc_ok,anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool,
       Bool.Insts.Anyhow__privateNotBool.not,stop,decide_true,Bool.not_true,Bool.false_eq_true,ite_false]
   | cons s ss ih =>
-    intro pp iter k j acc each total small sizes kv le here fits
+    intro pp iter k j acc free each total small sizes kv le here fits claimed
     obtain ⟨ps,pp',⟨count,inside⟩,each',rfl⟩ := List.forall₂_cons_left_iff.mp each
     simp only [List.length_cons] at total fits
     have sl : s.length < 2^32 - 1 := small s List.mem_cons_self
@@ -204,6 +204,7 @@ private theorem streams_run (d : alloc.vec.Vec Std.U8) (W : List Nat) (is : d.va
     have cv := cast_val v
     obtain ⟨n,div,nv⟩ := ceil (UScalar.cast .Usize v) size pos
     have nps : n.val = ps.length := by rw [nv,cv,vv,count]
+    rw [List.flatten_cons,List.length_append] at claimed
     have wl : W.length - j = ps.length + pp'.flatten.length := by
       have := congrArg List.length here
       rwa [List.length_drop,List.length_map,List.flatten_cons,List.length_append] at this
@@ -212,17 +213,23 @@ private theorem streams_run (d : alloc.vec.Vec Std.U8) (W : List Nat) (is : d.va
     obtain ⟨q,quot,qv⟩ := UScalar.div_spec (core.num.Usize.saturating_sub (alloc.vec.Vec.len d) k) (y := 4#usize) (by decide)
     have qv : q.val = (core.num.Usize.saturating_sub (alloc.vec.Vec.len d) k).val / 4 := qv
     have enough : n ≤ q := by change n.val ≤ q.val; rw [qv,satv,nps]; omega
+    obtain ⟨free',claim,left⟩ : ∃ z : Std.Usize, Std.Usize.checked_sub free n = some z ∧ z.val = free.val - n.val := by
+      have spec := Std.Usize.checked_sub_bv_spec free n
+      cases h : Std.Usize.checked_sub free n with
+      | none => rw [h] at spec; dsimp only at spec; omega
+      | some z => rw [h] at spec; exact ⟨z,rfl,by have := spec.2.1; omega⟩
     obtain ⟨k',pages,go,kv',pv⟩ := pages_run d W is blocks ps ⟨0#usize,n⟩ k j (pp'.flatten.map (·.val)) (alloc.vec.Vec.with_capacity Std.U32 n)
       (by simp [nps]) kv (by rw [here]; simp) inside (by change 0 + _ ≤ _; omega)
     have pv : pages.val = ps := pv
     obtain ⟨acc1,push,av⟩ := Straight.result (alloc.vec.Vec.push_spec acc (some (UScalar.cast .Usize v,pages)) (by omega))
-    have step : msf.streams_loop0_loop0.body size blocks d iter k acc = ok (cont (⟨i,last⟩,k',acc1)) := by
+    have step : msf.streams_loop0_loop0.body size blocks d iter k acc free = ok (cont (⟨i,last⟩,k',acc1,free')) := by
       simp only [msf.streams_loop0_loop0.body,nx,mul,wmul,add,wadd,read,lift,uncurry,bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry.branch,most,ite_false,div,quot,
-        anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool,Bool.Insts.Anyhow__privateNotBool.not,enough,decide_true,Bool.not_true,Bool.false_eq_true,go,ite_true,push]
-    obtain ⟨acc',go',are⟩ := ih pp' ⟨i,last⟩ k' (j + ps.length) acc1 each' (by simp only; rw [lastv,iv]; omega) (fun t m => small t (List.mem_cons_of_mem _ m))
+        anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool,Bool.Insts.Anyhow__privateNotBool.not,enough,decide_true,Bool.not_true,Bool.false_eq_true,claim,
+        core.option.Option.Insts.AnyhowContextTNever.context,go,ite_true,push]
+    obtain ⟨acc',go',are⟩ := ih pp' ⟨i,last⟩ k' (j + ps.length) acc1 free' each' (by simp only; rw [lastv,iv]; omega) (fun t m => small t (List.mem_cons_of_mem _ m))
       (fun x t h => by simp only; rw [iv,show 1 + (iter.start.val + 1) + x = 1 + iter.start.val + (x+1) by omega]; exact sizes (x+1) t h) kv' (by omega)
       (by rw [← List.drop_drop,here,List.flatten_cons,List.map_append,List.drop_append_of_le_length (by simp),List.drop_eq_nil_of_le (by simp),List.nil_append])
-      (by rw [av]; simp only [List.length_append,List.length_singleton]; omega)
+      (by rw [av]; simp only [List.length_append,List.length_singleton]; omega) (by omega)
     refine ⟨acc',?_,?_⟩
     · unfold msf.streams_loop0_loop0 at go' ⊢
       rw [loop.eq_def]
@@ -257,7 +264,7 @@ private theorem finish_run {T : Type} (inst : bald_file_ranges.Ranges T) (f : T)
   obtain ⟨k,add,wadd,kv⟩ := Straight.plusSize 4#usize m (by change 4 + m.val ≤ _; omega)
   have kv : k.val = 4 + m.val := kv
   have pos : size.val ≠ 0 := by have := im.sized; intro e; rw [e] at this; simp at this
-  obtain ⟨l,go,are⟩ := streams_run d _ is size blocks pos streams pages ⟨0#usize,UScalar.cast .Usize v⟩ k (1 + streams.length) (alloc.vec.Vec.with_capacity Found (UScalar.cast .Usize v))
+  obtain ⟨l,go,are⟩ := streams_run d _ is size blocks pos streams pages ⟨0#usize,UScalar.cast .Usize v⟩ k (1 + streams.length) (alloc.vec.Vec.with_capacity Found (UScalar.cast .Usize v)) blocks
     (im.each.imp fun _ _ h => ⟨h.1.count,h.2⟩) (by simp only; rw [cv,vv]; rfl) im.lengths
     (fun i s h => by
       change (words streams pages)[1 + 0 + i]? = _
@@ -265,7 +272,7 @@ private theorem finish_run {T : Type} (inst : bald_file_ranges.Ranges T) (f : T)
       rw [show 1 + 0 + i = i + 1 by omega,words,List.getElem?_cons_succ,List.getElem?_append_left (by simpa using lt),List.getElem?_map,h]; rfl)
     (by omega) (by omega)
     (by rw [show 1 + streams.length = streams.length + 1 by omega,words,List.drop_succ_cons,List.drop_append_of_le_length (by simp),List.drop_eq_nil_of_le (by simp),List.nil_append])
-    (by change 0 + _ ≤ _; omega)
+    (by change 0 + _ ≤ _; omega) im.claimed
   refine ⟨l,?_,by rw [are]; rfl⟩
   simp only [msf.streams_loop0.body,nx,read,lift,uncurry,bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry.branch,quot,
     anyhow.__private.not,Bool.Insts.Anyhow__privateNotBool,Bool.Insts.Anyhow__privateNotBool.not,enough,decide_true,Bool.not_true,Bool.false_eq_true,ite_false,mul,wmul,add,wadd,go]

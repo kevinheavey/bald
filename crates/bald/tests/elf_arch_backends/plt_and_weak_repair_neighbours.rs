@@ -221,7 +221,10 @@ fn sh4_main(case: &Case, text_reloc: Option<u32>, data: Option<(&str, u8, u32)>)
 /// SH-4.
 #[test]
 fn gnu_plt_is_word_aligned_on_s390x_m68k_and_sh4() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let mut aligns = Vec::new();
     for (tag, triple, call) in
         [("s390x", "s390x-linux-gnu", "brasl %r14, f@PLT"), ("m68k", "m68k-linux-gnu", "jsr f@PLT")]
@@ -250,7 +253,10 @@ fn gnu_plt_is_word_aligned_on_s390x_m68k_and_sh4() {
 /// the union of its own sections' flags: `R` for `.rodata` alone.
 #[test]
 fn noseparate_code_split_rodata_load_is_not_executable() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj = case.asm(
         "x86_64-linux-gnu",
         "a",
@@ -279,7 +285,10 @@ fn noseparate_code_split_rodata_load_is_not_executable() {
 
 #[test]
 fn sh4_data_word_to_a_library_function_uses_a_canonical_plt() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     sh4_library(&case);
     let main = sh4_main(&case, None, Some(("f", GLOBAL_NOTYPE, R_SH_DIR32)));
     case.ld(&["-m", "shlelf_linux", &main, "libsh.so", "-o", "out"]);
@@ -295,7 +304,10 @@ fn sh4_data_word_to_a_library_function_uses_a_canonical_plt() {
 /// a call-only import's value 0, as in a PIE.
 #[test]
 fn m68k_and_sh4_plt_calls_leave_the_undefined_symbol_zero() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     case.asm("m68k-linux-gnu", "lib", ".text\n.globl f\n.type f,@function\nf:\n nop\n");
     case.ld(&["-shared", "-soname", "libm68k.so", "lib.o", "-o", "libm68k.so"]);
     case.asm("m68k-linux-gnu", "main", ".text\n.globl _start\n_start:\n jsr f@PLT\n");
@@ -312,7 +324,10 @@ fn m68k_and_sh4_plt_calls_leave_the_undefined_symbol_zero() {
 
 #[test]
 fn sh4_executable_undefined_weak_words_resolve_to_zero() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     sh4_library(&case);
     let main = sh4_main(&case, None, Some(("w", WEAK_NOTYPE, R_SH_DIR32)));
     case.ld(&["-m", "shlelf_linux", &main, "libsh.so", "-o", "out"]);
@@ -328,7 +343,10 @@ fn sh4_executable_undefined_weak_words_resolve_to_zero() {
 /// `-pie -E`, and the size alone for a global `b`.
 #[test]
 fn symtab_keeps_the_overridden_library_type_and_size_like_dynsym() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     case.asm("x86_64-linux-gnu", "db", ".globl b\n.type b,@object\n.size b,8\n.data\nb: .quad 1\n");
     case.ld(&["-shared", "db.o", "-soname", "libdb.so", "-o", "libdb.so"]);
     case.asm("x86_64-linux-gnu", "rw", ".weak b\n.type b,@function\n.size b,0\n.text\nb: ret\n");
@@ -345,7 +363,10 @@ fn symtab_keeps_the_overridden_library_type_and_size_like_dynsym() {
 /// links with GNU ld 2.42; bald's GNU mode refuses `bogus`).
 #[test]
 fn only_the_last_oformat_is_checked() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj = case.asm("x86_64-linux-gnu", "a", ".globl _start\n_start: ret\n");
     let out = case.run("ld.lld", &[&obj, "--oformat=default", "--oformat=elf", "-o", "lld.out"]);
     assert!(out.status.success(), "LLD 23 checks only the last --oformat: {}", String::from_utf8_lossy(&out.stderr));
@@ -358,7 +379,10 @@ fn only_the_last_oformat_is_checked() {
 /// explicit publication request).
 #[test]
 fn gnu_pie_dynamic_undefined_weak_still_publishes_data_only_weak_names() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     case.asm("x86_64-linux-gnu", "l", ".globl dummy\ndummy:\n ret\n");
     case.ld(&["-shared", "-soname", "libl.so", "l.o", "-o", "libl.so"]);
     case.asm("x86_64-linux-gnu", "m", ".weak w\n.text\n.globl _start\n_start:\n ret\n.data\n.quad w\n");
@@ -375,7 +399,10 @@ fn gnu_pie_dynamic_undefined_weak_still_publishes_data_only_weak_names() {
 /// old,foo@V1`.
 #[test]
 fn export_dynamic_still_hides_versioned_definitions_that_override_nothing() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj = case.asm(
         "x86_64-linux-gnu",
         "a",
@@ -465,7 +492,10 @@ fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
 /// read-only NOBITS orphan read before a writable one stays ahead of it.
 #[test]
 fn nobits_orphans_after_bss_keep_their_input_order() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj = case.asm(
         "x86_64-linux-gnu",
         "a",
@@ -494,7 +524,10 @@ fn gas(case: &Case, extra: &[&str], name: &str, source: &str) -> Option<String> 
 /// TLS instructions, on i386 as on x86-64. (`x@indntpoff` IE likewise.)
 #[test]
 fn gnu_i386_static_tls_only_link_has_no_got() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let source = ".text\n.globl _start\n_start: movl %gs:x@ntpoff, %eax\n\
                   .section .tbss,\"awT\",@nobits\nx: .zero 4\n.data\n.byte 1\n";
     let Some(obj) = gas(&case, &["--32"], "le", source) else {
@@ -514,7 +547,10 @@ fn gnu_i386_static_tls_only_link_has_no_got() {
 /// neither.
 #[test]
 fn lld_static_tls_link_keeps_got_plt_for_a_named_global_offset_table() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let source = ".text\n.globl _start\n_start: movq %fs:x@tpoff, %rax\n\
                   .section .tbss,\"awT\",@nobits\nx: .zero 4\n.data\n.byte 1\n";
     let Some(obj) = gas(&case, &[], "le", source) else {
@@ -534,7 +570,10 @@ fn lld_static_tls_link_keeps_got_plt_for_a_named_global_offset_table() {
 /// ld 2.42/2.44 import `foo@V1` (`JUMP_SLOT foo@V1`). Same with `-pie`.
 #[test]
 fn gnu_pinned_reference_beside_a_script_versioned_definition_binds_the_library() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     case.asm("x86_64-linux-gnu", "l", ".text\n.globl foo\nfoo:\n ret\n");
     std::fs::write(case.path("l.map"), "V1 { global: foo; };\n").unwrap();
     case.ld(&["-shared", "l.o", "-soname", "l.so", "--version-script=l.map", "-o", "l.so"]);
@@ -579,7 +618,10 @@ fn gnu_pe_crt_tables_stay_in_rdata_as_in_binutils_2_44() {
 /// weak object definition (both still 1 in bald).
 #[test]
 fn defined_sees_an_object_common_before_a_later_script_assignment() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj = case.asm("x86_64-linux-gnu", "c", ".text\n.globl _start\n_start: nop\n.comm common,8,8\n");
     std::fs::write(case.path("s.t"), "p = DEFINED(common); common = 1;\n").unwrap();
     case.ld(&["-T", "s.t", &obj, "-o", "out"]);
@@ -598,7 +640,10 @@ fn defined_sees_an_object_common_before_a_later_script_assignment() {
 /// make the COPY in both.)
 #[test]
 fn gnu_nocopyreloc_keeps_text_relocations_on_s390x_and_sparc64() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     for (tag, triple, code) in [
         ("s390x", "s390x-linux-gnu", " larl %r1, pv\n"),
         ("sparc64", "sparcv9-linux-gnu", " sethi %hi(pv), %g1\n or %g1, %lo(pv), %g1\n"),
@@ -622,7 +667,10 @@ fn gnu_nocopyreloc_keeps_text_relocations_on_s390x_and_sparc64() {
 /// relative to the GOT.
 #[test]
 fn gnu_i386_gotoff_to_an_absolute_symbol_is_refused_in_pic_output() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj = case.asm(
         "i386-linux-gnu",
         "a",
@@ -639,7 +687,10 @@ fn gnu_i386_gotoff_to_an_absolute_symbol_is_refused_in_pic_output() {
 /// `--version-script` options work.
 #[test]
 fn version_script_beside_an_implicit_script_version_block_links() {
-    let Some(case) = tools().then(Case::new) else { return };
+    let Some(case) = tools().then(Case::new) else {
+        eprintln!("skipping: needs llvm-mc and llvm-readelf");
+        return;
+    };
     let obj =
         case.asm("x86_64-linux-gnu", "a", ".text\n.globl alpha,beta,hidden\nalpha: ret\nbeta: ret\nhidden: ret\n");
     std::fs::write(case.path("base.ver"), "BASE { global: alpha; };\n").unwrap();

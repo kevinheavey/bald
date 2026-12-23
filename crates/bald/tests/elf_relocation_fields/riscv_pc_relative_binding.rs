@@ -37,7 +37,7 @@ fn link(dir: &Path, args: &[&str], objects: &[&str]) -> Output {
 fn setup(arch: &str) -> Option<tempfile::TempDir> {
     let dir = tempfile::tempdir().unwrap();
     if !compile(dir.path(), arch, "probe", ".text\ncaller: ret\n") {
-        eprintln!("skip: clang's {arch} assembler unavailable");
+        eprintln!("skipping: clang's {arch} assembler unavailable");
         return None;
     }
     Some(dir)

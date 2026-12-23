@@ -24,7 +24,7 @@ fn link(t: &TestDir, object: &Path, script: &str, flags: &[&str]) -> Output {
 fn lld_short_circuits_literal_and_deferred_arithmetic() {
     use bald_test_support_base::elf_tools::sym_addr;
     use bald_test_support_lld::{Flavor, reference_lld};
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("short.s", ".text\n.globl _start\n_start: ret\n");
     for (expr, expected) in [
         ("0 && (1/0)", 0),
@@ -72,7 +72,7 @@ fn section_bytes(image: &Path, name: &str) -> Vec<u8> {
 
 #[test]
 fn long_hex_fill_patterns_repeat_without_machine_word_truncation() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("start.s", ".text\n.globl _start\n_start: ret\n");
     for partial in [false, true] {
         for inside in [false, true] {
@@ -92,7 +92,7 @@ fn long_hex_fill_patterns_repeat_without_machine_word_truncation() {
 
 #[test]
 fn output_section_readonly_and_type_attributes_reach_elf_headers() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("attrs.s", ".text\n.globl _start\n_start: ret\n.section .payload,\"aw\",@progbits\n.byte 7\n");
     // Expectations follow GNU ld 2.44: it rejects `(READONLY TYPE = ...)` as a
@@ -128,7 +128,7 @@ fn loads(image: &Path) -> Vec<(u64, u64, u64, u64, u64, u64, bool)> {
 
 #[test]
 fn script_loads_honor_alignment_larger_than_the_page() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("aligned.s", ".text\n.p2align 16\n.globl _start\n_start: ret\n");
     for declared in [false, true] {
         let script = if declared {
@@ -148,7 +148,7 @@ fn script_loads_honor_alignment_larger_than_the_page() {
 
 #[test]
 fn declared_load_reserves_file_space_for_nobits_before_data() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("data.s", ".bss\n.zero 16\n.data\n.long 0x12345678\n");
     let script = "MEMORY { rom : ORIGIN = 0x10000, LENGTH = 0x10000 ram : ORIGIN = 0x20000, LENGTH = 0x10000 } PHDRS { data PT_LOAD FLAGS(6); } SECTIONS { .bss (NOLOAD) : { *(.bss) } >ram AT>rom :data .data : { *(.data) } >ram AT>rom :data load_data = LOADADDR(.data); }";
     link_ok(&t, &object, script, &[]);
@@ -163,7 +163,7 @@ fn declared_load_reserves_file_space_for_nobits_before_data() {
 
 #[test]
 fn separate_code_places_headers_in_their_own_readonly_load() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("code.s", ".text\n.globl _start\n_start: mov $60,%eax\n xor %edi,%edi\n syscall\n");
     let image = t.path("image");
     uncached(bald_bfd_executable())
@@ -180,7 +180,7 @@ fn separate_code_places_headers_in_their_own_readonly_load() {
 
 #[test]
 fn ignored_empty_sections_keep_symbol_dot_separate_from_later_section_placement() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("empty.s", ".text\n.globl _start\n_start: ret\n");
     for aligned in [false, true] {
         let script = if aligned {
@@ -198,7 +198,7 @@ fn ignored_empty_sections_keep_symbol_dot_separate_from_later_section_placement(
 
 #[test]
 fn alignof_next_section_uses_the_next_live_output_section() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("next.s", ".data\n.byte 1\n.section .bss,\"aw\",@nobits\n.p2align 5\n.zero 64\n");
     link_ok(
         &t,
@@ -211,7 +211,7 @@ fn alignof_next_section_uses_the_next_live_output_section() {
 
 #[test]
 fn commands_after_the_last_insert_run_before_the_default_layout() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("insert.s", ".text\n.globl _start\n_start: ret\n");
     link_ok(&t, &object, "SECTIONS { .extra : { BYTE(0x42); } inside = .; } INSERT AFTER .text; trailing = .;", &[]);
     let image = t.path("image");
@@ -221,7 +221,7 @@ fn commands_after_the_last_insert_run_before_the_default_layout() {
 
 #[test]
 fn declared_gnu_relro_uses_data_segment_bounds_instead_of_assigned_data() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "relro.s",
         ".text\n.globl _start\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 1\n.data\n.quad 2\n",
@@ -250,7 +250,7 @@ fn declared_gnu_relro_uses_data_segment_bounds_instead_of_assigned_data() {
 
 #[test]
 fn partial_discard_omits_dead_globals_and_group_signatures() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("discard.s", ".text\n.globl _start\n_start: ret\n.section .data.dead,\"aw\"\n.globl dead_data\ndead_data: .quad 0\n.section .text.dead,\"axG\",@progbits,signature,comdat\n.globl dead_function\ndead_function: ret\n");
     link_ok(&t, &object, "SECTIONS { /DISCARD/ : { *(.data.dead .text.dead) } }", &["-r"]);
     let symbols = readelf_stdout(&["-sW"], &t.path("image"));
@@ -261,7 +261,7 @@ fn partial_discard_omits_dead_globals_and_group_signatures() {
 
 #[test]
 fn sorting_is_scoped_to_each_pattern_and_mixed_patterns_use_gnu_tree_order() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let first = t.object("patterns1.s", ".section .r.b,\"a\"\n.p2align 2\n.byte 2\n.section .r.a,\"a\"\n.p2align 3\n.byte 1\n.section .r.c,\"a\"\n.byte 3\n.section .q.2,\"a\"\n.byte 12\n.section .q.1,\"a\"\n.byte 11\n.section .init,\"ax\"\n.byte 99\n.section .text.b,\"ax\"\n.byte 22\n.section .text.a,\"ax\"\n.byte 21\n");
     let second = t.object(
         "patterns2.s",
@@ -292,7 +292,7 @@ fn sorting_is_scoped_to_each_pattern_and_mixed_patterns_use_gnu_tree_order() {
 
 #[test]
 fn implicit_version_blocks_merge_with_earlier_versions_and_explicit_scripts_apply_once() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("implicit-version.s", ".text\n.globl alpha,beta,hidden\nalpha: ret\nbeta: ret\nhidden: ret\n");
     t.write("base.ver", "BASE { global: alpha; };\n");
@@ -324,7 +324,7 @@ fn implicit_version_blocks_merge_with_earlier_versions_and_explicit_scripts_appl
 
 #[test]
 fn implicit_startup_precedes_inputs_and_output_selects_the_artifact() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let ordinary = t.object("ordinary.s", ".text\n.globl ordinary\nordinary: ret\n");
     let startup = t.object("startup.s", ".text\n.globl _start\n_start: mov $60,%eax; mov $42,%edi; syscall\n");
     t.write("startup.ld", format!("STARTUP({}) OUTPUT(selected.out)", startup.display()));
@@ -355,7 +355,7 @@ fn implicit_startup_precedes_inputs_and_output_selects_the_artifact() {
 
 #[test]
 fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("implicit-common.s", ".text\n.globl _start\n_start: ret\n.comm common,8,8\n.data\n.quad common\n");
     for (directive, flags) in [("FORCE_COMMON_ALLOCATION", vec!["-r"]), ("INHIBIT_COMMON_ALLOCATION", vec!["-shared"])]
@@ -393,7 +393,7 @@ fn implicit_common_allocation_and_no_cross_refs_directives_apply() {
 
 #[test]
 fn lld_ignores_empty_output_addresses_for_both_symbols_and_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("lld-empty.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.write(
         "lld-empty.ld",
@@ -430,7 +430,7 @@ fn section_row(image: &Path, name: &str) -> Vec<String> {
 
 #[test]
 fn overlay_subalign_applies_to_every_member() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "overlay.s",
         ".text\n.globl _start\n_start: ret\n.section .a,\"ax\"\n.byte 1\n.section .b,\"ax\"\n.byte 2\n",
@@ -451,7 +451,7 @@ fn overlay_subalign_applies_to_every_member() {
 
 #[test]
 fn raw_output_leaves_noload_unallocated_and_explicit_oformat_wins() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("raw.s", ".text\n.globl _start\n_start: ret\n.data\n.ascii \"hi\"\n");
     let sections = "SECTIONS { .text 0x100 : { *(.text) } .nl (NOLOAD) : { . += 0x40; } .data : { *(.data) } }";
     // A raw image is no ELF: GNU ld leaves its NOLOAD sections unallocated,
@@ -486,7 +486,7 @@ fn raw_output_leaves_noload_unallocated_and_explicit_oformat_wins() {
 
 #[test]
 fn code_fill_restarts_after_script_data_in_code() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("fill.s", ".text\n.globl _start\n_start: ret\n.section .text.b,\"ax\"\nint3\n");
     let script = "SECTIONS { .text 0x1000 : { *(.text) BYTE(1) . = ALIGN(8); BYTE(2) . = ALIGN(8); *(.text.b) } }";
     let expected =
@@ -500,7 +500,7 @@ fn code_fill_restarts_after_script_data_in_code() {
 
 #[test]
 fn absolute_script_expressions_take_no_relative_relocation_in_pie() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "pie.s",
         ".text\n.globl _start\n_start: ret\n.data\n.globl dv\ndv: .quad 0\n\
@@ -532,7 +532,7 @@ fn absolute_script_expressions_take_no_relative_relocation_in_pie() {
 
 #[test]
 fn keep_after_an_earlier_matching_pattern_still_roots_the_section() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "keep.s",
         ".text\n.globl _start\n_start: ret\n\

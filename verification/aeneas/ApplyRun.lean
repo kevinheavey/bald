@@ -74,6 +74,33 @@ theorem Turns.stores {l' l : L} {d' d : Bool} {u s : Slice Std.U8} {i : Std.Usiz
   | done _ => exact Stores.none u
   | turn _ one _ ih => obtain ⟨_, _, st, _⟩ := one; exact st.append ih
 
+/-- One turn is one pass through the loop's body. -/
+theorem Turn.body {i j : Std.Usize} {l l1 : L} {d d1 : Bool} {s s1 : Slice Std.U8} {ps : Pieces} (h : i.val < stop.val)
+    (one : Turn M D I look S relas i j l l1 d d1 s s1 ps) :
+    run_loop.body M D I look S S.base S.shared_dyn S.branch_routes S.weak_calls S.unallocated S.tombstone S.tls_offsets
+      S.debug S.dtp S.deletions S.jump_flip S.first_edit S.direct_words relas stop l s d i = ok (.cont (l1, s1, d1, j)) := by
+  have x : i < stop := by simp [UScalar.lt_equiv]; omega
+  have top : stop.val ≤ Std.Usize.max := by scalar_tac
+  obtain ⟨m, add, wrap, is⟩ := Straight.plusSize i 1#usize (by simp; omega)
+  obtain ⟨r, at_, _, way⟩ := one
+  rcases way with ⟨go, next, rfl, rfl⟩ | ⟨pair, no, go, next⟩
+  · have e : m = j := by apply (UScalar.eq_equiv _ _).mpr; rw [is, next]; rfl
+    subst e
+    simp only [run_loop.body, x, at_, add, wrap, go, uncurry, lift, ite_true, bind_ok, bind_tc_ok]
+  · cases pair with
+    | false =>
+      have e : m = j := by apply (UScalar.eq_equiv _ _).mpr; rw [is, next]; rfl
+      subst e
+      simp only [run_loop.body, x, at_, add, wrap, no, go, uncurry, lift, ite_true, ite_false, Bool.false_eq_true,
+        core.result.Result.Insts.CoreOpsTry.branch, bind_ok, bind_tc_ok]
+    | true =>
+      have small : j.val ≤ Std.Usize.max := by scalar_tac
+      obtain ⟨m', add', wrap', is'⟩ := Straight.plusSize m 1#usize (by rw [is]; simpa [next] using small)
+      have e : m' = j := by apply (UScalar.eq_equiv _ _).mpr; rw [is', is, next]; rfl
+      subst e
+      simp only [run_loop.body, x, at_, add, wrap, no, go, uncurry, lift, ite_true, ite_false, Bool.false_eq_true,
+        core.result.Result.Insts.CoreOpsTry.branch, add', wrap', bind_ok, bind_tc_ok]
+
 theorem Turns.loop {l' l : L} {d' d : Bool} {u s : Slice Std.U8} {i : Std.Usize} {ps : Pieces}
     (h : Turns M D I look S relas stop l' d' u i l d s ps) :
     run_loop M D I look S S.base S.shared_dyn S.branch_routes S.weak_calls S.unallocated S.tombstone S.tls_offsets S.debug S.dtp
@@ -83,32 +110,9 @@ theorem Turns.loop {l' l : L} {d' d : Bool} {u s : Slice Std.U8} {i : Std.Usize}
     have x : ¬ i < stop := by simp [UScalar.lt_equiv]; omega
     rw [run_loop, loop.eq_def]
     simp only [run_loop.body, x, ite_false, bind_ok, bind_tc_ok]
-  | @turn i j l d s l1 d1 s1 ps qs h one rest ih =>
-    have x : i < stop := by simp [UScalar.lt_equiv]; omega
-    have top : stop.val ≤ Std.Usize.max := by scalar_tac
-    obtain ⟨m, add, wrap, is⟩ := Straight.plusSize i 1#usize (by simp; omega)
-    obtain ⟨r, at_, _, way⟩ := one
-    have body : run_loop.body M D I look S S.base S.shared_dyn S.branch_routes S.weak_calls S.unallocated S.tombstone S.tls_offsets
-        S.debug S.dtp S.deletions S.jump_flip S.first_edit S.direct_words relas stop l s d i = ok (.cont (l1, s1, d1, j)) := by
-      rcases way with ⟨go, next, rfl, rfl⟩ | ⟨pair, no, go, next⟩
-      · have e : m = j := by apply (UScalar.eq_equiv _ _).mpr; rw [is, next]; rfl
-        subst e
-        simp only [run_loop.body, x, at_, add, wrap, go, uncurry, lift, ite_true, bind_ok, bind_tc_ok]
-      · cases pair with
-        | false =>
-          have e : m = j := by apply (UScalar.eq_equiv _ _).mpr; rw [is, next]; rfl
-          subst e
-          simp only [run_loop.body, x, at_, add, wrap, no, go, uncurry, lift, ite_true, ite_false, Bool.false_eq_true,
-            core.result.Result.Insts.CoreOpsTry.branch, bind_ok, bind_tc_ok]
-        | true =>
-          have small : j.val ≤ Std.Usize.max := by scalar_tac
-          obtain ⟨m', add', wrap', is'⟩ := Straight.plusSize m 1#usize (by rw [is]; simpa [next] using small)
-          have e : m' = j := by apply (UScalar.eq_equiv _ _).mpr; rw [is', is, next]; rfl
-          subst e
-          simp only [run_loop.body, x, at_, add, wrap, no, go, uncurry, lift, ite_true, ite_false, Bool.false_eq_true,
-            core.result.Result.Insts.CoreOpsTry.branch, add', wrap', bind_ok, bind_tc_ok]
+  | turn h one _ ih =>
     rw [run_loop, loop.eq_def]
-    simp only [body, bind_ok, bind_tc_ok]
+    simp only [one.body h, bind_ok, bind_tc_ok]
     exact ih
 
 /-- The whole loop, whatever its relocations are. -/

@@ -15,7 +15,7 @@ use std::{
 
 #[test]
 fn defaultlib_primary_definition_replaces_a_previous_fallback() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let archive = |name: &str, source: &str| {
         let object = t.cc(&format!("{name}.c"), source);
         t.llvm_ar(&format!("{name}.lib"), &[&object])
@@ -55,7 +55,7 @@ fn defaultlib_primary_definition_replaces_a_previous_fallback() {
 
 #[test]
 fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let archive = |name: &str, source: &str| {
         let object = t.cc(&format!("{name}.c"), source);
         t.llvm_ar(&format!("{name}.lib"), &[&object])
@@ -104,7 +104,7 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
 
 #[test]
 fn defaultlib_eager_objects_are_loaded_once_and_report_duplicates() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let root = t.cc("root.c", "#pragma comment(linker, \"/defaultlib:late.obj\")\nint entry(void) { return 42; }");
     t.cc("late.c", "int entry(void) { return 7; }");
     let unused = t.cc("unused.c", "int unused(void) { return 0; }");
@@ -123,7 +123,7 @@ fn defaultlib_eager_objects_are_loaded_once_and_report_duplicates() {
 
 #[test]
 fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = t.cc_flags(
         "x86_64-pc-windows-msvc",
         "repeat-main.c",
@@ -163,7 +163,7 @@ fn repeated_archives_preserve_first_definitions_and_pdb_bytes() {
 
 #[test]
 fn defaultlib_reuses_an_explicit_archive_outside_the_search_path() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = t.cc(
         "default-main.c",
         "#pragma comment(lib, \"PYTHON311\")\nint answer(void); int entry(void) { return answer(); }",
@@ -186,7 +186,7 @@ fn defaultlib_reuses_an_explicit_archive_outside_the_search_path() {
 
 #[test]
 fn bigobj_archive_and_wide_associative_comdat_sections_link() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let mut source = String::new();
     for index in 0..65540 {
         source.push_str(&format!(".section .pad${index},\"dr\"\n.byte 0\n"));
@@ -561,7 +561,7 @@ fn import_free_images_omit_import_sections_and_directories() {
 
 #[test]
 fn nonadjacent_static_comdat_leaders_remain_object_local() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let mut objects = Vec::new();
     for (name, value) in [("first", 20), ("second", 22)] {
         let object = t.cc_flags("x86_64-pc-windows-msvc", &format!("{name}.c"),
@@ -623,7 +623,7 @@ fn nonadjacent_static_comdat_leaders_remain_object_local() {
 
 #[test]
 fn explicit_rtti_comdat_key_wins_over_an_unwind_section_suffix() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let first = t.cc(
         "rtti-first.s",
         r#"
@@ -681,7 +681,7 @@ shared_type: .long 22
 /// `.text$x` COMDAT loses to another object's copy.
 #[test]
 fn a_static_leader_xdata_comdat_is_not_tied_to_an_unrelated_funclet() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let winner = t.cc(
         "funclet-winner.s",
         r#"
@@ -816,7 +816,7 @@ fn entry_inference_ignores_libraries_only_the_entry_names() {
 
 #[test]
 fn parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // Enough leaders and externals to use sharded merging and parallel GC.
     // Half the graph is a rooted cycle; the other half is an unreachable cycle.
     let mut roots = String::from(".text\n.globl mainCRTStartup\nmainCRTStartup: jmp node0\n.section .rdata,\"dr\"\n");
@@ -1107,7 +1107,7 @@ fn foreign_machine_library_does_not_retarget_the_link() {
 /// symbol later in it is no key, so two objects defining it collide.
 #[test]
 fn a_local_comdat_leader_keeps_later_externals_duplicate() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = |name: &str, value: u32| {
         t.assemble(
             name,

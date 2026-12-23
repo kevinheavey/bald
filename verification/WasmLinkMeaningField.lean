@@ -97,13 +97,18 @@ def field? : Nat → Option (Format × Role)
   | 27 => some (⟨.fixed, 64⟩, .fromHere)
   | _ => none
 
+/-- The `n` bytes Bald leaves before a function's final `end` as room for later
+edits: `i32.const 0`, `drop` and `nop`s, or only `nop`s if there is no room for
+the others. They do nothing. -/
+def room (n : Nat) : Bytes :=
+  if n < 4 then .replicate n 0x01 else [0x41, 0x80, 0x00, 0x1a] ++ .replicate (n-4) 0x01
+
 /-- `Same code at input fixups output values`: from position `at`, `output` is
 `input` with each field replaced by an encoding of the value listed for it.
-In code, `nop` instructions may come before the final `end`. They do nothing,
-and Bald leaves them as room for later edits. -/
+In code, `room` may come before the final `end`. -/
 inductive Same (code : Bool) : Nat → Bytes → List Fixup → Bytes → List (Fixup × Nat) → Prop where
   | rest : Same code start bytes [] bytes []
-  | nops : code = true → Same code start (bytes ++ [0x0b]) [] (bytes ++ .replicate n 0x01 ++ [0x0b]) []
+  | room : code = true → Same code start (bytes ++ [0x0b]) [] (bytes ++ room n ++ [0x0b]) []
   | field {gap old new : Bytes} {f : Format} :
       fx.offset = start+gap.length →
       (field? fx.kind).map (·.1) = some f →
@@ -126,7 +131,7 @@ def same (code : Bool) : Nat → Bytes → List Fixup → Bytes → Result (List
   | _, input, [], output => do
     let bytes := input.dropLast
     require (input = output ∨ code = true ∧ input = bytes ++ [0x0b] ∧
-        output = bytes ++ .replicate (output.length-input.length) 0x01 ++ [0x0b])
+        output = bytes ++ room (output.length-input.length) ++ [0x0b])
       "contents differ outside relocated fields"
     .ok []
   | start, input, fx :: fixups, output => do
@@ -286,7 +291,7 @@ theorem same_sound {code start input fixups output values}
     rcases of_decide_eq_true (require_ok.mp h1) with h | ⟨hc, hi, ho⟩
     · exact h ▸ .rest
     · rw [hi, ho]
-      exact .nops hc
+      exact .room hc
   | cons fx fixups ih =>
     obtain ⟨_, h1, h⟩ := bind_ok.mp h
     obtain ⟨_, h2, h⟩ := bind_ok.mp h

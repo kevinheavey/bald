@@ -138,7 +138,7 @@ pub fn harmless(
         let key = (name.len() as u32, name_bytes_hash(&name), name_confirm(shelf.keys, &name));
         let mut found = false;
         for (path, entry) in shelf.loaded.index.iter() {
-            if !entry.meta.iter().any(|meta| meta.flags & 1 << 20 != 0 && (meta.len, meta.h, meta.c) == key) {
+            if !entry.meta().iter().any(|meta| meta.flags & 1 << 20 != 0 && (meta.len, meta.h, meta.c) == key) {
                 continue;
             }
             let path = std::str::from_utf8(path).map_err(|_| untold())?;
@@ -154,7 +154,7 @@ pub fn harmless(
             let elf = Elf::parse(data).ok_or_else(untold)?;
             let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB).ok_or_else(untold)?;
             let symbols = elf.symbols(par, table).ok_or_else(untold)?;
-            let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch).ok_or_else(untold)?;
+            let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).ok_or_else(untold)?;
             let kept = |section: usize| match present {
                 Some(present) => present.iter().any(|&(index, _)| index as usize == section),
                 None => blob.jobs.keys().any(|job| job.index() == section),
@@ -332,7 +332,7 @@ pub fn refers(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, users: &[(String, 
             None => None,
         };
         let entry = shelf.loaded.index.get(path.as_bytes())?;
-        let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
+        let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
         let kept = |section: usize| match present {
             Some(present) => present.iter().any(|&(index, _)| index as usize == section),
             None => blob.jobs.keys().any(|job| job.index() == section),
@@ -481,7 +481,7 @@ impl Facts {
         if !weak.is_empty() {
             let winners = image.globals(par, &weak.iter().map(|&(_, name)| name).collect());
             let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key)?;
-            let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
+            let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
             for (s, name) in weak {
                 let section = s.shndx as usize;
                 if let Some(Some(winner)) = winners.get(name)

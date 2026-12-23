@@ -6,7 +6,7 @@ fn mtriple() {
     let targets = t.tool("llc", &["--version"]);
     bald_test_support_host_tools::skip_unless!(
         String::from_utf8_lossy(&targets.stdout).lines().any(|line| line.split_whitespace().next() == Some("ppc32")),
-        "skipping {}: LLVM lacks the 32-bit PowerPC target",
+        "skipping: {}: LLVM lacks the 32-bit PowerPC target",
         t.source()
     );
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);

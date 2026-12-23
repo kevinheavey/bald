@@ -15,6 +15,7 @@ Usage:  uv run --script scripts/fuzz-manifest.py [seconds] [random-seed] [--bald
 import os, random, shutil, subprocess, sys, tempfile, time
 
 from fuzz_support import bald_binary, check_seeds, finish_mutations, mutation_settings, run_mutation
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else "")))
@@ -101,8 +102,7 @@ def main():
         f.write("int main(void) { return 0; }\n")
     if shutil.which("clang") is None or subprocess.run(
             ["clang", "--target=x86_64-pc-windows-msvc", "-c", source, "-o", obj], capture_output=True).returncode:
-        print("skipping: clang cannot emit COFF here — manifests NOT fuzzed")
-        sys.exit(0)
+        nothing_checked("clang cannot emit COFF here — manifests NOT fuzzed")
     out = os.path.join(WORK, "m.exe")
     mode = ["-flavor", "lld-link", "--no-fork", obj, "/entry:main", "/nodefaultlib", "/manifest:embed",
             "/manifestinput:@IN@", f"/out:{out}"]

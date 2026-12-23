@@ -1,20 +1,17 @@
-import ResolveShards
+import ResolveWalk
 import Straight
 
-/-! One symbol of a file and the global of its name, as GNU ld resolves
-them: `--allow-multiple-definition` and LLD's rules are left out. The
+/-! One symbol of a file and the global of its name, in GNU and LLD mode. LLD
+gives GNU unique symbols rules of their own, which are left out. The
 theorems say what a step returns. They do not say that it never panics. -/
 open Aeneas Aeneas.Std Result
-namespace bald_resolve_shards
+namespace bald_resolve_walk
 open bald_input_types (ObjectFile InputSymbolId)
 open bald_resolve_types (Global Definition)
 set_option maxHeartbeats 400000
 set_option maxRecDepth 8192
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ]
-
-/-- GNU ld's rules for definitions, without --allow-multiple-definition. -/
-abbrev gnu : bald_resolve_binding.DefinitionPolicy := ⟨false,false⟩
 
 /-- What a global has settled on so far. -/
 structure Choice where
@@ -55,49 +52,80 @@ private theorem indexed {α : Type} {s : Slice α} {i : Std.Usize} {x : α} (h :
 /-- One definition of the selector, for a global that has no GNU unique history. -/
 theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId Bool)
     (note : core.ops.function.FnOnce G bald_resolve_binding.Displaced Unit) (g : Global) (c : Choice) (h : Holds g c)
-    (known : c.rank < 4) (source : InputSymbolId) (binding : Std.U8) (extracted : Bool) (f : F) (n : G)
+    (known : c.rank < 4) (source : InputSymbolId) (binding : Std.U8) (policy : bald_resolve_binding.DefinitionPolicy)
+    (single : policy.lld_duplicates = true → binding.val ≠ 10) (extracted : Bool) (f : F) (n : G)
     (out : Option bald_resolve_binding.Collision × Global)
-    (ran : bald_resolve_binding.select load note g source binding gnu extracted f n = ok out) :
+    (ran : bald_resolve_binding.select load note g source binding policy extracted f n = ok out) :
     ∃ earlier, (∀ old, c.rank = 1 → c.def' = .Section old → binding.val = 2 → load.call f old = ok earlier) ∧
       Holds out.2 (define c source (binding.val == 2) earlier).1 ∧
-      out.1.isSome = (define c source (binding.val == 2) earlier).2 := by
+      out.1.isSome = ((define c source (binding.val == 2) earlier).2 && !policy.allow_multiple_def) := by
   obtain ⟨rank,def_,unique⟩ := h
+  obtain ⟨lld,many⟩ := policy
+  have other (l : lld = true) : (binding = 10#u8) = False := by
+    simp only [eq_iff_iff,iff_false]
+    exact fun h => single l (by rw [h]; rfl)
   have weak : (binding = 2#u8) ↔ binding.val = 2 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
   have cases_ : c.rank = 0 ∨ c.rank = 1 ∨ c.rank = 2 ∨ c.rank = 3 := by omega
   have is (k : Std.U8) (e : c.rank = k.val) : g.rank = k := UScalar.eq_of_val_eq (rank.trans e)
   rcases cases_ with r | r | r | r
-  · have r' := is 0#u8 r
-    by_cases w : binding.val = 2
+  · cases lld <;> cases many
     all_goals
-      simp only [bald_resolve_binding.select,r',weak,w,bald_elf_types.STB_WEAK,bald_resolve_types.RANK_UNDEF,
-        Bool.false_eq_true,ite_false,ite_true,bind_ok] at ran
-      obtain ⟨o,_,ran⟩ := bound ran
-      obtain ⟨b,_,ran⟩ := bound ran
-      simp only [uncurry,ite_self,ok.injEq] at ran
-      subst ran
-      exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,bald_resolve_types.RANK_WEAK,
-        bald_resolve_types.RANK_STRONG,bald_resolve_types.UniqueState.NONE],by simp [define,r]⟩
-  · have r' := is 1#u8 r
-    by_cases w : binding.val = 2
-    · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_resolve_types.RANK_UNDEF,
-        bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
-        bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
-        Bool.false_eq_true,ite_false,ite_true,bind_ok] at ran
-      obtain ⟨⟨d,e⟩,first,ran⟩ := bound ran
-      have first : d = g.def ∧ ∀ old, g.def = .Section old → load.call f old = ok e := by
-        cases def' : g.def <;> simp only [def',ok.injEq,Prod.mk.injEq] at first
-        case Section old =>
-          obtain ⟨b,call,first⟩ := bound first
-          cases b <;> simp only [Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq,Prod.mk.injEq] at first <;>
-            obtain ⟨rfl,rfl⟩ := first <;> exact ⟨rfl,fun _ h => by cases h; exact call⟩
-        all_goals exact ⟨first.1.symm,nofun⟩
-      obtain ⟨rfl,call⟩ := first
-      refine ⟨e,fun old _ h _ => call old (def_.trans h),?_⟩
-      cases e
-      · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq] at ran
+      have r' := is 0#u8 r
+      by_cases w : binding.val = 2
+      all_goals
+        simp only [bald_resolve_binding.select,r',weak,w,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,other,
+          decide_false,bald_resolve_types.RANK_UNDEF,
+          Bool.false_eq_true,ite_false,ite_true,bind_ok] at ran
+        obtain ⟨o,_,ran⟩ := bound ran
+        obtain ⟨b,_,ran⟩ := bound ran
+        simp only [uncurry,ite_self,ok.injEq] at ran
         subst ran
-        simp [Holds,define,r,w,def_]
-      · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,fresh] at ran
+        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,bald_resolve_types.RANK_WEAK,
+          bald_resolve_types.RANK_STRONG,bald_resolve_types.UniqueState.NONE],by simp [define,r]⟩
+  · cases lld <;> cases many
+    all_goals
+      have r' := is 1#u8 r
+      by_cases w : binding.val = 2
+      · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
+          other,decide_false,bald_resolve_types.RANK_UNDEF,
+          bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
+          bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
+          Bool.false_eq_true,ite_false,ite_true,bind_ok] at ran
+        obtain ⟨⟨d,e⟩,first,ran⟩ := bound ran
+        have first : d = g.def ∧ ∀ old, g.def = .Section old → load.call f old = ok e := by
+          cases def' : g.def <;> simp only [def',ok.injEq,Prod.mk.injEq] at first
+          case Section old =>
+            obtain ⟨b,call,first⟩ := bound first
+            cases b <;> simp only [Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq,Prod.mk.injEq] at first <;>
+              obtain ⟨rfl,rfl⟩ := first <;> exact ⟨rfl,fun _ h => by cases h; exact call⟩
+          all_goals exact ⟨first.1.symm,nofun⟩
+        obtain ⟨rfl,call⟩ := first
+        refine ⟨e,fun old _ h _ => call old (def_.trans h),?_⟩
+        cases e
+        · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq] at ran
+          subst ran
+          simp [Holds,define,r,w,def_]
+        · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,fresh] at ran
+          obtain ⟨⟨d1,i,us,b1⟩,second,ran⟩ := bound ran
+          obtain ⟨o,_,second⟩ := bound second
+          obtain ⟨b3,_,second⟩ := bound second
+          simp only [ok.injEq,Prod.mk.injEq] at second
+          obtain ⟨rfl,rfl,rfl,rfl⟩ := second
+          simp only [uncurry,ite_self,ok.injEq] at ran
+          subst ran
+          simp [Holds,define,r,w]
+      · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
+          other,decide_false,bald_resolve_types.RANK_UNDEF,
+          bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
+          bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
+          Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
+        try
+          obtain ⟨clash,quiet,ran⟩ := bound ran
+          have quiet : clash = false := by
+            obtain ⟨o,_,quiet⟩ := bound quiet
+            split at quiet <;> exact (same quiet).symm
+          subst quiet
+          simp +decide only [Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
         obtain ⟨⟨d1,i,us,b1⟩,second,ran⟩ := bound ran
         obtain ⟨o,_,second⟩ := bound second
         obtain ⟨b3,_,second⟩ := bound second
@@ -105,50 +133,52 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
         obtain ⟨rfl,rfl,rfl,rfl⟩ := second
         simp only [uncurry,ite_self,ok.injEq] at ran
         subst ran
-        simp [Holds,define,r,w]
-    · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_resolve_types.RANK_UNDEF,
-        bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
-        bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
-        Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
-      obtain ⟨⟨d1,i,us,b1⟩,second,ran⟩ := bound ran
-      obtain ⟨o,_,second⟩ := bound second
-      obtain ⟨b3,_,second⟩ := bound second
-      simp only [ok.injEq,Prod.mk.injEq] at second
-      obtain ⟨rfl,rfl,rfl,rfl⟩ := second
-      simp only [uncurry,ite_self,ok.injEq] at ran
-      subst ran
-      exact ⟨false,fun _ _ _ h => absurd h w,by simp [Holds,define,r,w],by simp [define,r,w]⟩
-  · have r' := is 2#u8 r
-    by_cases w : binding.val = 2
-    · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_resolve_types.RANK_UNDEF,
-        bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
-        bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
-        Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
-      simp only [ok.injEq] at ran
-      subst ran
-      exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
-    · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_resolve_types.RANK_UNDEF,
-        bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
-        bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
-        Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
-      obtain ⟨⟨d1,i,us,b1⟩,second,ran⟩ := bound ran
-      obtain ⟨o,_,second⟩ := bound second
-      obtain ⟨b3,_,second⟩ := bound second
-      simp only [ok.injEq,Prod.mk.injEq] at second
-      obtain ⟨rfl,rfl,rfl,rfl⟩ := second
-      simp only [uncurry,ite_self,ok.injEq] at ran
-      subst ran
-      exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w],by simp [define,r,w]⟩
-  · have r' := is 3#u8 r
-    by_cases w : binding.val = 2
+        exact ⟨false,fun _ _ _ h => absurd h w,by simp [Holds,define,r,w],by simp [define,r,w]⟩
+  · cases lld <;> cases many
     all_goals
-      simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_resolve_types.RANK_UNDEF,
-        bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
-        bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
-        Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
-      simp only [core.bool.Bool.then_some,decide_true,ite_true,bind_ok,ok.injEq] at ran
-      subst ran
-      exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
+      have r' := is 2#u8 r
+      by_cases w : binding.val = 2
+      · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
+          other,decide_false,bald_resolve_types.RANK_UNDEF,
+          bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
+          bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
+          Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
+        simp only [ok.injEq] at ran
+        subst ran
+        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
+      · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
+          other,decide_false,bald_resolve_types.RANK_UNDEF,
+          bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
+          bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
+          Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
+        try
+          obtain ⟨clash,quiet,ran⟩ := bound ran
+          have quiet : clash = false := by
+            obtain ⟨o,_,quiet⟩ := bound quiet
+            split at quiet <;> exact (same quiet).symm
+          subst quiet
+          simp +decide only [Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
+        obtain ⟨⟨d1,i,us,b1⟩,second,ran⟩ := bound ran
+        obtain ⟨o,_,second⟩ := bound second
+        obtain ⟨b3,_,second⟩ := bound second
+        simp only [ok.injEq,Prod.mk.injEq] at second
+        obtain ⟨rfl,rfl,rfl,rfl⟩ := second
+        simp only [uncurry,ite_self,ok.injEq] at ran
+        subst ran
+        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w],by simp [define,r,w]⟩
+  · cases lld <;> cases many
+    all_goals
+      have r' := is 3#u8 r
+      by_cases w : binding.val = 2
+      all_goals
+        simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
+          other,decide_false,bald_resolve_types.RANK_UNDEF,
+          bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
+          bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
+          Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
+        simp only [core.bool.Bool.then_some,decide_true,ite_true,bind_ok,ok.injEq] at ran
+        subst ran
+        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
 
 /-- What a tentative definition does. `align` is a power of two. -/
 def allot (c : Choice) (size align : Std.U64) : Choice :=
@@ -321,7 +351,7 @@ private theorem section_exact (f : ObjectFile) (i : Std.Usize) (out : Option bal
         subst ran
         simp [w,Nat.not_lt.mp low]
 
-/-- What one symbol does to its global in GNU mode. `Rounds` and `earlier`
+/-- What one symbol does to its global. `Rounds` and `earlier`
 are what Bald computes for an alignment and for the order of two files. -/
 inductive Step (files : Slice ObjectFile) (fi : Nat) (f : ObjectFile) (x : bald_elf_abi.Sym) (gone : Bool) (i : Nat)
     (c : Choice) : Choice → Bool → Prop
@@ -368,9 +398,9 @@ private abbrev Fields (σ : Type) [Foreign σ] := bald_global_name.ShortBytes (�
 
 private def Kept (g : Global) (t : Fields σ) : Prop := t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2 = g.unique
 
-private theorem seen {types types' : bald_resolve_shard_state.undefined.UndefinedTypes}
+private theorem seen {lld : Bool} {types types' : bald_resolve_shard_state.undefined.UndefinedTypes}
     {id : bald_resolve_shard_state.ShardGlobalId} {g g' : Global} {d : bald_resolve_shard_state.undefined.Declaration}
-    (ran : bald_resolve_shard_state.undefined.UndefinedTypes.observe types false id g d = ok (types',g')) : Keeps g g' := by
+    (ran : bald_resolve_shard_state.undefined.UndefinedTypes.observe types lld id g d = ok (types',g')) : Keeps g g' := by
   obtain ⟨o,_,ran⟩ := bound ran
   obtain ⟨t,first,ran⟩ := bound ran
   have kept : Kept g t := by
@@ -383,27 +413,26 @@ private theorem seen {types types' : bald_resolve_shard_state.undefined.Undefine
         rw [← same first]; exact ⟨b,a,c⟩
   obtain ⟨sb,i,d',i1,i2,i3,i4,lc,b,b1,us⟩ := t
   obtain ⟨rfl,rfl,rfl⟩ := kept
-  simp only [uncurry,Bool.false_eq_true,ite_false] at ran
-  split at ran
-  · obtain ⟨_,_,ran⟩ := bound ran
-    split at ran
-    · obtain ⟨g1,set,ran⟩ := bound ran
-      have e : g1 = g' := congrArg Prod.snd (same ran)
-      rw [← e]
-      have k := typed set
-      exact ⟨k.1,k.2.1,k.2.2⟩
-    · have e := congrArg Prod.snd (same ran)
-      rw [← show _ = g' from e]; exact ⟨rfl,rfl,rfl⟩
-  · have e := congrArg Prod.snd (same ran)
-    rw [← show _ = g' from e]; exact ⟨rfl,rfl,rfl⟩
+  cases lld
+  all_goals
+    simp only [uncurry,Bool.false_eq_true,ite_false,ite_true] at ran
+    repeat' first
+      | (have e := congrArg Prod.snd (same ran)
+         rw [← show _ = g' from e]; exact ⟨rfl,rfl,rfl⟩)
+      | split at ran
+      | (have e := congrArg Prod.snd (same ran)
+         rw [← show _ = g' from e]; exact ⟨k.1,k.2.1,k.2.2⟩)
+      | (obtain ⟨g1,set,ran⟩ := bound ran
+         have k := typed set)
+      | obtain ⟨_,_,ran⟩ := bound ran
 
-private theorem observed {types types' : bald_resolve_shard_state.undefined.UndefinedTypes}
+private theorem observed {lld : Bool} {types types' : bald_resolve_shard_state.undefined.UndefinedTypes}
     {id : bald_resolve_shard_state.ShardGlobalId} {g g' : Global} {d : bald_resolve_shard_state.undefined.Declaration}
     {touched touched' : alloc.vec.Vec Std.U32}
-    (ran : bald_resolve_binding.observe_reference false types id g d touched = ok (types',g',touched')) : Keeps g g' := by
+    (ran : bald_resolve_binding.observe_reference lld types id g d touched = ok (types',g',touched')) : Keeps g g' := by
   have body {m : Result (Std.U8 × alloc.vec.Vec Std.U32)} (ran : (do
       let (i,v) ← m
-      let (u,g1) ← bald_resolve_shard_state.undefined.UndefinedTypes.observe types false id {g with tls := i} d
+      let (u,g1) ← bald_resolve_shard_state.undefined.UndefinedTypes.observe types lld id {g with tls := i} d
       ok (u,g1,v)) = ok (types',g',touched')) : Keeps g g' := by
     obtain ⟨⟨i,v⟩,_,ran⟩ := bound ran
     obtain ⟨⟨u,g1⟩,see,ran⟩ := bound ran
@@ -449,263 +478,252 @@ private theorem noted {files : Slice ObjectFile} {f : ObjectFile} {i : Std.Usize
       split at ran <;> rw [← show _ = g' from congrArg Prod.fst (same ran)] <;> exact ⟨rfl,rfl,rfl⟩
     · rw [← show _ = g' from congrArg Prod.fst (same ran)]; exact ⟨rfl,rfl,rfl⟩
 
+/-- Follow every way through the part that notes a definition that does not count. -/
+local macro "passes" ran:ident h:ident away:ident g:ident c:ident : tactic => `(tactic|
+  repeat' first
+    | (have $ran := same $ran
+       subst $ran
+       exact ⟨$c,false,Keeps.holds ⟨rfl,rfl,rfl⟩ $h,.keep (.inr $away),rfl⟩)
+    | split at $ran:ident
+    | (have $ran := same $ran
+       subst $ran
+       exact ⟨$c,false,Keeps.holds ⟨k.1,k.2.1,k.2.2⟩ $h,.keep (.inr $away),rfl⟩)
+    | (obtain ⟨g1,set,$ran⟩ := bound $ran
+       have k := typed set)
+    | (obtain ⟨t,first,$ran⟩ := bound $ran
+       have kept : Kept $g t := by
+         repeat' first
+           | (rw [← same first]; exact ⟨rfl,rfl,rfl⟩)
+           | split at first
+           | (rw [← same first]; exact ⟨b.2.1.trans a.2.1,b.1.trans a.1,b.2.2.trans a.2.2⟩)
+           | (obtain ⟨g1,set,first⟩ := bound first
+              have a := demanded set)
+           | (obtain ⟨g2,set2,first⟩ := bound first
+              have b := typed set2)
+           | obtain ⟨_,_,first⟩ := bound first
+       obtain ⟨sb,i3,d,i4,i5,i6,i7,lc1,b3,b4,us⟩ := t
+       obtain ⟨ed,er,eu⟩ := kept
+       simp only at ed er eu
+       subst ed er eu
+       simp only [uncurry,bind_ok] at $ran:ident)
+    | obtain ⟨_,_,$ran⟩ := bound $ran)
+
 /-- `resolve_symbol` takes one step for each occurrence of a name. -/
 theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile) (mask : Option (Slice Bool))
     (excludes wrapped : Bool) (g : Global) (c : Choice) (h : Holds g c) (valid : Valid c)
+    (policy : bald_resolve_binding.DefinitionPolicy)
+    (single : policy.lld_duplicates = true → ∀ x, f.symbols.val[i.val]? = some x → x.st_info.val / 16 ≠ 10)
     (narrow : fi.val < 2^32 ∧ i.val < 2^32)
     (gidx : bald_resolve_shard_state.ShardGlobalId) (sections : Slice Std.U32) (notes : ShardNotes)
     (out : Option bald_resolve_binding.Collision × Global × Slice Std.U32 × ShardNotes)
-    (ran : resolve_symbol files gnu (fi,f) i mask excludes wrapped g gidx sections notes = ok out) :
-    ∃ x next, f.symbols.val[i.val]? = some x ∧ Holds out.2.1 next ∧
-      Step files fi.val f x (lost f mask excludes i.val) i.val c next out.1.isSome := by
-  simp only [resolve_symbol,uncurry,Bool.false_eq_true,ite_false,lift,bind_ok] at ran
-  obtain ⟨x,read,ran⟩ := bound ran
-  obtain ⟨excluded,first,ran⟩ := bound ran
-  obtain ⟨variant,_,ran⟩ := bound ran
-  obtain ⟨discarded,second,ran⟩ := bound ran
-  obtain ⟨visible,_,ran⟩ := bound ran
-  refine ⟨x,?_⟩
-  simp only [indexed read,true_and]
-  have undef : bald_elf_abi.Sym.is_undef x = ok (decide (x.st_shndx.val = 0)) := by
-    simp only [bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,ok.injEq,decide_eq_decide]
-    exact ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  have tentative : bald_elf_abi.Sym.is_common x = ok (decide (x.st_shndx.val = 0xfff2)) := by
-    simp only [bald_elf_abi.Sym.is_common,bald_elf_abi.SHN_COMMON,ok.injEq,decide_eq_decide]
-    exact ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  have gone : lost f mask excludes i.val = (excluded || discarded) ∧ (excluded = true → discarded = true) := by
-    have out_ : excluded = (excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) := by
-      cases ex : excludes
-      · simp only [ex,Bool.false_eq_true,ite_false] at first
-        simp [← same first]
-      · simp only [ex,ite_true] at first
-        obtain ⟨o,sect,first⟩ := bound first
-        rw [← section_exact f i o sect]
-        cases o with
-        | none =>
-          simp only [core.option.Option.is_some_and,ok.injEq] at first
-          simp [← first]
-        | some s =>
-          have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
-          simp only [core.option.Option.is_some_and,resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
-            resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
-            bald_input_types.SectionId.index,lift,bind_ok] at first
-          obtain ⟨header,at_,first⟩ := bound first
-          have at_ := indexed at_
-          rw [wide] at at_
-          simp only [Option.map_some,Option.any_some,at_,Bool.true_and]
-          rw [← same first,flagged]
-    have lost_ : excluded = false → discarded = mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false := by
-      intro ex
-      simp only [ex,Bool.false_eq_true,ite_false] at second
-      cases mask with
-      | none =>
-        simp only [core.option.Option.is_some_and,ok.injEq] at second
-        simp [← second]
-      | some m =>
-        simp only [core.option.Option.is_some_and,
-          resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool,
-          resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool.call_once] at second
-        obtain ⟨o,sect,second⟩ := bound second
-        rw [← section_exact f i o sect]
-        cases o with
+    (ran : resolve_symbol files policy (fi,f) i mask excludes wrapped g gidx sections notes = ok out) :
+    ∃ x next hit, f.symbols.val[i.val]? = some x ∧ Holds out.2.1 next ∧
+      Step files fi.val f x (lost f mask excludes i.val) i.val c next hit ∧
+      out.1.isSome = (hit && !policy.allow_multiple_def) := by
+  obtain ⟨lld,many⟩ := policy
+  cases lld
+  all_goals
+    simp only [resolve_symbol,uncurry,Bool.false_eq_true,ite_false,ite_true,lift,bind_ok] at ran
+    obtain ⟨x,read,ran⟩ := bound ran
+    obtain ⟨excluded,first,ran⟩ := bound ran
+    obtain ⟨variant,_,ran⟩ := bound ran
+    obtain ⟨discarded,second,ran⟩ := bound ran
+  -- LLD ignores the visibility of a wrapped name.
+  case' true => obtain ⟨_,_,ran⟩ := bound ran
+  all_goals
+    obtain ⟨visible,_,ran⟩ := bound ran
+    refine ⟨x,?_⟩
+    simp only [indexed read,true_and]
+    have undef : bald_elf_abi.Sym.is_undef x = ok (decide (x.st_shndx.val = 0)) := by
+      simp only [bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,ok.injEq,decide_eq_decide]
+      exact ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
+    have tentative : bald_elf_abi.Sym.is_common x = ok (decide (x.st_shndx.val = 0xfff2)) := by
+      simp only [bald_elf_abi.Sym.is_common,bald_elf_abi.SHN_COMMON,ok.injEq,decide_eq_decide]
+      exact ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
+    have gone : lost f mask excludes i.val = (excluded || discarded) ∧ (excluded = true → discarded = true) := by
+      have out_ : excluded = (excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) := by
+        cases ex : excludes
+        · simp only [ex,Bool.false_eq_true,ite_false] at first
+          simp [← same first]
+        · simp only [ex,ite_true] at first
+          obtain ⟨o,sect,first⟩ := bound first
+          rw [← section_exact f i o sect]
+          cases o with
+          | none =>
+            simp only [core.option.Option.is_some_and,ok.injEq] at first
+            simp [← first]
+          | some s =>
+            have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
+            simp only [core.option.Option.is_some_and,resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
+              resolve_symbol.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
+              bald_input_types.SectionId.index,lift,bind_ok] at first
+            obtain ⟨header,at_,first⟩ := bound first
+            have at_ := indexed at_
+            rw [wide] at at_
+            simp only [Option.map_some,Option.any_some,at_,Bool.true_and]
+            rw [← same first,flagged]
+      have lost_ : excluded = false → discarded = mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false := by
+        intro ex
+        simp only [ex,Bool.false_eq_true,ite_false] at second
+        cases mask with
         | none =>
           simp only [core.option.Option.is_some_and,ok.injEq] at second
           simp [← second]
-        | some s =>
-          have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
+        | some m =>
           simp only [core.option.Option.is_some_and,
-            resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
-            resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
-            bald_input_types.SectionId.index,lift,bind_ok] at second
-          have at_ := indexed second
-          rw [wide] at at_
-          simp [at_]
-    have both : lost f mask excludes i.val =
-        ((excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) ||
-          mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false) := by
-      unfold lost
-      cases sectionOf f i.val <;> cases mask <;> simp
-    cases ex : excluded
-    · rw [both,← out_,← lost_ ex,ex]; simp
-    · rw [both,← out_,ex]
-      simp only [ex,ite_true] at second
-      simp [← same second]
-  simp only [undef,tentative,bind_ok,decide_eq_true_eq] at ran
-  by_cases u : x.st_shndx.val = 0
-  · simp only [u,ite_true] at ran
-    obtain ⟨_,_,ran⟩ := bound ran
-    obtain ⟨_,_,ran⟩ := bound ran
-    obtain ⟨_,_,ran⟩ := bound ran
-    obtain ⟨⟨types,g1,v⟩,see,ran⟩ := bound ran
-    have ran := same ran
-    subst ran
-    exact ⟨c,(observed see).holds h,.keep (.inl u)⟩
-  · simp only [u,ite_false] at ran
-    have away' (on : discarded = true) : lost f mask excludes i.val = true := by rw [gone.1,on]; simp
-    by_cases ex : excluded = true
-    · have away := away' (gone.2 ex)
-      simp only [ex,gone.2 ex,ite_true] at ran
-      obtain ⟨kind,_,ran⟩ := bound ran
-      split at ran
-      · obtain ⟨_,_,ran⟩ := bound ran
-        split at ran <;> have ran := same ran <;> subst ran <;>
-          exact ⟨c,Keeps.holds ⟨rfl,rfl,rfl⟩ h,.keep (.inr away)⟩
-      · obtain ⟨_,_,ran⟩ := bound ran
-        obtain ⟨_,_,ran⟩ := bound ran
-        obtain ⟨t,first,ran⟩ := bound ran
-        have kept : Kept g t := by
-          obtain ⟨_,_,first⟩ := bound first
-          split at first
-          · obtain ⟨_,_,first⟩ := bound first
-            obtain ⟨g1,set,first⟩ := bound first
-            obtain ⟨_,_,first⟩ := bound first
-            obtain ⟨g2,set2,first⟩ := bound first
-            have a := demanded set
-            have b := typed set2
-            rw [← same first]; exact ⟨b.2.1.trans a.2.1,b.1.trans a.1,b.2.2.trans a.2.2⟩
-          · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
-        obtain ⟨sb,i3,d,i4,i5,i6,i7,lc1,b3,b4,us⟩ := t
-        obtain ⟨rfl,rfl,rfl⟩ := kept
-        simp only [uncurry,bind_ok] at ran
-        obtain ⟨_,_,ran⟩ := bound ran
-        split at ran
-        · obtain ⟨_,_,ran⟩ := bound ran
-          obtain ⟨g1,set,ran⟩ := bound ran
-          have ran := same ran
-          subst ran
-          have k := typed set
-          exact ⟨c,Keeps.holds ⟨k.1,k.2.1,k.2.2⟩ h,.keep (.inr away)⟩
-        · have ran := same ran
-          subst ran
-          exact ⟨c,Keeps.holds ⟨rfl,rfl,rfl⟩ h,.keep (.inr away)⟩
-    · simp only [ex,ite_false,Bool.false_eq_true] at ran
-      by_cases disc : discarded = true
-      · have away := away' disc
-        simp only [disc,ite_true] at ran
-        obtain ⟨_,_,ran⟩ := bound ran
-        obtain ⟨_,_,ran⟩ := bound ran
-        obtain ⟨kind,_,ran⟩ := bound ran
-        obtain ⟨t,first,ran⟩ := bound ran
-        have kept : Kept g t := by
-          split at first <;> rw [← same first] <;> exact ⟨rfl,rfl,rfl⟩
-        obtain ⟨sb,i3,d,i4,i5,i6,i7,lc1,b3,b4,us⟩ := t
-        obtain ⟨rfl,rfl,rfl⟩ := kept
-        simp only [uncurry,bind_ok] at ran
-        obtain ⟨_,_,ran⟩ := bound ran
-        split at ran
-        · obtain ⟨_,_,ran⟩ := bound ran
-          obtain ⟨g1,set,ran⟩ := bound ran
-          have ran := same ran
-          subst ran
-          have k := typed set
-          exact ⟨c,Keeps.holds ⟨k.1,k.2.1,k.2.2⟩ h,.keep (.inr away)⟩
-        · have ran := same ran
-          subst ran
-          exact ⟨c,Keeps.holds ⟨rfl,rfl,rfl⟩ h,.keep (.inr away)⟩
-      · have here : lost f mask excludes i.val = false := by
-          rw [gone.1]; simp [ex,disc]
-        simp only [disc,ite_false,Bool.false_eq_true] at ran
-        obtain ⟨_,_,ran⟩ := bound ran
-        obtain ⟨t,first,ran⟩ := bound ran
-        have kept : t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
-          have tls {m : Result (Global × alloc.vec.Vec Std.U32)} {r : alloc.vec.Vec Std.U32 → ShardNotes} {g0 : Global}
-              (k : Keeps g g0) (on : ∀ y, m = ok y → Keeps g0 y.1) (first : (do
-                let (g1,v) ← m
-                ok (g1.name,g1.strong,g1.def,g1.rank,g1.undef_type,g1.visibility,g1.tls,g1.lost_copy,g1.version_alias,
-                  g1.variant_cc,g1.unique,r v)) = ok t) :
-              t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
-            obtain ⟨y,run,first⟩ := bound first
-            have a := on y run
-            rw [← same first]
-            exact ⟨a.2.1.trans k.2.1,a.1.trans k.1,a.2.2.trans k.2.2⟩
-          split at first
-          · exact tls (g0 := {g with visibility := visible, variant_cc := variant}) (r := fun v => {notes with tls_touched := v})
-              ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
-          · split at first
+            resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool,
+            resolve_symbol.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared8SliceBoolBool.call_once] at second
+          obtain ⟨o,sect,second⟩ := bound second
+          rw [← section_exact f i o sect]
+          cases o with
+          | none =>
+            simp only [core.option.Option.is_some_and,ok.injEq] at second
+            simp [← second]
+          | some s =>
+            have wide : (UScalar.cast .Usize (show Std.U32 from s)).val = (show Std.U32 from s).val := by simp
+            simp only [core.option.Option.is_some_and,
+              resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool,
+              resolve_symbol.closure_1.closure.Insts.CoreOpsFunctionFnOnceTupleSectionIdBool.call_once,
+              bald_input_types.SectionId.index,lift,bind_ok] at second
+            have at_ := indexed second
+            rw [wide] at at_
+            simp [at_]
+      have both : lost f mask excludes i.val =
+          ((excludes && (sectionOf f i.val).any fun s => (f.sections.val[s]?).any fun h => h.sh_flags.val.testBit 31) ||
+            mask.any fun m => (sectionOf f i.val).any fun s => m.val.getD s false) := by
+        unfold lost
+        cases sectionOf f i.val <;> cases mask <;> simp
+      cases ex : excluded
+      · rw [both,← out_,← lost_ ex,ex]; simp
+      · rw [both,← out_,ex]
+        simp only [ex,ite_true] at second
+        simp [← same second]
+    simp only [undef,tentative,bind_ok,decide_eq_true_eq] at ran
+    by_cases u : x.st_shndx.val = 0
+    · simp only [u,ite_true] at ran
+      obtain ⟨_,_,ran⟩ := bound ran
+      obtain ⟨_,_,ran⟩ := bound ran
+      obtain ⟨_,_,ran⟩ := bound ran
+      obtain ⟨⟨types,g1,v⟩,see,ran⟩ := bound ran
+      have ran := same ran
+      subst ran
+      exact ⟨c,false,(observed see).holds h,.keep (.inl u),rfl⟩
+    · simp only [u,ite_false] at ran
+      have away' (on : discarded = true) : lost f mask excludes i.val = true := by rw [gone.1,on]; simp
+      by_cases ex : excluded = true
+      · have away := away' (gone.2 ex)
+        simp only [ex,gone.2 ex,ite_true] at ran
+        passes ran h away g c
+      · simp only [ex,ite_false,Bool.false_eq_true] at ran
+        by_cases disc : discarded = true
+        · have away := away' disc
+          simp only [disc,ite_true] at ran
+          passes ran h away g c
+        · have here : lost f mask excludes i.val = false := by
+            rw [gone.1]; simp [ex,disc]
+          simp only [disc,ite_false,Bool.false_eq_true] at ran
+          obtain ⟨_,_,ran⟩ := bound ran
+          obtain ⟨t,first,ran⟩ := bound ran
+          have kept : t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
+            have tls {m : Result (Global × alloc.vec.Vec Std.U32)} {r : alloc.vec.Vec Std.U32 → ShardNotes} {g0 : Global}
+                (k : Keeps g g0) (on : ∀ y, m = ok y → Keeps g0 y.1) (first : (do
+                  let (g1,v) ← m
+                  ok (g1.name,g1.strong,g1.def,g1.rank,g1.undef_type,g1.visibility,g1.tls,g1.lost_copy,g1.version_alias,
+                    g1.variant_cc,g1.unique,r v)) = ok t) :
+                t.2.2.1 = g.def ∧ t.2.2.2.1 = g.rank ∧ t.2.2.2.2.2.2.2.2.2.2.1 = g.unique := by
+              obtain ⟨y,run,first⟩ := bound first
+              have a := on y run
+              rw [← same first]
+              exact ⟨a.2.1.trans k.2.1,a.1.trans k.1,a.2.2.trans k.2.2⟩
+            split at first
             · exact tls (g0 := {g with visibility := visible, variant_cc := variant}) (r := fun v => {notes with tls_touched := v})
                 ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
-            · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
-        obtain ⟨sb,i4,d,i5,i6,i7,i8,lc,b2,b3,us,notes1⟩ := t
-        obtain ⟨rfl,rfl,rfl⟩ := kept
-        simp only [uncurry,bind_ok] at ran
-        clear first
-        obtain ⟨previous,_,ran⟩ := bound ran
-        by_cases com : x.st_shndx.val = 0xfff2
-        · simp only [com,ite_true] at ran
-          obtain ⟨_,_,ran⟩ := bound ran
-          obtain ⟨⟨g1,sections1⟩,pick,ran⟩ := bound ran
-          obtain ⟨align,rounds,holds⟩ := allot_exact _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 _ _ _ _ _ _ _ pick
-          have result : out.1 = none ∧ out.2.1 = g1 := by
-            simp only [uncurry] at ran
-            split at ran
-            · rw [← same ran]; exact ⟨rfl,rfl⟩
-            · split at ran
-              · obtain ⟨_,_,ran⟩ := bound ran
-                rw [← same ran]; exact ⟨rfl,rfl⟩
+            · split at first
+              · exact tls (g0 := {g with visibility := visible, variant_cc := variant}) (r := fun v => {notes with tls_touched := v})
+                  ⟨rfl,rfl,rfl⟩ (fun y run => noted (touched' := y.2) run) first
+              · rw [← same first]; exact ⟨rfl,rfl,rfl⟩
+          obtain ⟨sb,i4,d,i5,i6,i7,i8,lc,b2,b3,us,notes1⟩ := t
+          obtain ⟨rfl,rfl,rfl⟩ := kept
+          simp only [uncurry,bind_ok] at ran
+          clear first
+          obtain ⟨previous,_,ran⟩ := bound ran
+          by_cases com : x.st_shndx.val = 0xfff2
+          · simp only [com,ite_true] at ran
+            obtain ⟨_,_,ran⟩ := bound ran
+            obtain ⟨⟨g1,sections1⟩,pick,ran⟩ := bound ran
+            obtain ⟨align,rounds,holds⟩ := allot_exact _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 _ _ _ _ _ _ _ pick
+            have result : out.1 = none ∧ out.2.1 = g1 := by
+              simp only [uncurry] at ran
+              split at ran
               · rw [← same ran]; exact ⟨rfl,rfl⟩
-          rw [result.1,result.2]
-          exact ⟨_,holds,.tentative com here fun n => rounds n valid.2⟩
-        · simp only [com,ite_false] at ran
-          obtain ⟨source,made,ran⟩ := bound ran
-          obtain ⟨binding,which,ran⟩ := bound ran
-          obtain ⟨_,_,ran⟩ := bound ran
-          obtain ⟨⟨hit,g1⟩,pick,ran⟩ := bound ran
-          obtain ⟨earlier,asked,holds,clash⟩ := define_exact _ _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 source binding _ _ _ _ pick
-          have weak : binding.val = x.st_info.val / 16 := by
-            have which := same which
-            rw [← which]
-            change (x.st_info.bv.ushiftRight 4).toNat = x.st_info.bv.toNat / 16
-            rw [BitVec.ushiftRight_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
-          have made : (show Std.U32 from source.file).val = fi.val ∧ (show Std.U32 from source.sym).val = i.val := by
-            have fit {n : Std.Usize} (h : n.val < 2^32) : massert (n ≤ UScalar.cast .Usize core.num.U32.MAX) = ok () ∧
-                (UScalar.cast .U32 n).val = n.val := by
-              refine ⟨Straight.holds _ ?_,?_⟩
-              · rw [UScalar.le_equiv]
-                simp only [UScalar.cast_val_eq]
-                change n.val ≤ 4294967295 % 2^System.Platform.numBits
-                rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> omega
-              · rw [UScalar.cast_val_eq]
-                exact Nat.mod_eq_of_lt h
-            simp only [bald_input_types.InputSymbolId.from_usize_unchecked,bald_input_types.FileId.from_usize_unchecked,
-              bald_input_types.SymbolId.from_usize_unchecked,lift,bind_ok,(fit narrow.1).1,(fit narrow.2).1] at made
-            rw [← same made]
-            exact ⟨(fit narrow.1).2,(fit narrow.2).2⟩
-          have result : out.1 = hit ∧ Holds out.2.1 (define c source (binding.val == 2) earlier).1 := by
-            clear asked clash which made undef tentative gone away'
-            obtain ⟨⟨d1,own⟩,look,ran⟩ := bound ran
-            have kept : d1 = g1.def := by
-              cases def' : g1.def <;> simp only [def'] at look
-              case Section =>
-                obtain ⟨_,_,look⟩ := bound look
-                obtain ⟨_,_,look⟩ := bound look
-                exact (congrArg Prod.fst (same look)).symm
-              all_goals exact (congrArg Prod.fst (same look)).symm
-            subst kept
-            change (if own = true then _ else _) = _ at ran
-            split at ran
-            · obtain ⟨_,_,ran⟩ := bound ran
-              obtain ⟨_,_,ran⟩ := bound ran
-              obtain ⟨⟨place,_⟩,_,ran⟩ := bound ran
-              cases place with
-              | none => rw [← same ran]; exact ⟨rfl,holds⟩
-              | some _ =>
+              · split at ran
+                · obtain ⟨_,_,ran⟩ := bound ran
+                  rw [← same ran]; exact ⟨rfl,rfl⟩
+                · rw [← same ran]; exact ⟨rfl,rfl⟩
+            rw [result.1,result.2]
+            exact ⟨_,false,holds,.tentative com here fun n => rounds n valid.2,rfl⟩
+          · simp only [com,ite_false] at ran
+            obtain ⟨source,made,ran⟩ := bound ran
+            obtain ⟨binding,which,ran⟩ := bound ran
+            obtain ⟨_,_,ran⟩ := bound ran
+            obtain ⟨⟨hit,g1⟩,pick,ran⟩ := bound ran
+            have weak : binding.val = x.st_info.val / 16 := by
+              have which := same which
+              rw [← which]
+              change (x.st_info.bv.ushiftRight 4).toNat = x.st_info.bv.toNat / 16
+              rw [BitVec.ushiftRight_eq,BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+            obtain ⟨earlier,asked,holds,clash⟩ := define_exact _ _ _ c (by exact ⟨h.1,h.2.1,h.2.2⟩) valid.1 source binding _
+              (fun l => by have := single l x (indexed read); rwa [weak]) _ _ _ _ pick
+            have made : (show Std.U32 from source.file).val = fi.val ∧ (show Std.U32 from source.sym).val = i.val := by
+              have fit {n : Std.Usize} (h : n.val < 2^32) : massert (n ≤ UScalar.cast .Usize core.num.U32.MAX) = ok () ∧
+                  (UScalar.cast .U32 n).val = n.val := by
+                refine ⟨Straight.holds _ ?_,?_⟩
+                · rw [UScalar.le_equiv]
+                  simp only [UScalar.cast_val_eq]
+                  change n.val ≤ 4294967295 % 2^System.Platform.numBits
+                  rcases System.Platform.numBits_eq with e | e <;> rw [e] <;> omega
+                · rw [UScalar.cast_val_eq]
+                  exact Nat.mod_eq_of_lt h
+              simp only [bald_input_types.InputSymbolId.from_usize_unchecked,bald_input_types.FileId.from_usize_unchecked,
+                bald_input_types.SymbolId.from_usize_unchecked,lift,bind_ok,(fit narrow.1).1,(fit narrow.2).1] at made
+              rw [← same made]
+              exact ⟨(fit narrow.1).2,(fit narrow.2).2⟩
+            have result : out.1 = hit ∧ Holds out.2.1 (define c source (binding.val == 2) earlier).1 := by
+              clear asked clash which made undef tentative gone away'
+              obtain ⟨⟨d1,own⟩,look,ran⟩ := bound ran
+              have kept : d1 = g1.def := by
+                cases def' : g1.def <;> simp only [def'] at look
+                case Section =>
+                  obtain ⟨_,_,look⟩ := bound look
+                  obtain ⟨_,_,look⟩ := bound look
+                  exact (congrArg Prod.fst (same look)).symm
+                all_goals exact (congrArg Prod.fst (same look)).symm
+              subst kept
+              change (if own = true then _ else _) = _ at ran
+              split at ran
+              · obtain ⟨_,_,ran⟩ := bound ran
                 obtain ⟨_,_,ran⟩ := bound ran
-                obtain ⟨_,_,ran⟩ := bound ran
-                rw [← same ran]; exact ⟨rfl,holds⟩
-            · rw [← same ran]; exact ⟨rfl,holds⟩
-          rw [result.1]
-          refine ⟨_,result.2,?_⟩
-          rw [show hit.isSome = _ from clash,weak]
-          refine .definition u com here made.1 made.2 fun old g' r d w at_ => ?_
-          have run := asked old r d (weak.trans w)
-          simp only [resolve_symbol.closure_3.Insts.CoreOpsFunctionFnTupleInputSymbolIdBool.call,
-            bald_input_types.FileId.index,bind_ok] at run
-          obtain ⟨o,read_,run⟩ := bound run
-          have := indexed read_
-          have wide : (UScalar.cast .Usize (show Std.U32 from old.file)).val = (show Std.U32 from old.file).val := by simp
-          rw [wide,at_] at this
-          rw [Option.some.inj this]
-          exact run
+                obtain ⟨⟨place,_⟩,_,ran⟩ := bound ran
+                cases place with
+                | none => rw [← same ran]; exact ⟨rfl,holds⟩
+                | some _ =>
+                  obtain ⟨_,_,ran⟩ := bound ran
+                  obtain ⟨_,_,ran⟩ := bound ran
+                  rw [← same ran]; exact ⟨rfl,holds⟩
+              · rw [← same ran]; exact ⟨rfl,holds⟩
+            rw [result.1]
+            refine ⟨_,_,result.2,?_,clash⟩
+            rw [weak]
+            refine .definition u com here made.1 made.2 fun old g' r d w at_ => ?_
+            have run := asked old r d (weak.trans w)
+            simp only [resolve_symbol.closure_3.Insts.CoreOpsFunctionFnTupleInputSymbolIdBool.call,
+              bald_input_types.FileId.index,bind_ok] at run
+            obtain ⟨o,read_,run⟩ := bound run
+            have := indexed read_
+            have wide : (UScalar.cast .Usize (show Std.U32 from old.file)).val = (show Std.U32 from old.file).val := by simp
+            rw [wide,at_] at this
+            rw [Option.some.inj this]
+            exact run
 
 #print axioms step_exact
-end bald_resolve_shards
+end bald_resolve_walk

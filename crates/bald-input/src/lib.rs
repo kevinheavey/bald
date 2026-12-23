@@ -719,7 +719,7 @@ fn expand_input_script<'link>(
     };
     let included = included.into_inner();
     let main_script = ScriptResolver::new(context.input, path.as_path());
-    let mut last = 0;
+    let mut ranks = bald_input_rank::EntryRanks::new(grouped.then_some(rank));
     for (index, mut entry) in script.inputs.into_iter().enumerate() {
         if base_context.input.lld() {
             let count = entry.search_dirs;
@@ -750,11 +750,7 @@ fn expand_input_script<'link>(
             bald_input_script::push_format_events(&mut formats, index, input.script_applied, &mut scripts);
             next_directive = bald_input_script::next_directive(&mut formats, output.is_some(), output_after);
         }
-        let previous = std::mem::replace(&mut last, entry.group);
-        if !grouped && (entry.group == 0 || entry.group != previous) {
-            *cursor = cursor.checked_add(2).context("too many inputs to order")?;
-        }
-        let at = if grouped { rank } else { *cursor };
+        let at = ranks.next(entry.group, cursor).context("too many inputs to order")?;
         let storage = context.input.storage();
         let (resolved, dso_name) = if let Some(lib) = (context.input.lld() || !entry.quoted)
             .then(|| entry.path.as_os_str().as_encoded_bytes().strip_prefix(b"-l"))

@@ -80,7 +80,7 @@ fn check(t: &TestDir, image: &Path) {
 
 fn lookup_objects(static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static link-map test: static glibc development files unavailable");
+        eprintln!("skipping: static link-map test: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();

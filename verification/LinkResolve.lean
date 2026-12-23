@@ -416,6 +416,14 @@ def unmasked (i : Input) : List Defn :=
   let mask := discarded i
   ((select i).flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)
 
+private def indexedUnmasked (i : Input) : List Defn :=
+  let mask := Std.HashSet.ofList (discarded i)
+  ((select i).flatMap Object.defs).filter fun d => !(mask.contains d.sectionId)
+
+@[csimp] theorem unmasked_indexed : unmasked = indexedUnmasked := by
+  funext i
+  simp only [unmasked,indexedUnmasked,Std.HashSet.contains_ofList]
+
 /-- Tentative definitions provide a name during lazy extraction.
 After group selection, merge requests for each name unless a strong
 definition supersedes them. A weak definition loses to allocated storage. -/

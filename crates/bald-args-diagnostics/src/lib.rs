@@ -194,6 +194,17 @@ impl Diagnostics {
         self.emit::<true, true>(what, dependency);
     }
 
+    /// A warning of ld.lld's MinGW driver itself. `--fatal-warnings` leaves
+    /// it one: the driver only passes the option on to lld-link.
+    #[cold]
+    pub fn mingw_driver_warning(&self, what: std::fmt::Arguments<'_>) {
+        if !self.silenced() {
+            self.warnings.fetch_add(1, Ordering::Relaxed);
+            self.fatal_warning_baseline.fetch_add(1, Ordering::Relaxed);
+            self.write_message(true, what);
+        }
+    }
+
     /// GNU's retained error is suppressible, but is not a fatal-warning input.
     pub fn recovered_error(&self, what: std::fmt::Arguments<'_>) {
         self.emit::<false, false>(what, WarningDependency::Unknown);

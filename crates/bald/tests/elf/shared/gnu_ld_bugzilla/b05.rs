@@ -63,7 +63,7 @@ fn pr_3206_arm_exidx_for_discarded_exit_text_is_not_kept() {
 /// Checks `-r` keeps the linkonce section and the final link succeeds.
 #[test]
 fn pr_3249_relocatable_link_keeps_linkonce_wi_sections() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let unit = |name: &str, function: &str| {
         let source = format!(
             "\t.text\n\t.globl {function}\n{function}:\tret\n\
@@ -85,7 +85,7 @@ fn pr_3249_relocatable_link_keeps_linkonce_wi_sections() {
 /// Checks they stay section-relative and get a RELATIVE relocation in a PIE.
 #[test]
 fn pr_3267_symbols_in_empty_output_section_stay_section_relative() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "smp.s", "\t.text\n\t.globl _start\n_start:\tret\n\t.data\n\t.quad __smp_alt_begin\n");
     let script = t.write(
         "smp.ld",
@@ -110,7 +110,7 @@ fn pr_3267_symbols_in_empty_output_section_stay_section_relative() {
 /// Checks the link fails with a diagnostic naming the relocation.
 #[test]
 fn pr_3283_pc32_to_weak_hidden_undefined_overflow_is_reported() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "foo.s",
@@ -127,7 +127,7 @@ fn pr_3283_pc32_to_weak_hidden_undefined_overflow_is_reported() {
 /// Checks both link orders succeed and neither symbol is exported.
 #[test]
 fn pr_3666_linkonce_symbol_visibility_is_merged() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let foo = gcc_with(
         &t,
         &["-fPIC", "-O"],
@@ -157,7 +157,7 @@ fn pr_3666_linkonce_symbol_visibility_is_merged() {
 /// program runs.
 #[test]
 fn pr_3953_gnu_warning_section_against_libc() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc_with(
         &t,
         &["-O0", "-fno-builtin"],
@@ -196,7 +196,7 @@ fn b05_reset_vector(t: &TestDir) -> (Output, PathBuf) {
 /// Checks the reset vector's `jmp` reaches 0xffffe000 (`e9 0d e0`).
 #[test]
 fn pr_3958_i386_pc16_against_absolute_target() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let (out, exe) = b05_reset_vector(&t);
     assert_success(&out);
     let text = objdump(&["-s", "-j", ".text"], &exe);
@@ -208,7 +208,7 @@ fn pr_3958_i386_pc16_against_absolute_target() {
 /// Checks the link succeeds without such warnings and `.text` is where asked.
 #[test]
 fn pr_3966_i386_text_at_top_of_address_space() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let (out, exe) = b05_reset_vector(&t);
     let stderr = assert_success(&out);
     assert!(!stderr.contains("backwards"), "{stderr}");
@@ -250,7 +250,7 @@ fn pr_4068_very_long_template_symbol() {
 /// expression computes from `.foo`'s final address.
 #[test]
 fn pr_4090_at_using_addr_of_later_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "foo.s",
@@ -321,7 +321,7 @@ fn pr_4210_pe_size_of_image_covers_section_gaps() {
 /// write no output, and succeed with DT_TEXTREL without `--fatal-warnings`.
 #[test]
 fn pr_4304_fatal_warnings_applies_to_textrel_warning() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "warn1.s",
@@ -348,7 +348,7 @@ fn pr_4304_fatal_warnings_applies_to_textrel_warning() {
 /// import with GOT/PLT relocations, and that the default build runs.
 #[test]
 fn pr_4424_weak_reference_to_library_function_stays_weak() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let foo = gcc_with(
         &t,
         &["-O2", "-fno-asynchronous-unwind-tables"],
@@ -407,7 +407,7 @@ fn pr_3223_tdata_on_empty_data_moves_edata() {
 /// small with 2 MiB pages.
 #[test]
 fn pr_3314_empty_init_array_is_not_page_aligned() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "foo.s",
@@ -433,7 +433,7 @@ fn pr_3314_empty_init_array_is_not_page_aligned() {
 /// Checks the static executable has no undefined symbols.
 #[test]
 fn pr_4317_relaxed_tls_get_addr_is_not_left_undefined() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc_with(
         &t,
         &["-fPIC", "-O2", "-ftls-model=local-dynamic"],

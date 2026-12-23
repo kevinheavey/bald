@@ -30,10 +30,19 @@ and the Mach-O C API fallback.
 
 The C API has no symbol resolutions, so Bald compensates around it: names
 that several ThinLTO modules define are passed as cross-referenced (or the
-prevailing copy is internalized away); libcalls that an earlier LTO round's
-code referenced stay preserved when the round is rerun with the bitcode
-member that defines them; and a strong default-visibility definition stays
-exported after libLTO's module merge hides it for a weak hidden copy.
+prevailing copy is internalized away), as are names that a ThinLTO module's
+assembly refers to and the module itself defines; the full LTO object comes
+before the ThinLTO ones, which is LLVM's own order and decides the order of
+initializers; and a strong default-visibility definition stays exported after
+libLTO's module merge hides it for a weak hidden copy.
+
+With either backend, Mach-O LTO runs again when generated code refers to a
+name that only bitcode defines: a libcall whose definition was in an archive
+member not loaded yet, or was dropped because LLVM does not list the libcall
+(`___bzero` on x86-64). The next round preserves it. What module assembly
+defines is known only from the bitcode's symbol table and the generated
+object: such a name keeps the object's `.private_extern`, and is never assumed
+to be within PC-relative reach, since it can be absolute.
 
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.

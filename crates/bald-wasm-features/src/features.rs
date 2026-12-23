@@ -5,6 +5,22 @@ use anyhow::Result;
 use bald_input_archive::display_name;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// As in wasm-ld, TLS in the output needs atomics and bulk-memory, with or
+/// without shared memory; cooperative threading needs no atomics.
+pub fn check_tls(opts: &Options, features: &BTreeSet<String>) -> Result<()> {
+    if !opts.diagnostics.check_features {
+        return Ok(());
+    }
+    let missing: Vec<_> = ["bulk-memory", "atomics"]
+        .into_iter()
+        .filter(|&feature| !(opts.cooperative_threading() && feature == "atomics"))
+        .filter(|feature| !features.contains(*feature))
+        .map(|feature| format!("'{feature}' feature must be used in order to use thread-local storage"))
+        .collect();
+    anyhow::ensure!(missing.is_empty(), "{}", missing.join("\n"));
+    Ok(())
+}
+
 /// The features the output allows, all of them used (`+`).
 pub fn collect(opts: &Options, objects: &[Object], active: &[bool]) -> Result<BTreeSet<String>> {
     collect_after(opts, objects, active, Vec::new())

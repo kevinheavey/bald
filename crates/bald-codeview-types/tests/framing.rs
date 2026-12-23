@@ -110,3 +110,20 @@ fn based_pointers_and_rare_leaves_are_kept() {
         assert!(parse_record(&typed(leaf, &[0x74, 0x74, 4, 0]), &mut Vec::new()).is_ok(), "{leaf:#x}");
     }
 }
+
+/// lld-link copies a field list from the first member it does not know on.
+#[test]
+fn unknown_field_list_members_are_kept() {
+    let mut modified = vec![0x13, 0x15, 3, 0]; // LF_MEMBERMODIFY: attributes, type, name.
+    modified.extend(0x1000u32.to_le_bytes());
+    modified.extend(b"member\0\xf1");
+    let unknown = vec![0x77, 0x15, 0, 0, 1, 0x10, 0, 0];
+    for (fields, places) in
+        [([modified, member(b"last")].concat(), &[8, 24][..]), ([member(b"last"), vec![0xf1], unknown].concat(), &[8])]
+    {
+        let bytes = record(&fields);
+        let mut references = Vec::new();
+        let parsed = parse_record(&bytes, &mut references).unwrap();
+        assert_eq!(parsed.references(&references).iter().map(|r| r.at).collect::<Vec<_>>(), places);
+    }
+}

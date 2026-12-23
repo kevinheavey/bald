@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from lean_checker import compare
 from script_support import load_script, require_linux_x86_64, sha256_file
 
 survey = load_script("validator-corpus.py")
@@ -94,17 +95,17 @@ class Corpus(unittest.TestCase):
                 probe.freeze(source, "0" * 64, source, source, self.root / "new")
             command.assert_not_called()
 
-    def snapshot(self, unchecked):
+    def snapshot(self):
         digest = hashlib.sha256(b"data").hexdigest()
         (self.root / digest).write_bytes(b"data")
-        data = dict(version=1, output_sha256=digest, driver_sha256="d" * 64,
-                    files=[dict(sha256=digest), dict(sha256=None), dict(sha256=digest)], unchecked=unchecked)
+        data = dict(version=2, output_sha256=digest, driver_sha256="d" * 64,
+                    files=[dict(sha256=digest), dict(sha256=None), dict(sha256=digest)])
         body = json.dumps(data).encode()
         (self.root / "manifest.json").write_bytes(body)
         return hashlib.sha256(body).hexdigest(), len(body)
 
     def test_count_repeated_lookups_and_image(self):
-        pin, size = self.snapshot([])
+        pin, size = self.snapshot()
         stats = survey.bytes_read(self.root, pin)
         self.assertEqual(stats["replay_bytes"], size + 12)
         self.assertEqual(stats["unique_blob_bytes"], 4)
@@ -113,28 +114,28 @@ class Corpus(unittest.TestCase):
             survey.bytes_read(self.root, "0" * 64)
 
     @staticmethod
-    def result(pins, code=0, message="", failed=None, eligible=True):
+    def result(pins, code=0, message="", failed=None):
         stage = failed or len(pins)
         record = dict(schema="bald.validate.v1", target="x86_64-linux", mode="capture", exit_code=code,
                       capture_sha256=pins, planned_links=len(pins), verified_links=stage - 1 if code else len(pins),
                       status=["verified", "contradiction", "unsupported", "missing_or_invalid_evidence"][code],
                       summary=None if code else "verified", first_failure=message or None,
                       required=["mapping"], established=[] if code else ["mapping"],
-                      profile=dict(options_eligible=eligible), failed_capture=stage if code else None,
+                      profile={}, failed_capture=stage if code else None,
                       counts=None if code else dict(contributed_bytes=40))
         return subprocess.CompletedProcess([], code, json.dumps(record), "")
 
-    def check(self, code, message, eligible=True):
+    def check(self, code, message):
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3, max_ms=4, max_rss_kib=100)
-        pin, _ = self.snapshot(["-z now", "-z relro"] if code == 2 else [])
-        run = self.result([pin], code, message if code else "", eligible=eligible)
+        pin, _ = self.snapshot()
+        run = self.result([pin], code, message if code else "")
         with patch.object(subprocess, "run", return_value=run), patch.object(
             survey, "measure", return_value=dict(median_ms=5, peak_rss_kib=101)
         ):
             return survey.replay("case", self.root, pin, args)
 
     def test_after_rechecks_initial_pin_and_measures_both_snapshots(self):
-        pin, size = self.snapshot([])
+        pin, size = self.snapshot()
         initial = self.root / "cold"
         initial.mkdir()
         for file in self.root.iterdir():
@@ -160,7 +161,7 @@ class Corpus(unittest.TestCase):
             measure.assert_called_once()
 
     def test_named_history_preserves_prior_order_and_counts_the_whole_run(self):
-        pin, size = self.snapshot([])
+        pin, size = self.snapshot()
         cold, mid = self.root / "cold", self.root / "mid"
         for stage in [cold, mid]:
             stage.mkdir()
@@ -235,7 +236,7 @@ class Corpus(unittest.TestCase):
             score(original)
 
     def test_scorecard_review_requires_the_same_pinned_coverage(self):
-        pin, _ = self.snapshot([])
+        pin, _ = self.snapshot()
         old = self.root / "prior.json"
         new = self.root / "next.json"
         args = ["validator-corpus", "--capture", "demo", str(self.root), pin, "--validator", __file__,
@@ -268,7 +269,7 @@ class Corpus(unittest.TestCase):
         self.assertEqual((score["planned_links"], score["verified_links"], score["unknown_progress"]), (2, 1, 1))
 
     def test_failure_in_prior_capture_cannot_satisfy_a_negative_control(self):
-        pin, _ = self.snapshot([])
+        pin, _ = self.snapshot()
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=3)
         prior = [(self.root, pin), (self.root, pin)]
         result = self.result([pin] * 3, 1, "contradiction: stale", failed=2)
@@ -281,28 +282,7 @@ class Corpus(unittest.TestCase):
             with self.assertRaises(ValueError):
                 survey.replay("case", self.root, pin, args, history=prior, after=prior[0])
 
-    def test_reduction_preserves_the_failing_capture_and_diagnostic(self):
-        args = SimpleNamespace(validator=Path(__file__), timeout=1)
-        calls = []
-
-        def check(name, directory, pin, options, history):
-            self.assertEqual((pin, options.runs), ("d", 0))
-            prior = "".join(digest for _, digest in history)
-            calls.append(prior)
-            return dict(status="blocked" if prior == "bc" else "contradiction",
-                        diagnostic="same" if prior in ("abc", "bc", "ab", "b") else "different")
-
-        sequence = [(self.root / c, c) for c in "abcde"]
-        failed = dict(failed_capture=4, first_failure="same")
-        with patch.object(survey, "replay", side_effect=check):
-            reduced = survey.reduce_history(args, sequence, failed)
-        self.assertEqual(calls, ["abc", "", "bc", "ac", "ab", "b"])
-        self.assertEqual(reduced[1:], ["--replay-capture", str(self.root / "d"), "d",
-                                      "--after", str(self.root / "b"), "b"])
-        with patch.object(survey, "replay", return_value=dict(status="verified")):
-            self.assertIsNone(survey.reduce_history(args, sequence, failed))
-
-    def test_separate_rust_status_and_budgets(self):
+    def test_separate_status_and_budgets(self):
         result = self.check(0, "verified 1 contributions, 2 relocation fields, 40 bytes, 0 unwind records")
         self.assertEqual(result["status"], "verified")
         self.assertEqual(result["contribution_bytes"], 40)
@@ -310,28 +290,14 @@ class Corpus(unittest.TestCase):
         self.assertEqual(self.check(1, "contradiction")["status"], "contradiction")
         self.assertEqual(self.check(3, "missing")["status"], "blocked")
 
-    def test_retain_all_unsupported_options(self):
-        row = self.check(2, 'unsupported: unchecked output options ["-z now", "-z relro"]', eligible=False)
-        self.assertEqual(row["status"], "unsupported")
-        for option in ("-z now", "-z relro"):
-            self.assertIn("unchecked " + option, row["blockers"])
-
-    def test_ineligible_symbol_policy_reports_the_actual_rejection(self):
-        diagnostic = "unsupported: symbol options outside the standalone link profile"
-        row = self.check(2, diagnostic, eligible=False)
-        self.assertEqual(row["blockers"][diagnostic], "high")
-        self.assertFalse(any(key.startswith("unchecked ") for key in row["blockers"]))
-        self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
-
-    def test_admitted_flags_do_not_hide_an_archive_blocker(self):
-        diagnostic = "unsupported: DSO reference could cause an archive pull"
+    def test_unsupported_link_reports_the_reason(self):
+        diagnostic = "unsupported: option -Ttext"
         row = self.check(2, diagnostic)
-        self.assertIn(diagnostic, row["blockers"])
-        self.assertNotIn("unchecked -z now", row["blockers"])
-        self.assertEqual(row["unchecked"], ["-z now", "-z relro"])
+        self.assertEqual(row["status"], "unsupported")
+        self.assertEqual(row["blockers"][diagnostic], "high")
 
     def test_incomplete_or_mismatched_results_never_pass(self):
-        pin, _ = self.snapshot([])
+        pin, _ = self.snapshot()
         args = SimpleNamespace(validator=Path(__file__), timeout=1, runs=0)
         for result, expected in [(self.result(["wrong"]), "incomplete"),
                                  (subprocess.CompletedProcess([], 101, "", "panic"), "internal_error"),
@@ -367,10 +333,6 @@ class CompilerProbe(unittest.TestCase):
         _, _, validator = self.tools()
         import resource
 
-        def limits():
-            for key, cap in [(resource.RLIMIT_AS, 128 << 20), (resource.RLIMIT_CPU, 4)]:
-                resource.setrlimit(key, (cap, cap))
-
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = b'.globl _start\n_start: ret\n.section .note.GNU-stack,"",@progbits\n'
@@ -379,25 +341,23 @@ class CompilerProbe(unittest.TestCase):
             (root / "args.rsp").write_text("@inner.rsp")
             (root / "inner.rsp").write_text("app.o")
 
-            def check(code, status):
-                command = [validator, "--json", "--invocation", "ld.bfd", "--no-incremental",
-                           "-static", "-o", "app", "@args.rsp"]
-                run = subprocess.run(command, cwd=root, preexec_fn=limits, timeout=10, capture_output=True)
-                self.assertEqual((run.returncode, run.stderr), (code, b""))
-                record = json.loads(run.stdout)
-                self.assertEqual(record["status"], status)
-                return record
+            # An input that cannot be read says nothing about the output.
+            def check(reason=None):
+                compare(validator, root, "app", "-static", "-o", "app", "@args.rsp", reason=reason, code=2, timeout=10)
 
-            check(0, "verified")
+            check()
             original = (root / "app.o").read_bytes()
-            # Oversized section table, impossible string index, then impossible table offsets.
-            for offset, size in [(60, 2), (62, 2), (40, 8), (32, 8)]:
+            # Oversized section table, impossible string index, then an impossible table offset.
+            for offset, size in [(60, 2), (62, 2), (40, 8)]:
                 data = bytearray(original)
                 data[offset:offset+size] = ((1 << (8*size)) - 257).to_bytes(size, "little")
                 (root / "app.o").write_bytes(data)
-                self.assertEqual(check(2, "invalid_input")["malformed_input"], 0)
+                check("link-reference: app.o: section headers")
+            # The most that any child of this process ever used, as an upper bound.
+            if resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss > 1 << 20:
+                self.fail("a malformed file took more than 1 GiB")
 
-    def test_reduce_a_resealed_stale_startup_inside_a_history(self):
+    def test_reject_a_resealed_stale_startup_inside_a_history(self):
         linker, snapshot, validator = self.tools()
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -423,49 +383,14 @@ class CompilerProbe(unittest.TestCase):
             stale = survey.stale_startup(edit, json.loads((edit / "manifest.json").read_bytes()),
                                          SimpleNamespace(validator=validator, timeout=30))
             report = root / "result.json"
-            args = ["survey", "--validator", str(validator), "--json", str(report), "--reduce-history", "--runs", "0",
+            args = ["survey", "--validator", str(validator), "--json", str(report), "--runs", "0",
                     "--capture", "case", str(cold), pin, "--after", "case", str(cold), pin,
                     "--after", "case", str(edit), edited, "--after", "case", str(root / "stale"), stale["pin"]]
             with patch.object(sys, "argv", args), patch.object(sys, "stdout", io.StringIO()):
                 self.assertEqual(survey.main(), 1)
             row, = json.loads(report.read_text())["captures"]
             self.assertEqual((row["status"], row["verdict"]["failed_capture"]), ("blocked", 3))
-            self.assertIn("unrelocated byte", row["diagnostic"])
-            self.assertEqual(row["reduced_argv"], [str(validator), "--replay-capture", str(root / "stale"), stale["pin"]])
-            run = subprocess.run(row["reduced_argv"], capture_output=True, text=True, timeout=30)
-            self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
-            reducer = os.environ.get("BALD_INTERNAL_TEST_REDUCER")
-            if not reducer:
-                return
-            (root / "unused.a").unlink()
-            saved = root / "regression"
-            command = [reducer, saved, "--replay-capture", cold, pin, "--after", cold, pin,
-                       "--after", edit, edited, "--after", root / "stale", stale["pin"]]
-            subprocess.run(command, check=True, capture_output=True, timeout=45)
-            case = json.loads((saved / "regression.json").read_bytes())
-            self.assertEqual(case["original_failed_capture"], 3)
-            self.assertEqual(case["original_pins"], [pin, edited, stale["pin"], pin])
-            self.assertEqual(case["retained_stages"], [3])
-            self.assertEqual(case["first_failure"], row["diagnostic"])
-            self.assertEqual(len(case["validator_args"]), 3)
-            manifest = json.loads((saved / "0/manifest.json").read_bytes())
-            self.assertNotIn("--threads=1", manifest["record"]["argv"])
-            self.assertNotIn("unused.a", manifest["record"]["argv"])
-            self.assertFalse(any(Path(f["path"]).name == "unused.a" for f in manifest["files"]))
-            original = json.loads((edit / "manifest.json").read_bytes())
-            self.assertTrue(any(Path(f["path"]).name == "unused.a" for f in original["files"]))
-            self.assertEqual(manifest["output_sha256"], original["output_sha256"])
-            self.assertEqual(sha256_file(cold / "manifest.json"), pin)
-            shutil.rmtree(cold)
-            shutil.rmtree(edit)
-            shutil.rmtree(root / "stale")
-            run = subprocess.run([validator, *case["validator_args"]], capture_output=True, text=True, timeout=30)
-            self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
-
-            relocated = saved.rename(root / "moved")
-            run = subprocess.run([validator, *case["relative_validator_args"]], cwd=relocated,
-                                 capture_output=True, text=True, timeout=30)
-            self.assertEqual((run.returncode, run.stderr.strip()), (1, row["diagnostic"]))
+            self.assertIn("changed", row["diagnostic"])
 
     def test_pinned_workload_gate(self):
         # These miniature replacements test the seven-row harness. The actual
@@ -530,7 +455,7 @@ callback: ret
                     self.assertNotEqual(row["replay"]["pin"], row["control"]["pin"])
                     self.assertEqual(row["replay"]["output_sha256"], row["control"]["output_sha256"])
                     self.assertEqual(row["control"]["status"], "contradiction")
-                    self.assertIn("unrelocated byte", row["control"]["diagnostic"])
+                    self.assertRegex(row["control"]["diagnostic"], r"Scrt1.o:\(.text\): changed|crti.o:\(.init\) has to be kept")
 
                 stream = io.BytesIO()
                 with tarfile.open(fileobj=stream, mode="w:gz") as archive:

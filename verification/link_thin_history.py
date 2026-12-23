@@ -8,7 +8,7 @@ import tempfile
 from link_anonymous_history import anonymous
 from link_bsd_history import bsd
 from link_history import FULL, NULL, PATCH, History, assemble, audit
-from link_reference_tools import require, run
+from link_reference_tools import require, run, static_link
 
 
 def member(work, name, value, padding):
@@ -65,7 +65,7 @@ def history(h, ref):
             run(ref, "--audit", h.out, *inputs)
         h.step(f"thin/{i}", value, args, gc=gc, routes=routes)
         image = h.work / f"{i}.lean"
-        run(ref, "-o", image, *inputs)
+        run(*static_link(ref), "-o", image, *inputs)
         run(ref, "--check", image, *inputs)
         audit(image, value, gc=gc)
         for out in (h.out, "fresh"):

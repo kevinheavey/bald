@@ -7,7 +7,8 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Areas, Old, Options, Plan, Slot};
 use bald_elf_replace_reloc::{Context, Target, ThreadUse};
 use bald_elf_types::{
-    SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_SECTION, STT_TLS,
+    SHF_EXECINSTR, SHN_ABS, SHN_COMMON, SHN_UNDEF, STB_LOCAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE,
+    STT_SECTION, STT_TLS,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 use slots::{ImportNames as _, LinkedImports, LinkedSlot, UnverifiedSlot, slot_for, slots_held};
@@ -19,6 +20,7 @@ pub fn resolve<'a>(
     objects: &[(&Object<'_>, &Old)],
     areas: &mut Areas,
     options: &Options<'a>,
+    pointed: &FxHashMap<Vec<u8>, u64>,
     plan: &mut Plan,
 ) -> Result<(Option<bald_elf_replace_state::calls::Changes<'a>>, Context), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
@@ -63,9 +65,11 @@ pub fn resolve<'a>(
             options.shared.is_some(),
         ),
     };
-    let escaped_data = std::cell::OnceCell::new();
-    if let Some(name) = bounds::library_escape(options.library_bound, &escaped_data, image, objects, plan) {
-        return Err(format!("a shared library reads {}, which moved data would escape", String::from_utf8_lossy(name)));
+    let (escaped_code, escaped_data) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+    let escapes = (&escaped_code, &escaped_data);
+    if let Some(name) = bounds::exported_escape(options.exported_bounds, escapes, image, objects, plan) {
+        let name = String::from_utf8_lossy(name);
+        return Err(format!("the image exports {name}, which moved code or data would escape"));
     }
     let held = std::cell::OnceCell::new();
     // Index the first changed definition of each name once.
@@ -170,6 +174,15 @@ pub fn resolve<'a>(
                     let name = String::from_utf8_lossy(name);
                     return Err(format!("{name} is thread-local in its definition or its use, not in both"));
                 }
+                // The object's own definition of the name is no bound.
+                if bald_elf_replace_plan::TEXT_ENDS.contains(&name)
+                    && !defined.contains_key(name)
+                    && image_globals.get(name).is_some_and(|global| global.kind() == STT_NOTYPE)
+                    && *escaped_code.get_or_init(|| bounds::escaped_code(image, objects, plan))
+                {
+                    let name = String::from_utf8_lossy(name);
+                    return Err(format!("{name} cannot describe re-placed code outside the original text range"));
+                }
                 let mut target = names
                     .target(symbol, name, &laid.address, &|| {
                         *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))
@@ -180,6 +193,9 @@ pub fn resolve<'a>(
                 let own = || plan.defined[k].get(object.symbol_name(index));
                 if !bodies.is_empty() && target.import.is_none() && object.symbols[index].binding() != STB_LOCAL {
                     target.body = own().and_then(|pinned| bodies.get(&pinned.address)).copied();
+                }
+                if target.function && target.import.is_none() && !pointed.is_empty() {
+                    target.pointer = pointed.get(name).copied();
                 }
                 *targets.get_mut(index).ok_or("a relocation names no symbol")? = Some(target);
             }
@@ -318,13 +334,21 @@ pub fn resolve<'a>(
                     continue;
                 }
                 if target.got.is_none()
-                    && machine.needs_got(rela.kind, bytes, rela.offset, rela.addend, target, executable, &context)
+                    && machine.needs_got(
+                        rela.kind,
+                        bytes,
+                        rela.offset,
+                        rela.addend,
+                        &target.referred(|| machine.only_calls(rela.kind, executable, bytes, rela.offset)),
+                        executable,
+                        &context,
+                    )
                 {
                     let value = match import {
                         Some(import) => Slot::Import(import.index()),
                         None if target.weak_undefined => Slot::Absolute(0),
                         None if target.absolute => Slot::Absolute(target.address),
-                        None => Slot::Address(target.address),
+                        None => Slot::Address(target.pointer.unwrap_or(target.address)),
                     };
                     let key = if object.symbols[index].binding() == STB_LOCAL {
                         format!("{k}:{index}").into_bytes()

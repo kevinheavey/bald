@@ -1,5 +1,8 @@
 use anyhow::Result;
-use bald_elf_types::{R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_WRITE};
+use bald_elf_abi::Rela;
+use bald_elf_types::{
+    R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_WRITE, STT_SECTION,
+};
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_layout_placement::{Deletions, SectionDels};
 use bald_layout_types::{Layout, X86JumpFlip};
@@ -8,10 +11,16 @@ use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+mod rounds;
+use rounds::{Block, Place, Tail};
+
 pub struct Plan {
     pub deletions: Deletions,
     pub flips: FxHashMap<InputSectionId, X86JumpFlip>,
 }
+
+/// A section, where the jump it loses starts, and the condition it inverts.
+type Deleted = (InputSectionId, u32, Option<X86JumpFlip>);
 
 /// The sections that end in a `jmp rel32`, by where the jump starts: what
 /// the input files hold, so one list serves every round of a link.
@@ -46,6 +55,20 @@ pub fn plan<'link>(
     let view = RelocationLayout::from_layout(layout, files);
     let aliases: FxHashMap<_, _> = folds.iter().map(|fold| (fold.removed(), fold.representative())).collect();
     let canonical = |id| aliases.get(&id).copied().unwrap_or(id);
+    // The section that defines what a file's symbol names, and the offset in it.
+    let definition = |fi: usize, index: usize| -> Option<(InputSectionId, u64)> {
+        let file = &files[fi];
+        let (file, symbol) = if index < file.first_global {
+            (fi, index)
+        } else {
+            let global = resolution.file_globals[fi][index - file.first_global];
+            let Definition::Section(origin) = resolution.globals[global.index()].def else { return None };
+            (origin.file.index(), origin.sym.index())
+        };
+        let section = files[file].sym_real_section(symbol)?;
+        let id = canonical(InputSectionId::from_usize_unchecked(file, section.index()));
+        Some((id, files[file].symbols[symbol].st_value))
+    };
     // Only a section that ends in a `jmp rel32` can lose it, and only what
     // names an offset in its last five bytes, or a symbol past their start,
     // can keep it: every relocation is read for what lands in those tails,
@@ -78,21 +101,8 @@ pub fn plan<'link>(
                     if index >= file.symbols.len() {
                         continue;
                     }
-                    let (target_file, target_symbol) = if index < file.first_global {
-                        (fi, index)
-                    } else {
-                        let global = resolution.file_globals[fi][index - file.first_global];
-                        let Definition::Section(origin) = resolution.globals[global.index()].def else {
-                            continue;
-                        };
-                        (origin.file.index(), origin.sym.index())
-                    };
-                    let object = &files[target_file];
-                    if let Some(section) = object.sym_real_section(target_symbol) {
-                        let offset = (object.symbols[target_symbol].st_value)
-                            .wrapping_add_signed(rela.r_addend)
-                            .wrapping_add(bias);
-                        let id = canonical(InputSectionId::from_usize_unchecked(target_file, section.index()));
+                    if let Some((id, value)) = definition(fi, index) {
+                        let offset = value.wrapping_add_signed(rela.r_addend).wrapping_add(bias);
                         if tail(id, offset) {
                             references.push((id, offset));
                         }
@@ -127,71 +137,116 @@ pub fn plan<'link>(
         })
         .collect();
     par.sort_unstable(&mut sections);
+    let direct = |kind| matches!(kind, R_X86_64_PC32 | R_X86_64_PLT32);
+    // The jump that ends a section, if nothing names it, and the conditional
+    // jump before it whose condition the link could invert instead.
+    let jumps = |id: InputSectionId| -> Result<Option<(u64, Rela, Option<Rela>)>> {
+        let Some(&start) = candidates.get(&id) else { return Ok(None) };
+        let file = &files[id.file().index()];
+        let bytes = file.section_bytes(id.section().index())?;
+        if bytes.len() > u32::MAX as usize
+            || last_symbol.get(&id).is_some_and(|&offset| offset > start)
+            || (start + 1..bytes.len() as u64).any(|offset| references.contains(&(id, offset)))
+        {
+            return Ok(None);
+        }
+        let relas = file.relas_for(id.section().index())?;
+        let at = |offset| relas.iter().find(|r| r.r_offset == offset && direct(r.rtype()));
+        let Some(jump) = at(start + 1) else { return Ok(None) };
+        // An independently named entry into the removed jump must keep
+        // its original taken destination after the condition is inverted.
+        let cond = start
+            .checked_sub(6)
+            .filter(|&cond| {
+                let cond = cond as usize;
+                bytes[cond] == 0x0f
+                    && bytes[cond + 1] & 0xf0 == 0x80
+                    && last_symbol.get(&id).is_none_or(|&offset| offset < start)
+                    && !references.contains(&(id, start))
+            })
+            .and_then(|cond| at(cond + 2));
+        Ok(Some((start, jump, cond)))
+    };
+    let target = |id: InputSectionId, rela: Rela| {
+        bald_branch_chain::resolved_target(
+            files,
+            resolution,
+            &view,
+            id.file().index(),
+            rela.sym() as usize,
+            rela.r_addend,
+        )
+        .map(|(value, addend)| value.wrapping_add_signed(addend).wrapping_add(4))
+    };
+    let writes = layout.script.script_writes.iter().any(|write| !write.pattern.is_empty());
     // Each pair is decided alone: whether the first ends in a jump the
     // link deletes, and the condition it inverts if so.
-    let decided: Vec<_> = (par.windows(&sections, 2))
-        .map(|pair| -> Result<Option<(InputSectionId, u32, Option<X86JumpFlip>)>> {
-            let (out, _, id) = pair[0];
+    let mut decided: Vec<_> = (par.windows(&sections, 2))
+        .map(|pair| -> Result<Option<Deleted>> {
+            let (out, offset, id) = pair[0];
             let (next_out, next_offset, _) = pair[1];
             if out != next_out {
                 return Ok(None);
             }
-            let file = &files[id.file().index()];
-            let bytes = file.section_bytes(id.section().index())?;
-            let Some(start) = bytes.len().checked_sub(5) else {
-                return Ok(None);
-            };
-            if bytes[start] != 0xe9 || bytes.len() > u32::MAX as usize {
+            let Some((start, jump, cond)) = jumps(id)? else { return Ok(None) };
+            if writes && next_offset != offset + start + 5 - view.deletions.total(id) {
                 return Ok(None);
             }
-            if last_symbol.get(&id).is_some_and(|&offset| offset > start as u64)
-                || (start as u64 + 1..bytes.len() as u64).any(|offset| references.contains(&(id, offset)))
-            {
-                return Ok(None);
+            let next_addr = Some(view.outsecs[out].addr + next_offset);
+            if target(id, jump) == next_addr {
+                return Ok(Some((id, start as u32, None)));
             }
-            let end = pair[0].1 + bytes.len() as u64 - view.deletions.total(id);
-            if next_offset != end && layout.script.script_writes.iter().any(|write| !write.pattern.is_empty()) {
-                return Ok(None);
-            }
-            let relas = file.relas_for(id.section().index())?;
-            let direct = |kind| matches!(kind, R_X86_64_PC32 | R_X86_64_PLT32);
-            let Some(jump) = relas.iter().find(|r| r.r_offset == (start + 1) as u64 && direct(r.rtype())) else {
-                return Ok(None);
-            };
-            let next_addr = view.outsecs[out].addr + next_offset;
-            let target = |sym, addend| {
-                bald_branch_chain::resolved_target(files, resolution, &view, id.file().index(), sym, addend)
-                    .map(|(value, addend)| value.wrapping_add_signed(addend).wrapping_add(4))
-            };
-            if target(jump.sym() as usize, jump.r_addend) != Some(next_addr) {
-                let Some(cond_start) = start.checked_sub(6) else {
-                    return Ok(None);
-                };
-                if bytes[cond_start] != 0x0f || bytes[cond_start + 1] & 0xf0 != 0x80 {
-                    return Ok(None);
-                }
-                let Some(cond) = relas.iter().find(|r| r.r_offset == (cond_start + 2) as u64 && direct(r.rtype()))
-                else {
-                    return Ok(None);
-                };
-                if target(cond.sym() as usize, cond.r_addend) != Some(next_addr) {
-                    return Ok(None);
-                }
-                // An independently named entry into the removed jump must keep
-                // its original taken destination after the condition is inverted.
-                let tail = start as u64;
-                if last_symbol.get(&id).is_some_and(|&offset| offset >= tail)
-                    || (tail..tail + 5).any(|address| references.contains(&(id, address)))
-                {
-                    return Ok(None);
-                }
+            Ok(cond.filter(|&cond| target(id, cond) == next_addr).map(|cond| {
                 let flip =
                     X86JumpFlip { offset: cond.r_offset, target_info: jump.r_info, target_addend: jump.r_addend };
-                return Ok(Some((id, start as u32, Some(flip))));
-            }
-            Ok(Some((id, start as u32, None)))
+                (id, start as u32, Some(flip))
+            }))
         })
         .collect::<Result<_>>()?;
+    // A deletion that empties a section can let the one before it fall
+    // through too. Play those rounds on offsets alone, so that a run of such
+    // sections does not take a layout for each. The next plan checks this one.
+    decided.push(None);
+    let mut from = 0;
+    for group in sections.chunk_by(|a, b| a.0 == b.0) {
+        let decided = &mut decided[from..from + group.len()];
+        from += group.len();
+        if writes || !view.deletions.is_empty() || !decided.iter().flatten().any(|d| d.1 == 0) {
+            continue;
+        }
+        let base = view.outsecs[group[0].0].addr;
+        let place = |id: InputSectionId, rela: Rela| -> Option<Place> {
+            let address = target(id, rela)?;
+            let (section, value) = definition(id.file().index(), rela.sym() as usize)?;
+            let placement = &view.placements[section.file().index()][section.section().index()];
+            let to = (placement.out_sec.output_section()?, placement.offset, section);
+            let block = group.binary_search(&to).ok()?;
+            let addend = rela.r_addend.wrapping_add(4);
+            let file = &files[id.file().index()];
+            let place = match file.symbols[rela.sym() as usize].sym_type() {
+                STT_SECTION => Place { block, offset: value.wrapping_add_signed(addend), addend: 0 },
+                _ => Place { block, offset: value, addend },
+            };
+            // Not so for a call that goes through the PLT.
+            (address == place.address(base + placement.offset)).then_some(place)
+        };
+        let blocks: Vec<Block> = (par.iter(group))
+            .map(|&(_, offset, id)| -> Result<_> {
+                let section = &files[id.file().index()].sections[id.section().index()];
+                let tail = jumps(id)?.map(|(start, jump, cond)| Tail {
+                    start,
+                    jump: place(id, jump),
+                    cond: cond.map(|cond| place(id, cond)),
+                });
+                Ok(Block { id, offset, size: section.sh_size, align: section.sh_addralign.max(1), tail })
+            })
+            .collect::<Result<_>>()?;
+        let first: Vec<bool> = decided.iter().map(Option::is_some).collect();
+        let Some(deleted) = rounds::settle(&blocks, &first) else { continue };
+        for ((block, deleted), decided) in blocks.iter().zip(deleted).zip(decided) {
+            *decided = (block.tail.as_ref()).filter(|_| deleted).map(|tail| (block.id, tail.start as u32, None));
+        }
+    }
     let flips = decided.iter().flatten().filter_map(|&(id, _, flip)| Some((id, flip?))).collect();
     let deletions = par.into_iter(decided).flatten().map(|(id, start, _)| {
         (id, SectionDels::try_new(vec![(start, 5)]).expect("jump ends at the checked section length"))

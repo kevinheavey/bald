@@ -30,6 +30,12 @@ pub const X86_64: Target = Target { gcc: "gcc", cflags: &[], qemu: None };
 pub const RISCV64: Target =
     Target { gcc: "riscv64-linux-gnu-gcc", cflags: &[], qemu: Some(("qemu-riscv64", "/usr/riscv64-linux-gnu")) };
 
+pub const AARCH64: Target =
+    Target { gcc: "aarch64-linux-gnu-gcc", cflags: &[], qemu: Some(("qemu-aarch64-static", "/usr/aarch64-linux-gnu")) };
+
+pub const PPC32: Target =
+    Target { gcc: "powerpc-linux-gnu-gcc", cflags: &[], qemu: Some(("qemu-ppc-static", "/usr/powerpc-linux-gnu")) };
+
 pub const PPC64LE: Target = Target {
     gcc: "powerpc64le-linux-gnu-gcc",
     cflags: &[],

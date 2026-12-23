@@ -166,7 +166,7 @@ structure Computed (τ : Type) [bald_layout_bin_merge_dedup.Foreign τ] (s : Sec
       Rests q.stands (q.kept sh) (max 1 p.alignment) (fragment (data p.block.id) (scan p.block.id) k f) out ∧
       q.bases sh % max 1 p.alignment = 0 ∧
       (∃ o, s.outputs[fr.output.val]? = some o ∧ q.bases sh + q.tops sh ≤ o.size.val ∧ max 1 p.alignment ∣ max 1 o.align.val ∧
-        partPermissions p = access o.flags.val ∧ o.sh_type.val ≠ 8) ∧
+        Shown t.job.parts p o.flags.val ∧ o.sh_type.val ≠ 8) ∧
       ∃ r ∈ s.pools fr.output.val, r.1 ≤ q.bases sh ∧ q.bases sh + q.tops sh ≤ r.1 + r.2
   /-- No address points past the end of a merged section. -/
   inside : ∀ q ∈ t.job.parts ++ t.tls, ∀ a ∈ q.block.sites, ∀ d, a.key.bind (oracle t.job.source.input) = some d →
@@ -223,6 +223,7 @@ theorem tables_of_computed {s : Sections} {m : Match} {t : Target} (c : Computed
     obtain ⟨sh',out',place',rests',_⟩ := c.rests q mq fr' mt'.here k' f' row' at' here'
     rw [← same] at place' rests'
     have := rows_apart (c.pool fr.output.val).distinct (c.pool fr.output.val).books (c.pool fr.output.val).laid rests rests'
+      (by rw [cut.length at_]; exact (cut.cut.pieces k f at_).1.some_) (by rw [cut'.length at']; exact (cut'.cut.pieces k' f' at').1.some_)
     rw [cut.length at_,cut'.length at',← length,← length',← place,← place'] at this
     rcases this with h | h | ⟨h,bytes⟩
     · exact .inl h

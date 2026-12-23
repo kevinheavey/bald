@@ -207,6 +207,7 @@ cases = "PeRelocCases"
 Straight = []
 StubBytes = []
 LeFields = []
+WideInts = []
 PeField = []
 PeRelocData = ["write_address32", "write_relative32", "absolute_rva32"]
 PeRelocWord = []

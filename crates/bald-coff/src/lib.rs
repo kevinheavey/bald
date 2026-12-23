@@ -11,6 +11,7 @@ use bald_coff_types::{
 use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
 use std::collections::HashMap;
+use std::ops::Range;
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 enum SymbolFormat {
@@ -537,6 +538,19 @@ impl<'a> CoffObject<'a> {
             if *code == 2 {
                 *code = 3;
             }
+        }
+    }
+    /// Read DWARF sections from `data`, this object's bytes with their names and
+    /// contents appended: each one's index, then where those are.
+    pub fn replace_dwarf(&mut self, data: &'a [u8], sections: Vec<(usize, Range<usize>, Range<u32>)>) {
+        let records = self.symbol_records.as_ptr().addr() - self.data.as_ptr().addr();
+        self.symbol_records = &data[records..records + self.symbol_records.len()];
+        self.data = data;
+        for (index, name, contents) in sections {
+            self.section_names[index] = SectionName { start: name.start, end: name.end };
+            self.sections[index].pointer_to_raw_data = contents.start;
+            self.sections[index].size_of_raw_data = contents.end - contents.start;
+            self.droppable_sections[index] = 2;
         }
     }
     pub fn is_kept_dwarf(&self, index: usize) -> bool {

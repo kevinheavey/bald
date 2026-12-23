@@ -55,6 +55,7 @@ bald-macho-atoms.workspace = true
 bald-macho-core.workspace = true
 bald-macho-link.workspace = true
 bald-macho-rel.workspace = true
+bald-output-claim.workspace = true
 bald-output-io.workspace = true
 bald-timing.workspace = true
 

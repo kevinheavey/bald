@@ -51,14 +51,14 @@ pub fn current_with_slots<const COLLECT_SLOTS: bool>(
             let Some(entry) = loaded.index.get(path.as_bytes()) else {
                 continue;
             };
-            let object = decode_patch_blob(entry.patch)?;
+            let object = decode_patch_blob(entry.patch())?;
             if COLLECT_SLOTS {
                 slots.insert((*name).to_owned(), padded_slots(&object));
             }
             positions.insert((*name).to_owned(), object.jobs);
         }
     } else {
-        let object = decode_patch_blob(loaded.index.get(path.as_bytes())?.patch)?;
+        let object = decode_patch_blob(loaded.index.get(path.as_bytes())?.patch())?;
         if COLLECT_SLOTS {
             slots.insert(String::new(), padded_slots(&object));
         }

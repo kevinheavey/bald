@@ -155,7 +155,7 @@ pub fn plan<'view, 'a>(
             // copies and declarations must not hide a public winner. Explicit
             // import names propagate only while the selected symbol is undefined.
             *extra_flags.entry(r).or_default() |= if r == (oi, si) { s.flags & (0x20 | 0x80) } else { 0 }
-                | if other.undefined() { s.flags & 0x40 } else { 0 };
+                | if other.undefined() { s.flags & if s.kind == 1 { 0x140 } else { 0x40 } } else { 0 };
         }
         if legacy_table_after == Some(usize::MAX) {
             legacy_table_after = Some(globals_seen);

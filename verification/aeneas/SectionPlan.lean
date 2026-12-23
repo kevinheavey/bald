@@ -86,10 +86,11 @@ def extra (p : SectionHeaderPlan) : Nat := (if p.symtab_name.isSome then 4 else 
 theorem sized (p : SectionHeaderPlan) (symtab : Std.U64) (outputs : Std.Usize)
     (room : p.shoff.val + 64 * (outputs.val + 5) < 2 ^ 64) :
     ∃ n, SectionHeaderPlan.file_size p .X86_64 symtab outputs = ok n ∧
-      n.val = if p.no_shdrs then symtab.val else p.shoff.val + 64 * (outputs.val + extra p) := by
+      (n.val = if p.no_shdrs then symtab.val else p.shoff.val + 64 * (outputs.val + extra p)) ∧
+      (p.no_shdrs = false → ∃ c, SectionHeaderPlan.count p outputs = ok c ∧ c.val = outputs.val + extra p) := by
   unfold SectionHeaderPlan.file_size
   cases bare : p.no_shdrs with
-  | true => exact ⟨symtab,by simp,by simp⟩
+  | true => exact ⟨symtab,by simp,by simp,by simp⟩
   | false =>
     have vo : (UScalar.cast .U64 outputs : Std.U64).val = outputs.val := by simp
     obtain ⟨four,rfour,vfour⟩ : ∃ x : Std.U64, (if core.option.Option.is_some p.symtab_name then ok 4#u64 else ok 2#u64 : Result Std.U64) = ok x ∧
@@ -104,13 +105,13 @@ theorem sized (p : SectionHeaderPlan) (symtab : Std.U64) (outputs : Std.Usize)
     obtain ⟨c,r3,r3',vc⟩ := Straight.times64 b 64#u64 (by simp only [vb]; scalar_tac)
     simp only [show (64#u64 : Std.U64).val = 64 from rfl] at vc
     obtain ⟨d,r4,r4',vd⟩ := Straight.plus64 p.shoff c (by rw [vc,vb]; scalar_tac)
-    refine ⟨d,?_,?_⟩
-    · have count : SectionHeaderPlan.count p outputs = ok b := by
-        unfold SectionHeaderPlan.count
-        rw [bare]
-        simp only [Bool.false_eq_true,ite_false,lift,bind_ok]
-        simp only [rfour,bind_ok,r1,r1',r2,r2',lift]
-      have size : bald_layout_placement.shdr_size .X86_64 = ok 64#u64 := by
+    have count : SectionHeaderPlan.count p outputs = ok b := by
+      unfold SectionHeaderPlan.count
+      rw [bare]
+      simp only [Bool.false_eq_true,ite_false,lift,bind_ok]
+      simp only [rfour,bind_ok,r1,r1',r2,r2',lift]
+    refine ⟨d,?_,?_,fun _ => ⟨b,count,by rw [vb,vfour]; unfold extra; omega⟩⟩
+    · have size : bald_layout_placement.shdr_size .X86_64 = ok 64#u64 := by
         simp [bald_layout_placement.shdr_size,bald_elf_types.Arch.is_32bit,bald_layout_placement.SHDR_SIZE]
       simp only [Bool.false_eq_true,ite_false,count,size,bind_ok,r3,r3',r4,r4',lift]
     · simp only [Bool.false_eq_true,ite_false,extra]

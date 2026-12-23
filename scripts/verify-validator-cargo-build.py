@@ -91,12 +91,15 @@ def artifacts(records, *, require_macro=False):
     return programs
 
 
+EXAMPLES = {"link_snapshot": "bald-validate-capture", "capture_lto": "bald-validate-lto"}
+
+
 def artifact_key(programs, output, package):
     if output in programs:
         return output
     # Cargo publishes the binary under its target name, while rustc
     # links the crate name in the per-unit output directory. The graph
-    # campaign also publishes one named example in debug/examples.
+    # campaign also publishes two named examples in debug/examples.
     # check() still compares every image digest with the published file.
     for file, artifact in programs.items():
         if artifact["kind"] == "bin" and file.name == (package or artifact["target"]):
@@ -105,8 +108,8 @@ def artifact_key(programs, output, package):
               and (package, file.name) in {("ripgrep", "rg"), ("native-pair", "left"), ("native-pair", "right")}):
             root = file.parent / "build" / package
         elif (package is None and artifact["kind"] == "example"
-              and file.parts[-2:] == ("examples", "link_snapshot")):
-            root = file.parent.parent / "build" / "bald-validate-capture"
+              and file.parent.name == "examples" and file.name in EXAMPLES):
+            root = file.parent.parent / "build" / EXAMPLES[file.name]
         else:
             continue
         if output.is_relative_to(root):
@@ -139,9 +142,9 @@ def proc_macro_controls(args, pin):
     (meta, payload), = metadata
     (decl, count, pointer), = declarations
     return capture.stale_objects(args, manifest, [
-        ("compiler metadata", meta, payload, "wrong .rustc metadata"),
-        ("declaration count", decl, count, "unrelocated byte"),
-        ("declaration pointer", decl, pointer, "expected target"),
+        ("compiler metadata", meta, payload, "changed contents of (.rustc)"),
+        ("declaration count", decl, count, "changed contents"),
+        ("declaration pointer", decl, pointer, "contradiction: "),
     ])
 
 
@@ -177,7 +180,7 @@ def check(links, driver, programs, report, args):
     def verify_one(item):
         dest, pin, expected, stage = item
         local_args = argparse.Namespace(**vars(args), destination=dest)
-        stage["checker"] = "bald-validate"
+        stage["checker"] = args.validator.name
         row = None
         try:
             row = capture.survey.replay(expected["package"], dest, pin, local_args)

@@ -99,7 +99,7 @@ fn textrel_warning_overrides_match_gnu_for_inferred_x86_and_non_x86_targets() {
         ("riscv64-linux-gnu-gcc", "riscv64-linux-gnu-ld", false),
     ] {
         if !bald_test_support_base::elf_tools::available(compiler) {
-            eprintln!("skipping {compiler}: compiler not available");
+            eprintln!("skipping: {compiler}: compiler not available");
             continue;
         }
         let object = format!("{compiler}.o");

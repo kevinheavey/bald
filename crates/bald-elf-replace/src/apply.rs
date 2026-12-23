@@ -91,10 +91,12 @@ pub fn apply(
         }
         Ok(())
     };
-    // Code nothing runs any more traps, as the full link's padding does.
+    // Code nothing runs any more traps, as the full link's padding does, and
+    // data nothing reads is zero: a full link would not write what it held.
     for &(start, size, executable) in &plan.freed {
-        if executable {
-            put(writes, start, &vec![machine.trap(); usize::try_from(size).unwrap_or(0)])?;
+        if executable || bald_elf_replace_own::clears(&image.elf, start, size) {
+            let fill = if executable { machine.trap() } else { 0 };
+            put(writes, start, &vec![fill; usize::try_from(size).unwrap_or(0)])?;
         }
     }
     let mut dynamics = Vec::new();
@@ -138,13 +140,17 @@ pub fn apply(
                 put(writes, address, &vec![0; size])?;
                 continue;
             }
-            let mut bytes = (object.elf.bytes(i)).ok_or("a section is malformed")?.to_vec();
+            let original = (object.elf.bytes(i)).ok_or("a section is malformed")?;
+            let mut bytes = original.to_vec();
             let executable = section.flags & SHF_EXECINSTR != 0;
             written.push((address, section.size));
             let relocated = dynamics.len();
             let relocations = object.applied_relocations_of(par, i, image.tls_calls);
             let resolve = |rela: &Rela| {
-                rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
+                let (fields, target) =
+                    rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())?;
+                let calls = || machine.only_calls(rela.kind, executable, original, rela.offset);
+                Ok((fields, target.referred(calls)))
             };
             let arch = match machine {
                 Machine::X86_64 => bald_elf_types::Arch::X86_64,

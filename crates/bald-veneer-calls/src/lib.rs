@@ -23,6 +23,7 @@ pub struct VeneerLayout<'view, 'link> {
     pub symbol_flags: &'view [&'link [u8]],
     /// A 32-bit ARM link, whose thunks also change state.
     pub arm: Option<bald_elf_arm::branch::BranchContext>,
+    pub arm_states: &'view bald_arm_symbol_state::MappedStates,
     /// Resolution distinguishes defined address zero from a weak undefined call.
     pub resolution: Option<&'view Resolution<'link>>,
     /// A ppc64 link, whose calls may need a thunk at any distance too (see
@@ -422,7 +423,7 @@ pub fn file_calls(
                             let bytes = obj.section_bytes(shndx).unwrap_or_default();
                             let at = rela.r_offset as usize;
                             let mapped = caller
-                                .then(|| bald_arm_symbol_state::mapped_thumb(files, layout.resolution, file_idx, sym))
+                                .then(|| layout.arm_states.thumb(files, layout.resolution, file_idx, sym))
                                 .flatten();
                             caller
                                 && if let Some(thumb) = mapped {

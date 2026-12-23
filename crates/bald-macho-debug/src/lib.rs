@@ -50,10 +50,13 @@ impl OsoPathResolver {
             } else {
                 &file[..]
             };
+            let thin = bytes.starts_with(bald_ar::THIN_MAGIC);
             let wanted = bald_input_file_name::restore(member.as_bytes());
             let (mut offset, mut names, mut first) = (8, &[][..], None);
             while let Ok(header) = bald_ar::Header::at(bytes, offset) {
-                let Some(found) = header.regular_member(bytes, &mut names) else {
+                let found =
+                    if thin { header.thin_member(bytes, &mut names) } else { header.regular_member(bytes, &mut names) };
+                let Some(found) = found else {
                     break;
                 };
                 if found.name == Some(wanted.as_ref()) {
@@ -77,6 +80,15 @@ impl OsoPathResolver {
             Err(error) => return Err(error),
         };
         Ok(metadata.modified()?.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs())
+    }
+
+    /// The `N_OSO` path of `object`. An LTO object that no file keeps
+    /// (`<lto:0>`) gets ld64.lld's fixed name, not one in this directory.
+    pub fn resolve_object(&mut self, object: &MachoObject<'_>) -> std::io::Result<Vec<u8>> {
+        if object.lto_generated && object.name.starts_with("<lto:") {
+            return Ok(b"/tmp/lto.tmp".to_vec());
+        }
+        self.resolve(&object.name)
     }
 
     pub fn resolve(&mut self, name: &str) -> std::io::Result<Vec<u8>> {

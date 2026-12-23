@@ -1,0 +1,52 @@
+name: Lean link checkers
+description: Build the Lean programs that check ELF links (clanker-docs/system-link.md#comparing-other-linkers)
+inputs:
+  output:
+    description: Existing or new directory for the programs
+    required: true
+runs:
+  using: composite
+  steps:
+    # They need only libc, so later jobs and machines without Lean can run them.
+    - name: Restore the checkers
+      id: checkers
+      uses: actions/cache/restore@v5
+      with:
+        path: ${{ runner.temp }}/lean-checkers
+        key: lean-checkers-v1-${{ runner.arch }}-${{ hashFiles('lean-toolchain', 'scripts/compile-lean.py', 'verification/*.lean') }}
+    - name: Restore the pinned Lean compiler
+      if: steps.checkers.outputs.cache-hit != 'true'
+      uses: actions/cache@v5
+      with:
+        path: ${{ runner.temp }}/bald-lean
+        key: lean-linux-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}
+    - name: Build the checkers
+      if: steps.checkers.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        lean="$RUNNER_TEMP/bald-lean"
+        if [[ ! -x "$lean/bin/lean" ]]; then
+          pin=$(cat lean-toolchain)
+          v=${pin#leanprover/lean4:v}
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/lean.tar.zst" \
+            "https://github.com/leanprover/lean4/releases/download/v$v/lean-$v-linux.tar.zst"
+          echo "2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  $RUNNER_TEMP/lean.tar.zst" | sha256sum --check
+          mkdir -p "$lean"
+          tar --zstd -xf "$RUNNER_TEMP/lean.tar.zst" --strip-components=1 -C "$lean"
+          rm "$RUNNER_TEMP/lean.tar.zst"
+        fi
+        PATH="$lean/bin:$PATH" scripts/build-link-checkers.sh "$RUNNER_TEMP/lean-checkers"
+    - name: Save the checkers
+      if: github.event_name != 'pull_request' && steps.checkers.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@v5
+      with:
+        path: ${{ runner.temp }}/lean-checkers
+        key: ${{ steps.checkers.outputs.cache-primary-key }}
+    - name: Publish the checkers to the job
+      shell: bash
+      env:
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        mkdir -p "$OUTPUT"
+        cp "$RUNNER_TEMP"/lean-checkers/* "$OUTPUT/"

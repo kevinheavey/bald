@@ -289,7 +289,7 @@ fn gnu_ignored_z_warning_uses_the_final_fatal_warning_policy() {
     let since = |reference: &PathBuf| bald_test_support_base::elf_tools::gnu_ld_since(reference, (2, 44));
     match bald_test_support_elf::elf_script::system_ld_path() {
         Some(reference) if since(&reference) => linkers.push(reference),
-        Some(_) => eprintln!("skipping the GNU reference: system ld predates 2.44"),
+        Some(_) => eprintln!("skipping: the GNU reference: system ld predates 2.44"),
         None => {}
     }
     let cases: &[(&[&str], bool)] = &[
@@ -412,6 +412,27 @@ fn noinhibit_exec_writes_the_output_past_an_incompatible_input() {
     assemble_for(&dir, "i386-linux-gnu", "i3", ".globl g\ng: ret\n");
     for flavor in ["ld", "ld.lld"] {
         assert_links(&dir, flavor, &["s.o", "i3.o", "--noinhibit-exec", "-o", "out"]);
+    }
+}
+
+/// Name shards resolve in parallel; the duplicates they find under
+/// `--noinhibit-exec` are still reported in one order.
+#[test]
+fn noinhibit_exec_reports_duplicates_in_the_same_order_every_time() {
+    let dir = scratch_dir();
+    assemble(&dir, "s", START_STACK);
+    let source: String = (0..200).map(|i| format!(".globl d{i:03}\nd{i:03}: nop\n")).collect();
+    assemble(&dir, "a", &source);
+    assemble(&dir, "b", &source);
+    for flavor in ["ld", "ld.lld"] {
+        for _ in 0..8 {
+            let out = link(&dir, flavor, &["--threads=4", "s.o", "a.o", "b.o", "--noinhibit-exec", "-o", "out"]);
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{flavor}: {err}");
+            let names: Vec<&str> = err.lines().filter_map(|line| line.split("duplicate symbol: ").nth(1)).collect();
+            assert_eq!(names.len(), 200, "{flavor}: {err}");
+            assert!(names.is_sorted(), "{flavor}: {names:?}");
+        }
     }
 }
 

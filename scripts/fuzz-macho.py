@@ -13,6 +13,7 @@ import os, sys, random, struct, subprocess, tempfile, shutil
 
 
 from fuzz_support import bald_binary, MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings, mutate_bytes
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
@@ -134,15 +135,13 @@ def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds = build_corpus()
     if not seeds:
-        print("skipping: clang Apple cross target not available")
         shutil.rmtree(WORK, ignore_errors=True)
-        return
+        nothing_checked("clang Apple cross target not available")
     stub, companion = macho_companions(WORK, "int f(int);\nint ext(int x){ return x + 1; }\n"
                                              "int main(void){ return f(1); }\n")
     if len(companion) < 2:
-        print("skipping: clang Apple cross target not available")
         shutil.rmtree(WORK, ignore_errors=True)
-        return
+        nothing_checked("clang Apple cross target not available")
     sys.exit(run_mutations(seeds, mutate, BALD, modes(stub, companion), WORK, budget))
 
 

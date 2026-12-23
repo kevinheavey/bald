@@ -1,4 +1,4 @@
-import LinkReferenceDynamicIndependent
+import LinkReferenceDynamicCompareGot
 
 /-! Compare the full set of dynamic symbol bindings across two graphs.
 A short stub using a GLOB_DAT can replace a separate JUMP_SLOT, so
@@ -56,16 +56,5 @@ file finds the same definition. -/
 structure Twin {src dst : Source} {files others : List Source} (left : Loaded src files) (right : Loaded dst others) : Prop where
   ready : left.objects.all (bindNow left.objects) ∧ right.objects.all (bindNow right.objects)
   same : Same left.objects right.objects
-
-structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
-    extends Independent j b libs where
-  same : Same left.objects right.objects
-
-def compare (j : Job) (other : ByteArray) (libs : List InputFile) :
-    Except String (Agreement j other libs) := do
-  let pair ← independent j other libs
-  if same : Same pair.left.objects pair.right.objects then
-    return ⟨pair,same⟩
-  throw "dynamic scope bindings differ"
 
 end LinkReference.Dynamic.Compare.Scope

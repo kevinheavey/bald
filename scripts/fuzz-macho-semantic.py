@@ -10,6 +10,7 @@ Usage:  uv run --script scripts/fuzz-macho-semantic.py [seconds] [random-seed] [
 import os, sys, random, struct, subprocess, tempfile, shutil
 
 from fuzz_support import bald_binary, MACHO_PLATFORM, macho_companions, run_mutations, mutation_settings
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
@@ -106,14 +107,14 @@ def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds = build_corpus()
     if not seeds:
-        print("skipping: clang Apple cross target not available")
-        shutil.rmtree(WORK, ignore_errors=True); return
+        shutil.rmtree(WORK, ignore_errors=True)
+        nothing_checked("clang Apple cross target not available")
     stub, companion = macho_companions(
         WORK, "int a(int);\nint ext_data = 2;\nint ext_fn(int x){ return x + ext_data; }\n"
               "int main(void){ return a(1); }\n")
     if len(companion) < 2:
-        print("skipping: clang Apple cross target not available")
-        shutil.rmtree(WORK, ignore_errors=True); return
+        shutil.rmtree(WORK, ignore_errors=True)
+        nothing_checked("clang Apple cross target not available")
     sys.exit(run_mutations(seeds, mutate, BALD, modes(stub, companion), WORK, budget, key_bytes=90))
 
 

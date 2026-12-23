@@ -54,154 +54,67 @@ graphs have separate checks.
 
 ## Checking Lean and Bald together
 
-The [joint checker](../verification/LinkReferenceDynamicPublication.lean)
-takes the same command and file inventory as the command checker.
-It predicts the selected archive members and passes their original
-bytes and the library arguments to the [Lean writer](link-dynamic.md).
-[Collection](../verification/LinkReferenceDynamicGcData.lean) preserves
-the input section numbers and keeps exactly the reachable contributions.
-Bald's placement comes from the command prediction. Each reader also
-locates its data from the public export and checks the extent and
-permissions. An explicit `--section-start=.data=0x7000`, for example,
-can move Bald's data while Lean uses its own layout.
+The [publication test](../verification/link_dynamic_publication.py) links small libraries with Bald and with the
+[Lean linker](system-link.md) and [compares each file](system-link.md#comparing-other-linkers) with the plan of the same
+command. Symbols, versions, sites and addends must agree, and so must every other byte of the data. Places, symbol
+numbers and version numbers can differ. The libraries only have data, and their pointers lead to two versioned libraries
+and to each other.
 
-The [table check](../verification/LinkReferenceDynamicPublicationTables.lean)
-matches dynamic symbols by name and requires a permutation of physical
-slots. It compares type, binding, visibility, size and definition status.
-Export addresses are relative to each image's data base. Each import
-must retain the selected provider and version. Version numbers may change
-between images. The mapped VERSYM words must preserve reserved indices,
-the hidden bit and every group of imports sharing an index.
-
-The [proofs](../verification/LinkReferenceDynamicPublicationProofs.lean)
-connect the retention MIR to Lean's DT_NEEDED entries and recover each
-selected definition from its provider's bytes. For every Lean RELA row
-they recover a live input occurrence, SHT_RELA section and entry. The
-entire translated list must be a permutation of the native records.
-Site offsets within the payload, relocation kinds and import addends
-agree. A local relative addend moves by the change in data base, modulo
-2^64. The same relation holds for the loaded words after independent
-binding histories with common library snapshots and model biases.
-Every other byte, including alignment padding, must agree literally.
-RELA may overwrite different file bytes.
-
-Run the [replay](../verification/link_dynamic_publication.py) from the
-repository root with both toolchains and a built Bald linker.
+The 192 cases, half in GNU ld's mode and half in LLD's, vary the order of the libraries, `--as-needed`, addends, grouped
+thin and regular archives, extraction reports, the order of declarations and explicit placement. Each file is loaded with
+glibc. In some of them, each symbol, version and relocation is changed, and the comparison must refuse the file.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain LinkReferenceDynamicPublicationProofs)
-python3 verification/link_dynamic_publication.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
+    --exe LinkReferenceLinker --exe LinkReferenceCompare LinkReferenceCommandProofs)
+python3 verification/link_dynamic_publication.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
-The replay builds 96 GNU and LLD links with 640 input records. It
-varies provider order, retention, extraction reports, grouped thin and
-regular archives, placement and symbol declaration order. It checks
-both images through glibc and requires a standalone Lean link of the
-extracted objects to match the fresh reference bytes. In 48 commands
-the data addresses differ and in 16 the symbol slots differ. Twelve
-Lean images also satisfy the original ordered command check directly.
-The matrix rejects 4,096 edits to records, symbols, version groups and
-literal bytes. It then runs the 96 native commands below unchanged, including
-references discarded by GC. Both image modes of
-`scripts/check-relr-proof.sh` run this comparison.
-
-For existing links, use the same `argv` and `files` JSON array as
-`dyn_proof.py --commands`. Keep the inputs and Bald outputs next to
-the manifest. The checker constructs the reference images in memory.
-
-```sh
-python3 verification/link_dynamic_publication.py --commands path/to/commands.json
-```
-
-The joint check uses the native command grammar above. It needs one
-public data export to locate the payload, unique dynamic symbol names,
-a physical version table and at least one live relocation. It covers
-direct versioned imports and local relative pointers in writable data.
+`Choosing.executed` in [`SystemLinkRetentionProofs`](../verification/SystemLinkRetentionProofs.lean) connects the
+translated Rust loop over the libraries with the choice of a planned link.
+[The loop's own theorem](../verification/LinkReferenceDynamicProgramRetention.lean) computes the use of each library from
+the ordered selection rules, including what earlier libraries need.
 
 ## Checking a graph of code and data publications
 
-The [graph checker](../verification/LinkReferenceDynamicCaptureGraph.lean)
-starts with two empty library inventories. Give it a JSON array of Bald
-commands, providers first. Each command supplies `argv` without the
-program name and `files` with the names of its objects, archives, external
-thin members and version script. The output and all the snapshots are
-files in the manifest directory. Earlier shared object outputs are
-available automatically. An optional `reference` filename requests an
-exact comparison with a standalone Lean link.
+[`LinkReferenceSystemGraphMain`](../verification/LinkReferenceSystemGraphMain.lean) checks the recorded links of a
+program and its libraries. Give it a JSON array of the commands, providers first. Each has `argv` without the program
+name and `files` with the inputs that no earlier command made: objects, archives, members of thin archives and version
+scripts. All files lie next to the manifest. A library has to come from an earlier command.
 
 ```json
 [
   {
-    "argv": ["--flavor", "ld.bfd", "--eh-frame-hdr", "-o", "libanswer.so",
-             "--gc-sections", "--as-needed", "--hash-style=both",
-             "-z", "lazy", "-z", "relro", "-rpath", "$ORIGIN",
-             "-shared", "-soname", "libanswer.so", "answer.o"],
+    "argv": ["--flavor", "ld.bfd", "--eh-frame-hdr", "-o", "libanswer.so", "-shared",
+             "-soname", "libanswer.so", "answer.o"],
     "files": ["answer.o"]
   },
   {
-    "argv": ["--flavor", "ld.bfd", "--eh-frame-hdr", "-o", "app",
-             "--gc-sections", "--as-needed", "--hash-style=both",
-             "-z", "lazy", "-z", "relro", "-rpath", "$ORIGIN",
-             "-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2",
-             "start.o", "libanswer.so", "-rpath-link", "."],
+    "argv": ["--flavor", "ld.bfd", "--eh-frame-hdr", "-o", "app", "-rpath", "$ORIGIN", "-pie",
+             "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "start.o", "libanswer.so"],
     "files": ["start.o"]
   }
 ]
 ```
 
-The [driver](../verification/LinkReferenceDynamicCapture.lean) accepts
-this order with either flavor, either GC and retention policy, all three
-hash styles, eager or lazy binding and either RELRO setting. An optional
-`-z pack-relative-relocs` precedes `-rpath`. A shared object can specify
-`--version-script=FILE` after the SONAME. Give regular objects first,
-then archives or groups, then earlier shared objects. Preserve the flat
-filenames and the bytes from link time. The check assumes faithful
-capture. Every output name is fresh and each shared object is checked
-before use. Cyclic builds and libraries supplied outside this graph are
-outside this interface.
-
-Both inventories must select the same input bytes, imports, retention
-decisions and ordered DT_NEEDED names. With LLD, references at the same
-arrival time usually use file order. A versioned member name disables
-Bald's one-pass selection, so the replay uses extraction order in that
-case. The [retention proof](../verification/LinkReferenceDynamicProgramRetention.lean)
-computes occurrence use bits from the ordered selection rules, including
-demand from earlier libraries. The translated Rust loop must give the
-names in both output directories.
-
-The [proofs](../verification/LinkReferenceDynamicCaptureProofs.lean)
-connect every [jointly checked use](link-dynamic.md#joint-publication-of-code-and-data)
-and every physical site in either output to an original archive or
-root occurrence. They recover the extraction trace, input ordinal, group
-rank, section and SHT_RELA entry. With GC the section is reachable.
-Replaying the [individual row](../verification/LinkReferenceDynamicCaptureRows.lean)
-at its packed address must yield that same use. One GOT word may serve
-many uses. Each use still has a corresponding site and binding result
-in both images. The checker covers ordinary x86-64 links subject to the
-placement and instruction limits given there.
+[The checker](../verification/LinkReferenceSystemGraph.lean) plans each command twice, with its own earlier outputs and with
+those of the other linker, and [compares](system-link.md#where-each-relocation-comes-from) the files. Both must choose the
+same libraries. Every name that the loader looks up comes from a relocation in a file that the command read (`asked`).
+`Graph.outputs` and `Graph.member` say that the result covers every command and that each only used checked libraries.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
-(cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicCaptureReplay \
-    LinkReferenceDynamicCaptureProofs)
-export BALD_LEAN_BIN="$LEAN_PATH"
-python3 verification/link_dynamic_publication_graph.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
-python3 verification/link_dynamic_publication_graph.py --commands path/to/commands.json
+(cd verification && python3 ../scripts/compile-lean.py --deps --exe LinkReferenceSystemGraphMain)
+python3 verification/system_link_graph.py "$LEAN_PATH/LinkReferenceSystemGraphMain" --linker target/debug/bald-elf
+"$LEAN_PATH/LinkReferenceSystemGraphMain" path/to/commands.json
 ```
 
-The first replay checks 16 graphs, 80 publications and 296 input uses.
-It cycles through all twelve combinations of hash style, RELRO and
-relative relocation packing. Add `--all-layouts` to check each combination
-on every graph, for 192 graphs, 960 publications and 3,552 input uses.
-Both modes run the images with glibc, including a PIE with two direct
-libraries sharing a versioned provider. A discarded call selects an
-additional library only under GNU retention. A regular member extracts
-a versioned member from an earlier thin archive. The negative controls
-change the command, provider inventory, map, external member, addend,
-instruction, standalone output and retention MIR.
+[The test](../verification/system_link_graph.py) has 16 graphs of five links, with both flavors, with and without
+`--gc-sections` and `--as-needed`, and both ways of binding. Hash styles, RELRO and packed relocations rotate.
+`--all-layouts` tries every combination on each graph, which makes 192. One library is only needed by a dead call, and a
+regular archive member needs one from an earlier thin archive. Changed commands, inputs, scripts, addends and
+instructions must be refused, and so must a missing or repeated command.
 
 ## Replay
 

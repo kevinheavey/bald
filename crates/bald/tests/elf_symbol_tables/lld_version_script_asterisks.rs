@@ -8,7 +8,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_repeated_asterisk_warns_as_in_lld() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     for (script, warning) in [
         ("V1 { global: *; local: *; };", Some("is used for both 'local' and 'global' scopes")),

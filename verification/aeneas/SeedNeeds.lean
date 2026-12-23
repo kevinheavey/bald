@@ -31,6 +31,13 @@ theorem strongest_le (live : List Object) (k : Nat) : strongest live k ≤ 3 := 
   unfold level at big
   split_ifs at big <;> omega
 
+theorem strongest_ge {live : List Object} {o : Object} {x : Defn} {k n : Nat} (mem : o ∈ live) (row : x ∈ o.defs)
+    (key : x.key = k) (big : n ≤ level x) : n ≤ strongest live k := by
+  rcases Nat.eq_zero_or_pos n with h | pos
+  · omega
+  · refine (most pos).mpr ⟨_,List.mem_map.mpr ⟨x,List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨o,mem,row⟩,?_⟩,rfl⟩,big⟩
+    simp [key]
+
 /-- The byte tells whether a loaded file serves a demand. -/
 theorem served_iff (live : List Object) (d : Demand) :
     Served live d ↔ (if d.upgrade then 3 else 1) ≤ strongest live d.ref.key := by

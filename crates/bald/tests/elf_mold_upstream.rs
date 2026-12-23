@@ -394,7 +394,7 @@ int main(void) {
         let ir = compile_with(&t, "gcc", &["-fPIC", "-flto"], "ir.c", references);
         check(&[&defs, &ir], &["-flto"]);
     } else {
-        eprintln!("skipping LTO variant: GCC's liblto_plugin.so is unavailable");
+        eprintln!("skipping: LTO variant: GCC's liblto_plugin.so is unavailable");
     }
 }
 

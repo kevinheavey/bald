@@ -139,7 +139,7 @@ def exceptions(ref, cc, drivers):
     lib = Path("catch.so")
     link(ref, lib, [*GC, "-shared", "--eh-frame-hdr", "-soname", lib, "library.o"])
     require(frames(lib) == 1 and "gone" not in run("readelf", "-Ws", lib), "dead catch")
-    link(ref, "app", hosted(*GC, "-rpath", "$ORIGIN", "entry.o", lib, "-lgcc_s"))
+    link(ref, "app", hosted(*GC, "-rpath", "$ORIGIN", "entry.o", lib))
     execute(Path("app"), [1, 42])
     run(cc, *FLAGS, "-fPIE", "-x", "c", "-c", "-", "-o", "plain.o",
         source="int main(void) { return 42; }")
@@ -155,8 +155,9 @@ def exceptions(ref, cc, drivers):
         run("g++", driver, "-Wl,--gc-sections", "-o", "control", "entry.o", "library.o")
         execute(Path("control"), [1, 42])
         compare_linked(ref, "control")
-        run("g++", driver, "-Wl,-rpath,$ORIGIN", "-o", "external", "entry.o", lib,
-            "-Wl,--no-as-needed,-lgcc_s")
+        # Unlike LLD's order, that of GNU ld keeps the C++ library for the names that catch.so needs.
+        keep = [] if driver == "-fuse-ld=bfd" else ["-Wl,--no-as-needed"]
+        run("g++", driver, "-Wl,-rpath,$ORIGIN", "-o", "external", "entry.o", lib, *keep)
         execute(Path("external"), [1, 42])
         compare_linked(ref, "external")
 
@@ -175,8 +176,8 @@ def callbacks(ref, cc):
             int hook(void) {{ return 42; }}
             int main(void) {{ return {fn}(); }}
         """)
-        # Like LLD, our linker does not look for references in the libraries that another library needs.
-        providers = ["need.so"] if fn == "ask" else ["--export-dynamic-symbol=hook", "relay.so"]
+        # Like GNU ld, our linker finds the reference in need.so behind relay.so.
+        providers = ["need.so" if fn == "ask" else "relay.so"]
         app = Path(fn)
         link(ref, app, hosted(*GC, "-rpath", "$ORIGIN", "reply.o", "--as-needed", *providers))
         execute(app, [42])

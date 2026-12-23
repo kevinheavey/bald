@@ -43,7 +43,7 @@ impl<'a> Refresh<'a> {
         {
             return None;
         }
-        geometry(entry.patch, &r.jobs, &r.sym_slots, self.symtab_off)
+        geometry(entry.unchecked_patch(), &r.jobs, &r.sym_slots, self.symtab_off)
     }
 }
 
@@ -150,7 +150,8 @@ impl<'a> Members<'a> {
         if entry.size != r.size || entry.patch_check != check || !entry.patch_intact() {
             return None;
         }
-        bald_input_cache_fingerprint::geometry::fits_placement(entry.patch, placement).then_some(entry.patch)
+        bald_input_cache_fingerprint::geometry::fits_placement(entry.unchecked_patch(), placement)
+            .then_some(entry.unchecked_patch())
     }
 }
 

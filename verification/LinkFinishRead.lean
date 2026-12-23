@@ -184,32 +184,93 @@ theorem Readable.read {b : ByteArray} (h : Readable b) : ∃ x, Image.read b = .
 
 /-! ## The build ID -/
 
+theorem bytes_zero {b : ByteArray} {i : Nat} (h : b.data[i]? = some 0) : bytes b i = 0 := by
+  obtain ⟨lt,is⟩ := Array.getElem?_eq_some_iff.mp h
+  have size : i < b.size := lt
+  unfold bytes
+  rw [dite_eq_left size]
+  exact congrArg UInt8.toNat is
+
+/-- There is no note among zeros. -/
+theorem noteIn_zeros {b : ByteArray} {stop : Nat} : ∀ (fuel p : Nat), (∀ i, p ≤ i → i < stop → bytes b i = 0) →
+    noteIn (Format.of b) b stop fuel p = none
+  | 0, _, _ => rfl
+  | fuel+1, p, zero => by
+    unfold noteIn
+    split
+    · rfl
+    have none_ : (Format.of b).number b p 4 = 0 := by
+      have z (k : Nat) (lt : k < 4) : bytes b (p+k) = 0 := zero _ (by omega) (by omega)
+      have z0 : bytes b p = 0 := z 0 (by omega)
+      have z1 := z 1 (by omega); have z2 := z 2 (by omega); have z3 := z 3 (by omega)
+      unfold Format.number
+      split
+      · simp_all [bigNumber,Nat.add_assoc]
+      · simp [number,Relr.Store.read,List.range_succ,z0,z1,z2,z3,Relr.value]
+    simp only [none_,ite_true]
+    rw [noteIn_zeros fuel _ fun i lo hi => zero i (by omega) hi]
+    simp
+
 /-- The stage finds the note if one loaded section has its name. -/
 theorem identified {b : ByteArray} {x : Image} {r : Row} {k n : Nat} (file : x.file = b) (row : x.rows[k]? = some r)
     (loaded : r.allocated = true) (named : r.name = ascii idName)
-    (alone : ∀ (i : Nat) r, x.rows[i]? = some r → r.allocated = true → (r.name = ascii idCarrier ∨ r.name = ascii idName) → i = k)
-    (kind : r.kind = 7) (size : 16+n ≤ r.size) (field : (Format.of b).number b (r.start+4) 4 = n) : x.identity = some (r.start+16,n) := by
-  have found : x.rows.find? (fun r => r.allocated && (r.name == ascii idCarrier || r.name == ascii idName)) = some r := by
-    cases h : x.rows.find? fun r => r.allocated && (r.name == ascii idCarrier || r.name == ascii idName) with
+    (alone : ∀ (i : Nat) r, x.rows[i]? = some r → r.allocated = true → r.name = ascii idName → i = k)
+    (kind : r.kind = 7) (size : 16+n ≤ r.size) (head : (Format.of b).number b r.start 4 = 4) (field : (Format.of b).number b (r.start+4) 4 = n)
+    (rest : ∀ i, r.start+16+n ≤ i → i < r.start+r.size → bytes b i = 0) : x.identity = some (r.start+16,n) := by
+  have found : x.official = some r := by
+    unfold Image.official
+    cases h : x.rows.find? fun r => r.allocated && r.name == ascii idName with
     | none =>
       have := Array.find?_eq_none.mp h r (Array.mem_of_getElem? row)
       simp [loaded,named] at this
     | some q =>
       obtain ⟨i,lt,rfl⟩ := Array.getElem_of_mem (Array.mem_of_find?_eq_some h)
       have good := Array.find?_some h
-      simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at good
+      simp only [Bool.and_eq_true,beq_iff_eq] at good
       obtain rfl := alone i _ (Array.getElem?_eq_getElem lt) good.1 good.2
       rw [Array.getElem?_eq_getElem lt] at row
       exact row
+  have here : (x.blank r).getD r.start = r.start := by
+    unfold Image.blank Image.format
+    rw [file]
+    cases e : r.size with
+    | zero => rfl
+    | succ m =>
+      unfold noteIn
+      rw [← e]
+      split
+      · rfl
+      simp only [head,field,show ¬(4 = 0) by decide,ite_false]
+      rw [noteIn_zeros m _ fun i lo hi => rest i (by omega) hi]
+      simp only [Option.orElse_eq_orElse,Option.orElse]
+      split <;> rfl
   unfold Image.identity
   simp only [found,Image.format,file]
-  simp [guard,Option.orElse]
-  rw [field,ite_eq_left ⟨kind,size⟩]
+  simp [guard,here]
+  rw [field,ite_eq_left ⟨kind,by omega⟩]
   rfl
 
 /-- Filling in the build ID keeps the program. -/
 theorem Extends.stamped {b new : ByteArray} {x : Image} {p n : Nat} (read : Image.read b = .ok x) (note : x.identity = some (p,n))
     (same : ∀ i, i < p ∨ p+n ≤ i → new.data[i]? = b.data[i]?) : Extends b new :=
   .inr ⟨x,read,fun i _ _ apart => same i (apart p n note)⟩
+
+/-! ## The bytes of the note -/
+
+theorem push_four (v : Nat) (b : ByteArray) :
+    (push 4 v b).data.toList = b.data.toList ++ [v.toUInt8,(v/256).toUInt8,(v/256/256).toUInt8,(v/256/256/256).toUInt8] := by
+  unfold push
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size]
+  simp only [List.range',Id.run,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one]
+  change ((((b.data.push _).push _).push _).push _).toList = _
+  simp
+
+/-- The note for an ID of `n` bytes: its header, and zeros. -/
+theorem note_list (n : Nat) : (idNote n).data.toList = [4,0,0,0,n.toUInt8,(n/256).toUInt8,(n/256/256).toUInt8,(n/256/256/256).toUInt8,3,0,0,0,71,78,85,0] ++
+    List.replicate n 0 := by
+  unfold idNote
+  have front : ByteArray.empty.data.toList = [] := rfl
+  simp only [ByteArray.data_append,Array.toList_append,push_four,front,Array.toList_replicate]
+  rfl
 
 end LinkFinish

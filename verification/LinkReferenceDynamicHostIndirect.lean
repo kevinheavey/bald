@@ -71,40 +71,4 @@ def openIn (j : Asked) (link : Extended.Object) (root : Image) (exe : Option Byt
   have same : g.files = files := Except.ok.inj (g.read.symm.trans hf)
   return ⟨hs,g,by rw [same]; exact loaded,new,openable,rows⟩
 
-structure Certificate (j : Job) (b : ByteArray) (exe : Option ByteArray)
-    (answer : Ifunc.Returns) extends Extended.Checked j none b where
-  scope : Scoped j j root exe answer
-
-abbrev Certificate.hosts {j b exe answer} (c : Certificate j b exe answer) := c.scope.hosts
-
-abbrev Certificate.group {j b exe answer} (c : Certificate j b exe answer) := c.scope.group
-
-def audit (j : Job) (b : ByteArray) (exe : Option ByteArray)
-    (answer : Ifunc.Returns := fun _ _ => 0) : Except String (Certificate j b exe answer) := do
-  need (j.startup.isNone && j.copies.isEmpty && (requested j || exe.isSome))
-    "expected a plugin or host executable"
-  let c ← Extended.inspect j none b
-  return ⟨c,← openIn j j c.root exe answer⟩
-
 end LinkReference.Dynamic.Host.Indirect
-
-namespace LinkReference.Dynamic.Plugin
-open Relr.Dynamic
-
-inductive Certificate (j : Job) (b : ByteArray) (exe : Option ByteArray)
-  | ordinary (checked : Host.Certificate j b exe)
-  | indirect (checked : Host.Indirect.Certificate j b exe (fun _ _ => 0))
-
-def audit (j : Job) (b : ByteArray) (exe : Option ByteArray) :
-    Except String (Certificate j b exe) := do
-  if j.extended || exe.any (fun h => (Mixed.image (Host.source h)).toOption.any
-      (fun o => o.raw.any (·.info%16 == 10))) then
-    return .indirect (← Host.Indirect.audit j b exe)
-  return .ordinary (← Host.audit j b exe)
-
-def link (j : Job) (exe : Option ByteArray) : Except String ByteArray := do
-  let some b := (plan j).build | throw "invalid dynamic layout"
-  let _ ← audit j b exe
-  return b
-
-end LinkReference.Dynamic.Plugin

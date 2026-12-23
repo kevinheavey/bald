@@ -29,6 +29,7 @@ bald-elf-reloc-names.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-debug.workspace = true
 bald-elf-replace-object.workspace = true
+bald-elf-replace-own.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-room.workspace = true
 bald-elf-replace-reloc.workspace = true

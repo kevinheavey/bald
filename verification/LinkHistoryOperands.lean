@@ -2,14 +2,14 @@ import LinkReferenceRefinement
 import LinkHistoryFootprint
 
 /-! Relate the bytes in the two files to the *operands* used by the
-translated Rust writers. A retained jump changes the public address
-of its winning definition. All other targets use their own layout. -/
+translated Rust writers. A retained jump changes the address that calls
+of its winning definition use. All other targets use their own layout. -/
 namespace LinkHistoryNative
 open LinkPlan LinkLayout LinkResolve LinkObjects LinkReference Relr.Elf Relr.Store
 
 def destination (l : Layout) (a : Site) (via : Option Forward.Thunk) (d : Defn) :=
   match via with
-  | some w => if a.key = some Forward.name ∧ w.winner = d then w.addr else targetFor l a.kind d
+  | some w => if (a.key = some Forward.name ∧ a.kind = Kind.plt32) ∧ w.winner = d then w.addr else targetFor l a.kind d
   | none => targetFor l a.kind d
 
 def installed (j : Job) (l : Layout) (via : Option Forward.Thunk) (a : Site) :=
@@ -50,12 +50,12 @@ private theorem field_eq (h : Validated j o b via) (named : a.key = some key) (n
     rfl
   | some w =>
     have win := (h.jump w rfl).2.1
-    by_cases useTarget : key = Forward.name
-    · subst key
-      simp [operand,Operand.field,installed,Forward.field,Forward.directField,place,named,win,destination]
+    by_cases useTarget : key = Forward.name ∧ a.kind = Kind.plt32
+    · obtain ⟨rfl,call⟩ := useTarget
+      simp [operand,Operand.field,installed,Forward.field,Forward.directField,place,named,call,win,destination]
     · have addr : destination o.layout a (some w) = targetFor o.layout a.kind := by
         funext d
-        simp [destination,named,useTarget]
+        simp only [destination,named,Option.some.injEq,useTarget,false_and,ite_false]
       simp [operand,Operand.field,installed,Forward.field,Forward.directField,place,named,useTarget,addr]
 
 /-- The caller can supply any section buffer covering this operand.

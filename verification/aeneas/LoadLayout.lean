@@ -108,6 +108,8 @@ structure Mapped (rules : plain.Rules) (ss : List Section) (g g' : Segment) : Pr
     g'.vaddr.val ≤ s.addr.val ∧ fin s ≤ g'.vaddr.val + g'.memsz.val
   stored : ∀ i s, g.first.val ≤ i → i ≤ g.last.val → ss[i]? = some s → zero s = false →
     fin s ≤ g'.vaddr.val + g'.filesz.val ∧ pos s = g'.offset.val + (s.addr.val - g'.vaddr.val)
+  /-- With separate loadable segments no LOAD starts inside a page. -/
+  whole : rules.separate = .Loadable → g'.vaddr.val % rules.pages.load.val = 0
   /-- Zero-filled memory that only more of it follows lies past the file image. -/
   filled : ∀ i s, g.first.val ≤ i → i ≤ g.last.val → ss[i]? = some s → zero s = true → overlay s = false →
     (∀ j t, i < j → j ≤ g.last.val → ss[j]? = some t → zero t = true) → g'.vaddr.val + g'.filesz.val ≤ s.addr.val
@@ -176,7 +178,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       have h := heads lead.1 lead.2
       have := h.line
       exact ⟨⟨this.1,by simpa using this.2⟩,by simp,by simpa using h.page,le_rfl,le_rfl⟩
-    · obtain ⟨rfl,rfl,up_,off,-,line,-⟩ := start.fresh lead
+    · obtain ⟨rfl,rfl,up_,off,-,line,-,-⟩ := start.fresh lead
       exact ⟨⟨le_rfl,by simp only; omega⟩,le_rfl,line,le_trans (aligned _ _ page).1 up_,off⟩
   obtain ⟨line,lowp,mod_,ca,co⟩ := facts
   obtain ⟨r,outs,w₂,c₂,run,spec₂⟩ := section_run inst f T tests outsecs order ss o rules fit aligns g.first g.last low high
@@ -223,7 +225,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       obtain rfl := Option.some.inj (q.symm.trans q')
       rw [x.memory.2,on]
       exact up_mono (valid_pos fit.relro) (u (by rw [m.kinds.1]; exact z.1)).2
-  · refine ⟨?_,by omega,by rw [va]; omega,by rw [va,fa]; exact onPage,?_,?_,?_,?_⟩
+  · refine ⟨?_,by omega,by rw [va]; omega,by rw [va,fa]; exact onPage,?_,?_,?_,?_,?_⟩
     · rw [x.same]
     · rw [va,fa]
       rcases x.align with ⟨a,b⟩|a
@@ -246,6 +248,11 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       rw [va,fa]
       unfold fin at *
       omega
+    · intro sep
+      rw [va]
+      by_cases lead : previous = none ∧ rules.apart = false
+      · rw [(start.headers lead.1 lead.2).1]; exact (heads lead.1 lead.2).page
+      · exact (start.fresh lead).2.2.2.2.2.2.2 sep
     · intro i t a b h z y all_
       have := state.imaged.filled i t ⟨a,by omega⟩ h z y fun j t q k => all_ j t k (by have := q.2; omega)
       simp only at this
@@ -282,6 +289,7 @@ theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, W
     Mapped rules ss' g g' :=
   ⟨m.same,m.room,m.low,m.page,m.align,fun i s a b f => m.memory i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),
     fun i s a b f => m.stored i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),
+    m.whole,
     fun i s a b f z o all_ => m.filled i s a b (by rw [← h i ⟨a,by omega⟩]; exact f) z o fun j t p q k =>
       all_ j t p q (by rw [h j ⟨by omega,by omega⟩]; exact k)⟩
 

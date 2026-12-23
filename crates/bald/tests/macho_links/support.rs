@@ -187,7 +187,7 @@ pub(crate) fn reference_reads_clang_bitcode() -> bool {
     let version = std::process::Command::new("clang").arg("--version").output();
     let upstream = version.is_ok_and(|output| !output.stdout.starts_with(b"Apple"));
     if !upstream {
-        eprintln!("skipping the reference link of bitcode: Apple clang's bitcode is not upstream LLVM's");
+        eprintln!("skipping: the reference link of bitcode: Apple clang's bitcode is not upstream LLVM's");
     }
     upstream
 }

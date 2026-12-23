@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_binary_read::{read_u32_le as rd_u32, read_u64_le as rd_u64};
 use bald_cache_output_identity::{CacheOutputIdentity, DIGEST_FIELD_LEN, ENCODED_LEN, OutputDigest};
-use bald_input_cache_check::{blob_check, fields_check, key_check, table_check_seed};
+use bald_input_cache_check::{blob_check, fields_check, key_check, names_check, table_check};
 #[cfg(windows)]
 use bald_input_name::file_identity;
 #[cfg(unix)]
@@ -11,7 +11,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, SectionId, SectionNameLength};
 use std::mem::{align_of, size_of};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 pub mod recorded;
 
 const MAGIC: &[u8; 8] = b"BALDHCF\0";
@@ -95,7 +95,7 @@ const ENTRY_KEY_CHECK: usize = 44;
 const ENTRY_META_OFF: usize = 48;
 const ENTRY_SYMTAB_HASH: usize = 56;
 const ENTRY_META_COUNT: usize = 64;
-/// `table_check` of the entry's derived tables and the NH keys.
+/// `table_check` of all of the entry's derived tables and the NH keys.
 const ENTRY_TABLE_CHECK: usize = 68;
 const ENTRY_SIG_OFF: usize = 72;
 const ENTRY_SIG_COUNT: usize = 80;
@@ -103,6 +103,8 @@ const ENTRY_SIG_COUNT: usize = 80;
 const ENTRY_PATCH_CHECK: usize = 84;
 const ENTRY_SECLENS_OFF: usize = 88;
 const ENTRY_SECLENS_COUNT: usize = 96;
+/// `names_check` of the tables that a re-placing patch reads.
+const ENTRY_NAMES_CHECK: usize = 100;
 const ENTRY_GCPRE_OFF: usize = 104;
 const ENTRY_GCPRE_LEN: usize = 112;
 const ENTRY_MERGESCAN_OFF: usize = 120;
@@ -167,6 +169,7 @@ impl CacheHeader {
             &data[..HEADER_ARGS],
             &data[64..HEADER_RECENT_RELINK],
             &data[HEADER_SIZE_RELOCATIONS..HEADER_RENAME_ARGS],
+            &data[HEADER_LEN..ENTRIES_OFFSET],
         ])
     }
     pub fn data_offset(entry_count: usize) -> Option<usize> {
@@ -186,7 +189,7 @@ impl CacheHeader {
         if rd_u32(data, HEADER_STATIC_CHECK)? != Self::static_check(data) {
             return None;
         }
-        let running_exe = exe_identity();
+        let running_exe = bald_running_build_id::exe_identity();
         if rd_u32(data, 8)? as usize != ENTRY_LEN
             || rd_u32(data, 12)? as usize != size_of::<GsymMeta>()
             || usize::try_from(rd_u64(data, 24)?).ok()? != len
@@ -264,7 +267,7 @@ impl CacheHeader {
         data[HEADER_INCREMENTAL] = self.incremental as u8;
         data[HEADER_RECENT_RELINK] = self.recent_relink as u8;
         data[HEADER_SIZE_RELOCATIONS] = self.size_relocations as u8;
-        Le::put_at::<u64>(data, HEADER_EXE_ID, exe_identity());
+        Le::put_at::<u64>(data, HEADER_EXE_ID, bald_running_build_id::exe_identity());
         for (i, key) in name_hash_keys.words().iter().enumerate() {
             Le::put_at::<u64>(data, HEADER_LEN + i * 8, *key);
         }
@@ -486,18 +489,22 @@ impl CacheEntryRecord {
         let DecodedCacheEntry { wire_offset, record } = Self::decode_at(data, index)?;
         let region = |offset: usize, len: usize| data.get(offset..offset.checked_add(len)?);
         let keys = data.get(HEADER_LEN..ENTRIES_OFFSET)?;
-        let tables = table_check_seed(
+        let names = names_check([
+            region(record.metadata_offset, record.metadata_count.checked_mul(size_of::<GsymMeta>())?)?,
+            region(record.signature_offset, record.signature_count.checked_mul(size_of::<GsymMeta>())?)?,
+            region(record.section_lengths_offset, record.section_lengths_count.checked_mul(size_of::<u32>())?)?,
+        ]);
+        let tables = table_check(
+            names,
             key_seed.unwrap_or_else(|| blob_check(keys)),
             [
-                region(record.metadata_offset, record.metadata_count.checked_mul(size_of::<GsymMeta>())?)?,
-                region(record.signature_offset, record.signature_count.checked_mul(size_of::<GsymMeta>())?)?,
-                region(record.section_lengths_offset, record.section_lengths_count.checked_mul(size_of::<u32>())?)?,
                 region(record.gc_precompute_offset, record.gc_precompute_len)?,
                 region(record.merge_scan_offset, record.merge_scan_len)?,
             ],
         );
         let patch = blob_check(region(record.patch_offset, record.patch_len)?);
         let entry = data.get_mut(wire_offset..wire_offset.checked_add(ENTRY_LEN)?)?;
+        Le::put_at::<u32>(entry, ENTRY_NAMES_CHECK, names);
         Le::put_at::<u32>(entry, ENTRY_TABLE_CHECK, tables);
         Le::put_at::<u32>(entry, ENTRY_PATCH_CHECK, patch);
         let path = region_path(data, record.path_offset, record.path_len)?;
@@ -537,6 +544,41 @@ pub struct Key<'link> {
     pub stamp: u32,
 }
 
+/// Tables a link kept of an input's symbols and sections.
+#[derive(Clone, Copy)]
+pub struct CachedTables<'link> {
+    pub globals: &'link [GsymMeta],
+    pub comdat_signatures: &'link [GsymMeta],
+    pub section_name_lengths: &'link [SectionNameLength],
+}
+
+/// Whether a region was compared with its checksum in this link.
+#[derive(Default)]
+struct Checked(AtomicU8);
+
+impl Checked {
+    const INTACT: u8 = 1;
+    const DAMAGED: u8 = 2;
+
+    /// Compare once. Threads that ask at the same time get the same answer.
+    #[inline]
+    fn intact(&self, compare: impl FnOnce() -> bool) -> bool {
+        match self.0.load(Ordering::Relaxed) {
+            Self::INTACT => true,
+            Self::DAMAGED => false,
+            _ => {
+                let intact = compare();
+                self.0.store(if intact { Self::INTACT } else { Self::DAMAGED }, Ordering::Relaxed);
+                intact
+            }
+        }
+    }
+
+    fn damaged(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == Self::DAMAGED
+    }
+}
+
 pub struct EntryView<'link> {
     /// Checksums written with the entry (see `CacheEntryRecord::seal_at`):
     /// a cache damaged on disk must be ignored, not trusted.
@@ -549,13 +591,14 @@ pub struct EntryView<'link> {
     pub first_global: u32,
     pub strtab_len: u64,
     pub symtab_hash: u64,
-    pub meta: &'link [GsymMeta],
-    pub sig: &'link [GsymMeta],
-    pub seclens: &'link [SectionNameLength],
+    tables: CachedTables<'link>,
+    names_check: u32,
+    names_read: Checked,
     pub gcpre: &'link [u8],
     pub mergescan: &'link [u8],
     /// Patch-support blob (written by `PatchBlobPlan`); empty when absent.
-    pub patch: &'link [u8],
+    patch: &'link [u8],
+    patch_read: Checked,
     /// Absolute file offset of this entry's fixed record, for in-place
     /// mtime repair after a successful patch.
     pub entry_off: usize,
@@ -611,6 +654,12 @@ impl<'link> Loaded<'link> {
     pub fn pe_identity(&self) -> (Generation, PeRevision) {
         (Generation(self.generation), PeRevision(self.code_root))
     }
+    /// Whether every region that [`EntryView::tables`] and
+    /// [`EntryView::patch`] were asked for in this link was as written. A
+    /// patch asks before it writes anything.
+    pub fn reads_intact(&self) -> bool {
+        !self.index.values().any(|entry| entry.names_read.damaged() || entry.patch_read.damaged())
+    }
     pub fn recorded_command(&self) -> recorded::RecordedCommand {
         recorded::RecordedCommand::decode(self.args_hash, self.rename_args_hash)
     }
@@ -634,20 +683,56 @@ impl<'link> Loaded<'link> {
     }
 }
 
-impl EntryView<'_> {
-    pub fn tables_intact(&self, key_seed: u32) -> bool {
+impl<'link> EntryView<'link> {
+    /// The tables as they are in the file. The caller has to look at
+    /// [`Self::tables_intact`] before it relies on them.
+    pub fn unchecked_tables(&self) -> CachedTables<'link> {
+        self.tables
+    }
+
+    /// The tables, or empty ones if they are damaged. No caller can tell those
+    /// from an input without symbols: [`Loaded::reads_intact`] does.
+    pub fn tables(&self) -> CachedTables<'link> {
+        if self.names_read.intact(|| self.names() == self.names_check) {
+            self.tables
+        } else {
+            CachedTables { globals: &[], comdat_signatures: &[], section_name_lengths: &[] }
+        }
+    }
+
+    pub fn meta(&self) -> &'link [GsymMeta] {
+        self.tables().globals
+    }
+
+    pub fn sig(&self) -> &'link [GsymMeta] {
+        self.tables().comdat_signatures
+    }
+
+    pub fn seclens(&self) -> &'link [SectionNameLength] {
+        self.tables().section_name_lengths
+    }
+
+    /// The patch blob, or nothing if it is damaged, like [`Self::tables`].
+    pub fn patch(&self) -> &'link [u8] {
+        if self.patch_read.intact(|| self.patch_intact()) { self.patch } else { &[] }
+    }
+
+    /// The patch blob as it is in the file, to look for its kind or its place.
+    pub fn unchecked_patch(&self) -> &'link [u8] {
+        self.patch
+    }
+
+    fn names(&self) -> u32 {
         let as_bytes = bytemuck::cast_slice::<GsymMeta, u8>;
-        self.table_check
-            == table_check_seed(
-                key_seed,
-                [
-                    as_bytes(self.meta),
-                    as_bytes(self.sig),
-                    bytemuck::cast_slice(self.seclens),
-                    self.gcpre,
-                    self.mergescan,
-                ],
-            )
+        names_check([
+            as_bytes(self.tables.globals),
+            as_bytes(self.tables.comdat_signatures),
+            bytemuck::cast_slice(self.tables.section_name_lengths),
+        ])
+    }
+
+    pub fn tables_intact(&self, key_seed: u32) -> bool {
+        self.table_check == table_check(self.names(), key_seed, [self.gcpre, self.mergescan])
     }
 
     pub fn patch_intact(&self) -> bool {
@@ -669,37 +754,73 @@ pub struct MergeScanSec<'link> {
     pub hashed2: bool,
 }
 
-/// Identity of the running bald binary: its build ID where it has one, and
-/// else its file's, including ctime (an in-place upgrade can preserve its
-/// inode, size and mtime). 0 when unavailable, which never matches a stored
-/// id.
-pub fn exe_identity() -> u64 {
-    static ID: bald_par::Once<u64> = bald_par::Once::new();
-    *ID.get_or_init(|| {
-        if let Some(built) = bald_running_build_id::hash() {
-            return built;
-        }
-        // `current_exe`, not /proc/self/exe, which macOS lacks.
-        let Ok(file) = std::env::current_exe().and_then(std::fs::File::open) else {
-            return 0;
-        };
-        let Ok(m) = file.metadata() else {
-            return 0;
-        };
-        let mut h = 0xCBF2_9CE4_8422_2325u64;
-        #[cfg(unix)]
-        let identity = metadata_identity(&m);
-        #[cfg(windows)]
-        let Some(identity) = file_identity(&file, &m) else {
-            return 0;
-        };
-        for v in
-            [identity.size, identity.mtime_ns, identity.inode, identity.device, bald_input_name::change_time_ns(&m)]
-        {
-            h = (h ^ v).wrapping_mul(0x0000_0100_0000_01B3);
-        }
-        h | 1
-    })
+/// The notes, or none if they are not as the last link sealed them: those
+/// cannot prove output reuse.
+fn sealed_notes(data: &[u8], offset: usize, len: usize) -> &[u8] {
+    match (region_path(data, offset, len), rd_u32(data, HEADER_NOTES_CHECK)) {
+        (Some(notes), Some(check)) if check == blob_check(notes) => notes,
+        _ => &[],
+    }
+}
+
+/// The bytes that an entry points to.
+struct Regions<'a> {
+    path: &'a [u8],
+    meta: &'a [u8],
+    sig: &'a [u8],
+    seclens: &'a [u8],
+    gcpre: &'a [u8],
+    mergescan: &'a [u8],
+    patch: &'a [u8],
+}
+
+/// The checksums that an entry has of these bytes, not compared yet.
+struct Checks {
+    names: u32,
+    tables: u32,
+    patch: u32,
+}
+
+struct CacheRow<'a> {
+    offset: usize,
+    record: CacheEntryRecord,
+    regions: Regions<'a>,
+    checks: Checks,
+}
+
+fn aligned(data: &[u8], offset: usize, len: usize, align: usize) -> Option<&[u8]> {
+    if !offset.is_multiple_of(align) {
+        return None;
+    }
+    region_path(data, offset, len)
+}
+
+/// Entry `index` of a cache. The outer option is none if the entry reaches
+/// outside of the file, the inner one if it is damaged.
+fn row_at(data: &[u8], index: usize) -> Option<Option<CacheRow<'_>>> {
+    let DecodedCacheEntry { wire_offset: offset, record } = CacheEntryRecord::decode_at(data, index)?;
+    let path = region_path(data, record.path_offset, record.path_len)?;
+    if entry_key_check(data, offset, path)? != rd_u32(data, offset + ENTRY_KEY_CHECK)? {
+        return Some(None);
+    }
+    let meta_len = record.metadata_count.checked_mul(size_of::<GsymMeta>())?;
+    let sig_len = record.signature_count.checked_mul(size_of::<GsymMeta>())?;
+    let seclens_len = record.section_lengths_count.checked_mul(size_of::<u32>())?;
+    let regions = Regions {
+        path,
+        meta: aligned(data, record.metadata_offset, meta_len, align_of::<GsymMeta>())?,
+        sig: aligned(data, record.signature_offset, sig_len, align_of::<GsymMeta>())?,
+        seclens: aligned(data, record.section_lengths_offset, seclens_len, align_of::<SectionNameLength>())?,
+        gcpre: aligned(data, record.gc_precompute_offset, record.gc_precompute_len, 8)?,
+        mergescan: aligned(data, record.merge_scan_offset, record.merge_scan_len, 8)?,
+        patch: aligned(data, record.patch_offset, record.patch_len, 8)?,
+    };
+    let checks = Checks {
+        names: rd_u32(data, offset + ENTRY_NAMES_CHECK)?,
+        tables: rd_u32(data, offset + ENTRY_TABLE_CHECK)?,
+        patch: rd_u32(data, offset + ENTRY_PATCH_CHECK)?,
+    };
+    Some(Some(CacheRow { offset, record, regions, checks }))
 }
 
 pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'link>> {
@@ -722,47 +843,23 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
     }
     let count = header.entry_count;
     let data: &'link [u8] = storage.retain(mmap);
-    let notes_off = header.notes_offset;
-    let notes_len = header.notes_len;
-    let notes: &'link [u8] = if notes_len > 0 && notes_off.checked_add(notes_len).is_some_and(|end| end <= data.len()) {
-        &data[notes_off..notes_off + notes_len]
-    } else {
-        &[]
-    };
-    // Unsealed notes cannot prove output reuse.
-    let notes = if rd_u32(data, HEADER_NOTES_CHECK)? == blob_check(notes) { notes } else { &[] };
+    let notes = sealed_notes(data, header.notes_offset, header.notes_len);
     if !bald_input_cache_notes::environment::valid_notes(notes) {
         return None;
     }
-    let span = |offset: usize, len: usize, align: usize| -> Option<&'link [u8]> {
-        if !offset.is_multiple_of(align) {
-            return None;
-        }
-        data.get(offset..offset.checked_add(len)?)
-    };
     use bald_input_cache_index::Decision;
-    let decode = |i: usize| -> Option<Decision<(&'link [u8], EntryView<'link>)>> {
-        let DecodedCacheEntry { wire_offset: entry_off, record: entry } = CacheEntryRecord::decode_at(data, i)?;
-        let (path_off, path_len) = (entry.path_offset, entry.path_len);
-        let path = span(path_off, path_len, 1)?;
-        let key_check = rd_u32(data, entry_off + ENTRY_KEY_CHECK)?;
-        if entry_key_check(data, entry_off, path)? != key_check {
-            return Some(Decision::Skip);
-        }
-        let meta_len = entry.metadata_count.checked_mul(size_of::<GsymMeta>())?;
-        let meta = span(entry.metadata_offset, meta_len, align_of::<GsymMeta>())?;
-        let sig_len = entry.signature_count.checked_mul(size_of::<GsymMeta>())?;
-        let sig = span(entry.signature_offset, sig_len, align_of::<GsymMeta>())?;
-        let seclens_len = entry.section_lengths_count.checked_mul(size_of::<u32>())?;
-        let seclens = span(entry.section_lengths_offset, seclens_len, align_of::<SectionNameLength>())?;
-        let gcpre = span(entry.gc_precompute_offset, entry.gc_precompute_len, 8)?;
-        let mergescan = span(entry.merge_scan_offset, entry.merge_scan_len, 8)?;
-        let patch = span(entry.patch_offset, entry.patch_len, 8)?;
-        Some(Decision::Index((
-            path,
+    let row = |i: usize| -> Decision<(&'link [u8], EntryView<'link>)> {
+        let Some(row) = row_at(data, i) else {
+            return Decision::Invalid;
+        };
+        let Some(CacheRow { offset, record: entry, regions, checks }) = row else {
+            return Decision::Skip;
+        };
+        Decision::Index((
+            regions.path,
             EntryView {
-                table_check: rd_u32(data, entry_off + ENTRY_TABLE_CHECK)?,
-                patch_check: rd_u32(data, entry_off + ENTRY_PATCH_CHECK)?,
+                table_check: checks.tables,
+                patch_check: checks.patch,
                 size: entry.size,
                 mtime_ns: entry.mtime_ns,
                 stamp: entry.stamp,
@@ -770,22 +867,27 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
                 first_global: entry.first_global,
                 strtab_len: entry.string_table_len,
                 symtab_hash: entry.symbol_table_hash,
-                meta: bytemuck::cast_slice(meta),
-                sig: bytemuck::cast_slice(sig),
-                seclens: bytemuck::cast_slice(seclens),
-                gcpre,
-                mergescan,
-                patch,
-                entry_off,
-                path_off,
-                path_len,
+                tables: CachedTables {
+                    globals: bytemuck::cast_slice(regions.meta),
+                    comdat_signatures: bytemuck::cast_slice(regions.sig),
+                    section_name_lengths: bytemuck::cast_slice(regions.seclens),
+                },
+                names_check: checks.names,
+                names_read: Checked::default(),
+                gcpre: regions.gcpre,
+                mergescan: regions.mergescan,
+                patch: regions.patch,
+                patch_read: Checked::default(),
+                entry_off: offset,
+                path_off: entry.path_offset,
+                path_len: entry.path_len,
                 validated: AtomicBool::new(false),
             },
-        )))
+        ))
     };
     // An input named twice has one entry for its copies: patch none.
-    let row = |i| decode(i).unwrap_or(Decision::Invalid);
-    let index = bald_input_cache_index::Index::decoded(count, row, |view| view.patch = &[])?;
+    let withhold = |view: &mut EntryView<'link>| (view.patch, view.patch_check) = (&[], blob_check(&[]));
+    let index = bald_input_cache_index::Index::decoded(count, row, withhold)?;
     Some(Loaded {
         entries: data.get(ENTRIES_OFFSET..CacheHeader::data_offset(header.entry_count)?)?,
         generation: header.generation.0,
@@ -803,7 +905,7 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         out_dev: header.output.identity().device,
         out_ctime_ns: header.output.ctime_ns(),
         out_digest: header.output.digest(),
-        note_region: bald_input_cache_notes::NotesRegion { notes, notes_off },
+        note_region: bald_input_cache_notes::NotesRegion { notes, notes_off: header.notes_offset },
         base: data.as_ptr() as usize,
         bid_off: header.build_id_offset,
         bid_len: header.build_id_len,
@@ -813,6 +915,3 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         size_relocations: header.size_relocations,
     })
 }
-
-#[cfg(test)]
-mod wire_format_tests;

@@ -14,15 +14,16 @@ bald-gc-edges.workspace = true
 bald-gc-pre.workspace = true
 bald-gc-state.workspace = true
 bald-gc-unwind.workspace = true
+bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
-bytemuck = { workspace = true, features = ["derive"] }
+bald-resolve-types.workspace = true
+bytemuck = { workspace = true, features = ["derive", "zeroable_atomics"] }
 rayon.workspace = true
 
 [dev-dependencies]
 bald-elf-abi.workspace = true
 bald-input-relocations.workspace = true
-bald-input-storage.workspace = true
 bald-test-support-par.workspace = true
 
 [lints]

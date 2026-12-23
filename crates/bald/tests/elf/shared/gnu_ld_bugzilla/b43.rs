@@ -37,7 +37,7 @@ fn pr_33524_aarch64_oformat_binary() {
 /// Checks that the chain is kept, an unreferenced section dropped, and the program runs.
 #[test]
 fn pr_33530_gc_sections_long_section_chain() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let mut source = String::from(".section .text.0,\"ax\",@progbits\n.globl f_0\nf_0: ret\n");
     for i in 1..20000 {
         source.push_str(&format!(".section .text.{i},\"ax\",@progbits\n.globl f_{i}\nf_{i}: call f_{}\nret\n", i - 1));
@@ -77,7 +77,7 @@ fn pr_33565_riscv_relax_error_names_original_location() {
 /// Checks that the build IDs differ.
 #[test]
 fn pr_33633_build_id_covers_symbol_names() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let a = native_asm(&t, "a.s", ".text\n.globl _start\n.globl foo\n_start:\nfoo:\n ret\n");
     let b = native_asm(&t, "b.s", ".text\n.globl _start\n.globl bar\n_start:\nbar:\n ret\n");
     for style in ["--build-id", "--build-id=md5"] {
@@ -98,7 +98,7 @@ fn pr_33633_build_id_covers_symbol_names() {
 /// Checks that the link succeeds with a NOBITS section sized to the file.
 #[test]
 fn pr_33676_binary_input_in_noload_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let main = native_asm(&t, "main.s", ".text\n.globl main\nmain: xor %eax, %eax\n ret\n");
     t.write("test.bin", "DUMMY_BINARY_DATA\n");
     t.write(
@@ -148,7 +148,7 @@ fn pr_33722_aarch64_no_section_symbols_in_dynsym() {
 /// Checks that `_noinit_start` keeps its RAM address and is not a TLS symbol.
 #[test]
 fn pr_33726_symbols_of_removed_empty_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(
         &t,
         "bug.s",
@@ -264,7 +264,7 @@ fn pr_33773_riscv_relax_code_in_flagless_sections() {
 /// Checks that such a link succeeds and writes no `.sframe`.
 #[test]
 fn pr_33830_no_linker_created_sframe_without_inputs() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj =
         native_asm(&t, "a.s", ".text\n.globl f\nf: call ext@PLT\n ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let script = t.write(
@@ -290,7 +290,7 @@ fn pr_33830_no_linker_created_sframe_without_inputs() {
 /// Checks that `-r` merges them and the final link keeps a non-executable stack.
 #[test]
 fn pr_33851_mixed_note_gnu_stack_types() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let a = native_asm(
         &t,
         "a.s",
@@ -317,7 +317,7 @@ fn pr_33851_mixed_note_gnu_stack_types() {
 /// Checks that the link succeeds and the note keeps baseline and v2.
 #[test]
 fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let note = |bits: u32| {
         format!(
             ".section .note.gnu.property,\"a\",@note\n.p2align 3\n.long 4, 16, 5\n.string \"GNU\"\n\
@@ -340,7 +340,7 @@ fn pr_33863_x86_64_baseline_with_isa_needed_inputs() {
 /// definition its node.
 #[test]
 fn pr_33577_undefined_symbol_not_bound_to_base_version() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = gcc_with(
         &t,
         &["-fPIC", "-O2"],
@@ -366,7 +366,7 @@ fn pr_33577_undefined_symbol_not_bound_to_base_version() {
 /// Checks that LOAD segments do not overlap and the program runs.
 #[test]
 fn pr_33720_orphan_note_does_not_overlap_load_segments() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let obj = native_asm(
         &t,
         "m.s",
@@ -570,7 +570,7 @@ fn pr_33673_base_symbol_resolves_unversioned_references() {
 /// Checks that the diagnostic names an input file.
 #[test]
 fn pr_33849_sframe_version_mismatch_names_input() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     // Hand-encoded tables, so the test needs no SFrame-capable assembler.
     let v2 = native_asm(
         &t,

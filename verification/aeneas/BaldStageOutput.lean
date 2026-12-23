@@ -59,7 +59,7 @@ to its unwind program. -/
 structure Unwound (d : Demand) (s : Sections) (a : Addresses) (t : Target) (g : Plan) (old new : ByteArray) : Prop where
   touches : Touches (fun i => frameZone s a i ∨ tail a i) old new
   index : ∀ x, t.runtime = some x → d.index = true → ∀ b, Keeps (frameZone s a) new b → Table a b →
-    Stripped.bounded b = true → Nonempty (Frames.Audit.Indexed x (g.layout a t) b)
+    Stripped.bounded b = true → b.size ≤ Relr.Mapping.limit → Nonempty (Frames.Audit.Indexed x (g.layout a t) b)
 
 /-- Stage 89. The headers describe the segments and the entry point. -/
 structure Headed (m : Match) (s : Sections) (a : Addresses) (t : Target) (g : Plan) (old new : ByteArray) : Prop where

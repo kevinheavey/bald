@@ -37,7 +37,7 @@ fn thin_members_use_the_native_archive_parent_instead_of_its_display_name() {
         let context = InputContext::new(&storage, Default::default(), false, false, None);
         let data = storage.retain(data.clone());
         let result = bald_test_support_par::par(|par| {
-            load_archive(par, &context, &path, data, whole, false, None, &Default::default())
+            load_archive(par, &context, &path, data, whole, (false, false), None, &Default::default())
         })
         .unwrap();
         let object = match result {

@@ -711,7 +711,10 @@ fn table_between_two_objects_keeps_its_bounds_after_an_edit() {
 #[test]
 fn code_that_runs_on_into_the_next_section_stays_next_to_it() {
     skip_unless!(tools(), "skipping: tools unavailable");
-    let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) else { return };
+    let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) else {
+        eprintln!("skipping: needs qemu-aarch64-static and qemu-aarch64");
+        return;
+    };
     let t = A::new();
     // Without the note an edit links in full.
     let object = |name: &str, source: &str| {
@@ -761,7 +764,10 @@ fn code_that_runs_on_into_the_next_section_stays_next_to_it() {
 #[test]
 fn incremental_links_fit_the_addresses_and_regions_given() {
     skip_unless!(tools(), "skipping: tools unavailable");
-    let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) else { return };
+    let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) else {
+        eprintln!("skipping: needs qemu-aarch64-static and qemu-aarch64");
+        return;
+    };
     let t = A::new();
     let object = |nops: usize| {
         let parts: String = (0..40)

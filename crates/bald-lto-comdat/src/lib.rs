@@ -69,6 +69,25 @@ pub struct Selection {
     // Longer names always take the full lookup, so no length is truncated.
     ir_lengths: [u64; 4],
 }
+/// Groups handed back to their native copies, and their IR members.
+#[derive(Default)]
+pub struct Vacated<'a> {
+    groups: FxHashSet<(u64, u32)>,
+    pub names: FxHashSet<&'a [u8]>,
+}
+impl Vacated<'_> {
+    pub fn contains(&self, hashes: &NameHashKeys, key: &[u8]) -> bool {
+        self.groups.contains(&(name_confirm(hashes, key), key.len() as u32))
+    }
+}
+
+/// An object's global definitions, each with its section.
+fn definitions<'a>(object: FileRef<'a>) -> impl Iterator<Item = (&'a [u8], Option<usize>)> {
+    (object.first_global..object.symbols.len()).filter(|&index| !object.symbols[index].is_undef()).map(move |index| {
+        (object.sym_name(&object.symbols[index]), object.sym_real_section(index).map(|section| section.index()))
+    })
+}
+
 impl Selection {
     pub fn new(keys: &NameHashKeys, native: &[NativeInput<'_>], ir: &[IrInput<'_>], lld: bool) -> Result<Self> {
         Self::new_ordered(keys, native, ir, lld, None)
@@ -170,11 +189,63 @@ impl Selection {
     pub fn ir_lost(&self, input: usize, symbol: usize) -> bool {
         self.lost_ir[input][symbol]
     }
+    /// The `missing` groups that codegen emptied although a native copy defines
+    /// one of their IR members. GCC can report a virtual thunk without the
+    /// function it belongs to, and then emits neither: GNU ld leaves the
+    /// native reference to it undefined, but the native group still serves.
+    /// A member that another input's definition `replaced` needs no copy.
+    pub fn vacated<'a>(
+        &self,
+        hashes: &NameHashKeys,
+        missing: &[&[u8]],
+        generated: &[FileRef<'_>],
+        natives: impl Iterator<Item = FileRef<'a>>,
+        ir: &[IrInput<'a>],
+        replaced: impl Fn(&[u8]) -> bool,
+    ) -> Vacated<'a> {
+        let mut vacated = Vacated::default();
+        if missing.is_empty() {
+            return vacated;
+        }
+        let missing: FxHashSet<&[u8]> = missing.iter().copied().collect();
+        let emitted: FxHashSet<&[u8]> =
+            generated.iter().flat_map(|file| definitions(file)).map(|(name, _)| name).collect();
+        let mut members: FxHashMap<(u64, u32), Vec<&'a [u8]>> = FxHashMap::default();
+        for (input, file) in ir.iter().enumerate() {
+            for (symbol, record) in file.symbols.iter().enumerate() {
+                if record.has_comdat
+                    && !self.ir_lost(input, symbol)
+                    && missing.contains(file.key(symbol))
+                    && !replaced(&record.name)
+                {
+                    let key = file.key(symbol);
+                    members.entry((name_confirm(hashes, key), key.len() as u32)).or_default().push(&record.name);
+                }
+            }
+        }
+        members.retain(|_, names| !names.iter().any(|name| emitted.contains(name)));
+        for object in natives {
+            for group in object.comdat_groups.iter().filter(|group| group.comdat) {
+                let key = (group.confirm, group.sig_len);
+                let Some(names) = members.get(&key) else { continue };
+                if definitions(object).any(|(name, section)| {
+                    names.contains(&name) && group.members.iter().any(|member| Some(member.index()) == section)
+                }) {
+                    vacated.names.extend(names);
+                    vacated.groups.insert(key);
+                }
+            }
+        }
+        vacated
+    }
     /// Native groups already beaten by prevailing IR must not claim ownership
     /// again merely because backend objects are appended for physical layout.
-    pub fn native_ir_mask(&self, object: FileRef<'_>) -> Option<Vec<bool>> {
+    pub fn native_ir_mask(&self, object: FileRef<'_>, vacated: &Vacated<'_>) -> Option<Vec<bool>> {
         let mut mask = None;
         for group in object.comdat_groups.iter().filter(|group| group.comdat) {
+            if vacated.groups.contains(&(group.confirm, group.sig_len)) {
+                continue;
+            }
             if self
                 .owners
                 .get(&(group.confirm, group.sig_len))

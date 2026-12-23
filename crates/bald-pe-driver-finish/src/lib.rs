@@ -125,6 +125,9 @@ pub fn finish<'link>(
         None if ld_lld && dll => bald_pe_write_plan::SUBSYSTEM_GUI,
         None => SUBSYSTEM_CONSOLE,
     };
+    if !lld {
+        bald_pe_gnu_defaults::expand_dwarf(&mut objects, input_context.storage())?;
+    }
     // GNU ld keeps DWARF unless stripping; lld-link with /DEBUG.
     let keep_dwarf = if pe_args.lld_link { pe_args.debug_dwarf } else { !common.strip_debug && !common.strip_all };
     // A patch refuses a changed object whose DWARF the image keeps. `strip`
@@ -223,6 +226,9 @@ pub fn finish<'link>(
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
+    if bald_pe_option_warnings::no_machine(&objects, !imports.is_empty(), pe_args) {
+        warnings.push(bald_pe_option_warnings::NO_MACHINE.into());
+    }
     // A patch builds the resources again from the `.res` files alone.
     if incremental && input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none() {
         let merged = pe_args.manifest_embed || objects.iter().any(bald_pe_resources_read::has_resources);
@@ -316,8 +322,27 @@ pub fn finish<'link>(
         && !(pe_args.release || settings.release)
         && !pe_args.repro
         && pe_args.order.is_empty()
-        && function_pad_min == 0
-        && !bald_pe_incr_reserve::reach::short(par, &objects);
+        && function_pad_min == 0;
+    // Loose objects, and the archive members recent patches found
+    // changed, get growth slots and patch records.
+    let incremental_inputs = (incremental.then(|| -> rustc_hash::FxHashSet<String> {
+        let loose: rustc_hash::FxHashSet<_> =
+            paths.iter().map(|path| bald_input_name::stable_input_name(&native_name(path)).into_owned()).collect();
+        let sizes: rustc_hash::FxHashMap<&str, u64> =
+            objects.iter().map(|object| (object.name.as_str(), object.data.len() as u64)).collect();
+        let hot = relink_files::hot_objects(input_context, &sizes);
+        // Every loose object recorded in detail costs tens of KiB of state and
+        // image; past a few thousand only those recent patches changed are, and
+        // the rest are recorded where they lie, which a first edit rebuilds from.
+        let loose_hot = loose.len() <= MAX_DETAILED_LOOSE_OBJECTS;
+        objects
+            .iter()
+            .filter(|object| (loose_hot && loose.contains(&object.name)) || hot.contains(&object.name))
+            .map(|object| object.name.clone())
+            .collect()
+    }))
+    .filter(|slotted| !bald_pe_incr_reserve::reach::short(par, &objects, slotted));
+    let incremental = incremental_inputs.is_some();
     // A MinGW link auto-imports where a reference needed it.
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     // As in lld-link, skip unreadable PDB inputs with a warning.
@@ -376,24 +401,7 @@ pub fn finish<'link>(
         incremental,
         incremental_record: record_patches,
         incremental_generation: generation,
-        // Loose objects, and the archive members recent patches found
-        // changed, get growth slots and patch records.
-        incremental_inputs: incremental.then(|| {
-            let loose: rustc_hash::FxHashSet<_> =
-                paths.iter().map(|path| bald_input_name::stable_input_name(&native_name(path)).into_owned()).collect();
-            let sizes: rustc_hash::FxHashMap<&str, u64> =
-                objects.iter().map(|object| (object.name.as_str(), object.data.len() as u64)).collect();
-            let hot = relink_files::hot_objects(input_context, &sizes);
-            // Every loose object recorded in detail costs tens of KiB of state and
-            // image; past a few thousand only those recent patches changed are, and
-            // the rest are recorded where they lie, which a first edit rebuilds from.
-            let loose_hot = loose.len() <= MAX_DETAILED_LOOSE_OBJECTS;
-            objects
-                .iter()
-                .filter(|object| (loose_hot && loose.contains(&object.name)) || hot.contains(&object.name))
-                .map(|object| object.name.clone())
-                .collect()
-        }),
+        incremental_inputs,
         incremental_archives: archive_receiver.map(bald_par::Mutex::new),
         incremental_reserve_scales: if incremental { relink_files::reserve_scales(input_context) } else { Vec::new() },
         gnu_dll_only: pe_args.gnu_dll_only,
@@ -534,6 +542,10 @@ pub fn finish<'link>(
     };
     if let Some(image_base) = image_base {
         ensure!(!i386 || image_base <= u64::from(u32::MAX), "image base {image_base:#x} does not fit a 32-bit image");
+        let first_section = image_base.checked_add(u64::from(pe_args.header.section_alignment));
+        if first_section.is_none() && !pe_args.lld_link && !ld_lld {
+            warnings.push("section below image base".into());
+        }
         opts.image.base = image_base;
     } else if command_dll && pe_args.auto_image_base && !pe_args.lld_link {
         opts.image.base = bald_pe_write_plan::image_base::auto_image_base(
@@ -805,7 +817,10 @@ pub fn finish<'link>(
             };
             bald_pe_implib::gnu_import_library(opts.image.machine, &opts.image.dll_name, &linked.exports, extras)?
         };
-        if !(incremental || pe_args.debug) || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
+        // LLD's MinGW driver always links with -incremental, which leaves an
+        // import library of the same contents alone, and its users up to date.
+        let keep = incremental || pe_args.debug || ld_lld;
+        if !keep || std::fs::read(path).ok().as_deref() != Some(bytes.as_slice()) {
             bald_output_io::write_artifact(par, path, &bytes, output_transaction)
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }

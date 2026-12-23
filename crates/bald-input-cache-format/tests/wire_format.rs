@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
-use bald_input_cache_format::{CacheHeader, recorded::StrictChurn};
+use bald_input_cache_format::{CacheEntryRecord, CacheHeader, recorded::StrictChurn};
 use bald_input_name::{MetadataIdentity, NameHashContext};
 use std::num::NonZeroU64;
 
@@ -87,4 +87,63 @@ fn header_codec_preserves_the_existing_wire_layout() {
     let expected = CacheOutputIdentity::new(MetadataIdentity { mtime_ns: 909, ..header.output.identity() }, 919)
         .with_digest(header.output.digest());
     assert_eq!(output, expected);
+}
+
+#[test]
+fn entry_codec_preserves_the_existing_wire_layout() {
+    let start = CacheHeader::data_offset(0).unwrap();
+    let mut data = vec![0u8; CacheHeader::data_offset(1).unwrap()];
+    let entry = CacheEntryRecord {
+        path_offset: 1,
+        path_len: 2,
+        stamp: 3,
+        size: 4,
+        mtime_ns: 5,
+        symbol_count: 6,
+        first_global: 7,
+        string_table_len: 8,
+        metadata_offset: 9,
+        symbol_table_hash: 10,
+        metadata_count: 11,
+        signature_offset: 12,
+        signature_count: 13,
+        section_lengths_offset: 14,
+        section_lengths_count: 15,
+        gc_precompute_offset: 16,
+        gc_precompute_len: 17,
+        merge_scan_offset: 18,
+        merge_scan_len: 19,
+        patch_offset: 20,
+        patch_len: 21,
+    };
+    assert_eq!(entry.encode_at(&mut data, 0), Some(start));
+    // Offset and width of each field, in the order of the values above.
+    let fields = [
+        (0, 8),
+        (8, 4),
+        (12, 4),
+        (16, 8),
+        (24, 8),
+        (32, 4),
+        (36, 4),
+        (40, 4),
+        (48, 8),
+        (56, 8),
+        (64, 4),
+        (72, 8),
+        (80, 4),
+        (88, 8),
+        (96, 4),
+        (104, 8),
+        (112, 4),
+        (120, 8),
+        (128, 4),
+        (136, 8),
+        (144, 4),
+    ];
+    let mut expected = vec![0u8; 152];
+    for (value, (offset, width)) in (1u64..).zip(fields) {
+        expected[offset..offset + width].copy_from_slice(&value.to_le_bytes()[..width]);
+    }
+    assert_eq!(&data[start..], expected);
 }

@@ -58,7 +58,7 @@ fn gnu_cxx_lto_libcall_prefers_libgcc_archive_over_unneeded_libgcc_s() {
     // GNU ld 2.44 is the reference: Ubuntu's 2.42 snapshot still imports the
     // helper from the as-needed libgcc_s.
     let Some(gnu_ld) = system_ld_path() else {
-        eprintln!("skipping the reference comparison: no GNU ld");
+        eprintln!("skipping: the reference comparison: no GNU ld");
         return;
     };
     let reference = t.path("reference-bin");

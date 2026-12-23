@@ -14,7 +14,7 @@ pub fn hash_while_parsing<T>(bytes: &[u8], parse: impl FnOnce() -> T) -> (u64, T
     // thread may narrow its own CPU mask.
     let prefer_fast = bytes.len() >= 96 << 20 && !bald_execution::embedded();
     std::thread::scope(|scope| {
-        let hash = scope.spawn(|| {
+        let hash = bald_execution::threads::spawn_scoped(scope, || {
             if prefer_fast {
                 bald_pool_topology::TopologySnapshot::prefer_performance_core_for_helper();
             }

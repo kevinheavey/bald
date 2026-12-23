@@ -56,6 +56,71 @@ These are finite tests. They do not establish checksum collision resistance,
 safe recovery from arbitrary coordinated changes, the completeness of
 dependency recording, or behavior under concurrent filesystem changes.
 
+## What a link gets from a cache
+
+[CacheClaims](../verification/aeneas/CacheClaims.lean) states what opening a cache
+file gives, for any bytes and any hash function. An `Image` is a file that holds
+what a full link kept, with every checksum in place.
+
+- `reads_back`: an `Image` gives the header, keys, notes and inputs that were
+  written.
+- `damaged`: any other bytes are refused, or give the same values. An input may be
+  skipped, notes may be withheld, and a table or patch may be known to be damaged.
+
+`damaged` assumes that no checksum fits bytes other than the ones it was computed
+for (`Unforged`). A checksum has 32 bits, so this can fail by chance. It also excludes
+the values in `Loose`, and the stamp and time of an input. Relinks rewrite these in
+place, and **no checksum covers them**: the generation, code root, command hashes,
+output identity and digest, and the hint that the last link was a relink. The revision
+of the replacement state is stored with its complement. The decoder only refuses a
+digest that Bald cannot write.
+
+[CacheStage](../verification/aeneas/CacheStage.lean) connects this to the Rust, for
+the header, the notes, and each entry with its tables and patch. `opened` shows that
+what `load` puts together meets the claim, and `written_opens` that an `Image` opens
+whole. [CacheHeadEncode](../verification/aeneas/CacheHeadEncode.lean),
+[CacheEncode](../verification/aeneas/CacheEncode.lean) and
+[CacheSeal](../verification/aeneas/CacheSeal.lean) prove what the header, an entry and
+its checksums are as written. The store then seals the entries, one after the other.
+[CacheWritten](../verification/aeneas/CacheWritten.lean) proves that this makes an `Image`
+of a file in which all else is in its place (`Filled`).
+
+These are assumed: that the store puts the tables where the entries say, that `load` calls
+these functions for each entry, the memory map, the casts of `bytemuck` and that the
+hash function returns.
+
+The notes are bytes in that claim. [NotesImage](../verification/aeneas/NotesImage.lean) says
+what they stand for: the files that a link read, the paths where it found nothing and
+its direct inputs. The bytes store at most one such manifest (`notes_unique`).
+[NotesWrite](../verification/aeneas/NotesWrite.lean) proves that the writer stores what it
+is given, in exactly the room that `cache_notes_encoded_len` makes, for any iterators.
+[NotesRead](../verification/aeneas/NotesRead.lean) proves that those notes read back
+(`notes_read`), and that notes which can be read to the end are the ones that the bytes
+store (`notes_said`). Its paths have to be UTF-8.
+
+Two of an entry's tables are packed. [CacheGc](../verification/aeneas/CacheGc.lean) proves
+that the reader of the GC table gives exactly the lists that its bytes store and refuses
+all other bytes (`gc_read`), and that the writer stores them (`gc_written`).
+[MergeScanBlob](../verification/aeneas/MergeScanBlob.lean) does this for merged sections.
+Both take from `bytemuck` that a cast keeps the bytes. For the patch,
+[PatchHead](../verification/aeneas/PatchHead.lean) proves this of its first 112 bytes.
+Its tables have no such theorem yet.
+
+A link takes the tables of an object from the entry with its path.
+[CacheLookup](../verification/aeneas/CacheLookup.lean) proves that this entry must have the
+size, time, stamp, symbol counts and symbol table hash that the link read
+(`belongs_exact`), and that every cached name must end inside the string table
+(`bounds_exact`). Then the checksum of the tables is compared. An entry for other bytes
+passes only if all of these agree: a file whose stamp did not change is taken to be the same.
+
+The checksums of an entry's names, tables and patch are compared when they are first
+used. Until 2026-12-23, a relink that places changed objects again used patches and
+symbols without comparing them. In a trial with one flipped bit in each of the 624
+bytes of a patch, 449 were used unnoticed, and 6 of the programs crashed. Now `EntryView` only gives out
+parts that fit their checksum, and
+[such a relink](../crates/bald-elf-replace-relink/src/lib.rs) falls back to a full link
+if a part did not. `a_damaged_record_of_an_object_is_not_laid_out_again` tests this.
+
 ## Proof of the Linux copy stamp
 
 [LinkCacheWire](../verification/LinkCacheWire.lean) checks the retained

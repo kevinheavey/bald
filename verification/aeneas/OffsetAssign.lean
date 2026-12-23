@@ -8,7 +8,7 @@ the end is checked again. -/
 open Aeneas Aeneas.Std Result
 namespace OffsetAssign
 open bald_layout_bin_serial
-open RunPacking (up Item pack)
+open RunPacking (up Item pack Fits)
 open AlignUp
 open bald_arithmetic.offsets (assign assign_loop assign_loop.body)
 
@@ -17,25 +17,11 @@ abbrev Row := Std.U64 × Std.U64
 /-- How far an input advances its output section, and its alignment. -/
 def item (x : Row) : Item := ⟨x.2.val,x.1.val⟩
 
-/-- Each input ends below 2^64, and so does the padding before it. -/
-def Fits : Nat → List Item → Prop
-  | _, [] => True
-  | n, x :: xs => n + (x.align - 1) < 2^64 ∧ up x.align n + x.room < 2^64 ∧ Fits (up x.align n + x.room) xs
-
 /-- The offsets and the size, or an error if the inputs do not fit. -/
 structure Assigned (n : Nat) (xs : List Row) (r : core.result.Result Std.U64 Str) (new : List Row) : Prop where
   fits : (∀ x ∈ xs, Power x.2) → Fits n (xs.map item) →
     ∃ size, r = .Ok size ∧ (new.map (·.1.val),size.val) = pack n (xs.map item) ∧ new.map Prod.snd = xs.map Prod.snd
   fails : ¬((∀ x ∈ xs, Power x.2) ∧ Fits n (xs.map item)) → ∃ s, r = .Err s
-
-private theorem power (a : Std.U64) : a.val.isPowerOfTwo ↔ Power a := by
-  constructor
-  · rintro ⟨k,h⟩
-    refine ⟨k,?_,h⟩
-    have := a.hBounds
-    exact (Nat.pow_lt_pow_iff_right (by omega : 1 < 2)).mp (by rw [← h]; scalar_tac)
-  · rintro ⟨k,_,h⟩
-    exact ⟨k,h⟩
 
 private theorem made (a : Std.U64) :
     bald_arithmetic.Pow2Alignment.new a = ok (if a.val.isPowerOfTwo then some a else none) := by
@@ -81,7 +67,7 @@ private theorem walk (s : Slice Row) : ∀ (xs : List Row) (i : Nat) (n : Std.U6
     rw [start.1] at step
     obtain ⟨room,a⟩ := x
     by_cases pow : a.val.isPowerOfTwo
-    · have pow' := (power a).mp pow
+    · have pow' := (power_iff a).mp pow
       obtain ⟨p,run,value⟩ := SectionAppend.placed n a room pow'
       split at value
       · rename_i fits
@@ -125,7 +111,7 @@ private theorem walk (s : Slice Row) : ∀ (xs : List Row) (i : Nat) (n : Std.U6
         simp [core.convert.FromSame.from]
     · refine ⟨.Err (toStr "section alignment is not a power of two"),_,put ⟨s,i+1⟩ (some (room,a)),[],
         LoopRounds.last ?_,rfl,(fun ⟨_,h⟩ => by cases h),
-        ⟨fun pows _ => (pow ((power a).mpr (pows _ List.mem_cons_self))).elim,fun _ => ⟨_,rfl⟩⟩⟩
+        ⟨fun pows _ => (pow ((power_iff a).mpr (pows _ List.mem_cons_self))).elim,fun _ => ⟨_,rfl⟩⟩⟩
       simp only [assign_loop.body,step,bind_ok,uncurry,made,pow,ite_false,core.option.Option.ok_or,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]

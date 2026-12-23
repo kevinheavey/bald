@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use bald_wasm_binary::binary::{blob, name, section, uint, uint_len};
+use bald_wasm_binary::binary::{Custom, blob, name, section, uint, uint_len};
 use bald_wasm_index_sections::{self as sections, Import, Item, dylink};
 use bald_wasm_object::object::ComdatKind;
 use bald_wasm_object::object::Reloc;
@@ -136,11 +136,13 @@ pub fn emit(
     if let Some(index) = tables.indirect {
         tables.imports[index as usize].1.minimum = slots.extent().minimum();
     }
+    let relocations = inputs.objects().iter().map(|object| object.relocations.len());
+    let replan = opts.replan.as_deref().filter(|_| bald_relink_reuse::few_records(relocations));
     let patcher = Patcher {
         table_slots: &slots,
         code_starts: &code_starts,
         section_offsets: &section_offsets,
-        replan: opts.replan.as_deref(),
+        replan,
         inputs,
         resolution: &resolution,
         symbol_ids: &symbol_ids,
@@ -360,12 +362,15 @@ pub fn emit(
                 rels.extend(relocs);
             }
         }
-        out.relocated::<11>("DATA", &p, rels);
+        // Data can be most of the output: grow by its size only, and do not
+        // keep this copy while the custom sections are built.
+        out.bytes.reserve_exact(p.len() + 16);
+        out.relocated::<11>("DATA", &std::mem::take(&mut p), rels);
     }
     // Like wasm-ld, concatenate same-named custom sections in input order,
     // so DWARF consumers see one .debug_info. Section-relative relocations
     // then add the input section's offset within its output section.
-    let mut customs: Vec<(&str, Vec<u8>, Vec<Reloc>)> = vec![];
+    let mut customs: Vec<(Custom<'_>, Vec<Reloc>)> = vec![];
     let mut custom_slots = HashMap::new();
     let mut custom_bases = HashMap::new();
     for source in patcher.custom_objects() {
@@ -380,21 +385,25 @@ pub fn emit(
             // A COMDAT section must remain independently discardable after -r.
             let key = (custom.name.as_str(), comdat_sections.contains(&custom.section).then_some((oi, custom.section)));
             let slot = *custom_slots.entry(key).or_insert_with(|| {
-                customs.push((custom.name.as_str(), vec![], vec![]));
+                customs.push((Custom::named(custom.name.as_str()), vec![]));
                 customs.len() - 1
             });
-            let (_, payload, rels) = &mut customs[slot];
-            custom_bases.insert((oi, custom.section), (slot, payload.len()));
+            let (payload, rels) = &mut customs[slot];
+            custom_bases.insert((oi, custom.section), (slot, payload.size()));
             for r in &mut relocs {
-                r.offset += payload.len();
+                r.offset += payload.size();
             }
-            payload.extend_from_slice(&bytes);
+            payload.push(bytes.into());
             rels.extend(relocs);
         }
     }
     let mut slot_ids = vec![];
-    for (label, payload, relocs) in customs {
-        let index = out.custom(label, &payload);
+    Custom::reserve(&mut out.bytes, customs.iter().map(|(custom, _)| custom));
+    for (custom, relocs) in customs {
+        let label = custom.name;
+        let index = out.sections;
+        out.sections += 1;
+        custom.write(&mut out.bytes);
         slot_ids.push(index);
         if !relocs.is_empty() {
             out.relocations.push((index, label.to_owned(), relocs));
@@ -616,6 +625,15 @@ pub fn emit(
     }
     bald_wasm_metadata::metadata::append(&mut out.bytes, objects, active, features, opts);
     if opts.print_map || opts.map.is_some() {
+        let named: hashbrown::HashSet<(usize, usize)> = (refs.iter())
+            .map(|r| (r.0, &objects[r.0].symbols[r.1]))
+            .filter(|(_, s)| s.kind == 1 && !s.undefined())
+            .map(|(oi, s)| (oi, s.index as usize))
+            .collect();
+        let unnamed = (objects.iter().enumerate())
+            .flat_map(|(oi, object)| (0..object.data.len()).map(move |di| (oi, di)))
+            .filter(|segment| !named.contains(segment))
+            .filter_map(|segment| data_ids.get(&segment).map(|&group| (segment, group)));
         let rows = refs
             .iter()
             .filter(|r| {
@@ -643,6 +661,12 @@ pub fn emit(
                     values.get(&r).and_then(|&i| data_layout.groups.get(i as usize)).map_or(".bss", |g| g.name.as_str())
                 })
             })
+            .chain(unnamed.map(|((oi, di), group)| {
+                let offset = data_layout.offsets.get(&(oi, di)).copied().unwrap_or(0) as u64;
+                let address = segment_addresses.get(&(oi, di)).copied().unwrap_or(offset);
+                let location = Location::Data { segment: Some(group), offset, address };
+                MapSymbol::segment(&objects[oi], di, location, &data_layout.groups[group as usize].name)
+            }))
             .collect();
         reports::map(par, opts, &out.bytes, counts[0], counts[2], rows)?;
     }

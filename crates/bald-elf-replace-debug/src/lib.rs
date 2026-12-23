@@ -4,6 +4,7 @@
 //! each function.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+mod jumps;
 pub mod rewrite;
 
 use bald_elf_replace_elf::{u16_at, u32_at};
@@ -181,9 +182,27 @@ pub(crate) fn relocate(
     Ok(())
 }
 
-/// The one-entry abbreviation table an emptied unit uses: code 1, a compile
-/// unit with no attributes and no children.
-pub(crate) const EMPTY_ABBREVIATIONS: [u8; 6] = [1, 0x11, 0, 0, 0, 0];
+/// The abbreviation table an emptied unit uses. Both entries are a compile
+/// unit with no children: code 1 has one attribute (`DW_AT_lo_user`) whose
+/// block is the rest of the unit, and code 2 none, for a unit with no byte
+/// to spare. Zeros after the entry would be null entries that end no list
+/// of children, which readelf warns of. Code 3 is a jump's unit (`jumps`):
+/// `DW_AT_stmt_list`, `DW_AT_low_pc` and, as a size, `DW_AT_high_pc`.
+pub(crate) const EMPTY_ABBREVIATIONS: [u8; 25] =
+    [1, 0x11, 0, 0x80, 0x40, 0x09, 0, 0, 2, 0x11, 0, 0, 0, 3, 0x11, 0, 0x10, 0x17, 0x11, 0x01, 0x12, 0x06, 0, 0, 0];
+
+/// Fill `rest`, all of a unit past its entry's code, as one block: its
+/// length in LEB128, padded to five bytes where it takes more than one.
+fn empty_block(rest: &mut [u8]) {
+    rest.fill(0);
+    let short = rest.len() <= 0x80;
+    let digits = if short { 1 } else { 5 };
+    let mut length = rest.len() - digits;
+    for (i, digit) in rest[..digits].iter_mut().enumerate() {
+        *digit = (length & 0x7f) as u8 | if i + 1 < digits { 0x80 } else { 0 };
+        length >>= 7;
+    }
+}
 
 enum RecordKind {
     Unit,
@@ -224,7 +243,7 @@ fn edit_records(
 
 /// Empty every unit of `info`, a contribution to `.debug_info`: each keeps
 /// its length and version, names the table at `abbreviations`, and holds
-/// one childless compile-unit entry followed by padding.
+/// one childless compile-unit entry that takes up all of it.
 pub(crate) fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), String> {
     edit_records(info, RecordKind::Unit, |unit, _| {
         let version = u16_at(unit, 4).ok_or("a unit is truncated")?;
@@ -242,20 +261,30 @@ pub(crate) fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), Str
             return Err("a unit is truncated".into());
         }
         Le::put_at::<u32>(unit, abbrev_at, abbreviations);
-        unit[entries] = 1;
-        unit[entries + 1..].fill(0);
+        let (code, rest) = unit[entries..].split_first_mut().ok_or("a unit is truncated")?;
+        *code = if rest.is_empty() { 2 } else { 1 };
+        if !rest.is_empty() {
+            empty_block(rest);
+        }
         Ok(())
     })
 }
 
 /// Empty every address-range set of `aranges`, a contribution to
-/// `.debug_aranges`: each set's first tuple becomes its terminator.
+/// `.debug_aranges`: each tuple before the terminator covers one byte at
+/// address zero, as a full link leaves the ranges of code it drops. A
+/// terminator before the end of its set makes LLVM's symbolizers warn.
 pub(crate) fn empty_ranges(aranges: &mut [u8]) -> Result<(), String> {
     edit_records(aranges, RecordKind::Ranges, |set, at| {
         let tuple = 2 * usize::from(set[10]).max(1);
         let first = (at + 12).div_ceil(tuple) * tuple - at;
         let start = first.min(set.len());
-        set[start..].fill(0);
+        let tuples = &mut set[start..];
+        tuples.fill(0);
+        let before = tuples.len().saturating_sub(tuple);
+        for tuple in tuples[..before].chunks_exact_mut(tuple) {
+            tuple[tuple.len() / 2] = 1;
+        }
         Ok(())
     })
 }
@@ -331,7 +360,23 @@ mod tests {
         // then entries.
         let mut info = vec![12, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 5, 6, 7, 8, 9];
         empty_units(&mut info, 0x40).unwrap();
-        assert_eq!(info, [12, 0, 0, 0, 4, 0, 0x40, 0, 0, 0, 8, 1, 0, 0, 0, 0]);
+        assert_eq!(info, [12, 0, 0, 0, 4, 0, 0x40, 0, 0, 0, 8, 1, 3, 0, 0, 0]);
+        // One with room for an entry's code only.
+        let mut info = vec![8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 5];
+        empty_units(&mut info, 0x40).unwrap();
+        assert_eq!(info[10..], [8, 2]);
+    }
+
+    #[test]
+    fn an_emptied_unit_is_one_block_to_its_end() {
+        for size in [1usize, 2, 0x7f, 0x80, 0x81, 0x84, 0x85, 0x4000, 0x20_0000] {
+            let mut rest = vec![0xff; size];
+            empty_block(&mut rest);
+            let digits = 1 + rest.iter().position(|byte| byte & 0x80 == 0).unwrap();
+            let length = rest[..digits].iter().rev().fold(0, |n, &byte| n << 7 | usize::from(byte & 0x7f));
+            assert_eq!(digits + length, size);
+            assert!(rest[digits..].iter().all(|&byte| byte == 0));
+        }
     }
 
     #[test]
@@ -344,7 +389,8 @@ mod tests {
             *byte = i as u8;
         }
         empty_ranges(&mut set).unwrap();
-        assert!(set[16..].iter().all(|&b| b == 0));
+        assert_eq!(set[16..32], [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(set[32..].iter().all(|&b| b == 0));
         assert_eq!(set[10], 8);
     }
 }

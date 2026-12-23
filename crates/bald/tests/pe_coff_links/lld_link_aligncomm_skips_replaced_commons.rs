@@ -9,7 +9,7 @@ use bald_test_support_pe::pe::P;
 
 #[test]
 fn lld_link_aligncomm_skips_a_replaced_common() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     assemble(
         &t,
         "a",

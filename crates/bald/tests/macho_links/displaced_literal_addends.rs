@@ -56,7 +56,7 @@ fn pointer_source(offset: i64) -> String {
 
 #[test]
 fn implicit_pointer_addends_keep_the_literal_they_address() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("pointer.s", &pointer_source(4));
     let (image, _) = link(&t, &object, false);
     assert_eq!(pointer_target(&image), b"XYZ\0");
@@ -68,7 +68,7 @@ fn implicit_pointer_addends_keep_the_literal_they_address() {
 #[test]
 fn edited_implicit_addends_invalidate_retained_liveness() {
     for patched in [false, true] {
-        let Some(t) = Md::with_tools_quiet() else { return };
+        let Some(t) = Md::with_tools() else { return };
         let extra: &[&str] = if patched { &[] } else { &["-no_uuid"] };
         let object = t.cc("pointer.s", &pointer_source(4));
         let (image, _) = link_with(&t, &object, true, extra);
@@ -89,7 +89,7 @@ fn edited_implicit_addends_invalidate_retained_liveness() {
 
 #[test]
 fn negative_explicit_addends_keep_earlier_literal_atoms() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("negative.s", ".text\n.globl _main\n_main:\n adrp x0,l_base+4@PAGE\n add x0,x0,l_base+4@PAGEOFF\n ldrb w0,[x0]\n ret\n.cstring\n.asciz \"XYZ\"\nl_base: .asciz \"abc\"\n.asciz \"def\"\n.subsections_via_symbols\n");
     // Older LLVM assemblers fail to mask a negative ADDEND's 24-bit value.
     // Start with their valid +4 record and change only that signed field.
@@ -124,7 +124,7 @@ fn negative_explicit_addends_keep_earlier_literal_atoms() {
 fn global_literal_labels_keep_the_literal_their_addend_reaches() {
     // arm64 resolves a non-weak global C string label plus an offset through
     // the later string, so -dead_strip must keep that string too.
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let source = pointer_source(4).replace("l_base", "_g").replace(".cstring\n", ".cstring\n.globl _g\n");
     let object = t.cc("global.s", &source);
     let (image, _) = link(&t, &object, false);
@@ -135,7 +135,7 @@ fn global_literal_labels_keep_the_literal_their_addend_reaches() {
 fn relocatable_links_keep_literals_a_label_offset_spans_unfolded() {
     // `-r` copies `l_base+4` as written: folding "XYZ" into the first
     // object's copy would leave the offset naming "def".
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let first = t.cc("first.s", ".cstring\n.asciz \"qq\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
     let second = t.cc("pointer.s", &pointer_source(4));
     let merged = t.path("merged.o");
@@ -146,4 +146,71 @@ fn relocatable_links_keep_literals_a_label_offset_spans_unfolded() {
         .checked_output();
     let (image, _) = link(&t, &merged, false);
     assert_eq!(pointer_target(&image), b"XYZ\0");
+}
+
+/// x86-64 names a label with no symbol before it by section, whose address in
+/// the object file the assembler folds into the field. Bald took the rest for
+/// an offset from the string. That reached the string before, which is folded
+/// into its first copy here.
+#[test]
+fn differences_from_a_section_keep_their_literal() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = t.cc_for(
+        "x86_64-apple-macos11",
+        "difference.s",
+        ".text\n.globl _main\n_main: leaq _ptr(%rip),%rax\n ret\n\
+         .data\n.p2align 4\nLfrom: .quad l_base - Lfrom\n.quad l_base + 4 - Lfrom\n.globl _ptr\n_ptr: .quad 0\n\
+         .cstring\n.asciz \"0123456789abcdef\"\n.asciz \"xy\"\n.asciz \"0123456789abcdef\"\nl_base: .asciz \"abc\"\n.asciz \"def\"\n\
+         .subsections_via_symbols\n",
+    );
+    let image = t.link_ok(&[&object], &["-static", "-arch", "x86_64", "-e", "_main"]);
+    let data = std::fs::read(&image).unwrap();
+    let from = section(&data, "__data").unwrap().address;
+    for (at, text) in [(from, b"abc\0"), (from + 8, b"def\0")] {
+        let distance = Le::get_at::<u64>(&read_at_vmaddr(&data, at, 8).unwrap(), 0);
+        assert_eq!(read_at_vmaddr(&data, from.wrapping_add(distance), 4).as_deref(), Some(&text[..]));
+    }
+}
+
+/// Turn each `ARM64_RELOC_SUBTRACTOR` into an `ARM64_RELOC_ADDEND` of `addend`.
+fn state_addends(object: &Path, addend: u32) {
+    let mut data = std::fs::read(object).unwrap();
+    let mut changed = 0;
+    for s in segments(&data).into_iter().flat_map(|segment| segment.sections) {
+        for i in 0..s.nreloc as usize {
+            let at = s.reloff as usize + i * 8 + 4;
+            let info = Le::get_at::<u32>(&data, at);
+            if info >> 28 == 1 {
+                data[at..at + 4].copy_from_slice(&(10 << 28 | info & 0x0600_0000 | addend).to_le_bytes());
+                changed += 1;
+            }
+        }
+    }
+    assert_eq!(changed, 1);
+    std::fs::write(object, data).unwrap();
+}
+
+/// A pointer can have an addend in its field and another in the record
+/// before it. ld64.lld adds them up.
+#[test]
+fn pointers_add_a_stated_addend_to_the_stored_one() {
+    let Some(t) = Md::with_tools() else { return };
+    let object = t.cc("stated.s", &pointer_source(4).replace("l_base+4", "l_base - _main + 4"));
+    state_addends(&object, 4);
+    let (image, _) = link(&t, &object, false);
+    assert_eq!(pointer_target(&image), b"def\0");
+}
+
+#[test]
+fn bound_pointers_add_a_stated_addend_to_the_stored_one() {
+    let Some(t) = crate::support::macos11_fixture() else { return };
+    let source = ".text\n_f: ret\n.data\n.globl _pointer\n_pointer: .quad _target - _f + 16\n";
+    let object = t.asm("arm64", source);
+    state_addends(&object, 8);
+    let provider = t.asm("arm64", ".data\n.globl _target\n_target: .quad 123\n");
+    let flags = ["-dylib", "-install_name", "/provider.dylib"];
+    let library = t.link("arm64", false, &[&provider], &flags, true).0.unwrap();
+    let image = t.link("arm64", false, &[&object, &library], &["-dylib", "-no_fixup_chains"], true).0.unwrap();
+    let binds = bald_test_support_macho::macho::objdump(&["--macho", "--bind"], &image);
+    assert!(binds.contains(" 24 provider "), "{binds}");
 }

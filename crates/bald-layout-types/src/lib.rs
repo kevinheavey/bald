@@ -732,6 +732,8 @@ pub struct SectionLayout<'link> {
     /// their debug references resolve against. Computed on first use: only
     /// links that tombstone a debug reference pay for the scan.
     pub debug_twins: bald_par::Once<bald_comdat_twins::index::TwinIndex<'link>>,
+    /// The ARM and Thumb code that calls to untyped labels ask about.
+    pub arm_states: bald_arm_symbol_state::MappedStates,
     /// --icf: sections folded into a representative. Their placements ALIAS
     /// the representative's (symbol values resolve there), so the copy-job
     /// builder skips them: the representative writes the bytes once.

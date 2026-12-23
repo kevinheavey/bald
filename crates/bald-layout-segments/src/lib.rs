@@ -857,7 +857,7 @@ pub fn has_phdr_header(interp: bool, lld: bool, magic: bald_args_elf::Magic, hea
 pub fn note_groups_for(
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
-    script: Option<&bald_script_sections::Sections>,
+    (script, anchors): (Option<&bald_script_sections::Sections>, &[i64]),
     section_start: &[(String, u64)],
 ) -> Vec<(usize, usize, u64)> {
     let mut groups: Vec<(usize, usize, u64)> = Vec::new();
@@ -880,7 +880,7 @@ pub fn note_groups_for(
                     })
                     && (script.is_some()
                         || (outsecs[order[last.1]].flags ^ osec.flags) & (SHF_WRITE | SHF_EXECINSTR) == 0)
-                    && script.is_none_or(|sc| script_note_contiguous(&outsecs[order[last.1]], osec, sc)) =>
+                    && script.is_none_or(|sc| script_note_contiguous((outsecs, anchors), [order[last.1], i], sc)) =>
             {
                 last.1 = pos
             }
@@ -894,11 +894,12 @@ pub fn note_groups_for(
 /// an intervening dot/region transition inherit the preceding note's mapping;
 /// explicit constant addresses can prove contiguity before replay as well.
 fn script_note_contiguous(
-    previous: &OutputSection,
-    current: &OutputSection,
+    (outsecs, anchors): (&[OutputSection], &[i64]),
+    notes: [OutputSectionId; 2],
     script: &bald_script_sections::Sections,
 ) -> bool {
     use bald_script_expr::Expr;
+    let [previous, current] = notes.map(|id| &outsecs[id]);
     let desc = |section| bald_layout_script_types::output_description(script, section);
     if desc(current).is_none()
         && script.regions().is_empty()
@@ -908,13 +909,13 @@ fn script_note_contiguous(
         && output.lma_region.is_none()
         && let Some(command) = previous.script_index()
     {
-        return !script.commands()[command + 1..]
-            .iter()
-            .take_while(|command| !matches!(command, bald_script_sections::Command::Output(_)))
-            .any(|command| matches!(command, bald_script_sections::Command::Assign(assign) if assign.is_dot()));
+        let mut between = script.commands()[command + 1..].iter().take_while(|command| command.output().is_none());
+        return !between.any(|item| matches!(item, bald_script_sections::Command::Assign(assign) if assign.is_dot()));
     }
     if desc(previous).is_none() && desc(current).is_none() {
-        return previous.script_index() == current.script_index();
+        // The orphans may enter MEMORY regions with a gap between them.
+        let regions = notes.map(|id| script.note_orphan_region(anchors.get(id.index()).copied(), outsecs[id].flags));
+        return previous.script_index() == current.script_index() && regions[0] == regions[1];
     }
     let Some((a, b)) = desc(previous).zip(desc(current)) else {
         return false;

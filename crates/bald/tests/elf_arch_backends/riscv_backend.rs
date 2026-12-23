@@ -137,6 +137,7 @@ fn code(image: &Path, name: &str) -> Vec<u32> {
 fn landing_pad_property_selects_the_landing_pad_plt() {
     let Some(ref dir) = setup() else { return };
     if !available("llvm-objcopy") {
+        eprintln!("skipping: llvm-objcopy is not available");
         return;
     }
     assemble(dir, "lib", ".globl g, h\n.type g,@function\n.type h,@function\ng: ret\nh: ret\n");
@@ -209,8 +210,12 @@ fn landing_pad_property_selects_the_landing_pad_plt() {
 fn landing_pad_plt_binds_lazily() {
     let Some(ref dir) = setup() else { return };
     let libc = "/usr/riscv64-linux-gnu/lib/libc.so.6";
-    let Some(qemu) = ["qemu-riscv64-static", "qemu-riscv64"].into_iter().find(|qemu| available(qemu)) else { return };
+    let Some(qemu) = ["qemu-riscv64-static", "qemu-riscv64"].into_iter().find(|qemu| available(qemu)) else {
+        eprintln!("skipping: needs qemu-riscv64-static and qemu-riscv64");
+        return;
+    };
     if !Path::new(libc).exists() || !available("llvm-objcopy") {
+        eprintln!("skipping: llvm-objcopy is not available");
         return;
     }
     // Third in the PLT, `strlen` gives the length `write` and `_exit` use.

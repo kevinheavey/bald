@@ -129,7 +129,7 @@ const FREESTANDING: [&str; 2] = ["-ffreestanding", "-fno-asynchronous-unwind-tab
 
 #[test]
 fn uleb_relocations_preserve_reserved_width_and_reject_malformed_fields() {
-    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
+    skip_unless!(tools(), "skipping: RISC-V LLVM tools unavailable");
     let t = R::new();
     for (name, field, error) in [
         ("padded", ".byte 0x80,0x80,0x80,0x80,0", None),
@@ -163,7 +163,7 @@ fn uleb_relocations_preserve_reserved_width_and_reject_malformed_fields() {
 
 #[test]
 fn elf_flags_and_arch_attributes_merge_for_final_and_partial_links() {
-    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
+    skip_unless!(tools(), "skipping: RISC-V LLVM tools unavailable");
     let t = R::new();
     let base = t.cc_abi("base.c", "void _start(void) { for (;;) {} }", "rv64imafd", "lp64d");
     let zba = t.cc_abi("zba.c", "int zba(void) { return 1; }", "rv64gc_zba", "lp64d");
@@ -184,7 +184,7 @@ fn elf_flags_and_arch_attributes_merge_for_final_and_partial_links() {
 
 #[test]
 fn incompatible_riscv_float_abis_are_rejected() {
-    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
+    skip_unless!(tools(), "skipping: RISC-V LLVM tools unavailable");
     let t = R::new();
     let hard = t.cc_abi("hard.c", "void _start(void) {}", "rv64gc", "lp64d");
     let soft = t.cc_abi("soft.c", "int soft(void) { return 1; }", "rv64gc", "lp64");
@@ -1581,7 +1581,10 @@ fn relaxed_call_pushed_out_of_reach_by_a_script_is_refused() {
 
 #[test]
 fn icf_and_relaxation_share_folded_symbol_offsets() {
-    let Some(t) = tools().then(R::new) else { return };
+    let Some(t) = tools().then(R::new) else {
+        eprintln!("skipping: needs RISC-V LLVM tools");
+        return;
+    };
     let mut source = String::from(".option norvc\n");
     for name in ["a", "b"] {
         source.push_str(&format!(".section .text.{name},\"ax\",@progbits\n.globl {name},{name}_after\n{name}:\naddi sp,sp,-16\nsd ra,8(sp)\ncall leaf\n{name}_after:\naddi a0,a0,1\nld ra,8(sp)\naddi sp,sp,16\nret\n"));
@@ -2207,7 +2210,10 @@ fn a_missing_stack_alignment_attribute_imposes_none() {
 
 #[test]
 fn numeric_defsym_does_not_freeze_relaxed_alias() {
-    let Some(t) = tools().then(R::new) else { return };
+    let Some(t) = tools().then(R::new) else {
+        eprintln!("skipping: needs RISC-V LLVM tools");
+        return;
+    };
     let object = t.cc("alias.s", ".text\n.globl _start,w_target\n_start: call foo\ncall foo\ncall ds_fn\nli a7,93\necall\nfoo: ret\nw_target: li a0,42\nret\n", "medany");
     let image = t.link_ok("alias", "_start", &[&object], &["--defsym=ds_abs=0x1234", "--defsym=ds_fn=w_target"]);
     assert_eq!(sym_addr(&image, "ds_fn"), sym_addr(&image, "w_target"));
@@ -2215,7 +2221,10 @@ fn numeric_defsym_does_not_freeze_relaxed_alias() {
 
 #[test]
 fn gnu_symbolic_functions_binds_got_only_ifunc() {
-    let Some(t) = tools().then(R::new) else { return };
+    let Some(t) = tools().then(R::new) else {
+        eprintln!("skipping: needs RISC-V LLVM tools");
+        return;
+    };
     let object = t.clang("ifunc_got.s", ".text\n.globl get,ifn\n.type ifn,@gnu_indirect_function\nifn: ret\nget: auipc a0,%got_pcrel_hi(ifn)\nld a0,%pcrel_lo(get)(a0)\nret\n", &["-fPIC"]);
     let image = t.bald_ok("ifunc_got.so", &["-shared", "-Bsymbolic-functions"], &[&object]);
     let relocs = readelf_stdout(&["-rW"], &image);
@@ -2225,7 +2234,7 @@ fn gnu_symbolic_functions_binds_got_only_ifunc() {
 
 #[test]
 fn quoted_defsym_names_are_literal_beside_real_symver_definitions() {
-    skip_unless!(tools(), "skip: RISC-V LLVM tools unavailable");
+    skip_unless!(tools(), "skipping: RISC-V LLVM tools unavailable");
     // RISC-V takes Fast records even for this small input; x86-64 takes General.
     for target in ["riscv64-linux-gnu", "x86_64-linux-gnu"] {
         let t = R::new();

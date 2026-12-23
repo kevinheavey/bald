@@ -1,4 +1,5 @@
-/// Direct addresses of locally bound IFUNCs use a canonical IPLT in LLD.
+/// Relocations for the address of a locally bound IFUNC, which its canonical
+/// IPLT stub provides.
 pub fn is_direct(machine: u16, kind: u32) -> bool {
     use bald_elf_types::{
         EM_X86_64, R_X86_64_8, R_X86_64_16, R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_GOTOFF64, R_X86_64_PC8,
@@ -13,6 +14,10 @@ pub fn is_direct(machine: u16, kind: u32) -> bool {
         // Absolute and TOC/PC-relative addresses; branch and ordinary GOT
         // relocations alone do not make an ELFv2 IFUNC canonical.
         return matches!(kind, 1..=9 | 26 | 38..=42 | 44 | 47..=50 | 56 | 57 | 63 | 64 | 110 | 111 | 132 | 249..=252);
+    }
+    if machine == bald_elf_types::EM_PPC {
+        // ADDR32/24/16*, REL32, UADDR32/16 and REL16*; not branches.
+        return matches!(kind, 1..=6 | 24..=26 | 249..=252);
     }
     if machine == bald_elf_types::EM_386 {
         return matches!(
@@ -68,4 +73,49 @@ pub fn gnu_riscv_canonical(pic: bool, kind: u32) -> bool {
     const R_RISCV_RVC_LUI: u32 = 46;
     matches!(kind, R_RISCV_HI20 | R_RISCV_RVC_LUI | R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL)
         || !pic && matches!(kind, R_RISCV_32 | R_RISCV_64)
+}
+
+/// A reference to an IFUNC from an allocated section.
+pub struct Reference {
+    pub machine: u16,
+    /// The low two bits of `e_flags`, which name the ELF ABI on ppc64.
+    pub abi: u32,
+    pub kind: u32,
+    pub lld: bool,
+    pub pic: bool,
+    /// The field is an absolute word of a pointer's size.
+    pub absolute: bool,
+    /// The section is writable.
+    pub writable: bool,
+}
+impl Reference {
+    /// Whether the IFUNC needs a canonical stub, whose address this reference gets.
+    pub fn needs_stub(&self) -> bool {
+        use bald_elf_types::{EM_AARCH64, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_X86_64, R_X86_64_64, R_X86_64_PLT32};
+        const R_PPC64_GOT_PCREL34: u32 = 133;
+        let &Self { machine, abi, kind, lld, pic, absolute, writable } = self;
+        // An address that code computes in a PIC image can only be the stub.
+        // GNU's full-width words there take the resolver's answer otherwise.
+        let code = pic && !absolute;
+        let direct = is_direct(machine, kind)
+            && match machine {
+                EM_ARM => lld || code,
+                EM_AARCH64 => lld || !pic || code,
+                EM_PPC => !lld && code,
+                EM_PPC64 if abi == 2 => lld || code,
+                EM_PPC64 => !pic && !absolute,
+                _ => true,
+            };
+        // LLD's ELFv2 PC-relative GOT loads publish the stub, including the
+        // matching data word. ELFv1 TOC references and words share one descriptor.
+        let ppc64 = machine == EM_PPC64
+            && if abi == 2 { lld && kind == R_PPC64_GOT_PCREL34 } else { matches!(kind, 47..=50 | 63 | 64) };
+        // GNU's fixed x86-64 executable publishes an actually called IFUNC at
+        // its canonical PLT.
+        let called = !lld && !pic && machine == EM_X86_64 && kind == R_X86_64_PLT32;
+        // GNU can resolve writable full-width words in place. Read-only or
+        // narrow addresses need a canonical stub.
+        let in_place = !lld && !pic && machine == EM_X86_64 && kind == R_X86_64_64 && writable;
+        (direct || ppc64 || called) && !in_place && (lld || machine != EM_RISCV || gnu_riscv_canonical(pic, kind))
+    }
 }

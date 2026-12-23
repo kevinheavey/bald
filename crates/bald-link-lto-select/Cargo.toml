@@ -26,6 +26,8 @@ bald-resolve-extract-types.workspace = true
 bald-elf-reports.workspace = true
 bald-lto-extraction-history.workspace = true
 bald-lto-index.workspace = true
+bald-lto-resolution.workspace = true
+bald-resolve-types.workspace = true
 bald-input-scan.workspace = true
 
 [lints]

@@ -16,6 +16,45 @@ pub const fn section_rank(id: u8) -> Option<u8> {
     })
 }
 
+/// Past every known section's rank.
+const LINKING_RANK: u8 = 14;
+
+/// Whether a module's sections come in the order LLVM's reader, and so
+/// wasm-ld, asks for: known sections by rank, then the metadata sections.
+/// Relocation sections come anywhere after "linking", other custom sections
+/// anywhere.
+#[derive(Default)]
+pub struct Order(u8);
+
+impl Order {
+    /// Takes the next section, a known one; false when out of order.
+    pub fn known(&mut self, id: u8) -> bool {
+        section_rank(id).is_some_and(|rank| self.advance(rank))
+    }
+
+    /// Takes the next section, a custom one; false when out of order.
+    pub fn custom(&mut self, name: &str) -> bool {
+        self.advance(match name {
+            "linking" => LINKING_RANK,
+            "name" => LINKING_RANK + 1,
+            "producers" => LINKING_RANK + 2,
+            "target_features" => LINKING_RANK + 3,
+            _ => {
+                if name.starts_with("reloc.") {
+                    self.0 = self.0.max(LINKING_RANK);
+                }
+                return true;
+            }
+        })
+    }
+
+    fn advance(&mut self, rank: u8) -> bool {
+        let ordered = rank > self.0;
+        self.0 = rank;
+        ordered
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::section_rank;

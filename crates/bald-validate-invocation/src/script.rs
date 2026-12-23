@@ -1,15 +1,149 @@
 //! Expand implicit scripts, preserving the lookup order and group boundaries.
+use crate::files::Files;
 use crate::options::{Flags, Operand};
-use crate::{Error, Error::Unsupported, Files, Input, Script, search};
-use bald_validate_paths::{
-    Paths,
-    script::{Directive, is_script, parse},
-};
+use crate::paths::Paths;
+use crate::{Error, Error::Unsupported, Input, Script, search};
 use std::path::PathBuf;
 
+enum Directive<'a> {
+    List { group: bool, items: Vec<&'a str> },
+    Include(&'a str),
+    Search(&'a str),
+}
+
+fn tokens(mut text: &str) -> Result<Vec<&str>, String> {
+    let mut words = Vec::new();
+    loop {
+        text = text.trim_ascii_start();
+        if text.is_empty() {
+            return Ok(words);
+        }
+        if let Some(comment) = text.strip_prefix("/*") {
+            text = comment.split_once("*/").ok_or("unterminated script comment")?.1;
+        } else if text.starts_with('#') {
+            text = text.split_once('\n').map_or("", |(_, rest)| rest);
+        } else if let Some(rest) = text.strip_prefix('"') {
+            let end = rest.find('"').ok_or("unterminated quoted script name")? + 2;
+            words.push(&text[..end]);
+            text = &text[end..];
+            if text.starts_with(|c: char| !c.is_ascii_whitespace() && !"();,".contains(c)) {
+                return Err("expected separator after quoted script name".into());
+            }
+        } else if text.starts_with(|c: char| "();,".contains(c)) {
+            words.push(&text[..1]);
+            text = &text[1..];
+        } else {
+            let end = text.find(|c: char| c.is_ascii_whitespace() || "();,".contains(c)).unwrap_or(text.len());
+            let word = &text[..end];
+            if !word.bytes().all(|b| b.is_ascii_alphanumeric() || b"./_:+-$=<>&|!~*%?".contains(&b)) {
+                return Err(format!("script token {word:?}"));
+            }
+            words.push(word);
+            text = &text[end..];
+        }
+    }
+}
+
+fn path(token: Option<&str>) -> Result<&str, String> {
+    let word = token.ok_or("expected a script path")?;
+    let word = word.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).unwrap_or(word);
+    if matches!(word, "" | "(" | ")" | ";" | ",") || word.contains('\\') || word.chars().any(char::is_control) {
+        return Err(format!("invalid script path {word:?}"));
+    }
+    Ok(word)
+}
+
+fn parse(text: &str) -> Result<Vec<Directive<'_>>, String> {
+    let words = tokens(text)?;
+    let mut tokens = words.into_iter().peekable();
+    let mut directives = Vec::new();
+    let mut found = false;
+    while let Some(op) = tokens.next() {
+        // An assignment names no file. It ends at a semicolon.
+        if tokens.peek() == Some(&"=") {
+            if !tokens.by_ref().any(|word| word == ";") {
+                return Err(format!("unterminated assignment of {op}"));
+            }
+            found = true;
+            continue;
+        }
+        if op == "INCLUDE" {
+            let name = path(tokens.next())?;
+            if name.contains(['$', '=']) {
+                return Err("ambiguous INCLUDE path marker".into());
+            }
+            directives.push(Directive::Include(name));
+            tokens.next_if_eq(&";");
+            continue;
+        }
+        if tokens.next() != Some("(") {
+            return Err(format!("expected '(' after script directive {op}"));
+        }
+        match op {
+            "ASSERT" | "EXTERN" | "OUTPUT_FORMAT" => {
+                let mut depth = 1;
+                while depth != 0 {
+                    depth = match tokens.next().ok_or_else(|| format!("unterminated {op}"))? {
+                        "(" => depth + 1,
+                        ")" => depth - 1,
+                        _ => depth,
+                    };
+                }
+                found |= op != "OUTPUT_FORMAT";
+            }
+            "SEARCH_DIR" => {
+                let dir = path(tokens.next())?;
+                if tokens.next() != Some(")") || dir.contains(['$', '=']) {
+                    return Err("invalid or rooted script search directory".into());
+                }
+                directives.push(Directive::Search(dir));
+            }
+            "INPUT" | "GROUP" => {
+                let mut items = Vec::new();
+                let mut needed = false;
+                loop {
+                    match tokens.next() {
+                        Some(")") if needed => needed = false,
+                        Some(")") if !items.is_empty() => break,
+                        Some("AS_NEEDED") if !needed && tokens.next() == Some("(") && tokens.peek() != Some(&")") => {
+                            needed = true;
+                        }
+                        Some("AS_NEEDED" | ")" | "(" | ";") | None => {
+                            return Err(format!("invalid {op} list"));
+                        }
+                        Some(word) => {
+                            let name = path(Some(word))?;
+                            if word.starts_with('"') && name.starts_with('-') {
+                                return Err("quoted script option".into());
+                            }
+                            items.push(name);
+                        }
+                    }
+                }
+                directives.push(Directive::List { group: op == "GROUP", items });
+            }
+            _ => return Err(format!("script directive {op}")),
+        }
+        tokens.next_if_eq(&";");
+    }
+    if directives.is_empty() && !found {
+        return Err("script contains no dependencies".into());
+    }
+    Ok(directives)
+}
+
+fn is_script(bytes: &[u8]) -> bool {
+    if [b"BC\xc0\xde".as_slice(), b"\x7fELF", b"!<arch>\n", b"!<thin>\n"].iter().any(|magic| bytes.starts_with(magic)) {
+        return false;
+    }
+    let text = bytes.trim_ascii_start();
+    text.iter().any(|c| matches!(c, b'(' | b'{' | b'='))
+        || [b"/*".as_slice(), b"#", b"INPUT", b"GROUP", b"OUTPUT_FORMAT", b"INCLUDE"]
+            .iter()
+            .any(|prefix| text.starts_with(prefix))
+}
+
 struct Discovery<'a> {
-    symbols: &'a mut bald_validate_paths::symbols::Rules,
-    placement: &'a mut bald_validate_paths::placement::Placement,
     paths: Paths<'a>,
     directories: &'a mut Vec<PathBuf>,
     nostdlib: bool,
@@ -18,7 +152,6 @@ struct Discovery<'a> {
     stack: Vec<(PathBuf, bool)>,
     budget: usize,
     next_group: usize,
-    unchecked: &'a mut Vec<String>,
 }
 
 impl Discovery<'_> {
@@ -51,14 +184,6 @@ impl Discovery<'_> {
         self.scripts.push(Script { file, inputs: self.inputs.len()..self.inputs.len() });
         for directive in directives {
             let (group, items) = match directive {
-                Directive::Extern(name) => {
-                    self.symbols.force(name, false)?;
-                    continue;
-                }
-                Directive::Constraint(rule) => {
-                    self.placement.add(rule).map_err(Unsupported)?;
-                    continue;
-                }
                 Directive::Search(name) => {
                     // GNU may use later search directories for earlier inputs.
                     // Check only a prefix before the first input of this script.
@@ -74,22 +199,14 @@ impl Discovery<'_> {
                 }
                 Directive::List { group, items } => (group, items),
             };
-            let group = match (inherited, group) {
-                (Some(id), true) => {
-                    // Inventory must still discover dependencies, but a single
-                    // group id cannot describe nested GNU archive rescans.
-                    self.unchecked.push("nested script GROUP".into());
-                    Some(id)
-                }
-                (None, true) => {
+            // A nested group belongs to the one around it.
+            let group = inherited.or_else(|| {
+                group.then(|| {
                     self.next_group += 1;
-                    Some(self.next_group)
-                }
-                (_, false) => inherited,
-            };
-            for (word, needed) in items {
-                let mut state = state;
-                state.as_needed |= needed;
+                    self.next_group
+                })
+            });
+            for word in items {
                 let (name, library) = if let Some(name) = word.strip_prefix("-l") {
                     (name, true)
                 } else if word.starts_with('-') {
@@ -115,20 +232,22 @@ pub(crate) fn discover(
     let mut d = Discovery {
         paths,
         directories,
-        symbols: &mut flags.symbols,
-        placement: &mut flags.placement,
         nostdlib: flags.nostdlib,
         inputs: Vec::new(),
         scripts: Vec::new(),
         stack: Vec::new(),
         budget: 8 * 1024 * 1024,
         next_group: flags.operands.iter().filter_map(|op| op.group).max().unwrap_or(0),
-        unchecked: &mut flags.unchecked,
     };
     if let Some(name) = flags.layout {
         let path = paths.physical(std::path::Path::new(name));
         let bytes = files.require(&path)?;
-        d.placement.script(&bytes)?;
+        // Any of these words could lead to a file that this does not find.
+        let text = std::str::from_utf8(&bytes).map_err(|_| Unsupported("expected a UTF-8 layout script".into()))?;
+        let mut words = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        if let Some(word) = words.find(|w| ["INCLUDE", "INPUT", "GROUP", "STARTUP", "SEARCH_DIR"].contains(w)) {
+            return Err(Unsupported(format!("{word} in a layout script")));
+        }
         let file = Input { path, bytes, thin: vec![], state: Default::default(), group: None, missing: vec![] };
         d.scripts.push(Script { file, inputs: 0..0 });
     }

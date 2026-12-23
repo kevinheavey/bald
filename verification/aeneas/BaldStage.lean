@@ -164,13 +164,15 @@ structure Lookup where
   hash : List Nat → Nat
   route : List Nat → Nat
 
-/-- The parsed form of one section group. -/
+/-- The parsed form of one section group. The parser takes the hash of a
+signature from the table of global names, so an unnamed section symbol among
+them would give another one. The reference refuses such an object. -/
 structure SameGroup (look : Lookup) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo)
     (g : bald_input_types.ComdatGroup) (s : Relr.Elf.Objects.Section) : Prop where
   comdat : g.comdat = (number b s.start 4 % 2 == 1)
   members : g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val) =
     (List.range (s.size/4 - 1)).map fun j => number b (s.start+4+j*4) 4
-  signature : ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
+  signature : orderedBindings f = true → ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
     g.confirm.val = look.hash n ∧ g.sig_len.val = n.length ∧ g.shard.val = look.route n
 
 /-- The tables that the parser prepares for binding. -/
@@ -190,18 +192,7 @@ structure Indexed (look : Lookup) (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.
 
 /-! ## The two sets of files -/
 
-/-- What the reference does to an input before it links it. The finishing
-stage applies --wrap and --exclude-libs and marks the place of debug
-information with local symbols. Then versioned names, packed relocations
-and TLS accesses get their plain form. -/
-inductive Prepared (o : LinkFinish.Options) (old : ByteArray) : ByteArray → Prop
-  | edited {path hide s t new} : (o.object path hide old).run s = .ok (new,t) → Prepared o old (new.getD old)
-  | expanded {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticRelocations.expand b f = .ok x → Prepared o old x.1
-  | relaxed {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      TlsLower.lower b f = .ok x → Prepared o old x.1
-  | renamed {b f spelt new} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticVersion.rewrite spelt b f = .ok new → Prepared o old new
+open LinkReference.Equivalence (Prepared Contents)
 
 /-- The file that the request holds for each object of Bald. -/
 structure Match where
@@ -213,11 +204,6 @@ structure Match where
 
 /-- The number of a section in the reference, also the ID of its part. -/
 def Match.section (m : Match) (file sec : Nat) : Nat := sec + LinkIndex.stride * m.slots.getD file 0
-
-/-- All files of a request. Those of the last archives may stay unused. -/
-def Contents (d : Demand) (files : List ByteArray) : Prop :=
-  ∃ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
-    files = d.request.regular ++ ms
 
 /-- Bald and the reference link the same objects. -/
 structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Match)
@@ -231,6 +217,9 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   /-- The files that the command names itself keep their order. -/
   ordered : (m.slots.filter (d.named.contains ·)).Pairwise (· < ·)
   note : m.note.isSome = x.finish.buildId.isSome
+  /-- The object with the note holds nothing else, and the ID is still zero. -/
+  identity : ∀ files : List ByteArray, Contents d files → ∀ n, m.note = some n → ∃ b id, files[n]? = some b ∧
+    x.finish.buildId = some id ∧ LinkFinish.noteReads b id.size = true
 
 /-- The object that the reference selects for a file of Bald. -/
 def Match.object (m : Match) (i : LinkResolve.Input) (file : Nat) : Option LinkResolve.Object :=

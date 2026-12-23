@@ -650,7 +650,13 @@ where
     // proposed the first of them was met after all. Then lld loads none.
     let unled = || loaded.iter().any(|&member| !led[member].load(Relaxed));
     if (rivals.load(Relaxed) || !ties.is_empty()) && unled() {
-        let mut frontier: Vec<usize> = loaded.iter().copied().filter(|&member| led[member].load(Relaxed)).collect();
+        // What an earlier member's reference leads to is marked above: only
+        // members of the same time can lead to the others.
+        let at = |member: usize| time[member].load(Relaxed);
+        let open: FxHashSet<usize> =
+            loaded.iter().copied().filter(|&member| !led[member].load(Relaxed)).map(at).collect();
+        let mut frontier: Vec<usize> =
+            loaded.iter().copied().filter(|&member| led[member].load(Relaxed) && open.contains(&at(member))).collect();
         while !frontier.is_empty() {
             frontier = on_plan_pool(par, |par| {
                 (par.iter(&frontier))

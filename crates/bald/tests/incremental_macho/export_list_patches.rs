@@ -35,7 +35,10 @@ fn edit(t: &LldPairs, arch: &str, name: &str, source: &str) -> PathBuf {
 /// localized patch as during the initial full link.
 #[test]
 fn patched_public_names_obey_the_export_list() {
-    let Some(t) = have_tools().then(LldPairs::new) else { return };
+    let Some(t) = have_tools().then(LldPairs::new) else {
+        eprintln!("skipping: needs clang and llvm-objdump, llvm-nm and llvm-dwarfdump");
+        return;
+    };
     let flags = ["--incremental", "--stats", "-adhoc_codesign", "-dead_strip", "-exported_symbol", "_api*"];
     for arch in ["arm64", "x86_64"] {
         let out = t.path(&format!("incremental-{arch}.dylib"));
@@ -55,7 +58,10 @@ fn patched_public_names_obey_the_export_list() {
 /// fresh inodes); in-place reuse may remove it instead.
 #[test]
 fn a_patch_dropping_an_explicit_export_fails_without_publishing_changed_bytes() {
-    let Some(t) = have_tools().then(LldPairs::new) else { return };
+    let Some(t) = have_tools().then(LldPairs::new) else {
+        eprintln!("skipping: needs clang and llvm-objdump, llvm-nm and llvm-dwarfdump");
+        return;
+    };
     let flags = ["--incremental", "-exported_symbol", "_api"];
     for arch in ["arm64", "x86_64"] {
         let out = t.path(&format!("required-{arch}.dylib"));
@@ -84,7 +90,10 @@ fn a_patch_dropping_an_explicit_export_fails_without_publishing_changed_bytes() 
 /// links in full.
 #[test]
 fn rustc_export_lists_in_fresh_directories_keep_patching() {
-    let Some(t) = have_tools().then(LldPairs::new) else { return };
+    let Some(t) = have_tools().then(LldPairs::new) else {
+        eprintln!("skipping: needs clang and llvm-objdump, llvm-nm and llvm-dwarfdump");
+        return;
+    };
     let arch = "arm64";
     let out = t.path("rustc-list.dylib");
     let padding = t.asm(arch, ".text\n.globl _padding\n_padding:.space 65536\n.subsections_via_symbols\n");
@@ -134,7 +143,10 @@ fn rustc_export_lists_in_fresh_directories_keep_patching() {
 /// nothing, and an edit still patches. An executable's link stays full.
 #[test]
 fn export_dynamic_dylibs_and_bundles_keep_patching() {
-    let Some(t) = have_tools().then(LldPairs::new) else { return };
+    let Some(t) = have_tools().then(LldPairs::new) else {
+        eprintln!("skipping: needs clang and llvm-objdump, llvm-nm and llvm-dwarfdump");
+        return;
+    };
     let source = |value: u32| {
         format!(".text\n.globl _api,_helper\n_api:mov w0, #{value}\nret\n_helper:ret\n.subsections_via_symbols\n")
     };

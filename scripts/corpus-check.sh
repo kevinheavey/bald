@@ -6,8 +6,8 @@
 #   2. sqlite (one huge object) linked as an executable: run SQL.
 #   3. sqlite linked as a shared library: load it through ctypes and query.
 #
-# Missing prerequisites SKIP LOUDLY per part; any executed part that fails
-# fails the script.
+# A part without its prerequisites prints "skipping: ..."; any executed part
+# that fails fails the script, and with none executed it exits 77.
 set -u
 cd "$(dirname "$0")/.."
 REPO=$PWD
@@ -21,8 +21,12 @@ SQLITE=${SQLITE:-/home/user/reference/corpus/sqlite-amalgamation-3460100}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 fail=0
+parts=0
+skipped=0
+skip() { echo "skipping: $1"; skipped=$((skipped + 1)); }
+part() { echo "== $1 =="; parts=$((parts + 1)); }
 
-echo "== 1. transitive: bald links the LLVM driver, the driver compiles IR =="
+part "1. transitive: bald links the LLVM driver, the driver compiles IR"
 if [ -f "$BENCH/llvm-link.rsp" ] && [ -d "$W6_DIR" ] && command -v ld.lld >/dev/null; then
     (cd "$W6_DIR" && "$BALD" "@$BENCH/llvm-link.rsp" -o "$T/bald-driver") || fail=1
     (cd "$W6_DIR" && ld.lld "@$BENCH/llvm-link.rsp" -o "$T/lld-driver") || fail=1
@@ -52,10 +56,10 @@ IR
             || { echo "FAIL: bald-linked driver's $triple output differs"; fail=1; }
     done
 else
-    echo "SKIPPED (loudly): W6 LLVM driver corpus or ld.lld not present — transitive test NOT run"
+    skip "W6 LLVM driver corpus or ld.lld not present — transitive test NOT run"
 fi
 
-echo "== 2. sqlite executable linked by bald =="
+part "2. sqlite executable linked by bald"
 if [ -f "$SQLITE/sqlite3.c" ]; then
     ln -sf "$BALD" "$T/ld"
     gcc -O1 -B"$T" -o "$T/sq" "$SQLITE/shell.c" "$SQLITE/sqlite3.c" -lpthread -ldl -lm || fail=1
@@ -65,10 +69,10 @@ if [ -f "$SQLITE/sqlite3.c" ]; then
 ok" ] && echo "OK: bald-linked sqlite runs SQL, integrity ok" \
         || { echo "FAIL: sqlite output was: $out"; fail=1; }
 else
-    echo "SKIPPED (loudly): sqlite amalgamation not present — executable test NOT run"
+    skip "sqlite amalgamation not present — executable test NOT run"
 fi
 
-echo "== 3. sqlite shared library linked by bald, loaded by the real loader =="
+part "3. sqlite shared library linked by bald, loaded by the real loader"
 if [ -f "$SQLITE/sqlite3.c" ] && command -v uv >/dev/null; then
     ln -sf "$BALD" "$T/ld"
     gcc -O1 -fpic -shared -B"$T" -o "$T/libsq.so" "$SQLITE/sqlite3.c" -lpthread -ldl -lm || fail=1
@@ -83,10 +87,10 @@ assert lib.sqlite3_prepare_v2(db, b"SELECT x+1 FROM t", -1, ctypes.byref(s), Non
 assert lib.sqlite3_step(s) == 100 and lib.sqlite3_column_int(s, 0) == 42
 EOF
 else
-    echo "SKIPPED (loudly): sqlite source or uv-managed Python missing — shared-lib test NOT run"
+    skip "sqlite source or uv-managed Python missing — shared-lib test NOT run"
 fi
 
-echo "== 3b. ICF at scale: template-heavy C++ folds and still runs correctly =="
+part "3b. ICF at scale: template-heavy C++ folds and still runs correctly"
 # ELF only: Mach-O `size` reports page-rounded SEGMENTS, which cannot show a
 # small fold.
 elfcc=0
@@ -136,11 +140,11 @@ EOF
         echo "FAIL: ICF C++ (exit $rc, text $tn -> $ti)"; fail=1
     fi
 else
-    echo "SKIPPED (loudly): no ELF-emitting g++ — this ELF-shaped ICF test NOT run"
+    skip "no ELF-emitting g++ — this ELF-shaped ICF test NOT run"
     echo "                 (part 3c below is the Mach-O equivalent)"
 fi
 
-echo "== 3c. ICF at scale, Mach-O: many TUs of template clones fold and still run =="
+part "3c. ICF at scale, Mach-O: many TUs of template clones fold and still run"
 # Mach-O counterpart to 3b, measuring the __text SECTION with llvm-objdump.
 if [ "$(uname -s)" = "Darwin" ] && command -v clang++ >/dev/null \
    && command -v llvm-objdump >/dev/null && SDK=$(xcrun --show-sdk-path 2>/dev/null); then
@@ -211,17 +215,17 @@ EOF
             fail=1
         fi
     else
-        echo "SKIPPED (loudly): the Mach-O C++ toolchain could not build this — NOT run"
+        skip "the Mach-O C++ toolchain could not build this — NOT run"
     fi
 else
-    echo "SKIPPED (loudly): not a macOS host with clang++/llvm-objdump — Mach-O ICF at scale NOT run"
+    skip "not a macOS host with clang++/llvm-objdump — Mach-O ICF at scale NOT run"
 fi
 
 if [ "${1:-}" = "--slow" ]; then
     CORPUS=${CORPUS:-/home/user/reference/corpus}
     stage="$T/slowstage"; mkdir -p "$stage"; ln -sf "$BALD" "$stage/ld"
 
-    echo "== 4. zlib: configure + full make test (exe, .so, versioned imports + version script) =="
+    part "4. zlib: configure + full make test (exe, .so, versioned imports + version script)"
     if [ -f "$CORPUS/zlib-1.3.1.tar.gz" ]; then
         mkdir -p "$T/zlib" && tar xzf "$CORPUS/zlib-1.3.1.tar.gz" -C "$T/zlib" --strip-components=1
         (cd "$T/zlib" && CC="gcc -B$stage" ./configure >/dev/null \
@@ -235,30 +239,30 @@ if [ "${1:-}" = "--slow" ]; then
             && echo "OK: zlib static+shared tests pass under --icf=all" \
             || { echo "FAIL: zlib under --icf=all"; fail=1; }
     else
-        echo "SKIPPED (loudly): zlib tarball not cached — NOT run"
+        skip "zlib tarball not cached — NOT run"
     fi
 
-    echo "== 5. lua: interpreter linked by bald runs coroutines/metatables =="
+    part "5. lua: interpreter linked by bald runs coroutines/metatables"
     if [ -f "$CORPUS/lua-5.4.7.tar.gz" ]; then
         mkdir -p "$T/lua" && tar xzf "$CORPUS/lua-5.4.7.tar.gz" -C "$T/lua" --strip-components=1
         (cd "$T/lua" && make -j8 linux MYLDFLAGS="-B$stage" >/dev/null 2>&1 \
             && src/lua -e 'local co=coroutine.create(function(a) coroutine.yield(a+40) end) local ok,v=coroutine.resume(co,2) os.exit(v==42 and 0 or 1)') \
             && echo "OK: bald-linked lua runs" || { echo "FAIL: lua"; fail=1; }
     else
-        echo "SKIPPED (loudly): lua tarball not cached — NOT run"
+        skip "lua tarball not cached — NOT run"
     fi
 
-    echo "== 6. GNU grep: full upstream test suite =="
+    part "6. GNU grep: full upstream test suite"
     if [ -f "$CORPUS/grep-3.11.tar.gz" ]; then
         mkdir -p "$T/grep" && tar xzf "$CORPUS/grep-3.11.tar.gz" -C "$T/grep" --strip-components=1
         (cd "$T/grep" && ./configure --quiet LDFLAGS="-B$stage -Wl,--icf=all" >/dev/null 2>&1 \
             && make -j8 >/dev/null 2>&1 && make check >/dev/null 2>&1) \
             && echo "OK: grep make check passes (linked --icf=all)" || { echo "FAIL: grep make check"; fail=1; }
     else
-        echo "SKIPPED (loudly): grep tarball not cached — NOT run"
+        skip "grep tarball not cached — NOT run"
     fi
 
-    echo "== 7. CPython: interpreter + C-extension .so modules, upstream test subset =="
+    part "7. CPython: interpreter + C-extension .so modules, upstream test subset"
     if [ -f "$CORPUS/Python-3.12.4.tgz" ]; then
         mkdir -p "$T/cpy" && tar xzf "$CORPUS/Python-3.12.4.tgz" -C "$T/cpy" --strip-components=1
         (cd "$T/cpy" && ./configure --quiet LDFLAGS="-B$stage" >/dev/null 2>&1 \
@@ -271,9 +275,13 @@ assert zlib.decompress(zlib.compress(b"x" * 999)) == b"x" * 999') \
             && echo "OK: bald-linked python + extension modules work" \
             || { echo "FAIL: cpython"; fail=1; }
     else
-        echo "SKIPPED (loudly): cpython tarball not cached — NOT run"
+        skip "cpython tarball not cached — NOT run"
     fi
 fi
 
-[ "$fail" = 0 ] && echo "corpus-check: OK" || echo "corpus-check: FAILED"
+if [ "$fail" = 0 ] && [ "$skipped" = "$parts" ]; then
+    echo "corpus-check: NOTHING CHECKED"
+    exit 77
+fi
+[ "$fail" = 0 ] && echo "corpus-check: OK ($((parts - skipped)) of $parts parts run)" || echo "corpus-check: FAILED"
 exit "$fail"
