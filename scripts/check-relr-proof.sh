@@ -201,6 +201,7 @@ check_dynamic_libc() {
     local linker=$1 clang=$2
     python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_compare_static.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_reference_capture.py "$out/LinkReferenceCaptureMain" --bald "$linker" \
         --snapshot "${CARGO_TARGET_DIR:-target}/debug/examples/link_snapshot"

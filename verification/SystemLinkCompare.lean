@@ -1,5 +1,5 @@
 import SystemLinkCompareMoved
-import SystemLinkCompareStale
+import SystemLinkCompareStatic
 import LinkReferenceCfa
 import LinkTlsForms
 
@@ -171,8 +171,8 @@ structure Report (x : Image) (v : View) (b : ByteArray) (table : Array Unwind.Ro
   sections : HashMap Nat Nat := {}
   contents : Array (Contents x v b) := #[]
   frames : Array (Frame x v b table) := #[]
-  /-- By old address. -/
-  moved : HashMap Nat (Moved x v b) := {}
+  /-- By old address and input section. Folded functions share an old address. -/
+  moved : HashMap (Nat × Nat) (Moved x v b) := {}
   /-- The places in code whose address the program can see, as an input section,
   an offset and the address. -/
   taken : Array ((Nat × Nat) × Nat) := #[]
@@ -181,7 +181,16 @@ structure Report (x : Image) (v : View) (b : ByteArray) (table : Array Unwind.Ro
 
 /-! ## Reading the other file -/
 
+/-- What the command lets a linker do that the plan does not. -/
+structure Freedom where
+  /-- Join equal sections, either all or only those whose addresses the program
+  cannot compare. -/
+  folds : Option Bool := none
+  /-- Change the order of the sections in a table. -/
+  shuffles : Bool := false
+
 structure Context where
+  freedom : Freedom
   x : Image
   v : View
   b : ByteArray
@@ -195,6 +204,10 @@ structure Context where
   table : Array Unwind.Row
   /-- The frame descriptions of each input section, with their own section. -/
   frames : HashMap Nat (List (Nat × Frames.Record))
+  /-- The bounds of the relocations that a static program applies itself. -/
+  startup : Option (Nat × Nat)
+  /-- Where unwind records start, in a static program that registers them itself. -/
+  records : Option (HashSet Nat)
 
 /-- Nothing can change these bytes, neither the loader nor the program. -/
 def Context.fixed (c : Context) (a n flags : Nat) : Bool :=
@@ -405,7 +418,10 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
   | .layout _ =>
     match p.label k with
     | "_GLOBAL_OFFSET_TABLE_" => require (c.v.tags.lookup 3 == some a) differs
-    | "_DYNAMIC" => require (c.v.segments.any fun s => s.kind == 2 && s.vaddr == a) differs
+    | "_DYNAMIC" =>
+      require (if c.startup.isSome then a == 0 else c.v.segments.any fun s => s.kind == 2 && s.vaddr == a) differs
+    | "__ehdr_start" | "__executable_start" =>
+      require (c.v.segments.any fun s => s.kind == 1 && s.offset == 0 && s.vaddr == a) differs
     | name =>
       require ((arrayEnd c.v name).all (· == a)) differs
       return .edge name a
@@ -426,6 +442,12 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
     match c.x.plan.place k with
     | .missing => require (less n == 0) s!"reference to {describe c k} differs"; return .settled
     | .absolute _ => c.direct k (less n) addend
+    | .layout _ =>
+      -- In a static PIE this table is empty, and needs no address.
+      if c.v.kind != 2 && less n == 0 && ["__rela_iplt_start","__rela_iplt_end"].contains (c.x.plan.label k) then
+        return .edge (c.x.plan.label k) 0
+      require (c.v.kind == 2) s!"missing relocation for {describe c k}"
+      c.direct k (less n) addend
     | _ =>
       require (c.v.kind == 2) s!"missing relocation for {describe c k}"
       c.direct k (less n) addend
@@ -528,6 +550,8 @@ private def moduleBase := "_TLS_MODULE_BASE_"
 
 /-- The symbol plus addend has this address in the block. -/
 private def Context.own (c : Context) (k : Key) (a addend : Int) : Result (Step c) := do
+  -- An optional variable that is missing has no address, and linkers choose any.
+  if c.x.plan.place k matches .missing && !c.x.plan.dynamic k then return .settled
   let .inside .. := c.x.plan.place k | throw s!"thread-local reference to {describe c k} differs"
   c.direct k ((a-addend) % 2^64).toNat addend
 
@@ -734,6 +758,17 @@ def Context.record (c : Context) (i : Nat) (record : Frames.Record) (first at_ :
   let same ← need _ "different frame record"
   return (steps,⟨loose,same⟩)
 
+/-- Where the instructions start in the header of frame records at `p`, counted from it.
+`Frames.encoding` has read the header before. -/
+private def rules (b : ByteArray) (p : Nat) : Nat :=
+  let text := View.text b (p+9)
+  let q := (Frames.leb b (p+10+text.length)).2
+  let q := (Frames.leb b q).2
+  let q := if bytes b (p+8) == 1 then q+1 else (Frames.leb b q).2
+  if text.isEmpty then q-p else
+    let (size,next) := Frames.leb b q
+    next+size-p
+
 /-- Compare the unwind information of an input section at `base`. -/
 def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Array (Frame c.x c.v c.b c.table)) := do
   let mut steps := #[]
@@ -748,7 +783,7 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
     let first ← Frames.instructions a.data.data cie encoding record.start
     if size == 0 then continue
     let code := (((base+off : Nat) : Int)+subject.addend).toNat
-    let (more,frame) ← within s!"unwind information at offset {code-base} of ({c.x.plan.atoms[i]!.data.name})" do
+    let (more,frame) ← within s!"unwind information at offset {code-base} of {(c.x.plan.link.source.files[a.file]!).path}:({c.x.plan.atoms[i]!.data.name})" do
       let sorted ← need _ "unsorted search table"
       let hit : PLift (c.table.size ≠ 0 ∧ Unwind.lookup c.table code = (code,(Unwind.lookup c.table code).2)) ← need _ "missing frame"
       let alone : PLift (∀ row ∈ c.table, row.1 ≤ code ∨ code+size ≤ row.1) ← need _ "another frame starts in the function"
@@ -760,7 +795,7 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
       require (named == some code) "the frame names other code"
       -- The header has the rules at the start of the function.
       let some header := (← Frames.records a.data).find? (·.start == cie) | throw "missing CIE"
-      let (rest,_) ← c.record j header header.size (at_+4-number c.b (p+4) 4)
+      let (rest,_) ← c.record j header (rules a.data.data cie) (at_+4-number c.b (p+4) 4)
       return (more ++ rest,(⟨j,record,loose,code,size,at_,sorted.down,hit.down,alone.down,first,same.down⟩ : Frame c.x c.v c.b c.table))
     steps := steps ++ more
     out := out.push frame
@@ -805,19 +840,53 @@ private def Context.home (c : Context) (known : Option Nat) (e : Entry c.v c.b c
   let _ ← c.covered r.start false
   return (base,true)
 
+/-- NOPs of any length, as linkers and assemblers write them. -/
+private def idle : Nat → List Nat → Bool
+  | _, [] => true
+  | 0, _ => false
+  | fuel+1, code =>
+    -- Prefixes for operand size and for the CS segment.
+    match code.dropWhile fun n => n == 0x66 || n == 0x2e with
+    | 0x90::rest => idle fuel rest
+    | 0x0f::0x1f::0x00::rest | 0x0f::0x1f::0x40::0::rest | 0x0f::0x1f::0x44::0::0::rest
+    | 0x0f::0x1f::0x80::0::0::0::0::rest | 0x0f::0x1f::0x84::0::0::0::0::0::rest => idle fuel rest
+    | _ => false
+
+/-- `.init` and `.fini` are functions made of pieces from several files. The parts of the
+one that starts at `at_`. -/
+private def Context.pieces (c : Context) (symbol : String) (s : OutputSection) (at_ : Nat) : Result (List (Nat × Nat)) := do
+  -- It also runs through the space between two pieces. LLD puts traps there.
+  for (q,next) in s.pieces.toList.zip (s.pieces.toList.drop 1) do
+    let from_ := q.2+(origin c.x q.1).size
+    let some p := c.near (at_+from_) (next.2-from_) | throw s!"different code in {symbol}"
+    require (idle (next.2-from_) ((List.range (next.2-from_)).map fun n => bytes c.b (p+n))) s!"different code in {symbol}"
+  return s.pieces.toList.map fun (i,off) => (i,at_+off)
+
+/-- In a static program, no tag leads to all of a function with several pieces. -/
+private def Context.joined (c : Context) (i base : Nat) : Result (List (Nat × Nat)) := do
+  if c.startup.isNone || ![".init",".fini"].contains (origin c.x i).name then return [(i,base)]
+  for s in c.x.layout.sections do
+    if let some (_,off) := s.pieces.find? (·.1 == i) then
+      require (off ≤ base) s!"different code in {s.name}"
+      return ← c.pieces s.name s (base-off)
+  return [(i,base)]
+
 /-- Note what a reference tells us. The result has the sections that it leads to. -/
 private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Step c) :
     Result (Report c.x c.v c.b c.table × List (Nat × Nat)) := do
   match s with
   | .bound e => return ({r with references := r.references.push e},[])
   | .settled => return ({r with local_ := r.local_+1},[])
-  | .section_ i base => return ({r with local_ := r.local_+1},[(i,base)])
+  | .section_ i base => return ({r with local_ := r.local_+1},← c.joined i base)
   | .edge name value =>
     let r := {r with local_ := r.local_+1}
     if r.edges.contains (name,value) then return (r,[])
     let r := {r with edges := r.edges.push (name,value)}
     -- A program can walk such a section, so all of it has to be there.
-    let some (s,first) := tableEnd c.x name | return (r,[])
+    let table := if c.startup.isSome then (tableEnd c.x name).or (arrayPart c.x name) else tableEnd c.x name
+    let some (s,first) := table | return (r,[])
+    -- `arrange` finds the order later.
+    if c.freedom.shuffles && s.pieces.size > 1 then return (r,[])
     require (first || s.size ≤ value) s!"reference to `{name}' differs"
     let start := if first then value else value-s.size
     return (r,(s.pieces.toList.filter fun (i,_) => !mergeable (origin c.x i) && !(origin c.x i).tls).map fun (i,off) => (i,start+off))
@@ -826,10 +895,10 @@ private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Ste
     let mut r := {r with local_ := r.local_+1}
     if e.taken then r := {r with taken := r.taken.push ((e.atom,e.off),e.at_)}
     if let (true,some ⟨relay,_⟩) := (relayed,e.relay) then
-      if let some old := r.moved[e.at_]? then
-        require (old.atom == e.atom && old.off == e.off) "two functions at the same old address"
-      else r := {r with moved := r.moved.insert e.at_ ⟨e.atom,e.off,c.written ▸ relay,0⟩}
-    return (r,[(e.atom,base)])
+      if let some old := r.moved[(e.at_,e.atom)]? then
+        require (old.off == e.off) "two functions at the same old address"
+      else r := {r with moved := r.moved.insert (e.at_,e.atom) ⟨e.atom,e.off,c.written ▸ relay,0⟩}
+    return (r,← c.joined e.atom base)
 
 private def Context.notes (c : Context) (r : Report c.x c.v c.b c.table) (steps : Array (Step c)) (next : List (Nat × Nat)) :
     Result (Report c.x c.v c.b c.table × List (Nat × Nat)) := do
@@ -856,17 +925,29 @@ private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v 
     let (r,next) ← c.notes r (steps ++ more) rest
     follow c fuel next r
 
-/-- NOPs of any length, as linkers and assemblers write them. -/
-private def idle : Nat → List Nat → Bool
-  | _, [] => true
-  | 0, _ => false
-  | fuel+1, code =>
-    -- Prefixes for operand size and for the CS segment.
-    match code.dropWhile fun n => n == 0x66 || n == 0x2e with
-    | 0x90::rest => idle fuel rest
-    | 0x0f::0x1f::0x00::rest | 0x0f::0x1f::0x40::0::rest | 0x0f::0x1f::0x44::0::0::rest
-    | 0x0f::0x1f::0x80::0::0::0::0::rest | 0x0f::0x1f::0x84::0::0::0::0::0::rest => idle fuel rest
-    | _ => false
+/-- Find an order in which the pieces fill a table from `p` to `stop`. -/
+private def Context.arrange (c : Context) (r : Report c.x c.v c.b c.table) (stop : Nat) :
+    Nat → List Nat → Nat → Option (List (Nat × Nat))
+  | _, [], p => if p == stop then some [] else none
+  | 0, _, _ => none
+  | fuel+1, left, p => left.findSome? fun i => do
+    let d := origin c.x i
+    let base := (p+d.align-1)/d.align*d.align
+    guard (base+d.size ≤ stop && (r.sections[i]?).all (· == base) && (c.atom i base).toOption.isSome)
+    return (i,base)::(← c.arrange r stop fuel (left.erase i) (base+d.size))
+
+/-- The places of the sections in each table that a shuffled link has. -/
+private def Context.tables (c : Context) (r : Report c.x c.v c.b c.table) : Result (List (Nat × Nat)) := do
+  let mut out := []
+  if !c.freedom.shuffles then return out
+  for (name,start) in r.edges do
+    let some (s,true) := tableEnd c.x name | continue
+    let pieces := s.pieces.toList.map (·.1) |>.filter fun i => !mergeable (origin c.x i) && !(origin c.x i).tls
+    if pieces.length < 2 then continue
+    let some (_,stop) := r.edges.find? (·.1 == "__stop_"++s.name) | throw s!"cannot find the end of ({s.name})"
+    let some found := c.arrange r stop pieces.length pieces start | throw s!"different sections in ({s.name})"
+    out := found ++ out
+  return out
 
 /-- The loader calls each resolver that a relocation names, so it must be one of the inputs. -/
 private def Context.resolvers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
@@ -882,7 +963,7 @@ private def Context.resolvers (c : Context) (r : Report c.x c.v c.b c.table) : R
   for a in called do
     require (own.any fun (i,off) =>
       match r.sections[i]? with
-      | some base => base+off == a || (r.moved[a]?).any fun m => m.atom == i && m.off == off
+      | some base => base+off == a || (r.moved[(a,i)]?).any (·.off == off)
       -- Nothing else led to it.
       | none => off ≤ a && (c.atom i (a-off)).toOption.isSome) "the loader calls an unknown resolver"
 
@@ -934,13 +1015,14 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
   if x.plan.options.kind != .shared then
     if let some k := x.plan.link.source.index[x.plan.options.entry.getD "_start"]? then
       out := out ++ (start k c.v.start false false).toArray
+  -- The code of a static program leads to these.
+  if c.startup.isSome then return out
   for (name,tag,size) in [(".preinit_array",32,33),(".init_array",25,27),(".fini_array",26,28)] do
     if !x.layout.has name then continue
     let some at_ := c.v.tags.lookup tag | throw s!"missing {name}"
     require (c.v.tags.lookup size == some (x.layout.size name)) s!"{name} has a different size"
     let s := x.layout.sections[x.layout.at_[name]!]!
     out := out ++ s.pieces.map (section_ at_)
-  -- One function made of pieces from several files.
   for (name,tag,symbol) in [(".init",12,x.plan.options.init),(".fini",13,x.plan.options.fini)] do
     require ((x.dynamic.lookup tag).isSome == (c.v.tags.lookup tag).isSome) s!"missing or unexpected {symbol}"
     let some i := x.layout.at_[name]? | continue
@@ -948,12 +1030,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let s := x.layout.sections[i]!
     if x.defined k != s.addr then continue
     let some at_ := c.v.tags.lookup tag | throw s!"missing {symbol}"
-    -- It also runs through the space between two pieces. LLD puts traps there.
-    for (q,next) in s.pieces.toList.zip (s.pieces.toList.drop 1) do
-      let from_ := q.2+x.plan.atoms[q.1]!.data.size
-      let some p := c.near (at_+from_) (next.2-from_) | throw s!"different code in {symbol}"
-      require (idle (next.2-from_) ((List.range (next.2-from_)).map fun n => bytes c.b (p+n))) s!"different code in {symbol}"
-    out := out ++ s.pieces.map (section_ at_)
+    out := out ++ (← c.pieces symbol s at_).toArray.map fun (i,a) => .section_ i a
   return out
 
 /-- The number of dynamic symbols that the loader can find, from the hash
@@ -1021,34 +1098,45 @@ private def Context.whole (c : Context) : Result Unit := do
   require (c.v.template.all fun t => t.2.1 ≤ t.2.2.1) "invalid TLS segment"
   c.trampoline
 
+/-- Leave out repeated spans that the program cannot write. -/
+def fold : List (Nat × Nat × Bool) → List (Nat × Nat × Bool)
+  | s::t::rest => if s == t && !s.2.2 then fold (t::rest) else s::fold (t::rest)
+  | l => l
+
 /-- The memory of all compared sections, in order. That of the program also has the
-jumps that moved functions have left. -/
-def Report.spans {table : Array Unwind.Row} (r : Report x v b table) (thread : Bool := false) : List (Nat × Nat) :=
+jumps that moved functions have left. Folded sections count once. -/
+def Report.spans {table : Array Unwind.Row} (r : Report x v b table) (folds : Bool) (thread : Bool := false) :
+    List (Nat × Nat) :=
   let own := r.contents.toList.filterMap fun s =>
     let d := origin x s.atom
-    if d.size == 0 || (if thread then !d.tls else d.zero && d.tls) then none else some (s.base,d.size)
-  let own := if thread then own else r.moved.toList.map (fun (_,m) => (m.relay.start,m.relay.size)) ++ own
-  own.mergeSort fun s t => s.1 ≤ t.1
+    if d.size == 0 || (if thread then !d.tls else d.zero && d.tls) then none else some (s.base,d.size,d.writes)
+  let own := if thread then own else r.moved.toList.map (fun (_,m) => (m.relay.start,m.relay.size,false)) ++ own
+  let own := own.mergeSort fun s t => s.1 ≤ t.1
+  (if folds then fold own else own).map fun s => (s.1,s.2.1)
 
 structure Agreement (x : Image) (b : ByteArray) where
   view : View
-  read : View.read b x.machine none = .ok view
+  startup : Option (Nat × Nat)
+  read : View.read b x.machine startup = .ok view
   table : Array Unwind.Row
   report : Report x view b table
+  /-- Whether the command allows equal sections at one place. -/
+  folds : Bool
   /-- A private section is known only by its references. If they led into
   another section, the two would overlap. -/
-  apart : CoreLink.Layout.separate 0 report.spans = true
+  apart : CoreLink.Layout.separate 0 (report.spans folds) = true
   /-- The same in the block of a thread. -/
-  threads : CoreLink.Layout.separate 0 (report.spans true) = true
+  threads : CoreLink.Layout.separate 0 (report.spans folds true) = true
   /-- Each old address leads to where the function now is. -/
   landed : ∀ m ∈ report.moved.toList, m.2.lands report.contents = true
   /-- The one address of a place in code, for everything that needs it. -/
   address : Nat × Nat → Nat
   single : ∀ t ∈ report.taken.toList, address t.1 = t.2
 
-def run (x : Image) (b : ByteArray) : Result (Agreement x b) := do
-  require (x.machine == .x86 && !x.plan.options.alone) "comparisons need an x86-64 file with a dynamic loader"
-  match seen : View.read b x.machine none with
+def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b) := do
+  require (x.machine == .x86) "comparisons need an x86-64 file"
+  let startup ← startup b
+  match seen : View.read b x.machine startup with
   | .error e => throw e
   | .ok v =>
     let atoms := x.plan.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
@@ -1057,7 +1145,10 @@ def run (x : Image) (b : ByteArray) : Result (Agreement x b) := do
       | some s => m.insert s.name (i::m.getD s.name [])
       | none => m
     let mut frames : HashMap Nat (List (Nat × Frames.Record)) := {}
-    let made := x.layout.has ".eh_frame_hdr"
+    let (records,own) ← if startup.isSome then registered v b else pure (none,#[])
+    let search := (v.unwind b).map (·.2)
+    let header := x.layout.has ".eh_frame_hdr" || records.isSome && search.isSome
+    let made := header || records.isSome
     if made then
       for i in [:x.plan.atoms.size] do
         let a := x.plan.atoms[i]!
@@ -1067,8 +1158,8 @@ def run (x : Image) (b : ByteArray) : Result (Agreement x b) := do
           let .inside f n _ := x.plan.place (x.plan.link.key a.file (← r.subject).symbol) | continue
           let some j := atoms[(f,n)]? | continue
           frames := frames.insert j ((i,r)::frames.getD j [])
-    let table := ((v.unwind b).map (·.2)).getD #[]
-    let c : Context := ⟨x,v,b,atoms,rows,writes v b,rfl,table,frames⟩
+    let table := if header then search.getD #[] else own
+    let c : Context := ⟨freedom,x,v,b,atoms,rows,writes v b,rfl,table,frames,startup,records⟩
     let sorted := c.writes.toArray.qsort fun a b => a.1 < b.1
     require ((List.range (sorted.size-1)).all fun i => sorted[i]!.1+sorted[i]!.2 ≤ sorted[i+1]!.1) "overlapping relocations"
     c.whole
@@ -1078,8 +1169,21 @@ def run (x : Image) (b : ByteArray) : Result (Agreement x b) := do
     let fuel := 1+seeds.size+3*x.plan.atoms.size+relocs
     let (r,next) ← c.notes {} seeds []
     let r : Report x v b table ← follow c fuel next r
+    let r : Report x v b table ← follow c fuel (← c.tables r) r
+    if freedom.folds == some false then
+      let mut seen : HashMap Nat Nat := {}
+      for ((i,_),a) in r.taken do
+        require (seen.getD a i == i) "two functions with the same address"
+        seen := seen.insert a i
     require (!r.sections.isEmpty) "nothing to start from"
     names x v b (count v b)
+    closed x r.edges (startup.getD (0,0))
+    for (i,base) in r.sections.toList do
+      if !Frames.named (origin x i) then continue
+      -- The startup files have a symbol here. Records of files before them do not count.
+      let file := x.plan.atoms[i]!.file
+      require (records.any fun s => s.contains base) "the program registers other unwind records"
+      require (r.frames.all fun f => x.plan.atoms[f.atom]!.file ≤ file || base ≤ f.at_) "the program does not register all unwind records"
     c.resolvers r
     for (name,value) in r.edges do
       for s in r.contents do
@@ -1089,9 +1193,9 @@ def run (x : Image) (b : ByteArray) : Result (Agreement x b) := do
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"
     let known : HashMap (Nat × Nat) Nat := r.taken.foldl (fun m (k,a) => m.insertIfNew k a) {}
     let single ← need (∀ t ∈ r.taken.toList, known.getD t.1 0 = t.2) "two addresses for one function"
-    let threads ← need (CoreLink.Layout.separate 0 (Report.spans r true) = true) "thread-local sections overlap"
-    let apart ← need (CoreLink.Layout.separate 0 (Report.spans r) = true) "sections overlap"
-    return ⟨v,seen,_,r,apart.down,threads.down,landed.down,(known.getD · 0),single.down⟩
+    let threads ← need (CoreLink.Layout.separate 0 (Report.spans r freedom.folds.isSome true) = true) "thread-local sections overlap"
+    let apart ← need (CoreLink.Layout.separate 0 (Report.spans r freedom.folds.isSome) = true) "sections overlap"
+    return ⟨v,startup,seen,_,r,_,apart.down,threads.down,landed.down,(known.getD · 0),single.down⟩
 
 /-- Two loaders find the same definition for each name, library and version. -/
 def Agree (w v : View) (own b : ByteArray) (c d : View.Choice) : Prop :=
@@ -1148,7 +1252,7 @@ theorem pointer_denotes {x : Image} {own : ByteArray} {w : View} (facts : Facts 
   (facts.words f field value width).resolve_right fun h => present h.1
 
 theorem sections_apart {x : Image} {b : ByteArray} (a : Agreement x b) :
-    a.report.spans.Pairwise fun s t => s.1+s.2 ≤ t.1 := (CoreLink.Layout.separate_apart a.apart).2
+    (a.report.spans a.folds).Pairwise fun s t => s.1+s.2 ≤ t.1 := (CoreLink.Layout.separate_apart a.apart).2
 
 /-- Memory after the loader, which keeps the bytes of the file except where a
 relocation writes. Calls bind functions by writing the same places again. -/

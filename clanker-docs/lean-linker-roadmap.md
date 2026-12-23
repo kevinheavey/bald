@@ -628,16 +628,12 @@ Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 
 #### Stream 69: Static programs
 
-**Now:** `LinkReferenceCompare` refuses any file without a dynamic loader. `--audit` takes
-freestanding static programs and refuses those with C library startup files.
+**Now:** `LinkReferenceCompare` accepts [static files](system-link.md#static-files) of GNU ld, LLD and Bald: C and C++
+programs with glibc, thread-local storage, exceptions and IFUNCs, static PIEs, and a small program with musl.
 
 **Next**
-- Compare the output of `gcc -static` and `g++ -static`, for glibc and musl, with the
-  plan of [the static linker](link-reference.md#static-c-library-programs).
-  There are no exports or loader relocations to start from, so follow the entry point,
-  initializers and IRELATIVE table.
-- Add thread-local storage, exceptions, IFUNCs and placement scripts.
 - Let [`judge`](../verification/LinkReferenceCapture.lean) replay captures of static programs.
+- Test more musl programs and placement scripts.
 - Move the damaged files of `musl.rs`, `glibc.rs`, `static_cpp.rs`, `exceptions.rs` and
   `scripts.rs` in `crates/bald-validate/tests`.
 
@@ -647,17 +643,11 @@ freestanding static programs and refuses those with C library startup files.
 
 An incremental link may move a function, leave a jump at its old address and keep retired bytes.
 
-**Now:** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in dynamic
-programs and libraries from their current inputs alone. A static program still fails `--audit`
-with `invalid unwind PC range` after an edit that makes one function larger.
-The Rust validator accepts it. The [history checkers](link-certificate.md) accept such files with recorded evidence,
-for a restricted set of programs.
-
-To force a re-place on the first edit, set `BALD_INTERNAL_REPLACE_SPACING=0`.
+**Now:** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in static and dynamic
+files from their current inputs alone. The [relink fuzzer](../scripts/README.md#relink-fuzzing) can use it as its checker.
 
 **Next**
-- Take static files after stream 69, or with `--audit` before it.
-- Add the checker to the ELF [relink fuzzers](../scripts/README.md#relink-fuzzing).
+- Run long random histories for all shapes and flags.
 
 **Done when** long random histories pass, and every stale image with a visible difference fails.
 
