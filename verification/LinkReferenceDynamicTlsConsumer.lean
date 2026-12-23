@@ -1,6 +1,7 @@
 import LinkReferenceDynamicTlsPublic
 import LinkReferenceDynamicTlsStatic
 import LinkReferenceDynamicTlsScope
+import LinkReferenceDynamicCopy
 
 /-! Reopen the consumer's physical symbol and relocation tables. Check
 ordinary fields, TLS instruction bytes and resolver call targets
@@ -9,6 +10,19 @@ namespace LinkReference.Dynamic.TlsUse
 open Relr.Elf
 open Relr.Dynamic.Runtime (records)
 open Relr.Dynamic.PltX86 (disp fits)
+
+/-- What the check of the dependencies reads of a plan. -/
+@[reducible] def Image.program (x : Image) : Dependencies.Program where
+  soname := x.job.soname
+  direct := x.direct
+  libraries := x.job.libraries
+  modules := x.modules
+  abi := x.abi
+  imports := x.job.imports.indexed.map fun (i,a) => (i+1,a)
+
+instance : Coe Image Dependencies.Program := ⟨Image.program⟩
+
+def Dependencies.dest (x : Image) (s : CopySlot) := addr x.layout.spots ".bss" + s.offset
 
 def Resolvers (x : Image) (o : Relr.Dynamic.Mixed.Image) :=
   let i := indexOf x.job.imports resolverName
@@ -90,7 +104,9 @@ structure Certificate (x : Image) (b : ByteArray) where
   publicTls : Public.Installed x b obj
   calls : Calls x.job x.layout.spots b
   frames : Frames.check x.job.ranges b true
-  scope : Dependencies.Scope x obj
+  scope : Dependencies.Scope x.program obj
+  copies : ∀ p ∈ x.job.copies.indexed,
+    Copies.Actual x.job obj scope.libs scope.batches.flatten p.1 p.2 (Dependencies.dest x p.2)
 
 def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
   match h : Relr.Dynamic.Mixed.image (x.job.root b) with
@@ -109,9 +125,12 @@ def audit (x : Image) (b : ByteArray) : Except String (Certificate x b) := do
                     Public.Installed x b o then
                   if plt : Calls x.job x.layout.spots b then
                     if frames : Frames.check x.job.ranges b true then
-                      let scope ← Dependencies.check x o
+                      let scope ← Dependencies.check x.program o
+                      let ⟨copies⟩ ← Extended.require (∀ p ∈ x.job.copies.indexed,
+                        Copies.Actual x.job o scope.libs scope.batches.flatten p.1 p.2 (Dependencies.dest x p.2))
+                        "invalid mixed COPY source or destination"
                       return ⟨o,h,pub,ok,prot.down,by rw [rs,same],sites,ordinary,ld.1,ld.2.1,ld.2.2,plt,
-                        frames,scope⟩
+                        frames,scope,copies⟩
                     throw "invalid TLS consumer unwind table"
                   throw "invalid TLS resolver PLT"
                 throw "invalid local TLS instruction, export or initializer"

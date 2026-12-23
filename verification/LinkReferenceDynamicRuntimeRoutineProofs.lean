@@ -233,7 +233,7 @@ private theorem placed {x : TlsUse.Image} {root o : Object} {j : Nat} {init : Bo
   have entry := List.mem_iff_getElem?.mpr ⟨j,row⟩
   have found : a ∈ rs := by
     cases init <;> simp [slots,Initializers.ordered] at entry <;> exact entry.1.1
-  refine ⟨g.safe,relativeCell g present rows ?_⟩
+  refine ⟨g.safe,relativeCell g.toGraph present g.lowered rows ?_⟩
   exact localRow ▸ found
 
 /-- If a dependency has been replaced, a private callback at a given
