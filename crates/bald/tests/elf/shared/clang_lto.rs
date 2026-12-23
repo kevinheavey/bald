@@ -355,6 +355,54 @@ fn a_late_library_call_member_binds_to_the_ir_definitions_it_refers_to() {
 }
 
 #[test]
+fn a_library_cannot_use_a_hidden_definition_lto_code_refers_to_weakly() {
+    skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
+    skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
+    // LLD 23 refuses each definition. After a weak bitcode reference Bald
+    // linked, and the program died loading the library.
+    let t = TestDir::new();
+    let object = |flags: &[&str], name: &str, source: &str| compile_with(&t, "clang", flags, name, source);
+    let library = t.path("libuse.so");
+    let user = object(&["-fPIC"], "use.c", "extern int hid;\nint use(void) { return hid; }\n");
+    Command::new("clang").args(["-shared", "-o"]).arg(&library).arg(&user).checked_as("library");
+    let main = object(&["-O2"], "main.c", "int use(void);\nint main(void) { return use(); }\n");
+    let weak = object(
+        &["-O2", "-flto"],
+        "weak.c",
+        "extern int hid __attribute__((weak));\nint zz(void) { return &hid ? hid : 0; }\n",
+    );
+    let (hidden, common) = (
+        "__attribute__((visibility(\"hidden\"))) int hid = 4;\n",
+        "__attribute__((visibility(\"hidden\"))) int hid;\n",
+    );
+    let definitions = [
+        object(&["-O2"], "native.c", hidden),
+        object(&["-O2", "-flto"], "ir.c", hidden),
+        object(&["-fcommon"], "common.c", common),
+        object(&["-fcommon", "-flto"], "ir_common.c", common),
+    ];
+    let exe = t.path("hidden.out");
+    let link = |definition: Option<&PathBuf>| {
+        personality_driver(&t, "clang", true)
+            .args(["-O2", "-flto"])
+            .output_file(&exe)
+            .args([&main, &weak])
+            .args(definition)
+            .arg(&library)
+            .output()
+            .unwrap()
+    };
+    for definition in &definitions {
+        let output = link(Some(definition));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("hid"), "{definition:?}: {stderr}");
+    }
+    // With no definition the weak reference still lets the link succeed.
+    let output = link(None);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
 fn lto_objects_take_the_first_ir_files_place_in_constructor_order() {
     skip_unless!(elf_x86_64_host(), "skipping: host cannot assemble/run x86-64 Linux ELF");
     skip_unless!(clang_llvmgold_available(), "skipping: clang + LLVMgold.so not available");
