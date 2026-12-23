@@ -112,7 +112,8 @@ mod tests {
             Ok(Symbols { defined: members[member].0.clone(), undefined: members[member].1.clone() })
         })
         .unwrap();
-        assert_eq!(order.iter().map(super::Selected::read).collect::<Vec<_>>(), [1, 0, 2]);
+        // Read as 1, 2, 0, and placed as 1, 0, 2.
+        assert_eq!(order.iter().map(super::Selected::read).collect::<Vec<_>>(), [0, 2, 1]);
         let mut storage = [Some(0), Some(1), Some(2)];
         assert_eq!(order.into_iter().map(|member| member.take(&mut storage)).collect::<Vec<_>>(), [1, 0, 2]);
     }
