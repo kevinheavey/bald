@@ -133,6 +133,13 @@ theorem key_exact (r : Rank) (t : Std.U32) (f : Std.U64) (lld : Bool) :
     omega
   rw [UScalar.val_or,up_,iv,Nat.or_comm,← Nat.two_pow_add_eq_or_of_lt low,cv]
 
+theorem classes_exact (lld : Bool) (f g : Std.U64) (t u : Std.U32) :
+    class_ lld f t = class_ lld g u ↔ together lld f t g u = true := by
+  cases lld
+  · exact bits_together f g t u
+  · simp only [class_,together,ite_true,decide_eq_true_eq]
+    by_cases d : t = note <;> by_cases d' : u = note <;> simp [d,d']
+
 /-- Keys agree exactly if the rules and the classes do. -/
 theorem keys_exact {a b : Rank} {t u : Std.U32} {f g : Std.U64} {lld : Bool} {j k : Std.U64}
     (left : lookup.rank_key a t f lld = ok j) (right : lookup.rank_key b u g lld = ok k) :
@@ -141,14 +148,9 @@ theorem keys_exact {a b : Rank} {t u : Std.U32} {f g : Std.U64} {lld : Bool} {j 
   obtain rfl := Result.ok.injEq.mp (left.symm.trans run)
   obtain ⟨k',run,kv⟩ := key_exact b u g lld
   obtain rfl := Result.ok.injEq.mp (right.symm.trans run)
-  have classes : class_ lld f t = class_ lld g u ↔ together lld f t g u = true := by
-    cases lld
-    · exact bits_together f g t u
-    · simp only [class_,together,ite_true,decide_eq_true_eq]
-      by_cases d : t = note <;> by_cases d' : u = note <;> simp [d,d']
   have small : (number a).val < 2^32 := (number a).hBounds
   have small' : (number b).val < 2^32 := (number b).hBounds
-  rw [← classes]
+  rw [← classes_exact]
   constructor
   · intro same
     subst same

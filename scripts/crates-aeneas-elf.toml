@@ -65,6 +65,25 @@
 "bald_merge_radix.OrderedRadix.retain" = "fun r _ => ok (if r.compact then .Compact (Slice.from r.fine.val r.fine.property) (Slice.from r.coarse.val r.coarse.property) else .Wide (Slice.from r.wide.val r.wide.property))"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "lookup.same_name" = "fun a b => ok (decide (a = b))"
+# One file's chunks as a slice instead of a SmallVec.
+"Chunks" = "Slice Chunk"
+"Chunks.as_slice" = "fun c => ok c"
+"Chunks.as_mut_slice" = "fun c => ok (c, fun c => c)"
+"Chunks.push" = "fun c x => if h : c.val.length < Std.Usize.max then ok (Usize.ofNatCore c.val.length (by scalar_tac), .from (c.val ++ [x]) (by simp; omega)) else fail .maximumSizeExceeded"
+# No result depends on the hashes.
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"U64.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+# The newest entry of a key comes first, and that is the one that `get` finds.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
 "serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
 "alloc.slice.Slice.concat" = "fun s => ConcatSliceItemClause0_OutputInst.concat s"
@@ -577,11 +596,11 @@ cases = "SectionAssertCases"
 modules = { LoopRounds = [], SectionAssert = ["recognized", "kept", "assigned"] }
 
 [layout-bin-chunks]
-roots = ["crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::lookup::rank_key", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "crate::_::reserve", "crate::choose_run", "bald_layout_bin_names::_::classify"]
+roots = ["crate::lookup::_::place", "crate::lookup::_::merge_type", "crate::lookup::_::first_match", "crate::lookup::rank_key", "crate::_::first", "crate::PackedClass::new", "crate::PackedClass::get", "crate::_::reserve", "crate::choose_run", "bald_layout_bin_names::_::classify"]
 include = ["bald_arithmetic::_", "bald_layout_bin_names::_", "bald_layout_section_init::_", "bald_elf_types::_", "bald_layout_bin_script::ContribRank", "bald_layout_bin_script::_::eq", "bald_layout_bin_script::_::spec", "bald_script_sections::InputSpecId", "bald_script_sections::_::eq", "bald_script_sections::_::from_u32", "bald_script_sections::_::get"]
-opaque = ["crate::lookup::same_name"]
+opaque = ["crate::lookup::same_name", "crate::Chunks", "crate::_::push", "crate::_::as_slice", "crate::_::as_mut_slice"]
 cases = "ChunkTypesCases"
-modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ChunkKeys = ["keys_exact"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"] }
+modules = { Straight = [], ChunkTypes = ["merge_exact", "grouping", "uniform", "classified", "found", "folded_arrays_match"], ChunkKeys = ["keys_exact"], ChunkOwners = [], ChunkSearch = ["first_run_exact"], ChunkTable = ["inserted_exact"], ClassWords = ["read_back"], RunPacking = ["placeAll_exact"], AlignUp = [], ChunkRuns = ["reserve_exact", "choose_exact", "holds_next", "holds_first"], ChunkPlaces = ["place_exact", "in_order", "one_pass", "placed_empty"] }
 
 [elf-stack-policy]
 roots = ["crate::default_execstack", "crate::verdict", "crate::note"]

@@ -8,10 +8,10 @@ use bald_input_policy::warnings::Sections as WarningSections;
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId, ObjectFile, SectionId};
 use bald_layout_bin_active_set::{ActiveSet, PLACE_OVERFLOW, PreSec};
-use bald_layout_bin_chunks::lookup::ChunkLookup;
+use bald_layout_bin_chunks::lookup::{ChunkLookup, Input, Refused};
 use bald_layout_bin_chunks::names::{NameKey, NameLookup};
-use bald_layout_bin_chunks::{Chunk, Chunks, PackedClass, SecClass};
 use bald_layout_bin_chunks::{ChunkId, FileMergeId};
+use bald_layout_bin_chunks::{Chunks, PackedClass, SecClass};
 use bald_layout_bin_names::{
     DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_name, incremental_pad_eligible,
     incremental_slot, is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
@@ -784,52 +784,26 @@ fn pack_section<'link>(
         lookup.lld() && rank.spec().is_none(),
     );
     let private = if lookup.lld() { bald_layout_bin_chunks::PRIVATE_FLAGS } else { 0 };
-    let wx = || {
-        shdr.sh_flags
-            & (SHF_ALLOC
-                | SHF_WRITE
-                | SHF_EXECINSTR
-                | SHF_TLS
-                | SHF_MERGE
-                | private
-                | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 })
+    let wx = shdr.sh_flags
+        & (SHF_ALLOC
+            | SHF_WRITE
+            | SHF_EXECINSTR
+            | SHF_TLS
+            | SHF_MERGE
+            | private
+            | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 });
+    let advance = if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
+        incremental_slot(sec_size)
+    } else {
+        sec_size
     };
-    let advance = || {
-        if incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, name) {
-            incremental_slot(sec_size)
-        } else {
-            sec_size
-        }
-    };
-    let packed = |ci: usize, rel| {
-        if ci >= PackedClass::MAX_CHUNKS {
-            return Err(bald_error::unsupported(format!(
-                "{}: too many distinct output sections in one object",
-                obj.name
-            )));
-        }
-        Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(ci), rel }))
-    };
-    let first = match lookup.find(chunks, folded, rank, shdr.sh_flags) {
-        Some(ci) => ci,
-        None if let Some(ci) = lookup.find_default(chunks, folded, rank, shdr.sh_flags) => ci,
-        None => {
-            // Offset zero satisfies every alignment. Seed the chunk once.
-            let ci = chunks.push(Chunk::first(folded, rank, shdr.sh_flags, wx(), advance(), align));
-            lookup.inserted(chunks, ci, shndx + 1, obj.sections.len());
-            return packed(ci, 0);
-        }
-    };
-    let ci = chunks.run_for(first, align);
-    let c = &mut chunks.as_mut_slice()[ci];
-    // The first contributor already supplied these bits for this file.
-    if c.first_flags != shdr.sh_flags {
-        if (c.first_flags ^ shdr.sh_flags) & SHF_TLS != 0 {
-            return Err(bald_elf_section_contracts::tls_mismatch(c.name()));
-        }
-        c.wx |= wx();
+    let input = Input { section: folded, rank, flags: shdr.sh_flags, wx, align, advance };
+    let (chunk, rel) = lookup.place(chunks, input, shndx + 1, obj.sections.len()).map_err(|refused| match refused {
+        Refused::Tls(chunk) => bald_elf_section_contracts::tls_mismatch(chunks.as_slice()[chunk].name()),
+        Refused::Overflow(reason) => anyhow::Error::msg(reason),
+    })?;
+    if chunk >= PackedClass::MAX_CHUNKS {
+        return Err(bald_error::unsupported(format!("{}: too many distinct output sections in one object", obj.name)));
     }
-    lookup.merge_type(c, folded);
-    let start = c.reserve(align, advance()).map_err(anyhow::Error::msg)?;
-    packed(ci, start)
+    Ok(PackedClass::new(SecClass::Normal { chunk: ChunkId::from_usize_unchecked(chunk), rel }))
 }

@@ -115,7 +115,7 @@ theorem classified {I : Type} (input : core.ops.function.FnOnce I Unit (Slice St
   · exact same
 
 open Classical in
-private theorem ranks (a b : bald_layout_bin_script.ContribRank) :
+theorem ranks (a b : bald_layout_bin_script.ContribRank) :
     bald_layout_bin_script.ContribRank.Insts.CoreCmpPartialEqContribRank.eq a b = ok (decide (a = b)) := by
   have inner (x y : core.num.nonzero.NonZero Std.U32 core.num.niche_types.NonZeroU32Inner) :
       (core.num.nonzero.ZeroablePrimitiveU32.fromInner x.inner = core.num.nonzero.ZeroablePrimitiveU32.fromInner y.inner) ↔ x = y := by
@@ -143,12 +143,12 @@ private theorem compatible_exact (f : Std.U64) (t : Std.U32) (g : Std.U64) (u : 
 
 set_option linter.unusedSimpArgs false in
 open Classical in
-/-- A section joins the first run with its name, the script rule that placed it and a compatible type. -/
+/-- A section joins the first run of its name, the script rule that placed it and a compatible type. -/
 theorem found (look : lookup.ChunkLookup) (chunks : Slice Chunk) (key : Slice Std.U8) (t : Std.U32)
     (rank : bald_layout_bin_script.ContribRank) (flags : Std.U64) : ∃ r, look.first_match chunks key t rank flags = ok r ∧
       r.map (·.val) = chunks.val.findIdx? fun c =>
-        decide (c.name = key) && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t := by
-  let key_ : Chunk → Bool := fun c => decide (c.name = key) && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t
+        decide (c.name = key) && !c.continued && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t := by
+  let key_ : Chunk → Bool := fun c => decide (c.name = key) && !c.continued && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t
   let p : lookup.ChunkLookup.first_match.closure := (key,rank,look,t,flags)
   have flip (a b : Prop) [Decidable a] [Decidable b] [Decidable (a = b)] : decide (a = b) = decide (a ↔ b) := by
     by_cases a <;> by_cases b <;> simp_all
@@ -156,7 +156,7 @@ theorem found (look : lookup.ChunkLookup) (chunks : Slice Chunk) (key : Slice St
       ok (key_ c,p) := by
     intro c
     have opened : lookup.ChunkLookup.first_match.closure.Insts.CoreOpsFunctionFnMutTupleShared3ChunkBool.call_mut p c =
-        (lookup.same_name c.name key >>= fun b => if b then
+        (lookup.same_name c.name key >>= fun b => if b then if c.continued then ok (false,p) else
           bald_layout_bin_script.ContribRank.Insts.CoreCmpPartialEqContribRank.eq c.rank rank >>= fun b => if b then
             if look.lld then ok (decide ((c.sh_type = bald_elf_types.SHT_NOTE) = (t = bald_elf_types.SHT_NOTE)),p)
             else bald_layout_section_init.compatible c.first_flags c.sh_type flags t >>= fun b => ok (b,p)
@@ -164,15 +164,15 @@ theorem found (look : lookup.ChunkLookup) (chunks : Slice Chunk) (key : Slice St
         else ok (false,p)) := rfl
     rw [opened]
     simp only [lookup.same_name,ranks,compatible_exact,key_]
-    by_cases a : c.name = key <;> by_cases b : c.rank = rank <;> cases l : look.lld <;>
-      simp only [a,b,l,together,note,bald_elf_types.SHT_NOTE,flip,decide_true,decide_false,ite_true,ite_false,Bool.false_eq_true,
+    by_cases a : c.name = key <;> cases n : c.continued <;> by_cases b : c.rank = rank <;> cases l : look.lld <;>
+      simp only [a,b,l,n,Bool.not_true,Bool.not_false,Bool.and_true,together,note,bald_elf_types.SHT_NOTE,flip,decide_true,decide_false,ite_true,ite_false,Bool.false_eq_true,
         bind_tc_ok,Bool.true_and,Bool.false_and,Bool.and_false]; congr!
   unfold lookup.ChunkLookup.first_match
   have run := core.slice.iter.IteratorSliceIter.position_eq
     lookup.ChunkLookup.first_match.closure.Insts.CoreOpsFunctionFnMutTupleShared3ChunkBool p key_ pure chunks
   simp only [core.slice.Slice.iter,bind_ok]
   rw [show core.slice.iter.IteratorSliceIter.position _ _ _ = _ from run]
-  rw [show (fun c : Chunk => decide (c.name = key) && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t) = key_ from rfl]
+  rw [show (fun c : Chunk => decide (c.name = key) && !c.continued && decide (c.rank = rank) && together look.lld c.first_flags c.sh_type flags t) = key_ from rfl]
   split
   · rename_i h
     refine ⟨_,by simp only [bind_ok]; rfl,?_⟩

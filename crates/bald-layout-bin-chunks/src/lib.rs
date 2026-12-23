@@ -117,6 +117,9 @@ pub struct Chunk<'link> {
     pub align: bald_arithmetic::Pow2Alignment,
     /// On a name's first run, its latest run if that is another one.
     latest: Option<std::num::NonZeroU32>,
+    /// It follows another run of its name. Lookups must only find the first
+    /// run, the one that knows the latest.
+    continued: bool,
 }
 
 impl<'link> Chunk<'link> {
@@ -132,13 +135,13 @@ impl<'link> Chunk<'link> {
         align: bald_arithmetic::Pow2Alignment,
     ) -> Self {
         let (name, sh_type) = section.parts();
-        Self { name, rank, first_flags, wx, sh_type, size, align, latest: None }
+        Self { name, rank, first_flags, wx, sh_type, size, align, latest: None, continued: false }
     }
 
     /// The run that follows this one from a section aligned to `align`.
     #[inline]
     pub fn next_run(&self, align: bald_arithmetic::Pow2Alignment) -> Self {
-        Self { size: 0, align, latest: None, ..*self }
+        Self { size: 0, align, latest: None, continued: true, ..*self }
     }
 
     /// Put a section at the end of this run and return its offset in the run.
@@ -207,14 +210,17 @@ impl<'link> Chunks<'link> {
     /// Start another run of `first`'s name.
     pub fn continue_run(&mut self, first: usize, run: Chunk<'link>) -> usize {
         let index = self.push(run);
-        self.0[first].latest = u32::try_from(index).ok().and_then(std::num::NonZeroU32::new);
+        self.as_mut_slice()[first].latest = match u32::try_from(index) {
+            Ok(index) => std::num::NonZeroU32::new(index),
+            Err(_) => None,
+        };
         index
     }
 
     /// The run for a section aligned to `align` of the name whose first run is `first`.
     #[inline(always)]
     pub fn run_for(&mut self, first: usize, align: bald_arithmetic::Pow2Alignment) -> usize {
-        match choose_run(&self.0, first, align) {
+        match choose_run(self.as_slice(), first, align) {
             (_, Some(run)) => self.continue_run(first, run),
             (latest, None) => latest,
         }

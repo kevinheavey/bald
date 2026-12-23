@@ -80,7 +80,7 @@ def last (first : Std.Usize) (c : Chunk) : Nat := (c.latest.map fun n => n.inner
 /-- The latest run takes a section that is no stricter than it. Otherwise an empty run follows. -/
 theorem choose_exact (runs : Slice Chunk) (first : Std.Usize) (a : Std.U64) {c r : Chunk}
     (here : runs.val[first.val]? = some c) (there : runs.val[last first c]? = some r) :
-    ∃ i, choose_run runs first a = ok (i,if r.align.val < a.val then some {r with size := 0#u64, align := a, latest := none} else none) ∧
+    ∃ i, choose_run runs first a = ok (i,if r.align.val < a.val then some {r with size := 0#u64, align := a, latest := none, continued := true} else none) ∧
       i.val = last first c := by
   obtain ⟨lt,ce⟩ := List.getElem?_eq_some_iff.mp here
   obtain ⟨lt',re⟩ := List.getElem?_eq_some_iff.mp there
@@ -98,7 +98,7 @@ theorem choose_exact (runs : Slice Chunk) (first : Std.Usize) (a : Std.U64) {c r
         let c2 ← Chunk.next_run c1 a
         ok (i,some c2)
       else ok (i,none)) =
-        ok (i,if r.align.val < a.val then some {r with size := 0#u64, align := a, latest := none} else none) := by
+        ok (i,if r.align.val < a.val then some {r with size := 0#u64, align := a, latest := none, continued := true} else none) := by
     simp only [found i value,bind_ok,bald_arithmetic.Pow2Alignment.get,Chunk.next_run]
     by_cases more : r.align.val < a.val
     · have : a > r.align := more
