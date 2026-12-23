@@ -55,7 +55,13 @@ OPTIONS = [
     '--icf=all --print-icf-sections', '-O2', '--sort-section=name', '--sort-section=alignment',
     '--shuffle-sections', '--symbol-ordering-file={dir}/keep', '--unique',
     '--pack-dyn-relocs=relr', '--hash-style=both', '--export-dynamic', '--warn-common',
-    '-y main', '--dependency-file={dir}/link.d', '--threads=1',
+    '-y main', '--dependency-file={dir}/link.d',
+    '--version-script={dir}/version', '--dynamic-list={dir}/dynamic', '--exclude-libs=ALL', '-Bsymbolic',
+    '-Bsymbolic-functions', '--wrap=bench_unused', '--defsym=bench_alias=main', '--trace', '--print-dependencies',
+    '--reproduce={dir}/repro.tar', '--repro', '-z pack-relative-relocs', '-z rewrite-endbr', '-z separate-code',
+    '-z separate-loadable-segments', '-z nosectionheader', '--no-eh-frame-hdr', '--reverse-sections',
+    '--package-metadata={{}}', '--allow-multiple-definition', '--noinhibit-exec', '--stats',
+    '--threads=1', '--threads=2', '--threads=4', '--threads=8',
 ]
 PARTIAL = [
     '', '--strip-debug', '-x', '--gc-sections -u main', '--unique', '-z unique-symbol',
@@ -172,7 +178,7 @@ def findings(rows: list[dict], balds: list[str], rivals: list[str]) -> list[str]
                 notes.append(f'LOSS   {label} [{mode}]: {mine:.0f} ms, {rival[1]} {rival[0]:.0f} ms')
             partial = row['case'].startswith('-r ')
             base = plain.get((row['workload'], '-r' if partial else '(plain)'), {}).get(latest)
-            if base and row['case'] not in ('-r', '--threads=1'):
+            if base and row['case'] != '-r' and '--threads' not in row['case']:
                 cost = mine - base
                 if cost > base * COSTLY[0] and cost > COSTLY[1]:
                     notes.append(f'COSTLY {label} [{mode}]: {cost:+.0f} ms on a {base:.0f} ms link')
@@ -220,6 +226,8 @@ def main() -> int:
     shutil.rmtree(scratch, ignore_errors=True)
     scratch.mkdir(parents=True)
     (scratch / 'keep').write_text('main\n_start\n')
+    (scratch / 'version').write_text('{ global: main; _Z*; local: *; };\n')
+    (scratch / 'dynamic').write_text('{ main; _ZN*; };\n')
     runner = Runner(scratch, args.settle, args.busy)
     rows = []
     for workload in args.workload or DEFAULT_WORKLOADS:

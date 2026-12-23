@@ -1309,6 +1309,7 @@ bald-reloc-scan-tls-rescan = { path = "crates/bald-reloc-scan-tls-rescan", versi
 bald-reloc-scan-x86-64 = { path = "crates/bald-reloc-scan-x86-64", version = "11.0.0" }
 bald-reloc-scan-x86-64-classes = { path = "crates/bald-reloc-scan-x86-64-classes", version = "2.0.0" }
 bald-reproduce = { path = "crates/bald-reproduce", version = "6.0.0" }
+bald-reproduce-archive = { path = "crates/bald-reproduce-archive", version = "1.0.0" }
 bald-resolve-bind-undefined = { path = "crates/bald-resolve-bind-undefined", version = "10.0.0" }
 bald-resolve-comdat = { path = "crates/bald-resolve-comdat", version = "15.0.0" }
 bald-resolve-defsym = { path = "crates/bald-resolve-defsym", version = "17.0.0" }

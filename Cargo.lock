@@ -15646,6 +15646,7 @@ dependencies = [
  "bald-error",
  "bald-execution",
  "bald-large-folio-output",
+ "bald-memory-advice",
  "bald-output-compare-policy",
  "bald-output-io",
  "bald-output-populate",
@@ -21576,12 +21577,23 @@ dependencies = [
  "bald-input-file-name",
  "bald-native-argv",
  "bald-output-io",
+ "bald-output-prepopulate",
  "bald-par",
  "bald-rayon",
+ "bald-reproduce-archive",
  "bald-response",
  "bald-response-bytes",
  "bald-test-support-par",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-reproduce-archive"
+version = "1.0.0"
+dependencies = [
+ "bald-output-prepopulate",
+ "bald-par",
+ "tempfile",
 ]
 
 [[package]]
