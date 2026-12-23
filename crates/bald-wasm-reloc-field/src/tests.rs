@@ -38,6 +38,8 @@ fn ranges_follow_the_width_of_an_address() {
     let (narrow, wide) = (u64::from(u32::MAX), u64::MAX);
     assert_eq!(address(3, -1, narrow), None);
     assert_eq!(address(3, 1 << 32, narrow), None);
+    assert_eq!(address(3, 1 << 32, wide), None);
+    assert_eq!(address(14, 1 << 32, wide), Some(1 << 32));
     assert_eq!(address(4, -1, narrow), Some(u64::MAX));
     assert_eq!(address(4, -(1 << 31), wide), Some((-1i64 << 31) as u64));
     assert_eq!(address(4, -(1 << 31) - 1, wide), None);
@@ -45,10 +47,10 @@ fn ranges_follow_the_width_of_an_address() {
     assert_eq!(address(5, -1, wide), None);
     assert_eq!(address(5, 1 << 32, wide), None);
     assert_eq!(address(15, -1, wide), Some(u64::MAX));
-    assert_eq!(distance(23, 0, 1 << 31, wide), Some((-1i64 << 31) as u64));
-    assert_eq!(distance(23, 0, (1 << 31) + 1, wide), None);
-    assert_eq!(distance(23, 0, (1 << 31) + 1, narrow), Some((-1i64 << 31) as u64 - 1));
-    assert_eq!(distance(27, 0, 1 << 40, wide), Some((-1i64 << 40) as u64));
+    assert_eq!(address(23, -(1 << 31), wide), Some((-1i64 << 31) as u64));
+    assert_eq!(address(23, -(1 << 31) - 1, wide), None);
+    assert_eq!(address(23, -(1 << 31) - 1, narrow), Some((-1i64 << 31) as u64 - 1));
+    assert_eq!(address(27, -(1 << 40), wide), Some((-1i64 << 40) as u64));
     assert_eq!((slot(1, 3, 1), slot(12, 3, 1), slot(24, 0, 1)), (3, 2, u64::MAX));
 }
 
