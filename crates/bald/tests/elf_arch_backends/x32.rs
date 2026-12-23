@@ -330,3 +330,33 @@ fn relaxed_module_base_and_offset_add_up_to_the_thread_offset() {
         }
     }
 }
+
+/// RELR takes a word's addend from the word. A PIE's pointers to a copied
+/// variable and to a function with a PLT entry held zero, so they pointed at
+/// the start of the image.
+#[test]
+fn packed_relative_words_hold_the_address_of_a_copy_or_plt_entry() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy", "readelf"], true) else { return };
+    let lib = x32_library(&t);
+    let obj = t.obj_for(
+        "main",
+        TARGET,
+        &[],
+        ".text\n.globl _start\n_start: movl d(%rip), %eax\nleal f(%rip), %ecx\nret\n\
+         .data\n.balign 4\n.long d, f\n",
+    );
+    for linker in [t.bald("ld.bfd"), t.bald("ld.lld")] {
+        let args = ["-melf32_x86_64", "-pie", "-z", "pack-relative-relocs", "-dynamic-linker", "/ld.so", &obj, &lib];
+        t.link_ok(&linker, &args);
+        assert!(!t.dump(".relr.dyn").is_empty(), "{linker:?} packs the words");
+        let data = t.dump(".data");
+        let code = t.dump(".text");
+        let start = t.symbol_value("_start") as u32;
+        assert_eq!(word(&data), start.wrapping_add(6).wrapping_add(word(&code[2..])), "{linker:?}: the copy");
+        assert_eq!(
+            word(&data[4..]),
+            start.wrapping_add(12).wrapping_add(word(&code[8..])),
+            "{linker:?}: the PLT entry"
+        );
+    }
+}

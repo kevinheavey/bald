@@ -36,7 +36,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
             write64_at_off(dst, off, target.wrapping_add(a).wrapping_sub(p) as u64);
         }
         Kind::Absolute32 => {
-            let v = if layout.symbolic_rela_word(obj, resolution, job, sym_idx) { 0 } else { s.wrapping_add(a) };
+            let v = if layout.symbolic_rela_word32(obj, resolution, job, sym_idx) { 0 } else { s.wrapping_add(a) };
             if v as u64 > u32::MAX as u64 {
                 input.range_error::<INSPECT>("out of range for R_X86_64_32")?;
             }
