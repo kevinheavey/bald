@@ -924,8 +924,9 @@ These parts of it have no proof about Rust yet:
   first LOAD, and large-model data after `.bss`.
 - **Definitions.** `resolve_general` in `bald-layout-assign-values` chooses the values of COMMON,
   linker-defined and weak undefined symbols. Aeneas runs out of memory on it, so it must be split first.
-  Only its control flow is checked. `Plan.address` must then be derived from `SymbolValues.placed`
-  and `merged` for each `Defn` (`values`, `missing`).
+  Only its control flow is checked. `SymbolStage` derives `Plan.address` for definitions in input
+  sections from the places of their sections and entries. The field `values` also needs that those
+  places are the ones in the tables (`Spot`), for each symbol of a file, and `missing` has no proof.
 - **The thread-local block.** `DynTlsRefines` proves `tls_layout_in`, which computes its header.
   `template` still has to be derived from that and the places of the thread-local parts.
 - **LOADs without file bytes.** `LoadStage` gives the offset that the header states for one, and

@@ -578,6 +578,10 @@ The suite replaced 377 Kani harnesses:
   `Table`: its getters agree, and `map_offset` finds the right fragment through its index.
   That is an [assumption](lean-linker-roadmap.md#stream-10-rust-equivalence) about Rust.
   Not covered: weak undefined, COMMON and linker-defined symbols.
+- [SymbolStage](../verification/aeneas/SymbolStage.lean): those values are the addresses that
+  `Plan.address` gives the same definitions, for sections that are copied whole and for merged ones.
+  It assumes that the plan places each section and entry as Bald's tables do, and that fragments follow
+  each other without gaps and entries hold all of their bytes.
 - [LoadGroups](../verification/aeneas/LoadGroups.lean): without a script or placed
   sections, every allocated section is in exactly one LOAD. The LOADs keep the order of the
   sections, and their permissions are the union of what the sections need. File contents
