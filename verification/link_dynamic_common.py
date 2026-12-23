@@ -11,7 +11,7 @@ from link_dynamic import sections
 from link_dynamic_admission import dlopen, link, status
 from link_dynamic_archives import PIE, inputs
 from link_dynamic_ifunc import dynsym
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 CHECK = r"""
@@ -67,7 +67,7 @@ prefix: .zero 13
             storage(name, 131077 if j else 4, 4096 if j else 4, bool(j))
             require(Path(name).stat().st_size < 131077, "BSS became file data")
             if not j:
-                run(ref, "--compare-publication", name, *args)
+                compare_file(ref, name, *args)
             if k == 0:
                 run(ref, "--check", name, *args)
     for typ in ["weak", "globl"]:

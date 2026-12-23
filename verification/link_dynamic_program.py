@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_scope import execute
 from link_libc import INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 LEAF = """
@@ -178,21 +178,16 @@ def tree(directory, tool, ref, driver, now, style, baseline):
                 flags = prefix if tool != driver else []
                 extra = ["-rpath-link", "."] if runtime else []
                 run(tool, *flags, "--eh-frame-hdr", "-o", name, *argv, *extra)
-            compare = [*args, obj, *(baseline/x for x in direct)]
-            if runtime:
-                compare.extend(["--runtime", *(baseline/x for x in runtime)])
-            if direct:
-                compare.extend(["--against", *runtime, *reversed(direct)])
-            run(ref, *prefix, "--compare-publication", name, *compare)
+            compare = [*prefix, "-rpath-link", baseline, *args, obj, *(baseline/x for x in direct)]
+            compare_file(ref, name, *compare)
             if name == "left.so" and now == "lazy":
-                edits(ref, prefix, compare)
+                edits(ref, compare)
         execute(Path("app"))
         require(run(sys.executable, "-c", OBSERVE, "./left.so").strip() == "42 1", directory)
 
 
-def edits(ref, prefix, args):
-    # These changes still leave the same set of symbol lookups. Check
-    # those lookups separately to isolate the input-to-slot relation.
+def edits(ref, args):
+    # These changes still leave the same set of symbol lookups.
     image = Path("left.so").read_bytes()
     table = sections(image)
     text = table[".text"][0]
@@ -202,12 +197,11 @@ def edits(ref, prefix, args):
 
     def check(buf, reason):
         Path("edit").write_bytes(buf)
-        run(ref, *prefix, "--compare-scope", "edit", *args)
-        run(ref, *prefix, "--compare-publication", "edit", *args, failure=reason)
+        compare_file(ref, "edit", *args, failure=reason)
 
     # Bytes replaced by RELA are immaterial. The literal at 'n' is not.
-    for offset, reason in [(data, None), (data+48, "different contribution"),
-                           (text+16, "different contribution")]:
+    for offset, reason in [(data, None), (data+48, "changed contents"),
+                           (text+16, "changed caller instructions")]:
         buf = bytearray(image)
         buf[offset] ^= 1
         check(buf, reason)
@@ -223,17 +217,17 @@ def edits(ref, prefix, args):
     for field, other in [(text+5, text+39), (text+12, text+30)]:
         buf = bytearray(image)
         struct.pack_into("<i", buf, field, target(other)-field-4)
-        check(buf, "relocation does not select the input target")
+        check(buf, "left.o:(")
 
     # Swap complete absolute targets but leave their sites unchanged.
     first, second = [pos for pos in records if kind(pos) == 1][:2]
     buf = bytearray(image)
     buf[first+8:first+24], buf[second+8:second+24] = buf[second+8:second+24], buf[first+8:first+24]
-    check(buf, "relocation does not select the input target")
+    check(buf, "left.o:(")
     relative, = [pos for pos in records if kind(pos) == 8]
     buf = bytearray(image)
     buf[relative+16] ^= 8
-    check(buf, "relocation does not select the input target")
+    check(buf, "left.o:(")
 
     # Keep the address and version but change the size of a definition.
     start, size = table[".dynsym"]
@@ -241,7 +235,7 @@ def edits(ref, prefix, args):
         if struct.unpack_from("<Q", image, pos+16)[0] in (24, 48, 256):
             buf = bytearray(image)
             buf[pos+16] ^= 1
-            check(buf, "dynamic symbols or versions differ")
+            check(buf, "different type or size")
 
 
 def unversioned(ref, bald):
@@ -257,9 +251,9 @@ def unversioned(ref, bald):
                     "-soname", "plain.so", "plain.o"]
             out = Path(f"plain-{i}-{protect}.so")
             run(*cmd, "-o", out, *([] if cmd == [ref] else ["--no-relax"]), *args)
-            run(ref, "--compare-publication", out, *args)
-            run(ref, "--compare-publication", out, "-z", "relro" if protect == "norelro" else "norelro",
-                *args[2:], failure="GNU_RELRO coverage differs")
+            compare_file(ref, out, *args)
+            compare_file(ref, out, "-z", "relro" if protect == "norelro" else "norelro",
+                *args[2:], failure="protect")
             require(run(sys.executable, "-c", """
 import ctypes as c
 import sys

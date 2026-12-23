@@ -11,7 +11,7 @@ from link_dynamic_admission import link, status
 from link_dynamic_archives import PIE, inputs
 from link_dynamic_needed import needed
 from link_libc import ARGS
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 def check(ref, bald, files, names, flags=(), ext=()):
@@ -51,10 +51,8 @@ def exercise(ref, bald):
     run(ref, "--repair", "before", "-o", "after", *moved)
     link(ref, "fresh", *moved)
     require(Path("after").read_bytes() == Path("fresh").read_bytes(), "old dependency spelling survived")
-    run(ref, "--compare-publication", "after", *moved)
-    run(ref, "--compare-publication", "after", *moved, "--against", "libs/a.so")
-    run(ref, "--compare-publication", "after", *moved, "--against", "plain.so",
-        failure="uncaught exception")
+    compare_file(ref, "after", *moved)
+    compare_file(ref, "after", *args, failure="different libraries")
 
     # A wrapper names its own unversioned, unnamed provider by the
     # exact relative path. Only the wrapper is a direct dependency.

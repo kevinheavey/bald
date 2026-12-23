@@ -879,8 +879,10 @@ link. The others do not mention it, but some are about functions that only the o
 been dropped.
 
 **Next**
-- See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
-  `--compare-code`, `--compare-exit` and `--compare-publication`.
+- Stream 1 moved every script but those that run `--compare-exit` to `LinkReferenceCompare`, and removed
+  the other `--compare` modes. Two theorems about pairs of files have no command any more and still
+  need a port: COPY and IFUNC in `LinkReferenceDynamicPublicationPairProofs.lean`, and
+  TLS providers in `LinkReferenceDynamicRuntimeLeafProofs.lean`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
 - Once streams 110 to 112 are finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
