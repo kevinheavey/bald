@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "bald-demangle",
  "bald-env",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-macho"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-types",
@@ -1536,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-units"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-par",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "bald-got-types"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -2253,7 +2253,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-io"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
@@ -2286,7 +2286,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-merge-scan"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-input-cache-format",
 ]
@@ -3430,7 +3430,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-lld-lto-options"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4735,7 +4735,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-store"
-version = "2.0.1"
+version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-io",
@@ -6651,7 +6651,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -7126,7 +7126,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-section-rank"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-wasm-sections"
