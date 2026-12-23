@@ -171,8 +171,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   unselected file or member defines (`Passed`). On 2026-12-23, 1,600 random
   links with weak and COMDAT copies of six names, archives and groups gave the same winners
   in Bald and GNU ld, or were refused by GNU ld for this reason alone.
-* Nested groups are left out (`Flat`). Bald rejects them on the command line
-  and joins the `GROUP` of a library script to a group around it.
+* Nested groups are left out (`Flat`). Bald joins a group to the one around it, both
+  on the command line and in a library script.
 * Sections of one [output section](../verification/LinkReferenceNamed.lean), such as
   `.gcc_except_table.a` and `.gcc_except_table.b`, share its permissions, so read-only data can
   become writable (`Named.join`). The first version joined only equal names, and the audit still does:
@@ -651,9 +651,11 @@ library is already settled when the next input arrives, so nesting has no
 effect. In GNU mode a pass over a group reads each library in turn, and
 settles it before the next one. Passes repeat until one adds nothing. An
 inner group closes on every pass over the outer one, so the nesting can
-decide between two definitions. LLD and Bald reject a
-nested `--start-group`. In GNU mode Bald flattens a `GROUP` script inside a
-group, and can pick another definition than GNU ld.
+decide between two definitions. LLD rejects a nested `--start-group`. In GNU mode Bald
+flattens it, and also a `GROUP` script inside a group, so it can load members in another
+order than GNU ld and pick another definition.
+
+Like LLD, the reference refuses `--start-lib` inside a group. It ignores a list without objects.
 
 A text file among the inputs is a library script, such as glibc's
 `libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)

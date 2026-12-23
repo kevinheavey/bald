@@ -125,9 +125,9 @@ than the inputs. The reference keeps them all. -/
 def Unpooled (opt : LinkOptions) (i : LinkResolve.Input) (ps : List Part) : Prop :=
   ∀ e ∈ SectionBounds.requests opt i ps, ∀ p ∈ ps, p.block.id ∈ e.ids → p.flags &&& 16 = 0
 
-/-- No group contains another. Bald rejects `--start-group` inside a group.
-It joins a library script's GROUP to the group around the script, which can
-select another member than GNU ld and the reference do. -/
+/-- No group contains another. Bald joins the inner group to the outer one, also
+if it comes from a library script. That can select another member than GNU ld and
+the reference do. -/
 def Flat (xs : List ScriptSource.Argument) : Prop :=
   ∀ ys, .group ys ∈ xs → ∀ zs, .group zs ∉ ys
 

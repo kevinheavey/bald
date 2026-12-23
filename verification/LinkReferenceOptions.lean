@@ -181,11 +181,13 @@ def nullary (name : String) : Option (State → ResultOf State) :=
     return {s with flags,saved}
   | "start-lib" => some fun s => do
     if s.lib then invalid "nested --start-lib"
+    if !s.groups.isEmpty then invalid "--start-lib inside a group"
     return {s with groups := #[]::s.groups, lib := true}
   | "end-lib" => some fun s => do
     let xs::outer := s.groups | invalid "--end-lib without --start-lib"
     unless s.lib do invalid "--end-lib without --start-lib"
-    return {s with groups := outer, lib := false}.addInput (.lib xs.toList)
+    let s := {s with groups := outer, lib := false}
+    return if xs.isEmpty then s else s.addInput (.lib xs.toList)
   | "start-group" => some fun s => do
     if s.lib then invalid "--start-group after --start-lib"
     return {s with groups := #[]::s.groups}
@@ -193,7 +195,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
     if s.lib then invalid "--end-group after --start-lib"
     let xs::outer := s.groups | invalid "--end-group without --start-group"
     let s := {s with groups := outer}
-    -- Empty library lists from a build system have no search boundary.
+    -- Build systems can leave a list empty. It has no search boundary.
     return if xs.isEmpty then s else s.addInput (.group xs.toList)
   | "fortran-common" => flag (·.options ({· with archiveMode := .fortran}))
   | "no-fortran-common" => flag (·.options ({· with archiveMode := .lazy}))
