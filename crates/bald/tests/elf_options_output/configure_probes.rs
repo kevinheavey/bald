@@ -205,3 +205,36 @@ fn another_users_writable_output_is_written_where_its_directory_is_not() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(std::fs::read(&out).unwrap().starts_with(b"\x7fELF"));
 }
+
+/// Package builds point HOME at a directory that must not exist
+/// (`/nonexistent`, `/homeless-shelter`), often as root, who can make it.
+/// Glib's tests then find a directory where they run a missing program.
+#[test]
+fn a_missing_home_is_not_made_for_the_default_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    assemble(dir.path(), "a", ".globl _start\n_start: ret\n");
+    let home = dir.path().join("nonexistent");
+    let link = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_bald"))
+            .args(["--incremental", "a.o", "-o", "a"])
+            .env("HOME", &home)
+            .envs([("BALD_INTERNAL_USER_CACHE", ""), ("XDG_CACHE_HOME", "")])
+            .env_remove("BALD_CACHE")
+            .current_dir(&dir)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    };
+    (0..3).for_each(|_| link());
+    // The cache may be written after the link has returned.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!home.exists());
+    // One that is there holds it.
+    std::fs::create_dir(&home).unwrap();
+    link();
+    let links = home.join(".cache/bald/links");
+    assert!((0..100).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        links.is_dir()
+    }));
+}

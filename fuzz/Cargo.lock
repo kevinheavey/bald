@@ -2959,6 +2959,7 @@ dependencies = [
 name = "bald-input-shared-digests"
 version = "4.0.0"
 dependencies = [
+ "bald-default-cache",
  "bald-env",
  "bald-input-generation-note",
  "bald-input-name",
@@ -3685,6 +3686,7 @@ name = "bald-lto-built"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-default-cache",
  "bald-env",
  "bald-lto-build-lib",
  "bald-sha256",
