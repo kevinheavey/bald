@@ -27,13 +27,19 @@ static OUTPUT: OutputNames = OutputNames {
 fn section_prefix(name: &[u8], prefix: &[u8]) -> bool {
     name == prefix || name.starts_with(prefix) && name.get(prefix.len()) == Some(&b'.')
 }
+/// The bytes before the first dot.
 #[inline(always)]
-pub fn output_name<'link>(name: &'link [u8]) -> &'link [u8] {
-    if name == b"LARGE_COMMON" {
-        return b".lbss";
+fn component(name: &[u8]) -> &[u8] {
+    match name.iter().position(|&byte| byte == b'.') {
+        Some(dot) => &name[..dot],
+        None => name,
     }
+}
+/// The fixed output name of an ordinary section, unless `name` keeps its own.
+#[inline(always)]
+fn canonical_name(name: &[u8]) -> Option<&'static [u8]> {
     // Dispatch on the first byte after '.'. Within a bucket order matters: `.data.rel.ro` must precede `.data` because both match `.data.rel.ro.*`.
-    let canonical: Option<&'link [u8]> = match name.get(1) {
+    match name.get(1) {
         Some(b't') => {
             if section_prefix(name, &OUTPUT.text) {
                 Some(&OUTPUT.text)
@@ -84,8 +90,14 @@ pub fn output_name<'link>(name: &'link [u8]) -> &'link [u8] {
             }
         }
         _ => None,
-    };
-    if let Some(name) = canonical {
+    }
+}
+#[inline(always)]
+pub fn output_name(name: &[u8]) -> &[u8] {
+    if name == b"LARGE_COMMON" {
+        return b".lbss";
+    }
+    if let Some(name) = canonical_name(name) {
         return name;
     }
     // `.gnu.linkonce.t.foo` is a vague-linkage definition from before section groups, and the letter after the prefix says what kind it is. ld's
@@ -94,10 +106,8 @@ pub fn output_name<'link>(name: &'link [u8]) -> &'link [u8] {
     if section_prefix(name, b".gnu.linkonce.d.rel.ro") {
         return &OUTPUT.data_rel_ro;
     }
-    if let Some(rest) = name.strip_prefix(b".gnu.linkonce.".as_slice())
-        && let Some(kind) = rest.split(|&b| b == b'.').next()
-    {
-        return match kind {
+    if let Some(rest) = name.strip_prefix(b".gnu.linkonce.".as_slice()) {
+        return match component(rest) {
             b"t" => &OUTPUT.text,
             b"td" => &OUTPUT.tdata,
             b"tb" => &OUTPUT.tbss,
@@ -150,7 +160,7 @@ pub fn small_name(name: &[u8], machine: u16, shared: bool, lld: bool) -> Option<
         return Some(if shared { b".sbss" } else { b".sbss2" });
     }
     let rest = name.strip_prefix(b".gnu.linkonce.")?;
-    match rest.split(|&byte| byte == b'.').next()? {
+    match component(rest) {
         b"s" => Some(b".sdata"),
         b"sb" => Some(b".sbss"),
         b"s2" => Some(if shared { b".sdata" } else { b".sdata2" }),

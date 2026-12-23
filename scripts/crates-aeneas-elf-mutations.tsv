@@ -140,3 +140,13 @@ LookupBytes	input-name	src/lib.rs	(name, route, confirm)	(rest, route, confirm)	
 LookupPast	input-name	src/lib.rs	let empty = &strtab[..0];	let empty = &strtab[..1];	some []	some [0]	NameLookup	lookup_exact
 LookupHash	input-name	src/lib.rs	let (_, route, confirm) = name_key(keys, name);	let (_, route, confirm) = name_key(keys, rest);	some true	some false	NameLookup	lookup_exact
 LookupLength	input-name	src/lib.rs	(len as u32, name_route_hash(name), confirm)	(len as u32 + 1, name_route_hash(name), confirm)	some 5	some 6	NameLookup	short_exact
+KeptStem	section-hints	layout-bin-names:src/lib.rs	Some(b'h') => (1, b"hot"),	Some(b'h') => (1, b"hop"),	some [46, 116, 101, 120, 116, 46, 104, 111, 116]	some [46, 116, 101, 120, 116]	KeptText	default_exact
+KeptPlace	section-hints	layout-bin-names:src/lib.rs	Some(b's') => (6, b"split"),	Some(b's') => (5, b"split"),	some [46, 116, 101, 120, 116, 46, 115, 112, 108, 105, 116]	some [46, 116, 101, 120, 116, 46, 101, 120, 105, 116]	KeptText	default_exact
+KeptThird	section-hints	layout-bin-names:src/lib.rs	suffix.get(2) == Some(&b'k')	suffix.get(1) == Some(&b'k')	some [46, 116, 101, 120, 116, 46, 117, 110, 107, 110, 111, 119, 110]	some [46, 116, 101, 120, 116]	KeptText	default_exact
+KeptBoundary	section-hints	layout-bin-names:src/lib.rs	name[prefix.len()] == b'.'	name[prefix.len()] >= b'-'	some [46, 116, 101, 120, 116]	some [46, 116, 101, 120, 116, 46, 104, 111, 116]	KeptText	default_exact
+LargeStem	section-hints	layout-bin-names:src/lib.rs	name.strip_prefix(b".ltext.")?	name.strip_prefix(b".ltext")?	some [46, 108, 116, 101, 120, 116, 46, 104, 111, 116]	some [46, 108, 116, 101, 120, 116]	KeptText	default_exact
+LargeBase	section-hints	layout-bin-names:src/lib.rs	Some(kept.unwrap_or(b".ltext"))	Some(kept.unwrap_or(b".text"))	some [46, 108, 116, 101, 120, 116]	some [46, 116, 101, 120, 116]	KeptText	default_exact
+HintKept	section-hints	src/lib.rs	if keep_text_prefix && suffix.is_some_and(	if !keep_text_prefix && suffix.is_some_and(	some 0	some 2147483649	KeptHint	hint_exact
+HintPlace	section-hints	src/lib.rs	b".ltext" => 8,	b".ltext" => 9,	some 2147483657	some 2147483658	KeptHint	hint_exact
+HintAlloc	section-hints	src/lib.rs	code | if alloc { ALLOC }	code | if alloc { TLS }	some 2147483657	some 1073741833	KeptHint	hint_exact
+HintTls	section-hints	src/lib.rs	SHF_TLS != 0 { TLS }	SHF_TLS != 0 { ALLOC }	some 3221225481	some 2147483657	KeptHint	hint_exact

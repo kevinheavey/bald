@@ -105,7 +105,6 @@ bald-macho-core = 40
 bald-macho-fat = 60
 bald-pe-pseudo-reloc = 45
 bald-pe-write-validate = 50
-bald-section-hints = 50
 bald-validate-slots = 10
 
 # Avoid assigning half a minute to each of the shortest suites.

@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 219 Kani harnesses:
+The suite replaced 221 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -384,6 +384,12 @@ The suite replaced 219 Kani harnesses:
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
+- [KeptText](../verification/aeneas/KeptText.lean) and
+  [KeptHint](../verification/aeneas/KeptHint.lean): a name that is `.text` or `.ltext`, alone or
+  with a dot and any bytes, goes to that output, or with `-z keep-text-section-prefix` to the one
+  that keeps `hot`, `unknown`, `unlikely`, `startup`, `exit` or `split`. A hint made while parsing
+  is absent or gives the same output and the section's allocation and TLS bits (Kani checked
+  suffixes of twelve bytes on x86-64).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -520,10 +526,6 @@ much. These tests replaced five harnesses:
   [CLI index](cli-proof-coverage.md) lists only proofs, so it no longer names this rule.
 - [section-hints](../crates/bald-section-hints/tests/stable_id.rs): a cached output name keeps
   its number, and no other slice is taken for a cached name.
-
-The two harnesses in [kept_text.rs](../crates/bald-section-hints/tests/kept_text.rs) are still on
-Kani: their names have twelve arbitrary bytes. Aeneas can translate the code since `32e45c4a` in
-the fork, which lets a function return a byte string literal.
 
 ### Parallel code
 
