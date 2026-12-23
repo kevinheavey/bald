@@ -16,7 +16,7 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_unwind import records
-from link_reference_tools import require, run, symbols
+from link_reference_tools import refuse_copies, require, run, symbols
 from system_link import Bench, OLD, compile_all, programs
 
 LIBRARY = """
@@ -158,13 +158,14 @@ def damages(bench, check, where):
         run(bench.linkers[who], *args)
         check(out, args)
         good = out.read_bytes()
+        copies, reasons = [], []
 
         def reject(change, reason, name):
             data = bytearray(good)
             change(data)
             require(data != good, (who, name, "no damage"))
-            (where/"bad").write_bytes(data)
-            check(where/"bad", args, failure=reason)
+            copies.append(data)
+            reasons.append(reason)
 
         def redirect(data):
             (first, a), (_, b) = calls(good, code)[:2]
@@ -214,6 +215,7 @@ def damages(bench, check, where):
             at = good.index(b"/first\0")
             data[at+1] ^= 1
         reject(path, "dynamic search paths differ", "path")
+        refuse_copies(check.tool, out, good, copies, args, reasons)
         check(out, [*args, "-rpath", "/second"], failure="dynamic search paths differ")
 
 
@@ -418,7 +420,7 @@ def threads(bench, check, clang, where):
                     run(out)
                 require("Followed " in check(out, args), (who, kind, options))
                 if "-fno-plt" not in options:
-                    broken(check, out, args, folder/"bad")
+                    broken(check, out, args)
     def lazy():
         """A library without storage of its own, which GNU ld gives lazy descriptors."""
         folder = where/"lazy"
@@ -436,16 +438,17 @@ def threads(bench, check, clang, where):
         tags = {struct.unpack_from("<Q", data, p)[0]: p for p in range(at, at+size, 16)}
         code, word = tags[0x6ffffef6], tags[0x6ffffef7]
         start, _ = table[".plt"]
+        copies = []
         # Its address, either tag, and its two instructions after ENDBR64.
         for spot in (code, code+8, word, word+8, start+16, start+22, start+28):
             bad = bytearray(data)
             bad[spot] ^= 1
-            (folder/"bad").write_bytes(bad)
-            check(folder/"bad", args, failure="link-reference: ")
+            copies.append(bad)
+        refuse_copies(check.tool, folder/"gnu", data, copies, args)
     return [(lazy,)] + [(model, n, cc, options) for n, (cc, options) in enumerate(flags)]
 
 
-def broken(check, out, args, bad):
+def broken(check, out, args):
     """Change each kind of field that a thread-local access can depend on."""
     good = out.read_bytes()
     table = sections(good)
@@ -471,11 +474,12 @@ def broken(check, out, args, bad):
         at, length = table[".dynsym"]
         row = next(p for p in range(at, at+length, 24) if struct.unpack_from("<H", good, p+6)[0])
         spots += [row+4, row+16, sum(table[".gnu.hash"])-1]
+    copies = []
     for spot in spots:
         data = bytearray(good)
         data[spot] ^= 0x80 if spot == ph[0]+16 else 1
-        bad.write_bytes(data)
-        check(bad, args, failure="link-reference: ")
+        copies.append(data)
+    refuse_copies(check.tool, out, good, copies, args)
 
 
 def followed(tool, path, args, failure=None):
@@ -497,6 +501,7 @@ def main():
 
     def check(path, args, failure=None):
         return followed(tool, path, args, failure)
+    check.tool = tool
 
     def program(where, cc, sources, flags, ld):
         objects = compile_all(cc, sources, flags, where)

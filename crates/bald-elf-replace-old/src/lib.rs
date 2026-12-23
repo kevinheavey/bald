@@ -740,13 +740,20 @@ pub fn changed_objects<'a, 'l>(
             }
             continue;
         }
+        // Every regular archive of ELF members has a record but one a thin
+        // archive nests, whose members are recorded as the thin archive's.
+        let members = regular_members(bytes).ok_or("a changed archive is malformed")?;
+        if !loaded.index.contains_key(input.cache_path.as_bytes())
+            && members.iter().any(|(_, member)| member.starts_with(b"\x7fELF"))
+        {
+            return Err("a changed archive is not one the cache recorded".into());
+        }
         // A membership-changing patch records a later population than the
         // cold archive blob. Its caller must revalidate that whole selection.
         if state.is_some_and(|s| s.selected_members.is_some()) {
             continue;
         }
         let keys = keys.get_or_init(par, |par| AllRecordedKeys::new(par, loaded));
-        let members = regular_members(bytes).ok_or("a changed archive is malformed")?;
         // rustc gives a crate's items to codegen units as it sees fit: an
         // rlib's members may come and go. A member that went defines
         // nothing now; one that came is selected when something needs it.

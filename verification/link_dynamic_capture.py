@@ -140,24 +140,22 @@ class Project:
         args.extend(direct)
         deps = {x for x in (*libs, *runtime) if isinstance(x, int)}
         reference = self.reference / "new"
-        command = [self.ref, "--flavor", "ld.lld", "-o", "new", *flags, *args]
-        if runtime:
-            command.extend(["--runtime", *map(soname, runtime)])
+        if loader is not None:
+            args.append("ld-linux-x86-64.so.2")
+            for folder in (files, self.reference):
+                (folder / args[-1]).write_bytes(loader.read_bytes())
+        # The same words as below, without how Bald itself has to run.
+        command = [self.ref, "--flavor=ld.lld", "--build-id=none", "--eh-frame-hdr", *flags, "-o", "new", *args]
         self.commands[snap] = command
         with chdir(self.reference):
             if reject:
-                run(*command, failure="uncaught exception")
+                run(*command, failure="link-reference: ")
                 require(not reference.exists(), "Lean published a failed link")
             else:
                 run(*command)
                 validate("new")
                 (snap / "fresh").write_bytes(reference.read_bytes())
                 reference.replace(self.reference / (soname(dst) if dst else "app"))
-        if loader is not None:
-            # The Lean TLS linker supplies the glibc resolver ABI implicitly.
-            # Bald reads this explicit loader after all user dependencies.
-            args.append("ld-linux-x86-64.so.2")
-            (files / args[-1]).write_bytes(loader.read_bytes())
         for tree in ("cold", "ordinary", "observed"):
             work = self.directory(dst, tree)
             observed = tree == "observed"
@@ -200,7 +198,7 @@ class Project:
         if role == "nested":
             require(expect is not None, "missing nested status")
             role = f"nested-{expect}"
-        self.records.append(" ".join(map(str, (role, route, snap, *runtime))))
+        self.records.append(" ".join(map(str, ("refuse" if reject else "accept", dst, role, route, snap, *runtime))))
         if not reject:
             self.destinations[snap] = dst
             self.actions[snap] = validate

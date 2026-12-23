@@ -815,8 +815,10 @@ pub fn prepare<'link>(
             }
         }
     }
-    // An `.eh_frame` without records exists for the code that names a place in it.
-    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0) {
+    // An `.eh_frame` without records stays only for code that names a place in it.
+    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0)
+        && bald_layout_unwind::referenced(files, &placements)?
+    {
         named.resize(outsecs.len(), false);
         named[eh.index()] = true;
     }
@@ -875,6 +877,7 @@ pub fn prepare<'link>(
             synthetic: SyntheticLayout {
                 // Final symbol values supply these addresses in finish.
                 ppc64_toc: 0,
+                ppc64_tocs: None,
                 ppc64_save_restore: None,
                 got_addr_off_global: Vec::new(),
                 iplt_resolvers: Vec::new(),

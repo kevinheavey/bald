@@ -1,11 +1,11 @@
 import LinkHistoryLookupElf
-import LinkDeltaWorkspace
+import LinkDeltaPlanned
 
 /-! A later consumer can select any order of the current publications
 and independent base addresses. No trace or reference to that consumer
 is needed when accepting the library. -/
 namespace LinkHistoryLookup
-open LinkDelta.Dynamic
+open LinkDelta.Planned
 open Relr.Dynamic
 open Relr.Dynamic.Runtime (Entry entries)
 open Relr.Dynamic.Mixed (Image)

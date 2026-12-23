@@ -1,4 +1,5 @@
 import LinkReferenceDynamicRuntimeRoutineAccess
+import LinkReferenceDynamicRuntimeIndex
 import LinkReferenceDynamicRuntimeInitializers
 
 /-! Account for relative callback slots and calls in a replaced dependency.
@@ -105,7 +106,7 @@ def Equivalent (l r : Object) :=
 
 instance (l r) : Decidable (Equivalent l r) := by unfold Equivalent; infer_instance
 
-variable {x y : TlsUse.Image} {a b : Object}
+variable {x y : TlsUse.Dependencies.Program} {a b : Object}
 
 def providers (g : Group x a) := g.libs
 

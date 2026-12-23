@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeBindings
+import LinkReferenceDynamicRuntimeRoutines
 import LinkReferenceDynamicTlsCrtProofs
 
 /-! A replacement TLS provider keeps all application callbacks in
@@ -204,15 +204,15 @@ theorem sameCall {tag f : Nat} (ok : Calls l r tag) (row : (Crt.trace l tag).fie
     ∃ g, (Crt.trace r tag).fields[i]? = some g ∧ Delivered l r f g :=
   byIndex ok.2.2.1 ok.2.2.2 row
 
-theorem sameProvider {x : Subject} {b : ByteArray} {p : Pair x b} (a : Agreement p)
-    {o : Object} (row : (providers a.left)[i]? = some o) :
-    ∃ t, (providers a.right)[i]? = some t ∧ Equivalent o t := by
-  obtain ⟨length,paired⟩ := a.routines
+theorem provided {x y : TlsUse.Dependencies.Program} {a b : Object} {l : Group x a} {r : Group y b} (same : Same l r)
+    {o : Object} (row : (providers l)[i]? = some o) :
+    ∃ t, (providers r)[i]? = some t ∧ Equivalent o t := by
+  obtain ⟨length,paired⟩ := same
   obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp row
-  have within : i < (providers a.right).length := length ▸ lt
-  let t := (providers a.right)[i]
-  have second : (providers a.right)[i]? = some t := List.getElem?_eq_getElem within
-  have pair : (o,t) ∈ (providers a.left).zip (providers a.right) := by
+  have within : i < (providers r).length := length ▸ lt
+  let t := (providers r)[i]
+  have second : (providers r)[i]? = some t := List.getElem?_eq_getElem within
+  have pair : (o,t) ∈ (providers l).zip (providers r) := by
     apply List.mem_iff_getElem?.mpr
     exact ⟨i,by simp [List.zip,List.getElem?_zipWith,row,second]⟩
   exact ⟨t,second,paired _ pair⟩
@@ -224,7 +224,7 @@ def WordAt (cs : List Runtime.Cell) (o : Object) (r : Record) :=
     Relr.Store.read (Runtime.loaded mem all calls) (o.src.bias+r.offset) 8 =
       Runtime.word (o.src.bias+r.addend)
 
-private theorem placed {x : TlsUse.Image} {root o : Object} {j : Nat} {init : Bool}
+private theorem placed {x : TlsUse.Dependencies.Program} {root o : Object} {j : Nat} {init : Bool}
     (g : Group x root) (member : (providers g)[i]? = some o) {rs : List Record}
     (rows : Runtime.records o = .ok rs) {a : Record}
     (row : (slots ⟨o,rs⟩ init)[j]? = some a) (localRow : Relative a) :
@@ -239,15 +239,15 @@ private theorem placed {x : TlsUse.Image} {root o : Object} {j : Nat} {init : Bo
 /-- If a dependency has been replaced, a private callback at a given
 position is still a private callback at the same position. Each
 loader installs the corresponding target with its own load bias. -/
-theorem loadedPair {x : Subject} {b : ByteArray} {p : Pair x b} (cert : Agreement p)
-    {o t : Object} (left : (providers cert.left)[i]? = some o)
-    (right : (providers cert.right)[i]? = some t) (changed : o.src.bytes ≠ t.src.bytes)
+theorem loaded {x y : TlsUse.Dependencies.Program} {a b : Object} {l : Group x a} {r : Group y b} (same : Same l r)
+    {o t : Object} (left : (providers l)[i]? = some o)
+    (right : (providers r)[i]? = some t) (changed : o.src.bytes ≠ t.src.bytes)
     {rs : List Record} (rows : Runtime.records o = .ok rs) {init : Bool} {j : Nat}
-    {a : Record} (row : (slots ⟨o,rs⟩ init)[j]? = some a) (kind : a.kind = 8) :
+    {c : Record} (row : (slots ⟨o,rs⟩ init)[j]? = some c) (kind : c.kind = 8) :
     ∃ ts d, Runtime.records t = .ok ts ∧ (slots ⟨t,ts⟩ init)[j]? = some d ∧
-      Corresponds ⟨o,rs⟩ ⟨t,ts⟩ a.addend d.addend ∧
-      WordAt cert.left.batches.flatten o a ∧ WordAt cert.right.batches.flatten t d := by
-  obtain ⟨other,found,_,eq⟩ := sameProvider cert left
+      Corresponds ⟨o,rs⟩ ⟨t,ts⟩ c.addend d.addend ∧
+      WordAt l.batches.flatten o c ∧ WordAt r.batches.flatten t d := by
+  obtain ⟨other,found,_,eq⟩ := provided same left
   rw [right] at found
   cases found
   obtain ⟨ls,lr,ts,tr,_,_,_,initSeq,finiSeq⟩ := eq.resolve_left changed
@@ -258,8 +258,8 @@ theorem loadedPair {x : Subject} {b : ByteArray} {p : Pair x b} (cert : Agreemen
     exact congrArg Except.ok tr
   have seq : Sequence ⟨o,rs⟩ ⟨t,ts⟩ init := by cases init <;> assumption
   obtain ⟨d,hd,pair⟩ := sameSequence seq row
-  rcases pair with ⟨ha,_⟩ | ⟨ha,hb,same⟩
+  rcases pair with ⟨ha,_⟩ | ⟨ha,hb,target⟩
   · omega
-  exact ⟨ts,d,second,hd,same,placed cert.left left rows row ha,placed cert.right right second hd hb⟩
+  exact ⟨ts,d,second,hd,target,placed l left rows row ha,placed r right second hd hb⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application.Routines

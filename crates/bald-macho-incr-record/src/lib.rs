@@ -69,7 +69,10 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
     for (object_index, object) in objects.iter().enumerate() {
         // Changed-object lookup is by name. A repeated input would otherwise
         // replace just one of its contributions and certify the stale others.
-        if !names.insert(object.name.as_str()) {
+        // Different members of an archive may share a name: the lookup
+        // refuses an edit to one of those, and other objects patch.
+        let member = object.name.ends_with(')') && object.name.contains('(');
+        if !names.insert((object.name.as_str(), if member { object.data.as_ptr() as usize } else { 0 })) {
             return None;
         }
         let mut atoms = Vec::new();

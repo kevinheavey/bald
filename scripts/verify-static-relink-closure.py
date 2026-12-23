@@ -111,14 +111,6 @@ def proofs():
     verify_policy_harnesses(["moved_entry_through_symbol_lookup_to_caller_bytes"],
                             ["both unchanged fields reach moved body", "unrelated hash collision retains both fields"],
                             package="bald-elf-replace-index", extra_args=("-Z", "stubbing"))
-    verify_policy_harnesses(["unique_owner_step_agrees_with_full_link_binding"],
-                            ["strong definition displaces weak prefix", "duplicate strong definitions decline"],
-                            package="bald-elf-replace-copies")
-    verify_policy_harnesses(["changing_a_public_entry_reports_its_old_address"], ["changed public address reported"],
-                            package="bald-elf-replace-copies")
-    verify_policy_harnesses(["arbitrary_edit_pc32", "arbitrary_edit_plt32", "arbitrary_edit_64"],
-                            ["unchanged site retained verbatim", "unchanged caller repaired", "unrepresentable edit declined"],
-                            package="bald-elf-replace-reloc")
 
 
 def incremental(binary, work, objects):

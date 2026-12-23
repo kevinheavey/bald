@@ -1,0 +1,97 @@
+import GcClosure
+
+/-! One worker, one mark and one pass over unwind records. -/
+open Aeneas Aeneas.Std Result bald_gc_closure
+open bald_input_types (InputSectionId)
+namespace GcClosureCases
+
+/-! One section leads to a hundred, which lead to nothing. -/
+
+private abbrev Log := List Nat
+
+private def find (log : Log) (batch : Slice InputSectionId) : alloc.vec.Vec InputSectionId × Log :=
+  (.from (if log.isEmpty then List.replicate 100 ⟨0#u32,0#u32⟩ else [])
+    (by split <;> simp; scalar_tac),log ++ [batch.val.length])
+
+private def expand : core.ops.function.FnMut Log (Slice InputSectionId × alloc.vec.Vec InputSectionId)
+    (alloc.vec.Vec InputSectionId) where
+  FnOnceInst := { call_once := fun log args => ok (find log args.1).1 }
+  call_mut := fun log args => ok (find log args.1)
+
+private def spawn : core.ops.function.FnMut Log (alloc.vec.Vec InputSectionId) Unit where
+  FnOnceInst := { call_once := fun _ _ => ok () }
+  call_mut := fun log batch => ok ((),log ++ [batch.val.length])
+
+/-- The lengths of the expanded and of the spawned batches. -/
+def BatchLengths : Option (Log × Log) :=
+  match (chase expand spawn (.from [⟨0#u32,0#u32⟩] (by simp; scalar_tac)) [] []).match with
+  | .ok out => some out
+  | _ => none
+
+/-! Section 65 is in the second word. Its read-modify-write finds every bit but the one it sets. -/
+
+private def live : bald_gc_state.Live where
+  base := .from [0#u32,70#u32] (by simp; scalar_tac)
+  bits := .from [(0#u64,id),(0#u64,fun bits => ~~~bits)] (by simp; scalar_tac)
+  parents := .from [] (by simp)
+
+def MarkBit : Option Bool :=
+  match (bald_gc_state.Live.mark live ⟨0#u32,65#u32⟩).match with
+  | .ok out => some out
+  | _ => none
+
+/-! One record says that section 1 keeps section 2, and another that 3 keeps 4. -/
+
+private def marks : bald_gc_unwind.Marks (List Nat) where
+  live := fun m a => ok (m.contains a.section.val)
+  mark := fun m _ b => ok (!m.contains b.section.val,if m.contains b.section.val then m else m ++ [b.section.val])
+  expand := fun m _ found => ok (m,found)
+
+private def group : bald_gc_unwind.ArmedFdeGroup :=
+  ⟨.from [⟨⟨0#u32,1#u32⟩,0#u32,1#u32⟩,⟨⟨0#u32,3#u32⟩,1#u32,1#u32⟩] (by simp; scalar_tac),
+    .from [⟨0#u32,2#u32⟩,⟨0#u32,4#u32⟩] (by simp; scalar_tac)⟩
+
+/-- Whether a pass reports a change, and the live sections after it. -/
+def pass (live : List Nat) : Option (Bool × List Nat) :=
+  match (bald_gc_unwind.expand_live_dependents marks group live).match with
+  | .ok ((_,changed),m) => some (changed,m)
+  | _ => none
+
+def RES7 := pass [1]
+def RES7.dead := pass [3]
+
+/-! Section 1 leads to section 2 of its file, by a symbol to section 5 of file 1, and by another
+symbol nowhere. Its group goes on with section 3. Section 2 leads to section 0. -/
+
+private def graph : GcGraphView where
+  files := .from [⟨.from [2#u32,2147483648#u32,2147483649#u32,0#u32] (by simp; scalar_tac),
+    .from [0#u32,0#u32,3#u32,4#u32,4#u32] (by simp; scalar_tac)⟩] (by simp; scalar_tac)
+  targets := .from [.from [(4294967302#u64 : Std.U64),0#u64] (by simp; scalar_tac)] (by simp; scalar_tac)
+  rings := .from [(.from [4294967295#u32,3#u32,4294967295#u32,1#u32] (by simp; scalar_tac) : alloc.vec.Vec Std.U32)] (by simp; scalar_tac)
+
+/-- No section is live yet, and the link records what marks each one. -/
+private def unmarked : bald_gc_state.Live where
+  base := .from [0#u32,4#u32,10#u32] (by simp; scalar_tac)
+  bits := .from [(0#u64,fun _ => 0#u64)] (by simp; scalar_tac)
+  parents := .from (List.replicate 10 (0#u32,fun x => x)) (by simp; scalar_tac)
+
+private def numbers (found : alloc.vec.Vec InputSectionId) : List (Nat × Nat) := found.val.map fun s => (s.file.val,s.section.val)
+
+def ExpandedBatch : Option (List (Nat × Nat)) :=
+  match (expand_batch graph unmarked (.from [⟨0#u32,1#u32⟩,⟨0#u32,2#u32⟩] (by simp; scalar_tac)) (.from [] (by simp))).match with
+  | .ok found => some (numbers found)
+  | _ => none
+
+def ExpandedSection : Option (List (Nat × Nat)) :=
+  match (expand_pre graph unmarked ⟨0#u32,1#u32⟩ (.from [] (by simp))).match with
+  | .ok found => some (numbers found)
+  | _ => none
+def GroupMember := ExpandedSection
+
+/-- A section through its packed word and back. -/
+def PackedTarget : Option (Option (Nat × Nat)) :=
+  match (do GcTarget.section (← GcTarget.resolved ⟨7#u32,4294967295#u32⟩)).match with
+  | .ok found => some (found.map fun s => (s.file.val,s.section.val))
+  | _ => none
+
+end GcClosureCases

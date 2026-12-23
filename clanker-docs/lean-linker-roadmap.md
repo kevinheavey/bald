@@ -101,7 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
-| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -264,6 +264,23 @@ cannot prove these about Rust:
 - `install_in` and the size of a pool change who does the work, never the result. A closure that
   asks for the number of threads or its own index is outside the model.
 - rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
+
+**Assumptions about command lines.** The [theorems](aeneas.md#command-lines-of-an-ordinary-elf-link)
+start at the functions that read one option. Stream 90 should remove all of these except the last:
+
+- `parse_options` gives each covered option to `step` and each other word to `push_file`, in order. No
+  handler before `step` claims such a word, and none changes the state that `step` uses.
+- It splits a joined value such as `-L/usr/lib` as the reference does.
+  [CliJoinedRoute](../verification/aeneas/CliJoinedRoute.lean) proves this for three long options.
+- Both programs expand response files to the same words, and nothing in the environment adds options.
+- `z_option` passes a covered keyword to `Switch::parse` and `Switch::set` and does nothing else that the theorems
+  use. `emulation` changes nothing that they use for `-m elf_x86_64`.
+- `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
+- A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
+
+**Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
+name itself. The keys of the hash are random for each link. So the theorem is about links in which no
+two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.lean)).
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -562,7 +579,7 @@ output than the tests do. No Lean linker is needed.
 | --- | --- | --- | --- |
 | Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | [63, finished](macho-relink-histories.md) |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
-| Unusual options and generated inputs | 59 | [62, finished](wasm-option-fuzzing.md) | [65, finished](macho-fuzzing.md) |
+| Unusual options and generated inputs | [59, finished](pe-link-options.md) | [62, finished](wasm-option-fuzzing.md) | [65, finished](macho-fuzzing.md) |
 
 - **Histories.** Add the checkers to the [relink fuzzers](../scripts/README.md#relink-fuzzing).
   Some patches move code, so the fuzzers compare those by behavior or symbols
@@ -757,7 +774,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 
 | Stream | Goal | Work | Done when |
 | --- | --- | --- | --- |
-| 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork. Take branch `claude/youthful-gauss-zyw5vc` from stream 76 into `lean-fixes` (a fast-forward from `ee47586`) and move the pin. At its commit `bc6c33d` the theorems of every catalog of `check-crates-aeneas.py` passed; the mutation cases and the other Aeneas scripts were not run | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
+| 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork. Merge branch `claude/youthful-gauss-zyw5vc` from stream 76, which contains `lean-fixes` up to `32e45c4`, before moving the pin. With it the theorems of every catalog of `check-crates-aeneas.py` but `elf` pass. In `elf`, `RecordWrites` and `ArmBe8` need changes for `lean-fixes` itself, and the crates after `arm-be8` were not checked. The mutation cases and the other Aeneas scripts were not run | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
 | 76 Other gaps in Aeneas | The other causes, and memory use | **Finished.** [What the fork fixes and what to rewrite](aeneas.md#rust-that-aeneas-rejects). The fixes arrive when stream 75 moves the pin | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
@@ -767,7 +784,7 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | Stream | Stage | Start with |
 | --- | --- | --- |
 | 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
-| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure) and `ScanOrder::key` are proved. `bald-resolve-lazy-providers`, `-lazy-table` and `-extract-queue` translate and are next. Loops and closures over borrows stop the index reader, the symbol walk and the drain |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain`. [Loading order](link-resolve.md#proof-structure), `ScanOrder::key`, `LazyTable::pick` and `keeps_seed` are proved, but nothing yet about the drain that uses them, so `ExtractClaim` is open. `insert` in `bald-resolve-lazy-providers` waits for a newer Aeneas, since the pinned model of `Vec::insert` cannot append. Next are `QueueEntry::settled` and `bald-resolve-load-order`. Loops and closures over borrows stop the index reader, the symbol walk and `serial_step`, and a `break` to an outer loop stops `take_late_references` |
 | 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
 | 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
 | 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, `bald-layout-bin-serial`, then `bald-layout-bin-core` |
@@ -780,8 +797,21 @@ For nested borrows, recursion, `dyn`, function pointers and pointers used as num
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
 A stage is finished when its statement is proved for the shipped code, apart from
-assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86 and 87:
+assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
+
+**Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
+reference read the same inputs, directories, output and options from a line of any length, and both find
+the same library for a name.
+
+**Next**
+- Prove `Opens`: `bald_input::expand_inputs` opens the named files in order. It reads files in parallel, so
+  start by moving its choice of files and groups into pure functions.
+- Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
+  large to translate, so split off the choice of a handler.
+- Cover the other options of `LinkReferenceOptions`, 107 of its 148 long names: first other values of
+  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. For more keywords of `-z`,
+  extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link
 
@@ -809,12 +839,12 @@ Counts are from 2026-12-23. Count again with
 | 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
-| 101 | PE, PDB and CodeView | `pe` | 12 | `codeview-reindex`, `pdb-msf`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` |
-| 102 | Mach-O and WebAssembly | `macho` or `wasm` | 14 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` |
-| 103 | ELF patches: relocations and unwind records | `relink` | 42 | `elf-replace-copies`, `elf-replace-eh`, `elf-replace-reach`, `elf-replace-reloc`, `elf-replace-reloc-aarch64`, `elf-replace-reloc-riscv64`, `elf-replace-spans`, `elf-replace-unwind` |
+| 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
+| 102 | Mach-O and WebAssembly | `macho` or `wasm` | 7 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `wasm-compress` |
+| 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
 | 104 | ELF patches: symbols, imports and tables | `relink` | 24 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
-| 105 | ELF layout, scripts and dynamic tables | `elf` | 20 | `dso-gnu-hash`, `icf-refine`, `layout-assign-symbols`, `layout-bin-hinted`, `layout-dyn-gnu-order`, `script-number` |
-| 106 | ELF relocations and unwind records | `elf` | 14 | `aarch64-errata`, `arm-exidx`, `eh-frame-read`, `eh-frame-rewrite`, `output-patch` |
+| 105 | ELF layout, scripts and dynamic tables | `elf` | 9 | `icf-refine`, `layout-bin-hinted`, `script-number` |
+| 106 | **Finished.** [ELF relocations and unwind records](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `binary-write`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
 
 - **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
   stream in your commit message.
@@ -873,24 +903,99 @@ work the same way, with `Caller` instances.
 [`SystemLinkCopy`](../verification/SystemLinkCopy.lean) has those of `Copy*`, and [`SystemLinkDirectory`](../verification/SystemLinkDirectory.lean)
 those of `Path*`, `Hash*`, `Weak*` and most of `Array*` and `Relr*`.
 The old modules of `Host*` and `Resolver*` take only what a link asks of the loader (`Host.Asked`, `Extended.Object`), and a `Job` converts to both.
+The audits of incremental links no longer use the older linker: [one policy](link-dynamic-history.md) links each recorded command as planned.
 
 About 670 of the 1070 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
-link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
-been dropped.
+link, but about 170 of them are only fields of its structures. The others do not mention it, but some are about functions that only the
+older command uses. No theorem has been dropped.
 
 **Next**
-- Stream 1 moved every script but those that run `--compare-exit` to `LinkReferenceCompare`, and removed
-  the other `--compare` modes. Two theorems about pairs of files have no command any more and still
-  need a port: COPY and IFUNC in `LinkReferenceDynamicPublicationPairProofs.lean`, and
-  TLS providers in `LinkReferenceDynamicRuntimeLeafProofs.lean`.
-- Move the audit of [clients of an incremental library](link-dynamic-history.md) in
-  `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
+- The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
+  replaced its `--compare` modes.
+- Find a planned counterpart for the captured commands of `Capture*`, `Program*` and `Publication*`. A captured graph is a list of recorded
+  commands with two sets of outputs, which the [policy for incremental links](link-dynamic-history.md) already replays. What it lacks
+  is the origin of each relocation in an input, and the run of the Rust retention loop, whose proof (`ProgramRetention`) is stream 112's.
+- Compare these with the planned theorems, since none is in the tables yet: `Dtv.lean` (`dynamicAddress`, `firstDynamic`),
+  `descriptorStub`, `loadedName`, `sameType`, `classPointer`, `materialized`, `conditionalType`, `selectedType`, `entry`, `invokes`,
+  `startupAt`, `publishedRequest`, `bindingMode`, `guardWord`, `unsizedEntry`, `unsizedExtent`, `dispatchTls` and those of `ImportProofs`.
+  Those of `TlsScopeProofs` and `TlsCrtProofs` stay. `PieExportProofs` and `Selection.publishedTLS` are stream 112's.
+- The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
+  `RuntimeScope` and `RuntimeProviders`.
 - Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
   `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
   With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 
 [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit the comparison too,
 so make small commits.
+
+This is what replaces each old theorem. The old names are in `LinkReference.Dynamic`, the new ones in `SystemLink`.
+`Directory`, `Names`, `Ran`, `Opened` and so on are what the commands of
+[`SystemLinkRunMain`](system-link.md#in-memory) check.
+
+| Old theorem | New theorem |
+| --- | --- |
+| `linked` | `link_sound` |
+| `loaded`, `pointer`, `localPointer`, `absoluteRequest` | `pointer_loaded` |
+| `localLoaded`, `directAfter` | `field_loaded` |
+| `untouched`, `Batch.loadedInput` | `section_loaded`, `data_loaded` |
+| `Batch.loadedZero` | `zero_loaded` |
+| `required`, `publishedRequirement` | `Facts.import_version`, `Names.import_version` |
+| `searchable`, `HashStyle.published` | `Directory.lookup` |
+| `searchPath`, `Path.directories` | `Directory.directories` |
+| `gotRequest`, `gotAccess`, `fixedAccess` | `field_loaded`, `slot_loaded` |
+| `requestAt`, `dispatchAt`, `bindingAt`, `bindingInGroup` | `call_loaded`, `call_goes`, `first_call` |
+| `Callbacks.callbacks` | `Directory.callbacks` |
+| `Callbacks.localCallback`, `symbolicCallback`, `everyCallback` | `Directory.function_loaded` |
+| `Protection.physical`, `slot`, `stable` | `Facts.relro`, `Facts.sealed`, `relro_stable` |
+| `relativePartition`, `packedStream`, `packedWord`, `packedCapability` | `Image.packed_or_plain`, `Directory.packed`, `pointer_loaded`, `Directory.capable` |
+| `importVersion`, `exportVersion` | the same in `Names` and `Facts`, as `import_version` and `export_version` |
+| `versionMap`, `hiddenGlobal` | `Names.versions`, `Names.hidden_global` |
+| `exportBinding`, `protectedBinding` | `Names.export_binding`, `Names.protected_binding` |
+| `LocalBinding.publicLocal`, `samePriority`, `selfFirst` | `Names.public_local`, `Compare.SameLoads.same_priority`, `Compare.self_first` |
+| `Properties.runtimeLimits`, `startupUsed` | `stack_request`, `marker_kept`, `used_everywhere` |
+| `Properties.enabled`, `unmarked`, `published` | `feature_shared`, `Directory.noted` |
+| `importBinding`, `weakZero` | `Names.import_binding`, `Names.weak_zero` |
+| `Host.obligation`, `startup`, `binding`, `selectedBinding` | `Opened.obligation`, `startup`, `binding`, `selected` |
+| `Host.Indirect.pending`, `binding` | `Host.Indirect.Scoped.pending`, `OpenedIndirect.binding` |
+| `Resolver.definition`, `ordered`, `slot`, `branch`, `address` | `Ran.published`, `Ran.ordered`, `Ran.any`, `Ran.slot` |
+| `Resolver.Execution.localSlot`, `namedSlot` | `Ran.slot`, `Ran.named` |
+| `Copies.loaded`, `pointer`, `aliases`, `direct`, `pc32` | `Copied.loaded`, `pointer`, `aliases`, `Image.symbol_copied` with `field_loaded` |
+| `Copies.sameStorage`, `disjointStorage` | `Copied.same_storage`, `Copied.disjoint` |
+| `Compare.sameBinding`, `Pointers.samePointers`, `Local.displacement`, `sameTarget` | `same_memory`, `Compare.SameLoads.same_address`, `Compare.Agreement.section_loaded` |
+| `Compare.Scope.equivalent` | `Compare.SameRun.found` |
+| `Compare.Code.sameFunction`, `Compare.Exit.sameExit` | `Compare.SameCalls.functions`, `Compare.SameCalls.exits` |
+| `Compare.Chain.sameExit`, `stateAgreement`, `Startup.startupAgreement`, `sameData` | `Compare.SameRun.exits`, `final`, `startup` |
+| `RuntimeCompare.Application.sameLookup`, `sameCopy` | `Compare.Both.same_lookup`, `Compare.Both.same_copy` |
+| `RuntimeCompare.Startup.sameCallbacks` | `Compare.SameStart.same_functions` |
+| `RuntimeCompare.Leaf.equivalent` | `Compare.SameSupply.same_variable` |
+| `Compare.Unwind.Scan.pltCfa`, `pltCaller`, `splitRule`, `RuntimeCompare.Unwind.splitCaller`, `headerCaller`, `boundCaller`, `protectedFrame` | `Unwinding.PltAt.late_caller`, `first_caller`, `plain_caller`, `loadedHead` |
+| `RuntimeCompare.coldSlot` | `first_call` |
+| `RuntimeCompare.Application.Library.sameImports`, `accounted` | `Compare.Programs.library_imports`, the same `accounted` |
+| `RuntimeCompare.Application.Initializers.sameCallbacks`, `Routines.sameProvider`, `loadedPair` | `Compare.Programs.library_callbacks`, `library_routines`, `library_words` |
+| `RuntimeCompare.Application.PrivateTls.both`, `sameProperties`, `runtimeReplaced` | `Compare.Programs.library_threads`, `library_properties`, `same_order` |
+| `RuntimeCompare.Unwind.fixedSpan`, `sameGuard` | `Compare.same_code` |
+| `RuntimeCompare.Unwind.runtimeCall`, `versionedCalls` | `Thread.call_entry`, `call_lands`, `indirect_imports`; in a compared file `Compare.SameLoads.same_address` |
+| `RuntimeCompare.Unwind.separateRuntimeCalls` | `calls_apart` |
+| `RuntimeCompare.Unwind.handleWords`, `handleAccess`, `handleLoad`, `handleCompare` | `Sight.Points.loaded`, `pointer_loaded` with `field_loaded` |
+| `publishedVersion`, `importRow`, `expectedVersion`, `expectedImport` | `Facts.import_version`, `Names.import_version` |
+| `LocalBinding.certified` | `Names.public_local`, `Compare.self_first` |
+| `Host.word`, `reachable`, `valid`, `Host.Indirect.forAnswers` | the same, which take a `Host.Asked` |
+| `Copies.assignment` | `Copied.loaded`, `aliases` |
+| `Compare.readAfter`, `Compare.payload` | `Compare.SameLoads.same_address`, `Compare.Agreement.section_loaded` |
+| `Compare.Chain.certifyComplete`, `searchComplete`, `sameExitAt`, `sameWrites` | `Twin.found`, `Twin.search`, `Twin.exits`, `Twin.writes` in `Compare.Chain`, for any `Program` |
+| `Compare.Unwind.sameRules`, `Scan.rule`, `Scan.coverage` | `Unwinding.rulesAt`, `matched`, `covered` |
+| `Compare.Unwind.called`, `Independent.sameOrder` | `Compare.SameCalls.functions`, `Compare.Both.libs`, `Compare.Programs.same_order` |
+| `RuntimeCompare.relative`, `body`, `loadedCode` | `Compare.same_code`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.follows`, `sameRequest`, `localField` | `Compare.SameLoads.same_address`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.dataAddress`, `fixedAddress`, `loadedFunctions`, `loadedData` | `Sight.Points.loaded`, `Sight.Leads.loaded` |
+| `RuntimeCompare.Unwind.loadedAddress`, `loadedWord`, `sameWord` (vtables) | `Sight.Points.loaded` for both files |
+| `RuntimeCompare.Unwind.resolved` | `Unwinding.loadedClasses`, `sameClasses` |
+| `RuntimeCompare.Startup.invokes`, `sameCalls`, `Crt.frame` | `Compare.SameStart.same_routines`, `Compare.same_code` |
+| `RuntimeCompare.site`, `service`, `sameImport`, `observe`, `observeAt`, and the same in `Shared` | `Compare.found_finds`, `equivalent`, as in the [thread-local table](link-tls.md#the-same-results-without-a-profile) |
+| `RuntimeCompare.operand`, `supplied`, `evaluated`, `localDynamic` | the same |
+| `RuntimeCompare.Application.chosen`, `requested`, `gotField`, `gotWord`, `bothGot` | `Compare.Programs.same_import`, `Compare.same_memory` |
+| `RuntimeCompare.Application.copied`, `copyField`, `copiedBytes` | `Compare.Programs.same_copy`, `Copied.loaded` |
+| `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.
 
@@ -988,23 +1093,20 @@ The modules, without `LinkReferenceDynamic` in front:
 
 ## Stream 113: faults that other streams found
 
-Streams 9 and 73 reported these on 2026-12-23 and left them. Reproduce each one first, since some may be
-fixed by now. Then fix it with a test, or record here why it stays.
+Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another one can add it here.
 
-In Bald:
-- An i386 PIE crashes when a library calls the program's own indirect function by address. LLD's crashes too.
-- Two x32 PIEs with a C++ library crash.
-- x32 programs at a fixed address cannot take the address of a library function. LLD refuses this too,
-  so find out what GNU ld does.
-- As `ld.lld`, Bald can pick another weak definition than LLD. When two archive members that need each other both
-  define a weak name, LLD keeps the one that it read first and Bald the one that comes first in the archives.
+**Finished.**
 
-In the Lean tools:
-- The `scan` case of `system_link_compare_debug` misses 17 single-bit changes to section headers. Reject each one, or
-  say why it does no harm.
-- `macho_link_fuzz.py` fails on seed 69 with a GOT relocation error. The fault may be in Bald or in Lean.
-
-**Done when** each fault is fixed and tested, or has a recorded reason to stay.
+- **i386.** As ld.lld, Bald gave a PIE's own indirect function an address that only works with the program's
+  `%ebx`, like LLD. [The stub](compatibility.md#32-bit-x86) now works for every caller.
+- **x32.** [Programs](compatibility.md#x32) at a fixed address and PIEs take a PLT entry or a copy for a library's names,
+  and a PIE's pointers to its own indirect functions are relocated. The C and C++ programs of `system_link_arch.py` and
+  `system_link_arch_languages.py` ran on a Debian kernel in QEMU.
+- **Archives.** As ld.lld, Bald keeps [the weak definition](output-order-policy.md#requirements) that LLD reads first. It also no
+  longer loads members that only need each other, which could end in a duplicate symbol.
+- **Section headers.** [The checker](link-debug-check.md) rejects every change of a bit but those that do no harm.
+- **Mach-O seed 69.** Bald refused a GOT load of `section$end$` in front of thread-local variables. That was fixed
+  before this stream began, and `tlv_got_refusal.rs` tests it.
 
 ## Not planned
 

@@ -139,13 +139,10 @@ WRONG = (
     ("lld", r"s390x-(.*-static-pie.*|sysv|(stdio|lazy|noplt|relr)-no-pie.*)"),
     ("lld", r"ppc32-code-pie-fpic"),
     # The address of a PIE's own indirect function is code that needs the GOT register of the
-    # program, but a library calls it with its own. Bald does the same.
+    # program, but others call it with their own.
     ("lld", r"i386-shared-(pie|pic)"),
-    ("bald", r"i386-shared-(pie|pic)"),
-    # The address of a library's function in x32 code needs a PLT entry, but Bald asks for a text relocation, like LLD.
-    ("bald", r"x32-(libraries|sysv|.*no-pie.*)"),
-    # Its PIEs crash here. One leaves the distance to a library's data to the loader.
-    ("bald", r"x32-shared-(pie|pic)"),
+    # GNU ld 2.42 gives a PIE two addresses for its own indirect function, as on x86-64.
+    ("gnu", r"x32-shared-pie"),
     # LLD 23 gives a copied variable of s390x an old value.
     ("lld", r"s390x-shared-copies"),
 )

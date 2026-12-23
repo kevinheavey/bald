@@ -5,7 +5,7 @@ ones the user never asks to relink. Recheck a client when *any* of its
 direct or runtime inputs changes. No dependency or dirty bits come from
 the native cache. -/
 namespace LinkHistoryClients
-open LinkDelta.Dynamic
+open LinkDelta.Planned
 open LinkHistoryDynamic (Project)
 open LinkObjects.Observed (Kind Plan)
 
@@ -16,7 +16,7 @@ structure Recipe (α : Type) where
   job : α
 
 structure Policy (α : Type) where
-  prepare : Recipe α → Files → Except String Target
+  prepare : Recipe α → Files → Except String Link
   compare : Recipe α → Project → ByteArray → ByteArray → Except String Unit
 
 variable {α : Type}

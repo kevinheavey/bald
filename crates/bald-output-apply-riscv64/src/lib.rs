@@ -234,11 +234,17 @@ pub fn apply_section<'link, const BE: bool>(
     let set_rs1 = |insn: u32, reg: u8| (insn & !(0x1f << 15)) | ((reg as u32) << 15);
     let rv64 = !layout.arch.is_32bit();
     let pic = layout.shared || layout.pie;
-    let lui_instead = |t: i64, p: i64| -> bool {
-        rv64 && !pic
-            && !layout.lld
+    let undefined_weak = |sym: u32| {
+        layout.undefined_weak(obj, resolution, InputSymbolId::new(job.section.file(), SymbolId::from_u32(sym)))
+    };
+    // An undefined weak's 0 does not move with a PIC image. Elsewhere GNU ld
+    // reaches any low address so; LLD refuses, but 0 is surely right.
+    let lui_instead = |sym: u32, addend: i64, t: i64, p: i64| -> bool {
+        let far = !pic
+            && rv64
             && i32::try_from(t.wrapping_sub(p).wrapping_add(0x800)).is_err()
-            && i32::try_from(t.wrapping_add(0x800)).is_ok()
+            && i32::try_from(t.wrapping_add(0x800)).is_ok();
+        far && !layout.lld || (far || pic && t == addend) && undefined_weak(sym)
     };
     let symbol_flags = &layout.symbol_flags[job.section.file().index()];
     let unallocated = obj.sections[section.index()].sh_flags & SHF_ALLOC == 0;
@@ -433,7 +439,7 @@ pub fn apply_section<'link, const BE: bool>(
             R_RISCV_PCREL_HI20 if deleted => sa(rela.sym(), rela.r_addend)?.wrapping_sub(gp),
             R_RISCV_PCREL_HI20 => {
                 let t = pcrel_target(rela.sym(), rela.r_addend)?;
-                t.wrapping_sub(if lui_instead(t, p) { 0 } else { p })
+                t.wrapping_sub(if lui_instead(rela.sym(), rela.r_addend, t, p) { 0 } else { p })
             }
             R_RISCV_GOT_HI20 => slot_of(rela.sym(), GotEntry::Addr)?
                 .wrapping_add(if layout.lld { rela.r_addend } else { 0 })
@@ -680,7 +686,7 @@ pub fn apply_section<'link, const BE: bool>(
             R_RISCV_PCREL_HI20 if deleted => {}
             R_RISCV_PCREL_HI20 => {
                 let t = pcrel_target(rela.sym(), rela.r_addend)?;
-                let insn = if lui_instead(t, p) {
+                let insn = if lui_instead(rela.sym(), rela.r_addend, t, p) {
                     // auipc rd -> lui rd
                     set_hi20((read32(dst, off) & !0x7f) | 0x37, t)
                 } else {
@@ -736,11 +742,7 @@ pub fn apply_section<'link, const BE: bool>(
                     Le::put_at::<u32>(dst, off, set_jal(0x6f | (rd << 7), v)); // jal rd, target
                 } else if v.wrapping_add(p) == 0
                     && i32::try_from(v.wrapping_add(0x800)).is_err()
-                    && layout.undefined_weak(
-                        obj,
-                        resolution,
-                        InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym())),
-                    )
+                    && undefined_weak(rela.sym())
                 {
                     // A call to an undefined weak function out of the
                     // auipc's reach: GNU ld's `jalr rd, 0(zero)`, which

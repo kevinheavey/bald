@@ -104,3 +104,11 @@ SelectorTwice	macho-incr-slots-state	src/selector_refs.rs	values.dedup();	values
 SelectorLast	macho-incr-slots-state	src/selector_refs.rs	u64::from(count - 1) * u64::from(stride)	u64::from(count) * u64::from(stride)	some true	some false	MachoSelectorRuns	parse_exact
 SelectorRow	macho-incr-slots-state	src/selector_refs.rs	self.index = 0;	self.index = 1;	some 7	some 8	MachoSelectorRuns	values_exact
 SelectorMoved	macho-incr-next	src/lib.rs	    a == b	    a.len() == b.len()	some false	some true	MachoSelectorDelta	edits_exact
+PageIndex	macho-incr-chain-pages	src/grow.rs	index < DYLD_CHAINED_PTR_START_MULTI - 1	index < DYLD_CHAINED_PTR_START_MULTI	some none	some (some 65535)	MachoPageChains	shifted_exact
+PageEnd	macho-incr-chain-pages	src/lib.rs	is_none_or(|end| end > self.end)	is_none_or(|end| end > self.end + 1)	some true	some false	MachoPageChains	chains_exact
+PageFresh	macho-incr-chain-pages	src/grow.rs	usize::from(added) * 2, 0xff);	usize::from(added) * 2, 0);	some 255	some 0	MachoPageRecord	grown_exact
+PageMoved	macho-incr-chain-pages	src/grow.rs	} else if info != 0 && info >= end {	} else if info != 0 && info > end {	some 48	some 40	MachoPageDirectory	put_directory_exact
+X22	macho-patch-saved	src/lib.rs	while let Some((index, members)) = log.pop() {	while let Some((index, members)) = if log.is_empty() { None } else { Some(log.remove(0)) } {	some "a"	some "b"	MachoSavedRecords	undo_exact
+X23	macho-patch-saved	src/lib.rs	rows.push((member.name.clone(), member.content, sections));	rows.push((member.name.clone(), 0, sections));	some 7	some 0	MachoSavedRecords	saved_exact
+MAC1	macho-linkedit	src/lib.rs	jobs.push((None, file_end - at));	jobs.push((None, file_end - at - 1));	some 8	some 7	MachoLinkeditPlan	plan_exact
+X101	macho-linkedit	src/lib.rs	let strtab = tail.max(strings_at).checked_next_multiple_of(8).ok_or("string-table")?;	let strtab = tail.max(strings_at);	some 16	some 9	MachoLinkeditPlace	place_exact

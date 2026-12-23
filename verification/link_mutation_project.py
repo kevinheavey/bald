@@ -39,11 +39,7 @@ def assign(value):
 
 
 def controls(p, tool, replay, data, leaf, wrapper, app):
-    # Limit both source roles to binding checks. Only the downstream
-    # execution should reject these changed providers.
     prefix = p.records[:4]
-    prefix[0] = prefix[0].replace("scalars ", "scope ")
-    prefix[1] = prefix[1].replace("provider ", "scope ")
 
     def change(paths, altered, reason):
         original = paths[0].read_bytes()
@@ -52,7 +48,7 @@ def controls(p, tool, replay, data, leaf, wrapper, app):
         try:
             for path in paths:
                 path.write_bytes(altered)
-            replay(tool, prefix, f"{app}: {reason}")
+            replay(tool, prefix, reason)
         finally:
             for path in paths:
                 path.write_bytes(original)
@@ -61,14 +57,12 @@ def controls(p, tool, replay, data, leaf, wrapper, app):
     body = code[0].read_bytes()
     # Change an overwritten byte, a high byte invisible to the caller's
     # exit status and a destination outside the object, respectively.
-    for old, new, reason in [(99, 100, "different scalar read"),
-                             (42, 298, "different scalar read"),
-                             (99, None, "write outside writable object")]:
+    for old, new in [(99, 100), (42, 298), (99, None)]:
         original = struct.pack("<4Bi", 0x48, 0xc7, 0x47, 8, old)
         update = struct.pack("<4Bi", 0x48, 0xc7, 0x47, 16 if new is None else 8,
                              old if new is None else new)
         require(body.count(original) == 1, "ambiguous store instruction")
-        change(code, body.replace(original, update), reason)
+        change(code, body.replace(original, update), f"{leaf}: main.o:(.text): changed caller instructions")
 
     # Move tail over the first word. That word already contains 42,
     # so every read, return and final data byte would still agree.
@@ -79,7 +73,7 @@ def controls(p, tool, replay, data, leaf, wrapper, app):
     [offset] = [base+24*i+8 for i in range(size//24) if symbol_name(raw, sec, i, True) == b"tail"]
     old = struct.unpack_from("<Q", raw, offset)[0]
     struct.pack_into("<Q", raw, offset, old-8)
-    change(files, raw, "different scalar read")
+    change(files, raw, f"{data}: main.o:(.data): changed contents")
 
     # A real unaliased write and a call with no write both satisfy
     # the scalar read role. Neither satisfies the stronger role.

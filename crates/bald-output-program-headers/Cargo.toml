@@ -1,0 +1,31 @@
+[package]
+name = "bald-output-program-headers"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+bald-arm-exidx.workspace = true
+bald-elf-abi.workspace = true
+bald-elf-arm.workspace = true
+bald-elf-byteorder.workspace = true
+bald-elf-types.workspace = true
+bald-error.workspace = true
+bald-layout-mbind.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-records.workspace = true
+bald-layout-types.workspace = true
+bald-par.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

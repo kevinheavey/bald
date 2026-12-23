@@ -30,9 +30,6 @@ instance (o i) : Decidable (Service o i) := by
   unfold Service
   infer_instance
 
-/-- ENDBR64 precedes the jump in a split x86-64 PLT. -/
-def opcode (m : File) (p : Nat) := if peek 4 m p == 0xfa1e0ff3 then p+4 else p
-
 theorem begins (m : File) (p : Nat) : p ≤ opcode m p := by
   unfold opcode
   split <;> omega

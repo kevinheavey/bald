@@ -7,7 +7,7 @@ use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::{ScanOrder, Visit};
 use rustc_hash::{FxHashMap, FxHashSet};
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Provider {
     file: usize,
     conditional: bool,
@@ -31,6 +31,16 @@ pub struct Commons {
     excluded: FxHashSet<usize>,
 }
 impl Commons {
+    /// Whether the shared providers are `other`'s, for the names in `commons`
+    /// if given: a walk asks about no other.
+    pub fn same_providers(&self, other: &Self, commons: Option<&FxHashSet<usize>>) -> bool {
+        match commons {
+            Some(commons) => commons.iter().all(|key| {
+                self.definitions.get(key) == other.definitions.get(key) && self.extra.get(key) == other.extra.get(key)
+            }),
+            None => self.definitions == other.definitions && self.extra == other.extra,
+        }
+    }
     /// Date the libraries that a later pass of their group is known to keep
     /// to it, `passes` giving each input's.
     pub fn date(&mut self, passes: &[Option<u32>]) {

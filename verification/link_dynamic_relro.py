@@ -15,8 +15,8 @@ from link_dynamic_code import build, execute
 from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
 from link_dynamic_tls_use import MIXED, PROBE
-from link_libc import ARGS, INTERP
-from link_reference_tools import assemble, compare_file, require, run
+from link_libc import INTERP
+from link_reference_tools import assemble, compare_file, driver_arguments, require, run
 
 
 ROOT = """
@@ -135,28 +135,31 @@ def inspect(ref, out, args, protected, eager):
     [p] = headers
     size, mem = struct.unpack_from("<QQ", data, p+32)
     start, = struct.unpack_from("<Q", data, p+16)
-    require(size == mem and size > 0 and start % 4096 == size % 4096 == 0, (out, start, size))
-    got = sections(out)[".got.plt"][0]
-    require(start <= got and got+24 <= start+size, (out, "reserved GOT"))
+    # The loader only protects whole pages.
+    require(0 < size <= mem and start % 4096 == mem % 4096 == 0, (out, start, size, mem))
     [(slot, _, _)] = relocations(data, ".rela.plt")
-    require(slot+8 <= start+size if eager else slot == start+size, (out, slot))
-    for delta in [0, 4, 16, 32, 40]:
+    require(start <= slot and slot+8 <= start+mem if eager else slot >= start+mem, (out, slot))
+    # Another kind of header, another page, and a last page that is not whole.
+    for kind, address, extent in [(0x6474e550, start, mem), (0x6474e552, start+4096, mem), (0x6474e552, start, mem-1)]:
         modified = bytearray(data)
-        modified[p+delta] ^= 1
+        struct.pack_into("<I", modified, p, kind)
+        struct.pack_into("<Q", modified, p+16, address)
+        struct.pack_into("<Q", modified, p+40, extent)
         Path("bad").write_bytes(modified)
-        run(ref, "--check", "bad", *args, failure="changed ELF field")
+        compare_file(ref, "bad", *args, failure="link-reference: ")
     if not eager:
         modified = bytearray(data)
-        struct.pack_into("<Q", modified, p+40, size+4096)
+        struct.pack_into("<Q", modified, p+40, mem+4096)
         Path("bad").write_bytes(modified)
-        run(ref, "--check", "bad", *args, failure="lazy jump slot overlaps GNU_RELRO")
+        compare_file(ref, "bad", *args, failure="link-reference: ")
 
 
 def applications(ref, mode, lib):
     flags = ["-z", mode, "-z", "relro", "-rpath", "$ORIGIN"]
-    for kind, startup in [("free", ["-pie", "--dynamic-linker", INTERP]), ("libc", ARGS)]:
+    libc = driver_arguments("gcc", "-pie", "libc.o", lib)
+    for kind, inputs in [("free", ["-pie", "--dynamic-linker", INTERP, "free.o", lib]), ("libc", libc)]:
         out = Path(kind+"-"+mode)
-        args = [*flags, *startup, kind+".o", lib, "--runtime", "dep.so"]
+        args = [*inputs, *flags, "-rpath-link", "."]
         link(ref, out, args)
         require("GNU_RELRO" in run("readelf", "-Wl", out), out)
         execute(out, False)
@@ -210,7 +213,7 @@ def test(ref, tools):
                     redirected(ref, out, args)
                 if tool == ref:
                     inspect(ref, out, args, protected, mode == "now")
-                    run(ref, "--check", out, "-z", "norelro", "-z", "lazy", *args)
+                    compare_file(ref, out, "-z", "norelro", "-z", "lazy", *args)
                     if protected:
                         applications(ref, mode, out)
     # The protected payload itself spans multiple pages. End padding

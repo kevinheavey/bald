@@ -42,7 +42,7 @@ with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain --exe LinkReferenceCompare LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
+    --exe LinkReferenceDynamicMain --exe LinkReferenceLinker --exe LinkReferenceCompare LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicTlsStartupProofs LinkReferenceDynamicImportProofs LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
@@ -125,16 +125,13 @@ after damaging the unwind index must restore that index. These are live
 runtime tests. The file equivalence theorem below does not model language
 exception handling.
 
-[The project theorem](../verification/LinkDeltaWorkspace.lean) proves
+[The project theorem](../verification/LinkDeltaPlanned.lean) proves
 that each finite sequence of edits gives the same complete files and
 diagnostics as rebuilding from scratch. Each edit gets the entire set
 of files from the preceding step. It can choose a different output,
 change the layout or read any earlier library. A refusal changes no file.
-[Ordinary requests](../verification/LinkDeltaRequest.lean) specialize this
-to the reference linker's multi-object input selection, version scripts,
-as-needed policy, direct dependencies and runtime-only providers.
-[Native history replay](link-dynamic-history.md) compares repaired Bald
-images against the independent Lean tree, including after a null hit.
+[A replay of whole projects](link-dynamic-history.md) compares repaired Bald
+images with an independent tree of the Lean linker, including after a null hit.
 
 ### Calling the library from C
 
@@ -383,8 +380,8 @@ with both definitions in one library.
 python3 -c 'import ctypes as c; print(c.POINTER(c.c_long).in_dll(c.CDLL("./pair.so"), "ptr")[0])'
 python3 verification/link_dynamic_objects.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_got.py "$ref" --bald target/debug/bald-elf
-python3 verification/link_dynamic_local.py "$ref" --bald target/debug/bald-elf
-python3 verification/link_dynamic_visibility.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_local.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
+python3 verification/link_dynamic_visibility.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 python3 verification/link_dynamic_weak.py "$ref" --bald target/debug/bald-elf
 python3 verification/link_dynamic_needed.py "$ref" --bald target/debug/bald-elf
 ```
@@ -523,7 +520,7 @@ The [replay](../verification/link_dynamic_symbolic.py) combines a weak
 function, data and a dependency under version scripts and preloads.
 
 ```sh
-python3 verification/link_dynamic_symbolic.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_symbolic.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 Locally bound GOT operands use [relative slots](../verification/LinkReferenceDynamicFixedProofs.lean),
@@ -937,7 +934,7 @@ The default is `-z norelro`.
 ```sh
 "$ref" -o sealed -z relro -z now -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 readelf -Wl sealed
-python3 verification/link_dynamic_relro.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_relro.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 The [checker](../verification/LinkReferenceDynamicProtection.lean)
@@ -1021,7 +1018,7 @@ ld.bfd -shared -soname libptr.so -o other.so ptr.o libcount.so
 
 It replaced the modes `--compare-plt`, `--compare-got`, `--compare-data` and
 `--compare-pointers` of this command, and later `--compare-scope`, `--compare-code` and
-`--compare-publication`. The captured checks below and `--compare-exit` still use the
+`--compare-publication`. [`SystemLinkRunMain`](system-link.md#in-memory) replaced `--compare-exit`. The captured checks below still use the
 older readers of [data](../verification/LinkReferenceDynamicData.lean),
 [pointers](../verification/LinkReferenceDynamicComparePointers.lean) and
 [calls](../verification/LinkReferenceDynamicCompareGot.lean).
@@ -1090,7 +1087,7 @@ mkdir -p gnu
 echo 'ANSWER_1 { global: answer; };' > answer.map
 ld.bfd -shared -soname libanswer.so --version-script answer.map -o gnu/libanswer.so answer.o
 ld.bfd --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 -o gnu/app start.o gnu/libanswer.so
-"$ref" --compare-exit gnu/app 42 -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
+SystemLinkRunMain 42 gnu/app --with=libanswer.so --against=gnu/libanswer.so -z lazy -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
 ```
 
@@ -1143,11 +1140,10 @@ lists every public object name, version and offset that covers it.
 Later reads use the last write, even across calls, partial stores and
 overlapping aliases. Unwritten bytes still come from the loaded image.
 
-Each execution has a default limit of 1,024 steps across the whole
-group. Each instruction and each callback dispatch costs one step. Immediately after the exit status, pass `--max-steps N`
-for an explicit limit or `--until-exit` to search without a fixed
-cutoff. The latter doubles the budget only after exhaustion. Use a
-finite budget for a program that may loop forever. The two layouts can
+Each execution starts with a limit of 1,024 steps across the whole
+group. Each instruction and each callback dispatch costs one step. After
+exhaustion the limit doubles, up to about two million steps. Pass `--max-steps=N`
+for a fixed limit, for example for a program that may loop forever. The two layouts can
 take different numbers of steps.
 
 Each run keeps one catalogue of object names and extents, with a proof
@@ -1227,7 +1223,7 @@ python3 verification/link_dynamic_writes.py "$ref" --bald target/debug/bald-elf
 
 ### Transitive symbol bindings
 
-`--compare-exit` and the captured checks first compare each
+`SystemLinkRunMain` and the captured checks first compare each
 symbol relocation throughout the reachable graph. The [comparison](../verification/LinkReferenceDynamicCompareScope.lean)
 includes the requesting SONAME, the reference and selected definition
 with their names, versions, binding and visibility, and any absolute
@@ -1243,7 +1239,7 @@ symbol contributes zero. Relative relocations have no symbol lookup.
 This comparison alone makes no claim about implementation bytes.
 
 ```sh
-python3 verification/link_dynamic_scope.py "$ref" --bald target/debug/bald-elf
+python3 verification/link_dynamic_scope.py "$LEAN_PATH/LinkReferenceLinker" --bald target/debug/bald-elf
 ```
 
 The [diamond replay](../verification/link_dynamic_scope.py) rebuilds

@@ -99,7 +99,9 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
         let (Some(&lo), Some(&hi)) = (graph.offsets().get(input), graph.offsets().get(input + 1)) else {
             return;
         };
-        if let Some(edge) = graph.edges().get(lo as usize..hi as usize).and_then(|edges| edges.first()) {
+        if let Some(edges) = graph.edges().get(lo as usize..hi as usize)
+            && let Some(edge) = edges.first()
+        {
             prefetch_read(edge);
         }
     }
@@ -158,6 +160,27 @@ fn chase(
     }
 }
 
+/// Expand each section of a batch, and add what that newly marks to `found`.
+#[inline]
+fn expand_batch(
+    graph: GcGraphView<'_, '_>,
+    live: &Live,
+    batch: &[InputSectionId],
+    mut found: Vec<InputSectionId>,
+) -> Vec<InputSectionId> {
+    // Prefetch each section's edge bounds before its first edge.
+    for (index, &section) in batch.iter().enumerate() {
+        if let Some(&ahead) = batch.get(index + 8) {
+            graph.prefetch_offsets(ahead);
+        }
+        if let Some(&ahead) = batch.get(index + 4) {
+            graph.prefetch_edges(ahead);
+        }
+        expand_pre(graph, live, section, &mut found);
+    }
+    found
+}
+
 /// Drain a worklist to its fixpoint over the compact edges.
 pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
     // Work-stealing traversal, no global rounds: level-synchronous rounds
@@ -177,23 +200,9 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
         live: &'sc Live,
         batch: Vec<InputSectionId>,
     ) {
-        chase(
-            batch,
-            &mut |batch, mut found| {
-                // Prefetch each section's edge bounds before its first edge.
-                for (index, &section) in batch.iter().enumerate() {
-                    if let Some(&ahead) = batch.get(index + 8) {
-                        graph.prefetch_offsets(ahead);
-                    }
-                    if let Some(&ahead) = batch.get(index + 4) {
-                        graph.prefetch_edges(ahead);
-                    }
-                    expand_pre(graph, live, section, &mut found);
-                }
-                found
-            },
-            &mut |tail| sc.spawn(move |_, sc| go(sc, graph, live, tail)),
-        );
+        chase(batch, &mut |batch, found| expand_batch(graph, live, batch, found), &mut |tail| {
+            sc.spawn(move |_, sc| go(sc, graph, live, tail))
+        });
     }
     let seed = std::mem::take(worklist);
     par.scope(|_, sc| {

@@ -116,9 +116,9 @@ theorem finished (arranged : Arranged d sizes s m b t g) (placed : Addressed d r
 
 /-! ## The image -/
 
-theorem segments_in {b : ByteArray} (table : Table a b) : ∀ h ∈ a.segments, program h ∈ loads b := by
+theorem segments_in {b : ByteArray} (table : Table a b) : ∀ h ∈ a.loads, h ∈ loads b := by
   intro h mem
-  have : program h ∈ (loads b).filter (·.segment.kind == 1) := table.loaded ▸ List.mem_map_of_mem mem
+  have : h ∈ (loads b).filter (·.segment.kind == 1) := table.loaded ▸ mem
   exact (List.mem_filter.mp this).1
 
 theorem mapping (plain : t.job.options.script = none) (arranged : Arranged d sizes s m b t g)
@@ -205,8 +205,7 @@ theorem mapping (plain : t.job.options.script = none) (arranged : Arranged d siz
     intro load
     have here : h ∈ (loads new).filter (·.segment.kind == 1) := List.mem_filter.mpr ⟨mem,by simpa using load⟩
     rw [headed.table.loaded] at here
-    obtain ⟨x,seg,rfl⟩ := List.mem_map.mp here
-    have ok := placed.segments x seg
+    have ok := placed.segments h here
     refine ⟨.inl (Nat.le_trans ok.file headed.size.1),ok.room,ok.low,ok.page,ok.flags,ok.power,ok.align⟩
   · have order := placed.order
     rw [← headed.table.loaded] at order

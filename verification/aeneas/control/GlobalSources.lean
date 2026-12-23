@@ -26,7 +26,7 @@ def unwind (t : Table) := writes t [
   (15,"_44",.call "bald_layout_assign_state::{bald_layout_assign_state::PreparedLayout<'_0>}::eh_frame_label"
     [.move "_45" .other,.move "_46" .other,.move "_49" .u64]),
   (16,"_43",.call "anyhow::context::{impl anyhow::Context<T, !> for core::option::Option<T>}::context"
-    [.move "_44" .other,.move "_866" .other]),
+    [.move "_44" .other,.move "_873" .other]),
   (17,"_42",.call branch [.move "_43" .other]),
   (19,"_52",continued "_42"), (19,"_36",.use (.copy "_52" .u64))]
 
@@ -66,7 +66,7 @@ def simple (t : Table) := writes t [
   (186,"_223",.call (symbolValue ++ "resolved_value") [.move "_224" .other]),
   (411,"_234",.use (.copy "((*_4).2 as variant bald_resolve_types::Definition::Absolute).value" .u64)),
   (411,"_238",.use (.copy "_234" .u64)), (411,"_237",resolved "_238"), assignment 412 "_237"] &&
-  [10,205,216,221,432,437,450,510,530,534,615].all fun i =>
+  [10,205,216,221,432,437,450,509,529,533,618].all fun i =>
     at? t i "(*_5)" == some (.use (.read (symbolValue ++ "ZERO") .other))
 
 def reenter (t : Table) := writes t [

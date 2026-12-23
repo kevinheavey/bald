@@ -16,7 +16,7 @@ def controls(c, tool, first, bridge, app, patch, finish, pair, indirect, packed)
         try:
             path.write_bytes(data)
             prefix = c.records[:int(step.name)+1]
-            run(tool, "--raw", source="\n".join(prefix)+"\n", failure=reason, timeout=180)
+            run(tool, source="\n".join(prefix)+"\n", failure=reason, timeout=180)
         finally:
             path.write_bytes(clean)
 
@@ -42,19 +42,19 @@ def controls(c, tool, first, bridge, app, patch, finish, pair, indirect, packed)
     add = bytes.fromhex("48 83 01 05 c3")
     minus = bytes.fromhex("48 83 01 85 c3")
     check(app, mutated(patch, "warm", add, minus), (bridge / "warm").read_bytes(), 12)
-    reject(patch, plan, mutated(patch, plan, add, minus), "store values")
+    reject(patch, plan, mutated(patch, plan, add, minus), "main.o:(.text): changed caller instructions")
 
     # The imported function writes after loading the return value.
     store = bytes.fromhex("48 c7 01 2d 00 00 00")
     other = bytes.fromhex("48 c7 01 2e 00 00 00")
     leaf = (patch / "warm").read_bytes()
     check(app, leaf, mutated(finish, "warm", store, other), 12)
-    reject(finish, plan, mutated(finish, plan, store, other), "store values 45 and 46")
+    reject(finish, plan, mutated(finish, plan, store, other), "main.o:(.text): changed caller instructions")
 
     # Both constructor orders add four. Their intermediate stores differ.
     changed = exchanged((pair / "warm").read_bytes(), ".init_array")
     check(app, leaf, changed, 10)
-    reject(pair, "warm", changed, "store values 7 and 9")
+    reject(pair, "warm", changed, "main.o:(.text): relocated field is not in the file")
 
     # Move only a partial alias. Every instruction, scalar and relocation
     # is unchanged, including the pointer to the real state object.
@@ -63,7 +63,7 @@ def controls(c, tool, first, bridge, app, patch, finish, pair, indirect, packed)
     shifted = bytearray(image)
     struct.pack_into("<Q", shifted, at, struct.unpack_from("<Q", image, at)[0]+1)
     check(indirect, shifted, (pair / "warm").read_bytes(), 13)
-    reject(packed, "warm", shifted, "store byte aliases")
+    reject(packed, "warm", shifted, "main.o:(.data): misaligned section")
 
     reject(app, "inputs/lib3.so", image, "stale input DSO or runtime snapshot")
     reject(patch, "obs-unit-0", (first / "obs-unit-0").read_bytes(),

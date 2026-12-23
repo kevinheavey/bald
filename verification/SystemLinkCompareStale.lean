@@ -11,6 +11,30 @@ private def provided (x : Image) (name : List Nat) (version : Option (List Nat �
   x.plan.link.source.libraries.any fun l => l.symbols.any fun s => s.defined && letters s.name == name &&
     version.all fun (library,v) => letters l.soname == library && s.version.any (letters · == v)
 
+/-- The same without a list of characters for each name of each library. -/
+private def spelled (s text : String) (exact : Bool) : Bool := exact && s == text
+private theorem spelled_eq (s : String) (name : List Nat) :
+    spelled s (ofLetters name) (letters (ofLetters name) == name) = (letters s == name) := by
+  rw [Bool.eq_iff_iff]
+  simp only [spelled,Bool.and_eq_true,beq_iff_eq]
+  constructor
+  · rintro ⟨h,rfl⟩; exact h
+  · intro h
+    have back : ofLetters name = s := by
+      apply String.toList_injective
+      rw [← h]
+      simp only [ofLetters,letters,String.toList_ofList,List.map_map]
+      exact (List.map_congr_left fun c _ => Char.ofNat_toNat c).trans (List.map_id _)
+    exact ⟨by rw [back,h],back.symm⟩
+private def providedDirect (x : Image) (name : List Nat) (version : Option (List Nat × List Nat)) : Bool :=
+  let text := ofLetters name
+  let exact := letters text == name
+  x.plan.link.source.libraries.any fun l => l.symbols.any fun s => s.defined && spelled s.name text exact &&
+    version.all fun (library,v) => letters l.soname == library && s.version.any (letters · == v)
+@[csimp] private theorem provided_direct : @provided = @providedDirect := by
+  funext x name version
+  simp only [provided,providedDirect,spelled_eq]
+
 /-- Every name that the file defines is one that the link exports. Every
 name that it asks for is one of ours, optional, or there. Without the last rule an old
 request could stop the program. `n` counts the dynamic symbols. -/

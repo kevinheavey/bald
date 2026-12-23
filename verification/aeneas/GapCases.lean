@@ -3,6 +3,7 @@ import PeIncrGaps
 /-! Observations of cold gaps and of slots that are used again. -/
 open Aeneas Aeneas.Std Result bald_pe_incr_gaps bald_pe_incr_model
 namespace GapCases
+instance : Foreign Unit := ⟨fun _ => ok (alloc.vec.Vec.new _)⟩
 
 def gap (off capacity : Std.U64) : SectionState := ⟨alloc.vec.Vec.new _,0#u32,off,capacity,capacity⟩
 def output : OutputState := ⟨alloc.vec.Vec.new _,0#u32,4096#u64,0#u64,4096#u64,0#u64,(0#u64,0#u64),0#u64⟩
@@ -36,5 +37,22 @@ def reused (raw old : Std.U64) (bss : Bool) : Option Bool :=
 def ReusePin := [reused 64#u64 4114#u64 false,reused 64#u64 4116#u64 false]
 /-- The bytes end with the file, then one past it, then one past it without bytes in the file. -/
 def ReuseFile := [reused 22#u64 4114#u64 false,reused 21#u64 4114#u64 false,reused 21#u64 4114#u64 true]
+
+def allowed : core.ops.function.Fn Unit (Std.U64 × Std.U64) Bool :=
+  { FnMutInst := { FnOnceInst := ⟨fun _ _ => ok true⟩, call_mut := fun _ _ => ok (true,()) }, call := fun _ _ => ok true }
+/-- Take `size` bytes, aligned to 16, from gaps in an output at 4096: the offset and the capacity of the place, the gaps afterwards, and how many
+of them are new. -/
+def placed (gaps : alloc.vec.Vec SectionState) (size : Std.U64) : Option (Option (Nat × Nat) × List (Nat × Nat) × Nat) :=
+  match (Gaps.take_from ⟨alloc.vec.VecFreeGap.Insts.Bald_pe_incr_gapsGapQueue.take,alloc.vec.VecFreeGap.Insts.Bald_pe_incr_gapsGapQueue.put_back⟩
+    allowed gaps (alloc.vec.Vec.new _) (0#u32,4096#u64) 16#u64 size ()).match with
+  | .ok (r,left,split) => some (r.map fun (off,capacity,_) => (off.val,capacity.val),left.val.map fun g => (g.off.val,g.capacity.val),split.val.length)
+  | _ => none
+def one (off capacity : Std.U64) : alloc.vec.Vec SectionState := .from [gap off capacity] (by simp; scalar_tac)
+/-- Eight bytes from offset 8 on are gone before the first aligned address. -/
+def TakePad := placed (one 8#u64 16#u64) 12#u64
+def TakeRest := placed (one 8#u64 40#u64) 16#u64
+def TakeGrow := placed (one 0#u64 400#u64) 256#u64
+def TakeSmall := placed (one 0#u64 400#u64) 256#u64
+def TakeExact := placed (one 0#u64 32#u64) 32#u64
 
 end GapCases

@@ -4,7 +4,8 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::Arch;
 use bald_output_digest::{DIGEST_CHUNK, digest_chunk_partial};
-use bald_output_tail::{SymbolTablePlan, TailLayout, TailMode, TailRequest, section_names, write_tail};
+use bald_output_section_headers::{TailLayout, section_names};
+use bald_output_tail::{SymbolTablePlan, TailMode, TailRequest, write_tail};
 use bytemuck::Zeroable;
 
 #[test]

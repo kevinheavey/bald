@@ -586,7 +586,7 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
 /// on x86-64 a PC-relative one that is not a call (`lea f(%rip)`): lld
 /// makes that entry canonical, where GNU ld refuses a PIE.
 fn takes_address(flags: RefFlags, arch: Arch) -> bool {
-    flags.abs_ref() || arch == Arch::X86_64 && flags.direct()
+    flags.abs_ref() || arch.is_x86_64() && flags.direct()
 }
 
 /// Targets whose scanners mark an executable's word in read-only data as

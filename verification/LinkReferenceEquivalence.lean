@@ -1,7 +1,7 @@
 import LinkReferenceCommand
 import LinkReferenceNamed
 import LinkReferenceFramePool
-import LinkReferenceBroken
+import LinkReferenceSpared
 
 /-! The end-to-end claim about static x86-64 links: Bald and the
 reference produce the same program from the same command and files.
@@ -87,11 +87,34 @@ def Unread (i : LinkResolve.Input) (ps : List Part) : Prop :=
   ∀ p ∈ ps, p.block.unwind = false → ∀ a ∈ p.block.sites, ∀ t, a.key.bind (LinkPlan.oracle i) = some t →
     ∀ q ∈ ps, q.block.unwind = true → t.sectionId ≠ q.block.id
 
+/-- No name such as __start_x stands for the bounds of a mergeable section.
+GNU ld and Bald store equal entries once, so such a range has fewer entries
+than the inputs. The reference keeps them all. -/
+def Unpooled (opt : LinkOptions) (i : LinkResolve.Input) (ps : List Part) : Prop :=
+  ∀ e ∈ SectionBounds.requests opt i ps, ∀ p ∈ ps, p.block.id ∈ e.ids → p.flags &&& 16 = 0
+
 /-- No group contains another. Bald rejects `--start-group` inside a group.
 It joins a library script's GROUP to the group around the script, which can
 select another member than GNU ld and the reference do. -/
 def Flat (xs : List ScriptSource.Argument) : Prop :=
   ∀ ys, .group ys ∈ xs → ∀ zs, .group zs ∉ ys
+
+/-- A file with contents `b` is this object, or an archive with this
+member. The paths of a thin archive can have any contents here. -/
+inductive Stored (b : ByteArray) : ByteArray → Prop
+  | file : Stored b b
+  | member {a : Archive} {base mode ms m} : (a = .regular b ∨ a = .bsd b ∨ ∃ fs, a = .thin b fs) →
+      a.lazyMembers base mode = .ok ms → m ∈ ms → Stored b m
+
+/-- A selected file needs a name that no selected file defines, but some
+file of the command does. GNU ld and the reference search an archive once,
+so they do not go back to it. In GNU mode Bald does, which links circular
+libraries without `--start-group`. That can add members and definitions. -/
+def Passed (files : Files) (xs : List ScriptSource.Argument) (opt : LinkOptions) (i : LinkResolve.Input) : Prop :=
+  ∃ o ∈ LinkResolve.select i, ∃ r ∈ o.refs, r.weak = false ∧
+    (∀ x ∈ LinkResolve.select i, LinkResolve.provides r.key x = false) ∧
+    ∃ f ∈ ScriptSource.filesOf xs, ∃ b m rm j ps a, files.read f.1 = some b ∧ Stored b m ∧
+      decodeWith [] [m] opt rm = .ok (j,ps,a) ∧ ∃ x ∈ j.archive, LinkResolve.provides r.key x = true
 
 /-- What one command asks for. -/
 structure Demand where
@@ -123,7 +146,8 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       (s.job.prepare : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
-        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps ∧ Unread i ps) →
+        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate ps ∧ Unread i ps ∧
+          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug
@@ -168,32 +192,45 @@ def Crowded (d : Demand) : Prop :=
     ∃ f ∈ LinkPlan.plan j.source l (LinkPlan.oracle j.source.input),
       f.kind.form.admit f.expression = false
 
-/-- Mergeable sections that Bald and LLD refuse and the reference keeps in
+/-- The room that a part can take next to merged entries. Each entry can
+need padding of its own. -/
+def spread (p : Part) : Nat :=
+  if p.flags &&& 16 = 0 then p.size + max 1 p.alignment else 2 * p.size * max 1 p.alignment
+
+/-- Mergeable sections that Bald or LLD refuse and the reference keeps in
 one piece: writable ones, strings without a terminator, and uses of a byte
-outside the section. -/
+outside the section. Offsets of merged entries have 32 bits in Bald, so it
+also refuses them next to gigabytes of other data. -/
 def Unmergeable (d : Demand) : Prop :=
   ∃ rm ms i ps a, archiveGroup d.request.regular.length d.request.archives rm = .ok ms ∧
     decodeWith d.request.regular ms d.request.options rm = .ok (i,ps,a) ∧
     ∃ p ∈ ps, p.flags &&& 16 ≠ 0 ∧
       (p.flags &&& 1 ≠ 0 ∨ (p.flags &&& 32 ≠ 0 ∧ Sharing.terminated p = false) ∨
-        ∃ q ∈ ps, ∃ x ∈ q.block.sites, ∃ t, x.key.bind (LinkPlan.oracle i) = some t ∧
-          t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false)
+        (∃ q ∈ ps, ∃ x ∈ q.block.sites, ∃ t, x.key.bind (LinkPlan.oracle i) = some t ∧
+          t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false) ∨
+        2^31 ≤ ((ps.filter (!·.zeroFill)).map spread).sum)
 
 /-- Bald is equivalent to the reference on static x86-64 links. Files are
 fixed during a link, so files and arguments determine both outputs. Other
 linkers accept some programs that the reference refuses, such as one
-without an entry point, so acceptance is not symmetric. -/
-structure Equivalent (bald : Linker) : Prop where
-  /-- Bald links what the reference links, if every field can reach its target
-  and the mergeable sections are well formed. -/
-  accepts : ∀ files args d, Asks files args d →
-    (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d
+without an entry point, so acceptance is not symmetric. The claim is
+about links that meet the condition `on`. -/
+structure EquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where
+  /-- Bald links what the reference links, if every field can reach its target,
+  the mergeable sections are well formed, and nothing is missing from the
+  sections that only Bald and GNU ld keep. -/
+  accepts : ∀ files args d, on files args → Asks files args d →
+    (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d ∨
+      Spared.Strands d.reading d.request
   /-- Bald refuses inputs that contradict each other. -/
-  refuses : ∀ files args d, Asks files args d →
+  refuses : ∀ files args d, on files args → Asks files args d →
     Broken.Contradicts d.reading d.request → bald files args = none
   /-- Both outputs are the program that the command describes. -/
-  agrees : ∀ files args d a b, Asks files args d →
+  agrees : ∀ files args d a b, on files args → Asks files args d →
     reference files args = some a → bald files args = some b → Meets d a ∧ Meets d b
+
+/-- The same for every link. -/
+abbrev Equivalent := EquivalentIf fun _ _ => True
 
 private theorem link_steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
@@ -240,9 +277,9 @@ theorem reference_refuses {files args d} (asks : Asks files args d)
     | runtime => exact (Broken.runtime built bad).elim
 
 theorem reference_equivalent : Equivalent reference where
-  accepts _ _ _ _ ok := .inl ok
-  refuses _ _ _ := reference_refuses
-  agrees _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩
+  accepts _ _ _ _ _ ok := .inl ok
+  refuses _ _ _ _ := reference_refuses
+  agrees _ _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩
 
 /-- The audit establishes the claim for a single image, given the order,
 which it checks while it locates the sections. Checking files from any

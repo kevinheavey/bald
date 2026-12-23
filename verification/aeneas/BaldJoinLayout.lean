@@ -117,7 +117,7 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
     (placed : Addressed d raw m s a t g) {p q : Part} (mem : p ∈ (g.cut t).parts)
     (size : q.size = p.size) (alignment : q.alignment = p.alignment) (zero : q.zeroFill = p.zeroFill)
     (flags : partPermissions q = partPermissions (Named.joined (g.cut t).parts g.joined p))
-    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.segments, program h ∈ ps) : Placement ps q (g.base a p) := by
+    {ps : List LinkReference.Program} (loaded : ∀ h ∈ a.loads, h ∈ ps) : Placement ps q (g.base a p) := by
   obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ mem)
   obtain ⟨start,low⟩ := placed.aligned p mem o r.here
   have fit := aligned start r.align r.offset
@@ -133,16 +133,16 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   obtain ⟨h,seg,carries⟩ := placed.carried p mem live o r.here
   obtain ⟨access_,kind⟩ := r.kind live
   have start := carries.start
-  refine ⟨program h,loaded h seg,rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
+  refine ⟨h,loaded h seg,(List.mem_map.mp seg).elim fun _ x => x.2 ▸ rfl,?_,?_,?_,by rw [alignment]; exact fit⟩
   · rw [flags,access_]
     exact carries.flags
-  · dsimp only [program]
+  · dsimp only
     omega
   rw [zero,size]
   split
   · rename_i bss
     obtain ⟨after,room_,clean⟩ := carries.zero (kind.mp bss)
-    refine ⟨?_,?_,?_⟩ <;> dsimp only [program,LinkReference.Program.ZeroAt]
+    refine ⟨?_,?_,?_⟩ <;> dsimp only [LinkReference.Program.ZeroAt]
     · omega
     · omega
     · rcases clean with rw_ | none | far
@@ -152,9 +152,9 @@ theorem housed (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   · rename_i data
     obtain ⟨back,file⟩ := carries.stored fun nobits => data (kind.mpr nobits)
     refine ⟨?_,?_⟩
-    · dsimp only [program]
+    · dsimp only
       omega
-    · simp only [coordinate,size,program]
+    · simp only [coordinate,size]
       rw [ite_eq_right (by omega),ite_eq_right (by omega)]
       omega
 
@@ -206,28 +206,25 @@ theorem shared (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t 
   obtain ⟨o,r⟩ := room arranged merged placed (List.mem_append_left _ left)
   obtain ⟨o',r'⟩ := room arranged merged placed (List.mem_append_left _ right)
   obtain rfl : o = o' := Option.some.inj (r.here.symm.trans (same ▸ r'.here))
-  simp only [Sharing.sharedAt,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,Bool.or_eq_true] at ok ⊢
-  obtain ⟨⟨⟨⟨⟨rel,flags⟩,lo⟩,hi⟩,_⟩,step⟩ := ok
-  have related := rel
-  simp only [Sharing.related,Sharing.eligible,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at related
-  have live : 0 < p.size := by
-    have : 0 < p'.size := by grind
-    rwa [sp.size] at this
-  have live' : 0 < q.size := by
-    have : 0 < q'.size := by grind
-    rwa [sq.size] at this
-  have stride : p'.stride = q'.stride := by grind
+  have live {x : Part} (h : Sharing.eligible x = true) : 0 < x.size := by
+    simp only [Sharing.eligible,Bool.and_eq_true,decide_eq_true_eq] at h
+    exact h.1.1.1.1.2
   rw [r.base,r'.base]
-  have np : p.size ≠ 0 := by omega
-  have nq : q.size ≠ 0 := by omega
-  simp only [coordinate,np,nq,ite_false]
-  refine ⟨⟨⟨⟨⟨rel,?_⟩,by omega⟩,by omega⟩,by omega⟩,?_⟩
-  · rcases flags with eq | zero
-    · exact .inl eq
-    · refine .inr ?_
-      obtain ⟨x,size,addr,_,z,z'⟩ := zero
-      exact ⟨x,size,by dsimp only at addr ⊢; omega,by dsimp only at addr ⊢; omega,z,z'⟩
-  · rw [← stride] at step ⊢
+  simp only [Sharing.sharedAt,Bool.or_eq_true] at ok ⊢
+  rcases ok with ok | ok
+  · simp only [Sharing.compatible,Sharing.related,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at ok ⊢
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,called⟩,stride⟩,flags⟩,lo⟩,hi⟩,_⟩,step⟩ := ok
+    have np : p.size ≠ 0 := sp.size ▸ Nat.ne_of_gt (live left)
+    have nq : q.size ≠ 0 := sq.size ▸ Nat.ne_of_gt (live right)
+    simp only [coordinate,np,nq,ite_false]
+    refine .inl ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,called⟩,stride⟩,flags⟩,by omega⟩,by omega⟩,by omega⟩,?_⟩
+    rw [← stride] at step ⊢
     rw [Nat.add_mod,step,← Nat.add_mod]
+  · obtain ⟨addr,_,size,left,right,bytes⟩ := of_decide_eq_true ok
+    have np : p.size ≠ 0 := sp.size ▸ Nat.ne_of_gt (live left)
+    have nq : q.size ≠ 0 := sq.size ▸ Nat.ne_of_gt (live right)
+    simp only [coordinate,np,nq,ite_false]
+    dsimp only at addr
+    exact .inr (decide_eq_true ⟨by dsimp only; omega,by dsimp only; omega,size,left,right,bytes⟩)
 
 end BaldStage

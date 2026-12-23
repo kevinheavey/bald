@@ -171,13 +171,9 @@ def tree(directory, tool, ref, driver, now, style, baseline):
         for name, obj, direct, runtime in UNITS:
             args = options(name, now, style)
             argv = [*args, obj, *direct]
-            if tool == ref:
-                extra = ["--runtime", *runtime] if runtime else []
-                run(ref, *prefix, "-o", name, *argv, *extra)
-            else:
-                flags = prefix if tool != driver else []
-                extra = ["-rpath-link", "."] if runtime else []
-                run(tool, *flags, "--eh-frame-hdr", "-o", name, *argv, *extra)
+            flags = prefix if tool != driver else []
+            extra = ["-rpath-link", "."] if runtime else []
+            run(tool, *flags, "--eh-frame-hdr", "-o", name, *argv, *extra)
             compare = [*prefix, "-rpath-link", baseline, *args, obj, *(baseline/x for x in direct)]
             compare_file(ref, name, *compare)
             if name == "left.so" and now == "lazy":

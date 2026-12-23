@@ -154,3 +154,79 @@ fn repeated_objects_update_every_contribution() {
         }
     }
 }
+
+/// A zero-fill size near the address space's end must not wrap round into
+/// the room a patch has left, over the data that follows.
+#[test]
+fn a_huge_zerofill_size_does_not_wrap_into_the_free_room() {
+    skip_unless!(tools());
+    let t = Project::new();
+    t.compile("a", ".text\n.globl _f\n_f: ret\n.zerofill __DATA,__bss,_room,16,2\n.subsections_via_symbols\n");
+    let path = t.path().join("a.o");
+    let object = std::fs::read(&path).unwrap();
+    for incremental in [false, true] {
+        std::fs::write(&path, &object).unwrap();
+        t.agrees(&["a.o"], incremental);
+        let mut huge = object.clone();
+        // `section_64.size` follows the two 16-byte names and the address.
+        let name = huge.windows(16).position(|bytes| bytes == b"__bss\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        huge[name + 44..name + 48].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&path, huge).unwrap();
+        let output = t.link(&["a.o"], incremental, false);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!error.contains("panicked") && !error.contains("patch-link"), "{error}");
+        if output.status.success() {
+            let bytes = std::fs::read(t.path().join("out")).unwrap();
+            assert!(section(&bytes, "__bss").unwrap().size >= u64::from(u32::MAX) << 32, "{error}");
+        }
+    }
+}
+
+/// Archive members that share a name are told apart: `ar q` appends an
+/// updated object after the one a link still takes, and CMake names members
+/// by their sources' base names.
+#[test]
+fn archive_members_of_one_name_are_patched_apart() {
+    skip_unless!(tools());
+    let function = |name: &str, value: u32| {
+        format!(".text\n.globl {name}\n.p2align 2\n{name}: mov w0, #{value}\nret\n.subsections_via_symbols\n")
+    };
+    // The second member defines the first one's function, and is left out,
+    // or its own, and both are linked.
+    for (second, linked) in [("_f", false), ("_g", true)] {
+        for incremental in [false, true] {
+            let t = Project::new();
+            let archive = |values: [u32; 2]| {
+                let mut members = Vec::new();
+                for (dir, name, value) in [("one", "_f", values[0]), ("two", second, values[1])] {
+                    std::fs::create_dir_all(t.path().join(dir)).unwrap();
+                    t.compile(&format!("{dir}/x"), &function(name, value));
+                    members.push(format!("{dir}/x.o"));
+                }
+                let _ = std::fs::remove_file(t.path().join("libx.a"));
+                let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+                success(&command.current_dir(t.path()).args(["qcs", "libx.a"]).args(members).output().unwrap());
+            };
+            let user = |start: &str| {
+                let more = if linked { "bl _g\n" } else { "" };
+                t.compile("a", &format!(".text\n.globl _a\n_a: {start}\nbl _f\n{more}ret\n"));
+            };
+            user("mov w1, #1");
+            archive([10, 20]);
+            t.agrees(&["a.o", "libx.a"], incremental);
+            for values in [[10, 21], [11, 21], [12, 22]] {
+                archive(values);
+                let stats = t.agrees(&["a.o", "libx.a"], incremental);
+                assert!(stats.contains("patch-link"), "{second} {values:?}: {stats}");
+            }
+            // Nor do they keep another object from being placed anew.
+            if incremental {
+                user("nop\nnop\nnop");
+                let output = t.link(&["a.o", "libx.a"], incremental, false);
+                success(&output);
+                let stats = String::from_utf8_lossy(&output.stderr);
+                assert!(stats.contains("patch-link"), "{second}: {stats}");
+            }
+        }
+    }
+}

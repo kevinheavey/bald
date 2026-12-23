@@ -1445,6 +1445,47 @@ fn lld_mingw_relinks_name_why_the_last_link_recorded_no_patch_state() {
     }
 }
 
+/// A patch refuses a changed object whose DWARF the image keeps, so a MinGW
+/// link that keeps it leaves no room for patches unless asked to: `strip`
+/// could not take the room out, and a stripped hello-world stayed 2 MB. An
+/// unchanged relink still finds the output proven, and an edit links in full.
+#[test]
+fn mingw_links_leave_room_only_when_a_patch_could_use_it() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let gcc = "x86_64-w64-mingw32-gcc";
+    if !has(gcc) {
+        return;
+    }
+    let source = |value: u32| format!("int start(void) {{ return {value}; }}\n");
+    for linker in ["x86_64-w64-mingw32-ld", "ld.lld"] {
+        let link = |output: &str, flags: &[&str]| {
+            let out = command_in(bald_test_support_base::bald_as(t.dir.path(), linker), t.dir.path())
+                .env_remove("BALD_CACHE")
+                .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+                .args(["--no-fork", "-m", "i386pep", "-e", "start", "--stats", "m.o", "-o", output])
+                .args(flags)
+                .checked_output();
+            (std::fs::metadata(t.path(output)).unwrap().len(), stderr(&out).to_string())
+        };
+        compile(&t, gcc, "m.c", &source(3), &["-g"]);
+        let default = format!("{linker}-default.exe");
+        let (size, _) = link(&default, &[]);
+        let (compact, _) = link(&format!("{linker}-compact.exe"), &["--no-incremental"]);
+        assert_eq!(size, compact, "{linker}");
+        let (_, log) = link(&default, &[]);
+        assert!(log.contains("null-link"), "{linker}: {log}");
+        for (name, flags) in [("asked", &["--incremental"][..]), ("no-dwarf", &["-S"])] {
+            let (roomy, _) = link(&format!("{linker}-{name}.exe"), flags);
+            assert!(roomy > compact + 100_000, "{linker} {name}: {roomy} against {compact}");
+        }
+        compile(&t, gcc, "m.c", &source(4), &["-g"]);
+        let (size, log) = link(&default, &[]);
+        assert!(!log.contains("null-link") && !log.contains("patch-link:"), "{linker}: {log}");
+        assert_eq!(size, compact, "{linker}");
+        assert_eq!(exit_code(&t, &default), Some(4), "{linker}");
+    }
+}
+
 /// GNU ld's x86-64 emulation (pep.em) enables stdcall fixup silently, so a
 /// `.def` export `sfun@8` resolved to `sfun` links under
 /// `--fatal-warnings`; only i386 warns. Bald warned on x86-64 too, failing

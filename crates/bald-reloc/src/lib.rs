@@ -489,6 +489,10 @@ pub fn size_site(arch: Arch, rtype: u32) -> bool {
 /// [`bald_reloc_scan::loader_type_word`].
 #[inline]
 pub fn loader_type_site(arch: Arch, rtype: u32) -> bool {
+    // The pointer word itself.
+    if arch == Arch::X32 && rtype == bald_elf_types::R_X86_64_32 {
+        return false;
+    }
     size_site(arch, rtype)
         || arch.is_x86_64()
             && matches!(rtype, bald_elf_types::R_X86_64_32 | R_X86_64_PC32 | bald_elf_types::R_X86_64_PC64)

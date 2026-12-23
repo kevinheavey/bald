@@ -97,7 +97,7 @@ const LATER_DEFINERS: usize = 1 << 18;
 /// A resolved name ordinal. The lifetime keeps handles inside the table's
 /// immutable phase; state and provider access explicitly receives that table.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct EntryRef<'table> {
     ordinal: NameOrdinal,
     marker: PhantomData<&'table LazyTable>,
@@ -316,6 +316,9 @@ impl LazyTable {
         self.order.keep_commons();
     }
 
+    pub fn states(&self) -> &[bald_resolve_lazy_buffers::StatePair] {
+        self.slots.states()
+    }
     /// Clear every definition state, for extraction to start over.
     pub fn reset_states(&self, par: &bald_par::Par) {
         self.slots.reset_states(par);

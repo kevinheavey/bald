@@ -638,7 +638,8 @@ pub fn write_eh_frame<'link>(
         return Ok(());
     };
     let osec = &layout.outsecs[eh_sec];
-    if osec.is_nobits() || osec.size == 0 {
+    // Without records there can still be an empty search table to write.
+    if osec.is_nobits() || osec.size == 0 && eh_hdr_sec.is_none() {
         return Ok(());
     }
     if layout.eh.base.saturating_add(layout.eh.size) > osec.size {

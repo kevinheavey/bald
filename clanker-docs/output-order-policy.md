@@ -18,13 +18,12 @@ mode included; nothing here needs to grant it first (see
    visibility, relocation results and diagnostics follow the documented LLD and
    GNU ld rules ([compatibility](compatibility.md)), in both ELF drivers.
 
-   Where the winner depends only on archive member load order (the first of
-   several weak definitions, the first copy of a COMDAT group), Bald may use
-   any deterministic order instead of the reference linker's, as long as the
-   same members load. This differs only for conflicting weak definitions or
-   non-identical COMDAT copies (an ODR violation). The `ld.lld` driver does
-   this today; GNU mode keeps GNU ld's order only because nothing has needed
-   otherwise.
+   This includes winners that depend only on archive member load order. Of
+   several weak definitions the linker keeps the first that it reads, and C
+   libraries may give one name different weak defaults on purpose. Until
+   2026-12-23 the `ld.lld` driver could keep another one. For the copies of a
+   COMDAT group without such a name, any deterministic order will do: they
+   differ only if the program violates the one definition rule.
 2. **Runtime-visible orders keep their defined rules.** These are semantics, not
    layout:
    - `DT_NEEDED` order and shared-library search order;
@@ -89,7 +88,9 @@ mode included; nothing here needs to grant it first (see
   LTO, `--wrap`, versioned archive names or shared-library references to
   archive names) load members by the time lld would take up each member's
   first extracting reference, then input position, as the order-free
-  planner already did for large links. Other links keep lld's depth-first
+  planner already did for large links. If members that load at one time define
+  the same weak name, those follow lld's depth-first walk instead. Members that
+  need each other always load at one time. Other links keep lld's depth-first
   order where the ordered drain decides them.
 - `.symtab` globals follow global numbering under both personalities, except
   in links whose IFUNC plan keeps LLD's insertion ranks.

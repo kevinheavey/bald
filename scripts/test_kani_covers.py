@@ -48,49 +48,6 @@ class RequiredCovers(unittest.TestCase):
             with patch.dict(target, change), self.assertRaisesRegex(ValueError, "incomplete"):
                 check_named_covers(report, 2, covers)
 
-    def test_loop_groups_keep_default_bounds_and_witness_checks_separate(self):
-        first, second = list(REQUIRED["bald-layout-dyn-gnu-order"])
-        reports = [(first, "Loop a.0:\n  file lib.rs function memcmp\nLoop b.0:\n  file lib.rs function other\n"),
-                   (second, "Loop b.0:\n  file lib.rs function memcmp\n")]
-        groups = list(kani.harness_groups(reports, (), True, {first: 3, second: 3}))
-        self.assertEqual([(names, args[-1]) for names, args in groups], [([first], "a.0:2"), ([second], "b.0:2")])
-        groups = list(kani.harness_groups([("a", ""), ("b", ""), ("c", "")], (), True, {"a": 1, "c": 2}))
-        self.assertEqual([names for names, _ in groups], [["a", "c"], ["b"]])
-
-    def test_parallel_loop_checks_keep_each_qualified_witness_count(self):
-        qualified = {name: count for name, count in REQUIRED["bald-layout-dyn-gnu-order"].items()
-                     if name.startswith("lookup::")}
-        listing = "".join(start(name) + f"Loop batch.{i}:\n  file lib.rs function memcmp\n"
-                          for i, name in enumerate(qualified)) + complete(len(qualified))
-        with patch("subprocess.run", return_value=SimpleNamespace(returncode=0, stdout=listing)), \
-                patch("kani.verify", return_value=1) as checked:
-            status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=qualified, parallel=True, workers=3)
-        self.assertNotEqual(status, 0)
-        checked.assert_called_once()
-        args, _, _, required = checked.call_args.args
-        self.assertEqual(required, qualified)
-        self.assertIn("--exact", args)
-        self.assertEqual(args[args.index("--jobs") + 1], "3")
-        self.assertEqual([args[i + 1] for i, flag in enumerate(args) if flag == "--harness"], list(qualified))
-        self.assertEqual(args[-1], ",".join(f"batch.{i}:2" for i in range(len(qualified))))
-
-    def test_parallel_flag_reaches_loop_discovery_suites(self):
-        workers = {"bald-layout-dyn-gnu-order": 4, "bald-pdb-msf": 2}
-        crates = list(workers)
-        for flags in ([], ["--parallel"]):
-            with patch.object(sys, "argv", ["kani.py", *flags, *crates]), \
-                    patch.object(kani, "crates_with_proofs", return_value=crates), \
-                    patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
-                    patch("kani.verify_with_loop_bounds", return_value=0) as verify_loops, redirect_stdout(StringIO()):
-                self.assertEqual(kani.main(), 0)
-            self.assertEqual(verify_loops.call_count, len(crates))
-            for crate, call in zip(crates, verify_loops.call_args_list, strict=True):
-                self.assertIn(crate, call.args[0])
-                self.assertEqual(call.kwargs.get("parallel", False), bool(flags))
-                self.assertEqual(call.kwargs.get("workers", 2), workers[crate])
-                if crate == "bald-layout-dyn-gnu-order":
-                    self.assertEqual(call.kwargs["cbmc_args"], ("--arrays-uf-never", "--no-sat-preprocessor"))
-
     def test_macho_parser_caps_compilation_and_verification_separately(self):
         crate = "bald-args-parse-macho"
         for flags in ([], ["--parallel"]):
@@ -156,7 +113,7 @@ class RequiredCovers(unittest.TestCase):
 
     def test_deleted_crate_cannot_disappear_from_selection(self):
         with TemporaryDirectory() as root, patch.object(kani, "ROOT", Path(root)), \
-                self.assertRaisesRegex(ValueError, "bald-output-patch"):
+                self.assertRaisesRegex(ValueError, "bald-validate-pie"):
             kani.crates_with_proofs()
 
     def test_required_suite_runs_separately_from_shared_workers(self):
@@ -229,32 +186,6 @@ class RequiredCovers(unittest.TestCase):
         with redirect_stdout(StringIO()):
             status = verify([sys.executable, "-c", f"print({full!r}); raise SystemExit(9)"], kani.ROOT, os.environ, {"a": 1})
         self.assertEqual(status, 9)
-
-    def test_incomplete_listing_never_falls_back_to_unchecked_run(self):
-        for log in ("", start("a"), start("a") + complete(2), start("b") + complete(1),
-                    "Out of memory\n" + start("a") + complete(1)):
-            listing = SimpleNamespace(returncode=0, stdout=log)
-            with self.subTest(log=log), patch("subprocess.run", return_value=listing) as invoke, \
-                    redirect_stderr(StringIO()):
-                status = kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected={"a": 2})
-                self.assertEqual(invoke.call_count, 1)
-                self.assertNotEqual(status, 0)
-
-    def test_loop_runs_keep_cover_requirements_and_reachability_flags(self):
-        for package in ("bald-pdb-msf", "bald-layout-dyn-gnu-order"):
-            expected = REQUIRED[package]
-            prefix = {"bald-pdb-msf": "proofs::"}.get(package, "")
-            qualified = {prefix + key: count for key, count in expected.items()}
-            listing = "".join(start(name) for name in qualified) + complete(len(qualified))
-            with self.subTest(package=package), patch("subprocess.run", return_value=SimpleNamespace(
-                    returncode=0, stdout=listing)), patch("kani.verify", return_value=0) as checked:
-                self.assertEqual(kani.verify_with_loop_bounds(["cargo", "kani"], {}, expected=expected), 0)
-                self.assertEqual(checked.call_count, len(expected))
-                for name, call in zip(qualified, checked.call_args_list, strict=True):
-                    self.assertIn(name, call.args[0])
-                    self.assertEqual(call.args[3], {name: qualified[name]})
-                    large = name == "proofs::directory_recovers_each_byte" or name.startswith("lookup::")
-                    self.assertEqual("--no-assertion-reach-checks" in call.args[0], large)
 
 
 if __name__ == "__main__":

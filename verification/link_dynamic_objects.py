@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from link_dynamic import damaged, sections
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, check_link, require, run
 
 
 DEFS = """
@@ -61,7 +61,7 @@ def compile_c(cc, obj, code):
 
 def link(ref, out, args):
     run(ref, "-o", out, *args)
-    run(ref, "--check", out, *args)
+    check_link(ref, out, *args)
 
 
 def library(ref, tools, cc):

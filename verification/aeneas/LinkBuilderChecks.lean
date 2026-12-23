@@ -35,8 +35,8 @@ open File
 #guard (shape (program.edit 27 "_49" (.other "&(*_20) with_metadata(read _20.metadata)"))).isNone
 #guard (shape (program.redirect 28 (branch "_48" 31 29))).isNone
 #guard (launch (program.redirect 49 (checked "_84" 50 50))).isNone
-#guard (finish (program.edit 229 "_1033" (.use (.bool true)))).isNone
-#guard (finish (program.edit 393 "_1286" (.use (.move "_70" .other)))).isNone
+#guard (finish (program.edit 229 "_1037" (.use (.bool true)))).isNone
+#guard (finish (program.edit 393 "_1290" (.use (.move "_70" .other)))).isNone
 
 end
 

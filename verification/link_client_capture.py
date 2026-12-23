@@ -78,7 +78,7 @@ class Image:
         for name in native:
             if name not in user and not (files / name).exists():
                 (files / name).symlink_to(system(name).resolve(strict=True))
-        return user, native
+        return native
 
 
 class Clients:
@@ -135,17 +135,15 @@ class Clients:
         snap = self.root / str(len(self.records))
         inputs = snap / "inputs"
         inputs.mkdir(parents=True)
-        user, native = job.inputs(inputs)
+        native = job.inputs(inputs)
         flags = job.options.argv(0 if job.pie else job.dst)
         reference = self.p.reference
-        for name in user[:len(job.objects)]:
-            shutil.copyfile(inputs / name, reference / name)
+        for name in native:
+            if name not in map(soname, job.direct):
+                shutil.copyfile(inputs / name, reference / name)
         with chdir(reference):
-            args = [*flags, *(["--glibc"] if job.mode == "startup" else []), *user]
-            if job.runtime:
-                args += ["--runtime", *map(soname, job.runtime)]
-            run(self.p.ref, "-o", "candidate", *args,
-                failure="uncaught exception" if action == "refuse" else None)
+            run(self.p.ref, "--flavor=ld.lld", "--build-id=none", "--eh-frame-hdr", *flags, "-o", "candidate", *native,
+                failure="multiple definition" if action == "refuse" else None)
             if action == "refuse":
                 require(not Path("candidate").exists(), "published a refused reference link")
             else:

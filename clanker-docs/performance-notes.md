@@ -9180,7 +9180,7 @@ byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
 
 | release link, `--flavor ld.bfd` | before | now | Mold 3.0 | default mode |
 |---|---:|---:|---:|---:|
-| Blender | 351 | 320 | 273 | 160 |
+| Blender | 351 | 307 | 276 | 160 |
 | libmergedlo | 289 | 264 | 248 | 157 |
 | ClickHouse | 788 | 768 | 868 | 548 |
 
@@ -9202,10 +9202,22 @@ though, and a walk repeats much that cannot have changed:
 
 Selection is unchanged: 25,000 random links of archives, groups and
 `--as-needed` libraries gave the bytes they gave before. The lists are only made
-for large links, so 20,000 of those ran in a build that always makes them. Left
-for Blender is just under 50 ms of walks and as much spread over the rest of
-selection. Restarting a walk from the first changed input has not been tried:
-it needs a copy of the whole walk's state at that point.
+for large links, so 20,000 of those ran in a build that always makes them.
+
+**A repeated walk is not walked again** (`bald-resolve-extract-replay`), which is
+14 of Blender's milliseconds. Each round is still set up in full, but if it would
+start from what the last one started from (the members' resolved symbols, the
+first references, the group passes and the shared providers of COMMON names), it
+takes that one's end. Of Blender's five walks the last two are such, though
+libraries had activated in between. This is not the skip that was unsound: what
+follows a walk still runs with the new libraries.
+39,000 random links favouring several rounds gave the same bytes and reused 413
+walks; with the comparison of members left out, 33 of 10,000 differed.
+
+Not done: resuming in the middle. Blender's third walk differs from the second
+in its last 5% only, but 134 members' symbols differ from the first third on, so
+it is not enough to compare inputs, and a copy of the walk's state at some point
+before would be needed for at most 8 ms. libmergedlo has two walks of 2 ms.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-ppc64-tocs.workspace = true
 bald-script-claim.workspace = true
 bald-reloc-scan-dispatch.workspace = true
 bald-layout-dyn-scan-noload.workspace = true

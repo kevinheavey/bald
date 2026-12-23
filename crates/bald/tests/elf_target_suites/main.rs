@@ -7,6 +7,7 @@ mod loongarch32;
 mod loongarch64;
 mod m68k;
 mod ppc32;
+mod ppc64_multi_toc;
 mod ppc64be_elfv1;
 mod ppc64be_elfv2;
 mod ppc64le;

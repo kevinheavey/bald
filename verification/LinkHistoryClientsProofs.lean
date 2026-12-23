@@ -5,7 +5,7 @@ import Lean
 the first failing diagnostic, as rebuilding and comparing *all* live
 applications. The proof holds at every prefix, including rejected edits. -/
 namespace LinkHistoryClients
-open LinkDelta.Dynamic
+open LinkDelta.Planned
 open LinkHistoryDynamic (Project)
 open LinkObjects (bind_read)
 open LinkObjects.Observed (Produced produced)
@@ -22,7 +22,7 @@ private theorem outside (r : Recipe α) (fs : Files) {dst : Nat} (h : dst ∉ r.
 theorem frame (p : Policy α) (s : Directory α) (r u : Recipe α) (a b : ByteArray)
     (dst : u.dst ≠ r.dst) (deps : r.dst ∉ u.keys) :
     u.check p (put s r a b).files = u.check p s.files := by
-  simp only [Recipe.check,put,rebuild,Recipe.edit,fresh,outside _ _ deps,readLibraryAt]
+  simp only [Recipe.check,put,rebuild,Recipe.edit,outside _ _ deps,readLibraryAt]
   simp [install,dst]
 
 private theorem prune (p : Policy α) (fs : Project) (dst : Nat) (rs : List (Recipe α))
@@ -210,7 +210,7 @@ theorem both (ok : Consistent p s) (h : candidate p true s e = .ok t)
       rebuild s.files.reference (e.recipe.edit p) = .ok a ∧ Consistent p t := by
   obtain ⟨valid,a,b,rfl,made,fresh⟩ := installed ok h
   obtain ⟨prev,ws,old,_,wrote,_⟩ := made.fast warm
-  obtain ⟨u,_,_,sparse,_⟩ := LinkDelta.Dynamic.installed _ _ fresh
+  obtain ⟨u,_,_,sparse,_⟩ := LinkDelta.Planned.installed _ _ fresh
   exact ⟨a,b,prev,ws,u.patch,by simp [put,install],by simp [put,install],old,wrote,sparse,fresh,valid⟩
 
 run_cmd do

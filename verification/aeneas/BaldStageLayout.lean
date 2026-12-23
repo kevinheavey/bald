@@ -132,6 +132,9 @@ finds its bytes in a range for merged entries. Entries can share bytes
 only as the reference allows. -/
 structure Merged (s : Sections) (m : Match) (b : Binding σ) (t : Target) (g : Plan) : Prop where
   divides : g.entries = [] ∨ Entities.Divides (Named.store t.job g.stored) g.entries
+  /-- The sections with a table are the divided ones. -/
+  tabled : ∀ file sec p n, file < m.slots.length → s.placements file sec = some p → p.checked_merge_map = .ok (some n) →
+    ∀ q ∈ g.parts t, q.block.id = m.section file sec → g.divided q.block.id
   follows : ∀ x, t.runtime = some x → g.entries = [] ∨ Frames.Audit.Follows x (Named.store x.job g.stored) g.entries
   spots : ∀ p ∈ g.parts t, g.divided p.block.id → Spot s m b t.job.source.input g.entries p.block.id (g.place p.block.id)
   fits : ∀ p ∈ g.parts t, g.divided p.block.id → Fits s g (g.cut t).parts p
@@ -169,8 +172,27 @@ def Plan.base (g : Plan) (a : Addresses) (p : Part) : Base :=
 def Plan.layout (g : Plan) (a : Addresses) (t : Target) : Layout :=
   (g.parts t).map (g.base a) ++ (g.cut t).absoluteBases
 
-def program (s : bald_layout_placement.Segment) : LinkReference.Program :=
-  ⟨⟨1,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,s.flags.val,s.align.val,s.paddr.val⟩
+/-- The alignment that the program header of a segment states. -/
+def Addresses.step (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
+  if a.page = 1 then max 1 s.align.val else max a.page s.align.val
+
+/-- The file offset that the program header of a segment states. A segment
+without bytes in the file can share a page with the bytes of an earlier one. The loader
+maps the same page of the file for both. Otherwise it has the lowest offset
+that fits its address. -/
+def Addresses.start (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
+  if s.filesz.val ≠ 0 then s.offset.val else
+    match (a.segments.filter fun t => decide (t.filesz.val ≠ 0 ∧ t.vaddr.val < s.vaddr.val ∧
+        s.vaddr.val / a.step s * a.step s < t.vaddr.val + t.filesz.val)).getLast? with
+    | some t => t.offset.val + (s.vaddr.val - t.vaddr.val)
+    | none => s.vaddr.val % a.step s
+
+/-- The program header of a segment. -/
+def Addresses.program (a : Addresses) (s : bald_layout_placement.Segment) : LinkReference.Program :=
+  ⟨⟨1,a.start s,s.vaddr.val,s.filesz.val,s.memsz.val⟩,s.flags.val,a.step s,s.paddr.val⟩
+
+/-- The PT_LOAD headers of the file. -/
+def Addresses.loads (a : Addresses) : List LinkReference.Program := a.segments.map a.program
 
 /-- The initial thread-local block. -/
 def Addresses.block (a : Addresses) : Template :=
@@ -182,24 +204,26 @@ def Zone (a : Addresses) (k i : Nat) : Prop :=
     o.offset.val ≤ i ∧ i < o.offset.val + o.size.val
 
 /-- The segment loads the whole output section. -/
-structure Carries (o : bald_layout_merge_types.OutputSection) (s : bald_layout_placement.Segment) : Prop where
-  flags : s.flags.val = access o.flags.val
-  start : s.vaddr.val ≤ o.addr.val
-  stored : o.sh_type.val ≠ 8 → o.addr.val + o.size.val ≤ s.vaddr.val + s.filesz.val ∧
-    o.offset.val = s.offset.val + (o.addr.val - s.vaddr.val)
-  zero : o.sh_type.val = 8 → s.vaddr.val + s.filesz.val ≤ o.addr.val ∧
-    o.addr.val + o.size.val ≤ s.vaddr.val + s.memsz.val ∧
-    (s.flags.val = 6 ∨ s.filesz.val = 0 ∨ up (s.vaddr.val + s.filesz.val) ≤ o.addr.val)
+structure Carries (o : bald_layout_merge_types.OutputSection) (h : LinkReference.Program) : Prop where
+  flags : h.flags = access o.flags.val
+  start : h.segment.vaddr ≤ o.addr.val
+  stored : o.sh_type.val ≠ 8 → o.addr.val + o.size.val ≤ h.segment.vaddr + h.segment.filesz ∧
+    o.offset.val = h.segment.offset + (o.addr.val - h.segment.vaddr)
+  zero : o.sh_type.val = 8 → h.segment.vaddr + h.segment.filesz ≤ o.addr.val ∧
+    o.addr.val + o.size.val ≤ h.segment.vaddr + h.segment.memsz ∧
+    (h.flags = 6 ∨ h.segment.filesz = 0 ∨ up (h.segment.vaddr + h.segment.filesz) ≤ o.addr.val)
 
 /-- A segment that a loader accepts. -/
-structure Sound (finish : Nat) (s : bald_layout_placement.Segment) : Prop where
-  file : s.offset.val + s.filesz.val ≤ finish
-  room : s.filesz.val ≤ s.memsz.val
-  low : s.vaddr.val + s.memsz.val < 2^47
-  page : s.offset.val % page = s.vaddr.val % page
-  flags : s.flags.val = 4 ∨ s.flags.val = 5 ∨ s.flags.val = 6
-  power : s.align.val &&& (s.align.val-1) = 0
-  align : s.offset.val % max 1 s.align.val = s.vaddr.val % max 1 s.align.val
+structure Sound (finish : Nat) (h : LinkReference.Program) : Prop where
+  file : h.segment.offset + h.segment.filesz ≤ finish
+  room : h.segment.filesz ≤ h.segment.memsz
+  low : h.segment.vaddr + h.segment.memsz < 2^47
+  page : h.segment.offset % page = h.segment.vaddr % page
+  flags : h.flags = 4 ∨ h.flags = 5 ∨ h.flags = 6
+  power : h.align &&& (h.align-1) = 0
+  align : h.segment.offset % max 1 h.align = h.segment.vaddr % max 1 h.align
+  /-- Only a script can choose another load address. -/
+  physical : h.physical = h.segment.vaddr
 
 /-- The address of a definition. In a divided section it lies in the
 entry that contains it, or at the end of the last one. -/
@@ -217,7 +241,7 @@ def Target.Uses (t : Target) (n : List Nat) : Prop :=
 
 /-- The program headers of a finished file. -/
 structure Table (a : Addresses) (b : ByteArray) : Prop where
-  loaded : (loads b).filter (·.segment.kind == 1) = a.segments.map program
+  loaded : (loads b).filter (·.segment.kind == 1) = a.loads
   tls : Tls.Audit.headerRows b = a.block.toList.map (fun h => (4,h))
   /-- PT_GNU_EH_FRAME leads to the index of the unwind records. -/
   index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (·.segment) =
@@ -232,14 +256,16 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
   aligned : ∀ p ∈ (g.cut t).parts, ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
     o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
   carried : ∀ p ∈ (g.cut t).parts, 0 < p.size → ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
-    ∃ h ∈ a.segments, Carries o h
+    ∃ h ∈ a.loads, Carries o h
   apart : ∀ p ∈ (g.cut t).parts, ∀ q ∈ (g.cut t).parts, (g.place p.block.id).1 ≠ (g.place q.block.id).1 →
     ∀ o o', a.outputs[(g.place p.block.id).1]? = some o → a.outputs[(g.place q.block.id).1]? = some o' →
       o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
-  segments : ∀ h ∈ a.segments, Sound a.finish h
-  order : (a.segments.map program).Pairwise NextLoad
-  placed : t.placed (g.layout a t) (a.segments.map program)
+  segments : ∀ h ∈ a.loads, Sound a.finish h
+  /-- Only a script can choose another load address. -/
+  thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
+  order : a.loads.Pairwise NextLoad
+  placed : t.placed (g.layout a t) a.loads
   /-- Ordinary links have no thread-local storage. -/
   ordinary : t.runtime = none → a.tls = none
   template : ∀ x, t.runtime = some x → ∀ b, Table a b → a.finish ≤ b.size →
@@ -256,6 +282,6 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
       oracle t.job.source.input (key v.name) = none → a.values file sym = 0
   entry : a.entry = target (g.layout a t) (g.cut t).start
   /-- Bald wastes no more room than any linker. -/
-  compact : Equivalence.Compact (g.whole t a.block) (g.layout a t) (a.segments.map program) a.block
+  compact : Equivalence.Compact (g.whole t a.block) (g.layout a t) a.loads a.block
 
 end BaldStage

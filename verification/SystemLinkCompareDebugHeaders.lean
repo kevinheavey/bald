@@ -61,7 +61,7 @@ private def File.row (f : File) (r : Row) : Check Unit := do
     | 4 => (r.link == 0 || linked [2,11]) && r.stride == 24 && r.info < f.rows.size && (r.info == 0 || r.flags &&& 0x40 != 0)
     | 6 => linked [3] && r.stride == 16 && r.info == 0
     | 19 => r.link == 0 && r.info == 0 && r.stride == 8
-    | 3 => r.link == 0 && r.info == 0 && r.stride == 0 && r.size > 0 && f.bytes.get! r.start == 0 && f.bytes.get! (r.start+r.size-1) == 0
+    | 3 => r.flags &&& (2^64-1-2) == 0 && r.link == 0 && r.info == 0 && r.stride == 0 && r.size > 0 && f.bytes.get! r.start == 0 && f.bytes.get! (r.start+r.size-1) == 0
     | 1 | 7 | 8 | 14 | 15 | 16 | 0x70000001 =>
       (r.link == 0 || r.flags &&& 0x80 != 0) && r.info == 0 && (if r.allocated then r.stride ≤ 64 else r.stride == if strings then 1 else 0)
     | _ => false
@@ -93,19 +93,34 @@ def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
   let mut held := 0
   for r in f.rows.toList.drop 1 do
     let name := text r.name
+    must (!r.name.isEmpty) part s!"a section of type {r.kind} has no name"
     f.row r
     -- `retained` checks these.
     if r.kind == 4 && !r.allocated then continue
     match made.find? (·.1 == name) with
     | some (_,kind) => must (r.kind == kind || inputs.contains r.name) part s!"{name} has the type {r.kind}"
     | none => must (inputs.contains r.name || inputs.any (gathers r.name ·)) part s!"unknown name {name}"
-    if !r.allocated || r.size == 0 then continue
+    if !r.allocated then continue
+    -- Other flags than the usual ones, and sizes of entries, come from the contents. Linkers give them to their own tables too.
+    let extras := fun (usual : Nat) (ss : List LinkEdit.Section) =>
+      must (r.flags &&& (2^64-1-(if r.kind == 4 then 0x47 else usual)) &&& (2^64-1-ss.foldl (fun n s => n ||| s.flags) 0) == 0) part s!"{name} has flags that its contents lack" *>
+      must (![1,7,8,14,15,16,0x70000001].contains r.kind || r.stride == 0 || ss.any (·.stride == r.stride) ||
+        ss.isEmpty && name != ".eh_frame" && [8,16].contains r.stride || [14,15,16].contains r.kind && r.stride == 8) part s!"{name} has entries of {r.stride} bytes"
+    -- Merged strings and notes are only known by their names.
+    let named := c.units.toList.flatMap fun u => u.object.sections.toList.filter fun s => gathers r.name s.name
+    if r.size == 0 then
+      extras 3 named
+      continue
     let own := placed.filter fun (a,s,_) => r.addr ≤ a && a < r.addr+r.size && s.flags &&& 0x400 == r.flags &&& 0x400 && (r.kind == 8 → s.kind == 8)
     held := held+own.size
-    if own.isEmpty then continue
+    extras 7 (own.toList.map (·.2.1) ++ named)
+    if name == ".eh_frame" then must ([4,8].contains r.align) part s!"invalid alignment of {name}"
+    if own.isEmpty then
+      must (made.any (·.1 == name) || named.any (·.size > 0)) part s!"{name} has no contents from an input"
+      continue
     let flags := own.foldl (fun n (_,s,_) => n ||| s.flags) 0
     must (flags &&& 5 == r.flags &&& 5) part s!"{name} has other permissions than its contents"
-    must (own.all fun (a,s,_) => a+s.size ≤ r.addr+r.size && r.align % max 1 s.align == 0) part s!"{name} is not aligned like its contents, or too short"
+    must (own.all fun (a,s,_) => a+s.size ≤ r.addr+r.size && max 1 r.align % max 1 s.align == 0) part s!"{name} is not aligned like its contents, or too short"
     must (own.any fun (_,s,_) => s.kind == r.kind || r.kind == 1 || gathers r.name s.name && [14,15].contains r.kind) part s!"{name} has the type {r.kind}"
     must (own.any fun (_,s,_) => gathers r.name s.name) part s!"{name} has the contents of other sections"
   must (held == placed.size) part "contents outside every section"

@@ -30,6 +30,12 @@ fn local_stubs(layout: &Layout<'_>) -> Vec<Stub> {
             })
         });
         let Some(section) = section else { continue };
+        if let Some(call) = bald_elf_ppc64::toc_switch::TocSwitch::of(veneer.target) {
+            let size = call.len(veneer.address, false) as u64;
+            let offset = veneer.address - layout.sections.outsecs[section].addr;
+            stubs.push(Stub { section, offset, size, saved: None, restored: None });
+            continue;
+        }
         let (target, kind) = bald_elf_ppc64::thunk_parts(veneer.target);
         let policy = bald_elf_ppc64::ThunkPolicy {
             toc: layout.synthetic.ppc64_toc,

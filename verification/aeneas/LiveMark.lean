@@ -1,10 +1,10 @@
-import GcState
+import GcClosure
 import Straight
 
 /-! The atomic bit set of GC. Every word is shared, so that a call sees of it
 only what it loads and what its read-modify-write finds: `Views` says which
 answers the memory may give. A load may miss other threads' marks. -/
-open Aeneas Aeneas.Std Result bald_gc_state
+open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_state
 open bald_input_types (InputSectionId)
 namespace LiveMark
 set_option linter.unusedSimpArgs false

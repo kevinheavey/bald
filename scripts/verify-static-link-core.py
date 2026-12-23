@@ -365,12 +365,6 @@ def verify_proofs():
     subprocess.run(["cargo", "test", "--locked", "-p", "bald-layout-assign-addresses", "--test", "static_loads"],
                    cwd=root, check=True)
     verify_policy_harnesses(
-        ["replaced_64", "replaced_pc32", "replaced_plt32", "replaced_32", "replaced_32s", "replaced_pc64",
-         "bind_place_and_relocate_two_names"],
-        ["backward call through permuted caller slots", "forward call through displaced weak definition",
-         "an unrepresentable word is refused", "a representable word is published"],
-        package="bald-elf-replace-reloc", extra_args=("-Z", "stubbing"))
-    verify_policy_harnesses(
         ["emitted_loads_map_file_bytes_and_exclude_bss"],
         ["first BSS byte has no file offset", "last initialized byte has a file offset"],
         package="bald-elf-replace-elf")

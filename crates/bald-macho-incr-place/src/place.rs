@@ -736,7 +736,9 @@ pub fn prepare(
                     let start = section.addr + cursors[out];
                     let addr =
                         start.checked_add(atom.alignment_padding(start)).ok_or("aligned atom address exceeds u64")?;
-                    if addr + need > section.addr + section.extent.allocated() {
+                    // (A malformed size can reach past the address space.)
+                    let end = section.addr + section.extent.allocated();
+                    if addr.checked_add(need).is_none_or(|need_end| need_end > end) {
                         return Err(Refusal::Fail(bald_relink_reason::Decline::new(
                             bald_relink_reason::Kind::Capacity,
                             format!("{},{} has no room left", section.segname, section.sectname),

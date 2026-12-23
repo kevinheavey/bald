@@ -139,6 +139,8 @@ pub struct LayoutControl {
     pub nmagic_relro: bool,
     /// GNU `--no-toc-sort` preserves command-line order of PPC64 TOC inputs.
     pub no_toc_sort: bool,
+    /// GNU `--no-multi-toc` keeps PPC64 links to one TOC.
+    pub no_multi_toc: bool,
     /// `--section-order=ORDER`: the whole allocated image, in order.
     pub section_order: Vec<OrderToken>,
     /// `--section-align=SECTION=ALIGN`, later entries overriding earlier.

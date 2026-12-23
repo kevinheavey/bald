@@ -1998,6 +1998,46 @@ fn the_copy_of_a_member_two_archives_hold_follows_who_asks_for_it() {
     }
 }
 
+/// `ar rcsT` over a regular archive takes that archive's members into the
+/// thin one, which the link then records them under. An edit of the nested
+/// archive alone was judged one of members no link selected, and the
+/// relink kept the old image.
+#[test]
+fn an_edit_of_an_archive_a_thin_one_nests_reaches_the_image() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    for metadata in [false, true] {
+        let mut t = TestDir::new();
+        let main = |add: i32| {
+            format!(
+                "#include <stdio.h>\nint inner(int);\n\
+                 int main(int argc, char **argv) {{ printf(\"%d\\n\", inner(argc) + {add}); return 0; }}\n"
+            )
+        };
+        let inner = |add: i32| format!("int inner(int x) {{ return x + {add}; }}\n");
+        let mut member = vec![t.pie("inner.c", &inner(1))];
+        if metadata {
+            rlib_metadata(&mut t);
+            member.insert(0, t.path("lib.rmeta"));
+        }
+        let nested = pack_archive(&t, "libinner.a", &member, "pack the nested archive");
+        let outer = t.path("libouter.a");
+        output_ok(Command::new("ar").arg("rcsT").arg(&outer).arg(&nested), "pack the thin archive");
+        let inputs = initial_link([t.pie("main.c", &main(0)), outer], &t);
+        relink_and_compare(&t, &inputs, "null");
+        for add in [2, 3] {
+            t.pie("inner.c", &inner(add));
+            pack_archive(&t, "libinner.a", &member, "repack the nested archive");
+            relink_and_compare(&t, &inputs, "full");
+            // An edit of another object keeps its patch, and the next edit
+            // of the nested archive is seen after it.
+            t.pie("main.c", &main(add));
+            let (_, log) = link(&t, &inputs, false);
+            assert_runs_like_fresh(&t, &inputs, &log, route(&log));
+            assert_ne!(route(&log), "full", "{log}");
+        }
+    }
+}
+
 /// `--shuffle-sections` orders a table's members by the seed, the table's
 /// name and how many they are: an edit that gives another object a section
 /// an earlier input did not have, so that the link meets its output
