@@ -278,6 +278,3 @@ mod tests {
         assert!(!super::aarch64_in_reach(edge, 0, reach));
     }
 }
-
-#[cfg(kani)]
-mod proofs;

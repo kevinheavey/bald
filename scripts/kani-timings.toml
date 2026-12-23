@@ -156,7 +156,6 @@ bald-pe-image-relocations = 8
 bald-pe-incr-place = 20
 bald-pe-write-types = 8
 bald-resolve-binding = 8
-bald-x86-got-relax = 8
 
 bald-timing = 20
 
@@ -208,8 +207,6 @@ induction_keeps_every_unreachable_local_site = 10
 induction_preserves_checked_span_and_executable_count = 10
 lazy_got_places_the_first_writable_slot_on_the_protection_boundary = 20
 legacy_mov_preserves_its_neighbors = 10
-legacy_mov_scan_covers_layout_drift = 5
-legacy_sites_are_only_complete_mov_or_call = 5
 library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5
 module_header_preserves_every_field = 5

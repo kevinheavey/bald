@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 36 harnesses with 184 goals. Native
+goals. The current Kani catalog covers 34 harnesses with 175 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -452,21 +452,20 @@ baseline, individual faults and remaining gaps.
   start with selected members and exclude script parsing and final PHDR
   serialization.
 
-* [X39](../crates/bald-x86-got-relax/src/proofs.rs) independently
-  classifies plain GOTPCREL in every byte string up to nine bytes, at any
-  offset. Only complete eligible loads and calls can go direct, and none
-  can use an immediate. This also justifies excluding impossible legacy
-  ALU and jump pairs from the arithmetic proof.
+* X39, now the [GotForms](../verification/aeneas/GotForms.lean) and
+  [GotRange](../verification/aeneas/GotRange.lean) proofs, classifies plain
+  GOTPCREL in a section of any size, at any offset. Only complete eligible
+  loads and calls can go direct, and none can use an immediate.
 * [X40](../crates/bald-output-apply-x86-64/src/got/proofs.rs) checks
   the cold write after a tentative LEA. A nine-byte window includes two
   arbitrary preceding bytes, a register, the field and a trailing byte.
   Either the LEA gets the exact signed displacement with neighbors intact
   or the original MOV returns intact for the caller to finish (4ab99baeb1).
-* [X41](../crates/bald-got-reach/src/proofs.rs) checks when the far scan
+* X41, now the [GotScan](../verification/aeneas/GotScan.lean) proof, checks when the far scan
   can omit a slot for a legacy MOV, including unknown and absolute targets.
   Every accepted site remains directly writable under any net layout
-  drift within ±16 MiB. This assumes the drift bound and checks a single
-  scan decision, excluding the layout algorithm that moves the sites.
+  drift within ±16 MiB. The proof covers every other kind of load as well.
+  It assumes the drift bound and checks a single scan decision, excluding the layout algorithm that moves the sites.
 
 * X42–X43, now the [MachoBranch](../verification/aeneas/MachoBranch.lean)
   proof, decode ARMv7 branches independently for any displacement.

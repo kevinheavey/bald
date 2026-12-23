@@ -187,3 +187,10 @@ EditMask	elf-incr-route	src/lib.rs	mask |= 1 << i;	mask |= 1 << (i ^ 1);	true	fa
 EditPlt	elf-incr-route	src/lib.rs	R_X86_64_PC32 | R_X86_64_PLT32 => matches!(new, R_X86_64_PC32 | R_X86_64_PLT32),	R_X86_64_PC32 | R_X86_64_PLT32 => new == old,	true	false	ScalarEdits	changes_exact
 EditWidth	elf-incr-route	src/lib.rs	R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64 => new == old,	R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64 => new > 0,	true	false	ScalarEdits	changes_exact
 EditPlace	elf-incr-route	src/lib.rs	if old[..8] != new[..8] || !same_field(kind(old), kind(new)) {	if !same_field(kind(old), kind(new)) {	true	false	ScalarEdits	changes_exact
+X39	got-reach	x86-got-relax:src/lib.rs	R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),	R_X86_64_GOTPCREL | R_X86_64_REX_GOTPCRELX => Some(Self(Prefix::Rex)),	true	false	GotRange	reach_exact
+X41	got-reach	src/lib.rs	&& Relaxation::for_relocation(rtype).is_some()	&& (rtype == R_X86_64_GOTPCREL || Relaxation::for_relocation(rtype).is_some())	true	false	GotScan	in_reach_exact
+GotWord	got-reach	x86-got-relax:src/lib.rs	[.., 0x66] | [.., 0x66, 0x40..=0x4f]	[.., 0x66]	true	false	GotForms	classify_exact
+GotWide	got-reach	x86-got-relax:src/lib.rs	matches!(before, [.., 0x48..=0x4f])	matches!(before, [.., 0x44..=0x4f])	true	false	GotForms	classify_exact
+GotEdge	got-reach	x86-got-relax:src/lib.rs	value < (1i64 << 31) - MARGIN	value + 1 < (1i64 << 31) - MARGIN	true	false	GotRange	reach_exact
+GotRexB	got-reach	x86-got-relax:src/lib.rs	        (prefix & 0x48) | ((prefix >> 2) & 1)	        (prefix & 0x48) | (prefix & 1)	true	false	GotRewrite	rewrite_exact
+GotGroup	got-reach	x86-got-relax:src/lib.rs	if opcode == 0x85 { 0 } else	if opcode == 0x85 { 1 } else	true	false	GotRewrite	rewrite_exact

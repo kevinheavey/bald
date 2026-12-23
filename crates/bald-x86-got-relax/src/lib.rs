@@ -210,74 +210,101 @@ pub fn classify_gotpcrel_for(
         return classify_prefixed_or_legacy(rtype, prefix, executable);
     }
 
-    // Each plain GOTPCRELX form addresses [rip+disp32]. Calls and jumps can
-    // follow any byte. A preceding REX byte rules out unprefixed MOV and ALU.
     let [before @ .., opcode, modrm] = prefix else {
         return GotUse::Slot;
     };
+    classify_plain(before, *opcode, *modrm, lld)
+}
+
+/// Each plain GOTPCRELX form addresses [rip+disp32]. Calls and jumps can
+/// follow any byte. A preceding REX byte rules out unprefixed MOV and ALU.
+#[inline(always)]
+fn classify_plain(before: &[u8], opcode: u8, modrm: u8, lld: bool) -> GotUse {
     if modrm & 0xc7 != 5 {
         return GotUse::Slot;
     }
-    match (*opcode, *modrm) {
-        (op, _) if !lld && alu(op) && !matches!(before.last(), Some(0x40..=0x4f)) => GotUse::RelaxAlu32ToImmediate,
-        (0x8b, _) if !matches!(before.last(), Some(0x40..=0x4f | 0x66)) => GotUse::RelaxMov32ToLea,
-        (0xff, 0x15) => GotUse::RelaxCallToDirect,
-        (0xff, 0x25) => GotUse::RelaxJumpToDirect,
+    match opcode {
+        0xff if modrm == 0x15 => GotUse::RelaxCallToDirect,
+        0xff if modrm == 0x25 => GotUse::RelaxJumpToDirect,
+        _ if after_rex(before) => GotUse::Slot,
+        0x8b if !word_sized(before) => GotUse::RelaxMov32ToLea,
+        _ if !lld && alu(opcode) => GotUse::RelaxAlu32ToImmediate,
         _ => GotUse::Slot,
     }
+}
+
+/// Whether the byte before the opcode may be a REX prefix.
+#[inline(always)]
+fn after_rex(before: &[u8]) -> bool {
+    matches!(before, [.., 0x40..=0x4f])
+}
+
+/// Whether that byte may be a REX prefix with W set.
+#[inline(always)]
+fn after_wide_rex(before: &[u8]) -> bool {
+    matches!(before, [.., 0x48..=0x4f])
+}
+
+/// Whether an operand-size prefix, or one before a REX prefix, makes the
+/// instruction 16-bit.
+#[inline(always)]
+fn word_sized(before: &[u8]) -> bool {
+    matches!(before, [.., 0x66] | [.., 0x66, 0x40..=0x4f])
 }
 
 fn classify_prefixed_or_legacy(rtype: u32, prefix: &[u8], executable: bool) -> GotUse {
     // Match suffixes of one checked prefix. This proves every instruction
     // byte is in bounds without repeating bounds checks for individual bytes.
-    match (rtype, prefix) {
-        (R_X86_64_REX_GOTPCRELX, [.., rex @ 0x40..=0x4f, 0x8b, modrm]) if modrm & 0xc7 == 0x05 => {
-            if rex & 8 != 0 {
-                GotUse::RelaxMovToLea
-            } else {
-                GotUse::RelaxMov32ToLea
-            }
-        }
+    let [before @ .., opcode, modrm] = prefix else {
+        return GotUse::Slot;
+    };
+    match rtype {
+        R_X86_64_REX_GOTPCRELX => match before {
+            [.., rex @ 0x40..=0x4f] => classify_prefixed(*opcode, *modrm, rex & 8 != 0),
+            _ => GotUse::Slot,
+        },
         // APX REX2 carries W in its payload and needs the complete prefix.
-        (R_X86_64_CODE_4_GOTPCRELX, [.., 0xd5, payload, 0x8b, modrm]) if modrm & 0xc7 == 0x05 => {
-            if payload & 8 != 0 {
-                GotUse::RelaxMovToLea
-            } else {
-                GotUse::RelaxMov32ToLea
-            }
-        }
-        (R_X86_64_REX_GOTPCRELX, [.., rex @ 0x40..=0x4f, opcode, modrm]) if alu(*opcode) && modrm & 0xc7 == 0x05 => {
-            if rex & 8 != 0 {
-                GotUse::RelaxAluToImmediate
-            } else {
-                GotUse::RelaxAlu32ToImmediate
-            }
-        }
-        (R_X86_64_CODE_4_GOTPCRELX, [.., 0xd5, payload, opcode, modrm]) if alu(*opcode) && modrm & 0xc7 == 0x05 => {
-            if payload & 8 != 0 {
-                GotUse::RelaxAluToImmediate
-            } else {
-                GotUse::RelaxAlu32ToImmediate
-            }
-        }
-        // A 16-bit `movw` (operand-size prefix) has no 32-bit immediate form.
-        (R_X86_64_GOTPCREL, [.., 0x66, 0x8b, _] | [.., 0x66, 0x40..=0x4f, 0x8b, _]) => GotUse::Slot,
+        R_X86_64_CODE_4_GOTPCRELX => match before {
+            [.., 0xd5, payload] => classify_prefixed(*opcode, *modrm, payload & 8 != 0),
+            _ => GotUse::Slot,
+        },
         // Legacy GOTPCREL has no assembler relaxation promise. Only accept
         // the same complete instruction forms in executable sections; callers
         // separately prove local binding and a concrete symbol address.
-        (R_X86_64_GOTPCREL, [.., 0xff, 0x15]) if executable => GotUse::RelaxCallToDirect,
-        (R_X86_64_GOTPCREL, [.., 0x48..=0x4f, 0x8b, modrm]) if executable && modrm & 0xc7 == 0x05 => {
-            GotUse::RelaxMovToLea
-        }
-        (R_X86_64_GOTPCREL, [before @ .., 0x8b, modrm])
-            if executable && modrm & 0xc7 == 5 && before.last().is_none_or(|b| !(0x40..=0x4f).contains(b)) =>
-        {
-            GotUse::RelaxMov32ToLea
-        }
-        (R_X86_64_GOTPCREL, [.., 0x40..=0x47, 0x8b, modrm]) if executable && modrm & 0xc7 == 5 => {
-            GotUse::RelaxMov32ToLea
-        }
+        R_X86_64_GOTPCREL if executable => classify_legacy(before, *opcode, *modrm),
         _ => GotUse::Slot,
+    }
+}
+
+/// A load or ALU form after a REX or REX2 prefix whose W bit is `wide`.
+#[inline(always)]
+fn classify_prefixed(opcode: u8, modrm: u8, wide: bool) -> GotUse {
+    if modrm & 0xc7 != 5 {
+        GotUse::Slot
+    } else if opcode == 0x8b {
+        if wide { GotUse::RelaxMovToLea } else { GotUse::RelaxMov32ToLea }
+    } else if alu(opcode) {
+        if wide { GotUse::RelaxAluToImmediate } else { GotUse::RelaxAlu32ToImmediate }
+    } else {
+        GotUse::Slot
+    }
+}
+
+#[inline(always)]
+fn classify_legacy(before: &[u8], opcode: u8, modrm: u8) -> GotUse {
+    if opcode == 0xff && modrm == 0x15 {
+        return GotUse::RelaxCallToDirect;
+    }
+    if opcode != 0x8b || modrm & 0xc7 != 5 {
+        return GotUse::Slot;
+    }
+    // A 16-bit `movw` has no 32-bit immediate form.
+    if word_sized(before) {
+        GotUse::Slot
+    } else if after_wide_rex(before) {
+        GotUse::RelaxMovToLea
+    } else {
+        GotUse::RelaxMov32ToLea
     }
 }
 
@@ -325,6 +352,3 @@ fn rewrite_immediate(dst: &mut [u8], off: usize, kind: GotUse, relaxation: Relax
     let group = if opcode == 0x85 { 0 } else { (opcode >> 3) & 7 };
     dst[off - 1] = 0xc0 | (group << 3) | reg;
 }
-
-#[cfg(kani)]
-mod proofs;

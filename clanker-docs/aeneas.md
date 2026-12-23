@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 108 Kani harnesses:
+The suite replaced 114 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -216,6 +216,17 @@ The suite replaced 108 Kani harnesses:
 - [Got32Forms](../verification/aeneas/Got32Forms.lean): which i386 instructions
   stop using their GOT slot, and the relocation kept for the rewritten field, for
   a section of any size (Kani checked eight bytes).
+- [GotForms](../verification/aeneas/GotForms.lean): which x86-64 instructions can
+  stop loading from the GOT, for each relocation type and a section of any size
+  (Kani checked nine bytes). [GotRange](../verification/aeneas/GotRange.lean): when
+  they reach their target directly or as an immediate.
+  [GotRewrite](../verification/aeneas/GotRewrite.lean): the immediate form has the
+  same operation, width and register, by a decoder of its own for REX and REX2.
+  [GotScan](../verification/aeneas/GotScan.lean): a load the scan left without a slot
+  needs none after its distance drifts by up to 16 MiB. The proof leaves out
+  absolute targets that the scan passes without measuring, and the layout that
+  bounds the drift. `GotWrite::decide` and `Immediate::rewrite`, which call the
+  proved functions, are not extracted themselves.
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
