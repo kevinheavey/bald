@@ -716,3 +716,36 @@ fn functions_with_distinct_entry_thunks_keep_their_unwind_rows() {
     }
     assert_eq!(sizes, ["0x10", "0x10"]);
 }
+
+/// arm64ec-delayimport.test's objects and libraries.
+fn delay_import_inputs() -> Option<Case> {
+    let mut test = Case::start("COFF/arm64ec-delayimport.test", &["aarch64", "x86"], &[])?;
+    test.exec(&["split-file", "%s", "%t.dir"]);
+    test.cd("%t.dir");
+    test.assemble("-triple=arm64ec-windows", "test.s", "test.obj");
+    test.assemble("-triple=arm64ec-windows", "helper-mangled.s", "helper.obj");
+    test.assemble("-triple=arm64ec-windows", "%S/Inputs/loadconfig-arm64ec.s", "loadconfig-arm64ec.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test.def", "-out:test.lib"]);
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-def:test2.def", "-out:test2.lib"]);
+    Some(test)
+}
+
+const EC_DLL: [&str; 5] = ["-out:out.dll", "-machine:arm64ec", "-dll", "-noentry", "loadconfig-arm64ec.obj"];
+
+/// `-merge:.data=.text` puts the delay-load address table in the code
+/// section, where it must not share its place with the x64 import thunks.
+#[test]
+fn delay_load_tables_merged_into_code_stay_apart_from_thunks() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let caller = ".globl caller\ncaller:\n callq func\n callq func2\n retq\n .p2align 4, 0x90\n";
+    std::fs::write(test.path("caller.s"), caller).unwrap();
+    test.assemble("-triple=x86_64-windows", "caller.s", "caller.obj");
+    let inputs = ["test.obj", "helper.obj", "caller.obj", "test.lib", "test2.lib", "-delayload:test.dll"];
+    test.link(&[&EC_DLL[..], &inputs, &["-merge:.data=.text"]].concat());
+    let code = normalized(&mut test, &["llvm-objdump", "-d", "--no-show-raw-insn", "out.dll"]);
+    let calls: Vec<&str> = code.lines().filter_map(|line| line.split_once(": callq 0x")).map(|(_, to)| to).collect();
+    for call in &calls[..2] {
+        let thunk = format!("{}: jmpq *", call.split(' ').next().unwrap());
+        assert!(code.contains(&thunk), "{thunk}\n{code}");
+    }
+}
