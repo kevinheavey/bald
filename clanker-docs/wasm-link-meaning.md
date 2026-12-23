@@ -43,7 +43,7 @@ says that one choice of numbers (`Image`) explains the whole module:
   through `__wasm_call_ctors` or in the wrapper of each exported command.
 - Symbols that the linker defines hold what programs rely on. For example,
   `__heap_base` is above all data, and `__start_x` to `__stop_x` covers
-  the segments named `x` without gaps.
+  the segments named `x` that are kept, without gaps. No segment that has to stay is missing.
 
 [`check_sound`](../verification/WasmLinkMeaningCheck.lean) proves that a module
 which passes satisfies all of this. [`WasmLinkMeaningProofs`](../verification/WasmLinkMeaningProofs.lean)
@@ -79,6 +79,12 @@ so stripped output is no different.
   only a strong use imports the function.
 - For a missing function's relative table index, wasm-ld 23 writes 0, which code turns into
   the first table entry. The checker rejects that. Bald writes the null address.
+- `--export-all` exports `__wasm_call_ctors`, so exported commands no longer run the
+  constructors themselves.
+- A reference to `__start_x` keeps no segment `x`. Clang marks those that are `used` to be
+  retained, which works only if something else makes their file live.
+- `used` on a local symbol keeps nothing in wasm-ld. Bald keeps it, and so runs the
+  constructors of its file. `WasmLinkMeaningReplay` tries both.
 - An archive member is loaded in the middle of the file that needs it. "First weak
   definition" therefore means first in reading order, not file order.
 

@@ -147,6 +147,17 @@ theorem Link.checkWalk_sound {l : Link} {im a segments b}
     obtain ⟨_, ha, h⟩ := bind_ok.mp h
     exact .next (must_ok hs) (must_ok hn) (require_iff ha) (ih h)
 
+def Link.checkBounds (l : Link) (im : Image) (name : String) (a b : Nat) : Result Unit := do
+  require ((l.section_ name).all fun p => !l.retains im.live p || im.places p) s!"a segment of {name} is missing"
+  l.checkWalk im a ((l.section_ name).filter im.places) b
+
+theorem Link.checkBounds_sound {l : Link} {im name a b}
+    (h : l.checkBounds im name a b = .ok ()) : l.Bounds im name a b := by
+  obtain ⟨_, hr, h⟩ := bind_ok.mp h
+  refine ⟨fun p hp hk => ?_, Link.checkWalk_sound h⟩
+  have := List.all_eq_true.mp (require_ok.mp hr) p hp
+  simpa [hk] using this
+
 def Link.checkMade (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Result Unit :=
   match name with
   | "__wasm_call_ctors" => do
@@ -181,10 +192,10 @@ def Link.checkMade (l : Link) (out : Module) (im : Image) (n : Nat) (name : Stri
   | _ =>
     if name.startsWith "__start_" then do
       let stop ← must (im.at (.made ("__stop_" ++ name.drop 8))) "the section has no end"
-      l.checkWalk im n (l.section_ (name.drop 8).toString) stop
+      l.checkBounds im (name.drop 8).toString n stop
     else if name.startsWith "__stop_" then do
       let start ← must (im.at (.made ("__start_" ++ name.drop 7))) "the section has no start"
-      l.checkWalk im start (l.section_ (name.drop 7).toString) n
+      l.checkBounds im (name.drop 7).toString start n
     else .error s!"unknown symbol {name}"
 
 theorem Link.checkMade_sound {l : Link} {out im n name}
@@ -228,13 +239,13 @@ theorem Link.checkMade_sound {l : Link} {out im n name}
     · rename_i hs
       obtain ⟨stop, h1, h⟩ := bind_ok.mp h
       simp only [hs, ite_true]
-      exact ⟨stop, must_ok h1, Link.checkWalk_sound h⟩
+      exact ⟨stop, must_ok h1, Link.checkBounds_sound h⟩
     · rename_i hs
       split at h
       · rename_i hp
         obtain ⟨start, h1, h⟩ := bind_ok.mp h
         simp only [hs, hp, ite_true]
-        exact ⟨start, must_ok h1, Link.checkWalk_sound h⟩
+        exact ⟨start, must_ok h1, Link.checkBounds_sound h⟩
       · cases h
 
 def Link.before (im : Image) : Bool → Option (List Op)
@@ -278,6 +289,26 @@ theorem Link.commandCode_sound {l : Link} {im t type constructs code}
       obtain ⟨n, hn, ha⟩ := Option.map_eq_some_iff.mp ha
       exact ⟨n, hn, ha.symm⟩
 
+/-- The function that `n` forwards its calls to. -/
+def forwarded? (out : Module) (n : Nat) : Option Nat := do
+  let (type, body) ← functionAt out n
+  let code ← ops? body
+  match code.getLast? with
+  | some (.call m) => if code = (List.range type.params.length).map Op.localGet ++ [.call m] then some m else none
+  | _ => none
+
+theorem forwarded?_sound {out n m type body} (h : forwarded? out n = some m)
+    (hn : functionAt out n = some (type, body)) : Forwards out type n m := by
+  simp only [forwarded?, hn, bind, Option.bind] at h
+  split at h <;> try contradiction
+  rename_i code hc
+  dsimp only at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  rename_i hm
+  cases h
+  exact ⟨body, hn, hc.trans (congrArg some hm)⟩
+
 /-- `memory` is `startMemory out`, which the caller makes once. -/
 def Link.checkPlaced (l : Link) (out : Module) (memory : ByteArray) (im : Image) (t : Thing) (n : Nat) : Result Unit :=
   match t with
@@ -290,7 +321,13 @@ def Link.checkPlaced (l : Link) (out : Module) (memory : ByteArray) (im : Image)
       let type ← must (typeAt o.module g.type) "unsupported type"
       let (found, body) ← must (functionAt out n) "missing"
       require (found = type) "wrong type"
-      l.checkContents out im true f 0 g.body.toList fixups.toList body
+      match l.checkContents out im true f 0 g.body.toList fixups.toList body with
+      | .ok () => .ok ()
+      | .error e =>
+        let m ← must (forwarded? out n) e
+        let (found, body) ← must (functionAt out m) "missing"
+        require (found = type) "wrong type"
+        l.checkContents out im true f 0 g.body.toList fixups.toList body
   | .data f s p => do
     let (info, bytes, fixups) ← must (l.segment? f s) "discarded segment"
     label s!"{info.name}+{p} of file {f}, at {n}" do
@@ -352,8 +389,17 @@ theorem Link.checkPlaced_sound {l : Link} {out im t n}
     obtain ⟨⟨found, body⟩, hb, h⟩ := bind_ok.mp h
     obtain ⟨_, hf, h⟩ := bind_ok.mp h
     have hf : found = type := require_iff hf
-    exact ⟨o, g, type, fixups, body, must_ok ho, require_ok.mp hk, must_ok hg, must_ok hx,
-      must_ok ht, hf ▸ must_ok hb, Link.checkContents_sound h⟩
+    have hb := hf ▸ must_ok hb
+    split at h
+    · rename_i hc
+      exact ⟨o, g, type, fixups, n, body, must_ok ho, require_ok.mp hk, must_ok hg, must_ok hx,
+        must_ok ht, .inl rfl, hb, Link.checkContents_sound hc⟩
+    · obtain ⟨m, hm, h⟩ := bind_ok.mp h
+      obtain ⟨⟨found', body'⟩, hb', h⟩ := bind_ok.mp h
+      obtain ⟨_, hf', h⟩ := bind_ok.mp h
+      have hf' : found' = type := require_iff hf'
+      exact ⟨o, g, type, fixups, m, body', must_ok ho, require_ok.mp hk, must_ok hg, must_ok hx,
+        must_ok ht, .inr (forwarded?_sound (must_ok hm) hb), hf' ▸ must_ok hb', Link.checkContents_sound h⟩
   | data f s p =>
     obtain ⟨⟨info, bytes, fixups⟩, hs, h⟩ := bind_ok.mp h
     obtain ⟨_, h1, h⟩ := bind_ok.mp (label_ok h)

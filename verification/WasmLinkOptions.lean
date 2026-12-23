@@ -72,7 +72,7 @@ namespace Settings
 /-- Options without a value that have no effect here. They choose how fast
 the linker runs, how it prints, or something that is so in any case. -/
 def ignored : List String :=
-  ["verbose", "demangle", "no-demangle", "start-group", "end-group", "no-incremental",
+  ["verbose", "demangle", "no-demangle", "start-group", "end-group", "incremental", "no-incremental", "stats",
    "Bstatic", "Bdynamic", "static", "dn", "dy", "non_shared", "call_shared", "Bsymbolic", "no-pie",
    "color-diagnostics", "no-color-diagnostics", "no-print-gc-sections", "no-allow-multiple-definition",
    "no-shlib-sigcheck", "experimental-pic", "error-unresolved-symbols", "lto-debug-pass-manager"]

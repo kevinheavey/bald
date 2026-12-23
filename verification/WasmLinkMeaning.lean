@@ -435,9 +435,10 @@ def Link.destructors (l : Link) : Option Thing :=
     | .ok (.thing t _) => some t
     | _ => none
 
-/-- Whether an input or option arranges to run the constructors itself. -/
+/-- Whether an input or option arranges to run the constructors itself.
+`--export-all` does, as it exports the function that runs them. -/
 def Link.callsConstructors (l : Link) : Bool :=
-  (l.options.exports.contains "__wasm_call_ctors") ||
+  l.options.exportAll || (l.options.exports.contains "__wasm_call_ctors") ||
   l.files.any fun o => o.symbols.any fun s => s.name == "__wasm_call_ctors"
 
 /-- Whether exported functions have to run constructors and destructors. -/
@@ -487,6 +488,7 @@ def Link.absent (l : Link) (name : String) : Bool :=
 /-- Names that must be exported. -/
 def Link.required (l : Link) : List String :=
   l.options.memoryNames ++ l.options.entry.toList ++
+  (if l.options.exportAll then ["__wasm_call_ctors"] else []) ++
   l.options.exports.filter (!l.absent ·) ++
   l.options.exportsIfDefined.filter l.chosen.contains ++
   l.rows.flatMap fun r => match l.symbol? r with
@@ -533,6 +535,25 @@ def Link.section_ (l : Link) (name : String) : List (Nat × Nat) :=
   l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
     fun (s, i) => if s.name = name ∧ l.keeps f (.data i) then some (f, i) else none
 
+/-- Whether a segment's flags keep it for as long as its file is live. -/
+def Link.flagged (l : Link) (p : Nat × Nat) : Bool :=
+  (l.files[p.1]?.bind (·.segments[p.2]?)).any fun s => s.flags &&& 4 ≠ 0
+
+/-- Definitions that stay though nothing leads to them, as `used` asks. That
+goes for global symbols. wasm-ld ignores it on local ones and Bald does not. -/
+def Link.pinned (l : Link) : List Row :=
+  l.rows.filter fun r => (l.symbol? r).any fun s =>
+    Symbol.noStrip s && !Symbol.isLocal s && l.chosen[s.name]? == some r
+
+/-- Whether a segment has to stay without anything leading to it. -/
+def Link.retains (l : Link) (live : List Nat) (p : Nat × Nat) : Bool :=
+  !l.options.gc || live.contains p.1 && l.flagged p ||
+    l.pinned.any fun r => r.1 = p.1 ∧ (l.symbol? r).any fun s => match s.definition with
+      | .data segment _ _ => segment = p.2
+      | _ => false
+
+def Image.places (im : Image) (p : Nat × Nat) : Bool := (im.at (.data p.1 p.2 0)).isSome
+
 /-- `Walk` places segments one after another from `a`, padded only as their
 alignment needs, and ends at `b`. -/
 inductive Walk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → Prop where
@@ -540,6 +561,12 @@ inductive Walk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → P
   | next {a n b : Nat} : l.segment? f s = some (info, bytes, fixups) →
       im.at (.data f s 0) = some n → n = (a+2^info.align-1)/2^info.align*2^info.align →
       Walk l im (n+bytes.size) rest b → Walk l im a ((f, s) :: rest) b
+
+/-- `__start_` and `__stop_` bound the segments with one name: those that
+have to stay and any others that the link has kept, which are the placed ones. -/
+def Link.Bounds (l : Link) (im : Image) (name : String) (a b : Nat) : Prop :=
+  (∀ p ∈ l.section_ name, l.retains im.live p = true → im.places p = true) ∧
+    Walk l im a ((l.section_ name).filter im.places) b
 
 /-- A symbol of the linker's own holds what programs rely on. -/
 def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Prop :=
@@ -569,10 +596,10 @@ def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) :
   | _ =>
     if name.startsWith "__start_" then
       ∃ stop, im.at (.made ("__stop_" ++ name.drop 8)) = some stop ∧
-        Walk l im n (l.section_ (name.drop 8).toString) stop
+        l.Bounds im (name.drop 8).toString n stop
     else if name.startsWith "__stop_" then
       ∃ start, im.at (.made ("__start_" ++ name.drop 7)) = some start ∧
-        Walk l im start (l.section_ (name.drop 7).toString) n
+        l.Bounds im (name.drop 7).toString start n
     else False
 
 /-- The code of an exported command. -/
@@ -586,12 +613,23 @@ def Link.IsCommand (l : Link) (im : Image) (t : Thing) (type : FuncType) (code :
     | some d => ∃ n, im.at d = some n ∧ after = [.call n]
     | none => after = []
 
+/-- Function `n` does nothing but call `m` with its own arguments. -/
+def Forwards (out : Module) (type : FuncType) (n m : Nat) : Prop :=
+  ∃ body, functionAt out n = some (type, body) ∧
+    ops? body = some ((List.range type.params.length).map Op.localGet ++ [.call m])
+
+/-- Calling function `n` runs the body of `m`. Bald leaves a call behind
+when it moves a function that an edit has made too long for its place. -/
+def Runs (out : Module) (type : FuncType) (n m : Nat) : Prop :=
+  m = n ∨ Forwards out type n m
+
 /-- What the finished module has at the number `n` given to a thing. -/
 def Link.Placed (l : Link) (out : Module) (im : Image) (n : Nat) : Thing → Prop
-  | .func f i => ∃ o g type fixups body, l.files[f]? = some o ∧ l.keeps f (.func i) = true ∧
+  | .func f i => ∃ o g type fixups m body, l.files[f]? = some o ∧ l.keeps f (.func i) = true ∧
       defined? o.module isFunc o.module.functions i = some g ∧
       defined? o.module isFunc o.code i = some fixups ∧
-      typeAt o.module g.type = some type ∧ functionAt out n = some (type, body) ∧
+      typeAt o.module g.type = some type ∧
+      Runs out type n m ∧ functionAt out m = some (type, body) ∧
       l.Contents out im true f 0 g.body.toList fixups.toList body
   | .data f s p => ∃ info bytes fixups, l.segment? f s = some (info, bytes, fixups) ∧
       let size := pieceSize (Segment.strings info) bytes p
