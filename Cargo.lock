@@ -25042,7 +25042,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-const-expr",
@@ -25053,7 +25053,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -25096,7 +25096,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-dso"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -25252,7 +25252,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-function-names"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-par",
  "bald-ragged-table",
@@ -25324,7 +25324,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -25614,7 +25614,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-index-sections"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-write",
  "bald-wasm-binary",
@@ -25625,7 +25625,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -25844,7 +25844,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "12.1.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -26059,7 +26059,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-reachability"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -26296,7 +26296,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-resolution"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-input-archive",
@@ -26425,7 +26425,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
