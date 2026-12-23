@@ -181,10 +181,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             // and the names a library before an object inserts need the closure below.
             let library_first = library_inputs.iter().any(|&((before, _, _), _)| before < eager);
             if lazy.is_empty() && lto.input_count() == 0 && !lto.dirty() && stubs.is_empty() && !library_first {
-                while wraps
-                    .next(|name| wrap::in_objects(&objects, &active, name) || shared_definitions.contains_key(name))
-                {
-                }
+                let global = if opts.wrap.is_empty() { HashSet::new() } else { wrap::globals(&objects, &active) };
+                while wraps.next(|name| global.contains(name) || shared_definitions.contains_key(name)) {}
                 let mut duplicate_warnings = Vec::new();
                 let (defs, variants) = definitions(
                     par,

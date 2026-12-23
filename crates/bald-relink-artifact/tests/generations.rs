@@ -18,7 +18,9 @@ fn record(root: &Path, data: &'static [u8]) -> u64 {
     with_cache(root, |handles| {
         bald_input_cache_state::mark_cache_stale(handles.recorder());
         note_input::<false>(handles.recorder(), "input.o", data, NoteTime { mtime_ns: 10, stamp: 1 });
-        let manifest = bald_relink_artifact::input_manifest(handles.recorder().read()).unwrap();
+        let manifest =
+            bald_test_support_par::par(|par| bald_relink_artifact::input_manifest(par, handles.recorder().read()))
+                .unwrap();
         bald_test_support_par::par(|par| {
             persist_best_effort(par, finish_recording(handles.commit(), Vec::new()).unwrap(), true)
         });
@@ -82,7 +84,9 @@ fn rollback_after_publication_retracts_the_deferred_map_record() {
             bald_output_io::write_artifact(par, &map, b"input.o:(abandoned)\n", &transaction)
         })
         .unwrap();
-        bald_relink_artifact::after_publish(handles.recorder().read(), &out, &map, &transaction);
+        bald_test_support_par::par(|par| {
+            bald_relink_artifact::after_publish(par, handles.recorder().read(), &out, &map, &transaction)
+        });
         bald_test_support_par::par(|par| transaction.publish(par)).unwrap();
         assert_eq!(
             bald_test_support_par::par(|par| bald_relink_artifact::load(par, handles.recorder().read())).as_deref(),

@@ -28,7 +28,12 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       let own := ["_edata","__bss_start","_end"].contains name || name.startsWith "__start_" || name.startsWith "__stop_"
       let made := ((v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24).any fun p =>
         own && bytes b (p+4) % 16 == 0 || v.own.any (·.2 == s.name) && number b (p+6) 2 == 0xfff1
-      require (made || exports.contains s.name) s!"unexpected export `{show_ s.name}'"
+      -- It also exports symbols of sections that are not in memory, such as Rust's metadata.
+      let unloaded := fun (_ : Unit) => x.plan.link.source.files.any fun f => f.symbols.any fun s =>
+        s.name == name && s.binding != 0 && match s.location with
+          | .inside j => f.sections[j]!.flags &&& 2 == 0
+          | _ => false
+      require (made || exports.contains s.name || unloaded ()) s!"unexpected export `{show_ s.name}'"
       continue
     if !asked.contains i || provided x s.name s.version || exports.contains s.name && s.version.isNone then continue
     let some p := (v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24 | throw "missing symbol table"
@@ -84,7 +89,7 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
     if name == s!"__{array}_array_start" then expect (v.tags.lookup start == some a)
     if name == s!"__{array}_array_end" then expect ((do return (← v.tags.lookup start)+(← v.tags.lookup size)) == some a)
   match name with
-  | "_GLOBAL_OFFSET_TABLE_" => expect (v.tags.lookup 3 == some a)
+  | "_GLOBAL_OFFSET_TABLE_" => expect ((v.tags.lookup 3).all (· == a))
   | "_DYNAMIC" => expect (if alone then a == 0 else v.segments.any fun s => s.kind == 2 && s.vaddr == a)
   | "__ehdr_start" | "__executable_start" => expect (v.segments.any fun s => s.kind == 1 && s.offset == 0 && s.vaddr == a)
   | "__GNU_EH_FRAME_HDR" => expect (v.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a)

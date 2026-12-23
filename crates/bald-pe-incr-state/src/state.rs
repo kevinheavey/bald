@@ -58,9 +58,7 @@ pub struct State<'a> {
     /// A patch admits only these; `None` (a state from before they were
     /// recorded) admits none.
     pub fail_if_mismatch: Option<Vec<(Vec<u8>, Vec<u8>)>>,
-    /// The image exports every eligible external definition (GNU-style
-    /// automatic exports or `--export-all-symbols`): a new name is an export.
-    pub exports_all: bool,
+    pub new_names: bald_pe_incr_export_state::NewNames,
     /// Each object's `/EXPORT` directives, for patches to compare and to
     /// write the export table from.
     pub exports: Option<Box<bald_pe_incr_export_state::Exports>>,
@@ -573,7 +571,7 @@ impl<'proof> State<'proof> {
             out.extend_from_slice(&alignment.to_le_bytes());
         }
         put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
-        put(out, usize::from(self.exports_all));
+        self.new_names.encode(out);
         bald_pe_incr_export_state::Exports::encode_option(self.exports.as_deref(), out);
         put(out, self.shadowed.len());
         self.shadowed.iter().for_each(|key| out.extend_from_slice(&key.to_le_bytes()));
@@ -795,7 +793,7 @@ impl<'proof> State<'proof> {
             // An explicitly recorded zero is stale (see NonZeroU16): rebuild from the inputs.
             flags => Some(std::num::NonZeroU16::new(u16::try_from(flags - 1).ok()?)?),
         };
-        let exports_all = c.num()? != 0;
+        let new_names = bald_pe_incr_export_state::NewNames::decode(&mut c)?;
         let exports = bald_pe_incr_export_state::Exports::decode_option(&mut c)?.map(Box::new);
         let mut shadowed = Vec::new();
         for _ in 0..c.count::<16>()? {
@@ -950,7 +948,7 @@ impl<'proof> State<'proof> {
             tls_alignments,
             dependent_load_flags,
             fail_if_mismatch,
-            exports_all,
+            new_names,
             exports,
             shadowed,
             names,

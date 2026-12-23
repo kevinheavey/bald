@@ -34,7 +34,7 @@ use parallel::parallel_map;
 /// sync they need; if `releasing` frees the build first, teardown holds the
 /// output to the digest taken here (see `output_digest::confirm`).
 pub fn settle_output_before_release(par: &bald_par::Par, cache: CacheCommit<'_>, releasing: bool) {
-    if fast_relink_committed(cache.read()) {
+    if fast_relink_committed(cache.read()) || settled_output(cache.read()).is_some() {
         return;
     }
     let Some(out) = cache.output_path() else {

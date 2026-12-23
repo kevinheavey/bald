@@ -91,7 +91,7 @@ def prepare (o : Options) (inputs : List Input) : Result Image := do
   let pinned := fun (file : Nat) (c : Contribution) => fate.table.any fun t =>
     let (file,name) := Scripted.nameOf l.source.files file c
     t.keeps file name
-  let atoms ← (← Live.select l o.gc (roots ++ exported o l) pinned).mapM fate.adapt
+  let atoms ← (← Live.select l o.gc o.lazy (roots ++ exported o l) pinned).mapM fate.adapt
   let atoms ← atoms.mapM (edit o l)
   let x ← Image.build (← Plan.scan o l atoms)
   if o.orphans == .refuse then

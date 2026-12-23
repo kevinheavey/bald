@@ -1,3 +1,45 @@
 # Command-line crates of every format, proved by
 # scripts/check-crates-aeneas.py --format args. See scripts/crates-aeneas.toml and
 # scripts/crates-aeneas-wasm.toml for the keys.
+
+# A path or a native name is its bytes.
+[models]
+"core.result.Result.unwrap_or_default" = "fun r => match r with | .Ok x => ok x | .Err _ => defaultDefaultInst.default"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"Shared0Str.Insts.CoreDefaultDefault.default" = "ok (toStr \"\")"
+"std.ffi.os_str.OsString" = "List Std.U8"
+"std.ffi.os_str.OsStr" = "List Std.U8"
+"std.ffi.os_str.OsString.push" = "fun s t => do let t ← coreconvertAsRefTOsStrInst.as_ref t; ok (List.append s t)"
+"std.ffi.os_str.OsStr.Insts.CoreCmpPartialEqStr.eq" = "fun s t => ok (decide (s = Slice.val t))"
+"std.ffi.os_str.OsStr.Insts.AllocBorrowToOwnedOsString.to_owned" = "fun s => ok s"
+"Str.Insts.CoreConvertAsRefOsStr.as_ref" = "fun s => ok (Slice.val s)"
+"std.path.PathBuf" = "List Std.U8"
+"std.path.Path" = "List Std.U8"
+"std.path.PathBuf.as_path" = "fun p => ok p"
+"std.path.PathBuf.Insts.CoreConvertFromShared0T.from" = "fun s => coreconvertAsRefTOsStrInst.as_ref s"
+"std.path.PathBuf.Insts.CoreConvertFromOsString.from" = "fun s => ok s"
+"std.path.PathBuf.Insts.CoreOpsDerefDerefPath.deref" = "fun p => ok p"
+"std.path.PathBuf.Insts.CoreBorrowBorrowPath.borrow" = "fun p => ok p"
+"std.path.Path.Insts.AllocBorrowToOwnedPathBuf.to_owned" = "fun p => ok p"
+"std.path.Path.new" = "fun s => coreconvertAsRefSOsStrInst.as_ref s"
+"std.path.Path.as_os_str" = "fun p => ok p"
+"core.panicking.panic_bounds_check" = "fail"
+"alloc.rcs.arc.Arc" = "T"
+
+[args-output-mode]
+roots = ["crate::OutputMode::new", "crate::OutputMode::select", "crate::OutputMode::resolve", "crate::OutputMode::saw_shared"]
+include = ["bald_args_elf::OutputKind", "bald_args_elf::_::resolve", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable"]
+cases = "OutputModeCases"
+modules = { OutputMode = ["gnu_request", "gnu_history", "lld_history", "lld_resolves"] }
+
+[args-unresolved]
+roots = ["crate::UnresolvedPolicy::objects", "crate::UnresolvedPolicy::libraries", "crate::UnresolvedPolicy::set_mode", "crate::UnresolvedPolicy::set_defs", "crate::UnresolvedPolicy::set_undefs", "crate::UnresolvedPolicy::set_allow_shlib_undefined", "crate::UnresolvedPolicy::resolve", "crate::ResolvedPolicy::mode", "crate::ResolvedPolicy::no_undefined", "crate::ResolvedPolicy::libraries", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined"]
+include = ["bald_args_elf::_"]
+cases = "UnresolvedPolicyCases"
+modules = { UnresolvedPolicy = ["switched", "history", "checked"] }
+
+[args-common]
+roots = ["crate::MultipleDefinitions::set_long_option", "crate::MultipleDefinitions::allow_from_z", "crate::MultipleDefinitions::allowed", "crate::EntryPoint::set_cli", "crate::EntryPoint::set_explicit", "crate::EntryPoint::explicit", "crate::EntryPoint::from_script", "crate::EntryPoint::requested", "crate::EntryPoint::as_bytes", "crate::EntryPoint::text", "crate::GcReport::from_operand", "crate::GcReport::enabled", "crate::GcReport::uses_default_stream", "crate::GcReport::path", "crate::side_output::SideOutput::set_name", "crate::side_output::SideOutput::enabled", "crate::side_output::SideOutput::trace_path", "crate::side_output::SideOutput::into_trace", "crate::side_output::SideOutput::into_debug"]
+cases = "ArgsCommonCases"
+modules = { DuplicatePolicy = ["history"], EntryName = ["cli", "shown"], ReportPaths = ["gc_operand", "last_name", "trace", "debug"] }

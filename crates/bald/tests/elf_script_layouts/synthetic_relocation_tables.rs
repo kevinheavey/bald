@@ -75,6 +75,53 @@ fn scripted_dynamic_table_spans() {
         assert_ne!(word(&bytes, offset + 8) as u32, 7); // Dynamic records never alias JMPREL.
     }
 }
+
+/// Linux's `sorttable` rewrites the relocations of an arm64 kernel's ftrace
+/// table in the order it finds them, and takes that to be the table's. With
+/// the first object's relocations first instead, tracing met a freed address.
+#[test]
+fn a_scripts_relative_relocations_ascend() {
+    skip_unless!(elf_x86_64_host());
+    let table = |name: &str, words: usize| format!(".section {name},\"aw\"\n{}", ".quad local\n".repeat(words));
+    let source = |order: [&str; 3]| {
+        let tables: String = order.iter().map(|name| table(name, 40)).collect();
+        format!(".text\nlocal: ret\n.globl external\n{tables}.quad external\n")
+    };
+    let place = "SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) }\n\
+                 .init : { *(.c) *(.b) } .data : { *(.data .a) } HOSTS }";
+    for lld in [false, true] {
+        for hosts in [
+            "",
+            ".rela.dyn : { *(.rela .rela*) }",
+            ".rela.dyn : { *(.rela.a) *(.rela*) }",
+            ".rela.a : { *(.rela.a) } .rela.dyn : { *(.rela*) }",
+        ] {
+            let mut t = TestDir::new();
+            let first = t.object("first.s", &source([".a", ".b", ".c"]));
+            let second = t.object("second.s", &source([".b", ".c", ".a"]));
+            t.write("s.ld", place.replace("HOSTS", hosts));
+            let path = t.path(if lld { "ld.lld" } else { "ld.bfd" });
+            bald_test_support_lld::stage_elf_linker(bald_bfd_executable(), &path).unwrap();
+            uncached(path)
+                .args(["--no-fork", "-shared", "-T"])
+                .arg(t.path("s.ld"))
+                .arg(first)
+                .input_output(second, t.path("out"))
+                .checked_output();
+            let bytes = std::fs::read(t.path("out")).unwrap();
+            let mut relative = 0;
+            for section in sections(&bytes).into_iter().filter(|section| kind(section) == 4) {
+                let rows = body(&bytes, section).as_chunks::<24>().0.iter();
+                let sites: Vec<u64> =
+                    rows.take_while(|row| word(*row, 8) == 8).map(|row| word(row.as_slice(), 0)).collect();
+                assert!(sites.is_sorted(), "lld={lld} {hosts:?}: {sites:x?}");
+                relative += sites.len();
+            }
+            assert_eq!(relative, 240, "lld={lld} {hosts:?}");
+        }
+    }
+}
+
 #[test]
 fn info_packed_relocation_tables() {
     skip_unless!(elf_x86_64_host());

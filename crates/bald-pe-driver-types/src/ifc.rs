@@ -13,7 +13,7 @@ pub fn load(
     if !args.ifc_debug_records || args.pdb.is_none() {
         return Ok(None);
     }
-    let types = objects.iter().filter(|object| !object.lto_summary).map(CoffObject::codeview_types);
+    let types = objects.iter().filter(|object| object.lto_summary.is_none()).map(CoffObject::codeview_types);
     let ifcs = Inputs::load(&args.ifc_maps, types, |path| mmap_input(par, context, path))?;
     Ok((!ifcs.is_empty()).then(|| Arc::new(ifcs)))
 }

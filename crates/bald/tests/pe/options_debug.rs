@@ -1850,21 +1850,22 @@ fn linker_defined_list_bounds_replace_inputs_publics() {
 #[test]
 fn build_id_symbol_names_the_codeview_guid() {
     let Some(t) = P::with_tools_quiet() else { return };
-    let object = t.assemble(
-        "weak",
-        "x86_64-pc-windows-msvc",
-        ".text\n.globl entry\nentry: ret\n.weak __buildid\n.data\n.quad __buildid\n",
-    );
-    let exe = t.path("weak.exe");
-    run(Command::new(bald_test_support_base::bald_executable())
-        .args(["-flavor", "link", "--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/build-id"])
-        .path_arg("/out", &exe)
-        .arg(&object));
-    let base = header_field(&exe, "ImageBase");
-    let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
-    let (_, bytes) = bald_test_support_pe::pe::pe_section(&exe, b".data");
-    let pointer = u64::from_le_bytes(bytes[..8].try_into().unwrap());
-    assert_ne!(pointer, 0, "__buildid stayed null");
-    let signature = bald_test_support_pe::pe::read_at_rva(&exe, pointer - base - 4, 4);
-    assert_eq!(signature, b"RSDS");
+    let definition = ".globl __buildid\n__buildid: .zero 16\n";
+    let selectany = format!(".section .bid,\"dw\",one_only,__buildid\n{definition}");
+    for (name, binding) in [("weak", ".weak __buildid\n"), ("strong", definition), ("selectany", &selectany)] {
+        let text = format!(".data\n.quad __buildid\n{binding}.text\n.globl entry\nentry: ret\n");
+        let object = t.assemble(name, "x86_64-pc-windows-msvc", &text);
+        let exe = t.path(&format!("{name}.exe"));
+        run(Command::new(bald_test_support_base::bald_executable())
+            .args(["-flavor", "link", "--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/build-id"])
+            .path_arg("/out", &exe)
+            .arg(&object));
+        let base = header_field(&exe, "ImageBase");
+        let base = u64::from_str_radix(base.trim_start_matches("0x"), 16).unwrap();
+        let (_, bytes) = bald_test_support_pe::pe::pe_section(&exe, b".data");
+        let pointer = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+        assert_ne!(pointer, 0, "{name}: __buildid stayed null");
+        let signature = bald_test_support_pe::pe::read_at_rva(&exe, pointer - base - 4, 4);
+        assert_eq!(signature, b"RSDS", "{name}");
+    }
 }

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require
 
 
 ALLOW = "--allow-multiple-definition"
@@ -58,8 +58,6 @@ def main():
     reference = shutil.which("ld.lld")
     require(reference, "ld.lld must be on PATH")
     if supplied is None:
-        verify_policy_harnesses(("multiple_definition_defaults", "multiple_definition_transition"), (),
-                                package="bald-args-common")
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

@@ -8913,6 +8913,47 @@ sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
 114 ms. Use `timeout 60 COMMAND` instead.
 
+## Unusual shapes in relinks and other formats (Ryzen 9 7950X3D, 2026-12-23)
+
+The ELF shapes above again, each as a relink with nothing changed and after
+a one-byte edit of code, and 82 Mach-O, PE and Wasm shapes against LLD.
+Unchanged relinks took 3 ms for most shapes at either size. What cost more
+than a full link:
+
+- **Maps and saved state.** With `-Map` and a cache, an ELF link hashed
+  every input on one thread, and read the map back, before it released the
+  build, to keep a copy for the next link. It did so even for maps over the
+  64 MB limit, which it then dropped, and for `--cref` links, which are
+  never reused. The copy is now made only when it can be used, with its
+  hashes on the pool, and after the release if there are more than 4 MB of
+  map and inputs to read. (Always after it, 3 of 9,000 pairs of tiny links
+  run back to back on a busy host linked in full the second time: a link
+  waits for its predecessor's teardown for 50 ms at least but not for ever.)
+  An unchanged relink no longer rewrites the copy it just checked.
+
+  | Link with `-Map`, saving state | Before (ms) | After (ms) |
+  |---|---:|---:|
+  | Clang release (113 MB map) | 210 | 189 |
+  | Godot debug (224 MB) | 968 | 859 |
+  | Clang debug (788 MB) | 3,628 | 3,076 |
+  | 80,000 sections, first link | 43 | 26 |
+  | 80,000 sections, unchanged relink | 70 | 18 |
+
+- **Library searches.** The relink check asked for each path a `-l` had not
+  been found at. It now lists a directory with 64 or more of them once, as
+  the search itself does. 200 libraries sought in 800 directories: 36 to
+  23 ms. LibreOffice's 3,716 misses are spread over too many directories to
+  change.
+- **Wasm `--wrap`** scanned every symbol per option: 12,000 of them took 144,
+  now 52 ms (wasm-ld 50 ms).
+
+No other Mach-O, PE or Wasm shape grew faster than about four times for four
+times the input, and none lost to LLD.
+
+Left alone: with `--no-fork` the cache omits the hashes of inputs over a
+size limit, so a link with a map and such an input never reuses its output.
+Maps over 64 MB are never reused either.
+
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
 A sweep of about 90 options over the README links, in both modes, looking for

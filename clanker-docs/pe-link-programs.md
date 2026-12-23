@@ -87,7 +87,7 @@ agree on a wrong answer still fail.
   finds its data without it. Streams 15 and 16 check the tables themselves.
 - Wine 9 aligns thread-local blocks to 16 bytes at most, and to 8 on i386, so the test
   asks for no more.
-- LLD rejects the `cxx-i386` programs. Every object that includes `<iostream>` names
+- LLD rejects the `cxx*-i386` programs. Every object that includes `<iostream>` names
   `_ZSt21ios_base_library_initv`, which GCC's i386 library spells with another
   underscore. No relocation uses it, so GNU ld ignores it. Bald does as well when
   called `ld`, and reports it as LLD does when called `ld.lld`.

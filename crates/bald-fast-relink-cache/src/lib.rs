@@ -7,6 +7,7 @@
 use bald_fast_relink_inspect as inspect;
 pub mod retry;
 use retry::ReplaceRetry;
+mod absent;
 mod manifest;
 mod stat_sweep;
 

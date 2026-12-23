@@ -4474,8 +4474,10 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-note",
  "bald-output-io",
  "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]

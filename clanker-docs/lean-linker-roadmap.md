@@ -89,11 +89,11 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 35, 36, 38, 40, 41, 43, 44 and 47 are finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 35, 36, 38 to 41, 43, 44 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66, 67, 69 and 71 are finished |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 to 69 and 71 are finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -454,16 +454,15 @@ its programs in the corpus link, run and pass in CI.
 | 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding (finished) |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory (finished) | 46 Thread-locals, Objective-C and Swift (finished) |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
-| 39 i386 | | |
+| 39 i386 (finished) | | |
 
 **Stream 35 is finished.** [The PE linker](pe-linker.md#dlls) makes DLLs and import libraries for x64, i386
 and ARM64, and exports from options, directives and definition files. It links against DLLs without an import
-library, uses their data without `dllimport`, and loads them at the first call. The programs with the shared
-libstdc++ and those for i386 only waited for this, so no case of the corpus is left for 39.
+library, uses their data without `dllimport`, and loads them at the first call.
 
 **Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
-rows and handlers that the inputs name. i386, which has no exception directory, belongs to 39.
+rows and handlers that the inputs name.
 
 **Stream 37 is finished.** Programs link with [MinGW's runtimes, Microsoft's and Rust](pe-linker.md#runtimes),
 including thread-locals with initializers and destructors, and names in Rust's backtraces.
@@ -471,6 +470,10 @@ including thread-locals with initializers and destructors, and names in Rust's b
 **Stream 38 is finished.** [The PE linker](pe-linker.md#arm64) links the corpus's C and static C++
 programs for ARM64 in both styles, with stubs for branches that are too far, and they run
 under Wine and QEMU. Theorems say where branches, address pairs and stubs lead.
+
+**Stream 39 is finished.** [The PE linker](pe-linker.md#i386) links the corpus's i386 programs: without a C runtime in both
+styles, C, thread-locals, resources, DLLs, and C++ with exceptions in a program and across a DLL.
+The theorems about a finished link hold for i386 too.
 
 **Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
@@ -606,7 +609,7 @@ say what the Rust side checks today. Add nothing new there: new checks go here.
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
 | [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
-| [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
+| [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | Finished |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | Finished |
 | [70](#stream-70-relinked-images) | Images that Bald has patched | `SystemLinkCompareMoved*` | |
 | [71](#stream-71-replay-captured-links) | Replay captured links | `LinkReferenceCapture*` | Finished |
@@ -646,18 +649,10 @@ checks the exact room for edits and that no unused function is kept.
 
 #### Stream 68: Real dynamic programs
 
-**Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Rust hello world, ripgrep
-and Ninja from Bald, GNU ld, LLD and the Lean linker. It handles folded functions, and fails if a
-section that [has to be kept](system-link.md#comparing-other-linkers) is missing.
-
-**Next**
-- Take in a development build of Bald (2.4 million relocations). Reading its inputs takes over a minute, and
-  choosing its files longer. The Rust validator took 73 to 104 seconds on links of Bald.
-- Cover the rest of the contract's [hosted executables](../crates/bald-validate/README.md#hosted-executables)
-  and [shared libraries](../crates/bald-validate/README.md#shared-library-providers): version scripts, copy
-  relocations and IFUNCs.
-
-**Done when** Bald's, LLD's and GNU ld's files for these programs pass, and damaged ones fail.
+**Finished.** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts Ninja, ripgrep, a development
+build of Bald, and what the contract promises for executables and shared libraries, from Bald, GNU ld and LLD. Each kind of damage fails.
+CI runs the contract and small release programs. The larger programs were compared by hand.
+Thread-local accesses belong to [stream 1](#stream-1-one-linker).
 
 #### Stream 69: Static programs
 
@@ -844,7 +839,7 @@ Counts are from 2026-12-23. Count again with
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
 | 96 | Input reading, caches, memory and writes | `elf` | 16 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-name`, `lto-assembly`, `lto-index`, `section-hints`, `special-output` |
-| 97 | Command-line state and shared options | `args` | 49 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
+| 97 | Command-line state and shared options | `args` | 39 | `args-build-elf`, `args-build-id`, `args-diagnostics`, `args-last-wins`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 34 | `args-parse-pe`, `args-pe`, `args-pe-compat`, `args-pe-conflicts`, `args-pe-defaults`, `args-pe-gnu`, `args-pe-mingw`, `args-pe-options`, `args-pe-values`, `pe-driver-lld-options`, `pe-driver-load` |

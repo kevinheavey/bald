@@ -5241,8 +5241,10 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -17080,6 +17082,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-output-io",
+ "bald-output-stat",
  "bald-par",
  "bald-pe-driver-entry",
  "bald-pe-driver-finish",
@@ -18857,7 +18860,9 @@ dependencies = [
 name = "bald-pe-incr-pull-source"
 version = "1.0.0"
 dependencies = [
+ "bald-coff",
  "bald-coff-archive",
+ "bald-coff-types",
  "bald-input-cache-manifest",
  "bald-input-storage",
  "bald-par",
@@ -20818,9 +20823,11 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-note",
  "bald-input-storage",
  "bald-output-io",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "tempfile",
 ]
