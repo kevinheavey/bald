@@ -402,6 +402,10 @@ The suite replaced 315 Kani harnesses:
   provider that this scan reaches first, for any number of archives, and `pick_strong` the first
   with a strong definition, if any. The rows of the table are inputs of the theorem, and names
   with a default version (`foo@@V`) are left out.
+  [SeedNeeds](../verification/aeneas/SeedNeeds.lean): `keeps_seed` keeps a reference of a named
+  file exactly when the reference linker finds no loaded definition that serves it. This
+  assumes that the byte of the name records its strongest loaded definition and that no shared
+  library defines it.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
