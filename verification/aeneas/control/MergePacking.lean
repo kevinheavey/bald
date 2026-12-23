@@ -4,15 +4,15 @@ import DynMergeRust
 import Control_bald_elf_code_fill
 import Control_bald_incremental_slots
 import Control_bald_layout_bin_chunks
-import Control_bald_layout_bin_core
 import Control_bald_layout_bin_order
+import Control_bald_layout_bin_serial
 import Control_bald_layout_script_input_order
 
 /-! Check the layout cursor arithmetic, alignment and padding path,
 the GNU sort choices used in DynMerge and the padding table itself. -/
 open Observe Observe.Bytes Aeneas.Control.Data Relr.Dynamic.Merge
 open Control_bald_elf_code_fill Control_bald_incremental_slots
-open Control_bald_layout_bin_chunks Control_bald_layout_bin_core
+open Control_bald_layout_bin_chunks Control_bald_layout_bin_serial
 open Control_bald_layout_bin_order Control_bald_layout_script_input_order
 
 namespace MergePacking
@@ -103,17 +103,18 @@ def verify : IO Unit := do
   compareOrder
   decisions "serial binning" fn_bin 1 (fun b => [(1,Observe.bit (b 0))]) (· 0)
     [(2,"::bin_impl",true),(4,"::bin_impl",false)] {} [1]
-  -- The serial caller passes the old size, alignment and advance in order.
+  -- Classified sections are assigned in input order, one closure call each.
+  -- It passes the old size, alignment and advance in order.
   -- Only a successful step may publish the offset and new section size.
-  require fn_binImpl [(589,"_684 = copy _653"),(590,"_698 = copy (*_621).size"),
-    (590,"_699 = copy _677"),(590,"_700 = copy _684"),
-    (590,"::place(move _698, move _699, move _700)"),
-    (594,"_692 = copy _694.0"),(594,"_693 = copy _694.1"),
-    (596,"_707 = copy _692"),(596,"offset: move _707"),(596,"_709 = copy _693")]
-  sequences "checked contribution" fn_binImpl 1 (fun b => [(593,residual (b 0))])
+  require fn_binAssign [(123,"_243 = copy _58"),(124,"_257 = copy (*_212).size"),
+    (124,"_258 = copy _59"),(124,"_259 = copy _243"),
+    (124,"::place(move _257, move _258, move _259)"),
+    (128,"_251 = copy _253.0"),(128,"_252 = copy _253.1"),
+    (130,"_266 = copy _251"),(130,"offset: move _266"),(130,"_268 = copy _252")]
+  sequences "checked contribution" fn_binAssign 1 (fun b => [(127,residual (b 0))])
     (fun b => if b 0 then [0] else [0,1,2])
-    [(590,"::place(",0),(595,"::into<",1),(596,"(*_621).size = move _709",2)]
-    {entry := 589,stop := [596,604]} [593]
+    [(124,"::place(",0),(129,"::into<",1),(130,"(*_212).size = move _268",2)]
+    {entry := 123,stop := [130,138]} [127]
   sequences "chunk lookup" fn_find 1 (fun b => [(1,arm (b 0) "Some" "*")])
     (fun b => if b 0 then [0,2,3] else [0,7,8])
     [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(7,"::iter",7),(8,"::position",8)] {} [1]
