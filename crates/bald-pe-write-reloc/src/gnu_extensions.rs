@@ -38,13 +38,15 @@ pub fn apply(file: &mut [u8], input: RelocInput, bases: &mut Vec<(u64, u16)>, fi
     if !wraps && !(-limit..limit).contains(&value) {
         bail!("GNU COFF relocation {:#x} truncated to fit {} bits", input.rtype, bits);
     }
+    if width == 1 && !fixed && !input.target_absolute && !pc {
+        bail!("8-bit reloc in relocatable PE image");
+    }
     field.copy_from_slice(&(value as u64).to_le_bytes()[..width]);
     if !input.target_absolute && !pc {
         match width {
             2 => bases.push((input.site_rva, 2)),
             4 => bases.push((input.site_rva, 3)),
-            1 if fixed => {}
-            _ => bail!("8-bit reloc in relocatable PE image"),
+            _ => {}
         }
     }
     Ok(true)
