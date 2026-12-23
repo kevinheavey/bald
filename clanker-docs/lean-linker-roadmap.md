@@ -399,12 +399,12 @@ so stream 41 starts from there. Streams 42 and 43 take their programs out of `LA
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
 the C++ programs that Linux can run already pass too. Left are single re-exported symbols, aliases
-and resolvers in 44, DWARF unwind records and range extension thunks in 45, and all of
+and resolvers in 44, and all of
 Objective-C and Swift in 46. No stream has the debug map for `-g` or the merging of equal
 literals yet.
 
 **Stream 47 is finished.** [The Mach-O linker](macho-linker.md) links every C and C++ program for x86-64 that
-it links for arm64. The rest of the corpus waits for streams 45 and 46 on both machines.
+it links for arm64. The rest of the corpus waits for stream 46 on both machines.
 
 ### Streams 35 to 47: features
 

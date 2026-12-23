@@ -70,7 +70,7 @@ theorem number_memory (b : ByteArray) : ∀ (n p a : Nat) (m : Memory), p+n ≤ 
     simp only [ByteArray.get!,ByteArray.get,getElem!_pos b.data p (by simpa using (by omega : p < b.size))]
 
 namespace Output
-variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List Unwind × Nat}
+variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List Rule × Nat}
 
 /-- **The linker delivers only sound images.** -/
 theorem link_sound (ok : x.link = .ok b) : x.Sound b := by
@@ -319,6 +319,37 @@ theorem resolve_natural (r : Referent) (t : Int) (home : (x.resolve r).map Reloc
     obtain ⟨q,_,eq⟩ := Option.bind_eq_some_iff.mp eq
     cases eq; cases home; omega
 
+/-- So are those of stubs. -/
+theorem resolve_stub {r : Referent} {d : Reloc.Resolved} (h : x.resolve r = some d) : d.stub = (x.stub r).map Int.ofNat := by
+  unfold resolve at h
+  dsimp only at h
+  split at h
+  · cases h
+  · cases h; rfl
+  · cases h; rfl
+  · cases h; rfl
+  · obtain ⟨p,_,eq⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨q,_,eq⟩ := Option.bind_eq_some_iff.mp eq
+    cases eq; rfl
+
+/-- The thunk of a call jumps to where the call has to arrive. -/
+theorem detour_jumps (H : x.Facts b v c es rows) {f : Field} {r : Referent} {t a : Nat} (around : f.detour x r = some t)
+    (goes : x.landing r = some a) :
+    ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a := by
+  unfold Field.detour at around
+  split at around
+  · cases around
+  split at around
+  next all _ known _ =>
+    split at around
+    · cases around
+    have mem : (r,t) ∈ x.thunks := List.mem_flatMap.mpr
+      ⟨(r,all),Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr known,List.mem_map.mpr ⟨t,List.mem_of_find?_eq_some around,rfl⟩⟩
+    obtain ⟨_,a',ha,at_,hp,jumps⟩ := H.thunks _ mem
+    simp only [goes,Option.mem_def,Option.some.injEq] at ha
+    exact ⟨at_,hp,ha ▸ jumps⟩
+  next => cases around
+
 theorem target_image (l : Loader) {r : Referent} {t : Int}
     (other : ∀ name p, r = .global name → x.job.resolved.home r = .outside p → False)
     (home : (x.resolve r).map Reloc.Resolved.home = some (.image t)) :
@@ -456,11 +487,11 @@ follows from `Reloc.aim`, and the memory of the running program holds it: as
 the instruction's operand or number, or as a pointer that dyld filled in. -/
 theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.fields) :
     ∃ stored r aim, field (f.source x).data f.fixup.offset f.fixup.kind.width = .ok stored ∧
-      Reloc.aim (x.context f.file) (f.site x) f.fixup stored = .ok (r,aim) ∧
+      Reloc.aim (f.context x) (f.site x) f.fixup stored = .ok (r,aim) ∧
       ((∃ value, aim.states (f.site x) value ∧
           r.form.read ((l.memory b v []).read f.address r.form.width) f.address = some (r.form.expects value)) ∨
-        (∃ t direct, aim = .address t direct ∧ (l.memory b v []).read f.address 8 = ((t+l.slide)%2^64).toNat) ∨
-        ∃ i n, aim = .bound i n ∧ (l.memory b v []).read f.address 8 = x.held l (x.job.resolved.referent f.file i) n) := by
+        (∃ t direct, r.form = .number 8 ∧ aim = .address t direct ∧ (l.memory b v []).read f.address 8 = ((t+l.slide)%2^64).toNat) ∨
+        ∃ i n, r.form = .number 8 ∧ aim = .bound i n ∧ (l.memory b v []).read f.address 8 = x.held l (x.job.resolved.referent f.file i) n) := by
   obtain ⟨e,he,done⟩ := field_effect ok mem
   obtain ⟨out,result,done⟩ := bind_ok.mp (label_ok done)
   obtain ⟨_,stored,r,aim,read,aimed,_,means⟩ := Reloc.apply_means result
@@ -478,16 +509,16 @@ theorem field_exact (plain : x.job.arch ≠ .arm64e) {f : Field} (mem : f ∈ x.
     rw [this]
     exact reads
   | pointer p =>
-    obtain ⟨_,_,shape⟩ := means
+    obtain ⟨_,wide,shape⟩ := means
     have unsigned : p.auth = none := Reloc.apply_plain result plain
     rcases shape with ⟨t,direct,rfl,to⟩ | ⟨i,n,rfl,to⟩
-    · refine .inr (.inl ⟨t,direct,rfl,?_⟩)
+    · refine .inr (.inl ⟨t,direct,wide,rfl,?_⟩)
       simp only [to] at done
       cases done
       obtain ⟨m,value,eq⟩ := to_value l f.address t
       rw [← eq]
       exact one_exact H ok h l he rfl rfl (by rw [unsigned]; exact value)
-    · refine .inr (.inr ⟨i,n,rfl,?_⟩)
+    · refine .inr (.inr ⟨i,n,wide,rfl,?_⟩)
       simp only [to] at done
       obtain ⟨ps,asked,done⟩ := bind_ok.mp done
       cases done
@@ -498,7 +529,7 @@ Its opcode is now that of `leaq`, and its operand leads to the symbol wherever t
 image is. `memory` is what a `movq` would load from. -/
 theorem load_exact {f : Field} (mem : f ∈ x.fields) (arch : x.job.arch = .x64) {stored : Nat} {r : Reloc.Rule} {t : Int}
     (read : field (f.source x).data f.fixup.offset f.fixup.kind.width = .ok stored)
-    (aimed : Reloc.aim (x.context f.file) (f.site x) f.fixup stored = .ok (r,.address t true)) (form : r.form = .relative 4)
+    (aimed : Reloc.aim (f.context x) (f.site x) f.fixup stored = .ok (r,.address t true)) (form : r.form = .relative 4)
     (memory : Reloc.Memory) :
     Reloc.moveValue memory ((l.memory b v []).read (f.address-2) 1) ((l.memory b v []).read f.address 4) (f.address+l.slide) =
       some (t+l.slide) := by
@@ -516,6 +547,85 @@ theorem load_exact {f : Field} (mem : f ∈ x.fields) (arch : x.job.arch = .x64)
   simp only [Reloc.Form.read,Field.site,Option.some.injEq] at reads
   simp [Reloc.moveValue,Reloc.Form.read]
   omega
+
+/-- **A call arrives at its symbol**, or at the symbol's stub. The instruction
+names that address, or a thunk whose code jumps there. `text` and `code` say that the
+call is not in a thread-local variable and that its symbol is not in a section of strings. -/
+theorem call_exact (arch : x.job.arch = .arm64) {f : Field} (mem : f ∈ x.fields) (call : f.fixup.kind.code = 2) {i : Nat}
+    (text : (f.source x).flags%256 ≠ 0x13) (to : f.fixup.target = .symbol i) (whole : f.fixup.addend = 0)
+    (code : (x.context f.file).apart i 0 = none) {a : Nat}
+    (goes : x.landing (x.job.resolved.referent f.file i) = some a) :
+    ∃ t : Nat, Reloc.Form.branch.read ((l.memory b v []).read f.address 4) f.address = some (t : Int) ∧
+      (t = a ∨ ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a) := by
+  obtain ⟨stored,r,aim,_,aimed,means⟩ := field_exact H ok h l (by simp [arch]) mem
+  suffices ∃ t : Nat, r = ⟨.call,.branch,false⟩ ∧ aim = .address t false ∧
+      (t = a ∨ ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a) by
+    obtain ⟨t,rfl,rfl,arrives⟩ := this
+    refine ⟨t,?_,arrives⟩
+    rcases means with ⟨value,states,reads⟩ | ⟨_,_,wide,_⟩ | ⟨_,_,wide,_⟩
+    · have here : (f.site x).template = none := by simp [Field.site,text]
+      rcases states with no | ⟨_,same⟩ | ⟨_,_,_,within⟩
+      · cases no
+      · cases same; exact reads
+      · simp [Reloc.Site.within,here] at within
+    · cases wide
+    · cases wide
+  have rule : Reloc.rule (f.context x).arch f.fixup.kind = some ⟨.call,.branch,false⟩ := by
+    have : (f.context x).arch = .arm64 := arch
+    simp [Reloc.rule,this,call]
+  unfold Reloc.aim at aimed
+  simp only [rule,to,whole,Reloc.implicit,Int.add_zero] at aimed
+  split at aimed
+  · obtain ⟨no,_⟩ := Reloc.require_then aimed
+    simp [call] at no
+  generalize refers : x.job.resolved.referent f.file i = s at *
+  unfold landing at goes
+  split at goes
+  next => cases goes
+  next d resolved =>
+  have named : (f.context x).symbol i = some (match f.detour x s with
+      | some a => { d with stub := some (a : Int) }
+      | none => d) := by
+    simp only [Field.context,refers,resolved,Option.map_some]
+    cases f.detour x s <;> rfl
+  simp only [named] at aimed
+  obtain ⟨_,aimed⟩ := Reloc.require_then aimed
+  cases around : f.detour x s with
+  | some t =>
+    simp only [around,ite_true] at aimed
+    cases aimed
+    exact ⟨t,rfl,rfl,.inr (detour_jumps H around (by unfold landing; simp only [resolved]; exact goes))⟩
+  | none =>
+    simp only [around] at aimed named
+    cases stub : d.stub with
+    | some s' =>
+      simp only [stub,ite_true] at aimed
+      cases aimed
+      simp only [stub] at goes
+      cases goes
+      refine ⟨_,rfl,?_,.inl rfl⟩
+      rw [resolve_stub resolved] at stub
+      obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp stub
+      rfl
+    | none =>
+      simp only [stub] at aimed
+      obtain ⟨to,placed,aimed⟩ := bind_ok.mp aimed
+      cases aimed
+      simp only [stub] at goes
+      cases home : d.home with
+      | image t =>
+        simp only [home,Option.some.injEq] at goes
+        subst goes
+        simp only [Reloc.Context.place,named,home] at placed
+        obtain ⟨_,placed⟩ := Reloc.require_then placed
+        cases placed
+        have same : (f.context x).offset i t 0 = t := by
+          have : (f.context x).apart i 0 = none := code
+          simp [Reloc.Context.offset,this]
+        have := resolve_natural (x := x) s t (by simp [resolved,home])
+        exact ⟨t.toNat,rfl,by rw [same]; congr 1; omega,.inl rfl⟩
+      | constant => simp [home] at goes
+      | outside => simp [home] at goes
 
 /-- **Each cell holds the address of its symbol**, or the number that an
 absolute symbol stands for. -/
@@ -605,10 +715,10 @@ theorem live_exact {i : Nat} (lt : i < x.plan.pieces.all.size) :
   simp [lt]
 
 /-- **From every address in a function, the unwinder finds its record**, or
-that it has none. -/
-theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Unwind} (mem : u ∈ rows.1) :
+that it has none. With `seen r = u`, this includes the unwind program of a record in `__eh_frame`. -/
+theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Rule} (mem : u ∈ rows.1) :
     ∃ t r, Runtime.Tables.read b c.header = .ok t ∧ r ∈ c.unwind ∧ seen r = u ∧
-      ∀ pc, u.start ≤ pc → pc < r.stop → t.find pc = some r.found := by
+      ∀ pc, u.row.start ≤ pc → pc < u.stop → t.find pc = some r.found := by
   obtain ⟨t,read,finds⟩ := valid.unwinds
   rw [← H.unwind] at mem
   obtain ⟨r,hr,rfl⟩ := List.mem_map.mp mem
@@ -624,8 +734,10 @@ theorem command_sound {plan : Plan} (made : Write.arrange plan = .ok x) (ok : x.
   split at made
   · obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made
+    obtain ⟨_,_,made⟩ := bind_ok.mp made
     cases made; rfl
   · obtain ⟨_,_,made⟩ := bind_ok.mp made
+    obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made
     obtain ⟨_,_,made⟩ := bind_ok.mp made

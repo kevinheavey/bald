@@ -1,3 +1,4 @@
+import MachoLinkFrames
 import MachoLinkImage
 import MachoLinkRead
 import MachoLinkResolve
@@ -300,7 +301,8 @@ def read (o : Options) : m Job := do
   for q in o.requests do inputs ← inputs.add o platform want false q
   Disk.lift (require (!inputs.pools.isEmpty) "no object files")
   let (x,resolved) ← inputs.settle o platform want loader (roots o) 256 {}
-  return ⟨o,arch,platform,x.linked,resolved⟩
+  let files ← Disk.lift (resolved.files.mapM ObjectFile.explicit)
+  return ⟨o,arch,platform,x.linked,{ resolved with files }⟩
 
 end Job
 end MachoLink

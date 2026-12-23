@@ -29,7 +29,7 @@ structure Piece where
   symbols : Array Nat
   deriving Inhabited
 
-/-- What `__compact_unwind` says about one function. -/
+/-- What `__compact_unwind` or `__eh_frame` says about one function. -/
 structure Function where
   file : Nat
   /-- The function's piece, and where it starts in it. -/
@@ -40,7 +40,14 @@ structure Function where
   encoding : Nat
   personality : Option Referent
   lsda : Option (Nat × Nat)
-  deriving Repr, Inhabited, DecidableEq
+  /-- For a function with a record in `__eh_frame`, the record's piece and its unwind program. -/
+  frame : Option (Nat × ByteArray) := none
+  deriving Inhabited, DecidableEq
+
+/-- The compact mode that sends the unwinder to `__eh_frame`. -/
+def dwarfMode (arch : Arch) : Nat := if arch == .x64 then 4 else 3
+
+def Piece.isFrame (p : Piece) : Bool := p.segment == "__TEXT" && p.name == "__eh_frame"
 
 structure Pieces where
   all : Array Piece := #[]
@@ -55,10 +62,9 @@ def Section.type (s : Section) : Nat := s.flags%256
 
 def isUnwind (s : Section) : Bool := s.segment == "__LD" && s.name == "__compact_unwind"
 
-/-- Sections that say something to linkers and debuggers. S_ATTR_DEBUG marks the last.
-Frames are left out too, because `frameless` makes sure that none is needed. -/
+/-- Sections that say something to linkers and debuggers. S_ATTR_DEBUG marks the last. -/
 def Section.dropped (s : Section) : Bool :=
-  s.flags &&& 0x2000000 != 0 || ["__DWARF","__LD","__LLVM"].contains s.segment || Read.isFrames s
+  s.flags &&& 0x2000000 != 0 || ["__DWARF","__LD","__LLVM"].contains s.segment
 
 /-- S_REGULAR, S_ZEROFILL, literals, pointers to initializers, S_COALESCED,
 S_INTERPOSING and the thread-local kinds. -/
@@ -93,8 +99,18 @@ def of (x : Pieces) (r : Resolved) : Home → Option (Nat × Nat)
   | .common name => (x.commons[name]?).map (·,0)
   | _ => none
 
-/-- The compact encoding which says that the function needs its frame. -/
-def framed (arch : Arch) (encoding : Nat) : Bool := encoding/2^24%16 == if arch == .x64 then 4 else 3
+/-- The same from a record in `__eh_frame`. -/
+private def readFrame (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (y : FrameRecord) : Result Function := do
+  let place := fun (symbol : Nat) => x.of r (Resolved.symbolHome file f.symbols[symbol]!)
+  let some (piece,offset) := place y.function | throw s!"the function of the unwind record at {y.start} is not in the output"
+  let some (record,0) := x.locate r file y.section_ (f.sections[y.section_]!.address+y.start)
+    | throw s!"the unwind record at {y.start} is not in the output"
+  let lsda ← match y.lsda with
+    | none => pure none
+    | some symbol => do
+      let some p := place symbol | throw "an exception table is not in the output"
+      pure (some p)
+  return ⟨file,piece,offset,y.length,dwarfMode f.arch*2^24,y.personality.map (r.referent file),lsda,some (record,y.program)⟩
 
 /-- The function, personality and exception table of a record. -/
 private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (a : Atom) (data : ByteArray) :
@@ -126,17 +142,21 @@ private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFil
     | some q => do
       let some p ← place q | throw "an exception table is not in the output"
       pure (some p)
-  require (!framed f.arch encoding) "a function needs DWARF unwind records, which are unsupported"
-  return some ⟨file,piece,offset,← field data (a.start+8) 4,encoding%2^28,personality,lsda⟩
+  return some ⟨file,piece,offset,← field data (a.start+8) 4,encoding%2^28,personality,lsda,none⟩
 
-/-- Files and addresses of functions that have a frame, but no compact record to
-unwind them by. -/
-def frameless (x : Pieces) (files : Array ObjectFile) : Result (List (Nat × Nat)) := do
-  let known : HashSet (Nat × Nat) := x.functions.foldl (init := {}) fun out y =>
-    if y.encoding == 0 then out else out.insert (y.file,x.all[y.piece]!.address+y.offset)
-  let all ← (List.range files.size).mapM fun k => do
-    return (← label files[k]!.path files[k]!.frames).map (k,·)
-  return all.flatten.filter fun y => !known.contains y
+/-- One record for each function. The compact one is enough if it says how to unwind. -/
+def combine (arch : Arch) (compact frames : Array Function) : Result (Array Function) := do
+  let place := fun (f : Function) => (f.piece,f.offset)
+  let framed := frames.foldl (fun (s : HashSet (Nat × Nat)) f => s.insert (place f)) {}
+  let mut done : HashSet (Nat × Nat) := {}
+  let mut out := #[]
+  for f in compact do
+    if f.encoding/2^24 == dwarfMode arch then
+      require (framed.contains (place f)) "a function has no record in __eh_frame, but its compact one refers to it"
+    else if f.encoding != 0 || !framed.contains (place f) then
+      out := out.push f
+      done := done.insert (place f)
+  return out ++ frames.filter fun f => !done.contains (place f)
 
 def make (r : Resolved) : Result Pieces := do
   let mut x : Pieces := {}
@@ -153,7 +173,9 @@ def make (r : Resolved) : Result Pieces := do
       for a in atoms[k]! do
         let data := if Read.zeroFilled s.flags then .empty else s.data.extract a.start (a.start+a.size)
         -- Clang can leave the descriptors of thread-local variables unaligned, but they hold pointers.
-        all := all.push ⟨some file,k,s.segment,s.name,s.flags,(if s.type == 0x13 then max s.align 8 else s.align),a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
+        -- A gap between unwind records would end them.
+        let align := if s.type == 0x13 then max s.align 8 else if Read.isFrames s then 1 else s.align
+        all := all.push ⟨some file,k,s.segment,s.name,s.flags,align,a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
     x := { x with all, first := x.first.push first, atoms := x.atoms.push atoms }
   for g in r.table.globals do
     if let some (size,align) := g.chosen.bind (·.claim.common) then
@@ -161,16 +183,15 @@ def make (r : Resolved) : Result Pieces := do
                     all := x.all.push ⟨none,0,"__DATA","__common",1,align,0,0,size,.empty,#[],#[]⟩ }
   for file in [0:r.files.size] do
     let f := r.files[file]!
+    let mut compact := #[]
     for k in [0:f.sections.size] do
       let s := f.sections[k]!
       if isUnwind s then
         for a in x.atoms[file]![k]! do
           if a.size == 0 then continue
-          if let some y ← label f.path (readFunction x r file f a s.data) then
-            x := { x with functions := x.functions.push y }
-  if let (file,address)::_ ← x.frameless r.files then
-    let name := (r.files[file]!.symbols.find? fun s => s.location matches .inside _ && s.value == address).elim s!"{address}" (·.name)
-    throw s!"{r.files[file]!.path}: {name} needs DWARF unwind records, which are unsupported"
+          if let some y ← label f.path (readFunction x r file f a s.data) then compact := compact.push y
+    let frames ← label f.path (f.frames.mapM (readFrame x r file f))
+    x := { x with functions := x.functions ++ (← label f.path (combine f.arch compact frames)) }
   return x
 
 end Pieces
@@ -232,9 +253,9 @@ def lost (j : Job) (p : Piece) : Bool :=
 /-- REFERENCED_DYNAMICALLY, or `.no_dead_strip`. -/
 private def pinned (s : Symbol) : Bool := s.kept || s.desc &&& 0x10 != 0
 
-/-- Whether a piece stays although nothing refers to it. -/
+/-- Whether a piece stays although nothing refers to it. A frame record never does. -/
 def root (j : Job) (p : Piece) : Bool :=
-  if j.lost p then false
+  if j.lost p || p.isFrame then false
   else if !j.options.collect then true
   else
     let type := p.flags%256
@@ -258,17 +279,17 @@ def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
     (ends j.resolved.files[file]! q (p.address+q.offset) ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
       (x.reach j.resolved file e).map (·.1)
 
-/-- What each piece needs. A function needs its personality and exception
-table. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever such a piece
-refers to needs the piece. -/
+/-- What each piece needs. A function needs its personality, exception
+table and record in `__eh_frame`. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever
+such a piece refers to needs the piece. Frame records have it, but only their function needs them. -/
 def edges (j : Job) (x : Pieces) : Array (List Nat) := Id.run do
   let mut out := x.all.map (j.targets x)
   for i in [0:x.all.size] do
-    if x.all[i]!.flags &&& 0x8000000 != 0 then
+    if x.all[i]!.flags &&& 0x8000000 != 0 && !x.all[i]!.isFrame then
       for t in out[i]! do out := out.modify t (i :: ·)
   for f in x.functions do
     let more := (f.personality.bind fun p => x.of j.resolved (j.resolved.home p)).toList ++ f.lsda.toList
-    out := out.modify f.piece (more.map (·.1) ++ ·)
+    out := out.modify f.piece ((f.frame.map (·.1)).toList ++ more.map (·.1) ++ ·)
   return out
 
 def starts (j : Job) (x : Pieces) : List Nat :=

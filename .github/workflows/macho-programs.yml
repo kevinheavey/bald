@@ -61,12 +61,10 @@ jobs:
           scripts/check-lean-version.sh
           mkdir "$LEAN_PATH"
           cd verification
-          python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain
-      - name: Link and run the C and C++ programs
-        # Apple's C++ headers give the cxx-library programs DWARF unwind records,
-        # which stream 45 of clanker-docs/lean-linker-roadmap.md adds.
+          python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain --opt 2
+      - name: Link and run the C, C++ and Rust programs
         run: |
-          python3 verification/macho_link_programs.py --only '^c(-|xx-(?!library))' \
+          python3 verification/macho_link_programs.py --only '^(c|cxx|rust)(-|$)' \
             --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean
 
   apps:
