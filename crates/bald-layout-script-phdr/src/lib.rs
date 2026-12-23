@@ -2,7 +2,7 @@ pub mod bases;
 mod padding;
 use bald_address_domains::Lma;
 use bald_layout_script_phdr_expr as phdr_expr;
-use bald_script_symbol_types::snapshots::LoadAnchor;
+use bald_script_symbol_types::snapshots::{LoadAnchor, LoadRegion, RegionPair};
 
 use anyhow::Result;
 use bald_elf_abi::Phdr;
@@ -37,7 +37,8 @@ pub struct LldLoadLmas {
     groups: Vec<Option<usize>>,
     /// Sections with their own `AT`/`AT>`, which keep that load address.
     explicit: Vec<bool>,
-    anchors: Vec<Option<LoadAnchor>>,
+    /// Where a LOAD's sections load, and the regions if by an `AT>`.
+    anchors: Vec<Option<(LoadAnchor, Option<RegionPair>)>>,
 }
 impl LldLoadLmas {
     pub fn for_pass(
@@ -92,18 +93,31 @@ impl LldLoadLmas {
             .collect();
         Ok(Some(Box::new(Self { groups, explicit, anchors: vec![None; sc.phdrs().len()] })))
     }
-    pub fn place(&mut self, section: OutputSectionId, proposed: LoadAnchor) -> Lma {
+    /// Where `section` loads. `region`, if given, is also filled from there.
+    pub fn place(&mut self, section: OutputSectionId, proposed: &mut LoadAnchor, region: Option<LoadRegion>) -> Lma {
         let Some(group) = self.groups.get(section.index()).copied().flatten() else {
             return proposed.lma;
         };
+        let anchor = &mut self.anchors[group];
+        // `AT>` leaves the address to the linker. A segment loads all its
+        // sections at one offset from their addresses: a section that goes
+        // between the same regions as those before it takes that offset,
+        // unless the load region is already filled past there.
+        if let (Some((at, pair)), Some(region)) = (*anchor, region)
+            && pair == Some(region.pair)
+            && at.inherit(proposed.vma).get() >= region.filled
+        {
+            proposed.lma = at.inherit(proposed.vma);
+            return proposed.lma;
+        }
         // A section's own load address holds even inside one segment, as in
         // GNU ld; LLD gave every section of a LOAD its first section's
         // LMA-VMA offset (LLD #222593). Later members continue from it.
         if self.explicit.get(section.index()).copied().unwrap_or(false) {
-            self.anchors[group] = Some(proposed);
+            *anchor = Some((*proposed, region.map(|region| region.pair)));
             return proposed.lma;
         }
-        self.anchors[group].get_or_insert(proposed).inherit(proposed.vma)
+        anchor.get_or_insert((*proposed, None)).0.inherit(proposed.vma)
     }
 }
 fn load_binding(sc: &Sections, command: usize) -> Option<usize> {

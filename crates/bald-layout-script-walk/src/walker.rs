@@ -22,7 +22,7 @@ use bald_script_env::SectionRef;
 use bald_script_expr::{AssignId, Expr, eval::SymbolSection};
 use bald_script_sections::{Command, SecCommand};
 use bald_script_symbol_types::offsets::DotSections;
-use bald_script_symbol_types::snapshots::{LoadTracking, Overlay, Region};
+use bald_script_symbol_types::snapshots::{LoadRegion, LoadTracking, Overlay, Region};
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 pub struct Walker<'pass, 'script, 'out, 'link> {
@@ -814,7 +814,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             &self.overlay,
             (at_value, lma_region, last),
         );
-        let proposed = pass::load_address(
+        let mut proposed = pass::load_address(
             (&self.outsecs[section], output),
             &self.overlay,
             &self.regions,
@@ -829,7 +829,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         }
         // A raw image keeps load addresses too, as GNU ld lays it out: LLD used addresses there (LLD #62728, #114141).
         let groups = self.load_lmas.as_mut().filter(|_| size != 0);
-        self.outsecs[section].lma = groups.map_or(proposed.lma, |groups| groups.place(section, proposed));
+        let spent = LoadRegion::of(groups.is_some() && at_value.is_none(), vma_region, lma_region, &self.regions);
+        self.outsecs[section].lma = groups.map_or(proposed.lma, |lmas| lmas.place(section, &mut proposed, spent));
         let outsec = &self.outsecs[section];
         pass::note_input_load(
             (inputs, plan, output),
@@ -890,7 +891,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             outsec,
             output,
             (vma_region, lma_region),
-            (inputs.lld, allocated),
+            (inputs.lld, allocated, spent.is_some()),
             (padding, proposed.lma),
         );
         self.current_region = vma_region;

@@ -42,6 +42,25 @@ pub struct Region {
     pub cursor: u64,
 }
 
+/// A run-time region and the load region `AT>` names, by index.
+pub type RegionPair = (Option<usize>, usize);
+
+/// The load region a section without a load address of its own is put in.
+#[derive(Clone, Copy)]
+pub struct LoadRegion {
+    pub pair: RegionPair,
+    /// The address the load region is filled to.
+    pub filled: u64,
+}
+
+impl LoadRegion {
+    /// Nothing unless `applies` and the section runs in another region.
+    pub fn of(applies: bool, vma: Option<usize>, lma: Option<usize>, regions: &[Region]) -> Option<Self> {
+        let index = lma.filter(|_| applies && lma != vma)?;
+        Some(Self { pair: (vma, index), filled: regions[index].cursor })
+    }
+}
+
 /// section_for_dot uses the previous allocated section, or the next after a
 /// dot assignment prepares its address; symbols past _end are excluded.
 #[derive(Default)]
