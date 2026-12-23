@@ -74,8 +74,8 @@ cleanup_setup() {
 trap cleanup_setup EXIT
 
 # Ephemeral cloud setup does not need fsyncs (eatmydata + force-unsafe-io),
-# translations, docs, manpages, locales, or llvm-22's unused static archives
-# (bald-lto-build links shared libLLVM-22.so). Keeping pkgcache in tmpfs also
+# translations, docs, manpages, locales, or the newer LLVMs' unused static
+# archives (bald-lto-build links the shared libLLVM). Keeping pkgcache in tmpfs also
 # overrides docker-clean's empty pkgcache so apt parses Packages.gz once.
 apt_get() {
     local extra=()
@@ -98,6 +98,7 @@ apt_get() {
         -o Dpkg::Options::="--path-exclude=/usr/share/locale/*" \
         -o Dpkg::Options::="--path-exclude=/usr/share/info/*" \
         -o Dpkg::Options::="--path-exclude=/usr/lib/llvm-22/lib/libLLVM*.a" \
+        -o Dpkg::Options::="--path-exclude=/usr/lib/llvm-23/lib/libLLVM*.a" \
         "$@"
 }
 
@@ -263,6 +264,10 @@ rust_job() {
             && log "rust target $target ready" \
             || log "could not add rust target $target"
     done
+    # For -Zbuild-std, which makes the standard library's bitcode or unwinding.
+    (cd "$ROOT" && rustup component add rust-src >/dev/null 2>&1) \
+        && log "rust-src ready" \
+        || log "could not add rust-src"
     [ "$BENCH" != 0 ] || return 0
     BALD_REFERENCE="$REF" "$ROOT/scripts/update-benchmark-linkers.sh"
     log "building mold (Rust $REF_TOOLCHAIN, locked)"
@@ -343,30 +348,37 @@ fi
 command -v wine >/dev/null 2>&1 || APT_PKGS+=(wine wine64)
 
 # CREL and table64 fixture producers need newer clang without changing the
-# default compiler used with the native LLVM SDK. Register its apt repo before
-# the single apt-get update whenever curl and gpg are already available.
-add_llvm22_repo() {
+# default compiler used with the native LLVM SDK. LLVM 23 reads the bitcode of
+# the pinned Rust (`rustc -vV`), for -Clinker-plugin-lto. Register the apt
+# repos before the single apt-get update whenever curl and gpg are already
+# available.
+NEWER_LLVMS=(22 23)
+add_llvm_repo() { # add_llvm_repo MAJOR
     . /etc/os-release
     local codename=${VERSION_CODENAME:?cannot determine LLVM apt distribution}
-    log "adding LLVM 22 packages for $codename"
+    log "adding LLVM $1 packages for $codename"
     curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key \
         | gpg --dearmor \
-        | $SUDO tee /etc/apt/trusted.gpg.d/bald-llvm22.gpg >/dev/null
-    printf 'deb https://apt.llvm.org/%s/ llvm-toolchain-%s-22 main\n' \
-        "$codename" "$codename" \
-        | $SUDO tee /etc/apt/sources.list.d/bald-llvm22.list >/dev/null
+        | $SUDO tee "/etc/apt/trusted.gpg.d/bald-llvm$1.gpg" >/dev/null
+    printf 'deb https://apt.llvm.org/%s/ llvm-toolchain-%s-%s main\n' \
+        "$codename" "$codename" "$1" \
+        | $SUDO tee "/etc/apt/sources.list.d/bald-llvm$1.list" >/dev/null
+}
+have_llvm() { # have_llvm MAJOR
+    command -v "clang-$1" >/dev/null 2>&1 && [ -e "/usr/lib/llvm-$1/lib/libLTO.so" ]
 }
 NEED_APT_UPDATE=0
-if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.so ]; then
-    if ! apt-cache show clang-22 >/dev/null 2>&1 \
+for v in "${NEWER_LLVMS[@]}"; do
+    ! have_llvm "$v" || continue
+    if ! apt-cache show "clang-$v" >/dev/null 2>&1 \
         && command -v curl >/dev/null 2>&1 && command -v gpg >/dev/null 2>&1; then
-        add_llvm22_repo
+        add_llvm_repo "$v"
         NEED_APT_UPDATE=1
     fi
-    if [ -e /etc/apt/sources.list.d/bald-llvm22.list ] || apt-cache show clang-22 >/dev/null 2>&1; then
-        APT_PKGS+=(clang-22 llvm-22-dev llvm-22-linker-tools)
+    if [ -e "/etc/apt/sources.list.d/bald-llvm$v.list" ] || apt-cache show "clang-$v" >/dev/null 2>&1; then
+        APT_PKGS+=("clang-$v" "llvm-$v-dev" "llvm-$v-linker-tools")
     fi
-fi
+done
 
 # Snapshot installed packages in one dpkg-query call instead of ~45 dpkg -s forks.
 declare -A INSTALLED_PKGS=()
@@ -530,16 +542,18 @@ $SUDO bash -c '
 '
 
 # Fallback if curl/gpg were not installed yet before the main apt pass above.
-if ! command -v clang-22 >/dev/null 2>&1 || [ ! -e /usr/lib/llvm-22/lib/libLTO.so ]; then
-    if ! apt-cache show clang-22 >/dev/null 2>&1; then
-        add_llvm22_repo
-        apt_get update -qq
+for v in "${NEWER_LLVMS[@]}"; do
+    if ! have_llvm "$v"; then
+        if ! apt-cache show "clang-$v" >/dev/null 2>&1; then
+            add_llvm_repo "$v"
+            apt_get update -qq
+        fi
+        URIS_LLVM=$(mktemp "$JOB_LOGS/uris-llvm$v.XXXXXX")
+        apt_collect_uris "$URIS_LLVM" "clang-$v" "llvm-$v-dev" "llvm-$v-linker-tools"
+        apt_fast_install "$URIS_LLVM" "" "" "clang-$v" "llvm-$v-dev" "llvm-$v-linker-tools"
     fi
-    URIS_LLVM22=$(mktemp "$JOB_LOGS/uris-llvm22.XXXXXX")
-    apt_collect_uris "$URIS_LLVM22" clang-22 llvm-22-dev llvm-22-linker-tools
-    apt_fast_install "$URIS_LLVM22" "" "" clang-22 llvm-22-dev llvm-22-linker-tools
-fi
-clang-22 --version | head -1
+    "clang-$v" --version | head -1
+done
 command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 \
     && x86_64-w64-mingw32-gcc --version | head -1 || log "mingw-w64 not found"
 # Wine keeps its server socket under /run/user/<uid>; without that
