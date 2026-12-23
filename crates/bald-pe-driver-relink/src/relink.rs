@@ -160,7 +160,14 @@ fn attempt(
             }
             spaced => spaced.and_then(Result::ok),
         };
-        match patch(par, context, cache, request, timer, &warned, (selected, permission)) {
+        // These verdicts come before the probe looks at the recorded misses.
+        let unswept = matches!(
+            verdict,
+            FastVerdict::Full(
+                FastRelinkMiss::OutputTimesChanged | FastRelinkMiss::ManifestRejected | FastRelinkMiss::CommandChanged
+            )
+        );
+        match patch(par, context, cache, request, timer, &warned, (selected, permission, unswept)) {
             Ok(result) => {
                 spaced.into_iter().for_each(|spaced| spaced.ended(result.is_ok()));
                 return Some(result);
@@ -249,7 +256,7 @@ fn patch(
     request: &LinkRequest<'_, '_>,
     timer: &mut bald_timing::Timer,
     warned: &[bald_pe_warning::Warning],
-    (selected, permission): (Option<bald_pe_incr_selection::Selected>, PatchPermission),
+    (selected, permission, unswept): (Option<bald_pe_incr_selection::Selected>, PatchPermission, bool),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     use bald_input_cache_io::read_stable_patch_candidate;
     use bald_input_cache_notes::note_stamp_field_offset;
@@ -321,7 +328,11 @@ fn patch(
     // dependencies whose filenames also end in .rcgu.o. Index only the direct
     // manifest.
     for _ in 0..notes.counts.misses {
-        notes.cursor.next_path().ok_or(CACHE)?;
+        let path = notes.cursor.next_path().ok_or(CACHE)?.path;
+        // A library may now shadow the one whose code the image holds.
+        if unswept && bald_fast_relink_cache::miss_appeared(context.cache_read().chroot(), path) {
+            return Err("a file the last link looked for and did not find now exists".into());
+        }
     }
     let old_order = (0..notes.counts.direct_inputs)
         .map(|_| notes.cursor.next_path().map(|p| p.path).ok_or(CACHE))

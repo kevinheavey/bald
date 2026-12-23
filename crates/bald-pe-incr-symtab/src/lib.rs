@@ -208,7 +208,7 @@ fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
 fn old_owner(owners: &[(u64, u64, usize)], rva: u64) -> Option<usize> {
     let last = owners.partition_point(|r| r.0 <= rva).checked_sub(1)?;
     let first = owners[..last].partition_point(|r| r.0 < owners[last].0);
-    owners[first..=last].iter().filter(|r| rva < r.1).map(|r| r.2).min()
+    owners[first..=last].iter().filter(|r| rva < r.1).map(|r| (r.1 - r.0 == 1, r.2)).min().map(|r| r.1)
 }
 
 /// A zero-count overlay still owns the long section-name strings.
@@ -442,6 +442,10 @@ fn rewrite(
         .collect();
     overlay.rows.retain(|row| {
         if row.source && row.owner.is_none() && replaced.contains(&name_key(&row.name)) {
+            return false;
+        }
+        // The object that now defines a moved name lists it anew.
+        if row.source && row.class == IMAGE_SYM_CLASS_EXTERNAL && state.moved.contains_key(&name_key(&row.name)) {
             return false;
         }
         let Some(layout) = row.owner.and_then(|i| changed.get(&i)) else {

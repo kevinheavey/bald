@@ -17276,6 +17276,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-fast-relink",
+ "bald-fast-relink-cache",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
  "bald-input-cache-format",
