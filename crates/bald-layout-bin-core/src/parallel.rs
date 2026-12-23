@@ -7,7 +7,7 @@ use bald_layout_bin_chunks::{PackedClass, SecClass};
 use bald_layout_bin_classify::{FileBin, Packing, PreClass, classify_file, pack_file};
 use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
 use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
-use bald_layout_bin_names::{incremental_pad_eligible, incremental_slot};
+use bald_layout_bin_names::{decompressed_debug_name, incremental_pad_eligible, incremental_slot};
 use bald_layout_bin_script::{Contrib, apply_script_order};
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
@@ -279,10 +279,11 @@ pub(super) fn bin<'link>(
                             } else {
                                 sec_size
                             };
+                        let name = obj.section_name(shdr);
                         out.push(Contrib {
                             out_sec,
                             rank: c.rank,
-                            name: obj.section_name(shdr),
+                            name: decompressed_debug_name(storage, obj, shndx, name).unwrap_or(name),
                             section: InputSectionId::from_usize_unchecked(fi, shndx),
                             align,
                             advance,
