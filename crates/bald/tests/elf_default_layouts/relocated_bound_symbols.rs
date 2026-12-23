@@ -1,0 +1,77 @@
+#![cfg(target_os = "linux")]
+//! The loader moves `_end`, `_edata` and the other bounds with the image, so
+//! each names a section in `.dynsym` wherever options put it, as in GNU ld 2.44.
+
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::elf_image::Image;
+use bald_test_support_host_tools::{gnu_ld, have};
+
+/// Section index column of each named dynamic symbol.
+fn dynamic_sections(t: &AsmLinks, names: &[&str]) -> Vec<String> {
+    let table = std::process::Command::new("readelf").args(["-W", "--dyn-syms"]).arg(t.path("out")).output().unwrap();
+    let table = String::from_utf8(table.stdout).unwrap();
+    let row = |name: &str| {
+        table
+            .lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>())
+            .find(|row| row.len() == 8 && row[7] == name)
+            .unwrap_or_else(|| panic!("no {name} in {table}"))[6]
+            .to_string()
+    };
+    names.iter().map(|name| row(name)).collect()
+}
+
+#[test]
+fn image_bounds_of_a_shared_library_are_never_absolute() {
+    bald_test_support_host_tools::skip_unless!(
+        elf_x86_64_host() && have(&["as", "readelf"]) && gnu_ld().is_file(),
+        "skipping: needs as, readelf and GNU ld 2.44 on an x86-64 Linux ELF host"
+    );
+    let t = AsmLinks::new();
+    let bounds = ".quad _end, end, _edata, edata, __bss_start\n";
+    t.write("data.s", &format!(".text\nret\n.section mysec,\"aw\"\n.long 1\n.data\n{bounds}.bss\n.zero 60\n"));
+    t.write(
+        "large.s",
+        &format!(".section mysec,\"aw\"\n.long 1\n.data\n{bounds}.section .ldata,\"awl\",@progbits\n.long 1\n"),
+    );
+    // RELRO's end padding separates `_edata` from the last section before it.
+    t.write("relro.s", &format!(".text\nret\n.section .data.rel.ro,\"aw\"\n{bounds}"));
+    t.write("relro_bss.s", &format!(".text\nret\n.section .data.rel.ro,\"aw\"\n{bounds}.bss\n.balign 64\n.zero 4\n"));
+    for name in ["data", "large", "relro", "relro_bss"] {
+        t.tool("as", &[&format!("{name}.s"), "-o", &format!("{name}.o")]);
+    }
+    for (object, options) in [
+        ("data.o", &["-Tldata-segment=0x9000000"][..]),
+        ("data.o", &["-Tldata-segment=0x9000000", "-Tbss=0xa000000"]),
+        ("large.o", &["-Tldata-segment=0x9000000"]),
+        ("large.o", &["--section-start=mysec=0x600000"]),
+        ("relro.o", &[]),
+        ("relro_bss.o", &[]),
+        ("relro_bss.o", &["-Tdata=0x500000"]),
+    ] {
+        for linker in [gnu_ld(), t.bald("ld.bfd")] {
+            t.link_ok(&linker, &[&["-shared", object][..], options].concat());
+            let sections = dynamic_sections(&t, &["_end", "end", "_edata", "edata", "__bss_start"]);
+            assert!(
+                sections.iter().all(|section| section.parse::<u32>().is_ok()),
+                "{object} {options:?} {}: {sections:?}",
+                linker.display()
+            );
+        }
+    }
+}
+
+/// `-Tbss` places an empty `.bss` ahead of everything in LLD's layout. The
+/// image still ends after its last section.
+#[test]
+fn lld_end_follows_the_last_section_when_an_empty_bss_is_placed() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host() && have(&["as", "readelf"]), "needs as and readelf");
+    let t = AsmLinks::new();
+    t.write("m.s", ".globl d\n.data\nd: .quad _end\n");
+    t.tool("as", &["m.s", "-o", "m.o"]);
+    t.link_ok(&t.bald("ld.lld"), &["-shared", "m.o", "-Tbss=0x3000000"]);
+    let image = Image::read(&t.path("out"));
+    assert!(image.symbol("_end") >= image.symbol("d") + 8);
+    assert_ne!(dynamic_sections(&t, &["_end"]), ["ABS"]);
+}
