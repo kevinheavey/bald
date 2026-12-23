@@ -799,3 +799,114 @@ cp "$(dirname "$0")/entry.obj" generated.iobj
     std::fs::write(&backend, "#!/bin/sh\nexit 0\n").unwrap();
     assert!(fail(&[&option]).contains("did not produce generated.iobj"));
 }
+
+/// Windows loads an image only if each section starts where the one before it
+/// ends, rounded up to the image's section alignment.
+#[test]
+fn a_section_aligned_past_the_page_size_leaves_no_gap() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = entry(dir.path());
+    let path = dir.path().join("aligned.obj");
+    object(&path, 0x8664, &[Section(".data", vec![1; 8], 0xc0e0_0040, vec![])], &[symbol("value", 0, 1)]);
+    for (flag, alignment) in [("/align:4096", 0x2000), ("/align:16384", 0x4000)] {
+        let image = link(dir.path(), &[&main, &path], &["--flavor", "lld-link", flag], false);
+        let pe = get32(&image, 60) as usize;
+        assert_eq!(get32(&image, pe + 24 + 32), alignment, "{flag}");
+        let mut next = get32(&image, pe + 24 + 60).next_multiple_of(alignment);
+        for index in 0..get16(&image, pe + 6) as usize {
+            let at = pe + 24 + get16(&image, pe + 20) as usize + 40 * index;
+            assert_eq!(get32(&image, at + 12), next, "{flag}: section {index}");
+            next = (next + get32(&image, at + 8)).next_multiple_of(alignment);
+        }
+        assert_eq!(get32(&image, pe + 24 + 56), next, "{flag}: the size of the image");
+    }
+}
+
+/// Zero storage takes no room in the file, whatever else a link puts in `.data`.
+#[test]
+fn common_symbols_take_no_room_in_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("dep.lib");
+    let make = ["/dll", "/export:entry", &format!("/implib:{}", library.display())];
+    link(dir.path(), &[&entry(dir.path())], &make, true);
+    let main = dir.path().join("main.obj");
+    // main: call *__imp_entry(%rip); ret, and the helper that loads its DLL.
+    object(
+        &main,
+        0x8664,
+        &[Section(".text", vec![0xff, 0x15, 0, 0, 0, 0, 0xc3, 0xc3], 0x6000_0020, vec![(2, 1, 4)])],
+        &[symbol("main", 0, 1), symbol("__imp_entry", 0, 0), symbol("__delayLoadHelper2", 7, 1)],
+    );
+    let path = dir.path().join("common.obj");
+    let data = Section(".data", vec![1; 8], 0xc000_0040, vec![]);
+    let constants = Section(".CRT", vec![2; 8], 0x4000_0040, vec![]);
+    for sections in [&[data, constants][..], &[]] {
+        object(&path, 0x8664, sections, &[symbol("array", 0x10_0000, 0)]);
+        for flags in [&["/include:array"][..], &["/merge:.CRT=.data"], &["/delayload:reference.exe"]] {
+            let flags = [&["--flavor", "lld-link", "/entry:main"], flags].concat();
+            let image = link(dir.path(), &[&main, &path, &library], &flags, false);
+            let reference = link(dir.path(), &[&main, &path, &library], &flags[2..], true);
+            let sizes = (image.len(), reference.len());
+            assert!(sizes.0 <= sizes.1 + 0x400, "{flags:?}: {} bytes, {} by LLD", sizes.0, sizes.1);
+        }
+    }
+}
+
+/// Zero storage goes after what later merges bring, as in lld-link. Between
+/// the two it would take room in the file.
+#[test]
+fn zero_storage_stays_last_when_constants_merge_into_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = entry(dir.path());
+    let path = dir.path().join("zeros.obj");
+    object(
+        &path,
+        0x8664,
+        &[
+            Section(".data", vec![1; 8], 0xc000_0040, vec![]),
+            Section(".rdata", vec![2; 8], 0x4000_0040, vec![]),
+            Section(".bss", vec![0; 0x10_0000], 0xc000_0080, vec![]),
+        ],
+        &[symbol("zeros", 0, 3)],
+    );
+    let image = link(dir.path(), &[&main, &path], &["--flavor", "lld-link", "/merge:.rdata=.data"], false);
+    let reference = link(dir.path(), &[&main, &path], &["/merge:.rdata=.data"], true);
+    assert!(image.len() <= reference.len(), "{} bytes, {} by LLD", image.len(), reference.len());
+}
+
+/// Both linkers name the merged section after the first rule by name, whose
+/// permissions it keeps. A constant section would make writable data fault.
+#[test]
+fn writable_data_that_merges_beside_constants_stays_writable() {
+    let dir = tempfile::tempdir().unwrap();
+    let main = entry(dir.path());
+    let path = dir.path().join("data.obj");
+    object(
+        &path,
+        0x8664,
+        &[
+            Section(".counter", vec![1; 8], 0xc000_0040, vec![]),
+            Section(".rdata", vec![2; 8], 0x4000_0040, vec![]),
+            Section(".zeros", vec![0; 0x10_0000], 0xc000_0080, vec![]),
+            Section(".bss", vec![0; 0x10_0000], 0xc000_0080, vec![]),
+        ],
+        &[symbol("counter", 0, 1)],
+    );
+    for merges in
+        [&["/merge:.counter=.new", "/merge:.rdata=.new"][..], &["/merge:.zeros=.data", "/merge:.counter=.data"]]
+    {
+        let flags = [&["--flavor", "lld-link"], merges].concat();
+        let image = link(dir.path(), &[&main, &path], &flags, false);
+        let reference = link(dir.path(), &[&main, &path], merges, true);
+        let sections = |image: &[u8]| -> Vec<_> {
+            let pe = get32(image, 60) as usize;
+            let table = pe + 24 + get16(image, pe + 20) as usize;
+            let row = |index: usize| {
+                let at = table + 40 * index;
+                (image[at..at + 8].to_vec(), get32(image, at + 16), get32(image, at + 36))
+            };
+            (0..get16(image, pe + 6) as usize).map(row).collect()
+        };
+        assert_eq!(sections(&image), sections(&reference), "{merges:?}");
+    }
+}

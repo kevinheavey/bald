@@ -14,6 +14,7 @@ def Symbol.weak (s : Symbol) : Bool := s.flags &&& 3 = 1
 def Symbol.isLocal (s : Symbol) : Bool := s.flags &&& 3 = 2
 def Symbol.hidden (s : Symbol) : Bool := s.flags &&& 4 ≠ 0
 def Symbol.exported (s : Symbol) : Bool := s.flags &&& 0x20 ≠ 0
+def Symbol.noStrip (s : Symbol) : Bool := s.flags &&& 0x80 ≠ 0
 def Symbol.explicit (s : Symbol) : Bool := s.flags &&& 0x40 ≠ 0
 
 structure Options where

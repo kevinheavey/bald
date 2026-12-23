@@ -8,15 +8,15 @@ open CoreLink
 
 /-- The parts of a placed function that later results refer to. -/
 theorem Preserves.function {l : Link} {out im f i n} (h : Preserves l out im)
-    (hn : im.at (.func f i) = some n) : ∃ o g type fixups body values, l.files[f]? = some o ∧
+    (hn : im.at (.func f i) = some n) : ∃ o g type fixups m body values, l.files[f]? = some o ∧
       defined? o.module isFunc o.module.functions i = some g ∧
       defined? o.module isFunc o.code i = some fixups ∧
-      typeAt o.module g.type = some type ∧ functionAt out n = some (type, body) ∧
+      typeAt o.module g.type = some type ∧ Runs out type n m ∧ functionAt out m = some (type, body) ∧
       Same true 0 g.body.toList fixups.toList body values ∧
       ∀ p ∈ values, ∃ c format role, field? p.1.kind = some (format, role) ∧
         l.claim im f 0 p.1 = .ok c ∧ c.Holds out im format.bits p.2 := by
-  obtain ⟨o, g, type, fixups, body, ho, _, hg, hx, ht, hb, values, hs, hv⟩ := h.placed _ _ hn
-  exact ⟨o, g, type, fixups, body, values, ho, hg, hx, ht, hb, hs, hv⟩
+  obtain ⟨o, g, type, fixups, m, body, ho, _, hg, hx, ht, hr, hb, values, hs, hv⟩ := h.placed _ _ hn
+  exact ⟨o, g, type, fixups, m, body, values, ho, hg, hx, ht, hr, hb, hs, hv⟩
 
 /-- A claim about a symbol's own number, such as that of a direct call's
 callee, gives the number at which its definition is. -/
@@ -31,12 +31,12 @@ an equal type is not enough. -/
 theorem call_exact {l : Link} {out im f i n t s} {fx : Fixup} (h : Preserves l out im)
     (hn : im.at (.func f i) = some n) (hk : field? fx.kind = some (format, .func))
     (hs : fx.target = .symbol s) (ht : l.callee f s = .ok (.thing t 0)) :
-    ∃ input fixups body values, Same true 0 input fixups body values ∧
-      (functionAt out n).map (·.2) = some body ∧
+    ∃ input fixups type k body values, Same true 0 input fixups body values ∧
+      Runs out type n k ∧ functionAt out k = some (type, body) ∧
       ∀ value, (fx, value) ∈ values →
         ∃ m, value = m % 2^format.bits ∧ im.at t = some m ∧ l.Placed out im m t := by
-  obtain ⟨o, g, type, fixups, body, values, _, _, _, _, hb, hsame, hv⟩ := h.function hn
-  refine ⟨_, _, body, values, hsame, by simp [hb], fun value hm => ?_⟩
+  obtain ⟨o, g, type, fixups, k, body, values, _, _, _, _, hr, hb, hsame, hv⟩ := h.function hn
+  refine ⟨_, _, type, k, body, values, hsame, hr, hb, fun value hm => ?_⟩
   obtain ⟨c, format', role, hf, hc, hh⟩ := hv _ hm
   simp only [hk, Option.some.injEq, Prod.mk.injEq] at hf
   obtain ⟨rfl, rfl⟩ := hf

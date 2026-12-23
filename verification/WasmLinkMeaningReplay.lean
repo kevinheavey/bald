@@ -11,13 +11,17 @@ namespace WasmLink.Meaning
 open CoreLink
 
 def verify (path : String) (args : List String) : IO Unit := do
-  let s ← CoreLink.get (Settings.parse args)
+  -- Relocations kept for other tools say nothing of what the module does.
+  let s ← CoreLink.get (Settings.parse (args.filter (· ≠ "--emit-relocs")))
   CoreLink.get (require (!s.relocatable && !s.sharedMemory) "relocatable files and shared memory are not supported")
   let s ← s.takeStubs
   let inputs ← s.inputs.mapM s.load
   let link ← CoreLink.get (resolve s.options inputs)
   let out ← CoreLink.get (readView path (← IO.FS.readBinFile path))
-  let image := link.find out.module
+  let first := link.find out.module
+  let image := if (check link out.module first).toBool then first else
+    let second := link.find out.module (locals := true)
+    if (check link out.module second).toBool then second else first
   CoreLink.get (check link out.module image)
   let things := image.place.toList.map (·.1)
   let count (test : Thing → Bool) := things.countP test

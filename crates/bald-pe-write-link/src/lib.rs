@@ -585,7 +585,11 @@ where
     write_headers(
         &mut file,
         &HeaderInputs {
-            options: bald_pe_write_headers::header_options(opts, opts.no_seh || security.no_seh(load_config[0] != 0)),
+            options: bald_pe_write_headers::HeaderOptions {
+                section_alignment: u32::try_from(prepared.sect_align)
+                    .map_err(|e| bald_error::implementation::integer_context(e, "PE section alignment exceeds u32"))?,
+                ..bald_pe_write_headers::header_options(opts, opts.no_seh || security.no_seh(load_config[0] != 0))
+            },
             dos_stub: opts.dos_stub.as_deref(),
             output_sections: &prepared.outsecs,
             section_order: &prepared.order,

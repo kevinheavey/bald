@@ -1,5 +1,7 @@
 //! Common driver for the PE model tests. Every case gets its own directory.
 //! Keep the inputs, commands and images on either a harness or a linker error.
+pub mod coff;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
@@ -31,6 +33,8 @@ pub struct Case<'a> {
     pub arch: &'static str,
     pub native: bool,
     pub gnu: Option<&'a Path>,
+    /// The Lean checker of finished images (`--checker`).
+    pub checker: Option<&'a Path>,
 }
 
 impl Case<'_> {
@@ -140,6 +144,13 @@ impl Case<'_> {
             cmd
         };
         checked(cmd.args(arguments), 60, candidate)?;
+        self.audit(out)
+    }
+    /// Have the Lean checker read a finished image, if one was given.
+    pub fn audit(&self, image: &str) -> Result<()> {
+        if let Some(checker) = self.checker {
+            checked(self.cmd(checker).arg(image), 60, false).with_context(|| format!("the checker refuses {image}"))?;
+        }
         Ok(())
     }
     pub fn symbols(&self, image: &str, pattern: &str) -> Result<BTreeMap<String, u64>> {
@@ -246,12 +257,18 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     let mut count = None;
     let mut work = env::temp_dir().join("bald-fuzz-probes");
     let mut bald = None;
+    let mut checker = None;
     let mut native = false;
     let mut targets = vec![X64, "arm64"];
+    let options = name == "options-pe";
+    if options {
+        targets.push("x86");
+    }
     while let Some(arg) = args.next() {
         let mut value = || args.next().with_context(|| format!("missing value for {arg}"));
         match arg.as_str() {
             "--bald" => bald = Some(PathBuf::from(value()?)),
+            "--checker" => checker = Some(std::path::absolute(value()?)?),
             "--seed" => seed = Some(value()?.parse::<u64>()?),
             "--seeds" => count = Some(value()?.parse::<u64>()?),
             "--work" => work = PathBuf::from(value()?),
@@ -262,13 +279,14 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
                     .map(|s| match s {
                         "x64" => Ok(X64),
                         "arm64" => Ok("arm64"),
+                        "x86" if options => Ok("x86"),
                         _ => bail!("unknown architecture {s}"),
                     })
                     .collect::<Result<_>>()?
             }
             "-h" | "--help" => {
                 println!(
-                    "fuzz-{name} [seconds] [seed] [--seed N] [--seeds N] [--bald PATH] [--work DIR]{}{}",
+                    "fuzz-{name} [seconds] [seed] [--seed N] [--seeds N] [--bald PATH] [--work DIR] [--checker PeLinkRuntimeReplay]{}{}",
                     if x64_only { "" } else { " [--arch x64,arm64]" },
                     if native_option { " [--native]" } else { "" }
                 );
@@ -282,6 +300,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
     let tools: &[&str] = match name {
         "archive-members-pe" => &["clang"],
         "weak-resolution-pe" => &[],
+        "options-pe" => &["llvm-ar"],
         "export-relink-pe" => &["clang"],
         "unwind-semantic-pe" => &["clang++", "llvm-nm"],
         "pdb-semantic-pe" => &["clang++", "llvm-pdbutil", "llvm-symbolizer", "llvm-readobj"],
@@ -346,7 +365,14 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
             }
             Err(e) => return Err(e.into()),
         };
-        let c = Case { dir, bald: &bald, arch, native, gnu: (mode == "gnu").then_some(gnu.as_path()) };
+        let c = Case {
+            dir,
+            bald: &bald,
+            arch,
+            native,
+            gnu: (mode == "gnu").then_some(gnu.as_path()),
+            checker: checker.as_deref(),
+        };
         let mut out = Outcome { mode, ..Default::default() };
         let result = exercise(&c, &mut rng, &mut out);
         if result.is_ok() {
@@ -378,6 +404,7 @@ fn campaign(name: &str, exercise: Exercise) -> Result<bool> {
         "pdb-semantic-pe" => "data symbols compared",
         "weak-resolution-pe" => "cases both linkers link",
         "export-relink-pe" => "edits patched",
+        "options-pe" => "facts compared",
         _ => "",
     };
     for ((arch, mode), (total, measure)) in &tallies {

@@ -445,12 +445,11 @@ pub fn prepare_timed<'a>(
             .then_some(&unresolved as &dyn Fn(&[u8]) -> bool),
     )?;
     sections.warnings.extend(exports.warnings);
-    if let Some(out) = symbols.common_out
-        && !synthetics.islands.is_empty()
-    {
+    if let Some(out) = symbols.common_out {
         let offsets = symbols.common_place.values_mut();
         for off in offsets.chain(symbols.common_spans.iter_mut().map(|(off, _)| off)) {
             *off += synthetics.islands.moved(out, *off);
+            synthetics.moved_zeros.iter().filter(|zeros| zeros.out == out).for_each(|zeros| zeros.follow(off));
         }
     }
     Ok(Prepared {

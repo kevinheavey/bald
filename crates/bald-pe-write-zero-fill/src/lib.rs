@@ -51,7 +51,7 @@ pub fn zero_code_storage(
             ));
         }
     }
-    for (offset, size) in ranges {
+    for (offset, size) in ranges.into_iter().filter(|&(_, size)| size != 0) {
         let size = usize::try_from(size)?;
         let range = bald_pe_write_plan::output_range(file.len(), offset, size, "code zero fill")?;
         file[range].fill(0);

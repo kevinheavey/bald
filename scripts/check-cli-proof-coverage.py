@@ -6,6 +6,7 @@ from collections import defaultdict
 from functools import cache
 from pathlib import Path
 import re
+import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +40,20 @@ def lean_runners():
 
 
 @cache
+def cataloged():
+    """The theorems whose axioms check-crates-aeneas.py checks in CI."""
+    workflow = (ROOT / ".github/workflows/aeneas.yml").read_text()
+    runs = re.findall(r"scripts/check-crates-aeneas\.py (--format)?", workflow)
+    formats = re.search(r"^ *format: \[([^\]]*)\]", workflow, re.M)
+    stems = ["crates-aeneas"] if "" in runs else []
+    if "--format" in runs and formats:
+        stems += [f"crates-aeneas-{name}" for name in re.findall(r"\w+", formats[1])]
+    return {(module, theorem) for stem in stems
+            for crate in tomllib.loads((ROOT / f"scripts/{stem}.toml").read_text()).values()
+            for module, theorems in crate.get("modules", {}).items() for theorem in theorems}
+
+
+@cache
 def cli_targets():
     audit = (ROOT / "verification/aeneas/CliAudit.lean").read_text()
     body = re.search(r"\blet\s+targets\s*:\s*List\s+Name\s*:=\s*\[([^\]]*)\]", re.sub(r"--.*", "", audit))
@@ -63,7 +78,8 @@ def check_lean(path, name):
         runner_target = name
     if not re.search(rf"^theorem {theorem}\b", source, re.M):
         raise ValueError(f"missing Lean theorem {name} in {path.name}")
-    if not audited or not any({path.stem, runner_target} <= runner for runner in lean_runners()):
+    checked = (path.stem, name) in cataloged() or any({path.stem, runner_target} <= runner for runner in lean_runners())
+    if not audited or not checked:
         raise ValueError(f"{path.stem}.{name} is missing from the axiom checks")
 
 

@@ -97,6 +97,7 @@ Each script's `--help` (or docstring) has its options.
 | Fuzz PE semantics | `fuzz-gc-semantic-pe`, `fuzz-icf-semantic-pe`, `fuzz-init-order-pe`, `fuzz-tls-semantic-pe`, `fuzz-unwind-semantic-pe` | Compare bald with the pinned lld-link on x64 and ARM64 and, for initializers and TLS, with GNU ld 2.44 on MinGW x64 (`BALD_REFERENCE_MINGW_LD`). Models of GC, initializer order and TLS are checked against the reference first; images run under `pe-emulate.py`. C++ exception tables are compared symbolically off Windows; `--native` on Windows links the MSVC runtime and runs them. |
 | Fuzz PDB contents | `fuzz-pdb-semantic-pe` | Links random C++ programs, mixing objects with full, line-only and no CodeView, with the pinned lld-link and bald under `/debug` and each `/opt:ref`/`/opt:icf` choice. Compares what a debugger reads whatever the layout: each procedure's size and the `llvm-symbolizer` line of every byte it covers, each data symbol's bytes, and that every global name resolves through the globals hash. Needs `llvm-pdbutil`, `llvm-symbolizer` and `llvm-readobj`. |
 | Fuzz PE weak and absolute resolution | `fuzz-weak-resolution-pe` | Writes x64 objects directly, with weak externals of each search characteristic (weak defaults, chains, weak definitions), absolute, COMDAT and plain definitions, archive members and `/alternatename`, with and without `/opt:ref`. Compares with the pinned lld-link whether the link succeeds and what each referenced name resolves to. Needs no tools besides the reference LLD. |
+| Fuzz PE links with random options | `fuzz-options-pe SECONDS SEED --checker PeLinkRuntimeReplay` | Random objects for x64, ARM64 and i386 and about 80 lld-link options. The Lean checkers must accept Bald's and LLD's images, which must agree. [More](../clanker-docs/pe-link-options.md) |
 | Fuzz linker-script layouts | `fuzz-script-exact`, then `--reduce WORK/c<seed> --symbol NAME` | |
 | Fuzz incremental relinks of static programs | `fuzz-incremental` | Cached links against scratch links after each edit: bytes on byte-preserving routes, `verify-output.py`, what the loader sees, where a debugger finds each function, and behaviour. |
 | Fuzz incremental relinks of dynamic programs | `fuzz-incremental-dynamic` | As `fuzz-incremental`, for PIE executables that import from a shared library and hold thread-local data and function-pointer tables, built from plain objects or a rebuilt regular or thin archive with gcc or clang. Also checks that no function a full link keeps goes missing, `llvm-dwarfdump --verify`, and thread-local alignment. |
@@ -748,15 +749,30 @@ needed a hundred or more edits, as a patch's leftovers met a later edit
 in place and then rebuilt as it was). Hunt with a few hundred steps per
 seed, `BALD_RELINK_FUZZ_STEPS=300`.
 
-The WebAssembly tests include a variant whose objects are named as rustc's
-codegen units (`*.rcgu.o`) and link `--incremental`, so edits take
-re-placing patches as well as in-place ones; re-placed modules are
-compared by what the program returns rather than byte for byte:
+WebAssembly's tests, in `crates/bald-test-support-relink-wasm`, compile the
+programs as C++ and link a static, shared, position-independent, threaded and
+wasm64 module, and one whose objects are named as rustc's codegen units
+(`*.rcgu.o`). The last takes re-placing patches as well as in-place ones.
+Re-placed modules are compared by what the program returns and exports rather
+than byte for byte.
+
+They can also hold every module against the Lean checkers: it must be valid
+and, unless it is shared, position-independent or threaded, [mean what its inputs
+say](../clanker-docs/wasm-link-meaning.md). CI runs a few edits
+(`verification/wasm_link_histories.py`). For long histories, build the checkers and the linker,
+then use the variables above:
 
 ```bash
-BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=200 BALD_RELINK_FUZZ_JOBS=4 \
-  cargo test --profile ci-test -p bald --test incremental_relinks wasm_codegen_unit -- --nocapture
+export BALD_RELINK_FUZZ_LEAN=$(mktemp -d)
+(cd verification && LEAN_PATH=$BALD_RELINK_FUZZ_LEAN python3 ../scripts/compile-lean.py \
+  --deps WasmLinkMeaningProofs --exe WasmLinkMeaningReplay --exe WasmLinkValidMain)
+cargo build --profile ci-test -p bald-wasm --no-default-features
+BALD_TEST_LINKER=$PWD/target/ci-test/bald-wasm BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SECONDS=1800 \
+  cargo test --profile ci-test -p bald-test-support-relink-wasm --test checked -- --ignored --nocapture
 ```
+
+`BALD_RELINK_FUZZ_VARIANT=units` runs only that variant. Node 24 is needed to
+run wasm64 modules. Older versions only check them.
 
 A failure keeps its session directory; `REPRO.txt` holds the seed, program,
 edits with verdicts and fallback reasons, and the last commands. To inspect

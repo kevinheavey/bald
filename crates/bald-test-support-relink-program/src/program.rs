@@ -3,7 +3,7 @@
 //! the sources are rendered from it, so an edit that is undone renders the
 //! very same text again.
 
-use bald_test_support_relink_dialect::{Dialect, Vis};
+use bald_test_support_relink_dialect::{Dialect, Vis, wasm};
 use bald_test_support_relink_rng::Rng;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -139,9 +139,18 @@ fn tentative(global: &Global) -> bool {
     global.kind == Kind::Bss && !global.weak && global.vis == Vis::Default && global.values.len().is_multiple_of(3)
 }
 
+/// What gives a constant external linkage: C++ has to be told.
+fn outside(dialect: &Dialect) -> &'static str {
+    if dialect.wasm.is_some() { "extern " } else { "" }
+}
+
 fn definition(global: &Global, dialect: &Dialect) -> String {
     let attrs = attrs(global.weak, global.vis);
-    let attrs = if dialect.shapes && tentative(global) { "__attribute__((common)) ".to_string() } else { attrs };
+    let attrs = if dialect.shapes && dialect.wasm.is_none() && tentative(global) {
+        "__attribute__((common)) ".to_string()
+    } else {
+        attrs
+    };
     let length = global.values.len();
     let init = || {
         let values: Vec<String> = global.values.iter().map(|v| format!("{v}u")).collect();
@@ -149,7 +158,7 @@ fn definition(global: &Global, dialect: &Dialect) -> String {
     };
     match global.kind {
         Kind::Data => format!("{attrs}unsigned {}[{length}]{};\n", global.name, init()),
-        Kind::Rodata => format!("{attrs}const unsigned {}[{length}]{};\n", global.name, init()),
+        Kind::Rodata => format!("{attrs}{}const unsigned {}[{length}]{};\n", outside(dialect), global.name, init()),
         Kind::Bss => format!("{attrs}unsigned {}[{length}];\n", global.name),
         Kind::Tls => format!("{attrs}__thread unsigned {}[{length}]{};\n", global.name, init()),
         Kind::Custom => {
@@ -325,6 +334,9 @@ impl Program {
 
     pub fn unit_source(&self, unit: &Unit, dialect: &Dialect) -> String {
         let mut text = format!("/* unit {} */\n", unit.id);
+        if let Some(wasm) = dialect.wasm {
+            text.push_str(&wasm::before(wasm, unit.id, unit.funcs.len()));
+        }
         let own: Vec<&str> = unit.funcs.iter().map(|f| f.name.as_str()).collect();
         let mut extern_funcs: Vec<&str> =
             unit.funcs.iter().filter_map(|f| f.calls.as_deref()).filter(|name| !own.contains(name)).collect();
@@ -350,7 +362,10 @@ impl Program {
             text.push_str(&definition(global, dialect));
             if dialect.shapes && has_table(global) {
                 let (name, length) = (&global.name, global.values.len());
-                text.push_str(&format!("const void *const fuzz_at_{name}[{length}] = {{ {name}, {name} }};\n"));
+                text.push_str(&format!(
+                    "{}const void *const fuzz_at_{name}[{length}] = {{ {name}, {name} }};\n",
+                    outside(dialect)
+                ));
             }
         }
         if dialect.shapes {
@@ -427,13 +442,19 @@ impl Program {
                     k | 1
                 ));
             }
-            if dialect.elf {
+            if let Some(wasm) = dialect.wasm {
+                text.push_str(&wasm::body(wasm, unit.id, func.base));
+            }
+            if dialect.archives {
                 // A copy of the unit kept in a second archive tells itself
                 // from this one: the program's result says which a link took.
                 text.push_str("#ifdef FUZZ_DUP\n  a += 1u;\n#endif\n");
             }
             text.push_str("  return a;\n}\n");
             let (id, name) = (unit.id, &func.name);
+            if dialect.wasm.is_some() {
+                text.push_str(&wasm::after(id, name, func.base));
+            }
             if dialect.shapes && has_address(func) {
                 let kind = "unsigned (unsigned, int)";
                 text.push_str(&format!(
@@ -455,6 +476,9 @@ impl Program {
                 ));
             }
         }
+        if dialect.wasm.is_some() {
+            text.push_str("}\n");
+        }
         text
     }
 
@@ -462,13 +486,16 @@ impl Program {
     /// global's elements into one value.
     pub fn hub_source(&self, dialect: &Dialect) -> String {
         let mut text = String::from("/* hub */\n");
+        if dialect.wasm.is_some() {
+            text.push_str("extern \"C\" {\nunsigned fuzz_order;\n");
+        }
         let funcs = self.func_names();
         // What only an archive's member defines, of every other one with
         // no thread-local data, the hub refers to weakly: a link takes the
         // member only while a unit calls or reads something of it, which
         // an edit gives and takes away.
         let optional = |unit: &&Unit| {
-            dialect.elf && unit.archived && unit.id % 2 == 1 && unit.globals.iter().all(|g| g.kind != Kind::Tls)
+            dialect.archives && unit.archived && unit.id % 2 == 1 && unit.globals.iter().all(|g| g.kind != Kind::Tls)
         };
         let required: std::collections::HashSet<&str> = (self.units.iter().filter(|unit| !optional(unit)))
             .flat_map(|unit| {
@@ -496,7 +523,8 @@ impl Program {
         }
         let tiny: Vec<&Func> =
             (self.units.iter().flat_map(|unit| &unit.funcs)).filter(|func| dialect.shapes && has_tiny(func)).collect();
-        let tables: Vec<&Global> = globals.iter().copied().filter(|global| dialect.shapes && has_table(global)).collect();
+        let tables: Vec<&Global> =
+            globals.iter().copied().filter(|global| dialect.shapes && has_table(global)).collect();
         for func in &tiny {
             text.push_str(&format!("void fuzz_tiny_{}(void){};\n", func.name, weak(&func.name)));
         }
@@ -521,6 +549,9 @@ impl Program {
                     let get = format!("fuzz_addr_{id}_{name}");
                     text.push_str(&format!("__typeof__(unsigned (unsigned, int)) *{get}(void){weak};\n"));
                     checks.push_str(&format!("  {}h = h * 31u + ({get}() == {name});\n", guard(&get)));
+                    if dialect.wasm.is_some_and(|wasm| wasm.indirect_calls) {
+                        checks.push_str(&format!("  {}h = h * 31u + {get}()(h, 1);\n", guard(&get)));
+                    }
                 }
                 if has_twin(func) {
                     let twin = format!("fuzz_twin_{id}_{name}");
@@ -562,8 +593,14 @@ impl Program {
             let walk = format!("for (volatile unsigned *m = __start_{table}; m < __stop_{table}; m++)");
             text.push_str(&format!("  {walk} h = h * 31u + *m;\n"));
         }
+        if dialect.wasm.is_some() {
+            text.push_str("  h = h * 31u + fuzz_order;\n");
+        }
         text.push_str("  return h;\n}\n");
         text.push_str(dialect.hub_tail);
+        if dialect.wasm.is_some() {
+            text.push_str("}\n");
+        }
         text
     }
 }

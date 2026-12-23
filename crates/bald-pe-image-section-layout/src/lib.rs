@@ -206,8 +206,8 @@ fn place_sections_impl<const EXPLICIT: bool>(
                 if explicit.is_some() {
                     1
                 } else {
-                    // An input section aligned past /ALIGN (COFF allows 8192)
-                    // keeps its alignment; LLD #137043 ignores it.
+                    // An input section aligned past /ALIGN keeps its
+                    // alignment; LLD #137043 ignores it.
                     prepared.sect_align.max(section.align)
                 },
                 section.size,

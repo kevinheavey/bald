@@ -1,5 +1,6 @@
 //! What a target's C compiler and linker accept, for the relink fuzzer's
 //! generated programs.
+pub mod wasm;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Vis {
@@ -45,9 +46,26 @@ pub struct Dialect {
     /// archive's member as any definition does; a function's second name,
     /// its address, and a table of jumps in one.
     pub shapes: bool,
-    /// ELF's weak references to what only an archive's member defines, and
+    /// Weak references to what only an archive's member defines, and
     /// code that tells which of two archives' copies of a member it is.
-    pub elf: bool,
+    pub archives: bool,
+    /// What WebAssembly adds; none for other formats.
+    pub wasm: Option<Wasm>,
+}
+
+/// WebAssembly's own constructs, in units compiled as C++: inline functions
+/// and their storage, which COMDATs hold once; strings a link merges;
+/// constructors, which run in an order of the link's making; a tag to throw
+/// with; globals; and custom sections. See [`wasm`].
+#[derive(Clone, Copy, Debug)]
+pub struct Wasm {
+    /// Whether the hub calls through the function pointers it compares.
+    /// Clang 18 indexes tables with 32 bits even for wasm64, whose table
+    /// takes 64.
+    pub indirect_calls: bool,
+    /// Whether units may define globals, which Clang cannot use in
+    /// position-independent code.
+    pub globals: bool,
 }
 
 /// Visibilities for a target that has none to speak of.

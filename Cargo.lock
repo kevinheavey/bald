@@ -103,6 +103,7 @@ dependencies = [
  "bald-test-support-relink-dialect",
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
+ "bald-test-support-relink-wasm",
  "bald-test-support-verdict",
  "bald-test-support-wasm-objects",
  "bald-test-support-wasm-reader",
@@ -19881,6 +19882,7 @@ name = "bald-pe-section-plan"
 version = "8.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-call-graph-types",
  "bald-coff",
  "bald-coff-directive-option",
@@ -23825,6 +23827,17 @@ dependencies = [
 [[package]]
 name = "bald-test-support-relink-rng"
 version = "1.0.0"
+
+[[package]]
+name = "bald-test-support-relink-wasm"
+version = "1.0.0"
+dependencies = [
+ "bald-test-support-base",
+ "bald-test-support-relink",
+ "bald-test-support-relink-dialect",
+ "bald-test-support-verdict",
+ "tempfile",
+]
 
 [[package]]
 name = "bald-test-support-resolution"

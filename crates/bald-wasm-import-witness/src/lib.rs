@@ -207,6 +207,12 @@ fn explore<'s, 'a>(
         for reloc in object.relocs(chunk).iter().filter(|reloc| reloc.kind != 9) {
             let Some(target) = reloc.symbol_index() else { continue };
             let (target, to) = (target.0 as usize, resolve((r.0, target.0 as usize)));
+            // Its target can be there only for as long as another reference
+            // asks for it: a weak one selects no member and imports nothing.
+            let weak = object.symbols[target].undefined() && object.symbols[target].weak();
+            if weak && (objects[to.0].lazy || objects[to.0].symbols[to.1].undefined()) {
+                continue;
+            }
             if !free {
                 let into = entries.entry(to).or_default();
                 if into.len() < WAYS && !into.iter().any(|&(from, _)| from == r) {

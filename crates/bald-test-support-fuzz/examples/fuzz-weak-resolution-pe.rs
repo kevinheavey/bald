@@ -8,140 +8,14 @@
 pub mod pe_shared;
 use anyhow::{Context, Result, ensure};
 use bald_test_support_fuzz::{Rng, run, symlink};
+use pe_shared::coff::{COMDAT, EXTERNAL, Object, WEAK_EXTERNAL};
 use pe_shared::{Case, Outcome};
-use std::collections::BTreeMap;
 
 const NAMES: &[&str] = &["s0", "s1", "s2"];
 const TEXT: u32 = 0x6050_0020;
 const DATA: u32 = 0xc050_0040;
-const COMDAT: u32 = 0x1000;
 const ADDR64: u16 = 1;
 const REL32: u16 = 4;
-const EXTERNAL: u8 = 2;
-const WEAK_EXTERNAL: u8 = 105;
-
-struct Section {
-    name: &'static str,
-    data: Vec<u8>,
-    characteristics: u32,
-    relocations: Vec<(u32, String, u16)>,
-    selection: u8,
-}
-
-struct Symbol {
-    name: String,
-    value: u32,
-    section: i16,
-    class: u8,
-    /// A weak external's default and search characteristic.
-    weak: Option<(String, u32)>,
-}
-
-#[derive(Default)]
-struct Object {
-    sections: Vec<Section>,
-    symbols: Vec<Symbol>,
-}
-
-impl Object {
-    fn section(&mut self, name: &'static str, data: Vec<u8>, characteristics: u32, selection: u8) -> i16 {
-        self.sections.push(Section { name, data, characteristics, relocations: Vec::new(), selection });
-        self.sections.len() as i16
-    }
-    fn symbol(&mut self, name: &str, value: u32, section: i16, class: u8, weak: Option<(String, u32)>) {
-        self.symbols.push(Symbol { name: name.to_owned(), value, section, class, weak });
-    }
-    fn has(&self, name: &str) -> bool {
-        self.symbols.iter().any(|symbol| symbol.name == name)
-    }
-    /// Section symbols (with their COMDAT selection) first, then the rest.
-    fn bytes(&self) -> Result<Vec<u8>> {
-        let mut index = BTreeMap::new();
-        let mut count = 2 * self.sections.len();
-        for symbol in &self.symbols {
-            index.entry(symbol.name.as_str()).or_insert(count);
-            count += 1 + usize::from(symbol.weak.is_some());
-        }
-        let headers = 20 + 40 * self.sections.len();
-        let mut body = Vec::new();
-        let mut table = Vec::new();
-        for section in &self.sections {
-            let data_at = headers + body.len();
-            body.extend_from_slice(&section.data);
-            let relocations_at = headers + body.len();
-            for (offset, name, kind) in &section.relocations {
-                body.extend_from_slice(&offset.to_le_bytes());
-                body.extend_from_slice(
-                    &(*index.get(name.as_str()).context("relocation names no symbol")? as u32).to_le_bytes(),
-                );
-                body.extend_from_slice(&kind.to_le_bytes());
-            }
-            let mut header = [0u8; 40];
-            header[..section.name.len()].copy_from_slice(section.name.as_bytes());
-            header[16..20].copy_from_slice(&(section.data.len() as u32).to_le_bytes());
-            header[20..24].copy_from_slice(&(data_at as u32).to_le_bytes());
-            if !section.relocations.is_empty() {
-                header[24..28].copy_from_slice(&(relocations_at as u32).to_le_bytes());
-            }
-            header[32..34].copy_from_slice(&(section.relocations.len() as u16).to_le_bytes());
-            header[36..40].copy_from_slice(&(section.characteristics).to_le_bytes());
-            table.push(header);
-        }
-        let mut symbols = Vec::new();
-        let mut strings = Vec::new();
-        let mut put = |name: &str, value: u32, section: i16, class: u8, aux: Option<[u8; 18]>| {
-            let mut record = [0u8; 18];
-            if name.len() <= 8 {
-                record[..name.len()].copy_from_slice(name.as_bytes());
-            } else {
-                record[4..8].copy_from_slice(&(4 + strings.len() as u32).to_le_bytes());
-                strings.extend_from_slice(name.as_bytes());
-                strings.push(0);
-            }
-            record[8..12].copy_from_slice(&value.to_le_bytes());
-            record[12..14].copy_from_slice(&section.to_le_bytes());
-            record[14..16].copy_from_slice(&(if class == EXTERNAL && section > 0 { 0x20u16 } else { 0 }).to_le_bytes());
-            record[16] = class;
-            record[17] = u8::from(aux.is_some());
-            symbols.extend_from_slice(&record);
-            symbols.extend(aux.iter().flatten());
-        };
-        for (i, section) in self.sections.iter().enumerate() {
-            let mut aux = [0u8; 18];
-            aux[..4].copy_from_slice(&(section.data.len() as u32).to_le_bytes());
-            aux[4..6].copy_from_slice(&(section.relocations.len() as u16).to_le_bytes());
-            aux[14] = section.selection;
-            put(section.name, 0, i as i16 + 1, 3, Some(aux));
-        }
-        for symbol in &self.symbols {
-            let aux = match &symbol.weak {
-                Some((target, search)) => {
-                    let mut aux = [0u8; 18];
-                    aux[..4].copy_from_slice(
-                        &(*index.get(target.as_str()).context("weak default names no symbol")? as u32).to_le_bytes(),
-                    );
-                    aux[4..8].copy_from_slice(&search.to_le_bytes());
-                    Some(aux)
-                }
-                None => None,
-            };
-            put(&symbol.name, symbol.value, symbol.section, symbol.class, aux);
-        }
-        let mut out = Vec::new();
-        out.extend_from_slice(&0x8664u16.to_le_bytes());
-        out.extend_from_slice(&(self.sections.len() as u16).to_le_bytes());
-        out.extend_from_slice(&[0; 4]);
-        out.extend_from_slice(&((headers + body.len()) as u32).to_le_bytes());
-        out.extend_from_slice(&((symbols.len() / 18) as u32).to_le_bytes());
-        out.extend_from_slice(&[0; 4]);
-        out.extend(table.iter().flatten());
-        out.extend(body);
-        out.extend(symbols);
-        out.extend_from_slice(&(4 + strings.len() as u32).to_le_bytes());
-        out.extend(strings);
-        Ok(out)
-    }
-}
 
 /// What each word of the probe table resolved to.
 fn resolved(image: &[u8], count: usize) -> Result<Vec<String>> {
@@ -187,7 +61,7 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
     let mut libraries = Vec::new();
     let mut weak = std::collections::BTreeSet::new();
     for k in 0..r.int(2, 5) {
-        let mut o = Object::default();
+        let mut o = Object::new(0x8664);
         for _ in 0..r.int(1, 4) {
             let name = r.choice(NAMES);
             if o.has(name) {
@@ -239,7 +113,7 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
     }
     let picked = r.int(1, 2);
     let references = r.sample(NAMES, picked);
-    let mut main = Object::default();
+    let mut main = Object::new(0x8664);
     let text = main.section(".text", vec![0x31, 0xc9, 0xff, 0x15, 0, 0, 0, 0], TEXT, 0);
     main.sections[0].relocations.push((4, "__imp_ExitProcess".into(), REL32));
     let mut table = b"TBLMAGIC".to_vec();
@@ -297,6 +171,7 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
             .args(&args);
         let output = run(&mut cmd, 60)?;
         results.push(if output.status.success() {
+            c.audit(image)?;
             Ok(resolved(&std::fs::read(c.dir.join(image))?, references.len())?)
         } else {
             Err(String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or_default().to_owned())

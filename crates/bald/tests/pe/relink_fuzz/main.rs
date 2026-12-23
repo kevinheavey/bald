@@ -140,7 +140,8 @@ impl Pe {
                 custom_section: Some(".fuzz"),
                 imports: &[],
                 shapes: true,
-                elf: false,
+                archives: false,
+                wasm: None,
             },
             run,
         })

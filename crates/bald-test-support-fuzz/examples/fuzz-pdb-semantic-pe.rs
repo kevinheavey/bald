@@ -275,6 +275,7 @@ fn exercise(c: &Case<'_>, r: &mut Rng, out: &mut Outcome) -> Result<()> {
             .arg(format!("/pdb:{pdb}"))
             .args(&args);
         checked(&mut cmd, 120, candidate)?;
+        c.audit(image)?;
     }
     out.candidate = false;
     let reference = Image::read(c, "ref.exe", "ref.pdb")?;

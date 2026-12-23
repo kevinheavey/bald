@@ -85,6 +85,14 @@ __attribute__((section("entries"), used)) struct entry b = {2, two};
 __attribute__((section("entries"), used)) struct entry c = {3, two};
 int unrelated = 5;
 """
+# One entry goes because nothing refers to it. Bald keeps the other for `used`,
+# and wasm-ld drops it because it is local.
+SECTIONS3 = r"""
+struct entry { int id; int (*run)(int); };
+static int three(int x) { return x + 3; }
+__attribute__((section("entries"))) struct entry d = {4, three};
+__attribute__((section("entries"), used)) static struct entry e = {5, three};
+"""
 OUTSIDE = r"""
 __attribute__((import_module("host"), import_name("print"))) void print(const char *);
 double later(double);
@@ -386,7 +394,9 @@ def freestanding(work):
     objects = [c("constructors", CONSTRUCTORS, "-O1", cxx=True), c("constructors2", CONSTRUCTORS2, "-O1", cxx=True)]
     link(work, "constructors", ["--no-entry", *objects])
     link(work, "constructors-exported", ["--no-entry", *reversed(objects), "--export=__wasm_call_ctors"])
-    link(work, "sections", ["--no-entry", c("sections", SECTIONS, "-O1"), c("sections2", SECTIONS2, "-O1")])
+    link(work, "constructors-all", ["--no-entry", *objects, "--export-all"])
+    link(work, "sections", ["--no-entry", c("sections", SECTIONS, "-O1"), c("sections2", SECTIONS2, "-O1"),
+                             c("sections3", SECTIONS3, "-O1")])
     outside = ["--no-entry", c("outside", OUTSIDE, "-O1"), "--allow-undefined", "-z", "stack-size=8192"]
     link(work, "outside", outside)
     link(work, "memory", [*outside, "--import-memory", "--export-memory=shared", "--export-table"])

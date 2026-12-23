@@ -125,6 +125,10 @@ fn create(
     let first = headers.sections.first().ok_or("the image has no section headers")?.at;
     let at = first + headers.sections.len() * 40;
     let limit = read32(image, headers.optional + 60)? as usize;
+    if headers.section_alignment >= 0x1000 && alignment > u64::from(headers.section_alignment) {
+        // A gap before the section would keep Windows from loading the image.
+        return Err("a new section is aligned past the image's sections".into());
+    }
     if at.checked_add(40).is_none_or(|end| end > limit)
         || image.read(at, 40).is_none_or(|bytes| bytes.iter().any(|&b| b != 0))
     {
