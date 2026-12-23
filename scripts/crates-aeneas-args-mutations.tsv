@@ -80,6 +80,7 @@ SwitchCombine	args-z-switches	src/lib.rs	"nocombreloc" => (Self::CombineRelocs, 
 SwitchRela	args-z-switches	src/lib.rs	z.flags.dynamic_rela = Some(!on)	z.flags.dynamic_rela = Some(on)	some (some true)	some (some false)	OptionSwitch	one
 SwitchCopy	args-z-switches	src/lib.rs	"copyreloc" if lld =>	"copyreloc" if !lld =>	(some false, none)	(none, some false)	OptionSwitch	words
 SwitchRelro	args-z-switches	src/lib.rs	z.relro_explicit = true;	z.relro_explicit = on;	some true	some false	OptionSwitch	one
+SwitchStack	args-z-switches	src/lib.rs	"noexecstack" => (Self::ExecutableStack, false),	"noexecstack" => (Self::ExecutableStack, true),	some (some false, false)	some (some true, false)	OptionSwitch	words
 PackLast	args-elf-formats	src/relocation_packing.rs	other if lld => Self::Invalid(other.to_owned()),	other if lld => Self::Invalid(if matches!(self, Self::Invalid(_)) { "bad" } else { other }.to_owned()),	some (none, 7)	some (none, 3)	PackingMode	history
 PackBoth	args-elf-formats	src/relocation_packing.rs	matches!(self, Self::Android | Self::AndroidRelr)	matches!(self, Self::Android)	some (some (true, true, false), 0)	some (some (true, false, false), 0)	PackingMode	history
 StartRepaired	args-state	src/lib.rs	self.short_address_errors[index] = None;	let _ = self.short_address_errors[index].is_some();	some ([1], none)	some ([1], some [98, 97, 100])	SectionStarts	addresses

@@ -233,7 +233,7 @@ theorem read_keyword {w k} (known : (w,k) ∈ keywords) (s : State) (rest : List
     rfl (by decide +kernel) rfl).trans ?_
   simp only [apply,keyword,split_]
   simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
 
 /-- `Switch::parse` finds each covered keyword. -/
 theorem keyword_found {a : Str} {w k} (h : Text a w) (known : (w,k) ∈ keywords) :
@@ -246,7 +246,7 @@ theorem keyword_found {a : Str} {w k} (h : Text a w) (known : (w,k) ∈ keywords
     exact fun r m => (this r m).trans max
   rw [parse_switch,pick_text short h]
   simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at known
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known <;> rfl
 
 theorem read_machine (s : State) (rest : List String) : parse s ("-m"::"elf_x86_64"::rest) =
     parse ((noted s "m").link ({· with machine := some 62})) rest := by
