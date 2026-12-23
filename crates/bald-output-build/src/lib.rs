@@ -652,8 +652,9 @@ fn file_starts(row: &mut [u32], base: &mut [u32], counts: &[u32]) {
     let row = &mut row[..counts.len()];
     let base = &mut base[..counts.len()];
     for i in 0..counts.len() {
-        row[i] = base[i];
-        base[i] += counts[i];
+        let start = base[i];
+        row[i] = start;
+        base[i] = start + counts[i];
     }
 }
 

@@ -50,6 +50,6 @@ INIT16	output-build	src/lib.rs	*slot += 1;	*slot += 0;	some [4, 0, 1]	some [2, 0
 INIT16.empty	output-build	src/lib.rs	shndx: SectionId::from_usize_unchecked(shndx),	shndx: SectionId::from_usize_unchecked(shndx + 1),	some [1, 2]	some [2, 3]	JobSlots	staged
 INIT16.counts	output-build	src/lib.rs	totals[i] += counts[i];	totals[i] = counts[i];	some ([2, 0, 1], [1, 0, 1], [3, 0, 2])	some ([2, 0, 1], [1, 0, 1], [1, 0, 1])	JobCounts	counts_add
 INIT16.chunk	output-build	src/lib.rs	add_counts(base, chunk);	add_counts(base, &chunk[..0]);	some ([2, 0, 0], [4, 0, 1])	some ([2, 0, 0], [2, 0, 0])	JobCounts	chunk_begins
-INIT16.files	output-build	src/lib.rs	row[i] = base[i];	row[i] = counts[i];	some ([2, 0, 0], [4, 0, 1])	some ([2, 0, 1], [1, 0, 1])	JobCounts	file_begins
+INIT16.files	output-build	src/lib.rs	row[i] = start;	row[i] = counts[i];	some ([2, 0, 0], [4, 0, 1])	some ([2, 0, 1], [1, 0, 1])	JobCounts	file_begins
 INIT16.section	output-build	src/lib.rs	base[section.index()] = cursor;	base[section.index()] = 0;	some ([(2, 0, 2), (0, 2, 3)], 5, [2, 0, 0])	some ([(2, 0, 2), (0, 2, 3)], 5, [0, 0, 0])	SectionSpans	spans_follow_file_offsets
 INIT16.order	output-build	src/lib.rs	totals[i] > 0	totals[i] > 2	some ([2, 0], 5)	some ([0], 3)	SectionSpans	spans_follow_file_offsets
