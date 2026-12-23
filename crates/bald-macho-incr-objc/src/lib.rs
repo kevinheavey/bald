@@ -144,6 +144,25 @@ fn selector(mini: &mut Mini) -> Result<(u64, u64), String> {
     mini.cursors[refs] = mini.out_secs[refs].extent.allocated();
     Ok((mini.out_secs[refs].addr, span))
 }
+
+/// The start of the selector cells moved down by `span`: the changed
+/// objects' own cells, placed by their offset from it, stay where they are.
+fn keep_cells(mini: &mut Mini, span: u64) -> Result<(), String> {
+    let refs = section(mini, "__DATA", "__objc_selrefs")?;
+    for (oi, object) in mini.objects.iter().enumerate() {
+        for ai in 0..object.sections.len() {
+            let id = bald_macho_ids::AtomId::from_indices_unchecked(oi, ai);
+            if let Some(mut placement) = mini.placements.get(id)
+                && placement.out_sec.index() == refs
+            {
+                placement.offset += span;
+                mini.placements.set(id, Some(placement));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn image_info(mini: &mut Mini) -> Result<(), String> {
     let Some(info) = mini.out_secs.iter().position(|out| out.sectname == "__const_objcinfo") else {
         return Ok(());
@@ -186,6 +205,7 @@ pub fn allocate(mini: &mut Mini, names: &[NameId]) -> Result<Vec<Added>, String>
         mini.imports.objc_stub.insert(name, stub);
         added.push(Added { name: mini.names.get(name).to_vec(), stub, selref, string, method, got, span });
     }
+    keep_cells(mini, added.iter().map(|added| added.span).sum())?;
     Ok(added)
 }
 
