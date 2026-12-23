@@ -1,5 +1,7 @@
 import LinkReferenceUnfold
 import SystemLinkBoth
+import SystemLinkPltFrames
+import SystemLinkTlsProvider
 
 /-! Run a freestanding program from another linker beside our own link of the same command,
 and expect the same calls, loads, stores and exit status. Each has its own libraries. -/
@@ -108,6 +110,23 @@ def checkBoth (path : String) (args : List String) : IO Unit := do
       pure (SystemLink.Compare.ran r.left).length
   IO.println s!"Both find the same definitions, with {copies} copies, {n} startup and exit functions and {ran} resolvers."
 
+/-- Check that the records for the PLT in a file of another linker lead an unwinder to the caller. -/
+def checkPlt (path : String) (args : List String) : IO Unit := do
+  let s ← interpret args
+  let (x,_) ← System.plan s.job.unfolded
+  let a ← IO.ofExcept (run x (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩)
+  let ⟨v,_⟩ ← IO.ofExcept (SystemLink.Unwinding.sight (SystemLink.Atoms.of x) a)
+  let frames ← IO.ofExcept (SystemLink.Unwinding.pltFrames v)
+  let late := frames.countP fun f => f.2.1 matches .late _
+  IO.println s!"Checked {frames.length} records for the PLT, {late} of them for late binding."
+
+/-- Compare the thread-local variables that a shared object exports with those of our link of the same command. -/
+def checkSupply (path : String) (args : List String) : IO Unit := do
+  let s ← interpret args
+  let (x,_) ← System.plan s.job.unfolded
+  let _ ← IO.ofExcept (sameSupply x (← IO.ofExcept x.emit) (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩)
+  IO.println s!"Both supply the same {(threadExports x).length} thread-local variables."
+
 end LinkReference.Command
 
 def main (args : List String) : IO UInt32 := do
@@ -120,9 +139,11 @@ def main (args : List String) : IO UInt32 := do
       LinkReference.Command.resolveAll n rest; return 0
     | "copies"::rest => LinkReference.Command.checkCopies rest; return 0
     | "both"::path::rest => LinkReference.Command.checkBoth path rest; return 0
+    | "plt"::path::rest => LinkReference.Command.checkPlt path rest; return 0
+    | "supply"::path::rest => LinkReference.Command.checkSupply path rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     unless status < 256 do throw (IO.userError "exit status must fit in one byte")
     LinkReference.Command.runBoth status path rest

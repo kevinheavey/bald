@@ -57,7 +57,7 @@ private def Fate.make (o : Options) (l : Linkage) : Fate := Id.run do
         out := out.insert c.index
     r := {r with dropped := r.dropped.set! f out}
   let forced := if gone propertyName then 0 else o.forced
-  if gone propertyName then r := {r with files := r.files.map fun f => {f with features := 0}}
+  if gone propertyName then r := {r with files := r.files.map fun f => {f with features := 0, markers := []}}
   let o := {o with forced, buildId := if gone ".note.gnu.build-id" then none else o.buildId, frameHeader := o.frameHeader && !gone ".eh_frame_hdr"}
   return ⟨o,{l with source := r},table⟩
 

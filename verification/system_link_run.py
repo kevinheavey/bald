@@ -207,6 +207,29 @@ def directory(ref):
         run(ref.with_name("SystemLinkRunMain"), "names", "-shared", *flags, "hooks.o")
 
 
+def properties(ref):
+    """GNU properties, which GNU ld merges in the same way."""
+    files = {
+        # Type, size and value: a stack request, no copies, processor features, instruction sets needed and used.
+        "one": [(1, 8, 0x100000), (0xc0000002, 4, 3), (0xc0008002, 4, 3), (0xc0010002, 4, 1)],
+        "two": [(1, 8, 0x200000), (2, 0, 0), (0xc0000002, 4, 1), (0xc0008002, 4, 5), (0xc0010002, 4, 6)],
+        "features": [(0xc0000002, 4, 3)],
+        "none": [],
+    }
+    for name, rows in files.items():
+        body = "".join(f".long {k:#x}, {n}\n" + {0: "", 4: f".long {v}, 0\n", 8: f".quad {v}\n"}[n] for k, n, v in rows)
+        note = f'.section .note.gnu.property,"a",@note\n.p2align 3\n.long 4, 2f-1f, 5\n.asciz "GNU"\n1: {body}2:\n' if rows else ""
+        run("as", "-mx86-used-note=no", "-o", name+".o", "-", source=f".text\n.globl {name}\n{name}: ret\n{note}")
+    for names in [["one", "two"], ["one", "two", "none"], ["one", "features"], ["two"], ["none"]]:
+        command = ["-shared", *(n+".o" for n in names)]
+        run(ref.with_name("SystemLinkRunMain"), "names", *command)
+        seen = []
+        for link in (ref, "ld.bfd"):
+            run(link, *command, "-o", "noted.so")
+            seen.append(re.findall("Properties: .*", run("readelf", "-nW", "noted.so")))
+        require(seen[0] == seen[1] and bool(seen[0]) == (names != ["none"]), (names, seen))
+
+
 def copies(ref, tools):
     """Library variables in a program at a fixed address."""
     compile_c("shared", SHARED)
@@ -238,10 +261,25 @@ int main(void) {
 """
 
 
+def suppliers(ref, tools):
+    """Libraries that only supply thread-local variables."""
+    compile_c("storage", "__thread int first = 3, second[4] = {1, 2}; __thread long zero[3]; __thread char last = 'x';")
+    compile_c("other-storage", "__thread int first = 4, second[4] = {1, 2}; __thread long zero[3]; __thread char last = 'x';")
+    command = ["-shared", "--hash-style=both", "storage.o"]
+    for _, link in tools:
+        run(link, *command, "-o", "storage.so")
+        text = run(ref.with_name("SystemLinkRunMain"), "supply", "storage.so", *command)
+        require("the same 4 " in text, text)
+    run(tools[0][1], *command[:-1], "other-storage.o", "-o", "storage.so")
+    run(ref.with_name("SystemLinkRunMain"), "supply", "storage.so", *command, failure="changed contents")
+
+
 def pairs(ref, tools):
     """Programs of each linker beside the Lean linker's own, with the same libraries."""
     tool = ref.with_name("SystemLinkRunMain")
-    run("gcc", "-shared", "-Wl,-soname,shared.so,--hash-style=both", "shared.o", "-o", "shared.so", "-nostdlib")
+    # GNU ld would not publish other names of the copied variable.
+    compile_c("single", "int v[3] = {1, 2, 3}; int get(void) { return v[0]; }")
+    run("gcc", "-shared", "-Wl,-soname,shared.so,--hash-style=both", "single.o", "-o", "shared.so", "-nostdlib")
     for flag, link in [("-fPIE", "-pie"), ("-fno-pie", "-no-pie")]:
         run("gcc", "-O1", flag, "-x", "c", "-c", "-o", "program.o", "-", source=PROGRAM)
         for mode in ["now", "lazy"]:
@@ -251,6 +289,8 @@ def pairs(ref, tools):
             for name, path in tools:
                 run(path, *command)
                 text = run(tool, "both", "program", "--with=shared.so", "--libc", *args)
+                records = run(tool, "plt", "program", *args)
+                require(("Checked 0" in records) == (name == "lld" or name == "lean"), (name, records))
                 # The start files have a function in each array, too.
                 require("1 copies, 4 startup" in text, (name, text))
     run(tools[0][1], *command, "--no-as-needed", "extra.so")
@@ -332,8 +372,10 @@ def test(ref, tools):
     compile_c("cells", "long cells[] = {1, 1};")
     names(ref, tools)
     directory(ref)
+    properties(ref)
     copies(ref, tools)
     pairs(ref, tools)
+    suppliers(ref, tools)
     hosts(ref)
     resolvers(ref, tools)
     compile_c("store", STORE)

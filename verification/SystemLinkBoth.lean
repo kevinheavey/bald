@@ -399,10 +399,10 @@ theorem SameStart.same_routines {x : Image} {one two : ByteArray} (p : SameStart
 /-! ## Resolvers -/
 
 /-- Two addresses are the same place of a library, or of an input section that each file has somewhere. -/
-def Same {x : Image} {m : Atoms x} {one two : ByteArray} (s : Sight m one) (t : Sight m two) (p q : Nat) : Prop :=
+def SamePlace {x : Image} {m : Atoms x} {one two : ByteArray} (s : Sight m one) (t : Sight m two) (p q : Nat) : Prop :=
   p = q ∨ ∃ i ∈ List.range x.plan.atoms.size, ∃ a ∈ s.base i, ∃ b ∈ t.base i, a ≤ p ∧ p < a+x.plan.atoms[i]!.data.size ∧ q = b+(p-a)
 
-instance {x : Image} {m : Atoms x} {one two : ByteArray} (s : Sight m one) (t : Sight m two) (p q) : Decidable (Same s t p q) := by unfold Same; infer_instance
+instance {x : Image} {m : Atoms x} {one two : ByteArray} (s : Sight m one) (t : Sight m two) (p q) : Decidable (SamePlace s t p q) := by unfold SamePlace; infer_instance
 
 /-- The resolvers that ran, with their results: first at startup and then at first calls. -/
 def ran {j : Extended.Object} {main : Option Nat} {root : Mixed.Image} {g : Extended.Group j main root initial} {fuel : Nat} {sites : List Nat} {cache : Bool}
@@ -416,8 +416,8 @@ structure SameResolvers {x : Image} {one two : ByteArray} {f : Option Folding} {
   start : SameStart x one two
   left : LinkReference.Dynamic.Resolver.Execution.Report p.left.group fuel [] true
   right : LinkReference.Dynamic.Resolver.Execution.Report p.right.group fuel [] true
-  here : ∀ a ∈ ran left, ∃ b ∈ ran right, Same start.left start.right a.1 b.1 ∧ Same start.left start.right a.2 b.2
-  there : ∀ b ∈ ran right, ∃ a ∈ ran left, Same start.left start.right a.1 b.1 ∧ Same start.left start.right a.2 b.2
+  here : ∀ a ∈ ran left, ∃ b ∈ ran right, SamePlace start.left start.right a.1 b.1 ∧ SamePlace start.left start.right a.2 b.2
+  there : ∀ b ∈ ran right, ∃ a ∈ ran left, SamePlace start.left start.right a.1 b.1 ∧ SamePlace start.left start.right a.2 b.2
 
 def sameResolvers {x : Image} {one two : ByteArray} {f : Option Folding} {libraries : List Relr.Dynamic.Source} {main : Option Nat}
     (p : Both x one two f libraries main) (fuel : Nat) : Result (SameResolvers p fuel) := do

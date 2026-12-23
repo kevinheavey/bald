@@ -1,5 +1,7 @@
 import SystemLinkMachineProofs
 import SystemLinkBoth
+import SystemLinkPltFrames
+import SystemLinkTlsProvider
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkTlsCompareProofs

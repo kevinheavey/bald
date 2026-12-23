@@ -906,11 +906,8 @@ been dropped.
 
 **Next**
 - The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
-  replaced its `--compare` modes. The comparison of TLS providers in
-  `LinkReferenceDynamicRuntimeLeafProofs.lean` has no command any more and still needs a port.
-- Find a planned counterpart for what is not in the table below: GNU properties other than processor features
-  (`Property*`: the largest stack request and the copy marker, which our linker drops so far), the startup stub
-  (`Libc*`), PLT frames (`PltCfa`, `RuntimeIbt*`), stack guards (`Guard*`), registration of frames
+  replaced its `--compare` modes.
+- Find a planned counterpart for what is not in the table below: stack guards (`Guard*`), registration of frames
   (`RuntimeRegistration*`), references between libraries (`RuntimeLibrary*`, `RuntimeInitializer*`, `RuntimeRoutine*`),
   and the captured commands of `Capture*`, `Program*` and `Publication*`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
@@ -946,6 +943,8 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `versionMap`, `hiddenGlobal` | `Names.versions`, `Names.hidden_global` |
 | `exportBinding`, `protectedBinding` | `Names.export_binding`, `Names.protected_binding` |
 | `LocalBinding.publicLocal`, `samePriority`, `selfFirst` | `Names.public_local`, `Compare.SameLoads.same_priority`, `Compare.self_first` |
+| `Properties.runtimeLimits`, `startupUsed` | `stack_request`, `marker_kept`, `used_everywhere` |
+| `Properties.enabled`, `unmarked`, `published` | `feature_shared`, `Directory.noted` |
 | `importBinding`, `weakZero` | `Names.import_binding`, `Names.weak_zero` |
 | `Host.obligation`, `startup`, `binding`, `selectedBinding` | `Opened.obligation`, `startup`, `binding`, `selected` |
 | `Host.Indirect.pending`, `binding` | `Host.Indirect.Scoped.pending`, `OpenedIndirect.binding` |
@@ -959,6 +958,9 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `Compare.Chain.sameExit`, `stateAgreement`, `Startup.startupAgreement`, `sameData` | `Compare.SameRun.exits`, `final`, `startup` |
 | `RuntimeCompare.Application.sameLookup`, `sameCopy` | `Compare.Both.same_lookup`, `Compare.Both.same_copy` |
 | `RuntimeCompare.Startup.sameCallbacks` | `Compare.SameStart.same_functions` |
+| `RuntimeCompare.Leaf.equivalent` | `Compare.SameSupply.same_variable` |
+| `Compare.Unwind.Scan.pltCfa`, `pltCaller`, `splitRule`, `RuntimeCompare.Unwind.splitCaller`, `headerCaller`, `boundCaller`, `protectedFrame` | `Unwinding.PltAt.late_caller`, `first_caller`, `plain_caller`, `loadedHead` |
+| `RuntimeCompare.coldSlot` | `first_call` |
 | `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.
