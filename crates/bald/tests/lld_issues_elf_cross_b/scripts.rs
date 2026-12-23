@@ -183,3 +183,64 @@ fn relro_stays_in_one_memory_region() {
     assert!(copied.status.success(), "{}", String::from_utf8_lossy(&copied.stderr));
     assert_eq!(std::fs::read(&raw).unwrap(), [0x13, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0]);
 }
+
+/// An empty section aligned in RAM takes room in FLASH too: what goes to FLASH
+/// next must not be loaded over what follows it.
+#[test]
+fn an_aligned_empty_section_leaves_its_load_region_consistent() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.section .e,\"aw\"\n.p2align 8\n.data\n.word 1, 2\n.section .other,\"aw\"\n.word 3\n";
+    let Some(object) = c.mc("riscv32", "a.s", source, &[]) else { return };
+    let script = c.write(
+        "s.ld",
+        "MEMORY { FLASH (rx) : ORIGIN = 0x20000000, LENGTH = 1M\n RAM (rwx) : ORIGIN = 0x80000000, LENGTH = 1M\n\
+         RAM2 (rwx) : ORIGIN = 0x90000000, LENGTH = 1M }\n\
+         SECTIONS { .text : { *(.text) } >FLASH\n .e : { *(.e) } >RAM AT>FLASH\n .data : { *(.data) } >RAM AT>FLASH\n\
+         .other : { *(.other) } >RAM2 AT>FLASH\n\
+         ASSERT(LOADADDR(.other) >= LOADADDR(.data) + SIZEOF(.data), \"other\") }\n",
+    );
+    c.link_ok("out", &["-T", script.to_str().unwrap(), "-e", "0"], &[&object]);
+}
+
+/// The LOAD of an empty section, moved off a neighbour's page, may not start
+/// past the end of the file: llvm-objcopy and llvm-strip refuse it.
+#[test]
+fn an_empty_load_stays_inside_the_file() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-objcopy"]) else { return };
+    let source = "nop\n.section .e,\"aw\"\n.p2align 4\n";
+    let Some(object) = c.mc("riscv32", "a.s", source, &[]) else { return };
+    let script = c.write(
+        "s.ld",
+        "PHDRS { text PT_LOAD; empty PT_LOAD; }\n\
+         SECTIONS { . = 0x20000000; .text : { *(.text) } :text\n .e : { *(.e) } :empty }\n",
+    );
+    let out = c.link_ok("out", &["-T", script.to_str().unwrap(), "-e", "0"], &[&object]);
+    crate::support::view("llvm-objcopy", &["-O", "binary"], &out);
+}
+
+/// `.tbss` first in RAM, with no `.tdata`, goes there: LLD leaves it at `.`,
+/// in FLASH, from where its PT_LOAD cannot reach `.data`.
+#[test]
+fn a_leading_tbss_goes_in_its_own_region() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let source = "nop\n.section .tbss,\"awT\",@nobits\n.word 0\n.data\n.word 1\n.bss\n.space 8\n";
+    let Some(object) = c.mc("riscv32", "a.s", source, &[]) else { return };
+    for load in ["AT>FLASH", ""] {
+        let script = c.write(
+            "s.ld",
+            &format!(
+                "MEMORY {{ FLASH (rx) : ORIGIN = 0x20000000, LENGTH = 1M\n RAM (rwx) : ORIGIN = 0x80000000, LENGTH = 1M }}\n\
+                 PHDRS {{ flash PT_LOAD; ram PT_LOAD; tls PT_TLS; }}\n\
+                 SECTIONS {{ .text : {{ *(.text) }} >FLASH :flash\n .tbss : {{ *(.tbss) }} >RAM {load} :ram :tls\n\
+                 .data : {{ *(.data) }} >RAM AT>FLASH :ram\n .bss : {{ *(.bss) }} >RAM :ram\n\
+                 loaded = LOADADDR(.data); }}\n"
+            ),
+        );
+        let out = c.link_ok("out", &["-T", script.to_str().unwrap(), "-e", "0"], &[&object]);
+        let (tbss, data) = (section(&out, ".tbss").unwrap(), section(&out, ".data").unwrap());
+        assert_eq!((tbss.addr, data.addr), (0x8000_0000, 0x8000_0000));
+        let headers = crate::support::view("llvm-readelf", &["-lW"], &out);
+        let wanted = format!(" 0x80000000 {:#x} ", crate::support::symbol_value(&out, "loaded"));
+        assert!(headers.lines().any(|line| line.contains("LOAD") && line.contains(&wanted)), "{load}: {headers}");
+    }
+}

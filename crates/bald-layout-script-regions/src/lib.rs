@@ -860,7 +860,7 @@ pub fn load_history(
             || loads.previous == Some((vma, lma)) && (lma.is_none() || loads.previous_permissions == Some(permissions))
     })
 }
-/// LLD spends the load region independently of an inherited LMA offset.
+/// LLD spends the load region apart from an inherited LMA offset, but at least to the section's own end.
 fn load_cursor(
     section: &bald_layout_merge_types::OutputSection,
     output: Option<&bald_script_sections::OutputSection>,
@@ -871,7 +871,7 @@ fn load_cursor(
 ) -> u64 {
     let start = if lld && !shared {
         let padding = if output.is_some_and(|o| o.addr.is_some()) { 0 } else { padding };
-        bald_arithmetic::align_up_pow2(region.cursor.saturating_add(padding), section.align.max(1))
+        bald_arithmetic::align_up_pow2(region.cursor.saturating_add(padding), section.align.max(1)).max(lma.get())
     } else {
         lma.get()
     };

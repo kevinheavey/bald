@@ -11,7 +11,9 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_output::{FinalLayout, congruent};
-use bald_layout_script_phdr_members::{load_members_with_anchors, phdr_members, phdr_members_with_anchors};
+use bald_layout_script_phdr_members::{
+    base_after_tbss, load_members_with_anchors, phdr_members, phdr_members_with_anchors,
+};
 use bald_layout_script_state::{ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_script_sections::{Command, Sections};
 use rustc_hash::FxHashMap;
@@ -350,9 +352,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             mem_end = mem_end.max(end);
         }
         if let Some(segment) = loads[di] {
-            offset = secs
-                .iter()
-                .map(|&si| &outsecs[si])
+            offset = (secs.iter().map(|&si| &outsecs[si]))
                 .filter(|section| !section.is_nobits())
                 .map(|section| segment.offset + (section.lma - Lma::new(segment.paddr)))
                 .min();
@@ -364,14 +364,13 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
                 .iter()
                 .find(|(index, _)| *index == di)
                 .ok_or_else(|| bald_error::implementation::missing("PHDRS LOAD has no physical placement group"))?;
-            lma_end = group
-                .iter()
-                .map(|&(_, index)| &outsecs[index])
+            lma_end = (group.iter().map(|&(_, index)| &outsecs[index]))
                 .filter(|section| section.flags & SHF_TLS == 0 || !section.is_nobits())
                 .fold(0, |end, section| u128::from(section.lma.get()).max(end) + u128::from(section.size));
         }
         let mut vaddr = vaddr.unwrap_or(0);
-        let mut paddr = paddr.unwrap_or(0);
+        let led = (lld && d.p_type == PT_LOAD).then(|| base_after_tbss(outsecs, secs.iter().copied(), vaddr));
+        let mut paddr = led.flatten().or(paddr).unwrap_or(0);
         // A LOAD whose lowest section is NOBITS (`.stack (NOLOAD)` ahead of
         // `.data`) starts in the file where that section would sit, the file
         // holding its zeros, as ld lays a segment out (offset = p_offset +
