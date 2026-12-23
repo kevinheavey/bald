@@ -1817,6 +1817,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf64-uncopied"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-elf64-view",
+]
+
+[[package]]
 name = "bald-elf64-view"
 version = "4.2.0"
 dependencies = [
@@ -2533,6 +2541,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-crel",
  "bald-elf-types",
+ "bald-elf64-uncopied",
  "bald-elf64-view",
  "bald-execution",
  "bald-input-fingerprint-branches",

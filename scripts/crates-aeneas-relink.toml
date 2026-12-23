@@ -131,3 +131,35 @@ roots = ["crate::selection::membership::weak_change", "crate::selection::members
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_reach::archive::SelectedOwner", "bald_elf_replace_reach::archive::_::positions", "bald_elf_replace_reach::archive::_::index", "bald_elf_replace_reach::archive::ordered::Binding", "bald_elf_replace_reach::input::External", "bald_elf_replace_reach::input::external", "bald_elf_replace_plan::WeakBinding"]
 cases = "SelectedMembersCases"
 modules = { Straight = [], ArchiveEdits = ["between_exact", "weak_history"], SelectedMembers = ["positions_exact", "compacted"], SymbolDemand = ["external_exact"] }
+
+# When a patch may be tried (RelinkAllowed). What these read of the filesystem stays arbitrary.
+[fast-relink-cache]
+roots = ["crate::manifest::CommandMatch::check", "crate::prove_output", "crate::stat_sweep::file_verdict", "bald_fast_relink_inspect::contents"]
+include = ["bald_fast_relink_inspect::contents", "bald_fast_relink_inspect::Contents", "bald_input_cache_format::Loaded", "bald_input_cache_format::recorded::RecordedCommand", "bald_input_cache_format::recorded::_::strict", "bald_input_cache_format::recorded::_::rename", "bald_fast_relink_plan::input::_::time", "bald_input_name::NoteTime", "bald_input_name::_::eq", "bald_input_cache_io::is_loaded_output", "bald_input_cache_io::output_digest::matches_cached", "bald_input_cache_io::output_digest::matches"]
+opaque = ["crate::stat_sweep::is_macho", "bald_input_cache_io::output_digest::holds"]
+arbitrary = true
+cases = "RelinkRecordCases"
+modules = { ParseRun = [], RelinkRecord = ["command_known", "output_known", "digest_known", "input_known", "contents_known"], RelinkJoin = ["swept_same", "read_same", "command_same", "output_kept"] }
+
+[fast-relink-cache.models]
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
+
+# The options, names and refusals that let a patch be tried.
+[elf-relink]
+roots = ["crate::declined", "bald_elf_replace_admit::refusal", "bald_elf_replace_admit::_::for_miss", "bald_fast_relink_probe::changes_are_name_free", "bald_fast_relink_probe::all_name_free"]
+include = ["bald_elf_replace_admit::refusal", "bald_elf_replace_admit::Inspection", "bald_elf_replace_admit::_::for_miss", "bald_fast_relink_probe::changes_are_name_free", "bald_fast_relink_probe::all_name_free", "bald_fast_relink_probe::rename_is_name_free", "bald_fast_relink_probe::object_or_archive", "bald_args_elf::_::eq", "bald_args_elf::_::is_relocatable", "bald_args_common::_::eq"]
+opaque = ["crate::gdb::changed"]
+arbitrary = true
+cases = "RelinkOptionsCases"
+modules = { StubBytes = [], ParseRun = [], RelinkOptions = ["refusal_known", "declined_known", "names_known", "changes_known", "misses_known", "object_known"] }
+
+[input-name]
+roots = ["crate::fold_stamp"]
+cases = "RelinkStampCases"
+modules = { Straight = [], ParseRun = [], RelinkStamp = ["stamp_settled"] }
+
+[elf64-uncopied]
+roots = ["crate::patched"]
+include = ["bald_elf_types::_"]
+cases = "RelinkSectionsCases"
+modules = { ParseRun = [], RelinkSections = ["patched_exact"] }

@@ -331,23 +331,7 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
     {
         return Err(FastRelinkMiss::InputProofFailed);
     }
-    // rustc deletes its output before each link: the copy kept beside the
-    // cache, if it is the cached output, takes its place.
-    let output_restored =
-        bald_output_retain::restored(cache, output) || bald_output_retain::restore_in_link(par, cache, output);
-    if !output_restored && !output_is_current(loaded, output, cache.cache_path()) {
-        return Err(if output_times_moved(loaded, output) {
-            FastRelinkMiss::OutputTimesChanged
-        } else {
-            FastRelinkMiss::OutputChanged
-        });
-    }
-    // Coarse timestamps leave an in-place rewrite within their tick
-    // invisible to the identity: there the recorded digest decides.
-    let digests = output_digests(cache);
-    if !bald_input_cache_io::output_digest::matches_cached(par, loaded, output, digests) {
-        return Err(FastRelinkMiss::OutputChanged);
-    }
+    let output_restored = prove_output(par, cache, loaded, output)?;
     if let Some(proof) = reads.fixed_macho_inputs {
         proof.output_proven();
     }
@@ -396,6 +380,34 @@ fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
         manifest.warnings.iter().map(|&text| text.to_owned()).collect(),
     );
     Ok((plan, inspection.patch_files))
+}
+
+/// Prove that `output` holds what the cached link left there, and say whether a copy of it was put
+/// back.
+fn prove_output(
+    par: &bald_par::Par,
+    cache: CacheRead<'_>,
+    loaded: &Loaded<'_>,
+    output: &std::path::Path,
+) -> Result<bool, FastRelinkMiss> {
+    // rustc deletes its output before each link: the copy kept beside the
+    // cache, if it is the cached output, takes its place.
+    let output_restored =
+        bald_output_retain::restored(cache, output) || bald_output_retain::restore_in_link(par, cache, output);
+    if !output_restored && !output_is_current(loaded, output, cache.cache_path()) {
+        return Err(if output_times_moved(loaded, output) {
+            FastRelinkMiss::OutputTimesChanged
+        } else {
+            FastRelinkMiss::OutputChanged
+        });
+    }
+    // Coarse timestamps leave an in-place rewrite within their tick
+    // invisible to the identity: there the recorded digest decides.
+    let digests = output_digests(cache);
+    if !bald_input_cache_io::output_digest::matches_cached(par, loaded, output, digests) {
+        return Err(FastRelinkMiss::OutputChanged);
+    }
+    Ok(output_restored)
 }
 
 fn output_is_current(loaded: &Loaded<'_>, output: &std::path::Path, cache: Option<&std::path::Path>) -> bool {

@@ -11,6 +11,7 @@ description.workspace = true
 [dependencies]
 bald-elf-replace-elf.workspace = true
 bald-elf-types.workspace = true
+bald-elf64-uncopied.workspace = true
 bald-elf64-view.workspace = true
 bald-elf-property-read.workspace = true
 bald-input-fingerprint.workspace = true

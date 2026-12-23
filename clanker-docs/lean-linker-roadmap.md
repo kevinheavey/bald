@@ -430,7 +430,8 @@ for any edit history. Bald's own repairs are checked on recorded histories.
 
 **Next**
 - Join [streams 91 to 95](#streams-75-to-95-prove-an-elf-link) with stream
-  10's theorem, assuming each part until it lands.
+  10's theorem, assuming each part until it lands. `RelinkAllowed.stays` is what 91 gives: apart from the inputs that
+  a patch was given, the old link and the current one read the same bytes.
 - Prove that every Rust path either supplies a [sufficient set of objects](link-certificate.md#limits-and-reproduction)
   to repair or falls back to a full link.
 - Follow a sequence of links: the file and cache that one leaves meet the
@@ -1019,12 +1020,12 @@ position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link
 
-91 and 92 are about Bald's own checks and cache, so they do not wait for 79 to 90. They have no Lean
-statement yet: each starts by writing one that [stream 11](#stream-11-incremental-equivalence) can use.
+91 and 92 are about Bald's own checks and cache, so they do not wait for 79 to 90. Stream 91
+has [a Lean statement](link-cache.md#when-a-patch-may-be-tried). Stream 92 starts by writing one that [stream 11](#stream-11-incremental-equivalence) can use.
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
-| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `bald-fast-relink-plan`, `bald-elf-replace-admit` |
+| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `RelinkAllowed` [states it](link-cache.md#when-a-patch-may-be-tried). The shipped checks of one command, output, input and option set are proved. Left are the functions that call them for every input, which wait for stream 75: `prove_inputs`, `sweep` and `inspect` first, then `decode_rename` and `churned_paths` |
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | `bald-cache-codec`, `bald-input-cache-records` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | `bald-input-patch-relocs`, `bald-output-patch` |
 | 94 | Moved and added sections get free room, and every table that names them follows | `bald-elf-replace-room`, `bald-elf-replace-symtab` |

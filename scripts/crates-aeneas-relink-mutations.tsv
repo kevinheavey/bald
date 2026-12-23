@@ -70,3 +70,11 @@ MemberRetired	elf-replace-population	src/selection/membership.rs	(true, false) =
 MemberUnbound	elf-replace-population	src/selection/membership.rs	Change::Retire => Some(WeakBinding::Undefined),	Change::Retire => None,	some true	some false	ArchiveEdits	weak_history
 MemberPlaces	elf-replace-population	elf-replace-reach:src/archive.rs	count += usize::from(live);	count += 1;	[some 0, none, some 1]	[some 0, none, some 2]	SelectedMembers	positions_exact
 MemberWeak	elf-replace-population	elf-replace-reach:src/input.rs	(0, Binding::Weak) => External::WeakReference,	(0, Binding::Weak) => External::Demand,	some 1	some 0	SymbolDemand	external_exact
+RelinkCommandAny	fast-relink-cache	src/manifest.rs	if recorded.strict() == Some(args_hash) {	if recorded.strict().is_some() {	some false	some true	RelinkRecord	command_known
+RelinkShortRead	fast-relink-cache	fast-relink-inspect:src/lib.rs	CandidateKind::SameSize if len != check.size => Contents::Moving,	CandidateKind::SameSize if len > check.size => Contents::Moving,	some false	some true	RelinkRecord	contents_known
+RelinkStamp	fast-relink-cache	src/stat_sweep.rs	&& time == check.time() {	&& time.mtime_ns == check.mtime_ns {	some false	some true	RelinkRecord	input_known
+RelinkOutputSize	fast-relink-cache	input-cache-io:src/lib.rs	same_file && (identity.size, identity.mtime_ns) == (loaded.out_size, loaded.out_mtime_ns)	same_file && identity.mtime_ns == loaded.out_mtime_ns	some false	some true	RelinkRecord	output_known
+RelinkUnproved	elf-relink	elf-replace-admit:src/lib.rs	Miss::PatchProofFailed | Miss::FoldingInputsChanged => Some(Self::Small),	Miss::PatchProofFailed | Miss::FoldingInputsChanged | Miss::InputProofFailed => Some(Self::Small),	some false	some true	RelinkOptions	misses_known
+RelinkLibrary	elf-relink	fast-relink-probe:src/lib.rs	(head.starts_with(b"\x7fELF") && kind == 1)	(head.starts_with(b"\x7fELF") && kind != 0)	[some true, some false]	[some true, some true]	RelinkOptions	object_known
+RelinkZeroStamp	input-name	src/lib.rs	((mixed >> 32) as u32).max(1)	(mixed >> 32) as u32	some false	some true	RelinkStamp	stamp_settled
+RelinkDeplibs	elf64-uncopied	src/lib.rs	| SHT_LLVM_CALL_GRAPH_PROFILE	| SHT_LLVM_CALL_GRAPH_PROFILE | bald_elf_types::SHT_LLVM_DEPENDENT_LIBRARIES	some false	some true	RelinkSections	patched_exact

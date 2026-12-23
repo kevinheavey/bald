@@ -1,5 +1,60 @@
 # Fast relink cache admission
 
+## When a patch may be tried
+
+[RelinkAllowed](../verification/RelinkAllowed.lean) states what Bald knows whenever it tries to patch
+the output of an earlier static x86-64 link:
+
+- **`Allowed`**, the comparison of the cache with the present. The command has the recorded hash, or
+  only names of inputs or rustc's codegen units differ. The output is the recorded file, or a copy that
+  Bald put back. Each recorded input has its recorded size and times, or its recorded size and hash, or
+  is one that the patch was given. The files that the link sought in vain are still missing. An input
+  has moved only if its name cannot reach the output. No plugin ran if an input changed.
+- **`Trust`**, what no program can check: that times and hashes tell files and commands apart.
+- **`stays`**, a theorem: with both, the output has the bytes that the earlier link wrote, and each
+  input that the patch was not given has the bytes that it read.
+
+A cache that opens is assumed to say what the earlier link wrote (`Describes`). That is
+[stream 92](lean-linker-roadmap.md#parts-of-an-incremental-link).
+The recorded hashes of the command and the identity and digest of the output have no checksum of their own.
+Damage there is noticed only because the exact comparisons fail.
+
+**Proved about the shipped Rust** (catalog `relink`), with reads of the filesystem as arbitrary functions:
+
+| Module | About | Says |
+| --- | --- | --- |
+| [RelinkRecord](../verification/aeneas/RelinkRecord.lean) | `CommandMatch::check`, `prove_output`, `file_verdict`, `contents` | When each accepts a command, an output or an input |
+| [RelinkJoin](../verification/aeneas/RelinkJoin.lean) | The same | These are the fields `command`, `output` and `inputs` of `Allowed`, if the operating system tells the truth (`Disk`) |
+| [RelinkOptions](../verification/aeneas/RelinkOptions.lean) | `declined`, `refusal`, `for_miss`, and the checks of renamed inputs | Which options neither kind of patch takes, that every renamed input is an object or an ordinary archive, and that no object is laid out again if the output or an input could not be proved |
+| [RelinkStamp](../verification/aeneas/RelinkStamp.lean) | `fold_stamp` | No file shows the stamp zero, which stands for times that have not settled (`Trust.settled`) |
+| [RelinkSections](../verification/aeneas/RelinkSections.lean) | `patched` | Which types of unloaded sections a patch may leave to itself |
+
+**Taken on trust:**
+
+- *Times.* An input with its recorded size, modification time and stamp is not read. The stamp has 32
+  bits and mixes the inode with the change time. If a file could still change within a clock tick when it
+  was recorded, its stamp is recorded as zero and it is read again.
+- *Output.* It is known by its inode, size and times. Its digest is only compared if the times are coarse,
+  or if the cache describes nothing but the output.
+- *Hashes.* Contents and commands are compared by 64-bit hashes. The command's covers the arguments, the
+  linker's build ID or times, the directory and the mode of new files.
+- *Names.* A file called `*.rcgu.o` is taken for an object when it moves and another input changed.
+
+**Not proved.** The functions that call these checks: `prove`, `prove_inputs`, `sweep` and `inspect`, which
+check every input, `manifest::decode` and `decode_rename`, which pair the renamed inputs, `churned_paths`,
+which pairs codegen units, and `prepare` in `bald-elf-replace-relink`, which calls the refusals. They pass
+on `dyn` closures or return borrows from closures, which the pinned Aeneas rejects
+([stream 75](lean-linker-roadmap.md#shared-parts)).
+
+**Cases that were admitted by mistake**, found while stating this:
+
+- An edit added, removed or changed a request for a library (`.deplibs`), and an object was laid out
+  again. The library was then missing from the output, or stayed in it.
+- A shared library without a soname moved in the same build as an edit that lays an object out again. The
+  output still named its old path. An edit in place had always checked for this.
+
+## The deleted Kani checks
+
 > **Deleted (2026-12-19):** the driver and its proof crates spliced extracted
 > production items together with `include!` and were removed with the other
 > include-based Kani proofs, along with the `cache-admission` CI job. This page

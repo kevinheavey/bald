@@ -4410,6 +4410,7 @@ dependencies = [
  "bald-elf-property-read",
  "bald-elf-replace-elf",
  "bald-elf-types",
+ "bald-elf64-uncopied",
  "bald-elf64-view",
  "bald-input-fingerprint",
  "rustc-hash",
@@ -5331,6 +5332,14 @@ version = "1.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-indexed-names",
+]
+
+[[package]]
+name = "bald-elf64-uncopied"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-elf64-view",
 ]
 
 [[package]]
@@ -6633,6 +6642,7 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-types",
  "bald-elf-x86-64",
+ "bald-elf64-uncopied",
  "bald-elf64-view",
  "bald-execution",
  "bald-input-fingerprint-branches",

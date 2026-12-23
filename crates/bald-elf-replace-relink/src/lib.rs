@@ -196,6 +196,12 @@ pub fn prepare<'cmd>(
         State::fetch_for_image(state_path(path), identity, args.common.threads != Some(1))
     };
     let state = read.loaded().zip(read.cache_path()).map(fetch);
+    // The verdict has no renames to check: the refused proof took them with it.
+    let root = context.cache_read().chroot();
+    let named = |changes: ForeignChanges| match bald_fast_relink_probe::changes_are_name_free(&changes, root) {
+        true => Ok(changes),
+        false => Err(Some("the name of a renamed input can reach the output".to_owned())),
+    };
     let attempt = |changes: ForeignChanges| Attempt {
         began,
         elf,
@@ -249,12 +255,13 @@ pub fn prepare<'cmd>(
             return Err(Some("a dependency file needs a full link".into()));
         }
         return bald_elf_replace_churn::churned(par, context.cache_read(), previous, &args.common.inputs)
-            .map(attempt)
-            .map_err(|reason| Some(format!("the relink needs a full link: {reason}")));
+            .map_err(|reason| Some(format!("the relink needs a full link: {reason}")))
+            .and_then(named)
+            .map(attempt);
     }
     let inspect = || bald_fast_relink_probe::cached_replace_relink(par, context.cache_read(), &args.common.inputs);
     match retry.and_then(|retry| retry.inspect(par, context.cache_read())).unwrap_or_else(inspect) {
-        ForeignVerdict::Changed(changes) => Ok(attempt(changes)),
+        ForeignVerdict::Changed(changes) => named(changes).map(attempt),
         ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
             Err(bald_elf_replace_spaced::waiting().err())
         }
