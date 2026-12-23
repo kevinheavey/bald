@@ -15,7 +15,6 @@ fn collision(_: &[u8]) -> u64 {
 
 /// The bytes an unchanged object's direct call and stored pointer expose after
 /// a four-byte entry moves. Use an unrelated name in the same hash bucket too.
-#[cfg(test)]
 #[kani::proof]
 #[kani::unwind(5)]
 #[kani::stub(bald_elf_replace_elf::string, terminated)]

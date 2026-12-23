@@ -304,7 +304,7 @@ fn elf64_symbol_and_string_payloads_match_abi() {
     let mut image = [0xff; 33];
     assert!(
         write_symbol_payloads(
-            &mut image,
+            &mut ImageMut::new(&mut image),
             Arch::X86_64,
             None,
             (3..7, &strings),

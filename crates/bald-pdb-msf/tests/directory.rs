@@ -63,6 +63,7 @@ mod proofs {
     // At a test entry point there is no surrounding blocking section. No
     // Rayon jobs, stack captures or diagnostic rendering are needed.
     use super::{PAGE, round_trip};
+    use bald_fill_regions::{Filled, Region};
     #[allow(dead_code, reason = "called through kani::stub")]
     fn outside_blocking_section() -> bool {
         false
@@ -93,6 +94,16 @@ mod proofs {
         }
     }
     impl<I: rayon::iter::ParallelIterator> SmallImage for I {}
+    // Kani cannot compile the catch_unwind this reaches through Rayon.
+    #[allow(dead_code, reason = "called through kani::stub")]
+    fn unexpected_fill<T: Send, R: Send, E: Send>(
+        _: &bald_par::Par,
+        _: &mut Vec<T>,
+        _: impl IntoIterator<Item = usize>,
+        _: impl for<'a> Fn(usize, Region<'a, T>) -> Result<(Filled<'a, T>, R), E> + Sync,
+    ) -> Result<Vec<R>, E> {
+        unreachable!("small MSF streams use the serial path");
+    }
     #[allow(dead_code, reason = "called through kani::stub")]
     fn unexpected_pool_query() -> usize {
         panic!("unexpected pool query")
@@ -103,11 +114,13 @@ mod proofs {
     #[allow(dead_code, reason = "called through kani::stub")]
     fn checked_word(bytes: &[u8], at: usize) -> anyhow::Result<u32> {
         let expected = match (bytes.len(), at) {
-            (4096, 32) => 512,
-            (4096, 40) => 8,
-            (4096, 44) => 24,
-            (4096, 52) => 3,
-            (4096, 1536) => 7,
+            // Parsing reads the header and the directory map as their own
+            // ranges; the ownership check reads both from the whole image.
+            (56, 32) => 512,
+            (56, 40) => 8,
+            (56 | 4096, 44) => 24,
+            (56 | 4096, 52) => 3,
+            (4, 0) | (4096, 1536) => 7,
             (24, 0) => 2,
             (24, 4) => 513,
             (24, 8) => 3,
@@ -144,6 +157,7 @@ mod proofs {
     #[kani::stub(bald_codeview_types::u32_at, checked_word)]
     #[kani::stub(anyhow::Error::msg, unexpected_message)]
     #[kani::stub(rayon::iter::ParallelIterator::for_each, SmallImage::unexpected_parallel)]
+    #[kani::stub(bald_fill_regions::append, unexpected_fill)]
     #[kani::stub(rayon::current_num_threads, unexpected_pool_query)]
     #[kani::stub(rayon::in_blocking_section, outside_blocking_section)]
     #[kani::stub(std::fmt::format, unexpected_format)]
