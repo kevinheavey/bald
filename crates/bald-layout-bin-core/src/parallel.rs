@@ -318,7 +318,10 @@ pub(super) fn bin<'link>(
                     opts.mode.lld(),
                     opts.notes
                         .generated()
-                        .with_properties(!property_inputs.is_empty())
+                        .with_properties(
+                            !property_inputs.is_empty()
+                                && !bald_layout_bin_names::discarded_note(script, b".note.gnu.property"),
+                        )
                         .with_attributes(files, &riscv_attribute_inputs),
                 ),
             )?
