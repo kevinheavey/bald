@@ -50,13 +50,17 @@ pub fn import_module_name(dll: &str) -> String {
     format!("{}{dll}", ModuleKind::IMPORT)
 }
 
-/// What the environment block records, each as lld-link writes it.
+/// What the environment block records, each as lld-link writes it, and the
+/// names `S_SECTION`s have.
 #[derive(Clone, Copy, Debug)]
 pub struct Environment<'a> {
     pub cwd: &'a str,
     pub exe: &'a str,
     pub pdb: &'a str,
     pub command: &'a str,
+    /// The output sections' whole names, by number, which headers without a
+    /// string table cut short. A section merged into another has its number.
+    pub sections: &'a [(u16, &'a [u8])],
 }
 
 /// S_COMPILE3: lld's fillLinkerVerRecord(), language LINK, backend
@@ -110,7 +114,9 @@ pub fn symbols(machine: u16, environment: &Environment<'_>, image: &[u8], groups
     out.extend_from_slice(&[0, 0]);
     finish_symbol_record(&mut out, record)?;
     for section in sections(image)? {
-        section_record(&mut out, section.number, section.rva, section.length, section.characteristics, &section.name)?;
+        let whole = |(number, name): &&(u16, &[u8])| *number == section.number && name.starts_with(&section.name);
+        let name = environment.sections.iter().find(whole).map_or(&section.name[..], |(_, name)| name);
+        section_record(&mut out, section.number, section.rva, section.length, section.characteristics, name)?;
         for group in groups.iter().filter(|g| g.section == section.number) {
             group_record(&mut out, group)?;
         }
@@ -305,7 +311,8 @@ mod tests {
 
     #[test]
     fn records_are_aligned_and_well_formed() {
-        let environment = Environment { cwd: "/w", exe: "/bin/lld-link", pdb: "/w/a.pdb", command: "a.obj" };
+        let environment =
+            Environment { cwd: "/w", exe: "/bin/lld-link", pdb: "/w/a.pdb", command: "a.obj", sections: &[] };
         let bytes = symbols(0x8664, &environment, &[], &[]).unwrap();
         let mut at = 0;
         let mut kinds = Vec::new();

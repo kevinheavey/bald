@@ -469,6 +469,42 @@ fn lld_mingw_pdbs_stay_lld_ones_when_patched() {
     assert!(!dump(&mut lld(), "lld", "-symbols").1.contains("S_COFFGROUP"));
 }
 
+/// Whole section names, which an executable's headers cut to eight bytes,
+/// in the PDB's `S_SECTION`s, as lld-link writes them, and in a patched one.
+#[test]
+fn pdb_section_records_have_whole_names() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let object = |value: u32| {
+        t.cc_flags(
+            X64,
+            "a.c",
+            &format!(
+                "#pragma section(\".longname1$a\", read)\n#pragma section(\".longname2\", read)\n\
+                 __declspec(allocate(\".longname1$a\")) const int p = 4;\n\
+                 __declspec(allocate(\".longname2\")) const int q = 5;\n\
+                 int entry(void) {{ return p + q + {value}; }}\n"
+            ),
+            &["-g", "-gcodeview", "-fms-extensions"],
+        )
+    };
+    let names = |exe: &str| {
+        let pdb = t.path(&format!("{exe}.pdb"));
+        let out = Command::new("llvm-pdbutil").args(["dump", "-symbols"]).arg(pdb).checked_output();
+        let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|line| line.contains("S_SECTION") && line.contains(".long"))
+            .map(|line| line.split('`').nth(1).unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = [".longname1", ".longname2"];
+    link_to(&t, "app", &[&object(1)], &["/debug"]);
+    assert_eq!(names("app"), expected);
+    assert_patched(&link_to(&t, "app", &[&object(200)], &["/debug"]), "edited code");
+    assert_eq!(names("app"), expected);
+}
+
 /// A patch that drops `.reloc` (its object's last absolute pointer goes)
 /// drops it from the PDB's section headers, section map and `* Linker *`
 /// sections too, as a full link leaves them.
