@@ -90,6 +90,10 @@ def files():
     require(ours("gnu", "@breaks") == ["ab", "cd", "", "e"], "line breaks")
     for command, pattern, _ in LINKERS["gnu"]:
         require(theirs(command, pattern, "@breaks") == ["ab", "cd", "", "e"], (command, "line breaks"))
+    Path("zero").write_bytes(b"a b\0c \xe9")
+    require(ours("gnu", "@zero") == ["a", "b"], "zero byte")
+    for command, pattern, _ in LINKERS["gnu"]:
+        require(theirs(command, pattern, "@zero") == ["a", "b"], (command, "zero byte"))
     ours("gnu", "@cycle", failure="nested too deeply")
     Path("latin").write_bytes(b"\xe9")
     ours("gnu", "@latin", failure="latin is not UTF-8 text")

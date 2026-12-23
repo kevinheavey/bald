@@ -114,11 +114,13 @@ def Style.split : Style → String → List String
   | .llvm => splitLlvm
   | .windows => splitWindows
 
+/-- GNU tools hold the file as a C string, so its first zero byte ends it. -/
 def Style.text (style : Style) (b : ByteArray) : Option String :=
   let mark := (b.extract 0 2).toList
   if style == .windows && mark == [0xff,0xfe] then some (String.ofList (utf16 false b 2 []))
   else if style == .windows && mark == [0xfe,0xff] then some (String.ofList (utf16 true b 2 []))
   else if style == .windows && (b.extract 0 3).toList == [0xef,0xbb,0xbf] then String.fromUTF8? (b.extract 3 b.size)
+  else if style == .gnu then String.fromUTF8? ⟨b.data.takeWhile (· != 0)⟩
   else String.fromUTF8? b
 
 /-- Replace each `@FILE` by the arguments in the file. A name that cannot be
