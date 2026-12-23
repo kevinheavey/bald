@@ -1000,7 +1000,7 @@ lookup. Stored strings must fit the native size.
 
 The [argument tests](../crates/bald-wasm-args/tests/wasm_arguments/runtime.rs)
 use the real parser and standard collections. Each of the
-[20 edits](../scripts/wasm-runtime-aeneas-mutations.tsv) must exhibit
+[21 edits](../scripts/wasm-runtime-aeneas-mutations.tsv) must exhibit
 the predicted behavior change and then break its named proof in both
 overflow modes.
 
