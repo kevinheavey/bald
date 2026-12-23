@@ -1339,7 +1339,7 @@ fn rebuilt_archives_keep_identically_named_units_separate() {
 
 /// Rebuild the same two-member archive. The first program only uses
 /// lib.o, while the second also selects the unchanged other.o.
-fn archive_edits(t: &mut TestDir, main: PathBuf, check: impl Fn(usize, &str)) {
+fn archive_edits(t: &mut TestDir, pack: &str, main: PathBuf, check: impl Fn(usize, &str)) {
     t.pie("other.c", "int other(int x) { return x - 1; }\n");
     let archive = t.path("liblib.a");
     let inputs = [main, archive.clone()];
@@ -1351,7 +1351,7 @@ fn archive_edits(t: &mut TestDir, main: PathBuf, check: impl Fn(usize, &str)) {
         t.pie("lib.c", &lib);
         let _ = std::fs::remove_file(&archive);
         let members = [t.path("lib.o"), t.path("other.o")];
-        output_ok(Command::new("ar").arg("rcs").arg(&archive).args(members), "pack archive");
+        output_ok(Command::new("ar").arg(pack).arg(&archive).args(members), "pack archive");
         let log = relink_and_compare(t, &inputs, if n == 0 { "full" } else { "replace" });
         check(n, &log);
     }
@@ -1360,7 +1360,15 @@ fn archive_edits(t: &mut TestDir, main: PathBuf, check: impl Fn(usize, &str)) {
 #[test]
 fn edited_archive_members_are_re_placed() {
     let Some((mut t, main)) = replacement_main() else { return };
-    archive_edits(&mut t, main, |_, _| {});
+    archive_edits(&mut t, "rcs", main, |_, _| {});
+}
+
+/// A build that packs thin archives writes the archive again after each edit
+/// of a member, which is a file of its own.
+#[test]
+fn edited_members_of_thin_archives_are_re_placed() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    archive_edits(&mut t, "rcsT", main, |_, _| {});
 }
 
 /// A codegen unit a re-placing patch added has no record of its names in
@@ -4510,7 +4518,7 @@ fn the_first_patch_knows_a_rebuilt_archives_unchanged_members_by_hash() {
     let main = "#include <stdio.h>\nint value(int), other(int);\n\
                 int main(int argc, char **argv) { printf(\"%d %d\\n\", value(argc), other(argc)); return 0; }\n";
     let main = t.pie("main.c", main);
-    archive_edits(&mut t, main, |n, log| {
+    archive_edits(&mut t, "rcs", main, |n, log| {
         // The first patch has the link's hashes; the second has its own state.
         assert_eq!(log.contains("archive member hashes: 2 noted by the link"), n == 1, "{log}");
     });
