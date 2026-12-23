@@ -65,11 +65,14 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | **Other formats** | | |
 | [12](#stream-12-shared-core) | Code that every format imports | Finished |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
-| [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Now, all at once. 19 is finished |
-| [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Now, all at once |
-| [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Now, all at once |
-| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | After 12 and the format's own parts |
+| [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Finished |
+| [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
+| [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
+| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Now, all at once |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
+| **Bald's own code** | | |
+| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 lands the shared setup first |
+| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 come
@@ -402,8 +405,90 @@ its programs in the corpus link, run and pass in CI.
 | 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 |
 | 39 i386 | | |
 
-Proving that Bald's Rust matches these linkers comes later, following
-streams 10 and 11.
+### Streams 48 to 56: prove Bald's Rust
+
+The reference linkers were compared with Bald on test programs. These streams
+prove that Bald's own code meets the same specifications. [Aeneas](aeneas.md)
+translates the shipped crate to Lean, and a theorem relates the result
+to the reference's definition. They cover parts with a finished
+specification, so they can run before the reference linkers are complete.
+Whole links come later, following streams 10 and 11.
+
+Rules for these streams, besides [the ones above](#rules-for-these-streams):
+
+- **Prove the shipped code.** Do not copy it, wrap it or write a model
+  of it. Moving a pure function to a smaller crate is fine if
+  behavior and speed stay the same.
+- **Use the reference's definition.** Import it from `verification/`. If it
+  does not fit, change it there or prove that the two agree. A theorem about a new
+  definition written to match the Rust shows nothing.
+- **Start with one small function** and take it through translation, theorem
+  and [mutation check](aeneas.md#small-crates-from-one-catalog) before planning the rest.
+- **Record what does not translate.** If Aeneas rejects a function, look for a
+  simple rewrite. Otherwise note the cause here and take the next function. Changes to
+  the fork go through stream 48, because every suite shares its pin.
+- **Fix the bugs you find** in a separate commit with a Rust test.
+
+| Stream | Goal | Start with | Reference |
+| --- | --- | --- | --- |
+| 48 | Shared setup and lemmas | See below | |
+| 49 | PE relocations | `bald-pe-write-reloc` | `PeLinkReloc*` |
+| 50 | PE imports, exports and base relocations | `bald-pe-write-exports`, `bald-pe-import`, `bald-pe-image-relocations` | `PeLinkTables*`, `PeLinkImage*` |
+| 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
+| 52 | Mach-O chained fixups and export trie | `bald-macho-chain-encoding`, `bald-macho-export-trie` | `MachoLinkTablesChain*`, `MachoLinkTablesTrie`, `MachoLinkImage*` |
+| 53 | Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-compressed` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
+| 54 | Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSign` |
+| 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
+| 56 | Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
+
+A stream is finished when every function of its part that writes output bytes
+has a theorem, or a recorded reason why it cannot have one yet.
+
+**Stream 48** goes first, in small commits, because the others need these:
+
+- Let `scripts/check-crates-aeneas.py` compile the modules a proof imports from
+  `verification/`. It now reads only `verification/aeneas`.
+- Give each format its own catalog, mutation file and CI job. Today
+  41 crates share one of each, and nine sessions would keep conflicting there.
+- Say in [aeneas.md](aeneas.md) how to set up the fork in a cloud session. `scripts/setup.sh`
+  installs Lean but not Aeneas, Charon or mathlib.
+
+After that it owns the lemmas that two formats need, such as reading and writing
+little-endian fields, and changes to the fork. Kani proofs are also being moved to
+Lean outside this roadmap, so check recent commits before proving a crate.
+Until 48 lands the first two, the others can translate and prove locally.
+
+### Streams 57 to 65: hunt for bugs in Bald
+
+The [PE](link-pe-image.md), [Wasm](link-wasm.md) and Mach-O checkers read
+finished files from any linker. Run them on far more of Bald's
+output than the tests do. No Lean linker is needed.
+
+| | PE/COFF | WebAssembly | Mach-O |
+| --- | --- | --- | --- |
+| Long histories of incremental edits | 57 | 60 | 63 |
+| Large real programs | 58 | 61 | 64 |
+| Unusual options and generated inputs | 59 | 62 | 65 |
+
+- **Histories.** Add the checkers to the [relink fuzzers](../scripts/README.md#relink-fuzzing).
+  Some patches move code, so the fuzzers compare those by behavior or symbols
+  instead of bytes. Check these first. Use several hundred edits per seed,
+  since most earlier bugs needed over a hundred.
+- **Programs.** Link C, C++ and Rust projects with Bald and LLD, check both
+  files and run them where possible. Fix a checker that is too slow or too strict
+  for real files.
+- **Options.** Combine options, input order, archives, COMDATs, weak symbols and section
+  sizes near a limit. Extend the generators in
+  `crates/bald-test-support-fuzz` before writing new ones.
+
+If the checker refuses a file, find out whether Bald or the checker is wrong.
+LLD's file for the same inputs usually tells. For each Bald bug, commit a
+small Rust test with the fix. Keep a short list of what was run, for how
+long, and what it found in `clanker-docs/`. Leave logs and large
+inputs out of Git. Add a short run with a fixed seed to CI if it finds bugs quickly.
+
+A stream is finished when its corpus or generator covers the format's main
+features and a long run finds nothing new.
 
 ## Not planned
 
