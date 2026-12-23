@@ -68,9 +68,6 @@ LATER = {
     35: ("bare-msvc-dll", "dll-gcc", "dll-clang", "dll-auto-import", "dll-direct", "dll-delayed", "dll-export-all",
          "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang",
          "bare-msvc-dll-arm64", "dll-arm64", "dll-auto-import-arm64", "dll-delayed-arm64", "cxx-dll-arm64"),
-    # Data of the shared libstdc++, imported by address.
-    37: ("cxx-gcc", "cxx-optimized", "cxx-clang", "cxx-sections", "cxx-threads-shared",
-         "cxx-shared-arm64"),
     39: ("dll-i386", "cxx-i386"),
 }
 

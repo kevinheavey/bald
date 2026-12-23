@@ -1,5 +1,6 @@
 import PeLinkLive
 import PeLinkOptions
+import PeLinkReloc
 import CoreLinkPatch
 
 /-! Express what the linker itself adds as sections and symbols of ordinary
@@ -34,8 +35,8 @@ private def constructors (w : Nat) : List Section :=
   let ones := le w (2^(8*w)-1)
   [piece ".ctors" constant w ones, piece ".ctors.~" constant w (le w 0),
    piece ".dtors" constant w ones, piece ".dtors.~" constant w (le w 0),
-   -- The list of addresses in data for the runtime to correct is empty.
-   piece ".rdata$~" constant w .empty]
+   -- Around the list of fields for the runtime to correct.
+   piece ".rdata$~0" constant 4 .empty,piece ".rdata$~2" constant 4 .empty]
 
 /-- The section with the addresses of all exception handlers that an i386
 program registers. Windows calls no others. -/
@@ -58,7 +59,7 @@ def linker (style : Style) (m : Machine) : ObjectFile :=
      global "__CTOR_LIST__" (.inside 3),global "___CTOR_LIST__" (.inside 3),
      global "__DTOR_LIST__" (.inside 5),global "___DTOR_LIST__" (.inside 5),
      global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST__") (.inside 7),
-     global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST_END__") (.inside 7)]
+     global (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST_END__") (.inside 8)]
 
 /-! ### Short import records
 
@@ -233,6 +234,55 @@ def movable (j : Job) : Result Job := do
   require (j.style == .gnu || j.protections.testBit 6) "/dynamicbase:no is not possible for ARM64"
   return j.withFlag 0x40 true
 
+/-! ### Automatic imports
+
+A use of a DLL's data without `dllimport` gets the address of the import slot. The
+runtime later adds the difference between what the slot holds and where it
+is. It goes through a list of version 2: three words 0, 0 and 1, then for each field the
+address of the slot, that of the field and its width in bits. -/
+
+/-- The bytes of a field that the runtime can correct. -/
+def correctable (m : Machine) (kind : Nat) : Option Nat :=
+  match Reloc.entry .gnu m kind with
+  | .rule ⟨.address,.bytes w _⟩ | .rule ⟨.rva,.bytes w _⟩ | .rule ⟨.relative _,.bytes w _⟩ => some w
+  | _ => none
+
+/-- Add a part of the list for each section that needs one. It is kept
+with the section. Fields that cannot be corrected are errors only if they are live. -/
+private def listUses (m : Machine) (r : Resolved) (f : Nat) (o : ObjectFile) : ObjectFile := Id.run do
+  let mut out := o
+  for n in [:o.sections.size] do
+    let s := o.sections[n]!
+    if s.dropped || s.discardable then continue
+    let mut data := ByteArray.empty
+    let mut fixups := #[]
+    for q in s.fixups do
+      if let some w := correctable m q.kind then
+        if r.isAutomatic f q.target then
+          if let some (g,k) := r.definition f q.target then
+            if let some (.object other) := r.files[g]? then
+              let row := out.symbols.size
+              out := { out with symbols := out.symbols ++
+                #[(⟨other.symbols[k]!.name,.undefined,0,2,false,none⟩ : Symbol),⟨"<field>",.inside n,q.offset,3,false,none⟩] }
+              fixups := fixups ++ #[{ offset := data.size, kind := addressRva m, target := row },
+                { offset := data.size+4, kind := addressRva m, target := row+1 }]
+              data := data ++ le 8 0 ++ le 4 (8*w)
+    if data.size != 0 then
+      -- Without the flag of a COMDAT section, whose name would not decide its place.
+      let rows : Section := ⟨".rdata$~1",constant,some 4,data.size,data,fixups,some ⟨.associative n,none,0,0⟩⟩
+      out := { out with sections := out.sections.push rows }
+  return out
+
+def lowerAutomatic (m : Machine) (r : Resolved) : Resolved :=
+  if r.automatic.isEmpty then r else
+    let files := r.files.mapIdx fun f x => match x with
+      | .object o => .object (listUses m r f o)
+      | .import i => .import i
+    match spot r (m.decorate "__RUNTIME_PSEUDO_RELOC_LIST__") with
+    | some (f,n,_) => {r with files := changeObject files f fun o =>
+      { o with sections := o.sections.modify n fun s => { s with data := le 8 0 ++ le 4 1, size := 12 } }}
+    | none => {r with files}
+
 /-- What a link consists of once every file is an object. -/
 structure Prepared where
   job : Job
@@ -264,7 +314,7 @@ def prepare (j : Job) (r : Resolved) : Result Prepared := do
   let j ← movable j
   let (files,records) := lowerImports j.target r.files
   let files := lowerCommons j.alignments r.table files
-  let r ← lowerTls j.target {r with files}
+  let r ← lowerTls j.target (lowerAutomatic j.target {r with files})
   let (job,resolved) ← lowerHandlers j r
   return ⟨job,resolved,records⟩
 

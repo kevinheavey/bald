@@ -238,6 +238,32 @@ def rebases : Result (List (Nat × Nat)) := do
     return (← x.fields p).filterMap fun f => f.rebase.map (p.address+f.offset,·)
   return all.flatten.mergeSort fun a b => decide (a.1 ≤ b.1)
 
+/-- A field that the runtime corrects, since a DLL has the data that it refers to. -/
+structure Correction where
+  /-- The address of the import slot, for which the link has filled in the field. -/
+  slot : Nat
+  /-- The address of the field. -/
+  field : Nat
+  width : Nat
+  deriving DecidableEq, Repr, Inhabited
+
+def correction (p : Part) (q : Fixup) : Result (Option Correction) :=
+  if x.resolved.isAutomatic p.piece.1 q.target then
+    match correctable x.job.target q.kind with
+    | none => if q.kind == 0 then .ok none else .error "this use of a DLL's data needs `dllimport`"
+    | some w => do
+      let some t ← x.target p q | throw "no import slot"
+      require (t.absolute = false ∧ 0 ≤ t.rva) "the import slot is not in the image"
+      return some ⟨t.rva.toNat,p.address+q.offset,w⟩
+  else .ok none
+
+/-- Every use of data that is imported automatically. Debug information is not corrected. -/
+def corrections : Result (List Correction) := do
+  let all ← x.parts.toList.mapM fun p => do
+    if p.section_.discardable then return []
+    return (← p.section_.fixups.toList.mapM fun q => label (x.describe p (some q)) (x.correction p q)).filterMap id
+  return all.flatten.mergeSort fun a b => decide (a.field ≤ b.field)
+
 /-- The address of a name that is in the image. -/
 def named (name : String) : Option Nat := do
   let (f,n,p) ← spot x.resolved name
@@ -370,6 +396,10 @@ def arrange (entry : String) (p : Prepared) : Result Plan := do
   let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
   let rebased ← (if j.fixed then .ok [] else x.rebases)
   let x ← placeRelocations { x with entry := entryAt, rebased }
+  if !(← x.corrections).isEmpty then
+    require j.corrects "data of a DLL is used without `dllimport`, and pseudo relocations are off"
+    require (x.named (j.target.decorate "_pei386_runtime_relocator")).isSome
+      "data of a DLL is used without `dllimport`, and _pei386_runtime_relocator is missing"
   return placeGroups j x last
 
 end PeLink.Link

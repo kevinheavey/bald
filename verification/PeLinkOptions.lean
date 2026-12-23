@@ -66,6 +66,10 @@ structure Job where
   conventions : Bool := true
   /-- What a name means if nothing defines it. -/
   alternates : Array (String × String) := #[]
+  /-- Use data of DLLs that no file defines. -/
+  automatic : Bool := false
+  /-- Let the runtime correct such uses. -/
+  corrects : Bool := true
   /-- Log2 of the alignment of tentative storage. -/
   alignments : Array (String × Nat) := #[]
   /-- Values that every object file has to agree on. -/
@@ -73,7 +77,7 @@ structure Job where
   deriving Repr, Inhabited
 
 def Style.job : Style → Job
-  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true, safe := false }
+  | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true, safe := false, automatic := true }
   | .microsoft => { style := .microsoft, stack := (0x100000,0x1000), collect := true, debug := false, safe := true }
 
 def digitOf (c : Char) : Option Nat :=
@@ -161,10 +165,13 @@ end Job
 structure Mode where
   archive : Bool := false
   whole : Bool := false
+  /-- What `--push-state` saved, as pairs of these. -/
+  saved : List (Bool × Bool) := []
 
 private def harmless : List String :=
-  ["(",")","start-group","end-group","as-needed","no-as-needed","enable-auto-import","disable-auto-import",
-   "enable-runtime-pseudo-reloc","enable-runtime-pseudo-reloc-v2","disable-runtime-pseudo-reloc",
+  ["(",")","start-group","end-group","as-needed","no-as-needed",
+   -- The base of a DLL that names none.
+   "enable-auto-image-base","disable-auto-image-base","insert-timestamp","demangle","no-demangle","verbose",
    "no-insert-timestamp","no-build-id","color-diagnostics","no-color-diagnostics","fatal-warnings","no-fatal-warnings",
    "no-warnings","w","warn-duplicate-exports","no-allow-shlib-undefined",
    "allow-shlib-undefined","warn-common","no-dynamic-linker","no-undefined","g","enable-reloc-section",
@@ -172,7 +179,7 @@ private def harmless : List String :=
 
 /-- Harmless too, but with a value. -/
 private def harmlessValues : List String :=
-  ["plugin","plugin-opt","threads","color-diagnostics","thinlto-cache-dir","thinlto-jobs","exclude-libs"]
+  ["plugin","plugin-opt","threads","color-diagnostics","thinlto-cache-dir","thinlto-jobs","exclude-libs","error-limit"]
 
 private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mode) :=
   let j? := match name with
@@ -194,6 +201,10 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
     | "disable-large-address-aware" => some {j with large := some false}
     | "enable-stdcall-fixup" => some {j with conventions := true}
     | "disable-stdcall-fixup" => some {j with conventions := false}
+    | "enable-auto-import" => some {j with automatic := true}
+    | "disable-auto-import" => some {j with automatic := false}
+    | "enable-runtime-pseudo-reloc" | "enable-runtime-pseudo-reloc-v2" => some {j with corrects := true}
+    | "disable-runtime-pseudo-reloc" => some {j with corrects := false}
     | "disable-reloc-section" => some {j with fixed := true}
     | _ => if harmless.contains name then some j else none
   match j?, name with
@@ -202,6 +213,10 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
   | none, "Bdynamic" | none, "dy" | none, "call_shared" => some (j,{mode with archive := false})
   | none, "whole-archive" => some (j,{mode with whole := true})
   | none, "no-whole-archive" => some (j,{mode with whole := false})
+  | none, "push-state" => some (j,{mode with saved := (mode.archive,mode.whole) :: mode.saved})
+  | none, "pop-state" => match mode.saved with
+    | (archive,whole)::saved => some (j,{archive, whole, saved})
+    | [] => none
   | none, _ => none
 
 private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Result Job) :=

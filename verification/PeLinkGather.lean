@@ -105,7 +105,7 @@ def gatherFrom [Disk m] (inputs : List Input) (paths : List String) (j : Job) :
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let r ← Disk.lift (Resolved.run {
       inputs, positions, libraries := libraries.map (·.2), includes := j.roots.toList, defaults := wantedDefaults j
-      entry := [entry], alternates := j.alternates.toList
+      entry := [entry], alternates := j.alternates.toList, automatic := j.automatic, target := j.target
       guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || name == entry) })
     let k ← Disk.lift (directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do

@@ -113,6 +113,34 @@ instance (x : Plan) (f : Nat) (o : ObjectFile) (n : Nat) (s : Section) : Decidab
       | _ => True) := by split <;> infer_instance
   infer_instance
 
+/-- The list that the runtime finds between two addresses. It is empty or
+starts with the words 0, 0 and 1. -/
+def correctionsIn (mem : Nat → Nat) (start stop : Nat) : Option (List Plan.Correction) :=
+  let word := fun a => value (Store.read mem a 4)
+  let row := fun i => (⟨word (start+12*i),word (start+12*i+4),word (start+12*i+8)/8⟩ : Plan.Correction)
+  if start = stop then some [] else
+  if word start ≠ 0 ∨ word (start+4) ≠ 0 ∨ word (start+8) ≠ 1 ∨ stop < start ∨ (stop-start)%12 ≠ 0 then none
+  else some ((List.range ((stop-start)/12-1)).map fun i => row (i+1))
+
+/-- What the runtime's list has to be. -/
+structure Corrected (x : Plan) (b : ByteArray) (v : View) (start stop : Nat) (cs : List Plan.Correction) : Prop where
+  planned : x.corrections = .ok cs
+  /-- The list has these fields, in some order. -/
+  listed : ∃ l, correctionsIn (v.mapped b).byte start stop = some l ∧
+    (l.mergeSort fun a b => decide (a.field ≤ b.field)) = cs
+  apart : Layout.separate 0 (cs.map fun c => (c.field,c.width)) = true
+  /-- Neither the loader nor a correction changes the list. -/
+  quiet : (∀ a ∈ v.startupWrites, Apart (a,v.machine.width) (start,stop-start)) ∧ ∀ c ∈ cs, Apart (c.field,c.width) (start,stop-start)
+  /-- The loader fills each slot, and no correction changes one. -/
+  filled : ∀ c ∈ cs, c.slot ∈ v.slots false
+  slots : ∀ p ∈ x.parts.toList, p.isSlots = true → ∀ q ∈ p.section_.fixups.toList,
+    x.resolved.isAutomatic p.piece.1 q.target = false
+
+/-- The range of the runtime's list. Only MinGW links have one. -/
+def Plan.list (x : Plan) : Nat × Nat :=
+  let at_ := fun name => (x.named (x.job.target.decorate name)).getD 0
+  (at_ "__RUNTIME_PSEUDO_RELOC_LIST__",at_ "__RUNTIME_PSEUDO_RELOC_LIST_END__")
+
 /-- What a successful link means for its output. `PeLinkProofs` draws
 conclusions about the running program. -/
 structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
@@ -152,6 +180,8 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- The directory that the C runtime defines is the one that Windows uses. -/
   threads : v.directory 9 = x.threads
   template : ∀ p ∈ x.parts.toList, TlsHeld v p
+  /-- The runtime corrects exactly the uses of data that is imported automatically. -/
+  corrected : ∃ cs, Corrected x b v x.list.1 x.list.2 cs
 
 /-- Check something for each element. -/
 def every {P : α → Prop} (check : (a : α) → Result (PLift (P a))) : (l : List α) → Result (PLift (∀ a ∈ l, P a))
@@ -191,6 +221,25 @@ private def tablePart (x : Plan) (p : Part) :
     let ok ← relocated x p d
     return ⟨fun _ => ⟨d,h,ok.down⟩⟩
   else return ⟨fun a => absurd a u⟩
+
+private def corrected (x : Plan) (b : ByteArray) (v : View) (start stop : Nat) :
+    Result (PLift (∃ cs, Corrected x b v start stop cs)) :=
+  match h : x.corrections with
+  | .error e => throw e
+  | .ok cs => do
+    let some ⟨l,hl⟩ := (match _h : correctionsIn (v.mapped b).byte start stop with
+      | some l => some ⟨l,rfl⟩
+      | none => none : Option {l // correctionsIn (v.mapped b).byte start stop = some l}) | throw "bad list of runtime corrections"
+    let same ← rule ((l.mergeSort fun a b => decide (a.field ≤ b.field)) = cs) "the runtime corrects the wrong fields"
+    let far ← rule (Layout.separate 0 (cs.map fun c => (c.field,c.width)) = true) "runtime corrections overlap"
+    let quiet ← rule ((∀ a ∈ v.startupWrites, a+v.machine.width ≤ start ∨ start+(stop-start) ≤ a) ∧
+      ∀ c ∈ cs, c.field+c.width ≤ start ∨ start+(stop-start) ≤ c.field) "the list of runtime corrections is changed"
+    let known := Std.HashSet.ofList (v.slots false)
+    let filled ← rule (∀ c ∈ cs, known.contains c.slot = true) "automatic import without a slot"
+    let slots ← rule (∀ p ∈ x.parts.toList, p.isSlots = true → ∀ q ∈ p.section_.fixups.toList,
+      x.resolved.isAutomatic p.piece.1 q.target = false) "an import table is imported"
+    return ⟨cs,h,⟨l,hl,same.down⟩,far.down,quiet.down,
+      fun c hc => by simpa [known] using filled.down c hc,slots.down⟩
 
 private def named (x : Plan) (p : Part) (r : Result α) : Result α := label (x.describe p none) r
 
@@ -255,6 +304,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
   let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
+  let corrected ← corrected x b v x.list.1 x.list.2
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by
     cases y <;> simp_all [Except.toOption]
   return ⟨(v,r),sound,runtime,unwind,tls,headed.down,kept.down,own.down,indexed.down,sized.down,apart.down,aligned.down,held.down,names.down,
@@ -265,7 +315,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       · rename_i f; simp only [f]; exact exact h,
     exact all.down,guarded.down,tables.down,⟨hs,exact handlers.down.1,handlers.down.2⟩,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
-      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down⟩
+      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down,corrected.down⟩
 
 /-- Only bytes that pass the audit leave the linker. -/
 def Plan.emit (x : Plan) : Result {y : ByteArray × View × Runtime // Facts x y.1 y.2.1 y.2.2} := do

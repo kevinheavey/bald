@@ -6,4 +6,5 @@ EXPORTS
     GetProcessId@4
     GetStdHandle@4
     RaiseException@16
+    VirtualProtect@16
     WriteFile@20

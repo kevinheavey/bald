@@ -64,6 +64,37 @@ __declspec(align(256)) char big[3]; char small; void start(void) { ExitProcess((
     "groups": EXIT + """
 __declspec(selectany) const char unused[] = "nobody needs this"; __declspec(selectany) int used = 11;
 void start(void) { ExitProcess(used); }""",
+    # Data of a DLL without `dllimport`, and MinGW's startup code for it.
+    "borrowed": "__declspec(dllexport) int table[4] = {1, 2, 3, 40}; __declspec(dllexport) int table_sum(void) {"
+                " return table[0] + table[1] + table[2] + table[3]; } int attach(void) { return 1; }",
+    "borrows": EXIT + """
+extern int table[4]; int table_sum(void);
+__declspec(dllimport) int __stdcall VirtualProtect(void *, __SIZE_TYPE__, unsigned, unsigned *);
+int *third = &table[2], *fourth = &table[3];
+#ifdef NEAR
+int near(void); __asm__(".section nearby,\\"wx\\"\\n.globl near\\nnear: movl table+4(%rip), %eax\\naddl $5, table(%rip)\\nret");
+#else
+int near(void) { table[0] += 5; return 2; }
+#endif
+extern char __RUNTIME_PSEUDO_RELOC_LIST__, __RUNTIME_PSEUDO_RELOC_LIST_END__, __ImageBase;
+void _pei386_runtime_relocator(void) {
+    unsigned *p = (unsigned *)&__RUNTIME_PSEUDO_RELOC_LIST__, *end = (unsigned *)&__RUNTIME_PSEUDO_RELOC_LIST_END__;
+    if (p[0] || p[1] || p[2] != 1) ExitProcess(99);
+    for (p += 3; p < end; p += 3) {
+        char *slot = &__ImageBase + p[0], *field = &__ImageBase + p[1];
+        unsigned old;
+        VirtualProtect(field, 8, 0x40, &old);
+        long long change = *(char **)slot - slot;
+        if (p[2] == 64) *(long long *)field += change;
+        else if (p[2] == 32) *(int *)field += (int)change;
+        else ExitProcess(98);
+    }
+}
+void start(void) { _pei386_runtime_relocator(); int n = near(); ExitProcess(*third + *fourth + table_sum() + n); }""",
+    "idle": EXIT + "extern int table[4]; int *second = &table[1]; void start(void) { ExitProcess(0); }",
+    # A function that is not imported after all.
+    "homemade": EXIT + "__declspec(dllimport) int seven(void); void start(void) { ExitProcess(seven()); }",
+    "seven": "int seven(void) { return 7; }",
     "missing": EXIT + "int nowhere(void); int elsewhere(void); void start(void) { ExitProcess(nowhere() + elsewhere()); }",
     "twice": "int seven; void start(void) {}",
     "exports": EXIT + "__declspec(dllexport) int shared(void) { return 1; } void start(void) { ExitProcess(shared()); }",
@@ -105,6 +136,8 @@ static __declspec(naked) int with(void *handler, DWORD code) {
 void start(void) { ExitProcess(with(zeta, 5) * 10 + with(alpha, 6)); }""",
 }
 
+SOURCES32 |= {f"{name}32": SOURCES[name] for name in ("borrowed", "borrows", "homemade", "seven")}
+
 # Name, style, arguments, expected exit status.
 PROGRAMS = [
     ("defaults", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "kernel32.lib"], 7),
@@ -143,10 +176,16 @@ PROGRAMS = [
     ("headers-arm64", "lld-link", ["/machine:arm64", "/entry:start", "/subsystem:console", "/base:0x180000000", "/align:8192",
                                    "/filealign:1024", "/highentropyva:no", "/largeaddressaware:no", "plain-arm64.obj",
                                    "kernel32-arm64.lib"], 7),
+    ("i386-automatic", "ld.lld", ["-m", "i386pe", "-e", "_start", "borrows32.o", "libborrowed32.a", "libk32.a"], 96),
+    ("i386-homemade", "lld-link", ["/entry:start", "/subsystem:console", "homemade32.obj", "seven32.obj", "k32.lib"], 7),
     # An image for ARM64 can always be moved.
     ("gnu-arm64", "ld.lld", ["-m", "arm64pe", "-e", "start", "--stack=0x500000", "--disable-dynamicbase", "--image-base=0x150000000",
                              "plain-arm64.obj", "-L.", "-lkernel32-arm64"], 7),
     ("far-arm64", "lld-link", ["/entry:start", "/subsystem:console", "far-arm64.obj", "kernel32-arm64.lib"], 23),
+    ("automatic", "ld.lld", ["-m", "i386pep", "-e", "start", "borrows.o", "libborrowed.a", "libkernel32.a"], 96),
+    ("automatic-short", "ld.lld", ["-m", "i386pep", "-e", "start", "borrows.o", "borrowed.lib", "libkernel32.a"], 96),
+    ("automatic-near", "ld.lld", ["-m", "i386pep", "-e", "start", "near.o", "libborrowed.a", "libkernel32.a"], 96),
+    ("homemade", "lld-link", ["/entry:start", "/subsystem:console", "homemade.obj", "seven.obj", "kernel32.lib"], 7),
 ]
 # Only GNU ld and Lean look for a function with the size of its arguments.
 CONVENTIONS = ("i386-conventions", "ld.lld", ["-m", "i386pe", "-e", "_start", "caller32.o", "callee32.o", "-L.", "-lk32"], 5)
@@ -154,6 +193,13 @@ CONVENTIONS = ("i386-conventions", "ld.lld", ["-m", "i386pe", "-e", "_start", "c
 # Name, style, arguments, part of the message.
 REFUSED = [
     ("undefined", "lld-link", ["/entry:start", "/subsystem:console", "missing.obj", "kernel32.lib"], "undefined symbol"),
+    ("slotless", "lld-link", ["/entry:start", "/subsystem:console", "homemade.obj", "seven.lib", "kernel32.lib"], "undefined symbol __imp_seven"),
+    ("unborrowed", "ld.lld", ["-m", "i386pep", "-e", "start", "--disable-auto-import", "borrows.o", "libborrowed.a", "libkernel32.a"],
+     "undefined symbol table"),
+    ("uncorrected", "ld.lld", ["-m", "i386pep", "-e", "start", "--disable-runtime-pseudo-reloc", "borrows.o", "libborrowed.a",
+                               "libkernel32.a"], "pseudo relocations are off"),
+    ("runtime", "ld.lld", ["-m", "i386pep", "-e", "start", "idle.o", "libborrowed.a", "libkernel32.a"], "_pei386_runtime_relocator is missing"),
+    ("microsoft", "lld-link", ["/entry:start", "/subsystem:console", "idle.obj", "borrowed.lib", "kernel32.lib"], "undefined symbol table"),
     ("duplicate", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "twice.obj", "kernel32.lib"], "duplicate symbol start"),
     ("dll", "lld-link", ["/dll", "/noentry", "plain.obj", "kernel32.lib"], "unsupported option /dll"),
     ("shared", "ld.lld", ["-m", "i386pep", "-shared", "plain.o"], "unsupported option -shared"),
@@ -199,8 +245,12 @@ def compile_inputs(root):
     for name in "plain", "second":
         clang(name, ARM, f"{name}-arm64.obj")
     run(TOOLS["clang"], f"--target={ARM}", "-c", CASES / "far_arm64.s", "-o", root / "far-arm64.obj")
+    for name in ("borrowed", "borrows", "idle"):
+        clang(name, MINGW, f"{name}.o")
+    clang("borrows", MINGW, "near.o", "-DNEAR")
     (root / "lib").mkdir()
-    for library, member in (("lib/first.lib", "first.obj"), ("lib/second.lib", "second.obj"), ("libplain.a", "plain.o")):
+    for library, member in (("lib/first.lib", "first.obj"), ("lib/second.lib", "second.obj"), ("libplain.a", "plain.o"),
+                            ("seven.lib", "seven.obj")):
         run(TOOLS["llvm-ar"], "rcs", root / library, root / member)
     for suffix, machine in ("", "i386:x86-64"), ("-arm64", "arm64"):
         for library in f"kernel32{suffix}.lib", f"libkernel32{suffix}.a":
@@ -210,6 +260,14 @@ def compile_inputs(root):
     run(TOOLS["clang"], "--target=i686-pc-windows-msvc", "-c", root / "unlisted32.s", "-o", root / "unlisted32.obj")
     for library in ("k32.lib", "libk32.a"):
         run(TOOLS["llvm-dlltool"], "-m", "i386", "-k", "-d", KERNEL32, "-l", root / library)
+    # One import library in GNU's older form and one with short records. The
+    # DLL stays within 2 GiB of the programs.
+    for suffix, tool, args in (("", "x86_64", ("i386pep", "-e", "attach", "--image-base=0x150000000", "--disable-dynamicbase")),
+                               ("32", "i686", ("i386pe", "-e", "_attach"))):
+        run(TOOLS[f"{tool}-w64-mingw32-ld"], "-shared", "-m", *args, root / f"borrowed{suffix}.o",
+            f"--out-implib={root / f'libborrowed{suffix}.a'}", "-o", root / f"borrowed{suffix}.dll")
+    (root / "borrowed.def").write_text("LIBRARY borrowed.dll\nEXPORTS\ntable DATA\ntable_sum\n")
+    run(TOOLS["llvm-dlltool"], "-m", "i386:x86-64", "-d", root / "borrowed.def", "-l", root / "borrowed.lib")
     (root / "response.txt").write_text('/entry:start "/subsystem:console"\nplain.obj\r\nkernel32.lib')
     good = (root / "plain.obj").read_bytes()
     (root / "damaged.obj").write_bytes(good[:len(good) // 2])
