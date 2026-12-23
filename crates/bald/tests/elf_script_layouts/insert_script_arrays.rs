@@ -77,3 +77,34 @@ fn gnu_ld_keeps_unclaimed_constructors_in_one_array() {
     let rest: &[u64] = &[11, 3, 14, 5, 1, 4, 12];
     check(&t, &gnu, ".init_array : { *(.mine) }", ".init_array", &[rest, &[2, 13]]);
 }
+
+/// A description that claims nothing is the built-in statement itself. Its
+/// inputs stayed in input order.
+#[test]
+fn gnu_ld_sorts_constructors_an_empty_description_leaves() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let [gnu, _] = t.pairs();
+    let sorted: &[u64] = &[11, 3, 14, 5, 1, 4, 12];
+    check(&t, &gnu, ".init_array : { *(.nothing) }", ".init_array", &[sorted]);
+    check(&t, &gnu, ".fini_array : { *(.nothing) }", ".fini_array", &[&[15, 7, 6, 16]]);
+}
+
+/// The unclaimed inputs stayed in input order, so prioritized constructors
+/// ran after ordinary ones.
+#[test]
+fn lld_sorts_unclaimed_constructors_by_priority() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let [_, lld] = t.pairs();
+    for (script, expected) in [
+        // They join the last input description, which is sorted as a whole.
+        ("*(.mine)", &[11, 3, 2, 13, 1, 12][..]),
+        ("KEEP(*(.init_array))", &[11, 3, 1, 12]),
+        ("*(.mine) KEEP(*(.init_array))", &[2, 13, 11, 3, 1, 12]),
+        // Another command before the end leaves them a description of their own.
+        ("*(.mine) QUAD(0)", &[2, 13, 0, 11, 3, 1, 12]),
+        ("*(.mine) __end = .;", &[2, 13, 11, 3, 1, 12]),
+    ] {
+        check(&t, &lld, &format!(".init_array : {{ {script} }}"), ".init_array", &[expected]);
+    }
+    check(&t, &lld, ".fini_array : { *(.nothing) }", ".fini_array", &[&[15, 7, 6, 16]]);
+}

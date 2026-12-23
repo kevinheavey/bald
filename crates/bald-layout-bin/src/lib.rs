@@ -142,7 +142,7 @@ pub fn bin_finish<'link>(
         ),
         deletions,
         &priority_inputs,
-        &script_plans,
+        &mut script_plans,
         &mut outsecs,
         &mut placements,
     );
