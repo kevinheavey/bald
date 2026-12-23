@@ -132,9 +132,18 @@ pub fn pad_frames(
         // Slots do not overlap, but adjacent ones are padded as one run.
         let (start, mut end) = slots[at];
         at += 1;
-        while at < slots.len() && slots[at].0 <= end {
-            end = end.max(slots[at].1);
-            at += 1;
+        loop {
+            while at < slots.len() && slots[at].0 <= end {
+                end = end.max(slots[at].1);
+                at += 1;
+            }
+            // An earlier patch's padding can run on past these slots, into
+            // ones freed since: the zeros it leaves would end the section.
+            let next = after_zeros(image, overlay, end, section.addr + section.size)?;
+            if next == end {
+                break;
+            }
+            end = next;
         }
         let (mut cursor, mut after) = (start, None);
         while let Some(&(from, to)) = live.peek().filter(|&&(from, _)| from < end) {
@@ -167,6 +176,24 @@ pub fn pad_frames(
         }
     }
     Ok(())
+}
+
+/// Where the record after the zeros at `from` starts: `from` itself if there
+/// are none, or if they go on to `end`, as the section's terminator does.
+fn after_zeros(image: &OutputImage, overlay: &Overlay<'_, '_>, from: u64, end: u64) -> Result<u64, String> {
+    const STEP: u64 = 4096;
+    let mut at = from.next_multiple_of(4);
+    while at < end {
+        let len = STEP.min(end - at);
+        let bytes = (image.file_offset(at).and_then(|offset| overlay.peek(offset, len as usize)))
+            .ok_or("the frames cannot be read")?;
+        // Records are aligned to four bytes and start with their length.
+        if let Some(word) = bytes.chunks(4).position(|word| word != &[0; 4][..word.len()]) {
+            return Ok(at + 4 * word as u64);
+        }
+        at += len;
+    }
+    Ok(from)
 }
 
 #[inline(always)]

@@ -378,14 +378,14 @@ impl Image {
             Image { path: path.to_owned(), chained, data, arm64, sections, symbols, indirect, moved: BTreeMap::new() };
         // A moved body keeps a local of its name, for backtraces: the jump
         // to it alone stands for the function here.
-        let bodies: Vec<u64> = (image.symbols.iter())
-            .filter(|&(&from, name)| {
-                image.jump(from).is_some_and(|to| to != from && image.symbols.get(&to) == Some(name))
-            })
-            .filter_map(|(&from, _)| image.jump(from))
+        let bodies: BTreeMap<u64, String> = (image.symbols.iter())
+            .filter_map(|(&from, name)| Some((image.jump(from).filter(|&to| to != from)?, name)))
+            .filter(|(to, name)| image.symbols.get(to) == Some(name))
+            .map(|(to, name)| (to, name.clone()))
             .collect();
-        image.symbols.retain(|address, _| !bodies.contains(address));
+        image.symbols.retain(|address, _| !bodies.contains_key(address));
         image.moved = image.moved_bodies();
+        image.moved.extend(bodies);
         Ok(image)
     }
 
@@ -406,7 +406,8 @@ impl Image {
     fn moved_bodies(&self) -> BTreeMap<u64, String> {
         let mut moved = BTreeMap::new();
         if !self.arm64 {
-            // An x86-64 function may itself end in such a jump, at once.
+            // An x86-64 function may itself end in such a jump, at once:
+            // only those whose bodies have a name are known.
             return moved;
         }
         for text in self.sections.iter().filter(|s| s.name == "__text") {

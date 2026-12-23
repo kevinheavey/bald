@@ -497,4 +497,20 @@ fn frames_walk_through_slack_and_moved_functions_keep_one_fde() {
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     assert_eq!(walked("out"), addresses("out", &names), "{log}");
+    // a.o outgrows its slot again, next to b.o's: one record pads b.o's
+    // slack and what a.o left. Then b.o alone changes, and the rest of that
+    // record must not end the walk before a.o's frames.
+    let more: Vec<String> = (12..40).map(|i| function(&format!("grown{i}"), true)).collect();
+    compile("a", &text(&[&[function("first", false)][..], &grown, &more].concat()));
+    compile("b", &text(&[function("last", true), function("moved", true)]));
+    let mut names: Vec<String> = names.into_iter().map(str::to_owned).collect();
+    names.extend((12..40).map(|i| format!("_grown{i}")));
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let log = link(false);
+    assert!(log.contains("patch-link"), "the relink must patch: {log}");
+    assert_eq!(walked("out"), addresses("out", &names), "{log}");
+    compile("b", &text(&[function("last", false), function("moved", true)]));
+    let log = link(false);
+    assert!(log.contains("patch-link"), "the relink must patch: {log}");
+    assert_eq!(walked("out"), addresses("out", &names), "{log}");
 }
