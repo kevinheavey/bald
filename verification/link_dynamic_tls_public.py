@@ -72,9 +72,8 @@ assert c.addressof(c.c_int.in_dll(lib, "item")) == lib.f()
         for i, tool in enumerate([ref, *tools]):
             out = Path(f"{shown[0]}-{i}.so")
             run(tool, "-o", out, "--eh-frame-hdr", *args, INTERP)
-            # GNU ld names a protected definition in its relocations, which the comparison cannot follow yet.
-            if tool == ref or attr == "weak":
-                compare_linked(ref, out)
+            # GNU ld names a protected definition in its relocations. The loader still takes this file's own.
+            compare_linked(ref, out)
             rows = run("readelf", "--dyn-syms", "-W", out).splitlines()
             [row] = [row.split() for row in rows if row.endswith(" item")]
             require(row[3:6] == ["TLS", *shown], row)

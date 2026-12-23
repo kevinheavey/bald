@@ -150,6 +150,9 @@ def inspect(ref, obj, out, args):
                 bad = bytearray(original)
                 struct.pack_into("<I", bad, p+4, p+4-other)
                 changed_input(ref, out, bad, *hosted("bad.o"))
+                if cies[other] == b"zPLR":
+                    # The header announces a pointer to an exception table, which this record does not have.
+                    unread_table(ref, bad, *hosted("bad.o"))
     return list(cies.values()), any(group < max(cies) < p for p, group, _ in inputs)
 
 
