@@ -248,6 +248,11 @@ def step (s : Settings) (arg : String) (rest : List String) : Result (Settings �
       match rest with
       | v :: rest => return (← f v, rest)
       | [] => throw s!"{arg} needs a value"
+  -- The level can also be the next argument, as `wasm-component-ld` passes it.
+  if arg = "-O" then
+    match rest with
+    | _ :: rest => return (s, rest)
+    | [] => throw "-O needs a value"
   if body.startsWith "O" ∨ body.startsWith "lto-" then return (s, rest)
   if !arg.startsWith "--" then if let c :: _ := body.toList then
     if letters.contains c then if let some f := s.value? c.toString then

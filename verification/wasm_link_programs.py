@@ -224,6 +224,18 @@ def rusty():
     for name, flags in {"O0": [], "O2": ["-Copt-level=2"], "simd": ["-Copt-level=2", "-Ctarget-feature=+simd128"]}.items():
         yield Case(f"rust-cdylib-{name}", [rust("--crate-type=cdylib", *flags, "src:rust/library.rs", *OUT)],
                    "rust/library.out", "src:rust/library.mjs")
+    # Every export runs the constructors, unless `__wasm_call_ctors` is an export too.
+    for name, flags in {
+            "O0": ["-Csymbol-mangling-version=v0", "-g"], "O2": ["-Copt-level=2"],
+            "all": [f"-Clink-arg={a}" for a in ("--export-all", "--export-table", "--growable-table", "--max-memory=4194304")],
+            "dead": ["-Clink-dead-code", "-Clink-arg=--no-stack-first", "-Clink-arg=-zstack-size=65536"]}.items():
+        yield Case(f"rust-sections-{name}", [rust("--crate-type=cdylib", *flags, "src:rust/sections.rs", *OUT)],
+                   "rust/sections-all.out" if name == "all" else "rust/sections.out", "src:rust/sections.mjs")
+    for level in (0, 2):
+        yield Case(f"rust-core-O{level}", [rust("--crate-type=cdylib", f"-Copt-level={level}", "src:rust/core.rs", *OUT,
+                                               target="wasm32v1-none")], "rust/core.out", "src:rust/core.mjs")
+        yield Case(f"rust-component-O{level}", [rust(f"-Copt-level={level}", "src:rust/component.rs", *OUT,
+                                                    target="wasm32-wasip2")], "rust/component.out", "src:rust/component.mjs")
     yield Case("rust-staticlib", [
         rust("--crate-type=staticlib", "-Copt-level=1", "src:rust/library.rs", "-o", "liblibrary.a"),
         clang("-O1", "src:rust/caller.c", "liblibrary.a", *OUT, wl("--no-entry", "--export=describe", "--export=fail"))],
@@ -291,7 +303,9 @@ def build(case, linker, where, tools, paths, env):
     """Run the drivers. Return the last one's result."""
     for i, step in enumerate(case.steps):
         args = [paths.get(step[0], step[0]), *map(corpus, step[1:])]
-        if step[0] == "rustc":
+        if "--target=wasm32-wasip2" in step:
+            args.append(f"-Clink-arg=--wasm-ld-path={tools}/wasm-ld")
+        elif step[0] == "rustc":
             args += [f"-Clinker={tools}/wasm-ld", "-Clinker-flavor=wasm-ld"]
         elif step[0].startswith("clang") and "-c" not in step:
             args.insert(1, f"-fuse-ld={tools}/wasm-ld")
@@ -367,7 +381,7 @@ def main():
     for item in args.linker:
         name, _, path = item.partition("=")
         linkers[name] = Path(path).absolute()
-    for target in ("wasm32-unknown-unknown", "wasm32-wasip1", "wasm32-wasip1-threads"):
+    for target in ("wasm32-unknown-unknown", "wasm32-wasip1", "wasm32-wasip1-threads", "wasm32-wasip2", "wasm32v1-none"):
         if not (rust_tools().parents[1] / target).is_dir():
             sys.exit(f"missing Rust target: rustup target add {target}")
     if not Path("/usr/lib/wasm32-wasi/libc++.a").is_file():

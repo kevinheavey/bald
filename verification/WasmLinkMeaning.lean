@@ -154,50 +154,52 @@ def Link.declared (l : Link) (f i : Nat) : Option FuncType := do
     | _ => none
   | _, _ => none
 
+/-- The meaning of symbol `s`, number `i` of file `f`, which no input defines as `name`. -/
+def Link.undefined (l : Link) (f i : Nat) (s : Symbol) (name : String) : Result Referent :=
+  let load : Result Referent := do
+    if s.kind = .func then
+      return .thing (.outside "env" name (.func (← must (l.declared f i) s!"unsupported type of {s.name}"))) 0
+    return .thing (l.options.loaderAddress s.kind name) 0
+  if isMade l.options s.kind name then do
+    -- This is not an address in the module's own memory.
+    require (!l.options.movable || name != "__wasm_first_page_end") s!"{name} has no place in a module without a fixed address"
+    .ok (.thing (.made name) 0)
+  else if l.options.movable ∧ s.kind = .global ∧ loaderGlobals.contains name then
+    .ok (.thing (.outside "env" name (.global (l.options.pointer (name = "__stack_pointer")))) 0)
+  -- One strong reference makes the weak ones count as strong too. So does `--wrap`.
+  else if let some x := l.supplied[name]? then do
+    require (x.kind = s.kind) s!"{s.name} has two kinds"
+    load
+  else match if Symbol.weak s && name == s.name then l.wanted[s.name]? else some (f, i) with
+  | none =>
+    -- A program at a fixed address has no way to test whether a function came later.
+    if !Symbol.hidden s ∧ (l.options.movable ∨ l.options.dynamic ∧ s.kind = .data) then load else .ok .null
+  | some r => do
+    let o ← must l.files[r.1]? "no such file"
+    let s ← must (l.symbol? r) "no such symbol"
+    match s.import_.bind (o.module.imports[·]?) with
+    | some imp =>
+      require (Symbol.explicit s || l.options.allowUndefined || l.options.dynamic || l.options.stubs.contains name)
+        s!"undefined symbol {s.name} in {o.path}"
+      let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
+      -- `--wrap` changes the name that a file did not spell out.
+      .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
+    | none => match s.definition with
+    | .index n =>
+      -- A file's own `f` under `--wrap=f`, for which nothing defines `__wrap_f`.
+      let type := do typeAt o.module (← defined? o.module isFunc o.module.functions n).type
+      require (l.options.allowUndefined && s.kind = .func) s!"undefined symbol {name} in {o.path}"
+      .ok (.thing (.outside "env" name (.func (← must type s!"unsupported type of {s.name}"))) 0)
+    | _ =>
+      if l.options.dynamic ∧ s.kind = .data then return ← load
+      require (l.options.allowUndefined && s.kind = .data) s!"undefined symbol {s.name} in {o.path}"
+      .ok .null
+
 /-- The meaning of symbol `i` in file `f`. -/
 def Link.referent (l : Link) (f i : Nat) : Result Referent := do
   let o ← must l.files[f]? "no such file"
   let s ← must o.symbols[i]? s!"{o.path}: no symbol {i}"
   let name := l.options.means s.name
-  let missing : Result Referent :=
-    let load : Result Referent := do
-      if s.kind = .func then
-        return .thing (.outside "env" name (.func (← must (l.declared f i) s!"unsupported type of {s.name}"))) 0
-      return .thing (l.options.loaderAddress s.kind name) 0
-    if isMade l.options s.kind name then do
-      -- This is not an address in the module's own memory.
-      require (!l.options.movable || name != "__wasm_first_page_end") s!"{name} has no place in a module without a fixed address"
-      .ok (.thing (.made name) 0)
-    else if l.options.movable ∧ s.kind = .global ∧ loaderGlobals.contains name then
-      .ok (.thing (.outside "env" name (.global (l.options.pointer (name = "__stack_pointer")))) 0)
-    -- One strong reference makes the weak ones count as strong too. So does `--wrap`.
-    else if let some x := l.supplied[name]? then do
-      require (x.kind = s.kind) s!"{s.name} has two kinds"
-      load
-    else match if Symbol.weak s && name == s.name then l.wanted[s.name]? else some (f, i) with
-    | none =>
-      -- A program at a fixed address has no way to test whether a function came later.
-      if !Symbol.hidden s ∧ (l.options.movable ∨ l.options.dynamic ∧ s.kind = .data) then load else .ok .null
-    | some r => do
-      let o ← must l.files[r.1]? "no such file"
-      let s ← must (l.symbol? r) "no such symbol"
-      match s.import_.bind (o.module.imports[·]?) with
-      | some imp =>
-        require (Symbol.explicit s || l.options.allowUndefined || l.options.dynamic || l.options.stubs.contains name)
-          s!"undefined symbol {s.name} in {o.path}"
-        let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
-        -- `--wrap` changes the name that a file did not spell out.
-        .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
-      | none => match s.definition with
-      | .index n =>
-        -- A file's own `f` under `--wrap=f`, for which nothing defines `__wrap_f`.
-        let type := do typeAt o.module (← defined? o.module isFunc o.module.functions n).type
-        require (l.options.allowUndefined && s.kind = .func) s!"undefined symbol {name} in {o.path}"
-        .ok (.thing (.outside "env" name (.func (← must type s!"unsupported type of {s.name}"))) 0)
-      | _ =>
-        if l.options.dynamic ∧ s.kind = .data then return ← load
-        require (l.options.allowUndefined && s.kind = .data) s!"undefined symbol {s.name} in {o.path}"
-        .ok .null
   if Symbol.isLocal s then
     require (l.defines (f, i)) s!"{o.path}: symbol {i} is in a discarded group"
     l.definition f s
@@ -206,7 +208,7 @@ def Link.referent (l : Link) (f i : Nat) : Result Referent := do
       let d ← must (l.symbol? r) "no such definition"
       require (d.kind = s.kind) s!"{s.name} has two kinds"
       l.definition r.1 d
-    | none => missing
+    | none => l.undefined f i s name
 
 /-- The type of a function that a symbol can refer to. -/
 def Link.typeOf (l : Link) : Thing → Option FuncType
@@ -552,25 +554,34 @@ def Link.loads (l : Link) : Bool := l.options.movable || l.options.dynamic || !l
 /-- Whether an input or the linker defines a name. -/
 def Link.has (l : Link) (name : String) : Bool := l.chosen.contains name || l.options.madeNames.contains name
 
+/-- The names that exporting a symbol gives. An `export_name` attribute replaces the
+symbol's own name, also where an option asks for the symbol. -/
+def Link.namesOf (l : Link) (r : Row) (s : Symbol) : List String :=
+  match ((l.files[r.1]?.map (·.module.exports.toList)).getD []).filter fun e =>
+      s.kind = .func ∧ e.space = .func ∧ s.definition = .index e.index with
+  | [] => [s.name]
+  | es => es.map (·.name)
+
+/-- The names that an option exports by asking for a symbol. -/
+def Link.asked (l : Link) (name : String) : List String :=
+  match l.chosen[name]?.bind fun r => (l.symbol? r).map (r, ·) with
+  | some (r, s) => l.namesOf r s
+  | none => [name]
+
 /-- Names that must be exported. -/
 def Link.required (l : Link) : List String :=
-  l.options.memoryNames ++ l.options.entry.toList ++
+  l.options.memoryNames ++ l.options.entry.toList.flatMap l.asked ++
   (if l.options.exportAll then ["__wasm_call_ctors"] else []) ++
-  l.options.exports.filter (fun n => !l.absent n && (!l.options.ignoreExports || l.has n)) ++
-  l.options.exportsIfDefined.filter l.has ++
+  (l.options.exports.filter (fun n => !l.absent n && (!l.options.ignoreExports || l.has n))).flatMap l.asked ++
+  (l.options.exportsIfDefined.filter l.has).flatMap l.asked ++
   l.rows.flatMap fun r => match l.symbol? r with
     | none => []
     | some s =>
       let own := l.defines r && (Symbol.isLocal s || l.chosen[s.name]? == some r)
       if !own ∨ s.kind = .section_ then []
-      else if Symbol.exported s then
-        let o := l.files[r.1]!
-        match o.module.exports.toList.filter fun e =>
-            s.kind = .func ∧ e.space = .func ∧ s.definition = .index e.index with
-        | [] => [s.name]
-        | es => es.map (·.name)
-      else if !Symbol.isLocal s ∧ (l.options.exportAll ∨ l.options.exportDynamic ∧ !Symbol.hidden s) then
-        [s.name]
+      else if Symbol.exported s ∨
+          !Symbol.isLocal s ∧ (l.options.exportAll ∨ l.options.exportDynamic ∧ !Symbol.hidden s) then
+        l.namesOf r s
       else []
 
 /-! ## Placed things -/

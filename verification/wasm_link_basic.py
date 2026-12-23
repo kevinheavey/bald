@@ -120,6 +120,8 @@ __attribute__((import_module("host"), import_name("log"))) int host_log(int);
 extern int elsewhere(int);
 static int buffer[30000];
 int visible = 7;
+__attribute__((used, section("registry"))) int entry = 3;
+__attribute__((export_name("renamed"))) int original(void) { return 4; }
 __attribute__((visibility("default"))) int shown = 8;
 __attribute__((visibility("default"))) int also(int x) { return x + shown; }
 __attribute__((export_name("start"))) int start(int x) {
@@ -133,8 +135,9 @@ __attribute__((export_name("start"))) int start(int x) {
 OPTIONS = [
     [], ["--export-all"], ["--export-all", "--import-table"], ["--export-dynamic"], ["--export=visible"], ["--export=absent"], ["--export-if-defined=absent"],
     ["--export-if-defined=__heap_base"], ["--export-if-defined=__indirect_function_table"],
-    ["--export=also", "--export-if-defined=shown"], ["--entry=start"], ["--entry=absent"], ["-u", "absent"],
-    ["--no-gc-sections"], ["--strip-all"], ["-s", "--keep-section=name"], ["--strip-debug"], ["--compress-relocations", "-S"], ["-O2"],
+    ["--export=also", "--export-if-defined=shown"], ["--entry=start"], ["--entry=original"], ["--entry=absent"],
+    ["--export=original"], ["--export-if-defined=original"], ["--export=renamed"], ["-u", "absent"],
+    ["--no-gc-sections"], ["--strip-all"], ["-s", "--keep-section=name"], ["--strip-debug"], ["--compress-relocations", "-S"], ["-O2"], ["-O", "2"], ["-O"],
     ["--import-memory"], ["--import-memory=a,b"], ["--import-memory", "--export-memory"], ["--export-memory=other"],
     ["--import-table"], ["--export-table"], ["--growable-table", "--export-table"], ["--import-table", "--export-table"],
     ["--table-base=9", "--export-table"], ["--initial-memory=1048576"], ["--initial-memory=65536"], ["--initial-memory=1000"],

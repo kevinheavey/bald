@@ -39,7 +39,8 @@ says that one choice of numbers (`Image`) explains the whole module:
   zero, and apart from other data and from the stack.
 - A function's address is a table entry that holds that function, and no
   two functions share one.
-- Each export is what the inputs define by that name, and required ones exist.
+- Each export is what the inputs define by that name, and required ones exist. An
+  `export_name` takes the place of the symbol's name.
 - Memory and the globals that hold addresses are as wide as `-m` and every input say. Code need not
   depend on that, but the host sees the type of an exported memory or global.
 - Constructors of live files run once each, in order of priority, either

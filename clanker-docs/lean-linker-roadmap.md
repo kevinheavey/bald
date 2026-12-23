@@ -70,7 +70,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40, 43, 44 and 47 are finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40, 41, 43, 44 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -392,8 +392,8 @@ ELF. Two things helped, and the other formats could copy them:
   whole command then only unfolds them.
 
 **Stream 33 is finished.** [The WebAssembly linker](link-wasm.md#linking) links the corpus's C
-programs for wasm32, including `-r`. The Rust cases without threads already pass too,
-so stream 41 starts from there. Stream 42 takes its programs out of `LATER` in
+programs for wasm32, including `-r`. Streams 40, 41 and 43 are
+finished too. Stream 42 takes its programs out of `LATER` in
 `verification/wasm_link_programs.py`.
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
@@ -413,7 +413,7 @@ its programs in the corpus link, run and pass in CI.
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
-| 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
+| 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |

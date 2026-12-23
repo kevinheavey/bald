@@ -155,6 +155,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && !s.options.movable && l.files.any (·.module.imports.any (isTable ·.item)))
     ((l.features s).1.contains "mutable-globals")
   let r ← l.gather offers
+  let (offers, r) := if s.options.exportAll then l.offerBounds offers r else (offers, r)
   let movable := s.options.movable
   /- A loader has the only table for functions. As in wasm-ld, no table is imported for nothing. -/
   let needsTable := r.seen.contains (.made tableName) || !r.trapSlots.isEmpty || r.things.any fun

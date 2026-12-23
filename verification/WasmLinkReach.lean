@@ -220,6 +220,23 @@ def Link.wideTable (l : Link) (live : Array Thing) : Bool :=
         ((defined? o.module isFunc o.code i).getD #[]).any fun fx => fx.kind = 6 ∨ fx.kind = 20
     | _ => false
 
+/-- Whether C could spell a name, which gives a section `__start_` and `__stop_`. -/
+def isIdentifier (name : String) : Bool :=
+  let letter (c : Char) := c.isAlpha || c == '_'
+  name.toList.head?.any letter && name.toList.all fun c => letter c || c.isDigit
+
+/-- `--export-all` also exports the bounds of the sections that were kept. -/
+def Link.offerBounds (l : Link) (offers : List Offered) (r : Reached) : List Offered × Reached :=
+  let sections := r.things.foldl (fun names t => match t with
+    | .data f s _ => match l.segment? f s with
+      | some (info, _) => if isIdentifier info.name ∧ !names.contains info.name then names.push info.name else names
+      | none => names
+    | _ => names) #[]
+  let bounds := (sections.toList.flatMap fun x => ["__start_" ++ x, "__stop_" ++ x]).filter (!l.chosen.contains ·)
+  (offers ++ (bounds.filter fun n => offers.all (·.name != n)).map fun n => ⟨n, .global, .thing (.made n) 0⟩,
+    bounds.foldl (fun r n => if r.seen.contains (.made n) then r else
+      {r with seen := r.seen.insert (.made n), things := r.things.push (.made n)}) r)
+
 /-- The symbols that a file has direct calls through. -/
 def called (o : ObjectFile) : Std.HashSet Nat :=
   o.code.foldl (fun s fixups => fixups.foldl (fun (s : Std.HashSet Nat) fx =>
