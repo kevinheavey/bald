@@ -813,6 +813,11 @@ the same library for a name.
   and `--build-id=`, then `-O1`, `--defsym`, `--no-dynamic-linker` and GCC's `-plugin`. For more keywords of
   `-z`, extend `keywords` and `Switches` in `CommandOptions`. Then state `ArgumentsClaim` for all.
 
+**Stream 88 so far.** [Proved](aeneas.md#small-crates-from-one-catalog): how the code address and size of
+an FDE are read, and every byte of a narrow `.eh_frame_hdr` for a sorted table. Left: which records
+are kept and where they go, their relocated fields, the sorted table itself, the rewriting of absolute
+encodings, and the stage statement.
+
 ### Parts of an incremental link
 
 | Stream | Claim | Start with |

@@ -2136,6 +2136,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-eh-frame-hdr"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-write",
+ "bald-par",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-eh-frame-live"
 version = "18.0.0"
 dependencies = [
@@ -14300,6 +14309,7 @@ dependencies = [
  "bald-binary-write",
  "bald-bucket-sort",
  "bald-eh-frame",
+ "bald-eh-frame-hdr",
  "bald-eh-frame-pc-begin",
  "bald-eh-frame-policy",
  "bald-eh-personality",
