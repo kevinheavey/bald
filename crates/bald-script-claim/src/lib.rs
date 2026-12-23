@@ -28,6 +28,11 @@ pub trait Claim {
     }
     /// Output filters see zero flags; discard filters are ignored.
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>>;
+    /// Where the common symbols of `file` go: to the description that names
+    /// the file, or else where the script puts those of every other file.
+    fn common_home(&self, file: Source<'_>) -> Option<Place<'_>> {
+        self.common_place_for(Some(file)).or_else(|| self.common_place())
+    }
 }
 
 impl Claim for Sections {
@@ -83,16 +88,14 @@ impl Claim for Sections {
                     return None;
                 }
                 let place = match command {
-                    Command::Discard(_) if file.is_some() || spec.file.is_any() && spec.exclude.is_empty() => {
-                        Place::Discard
-                    }
+                    Command::Discard(_) => Place::Discard,
                     Command::Output(output) if !self.dropped(ci) && spec.matches_flags(0) => Place::Into {
                         name: output.name.as_bytes(),
                         rank: spec.rank,
                         sort: SortKind::None,
                         keep: spec.keep,
                     },
-                    Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => return None,
+                    Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
                 };
                 Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))
             })

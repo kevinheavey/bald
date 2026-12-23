@@ -103,3 +103,32 @@ fn commons_of_files_a_script_does_not_name_stay_out_of_its_sections() {
         }
     }
 }
+
+/// GNU ld sends the leftover COMMON symbols to the first description that
+/// spells out `COMMON`, also when that description is `/DISCARD/`.
+#[test]
+fn commons_follow_a_discard_that_names_common_first() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let first = t.obj("first", ".globl _start\n_start: ret\n.comm one,64,16\n");
+    let second = t.obj("second", ".comm two,8,8\n");
+    let user = t.obj("user", ".data\n.quad two\n");
+    for [reference, bald] in t.pairs() {
+        for script in [
+            "/DISCARD/ : { *none.o(COMMON) }",
+            "/DISCARD/ : { *second.o(COMMON) }",
+            "/DISCARD/ : { *none.o(COMMON) } .bss : { *first.o(COMMON) }",
+            "/DISCARD/ : { *second.o(COMMON) } .bss : { *(COMMON) }",
+            ".bss : { *second.o(COMMON) } /DISCARD/ : { *(COMMON) }",
+            ".bss : { *none.o(COMMON) } /DISCARD/ : { *second.o(COMMON) }",
+        ] {
+            t.write("t.ld", &format!("SECTIONS {{ .text : {{ *(.text) }} {script} }}"));
+            let commons = |linker: &Path, inputs: &[&str]| {
+                let out = t.link(linker, &[&["-T", "t.ld", first.as_str(), second.as_str()], inputs].concat());
+                out.status.success().then(|| ["one", "two"].map(|name| t.has_symbol(name)))
+            };
+            for inputs in [&[][..], &[user.as_str()]] {
+                assert_eq!(commons(&bald, inputs), commons(&reference, inputs), "{} {script}", bald.display());
+            }
+        }
+    }
+}
