@@ -8667,8 +8667,8 @@ Still serial, a few ms each: `replay_script_section` (3.6 ms, two walks that
 write every placement) and parts of the string merge.
 
 Left alone: `--verbose` runs on one worker to report file opens in order
-(500 ms); `--trace-symbol` (+80 ms) and `--why-live` replay the link's
-decisions serially for a person to read.
+(500 ms); `--why-live` replays the link's decisions serially for a person to
+read, as `--trace-symbol` did until it was reduced (see below).
 
 ### Symbol order files (`--symbol-ordering-file`)
 
@@ -8913,8 +8913,26 @@ all outputs and reports are byte-identical except where noted.
   tables are now built in 64 shards by name and printed in parts. In GNU mode
   the shared libraries' names are still added on one thread.
 
-**Left.** `-y` in ld.lld mode replays symbol resolution serially to print in
-LLD's order (218 ms for Clang). A plain Godot debug link gains nothing here.
+### Tracing symbols in LLD's order (`-y`)
+
+ld.lld mode prints a trace in the order LLD meets the symbols, which follows
+its walk through the inputs and into each archive member at the reference that
+pulls it in. Bald replayed that walk over every symbol with string-keyed sets
+on one thread: 320 ms for Godot debug, the one option that lost to Mold.
+
+The order turns only on the names that a linked archive member defines and
+something strongly refers to. These and the traced names are now found and
+numbered in parallel (`plan.rs` in `bald-elf-symbol-trace`), and the replay
+visits their events alone, with arrays. Medians in ms:
+
+| link | before | now | Mold 3.0 | without `-y` |
+|---|---:|---:|---:|---:|
+| Godot debug | 749 | 462 | 667 | 431 |
+| Clang release | 183 | 106 | 192 | 91 |
+
+Every line is the same as before: up to 200,000 names traced over nine of the
+README links, and 12,000 random links of archives, commons, weak references
+and shared libraries.
 
 ## Partial links (i9-14900K, 2026-12-23)
 

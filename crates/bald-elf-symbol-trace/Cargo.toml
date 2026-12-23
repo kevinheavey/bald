@@ -1,0 +1,23 @@
+[package]
+name = "bald-elf-symbol-trace"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-dynamic.workspace = true
+bald-elf-types.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-par.workspace = true
+bald-resolve-extract-types.workspace = true
+bald-wrap-rename.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true
