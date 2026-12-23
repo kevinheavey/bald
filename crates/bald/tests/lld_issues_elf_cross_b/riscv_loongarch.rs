@@ -285,6 +285,23 @@ Symbols:
     assert!(groups.contains(".text.f"), "{groups}");
 }
 
+/// Code without compressed instructions keeps words and trap handlers four
+/// byte aligned without a record of it. Beside compressed code, a call in it
+/// that the final link makes two bytes long moved them by two (GNU ld and LLD).
+#[test]
+fn a_partial_link_keeps_uncompressed_code_aligned() {
+    let Some(c) = Case::new(&["llvm-mc", "llvm-readelf"]) else { return };
+    let compressed = c.mc("riscv64", "c.s", ".globl _start, g\n_start: call f\ng: ret\n", &["-mattr=+c,+relax"]);
+    let plain = ".globl f\n.p2align 2\nf: tail g\n.p2align 2\nt: .word 0\n.data\n.quad t\n";
+    let (Some(compressed), Some(plain)) = (compressed, c.mc("riscv64", "p.s", plain, &["-mattr=+relax"])) else {
+        return;
+    };
+    let merged = c.link_ok("merged.o", &["-r"], &[&compressed, &plain]);
+    let out = c.link_ok("out", &[], &[&merged]);
+    let data = section_bytes(&out, ".data");
+    assert_eq!(data[0] & 3, 0, "{data:x?}");
+}
+
 /// A label in an `.eh_frame` without records read as 0 where code takes its
 /// address, to register the table.
 #[test]

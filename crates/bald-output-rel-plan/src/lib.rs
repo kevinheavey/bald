@@ -307,6 +307,7 @@ fn plan_for<'link, const LLD: bool>(
     // `.debug_macro` import would land in the first file's main unit. Other
     // sections (legacy linkonce) carry their key in their name.
     // Built on the first miss only, since most links discard nothing.
+    let compressed = bald_elf_partial_align::compressed(files);
     let tables = bald_output_rel_policy::rewrite(
         par,
         files,
@@ -325,7 +326,9 @@ fn plan_for<'link, const LLD: bool>(
             let input_id = InputSectionId::from_usize_unchecked(fi, shndx);
             let output = &outsecs[p.out_sec.output_index()];
             let legacy = bald_layout_placement::legacy::Array::for_section(obj, input_id.section(), output, LLD)?;
+            let mut sizes = bald_elf_partial_align::Sizes::new(obj, compressed);
             for rela in obj.relas_for(shndx)? {
+                let rela = sizes.keep(rela);
                 if deletions.section(input_id).is_some_and(|ranges| ranges.erased(rela.r_offset)) {
                     continue;
                 }
