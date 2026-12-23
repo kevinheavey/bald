@@ -259,4 +259,34 @@ theorem apply_means {c : Context} {s : Site} {f : Fixup} {data : ByteArray} {out
   obtain ⟨width,h⟩ := require_then h
   exact ⟨shaped,stored,r,a,read,aimed,by simpa using width,emit_means h⟩
 
+/-- Only arm64e signs pointers. -/
+theorem apply_plain {c : Context} {s : Site} {f : Fixup} {data : ByteArray} {p : Pointer}
+    (h : apply c s f data = .ok (.pointer p)) (arch : c.arch ≠ .arm64e) : p.auth = none := by
+  obtain ⟨_,h⟩ := require_then h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,h⟩ := require_then h
+  have stored {form : Form} {old : Nat} {v : Int} {d : Bool} (h : store c s f data form old v d = .ok (.pointer p)) :
+      p.auth = none := by
+    obtain ⟨_,eq,_⟩ := store_stored h
+    cases eq
+  unfold emit at h
+  have unsigned : (c.arch == .arm64e) = false := by simpa using arch
+  simp only [unsigned,Bool.false_and,Bool.false_eq_true,ite_false] at h
+  split at h
+  · obtain ⟨_,h⟩ := require_then h
+    cases h; rfl
+  · obtain ⟨_,h⟩ := require_then h
+    obtain ⟨_,h⟩ := require_then h
+    exact stored h
+  · split at h
+    · split at h
+      · obtain ⟨_,h⟩ := require_then h
+        exact stored h
+      · split at h
+        · obtain ⟨_,h⟩ := require_then h
+          cases h; rfl
+        · exact stored h
+    · exact stored h
+
 end MachoLink.Reloc
