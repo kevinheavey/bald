@@ -199,18 +199,27 @@ pub fn exception_directory(
         key.bytes(records);
         key.finish()
     });
-    if let Some((session, key)) = reuse.zip(key)
-        && session.reuse::<false>(key, records)
+    if !reuse.zip(key).is_some_and(|(session, key)| session.reuse::<false>(key, records)) {
+        if prepared.arm64 {
+            sort_exception_records::<8>(par, records);
+        } else {
+            sort_exception_records::<12>(par, records);
+        }
+        if let Some((session, key)) = reuse.zip(key) {
+            session.record(key, records);
+        }
+    }
+    // GNU strip and objcopy take the whole section for the table: repeat the
+    // last record over the reserve, so that it stays sorted.
+    if prepared.gnu_ld
+        && let Some(&(start, len)) = prepared.reserves.get(index.index()).filter(|reserve| reserve.1 != 0)
     {
-        return Ok([section.rva, size]);
-    }
-    if prepared.arm64 {
-        sort_exception_records::<8>(par, records);
-    } else {
-        sort_exception_records::<12>(par, records);
-    }
-    if let Some((session, key)) = reuse.zip(key) {
-        session.record(key, records);
+        let at = base + usize::try_from(start).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
+        let len = usize::try_from(len).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
+        let (table, reserve) = file.split_at_mut(at);
+        let last = &table[at - record_size..];
+        let len = len.min(reserve.len());
+        reserve[..len].chunks_exact_mut(record_size).for_each(|record| record.copy_from_slice(last));
     }
     Ok([section.rva, size])
 }

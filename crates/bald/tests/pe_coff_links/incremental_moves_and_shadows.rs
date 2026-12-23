@@ -2,7 +2,7 @@
 //! linked, and symbol-table rows of functions the patch moves.
 
 use bald_test_support_base::bald_as;
-use bald_test_support_pe::pe::{P, PeCommand, run};
+use bald_test_support_pe::pe::{P, PeCommand, pe_section, run};
 use std::path::Path;
 use std::process::Command;
 
@@ -123,5 +123,40 @@ fn patched_symbol_tables_list_moved_functions_once_where_they_are() {
         let [address] = addresses[..] else { panic!("{name}: {addresses:x?}") };
         let code = bald_test_support_pe::pe::read_at_rva(&image, address - 0x1_4000_0000, 5);
         assert_eq!(code, [0xb8, marker, 0, 0, 0], "{name} at {address:#x}");
+    }
+}
+
+/// GNU strip and objcopy make the exception directory as large as `.pdata`,
+/// reserve and all: the table is sorted, and ends in a real function, at that
+/// size too, after a full link and after patches that change its last record.
+#[test]
+fn a_mingw_exception_table_is_sorted_over_its_reserve() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name: &str, padding: usize| {
+        let source = format!(
+            ".text\n.globl {name}\n.p2align 4\n.seh_proc {name}\n{name}: subq $40, %rsp\n.seh_stackalloc 40\n\
+             .seh_endprologue\n{} addq $40, %rsp\n ret\n.seh_endproc\n",
+            " nop\n".repeat(padding)
+        );
+        t.assemble(name, "x86_64-w64-windows-gnu", &source)
+    };
+    let image = t.path("unwind.exe");
+    for (step, [first, last]) in [[0, 0], [900, 0], [900, 7]].into_iter().enumerate() {
+        let inputs = [object("start", 0), object("first", first), object("last", last)];
+        let output = Command::new(bald_as(t.dir.path(), "x86_64-w64-mingw32-ld"))
+            .args(["--no-fork", "-e", "start", "--incremental", "--stats", "-o"])
+            .arg(&image)
+            .args(&inputs)
+            .env("BALD_CACHE", t.path("cache-unwind"))
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert_eq!(log.contains("patch-link:"), step > 0, "step {step}: {log}");
+        let (_, table) = pe_section(&image, b".pdata");
+        let begins: Vec<u32> =
+            table.chunks(12).filter_map(|r| Some(u32::from_le_bytes(r.get(..12)?[..4].try_into().unwrap()))).collect();
+        assert!(begins.len() > 100, "the table has a reserve");
+        assert!(begins[0] != 0 && begins.is_sorted(), "step {step}: {:x?}", &begins[..8]);
     }
 }
