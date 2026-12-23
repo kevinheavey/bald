@@ -3,35 +3,52 @@ import SystemLinkCompareThread
 import SystemLinkComparePlain
 
 /-! Check a file from another linker against the plan for the same command.
-The arguments are the file, then those of the linker. Nothing is written. -/
+The arguments are the file, then those of the linker. Nothing is written.
+`--each` checks several files against one plan, which takes most of the time. -/
 namespace LinkReference.Command
 open SystemLink.Compare
 
-def compare (path : String) (args : List String) : IO Unit := do
+/-- Plan a command once. The result compares a file with it and describes the comparison. -/
+def comparison (args : List String) : IO (ByteArray → SystemLink.Result (List String)) := do
   -- Our own linker keeps the order of the command.
   let (shuffles,args) := args.partition fun a => a.startsWith "--shuffle-sections="
   let s ← interpret args
   -- The other linker can choose other sections to fold, so plan without.
   let (x,_) ← System.plan s.job.unfolded
-  let b ← IO.FS.readBinFile path
-  if x.machine != .x86 then
-    let a ← IO.ofExcept (SystemLink.Plain.run x b)
-    IO.println s!"Compared {a.image.fields.size} references in {a.image.plan.atoms.size} sections."
-    return
-  let a ← IO.ofExcept (run x b ⟨s.job.folding,!shuffles.isEmpty⟩)
-  let r := a.report
-  IO.println s!"Compared {r.references.size} dynamic and {r.local_} local references in {r.sections.size} sections and {r.frames.size} frames."
-  let (known,others) := a.accesses.count
-  if known+others != 0 then IO.println s!"Followed {known} of {known+others} thread-local accesses."
-  for m in r.missed do
-    IO.println s!"Did not reach {x.plan.link.source.files[m.file]!.path}:({m.data.name})."
+  return fun b => do
+    if x.machine != .x86 then
+      let a ← SystemLink.Plain.run x b
+      return [s!"Compared {a.image.fields.size} references in {a.image.plan.atoms.size} sections."]
+    let a ← run x b ⟨s.job.folding,!shuffles.isEmpty⟩
+    let r := a.report
+    let (known,others) := a.accesses.count
+    return s!"Compared {r.references.size} dynamic and {r.local_} local references in {r.sections.size} sections and {r.frames.size} frames." ::
+      (if known+others != 0 then [s!"Followed {known} of {known+others} thread-local accesses."] else []) ++
+      r.missed.map fun m => s!"Did not reach {x.plan.link.source.files[m.file]!.path}:({m.data.name})."
+
+def compare (path : String) (args : List String) : IO Unit := do
+  let check ← comparison args
+  for line in ← IO.ofExcept (check (← IO.FS.readBinFile path)) do IO.println line
+
+/-- Print one line for each file: whether it agrees, and the description or the error. -/
+def compareEach (paths args : List String) : IO Unit := do
+  let check ← comparison args
+  for path in paths do
+    let (word,text) := match check (← IO.FS.readBinFile path) with
+      | .ok lines => ("same"," ".intercalate lines)
+      | .error e => ("refused",s!"link-reference: {e}")
+    IO.println s!"{word} {text.replace "\n" " "}"
 
 end LinkReference.Command
 
 def main (args : List String) : IO UInt32 := do
   try
-    let path::rest := args | throw (IO.userError "usage: LinkReferenceCompare FILE [LINKER ARGUMENT]...")
-    LinkReference.Command.compare path rest
+    match args with
+    | "--each"::rest =>
+      let (paths,args) := rest.span (· != "--")
+      LinkReference.Command.compareEach paths (args.drop 1)
+    | path::rest => LinkReference.Command.compare path rest
+    | [] => throw (IO.userError "usage: LinkReferenceCompare FILE [LINKER ARGUMENT]...\n       LinkReferenceCompare --each FILE... -- [LINKER ARGUMENT]...")
     return 0
   catch e =>
     IO.eprintln s!"link-reference: {e}"

@@ -1,11 +1,13 @@
 """Shared ELF64 fixture and inspection helpers for reference linker tests."""
 
 from contextlib import chdir
+import itertools
 from pathlib import Path
 import re
 import shlex
 import struct
 import subprocess
+import tempfile
 
 
 # The directory and command that made each linked file, and the file compared last.
@@ -122,6 +124,32 @@ def compare_linked(reference, path, refuse=False):
 def refuse_linked(reference, path):
     """Check that `compare_linked` finds a difference."""
     compare_linked(reference, path, refuse=True)
+
+
+def verdicts(tool, path, good, copies, args, timeout=300):
+    """What `LinkReferenceCompare` finds wrong with each changed copy of a file, or None if it accepts one.
+
+    It plans the link once for all of them, which takes much longer than a comparison. It also has to
+    accept the good data: a wrong command or a changed input would otherwise refuse every copy."""
+    path = Path(path)
+    with tempfile.TemporaryDirectory(prefix=path.name+"-", dir=path.parent) as folder:
+        names = []
+        for n, data in enumerate(itertools.chain([good], copies)):
+            names.append(Path(folder)/str(n))
+            names[-1].write_bytes(data)
+        out = run(tool, "--each", *names, "--", *args, timeout=timeout)
+    rows = [row.partition(" ") for row in out.splitlines()]
+    require(len(rows) == len(names) and all(word in ("same", "refused") for word, _, _ in rows), (path, args, out))
+    require(rows[0][0] == "same", (path, args, "the good file", rows[0]))
+    return [text if word == "refused" else None for word, _, text in rows[1:]]
+
+
+def refuse_copies(tool, path, good, copies, args, reasons=None):
+    """Check that the comparison refuses every changed copy, and for the given reasons."""
+    copies = list(copies)
+    found = verdicts(tool, path, good, copies, args)
+    for n, (text, reason) in enumerate(zip(found, reasons or [""]*len(copies), strict=True)):
+        require(text is not None and reason in text, (path, args, n, reason, text))
 
 
 def compare_file(reference, path, *args, failure=None):

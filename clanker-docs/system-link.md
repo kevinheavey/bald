@@ -285,6 +285,11 @@ it takes the commands of `gcc` and `clang` unchanged. For a file from LLD, or fr
 `--flavor=ld.lld` first if the link has archives or uses `--gc-sections`. LLD can choose other members, and another order.
 [Another checker](link-debug-check.md) compares debug information, symbols and the build ID.
 
+`LinkReferenceCompare --each FILE... -- ARGUMENT...` compares several files with one plan, and prints
+a line for each: `same` or `refused`, then the description or the error. Planning takes most of the
+time, so a test with many damaged copies of one file should use this, through `refuse_copies` or
+`verdicts` in [the helpers](../verification/link_reference_tools.py). They also give it the good file, which it must accept.
+
 [The comparison](../verification/SystemLinkCompare.lean) plans the link and
 reads the other file as the loader does. It works on files without section
 headers. It finds input sections by following the file from its exports, entry
@@ -700,6 +705,8 @@ if it has thread-local storage, an indirect function or a C library. Others keep
 
 [`Relr.Elf.Format`](../verification/ElfFormat.lean) says how wide words are and which byte comes
 first. Everything that reads or writes ELF takes it, and addresses count modulo 2^32 or 2^64.
+Compiled code parses a literal of 2^32 or more from its text at each use, so the readers of
+relocations and symbols take such numbers from constants.
 i386 and ARM keep addends in the relocated field (`Machine.inPlace`): the reader takes them
 out, so that the later stages see the same relocations as elsewhere. SH-4 does so for
 whole words, and adds the addend of the relocation.
