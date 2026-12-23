@@ -8,8 +8,8 @@ their [runtime tables](macho-runtime.md) judging every cached file.
 
 ## What it covers
 
-Programs in C and C++ for arm64 and x86-64, and for arm64 also programs of
-rustc-like codegen units and C++ dylibs with a program that uses them. They have
+Programs in C and C++ for arm64 and x86-64, C++ dylibs with a program that
+uses them, and for arm64 also programs of rustc-like codegen units. They have
 
 - weak and hidden definitions, overrides, COMMONs, thread-locals, archives,
   symlinked inputs and debug maps;
@@ -24,7 +24,7 @@ After a patch, which may move code, the files are compared by symbols,
 arm64 instructions, initial values, fixups, exports and unwind entries, and by
 what the program prints. Other links must match byte for byte.
 
-About a third of the links are patches. The runs left out `--no-incremental`,
+About a quarter of the links are patches. The runs left out `--no-incremental`,
 `-export_dynamic`, order files and changes of the compiler's flags, which make
 every link full. Editing an object with an Objective-C class also links in full,
 as does a program when its dylib changed.
@@ -58,6 +58,9 @@ Each seed is 300 edits, or fewer where the fuzzer stopped it at a difference. Th
 | 4000 | 45 | 4,055 | The weak lookup, and mistakes in the comparison |
 | 5000 | 45 | 4,717 | The selectors, the lease, and mistakes in the comparison |
 | 6000 | 63 | 9,508 | The fixups of kept data, which the comparison now allows |
+| 7000 | 42 | 6,103 | Nothing, in 70 seeds |
 
 The seeds that stopped pass since the fixes. The frames were found by a shorter run before these.
-Another run with new seeds has not finished yet.
+
+A short run in CI, [`macho_link_histories.py`](../verification/macho_link_histories.py), replays six
+fixed histories of 60 edits with the checkers.

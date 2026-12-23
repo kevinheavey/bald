@@ -495,7 +495,7 @@ output than the tests do. No Lean linker is needed.
 
 | | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- | --- |
-| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | 63 |
+| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | [63, finished](macho-relink-histories.md) |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
 | Unusual options and generated inputs | 59 | 62 | [65, finished](macho-fuzzing.md) |
 
