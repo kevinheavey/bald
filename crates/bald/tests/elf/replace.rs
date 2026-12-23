@@ -1,5 +1,6 @@
 #![cfg(not(windows))]
 
+mod replace_leftovers;
 mod replace_tls;
 
 use bald_elf64_view::Elf64View;

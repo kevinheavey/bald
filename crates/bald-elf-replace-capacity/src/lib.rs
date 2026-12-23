@@ -27,6 +27,20 @@ pub fn supports(image: &Image<'_>) -> Result<(), String> {
     }
     Ok(())
 }
+/// GNU ld tags an image for the text relocations it has: an edit may remove
+/// the last one, and the tags with it. LLD tags by option.
+pub fn text_relocations(image: &Image<'_>, lld: bool) -> Result<(), String> {
+    let textrel = |dynamic: &bald_elf_replace_image::Dynamic| {
+        dynamic.get(bald_elf_types::DT_TEXTREL as u64).is_some()
+            || dynamic
+                .get(bald_elf_types::DT_FLAGS as u64)
+                .is_some_and(|(_, flags)| flags & bald_elf_types::DF_TEXTREL != 0)
+    };
+    match !lld && image.dynamic.as_ref().is_some_and(textrel) {
+        true => Err("an image with text relocations is not re-placed".into()),
+        false => Ok(()),
+    }
+}
 pub fn check(
     par: &bald_par::Par,
     image: &Image<'_>,

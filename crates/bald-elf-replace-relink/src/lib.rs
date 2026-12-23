@@ -424,6 +424,7 @@ fn place(
     // even on an image without the tables a real re-placement requires.
     if replay || !inputs.is_empty() {
         capacity::supports(&parsed)?;
+        capacity::text_relocations(&parsed, attempt.lld)?;
     }
     timer.phase("replace-inputs");
     if inputs.is_empty() && !replay {
