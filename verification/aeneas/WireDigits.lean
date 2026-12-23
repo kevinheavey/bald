@@ -71,6 +71,39 @@ theorem short32 (n : Std.U32) : (leb n.val).length ≤ 5 :=
 theorem short64 (n : Std.U64) : (leb n.val).length ≤ 10 :=
   (width _ _).mpr ⟨by decide,by have h : n.val < 2^64 := n.bv.isLt; omega⟩
 
+/-! `(n ||| 1).leading_zeros()` gives the length without a special case for zero. -/
+theorem lowBit (n : Nat) : (n ||| 1).log2 = n.log2 := by
+  by_cases zero : n = 0
+  · subst n; rfl
+  have nz : n ||| 1 ≠ 0 := by have h : 1 ≤ n ||| 1 := Nat.right_le_or; omega
+  have upper : n ||| 1 < 2^(n.log2 + 1) :=
+    Nat.or_lt_two_pow Nat.lt_log2_self (by
+      rw [pow_succ]
+      have : 0 < 2^n.log2 := by positivity
+      omega)
+  have lower := Nat.lt_log2_self (n := n ||| 1)
+  have bound : n ≤ n ||| 1 := Nat.left_le_or
+  have := (Nat.log2_lt nz).mpr upper
+  have := (Nat.log2_lt zero).mpr (lt_of_le_of_lt bound lower)
+  omega
+
+theorem leading (x : Std.U32) :
+    (core.num.U32.leading_zeros (x ||| 1#u32)).val = 32 - x.val.log2 - 1 := by
+  have nz : (x ||| 1#u32).bv ≠ 0 := by
+    intro h
+    have z : (x ||| 1#u32).val = 0 := by rw [UScalar.val,h];rfl
+    rw [UScalar.val_or] at z
+    have b : 1 ≤ x.val ||| 1 := Nat.right_le_or
+    change x.val ||| 1 = 0 at z
+    omega
+  change (BitVec.ofNat 32 (Aeneas.Std.BitVec.leadingZeros (x ||| 1#u32).bv)).toNat = _
+  rw [BitVec.toNat_ofNat,Aeneas.Std.BitVec.leadingZeros,ite_eq_right nz,← Nat.log2_eq_log_two]
+  change (32 - (x ||| 1#u32).val.log2 - 1) % 2^32 = _
+  rw [UScalar.val_or]
+  change (32 - (x.val ||| 1).log2 - 1) % 2^32 = _
+  rw [lowBit]
+  omega
+
 #print axioms width
 #print axioms length_eq
 #print axioms position

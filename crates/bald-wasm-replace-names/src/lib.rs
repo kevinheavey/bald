@@ -1,21 +1,10 @@
 //! The name section of an image a re-placing WebAssembly patch edits.
+use bald_binary_write::write_uleb128 as leb;
 use bald_wasm_replace_image::Image;
 use bald_wasm_replace_image::edit::Writes;
 use bald_wasm_room::uleb;
 use hashbrown::HashMap;
 use std::borrow::Cow;
-
-fn leb(out: &mut Vec<u8>, mut value: u64) {
-    loop {
-        let byte = (value & 0x7f) as u8;
-        value >>= 7;
-        if value == 0 {
-            out.push(byte);
-            return;
-        }
-        out.push(byte | 0x80);
-    }
-}
 
 fn leb_len(value: u64) -> usize {
     (64 - (value | 1).leading_zeros() as usize).div_ceil(7)
