@@ -304,3 +304,25 @@ fn arm64_branches_across_incremental_tail_reserves_use_thunks() {
         assert_eq!(check(&image, 0).0, 1, "{flags:?}");
     }
 }
+
+/// A growth slot after the padding takes `T0` past the B.cond's 1 MiB reach,
+/// and `.text$h` is too large for a thunk past its end to be in reach either.
+#[test]
+fn arm64_short_branches_far_from_their_sections_end_reach_without_growth_slots() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut near = RET.to_le_bytes().to_vec();
+    near.extend((0..SLOTS).flat_map(|slot| movz(17, slot).to_le_bytes()));
+    near.resize(near.len() + 576_416, 0);
+    let mut far = movz(18, SLOTS / 2).to_le_bytes().to_vec();
+    far.extend(Kind::BCond.encode(0, &mut Rng::new(0)).to_le_bytes());
+    far.resize(1 << 20, 0);
+    let object = coff_object(
+        &[section(".text$f", &near, TEXT, &[]), section(".text$h", &far, TEXT, &[(4, 1, BRANCH19)])],
+        &[sym("entry", 0, 1, EXTERNAL), sym("T0", 12, 1, EXTERNAL)],
+        ARM64,
+    );
+    for flags in [["/incremental:no"], ["/incremental"]] {
+        let image = link(dir.path(), 0, std::slice::from_ref(&object), &flags);
+        assert_eq!(check(&image, 0), (1, 0), "{flags:?}");
+    }
+}
