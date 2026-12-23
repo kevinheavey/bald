@@ -21870,6 +21870,7 @@ dependencies = [
  "bald-resolve-extract-seeds",
  "bald-resolve-extract-shadows",
  "bald-resolve-extract-types",
+ "bald-resolve-extract-walks",
  "bald-resolve-extract-worklist",
  "bald-resolve-extract-wrap",
  "bald-resolve-group-libraries",
@@ -22044,6 +22045,7 @@ dependencies = [
  "bald-resolve-extract-shadows",
  "bald-resolve-extract-symbols",
  "bald-resolve-extract-types",
+ "bald-resolve-extract-walks",
  "bald-resolve-lazy-table",
  "bald-resolve-name-keys",
  "bald-resolve-queries",
@@ -22087,6 +22089,7 @@ dependencies = [
  "bald-resolve-extract-queue",
  "bald-resolve-extract-types",
  "bald-resolve-extract-unordered",
+ "bald-resolve-extract-walks",
  "bald-resolve-extract-worklist",
 ]
 

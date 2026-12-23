@@ -9176,13 +9176,36 @@ compared each veneer group's output with all others. More than 16 outputs now
 get a sorted list of their inputs' starts from one pass. Ordinary links are
 byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
 
-**Left: GNU mode with many shared libraries.** Blender 360 against Mold's 266,
-libmergedlo 293 against 246, ClickHouse 806 against 776. Default mode takes 166,
-158 and 548. Of Blender's difference, 140 ms is archive selection: GNU ld's
-order is replayed once in full for each round of `--as-needed` libraries that
-activate, five walks of about 20 ms. Skipping a replay was unsound when tried
-(2026-12-22); starting it from the first input whose state changed has not been
-tried.
+**GNU mode with many shared libraries**, medians in ms:
+
+| release link, `--flavor ld.bfd` | before | now | Mold 3.0 | default mode |
+|---|---:|---:|---:|---:|
+| Blender | 351 | 320 | 273 | 160 |
+| libmergedlo | 289 | 264 | 248 | 157 |
+| ClickHouse | 788 | 768 | 868 | 548 |
+
+GNU ld's order is replayed once in full for each round of `--as-needed`
+libraries that activate: five walks for Blender. Skipping a replay was unsound
+when tried (2026-12-22). About half of selection's 164 ms was not in the walks,
+though, and a walk repeats much that cannot have changed:
+
+- **Which definitions and strong references a member has** is listed once, in
+  parallel (`bald-resolve-extract-walks::lists`), for all walks. Most
+  definitions of a C++ link are of names nothing asks for; each walk read them
+  all, and looked each up in a filter to prove it unused. References are listed
+  whether or not a shared library hides them, since activation can change that.
+- **Group passes** number their names in one sharded table that replays share.
+- **The needed-library query** passed over every input, archive members
+  included, for each name to find the libraries and for each library to find
+  its group's end: 7 ms of libmergedlo.
+- Visits yet to come are kept unsorted until their turn.
+
+Selection is unchanged: 25,000 random links of archives, groups and
+`--as-needed` libraries gave the bytes they gave before. The lists are only made
+for large links, so 20,000 of those ran in a build that always makes them. Left
+for Blender is just under 50 ms of walks and as much spread over the rest of
+selection. Restarting a walk from the first changed input has not been tried:
+it needs a copy of the whole walk's state at that point.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

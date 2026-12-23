@@ -50,8 +50,6 @@ pub struct Chosen<'link> {
     pub causal_only: bool,
     /// GNU ordered drains: each extracted member and the name key that pulled it.
     pub triggers: Option<Vec<(usize, usize)>>,
-    /// An earlier walk checked the definitions that have no table entry.
-    pub definitions_checked: bool,
     pub read_at: usize,
     /// Per input: the pass of its group that keeps an --as-needed library, as
     /// far as is known (0 for all others). Empty without any in a group.

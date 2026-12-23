@@ -17,6 +17,7 @@ use bald_resolve_extract_seeds::{activation, collect_eager_seeds, shadows::dso_s
 use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::expressions::Provide;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract, WhyReferrer, eager_inputs};
+use bald_resolve_extract_walks::lists::MemberLists;
 use bald_resolve_extract_worklist::{
     CodegenSeeds, Worklist, apply_definitions, drop_defined_command_line_seeds, hold_as_needed_libraries,
     initial_choice, keeps_seed, queue_file_seeds, read_definitions, seed_command_line,
@@ -271,7 +272,10 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         })
     });
     let load_order = record_load_order || bald_resolve_load_order::needed(files, !ld_lld, lazy.order());
+    // Definitions do not depend on the shadows, so every ordered walk shares them.
+    let listed = std::cell::OnceCell::new();
     let link = Link {
+        definitions: &listed,
         globs: globs.map(|(patterns, _)| patterns),
         wrap: if ld_lld { wrap } else { &[] },
         load_order,
@@ -310,8 +314,20 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             .any(|seed| !seed.ordered_dso.is_empty() || seed.as_needed && !seed.codegen_shadows.is_empty());
     let seeded_groups = std::cell::OnceCell::new();
     let library_groups = std::cell::RefCell::new((Vec::new(), std::cell::OnceCell::new()));
-    let walked = std::cell::Cell::new(false);
+    let list_definitions = || {
+        listed.get_or_init(|| {
+            resolved.is_eager().then(|| {
+                MemberLists::new(par, &lazy, files.len(), &|index: usize| match files[index].extraction_view() {
+                    ExtractionView::Summary { syms, meta, lazy: true, .. } => {
+                        Some((syms, meta, resolved.member(index)))
+                    }
+                    ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
+                })
+            })
+        })
+    };
     let ordered_gnu = |libraries: &bald_resolve_group_libraries::Libraries| {
+        list_definitions();
         let mut chosen = if libraries.passes.is_empty() {
             Chosen::in_scan_order_seeded(
                 par,
@@ -333,7 +349,6 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         };
         chosen.library_passes.clone_from(&libraries.passes);
         chosen.triggers = Some(Vec::new());
-        chosen.definitions_checked = walked.replace(true);
         chosen
     };
     let direct_gnu = !ld_lld
@@ -545,6 +560,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     Ok(selected)
 }
 struct Link<'a, 'link, 'table, T, R> {
+    definitions: &'a std::cell::OnceCell<Option<MemberLists<'table>>>,
     globs: Option<&'a [String]>,
     load_order: bool,
     late_reads: &'a [bald_script_name::Name],
@@ -581,6 +597,7 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
 {
     let &Link {
+        definitions,
         mut globs,
         load_order,
         demand_live,
@@ -706,7 +723,15 @@ where
             resolved,
             rename,
             want_why,
-            Pipeline { pre, parsed_scheduled, archive_bytes, on_parsed, why: why.as_deref_mut(), chosen: &mut *chosen },
+            Pipeline {
+                pre,
+                parsed_scheduled,
+                archive_bytes,
+                on_parsed,
+                why: why.as_deref_mut(),
+                chosen: &mut *chosen,
+                definitions: definitions.get().and_then(Option::as_ref),
+            },
             &mut worklist,
         )?;
         let released = if chosen.needs_restart() {

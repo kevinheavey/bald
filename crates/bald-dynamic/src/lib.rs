@@ -13,7 +13,7 @@ use bald_elf_types::{
 };
 use bald_error::implementation::{integer_context_message, message as msg, missing, missing_message};
 use bald_input_storage::LinkStorage;
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use rayon::iter::ParallelIterator;
 use rustc_hash::FxHashMap;
 #[cold]
@@ -289,14 +289,15 @@ pub fn export_candidates<'link>(
     (dsos, needed): (&[SharedObject<'link>], &[SharedObject<'link>]),
     keys: &bald_input_name::NameHashKeys,
 ) -> Vec<(&'link [u8], Option<u64>)> {
-    let mut names = Vec::with_capacity((dsos.iter().chain(needed)).map(|dso| dso.defs.len() + dso.refs.len()).sum());
-    for dso in dsos.iter().chain(needed) {
-        let confirms = dso.defs.confirms(par, keys);
-        names.extend(dso.defs.keys().enumerate().map(|(at, &name)| (name, confirms.map(|hashes| hashes[at]))));
-        let refs = dso.refs.iter().filter(|reference| reference.kind != DsoRefKind::Needed);
-        names.extend(refs.map(|reference| (reference.name, None)));
-    }
-    names
+    par.iter(dsos)
+        .chain(par.iter(needed))
+        .map_par(|par, dso| (dso, dso.defs.confirms(par, keys)))
+        .flat_map_iter(|(dso, confirms)| {
+            let refs = dso.refs.iter().filter(|reference| reference.kind != DsoRefKind::Needed);
+            (dso.defs.keys().enumerate().map(move |(at, &name)| (name, confirms.map(|hashes| hashes[at]))))
+                .chain(refs.map(|reference| (reference.name, None)))
+        })
+        .collect()
 }
 /// The first of `dsos` that defines `name`, as [`SharedObject::definition`]
 /// has it, with the key it came with and the symbol.
