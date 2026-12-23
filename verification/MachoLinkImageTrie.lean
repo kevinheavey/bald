@@ -22,7 +22,8 @@ private def terminal (b : ByteArray) (base stop p : Nat) : Result (Terminal × B
   let weak := bit flags 2
   require (flags < 32) s!"unknown export flags {flags}"
   if bit flags 3 then
-    require (flags%4 = 0 ∧ !bit flags 4) s!"a re-export with flags {flags}"
+    -- Apple's linker also says that it is a thread-local.
+    require (flags%4 ≤ 1 ∧ !bit flags 4) s!"a re-export with flags {flags}"
     let (library,p) ← uleb b stop p
     require (library ≠ 0) "a re-export from no library"
     let (name,p) ← string b stop p
