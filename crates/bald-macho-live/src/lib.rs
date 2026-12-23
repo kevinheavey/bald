@@ -7,6 +7,7 @@ use bald_macho_live_state::index::names as index_names;
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_unwind_graph as unwind;
 use bald_ragged_table::RaggedTable;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub fn compute(
     par: &bald_par::Par,
@@ -145,8 +146,8 @@ pub fn compute_rooted(
         }
         // Commons have no atom. Preserve their canonical names, and every
         // intermediate alias, when anything live refers to an alias chain.
-        loop {
         let aliases = bald_macho_aliases::known(aliases, names);
+        loop {
             let mut changed = false;
             for (real, alias) in aliases.iter().rev() {
                 if referenced[alias.index()] && !referenced[real.index()] {
@@ -325,11 +326,16 @@ fn reachable(
     let probe = graph::Taken { definitions: definitions.definitions, taken: None };
     let is_marked =
         |atom: &AtomId| marks[starts[atom.object().index()] + atom.section().index()].load(Ordering::Relaxed);
+    let support_references = |atom: AtomId| {
+        let mut references = edges[atom.object().index()][atom.section().index()].clone();
+        graph::add_dependencies(objects, atom, &probe, object_names, &mut references);
+        references
+    };
     // A reference to a name no object defines (a dylib's) has no atom: it
     // is live once something live refers to the name too.
-    let support_imports: rustc_hash::FxHashSet<_> =
+    let support_imports: FxHashSet<_> =
         support.iter().flat_map(|atom| undefined_references(objects, object_names, *atom)).collect();
-    loop {
+    for round in 0.. {
         if record_parents {
             // Preserve breadth-first paths for -why_live. On ordinary links
             // only the closure matters, so workers can proceed independently.
@@ -353,7 +359,7 @@ fn reachable(
             par.scope(|_, scope| drain(scope, frontier, &expand));
         }
         support.retain(|atom| !is_marked(atom));
-        let live_imports: rustc_hash::FxHashSet<_> = if support.is_empty() || support_imports.is_empty() {
+        let live_imports: FxHashSet<_> = if support.is_empty() || support_imports.is_empty() {
             Default::default()
         } else {
             (par.iter(objects).enumerate())
@@ -369,9 +375,7 @@ fn reachable(
         };
         frontier = (support.iter())
             .filter(|atom| {
-                let mut references = edges[atom.object().index()][atom.section().index()].clone();
-                graph::add_dependencies(objects, **atom, &probe, object_names, &mut references);
-                references.iter().any(is_marked)
+                support_references(**atom).iter().any(is_marked)
                     || (!live_imports.is_empty()
                         && undefined_references(objects, object_names, **atom).any(|name| live_imports.contains(&name)))
             })
@@ -381,6 +385,28 @@ fn reachable(
             break;
         }
         frontier.retain(|atom| claim(atom));
+        // Support atoms that wait on each other join one per round: past a
+        // few rounds, let each newly live atom wake those that refer to it.
+        // -why_live needs the rounds, which decide each atom's parent.
+        if round == 2 && !record_parents {
+            let mut waiting: FxHashMap<Result<AtomId, bald_macho_names::NameId>, Vec<AtomId>> = FxHashMap::default();
+            let names = |atom| undefined_references(objects, object_names, atom).map(Err);
+            for &atom in support.iter().filter(|atom| !is_marked(atom)) {
+                for reference in support_references(atom).into_iter().map(Ok).chain(names(atom)) {
+                    waiting.entry(reference).or_default().push(atom);
+                }
+            }
+            let mut dependencies = Vec::new();
+            while let Some(atom) = frontier.pop() {
+                for live in std::iter::once(Ok(atom)).chain(names(atom)) {
+                    frontier.extend(waiting.remove(&live).into_iter().flatten().filter(&claim));
+                }
+                dependencies.clear();
+                expand(atom, &mut dependencies);
+                frontier.append(&mut dependencies);
+            }
+            break;
+        }
     }
     LiveSections {
         sections: RaggedTable::from_fn(edges.iter().map(|row| row.len()), |object, section| {
