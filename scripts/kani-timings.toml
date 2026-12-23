@@ -49,7 +49,6 @@ bald-elf-replace-imports-kept = 90
 # Rounded local timings for the slowest harness in each enlarged
 # suite. In parallel mode the other harnesses can run alongside it.
 bald-elf-incr-endbr = 105
-bald-parallel-write = 65
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
@@ -109,7 +108,6 @@ bald-codeview-reindex = 5
 bald-driver-options = 55
 bald-elf-replace-reach = 50
 bald-gc-unwind = 40
-bald-input-cache-merge-scan = 10
 bald-input-name = 50
 bald-lld-lto-options = 15
 bald-macho-core = 40
@@ -359,7 +357,6 @@ total_score_order = 5
 two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85
 two_runs_publish_each_hash_and_byte_once = 20
-two_section_layout = 15
 variable_gaps_follow_the_rank_of_surviving_bytes = 10
 visible_chain_prefers_first_strong_then_first_weak = 20
 wide_bounds_match_every_fragment_search = 60

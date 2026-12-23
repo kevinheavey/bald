@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 197 Kani harnesses:
+The suite replaced 200 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -356,6 +356,14 @@ The suite replaced 197 Kani harnesses:
   The queue keeps the pieces that still need a store, in file order. Iterators over the runs
   and the thread pool are outside the theorems. Plain tests cover `write_runs` at every start
   offset around the end of a short output, with one worker and with four.
+- [OrdinalRanks](../verification/aeneas/OrdinalRanks.lean): for any number of ordinals and
+  any block size, distinct ordinals below the total get distinct output slots with no gap, and
+  the check refuses a repeated or too large ordinal. The marks are a serial fold of ORs. The
+  atomic OR, the thread pool and the raw writes of `in_ordinal_order` are outside the theorems.
+- [MergeScanBlob](../verification/aeneas/MergeScanBlob.lean): the merge-scan blob of a cache
+  record, for any number of sections and tables of any length. The planner accepts exactly
+  the well-formed sections whose blob fits, and each field can be read back from its place.
+  The theorems assume that the bytes of each table fit in `usize`, as they do in memory.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

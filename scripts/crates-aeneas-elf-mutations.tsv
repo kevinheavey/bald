@@ -95,3 +95,13 @@ StepThread	layout-builtin-step	src/lib.rs	*s.tbss_cursor = Some(end);	*s.tbss_cu
 StepRemoved	layout-builtin-step	src/lib.rs	if !removed {	if removed {	some (none, 4384)	some (some 4400, 4384)	SectionStep	placed_exactly
 StepRun	layout-builtin-step	src/lib.rs	s.relro_start.is_none()	s.relro_start.is_some()	some (some 256, 512)	some (some 256, 4376)	SectionStep	placed_exactly
 X109	layout-builtin-step	src/lib.rs	self.relro.checked_align_up(end)	self.load.checked_align_up(end)	some (8168, 4072)	some (65512, 61416)	SectionStep	lazy_got_boundary
+WordStarts	parallel-write	src/lib.rs	rank += count;	rank = count;	some ([0, 2, 3], 5)	some ([0, 2, 1], 2)	OrdinalRanks	starts_exact
+RankBelow	parallel-write	src/lib.rs	& ((1u64 <<	| ((1u64 <<	some 3	some 4	OrdinalRanks	rank_exact
+OrdinalBit	parallel-write	src/lib.rs	1 << (ordinal % 64))	1 << (ordinal % 32))	some (1, 8589934592)	some (1, 2)	OrdinalRanks	mark_exact
+CheckRepeat	parallel-write	src/lib.rs	if count != items {	if count > items {	some false	some true	OrdinalRanks	validate_exact
+CheckRange	parallel-write	src/lib.rs	>> (total % 64) != 0	>> (total % 64) == 0	(some true, some false)	(some false, some true)	OrdinalRanks	validate_exact
+PlanLength	input-cache-merge-scan	src/lib.rs	checked_add(12)?	checked_add(8)?	some (some 68)	some (some 64)	MergeScanBlob	section_end_exact
+PlanOrder	input-cache-merge-scan	src/lib.rs	section.order.len() != section.frags.len()	section.order.len() < section.frags.len()	some none	some (some 68)	MergeScanBlob	section_end_exact
+BlobTag	input-cache-merge-scan	src/lib.rs	if hashed2 {	if !hashed2 {	some [8, 0]	some [8, 128]	MergeScanBlob	encode_exact
+OPT2	input-cache-merge-scan	src/lib.rs	(section.frags.len() as u32)	(section.long.len() as u32)	some [1, 2, 3, 165]	some [2, 2, 3, 165]	MergeScanBlob	section_written
+BlobLength	input-cache-merge-scan	src/lib.rs	if buf.len() != self.encoded_len {	if buf.len() < self.encoded_len {	some false	some true	MergeScanBlob	wrong_length

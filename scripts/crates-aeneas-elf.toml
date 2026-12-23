@@ -3,6 +3,8 @@
 # scripts/crates-aeneas-wasm.toml for the keys.
 
 [models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
 "core.num.Usize.checked_ilog2" = "fun x => if x.val = 0 then ok none else do let i ← core.num.Usize.ilog2 x; ok (some i)"
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
@@ -198,3 +200,14 @@ roots = ["crate::place_label", "crate::_::lazy_got"]
 include = ["bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
 cases = "SectionStepCases"
 modules = { Straight = [], DynPlaceBits = [], SectionStep = ["placed_exactly", "placed_safely", "lazy_got_boundary", "lands_at_cursors"] }
+
+[parallel-write]
+roots = ["crate::ordinal_starts", "crate::ordinal_rank", "crate::ordinal_mark", "crate::validate_ordinals"]
+cases = "OrdinalRankCases"
+modules = { MarkHot = [], MarkMask = [], Straight = [], OrdinalRanks = ["starts_exact", "rank_exact", "mark_exact", "validate_exact", "every_slot_once"] }
+
+[input-cache-merge-scan]
+roots = ["crate::_::new", "crate::_::encode_into", "crate::_::encoded_len"]
+include = ["bald_input_cache_format::MergeScanSec", "bald_input_types::_"]
+cases = "MergeScanCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MergeScanBlob = ["write_exact", "section_written", "section_end_exact", "new_exact", "wrong_length", "encode_exact", "read_back"] }

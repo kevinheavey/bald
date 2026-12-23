@@ -854,7 +854,7 @@ Counts are from 2026-12-23. Count again with
 
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
-| 96 | Input reading, caches, memory and writes | `elf` | 19 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-merge-scan`, `input-name`, `lto-assembly`, `lto-index`, `parallel-write`, `section-hints`, `special-output` |
+| 96 | Input reading, caches, memory and writes | `elf` | 16 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-name`, `lto-assembly`, `lto-index`, `section-hints`, `special-output` |
 | 97 | Command-line state and shared options | `args` | 49 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |

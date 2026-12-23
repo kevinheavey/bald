@@ -81,7 +81,6 @@ SHARED_RUN = {
     "bald-args-output-mode",
     "bald-codeview-reindex", "bald-elf-replace-first",
     "bald-elf-replace-reloc-aarch64", "bald-elf-replace-reloc-riscv64", "bald-gc-edges",
-    "bald-input-cache-merge-scan",
     "bald-layout-bin-chunks", "bald-lld-lto-options",
     "bald-macho-chain-encoding",
     "bald-pe-lto-support", "bald-pe-write-types",
