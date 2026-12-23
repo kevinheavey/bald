@@ -361,6 +361,41 @@ def bind_parallel(path):
     path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
 
 
+def locked(lock):
+    """The packages of a lock file: by name and version, each with its source and checksum first."""
+    return {re.match(r'name = "(.*)"\nversion = "(.*)"', block).groups(): block.partition("\ndependencies = ")
+            for block in lock.rstrip("\n").split("\n\n[[package]]\n")[1:]}
+
+
+def workspace(package):
+    """A manifest and lock file for one crate of the workspace and all that it can depend on."""
+    manifest, lock = (ROOT / "Cargo.toml").read_text(), (ROOT / "Cargo.lock").read_text()
+    packages, versions = locked(lock), {}
+    for name, version in packages:
+        versions.setdefault(name, []).append(version)
+    kept, todo = set(), [(package, version) for version in versions[package]]
+    while todo:
+        if (found := todo.pop()) not in kept:
+            kept.add(found)
+            for name, version in re.findall(r'^ "([^ "]+)(?: ([^ "]+))?', packages[found][2], re.M):
+                todo.append((name, version or versions[name][0]))
+    lock = "\n\n[[package]]\n".join([lock.partition("\n\n[[package]]\n")[0], *(
+        "".join(block) for found, block in packages.items() if found in kept)]) + "\n"
+    names = {name for name, _ in kept}
+    manifest, count = re.subn(r"^members = .*$", f'members = ["crates/{package}"]', manifest, flags=re.M)
+    if count != 1:
+        raise ValueError("expected one line with the members of the workspace")
+
+    def used(match):
+        # Cargo warns of unused dependencies of the workspace, and of patches for them.
+        def wanted(line):
+            name = re.match(r"([\w-]+) = ", line)
+            renamed = re.search(r'\bpackage = "(.*?)"', line)
+            return not name or (renamed or name)[1] in names
+        return "\n".join(filter(wanted, match[0].split("\n")))
+    return re.sub(r"^\[(?:patch\.crates-io|workspace\.dependencies)\]\n(?:(?!\[).*\n)*", used, manifest, flags=re.M), lock
+
+
 class Shared:
     """Lean's verdicts, by the code that it read, and the proof modules that read no translation."""
 
@@ -407,7 +442,7 @@ class Mode:
         if not self.tree.exists():
             (self.tree / "crates").mkdir(parents=True)
             for entry in ROOT.iterdir():
-                if entry.name not in {"crates", "target", ".git"}:
+                if entry.name not in {"crates", "target", ".git", "Cargo.toml", "Cargo.lock"}:
                     (self.tree / entry.name).symlink_to(entry)
             for entry in (ROOT / "crates").iterdir():
                 (self.tree / "crates" / entry.name).symlink_to(entry)
@@ -441,8 +476,8 @@ class Mode:
         return f"{cwd}:{used}{self.shared.modules}:{self.reference}:{self.tools['libs']}"
 
     def extract(self, name, crate, cwd, tree=None):
-        """Run Charon on the shared source tree through Cargo, which spends seconds on
-        the size of the workspace, or on `tree` with the command that Cargo used."""
+        """Run Charon on the shared source tree through Cargo, or on `tree` with the
+        command that Cargo used, which is faster."""
         cwd.mkdir(parents=True, exist_ok=True)
         stem = name.replace("-", "_")
         flags = [part for root in crate["roots"] for part in ("--start-from", root)]
@@ -464,8 +499,17 @@ class Mode:
             env, command = self.commands[name]
             self.run(tree, self.tools["charon"], "rustc", *flags, "--", *command, **env)
             return
-        log = self.run(self.tree, self.tools["charon"], "cargo", *flags, "--", "--locked", "-vv",
+        # Charon runs Cargo twice, which takes a second each to read the whole workspace.
+        manifest, lock = workspace(f"bald-{name}")
+        (self.tree / "Cargo.toml").write_text(manifest)
+        (self.tree / "Cargo.lock").write_text(lock)
+        log = self.run(self.tree, self.tools["charon"], "cargo", *flags, "--", "-vv",
                        "-p", f"bald-{name}", "--lib", "--no-default-features")
+        # Cargo leaves out packages that only unused features need. Nothing else may change.
+        packages = locked(lock)
+        for found, (block, *_) in locked((self.tree / "Cargo.lock").read_text()).items():
+            if found not in packages or packages[found][0] != block:
+                raise ValueError(f"Cargo.lock is out of date for {found[0]}, a dependency of {name}")
         # Cargo prints the variables, Charon's driver, rustc and its arguments.
         calls = [call for call in re.findall(r"^ *Running `(.*)`$", re.sub(r"\x1b\[\d*m", "", log), re.M)
                  if f"--crate-name bald_{stem} " in call]
@@ -532,7 +576,7 @@ class Mode:
                                for name in header(cwd / f"{file}.lean") if name not in names)
         needed.update(dict.fromkeys(file[:-1] for file in names if file.endswith("!")))
         quoted = lambda words: "".join(f' "{word}"' for word in words)
-        report = "" if theorems is None else f" unused{quoted(theorems)}"
+        report = "" if theorems is None else f" #unused{quoted(theorems)}"
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
         done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
@@ -589,7 +633,7 @@ class Mode:
             for path in proved.iterdir():
                 if not (cwd / path.name).exists():
                     os.link(path, cwd / path.name)
-        apart = ", one process for each file" if self.alone[name] else ""
+        apart = f", one process for each file: {self.alone[name]}" if self.alone[name] else ""
         print(f"Proved {name} {self.summary(start, ran)}{apart}", flush=True)
         return code
 
@@ -608,7 +652,8 @@ class Mode:
         # A few proofs fail next to files that they do not import, or need them compiled.
         # Edits are only judged in one process if that accepts the crate as shipped.
         code, found = self.together(cwd, crate, files, unused)
-        alone = code != 0
+        # The first error that a file on its own does not have.
+        alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)), "no error")
         if code or name in self.shared.compiled:
             # The proofs of another crate import these modules, or the user keeps them.
             code, separate = self.apart(cwd, crate, files)
