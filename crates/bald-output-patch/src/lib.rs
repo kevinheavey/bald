@@ -24,12 +24,13 @@ pub fn patch_output_mode(
     output_transaction: &bald_output_io::OutputTransaction,
     mode: bald_output_io::OutputMode,
 ) -> Result<Vec<std::ops::Range<usize>>> {
-    patch_output_beside(par, path, plan, output_transaction, mode, None)
+    patch_output_beside(par, path, plan, output_transaction, mode, None, &|_| true)
 }
 
 /// [`patch_output_mode`] for the output `cache` describes: a content-hash
 /// build ID is then brought up to date from the chunk digests kept beside
-/// the cache, rather than by hashing the whole file again.
+/// the cache, rather than by hashing the whole file again. `proved` says
+/// whether the staged file is still the image the plan was made for.
 pub fn patch_output_beside(
     par: &bald_par::Par,
     path: &std::path::Path,
@@ -37,8 +38,9 @@ pub fn patch_output_beside(
     output_transaction: &bald_output_io::OutputTransaction,
     mode: bald_output_io::OutputMode,
     cache: Option<&std::path::Path>,
+    proved: &dyn Fn(&std::fs::File) -> bool,
 ) -> Result<Vec<std::ops::Range<usize>>> {
-    PatchImage::open(path, plan)?.commit(par, output_transaction, mode, cache)
+    PatchImage::open(path, plan)?.commit(par, output_transaction, mode, cache, proved)
 }
 
 /// A validated patch belongs to the mapping that supplied its section
@@ -77,6 +79,7 @@ impl<'a> PatchImage<'a> {
         output_transaction: &bald_output_io::OutputTransaction,
         mode: bald_output_io::OutputMode,
         cache: Option<&std::path::Path>,
+        proved: &dyn Fn(&std::fs::File) -> bool,
     ) -> Result<Vec<std::ops::Range<usize>>> {
         let Self { path, file, mut map, arch, exec_ranges, validated, lld } = self;
         let (operations, build_id_range) = validated.into_parts();
@@ -90,6 +93,7 @@ impl<'a> PatchImage<'a> {
             bald_output_spare::release(path, cache);
         }
         bald_output_io::stage_for_patch(path, &file, output_transaction, mode)?;
+        anyhow::ensure!(proved(&file), "output file {} changed since the relink proof", path.display());
         #[cfg(target_os = "linux")]
         bald_output_patch_write::populate_writes::<{ bald_input_patch_bytes::MAP_ABOVE_BYTES }>(
             par,

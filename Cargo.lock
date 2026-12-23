@@ -25299,6 +25299,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-special-output",
  "bald-subprocess",
+ "bald-teardown-marker",
  "bald-test-support-par",
  "bald-timing",
  "bald-toolchain-proof",

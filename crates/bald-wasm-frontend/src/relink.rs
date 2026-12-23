@@ -337,9 +337,10 @@ pub fn record(
     cache: CacheCommit<'_>,
     files: &[bald_wasm_incr_snapshot::record::InputFile<'_>],
     placed: Option<bald_wasm_replace_relink::Recorded>,
+    mapped: &[(std::path::PathBuf, u64, bald_input_name::NoteTime)],
 ) {
     if let Some(cache_path) = cache.cache_path() {
         let placed = placed.filter(|_| bald_input_cache_state::null_allowed(cache.read()));
-        bald_wasm_replace_relink::record(opts, cache_path, files, placed);
+        bald_wasm_replace_relink::record(opts, cache_path, files, placed, mapped);
     }
 }

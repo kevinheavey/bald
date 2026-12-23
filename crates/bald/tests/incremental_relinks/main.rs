@@ -23,6 +23,7 @@ mod elf_replace_member_load_order;
 mod elf_replace_overridden_debug;
 mod elf_replace_revived_debug;
 mod elf_replace_shared_libraries;
+mod files_replaced_during_links;
 mod folded_comdats;
 mod gap_targets;
 mod gdb_units;

@@ -173,9 +173,14 @@ pub fn link(
             let generation = context.cache_recorder().next_generation();
             bald_relink_artifact::map::record_released(par, cache, generation, (output, map), written);
         }
+        let mapped: Vec<_> = cache.commit().read().with_recorded_inputs(|notes| {
+            (notes.iter().filter(|note| !note.stable))
+                .map(|note| (context.resolve(std::path::Path::new(&note.path)).into_owned(), note.size, note.time))
+                .collect()
+        });
         crate::relink::finish(par, &context, cache.commit(), diagnostics.warnings() > 0, opts, argv, dependencies);
         timer.phase("wasm-cache");
-        crate::relink::record(opts, cache.commit(), &files, placed);
+        crate::relink::record(opts, cache.commit(), &files, placed, &mapped);
         timer.phase("wasm-snapshot");
         if let Some(reuse) = &opts.replan {
             reuse.save();

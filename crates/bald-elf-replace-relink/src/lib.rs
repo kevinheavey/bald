@@ -342,7 +342,7 @@ fn place(
     let remembered: Vec<(String, u64)> = remembered.into_iter().chain(noted).collect();
     let file =
         std::fs::OpenOptions::new().read(true).write(true).open(output).map_err(|_| "the output cannot be opened")?;
-    // SAFETY: the output, whose identity the relink proof checked; the patch reads it before it writes anything.
+    // SAFETY: the output, whose identity is checked once it is staged; the patch reads it before it writes anything.
     let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the output cannot be mapped")?;
     let image: &[u8] = &map;
     // Null archive edits recover no old owner, so they never load this proof.
@@ -793,6 +793,9 @@ fn place(
     #[cfg(target_os = "linux")]
     bald_output_spare::release(output, cache_path);
     let provisional = bald_elf_replace_again::ProvisionalImage::stage(output, &file, transaction)?;
+    if !bald_input_cache_state::holds_loaded_output(cache.read(), &file) {
+        return Err("the output changed since the relink proof".into());
+    }
     let mut dirty = Vec::with_capacity(patched.writes.bytes.len());
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;

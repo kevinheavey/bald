@@ -91,6 +91,15 @@ pub fn patched_identity(
     build_id: Option<BuildIdDescriptor>,
 ) -> Option<CacheOutputIdentity> {
     let stat = bald_output_stat::stat_output(out)?;
+    // A patch keeps the output's inode here: another one at its name is a
+    // file renamed over it since, which this cache does not describe.
+    if cfg!(target_os = "linux")
+        && !bald_input_cache_state::output_restored(cache.read(), out)
+        && let Some(loaded) = cache.read().loaded()
+        && (stat.identity.device, stat.identity.inode) != (loaded.out_dev, loaded.out_ino)
+    {
+        return None;
+    }
     let build_id_at = build_id.filter(|id| id.len as usize == OUTPUT_DIGEST_LEN).map(|id| id.output_offset);
     Some(seal(par, stat.cache_identity(), out, build_id_at, output_digests(cache.read())))
 }

@@ -5422,6 +5422,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-teardown-marker"
+version = "9.0.0"
+dependencies = [
+ "bald-input-cache-io",
+]
+
+[[package]]
 name = "bald-temporal-profile"
 version = "1.0.0"
 dependencies = [
@@ -5984,6 +5991,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-special-output",
  "bald-subprocess",
+ "bald-teardown-marker",
  "bald-timing",
  "bald-toolchain-proof",
  "bald-wasm-archive",
