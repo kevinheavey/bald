@@ -351,7 +351,10 @@ job. Their proofs can use the definitions of a [reference linker](lean-linker-ro
 For example, `scripts/check-crates-aeneas.py --format wasm /path/to/aeneas [CRATE...]`
 reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
-The other formats are `pe` and `macho`.
+The other formats are `pe` and `macho`. Three more catalogs use the same option
+for parts of Bald: `args` for command lines, `elf` for fresh ELF links and `relink`
+for incremental ones. Each is a CI job, so add new crates to one of
+these rather than to `crates-aeneas.toml`, whose job is the slowest.
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.

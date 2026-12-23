@@ -60,8 +60,9 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [8](#stream-8-other-64-bit-architectures) | TLS, PIE and dynamic output beyond x86-64 | Finished |
 | [9](#stream-9-32-bit-and-big-endian-targets) | Bald's remaining ELF targets | After 1 |
 | **Prove equivalence** | | |
-| [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 1 to 3 settle |
-| [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10 |
+| [10](#stream-10-rust-equivalence) | Fresh Bald links match the reference | After 78, joining 79 to 90 |
+| [11](#stream-11-incremental-equivalence) | Incremental Bald links match the reference | After 10, joining 91 to 95 |
+| [75 to 95](#streams-75-to-95-prove-an-elf-link) | The parts of 10 and 11 | See [the order](#streams-75-to-95-prove-an-elf-link) |
 | **Other formats** | | |
 | [12](#stream-12-shared-core) | Code that every format imports | Finished |
 | [13](#stream-13-integration) | Merge the format streams and keep CI passing | Now |
@@ -72,13 +73,15 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
-| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 64 and 65 are finished |
+| [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
 | [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74 |
+| **Shared work** | | |
+| [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
+| [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 
 Stream 1 moves code the other streams edit, so it should land in small
-steps and leave behavior unchanged in each one. Streams 10 and 11 come
-last because their proofs have to follow every change to the reference.
-Until then, keep the existing proofs passing.
+steps and leave behavior unchanged in each one. Streams 10 and 11 join
+the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
 
 ## Stream 1: One linker
 
@@ -220,16 +223,16 @@ symbol values and sizes under stated assumptions. Lean still supplies
 the traversal, some input decoding and the glue between crates.
 
 **Next**
-- Start from [Equivalent](link-reference.md#equivalence-with-bald), which
-  runs from the arguments and input files to the output file. List each remaining assumption in one place.
-- Extend it from section contents to the ELF header, program headers and
-  entry point, reusing the [header proofs](dyn-headers.md).
-- Replace the Lean archive search, declaration scan and object traversal with
-  translated Rust. Remove the projections between separately translated types.
-- Cover merged sections, then GOT references, TLS and script placement.
-- Reduce the assumptions on hash tables, name hashes and parallel work.
-  Record those that remain as trusted.
-- Extend the theorem to static PIE, then dynamic output.
+- Join the theorems of [streams 79 to 90](#streams-75-to-95-prove-an-elf-link)
+  into [Equivalent](link-reference.md#equivalence-with-bald), which runs from
+  the arguments and input files to the output file. Begin when stream 78 has
+  stated the stages: assume every stage, prove the join, then replace each
+  assumption as its stream lands.
+- Prove that Bald's driver runs those stages in that order on each route,
+  including the two-stage and pipelined ones.
+- List each remaining assumption in one place, with the reason for it.
+- Extend the theorem to static PIE, then dynamic output, and add the streams
+  that this needs.
 
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
@@ -243,13 +246,12 @@ fresh reference link.
 for any edit history. Bald's own repairs are checked on recorded histories.
 
 **Next**
-- Prove that every Rust path supplies a [sufficient set of objects](link-certificate.md#limits-and-reproduction)
-  to repair, or falls back to a full link.
-- Derive the allocator's free intervals and ownership from the Rust planner.
-- Translate more of the replacement path, joining stream 10's theorem at
-  symbol resolution and section writes.
-- Add histories for each feature as it reaches the reference, and
-  generate random edits as well as fixed sequences.
+- Join [streams 91 to 95](#streams-75-to-95-prove-an-elf-link) with stream
+  10's theorem, assuming each part until it lands.
+- Prove that every Rust path either supplies a [sufficient set of objects](link-certificate.md#limits-and-reproduction)
+  to repair or falls back to a full link.
+- Follow a sequence of links: the file and cache that one leaves meet the
+  assumptions of the next.
 
 **Done when** a theorem says that each successful static x86-64 incremental
 link agrees with a fresh link, and any other outcome preserves the old
@@ -728,6 +730,144 @@ Nothing here affects a running program, so a failure must say which part of the 
 - Turn the validator plan and pilot into a short record.
 
 **Done when** only the recorder, the LTO and PDB checks and, until stream 9 is done, `bald-validate-elf32` remain in Rust.
+
+## Streams 75 to 95: prove an ELF link
+
+These split [stream 10](#stream-10-rust-equivalence) and
+[stream 11](#stream-11-incremental-equivalence), for static x86-64 output with
+the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
+apply, with `CoreLink*` and `LinkReference*` as the reference.
+
+**Order.** Start 75 to 78, 85, 87, 88 and 90 now. Start the other fresh link streams when 78
+has stated their stage. Start 91 to 95 after that. A stream that waits for
+75 to 77 can prove its functions without parallel code first.
+
+- **Prove the stage statement.** Stream 78 owns them. If one is wrong or cannot be
+  proved, agree on a change with 78 instead of proving something nearby.
+- **Try the entry point first**, and the largest functions below it:
+  `scripts/check-crates-aeneas.py --try ~/aeneas gc-closure crate::drain_pre`
+  lists what Aeneas rejects. `--include` adds bodies from other crates.
+- **Restructure Rust only if behavior and speed stay the same.** Benchmark a hot path
+  before and after. If neither that nor the tool can help, leave a stated assumption
+  and list it in stream 10.
+- **Use the `elf` catalog** for fresh links and `relink` for incremental ones.
+
+### What Aeneas rejects
+
+On 2026-12-23 we tried 22 functions, mostly the entry points of each stage.
+Three translate: `bald-layout-builtin-step::place`, which assigns
+section addresses, `bald-eh-frame-rewrite::fde`, and `classify_gotpcrel` in
+`bald-x86-got-relax`, which already has a proof. Three ran out of memory on a 15 GB machine
+(`bin_core`, `apply_relocations` and `resolve_general`). The other 16 fail, most
+for several of these reasons.
+
+| Cause | Functions | Example |
+| --- | --- | --- |
+| A borrow lives on in the result of an iterator or `Option` closure ("Can't end abstraction") | 9 | `bald-gc-closure/src/lib.rs`, `drain_pre` |
+| Closures passed to `bald-par` or an arena, whose lifetimes are higher-ranked | 7 | `bald-stable-buckets`, `group` |
+| Nested borrows, such as a mutable borrow inside a shared one | 7 | `bald-output-header-layout`, `of` |
+| Function pointers in a type or argument | 3 | `bald-input-section-classify`, `Inputs` |
+| Functions that recurse through a closure or trait | 3 | `drain_pre::go`, which spawns itself |
+| `dyn` traits | 2 | `bald-output-content`, `write_content` |
+| Pointers used as numbers | 2 | `bald-resolve-shards`, `resolve_phase1` |
+
+`build_load_segments`, `Chunks::push` and `Batch::write` fail for causes that were not
+diagnosed.
+
+### Shared parts
+
+| Stream | Goal | Work | Done when |
+| --- | --- | --- | --- |
+| 75 Closures in Aeneas | Translate closures that keep or receive borrows | The first two rows above, in the [fork](aeneas.md)'s `lean-fixes` branch. Owns the pin: others send it their changes to the fork | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error from those rows |
+| 76 Other gaps in Aeneas | The remaining rows, and memory use | Each as a small Rust test in the fork, then the fix. For function pointers, recursion and `dyn`, first see whether a rewrite of the few uses in Bald is simpler | Every row is fixed or has a recommended rewrite |
+| 77 Parallel code | Parallel work gives the sequential result | All parallel work goes through `bald-par`. Model its operations in Lean as sequential ones, for closures that write only their own part. State what that assumes of Rayon and the compiler. Cover reductions, sorts, `scope` and the atomic bit sets of GC | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
+| 78 Stage statements | One Lean statement for each stage below | Say what Bald's data after the stage means in terms of the reference's, as relations on the translated types, in `verification/aeneas/BaldStage*.lean`. Prove that together they imply `Equivalent`. Publish each as soon as it is ready | Streams 79 to 90 each have a statement, and the join is proved from them |
+
+### Stages of a fresh link
+
+| Stream | Stage | Start with |
+| --- | --- | --- |
+| 79 | Read objects: sections, symbols, relocations and names | `bald-input-section-classify`, then `bald-input-parse::parse_object` |
+| 80 | Archives: indexes, and which members to load | `bald-input-archive-index`, `bald-resolve-extract-worklist`, then `bald-resolve-extract-drain` |
+| 81 | Names: the winning definition, COMMON and COMDAT groups | `bald-resolve-binding`, `bald-resolve-comdat`, then `bald-resolve-shards` |
+| 82 | Live sections | `bald-gc-section-scan`, `bald-gc-closure`, then `bald-gc-mark` |
+| 83 | Output sections and the order of inputs in them | `bald-layout-bin-chunks`, `bald-layout-bin-classify`, then `bald-layout-bin-core` |
+| 84 | Merged strings and constants | `bald-merge-starts`, `bald-layout-bin-merge-core`, then `bald-layout-bin-merge-dedup` |
+| 85 | Addresses, segments and symbol values | `bald-layout-builtin-step`, `bald-layout-segments`, then `bald-layout-assign-values` |
+| 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
+| 87 | Relocated section contents | `bald-output-apply-x86-64`, then `bald-output-apply` |
+| 88 | Unwind records and `.eh_frame_hdr` | `bald-eh-frame-rewrite`, then `bald-eh-frame-plan` |
+| 89 | Headers, symbol tables and the written file | `bald-output-header-layout`, `bald-output-symbols64`, then `bald-output-content` |
+| 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
+
+A stage is finished when its statement is proved for the shipped code, apart from
+assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86 and 87:
+read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
+
+### Parts of an incremental link
+
+| Stream | Claim | Start with |
+| --- | --- | --- |
+| 91 | A patch is only tried when the old file, cache, command and inputs allow it | `bald-fast-relink-plan`, `bald-elf-replace-admit` |
+| 92 | The cache reads back as it was written, and a damaged or stale one is refused | `bald-cache-codec`, `bald-input-cache-records` |
+| 93 | Edits that keep the layout give the bytes of a full link at that layout | `bald-input-patch-relocs`, `bald-output-patch` |
+| 94 | Moved and added sections get free room, and every table that names them follows | `bald-elf-replace-room`, `bald-elf-replace-symtab` |
+| 95 | Changed definitions and live sections reach every object that needs repair | `bald-elf-replace-reach`, `bald-elf-replace-resolve` |
+
+## Streams 96 to 106: move Kani proofs to Lean
+
+Replace each remaining Kani proof with a theorem about the shipped Rust, then delete
+the Kani proof. The proofs in `bald-validate-*` are left out, since
+[streams 66 to 74](#streams-66-to-74-replace-the-rust-validators) delete those crates. [The method](aeneas.md#moving-kani-properties-to-lean) and
+[many finished examples](aeneas.md#small-crates-from-one-catalog) are in `aeneas.md`.
+Counts are from 2026-12-23. Count again with
+`git grep -c 'kani::proof' -- crates/bald-NAME`.
+
+| Stream | Part | Catalog | Proofs | Crates, without `bald-` |
+| --- | --- | --- | --- | --- |
+| 96 | Input reading, caches, memory and writes | `elf` | 68 | `archive-providers`, `atomic-write`, `binary-read`, `bucket-sort`, `input-cache-check`, `input-cache-format`, `input-cache-index`, `input-cache-io`, `input-cache-merge-scan`, `input-dedup`, `input-facts`, `input-file-name`, `input-name`, `input-patch-relocs`, `input-selection`, `llvm-lto-types`, `lto-assembly`, `lto-control`, `lto-index`, `output-build`, `output-record-copy`, `parallel-write`, `ragged-table`, `reproduce`, `section-hints`, `special-output`, `timing` |
+| 97 | Command-line state and shared options | `args` | 49 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
+| 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
+| 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
+| 100 | PE option parsing | `args` | 34 | `args-parse-pe`, `args-pe`, `args-pe-compat`, `args-pe-conflicts`, `args-pe-defaults`, `args-pe-gnu`, `args-pe-mingw`, `args-pe-options`, `args-pe-values`, `pe-driver-lld-options`, `pe-driver-load` |
+| 101 | PE, PDB and CodeView | `pe` | 34 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-definition-types`, `pe-image-relocations`, `pe-incr-common`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-incr-place`, `pe-incr-unwinds`, `pe-lto-support`, `pe-pseudo-reloc`, `pe-write-headers`, `pe-write-plan`, `pe-write-types`, `pe-write-validate` |
+| 102 | Mach-O and WebAssembly | `macho` or `wasm` | 26 | `macho-chain-encoding`, `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-incr-exports`, `macho-incr-next`, `macho-incr-slots-state`, `macho-linkedit`, `macho-patch-saved`, `macho-unwind`, `wasm-compress` |
+| 103 | ELF patches: relocations and unwind records | `relink` | 42 | `elf-replace-copies`, `elf-replace-eh`, `elf-replace-reach`, `elf-replace-reloc`, `elf-replace-reloc-aarch64`, `elf-replace-reloc-riscv64`, `elf-replace-spans`, `elf-replace-unwind` |
+| 104 | ELF patches: symbols, imports and tables | `relink` | 25 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-state`, `elf-replace-symtab` |
+| 105 | ELF layout, scripts and dynamic tables | `elf` | 34 | `dso-gnu-hash`, `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-builtin-step`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
+| 106 | ELF relocations and unwind records | `elf` | 24 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
+
+- **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
+  stream in your commit message.
+- **Use your catalog**, with `--format`, for new entries. `crates-aeneas.toml` takes no more.
+- **Prove the general claim**, not Kani's bounds. Use the reference linkers' definition where
+  one exists. Keep the fault that the Kani proof caught as a mutation.
+- **Some proofs should stay.** Aeneas ignores destructors and cannot follow raw pointers. If the
+  claim is about those, try to split off the logic, then record why the rest stays on Kani in
+  `aeneas.md`. This will be common in 96.
+- **Small batches.** Push every few crates. The roadmap, timing and mutation files that every
+  stream edits conflict often: merge `main` before each push, keep both sides' new lines
+  and rerun `scripts/check-kani-plan.sh`.
+
+A stream is finished when each of its proofs is replaced or has a recorded reason to stay.
+
+## Stream 107: merging and CI
+
+Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
+`aeneas.yml` and `kani.yml`. Write no proofs beyond repairs.
+
+- Those streams push to their own branches, with `Stream: N` at the end of each commit
+  message, unless their session was told to push to `main`. Find them as
+  [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
+  affected proof suites on the result, then push it to `main`.
+- Get every proof job passing on `main` and keep it so. GitHub replaces a waiting run when
+  a newer push arrives, so a break can go unseen: check each run that finishes, and find the
+  commit behind a failure.
+- Return a broken branch to its stream with the error. Repair a proof on `main` yourself if a
+  change to Bald broke it.
+- Split a job before it nears its time limit.
+
+**Done when** the streams it merges are finished.
 
 ## Not planned
 
