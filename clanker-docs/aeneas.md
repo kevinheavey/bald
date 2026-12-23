@@ -262,6 +262,21 @@ exactly the bytes `s` if memory suffices.
   types are written as `valType` and `globalType` write the types they stand for,
   and renumbering a type index does what `renameValue` does.
 
+For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
+and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):
+
+- [MachoChainWords](../verification/aeneas/MachoChainWords.lean): `pack` and
+  `pack_arm64e` give the reference's word for every pointer, and refuse
+  exactly the targets that it refuses.
+- [MachoChainLinks](../verification/aeneas/MachoChainLinks.lean): an addend
+  stays in the word when the reference keeps it there, a stride is accepted
+  when it fits, and a patch that takes a word apart and joins it with another
+  stride gives the reference's word for the same pointer and that stride.
+- [MachoChainImports](../verification/aeneas/MachoChainImports.lean): an import
+  record has the reference's bytes.
+  [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
+  format is the narrowest in which the reference can write every record.
+
 ### WebAssembly inline operands
 
 `scripts/check-wasm-spelling-aeneas.sh` extracts `flag_only` and `with_value`

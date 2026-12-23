@@ -460,7 +460,7 @@ has a theorem, or a recorded reason why it cannot have one yet.
 The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
 says how to add a format's catalog and import the reference's definitions, and
 [how to build the fork](aeneas.md#building-the-tools-in-a-cloud-session-2026-12-19) in a cloud
-session. The WebAssembly catalog exists, and the others follow it.
+session. The WebAssembly and Mach-O catalogs exist, and PE can follow them.
 
 **Stream 48** owns the lemmas that two formats need, such as reading and writing
 little-endian fields, and changes to the fork. Kani proofs are also being moved to

@@ -143,7 +143,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        format: [wasm]
+        format: [macho, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:

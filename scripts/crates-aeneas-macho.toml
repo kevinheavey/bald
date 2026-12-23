@@ -1,0 +1,8 @@
+# Mach-O crates proved against the reference linker in verification/ by
+# scripts/check-crates-aeneas.py --format macho. The keys are those of
+# crates-aeneas.toml.
+
+[macho-chain-encoding]
+roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen"]
+cases = "MachoChainCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"] }

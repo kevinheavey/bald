@@ -1,0 +1,9 @@
+case	crate	file	before	after	clean	mutant	module	theorem
+ChainTag	macho-chain-encoding	src/lib.rs	(target & 0xF_FFFF_FFFF) | (high8 << 36) | (next.0 << 51)	(target & 0xF_FFFF_FFFF) | (high8 << 37) | (next.0 << 51)	some 0x80000000000	some 0x100000000000	MachoChainWords	plain
+ChainWide	macho-chain-encoding	src/lib.rs	rebase_target_fits::<43>(target)?;	let _ = rebase_target_fits::<43>;	none	some 0	MachoChainWords	arm64e
+ChainSigned	macho-chain-encoding	src/lib.rs	if target >> 32 != 0 {	if target >> 33 != 0 {	none	some 0x8000000100000000	MachoChainWords	arm64e
+ChainAddend	macho-chain-encoding	src/lib.rs	(0..=0xff).contains(&addend)	(0..=0x100).contains(&addend)	some false	some true	MachoChainLinks	kept
+ChainStride	macho-chain-encoding	src/lib.rs	if arm64e { 0x7ff } else { 0xfff }	if arm64e { 0xfff } else { 0xfff }	some false	some true	MachoChainLinks	stride
+ChainLink	macho-chain-encoding	src/lib.rs	(word & !mask, (word & mask) >> NEXT_SHIFT)	(word & !mask, word >> NEXT_SHIFT)	some (0x4000000000000001,1)	some (0x4000000000000001,2049)	MachoChainLinks	relinked
+ImportOptional	macho-chain-encoding	src/imports.rs	(u32::from(row.weak) << 8)	(u32::from(row.weak) << 7)	some [255,3,0,0]	some [255,2,0,0]	MachoChainImports	put
+ImportMany	macho-chain-encoding	src/imports.rs	row.ordinal > 240	row.ordinal > 255	some 3	some 1	MachoChainFormat	widen
