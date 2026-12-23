@@ -42,15 +42,21 @@ as does a program when its dylib changed.
 | A definition moved from an object before an archive to one after it, and a patch did not ask the archive for it | The image lacked the member a full link loads | `a_definition_moved_past_an_archive_selects_its_member` |
 | A weak or tentative copy that a later strong definition beat was edited, and a patch looked only at the winner | The image kept or lacked a member a full link leaves out or loads | `copies_that_lost_decide_what_archives_load` |
 | A variable became a function, and a patch left a branch where the variable was | Other objects read an instruction as data | `a_variable_that_becomes_a_function_leaves_no_thunk` |
+| Off macOS, two links of one output at once both checked its file, and the second patched it over the first | An edit applied twice, in an image later links called up to date | `an_output_another_link_is_patching_is_left_alone` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
 
-These histories name every member differently, and never change what kind of
-symbol a name is, so other fuzzers found the last four. Members are told apart
-by where their bytes lie in the archive. If the link took several members of one
-name, an edit to one of them that changes more than plain bytes still links in
-full; edits to other objects patch.
+These histories name every member differently, never change what kind of symbol
+a name is, and run one link at a time, so other fuzzers found the last five.
+Members are told apart by where their bytes lie in the archive. If the link took
+several members of one name, an edit to one of them that changes more than plain
+bytes still links in full; edits to other objects patch.
+
+A Mach-O link now claims (`flock`) an output that it is about to patch, reuse or
+call up to date. A link that finds the file claimed leaves it alone and writes a
+new one. Links of other formats take no claim: an ELF patch refuses a file that
+another process has open, and has a short gap between that check and its first write.
 
 The image checker found the weak definition and the runtime checker the
 frames. The comparison with a fresh link found the selectors.

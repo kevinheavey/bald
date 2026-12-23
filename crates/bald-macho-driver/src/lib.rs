@@ -233,7 +233,15 @@ fn link_inner<'scope, 'link: 'scope>(
         if incremental && matches!(verdict, ForeignVerdict::Full(_)) {
             let _ = bald_elf_replace_spaced::attempt(input_context.cache_read().cache_path());
         }
+        // Another link of this output may be writing it: neither trust its file nor touch it.
+        let claim = bald_output_claim::for_relink(input_context.cache_read(), output, &verdict);
         match verdict {
+            ForeignVerdict::Null(_) | ForeignVerdict::Changed(_) if claim.is_none() => {
+                if stats {
+                    let _ =
+                        writeln!(std::io::stderr(), "bald: fast relink declined: another link is writing the output");
+                }
+            }
             ForeignVerdict::Null(plan) => {
                 // chmod changes ctime, not the output identity used by the
                 // null-link proof, so restore an accidentally cleared
@@ -669,12 +677,15 @@ fn link_inner<'scope, 'link: 'scope>(
         Some(".") => Some(format!("{}/", std::env::current_dir().context("cannot resolve -oso_prefix .")?.display())),
         other => other.map(str::to_string),
     };
+    #[cfg(unix)]
+    let claimed = (!cfg!(target_os = "macos") && executable).then(|| bald_output_claim::alone(output)).flatten();
     // Rollback removes the staged image and may restore the previous output.
     #[cfg(unix)]
     let output_file = {
         // Darwin caches signatures by inode; full images need fresh inodes.
         // A loaded dylib or bundle must not change under its process.
-        if cfg!(target_os = "macos") || !executable {
+        // Nor may one that another link is patching, which has it open.
+        if claimed.is_none() {
             output_transaction.reuse_in_place_only_when_unused();
         }
         let (file, _) = bald_output_io::open_output(output, output_transaction)?;

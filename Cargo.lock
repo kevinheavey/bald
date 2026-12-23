@@ -11738,6 +11738,7 @@ dependencies = [
  "bald-macho-relink-probe",
  "bald-macho-types",
  "bald-macho-write-signed",
+ "bald-output-claim",
  "bald-output-io",
  "bald-output-retain",
  "bald-par",
@@ -14894,6 +14895,17 @@ version = "2.0.0"
 dependencies = [
  "bald-test-support-base",
  "bytemuck",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-output-claim"
+version = "1.0.0"
+dependencies = [
+ "bald-fast-relink-plan",
+ "bald-input-cache-io",
+ "bald-input-cache-state",
+ "bald-output-stat",
  "tempfile",
 ]
 
