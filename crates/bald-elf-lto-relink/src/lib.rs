@@ -151,7 +151,9 @@ pub fn thinlto_cache(
                 || option.starts_with("thinlto-index-only")
                 || matches!(option.as_str(), "emit-llvm" | "emit-asm" | "save-temps")
                 // A cached module skips the backend and so writes none of its
-                // temporaries: `-save-temps` must see every module compiled.
+                // temporaries, DWARF objects or remarks: options for those
+                // must see every module compiled.
+                || options::reports_modules(option)
                 || matches!(
                     bald_lto_control::Control::parse(option),
                     Some(

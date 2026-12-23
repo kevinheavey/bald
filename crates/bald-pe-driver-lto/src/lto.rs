@@ -203,8 +203,12 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     ) -> Self {
         // A PE link keeps a relink cache only under /INCREMENTAL. One naming
         // no ThinLTO cache keeps that beside it, as other formats do.
-        let wants =
-            cache.is_none() && !bald_pe_lto_support::index_only(&tuning) && !tuning.emit_llvm && !tuning.emit_asm;
+        // A cached module writes no DWARF object: /dwodir needs each compiled.
+        let wants = cache.is_none()
+            && !bald_pe_lto_support::index_only(&tuning)
+            && !tuning.emit_llvm
+            && !tuning.emit_asm
+            && tuning.dwo_dir.is_none();
         let chosen = bald_lto_cache_dir::beside(wants, context.cache_read().cache_path());
         if chosen.is_some() && tuning.cache_policy.is_none() {
             tuning.cache_policy = Some(bald_lto_cache_dir::POLICY.to_owned());

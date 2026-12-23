@@ -791,7 +791,8 @@ fn pe_lto_places_split_dwarf_in_the_requested_directory() {
                 reference_lld(Flavor::LldLink)
             } else {
                 let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
-                command.arg("--no-fork").arg("--lto-library").arg(&library).arg("--lto-adapter").arg(&worker);
+                command.args(["--no-fork", "/incremental", "--lto-library"]).arg(&library);
+                command.arg("--lto-adapter").arg(&worker);
                 command
             };
             success(
@@ -820,7 +821,10 @@ fn pe_lto_places_split_dwarf_in_the_requested_directory() {
                     std::fs::remove_file(file).unwrap();
                 }
                 success(&mut command);
-                assert!(files.iter().all(|file| file.is_file()), "a cached image must not suppress split DWARF output");
+                assert!(
+                    files.iter().all(|file| file.is_file()),
+                    "a cached image or module must not suppress split DWARF output"
+                );
             }
             names.push(files.iter().map(|file| file.file_name().unwrap().to_owned()).collect::<Vec<_>>());
         }

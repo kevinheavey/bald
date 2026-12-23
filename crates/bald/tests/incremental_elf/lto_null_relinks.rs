@@ -173,6 +173,44 @@ fn an_incremental_thinlto_relink_follows_a_changed_llvm_option() {
     assert!(link("out", &[]) == plain, "and its removal");
 }
 
+/// A cached module skips the backend, so it would write no DWARF object and
+/// no remarks: a link asked for those keeps no ThinLTO cache of its own.
+#[test]
+fn an_incremental_thinlto_relink_writes_every_modules_dwarf_and_remarks_again() {
+    let t = TestDir::new();
+    let ld = t.path("ld.lld");
+    std::os::unix::fs::symlink(bald_executable(), &ld).unwrap();
+    compile(&t, "a", "int a(int x){return x+1;}\n", &["-flto=thin", "-g"]);
+    compile(&t, "main", "int a(int);int main(int c,char**v){return a(c);}\n", &["-flto=thin", "-g"]);
+    let written = || {
+        let mut files: Vec<_> = std::fs::read_dir(t.path("side"))
+            .unwrap()
+            .flatten()
+            .map(|file| (file.file_name(), file.metadata().unwrap().len()))
+            .collect();
+        files.sort();
+        files
+    };
+    for option in ["-Wl,--plugin-opt=dwo_dir=side", "-Wl,--opt-remarks-filename=side/remarks"] {
+        let link = |name: &str| {
+            let _ = std::fs::remove_dir_all(t.path("side"));
+            std::fs::create_dir(t.path("side")).unwrap();
+            command_in("clang", t.dir.path())
+                .env_remove("BALD_CACHE")
+                .arg(format!("--ld-path={}", ld.display()))
+                .args(["-flto=thin", "-Wl,--no-fork", "-Wl,--incremental", name, "main.o", "a.o", "-o", "out"])
+                .checked_as("link fixture");
+            written()
+        };
+        let first = link(option);
+        assert!(first.iter().filter(|(_, size)| *size > 0).count() >= 2, "{option}: {first:?}");
+        assert_eq!(link(option), first, "{option}: a relink writes each module's again");
+        // As one after a link without the option does.
+        link("-Wl,--threads=1");
+        assert_eq!(link(option), first, "{option}");
+    }
+}
+
 /// A cached module skips the backend, so it would write none of the temporaries
 /// `-save-temps` asks for: such a link keeps no ThinLTO cache of its own.
 #[test]
