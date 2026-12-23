@@ -2203,6 +2203,28 @@ fn re_placed_objects_may_add_imports() {
     }
 }
 
+/// lld-link gives an imported function its jump, and the jump's public symbol,
+/// even when code reaches the function only through its address slot.
+#[test]
+fn an_import_a_patch_adds_by_its_address_slot_gets_a_jump() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let Some(inputs) = import_inputs(&t, &["GetTickCount", "GetCurrentProcessId"]) else { return };
+    let extra = inputs.each_ref().map(|path| path.to_str().unwrap());
+    let helper = |body: &str| cv(&t, "helper.c", body);
+    let object = helper("int helper(void){return 42;}");
+    link_replacing(&t, &object, &extra);
+    helper(
+        "__declspec(dllimport) unsigned long GetCurrentProcessId(void);\
+         int helper(void){return 42+(GetCurrentProcessId()!=0);}",
+    );
+    check_replacing_patch(&t, &object, &extra, 43, "new import by its slot");
+    link_scratch(&t, &object, &extra);
+    let publics = pdb_publics(&t.path("app.pdb"));
+    assert!(publics.iter().any(|name| name == "GetCurrentProcessId"), "{publics:?}");
+    assert_eq!(publics, pdb_publics(&t.path("scratch.pdb")));
+    assert_eq!(pdb_thunks(&t.path("app.pdb")), pdb_thunks(&t.path("scratch.pdb")));
+}
+
 /// The delay-load helper is called by the thunks that the linker makes, which
 /// no patch rewrites: they reach it at its old address when it moves.
 #[test]

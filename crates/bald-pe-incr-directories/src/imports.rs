@@ -1,6 +1,7 @@
 //! Bind names the changed objects newly refer to that a full link would
 //! import: a new import directory in `.idata`'s reserve, and a jump through
-//! the address slot in `.text`'s for each code reference.
+//! the address slot in `.text`'s for each code reference (and, as lld-link
+//! does, for each function referred to only through its slot).
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
@@ -54,7 +55,7 @@ pub fn bind(
     image: &mut Image<'_>,
     bases: &mut Vec<(u64, u16)>,
     auto_requests: &mut Vec<u128>,
-    append_dlls: bool,
+    gnu_ld: bool,
 ) -> Result<Bound, Decline> {
     if objects.len() != layouts.len() {
         return Err("import bindings lack corresponding object layouts".into());
@@ -127,6 +128,20 @@ pub fn bind(
             }
         }
     }
+    if !gnu_ld {
+        // lld-link gives every imported function its jump, called or not.
+        let jumps: Vec<_> = (wanted.iter())
+            .filter(|(_, entry)| !entry.is_thunk())
+            .filter_map(|(slot, slot_entry)| {
+                let name = slot.strip_prefix(b"__imp_")?;
+                let at = state.importable.names.binary_search_by_key(&name_key(name), |entry| entry.0).ok()?;
+                let entry = state.importable.entry(at);
+                let new = state.resolve(name).is_none() && !wanted.iter().any(|(n, _)| n == name);
+                (new && entry.is_thunk() && entry.spec() == slot_entry.spec()).then(|| (name.to_vec(), entry))
+            })
+            .collect();
+        wanted.extend(jumps);
+    }
     let mut bound = Vec::new();
     let mut updated = None;
     if wanted.is_empty() {
@@ -160,7 +175,7 @@ pub fn bind(
                 hint: spec.hint,
             })
             .collect();
-        if !append_dlls {
+        if !gnu_ld {
             prove_dll_groups(image, headers, imports::descriptors(&existing), &specs)?;
         }
         // Size the directory first, then lay it out where it lands.
@@ -202,7 +217,7 @@ pub fn bind(
         let (base, file) = (o.rva + at, o.file_off + at);
         let mut directory =
             imports::directory(&existing, &specs, base, headers.pe32).ok_or("cannot lay out the import directory")?;
-        if append_dlls {
+        if gnu_ld {
             crate::import_order::reorder(state, image, headers, &mut directory, base, existing.len() / 20)?;
         }
         image.write(file as usize, &directory.bytes)?;
@@ -215,7 +230,7 @@ pub fn bind(
             bound.push((slot.clone(), rva, out as u32));
         }
     }
-    // A jump through the slot for each code reference.
+    // A jump through the slot for each code name.
     for (name, entry) in wanted.iter().filter(|(_, entry)| entry.is_thunk()) {
         let Some(Resolved::Address(slot)) = state.resolve(&slot_name(name, entry.is_thunk())) else {
             return Err("an import has no address slot".into());
