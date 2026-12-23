@@ -13,7 +13,7 @@ crate, must change the named observation as predicted and must leave the named
 theorem without a proof. The proofs that this theorem does not rest on are
 skipped there. With --format, the catalog is scripts/crates-aeneas-F.toml and
 the edits are in its own mutation file.
---shard I/N checks one of N parts of a catalog, with about as many edits in each.
+--shard I/N checks one of N parts of a catalog, which should take about as long.
 
 With --try, CRATE is one crate of the workspace and the other names are its
 functions. The script only translates them and lists what Aeneas rejects:
@@ -89,13 +89,30 @@ def catalog(form):
     return crates, rows
 
 
-def shard(crates, rows, index, count):
-    """Part `index` of `count`: each crate, largest first, goes to the lightest part."""
-    weights = {name: 1 + sum(row["crate"] == name for row in rows) for name in crates}
-    parts = [set() for _ in range(count)]
-    for name in sorted(crates, key=lambda name: -weights[name]):
-        min(parts, key=lambda part: sum(weights[other] for other in part)).add(name)
-    return parts[index - 1]
+def shard(crates, rows, index, parts):
+    """Part `index` of the crates. `parts` has the weight of each part and the modules of
+    verification/ that it compiles first. Later catalogs of the same job continue from there."""
+    def size(path):
+        return path.stat().st_size
+    # In measured runs, an edit takes as long as about 10 KB of proofs, which Lean reads for
+    # each edit, or 100 KB of the modules that it reads once. So does translating a crate.
+    weights = {name: 10_000 * (1 + sum(row["crate"] == name for row in rows))
+               + sum(size(SRC / f"{module}.lean") for module in crate["modules"])
+               for name, crate in crates.items()}
+    needs = {name: {module: size(REFERENCE / f"{module}.lean") // 10 for module in references([crate])}
+             for name, crate in crates.items()}
+    chosen = set()
+
+    def extra(i, name):
+        return sum(size for module, size in needs[name].items() if module not in parts[i][1])
+    # Crates that share many of these modules come first, and stay together unless the parts
+    # get very uneven. The others then even out the parts, largest first.
+    for name in sorted(crates, key=lambda name: (-(sum(needs[name].values()) // 50_000), -weights[name])):
+        i = min(range(len(parts)), key=lambda i: parts[i][0] + 10 * extra(i, name))
+        parts[i] = parts[i][0] + weights[name] + extra(i, name), parts[i][1] | set(needs[name])
+        if i == index - 1:
+            chosen.add(name)
+    return chosen
 
 
 def shard_number(text):
@@ -512,6 +529,26 @@ class Mode:
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
         self.lean(cwd, crate, "Observe", output=False)
 
+    def append_observation(self, cwd, crate, module, guards):
+        """Observe an edit after the proofs, as Lean takes longer to start than to do this. Return
+        the last line of the proofs, or nothing if the cases import more than the proofs do."""
+        cases = SRC / f"{crate['cases']}.lean"
+        seen, todo = set(), [module]
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                if (path := SRC / f"{name}.lean").exists():
+                    todo += imports(path)
+        if not set(imports(cases)) <= seen:
+            return None
+        path = cwd / f"{module}.lean"
+        text = path.read_text().rstrip("\n") + "\n"
+        # Its imports become empty lines.
+        body = re.sub(r"^(?:public |meta )*import .*$", "", cases.read_text(), flags=re.M)
+        path.write_text(f"{text}{body}\nopen {crate['cases']}\n{guards}")
+        return text.count("\n")
+
     def baseline(self, name, crate, rows, edited, pool):
         """Translate a crate as shipped. The returned job checks its proofs."""
         cwd = self.out / name / "clean"
@@ -607,7 +644,7 @@ class Mode:
         """Check that an edit breaks its theorem."""
         self.lean(cwd, crate, generated_name(name))
         case, module, theorem = row["case"], row["module"], row["theorem"]
-        self.observe(cwd, crate, f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n")
+        guards = f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n"
         # The job for the crate as shipped was submitted before this one.
         self.clean[name].result()
         unused = self.unused[name][f"{module}:{theorem}"]
@@ -615,6 +652,7 @@ class Mode:
             self.skip_unused(cwd, used, unused)
             self.lean(cwd, crate, used, flags=SKIPPING)
         skipped = self.skip_unused(cwd, module, unused)
+        last = self.append_observation(cwd, crate, module, guards)
         with self.shared.slots:
             done = subprocess.run([self.tools["lean"], f"{module}.lean"], cwd=cwd, text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
@@ -625,6 +663,10 @@ class Mode:
         lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
         # An edited proof can also find a skipped theorem, which is no failure.
         errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", done.stdout, re.M)}
+        # Names that the proofs open can disturb the observation. Alone, it has to succeed.
+        if last is None or any(line > last for line in errors):
+            self.observe(cwd, crate, guards)
+            errors = {line for line in errors if last is None or line <= last}
         if done.returncode <= 0 or not lost or errors <= skipped:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
 
@@ -723,6 +765,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    parts = [(0, set())] * args.shard[1] if args.shard else []
 
     def run_all(home):
         failed = False
@@ -733,7 +776,7 @@ def main():
         return failed
 
     def run(home, out, crates, rows):
-        wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
+        wanted = shard(crates, rows, args.shard[0], parts) if args.shard else set(args.crates or crates)
         # The proofs of a wanted crate import those of the crates it uses.
         needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
         selected = {name: crate for name, crate in crates.items() if name in needed}

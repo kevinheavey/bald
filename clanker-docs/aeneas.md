@@ -1021,6 +1021,12 @@ smallest ones in one.
 `--shard I/N` checks one of N parts of a catalog. To split another
 job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.yml).
 
+`--shard` weighs the edits and proofs of each crate, and the modules of
+`verification/` that these proofs import. Lean compiles about 480 of them for some
+ELF crates, which takes 8 processor-minutes, so those crates share a shard. The
+observation of an edit runs at the end of the last proof module, because each start
+of Lean loads all of Mathlib.
+
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.
 - `uses` names earlier entries of the same catalog, whose translations and
