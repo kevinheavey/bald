@@ -652,7 +652,7 @@ impl<'a> ExprParser for Parser<'a> {
                 pages: self.st.pages.into(),
                 regions: &self.st.fill_regions,
                 aliases: &self.st.fill_aliases,
-                active: std::cell::RefCell::new(Vec::new()),
+                queries: Default::default(),
                 missing_regions: Some(&missing),
             },
         )

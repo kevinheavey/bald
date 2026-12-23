@@ -9970,12 +9970,15 @@ dependencies = [
  "bald-elf-abi",
  "bald-error",
  "bald-error-core",
+ "bald-script-decls",
  "bald-script-env",
  "bald-script-env-methods",
  "bald-script-expr",
+ "bald-script-operators",
  "bald-script-parse",
  "bald-script-relro-types",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -23324,6 +23327,7 @@ dependencies = [
  "bald-script-operators",
  "bald-script-parse-state",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
