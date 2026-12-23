@@ -135,14 +135,14 @@ modules = { Straight = [], ArchiveEdits = ["between_exact", "weak_history"], Sel
 [input-cache-check]
 roots = ["crate::revision_bytes", "crate::read_revision"]
 cases = "RevisionStampCases"
-modules = { Straight = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
 
 [input-cache-lookup]
 roots = ["crate::belongs", "crate::names_in_bounds"]
 include = ["bald_input_cache_format::Key", "bald_input_cache_format::EntryView", "bald_input_cache_format::Checked", "bald_input_cache_format::CachedTables"]
 arbitrary = true
 cases = "CacheLookupCases"
-modules = { CacheLookup = ["belongs_exact", "bounds_exact"] }
+modules = { Straight = [], CacheLookup = ["belongs_exact", "bounds_exact"] }
 
 [input-cache-format]
 uses = ["input-cache-check"]
@@ -183,7 +183,7 @@ include = ["bald_fast_relink_inspect::contents", "bald_fast_relink_inspect::Cont
 opaque = ["crate::stat_sweep::is_macho", "bald_input_cache_io::output_digest::holds"]
 arbitrary = true
 cases = "RelinkRecordCases"
-modules = { ParseRun = [], RelinkRecord = ["command_known", "output_known", "digest_known", "input_known", "contents_known"], RelinkJoin = ["swept_same", "read_same", "command_same", "output_kept"] }
+modules = { Straight = [], ParseRun = [], RelinkRecord = ["command_known", "output_known", "digest_known", "input_known", "contents_known"], RelinkJoin = ["swept_same", "read_same", "command_same", "output_kept"] }
 
 [fast-relink-cache.models]
 "core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun x y => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner x.inner) (ZeroablePrimitiveInst.fromInner y.inner)"
@@ -195,7 +195,7 @@ include = ["bald_elf_replace_admit::refusal", "bald_elf_replace_admit::Inspectio
 opaque = ["crate::gdb::changed"]
 arbitrary = true
 cases = "RelinkOptionsCases"
-modules = { StubBytes = [], ParseRun = [], RelinkOptions = ["refusal_known", "declined_known", "names_known", "changes_known", "misses_known", "object_known"] }
+modules = { Straight = [], StubBytes = [], ParseRun = [], RelinkOptions = ["refusal_known", "declined_known", "names_known", "changes_known", "misses_known", "object_known"] }
 
 [input-name]
 roots = ["crate::fold_stamp"]
@@ -206,4 +206,4 @@ modules = { Straight = [], ParseRun = [], RelinkStamp = ["stamp_settled"] }
 roots = ["crate::patched"]
 include = ["bald_elf_types::_"]
 cases = "RelinkSectionsCases"
-modules = { ParseRun = [], RelinkSections = ["patched_exact"] }
+modules = { Straight = [], ParseRun = [], RelinkSections = ["patched_exact"] }

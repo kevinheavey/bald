@@ -73,9 +73,15 @@ def catalog(form):
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
+        there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
+            generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL}
         for j, (module, theorems) in enumerate(crate["modules"].items()):
             if late := set(list(crate["modules"])[j:]) & set(imports(SRC / f"{module}.lean")):
                 raise ValueError(f"{name} lists {module} before {sorted(late)}, which it imports")
+            # Another crate's entry would compile it only if both are in the same shard.
+            if absent := {other for other in imports(SRC / f"{module}.lean")
+                          if (SRC / f"{other}.lean").exists()} - {*crate["modules"], *there}:
+                raise ValueError(f"{name} does not list {sorted(absent)}, which {module} imports")
             lines = (SRC / f"{module}.lean").read_text().splitlines()
             for theorem in theorems:
                 if f"#print axioms {theorem}" not in lines or not any(
