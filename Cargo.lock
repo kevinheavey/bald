@@ -8239,6 +8239,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-storage",
  "bald-input-types",
+ "bald-layout-bin-chunks",
  "bald-layout-bin-classify",
  "bald-layout-bin-merge-dedup",
  "bald-layout-bin-names",

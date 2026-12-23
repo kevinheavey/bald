@@ -389,3 +389,46 @@ fn script_merging_reads_wide_terminators_as_whole_characters() {
     assert_eq!(sym_addr(&image, "short_string"), sym_addr(&image, "long_string") + 4);
     assert_eq!(read_at_va(&image, sym_addr(&image, "long_string"), 12), [0, 1, 0, 0, 0x41, 0, 0, 0, 0, 0, 0, 0]);
 }
+
+/// Links of 8,192 or more input sections bin them in parallel, which left
+/// out what the serial binning keeps: the element metadata every contributor
+/// agrees on, and in ld.lld mode their OS flags.
+#[test]
+fn large_links_keep_section_flags_and_entry_sizes() {
+    let mut t = TestDir::new();
+    let obj = t.object(
+        "a.s",
+        ".text\n.globl _start\n_start: ret\n\
+         .section .same,\"aMS\",@progbits,1\n.asciz \"a\"\n.section .mixed,\"aMS\",@progbits,1\n.asciz \"b\"\n\
+         .section .held,\"awR\",@progbits\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let other = t.object(
+        "b.s",
+        ".section .same,\"aMS\",@progbits,1\n.asciz \"a\"\n.section .mixed,\"a\",@progbits\n.asciz \"b\"\n\
+         .section .held,\"aw\",@progbits\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let padding: String = (0..8_192).map(|section| format!(".section .p{section},\"e\"\n.byte 0\n")).collect();
+    let padding = t.object("padding.s", &padding);
+    let script = t.write(
+        "layout.ld",
+        "SECTIONS { .text 0x401000 : { *(.text) } .same : { *(.same) } .mixed : { *(.mixed) } .held : { *(.held) } }",
+    );
+    let image = t.path("out");
+    for flavor in ["ld.bfd", "ld.lld"] {
+        let args = ["-flavor", flavor, "-T", script.to_str().unwrap()];
+        let flags = |objects: &[&std::path::Path]| {
+            bald_ok(&image, &args, objects);
+            let sections = readelf_stdout(&["-SW"], &image);
+            [".same", ".mixed", ".held"].map(|name| {
+                let row = sections.lines().find(|line| line.contains(&format!(" {name} "))).unwrap();
+                let fields: Vec<&str> = row.split_once(']').unwrap().1.split_whitespace().collect();
+                (fields[5].to_owned(), fields[6].to_owned())
+            })
+        };
+        let small = flags(&[&obj, &other]);
+        assert_eq!((small[0].0.as_str(), small[0].1.as_str()), ("01", "AMS"), "{flavor}");
+        assert_eq!((small[1].0.as_str(), small[1].1.as_str()), ("00", "A"), "{flavor}");
+        assert_eq!(small[2].1, if flavor == "ld.lld" { "WAR" } else { "WA" });
+        assert_eq!(flags(&[&obj, &other, &padding]), small, "{flavor}");
+    }
+}

@@ -1,6 +1,6 @@
 use crate::{BinOptions, MergePreparation};
 use anyhow::Result;
-use bald_elf_types::SHT_NOBITS;
+use bald_elf_types::{SHF_MERGE, SHT_NOBITS};
 use bald_input_storage::{LinkStorage, par_collect_ok};
 use bald_input_types::{FileId, FileRef, InputSectionId};
 use bald_layout_bin_chunks::{PackedClass, SecClass};
@@ -99,6 +99,7 @@ pub(super) fn bin<'link>(
     }
     let mut has_eh_frame = false;
     let mut chunk_places: Vec<&'link mut [(OutputSectionId, u64)]> = Vec::with_capacity(files.len());
+    let mut placed_flags = 0;
     let mut fold_chunks = |scripted: bool| -> Result<()> {
         let mut hinted = bald_layout_bin_hinted::HintedSections::new();
         let mut sec_cache = [(0usize, 0usize, OutputSectionId::from_u32(0)); SEC_CACHE_SLOTS];
@@ -152,7 +153,8 @@ pub(super) fn bin<'link>(
                     return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
                 }
                 osec.inputs.add_ordinary();
-                osec.flags |= c.wx;
+                placed_flags |= c.wx;
+                osec.flags |= c.wx & !SHF_MERGE;
                 if osec.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
                     osec.sh_type = sh_type;
                 }
@@ -233,6 +235,9 @@ pub(super) fn bin<'link>(
             Some(deduplicated?)
         }
     };
+    if placed_flags & SHF_MERGE != 0 {
+        bald_layout_bin_types::elements::keep(files, &file_bins, &chunk_places, &mut outsecs.secs, deletions);
+    }
     let gnu_text_groups = if !opts.mode.lld() && script.is_none() {
         crate::gnu_text::mask(&file_bins)
     } else if !opts.mode.lld() && bald_layout_bin_classify::gnu_text::assignment_layout(script) {

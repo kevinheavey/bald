@@ -771,12 +771,15 @@ fn pack_section<'link>(
         shdr.sh_type,
         lookup.lld() && rank.spec().is_none(),
     );
+    let private = if lookup.lld() { bald_layout_bin_chunks::PRIVATE_FLAGS } else { 0 };
     let wx = || {
         shdr.sh_flags
             & (SHF_ALLOC
                 | SHF_WRITE
                 | SHF_EXECINSTR
                 | SHF_TLS
+                | SHF_MERGE
+                | private
                 | if obj.e_machine == bald_elf_types::EM_X86_64 { 0x1000_0000 } else { 0 })
     };
     let advance = || {

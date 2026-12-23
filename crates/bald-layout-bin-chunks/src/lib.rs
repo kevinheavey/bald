@@ -83,6 +83,10 @@ impl PackedClass {
 
 const _: [(); 12] = [(); std::mem::size_of::<PackedClass>()];
 
+/// The OS and processor section flags. LLD keeps every contributor's in the
+/// output section.
+pub const PRIVATE_FLAGS: u64 = 0xfff0_0000;
+
 /// One file's contribution to one output section: every same-named placed
 /// section of the file, laid out relative to a base the serial fold aligns
 /// to `align` (the members' max, so member-level `align_up`s stay exact).
@@ -95,7 +99,8 @@ pub struct Chunk<'link> {
     pub rank: ContribRank,
     /// sh_flags of the file's first contributor (creation flags for get_sec).
     pub first_flags: u64,
-    /// OR of allocation, write, execution and TLS flags over all contributors.
+    /// OR of allocation, write, execution, TLS, merge and (for LLD) private
+    /// flags over all contributors.
     pub wx: u64,
     sh_type: u32,
     pub size: u64,
