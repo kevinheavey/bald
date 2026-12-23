@@ -383,8 +383,10 @@ reads [crates-aeneas-wasm.toml](../scripts/crates-aeneas-wasm.toml) and
 [crates-aeneas-wasm-mutations.tsv](../scripts/crates-aeneas-wasm-mutations.tsv).
 The other formats are `pe` and `macho`. Three more catalogs use the same option
 for parts of Bald: `args` for command lines, `elf` for fresh ELF links and `relink`
-for incremental ones. Each is a CI job, so add new crates to one of
-these rather than to `crates-aeneas.toml`, whose job is the slowest.
+for incremental ones. Add new crates to one of these rather than to
+`crates-aeneas.toml`. Each catalog has a CI job, and `crates-aeneas.toml` has three.
+`--shard I/N` checks one of N parts of a catalog. To split another
+job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.yml).
 
 - A proof can import any module of `verification/`. The script compiles those once
   for both overflow modes. A module name must not exist in both directories.

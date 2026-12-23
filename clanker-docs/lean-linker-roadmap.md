@@ -866,12 +866,14 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
   message, unless their session was told to push to `main`. Find them as
   [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
   affected proof suites on the result, then push it to `main`.
-- Get every proof job passing on `main` and keep it so. GitHub replaces a waiting run when
-  a newer push arrives, so a break can go unseen: check each run that finishes, and find the
-  commit behind a failure.
+- Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
+  workflows. They run nightly, so also start them by hand after merges and repairs
+  (`gh api -X POST repos/kevinheavey/bald/actions/workflows/aeneas.yml/dispatches -f ref=main`),
+  and find the commit behind a failure. An `aeneas.yml` run replaces one still waiting on `main`.
 - Return a broken branch to its stream with the error. Repair a proof on `main` yourself if a
   change to Bald broke it.
-- Split a job before it nears its time limit.
+- Split a job before it nears its time limit. For a catalog of crates, add
+  [shards](aeneas.md#crates-against-the-reference-linkers) to the matrix.
 
 **Done when** the streams it merges are finished.
 

@@ -10,6 +10,7 @@ neither. Each edit in scripts/crates-aeneas-mutations.tsv is applied to a
 copy of its crate, must change the named observation as predicted and must
 leave the named theorem without a proof. With --format, the catalog is
 scripts/crates-aeneas-F.toml and the edits are in its own mutation file.
+--shard I/N checks one of N parts of a catalog, with about as many edits in each.
 
 With --try, CRATE is one crate of the workspace and the other names are its
 functions. The script only translates them and lists what Aeneas rejects:
@@ -71,6 +72,22 @@ def catalog(form):
                 or source.count(row["before"]) != 1 or row["theorem"] not in theorems):
             raise ValueError(f"invalid, stale or ambiguous mutation {row['case']}")
     return crates, rows
+
+
+def shard(crates, rows, index, count):
+    """Part `index` of `count`: each crate, largest first, goes to the lightest part."""
+    weights = {name: 1 + sum(row["crate"] == name for row in rows) for name in crates}
+    parts = [set() for _ in range(count)]
+    for name in sorted(crates, key=lambda name: -weights[name]):
+        min(parts, key=lambda part: sum(weights[other] for other in part)).add(name)
+    return parts[index - 1]
+
+
+def shard_number(text):
+    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", text)
+    if not match or int(match[1]) > int(match[2]):
+        raise argparse.ArgumentTypeError("expected I/N with 1 <= I <= N")
+    return int(match[1]), int(match[2])
 
 
 def source_crate(row):
@@ -351,6 +368,7 @@ def main():
     parser.add_argument("fork", type=Path, nargs="?")
     parser.add_argument("crates", nargs="*")
     parser.add_argument("--format", choices=FORMATS, help="use the catalog of this format")
+    parser.add_argument("--shard", type=shard_number, metavar="I/N", help="check part I of N of the catalog")
     parser.add_argument("--check", action="store_true", help="validate the catalogs without running the tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
@@ -379,7 +397,9 @@ def main():
         parser.error("the path to a built Aeneas fork is required")
     if unknown := set(args.crates) - set(crates):
         parser.error(f"unknown crates {sorted(unknown)}")
-    wanted = set(args.crates or crates)
+    if args.shard and args.crates:
+        parser.error("--shard selects the crates itself")
+    wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
     # The proofs of a wanted crate import those of the crates it uses.
     needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
     selected = {name: crate for name, crate in crates.items() if name in needed}
