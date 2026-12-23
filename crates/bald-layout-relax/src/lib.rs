@@ -14,6 +14,7 @@ use bald_elf_types::{
     R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS,
 };
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
+use bald_layout_builtin_segments::in_relro_for;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, RebaseKind, SectionDels};
 use bald_layout_relax_drift::{Drift, reaches, realign::Realigned, tp_reachable};
@@ -267,6 +268,9 @@ impl RelaxLayout<'_, '_> {
     /// and no page boundary or script comes in between.
     fn empty_stays_at(&self, empty: usize) -> bool {
         let section = &self.outsecs[empty];
+        // RELRO ends before the first section that is not part of it, empty
+        // or not: only one that may be part of it can stay behind.
+        let may_be_relro = [false, true].into_iter().any(|lld| in_relro_for(section, true, lld));
         let placed = || {
             self.outsecs
                 .iter()
@@ -277,9 +281,15 @@ impl RelaxLayout<'_, '_> {
             .filter(|(_, s)| s.size != 0 && s.addr + s.size <= section.addr)
             .max_by_key(|(_, s)| s.addr + s.size);
         let Some((before, _)) = before.filter(|_| !self.drift.pinned()) else { return false };
+        let segment = self.drift.segment_of(before);
         placed().filter(|(_, s)| s.addr == section.addr).all(|(i, s)| {
             // Only sections with contents belong to a segment.
-            s.align <= section.align && (s.size == 0 || !self.page_between(before, i))
+            let together = if may_be_relro {
+                !self.page_between(before, i)
+            } else {
+                segment.is_some() && segment == self.drift.segment_of(i)
+            };
+            s.align <= section.align && (s.size == 0 || together)
         })
     }
 

@@ -9315,6 +9315,7 @@ dependencies = [
  "anyhow",
  "bald-elf-types",
  "bald-input-types",
+ "bald-layout-builtin-segments",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-relax-drift",

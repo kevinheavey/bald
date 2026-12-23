@@ -277,6 +277,24 @@ fn riscv_gp_reaches_a_label_in_an_empty_section_that_stays_at_its_anchor() {
     }
 }
 
+/// The same with no `.data` and the lazily bound `.got.plt` before both,
+/// whose reserved words are the last of RELRO, or with `.got`, all of which is.
+#[test]
+fn riscv_gp_reaches_a_label_in_an_empty_section_after_relro() {
+    let dir = &scratch_dir();
+    let source = ".globl _start\n_start: lla a0, end\n call imported\n ret\n\
+                  .section .tm_clone_table,\"aw\"\n.p2align 3\nend:\n\
+                  .section .sdata,\"aw\"\n.p2align 3\n.space 8\n.bss\n.space 8192\n";
+    let library = assemble(dir, "riscv64", "", "library", ".globl imported\nimported: ret\n");
+    linked(dir, "ld", &["-shared", library.to_str().unwrap(), "-o", "library.so"]);
+    let object = assemble(dir, "riscv64", "+relax", "after", source);
+    for binding in ["lazy", "now"] {
+        linked(dir, "ld", &["-z", binding, object.to_str().unwrap(), "library.so", "-o", "after"]);
+        let code = disassemble(&dir.join("after"));
+        assert!(code.contains("a0, gp, -0x800"), "{binding}: {code}");
+    }
+}
+
 /// Two of the places GNU ld may put gp at agree before relaxation, 2 KiB past
 /// `.sdata` and 2 KiB before the end of `.sbss`, or nearly so. Here `.sdata`
 /// is read-only, so a page boundary between them lets either one win.
