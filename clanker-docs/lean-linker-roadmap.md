@@ -331,6 +331,22 @@ two names share both (`Clear` in [BaldStages](../verification/aeneas/BaldStages.
   ensures this, since they receive shared references or values that no theorem mentions.
 - `object_parse_impl` only boxes the result, and the archive and LTO routes before it pass on the bytes of the file.
 
+**Assumptions about merged strings and constants.** The [theorems](aeneas.md#merged-strings-and-constants)
+are about single functions. Stream 84 should remove the last two:
+
+- From 65,536 fragments on, unless most are distinct, Bald takes two strings for equal if their two hashes (117 bits) and
+  lengths are equal. It never compares the bytes, so the theorems are about links without such a collision.
+- `hashbrown`'s `entry` finds an entry that the closure accepts, or inserts the new one and keeps the others.
+- `scan_merge_string_hash` finds the first zero and returns the hashes that `merge_hash` and `merge_hash2` give, and
+  `wide_zeros_16` marks the zero units of 16 bytes. [SimdMerge](../verification/aeneas/SimdMerge.lean) and
+  [SimdWide](../verification/aeneas/SimdWide.lean) prove this in a translation of their own. What is assumed is that both translations mean the same function.
+- A new allocation is a list of zeros, a `Vec` that moves into the arena keeps its elements, and a prefetch does nothing.
+- Each result is stored once, by one worker, and read after the shards have joined.
+- `dedup_frags` calls the two loops as the theorems expect: per shard and output name, over the sections in input order,
+  with the records and results between two offsets of the scan.
+- The parallel scan of a large section (`bald-layout-bin-merge-parts`) and the grouped route (`bald-layout-bin-merge-grouped`)
+  give the tables of the serial one.
+
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
 
@@ -864,6 +880,19 @@ and asks for no GOT slot. `ScanClaim` itself is open.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-resolve-run`
   and `collect` in `bald-undefined-references`, before the scan. Both use closures that wait for stream 75. The proof
   also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
+
+**Stream 84, now:** `Merged` [follows](../verification/aeneas/BaldStageEntries.lean) from the tables of the merged sections
+(`merged_of_tables`), and [every target](../verification/aeneas/BaldStageSited.lean) has the parts that this needs (`sited`). About [the shipped code](aeneas.md#merged-strings-and-constants) it is proved which sections Bald merges, that a scan cuts
+one exactly into its strings or constants, that the sort by shard keeps their order, and that two results
+either do not overlap or share a place and have equal bytes.
+
+**Next**
+- Prove that `dedup_frags` runs the loops as `exact_rests` and `hashed_rests` in
+  [MergeRows](../verification/aeneas/MergeRows.lean) expect. It needs the closures of stream 75.
+- Prove the shard bases in `bald-layout-bin-merge-finish` (`Laid`), then get `MergeTables` from these theorems.
+- Cover the lookup tables (`FragStarts`, which already translates), the removal of dead fragments, whole sections that
+  are equal, the parallel scan and the grouped route.
+- The theorems say what a function returns, if it returns. Prove that it does (`complete`).
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and both find

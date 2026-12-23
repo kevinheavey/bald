@@ -984,6 +984,10 @@ None is applied to Bald, so check behavior and speed when you do.
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
 | Recursion through a trait: a method that returns `impl Fn` | `write_content`, through `ParIteratorExt` of `bald-par` | A free function |
 | `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
+| A borrowed closure that itself borrows mutably, passed on to a function that takes `&mut impl FnMut`. The caller expects a function that the callee does not return | `split` in `bald-layout-bin-merge-scan` | Pass the outer callback on, and share a helper that does the closure's work |
+| A closure that returns a borrow from an arena | `LinkStorage::with_arena` | A method of the storage |
+| `iter_mut().zip(other)` | `expand_table`, `FragStarts::build` | A loop over `iter_mut()` that calls `other.next()` |
+| A branch that assigns two variables of an iterator struct | `InOrder::next` | A helper function that returns both |
 | A function pointer with `&mut` parameters | None of the 22 | Take and return the value |
 | A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
 | A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
@@ -2054,6 +2058,41 @@ have [native tests](../crates/bald-wasm-archive/tests/width.rs).
 [Six changes](../scripts/wasm-width-aeneas-mutations.tsv) must each
 produce a specified wrong result and invalidate the relevant theorem in
 both overflow modes.
+
+### Merged strings and constants
+
+These are in the `elf` catalog, as `merge-eligibility` and `layout-bin-merge-dedup`. The second translates functions
+of five crates together, since one table passes through all of them.
+
+- [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
+- [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
+  reports the strings or constants of a section in order, with their hashes. They cover the section, and
+  each string ends at its first zero unit, for units of any size.
+- [MergeBucket](../verification/aeneas/MergeBucket.lean) and [MergeOrder](../verification/aeneas/MergeOrder.lean): the
+  counting sort by shard gives every fragment its own record, and `in_order` finds them in input order again.
+  [MergeLength](../verification/aeneas/MergeLength.lean): a record has its fragment's length, also above 2,046 bytes.
+- [MergeLongTable](../verification/aeneas/MergeLongTable.lean), [MergeHashed](../verification/aeneas/MergeHashed.lean) and
+  [MergeExact](../verification/aeneas/MergeExact.lean): both loops give each fragment an aligned place in its shard, either of an
+  equal fragment or a new one after all others. The size of a shard is only bounded by the check that Bald
+  makes afterwards, and duplicates do not count.
+- [MergeExpand](../verification/aeneas/MergeExpand.lean): a section's table has the result of each fragment in input order.
+- [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
+  share a place and have equal bytes.
+
+[What they assume](lean-linker-roadmap.md#stream-10-rust-equivalence) is in the roadmap. They use
+[PartialLoop](../verification/aeneas/PartialLoop.lean), whose `Gives m p` says that whatever `m` returns has the property `p`. A loop then
+needs an invariant but no measure. It says nothing about a function that fails or runs forever.
+
+The Rust was changed for this. On a million strings the times of the loops stayed within the noise, and the exact loop
+runs 2 to 4% more instructions:
+
+- The two loops take their hash table and list of writes as private traits, because Aeneas rejects `entry` and
+  a loop that pushes borrows. Give each constant parameter its own table type: with one type for both values of `CHECK_ALIGN`, rustc no longer
+  inlined the probe, and the loop took 65% longer.
+- `LinkStorage` has methods for what `with_arena` closures did, and `in_order` returns a struct instead of a closure.
+
+`zeroed` in a catalog entry lists structures that Rust can allocate zeroed. The script derives `Inhabited` for them, so that
+a model of the allocation can fill it.
 
 ### Command lines of an ordinary ELF link
 

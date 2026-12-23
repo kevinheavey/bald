@@ -320,3 +320,13 @@ ScanLoad	reloc-scan-x86-64	reloc-scan:src/lib.rs	off + 4 > sec.len() || sec[off 
 ScanPrefix	reloc-scan-x86-64	reloc-scan:src/lib.rs	(x32 || off >= 4 && sec[off - 4] == 0x66)	(x32 || off >= 4 && sec[off - 4] != 0)	[some true, some false]	[some true, some true]	ScanForms	tlsgd_exact
 ScanCut	reloc-scan-x86-64	reloc-scan:src/lib.rs	if sec[off + 4] == 0xe8 && off + 9 <= sec.len()	if sec[off + 4] == 0xe8 && off + 8 <= sec.len()	some false	some true	ScanLocal	tlsld_exact
 ScanAdd	reloc-scan-x86-64	x86-got-relax:src/lib.rs	p2 & 0xf3 != 0x10	p2 & 0xe3 != 0x00	[some true, some false]	[some true, some true]	ScanEvex	evex_exact
+MergeSorted	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	cursor[sh] += 1;	cursor[sh] += 0;	some [5, 0, 3005]	some [5, 3005, 0]	MergeBucket	bucket_sound
+MergeWalked	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	self.in_off += len;	self.in_off += 1;	some [(1, 1, 0, 5), (0, 0, 5, 3000), (1, 2, 3005, 2)]	some [(1, 1, 0, 5), (0, 0, 1, 3000), (1, 2, 2, 2)]	MergeOrder	walk_next
+MergeExpanded	layout-bin-merge-dedup	src/lib.rs	*slot = expand(fragment, &results[fragment.record]);	*slot = expand(fragment, &results[fragment.shard]);	some [(0, 202, 5, false), (5, 101, 3000, false), (3005, 203, 2, true)]	some [(0, 202, 5, false), (5, 101, 3000, false), (3005, 202, 2, false)]	MergeExpand	expand_sound
+MergeRebased	layout-bin-merge-dedup	src/lib.rs	(result & !DEDUP_OWNED) + bases[fragment.shard],	(result & !DEDUP_OWNED) + bases[0],	some (7, 25, 3, true)	some (7, 15, 3, true)	MergeExpand	rebased_sound
+MergeExactWord	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	owned: word >> 32 != 0	owned: word != 0	some (7, 5, 3, false)	some (7, 5, 3, true)	MergeExpand	exact_sound
+MergeProbed	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	&& slot.hash2 == hash2	&& (slot.hash2 == hash2 || align == 1)	some (2, true)	some (0, false)	MergeLongTable	get_or_insert_sound
+MergeHashes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	publish(slot, dedup_result(out, owned));	publish(slot, dedup_result(out, !owned));	some 4	none	MergeHashed	dedup_hashed_sound
+MergeBytes	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	*local = fresh + len as u64;	*local = fresh + 1;	some 4	none	MergeExact	dedup_exact_sound
+MergeUnits	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	mask &= mask - 1;	mask = 0;	some (true, [4, 6, 26])	some (true, [4, 32])	MergeWide	split_sound
+MergeConstants	layout-bin-merge-dedup	layout-bin-merge-scan:src/lib.rs	for i in 0..data.len() / entsize {	for i in 1..data.len() / entsize {	some (true, [2, 2])	some (true, [2])	MergeWide	split_sound

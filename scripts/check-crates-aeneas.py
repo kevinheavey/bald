@@ -70,7 +70,7 @@ def catalog(form):
         crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -299,6 +299,16 @@ def bind_models(path, models):
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
 
 
+def bind_zeroed(path, types):
+    """Give structures that Rust can allocate zeroed their value of zeros, for models of the allocation."""
+    text = path.read_text()
+    for name in types:
+        text, count = re.subn(rf"(\nstructure {re.escape(name)} where\n(?:.+\n)+)", r"\1deriving Inhabited\n", text)
+        if count != 1:
+            raise ValueError(f"expected one structure {name} in {path.name}")
+    path.write_text(text)
+
+
 def bind_parallel(path):
     """Use ParModel's bald-par and Rayon in place of the generated declarations,
     whose traits Lean rejects. One that ParModel lacks is an error in Lean."""
@@ -437,6 +447,8 @@ class Mode:
         module = generated_name(name)
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
+        if crate.get("zeroed"):
+            bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
         if crate.get("arbitrary"):
             bind_rest(cwd / f"{module}.lean", crate["models"])
