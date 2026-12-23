@@ -149,6 +149,10 @@ pub fn layout<'a>(
                 thunk.off = off;
             }
         }
+        if let Some(base) = program.import_thunks {
+            changed |= prepared.thunk_base != base;
+            prepared.thunk_base = base;
+        }
         for (id, (size, alignment)) in program.sizes {
             changed |= prepared.outsecs[id.index()].align != alignment;
             prepared.outsecs[id.index()].align = alignment;

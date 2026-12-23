@@ -14,7 +14,6 @@
 # X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
 # Include earlier harnesses when updating multi-proof suites.
 bald-macho-commands = 60
-bald-script-dot-offset = 20
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. PE gap, ordered state and Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
@@ -23,10 +22,8 @@ bald-script-dot-offset = 20
 # add the new CIE check to the existing CFI suite estimate.
 bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
-bald-output-apply-i386 = 30
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
-bald-layout-bin-sframe = 15
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
 bald-macho-linkedit = 50
 # Local suite time with two concurrent cache decoder checks.
@@ -45,7 +42,6 @@ bald-elf-incr-endbr = 105
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
-bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -57,46 +53,33 @@ bald-args-parse-macho = 120
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
 bald-args-parse-b = 70
-bald-layout-dyn-strings = 120
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
-bald-args-diagnostics = 125
 bald-elf-replace-population = 80
 bald-pe-write-headers = 140
 bald-pe-incr-gaps = 127
-bald-args-state = 97
 bald-pe-incr-ordered-state = 87
-bald-args-script-command = 76
-bald-args-spelling = 20
 bald-macho-driver-ld64 = 72
-bald-args-parser = 71
 bald-macho-incr-state = 48
 
 # Median of runs 49653928728, 49661498055, 49670538548, 49746684828
 # and 49751306657 for estimates off by at least 45 seconds and 20%.
-bald-args-values = 60
 bald-elf-replace-symtab = 55
 
 # Replace the 20-second default for short suites sharing an invocation
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-args-build-elf = 50
 bald-codeview-reindex = 5
-bald-gc-unwind = 40
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
-bald-pe-pseudo-reloc = 45
-bald-pe-write-validate = 50
 bald-section-hints = 50
 bald-validate-slots = 10
 
 # Avoid assigning half a minute to each of the shortest suites.
 bald-elf-replace-first = 8
-bald-gc-edges = 8
-bald-layout-bin-chunks = 8
 
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
@@ -137,12 +120,10 @@ default_insertion_reclassifies_cached_global_rows = 10
 discarded_input_keeps_its_definition_after_the_script = 10
 every_caller_closes_the_path_or_preserves_its_exact_next_section = 10
 explicit_cache_replacement_requires_a_complete_signature = 5
-failed_map_file_stops_both_linkers_before_stdout = 5
 gnu_low_must_fit_the_already_written_high = 10
 gnu_tails_terminate_without_a_shared_external = 10
 induction_keeps_every_unreachable_local_site = 10
 induction_preserves_checked_span_and_executable_count = 10
-legacy_mov_preserves_its_neighbors = 10
 library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5
 module_header_preserves_every_field = 5
@@ -205,7 +186,6 @@ only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
 # X86–X93 use local clean and fault runs until hosted timings are available.
-got32_branches_reach_the_target_after_loading = 15
 version_four_sizes_precede_the_scan_fields = 80
 cie_rewrite_changes_exactly_the_fde_encoding = 50
 
@@ -266,8 +246,6 @@ long_names_compare_length_before_folded_bytes = 50
 malformed_origin_never_dispatches_record_slots = 15
 materialized_members_only_pass_strong_references = 10
 named_gaps_require_the_complete_discarded_prefix = 10
-newly_armed_sources_reach_the_least_closed_set = 40
-only_reserved_ordinals_authorize_wrapping_fields = 50
 optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
 ordinary_amd64_rel32_writes_only_representable_displacements = 70

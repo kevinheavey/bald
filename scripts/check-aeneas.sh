@@ -82,25 +82,32 @@ global_record_inputs() {
         compile Control_bald_layout_assign_values.lean
     fi
     cp "$src/control/"{Operands,GlobalRecordInputs,GlobalRecordMode,GlobalRecordCalls,GlobalRecordPolicy}.lean .
-    local modules=(Operands GlobalRecordInputs)
-    audit_modules GlobalRecords projected
-    modules=(GlobalRecordMode GlobalRecordCalls GlobalRecordPolicy)
-    audit_modules GlobalRecords.Mode projected chosen
     cp "$src/control/"{ControlChunks,ControlContract,ControlProjection,ControlProgress}.lean .
     cp "$src/control/"{GlobalEffects,GlobalGraph,GlobalProof,GlobalProgress}.lean .
-    modules=(ControlChunks ControlContract ControlProjection ControlProgress
-        GlobalEffects GlobalGraph GlobalProof GlobalProgress)
-    audit_modules GlobalEffects verified replay equivalent run
     cp "$src/control/"{GlobalOperands,GlobalSources,GlobalOverrides,GlobalFallbackInputs}.lean .
-    modules=(GlobalOperands GlobalSources GlobalOverrides GlobalFallbackInputs)
-    audit_modules GlobalEffects.Inputs projected supplied computed forwarded
     cp "$src/control/"{GlobalBranches,GlobalFallbackGraph,GlobalFallback}.lean .
-    modules=(GlobalBranches GlobalFallbackGraph GlobalFallback)
-    audit_modules GlobalEffects.Fast projected equivalent traced_iff
     cp "$src/control/"{GlobalSectionRoute,GlobalDynamicRoute,GlobalDefinitionRoutes}.lean .
     cp "$src/control/"{GlobalStored,GlobalAssigned,GlobalInvocation}.lean .
-    modules=(GlobalSectionRoute GlobalDynamicRoute GlobalDefinitionRoutes GlobalStored GlobalAssigned GlobalInvocation)
-    audit_modules GlobalEffects traced_iff stored onlyWeak Call.routed_iff validated
+    local thm modules=(Operands GlobalRecordInputs GlobalRecordMode GlobalRecordCalls GlobalRecordPolicy
+        ControlChunks ControlContract ControlProjection ControlProgress
+        GlobalEffects GlobalGraph GlobalProof GlobalProgress
+        GlobalOperands GlobalSources GlobalOverrides GlobalFallbackInputs
+        GlobalBranches GlobalFallbackGraph GlobalFallback
+        GlobalSectionRoute GlobalDynamicRoute GlobalDefinitionRoutes GlobalStored GlobalAssigned GlobalInvocation)
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the global record proofs" >&2
+        exit 1
+    fi
+    # Several of these need about 4 GB, and the patch proofs may be running.
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$((jobs < 2 ? jobs : 2))" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee global-records.log
+    for thm in GlobalRecords.projected GlobalRecords.Mode.{projected,chosen} \
+        GlobalEffects.{verified,replay,equivalent,run} \
+        GlobalEffects.Inputs.{projected,supplied,computed,forwarded} \
+        GlobalEffects.Fast.{projected,equivalent,traced_iff} \
+        GlobalEffects.{traced_iff,stored,onlyWeak,Call.routed_iff,validated}; do
+        grep -Fxq "'$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" global-records.log
+    done
 }
 
 control_check() {
@@ -912,8 +919,9 @@ patch_windows() (
         echo "Unexpected declaration in the copy window refinement" >&2
         exit 1
     fi
-    local m thm
-    for m in "${modules[@]}"; do compile "$m.lean"; done | tee windows.log
+    local thm
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee windows.log
     for thm in decoded byte requests_eq publication interleaving replay parallel_publication; do
         grep -Fxq "'LinkPatch.Extracted.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" windows.log
     done
@@ -1089,9 +1097,10 @@ patch_validation() (
         exit 1
     fi
     # The two large graphs each have about a thousand blocks.
-    # Keep the kernel reductions in separate processes, one at a time.
-    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs 1 \
-        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
+    # Their kernel reductions need several GB each, so run those one at a time.
+    local heavy=(LinkBuilder{File,Callbacks,Iteration} LinkValidation{Window,Gap,Driver})
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        "${heavy[@]/#/--heavy=}" --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
     for thm in Bounds.decoded Files.decoded Window.decoded Gap.decoded Driver.decoded selects assembled planned direct \
             Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
             Combined.enumerated; do
@@ -1136,14 +1145,13 @@ patch_candidates() (
 # Patch proofs need the standalone model, but no freshly translated writer.
 reference_patches() {
     reference_model
+    touch "$out/reference-ready"
     patch_fields
     patch_comparisons
-    patch_storage
-    patch_windows
+    run_wave patch_windows patch_storage patch_cuts
     patch_mutation
     patch_validation
     patch_candidates
-    patch_cuts
 }
 
 requirements() {
@@ -1749,9 +1757,9 @@ class Validation (model : outParam Type) where\n  check : Driver → Str → Res
 jobs=${LEAN_NUM_THREADS:-3}
 run_wave() {
     local -a names=()
-    local fn running=0 status=0
+    local fn running=0 status=0 slots=${wave_slots:-$jobs}
     for fn in "$@"; do
-        while (( running >= jobs )); do
+        while (( running >= slots )); do
             wait -n || status=$?
             running=$((running - 1))
         done
@@ -1780,13 +1788,29 @@ wire_and_backend() {
 }
 
 reference_suite() {
-    # Start the long dispatcher and symbol translations first. They write
+    # Start the long dispatcher, symbol and global record work first. They write
     # disjoint files under fresh/ and share Cargo's locked target directory.
     # Join both groups before checking the proofs that combine their results.
+    # The patch proofs take as long as all of that and share only the model.
+    # Run these in the background: `||` would turn errexit off inside them.
     mkdir "$out/fresh"
-    run_wave fresh_extract target_extract reference_patches repair "$@" \
-        binding target_readers target_lookup target_relocations
-    reference_check
+    local patches status=0 patch_status=0
+    reference_patches >"$out/patches.log" 2>&1 &
+    patches=$!
+    wave_slots=$((jobs > 1 ? jobs - 1 : 1)) run_wave fresh_extract target_extract target_relocations repair "$@" \
+        binding target_readers target_lookup &
+    wait "$!" || status=$?
+    while (( status == 0 )) && [[ ! -e "$out/reference-ready" ]]; do
+        kill -0 "$patches" 2>/dev/null || status=1
+        sleep 1
+    done
+    if (( status == 0 )); then
+        reference_check &
+        wait "$!" || status=$?
+    fi
+    wait "$patches" || patch_status=$?
+    cat "$out/patches.log"
+    return $((status ? status : patch_status))
 }
 
 if [[ ${2-} == --cli ]]; then

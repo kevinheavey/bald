@@ -19,6 +19,8 @@ def parse_args():
     parser.add_argument("--jobs", type=int, default=3, help="Maximum concurrent lean processes")
     parser.add_argument("--log", help="Append per-module stdout/stderr to this file in input order")
     parser.add_argument("--flag", action="append", default=[], help="Extra flag passed to lean (repeatable)")
+    parser.add_argument("--heavy", action="append", default=[], metavar="MODULE",
+                        help="Never run two of these at once: each needs several GB (repeatable)")
     parser.add_argument("modules", nargs="+", help="Module names (without .lean, e.g. Foo or Dir/Bar)")
     return parser.parse_args()
 
@@ -37,6 +39,11 @@ def main() -> int:
     args = parse_args()
     modules = args.modules
     jobs = max(1, args.jobs)
+
+    heavy = set(args.heavy)
+    if unknown := heavy - set(modules):
+        sys.stderr.write(f"aeneas-lean-parallel: --heavy names no listed module: {sorted(unknown)}\n")
+        return 1
 
     by_key = {module_key(m): m for m in modules}
     deps: dict[str, set[str]] = {}
@@ -74,8 +81,12 @@ def main() -> int:
         while graph.is_active():
             ready.extend(graph.get_ready())
             ready.sort(key=depth.__getitem__, reverse=True)
-            while ready and len(in_flight) < jobs and not failed:
-                mod = ready.pop(0)
+            while len(in_flight) < jobs and not failed:
+                busy = not heavy.isdisjoint(in_flight.values())
+                mod = next((m for m in ready if not (busy and m in heavy)), None)
+                if mod is None:
+                    break
+                ready.remove(mod)
                 fut = pool.submit(build_one, args.lean, args.flag, mod)
                 in_flight[fut] = mod
             if not in_flight:

@@ -58,7 +58,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkHistoryDynamicReplay --exe LinkHistoryTlsReplay --exe LinkGuardDynamicReplay
         --exe LinkHistoryClientsReplay
-        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
+        --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe LinkReferenceDynamicMain --exe LinkReferenceDynamicPublicationReplay
         --exe LinkReferenceDynamicCaptureReplay
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
@@ -200,6 +200,7 @@ check_dynamic_programs() {
     python3 verification/system_link_compare_contract.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_compare_debug.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
+    python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_project.py "$out/LinkReferenceDynamicMain" --linker "$linker" --replay "$out/LinkHistoryDynamicReplay" --tls-replay "$out/LinkHistoryTlsReplay" --guard-replay "$out/LinkGuardDynamicReplay" --client-replay "$out/LinkHistoryClientsReplay"
@@ -478,7 +479,7 @@ fi
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
-        LinkResolve LinkResolveArchive LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \

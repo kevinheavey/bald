@@ -20,6 +20,9 @@ pub struct Activation<'a, 'link, 'table, T> {
     files: &'a [T],
     seeds: &'a [FileSeed<'link, 'table>],
     active: Vec<bool>,
+    /// The libraries that the last selection needs. Activation adds
+    /// shadows, which only another selection reads.
+    needed: Option<Vec<bool>>,
 }
 
 impl<'a, 'link, 'table, T: ExtractionInput<'link>> Activation<'a, 'link, 'table, T> {
@@ -29,6 +32,7 @@ impl<'a, 'link, 'table, T: ExtractionInput<'link>> Activation<'a, 'link, 'table,
             files,
             seeds,
             active: vec![false; files.len()],
+            needed: None,
         })
     }
 
@@ -56,6 +60,10 @@ impl<'a, 'link, 'table, T: ExtractionInput<'link>> Activation<'a, 'link, 'table,
         }
         active
     }
+    /// Another selection was extracted: what it needs is to be seen.
+    pub fn reselected(&mut self) {
+        self.needed = None;
+    }
     /// Grow activation monotonically after a member exposes a new strong demand.
     pub fn update(
         &mut self,
@@ -66,11 +74,12 @@ impl<'a, 'link, 'table, T: ExtractionInput<'link>> Activation<'a, 'link, 'table,
         scan: &mut Option<DemandScan>,
         group_passes: Option<&[Option<u32>]>,
     ) -> bool {
-        let next = self.eager(par, keys, live, scan);
+        let next = self.needed.take().unwrap_or_else(|| self.eager(par, keys, live, scan));
         let (files, seeds, active) = (self.files, self.seeds, &mut self.active);
         let Some(input) = next.iter().zip(active.iter()).position(|(&new, &old)| new && !old) else {
             return false;
         };
+        self.needed = Some(next);
         let at_read = group_passes.map_or_else(
             || {
                 !files[input].grouped() || {

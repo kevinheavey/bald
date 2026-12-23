@@ -86,7 +86,14 @@ pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasE
     let mut added = Vec::new();
     for (_, object) in objects {
         for symbol in &object.symbols {
-            if symbol.section_number == 0 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
+            // An object's own weak external (clang's `??_E`) may be the
+            // alias's only user as well as its declaration.
+            if symbol.section_number == 0
+                && matches!(
+                    symbol.storage_class,
+                    bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
+                )
+            {
                 let name = object.symbol_name(symbol);
                 let key = name_key(name);
                 if aliases.remove(&key) {

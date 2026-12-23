@@ -6,7 +6,6 @@ use bald_layout_script_empty::EmptySections;
 use bald_layout_script_types::{
     LinkerMade, MemoryRegionUsage, ReplayOut, ScriptDataSite, ScriptDot, ScriptSecPlan, ScriptWrite,
 };
-use bald_resolve_types::{Definition, Resolution};
 use bald_script_claim::Claim;
 use bald_script_env::{BaseEnv, DotProvenance, SectionRef};
 use bald_script_expr::{AssignId, eval::SymbolSection};
@@ -48,6 +47,8 @@ pub enum ObjSym {
     Abs(u64),
     Undefined(u64),
     Output(OutputSectionId, u64),
+    // GNU ld's `.TOC.`, which rounds the start of `.got` down to 256 bytes.
+    Toc(OutputSectionId),
     // A linker bound, and whether the link references it so DEFINED holds.
     Bound(bald_layout_script_bounds::Bound, bool),
     Common { sec: OutputSectionId, off: u64, val: u64 },
@@ -61,11 +62,16 @@ pub enum ObjSym {
 #[cfg(target_pointer_width = "64")]
 const _: () = core::assert!(std::mem::size_of::<ObjSym>() == 32);
 impl ObjSym {
-    /// A native definition, or a bound the link's references define.
+    /// A native definition, or a bound or `.TOC.` the link's references define.
     pub fn kept(&self) -> bool {
         matches!(
             self,
-            Self::Sec { .. } | Self::Common { .. } | Self::Merged { .. } | Self::Discarded | Self::Bound(_, true)
+            Self::Sec { .. }
+                | Self::Common { .. }
+                | Self::Merged { .. }
+                | Self::Discarded
+                | Self::Toc(_)
+                | Self::Bound(_, true)
         )
     }
     pub fn value(&self, outsecs: &[OutputSection]) -> Option<u64> {
@@ -74,6 +80,7 @@ impl ObjSym {
             ObjSym::Abs(v) | ObjSym::Undefined(v) => v,
             ObjSym::Discarded => 0,
             ObjSym::Bound(bound, _) => bound.value(outsecs),
+            ObjSym::Toc(sec) => (outsecs[sec].addr & !255).wrapping_add(0x8000),
             ObjSym::Sec { sec, off, .. }
             | ObjSym::Common { sec, off, .. }
             | ObjSym::Merged { sec, off, .. }
@@ -370,6 +377,7 @@ impl BaseEnv for LayoutEnv<'_> {
                 ObjSym::Sec { sec, .. }
                 | ObjSym::Common { sec, .. }
                 | ObjSym::Merged { sec, .. }
+                | ObjSym::Toc(sec)
                 | ObjSym::Output(sec, _) => Some(SectionRef::Output(sec.index() as u32)),
             };
             let origin = if matches!(
@@ -718,22 +726,6 @@ pub fn declared_region(
     let load = output.lma_region.as_deref().filter(|_| !sections.lld && output.addr.is_none());
     let name = output.region.as_deref().or(load);
     name.map(|name| region_index(sections, regions, name)).transpose()
-}
-/// Backend symbols follow their storage while a script's addresses converge.
-#[cold]
-pub fn add_backend_symbols(
-    resolution: &Resolution<'_>,
-    got_base: Option<OutputSectionId>,
-    dynamic: Option<OutputSectionId>,
-    symbols: &mut FxHashMap<Vec<u8>, ObjSym>,
-) {
-    for (name, section) in [(b"_GLOBAL_OFFSET_TABLE_".as_slice(), got_base), (b"_DYNAMIC".as_slice(), dynamic)] {
-        if let Some(section) = section
-            && resolution.lookup(name).is_none_or(|global| matches!(global.def, Definition::LinkerDefined))
-        {
-            symbols.insert(name.to_vec(), ObjSym::Output(section, 0));
-        }
-    }
 }
 impl PassInputs<'_> {
     /// GNU's `*default*` region alone places a full script's sections.

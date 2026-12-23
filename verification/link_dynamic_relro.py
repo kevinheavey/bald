@@ -192,7 +192,20 @@ def test(ref, tools):
                 run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", sys.executable, __file__,
                     "--observe", out.resolve(), protection, mode)
                 compare_file(ref, out, *args)
-                run(ref, "--compare-scope", out, *args, "--against", "dep.so")
+                other = "lazy" if mode == "now" else "now"
+                compare_file(ref, out, *args, "-z", other, failure="bound at a different time")
+                compare_file(ref, out, *args, "-z", "norelro" if protected else "relro", failure="protect")
+                if protected:
+                    # Protection that ends early or covers writable data.
+                    data = bytearray(out.read_bytes())
+                    first = struct.unpack_from("<Q", data, 32)[0]
+                    head, = [p for p in range(first, first+56*struct.unpack_from("<H", data, 56)[0], 56)
+                             if struct.unpack_from("<I", data, p)[0] == 0x6474e552]
+                    size = struct.unpack_from("<Q", data, head+40)[0]
+                    for changed, reason in ((0, "protect"), (size+0x3000, "RELRO segment")):
+                        struct.pack_into("<Q", data, head+40, changed)
+                        Path("shrunk").write_bytes(data)
+                        compare_file(ref, "shrunk", *args, failure=reason)
                 if protected and mode == "lazy":
                     redirected(ref, out, args)
                 if tool == ref:

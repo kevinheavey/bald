@@ -136,5 +136,6 @@ def check_sources(ref, linkers, gnu):
     reject("STARTUP(source-entry.o) STARTUP(source-entry.o)", "duplicate STARTUP")
     reject("OUTPUT_ARCH(aarch64) INCLUDE layout.ld", "inconsistent script targets")
     reject("OUTPUT_FORMAT(elf64-littleriscv) SECTIONS {}", "disagrees with input")
-    reject("TARGET(elf32-i386)", "unsupported script target")
+    reject("TARGET(elf32-i386)", "disagrees with input")
+    reject("TARGET(elf32-avr)", "unsupported script target")
     return count

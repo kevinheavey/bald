@@ -9,7 +9,7 @@ namespace LinkReference.Dynamic.Resolver
 open Relr.Elf Relr.Store Relr.Dynamic Relr.Dynamic.Runtime
 open Relr.Dynamic.Machine (Domain Session)
 
-variable {j : Job} {main : Option Nat} {root : Mixed.Image}
+variable {j : Extended.Object} {main : Option Nat} {root : Mixed.Image}
     {answer : Ifunc.Returns} {ctx : Extended.Context}
 
 def memoryAfter (g : Extended.Group j main root answer ctx) (h : List Runtime.Call) :=

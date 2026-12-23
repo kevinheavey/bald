@@ -375,6 +375,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   keeps the reference's IFUNC type). `__tls_get_addr` that TLS relaxation
   left unreferenced in a static link is not listed (GNU ld PR 4317; lld
   lists it), unless `--emit-relocs` or `-u` keeps it.
+  Like GNU ld, GNU mode lists an undefined symbol only if an output
+  `.dynsym` imports it, so not a hidden weak one, nor any once a script
+  discards `.dynsym`: Linux's `sorttable` misreads runs of them and dropped a
+  traceable function from an arm64 kernel (LLD-linked kernels lose it too).
 - A shared library's protected symbols bind locally in both modes: pointers
   to them are `RELATIVE` relocations and their GOT slots need no dynamic
   relocation or relax away, on every target. GNU ld 2.44 keeps them
@@ -546,6 +550,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   page of an address inside one, over the neighbour's contents.
   One whose sections were all dropped gets the first page boundary after the
   LOADs before it, since glibc refuses a library whose last LOAD ends at zero.
+  When a LOAD holds the headers, an empty one declared before every other, or
+  whose address is past the next one's, is dropped as in ld.lld: loaders take
+  the first LOAD for the start of the image and want ascending addresses.
 - In LLD mode an empty `.bss` at the end of a read-only `PHDRS` LOAD does not
   extend its memory past its file bytes, which loaders refuse. ld.lld drops
   the section when `--gc-sections` leaves it no input, or makes the segment
@@ -562,6 +569,7 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   the overlay has an `AT`. When any later section, even an empty one, sits
   above the member, GNU ld loads it at its run address instead, on top of the
   first member, and then refuses the overlap.
+  One with an empty first member takes no `AT>` from the section before it.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.
@@ -919,7 +927,8 @@ compiler output; name such a table as a C identifier, or link with
 `--no-incremental`.
 
 Assembly may split code over sections and run on from one into the next.
-The section's last bytes show it on AArch64, x86-64 and RISC-V: not a branch,
+The section's last bytes show it on AArch64, x86-64 and RISC-V (32-bit and
+big-endian too): not a branch,
 a trap, filler (on RISC-V after another end), eight zeros, an `exit` system
 call, or a call that ends a function with a size. Other system calls return.
 No compiled code, nor any in glibc, musl, libstdc++ or
@@ -1741,6 +1750,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   it refuses them ("recompile with -fPIC"). An undefined weak thread-local
   sits at TP offset 0. A checked `MOVW_PREL` field that cannot hold the
   distance to 0 fails the link (GNU ld truncates it).
+- **Code padding** is no-ops in GNU mode, with or without a linker script (GNU
+  ld uses zeros, an undefined instruction, under a script that gives no fill).
+  LLD mode writes zeros, except in `.init` and `.fini`, whose fragments run
+  into each other across their padding (they crash when lld links them).
 - Consecutive relocations at one offset are applied one by one, so the last
   wins, as in LLD; GNU ld composes them as the ABI describes. No assembler
   emits such a pair.
@@ -1965,6 +1978,8 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   after a 256-aligned `.got` and inside `PT_GNU_RELRO`, also under an
   `INSERT` script, where GNU ld's default `.got : ALIGN(256) { *(.got .toc) }`
   still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
+  A script expression reads it too, except in GNU mode when a `.toc` output
+  section could start the TOC.
 - **One TOC.** `-mcmodel=small` objects whose TOC entries exceed 64 KiB in
   total are refused (`.toc` out of range), big-endian too. GNU ld splits them
   into several TOCs with stubs that switch r2.

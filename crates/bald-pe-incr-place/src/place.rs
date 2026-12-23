@@ -99,6 +99,13 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// Whether an old slot held a name at `rva`. An empty one covers no address:
+    /// it did if the name resolves elsewhere `now` (`None`: not known).
+    pub fn held(&self, rva: u64, now: impl Fn() -> Option<Option<Resolved>>) -> bool {
+        let moved = || now().is_some_and(|now| !matches!(now, Some(Resolved::Defined { rva: now, .. }) if now == rva));
+        self.old_ranges.iter().any(|&(a, b)| a <= rva && rva < b || a == b && a == rva && moved())
+    }
+
     /// Ordinary placements populate `outs`. Unwind records go directly to the exception table.
     pub fn is_placed(&self, section: usize) -> bool {
         self.outs.get(section).is_some_and(Option::is_some) || self.pdata.binary_search(&section).is_ok()
@@ -166,7 +173,7 @@ pub fn place(
     // link's): it would clear the object's units, leaving holes in `.debug_*`.
     let dwarf = |name: &[u8]| bald_coff_types::section_family::is_dwarf(name);
     if detail.sections.iter().any(|s| dwarf(&state.outputs[s.out as usize].name))
-        || state.outputs.iter().any(|o| dwarf(&o.name))
+        || (state.keeps_dwarf || state.outputs.iter().any(|o| dwarf(&o.name)))
             && (0..object.sections.len()).any(|si| dwarf(object.section_name_at(si)))
     {
         return Err(format!("{} has DWARF sections a patch would not rewrite", object.name).into());

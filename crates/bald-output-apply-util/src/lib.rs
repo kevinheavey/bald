@@ -77,7 +77,7 @@ pub struct I32Overflow;
 
 #[inline]
 pub fn check_i32(v: i64) -> std::result::Result<(), I32Overflow> {
-    bald_arithmetic::signed_word32(v).ok_or(I32Overflow).map(drop)
+    bald_arithmetic::signed_word32(v).map(|_| ()).ok_or(I32Overflow)
 }
 
 /// Check a 32-bit signed or unsigned field without truncating the value.

@@ -116,7 +116,9 @@ structure SameSection (h : bald_elf_abi.Shdr) (s : Relr.Elf.Objects.Section) : P
 structure SameSymbol (u : bald_input_types.ObjectFile (σ := σ)) (i : Nat) (x : bald_elf_abi.Sym)
     (s : Relr.Elf.Objects.Symbol) : Prop where
   spelling : text u.strtab x.st_name.val = s.name
-  sect : ∃ n k, n.val = i ∧ u.sym_shndx n = .ok k ∧ index x k.val = s.sect
+  /-- Bald turns large COMMON symbols into ordinary ones. -/
+  sect : ∃ n k, n.val = i ∧ u.sym_shndx n = .ok k ∧
+    index x k.val = if s.sect = LinkIndex.inputLargeCommon then LinkIndex.inputCommon else s.sect
   info : x.st_info.val = s.info
   other : x.st_other.val = s.other
   value : x.st_value.val = s.value
@@ -132,9 +134,11 @@ structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) 
   read : Relr.Elf.Objects.readInfoAs 8 1 b = .ok f
   bytes : bytesOf u.file.data = b
   sections : List.Forall₂ SameSection u.file.sections.val f.sections.toList
-  /-- Names and alignments of sections. The reference reads them where it needs them. -/
+  /-- Names and alignments of sections. The reference reads them where it needs them.
+  Like GNU ld, Bald repairs an alignment that is not a power of two, and the
+  reference refuses it. -/
   headers : ∀ i h, u.file.sections.val[i]? = some h →
-    h.sh_addralign.val = number b (number b 40 8 + 64*i + 48) 8 ∧
+    (∀ a, a = number b (number b 40 8 + 64*i + 48) 8 → (a = 0 ∨ ∃ k, a = 2^k) → h.sh_addralign.val = a) ∧
     ∀ t, f.sections[Relr.Elf.Objects.sectionNames b]? = some t →
       ∀ n, Relr.Elf.Objects.nameAt b t (number b (number b 40 8 + 64*i) 4) = .ok n →
         text u.file.shstrtab h.sh_name.val = n
@@ -143,7 +147,10 @@ structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) 
   /-- Locals come first. Neither parser requires it, but the reference
   checks it before it uses an object. -/
   globals : orderedBindings f = true → ∀ i s, f.symbols[i]? = some s → (s.binding = 0 ↔ i < u.file.first_global.val)
-  relocations : ∀ s ∈ f.sections.toList, List.Forall₂ (SameRow b) (u.rows s.index) (rowOffsets f s)
+  /-- The rows of loaded sections. The reference first expands CREL tables into
+  RELA records at the end of the file. -/
+  relocations : ∀ c g, StaticRelocations.expand b f = .ok (c,g) → ∀ s ∈ g.sections.toList,
+    s.flags &&& 2 ≠ 0 → s.flags &&& 0x800 = 0 → List.Forall₂ (SameRow c) (u.rows s.index) (rowOffsets g s)
 
 /-! ## The two sets of files -/
 

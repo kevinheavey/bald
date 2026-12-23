@@ -1,7 +1,11 @@
 import SystemLinkMachineProofs
-import SystemLinkHost
+import SystemLinkCopy
+import SystemLinkDirectory
 import SystemLinkScope
 import SystemLinkScriptProofs
+import SystemLinkTlsCompareProofs
+import SystemLinkTlsForms
+import SystemLinkTlsScope
 import SystemLinkUnwindBoth
 import Lean.Elab.Command
 

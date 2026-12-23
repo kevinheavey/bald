@@ -37,13 +37,50 @@ private theorem sameTags {a b : Source} {name other} {d v : DynDir}
   have eqO := (Option.some.inj off).symm
   exact ⟨ts,by cases ed : d.strs; cases ev : v.strs; simp_all⟩
 
-variable {j : Job} {b : ByteArray} {e : Entry} {s : Space} {file : Name} {parents : Paths}
-  {o : Opened}
+variable {e : Entry} {s : Space} {file : Name} {parents : Paths} {o : Opened}
 
 /-- RUNPATH is local to the requesting object and comes after the
 environment. RPATH precedes the environment and extends the inherited
 chain. Slash-containing dependency names bypass this directory search. -/
-theorem directories (c : Certificate j b) {path : Name} (specified : j.runpath = some path)
+theorem searched {d : Dso} {path : Name} {newDtags : Bool} (same : e.src.bytes = d.src.bytes)
+    (missing : d.dir.ts.lookup (if newDtags then 15 else 29) = none)
+    (found : rawTag e d.dir (if newDtags then 29 else 15) = .ok (some path)) (opened : openFile s e file parents = .ok o) :
+    ∃ ds, expandDirs s file path = .ok ds ∧
+      o.chain = (if newDtags then parents else ds ++ parents) ∧
+      ∀ n : Name, 47 ∉ n →
+        Search.candidates s o n =
+          filesIn s n (if newDtags then s.environment ++ ds
+            else ds ++ parents ++ s.environment) ++
+          (s.cache.lookup n).toList ++ filesIn s n s.defaults := by
+  obtain ⟨_,_,inheritance,h,old,new⟩ := open_sound opened
+  obtain ⟨ts,strs⟩ := sameTags h (header_sound d.directoryRead) same
+  have change (k : Nat) : rawTag e o.dir k = rawTag e d.dir k := by
+    unfold rawTag
+    rw [ts,strs]
+  have absent : rawTag e d.dir (if newDtags then 15 else 29) = .ok none := by
+    unfold rawTag
+    rw [missing]
+    rfl
+  unfold tagged at old new
+  rw [change] at old new
+  cases mode : newDtags <;> simp only [mode,Bool.false_eq_true,ite_false,ite_true] at found absent
+  · rw [found] at old
+    rw [absent] at new
+    obtain ⟨ds,dirs,rpath⟩ := Dir.bound (p := expandDirs s file path) old
+    have run : o.runpath = none := (Except.ok.inj new).symm
+    have r : o.rpath = some ds := (Except.ok.inj rpath).symm
+    refine ⟨ds,dirs,by simp [Opened.chain,run,r,inheritance],?_⟩
+    intro n hn
+    simp [Search.candidates,hn,Opened.chain,run,r,inheritance]
+  · rw [found] at new
+    rw [absent] at old
+    obtain ⟨ds,dirs,runpath⟩ := Dir.bound (p := expandDirs s file path) new
+    have run : o.runpath = some ds := (Except.ok.inj runpath).symm
+    refine ⟨ds,dirs,by simp [Opened.chain,run,inheritance],?_⟩
+    intro n hn
+    simp [Search.candidates,hn,run]
+
+theorem directories {j : Job} {b : ByteArray} (c : Certificate j b) {path : Name} (specified : j.runpath = some path)
     (same : e.src.bytes = b) (opened : openFile s e file parents = .ok o) :
     ∃ ds, expandDirs s file path = .ok ds ∧
       o.chain = (if j.output.newDtags then parents else ds ++ parents) ∧
@@ -52,36 +89,11 @@ theorem directories (c : Certificate j b) {path : Name} (specified : j.runpath =
           filesIn s n (if j.output.newDtags then s.environment ++ ds
             else ds ++ parents ++ s.environment) ++
           (s.cache.lookup n).toList ++ filesIn s n s.defaults := by
-  obtain ⟨_,_,inheritance,h,old,new⟩ := open_sound opened
   have src : c.obj.src.bytes = b := congrArg Source.bytes c.group.rootRead
-  obtain ⟨ts,strs⟩ := sameTags h (header_sound c.obj.directoryRead) (same.trans src.symm)
-  have change (k : Nat) : rawTag e o.dir k = rawTag e c.obj.dir k := by
-    unfold rawTag
-    rw [ts,strs]
   obtain ⟨missing,tag,_⟩ := searchPath c e same
-  have absent : rawTag e c.obj.dir j.otherTag = .ok none := by
-    unfold rawTag
-    rw [missing]
-    rfl
   rw [specified] at tag
-  unfold tagged at old new
-  rw [change] at old new
-  cases mode : j.output.newDtags <;>
-    simp [Job.searchTag,Job.otherTag,mode] at tag absent
-  · rw [tag] at old
-    rw [absent] at new
-    obtain ⟨ds,dirs,rpath⟩ := Dir.bound (p := expandDirs s file path) old
-    have run : o.runpath = none := (Except.ok.inj new).symm
-    have r : o.rpath = some ds := (Except.ok.inj rpath).symm
-    refine ⟨ds,dirs,by simp [Opened.chain,run,r,inheritance],?_⟩
-    intro n hn
-    simp [Search.candidates,hn,Opened.chain,run,r,inheritance]
-  · rw [tag] at new
-    rw [absent] at old
-    obtain ⟨ds,dirs,runpath⟩ := Dir.bound (p := expandDirs s file path) new
-    have run : o.runpath = some ds := (Except.ok.inj runpath).symm
-    refine ⟨ds,dirs,by simp [Opened.chain,run,inheritance],?_⟩
-    intro n hn
-    simp [Search.candidates,hn,run]
+  refine searched (d := c.obj) (same.trans src.symm) ?_ ?_ opened <;>
+    cases mode : j.output.newDtags <;> simp only [Job.searchTag,Job.otherTag,mode] at missing tag <;>
+      first | exact missing | exact tag
 
 end LinkReference.Dynamic.Path

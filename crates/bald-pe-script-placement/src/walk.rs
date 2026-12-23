@@ -25,6 +25,8 @@ pub struct Program<'a> {
     /// ARM64 range thunks' output sections, planned offsets and new ones.
     pub thunks: Vec<((OutputSectionId, u64), u64)>,
     pub sizes: FxHashMap<OutputSectionId, (u64, u64)>,
+    /// The import thunks' offset in `.text`, after all its input.
+    pub import_thunks: Option<u64>,
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
 }
 pub fn run<'a, const STRICT: bool>(
@@ -102,6 +104,7 @@ pub fn run<'a, const STRICT: bool>(
             thunks: Vec::new(),
             tables: Vec::new(),
             sizes: FxHashMap::default(),
+            import_thunks: None,
         };
         let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
         let mut image_dot = opts.image.base + headers;
@@ -438,6 +441,12 @@ pub fn run<'a, const STRICT: bool>(
                                 size = next + common.size;
                             }
                         }
+                    }
+                    let last_thunk = p.thunk_syms.len().checked_sub(1).filter(|_| p.text_idx == Some(id));
+                    if let Some(last) = last_thunk.and_then(|last| p.thunk_offset(last)) {
+                        let base = bald_pe_script_plan::environment::align(start + size, 16)? - start;
+                        program.import_thunks = Some(base);
+                        size = base + last + p.thunk_size;
                     }
                     if dropped {
                         ensure!(

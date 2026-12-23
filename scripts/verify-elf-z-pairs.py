@@ -10,7 +10,7 @@ import tempfile
 
 from elf_facts import Elf
 from reference_lld import reference_lld
-from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require
 
 
 def fixtures(work, lld):
@@ -126,7 +126,6 @@ def main():
     references = {"ld.lld": reference_lld("ld.lld"), "ld.bfd": shutil.which("ld.bfd")}
     require(references["ld.bfd"], "ld.bfd must be on PATH")
     if supplied is None:
-        verify_policy_harnesses(("lld_z_pair_defaults", "lld_z_pair_transition"), (), package="bald-args-values")
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

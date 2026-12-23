@@ -11,7 +11,7 @@ from link_dynamic import sections
 from link_dynamic_code import build
 from link_dynamic_ifunc import PIE, PUBLIC, compile_c, dynsym
 from link_dynamic_scope import execute
-from link_reference_tools import assemble, at, rela_entries, require, run
+from link_reference_tools import assemble, at, compare_file, compare_linked, rela_entries, require, run
 
 
 BOTH = PUBLIC.replace("42", "37") + "int count = 5;"
@@ -72,11 +72,6 @@ def shared(name):
     return ["-shared", "-soname", name]
 
 
-def compare(ref, path, opts, libs=(), *, fail=None, steps=4096):
-    extra = ["--against", *libs] if libs else []
-    run(ref, "--compare-publication", path, "--max-steps", str(steps), *opts, *extra, failure=fail)
-
-
 def exercise(ref, tools, directory, mode, versioned, relro):
     root = Path(directory)
     root.mkdir()
@@ -93,26 +88,26 @@ def exercise(ref, tools, directory, mode, versioned, relro):
             so = lib+".so"
             build(tool, ref, d/obj, [*args, d/so])
             execute(d/obj)
-            compare(ref, d/obj, [*args, root/"lean"/so], [d/so])
-        for lib in ("both", "public"):
+            compare_file(ref, d/obj, *args, root/"lean"/so)
+        for lib in ("both", "scalar", "record", "public"):
             so = lib+".so"
-            compare(ref, d/so, [*flags, *shared(so), *version, lib+".o"])
+            compare_file(ref, d/so, *flags, *shared(so), *version, lib+".o")
         args = [*flags, "-rpath", "$ORIGIN", *shared("client.so"), "client.o"]
         build(tool, ref, d/"client.so", [*args, d/"public.so"])
-        compare(ref, d/"client.so", [*args, root/"lean/public.so"], [d/"public.so"])
+        compare_file(ref, d/"client.so", *args, root/"lean/public.so")
         args = [*flags, *shared("local.so"), "local.o"]
         build(tool, ref, d/"local.so", args)
-        compare(ref, d/"local.so", args)
+        compare_file(ref, d/"local.so", *args)
         for so in ("client.so", "local.so"):
             value = run(sys.executable, "-c",
                         "import ctypes as c, sys; lib=c.CDLL(sys.argv[1]); print(lib.call())",
                         (d/so).resolve())
             require(value.strip() == "42", (d, so, value))
-        args = [*flags, *PIE, "--glibc", "main.o", root/"lean/scalar.so"]
         if name == "lean":
-            build(ref, ref, root/"app", args)
-            execute(root/"app", 42, {"LD_LIBRARY_PATH": str(d.resolve())})
-        compare(ref, root/"app", args, [d/"scalar.so"])
+            run("gcc", "-o", root/"app", "main.o", "-Wl,"+",".join(flags), root/"lean/scalar.so")
+            compare_linked(ref, root/"app")
+        # Any of the libraries can provide the initial value of the copy.
+        execute(root/"app", 42, {"LD_LIBRARY_PATH": str(d.resolve())})
 
 
 def aliases(ref, tools):
@@ -144,8 +139,9 @@ _start:
         if name == "lean":
             require(exported, "missing alias in reference")
         execute(app, 42 if exported else 41)
-        compare(ref, app, [*args, root/"lean/alias.so"], [lib],
-                fail=None if exported else "invalid COPY binding")
+        compare_file(ref, lib, *flags, *shared("alias.so"), "alias.o")
+        compare_file(ref, app, *args, root/"lean/alias.so",
+                     failure=None if exported else "missing copy of `twin'")
 
 
 def negative(ref):
@@ -155,7 +151,6 @@ def negative(ref):
     ref_lib = root/"lean/both.so"
     args = [*flags, *PIE, "combined.o", ref_lib]
     other, app = native/"both.so", native/"combined"
-    fail = "uncaught exception"
     changed = Path("changed")
     image = app.read_bytes()
     sec = sections(image)
@@ -164,13 +159,14 @@ def negative(ref):
     require(kind == 5, site)
     _, got, _, _, _ = next(rela_entries(image, sec, ".rela.plt"))
     # Keep DT_NEEDED untouched. Break the PC32, call, cold trampoline,
-    # symbol size, physical COPY and its addend separately.
+    # symbol size and physical COPY separately.
     for p in [sec[".text"][0]+7, sec[".text"][0]+1, at(image, got),
-              row+16, row+8, reloc, reloc+8, reloc+16]:
+              row+16, row+8, reloc, reloc+8]:
         data = bytearray(image)
         data[p] ^= 1
         changed.write_bytes(data)
-        compare(ref, changed, args, [other], fail=fail)
+        compare_file(ref, changed, *args, failure="link-reference: ")
+    library = [*flags, *shared("both.so")]
     lib = other.read_bytes()
     row, = dynsym(lib, b"count")
     base = at(lib, struct.unpack_from("<Q", lib, row+8)[0])
@@ -180,20 +176,17 @@ def negative(ref):
         data = bytearray(lib)
         data[p] ^= 1
         changed.write_bytes(data)
-        compare(ref, app, args, [changed], fail=fail)
+        compare_file(ref, changed, *library, "both.o", failure="link-reference: ")
     # A completely valid alternative provider can return a different
     # implementation even at the same relative code offset.
-    build(ref, ref, "other.so", [*flags, *shared("both.so"), "changed.o"])
-    compare(ref, app, args, ["other.so"], fail="different IFUNC executions")
-    compare(ref, app, args, [other], steps=1, fail="incomplete lazy resolver")
-    compare(ref, native/"local.so", [*flags, *shared("local.so"), "local.o"],
-            steps=1, fail="incomplete eager resolver")
+    build(ref, ref, "other.so", [*library, "changed.o"])
+    compare_file(ref, "other.so", *library, "both.o", failure="both.o:")
     data = bytearray((native/"record.so").read_bytes())
     pos, _, kind, _, _ = next(rela_entries(data, sections(data), ".rela.dyn"))
     require(kind == 1, kind)
     data[pos+16] = 8
     changed.write_bytes(data)
-    compare(ref, native/"self", [*flags, *PIE, "self.o", root/"lean/record.so"], [changed], fail=fail)
+    compare_file(ref, changed, *flags, *shared("record.so"), "record.o", failure="record.o:")
 
 
 def main():

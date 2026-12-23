@@ -360,6 +360,24 @@ fn removed_names_lose_their_public_symbols() {
     assert!(!publics.contains("unused_name"), "{publics}");
 }
 
+/// Clang declares a class's `??_E` a weak alias in each object that uses it,
+/// which may be the changed object alone.
+#[test]
+fn patched_objects_keep_the_publics_of_their_weak_aliases() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let pdb = format!("/pdb:{}", t.path("app.pdb").display());
+    let extra = ["/debug:full", pdb.as_str()];
+    let main = t.cc("m.s", ".globl entry\nentry: call real\n call f\n ret\n.globl real\nreal: movl $7, %eax\n ret\n");
+    let source = |code: &str| format!(".globl f\nf: {code}\n call al\n ret\n.weak al\n.set al, real\n");
+    let a = t.cc("a.s", &source("nop"));
+    link_to(&t, "app", &[&main, &a], &extra);
+    t.cc("a.s", &source("addl $1, %eax\n addl $2, %eax"));
+    assert_patched(&link_to(&t, "app", &[&main, &a], &extra), "weak alias");
+    let publics = Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(t.path("app.pdb")).checked_output();
+    let publics = String::from_utf8_lossy(&publics.stdout);
+    assert!(publics.contains("`al`"), "{publics}");
+}
+
 /// In a GNU-style link a patch's new public in code is a PDB function even
 /// without the COFF function type, as the full link's are (GNU ld's
 /// `--pdb` rule).

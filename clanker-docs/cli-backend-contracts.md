@@ -28,7 +28,7 @@ The native image checks use concrete objects. The ELF harness starts with the pa
 
 ```sh
 scripts/check-wasm-kind-aeneas.sh /path/to/aeneas
-cargo kani --tests -Z stubbing -p bald-args-state --harness explicit_elf_entry_overrides_script_entry_and_script_defaults --harness elf_script_entry_preserves_symbol_bytes
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
 cargo test --locked -p bald-wasm-args --test wasm_arguments
 cargo test -p bald --test elf_options_output relocatable_link_honours_an_explicit_entry
 cargo test -p bald --test macho_option_outputs the_last_entry_operand_names_the_function_in_lc_main
@@ -102,8 +102,7 @@ The cursor harness considers zero through two following raw words, with or witho
 The Linux x86-64 link survey runs GNU BFD alongside named, explicitly selected and automatic Bald invocations. It places real object files under six invalid numeric names, compares diagnostics with and without a second object, and checks separate and joined forms of `-G` and `--gpsize`. Successful links verify the ELF type and the executable exit value. The 284 small-data links and 26 Bald worker/path links passed. The latter exercise an option-looking next word, an out-of-range worker count, and UTF-8 and non-UTF-8 output paths. Automatic ELF also inherits the worker count as its ThinLTO job count. Hexadecimal `0x2` needs an explicit decimal ThinLTO override in that personality.
 
 ```sh
-cargo kani --tests -p bald-args-spelling --harness a_declined_operand_is_replayed_once_and_an_accepted_result_consumes_only_its_word
-cargo kani --tests -p bald-args-spelling --harness gnu_optional_operands_resolve_numeric_looking_words --harness an_invalid_octal_g_size_is_owned_and_cannot_become_a_positional_file
+scripts/check-aeneas.sh ~/aeneas --cli
 cargo test --locked -p bald-args-parser --lib semantic_dispatch_agrees_with_early_option_boundaries
 cargo test --locked -p bald-driver-options --test gnu_operand_roles
 cargo test --locked -p bald-args --test arguments a34_args_16
@@ -580,14 +579,12 @@ The partial output can convey a missing note, a non-executable note or an execut
 
 ### GNU input aggregation and warning attribution
 
-The Kani harness calls the production GNU stack aggregator for every prefix of zero to three objects. Each object independently has a missing, plain or executable stack note, may contain metadata only, and is either regular, just-symbols, COMMON storage or a linker-created COMDAT holder. The target machine ranges over every 16-bit value, the requested size over every 64-bit value, and the notes-only policy over both settings. It checks header presence, executable permission and which input to name against an independent scan of the admitted set. A positive size can create a header without input notes. An executable note on an excluded input cannot grant permission. When missing notes imply permission, GNU policy names the last qualifying input.
+[StackPolicy](../verification/aeneas/StackPolicy.lean) proves the production GNU stack aggregator for any number of inputs, every 16-bit machine value, every 64-bit stack size and both notes-only settings. Regular objects with a section table count. Just-symbols files, COMMON storage and linker-created COMDAT holders do not, so an executable note on one of them cannot grant permission. A positive size can create a header without input notes. When missing notes imply permission, GNU policy names the last qualifying input. The checker rejects three faults: naming the first such input, counting COMMON storage and forgetting a machine without executable stacks.
 
-Each object has one real section. The fixture calls production section classification and supplies a fixed thread-local hash seed for an unused archive lookup table. The runner sets checked bounds of two for scanning that section, four for scanning three inputs and 17 for other loops. Kani reported zero failures in 1,382 checks (17 unreachable) and reached all five coverage probes. Removing the production COMMON exclusion failed all three output assertions. Changing the scan to retain the first missing input previously failed the filename assertion.
-
-The native suite exercises 442,368 combinations and independently checks all 65,536 machine values. An earlier symbolic counterexample involving two COMMON inputs was specific to the proof fixture. With the same production code, oracle, symbolic inputs and bounds, placing the three objects in separate local variables passed. Restoring `array::map` followed by `each_ref` in that fixture reproduced failures in all three output assertions. The exact native regression also passed as a Kani proof with separate locals.
+The native suite exercises 442,368 combinations and independently checks all 65,536 machine values.
 
 ```sh
-python3 scripts/kani.py bald-elf-stack-policy
+scripts/check-crates-aeneas.py --format elf ~/aeneas elf-stack-policy
 cargo test --locked -p bald-elf-stack-policy
 ```
 
@@ -739,13 +736,12 @@ Two GNU definition files can also produce different results in the image and in 
 
 The writer harness runs the production header builder and writer on x86 PE32 and x86-64 PE32+, with GNU and native header layouts. It follows the DOS pointer and reads four consecutive fields at offset 72 from the optional header. The four values range independently over the full width of each format. The fixture uses a 512-byte image, no sections or custom DOS stub, and unwind six. All 1,806 checks passed (40 unreachable), with both probes reached.
 
-The width validator proof uses all four arbitrary 64-bit values, valid fixed alignments, and empty input lists. It calls production validation for i386, x86-64 and ARM64. An out-of-range i386 request must reach the invalid-invocation constructor, and every in-range i386 or 64-bit-machine request must return success. The constructor stub checks the rejection condition and ends that path. Exact diagnostic text, return status and output suppression are covered by the executable survey. Modeling the complete error object exceeded the available memory. At unwind eight, 31,989 checks passed (2,013 unreachable) and all three probes were reached.
+[HeaderWidths](../verification/aeneas/HeaderWidths.lean) proves in Lean that the validator refuses the first of the four sizes that needs more than 32 bits, and only for i386. Exact diagnostic text, return status and output suppression are covered by the executable survey.
 
 The executable survey compares 1,344 results against pinned lld-link, pinned LLVM MinGW and GNU ld 2.44. It covers both widths, named and automatic COFF and GNU PE selection, and named and explicit LLVM MinGW selection. It crosses repeated options with up to three definition files, checks the inventory spellings, and compares the four fields as well as GNU's emitted size statements. Another 192 cases enumerate all 16 combinations of oversized fields. The references retain the low 32 bits on PE32. Bald's established validation rejects an oversized value, names the first offending field in reserve/commit and stack/heap order, and leaves no output. PE32+ retains all bits.
 
 ```sh
-scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types
-cargo kani --tests -Z stubbing -p bald-pe-write-validate --harness only_pe32_rejects_a_stack_or_heap_size_that_exceeds_its_field
+scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types pe-write-validate
 cargo kani --tests -Z stubbing -p bald-pe-write-headers --harness stack_and_heap_sizes_reach_the_four_width_specific_header_fields
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
@@ -766,7 +762,7 @@ The 352 additional executable comparisons check overwritten and winning malforme
 
 ```sh
 cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
-cargo kani --tests -Z stubbing -p bald-args-state --harness only_the_winning_stack_and_heap_errors_reach_llvm_diagnostics
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```
 
@@ -806,9 +802,8 @@ The executable suite adds 992 comparisons on x86 and x86-64, with two Bald route
 Two forwarding harnesses call the production MinGW translator. For both separate spellings, a three-byte operand starts with either option prefix, followed by a question mark and any nonzero ASCII byte. For the joined spellings, the embedded operands are fixed dash and slash fixtures and the next word can be an input or another option. Each harness checks operand consumption, the `MingwAction::Xlink` variant, the word length and an arbitrary byte position. The fixture preselects the diagnostic name and treats string formatting as unreachable. Changing the translator to rewrite a leading dash to a slash failed the byte-position assertion. The 256 forwarding comparisons exercise all four inventory spellings with direct and response-file operands. They cover a malformed option whose literal spelling appears in the diagnostic, valid limits that change the following error report, and an unknown dash option which emits a warning and permits a successful link.
 
 ```sh
-cargo kani --tests -p bald-args-parser --harness only_owned_error_limits_replace_the_winning_value_and_error
+scripts/check-aeneas.sh ~/aeneas --cli
 scripts/check-crates-aeneas.py --format args ~/aeneas args-pe-compat
-cargo kani --tests -Z stubbing -p bald-args-last-wins --harness forwarded_assignment_only_replaces_a_translated_base_when_claimed_and_matching
 cargo test --locked -p bald-args --test arguments -- pe_numeric_policies
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
@@ -898,11 +893,11 @@ python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 
 Reference links against production parent `0b98fd12a5` exposed two differences. With `-dT missing.ld -dT valid.ld`, Bald’s LLD personality linked successfully. Pinned ld.lld reported the missing first file, even though it ignored malformed *contents* in a readable first file. GNU ld.bfd 2.44 discarded the earlier default in both cases. The second difference involved a single `ENTRY(late) SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;` script. Bald’s GNU driver chose `late`. GNU’s built-in entry won in the reference ELF header. An explicit CLI entry won on both drivers.
 
-The default-script harness runs the production collection and finalization code. Its history has two defaults and an optional explicit script between them. It varies the driver, presence of the earlier file, whether the explicit script replaced the layout, and an optional help or version request. The winner is readable. Stubs for checking readability and interpreting a script record the path and operation in order. The proof checks the result, the complete trace and a second finalization with no pending scripts. The default-script proof failed on the parent both for accepting the missing file and for skipping its readability check. The entry harness supplies one named insertion, an explicit script entry, optional replacement of the built-in layout and an optional CLI entry. It checks the resolved name and its source. The diagnostic aggregation stub asserts that the bounded history has just one error. The unwind bounds are four and eight respectively.
+[ScriptHistory](../verification/aeneas/ScriptHistory.lean) proves in Lean which default script wins on any command line, and that LLD keeps the earlier ones in order. A plain test then takes every combination of driver, explicit script, missing files and information request through `apply` and `finish_default` with real scripts. It checks which files are reported unreadable, in what order, and that only the winner is interpreted. On the parent, the original proof failed both for accepting the missing file and for skipping its readability check.
 
 The executable survey adds 55 paired invocations per driver. The universal binary also runs the LLD cases with an x86-64 ELF input. A separate Wasm object with the same driver name and neutral relocatable-link flags checks that the selected executable supports automatic dispatch. Two default files independently exist, contain invalid commands or are missing. A readable explicit script can precede, separate or follow them. The checks compare exit status, output presence and the ordered names in diagnostics. Successful links match `e_entry` against five distinct symbols. Controls use a late search directory, help and version requests and an augmenting script with and without a CLI entry. This evidence covers x86-64, three default-script spellings and the tested explicit-script forms.
 
-The mixed-script cases exposed a third discrepancy. When an explicit insertion after `.text` was combined with a directive-only replacement, Bald accepted an orphan `.text` as an anchor. GNU reported `.text not found for insert`. The production command adapter now schedules retained named insertions for resolution as soon as a script replaces the built-in layout. Two transition harnesses use an unwind bound of three. Each calls the production command adapter with one more insertion or directive-only replacement, from each combination of a previous replacement and zero or one prior named insertion. They compare the number, order, names and directions of retained anchors and the flag that schedules resolution. The prior insertion direction and inspected name byte are symbolic. The fixture has no CLI symbol definitions or output commands. Stubs check those preconditions at the symbol-order and section-index boundaries. Removing the scheduling assignment reproduced the missing-resolution failure on the transition from one named insertion to a directive-only replacement. Twelve paired invocations per driver exercise order and script type. The success cases check the entry symbol, and the rejection cases check the actual anchor name. General layout semantics, nested includes, and the ordering of independently malformed explicit and default scripts remain open.
+The mixed-script cases exposed a third discrepancy. When an explicit insertion after `.text` was combined with a directive-only replacement, Bald accepted an orphan `.text` as an anchor. GNU reported `.text not found for insert`. The production command adapter now schedules retained named insertions for resolution as soon as a script replaces the built-in layout. The same Lean module proves for any scripts in any order that, once one of them replaces the layout, exactly the insertions that name a section remain and wait for it. A plain test runs every history of up to three real scripts. Twelve paired invocations per driver exercise order and script type. The success cases check the entry symbol, and the rejection cases check the actual anchor name. General layout semantics, nested includes, and the ordering of independently malformed explicit and default scripts remain open.
 
 On x86-64 Linux, three alternating Callgrind pairs compared production commit `860f2d63d4` with its parent `0b98fd12a5`. The parser executable used a release build and ran 100 parses per process. The whole-link executable used the stripped development build, one thread and one small ELF object. Each pair ran on the same CPU. The repeated LLD default now reads an additional file. These are median guest instruction counts, including process startup. Bare-metal latency was not measured.
 
@@ -916,9 +911,8 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `8
 | LLD explicit layout | −0.478% | +0.123% |
 
 ```sh
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --harness superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpreted
-cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --harness directive_only_replacements_require_resolution_of_retained_gnu_insert_anchors --harness a_named_gnu_insertion_uses_anchors_from_the_selected_layout
-cargo kani --tests -Z stubbing -p bald-args-state --harness an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it
+cargo test --locked -p bald-args-script-command
+scripts/check-crates-aeneas.py --format args ~/aeneas args-state
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -947,8 +941,8 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 | Rejected executable with both options | +0.013% | −3.389% |
 
 ```sh
-scripts/check-crates-aeneas.py --format args ~/aeneas args-output-mode
-python3 scripts/kani.py bald-layout-dyn-strings
+scripts/check-aeneas.sh ~/aeneas --cli
+scripts/check-crates-aeneas.py --format elf ~/aeneas layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
 
@@ -1027,11 +1021,11 @@ On production parent `18cef5e413`, an ELF LLD invocation with `-w entry.o absent
 
 An executable check of the new routing exposed a second problem. An automatically selected Mach-O or PE backend could remove a previous image before writing any output. The runtime had cleared the ELF LLD defaults after recognizing the object and then applied GNU ld’s failed-output cleanup. Production commit `f7501e1026` keeps that cleanup out of the input-selected PE and Mach-O paths. Explicit GNU ld behavior has a separate executable control.
 
-- **Error reporting.** The Kani harness supplies eight ordered success or failure results and any machine-sized limit to the production reporter. It checks the exact visible prefix, error identity, callback order, presence of the truncation notice and the number of results the reporter consumes. Zero is unlimited. A positive limit exactly equal to the number of failures preserves the last original error. Only a further failure warrants a notice. The unwind bound is ten. The proof begins after input expansion and makes no bound on the work already done to read files.
+- **Error reporting.** [InputErrors](../verification/aeneas/InputErrors.lean) proves in Lean, for any number of results and any limit, the exact sequence of reported errors, the error that ends the link and whether it carries the truncation notice. Zero is unlimited. A positive limit exactly equal to the number of failures preserves the last original error. Only a further failure warrants a notice, and no result after it is consumed. The proof begins after input expansion and makes no bound on the work already done to read files.
 - **Driver selection.** The second harness calls the production detector with two unreadable files and one representative ELF, COFF, Mach-O or Wasm object, in each possible object position. It varies the LLD and open-target settings and whether the object is binary payload. It checks the selected format, the presence of ELF architecture evidence, the first unresolved path and the number of headers read. It models header I/O, uses the real header classifier and runs below the parallel header threshold. The unwind bound is twelve. All three coverage probes in each harness were reached.
 - **Real links.** Seventy invocations each on pinned LLVM LLD 23.1.5, named Bald and automatic Bald compare ordered stderr lines, exit status, stdout and preservation of an older image. The cases move the valid object between missing files and a missing library, vary warning suppression or promotion, repeat the error limit, and exercise two-thread runs with 15 through 21 missing files at selected boundaries. Twelve additional invocations identify the selected backend using four distinct diagnostic sequences. Six controls check previous-output behavior across the four pinned LLD drivers, system GNU ld and Bald’s GNU personality.
 
-Disabling the finite-budget cutoff in a temporary mutation failed the Kani assertion that the terminal result identifies the last visible error before the notice. The production run passed all assertions and reached the exact-budget and truncated cases. The reference survey on the parent also failed on the hidden errors under `-w`.
+The reference survey on the parent also failed on the hidden errors under `-w`.
 
 Three alternating Callgrind pairs compared stripped, no-LTO development builds of `18cef5e413` and `f7501e1026` at the same path on one CPU, with one thread, no fork and incremental linking disabled. The counts include startup.
 
@@ -1046,10 +1040,10 @@ Three alternating Callgrind pairs compared stripped, no-LTO development builds o
 
 The two error paths do more work. They reach the ELF reader, which can report both ordered failures or prove truncation by observing the second one. These measurements are guest instruction counts on small fixtures. Bare-metal elapsed time remains unmeasured.
 
-A separate phase-ordering gap remains. With `-r -pie absent.o`, pinned LLD reports the missing file and Bald reports the incompatible output modes. The bounded reporting proof starts after the inputs reach the ELF reader. It does not prove that every rejected CLI invocation reaches that reader.
+A separate phase-ordering gap remains. With `-r -pie absent.o`, pinned LLD reports the missing file and Bald reports the incompatible output modes. The reporting proof starts after the inputs reach the ELF reader. It does not prove that every rejected CLI invocation reaches that reader.
 
 ```sh
-cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix
+scripts/check-crates-aeneas.py --format args ~/aeneas args-diagnostics
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald
 ```
@@ -1076,7 +1070,7 @@ Before the fix (`f7501e1026`), pinned LLD passed 84/84 cases. Named Bald and aut
 
 At production commit `4ed737bb28`, the ELF reader opens ordinary files, libraries and positional scripts for commands rejected by these output-mode checks. It replays script search directories and reports symbol-only inputs at their command-line positions. An invalid final format enters the same error budget ahead of those inputs. A mode conflict is reported only if input reading succeeds. This happens before symbol resolution and output creation. A long version request prints the banner and stops before reading inputs. With a positional input, a short version request prints the banner and continues to the read.
 
-The Kani harness calls the diagnostic policy that the driver uses. It covers all ten interleavings of two ordinary input results and three symbol-donor results, any success or failure at each position, both diagnostic phases and any `usize` error limit. The oracle walks the original argument positions to check every emitted error, the returned error and the truncation notice. The unwind bound is nine. All 637 Kani checks passed or were unreachable, and all three reachability checks passed. Changing the donor comparison from `at <= position` to `at < position` failed the assertion comparing the emitted error with its expected argument position. The property begins with input-read outcomes. Filesystem lookup, object parsing, and histories longer than the stated bound are outside this proof.
+The same Lean module proves the order for a rejected option: any inputs and donors in any argv order, both diagnostic phases and any error limit. The specification walks the original arguments. A mutation of the donor comparison from `at <= position` to `at < position` breaks it. The property begins with input-read outcomes. Filesystem lookup and object parsing are outside this proof.
 
 The executable check grew to 180 cases per driver. It also covers shared/PIE conflicts, relocatable output with shared output, ICF, GDB index or exported symbols, tied donor positions, sysroot-relative and positional script library searches, and short version, long version and help requests. Pinned LLVM 23.1.5, named Bald and automatic Bald each passed 180/180. Every case checks the status, stdout, ordered diagnostics and the bytes of a pre-existing output. The malformed-script comparison requires the filename and offending directive, allowing each linker's own wording.
 
@@ -1236,11 +1230,11 @@ python3 scripts/verify-cli-auto-handoff.py --native-operands-only --linker targe
 
 The named Wasm survey compares Bald against the pinned wasm-ld on 749 command lines with each linker. The first 243 histories vary two option or operand positions and the help, version or link phase. On Unix with LLVM 23, 506 more vary 23 TERM settings, pipe versus pseudo-terminal and eleven invocations. They check exit status, image presence, invalid mode text, undefined-symbol diagnostics and the presence of ANSI escapes. The survey accepts either the standalone linker or universal Bald and invokes the Wasm personality explicitly.
 
-Two existing production proofs were rerun against these observations. For every valid UTF-8 operand through six bytes, the first checks whether the mode is accepted and whether it enables color, with symbolic terminal and capability results. The second checks LLVM's terminal-name byte language for every byte sequence through sixteen bytes, including invalid UTF-8. Kani passed 1,132 and 662 checks respectively and reached all seven covers. The second is now [a Lean proof](../verification/aeneas/TermNames.lean) for names of any length. The terminal system calls are modeled in the mode proof. The link survey uses real pipes and pseudo-terminals.
+Two Lean proofs support these observations. [ColorChoice](../verification/aeneas/ColorChoice.lean) gives the mode for a command line of any length and says that only `auto` asks the terminal. [TermNames](../verification/aeneas/TermNames.lean) proves LLVM's terminal-name byte language for names of any length, including invalid UTF-8. The terminal system calls are outside both. The link survey uses real pipes and pseudo-terminals.
 
 ```sh
 python3 scripts/verify-wasm-diagnostic-color.py --linker target/debug/bald
-cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness wasm_color_operand_spelling_and_terminal
+scripts/check-crates-aeneas.py --format args ~/aeneas args-diagnostics
 ```
 
 ## ThinLTO index mode and the linked-module list

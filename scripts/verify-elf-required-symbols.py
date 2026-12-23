@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, dynamic_flags, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, dynamic_flags, require, section
 
 
 def fixtures(root, bfd):
@@ -148,9 +148,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--linker', type=Path)
     args = parser.parse_args()
-    if args.linker is None:
-        verify_policy_harnesses(('gnu_required_symbol_occurrences',), ('forced output with repeated missing requirements',),
-                                package='bald-dso-selection-policy', target='--lib')
     linker = (args.linker or build_linker()).resolve(strict=True)
     bfd, lld = shutil.which('ld.bfd'), shutil.which('ld.lld')
     require(bfd and lld, 'GNU ld and LLVM LLD are required')

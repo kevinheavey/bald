@@ -390,6 +390,3 @@ impl Table<'_> {
         Ok(())
     }
 }
-
-#[cfg(kani)]
-mod proofs;

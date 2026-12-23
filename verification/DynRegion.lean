@@ -11,10 +11,10 @@ inductive Op where
   | store | tbmax | storeTb | check | ok
   deriving Repr, DecidableEq
 
-def signature := "fn <impl at crates/bald-layout-script-regions/src/lib.rs:12:1: 12:18>::place(_1: &mut RegionChecks, _2: &mut Region, _3: usize, _4: &[u8], _5: (u64, u64), _6: (bool, bool, bool)) -> Result<(), anyhow::Error>"
+def signature := "fn <impl at crates/bald-layout-script-regions/src/lib.rs:13:1: 13:18>::place(_1: &mut RegionChecks, _2: &mut Region, _3: usize, _4: &[u8], _5: (u64, u64), _6: (bool, bool, bool)) -> Result<(), anyhow::Error>"
 
 -- Keep the formatting blocks distinct even though they leave the cursor
--- untouched. Only the Vec::push in the following block records the failure.
+-- untouched. Only the Vec::push after them records the failure.
 def dictionary : Dictionary Op := [
   (["_7 = copy (_5.0: u64)",
     "_8 = copy (_5.1: u64)",
@@ -23,57 +23,58 @@ def dictionary : Dictionary Op := [
     "_11 = copy (_6.2: bool)"],.args),
   (["_13 = copy ((*_2).1: u64)",
     "_12 = Lt(copy _7, move _13)"],.start),
-  (["_15 = &mut ((*_1).1: std::vec::Vec<std::string::String>)",
-    "_21 = String::from_utf8_lossy(copy _4) -> return"],.message 0),
-  (["_20 = &_21",
-    "_22 = &((*_2).0: bald_script_name::Name)",
-    "_23 = &_7",
-    "_19 = (move _20, move _22, move _23)",
-    "_47 = no_retag copy (_19.2: &u64)",
-    "_25 = core::fmt::rt::Argument::<'_>::new_lower_hex::<u64>(copy _47) -> return"],.message 1),
-  (["_48 = no_retag copy (_19.0: &std::borrow::Cow<'_, str>)",
-    "_26 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(copy _48) -> return"],.message 2),
-  (["_49 = no_retag copy (_19.1: &bald_script_name::Name)",
-    "_27 = core::fmt::rt::Argument::<'_>::new_display::<bald_script_name::Name>(copy _49) -> return"],.message 3),
-  (["_24 = [move _25, move _26, move _27]",
-    "_28 = const b\"\\x08address \\xc1 \\x00\\x80`\\r of section `\\xc0\\x18\\' is not within region `\\xc0\\x01\\'\\x00\"",
-    "_29 = &_24",
-    "_18 = Arguments::<'_>::new::<58, 3>(move _28, copy _29) -> return"],.message 4),
-  (["_17 = format(move _18) -> return"],.message 5),
-  (["drop(_21) -> return"],.message 6),
-  (["_16 = must_use::<String>(move _17) -> return"],.message 7),
-  (["_14 = Vec::<String>::push(move _15, move _16) -> return"],.report),
+  (["_14 = String::from_utf8_lossy(copy _4) -> return"],.message 0),
+  (["_19 = &((*_2).0: bald_script_name::Name)",
+    "_20 = &_7",
+    "_21 = &_14",
+    "_18 = (move _19, move _20, move _21)",
+    "_48 = no_retag copy (_18.1: &u64)",
+    "_23 = core::fmt::rt::Argument::<'_>::new_lower_hex::<u64>(copy _48) -> return"],.message 1),
+  (["_49 = no_retag copy (_18.2: &std::borrow::Cow<'_, str>)",
+    "_24 = core::fmt::rt::Argument::<'_>::new_display::<Cow<'_, str>>(copy _49) -> return"],.message 2),
+  (["_50 = no_retag copy (_18.0: &bald_script_name::Name)",
+    "_25 = core::fmt::rt::Argument::<'_>::new_display::<bald_script_name::Name>(copy _50) -> return"],.message 3),
+  (["_22 = [move _23, move _24, move _25]",
+    "_26 = const b\"\\x08address \\xc1 \\x00\\x80`\\r of section `\\xc0\\x18\\' is not within region `\\xc0\\x01\\'\\x00\"",
+    "_27 = &_22",
+    "_17 = Arguments::<'_>::new::<58, 3>(move _26, copy _27) -> return"],.message 4),
+  (["_16 = format(move _17) -> return"],.message 5),
+  (["_15 = must_use::<String>(move _16) -> return"],.message 6),
+  (["_29 = &mut ((*_1).1: std::vec::Vec<(usize, std::string::String)>)",
+    "_30 = (copy _3, copy _15)",
+    "_28 = Vec::<(usize, String)>::push(move _29, move _30) -> return"],.report),
+  (["drop(_14) -> return"],.message 7),
   ([],.nop),
-  (["_33 = copy ((*_2).1: u64)",
-    "_35 = copy ((*_2).1: u64)",
-    "_36 = copy ((*_2).2: u64)",
-    "_34 = core::num::<impl u64>::saturating_add(move _35, move _36) -> return"],.endRange),
-  (["_32 = std::ops::RangeInclusive::<u64>::new(move _33, move _34) -> return"],.range),
-  (["_31 = &_32",
-    "_37 = &_7",
-    "_30 = std::ops::RangeInclusive::<u64>::contains::<u64>(move _31, copy _37) -> return"],.contains),
-  (["_40 = copy ((*_2).3: u64)",
-    "_39 = <u64 as Ord>::max(move _40, copy _7) -> return"],.tbmax),
-  (["_38 = core::num::<impl u64>::saturating_add(move _39, copy _8) -> return"],.outsideEnd),
-  (["_41 = core::num::<impl u64>::saturating_add(copy _7, copy _8) -> return"],.endAddr),
-  (["_42 = copy ((*_2).3: u64)"],.cursor),
-  (["_42 = const 0_u64"],.zero),
-  (["_38 = <u64 as Ord>::max(move _41, move _42) -> return"],.higher),
-  (["((*_2).3: u64) = move _38"],.store),
-  (["_44 = copy ((*_2).3: u64)",
-    "_43 = <u64 as Ord>::max(move _44, copy _7) -> return"],.tbmax),
-  (["((*_2).3: u64) = move _43"],.storeTb),
-  (["_46 = &(*_2)",
-    "_45 = RegionChecks::check(copy _1, move _46, copy _3, copy _4) -> return"],.check),
+  (["_34 = copy ((*_2).1: u64)",
+    "_36 = copy ((*_2).1: u64)",
+    "_37 = copy ((*_2).2: u64)",
+    "_35 = core::num::<impl u64>::saturating_add(move _36, move _37) -> return"],.endRange),
+  (["_33 = std::ops::RangeInclusive::<u64>::new(move _34, move _35) -> return"],.range),
+  (["_32 = &_33",
+    "_38 = &_7",
+    "_31 = std::ops::RangeInclusive::<u64>::contains::<u64>(move _32, copy _38) -> return"],.contains),
+  (["_41 = copy ((*_2).3: u64)",
+    "_40 = <u64 as Ord>::max(move _41, copy _7) -> return"],.tbmax),
+  (["_39 = core::num::<impl u64>::saturating_add(move _40, copy _8) -> return"],.outsideEnd),
+  (["_42 = core::num::<impl u64>::saturating_add(copy _7, copy _8) -> return"],.endAddr),
+  (["_43 = copy ((*_2).3: u64)"],.cursor),
+  (["_43 = const 0_u64"],.zero),
+  (["_39 = <u64 as Ord>::max(move _42, move _43) -> return"],.higher),
+  (["((*_2).3: u64) = move _39"],.store),
+  (["_45 = copy ((*_2).3: u64)",
+    "_44 = <u64 as Ord>::max(move _45, copy _7) -> return"],.tbmax),
+  (["((*_2).3: u64) = move _44"],.storeTb),
+  (["_47 = &(*_2)",
+    "_46 = RegionChecks::check(copy _1, move _47, copy _3, copy _4) -> return"],.check),
   (["_0 = Result::<(), anyhow::Error>::Ok(const ())"],.ok)]
 
 def program : Code Op := [
   ⟨.args,.branch 11 [(0,1)] 11⟩, ⟨.start,.branch 12 [(0,11)] 2⟩, ⟨.message 0,.next 3⟩,
   ⟨.message 1,.next 4⟩, ⟨.message 2,.next 5⟩, ⟨.message 3,.next 6⟩,
   ⟨.message 4,.next 7⟩, ⟨.message 5,.next 8⟩, ⟨.message 6,.next 9⟩,
-  ⟨.message 7,.next 10⟩, ⟨.report,.next 11⟩, ⟨.nop,.branch 9 [(0,25)] 12⟩,
+  ⟨.report,.next 10⟩, ⟨.message 7,.next 11⟩, ⟨.nop,.branch 9 [(0,25)] 12⟩,
   ⟨.endRange,.next 13⟩, ⟨.range,.next 14⟩, ⟨.contains,.next 15⟩,
-  ⟨.nop,.branch 11 [(0,19)] 16⟩, ⟨.nop,.branch 30 [(0,17)] 19⟩, ⟨.tbmax,.next 18⟩,
+  ⟨.nop,.branch 11 [(0,19)] 16⟩, ⟨.nop,.branch 31 [(0,17)] 19⟩, ⟨.tbmax,.next 18⟩,
   ⟨.outsideEnd,.next 24⟩, ⟨.endAddr,.next 20⟩, ⟨.nop,.branch 10 [(0,22)] 21⟩,
   ⟨.cursor,.next 23⟩, ⟨.zero,.next 23⟩, ⟨.higher,.next 24⟩,
   ⟨.store,.next 28⟩, ⟨.nop,.branch 11 [(0,26)] 28⟩, ⟨.tbmax,.next 27⟩,
@@ -128,7 +129,7 @@ def machine (x : Visit) (b : Bank) (below inside : Bool) : Machine Op Locals whe
     | 10 => some x.overlay.toNat
     | 11 => some x.lld.toNat
     | 12 => some below.toNat
-    | 30 => some inside.toNat
+    | 31 => some inside.toNat
     | _ => none
 
 def observe : Result Locals → Option (Nat × Bool)

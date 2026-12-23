@@ -97,6 +97,7 @@ fn fixture() -> State<'static> {
         dependent_load_flags: None,
         fail_if_mismatch: Some(vec![(b"_ITERATOR_DEBUG_LEVEL".to_vec(), b"2".to_vec())]),
         new_names: bald_pe_incr_export_state::NewNames::new(true, [7].into_iter()),
+        keeps_dwarf: true,
         exports: None,
         shadowed: Vec::new(),
         pdata: Some((0, 24)),

@@ -17,6 +17,23 @@ pub struct ValidationOptions {
     pub heap_commit: u64,
 }
 
+/// The first stack or heap size that a PE32 header has no room for.
+fn too_wide(opts: &ValidationOptions) -> Option<(&'static str, u64)> {
+    if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
+        for (name, value) in [
+            ("/STACK reserve", opts.stack_reserve),
+            ("/STACK commit", opts.stack_commit),
+            ("/HEAP reserve", opts.heap_reserve),
+            ("/HEAP commit", opts.heap_commit),
+        ] {
+            if value > u64::from(u32::MAX) {
+                return Some((name, value));
+            }
+        }
+    }
+    None
+}
+
 pub fn validate_options<'a>(
     objects: &'a [CoffObject<'a>],
     imports: &[ShortImport],
@@ -36,17 +53,8 @@ pub fn validate_options<'a>(
     ) {
         return Err(bald_error::unsupported(format!("unsupported PE machine {:#06x}", opts.machine)));
     }
-    if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
-        for (name, value) in [
-            ("/STACK reserve", opts.stack_reserve),
-            ("/STACK commit", opts.stack_commit),
-            ("/HEAP reserve", opts.heap_reserve),
-            ("/HEAP commit", opts.heap_commit),
-        ] {
-            if value > u64::from(u32::MAX) {
-                return Err(bald_error::invalid_invocation(format!("{name} {value:#x} does not fit a 32-bit image")));
-            }
-        }
+    if let Some((name, value)) = too_wide(&opts) {
+        return Err(bald_error::invalid_invocation(format!("{name} {value:#x} does not fit a 32-bit image")));
     }
     for object in objects {
         if !bald_coff_types::compatible_machine(opts.machine, object.header.machine) {

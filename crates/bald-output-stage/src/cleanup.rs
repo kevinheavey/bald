@@ -134,6 +134,11 @@ mod slots {
         }
     }
 
+    /// Why a working file has no room to grow, if one has none.
+    pub fn exhausted() -> Option<libc::c_int> {
+        WORKING.iter().filter_map(published).find_map(bald_process_lifetime::room::exhausted)
+    }
+
     /// Async-signal-safe: atomic loads and unlink(2).
     pub fn unlink_all() {
         for slot in &WORKING {
@@ -175,14 +180,20 @@ pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Onc
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int) {
     use std::sync::atomic::Ordering;
-    CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
+    let before = CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
+    // Other threads may fault on the same full file system; one tells of it.
+    if signal == libc::SIGBUS && before & INTERRUPTING != 0 {
+        wait_for_termination();
+    }
     while CHANGES.load(Ordering::Acquire) & !INTERRUPTING != 0 {
         std::hint::spin_loop();
     }
+    let full = if signal == libc::SIGBUS { slots::exhausted() } else { None };
     if let Some(rollback) = ROLLBACK.get() {
         rollback(None);
     }
     slots::unlink_all();
+    bald_process_lifetime::room::fail(full);
     bald_process_lifetime::unix::reraise(signal);
 }
 
@@ -204,10 +215,10 @@ fn wait_for_termination() -> ! {
     }
 }
 
-/// Unlink this process's working files if it is interrupted (SIGINT,
-/// SIGTERM, SIGHUP) or its output mapping faults (SIGBUS on a full file
-/// system), then die of that signal. Install before forking: the link
-/// process inherits it, and the fork parent installs its own.
+/// Unlink this process's working files, then die of the signal, if it is
+/// interrupted or its output mapping faults (SIGBUS; a full file system is an
+/// error like any other). Install before forking: the link process inherits
+/// it, and the fork parent installs its own.
 pub fn remove_working_files_on_interrupt() {
     #[cfg(unix)]
     {

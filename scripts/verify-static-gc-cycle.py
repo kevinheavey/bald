@@ -537,8 +537,6 @@ def proofs():
                                  capture_output=True, text=True, check=True)
         require(checked.stdout.splitlines() == answers, f"{model}: {checked.stdout}")
     for crate, target, harnesses, covers in [
-        ("bald-gc-edges", "--lib", ["reachable_sections_are_exactly_the_least_closed_set"],
-         ["an unrooted mutual cycle stays dead"]),
         ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
          "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
          "saved_selection_round_trips", "elf_archive_edit_selects_the_live_weak_provider",
