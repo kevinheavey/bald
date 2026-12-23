@@ -890,8 +890,6 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 - `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
 - Cover the removal of dead fragments, how `scan_merge_sections` finds whole sections that are equal, the grouped route, and `bucket` in
   `bald-layout-bin-merge-parts`, which sorts the fragments of a parallel scan.
-- `planOf` leaves merged entries out of `joined`. An entry in an output section with writable data would then fail `Fits`.
-  No input is known where that happens. Exclude it or adapt `planOf`.
 - The theorems say what a function returns, if it returns. Prove that it does (`complete`).
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
