@@ -23,8 +23,13 @@ pub fn find<T: Copy>(
             let (statement_flags, statement_type) = statement_of(entry)?;
             // Otherwise notes have their own insertion cursor and are no
             // read-only anchor for ordinary contents (GNU ld 2.44 puts an
-            // orphan .eh_frame before an orphan note read earlier).
-            if !relocation_fallback && flags & CONTENTS != 0 && sh_type != SHT_NOTE && statement_type == Some(SHT_NOTE)
+            // orphan .eh_frame before an orphan note read earlier). Code that
+            // starts with a note (a boot header) anchors as other code does.
+            if !relocation_fallback
+                && flags & CONTENTS != 0
+                && sh_type != SHT_NOTE
+                && statement_type == Some(SHT_NOTE)
+                && statement_flags & CODE == 0
             {
                 return None;
             }

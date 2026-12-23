@@ -5,6 +5,7 @@
 
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_host_tools::asm_links::AsmLinks;
 
 const SOURCE: &str = ".globl _start\n.text\n_start: ret\n.section .text.hot,\"ax\"\nnop\n\
     .section .rodata,\"a\"\n.quad 1\n.section .extra,\"a\"\n.quad 2\n.data\n.quad 3\n\
@@ -143,5 +144,43 @@ fn lld_default_sections_beside_insert_choose_regions_by_flags() {
         assert_eq!(at(&found, ".data"), 0x600000, "{region}: {found:x?}");
         assert_eq!(at(&found, ".ins") >> 20, extra, "{region}: {found:x?}");
         assert_eq!(at(&found, ".bss") >> 20, 6, "{region}: {found:x?}");
+    }
+}
+
+/// Code whose output section starts with a note, such as a Multiboot or PVH
+/// header, still anchors orphans: one placed ahead of it moved the header and
+/// left the section's `MEMORY` region.
+#[test]
+fn gnu_orphans_follow_code_that_starts_with_a_note() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = t.obj(
+        "a",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .rodata,\"a\"\n.quad 2\n\
+         .section .extra,\"a\"\n.quad 3\n.section .more,\"aw\"\n.quad 4\n.bss\n.zero 8\n\
+         .section .boot,\"a\",@note\n.long 4,4,1\n.asciz \"abc\"\n.long 3\n",
+    );
+    let [[reference, bald], _] = t.pairs();
+    for script in [
+        "SECTIONS { . = 0x100000; .text : { *(.boot) *(.text) } }",
+        "SECTIONS { . = 0x100000; .head : { *(.boot) *(.text) } .data : { *(.data) } }",
+        "SECTIONS { . = 0x100000; .head : { *(.boot) } .data : { *(.data) } }",
+        "SECTIONS { . = 0x100000; .head : { *(.boot) *(.data) *(.text) } }",
+        "MEMORY { rom (rx) : ORIGIN = 0x400000, LENGTH = 64K ram (rwx) : ORIGIN = 0x800000, LENGTH = 64K }
+         SECTIONS { .text : { *(.boot) *(.text) } > rom }",
+    ] {
+        t.write("t.ld", script);
+        let addresses = |linker: &std::path::Path| {
+            t.link_ok(linker, &["-T", "t.ld", &object]);
+            let sections = t.readelf("-SW");
+            let mut found: Vec<(String, String)> = (sections.lines())
+                .filter_map(|line| {
+                    let fields: Vec<_> = line.split_once("] ")?.1.split_whitespace().collect();
+                    (fields.len() > 7 && fields[6].contains('A')).then(|| (fields[0].to_owned(), fields[2].to_owned()))
+                })
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(addresses(&bald), addresses(&reference), "{script}");
     }
 }
