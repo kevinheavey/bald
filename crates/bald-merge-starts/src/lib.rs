@@ -34,14 +34,15 @@ impl<'link> FragStarts<'link> {
         storage: &'link LinkStorage,
         compact_radix: bool,
         count: usize,
-        fragments: impl Iterator<Item = (u32, u32)>,
+        mut fragments: impl Iterator<Item = (u32, u32)>,
     ) -> Self {
-        let starts = storage.with_arena(|arena| arena.slice_zeroed::<FragStart>(count + 1));
+        let starts = storage.slice_zeroed::<FragStart>(count + 1);
         let mut radix = OrderedRadix::new(compact_radix, count);
         let mut end = FragStart { in_off: 0, out_off: 0 };
         let mut filled = 0;
-        for (index, (slot, (len, out_off))) in starts.iter_mut().zip(fragments).enumerate() {
-            radix.push(index as u32, end.in_off);
+        for slot in starts.iter_mut() {
+            let Some((len, out_off)) = fragments.next() else { break };
+            radix.push(filled as u32, end.in_off);
             *slot = FragStart { in_off: end.in_off, out_off };
             end = FragStart { in_off: end.in_off + len, out_off: out_off.wrapping_add(len) };
             filled += 1;

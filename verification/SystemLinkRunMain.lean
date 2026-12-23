@@ -1,5 +1,7 @@
 import LinkReferenceUnfold
 import SystemLinkBoth
+import SystemLinkDescriptorStub
+import SystemLinkOperands
 import SystemLinkPltFrames
 import SystemLinkPrograms
 import SystemLinkTlsProvider
@@ -64,18 +66,29 @@ def openIn (args : List String) : IO Unit := do
   IO.println s!"{if host.isNone then "Left" else "Found"} {open_.length} names in the host."
 
 /-- Link, run the resolvers of the result and its libraries, and print each site with its
-resolver and result. A first call at a site can follow, or several without a cache. -/
+resolver, the result and the word in memory at the end. A first call at a site can follow, or several without a cache. A shared
+object can be opened by the program after `--host=`. -/
 def resolveAll (fuel : Nat) (args : List String) : IO Unit := do
-  let own := fun (a : String) => a.startsWith "--with=" || a.startsWith "--call=" || a == "--uncached" || a == "--libc"
+  let own := fun (a : String) => a.startsWith "--with=" || a.startsWith "--host=" || a.startsWith "--call=" || a == "--uncached" || a == "--libc"
   let named := fun (key : String) => args.filterMap fun a => (a.dropPrefix? key).map fun (r : String.Slice) => r.toString
   let (x,_) ← System.plan (← interpret (args.filter (!own ·))).job.unfolded
   let sites ← (named "--call=").mapM fun (s : String) => match s.toNat? with
     | some n => pure n
     | none => throw (IO.userError "expected an address")
-  let ⟨_,r⟩ ← IO.ofExcept (SystemLink.ran x (← IO.ofExcept x.emit) 0 (← libraries (named "--with=")) (args.contains "--libc") fuel sites
-    (!args.contains "--uncached"))
-  for a in r.report.startup.answers do IO.println s!"eager {a.job.site} {a.job.pc} {a.result}"
-  for d in r.report.demands.log do IO.println s!"{if d.hit then "cached" else "lazy"} {d.site} {d.pc} {d.target}"
+  let b ← IO.ofExcept x.emit
+  let files ← libraries (named "--with=")
+  let cache := !args.contains "--uncached"
+  let print {main ctx root bias} (r : SystemLink.Ran x b bias files main ctx root fuel sites cache) : IO Unit := do
+    let stored := Relr.Elf.peek 8 r.report.demands.last.mem
+    for a in r.report.startup.answers do IO.println s!"eager {a.job.site} {a.job.pc} {a.result} {stored a.job.site}"
+    for d in r.report.demands.log do IO.println s!"{if d.hit then "cached" else "lazy"} {d.site} {d.pc} {d.target} {stored d.site}"
+  match (named "--host=").head? with
+  | some h =>
+    let ⟨_,o⟩ ← IO.ofExcept (SystemLink.openedIndirect x b (2^44) files (some (← IO.FS.readBinFile h)))
+    print (← IO.ofExcept (o.ran fuel sites cache))
+  | none =>
+    let ⟨_,r⟩ ← IO.ofExcept (SystemLink.ran x b 0 files (args.contains "--libc") fuel sites cache)
+    print r
 
 /-- Link a program and check its copies of library variables. -/
 def checkCopies (args : List String) : IO Unit := do
@@ -119,7 +132,17 @@ def checkPlt (path : String) (args : List String) : IO Unit := do
   let ⟨v,_⟩ ← IO.ofExcept (SystemLink.Unwinding.sight (SystemLink.Atoms.of x) a)
   let frames ← IO.ofExcept (SystemLink.Unwinding.pltFrames v)
   let late := frames.countP fun f => f.2.1 matches .late _
-  IO.println s!"Checked {frames.length} records for the PLT, {late} of them for late binding."
+  let stub ← IO.ofExcept (SystemLink.Unwinding.descriptorStub v)
+  IO.println s!"Checked {frames.length} records for the PLT, {late} of them for late binding.{if stub.isSome then " TLS descriptors bind late too." else ""}"
+
+/-- Check the instructions in a file of another linker that take an address from the GOT. -/
+def checkOperands (path : String) (args : List String) : IO Unit := do
+  let s ← interpret args
+  let (x,_) ← System.plan s.job.unfolded
+  let a ← IO.ofExcept (run x (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩)
+  let ⟨v,_⟩ ← IO.ofExcept (SystemLink.Unwinding.sight (SystemLink.Atoms.of x) a)
+  let all ← IO.ofExcept (SystemLink.Operands.all v)
+  IO.println s!"Checked {all.countP fun o => o.2.2.2.isKept} loads from the GOT and {all.countP fun o => o.2.2.2.isDirect} that no longer need it, of {all.length}."
 
 /-- Compare the thread-local variables that a shared object exports with those of our link of the same command. -/
 def checkSupply (path : String) (args : List String) : IO Unit := do
@@ -151,11 +174,12 @@ def main (args : List String) : IO UInt32 := do
     | "copies"::rest => LinkReference.Command.checkCopies rest; return 0
     | "both"::path::rest => LinkReference.Command.checkBoth path rest; return 0
     | "plt"::path::rest => LinkReference.Command.checkPlt path rest; return 0
+    | "operands"::path::rest => LinkReference.Command.checkOperands path rest; return 0
     | "supply"::path::rest => LinkReference.Command.checkSupply path rest; return 0
     | "programs"::path::rest => LinkReference.Command.checkPrograms path rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain programs FILE [--with=LIBRARY]... [--against=LIBRARY]... LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain programs FILE [--with=LIBRARY]... [--against=LIBRARY]... LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain operands FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--host=FILE] [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     unless status < 256 do throw (IO.userError "exit status must fit in one byte")
     LinkReference.Command.runBoth status path rest

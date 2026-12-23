@@ -669,7 +669,7 @@ pub fn prepare<'link>(
                 ld_relro: opts.image.headerless
                     && !opts.lld
                     && opts.relro
-                    && bald_layout_builtin_segments::has_ld_relro(&outsecs, opts.now),
+                    && bald_layout_builtin_reuse::has_ld_relro(&outsecs, opts.now),
                 relro_enabled,
                 join_loads: !opts.image.incremental.enabled(),
             },

@@ -109,4 +109,35 @@ theorem alignBound (x p : Nat) (h : valid p) :
   have small := Nat.mod_lt (x+(p-1)) hp
   omega
 
+theorem congruentDistance (f v p : Nat) (fp : f < bound) (h : valid p) :
+    f + ((v + (bound-f)) % bound) % p = Mir.skew f v p := by
+  have pos := valid_pos h
+  obtain ⟨lo,eq,_,first⟩ := skew_min f v p pos
+  rw [Nat.mod_mod_of_dvd _ (divides h)]
+  let d := (v + (bound - f)) % p
+  have small : d < p := Nat.mod_lt _ pos
+  have value : (f+d) % p = v % p := by
+    unfold d
+    rw [Nat.add_mod_mod, show f + (v + (bound-f)) = v + bound by omega]
+    rw [Nat.add_mod, Nat.mod_eq_zero_of_dvd (divides h), Nat.add_zero, Nat.mod_mod]
+  have le := first (f+d) (by omega) value
+  let delta := f+d-Mir.skew f v p
+  have add : Mir.skew f v p + delta = f + d := by unfold delta; omega
+  have lt : delta < p := by omega
+  have same : (v%p + delta) % p = v%p := by
+    rw [← eq, Nat.mod_add_mod, add, value, eq]
+  have lt' := Nat.mod_lt v pos
+  by_cases large : p ≤ v % p + delta
+  · rw [Nat.mod_eq_sub_mod large, Nat.mod_eq_of_lt (by omega)] at same
+    omega
+  · rw [Nat.mod_eq_of_lt (by omega)] at same
+    omega
+
+theorem delta (f v p mask : Std.U64) (hp : valid p.val) (hm : mask.val = p.val-1) :
+    f.val + (core.num.U64.wrapping_sub v f &&& mask).val =
+      Mir.skew f.val v.val p.val := by
+  change f.val + ((core.num.U64.wrapping_sub v f).val &&& mask.val) = _
+  rw [hm, bounded hp, core.num.U64.wrapping_sub_val_eq]
+  simpa [bound, Std.U64.size, Std.U64.numBits] using congruentDistance f.val v.val p.val (limit f) hp
+
 end Relr.Dynamic.Place.Extracted

@@ -30,8 +30,8 @@ def bald_layout_placement.Placement.impl.merge_map
     (_ : bald_layout_placement.Placement) :
     Result bald_layout_merge_types.MergeMapId := fail .panic
 
-def bald_layout_merge_types.FragMap.impl.map_addr
-    (_ : bald_layout_merge_types.FragMap) (_ : Slice bald_layout_merge_types.OutputSection) (_ : Std.U64) :
+def bald_layout_merge_types.FragMap.impl.map_offset
+    (_ : bald_layout_merge_types.FragMap) (_ : Std.U64) :
     Result (core.result.Result Std.U64 anyhow.Error) := fail .panic
 
 def bald_layout_merge_types.FragMap.impl.fragments
@@ -44,14 +44,6 @@ def bald_layout_merge_types.FragMap.impl.first_fragment
 
 def bald_layout_merge_types.FragMap.impl.fragment_count
     (_ : bald_layout_merge_types.FragMap) :
-    Result Std.Usize := fail .panic
-
-def SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index
-    (_ : Slice bald_layout_merge_types.OutputSection) (_ : bald_layout_merge_types.OutputSectionId) :
-    Result bald_layout_merge_types.OutputSection := fail .panic
-
-def bald_layout_merge_types.MergeMapId.impl.index
-    (_ : bald_layout_merge_types.MergeMapId) :
     Result Std.Usize := fail .panic
 
 def bald_layout_placement.Deletions.Insts.CoreDefaultDefault.default :

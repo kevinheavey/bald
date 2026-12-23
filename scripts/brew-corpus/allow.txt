@@ -28,3 +28,10 @@ files.pythonhosted.org
 rubygems.org
 index.rubygems.org
 cpan.metacpan.org
+# Haskell, OCaml and D packages
+hackage.haskell.org
+hackage-origin.haskell.org
+downloads.haskell.org
+opam.ocaml.org
+code.dlang.org
+gitlab.com

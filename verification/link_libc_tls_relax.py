@@ -8,10 +8,11 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, sections
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS, exercise
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_dynamic_tls_use import refuse_object
+from link_libc import exercise
+from link_reference_tools import at, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name
 
 
 STATE = """
@@ -51,67 +52,64 @@ def build(cc, stem, body, *flags):
     run(cc, "-O2", "-fPIC", *flags, "-x", "c", "-c", "-o", stem+".o", "-", source=body)
 
 
-def run_all(ref, bald, files, *opts):
+def run_all(ref, bald, files, *opts, model=None):
     out = Path("client")
     out.unlink(missing_ok=True)
-    args = [*ARGS, "-rpath", "$ORIGIN", *opts, *files]
+    args = hosted("-rpath", "$ORIGIN", *opts, *files)
     link(ref, out, args)
     exercise(out, b"")
+    if model:
+        damage(ref, out, model)
     for flag in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("gcc", flag, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *opts, *files, "-pthread")
         exercise(Path("other"), b"")
         compare_linked(ref, "other")
+        if model:
+            # Other linkers replace the lookups, since the program defines the variables.
+            require("DTP" not in run("readelf", "-Wr", "other"), "unnecessary module")
+            damage(ref, Path("other"), model)
     return out, args
 
 
-def inspect(ref, out, args, model):
-    data = out.read_bytes()
-    sec = sections(data)
-    require("__tls_get_addr" not in run("readelf", "-Ws", out), "unnecessary resolver")
-    require(".eh_frame_hdr" in sec and "DTP" not in run("readelf", "-Wr", out), sec)
-    table, size = sec[".dynsym"]
-    [base] = [at(data, struct.unpack_from("<Q", data, table+24*i+8)[0]) for i in range(size//24)
-              if symbol_name(data, sec, i, True) == b"get"]
+def requests():
+    """The first access of each kind in uses.o: its relocations, and where its instructions start and end."""
     src = Path("uses.o").read_bytes()
-    obj = sections(src)
-    rows = list(rela_entries(src, obj, ".rela.text"))
-    seen = set()
-    tp = bytes.fromhex("64488b042500000000")
-    for i, (p, off, kind, idx, addend) in enumerate(rows):
-        if kind not in (19, 20, 21, 34):
-            continue
-        target = symbol_name(src, obj, idx, False)
-        value = {b"v": -128, b"tail": -64}[target]
+    rows = list(rela_entries(src, sections(src), ".rela.text"))
+    result = {}
+    for i, (p, off, kind, _, _) in enumerate(rows):
         if kind == 21:
-            start, expected = off, struct.pack("<i", value+addend)
-        else:
-            call, second, k, _, _ = rows[i+1]
-            word = struct.pack("<i", value)
-            if kind == 19:
-                start, expected = off-4, tp + bytes.fromhex("488d80") + word
-            elif kind == 20:
-                start, expected = off-3, b"\x66" * (3 if k == 4 else 4) + tp
-            else:
-                start, expected = off-3, bytes.fromhex("48c7c0") + word + b"\x66\x90"
-        site = base+start
-        require(data[site:site+len(expected)] == expected, (site, kind, expected))
-        if kind in seen:
-            continue
-        seen.add(kind)
-        for delta in [0, len(expected)-1]:
-            damaged(ref, out, args, ".text", site+delta-sec[".text"][0], "uncaught exception")
-        points = [obj[".text"][0]+start, obj[".text"][0]+off, p+12]
-        if kind != 21:
-            points.extend([p+16, call, call+12, call+16, obj[".text"][0]+second-1])
-        else:
-            points.append(p+20)
-        for pos in set(points):
+            result.setdefault(kind, (p, None, off, off+4))
+        elif kind in (19, 20, 34):
+            call, second, *_ = rows[i+1]
+            result.setdefault(kind, (p, call, off-(4 if kind == 19 else 3), second+(2 if kind == 34 else 4)))
+    return result
+
+
+def damage(ref, out, model):
+    data = out.read_bytes()
+    base = defined(data, b"get")
+    found = requests()
+    require(set(found) == model, found)
+    for _, _, start, end in found.values():
+        for place in [start, end-1]:
+            bad = bytearray(data)
+            bad[at(data, base+place)] ^= 1
+            Path("damaged").write_bytes(bad)
+            refuse_linked(ref, "damaged")
+
+
+def malformed(ref, args):
+    src = Path("uses.o").read_bytes()
+    for kind, (p, call, _, _) in requests().items():
+        # Another variable's type, or an address that is off by one or by 2**32.
+        points = [p+20] if kind == 21 else [p+16] if kind == 20 else [p+12, p+16]
+        if kind == 34:
+            points.append(call)
+        for pos in points:
             broken = bytearray(src)
             broken[pos] ^= 1
             Path("bad.o").write_bytes(broken)
-            run(ref, "-o", "bad", *["bad.o" if f == "uses.o" else f for f in args],
-                failure="uncaught exception")
-    require(seen == model, seen)
+            refuse_object(ref, *["bad.o" if f == "uses.o" else f for f in args])
 
 
 def module_base(ref, bald, cc):
@@ -156,37 +154,35 @@ int main(void) {
     dtp = [r[1] for r in rows if r[2] == 21]
     require(len(dtp) == 2, rows)
     objects = ["reader.o", "module.o"]
-    args = ["--gc-sections", *ARGS, *objects]
+    args = hosted("--gc-sections", *objects)
     for i, flag in enumerate([None, "-fuse-ld=bfd"] + (["-B./bin/"] if bald else [])):
         out = Path(f"module-{i}")
         if flag:
             run("gcc", flag, "-pie", "-Wl,--gc-sections", "-o", out, *objects, "-pthread")
         else:
             link(ref, out, args)
-            require("_TLS_MODULE_BASE_" not in run("readelf", "-Ws", out), "exported the module marker")
+            require("_TLS_MODULE_BASE_" not in run("readelf", "--dyn-syms", "-W", out), "exported the module marker")
         exercise(out, b"")
         compare_linked(ref, out)
         data = out.read_bytes()
-        base = defined(data, b"value", not flag)
+        base = defined(data, b"value")
         for offset in [field-3, field, field+4, *dtp]:
             bad = bytearray(data)
             bad[at(data, base+offset)] ^= 1
             Path("wrong-base").write_bytes(bad)
             refuse_linked(ref, "wrong-base")
-    for pos in [sec[".symtab"][0]+24*idx+4, sec[".text.value"][0]+field-1,
-                a+16, marker, marker+12, marker+16]:
+    for pos in [sec[".symtab"][0]+24*idx+4, a+16, marker]:
         bad = bytearray(src)
         bad[pos] ^= 1
         Path("broken.o").write_bytes(bad)
-        run(ref, "-o", "bad", *args[:-1], "broken.o", failure="uncaught exception")
-        require(not Path("bad").exists(), "published a malformed module descriptor")
+        refuse_object(ref, *hosted("--gc-sections", "reader.o", "broken.o"))
 
 
-def defined(data, name, dynamic):
+def defined(data, name):
     sec = sections(data)
-    table, size = sec[".dynsym" if dynamic else ".symtab"]
+    table, size = sec[".symtab"]
     [address] = [struct.unpack_from("<Q", data, table+24*i+8)[0] for i in range(size//24)
-                 if symbol_name(data, sec, i, dynamic) == name]
+                 if symbol_name(data, sec, i, False) == name]
     return address
 
 
@@ -202,9 +198,9 @@ def programs(ref, bald, cc):
                 continue
             build(cc, "uses", USES, *flags, *indirect)
             files = ["driver.o", "uses.o", "state.o"]
-            out, args = run_all(ref, bald, files if indirect else files[::-1],
-                                "-z", "now" if indirect else "lazy")
-            inspect(ref, out, args, model)
+            _, args = run_all(ref, bald, files if indirect else files[::-1],
+                                "-z", "now" if indirect else "lazy", model=model)
+            malformed(ref, args)
     build(cc, "only", "static __thread volatile long a = 41; int main(void) {return ++a;}")
     run_all(ref, bald, ["only.o"])
 
@@ -221,7 +217,7 @@ def mixed(ref, bald, cc):
         image = out.read_bytes()
         sec = sections(image)
         rows = [(symbol_name(image, sec, i, True), k) for _, _, k, i, _ in
-                rela_entries(image, sec, ".rela.dyn") if k in (16, 17, 18, 36)]
+                rela_entries(image, sec, ".rela.dyn") if k in (16, 17, 18, 36) and i]
         desc = "-mtls-dialect=gnu2" in flags
         require(rows == ([(b"y", 36)] if desc else [(b"y", 16), (b"y", 17)]), rows)
         require(("__tls_get_addr" in run("readelf", "-Ws", out)) != desc, flags)

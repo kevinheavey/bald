@@ -136,3 +136,92 @@ fn eager_metadata_retains_autolink_options_in_a_disposable_context() {
         }
     }
 }
+
+/// libLTO points its shared context's diagnostics at the code generator last
+/// created there and leaves them there when it is disposed.
+#[test]
+fn a_later_module_reports_diagnostics_without_the_disposed_generator() {
+    const CHILD: &str = "BALD_TEST_LATER_DIAGNOSTIC_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let Some((lib, tools)) = sdk() else {
+            std::process::exit(77);
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let good = bitcode(directory.path(), &tools, "good", "define i32 @main() { ret i32 0 }", false);
+        // Parsing this in full warns that its debug information is unreadable.
+        let source = directory.path().join("old.ll");
+        let old = source.with_extension("bc");
+        std::fs::write(&source, OLD_DEBUG_INFO).unwrap();
+        let assembled = Command::new(tools.join("llvm-as"))
+            .arg("-disable-auto-upgrade-debug-info")
+            .arg(&source)
+            .arg("-o")
+            .arg(&old)
+            .status()
+            .unwrap();
+        assert!(assembled.success());
+        let old = std::fs::read(old).unwrap();
+        for module in [&good, &old, &good] {
+            assert!(!compile(&lib, &[module], &[b"_main"], options(), None).unwrap().is_empty());
+        }
+        std::process::exit(42);
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_later_module_reports_diagnostics_without_the_disposed_generator", "--nocapture"])
+        .env(CHILD, "1")
+        // glibc overwrites freed memory, so a stale generator is not silently usable.
+        .env("MALLOC_PERTURB_", "165")
+        .output()
+        .unwrap();
+    if output.status.code() == Some(77) {
+        eprintln!("skip: LLVM SDK unavailable");
+        return;
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(42), "{:?}: {stderr}", output.status);
+    assert!(stderr.contains("invalid version (999)"), "{stderr}");
+}
+
+const OLD_DEBUG_INFO: &str = r#"target datalayout = "e-m:o-i64:64-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-apple-macosx13.0.0"
+define i32 @main() !dbg !3 { ret i32 0 }
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2}
+!0 = distinct !DICompileUnit(language: DW_LANG_C99, file: !1, emissionKind: FullDebug)
+!1 = !DIFile(filename: "a.c", directory: "/")
+!2 = !{i32 2, !"Debug Info Version", i32 999}
+!3 = distinct !DISubprogram(name: "main", file: !1, unit: !0, type: !4, spFlags: DISPFlagDefinition)
+!4 = !DISubroutineType(types: !5)
+!5 = !{null}
+"#;
+
+/// LLVM reads the symbol table its own producer wrote without checking it.
+#[test]
+fn thin_link_rejects_a_corrupt_symbol_table() {
+    const CHILD: &str = "BALD_TEST_CORRUPT_SYMBOL_TABLE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let Some((lib, tools)) = sdk() else {
+            std::process::exit(77);
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let mut bytes = bitcode(directory.path(), &tools, "bad", "define i32 @main() { ret i32 0 }", true);
+        let table = bald_llvm_irsymtab::bitstream::extract(&bytes).unwrap().symbols;
+        // The offset of the first symbol's name.
+        let name = bald_llvm_irsymtab::word(table, 28).unwrap() + table.as_ptr() as usize - bytes.as_ptr() as usize;
+        bytes[name..][..4].copy_from_slice(&0x7fff_0000u32.to_le_bytes());
+        let error = compile(&lib, &[&bytes], &[b"_main"], options(), None).unwrap_err();
+        assert!(format!("{error:#}").contains("malformed LLVM symbol table"), "{error:#}");
+        std::process::exit(42);
+    }
+    // In its own process: reading a bad table can end it.
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "thin_link_rejects_a_corrupt_symbol_table", "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    if output.status.code() == Some(77) {
+        eprintln!("skip: LLVM SDK unavailable");
+        return;
+    }
+    assert_eq!(output.status.code(), Some(42), "{:?}: {}", output.status, String::from_utf8_lossy(&output.stderr));
+}

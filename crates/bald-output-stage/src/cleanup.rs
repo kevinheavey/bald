@@ -194,7 +194,7 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
     }
     slots::unlink_all();
     bald_process_lifetime::room::fail(full);
-    bald_process_lifetime::unix::reraise(signal);
+    bald_process_lifetime::unix::end_by(signal);
 }
 
 /// Let an active signal handler terminate the process before normal exit.

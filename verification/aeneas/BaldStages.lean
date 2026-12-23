@@ -249,21 +249,21 @@ structure UnwindClaim (s : Stages σ) : Prop where
     Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
     (s.rewrite p o a old).isSome
 
-/-- Stage 89. -/
+/-- Stage 89. It writes only the header of the note for a build ID, whose value is zero until the end. -/
 structure HeaderClaim (s : Stages σ) : Prop where
   extent : ∀ files args d xs raw m p sizes o a t g,
     Placed s files args d xs raw m p sizes o a t g → ∃ n, s.extent p o a = some n ∧ a.finish ≤ n
   sound : ∀ files args d xs raw m p sizes o a t g n old new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    s.headers p o a old = some new → Headed m o a t g old new
+    Blank o a old → s.headers p o a old = some new → Headed m o a t g old new
   /-- The reference has to read the section headers of the image to find the build ID. -/
   identified : ∀ files args d xs raw m p sizes o a t g n old own new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    s.headers p o a old = some own → Headed m o a t g old own →
+    Blank o a old → s.headers p o a old = some own → Headed m o a t g old own →
     s.identify p.settings own = some new → LinkFinish.Extends own new
   complete : ∀ files args d xs raw m p sizes o a t g n old,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
+    Blank o a old → ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
 
 /-- Every stream has proved its claim. -/
 structure Correct (s : Stages σ) : Prop where

@@ -253,6 +253,10 @@ def glibc(who, bench, check, where):
     d.reject("size of thread-local storage", [(tls+40, struct.pack("<Q", i.word(tls+40)+64))])
     d.reject("entry point", [(24, struct.pack("<Q", i.value("main")))])
     code = next(p for p in i.headers if struct.unpack_from("<II", i.data, p) == (1, 5))
+    data = next(p for p in i.headers if struct.unpack_from("<II", i.data, p) == (1, 6))
+    d.reject("executable data", [(data+4, b"\x07")], "a segment is writable and executable")
+    meta = next(p for p in i.headers if struct.unpack_from("<II", i.data, p) == (1, 4))
+    d.reject("unreadable segment", [(meta+4, b"\x01")])
     d.reject("writable code", [(code+4, b"\x07")], "unmapped or writable code")
 
     # The whole of puts and stdio after the collection of unused sections.

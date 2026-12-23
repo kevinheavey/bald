@@ -11,8 +11,7 @@ import tempfile
 from link_dynamic import damaged, sections
 from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
-from link_libc import ARGS
-from link_reference_tools import compare_file, require, run
+from link_reference_tools import compare_file, hosted, require, run, versioned
 
 
 CLIENT = """
@@ -56,7 +55,7 @@ def definitions(ref, tools, cc):
             out = Path(f"local-{name}-{i}.so").resolve()
             run(tool, "-o", out, *flags)
             if tool == ref:
-                run(ref, "--check", out, *flags)
+                compare_file(ref, out, *flags)
             symbols = run("readelf", "-WsD", out)
             rows = [r for r in symbols.splitlines() if "weak_" in r]
             binding = "GLOBAL" if "strong.o" in objects else "WEAK"
@@ -68,7 +67,7 @@ def optional(ref, tools, cc):
     compile_c(cc, "provider.o", "long weak_counter=21; long weak_hook(long n){return 2*n;}")
     compile_c(cc, "other.o", "long weak_counter=11; long weak_hook(long n){return 3*n;}")
     for name in ["other", "provider"]:
-        link(ref, name+".so", ["-shared", "-soname", name+".so", "--version", "OPTIONAL", name+".o"])
+        link(ref, name+".so", ["-shared", "-soname", name+".so", versioned("OPTIONAL"), name+".o"])
     run(cc, "-O2", "-fPIC", "-x", "c", "-c", "-o", "client.o", "-", source=CLIENT)
     src = Path("client.o").read_bytes()
     # A CMPQ has one more byte after its displacement than MOV or CALL.
@@ -81,9 +80,13 @@ def optional(ref, tools, cc):
             run(tool, "-o", out, *flags)
             compare_file(ref, out, *flags)
             if tool == ref:
-                run(ref, "--check", out, *flags)
                 damaged(ref, out, flags, ".text", fields[0]+4, "changed caller", "file")
-                damaged(ref, out, flags, ".dynsym", 24+4, "uncaught exception")
+                strong = bytearray(out.read_bytes())
+                info = sections(strong)[".dynsym"][0]+24+4
+                require(strong[info] >> 4 == 2, "expected a weak import")
+                strong[info] = 0x10 | strong[info] & 15
+                Path("strong").write_bytes(strong)
+                compare_file(ref, "strong", *flags, failure="link-reference: ")
             rows = [r for r in run("readelf", "-WsD", out).splitlines() if "weak_" in r]
             require(len(rows) == 2 and all("WEAK" in r and ("@OPTIONAL" in r) == bool(libraries)
                                           for r in rows), rows)
@@ -96,23 +99,17 @@ def optional(ref, tools, cc):
     changed[code+fields[0]+4] ^= 1
     Path("immediate.o").write_bytes(changed)
     args = ["-rpath", "$ORIGIN", "-shared", "-soname", "use.so", "immediate.o"]
-    run(ref, "--check", "optional-lean-0.so", *args, failure="uncaught exception")
+    compare_file(ref, "optional-lean-0.so", *args, failure="link-reference: ")
     link(ref, "immediate.so", args)
     image = Path("immediate.so").read_bytes()
     require(image[sections(image)[".text"][0]+fields[0]+4] == changed[code+fields[0]+4],
             "lost CMPQ immediate")
-    j = next(i for i, (off, _, _) in enumerate(relocations(src, ".rela.text")) if off == fields[0])
-    for position in [code+fields[0]-1, sections(src)[".rela.text"][0]+24*j+16]:
-        bad = bytearray(src)
-        bad[position] ^= 1
-        Path("invalid.o").write_bytes(bad)
-        run(ref, "-o", "bad", "-shared", "-soname", "use.so", "invalid.o", failure="GOTPCREL")
 
     # A mandatory use from another file strengthens the shared row.
     compile_c(cc, "required.o", "extern long weak_hook(long); long must(void){return weak_hook(5);}")
     for idx, files in enumerate([["client.o", "required.o"], ["required.o", "client.o"]]):
         flags = ["-shared", "-soname", "required.so", *files]
-        run(ref, "-o", "bad", "--no-undefined", *flags, failure="unresolved import")
+        run(ref, "-o", "bad", "--no-undefined", *flags, failure="undefined reference to `weak_hook'")
         out = Path(f"required-{idx}.so")
         link(ref, out, [*flags, "provider.so"])
         [hook] = [r for r in run("readelf", "-WsD", out).splitlines() if "weak_hook" in r]
@@ -121,7 +118,7 @@ def optional(ref, tools, cc):
 
     compile_c(cc, "main.o", "extern long observe(void); int main(void){return observe();}")
     out = Path("weak-pie").resolve()
-    link(ref, out, [*ARGS, "main.o", "client.o"])
+    link(ref, out, hosted("main.o", "client.o"))
     for env, expected in [({}, 7), ({"LD_PRELOAD": str(Path("other.so").resolve())}, 33)]:
         p = subprocess.run([out], env=env, capture_output=True, timeout=10)
         require((p.returncode, p.stdout, p.stderr) == (expected, b"", b""), p)

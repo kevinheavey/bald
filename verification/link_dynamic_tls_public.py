@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_dynamic_tls_private import DATA, USE, SLOTS, OPTIONS, inspect, observe
+from link_dynamic_tls_private import DATA, USE, SLOTS, OPTIONS, follow, inspect, observe
 from link_libc import INTERP
 from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
@@ -36,7 +36,6 @@ def publication(ref, out, args, public):
         bad = bytearray(data)
         bad[pos] ^= 1
         Path("changed").write_bytes(bad)
-        run(ref, "--check", "changed", *args, failure="uncaught exception")
         if pos == sym+6:
             # The loader treats both ordinary section numbers as
             # defined. Only SHN_UNDEF changes this lookup.
@@ -44,25 +43,6 @@ def publication(ref, out, args, public):
             struct.pack_into("<H", bad, pos, 0)
             Path("changed").write_bytes(bad)
         refuse_linked(ref, "changed")
-
-
-def replay(ref, out, objects, trace, override):
-    args = [ref.with_name("DynTlsLocalReplay"), out, "trace", *objects]
-    Path("trace").write_text(trace)
-    run(*args)
-    lines = [s.split() for s in trace.splitlines()]
-    # Remove the earlier module while keeping exactly the same loaded
-    # cells. The use now resolves to the root, at a different TLS offset.
-    if override:
-        lines[0].pop()
-        for row in lines[2:]:
-            row.pop()
-        Path("trace").write_text("\n".join(" ".join(row) for row in lines)+"\n")
-        run(*args, failure="loaded TLS cells")
-    else:
-        lines[0][1] = lines[0][2]
-        Path("trace").write_text("\n".join(" ".join(row) for row in lines)+"\n")
-        run(*args, failure="invalid module placement")
 
 
 def standalone(ref, tools):
@@ -80,10 +60,25 @@ assert c.c_int.in_dll(lib, "item").value == 42 and lib.f() == 18
     for tool in tools:
         run(tool, "-o", "other.so", "--eh-frame-hdr", *args)
         compare_linked(ref, "other.so")
-    for attr in ["weak", 'visibility("protected")']:
+    code = """
+import ctypes as c
+import sys
+lib = c.CDLL(sys.argv[1])
+lib.f.restype = c.c_void_p
+assert c.addressof(c.c_int.in_dll(lib, "item")) == lib.f()
+"""
+    for attr, shown in [("weak", ["WEAK", "DEFAULT"]), ('visibility("protected")', ["GLOBAL", "PROTECTED"])]:
         build("gcc", "own.o", [], f"__attribute__(({attr})) __thread int item; int *f(void) {{ return &item; }}")
-        run(ref, "-o", "bad.so", *args, failure="uncaught exception")
-        require(not Path("bad.so").exists(), "published unsupported TLS definition")
+        for i, tool in enumerate([ref, *tools]):
+            out = Path(f"{shown[0]}-{i}.so")
+            run(tool, "-o", out, "--eh-frame-hdr", *args, INTERP)
+            # GNU ld names a protected definition in its relocations, which the comparison cannot follow yet.
+            if tool == ref or attr == "weak":
+                compare_linked(ref, out)
+            rows = run("readelf", "--dyn-syms", "-W", out).splitlines()
+            [row] = [row.split() for row in rows if row.endswith(" item")]
+            require(row[3:6] == ["TLS", *shown], row)
+            run(sys.executable, "-c", code, out.resolve())
 
 
 def main():
@@ -101,7 +96,7 @@ def main():
         # as well and has references both here and in different files.
         build("gcc", "vars.o", [], "__thread long s5_x = 42; __thread long s5_y;")
         build("gcc", "owner.o", [], SLOTS.replace("MODEL", "owner"))
-        link(ref, "tls.so", ["-shared", "-soname", "tls.so", "vars.o", "owner.o"])
+        link(ref, "tls.so", ["-shared", "-soname", "tls.so", "vars.o", "owner.o", INTERP])
         build("gcc", "ie.o", [*flags, "-ftls-model=initial-exec"], SLOTS.replace("MODEL", "ie"))
         build("gcc", "desc.o", [*flags, "-mtls-dialect=gnu2"], SLOTS.replace("MODEL", "desc"))
         for cc, public in [("gcc", "s5_x"), (args.clang, "s5_y")]:
@@ -115,23 +110,20 @@ def main():
             objects = ["data.o", "use.o", "ie.o", "desc.o"]
             if public == "s5_y":
                 objects.reverse()
-            options = [*OPTIONS, *objects, "tls.so"]
+            options = [*OPTIONS, *objects, "tls.so", INTERP]
             for tool in tools:
                 image = Path(f"root-{public}-{Path(tool).name}.so")
-                runtime = [] if tool == ref else ["--eh-frame-hdr", INTERP]
-                run(tool, "-o", image, *options, *runtime)
+                run(tool, "-o", image, *options)
                 compare_linked(ref, image)
+                follow(ref, image, options)
                 if tool == ref:
-                    run(ref, "--check", image, *options)
                     publication(ref, image, options, public)
                 for early in [False, True]:
                     preload = (str(out.resolve())+":" if early else "")+str(image.resolve())
-                    trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
-                                sys.executable, Path(__file__).resolve(), "--observe", image.resolve(),
-                                public, "early" if early else "self")
-                    if tool == ref:
-                        replay(ref, image, objects, trace, early)
-    print("Exported TLS passed same-object and cross-object calls, preemption and live thread replay")
+                    run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
+                        sys.executable, Path(__file__).resolve(), "--observe", image.resolve(),
+                        public, "early" if early else "self")
+    print("Exported TLS passed same-object and cross-object calls, preemption and live TLS words")
 
 
 if __name__ == "__main__":

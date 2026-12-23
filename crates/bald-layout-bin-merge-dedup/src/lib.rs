@@ -508,8 +508,10 @@ fn expand_table<'link, T, const OFFSETS: usize>(
     expand: impl Fn(OrderedFrag, &T) -> MergeFrag,
 ) -> &'link mut [MergeFrag] {
     assert_eq!(scan.order.len(), results.len());
-    let slots = storage.with_arena(|arena| arena.slice_zeroed::<MergeFrag>(results.len()));
-    for (slot, fragment) in slots.iter_mut().zip(scan.in_order()) {
+    let slots = storage.slice_zeroed::<MergeFrag>(results.len());
+    let mut fragments = scan.in_order();
+    for slot in slots.iter_mut() {
+        let Some(fragment) = fragments.next() else { break };
         *slot = expand(fragment, &results[fragment.record]);
     }
     slots

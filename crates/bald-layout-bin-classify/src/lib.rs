@@ -1,6 +1,6 @@
 pub mod gnu_text;
 pub mod merges;
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_section_contracts::{Contract, ContractOptions, FileContracts, NameKind, contract};
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE};
@@ -820,11 +820,7 @@ fn pack_section<'link>(
             return packed(ci, 0);
         }
     };
-    let mut ci = chunks.latest(first);
-    if align > chunks.as_slice()[ci].align {
-        let run = chunks.as_slice()[ci].next_run(align);
-        ci = chunks.continue_run(first, run);
-    }
+    let ci = chunks.run_for(first, align);
     let c = &mut chunks.as_mut_slice()[ci];
     // The first contributor already supplied these bits for this file.
     if c.first_flags != shdr.sh_flags {
@@ -834,7 +830,6 @@ fn pack_section<'link>(
         c.wx |= wx();
     }
     lookup.merge_type(c, folded);
-    let start = align.checked_align_up(c.size).context("input section alignment overflows u64")?;
-    c.size = start.checked_add(advance()).context("input section size overflows u64")?;
+    let start = c.reserve(align, advance()).map_err(anyhow::Error::msg)?;
     packed(ci, start)
 }

@@ -61,6 +61,11 @@ fn changed_kind<'a>(state: &State, object: &'a CoffObject<'_>) -> Option<&'a [u8
     const CODE: u32 = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE;
     let roots = state.roots.as_ref()?;
     let cells = state.exports.as_deref().and_then(|exports| exports.cells.as_deref()).unwrap_or_default();
+    let names = &state.new_names;
+    // GNU ld marks what it exports by itself, and by the symbol's type.
+    if names.gnu() && !names.exports_all {
+        return None;
+    }
     object.symbols.iter().find_map(|symbol| {
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             return None;
@@ -68,8 +73,12 @@ fn changed_kind<'a>(state: &State, object: &'a CoffObject<'_>) -> Option<&'a [u8
         let name = object.symbol_name(symbol);
         let key = name_key(name);
         let Some(Resolved::Defined { out, .. }) = state.resolve_key(key) else { return None };
-        let before = state.outputs.get(out as usize)?.chars & CODE != 0;
-        let now = object.sections.get(symbol.section_number as usize - 1)?.characteristics & CODE != 0;
+        let (before, now) = if names.gnu() {
+            (!names.is_gnu_data(key), bald_coff_types::is_function_type(symbol.sym_type))
+        } else {
+            let section = object.sections.get(symbol.section_number as usize - 1)?;
+            (state.outputs.get(out as usize)?.chars & CODE != 0, section.characteristics & CODE != 0)
+        };
         (before != now && (roots.address_cell(key) || cells.iter().any(|cell| cell.0 == key))).then_some(name)
     })
 }

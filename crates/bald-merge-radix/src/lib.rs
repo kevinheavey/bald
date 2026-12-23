@@ -139,10 +139,13 @@ impl OrderedRadix {
     }
 
     pub fn finish<'link>(mut self, storage: &'link LinkStorage) -> PreparedOffsetMap<'link> {
-        let Some((last, in_off)) = self.last else {
-            return PreparedOffsetMap::EMPTY;
-        };
-        self.complete(last, in_off);
+        if let Some((last, in_off)) = self.last {
+            self.complete(last, in_off);
+        }
+        self.retain(storage)
+    }
+
+    fn retain(self, storage: &LinkStorage) -> PreparedOffsetMap<'_> {
         if self.compact {
             let fine = storage.retain(self.fine).as_slice();
             let coarse = storage.retain(self.coarse).as_slice();

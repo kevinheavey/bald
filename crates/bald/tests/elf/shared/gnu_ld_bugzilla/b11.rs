@@ -56,6 +56,32 @@ fn pr_12001_defsym_definition_stops_archive_extraction() {
     assert_eq!(nm_address(&out, "_START"), 0x800);
 }
 
+/// The same with a linker script, and an assignment that reads another
+/// symbol: picolibc's `--defsym=vfprintf=__i_vfprintf` under its script still
+/// linked the floating-point `vfprintf` it replaces. A name already asked for
+/// is another matter: `-u f` reads its member.
+#[test]
+fn a_script_or_defsym_alias_stops_archive_extraction() {
+    let Some(t) = x86_64_fixture(&["gcc", "ar"]) else { return };
+    let f = gcc(&t, "f.c", "int f_marker = 1;\nvoid f (void) {}\n");
+    let lib = b11_archive(&t, "libf.a", &[&f]);
+    let main = gcc(&t, "main.c", "void f (void);\nvoid g (void) {}\nvoid _start (void) { f (); }\n");
+    let plain = t.write("plain.t", "SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
+    let assigns = t.write("assigns.t", "f = g; SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
+    let (plain, assigns) = (plain.to_str().unwrap(), assigns.to_str().unwrap());
+    for (args, extracted) in [
+        (&["--defsym=f=g"][..], false),
+        (&["--defsym=f=g+0"], false),
+        (&["-T", plain, "--defsym=f=g"], false),
+        (&["-T", assigns], false),
+        (&["-T", assigns, "-u", "f"], true),
+    ] {
+        let exe = linked(t.path("a.out"), args, &[&main, &lib]);
+        assert_eq!(nm(&[], &exe).contains("f_marker"), extracted, "{args:?}");
+        assert_eq!(nm_address(&exe, "f"), nm_address(&exe, "g"), "{args:?}");
+    }
+}
+
 /// PR ld/12066: `. = (0x6803 - code16_start)` inside an output section placed
 /// at `code16_start` (SeaBIOS' generated scripts) was evaluated as an
 /// absolute address, giving "cannot move location counter backwards".

@@ -467,6 +467,11 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
     -- The loader copies the variable here, perhaps by another of its names.
     let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
     let some copied := c.v.symbol c.b e.row | throw differs
+    -- LLD can ask by a short name of a longer variable, which loses the rest.
+    let rest := c.x.tables.rows.any fun r => match r.source with
+      | .copy n => p.copies[n]!.library == l && p.copies[n]!.value == s.value && r.size > c.v.written c.b e
+      | _ => false
+    require (!rest) s!"incomplete copy of {describe c k}"
     require (c.v.machine.request e.code == some .copy && copied.value == a && c.v.allows 6 a (c.v.written c.b e) &&
       lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && t.size == c.v.written c.b e &&
         copied.version == t.version.map fun v => (letters lib.soname,letters v))
@@ -1085,6 +1090,10 @@ private def Context.copies (c : Context) : Result Unit := do
           require (s.value == copied.value && bytes c.b (p+4) % 16 == t.kind && number c.b (p+16) 8 == t.size)
             s!"`{t.name}' is not the copied variable"
           require (s.version.isSome || index.all fun p => number c.b p 2 == 1) s!"different version of `{t.name}'"
+        for i in c.rows.getD (letters t.name) [] do
+          let some s := (c.v.symbol c.b i).filter fun s => s.defined && s.value == copied.value && s.version.isSome | continue
+          require (lib.symbols.any fun u => u.defined && u.value == home.value && u.name == t.name && s.version == version u.version)
+            s!"different version of `{t.name}'"
 
 /-- Places that the loader knows without following a reference. -/
 private def Context.seeds (c : Context) : Result (Array (Step c)) := do
@@ -1168,12 +1177,12 @@ private def ends (p : Nat → Bool) : Nat → Nat → Option Nat
   | fuel+1, i => if p i then some i else ends p fuel (i+1)
 
 /-- The number of dynamic symbols that the loader can find, from the hash
-table that it searches. Section headers may be gone. -/
-private def count (v : View) (b : ByteArray) : Nat := (do
+table that it searches. Section headers may be gone. A file has no room for more than `b.size` of anything. -/
+private def count (v : View) (b : ByteArray) : Nat := (Option.filter (· ≤ b.size) do
   let word := fun a => (v.offset b a 4).map fun p => number b p 4
   if let some table := v.tags.lookup 4 then return ← word (table+4)
   let table ← v.tags.lookup 0x6ffffef5
-  let buckets ← word table
+  let buckets ← (word table).filter (· ≤ b.size)
   let first ← word (table+4)
   let start := table+16+8*(← word (table+8))
   let last ← (List.range buckets).foldlM (fun m i => return max m (← word (start+4*i))) 0
@@ -1295,10 +1304,16 @@ def shareable (x : Image) (folding : Option Folding) (i : Nat) : Bool :=
 /-- The kernel and startup code read the program headers. A header has one place in memory
 and in the file, and PT_PHDR is the table itself, where LLD can leave space for headers that it
 drops. The loader makes whole pages read-only, so GNU ld can round PT_GNU_RELRO up past the end of
-its segment. Those pages are there, and hold no data that has to stay writable. The stack is
+its segment. Those pages are there, and hold no data that has to stay writable. Memory is
+writable and executable at once, or cannot be read, only if some of ours is. The stack is
 executable if and only if ours is. If an object has no note about it, GNU ld can also make it
 executable, or leave out the header. LLD ignores the notes. -/
 private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+  let ours := fun (p : Nat → Bool) => c.x.layout.segments.any fun s => s.kind == 1 && p s.flags
+  for (s,f,_) in c.v.access do
+    if s.kind == 1 && s.memsz != 0 then
+      require (f &&& 3 != 3 || ours (· &&& 3 == 3)) "a segment is writable and executable"
+      require (f &&& 4 != 0 || ours (· &&& 4 == 0)) "a segment cannot be read"
   for s in c.v.segments do
     if s.filesz != 0 && [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind then
       require (c.v.offset c.b s.vaddr s.filesz == some s.offset) "inconsistent program headers"
@@ -1441,6 +1456,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let spots := r.contents.map fun s => (s.base,origin x s.atom)
     edges x r.edges (startup.getD (0,0)) spots
     exported v b (count v b) spots
+    metadata x b
     let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
     let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"

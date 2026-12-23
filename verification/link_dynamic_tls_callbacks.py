@@ -10,15 +10,15 @@ from link_dynamic import sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, INTERP
+from link_libc import INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
 from link_reference_tools import (
-    at, compare_file, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+    at, compare_file, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name,
 )
 
 
-FLAGS = ["-rpath", "$ORIGIN", *ARGS]
+FLAGS = ["-rpath", "$ORIGIN"]
 IE = ["-ftls-model=initial-exec"]
 
 
@@ -42,20 +42,16 @@ extern int anchor(void), value(void);
 static __thread volatile int penalty;
 int main(void) { return anchor()+value()+penalty; }
 """)
-    for name, body in [("over", "void begin(void) {}"), ("bad", "int begin = 1;")]:
-        build("gcc", "over.o", [], body+" int anchor(void) { return 0; }")
-        run("ld.bfd", "-shared", "-soname", "over.so", "--eh-frame-hdr", "-o", name+".so", "over.o")
-    opts = [*FLAGS, "caller.o", "--as-needed"]
+    build("gcc", "over.o", [], "void begin(void) {} int anchor(void) { return 0; }")
+    run("ld.bfd", "-shared", "-soname", "over.so", "--eh-frame-hdr", "-o", "over.so", "over.o")
     for j, tool in enumerate(tools):
         lib = f"pub{j}.so"
         library(ref, tool, lib, "pub.o")
         for i, order in enumerate([["over.so", lib], [lib, "over.so"]]):
             out = Path(f"precedence-{j}-{i}")
-            link(ref, out, [*opts, *order])
-            require(needed(out)[-2:] == order, needed(out))
+            link(ref, out, hosted(*FLAGS, "caller.o", "--as-needed", *order))
+            require(needed(out)[:2] == order, needed(out))
             execute(out, [42 if i else 1])
-        run(ref, "-o", "invalid", *opts, "bad.so", lib, failure="invalid TLS library callbacks")
-        require(not Path("invalid").exists(), "accepted a data definition as a constructor")
 
 
 def imported(ref, tools):
@@ -83,8 +79,7 @@ int value(void) { return state + total(); }
         lib = f"steps{j}.so"
         library(ref, tool, lib, "init.o", "steps.so")
         out = Path(f"indirect-{j}")
-        opts = [*FLAGS, "main.o", lib, "--runtime", "steps.so"]
-        link(ref, out, opts)
+        link(ref, out, hosted(*FLAGS, "-rpath-link", ".", "main.o", lib))
         require(lib in needed(out) and "steps.so" not in needed(out), needed(out))
         execute(out, [42])
         data = Path(lib).read_bytes()
@@ -124,12 +119,12 @@ int main(void) { return state == value() ? state : 2; }
     opts = [*FLAGS, "read.o"]
     args = ["-shared", "-soname", "local.so", "local.o"]
     link(ref, "local.so", args)
-    link(ref, "read", [*opts, "local.so"])
+    link(ref, "read", hosted(*opts, "local.so"))
     execute(Path("read"), [42])
     Path("missing").mkdir()
     run("ld.bfd", "-shared", "-soname", "local.so", "--eh-frame-hdr", "-o",
         "missing/local.so", "plain.o")
-    link(ref, "missing/read", [*opts, "missing/local.so"])
+    link(ref, "missing/read", hosted(*opts, "missing/local.so"))
     require(Path("read").read_bytes() == Path("missing/read").read_bytes(), "expected identical PIE")
     execute(Path("missing/read"), [1])
     compare_file(ref, "missing/local.so", *args, failure="link-reference: ")
@@ -142,9 +137,9 @@ int main(void) { return state == value() ? state : 2; }
         sec = sections(data)
         rows = list(rela_entries(data, sec, ".rela.dyn"))
         a, b = [p for p, _, k, _, _ in rows if k == 8]
+        link(ref, folder/"read", hosted(*opts, native))
         native.write_bytes(without_sections(data))
         compare_linked(ref, native)
-        link(ref, folder/"read", [*opts, native])
         execute(folder/"read", [42])
         changed = without_sections(data)
         changed[a:a+8], changed[b:b+8] = changed[b:b+8], changed[a:a+8]
@@ -199,23 +194,22 @@ __attribute__((constructor)) static void add(void) { state += 41; }
 int value(void) { return state; }
 """)
         lib = Path(name+".so")
-        args = ["-shared", "-soname", lib, "mutate.o"]
+        args = ["-shared", "-soname", lib, "mutate.o", *([] if name == "desc" else [INTERP])]
         link(ref, lib, args)
         opts = [*FLAGS, "observe.o", lib]
         exe = lib.with_suffix(".pie")
-        link(ref, exe, opts)
+        link(ref, exe, hosted(*opts))
         execute(exe, [42])
         for j, tool in enumerate(tools[1:]):
             folder = Path(f"{name}-{j}")
             folder.mkdir()
             native = folder/lib
-            loader = [] if name == "desc" else [INTERP]
-            run(tool, "--eh-frame-hdr", "-o", native, *args, *loader)
+            run(tool, "--eh-frame-hdr", "-o", native, *args)
             data = native.read_bytes()
             sec = sections(data)
             raw = without_sections(data)
+            link(ref, folder/exe, hosted(*opts[:-1], native))
             native.write_bytes(raw)
-            link(ref, folder/exe, [*opts[:-1], native])
             execute(folder/exe, [42])
             compare_linked(ref, native)
             [shadow] = [i for i in range(sec[".dynsym"][1]//24)

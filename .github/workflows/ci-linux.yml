@@ -108,6 +108,7 @@ jobs:
             --test riscv64 \
             --test riscv64_fast_relink \
             --test elf_relink_fuzz \
+            --test elf_relink_fuzz_copies \
             --test elf_cross_arch
           # Every tool these tests need is installed above.
           uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip

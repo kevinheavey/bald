@@ -179,7 +179,7 @@ fn absolute_and_thread_pointer_pairs_hold_their_values() {
 }
 
 #[test]
-fn pointers_in_a_pie_need_dynamic_relocations() {
+fn pointers_get_the_dynamic_relocations_they_need() {
     let none = Paired::default();
     let mut data = vec![0; 8];
     let pie = context(true, None);
@@ -190,7 +190,13 @@ fn pointers_in_a_pie_need_dynamic_relocations() {
     assert_eq!(data, 0x3008u64.to_le_bytes());
     let import = Target { import: Some(7), ..Target::default() };
     assert_eq!(apply(&mut data, 0x5000, (R_RISCV_64, 0, 4), &import, &pie, &none), Ok(Some(Dynamic::Symbolic(7, 4))));
-    assert!(apply(&mut data, 0x5000, (R_RISCV_64, 0, 4), &import, &context(false, None), &none).is_err());
+    // A fixed executable's pointer holds the address the image publishes for
+    // the function; without one the loader fills it in too.
+    let fixed = context(false, None);
+    assert_eq!(apply(&mut data, 0x5000, (R_RISCV_64, 0, 4), &import, &fixed, &none), Ok(Some(Dynamic::Symbolic(7, 4))));
+    let published = Target { canonical: Some(0x2000), ..import };
+    assert_eq!(apply(&mut data, 0x5000, (R_RISCV_64, 0, 4), &published, &fixed, &none), Ok(None));
+    assert_eq!(data, 0x2004u64.to_le_bytes());
     assert_eq!(apply(&mut data, 0x5000, (R_RISCV_32_PCREL, 4, 0), &at(0x4000), &pie, &none), Ok(None));
     assert_eq!(data[4..], (-0x1004i32).to_le_bytes());
 }

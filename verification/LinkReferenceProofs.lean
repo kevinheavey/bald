@@ -84,6 +84,7 @@ import LinkReferenceIntervals
 import LinkReferenceSequenceProofs
 import LinkReferenceEquivalence
 import LinkReferenceTargets
+import LinkFinishRead
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
@@ -105,6 +106,7 @@ import LinkReferenceNoteProofs
 import LinkReferenceExtended
 import LinkReferenceEntityRows
 import LinkReferenceEntityCuts
+import LinkReferencePartSites
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -343,7 +345,7 @@ run_cmd do
       ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
       ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
       ``Entities.unchanged, ``Entities.packed_cases, ``Entities.unmarked_layout, ``Entities.resolved,
-      ``Entities.divides_cuts, ``Entities.entry_unique, ``Entities.entry_sites, ``Entities.entry_eligible,
+      ``LinkObjects.parse_shape, ``Entities.divides_cuts, ``Entities.entry_unique, ``Entities.entry_sites, ``Entities.entry_eligible,
       ``Entities.link_correct, ``Entities.check_iff, ``Entities.checked_image, ``Entities.unmarked_apart, ``Entities.audited,
       ``SectionBounds.Absent.roundtrip, ``SectionBounds.Absent.decoded,
       ``SectionBounds.Absent.missing, ``SectionBounds.Absent.undefined,
@@ -472,7 +474,7 @@ run_cmd do
       ``Equivalence.audited, ``Equivalence.audited_runtime, ``Targets.ordinary, ``Targets.runtime,
       ``linked, ``executable_entry, ``verifyAt_iff, ``auditImage_iff, ``audited_link,
       ``audit_agrees, ``revision_agrees, ``LinkReference.compare, ``LinkPlan.Correct.targets, ``LinkObjects.archive_exact,
-      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
+      ``LinkFinish.finish_loaded, ``LinkFinish.Stage.run_extends, ``LinkFinish.Readable.read, ``LinkFinish.identified, ``LinkFinish.Extends.stamped, ``LinkFinish.debugSections_hold, ``LinkZlib.deflate_sound,
       ``LinkEdit.encode_sound, ``LinkRelocatable.link_complete, ``LinkIdentical.fold_equivalent,
       ``LinkIdentical.Equivalent.behavior] do
     for ax in ← Lean.collectAxioms name do

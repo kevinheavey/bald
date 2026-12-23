@@ -236,19 +236,21 @@ theorem Added.surviving {j : Job} {es : List Entry} (ok : Added j es) : survivin
     obtain ⟨e,me,rfl⟩ := List.mem_map.mp m
     exact Nat.ne_of_lt (ok.keys e me x (List.mem_filter.mp mx).1)
 
+theorem Added.old_candidates {j : Job} {es : List Entry} (ok : Added j es) {k : Nat} (other : ∀ e ∈ es, e.key ≠ k) :
+    candidates (lower j es).source.input k = candidates j.source.input k := by
+  unfold candidates
+  rw [ok.surviving]
+  unfold LinkResolve.surviving normalizeDefs
+  rw [List.filter_append,List.filter_append,List.filter_append,
+    (List.filter_eq_nil_iff (l := es.map Entry.defn)).mpr,List.append_nil]
+  intro d m
+  obtain ⟨e,me,rfl⟩ := List.mem_map.mp m
+  simpa [Entry.defn] using other e me
+
 theorem Added.old {j : Job} {es : List Entry} (ok : Added j es) {k : Nat} (other : ∀ e ∈ es, e.key ≠ k) :
     oracle (lower j es).source.input k = oracle j.source.input k := by
-  have same : candidates (lower j es).source.input k = candidates j.source.input k := by
-    unfold candidates
-    rw [ok.surviving]
-    unfold LinkResolve.surviving normalizeDefs
-    rw [List.filter_append,List.filter_append,List.filter_append,
-      (List.filter_eq_nil_iff (l := es.map Entry.defn)).mpr,List.append_nil]
-    intro d m
-    obtain ⟨e,me,rfl⟩ := List.mem_map.mp m
-    simpa [Entry.defn] using other e me
   unfold oracle
-  rw [same]
+  rw [ok.old_candidates other]
 
 theorem filter_single {α : Type} {p : α → Bool} {xs : List α} {x : α} (m : x ∈ xs) (yes : p x = true)
     (apart : xs.Pairwise fun a b => p a = true → p b = false) : xs.filter p = [x] := by
@@ -265,28 +267,30 @@ theorem filter_single {α : Type} {p : α → Bool} {xs : List α} {x : α} (m :
       rw [List.filter_cons,no]
       exact ih m tail
 
+theorem Added.new_candidates {j : Job} {es : List Entry} (ok : Added j es) {e : Entry} (m : e ∈ es) :
+    candidates (lower j es).source.input e.key = [e.defn] := by
+  unfold candidates
+  rw [ok.surviving,List.filter_append,List.filter_append,
+    (List.filter_eq_nil_iff (l := ordinaryDefs (unmasked j.source.input))).mpr,
+    (List.filter_eq_nil_iff (l := (allocations (unmasked j.source.input)).map Common.defn)).mpr,
+    List.nil_append,List.append_nil]
+  · apply filter_single (List.mem_map_of_mem m) (by simp [Entry.defn])
+    rw [List.pairwise_map]
+    exact ok.serials.imp fun {a b} lt => by simp only [Entry.defn,Entry.key,beq_iff_eq,beq_eq_false_iff_ne]; omega
+  · intro d md
+    obtain ⟨x,mx,eq⟩ := allocated_key md
+    have := ok.keys e m x (List.mem_filter.mp mx).1
+    simp only [beq_iff_eq]
+    omega
+  · intro d md
+    have := ok.keys e m d (List.mem_filter.mp (List.mem_filter.mp md).1).1
+    simp only [beq_iff_eq]
+    omega
+
 theorem Added.new {j : Job} {es : List Entry} (ok : Added j es) {e : Entry} (m : e ∈ es) :
     oracle (lower j es).source.input e.key = some e.defn := by
-  have one : candidates (lower j es).source.input e.key = [e.defn] := by
-    unfold candidates
-    rw [ok.surviving,List.filter_append,List.filter_append,
-      (List.filter_eq_nil_iff (l := ordinaryDefs (unmasked j.source.input))).mpr,
-      (List.filter_eq_nil_iff (l := (allocations (unmasked j.source.input)).map Common.defn)).mpr,
-      List.nil_append,List.append_nil]
-    · apply filter_single (List.mem_map_of_mem m) (by simp [Entry.defn])
-      rw [List.pairwise_map]
-      exact ok.serials.imp fun {a b} lt => by simp only [Entry.defn,Entry.key,beq_iff_eq,beq_eq_false_iff_ne]; omega
-    · intro d md
-      obtain ⟨x,mx,eq⟩ := allocated_key md
-      have := ok.keys e m x (List.mem_filter.mp mx).1
-      simp only [beq_iff_eq]
-      omega
-    · intro d md
-      have := ok.keys e m d (List.mem_filter.mp (List.mem_filter.mp md).1).1
-      simp only [beq_iff_eq]
-      omega
   unfold oracle
-  rw [one]
+  rw [ok.new_candidates m]
   rfl
 
 /-! ## The divided job -/

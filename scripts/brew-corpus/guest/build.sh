@@ -1,11 +1,12 @@
 #!/bin/bash
-# build.sh FORMULA capture|bald: dependencies from bottles, the formula from source, then its test.
+# build.sh FORMULA capture|bald [xcode]: dependencies from bottles, the formula from source, then its test.
 set -u
 . /opt/corpus/env.sh
-formula=$1 mode=$2
+formula=$1 mode=$2 xcode=${3:-}
 work=/private/tmp/corpus
 rm -rf $work; mkdir -p $work/logs; rm -f /opt/corpus/mode
 cp "/Volumes/My Shared Files/input/bald" /opt/corpus/ld64.lld; chmod 755 /opt/corpus/ld64.lld
+[ "$xcode" = xcode ] && sudo xcode-select -s /Applications/Xcode.app
 step() {
     local name=$1 start=$SECONDS; shift
     "$@" >"$work/logs/$name.log" 2>&1 </dev/null

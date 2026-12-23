@@ -11,9 +11,9 @@ from link_dynamic_exceptions import compile_cpp
 from link_dynamic_objects import link
 from link_dynamic_tls_compare import evidence
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, exercise
+from link_libc import INTERP, exercise
 from link_libc_throw import execute
-from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name
 
 
 FLAGS = ["-D_FORTIFY_SOURCE=3", "-fstack-protector-strong", "-fcf-protection=full"]
@@ -92,7 +92,7 @@ def expected_calls(obj):
             for _, _, k, i, _ in rela_entries(data, sec, name) if k in (4, 9, 41, 42)}
 
 
-def inspect(ref, path, args, kind, copy):
+def inspect(ref, path, obj, kind, copy):
     compare_linked(ref, path)
     data = path.read_bytes()
     sec = sections(data)
@@ -100,7 +100,7 @@ def inspect(ref, path, args, kind, copy):
     [format_name] = syms.keys() & FORMATS
     imports = [format_name, GUARD] + ([b"__memcpy_chk"] if copy else [])
     names = run("readelf", "--dyn-syms", "-W", path)
-    calls = expected_calls(args[-1])
+    calls = expected_calls(obj)
     require((format_name, kind) in calls, (path, calls))
     for name in imports:
         version = "GLIBC_2.4" if name == GUARD else "GLIBC_2.3.4"
@@ -137,7 +137,7 @@ def memory(ref, cc, drivers):
     require(calls & {b"__printf_chk", b"__vprintf_chk"}, calls)
     if cc == "gcc":
         require({b"__memmove_chk", b"__memset_chk"} <= calls, calls)
-    opts = [*ARGS, "memory.o"]
+    opts = hosted("memory.o")
     out = Path("memory")
     link(ref, out, opts)
     for driver in [None, *drivers]:
@@ -154,11 +154,11 @@ def shared(ref, cc, drivers, flags, kind):
     build(cc, "lib.o", flags, LIB)
     build(cc, "client.o", ["-fPIE", *flags], CLIENT)
     lib = Path(f"guard-{kind}.so")
-    opts = ["-shared", "-soname", lib, "lib.o"]
-    link(ref, lib, opts)
-    inspect(ref, lib, opts, kind, True)
+    libc = run("gcc", "-print-file-name=libc.so.6").strip()
+    link(ref, lib, ["-shared", "-soname", lib, "lib.o", libc, INTERP])
+    inspect(ref, lib, "lib.o", kind, True)
     client = Path(f"client-{kind}")
-    args = ["-rpath", "$ORIGIN", *ARGS, "client.o", lib]
+    args = hosted("-rpath", "$ORIGIN", "client.o", lib)
     link(ref, client, args)
     execute(client, [42])
     native = Path("native") / lib
@@ -167,7 +167,7 @@ def shared(ref, cc, drivers, flags, kind):
         # without IBT would remove the property shared by the inputs.
         run("gcc", driver, "-nostartfiles", "-shared", "-Wl,-soname,"+lib.name,
             "lib.o", "-o", native)
-        inspect(ref, native, opts, kind, True)
+        inspect(ref, native, "lib.o", kind, True)
         run("gcc", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native", "client.o", native,
             "unmarked.o", "-o", "control")
         execute(Path("control"), [42])
@@ -178,16 +178,15 @@ def exceptions(ref, cc, drivers, flags, kind):
     inputs = ["main.o", "guard.o"]
     compile_cpp(cc, inputs[0], CATCH, "-fPIE", *flags)
     compile_cpp(cc, inputs[1], THROW, "-fPIC", "-ffunction-sections", "-fdata-sections", *flags)
-    opts = ["--gc-sections", "-z", "pack-relative-relocs", *ARGS, *inputs]
     out = Path(f"exception-{kind}")
-    link(ref, out, opts)
+    link(ref, out, hosted("--gc-sections", "-z", "pack-relative-relocs", *inputs))
     execute(out, [41, 42])
-    inspect(ref, out, opts, kind, False)
+    inspect(ref, out, "guard.o", kind, False)
     for driver in drivers:
         run("g++", driver, "-pie", "-Wl,--gc-sections,-z,pack-relative-relocs",
             *inputs, "unmarked.o", "-o", "other")
         execute(Path("other"), [41, 42])
-        inspect(ref, Path("other"), opts, kind, False)
+        inspect(ref, Path("other"), "guard.o", kind, False)
 
 
 def main():

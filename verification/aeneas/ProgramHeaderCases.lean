@@ -28,10 +28,21 @@ def table (segments : List bald_layout_placement.Segment) (phnum : Std.U64) (h :
 def HeaderTable := table [segment 6#u32 0x402000#u64 0x2000#u64 0x10#u64 0x10#u64,segment 6#u32 0x402010#u64 0#u64 0#u64 0x100#u64,
   segment 6#u32 0x500020#u64 0#u64 0#u64 0x100#u64] 6#u64 (by simp; scalar_tac)
 
+/-- Zero-filled data that asks for more than a page, after data on an earlier page. -/
+def HeaderPage := table [segment 6#u32 0x412000#u64 0x3000#u64 0x10#u64 0x10#u64,
+  { segment 6#u32 0x418000#u64 0#u64 0#u64 0x100#u64 with align := 0x10000#u64 }] 5#u64 (by simp; scalar_tac)
+
 /-- One row more than layout left room for. -/
 def HeaderCount := table [] 2#u64 (by simp)
 
 def HeaderStack := table [] 3#u64 (by simp)
+
+/-- The order of LLD, with a row for the table itself. -/
+def HeaderOrder : Option (List (Nat × Nat × Nat × Nat)) :=
+  let segments : List bald_layout_placement.Segment := [segment 4#u32 0x400000#u64 0#u64 0x200#u64 0x200#u64]
+  match (program_headers { static segments 5#u64 (by simp [segments]; scalar_tac) with lld := true, phdr := true }).match with
+  | .ok (.Ok rows) => some (rows.val.map fun r => (r.p_type.val,r.p_flags.val,r.p_offset.val,r.p_filesz.val))
+  | _ => none
 
 /-- Place, width and number of the program headers, then the number of sections and the index of their names. -/
 def HeaderSizes : Option (Nat × Nat × Nat × Nat × Nat) :=

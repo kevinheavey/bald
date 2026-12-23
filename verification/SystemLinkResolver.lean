@@ -171,6 +171,12 @@ def openedIndirect (x : Image) (b : ByteArray) (bias : Nat) (libraries : List Re
     let checked ← resolvers x root
     return ⟨root,sound.down,read,checked.down,← LinkReference.Dynamic.Host.Indirect.openIn _ _ root exe _⟩
 
+/-- Run the resolvers of a shared object in the scope of the program that opens it. -/
+def OpenedIndirect.ran {x : Image} {b : ByteArray} {bias : Nat} {libraries : List Relr.Dynamic.Source} {exe : Option ByteArray} {root : Mixed.Image}
+    (o : OpenedIndirect x b bias libraries exe root) (fuel : Nat) (sites : List Nat) (cache : Bool) :
+    Result (Ran x b bias libraries none (LinkReference.Dynamic.Host.Indirect.context exe o.scope.hosts) root fuel sites cache) := do
+  return ⟨o.sound,o.decoded,o.resolvers,o.scope.group,← LinkReference.Dynamic.Resolver.Execution.check o.scope.group fuel sites cache⟩
+
 /-- `Opened.binding` for such files. The word holds the address of the definition, or for an
 indirect function what its resolver returns, whatever that is. -/
 theorem OpenedIndirect.binding {x : Image} {b exe : ByteArray} {bias : Nat} {libraries : List Relr.Dynamic.Source} {root : Mixed.Image}

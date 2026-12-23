@@ -272,6 +272,10 @@ impl LinkStorage {
         self.with_arena(|arena| arena.slice_zeroed(len))
     }
     #[inline(always)]
+    pub fn slice_sparse_prefault<T: bytemuck::Zeroable>(&self, len: usize) -> &mut [T] {
+        self.with_arena(|arena| arena.slice_sparse_prefault(len))
+    }
+    #[inline(always)]
     pub fn copy_slice<T: Copy>(&self, source: &[T]) -> &mut [T] {
         self.with_arena(|arena| arena.copy_slice(source))
     }
@@ -282,6 +286,10 @@ impl LinkStorage {
     #[inline(always)]
     pub fn boxed_no_drop<'link, T: Send + 'link>(&'link self, value: T) -> &'link mut T {
         self.with_arena(|arena| arena.boxed_no_drop(value))
+    }
+    #[inline(always)]
+    pub fn boxed<T: Copy + Send + 'static>(&self, value: T) -> &T {
+        self.with_arena(|arena| &*arena.boxed(value))
     }
 }
 

@@ -56,7 +56,7 @@ pub fn prepare<'link>(
             &mut sections.placements,
             (options.image.incremental.uses_slots(), true, false),
             Some(&ranks),
-        );
+        )?;
         sections.link_order_targets.extend(targets);
         return Ok(prepared);
     }
@@ -98,7 +98,7 @@ pub fn prepare<'link>(
             &mut bin.placements,
             (options.image.incremental.uses_slots(), options.lld, false),
             Some(&addresses),
-        );
+        )?;
         if before
             .iter()
             .zip(&bin.placements)

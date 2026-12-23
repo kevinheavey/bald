@@ -9,8 +9,10 @@ import subprocess
 import sys
 import tempfile
 
-from link_dynamic import damaged, sections
-from link_reference_tools import assemble, check_link, require, run
+from link_dynamic import sections
+from link_reference_tools import (
+    assemble, at, check_link, compare_file, refuse_copies, refuse_flips, require, run, symbols, versioned,
+)
 
 
 DEFS = """
@@ -70,20 +72,22 @@ def library(ref, tools, cc):
     compile_c(cc, "override.o", "int inc(int n){return n+5;}")
     link(ref, "override.so", ["-shared", "-soname", "override.so", "override.o"])
     for order in [["uses.o", "defs.o"], ["defs.o", "uses.o"]]:
-        args = ["-shared", "-soname", "libpair.so", *order]
+        args = ["-shared", "-soname", "libpair.so", "--eh-frame-hdr", *order]
         for tag, tool in tools:
             path = Path(f"{order[0]}-{tag}.so").resolve()
             run(tool, "-o", path, *args)
             if tool == ref:
-                run(ref, "--check", path, *args)
+                compare_file(ref, path, *args)
                 data = path.read_bytes()
                 rels = run("readelf", "-Wr", path)
                 require(sum("JUMP_SLOT" in row for row in rels.splitlines()) == 2, rels)
                 require("R_X86_64_64" in rels and "cell" in rels, rels)
-                table, _ = sections(data)[".eh_frame_hdr"]
+                sec = sections(data)
+                table, _ = sec[".eh_frame_hdr"]
                 require(int.from_bytes(data[table+8:table+12], "little") == 3, "lost an input frame")
-                for label in [".data", ".text", ".eh_frame_hdr", ".rela.plt", ".rela.dyn"]:
-                    damaged(ref, path, args, label, 0, "uncaught exception")
+                refuse_flips(ref, path, args, [
+                    at(data, symbols(path)["cell"][0]),
+                    *(sec[name][0] for name in [".text", ".eh_frame_hdr", ".rela.plt", ".rela.dyn"])])
             for flags in [[], ["LD_BIND_NOW=1"], ["LD_BIND_NOT=1"]]:
                 for preload, expected in [([], 42), (["LD_PRELOAD=" + str(Path("override.so").resolve())], 50)]:
                     actual = run("env", "-i", *flags, *preload, sys.executable, "-c", CHECK, path)
@@ -103,13 +107,12 @@ def versions(ref, tools, cc):
         int apply(int n) { return op(old(n)); }
     """)
     Path("versions").write_text("PREVIOUS {}; CURRENT {};\n")
-    opts = ["-shared", "-soname", "apply.so", "apply.o", "versioned.o"]
+    opts = ["-shared", "-soname", "apply.so", "--version-script=versions", "apply.o", "versioned.o"]
     for name, tool in tools:
         path = Path(f"apply-{name}.so").resolve()
-        script = [] if tool == ref else ["--version-script=versions"]
-        run(tool, "-o", path, *script, *opts)
+        run(tool, "-o", path, *opts)
         if tool == ref:
-            run(ref, "--check", path, *opts)
+            compare_file(ref, path, *opts)
             rels = run("readelf", "-Wr", path)
             require("op@PREVIOUS" in rels and "op@@CURRENT" in rels, rels)
         code = "import ctypes as c, sys; print(c.CDLL(sys.argv[1]).apply(41))"
@@ -151,27 +154,29 @@ print(lib.advance(), count.value, arena[-1])
             require(run(sys.executable, "-c", check, out) == "42 2 40\n", out)
             if tool != ref:
                 continue
-            run(ref, "--check", out, *args)
+            compare_file(ref, out, *args)
             data = out.read_bytes()
             table, = struct.unpack_from("<Q", data, 40)
             section = table+64*(1+list(sections(data)).index(".bss"))
             typ, flags, vaddr, _, size = struct.unpack_from("<IQQQQ", data, section+4)
             require((typ, flags, vaddr % 4096) == (8, 3, 0) and size >= 16777225, out)
             phnum, = struct.unpack_from("<H", data, 56)
-            [rw] = [p for p in range(64, 64+56*phnum, 56)
-                    if struct.unpack_from("<II", data, p) == (1, 6)]
+            # The writable data after the part that the loader protects.
+            *_, rw = [p for p in range(64, 64+56*phnum, 56)
+                      if struct.unpack_from("<II", data, p) == (1, 6)]
             start, _, filesz, memsz = struct.unpack_from("<QQQQ", data, rw+16)
             require(start+filesz <= vaddr and start+memsz == vaddr+size, out)
-            for offset in [section+4, section+32, rw+40, rw+4]:
-                bad = bytearray(data)
-                bad[offset] ^= 1
-                Path("damaged").write_bytes(bad)
-                run(ref, "--check", "damaged", *args, failure="uncaught exception")
+            # No room for the end of the zeroes, for any of them, or no right to write to them.
+            changed = [bytearray(data) for _ in range(3)]
+            struct.pack_into("<Q", changed[0], rw+40, memsz-4096)
+            struct.pack_into("<Q", changed[1], rw+40, filesz)
+            struct.pack_into("<I", changed[2], rw+4, 4)
+            refuse_copies(Path(ref).with_name("LinkReferenceCompare"), out, data, changed, args)
 
 
 def program(ref, tools, cc):
     compile_c(cc, "op.o", "int op(int x){return x+1;}")
-    link(ref, "op.so", ["-shared", "-soname", "op.so", "--version", "OPS", "op.o"])
+    link(ref, "op.so", ["-shared", "-soname", "op.so", versioned("OPS"), "op.o"])
     compile_c(cc, "left.o", "extern int op(int); int left(void){return op(15);}")
     compile_c(cc, "right.o", "extern int op(int); int right(void){return op(25);}")
     assemble("start", START)
@@ -183,7 +188,7 @@ def program(ref, tools, cc):
             flags = ["-z", mode, *args]
             run(tool, "-o", path, *flags)
             if tool == ref:
-                run(ref, "--check", path, *flags)
+                compare_file(ref, path, *flags)
                 rels = run("readelf", "-Wr", path)
                 require(rels.count("op@OPS") == 1, rels)
                 tags = run("readelf", "-Wd", path)
@@ -191,11 +196,11 @@ def program(ref, tools, cc):
             for env in [{}, {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}]:
                 p = subprocess.run([path], env=env, capture_output=True, timeout=10)
                 require((p.returncode, p.stdout, p.stderr) == (42, b"", b""), (path, env, p))
-    run(ref, "-o", "bad", *args, "left.o", failure="multiple default definitions")
-    run(ref, "-o", "bad", *args[:-1], failure="unresolved import")
-    run(ref, "-o", "bad", *args[:-2], "right.o", "--runtime", "op.so", failure="unresolved import")
-    run(ref, "--check", "pie-lean-lazy", *args[:5], "right.o", "start.o", "op.so", "left.o",
-        failure="uncaught exception")
+    run(ref, "-o", "bad", *args, "left.o", failure="multiple definition")
+    run(ref, "-o", "bad", *args[:-1], failure="undefined reference to `right'")
+    run(ref, "-o", "bad", "-rpath-link", ".", *args[:-2], "right.o", failure="undefined reference to `op'")
+    compile_c(cc, "other.o", "extern int op(int); int right(void){return op(24);}")
+    compare_file(ref, "pie-lean-lazy", *args[:-1], "other.o", failure="other.o:(.text.right)")
     require(not Path("bad").exists(), "published a failed link")
 
 

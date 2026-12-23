@@ -35,9 +35,9 @@ pub fn sort(
     outsecs: &mut OutSecs,
     placements: &mut [&mut [Placement]],
     incremental: bool,
-) {
+) -> anyhow::Result<()> {
     let Some(output) = outsecs.secs.iter().position(|section| section.name.as_ref() == b".text") else {
-        return;
+        return Ok(());
     };
     let output = bald_layout_merge_types::OutputSectionId::from_usize_unchecked(output);
     let placed = (par.iter(&*placements).enumerate())
@@ -54,5 +54,5 @@ pub fn sort(
         let group = group(name);
         (group, if group == 4 { name } else { &[] })
     });
-    lay_out_reordered(par, files, deletions, placements, &mut outsecs.secs[output], &list, incremental);
+    lay_out_reordered(par, files, deletions, placements, &mut outsecs.secs[output], &list, incremental)
 }

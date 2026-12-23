@@ -137,6 +137,7 @@ import LinkReferenceDynamicRelrProofs
 import LinkReferenceDynamicPackProofs
 import LinkReferenceDynamicZeroProofs
 import LinkReferenceDynamicCommonProofs
+import LinkReferenceDynamicInputJobProofs
 import LinkReferenceDynamicTlsPackProofs
 import LinkReferenceDynamicLocalProofs
 import LinkReferenceDynamicGotProofs
@@ -537,7 +538,7 @@ run_cmd do
     ``LinkReference.Dynamic.TlsStartup.exceptionTable, ``LinkReference.Dynamic.TlsStartup.handler,
     ``LinkReference.Dynamic.TlsStartup.registration, ``LinkReference.Dynamic.TlsStartup.rebased,
     ``LinkReference.Dynamic.TlsStartup.loaded, ``LinkReference.Dynamic.TlsStartup.handlerPath,
-    ``LinkReference.Dynamic.SharedLanguage.external, ``LinkReference.Dynamic.SharedLanguage.linked,
+    ``LinkReference.Dynamic.TlsUse.Dependencies.external_row, ``LinkReference.Dynamic.SharedLanguage.linked,
     ``LinkReference.Dynamic.SharedLanguage.handler, ``LinkReference.Dynamic.SharedLanguage.loaded,
     ``LinkReference.Dynamic.Rtti.loaded, ``LinkReference.Dynamic.Rtti.Loaded.adjustment,
     ``LinkReference.Dynamic.Rtti.Loaded.basePath, ``LinkReference.Dynamic.Rtti.Loaded.decodeBase,

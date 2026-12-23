@@ -1,5 +1,3 @@
-#![cfg(not(kani))]
-
 use bald_args_diagnostics::Diagnostics;
 use bald_args_parse_b::{State, handle};
 use bald_args_state::{ParseAction, ParseState, ZOptions};

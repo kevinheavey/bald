@@ -250,13 +250,13 @@ class Selection(unittest.TestCase):
                 jobs = selector["matrix"](selection, cases)["include"]
             self.assertEqual([j["targets"] for j in jobs], ["dev", "X1 X1.width Y2 Y3"])
 
-    def test_mutation_estimate_includes_serial_work_and_the_slower_worker(self):
-        cases = {**self.cases, "heavy": self.case("heavy", "base", "bald-args-parse-b")}
-        times = {"bald-args-parse-b": 100, "client": 80, "outside": 50, "other": 20}
+    def test_mutation_estimate_follows_the_slower_worker(self):
+        cases = {**self.cases, "heavy": self.case("heavy", "base", "heavy")}
+        times = {"heavy": 100, "client": 80, "outside": 50, "other": 20}
         plan = selector["mutation_plan"]
         with patch.dict(MUTATION_SECONDS, times):
-            self.assertEqual(plan(cases, 1)[0], 360)
-            self.assertEqual(plan(cases, 2), (200, [["heavy"], ["X1", "X1.width", "Y2"]]))
+            self.assertEqual(plan(cases, 1)[0], 200)
+            self.assertEqual(plan(cases, 2), (200, [["heavy", "Y2"], ["X1", "X1.width"]]))
 
     def test_large_batches_shift_runners_toward_the_slower_kind(self):
         cases = {str(i): self.case(str(i), "base", f"proof-{i}") for i in range(54)}

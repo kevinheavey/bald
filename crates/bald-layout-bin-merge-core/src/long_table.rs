@@ -53,7 +53,7 @@ impl<'link> Table<'link> {
     pub fn get_or_insert<const CHECK_ALIGN: bool>(
         &mut self,
         (hash, hash2): (u64, u64),
-        fragment: &'link [u8],
+        fragment: &[u8],
         align: u64,
         local: &mut u64,
     ) -> (u64, bool) {

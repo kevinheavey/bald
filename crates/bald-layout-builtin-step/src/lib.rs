@@ -1,3 +1,4 @@
+pub mod plain;
 use bald_address_domains::{FileOffset, Lma};
 use bald_args_elf::Magic;
 use bald_arithmetic::Pow2Alignment;

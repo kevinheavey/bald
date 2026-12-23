@@ -17,6 +17,7 @@ bald-dynamic-library.workspace = true
 bald-llvm-lto-types.workspace = true
 anyhow = { workspace = true }
 bald-llvm-irsymtab.workspace = true
+bald-llvm-irsymtab-check.workspace = true
 
 [dev-dependencies]
 bald-test-support-bitcode = { path = "../bald-test-support-bitcode" }

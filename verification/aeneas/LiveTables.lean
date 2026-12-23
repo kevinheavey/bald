@@ -105,6 +105,30 @@ theorem live_of_groups {d : Demand} {us : List (Parsed σ)} {m : Match} {opt : L
     rw [gc] at on
     cases on
 
+/-- What a second marking adds: it starts at its roots and visits only sections without a mark. -/
+def Resumed (marks : Set Place) (roots : Set Place) (edges : Place → Place → Prop) (n : Place) : Prop :=
+  n ∈ marks ∨ ∃ r ∈ roots, Relation.ReflTransGen (fun a b => edges a b ∧ b ∉ marks) r n
+
+/-- Bald can mark before all names are bound, and add the late roots afterwards. If both see the same
+edges, that marks what one marking from all roots does. -/
+theorem resumed_exact (early late : Set Place) (edges : Place → Place → Prop) (n : Place) :
+    Resumed {n | Marked early edges n} late edges n ↔ Marked (early ∪ late) edges n := by
+  constructor
+  · rintro (⟨r,root,path⟩ | ⟨r,root,path⟩)
+    · exact ⟨r,.inl root,path⟩
+    · exact ⟨r,.inr root,path.lift id fun _ _ step => step.1⟩
+  · rintro ⟨r,root | root,path⟩
+    · exact .inl ⟨r,root,path⟩
+    · induction path with
+      | refl => exact .inr ⟨r,root,.refl⟩
+      | @tail a b _ step ih =>
+        by_cases seen : Marked early edges b
+        · exact .inl seen
+        · rcases ih with ⟨q,start,path⟩ | ⟨q,start,path⟩
+          · exact .inl ⟨q,start,path.tail step⟩
+          · exact .inr ⟨q,start,path.tail ⟨step,seen⟩⟩
+
+#print axioms resumed_exact
 #print axioms live_of_tables
 #print axioms live_of_groups
 end BaldStage

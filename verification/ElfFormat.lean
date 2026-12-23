@@ -223,5 +223,17 @@ def readInfo (kind machine : Nat) (b : ByteArray) (tableKind := 2) : Except Stri
     return (⟨← Objects.nameAt b strings name,sect,info,other,value,size⟩ : Objects.Symbol)
   return ⟨sections,st.index,symbols⟩
 
+/-- A file that can be read has the kind and the machine that the reader asked for. -/
+theorem readInfo_kind {f : Format} {kind machine tables : Nat} {b : ByteArray} {i : Objects.FileInfo}
+    (ok : f.readInfo kind machine b tables = .ok i) : f.number b 16 2 = kind ∧ f.number b 18 2 = machine := by
+  unfold readInfo at ok
+  dsimp only at ok
+  generalize hc : (b.size ≥ f.header && _ && _ && _ && _ && _ && _ : Bool) = c at ok
+  cases c with
+  | false => cases ok
+  | true =>
+    simp only [Bool.and_eq_true,beq_iff_eq] at hc
+    exact ⟨hc.1.1.1.1.2,hc.1.1.1.2⟩
+
 end Format
 end Relr.Elf

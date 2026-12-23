@@ -74,3 +74,37 @@ fn a_removed_aligned_section_leaves_its_region_alone() {
         assert!(output.status.success(), "{first}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }
+
+/// Padding up to an empty section with symbols is no content: the section
+/// after it loads right behind the data (LLD #64571), so a LOAD that held the
+/// padding overlapped the next one, which loaders refuse or overwrite.
+#[test]
+fn padding_up_to_an_empty_section_is_not_loaded() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n_start: ret\n.data\n.quad 3\n.section .far,\"ax\"\nnop\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let script = t.write(
+        "s.ld",
+        "MEMORY { ROM : ORIGIN = 0x100000, LENGTH = 1M RAM : ORIGIN = 0x300000, LENGTH = 1M
+                  FAR : ORIGIN = 0x600000, LENGTH = 1M }
+         PHDRS { text PT_LOAD; ram PT_LOAD; far PT_LOAD; }
+         SECTIONS { .text : { *(.text) } >ROM :text
+         .data : { *(.data) } >RAM AT>ROM :ram
+         .fast : ALIGN(4096) { fast = .; *(.fast) } >RAM AT>ROM :ram
+         .far : { *(.far) } >FAR AT>ROM :far }",
+    );
+    let (image, output) = t.link(&["-flavor", "ld.lld", "-T", script.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let headers = readelf_stdout(&["-lW"], &image);
+    let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
+    let mut end = 0;
+    for line in headers.lines().filter(|line| line.contains("LOAD")) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        assert!(hex(fields[3]) >= end, "{headers}");
+        end = hex(fields[3]) + hex(fields[4]);
+    }
+    assert_eq!(end, 0x10000a, "{headers}");
+}

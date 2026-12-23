@@ -106,7 +106,7 @@ impl<'a, 'link> CodeRebin<'a, 'link> {
                 &mut core.outsecs,
                 &mut core.placements,
                 false,
-            );
+            )?;
         }
         if !bin.graft_code(par, &core) {
             return Ok(None);

@@ -7,12 +7,19 @@ sudo chown "$(id -u)" /opt/corpus
 cp "$input"/guest/* /opt/corpus/
 xcode-select -p
 clang -O2 -o /opt/corpus/bridge /opt/corpus/bridge.c
-tools=$(dirname "$(xcrun -f ld)")
-if [ ! -e "$tools/ld-apple" ]; then
-    sudo mv "$tools/ld" "$tools/ld-apple"
-    python=$(xcrun -f python3)
-    printf '#!/bin/sh\nCORPUS_LD="%s/ld" exec "%s" -I -S /opt/corpus/ld-shim.py "$@"\n' "$tools" "$python" | sudo tee "$tools/ld" >/dev/null
-    sudo chmod 755 "$tools/ld"
+python=$(xcrun -f python3)
+# Xcode is optional. Unpack it to /Applications first (see README.md).
+if [ -d /Applications/Xcode.app ]; then
+    sudo env DEVELOPER_DIR=/Applications/Xcode.app xcodebuild -license accept
+    sudo env DEVELOPER_DIR=/Applications/Xcode.app xcodebuild -runFirstLaunch
 fi
+for tools in /Library/Developer/CommandLineTools/usr/bin \
+    /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin; do
+    if [ -e "$tools/ld" ] && [ ! -e "$tools/ld-apple" ]; then
+        sudo mv "$tools/ld" "$tools/ld-apple"
+        printf '#!/bin/sh\nCORPUS_LD="%s/ld" exec "%s" -I -S /opt/corpus/ld-shim.py "$@"\n' "$tools" "$python" | sudo tee "$tools/ld" >/dev/null
+        sudo chmod 755 "$tools/ld"
+    fi
+done
 ld -v
 sw_vers; clang --version; xcrun --show-sdk-version; brew --version; df -h /

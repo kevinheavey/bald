@@ -65,6 +65,10 @@ theorem length64 {T : Type} (s : Slice T) : s.val.length < 2 ^ 64 := by
   refine Nat.lt_of_lt_of_le low (Nat.pow_le_pow_right (by decide) ?_)
   rcases System.Platform.numBits_eq with h | h <;> simp [UScalarTy.numBits,h]
 
+theorem size64 (s : Slice Std.U8) : (UScalar.cast .U64 (Slice.len s)).val = s.val.length := by
+  rw [UScalar.cast_val_eq,Slice.len_val]
+  exact Nat.mod_eq_of_lt (length64 s)
+
 /-! ## Bytes -/
 
 /-- The little-endian bytes of a field. -/

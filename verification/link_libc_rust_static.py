@@ -6,18 +6,17 @@ from pathlib import Path
 import struct
 import tempfile
 
-from link_dynamic import frame_index, sections
-from link_dynamic_code import address
+from link_dynamic import sections
 from link_dynamic_needed import needed
+from link_dynamic_objects import link
 from link_dynamic_relr import decode
-from link_libc import ARGS
 from link_libc_throw import execute
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbols
+from link_libc_unwind_compare import directory
+from link_reference_tools import (
+    at, compare_file, compare_linked, hosted, named_sections, refuse_linked, rela_entries, require, run, symbols,
+)
 
 
-# These commands link the whole Rust staticlib. A packed link can take
-# over a minute even on an otherwise idle core.
-STD_TIMEOUT = 240
 SOURCE = Path(__file__).with_suffix(".rs").resolve()
 CLIENT = """
 #include <pthread.h>
@@ -34,23 +33,27 @@ int main(void) {
 
 
 def check(ref, path, args, packed):
-    run(ref, "-o", path, *args, timeout=STD_TIMEOUT)
+    link(ref, path, args)
     data = path.read_bytes()
     sec = sections(data)
-    require(set(needed(path)) == {"libc.so.6", "libgcc_s.so.1"}, needed(path))
+    require(set(needed(path)) == {"libc.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2"}, needed(path))
     require("__dso_handle" not in run("readelf", "-W", "--dyn-syms", path), "exposed handle")
-    start, size = sec[".text"]
-    target = address(path, "rust_eh_personality")
+    [h] = named_sections(data, ".text")
+    start, _, size = struct.unpack_from("<QQQ", data, h+16)
+    target = symbols(path)["rust_eh_personality"][0]
     require(start <= target < start+size, "missing static personality")
-    pointer = sec[".eh_frame"][0]+frame_index(data, True)+19
-    slot = pointer+struct.unpack_from("<i", data, pointer)[0]
+    # All CIEs of Rust name one pointer. The addresses of the frames follow from those of their functions.
+    slots = {pc-struct.unpack_from("<i", data, fde+8)[0]-8-fde+cie+19+struct.unpack_from("<i", data, cie+19)[0]
+             for pc, (_, fde, cie) in directory(data)[2].items() if data[cie+9:cie+14] == b"zPLR\0"}
+    require(len(slots) == 1, ("duplicate Rust personality", slots))
+    [slot] = slots
     sites = decode(path, packed)
     rows = [(p, kind, i, addend) for p, site, kind, i, addend in
             rela_entries(data, sec, ".rela.dyn") if site == slot]
     if packed:
-        require(not rows and slot in sites and struct.unpack_from("<Q", data, slot) == (target,),
+        position = at(data, slot)
+        require(not rows and slot in sites and struct.unpack_from("<Q", data, position) == (target,),
                 "missing packed personality relocation")
-        position = slot
     else:
         [(p, kind, i, addend)] = rows
         require((kind, i, addend) == (8, 0, target), "wrong personality addend")
@@ -61,7 +64,7 @@ def check(ref, path, args, packed):
     changed = bytearray(data)
     struct.pack_into("<Q", changed, position, target+1)
     Path("bad").write_bytes(changed)
-    run(ref, "--check", "bad", *args, failure="uncaught exception", timeout=STD_TIMEOUT)
+    compare_file(ref, "bad", *args, failure="link-reference: ")
 
 
 def compare(ref, path):
@@ -97,7 +100,7 @@ def main():
             compare(ref, Path("other"))
         for packed in [False, True]:
             flags = ["-z", "pack-relative-relocs"] if packed else []
-            check(ref, Path("packed" if packed else "plain"), ["--gc-sections", *flags, *ARGS, *inputs],
+            check(ref, Path("packed" if packed else "plain"), hosted("--gc-sections", *flags, *inputs),
                   packed)
     print("Static Rust std, native unwind comparison, typed panics and pthread cleanup passed")
 

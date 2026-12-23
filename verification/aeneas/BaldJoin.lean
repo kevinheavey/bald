@@ -90,8 +90,6 @@ theorem Planned.plain {files args d xs raw m p sizes o t g} (u : Understood s fi
     (h : Planned d raw m p sizes o t g) : t.job.options.script = none :=
   (h.knows.selects.world (own := p.binding.Own) (script u.asks)).1
 
-theorem zeros_size (n : Nat) : (zeros n).size = n := by simp [zeros,ByteArray.size]
-
 /-- The bytes before the build ID are a finished image. -/
 theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
     (h : Placed s files args d xs raw m p sizes o a t g) (ran : s.write p o a = some out) :
@@ -102,9 +100,10 @@ theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
   have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 h (by rwa [zeros_size]) first
   have size1 : b1.size = n := one.touches.1.trans (zeros_size n)
   have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 h (size1 ▸ room_) second
-  have three := ok.headers.sound files args d xs raw m p sizes o a t g n b2 b3 h extent (two.touches.1.trans size1) third
+  have blank := still_blank h.planned.arranged h.addressed one two (zeros_blank h.addressed room_)
+  have three := ok.headers.sound files args d xs raw m p sizes o a t g n b2 b3 h extent (two.touches.1.trans size1) blank third
   exact ⟨b3,ok.headers.identified files args d xs raw m p sizes o a t g n b2 b3 out h extent
-      (two.touches.1.trans size1) third three last,
+      (two.touches.1.trans size1) blank third three last,
     finished h.planned.arranged h.addressed one two three⟩
 
 theorem cut_source {d : Demand} {b l j} (g : Plan) (ids : g.entries = [] ∨ Entities.Divides (Named.store j g.stored) g.entries)
@@ -224,13 +223,14 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
     rcases ok.apply.complete files args d xs raw m p sizes o a t g (zeros k) placed room0 with some_ | far
     case inr => exact .inr (.inl (crowded placed far))
     obtain ⟨b1,first⟩ := Option.isSome_iff_exists.mp some_
-    have size1 : b1.size = k :=
-      (ok.apply.sound files args d xs raw m p sizes o a t g _ b1 placed room0 first).touches.1.trans (zeros_size k)
+    have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 placed room0 first
+    have size1 : b1.size = k := one.touches.1.trans (zeros_size k)
     obtain ⟨b2,second⟩ := Option.isSome_iff_exists.mp
       (ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_))
-    have size2 : b2.size = k :=
-      (ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) second).touches.1.trans size1
-    obtain ⟨b3,out,third,last⟩ := ok.headers.complete files args d xs raw m p sizes o a t g k b2 placed extent size2
+    have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) second
+    have size2 : b2.size = k := two.touches.1.trans size1
+    have blank := still_blank placed.planned.arranged placed.addressed one two (zeros_blank placed.addressed room_)
+    obtain ⟨b3,out,third,last⟩ := ok.headers.complete files args d xs raw m p sizes o a t g k b2 placed extent size2 blank
     exact .inl (by simp [Stages.link,Stages.write,ran,scan,unwind,arrange,assign,extent,first,second,third,last])
   refuses files args d clear asks bad := by
     cases out : s.link files args with

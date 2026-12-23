@@ -35,7 +35,7 @@ fn calls_reach_definitions_and_go_nowhere_for_unbound_weak_names() {
 }
 
 #[test]
-fn pointers_in_a_pie_need_dynamic_relocations() {
+fn pointers_get_the_dynamic_relocations_they_need() {
     let mut data = vec![0; 8];
     let target = Target { address: 0x3000, ..Target::default() };
     let applied = apply(&mut data, 0x5000, (R_AARCH64_ABS64, 0, 8), &target, &context(true, None));
@@ -43,7 +43,13 @@ fn pointers_in_a_pie_need_dynamic_relocations() {
     let import = Target { import: Some(7), ..Target::default() };
     let applied = apply(&mut data, 0x5000, (R_AARCH64_ABS64, 0, 8), &import, &context(true, None));
     assert_eq!(applied, Ok(Some(Dynamic::Symbolic(7, 8))));
-    assert!(apply(&mut data, 0x5000, (R_AARCH64_ABS64, 0, 8), &import, &context(false, None)).is_err());
+    // A fixed executable's pointer holds the address the image publishes for
+    // the function; without one the loader fills it in too.
+    let fixed = context(false, None);
+    assert_eq!(apply(&mut data, 0x5000, (R_AARCH64_ABS64, 0, 8), &import, &fixed), Ok(Some(Dynamic::Symbolic(7, 8))));
+    let published = Target { canonical: Some(0x2000), ..import };
+    assert_eq!(apply(&mut data, 0x5000, (R_AARCH64_ABS64, 0, 8), &published, &fixed), Ok(None));
+    assert_eq!(data, 0x2008u64.to_le_bytes());
 }
 
 #[test]

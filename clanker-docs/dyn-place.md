@@ -100,8 +100,10 @@ the address, load address and file offset of `row` and the cursors of `advanceSt
 Nothing else changes, and nothing at all on overflow. `placed_safely` applies
 `placed` and `progress` to a call: `Coherent` cursors stay coherent, so alignment,
 order and the file mapping hold along a segment. `lazy_got_boundary` covers the
-words reserved before the first writable GOT slot. The loop that calls these,
-`bald-layout-builtin-segments::layout`, has no such theorem.
+words reserved before the first writable GOT slot.
+[LoadLayout](../verification/aeneas/LoadLayout.lean) covers the loops over sections and
+LOADs of a default layout, `plain::layout` in the same crate. The general loop in
+`bald-layout-builtin-segments::layout`, for scripts and chosen addresses, has no such theorem.
 
 Aeneas extracts the production page arithmetic and script operators.
 [Segment starts](../verification/aeneas/DynPlaceRefines.lean) agree with

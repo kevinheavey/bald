@@ -233,7 +233,7 @@ const MAX_LTO_PARTITIONS: u32 = 1024;
 /// [`MAX_LTO_PARTITIONS`].
 pub fn lto_partitions(value: &str) -> Result<std::num::NonZeroU32> {
     const NAME: &str = "--lto-partitions";
-    let Some(count) = partition_count(value) else {
+    let Some(count) = read_partitions(value) else {
         bail!("{NAME}={value}: number expected, but got '{value}'");
     };
     let Some(count) = std::num::NonZeroU32::new(count) else {
@@ -242,7 +242,7 @@ pub fn lto_partitions(value: &str) -> Result<std::num::NonZeroU32> {
     Ok(count)
 }
 
-fn partition_count(value: &str) -> Option<u32> {
+fn read_partitions(value: &str) -> Option<u32> {
     if value.starts_with('+') {
         return None;
     }

@@ -126,11 +126,11 @@ private def featureBits (m : Machine) (b : ByteArray) (property start size : Nat
   return 0
 
 /-- The relocation tables of each section. -/
-private def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
+def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
   f.sections.foldl (init := {}) fun m t =>
     if t.relocations then m.alter t.info fun ts => some ((ts.getD #[]).push t) else m
 
-private def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Section) (s : Section) : Result (Array Reloc) := do
+def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Array Section) (s : Section) : Result (Array Reloc) := do
   let form := m.format
   let mut out := #[]
   let row := m.relocation
@@ -154,7 +154,7 @@ private def readRelocs (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Ar
       if r.code != 0 then out := out.push r
   return out
 
-private def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
+def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashMap Nat (Array Section)) (names s : Section) : Result Contribution := do
   let f' := m.format
   let head := f'.sections b + f'.section_*s.index
   let name := ofLetters (← nameAt b names (m.read b head 4))
@@ -193,7 +193,8 @@ private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) 
   -- A section symbol takes the place of its section.
   return ⟨name,s.binding,s.kind,s.other%4,place,s.value,s.size,s.other/4*4⟩
 
-def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label path do
+/-- Read an object. The path is added later. -/
+def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
   let some machine := Machine.ofFile b | throw "unsupported ELF machine"
   let number := machine.read
   let f ← machine.format.readInfo 1 machine.code b
@@ -231,7 +232,10 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨path,machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[]⟩
+  return ⟨"",machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[]⟩
+
+def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile :=
+  label path ((decode b).map fun f => {f with path, bytes := b})
 
 /-- A definition or reference in the dynamic symbol table of a library. -/
 structure SharedSymbol where
@@ -289,26 +293,29 @@ private def versionNeeds (number : ByteArray → Nat → Nat → Nat) (b : ByteA
     p := p + number b (p+12) 4
   return out
 
-/-- `name` is recorded for a library without a SONAME. -/
-def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
-  let some machine := Machine.ofFile b | throw "unsupported ELF machine"
+/-- The dynamic tags and their values, up to DT_NULL. -/
+def SharedFile.tags (m : Machine) (b : ByteArray) (dyn : Section) : List (Nat × Nat) :=
+  let w := m.word
+  ((List.range (dyn.size/(2*w))).map fun i => (m.read b (dyn.start+2*w*i) w,m.read b (dyn.start+2*w*i+w) w)).takeWhile (·.1 != 0)
+
+/-- The SONAME and the needed libraries. `name` is recorded for a library without a SONAME. -/
+def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String) := do
+  let some dyn := f.sections.toList.find? (·.kind == 6) | throw "missing dynamic section"
+  let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
+  let tags := tags m b dyn
+  require (tags.all fun t => t.1 != 0x6ffffffb || t.2 &&& 0x08000000 == 0) "expected a shared library, found an executable"
+  let needed ← (tags.filter (·.1 == 1)).mapM fun t => text b strings t.2
+  let own ← match (tags.filter (·.1 == 14)).getLast? with
+    | some t => text b strings t.2
+    | none => .ok name
+  return (own,needed)
+
+/-- The symbols with their versions, and the versions that the library defines. -/
+def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Result (Array SharedSymbol × List String) := do
   let number := machine.read
-  let w := machine.word
-  let f ← machine.format.readInfo 3 machine.code b 11
   let find := fun kind => f.sections.toList.find? (·.kind == kind)
   let some dyn := find 6 | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
-  let mut soname := none
-  let mut needed := []
-  for i in [:dyn.size/(2*w)] do
-    let p := dyn.start+2*w*i
-    let value := number b (p+w) w
-    match number b p w with
-    | 0 => break
-    | 1 => needed := (← text b strings value) :: needed
-    | 14 => soname := some (← text b strings value)
-    | 0x6ffffffb => require (value &&& 0x08000000 == 0) "expected a shared library, found an executable"
-    | _ => pure ()
   let defs ← match find 0x6ffffffd with
     | some s => versionDefs number b strings s
     | none => pure []
@@ -333,12 +340,20 @@ def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := 
     if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (ofLetters s.name) then continue
     symbols := symbols.push ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
       defined,s.sect == 0xfff1,s.value,s.size⟩
+  return (symbols,defs.map (·.2))
+
+/-- What the loader protects, from the program headers. -/
+def SharedFile.protected_ (machine : Machine) (b : ByteArray) : List (Nat × Nat) :=
   let (base,count) := machine.format.programs b
-  let mut readonly := []
-  for i in [:count] do
-    let h := machine.format.readProgram b (base+machine.format.program*i)
-    if h.kind == 0x6474e552 || (h.kind == 1 && h.flags &&& 2 == 0) then readonly := (h.addr,h.addr+h.memsz) :: readonly
-  return ⟨path,machine,soname.getD name,needed.reverse,symbols,defs.map (·.2),readonly⟩
+  (((List.range count).map fun i => machine.format.readProgram b (base+machine.format.program*i)).filter fun h =>
+    h.kind == 0x6474e552 || (h.kind == 1 && h.flags &&& 2 == 0)).map fun h => (h.addr,h.addr+h.memsz)
+
+def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := label path do
+  let some machine := Machine.ofFile b | throw "unsupported ELF machine"
+  let f ← machine.format.readInfo 3 machine.code b 11
+  let (soname,needed) ← identity machine name b f
+  let (symbols,versions) ← contents machine b f
+  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b⟩
 
 def isElf (b : ByteArray) : Bool := Relr.Elf.number b 0 4 == 0x464c457f
 

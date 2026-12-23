@@ -8,9 +8,9 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS, exercise
+from link_libc import exercise
 from link_reference_tools import (
-    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+    assemble, at, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name,
 )
 
 
@@ -86,7 +86,7 @@ main:
 """
 
 
-def corrupt(ref, path, args):
+def corrupt(ref, path):
     image = path.read_bytes()
     names = {name: int(value, 16) for value, _, name in (
         line.split() for line in run("nm", "--defined-only", path).splitlines())}
@@ -141,7 +141,7 @@ def main():
             Path("bin/ld").symlink_to(bald)
             drivers.append("-B./bin/")
         obj = assemble("globals", GLOBALS)
-        opts = ["--gc-sections", *ARGS, obj]
+        opts = hosted("--gc-sections", obj)
         link(ref, "lean", opts)
         exercise(Path("lean"), b"")
         compare_linked(ref, "lean")
@@ -153,7 +153,7 @@ def main():
                 exercise(path, b"")
                 compare_linked(ref, path)
                 if not packed:
-                    corrupt(ref, path, opts)
+                    corrupt(ref, path)
     print("PIC globals, zero-fill, function pointer and private table checks passed")
 
 

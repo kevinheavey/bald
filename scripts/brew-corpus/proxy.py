@@ -166,7 +166,12 @@ def main():
         while True:
             guest = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
+                # The bridge confirms each connection. One made while the guest boots may never be.
+                guest.settimeout(10)
                 guest.connect(args.socket)
+                if guest.recv(1) != b"+":
+                    raise OSError("not confirmed")
+                guest.settimeout(None)
                 head, rest = read_header(guest)
             except (OSError, Refused):
                 head = None

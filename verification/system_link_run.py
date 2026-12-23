@@ -297,6 +297,69 @@ def pairs(ref, tools):
     run(tool, "both", "program", "--with=shared.so", "--with=extra.so", "--libc", *args, failure="librar")
 
 
+# Every kind of instruction that takes an address from the GOT, by way of one or two of them.
+OPERANDS = """
+.globl _start
+.weak maybe
+_start:
+    xor %eax,%eax
+    test %eax,%eax
+    cmove one@GOTPCREL(%rip),%r12
+    cmovne two@GOTPCREL(%rip),%r12
+    call *%r12
+    mov %eax,%ebx
+    test %eax,%eax
+    cmove one@GOTPCREL(%rip),%r12
+    cmovne two@GOTPCREL(%rip),%r12
+    call *%r12
+    add %eax,%ebx
+    cmpq $0,maybe@GOTPCREL(%rip)
+    jne 1f
+    add $1,%ebx
+1:  mov own@GOTPCREL(%rip),%rcx
+    add (%rcx),%ebx
+    mov one@GOTPCREL(%rip),%rcx
+    cmp one@GOTPCREL(%rip),%rcx
+    jne 2f
+    call *two@GOTPCREL(%rip)
+    add %eax,%ebx
+2:  mov %ebx,%edi
+    mov $60,%eax
+    syscall
+.data
+own: .long 5
+"""
+
+
+def operands(ref, tools):
+    """Conditional moves, comparisons and loads of addresses, and the code for lazy TLS descriptors."""
+    tool = ref.with_name("SystemLinkRunMain")
+    assemble("operands", OPERANDS)
+    compile_c("pair", "int one(void) { return 10; } int two(void) { return 13; }")
+    run("ld.bfd", "-shared", "-soname", "pair.so", "pair.o", "-o", "pair.so")
+    command = [*PIE, "operands.o", "pair.so"]
+    for name, link in tools:
+        run(link, *command, "-o", name)
+        p = subprocess.run([f"./{name}"], timeout=5, check=False)
+        require(p.returncode == 42, (name, p))
+        # Only the Lean linker leaves the load of its own variable's address.
+        kept = 9 if link == ref else 8
+        require(f"Checked {kept} loads from the GOT and {9-kept} " in (text := run(tool, "operands", name, *command)), (name, text))
+    data = Path(tools[0][0]).read_bytes()
+    code = data.index(b"\x4c\x0f\x44\x25")
+    for at, bit in [(code+2, 1), (code+4, 8)]:
+        bad = bytearray(data)
+        # The opposite condition, or the entry of the other function.
+        bad[at] ^= bit
+        Path("operands-bad").write_bytes(bad)
+        run(tool, "operands", "operands-bad", *command, failure="")
+    source = "extern __thread int outer; int *get(void) { return &outer; }"
+    run("gcc", "-O2", "-fPIC", "-mtls-dialect=gnu2", "-x", "c", "-c", "-o", "late.o", "-", source=source)
+    command = ["-shared", "-z", "lazy", "--eh-frame-hdr", "late.o"]
+    run("ld.bfd", *command, "-o", "late.so")
+    require("TLS descriptors bind late" in (text := run(tool, "plt", "late.so", *command)), text)
+
+
 # Startup functions, an imported one among them, variables and thread-local variables, some of them local.
 OUTER = """
 int inner(int);
@@ -441,6 +504,7 @@ def test(ref, tools):
     properties(ref)
     copies(ref, tools)
     pairs(ref, tools)
+    operands(ref, tools)
     replacements(ref, tools)
     suppliers(ref, tools)
     hosts(ref)

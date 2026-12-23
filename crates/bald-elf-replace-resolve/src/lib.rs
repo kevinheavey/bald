@@ -570,6 +570,7 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
                 address: import.address(),
                 got: import.address_slot().map(LinkedSlot::address),
                 import: Some(import.index()),
+                canonical: Some(import.address()).filter(|&address| address != 0),
                 ..Target::default()
             });
         }

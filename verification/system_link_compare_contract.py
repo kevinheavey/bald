@@ -586,6 +586,15 @@ def rust(c):
         at = args.index("-o")
         driver = ["gcc", *args[:at], *args[at+2:]]
         outs = c.link(kind+".so", *driver, damage=kind == "cdylib")
+        if kind == "dylib":
+            for tag, out in outs.items():
+                bad = bytearray(out.read_bytes())
+                at, size = sections(bad)[".rustc"]
+                bad[at+size//2] ^= 1
+                (folder/"bad").write_bytes(bad)
+                c.check(folder/"bad", (["--flavor=ld.lld"] if tag in ("lld", "bald") else [])+c.bench.argv(*driver, "-o", str(out)),
+                        failure="changed contents of (.rustc)")
+                c.damaged += 1
         if kind == "cdylib":
             for tag, out in outs.items():
                 run("gcc", user, str(out), f"-Wl,-rpath,{c.where}", "-o", str(c.where/f"use-{tag}"))

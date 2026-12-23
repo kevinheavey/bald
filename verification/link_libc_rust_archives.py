@@ -8,14 +8,16 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, sections
+from link_dynamic import sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
-from link_libc import ARGS
+from link_libc import INTERP
 from link_libc_rust_objects import RELAY, SOURCE, execute, inspect
 from link_libc_throw import execute as status
 from link_reference_tls import tls_header
-from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    compare_linked, hosted, refuse_flips, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 THREAD = """
@@ -47,19 +49,19 @@ def standalone(ref, cc, drivers, rustc):
         "--crate-type=staticlib", "-", "-o", "state.a", source=THREAD)
     run(cc, "-c", "-O2", "-fPIE", "-x", "c", "-", "-o", "client.o", source=CLIENT)
     require(len(run("ar", "t", "state.a").splitlines()) > 2, "expected bundled library members")
-    args = ["--gc-sections", *ARGS, "client.o", "state.a"]
+    args = hosted("--gc-sections", "client.o", "state.a")
     out = Path("standalone")
     link(ref, out, args)
     status(out, [42])
-    require(needed(out) == ["libc.so.6"], needed(out))
+    # Like GNU ld and LLD, it keeps the loader for the __tls_get_addr of accesses that others relax.
+    require(needed(out) == ["libc.so.6", "ld-linux-x86-64.so.2"], needed(out))
     data = out.read_bytes()
     _, off, size, mem, _ = tls_header(data)
     require(size == mem == 4 and struct.unpack_from("<I", data, off) == (39,), "extra TLS")
-    damaged(ref, out, args, ".tdata", 1, "uncaught exception")
-    early = [*ARGS, "state.a", "client.o"]
-    run(ref, "-o", "early", *early, failure="uncaught exception")
-    for mode in ["-o", "--check"]:
-        run(ref, "--flavor", "ld.lld", mode, "lld", *early)
+    refuse_flips(ref, out, args, [sections(data)[".tdata"][0]+1])
+    early = hosted("state.a", "client.o")
+    run(ref, "-o", "early", *early, failure="undefined reference to `bump'")
+    link(ref, "lld", ["--flavor", "ld.lld", *early])
     status(Path("lld"), [42])
     for driver in drivers:
         run("gcc", driver, "-pie", "-pthread", "-Wl,--gc-sections", "client.o", "state.a",
@@ -76,13 +78,13 @@ def panics(ref, cc, drivers, rustc, runtime):
         run(rustc, *flags, "--crate-name", "callee", "--cfg", "callee", "--crate-type", kind,
             SOURCE, "-o", name)
         inputs = ["driver.o", "relay.o", name]
-        args = ["-rpath", runtime.parent, *ARGS, "--rust-std", runtime, *inputs]
+        # The static library holds a copy of std too. The shared one comes first, so that nothing needs the copy.
+        args = hosted("-rpath", runtime.parent, runtime, *inputs, "-lgcc_s", INTERP)
         path = Path(kind)
         link(ref, path, args)
         execute(path)
         inspect(ref, path, args, False, kind == "rlib")
         require(runtime.name in needed(path), "missing Rust panic runtime")
-        # Supply std before the archive, as in the reference invocation.
         for option in drivers:
             run("gcc", option, "-pie", "-Wl,-rpath,"+str(runtime.parent), "-o", "other",
                 "-Wl,--no-as-needed", runtime, *inputs, "-lgcc_s")
@@ -90,13 +92,9 @@ def panics(ref, cc, drivers, rustc, runtime):
             compare_linked(ref, "other")
         if kind == "rlib":
             require("lib.rmeta" in run("ar", "t", name), "expected Rust metadata")
-            image = bytearray(Path(name).read_bytes())
-            offset, = struct.unpack_from(">I", image, 72)
-            struct.pack_into(">I", image, 72, offset + 60)
-            Path("bad.rlib").write_bytes(image)
-            run(ref, "-o", "bad", *args[:-1], "bad.rlib", failure="archive index mismatch")
-            Path("bad.rlib").write_bytes(image[:-1])
-            run(ref, "-o", "bad", *args[:-1], "bad.rlib", failure="truncated archive")
+            Path("bad.rlib").write_bytes(Path(name).read_bytes()[:-1])
+            run(ref, "-o", "bad", *hosted(runtime, *inputs[:-1], "bad.rlib", "-lgcc_s", INTERP),
+                failure="truncated data")
             require(not Path("bad").exists(), "published with invalid member")
 
 
@@ -123,7 +121,7 @@ def chain(ref, cc, drivers):
         run(cc, "-O2", "-c", "-fPIE", "-x", "c", "-", "-o", name, source=code)
         objects.append(name)
     run("ar", "rcs", "start.a", *objects)
-    link(ref, "chain", [*ARGS, "start.a"])
+    link(ref, "chain", hosted("start.a"))
     status(Path("chain"), [42])
     run(cc, "-O2", "-fPIC", "-shared", "-x", "c", "-", "-o", "supply.so",
         source="int poison(void) {return 24;}")

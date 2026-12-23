@@ -7,17 +7,17 @@ import shutil
 import tempfile
 
 from link_dynamic import damaged, observe, sections
-from link_dynamic_host_scope import executable, SUPPLY, USE
+from link_dynamic_host_scope import executable, opens, SUPPLY, USE
 from link_dynamic_needed import needed
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import INTERP
 from link_libc_gc import frames
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 PIE = ["-pie", "--dynamic-linker", INTERP]
-GC = ["--gc-sections", "-rpath", "$ORIGIN"]
+GC = ["--gc-sections", "--eh-frame-hdr", "-rpath", "$ORIGIN"]
 ENTRY = """
 .section .text.entry,"ax"
 .globl _start
@@ -41,7 +41,7 @@ def invoke(tool, flavor, ref, out, args):
     cmd = [tool] if tool == flavor else [tool, "--flavor", flavor]
     run(*cmd, "-o", out, *args)
     if tool == ref:
-        run(*cmd, "--check", out, *args)
+        compare_file(ref, out, *cmd[1:], *args)
 
 
 def regular(ref, bald, cc):
@@ -74,19 +74,20 @@ def regular(ref, bald, cc):
                     require(frames(out) == 1, "dead function's FDE survived")
                     if flavor == "ld.bfd":
                         for sec in [".text", ".eh_frame_hdr", ".rela.plt", ".rela.dyn"]:
-                            damaged(ref, out, args, sec, 0, "uncaught exception")
+                            damaged(ref, out, args, sec, 0, "link-reference: ")
     # A visible spare function is pinned by -E and by default for a
     # shared object. A local version-script rule removes its root.
     compile_c(cc, "visible.o", CODE.replace('__attribute__((visibility("hidden")))', ''))
     Path("only.map").write_text("API { global: work; alias; local: *; };")
     run(ref, "-o", "bad", *GC, "-E", *PIE, "start.o", "visible.o", "supply.so",
-        failure="unresolved import")
+        failure="undefined reference to `missing'")
     args = [*GC, "-z", "defs", "-shared", "-soname", "named.so", "--version-script=only.map",
             "visible.o", "supply.so"]
     link(ref, "named.so", args)
     observe("named.so", "print(lib.alias())", "42")
     require("alias@@API" in run("readelf", "--dyn-syms", "-W", "named.so"), "lost alias version")
-    run(ref, "--repair", "named.so", "-o", "bad", *args, "--no-gc-sections", failure="unresolved import")
+    run(ref, "--repair", "named.so", "-o", "bad", *args, "--no-gc-sections",
+        failure="undefined reference to `missing'")
     require(not Path("bad").exists(), "bad repair installed")
 
 
@@ -100,16 +101,18 @@ def roots(ref, cc):
     symbols = run("readelf", "--dyn-syms", "-W", "callback")
     require("callback" in symbols and "unused" not in symbols, symbols)
 
-    # A dead strong reference in a different file must not retain a
-    # provider or change a live weak reference to mandatory in LLD mode.
+    # In LLD's flavor a strong reference makes a live weak one mandatory even
+    # from a dead function. The weak one alone does not retain the provider.
     compile_c(cc, "optional.o", "int spare(void) __attribute__((weak)); int work(void){return spare?1:42;}")
     compile_c(cc, "discard.o", "int spare(void); int dead(void){return spare();}")
-    args = [*GC, *PIE, "start.o", "discard.o", "optional.o", "--as-needed", "spare.so"]
-    invoke(ref, "ld.lld", ref, "weak-app", args)
-    require(not needed("weak-app"), "kept dead strong dependency")
-    names = run("readelf", "--dyn-syms", "-W", "weak-app")
-    require(any("WEAK" in l and "spare" in l for l in names.splitlines()), names)
-    execute(Path("weak-app"))
+    for extra, deps, binding, status in [([], [], "WEAK", 42), (["discard.o"], ["spare.so"], "GLOBAL", 1)]:
+        args = [*GC, *PIE, "start.o", *extra, "optional.o", "--as-needed", "spare.so"]
+        for tool in [ref, "ld.lld"]:
+            invoke(tool, "ld.lld", ref, "weak-app", args)
+            require(needed("weak-app") == deps, (tool, args, needed("weak-app")))
+            names = run("readelf", "--dyn-syms", "-W", "weak-app")
+            require(any(binding in l and "spare" in l for l in names.splitlines()), names)
+            execute(Path("weak-app"), status)
 
     # GCC can use cmpq $1 plus sbb for a weak function test. Changing
     # that trailing immediate must invalidate the proof of the RIP base.
@@ -129,7 +132,7 @@ def roots(ref, cc):
     data = app.read_bytes()
     start, size = sections(data)[".text"]
     field = data[start:start+size].index(b"\x48\x83\x3d")+3
-    damaged(ref, app, args, ".text", field+4, "uncaught exception")
+    damaged(ref, app, args, ".text", field+4, "link-reference: ")
 
     # The call from a retained DSO introduces a root in the executable.
     # Its GOT/PLT use must feed back into LLD dependency selection.
@@ -149,8 +152,9 @@ def roots(ref, cc):
     static int dead(void){return missing();}
     """)
     app = executable("loader", extra=SUPPLY)
-    args = [*GC, "--host", app, "-shared", "-soname", "use.so", "plugin.o"]
+    args = [*GC, "-shared", "-soname", "use.so", "plugin.o"]
     link(ref, "use.so", args)
+    opens(ref, app, args)
     require(frames(Path("use.so")) == 2, "expected initializer and test")
     execute(app, env={"LD_LIBRARY_PATH": str(Path.cwd())})
     run(ref, "--repair", "use.so", "-o", "again", *args)
@@ -201,10 +205,10 @@ override: mov $1,%eax; ret
                              if "GLOBAL" in row}
                     require({"override", "required", "optional"} <= names and "hidden" not in names, names)
                     require(("_start" in names) == publish and ("extra" in names) == publish, names)
-    # An unused snapshot must not make its own request live.
+    # A dropped library must not make its own request live.
     obj = assemble("unused", ".data\n.globl anchor\nanchor: .quad extra")
     link(ref, "unused.so", ["-shared", "-soname", "unused.so", obj])
-    args = [*GC, *PIE, "pie.o", "interpose.so", "--runtime", "unused.so"]
+    args = [*GC, *PIE, "pie.o", "interpose.so", "--as-needed", "unused.so"]
     link(ref, "private", args)
     require("extra" not in run("readelf", "-W", "--dyn-syms", "private"), "inactive export")
     run(ref, "--repair", "private", "-o", "public", "-E", *args)

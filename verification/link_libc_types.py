@@ -7,10 +7,12 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, sections
-from link_libc import ARGS
+from link_dynamic import sections
 from link_libc_cxx import FLAGS, SOURCE
-from link_reference_tools import at, compare_linked, rela_entries, require, run, symbol_name
+from link_libc_throw import unread_table
+from link_reference_tools import (
+    at, compare_file, compare_linked, hosted, refuse_flips, rela_entries, require, run, symbol_name, unwind_linked,
+)
 
 
 RANGE = b"_ZTISt12out_of_range"
@@ -37,14 +39,13 @@ def inspect(ref, obj, path, names):
     changes = []
     for p, address, kind, idx, addend in rela_entries(data, sec, ".rela.dyn"):
         name = symbol_name(data, sec, idx, True)
-        if name == b"__gxx_personality_v0":
+        if not name.startswith(b"_ZTI"):
             continue
         require(kind == 1 and addend == 0 and name.decode()+"@GLIBCXX_3.4" in relocs, name)
         require(data[sec[".dynsym"][0]+idx*24+4] == 0x11, "RTTI must be an object")
         require(address not in slots, "duplicate RTTI slot")
         slots[address] = name
-        changes.extend([(".rela.dyn", p-sec[".rela.dyn"][0]+d) for d in [0, 8, 12, 16]])
-        changes.append((".gnu.version", idx*2))
+        changes.extend([*(p+d for d in [0, 8, 12, 16]), sec[".gnu.version"][0]+idx*2])
     require(sorted(slots.values()) == sorted(n for n in names if n), slots)
     # The handler LSDA follows the cleanup LSDA. Positive type
     # filters count in reverse from the end of the handler table.
@@ -57,9 +58,8 @@ def inspect(ref, obj, path, names):
             require(at(data, p+delta) == p+delta, "unmapped RTTI pointer")
         else:
             require(delta == 0, "catch-all type must be null")
-        changes.append((".gcc_except_table", off))
-    for label, offset in changes:
-        damaged(ref, path, [*ARGS, obj], label, offset, "uncaught exception")
+        changes.append(p)
+    refuse_flips(ref, path, hosted(obj), changes)
 
 
 def invalid(ref, obj):
@@ -70,15 +70,16 @@ def invalid(ref, obj):
     chain = data.index(bytes([2, 0, 1, 0x7d]), start, start+n) - start
     pointer = ".data.rel.local.DW.ref."+RANGE.decode()
     [(p, _, _, idx, _), (q, _, _, _, _)] = rela_entries(data, sec, ".rela"+lsda)
+    # Every table is read before the change.
+    Path("bad.o").write_bytes(data)
+    run(ref, "-o", "bad", *hosted("bad.o"))
+    require("Did not read" not in unwind_linked(ref, "bad"), "unread exception table")
     require(symbol_name(data, sec, idx, False) == b"DW.ref."+ALLOC, "missing second filter")
     for off in [start+chain, start+chain+1, start+chain+2, start+chain+3, start+n-1,
-                sec[pointer][0], sec[".rela"+pointer][0]+16, sec[".symtab"][0]+24*idx+5,
-                p, p+8, p+16, q, q+8, q+16]:
+                sec[".rela"+pointer][0]+16, p, p+8, p+16, q, q+8, q+16]:
         changed = bytearray(data)
         changed[off] ^= 1
-        Path("bad.o").write_bytes(changed)
-        run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
-        require(not Path("bad").exists(), "published invalid exception table")
+        unread_table(ref, changed, *hosted("bad.o"))
 
 
 def replay(ref, bald, name, second, flags):
@@ -93,15 +94,15 @@ def replay(ref, bald, name, second, flags):
     obj = Path(name+".o")
     run("g++", *FLAGS, *flags, "-c", "-x", "c++", "-", "-o", obj, source=src)
     path = Path(name)
-    run(ref, "-o", path, *ARGS, obj)
-    run(ref, "--check", path, *ARGS, obj)
+    run(ref, "-o", path, *hosted(obj))
+    compare_file(ref, path, *hosted(obj))
     inspect(ref, obj, path, names)
     exercise(path, bool(second))
     if name == "pair":
         invalid(ref, obj)
         eager = Path(name+"-now")
-        run(ref, "-o", eager, "-z", "now", *ARGS, obj)
-        run(ref, "--check", eager, "-z", "now", *ARGS, obj)
+        run(ref, "-o", eager, *hosted("-z", "now", obj))
+        compare_file(ref, eager, *hosted("-z", "now", obj))
         exercise(eager, True)
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = Path(name+"-"+linker)

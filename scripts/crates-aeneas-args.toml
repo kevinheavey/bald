@@ -70,6 +70,16 @@
 "alloc.str.Str.to_ascii_lowercase" = "fun s => do let bytes ← s.val.mapM core.num.U8.to_ascii_lowercase; if h : bytes.length ≤ Usize.max then alloc.string.String.Insts.CoreConvertFromShared0Str.from (Slice.from bytes h) else fail .panic"
 # Moving all items of a vector to the end of another.
 "alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
+"core.hint.unreachable_unchecked" = "Result.fail .undef"
+"alloc.borrow.Cow.Insts.CoreConvertAsRef.as_ref" = "fun c => match c with | .Borrowed b => ok b | .Owned o => ToOwnedInst.coreborrowBorrowInst.borrow o"
+"alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref"
+"alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
+"Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s"
+"bald_par.Mutex" = "T"
+"bald_args_state.CoffLimit" = "T"
+# A detector is the format that it finds.
+"dylib_versions.Detector" = "Option bald_input_format.InputFormat"
+"dylib_versions.Detector.read" = "fun found _ => ok found"
 
 [args-unresolved]
 roots = ["crate::UnresolvedPolicy::objects", "crate::UnresolvedPolicy::libraries", "crate::UnresolvedPolicy::set_mode", "crate::UnresolvedPolicy::set_defs", "crate::UnresolvedPolicy::set_undefs", "crate::UnresolvedPolicy::set_allow_shlib_undefined", "crate::UnresolvedPolicy::resolve", "crate::ResolvedPolicy::mode", "crate::ResolvedPolicy::no_undefined", "crate::ResolvedPolicy::libraries", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined"]
@@ -134,7 +144,7 @@ cases = "PeExclusionCases"
 modules = { CliText = [], PeExclusions = ["names_exact"] }
 
 [args-pe-gnu]
-roots = ["crate::header_switch", "crate::Emulation::named", "crate::ParserDriver::of", "crate::ParserDriver::grammar", "crate::ParserDriver::is_pe", "crate::ParserDriver::script_search", "crate::ParserDriver::elf_lld_syntax", "crate::ParserDriver::lld_semantics", "crate::ParserDriver::gnu_pe_i386"]
+roots = ["crate::header_switch", "crate::Emulation::named", "crate::ParserDriver::of", "crate::ParserDriver::grammar", "crate::ParserDriver::is_pe", "crate::ParserDriver::script_search", "crate::ParserDriver::elf_lld_syntax", "crate::ParserDriver::lld_semantics", "crate::ParserDriver::lld_macho", "crate::ParserDriver::gnu_pe_i386"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_driver_options::Driver"]
 opaque = ["crate::now", "crate::strtoul"]
 functions = ["now", "strtoul", "bald_driver_options.scan.pe_emulation"]
@@ -227,3 +237,46 @@ modules = { Straight = [], BuildIdHex = ["gnu_hex", "lld_hex"], BuildIdStyle = [
 roots = ["crate::terminal::ansi_name", "crate::color_mode_with_operands", "crate::ColorMode::parse", "crate::ColorMode::resolved", "crate::input_errors::finish", "crate::input_errors::finish_errors", "crate::input_errors::finish_rejected"]
 cases = "DiagnosticsCases"
 modules = { Straight = [], TermNames = ["colors"], ColorChoice = ["color_word", "color_choice", "color_shown"], InputErrors = ["finish_exact", "finish_early", "rejected"] }
+
+[args-macho]
+roots = ["crate::option_policy::ignored", "crate::obsolete::ignored", "crate::PlatformOptions::set", "crate::PlatformOptions::set_legacy"]
+cases = "ArgsMachoCases"
+modules = { PlatformVersions = ["history"], IgnoredOperands = ["operands"] }
+
+[lld-lto-options]
+roots = ["crate::wasm::_::linker_workers", "crate::wasm::_::backend", "crate::wasm::_::partition_count", "crate::wasm::_::workers"]
+include = ["bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits"]
+cases = "WorkerCountCases"
+modules = { CliText = [], CliByteBoundary = [], WorkerNumbers = [], WorkerCounts = ["linker_exact", "backend_exact", "partitions_exact", "workers_exact"] }
+
+[macho-driver-ld64]
+roots = ["crate::namespace_error", "crate::rpaths"]
+include = ["bald_args_macho::_::undefined_treatment_error", "bald_args_macho::_::flat_only"]
+types = ["bald_args_diagnostics.Diagnostics", "bald_symbol_pattern.bytes.BytePattern", "bald_args_macho.option_policy.BalancedOrder", "bald_args_macho.option_policy.NegatableRefusals"]
+functions = ["bald_args_diagnostics.Diagnostics.warn", "bald_input_file_name.decode"]
+cases = "Ld64ChecksCases"
+modules = { Straight = [], Ld64Checks = ["namespace_exact", "rpaths_exact"] }
+
+[args-parse-a]
+roots = ["bald_args_plain::link_mode::route", "bald_args_plain::link_mode::settle", "crate::unresolved_action::settle", "bald_args_output_mode::OutputMode::new", "bald_args_output_mode::OutputMode::resolve", "bald_args_output_mode::OutputMode::saw_shared", "bald_args_output_mode::OutputMode::clear_pie", "bald_args_output_mode::OutputMode::suppress_dynamic", "bald_args_output_mode::OutputMode::set_macho_output", "bald_args_state::InputState::push_state", "bald_args_state::InputState::pop_state", "bald_args_state::InputState::push", "bald_args_common::finish_library_search", "bald_args_unresolved::UnresolvedPolicy::set_mode", "bald_args_unresolved::UnresolvedPolicy::set_defs", "bald_args_unresolved::UnresolvedPolicy::set_undefs", "bald_args_unresolved::UnresolvedPolicy::set_allow_shlib_undefined", "bald_args_unresolved::UnresolvedPolicy::resolve", "bald_args_unresolved::ResolvedPolicy::mode", "bald_args_unresolved::ResolvedPolicy::libraries", "bald_args_unresolved::ResolvedPolicy::no_undefined", "bald_args_unresolved::DiagnosticPolicy::action", "bald_args_elf::UndefAction::diagnostic", "bald_args_elf::Unresolved::checks_object_undefined", "bald_args_elf::Unresolved::checks_shlib_undefined", "bald_args_diagnostics::warnings_block_output"]
+include = ["bald_args_plain::link_mode::_", "bald_args_output_mode::_", "bald_args_elf::_", "bald_args_spelling::link_mode::_", "bald_args_state::operand::_", "bald_args_state::_::push", "bald_args_state::_::push_state", "bald_args_state::_::pop_state", "bald_args_state::_::input", "bald_args_state::SavedInputState", "bald_args_unresolved::_", "bald_args_common::finish_library_search", "bald_args_diagnostics::warnings_block_output", "bald_args_brackets::_"]
+opaque = ["bald_args_common::InputKind"]
+types = ["bald_args_common.InputKind", "bald_native_argv.Parse"]
+cases = "LinkContractCases"
+modules = { Straight = [], CliByteBoundary = [], LinkContract = ["contract"], DiagnosticEffects = ["effects_exact", "spellings"], OutputPlatform = ["settle_exact", "platform_changes", "resolved"] }
+
+[args-parse-b]
+roots = ["bald_args_z_loader::request", "bald_args_values::lld_ignores_z", "bald_args_z_loader::stack_permission"]
+include = ["bald_args_z_loader::_", "bald_args_values::lld_ignores_z", "bald_args_unresolved::UnresolvedPolicy", "bald_args_unresolved::Severity", "bald_args_elf::Unresolved", "bald_elf_types::DF_ORIGIN", "bald_elf_types::DF_1_GLOBAL", "bald_elf_types::DF_1_INITFIRST", "bald_elf_types::DF_1_INTERPOSE", "bald_elf_types::DF_1_LOADFLTR", "bald_elf_types::DF_1_NODEFLIB", "bald_elf_types::DF_1_NODELETE", "bald_elf_types::DF_1_NODUMP", "bald_elf_types::DF_1_NOOPEN", "bald_elf_types::DF_1_ORIGIN"]
+functions = ["bald_args_spelling.numbers.gnu_unsigned", "bald_args_spelling.numbers.llvm_unsigned"]
+cases = "LoaderFlagsCases"
+modules = { CliByteBoundary = [], LoaderFlags = ["size_exact", "history", "ignored", "stack_choice"] }
+
+[args-parse-macho]
+roots = ["crate::dylib_versions::_::take_option", "crate::dylib_versions::_::settle", "crate::dylib_versions::_::missing_operand", "crate::dylib_versions::_::for_driver", "crate::dylib_versions::_::unless_known", "bald_args_macho_switches::take"]
+include = ["bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_output_mode::_", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_elf::_::resolve", "bald_driver_options::Driver", "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq", "bald_input_format::{impl core::cmp::PartialEq<bald_input_format::InputFormat> for bald_input_format::InputFormat}::eq", "bald_args_values::required_value"]
+opaque = ["crate::dylib_versions::Detector", "crate::dylib_versions::_::read", "bald_args_state::InputState", "bald_args_state::ElfLayoutState", "bald_args_state::ElfLinkState", "bald_args_state::ElfDynamicState", "bald_args_state::DiagnosticsState", "bald_args_state::ScriptState", "bald_args_state::OptimizationState", "bald_args_pe::PeArgs", "bald_args_common::CommonArgs"]
+types = ["anyhow.Error", "bald_args_common.IgnoredArgs", "bald_args_common.CommonArgs", "bald_args_common.side_output.SideOutput", "bald_args_last_wins.Deferred", "bald_symbol_pattern.bytes.BytePattern", "bald_args_pe.PeArgs", "bald_args_state.pe_sizes.SizeErrors", "bald_args_state.OptimizationState", "bald_args_state.ScriptState", "bald_args_state.DiagnosticsState", "bald_args_state.ElfDynamicState", "bald_args_state.ElfLinkState", "bald_args_state.ElfLayoutState", "bald_args_threads.Threads", "bald_args_state.ordering.Orders", "bald_args_state.InputState", "bald_args_state.SavedInputState"]
+functions = ["bald_args_values.parse_dylib_version", "bald_args_values.missing_operand"]
+cases = "MachoRequestsCases"
+modules = { CliByteBoundary = [], DylibVersions = ["taken", "latest", "recognized"], MachoRequests = ["independent", "help_exact"] }

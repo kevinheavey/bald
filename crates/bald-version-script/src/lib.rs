@@ -188,12 +188,13 @@ impl Clone for GlobalMemo {
     }
 }
 /// Codes on fresh anonymous pages: zero with no one-thread fill (2 ms, Chrome).
+/// Raw, since they are written through shared references: `MmapMut` lends `&[u8]`.
 #[derive(Debug)]
-struct MemoSlots(Option<memmap2::MmapMut>);
+struct MemoSlots(Option<memmap2::MmapRaw>);
 impl MemoSlots {
     fn slots(&self) -> &[AtomicU32] {
         // SAFETY: a zeroed page-aligned mapping owned by `self`, read only as atomics.
-        self.0.as_ref().map_or(&[], |map| unsafe { std::slice::from_raw_parts(map.as_ptr().cast(), map.len() / 4) })
+        self.0.as_ref().map_or(&[], |map| unsafe { std::slice::from_raw_parts(map.as_mut_ptr().cast(), map.len() / 4) })
     }
 }
 /// An export's node or base version; hidden symbols classify as None.
@@ -724,7 +725,8 @@ impl VersionScript {
         let classify = || self.classify_with(globals[index].global_name(), globals.len() >= 4096, MatchPolicy::Default);
         let key = globals.as_ptr() as usize;
         let bytes = globals.len() * 4;
-        let zeroed = || (key, MemoSlots((bytes != 0).then(|| memmap2::MmapMut::map_anon(bytes).ok()).flatten()));
+        let zeroed =
+            || (key, MemoSlots((bytes != 0).then(|| memmap2::MmapMut::map_anon(bytes).ok()).flatten().map(Into::into)));
         let memo = REMEMBER.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
         let memo = memo.filter(|m| m.0 == key && m.1.slots().len() == globals.len());
         let Some(slot) = memo.and_then(|m| m.1.slots().get(index)) else {

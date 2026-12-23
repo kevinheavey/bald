@@ -22,6 +22,9 @@ pub struct Target {
     pub got: Option<u64>,
     /// An import's `.dynsym` index.
     pub import: Option<u32>,
+    /// The address an executable that is not position-independent gives an
+    /// import: its procedure linkage entry, which every pointer to it holds.
+    pub canonical: Option<u64>,
     /// An undefined weak reference: zero, and never relaxed.
     pub weak_undefined: bool,
     /// A function some object defines, which may move behind a jump.
@@ -240,8 +243,9 @@ pub fn absolute64(
         return Ok(None);
     }
     if let Some(index) = target.import {
-        if !pie {
-            return Err("an absolute reference to an import needs a copy relocation".into());
+        if let Some(address) = target.canonical.filter(|_| !pie) {
+            write64(section, at, address.wrapping_add_signed(addend))?;
+            return Ok(None);
         }
         write64(section, at, addend as u64)?;
         return Ok(Some(Dynamic::Symbolic(index, addend)));
@@ -287,9 +291,11 @@ pub fn apply(
             Ok(None)
         }
         R_X86_64_32 | R_X86_64_32S => {
-            if target.import.is_some() {
-                return Err("an absolute import reference needs a canonical PLT address".into());
-            }
+            let s = match (target.import, target.canonical) {
+                (Some(_), Some(address)) if !context.pie => address as i64,
+                (Some(_), _) => return Err("an absolute import reference needs a canonical PLT address".into()),
+                (None, _) => s,
+            };
             if context.pie && !target.absolute {
                 return Err("a 32-bit absolute relocation in a position-independent image".into());
             }

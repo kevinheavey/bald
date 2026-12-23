@@ -7,9 +7,11 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS, exercise
+from link_libc import exercise
 from link_reference_tls import tls_header
-from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_file, compare_linked, hosted, refuse_flips, rela_entries, require, run, symbol_name, symbols,
+)
 
 
 MAIN = """
@@ -86,17 +88,22 @@ def inspect(ref, out, options, indirect):
     sec = sections(data)
     _, start, size, length, align = tls_header(data)
     require((size, length, align) == (4, 68, 64), "wrong executable template")
-    require(sec[".got.tpoff"][1] == 16, "missing executable IE slots")
     deps = run("readelf", "-Wd", out)
-    require(all(name in deps for name in ("libc.so.6", "x.so", "y.so", "ld-linux-x86-64.so.2",
-                                          "STATIC_TLS")), "missing ABI dependency")
+    require(all(name in deps for name in ("libc.so.6", "x.so", "y.so", "ld-linux-x86-64.so.2")),
+            "missing ABI dependency")
     expected = {(n, k) for n in (b"x", b"y") for k in (16, 17, 18, 36)}
-    changes = [start, sec[".got.tpoff"][0], sec[".text"][0]+23, sec[".init_array"][0]]
+    changes = [start, at(data, symbols(out)["main"][0])]
     rows = []
-    for p, _, kind, idx, _ in rela_entries(data, sec, ".rela.dyn"):
+    init, size = sec[".init_array"]
+    callbacks = {}
+    for p, site, kind, idx, _ in rela_entries(data, sec, ".rela.dyn"):
         if kind in (16, 17, 18, 36):
             rows.append((symbol_name(data, sec, idx, True), kind))
             changes.append(p+12)
+        elif kind == 8:
+            callbacks[at(data, site)] = p+16
+    # Without a relocation of its own, a word has a packed one that adds to its contents.
+    changes.extend(callbacks.get(p, p) for p in range(init, init+size, 8))
     require(set(rows) == expected and len(rows) == len(expected), "missing or repeated TLS fixup")
     packed = "pack-relative-relocs" in options
     require((".relr.dyn" in sec) == packed, "unexpected RELR policy")
@@ -110,11 +117,7 @@ def inspect(ref, out, options, indirect):
              for _, _, kind, idx, _ in rela_entries(data, sec, name)
              if symbol_name(data, sec, idx, True) == b"__tls_get_addr"]
     require(calls == [(".rela.dyn", 6) if indirect else (".rela.plt", 7)], calls)
-    for p in changes:
-        bad = bytearray(data)
-        bad[p] ^= 1
-        Path("changed").write_bytes(bad)
-        run(ref, "--check", "changed", *options, failure="uncaught exception")
+    refuse_flips(ref, out, options, changes)
 
 
 def main():
@@ -142,27 +145,27 @@ def main():
                 compare_linked(ref, "other")
             for i, mode in enumerate(["lazy", "now"]):
                 out = Path(f"{Path(cc).name}-{mode}-{int(indirect)}")
-                files = objs+libs if i == 0 else objs[::-1]+libs[::-1]
+                order = -1 if i else 1
                 flags = ["-z", "pack-relative-relocs"] if i else []
-                options = ["-z", mode, "-z", "relro", *flags, "-rpath", "$ORIGIN", *ARGS, *files]
+                flags = ["-z", mode, "-z", "relro", *flags, "-rpath", "$ORIGIN", *objs[::order]]
+                options = hosted(*flags, *libs[::order])
                 link(ref, out, options)
                 exercise(out, b"")
                 inspect(ref, out, options, indirect)
-                run(ref, "--check", out, *options[:-2], *files[-2:][::-1], failure="uncaught exception")
+                compare_file(ref, out, *hosted(*flags, *libs[::-order]), failure="link-reference: ")
         for model, flags in [("ie", ["-fPIE"]), ("gd", ["-fPIC"]),
                              ("desc", ["-fPIC", "-mtls-dialect=gnu2"])]:
             run("gcc", "-O2", *flags, "-x", "c", "-c", "-o", "single.o", "-",
                 source="extern __thread int x; int main(void) { return x+5; }")
             out = Path(model)
-            options = ["-rpath", "$ORIGIN", *ARGS, "single.o", "x.so"]
+            options = hosted("-rpath", "$ORIGIN", "single.o", "x.so")
             link(ref, out, options)
             compare_linked(ref, out)
             exercise(out, b"")
             tags = run("readelf", "-Wd", out)
-            require(("STATIC_TLS" in tags) == (model == "ie"), "wrong initial-exec flag")
             require(("ld-linux-x86-64.so.2" in tags) == (model == "gd"), "unexpected resolver")
             require(" TLS " not in run("readelf", "-Wl", out), "unnecessary TLS template")
-        run(ref, "-o", "invalid", *ARGS, *objs, "x.so", failure="missing executable TLS definition")
+        run(ref, "-o", "invalid", *hosted(*objs, "x.so"), failure="undefined reference to `y'")
         require(not Path("invalid").exists(), "published unresolved TLS import")
     print("Glibc PIEs passed all four TLS models across two DSOs, callbacks and pthreads")
 

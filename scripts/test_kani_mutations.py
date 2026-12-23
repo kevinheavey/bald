@@ -68,14 +68,13 @@ class Mutations(unittest.TestCase):
         jobs = planner["matrix"](selected, cases)["include"]
         # A full sweep can need fewer runners as Lean takes over proofs.
         self.assertLessEqual(len(jobs), 18)
-        self.assertEqual(len(jobs), 3)
+        self.assertEqual(len(jobs), 2)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertCountEqual([name for group in groups for name in group], names)
             if kind == "mutations":
                 for group in groups:
-                    serial, shared = runner["parallel_batches"]([cases[name] for name in group])
-                    batches = [serial, *shared]
+                    batches = runner["parallel_batches"]([cases[name] for name in group])
                     self.assertCountEqual([case.name for batch in batches for case in batch], group)
 
     def test_cli_lean_links_require_a_theorem_and_an_audit(self):
@@ -522,21 +521,10 @@ class Mutations(unittest.TestCase):
         self.assertEqual(len({roots[k] for k in "abc"}), 3)
         self.assertEqual({roots[k] for k in ("d", "e", "e.other")}, {roots["c"]})
 
-    def test_serial_cases_and_single_harness_need_no_second_checkout(self):
-        heavy = replace(self.c, proof=Path("crates/bald-args-parse-b/src/proofs.rs"))
+    def test_a_single_harness_needs_no_second_checkout(self):
         batches = runner["parallel_batches"]
-        serial, workers = batches([heavy, self.a, self.b])
-        self.assertEqual(serial, [heavy])
-        self.assertCountEqual(workers, [[self.a], [self.b]])
-        for cases in ([heavy], [self.a, heavy], [self.a, self.c]):
-            self.assertEqual(batches(cases), (cases, []))
-
-    def test_ordinary_composition_can_share_workers_while_parse_b_runs_alone(self):
-        heavy = replace(self.c, proof=Path("crates/bald-args-parse-b/tests/proof.rs"))
-        composed = fixture("X113", "composed")
-        serial, workers = runner["parallel_batches"]([self.a, composed, heavy])
-        self.assertEqual(serial, [heavy])
-        self.assertCountEqual(workers, [[self.a], [composed]])
+        self.assertCountEqual(batches([self.a, self.b]), [[self.a], [self.b]])
+        self.assertEqual(batches([self.a, self.c]), [])
 
     def test_replay_continues_and_restores(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,6 +1,7 @@
 import LayoutBinSerial
 
-/-! Inputs at the end of an output section that already has 5 bytes. -/
+/-! Inputs at the end of an output section that already has 5 bytes, and inputs
+in a new order. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_serial
 namespace SectionAppendCases
 
@@ -19,5 +20,15 @@ def after (old : bald_layout_merge_types.OutputSection) (kind : Std.U32) (align 
 def AppendAlign := after (output 1#u32 4#u64 5#u64) 1#u32 8#u64 3#u64
 def AppendKind := after (output 8#u32 4#u64 5#u64) 1#u32 4#u64 3#u64
 def AppendSize := after (output 1#u32 4#u64 5#u64) 1#u32 4#u64 18446744073709551615#u64
+
+/-- The offsets of four inputs, then the size of their output section. -/
+def assigned : Option (List Nat × Nat) :=
+  let inputs : List (Std.U64 × Std.U64) := [(3#u64,1#u64),(0#u64,8#u64),(5#u64,4#u64),(1#u64,1#u64)]
+  match (bald_arithmetic.offsets.assign (Slice.from inputs (by simp [inputs]; scalar_tac))).match with
+  | .ok (.Ok size,new) => some (new.val.map (·.1.val),size.val)
+  | _ => none
+
+def AssignSize := assigned
+def AssignOffset := assigned
 
 end SectionAppendCases

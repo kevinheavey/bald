@@ -1,5 +1,5 @@
 import DynInvocation
-import LinkReferenceDynamicGcData
+import LinkReferenceDynamicGcDataJob
 import LinkReferenceDynamicData
 import LinkReferenceDynamicPublicationTables
 

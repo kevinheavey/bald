@@ -284,11 +284,11 @@ impl Machine {
     /// a link copies a shared library's variable into the image for one.
     pub fn reads_directly(self, kind: u32, fixed: bool) -> bool {
         match self {
-            // The types of one machine are numbers the other does not use.
-            Machine::X86_64 | Machine::Aarch64 => {
+            Machine::X86_64 => {
                 matches!(kind, R_X86_64_PC32 | R_X86_64_32 | R_X86_64_32S | R_X86_64_PC64)
                     || kind == R_X86_64_64 && fixed
             }
+            Machine::Aarch64 => bald_elf_replace_reloc_aarch64::reads_directly(kind, fixed),
             Machine::Riscv64 => bald_elf_replace_reloc_riscv64::reads_directly(kind, fixed),
         }
     }

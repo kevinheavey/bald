@@ -28,6 +28,8 @@ structure Class where
   bases : List (Base × Key)
   flags : Nat
   placed : m.find key = some at_ ∧ m.find label = some text
+  /-- The rest of the name can end with a zero byte. -/
+  spelling : (named x key).take 4 = letters "_ZTI" ∧ 0 ∉ named x key
   first : x.refers at_ = some (vtable,16) ∧ named x vtable = LinkReference.Dynamic.Rtti.table (shape (bases.map (·.1)))
   second : x.refers (at_.1,at_.2+8) = some (label,0) ∧
     Relr.Store.read (bytes x.plan.atoms[text.1]!.data.data) text.2 (spelled x key).length = spelled x key
@@ -63,11 +65,12 @@ def readClass (key : Key) : Result (Class m) := do
     return (⟨named x base,if virt then 2^56-word/256 else word/256,virt,word.testBit 1⟩,base)
   let flags := if form < 2 then 0 else number b (at_.2+16) 4
   let placed ← CoreLink.need _ "missing class descriptor"
+  let spelling ← CoreLink.need _ "invalid class name"
   let first ← CoreLink.need _ "unsupported class descriptor"
   let second ← CoreLink.need _ "invalid class name"
   let header ← CoreLink.need _ "invalid class hierarchy header"
   let rows ← CoreLink.need _ "invalid class base"
-  return ⟨key,at_,vtable,label,text,bases,flags,placed.down,first.down,second.down,header.down,rows.down⟩
+  return ⟨key,at_,vtable,label,text,bases,flags,placed.down,spelling.down,first.down,second.down,header.down,rows.down⟩
 
 variable {m}
 

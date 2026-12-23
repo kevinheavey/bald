@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use anyhow::{Result, bail};
-use bald_arithmetic::Pow2Alignment;
+use bald_arithmetic::{Pow2Alignment, offsets::place};
 use bald_elf_types::{
     SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_NOBITS, SHT_PROGBITS,
 };
@@ -487,14 +487,6 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
     })
 }
 
-/// Offset of an input (or a packed chunk) and the following section cursor.
-#[inline]
-pub fn place(cursor: u64, align: Pow2Alignment, advance: u64) -> Result<(u64, u64), &'static str> {
-    let offset = align.checked_align_up(cursor).ok_or("output section alignment overflows u64")?;
-    let end = offset.checked_add(advance).ok_or("output section size overflows u64")?;
-    Ok((offset, end))
-}
-
 /// Put an input (or a packed chunk) at the end of its output section and
 /// return its offset. The section keeps the strictest alignment, and any
 /// stored input gives a zero-filled section contents in the file.
@@ -512,19 +504,4 @@ pub fn append(
     let (offset, end) = place(output.size, align, advance)?;
     output.size = end;
     Ok(offset)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Pow2Alignment, place};
-
-    #[test]
-    fn placement_checks_padding_and_size_separately() {
-        let align = Pow2Alignment::new(8).unwrap();
-        assert_eq!(place(3, align, 0), Ok((8, 8)));
-        assert_eq!(place(8, align, 13), Ok((8, 21)));
-        assert_eq!(place(u64::MAX - 7, align, 7), Ok((u64::MAX - 7, u64::MAX)));
-        assert_eq!(place(u64::MAX - 6, align, 0), Err("output section alignment overflows u64"));
-        assert_eq!(place(u64::MAX - 7, align, 8), Err("output section size overflows u64"));
-    }
 }

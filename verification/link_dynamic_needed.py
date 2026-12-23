@@ -9,8 +9,8 @@ import tempfile
 
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
-from link_libc import ARGS, INTERP
-from link_reference_tools import assemble, compare_file, require, run
+from link_libc import INTERP
+from link_reference_tools import assemble, compare_file, hosted, require, run, versioned
 
 
 CHECK = """
@@ -57,7 +57,11 @@ def inputs(ref):
         compile_c("gcc", file+".o", text)
     for name in ["number", "more"]:
         path = name+".so"
-        link(ref, path, ["-shared", "-soname", path, "--version", "CURRENT", name+".o"])
+        script = versioned("CURRENT")
+        if name == "more":
+            Path("more.map").write_text("OLD {}; CURRENT { global: *; };\n")
+            script = "--version-script=more.map"
+        link(ref, path, ["-shared", "-soname", path, script, name+".o"])
 
 
 def shared(ref, bald, flavor):
@@ -74,7 +78,7 @@ def shared(ref, bald, flavor):
             out = Path(f"{flavor}-{i}-{name}.so").resolve()
             run(tool, *mode, "-o", out, *args)
             if tool == ref:
-                run(ref, *mode, "--check", out, *args)
+                compare_file(ref, out, *mode, *args)
             names = needed(out)
             require(names == retained.split(), (flavor, i, name, files, names, retained))
             actual = run("env", "-i", sys.executable, "-c", CHECK, out, *values)
@@ -86,7 +90,8 @@ def shared(ref, bald, flavor):
                 compare_file(ref, out, "--flavor", other, *args, failure="different libraries")
     # A dropped occurrence cannot satisfy a later regular import in GNU mode.
     if gnu:
-        run(ref, "-o", "bad", "-z", "defs", *options, "empty.o", "number.so", "pick.o", failure="unresolved import")
+        run(ref, "-o", "bad", "-z", "defs", *options, "empty.o", "number.so", "pick.o",
+            failure="undefined reference to `chosen_value'")
         require(not Path("bad").exists(), "revived a previously discarded library")
 
 
@@ -107,7 +112,6 @@ anchor: .quad old
     tools = [[ref, "--flavor", flavor], [flavor]]
     if bald:
         tools.append([bald, "--flavor", flavor])
-    prior = None
     for gc in [False, True]:
         flags = ["--no-gc-sections", "--gc-sections"]
         args = [*(flags if gc else reversed(flags)), "-rpath", "$ORIGIN", "-shared", "-soname",
@@ -117,12 +121,7 @@ anchor: .quad old
             out = Path(f"collect-{flavor}-{gc}-{i}.so").resolve()
             run(*tool, "-o", out, *args)
             if tool[0] == ref:
-                run(*tool, "--check", out, *args)
-                if prior:
-                    fixed = out.with_suffix(".fixed")
-                    run(*tool, "--repair", prior, "-o", fixed, *args)
-                    require(fixed.read_bytes() == out.read_bytes(), "collection changed repair")
-                prior = out
+                compare_file(ref, out, "--flavor", flavor, *args)
             require(needed(out) == keep, (out, needed(out)))
             rows = run("readelf", "-Wr", out)
             require(("chosen_value@CURRENT" in rows) == (not gc) and "chosen_value@OLD" in rows, rows)
@@ -135,14 +134,14 @@ def indirect(ref):
     link(ref, "wrapper.so", ["-rpath", "$ORIGIN", "-shared", "-soname", "wrapper.so",
                              "wrapper.o", "number.so"])
     compile_c("gcc", "main.o", "extern long answer(void); int main(void){return answer();}")
-    args = ["-rpath", "$ORIGIN", "--as-needed", *ARGS, "main.o", "more.so", "wrapper.so", "number.so"]
+    args = hosted("-rpath", "$ORIGIN", "--as-needed", "main.o", "more.so", "wrapper.so", "number.so")
     out = Path("app").resolve()
     link(ref, out, args)
-    require(needed(out) == ["libc.so.6", "wrapper.so"], needed(out))
+    require(needed(out) == ["wrapper.so", "libc.so.6"], needed(out))
     p = subprocess.run([out], env={}, cwd="/", capture_output=True, timeout=10)
     require((p.returncode, p.stdout, p.stderr) == (42, b"", b""), p)
-    run(ref, "--check", out, *args[:-1], failure="dependency")
-    run(ref, "--check", out, *args, "--runtime", "number.so")
+    # The library names its own dependency.
+    compare_file(ref, out, *hosted("-rpath", "$ORIGIN", "--as-needed", "main.o", "more.so", "wrapper.so"))
 
 
 def from_library(ref, bald):
@@ -192,12 +191,12 @@ _start: call wrap@PLT
                 if dropped and tool[0] == ref:
                     # LLD emits a program without a provider for a live
                     # call. The reference requires a closed executable.
-                    run(*tool, "-o", out, *args, failure="unresolved")
+                    run(*tool, "-o", out, *args, failure="wrap.so: undefined reference to `leaf'")
                     require(not out.exists(), out)
                     continue
                 run(*tool, "-o", out, *args)
                 if tool[0] == ref:
-                    run(*tool, "--check", out, *args)
+                    compare_file(ref, out, "--flavor", mode, *args)
                 expected = ["wrap.so"] if dropped else direct.split()
                 require(needed(out) == expected, (tool, cmd, needed(out), expected))
                 if not dropped:

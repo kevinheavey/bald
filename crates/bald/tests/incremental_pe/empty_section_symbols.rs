@@ -59,3 +59,71 @@ fn a_name_in_an_empty_section_follows_the_data_it_gains() {
         }
     }
 }
+
+/// How often the image lists each name, checked against a fresh link after
+/// each edit. Says how many of the links were patches.
+fn listed_like_fresh(t: &P, flavor: &str, inputs: &[&str], edits: &[(&str, &str)], names: &[&str]) -> usize {
+    let triple = if flavor == "lld-link" { "x86_64-pc-windows-msvc" } else { TRIPLE };
+    let cache = t.path(&format!("cache-{flavor}"));
+    let _ = std::fs::remove_dir_all(&cache);
+    let mut patches = 0;
+    for (step, (file, source)) in edits.iter().enumerate() {
+        t.assemble(file, triple, source);
+        if step + 1 < inputs.len() {
+            continue;
+        }
+        let counts = ["warm.exe", "fresh.exe"].map(|image| {
+            let mut command = command_in(bald_executable(), t.path(""));
+            command.args(["-flavor", flavor, "--stats", "--incremental"]);
+            match flavor {
+                "lld-link" => command
+                    .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug:symtab"])
+                    .arg(format!("/out:{image}")),
+                _ => command.args(["--no-fork", "-m", "i386pep", "-e", "entry", "-o", image]),
+            };
+            let output = command
+                .args(inputs)
+                .env("BALD_CACHE", if image == "warm.exe" { cache.as_os_str() } else { "0".as_ref() })
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", stderr(&output));
+            patches += usize::from(image == "warm.exe" && stderr(&output).contains("patch-link"));
+            let list = run(command_in("llvm-nm", t.path("")).arg(image));
+            let count = |name: &&str| list.lines().filter(|line| line.split_whitespace().last() == Some(name)).count();
+            names.iter().map(count).collect::<Vec<_>>()
+        });
+        assert_eq!(counts[0], counts[1], "{flavor} {step}");
+    }
+    patches
+}
+
+#[test]
+fn a_local_label_at_a_sections_end_stays_with_its_object() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let entry = ".text\n.globl entry\nentry: ret\n";
+    let next = ".data\nnext: .quad 1\n";
+    let changed = ".data\nnext: .quad 2\n";
+    let empty = ".data\nedge:\n";
+    let held = ".data\nedge: .quad 3\n";
+    let after = ".data\n.quad 3\nedge:\n";
+    let grown = ".data\n.zero 72\nedge:\n";
+    let unnamed = ".data\n.quad 3\n";
+    for flavor in ["ld.bfd", "ld.lld", "lld-link"] {
+        let mut edits = vec![("entry", entry), ("next", next), ("edited", empty)];
+        edits.extend([("next", changed), ("next", next)]);
+        edits.extend([held, empty, unnamed, empty, after, grown, after, unnamed].map(|source| ("edited", source)));
+        let inputs = ["entry.obj", "edited.obj", "next.obj"];
+        assert!(listed_like_fresh(&t, flavor, &inputs, &edits, &["edge", "next"]) > 4, "{flavor}");
+    }
+}
+
+#[test]
+fn a_name_moving_to_a_dropped_section_leaves_the_symbol_table() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let entry = ".text\n.globl entry\nentry: ret\n.section .kept,\"dw\"\n.globl first\nfirst: .long 1\n";
+    let kept = ".section .kept,\"dw\"\n.globl moved\nmoved: .long 2\n";
+    let dropped = ".section .debug_own,\"ndr\"\n.globl moved\nmoved: .long 2\n";
+    let edits = [("entry", entry), ("edited", kept), ("edited", dropped)];
+    let patches = listed_like_fresh(&t, "lld-link", &["entry.obj", "edited.obj"], &edits, &["first", "moved"]);
+    assert_eq!(patches, 1);
+}

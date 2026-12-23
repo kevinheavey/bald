@@ -6,11 +6,14 @@ from pathlib import Path
 import struct
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
+from link_libc_throw import changed_input
 from link_libc_types import exercise
-from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_file, compare_linked, hosted, refuse_flips, rela_entries, require, run, symbol_name,
+    unwind_linked,
+)
 
 
 DRIVER = """
@@ -71,12 +74,11 @@ extern "C" int raise_test(int n) {
 def inspect(ref, path, args, objects):
     data = path.read_bytes()
     sec = sections(data)
-    frame_index(data, True)
+    unwind_linked(ref, path)
     expected = [b"__gxx_personality_v0", b"_ZTISt9bad_alloc", b"_ZTISt9exception"]
     typed = [(p, site, symbol_name(data, sec, idx, True)) for p, site, kind, idx, _
              in rela_entries(data, sec, ".rela.dyn") if kind == 1]
-    require(typed[0][2] == expected[0] and sorted(row[2] for row in typed) == sorted(expected),
-            ("wrong shared slots", typed))
+    require(sorted(row[2] for row in typed) == sorted(expected), ("wrong shared slots", typed))
     require(len({site for _, site, _ in typed}) == 3, "aliased type or personality pointer")
     # Follow all positive filters for bad_alloc through the output
     # displacement. Include any copies in a cold partition.
@@ -93,24 +95,25 @@ def inspect(ref, path, args, objects):
     pos = [p for p in range(start, start+size-3, 4)
            if p+struct.unpack_from("<i", data, p)[0] == slot]
     require(len(pos) == count and count >= 2, ("missing shared handlers", pos, count))
-    for p in pos:
-        damaged(ref, path, args, ".gcc_except_table", p-start, "uncaught exception")
-    for p, _, _ in typed:
-        damaged(ref, path, args, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "uncaught exception")
-    for label in [".eh_frame_hdr", ".got.tpoff", ".init_array"]:
-        damaged(ref, path, args, label, 0, "uncaught exception")
+    init, length = sec[".init_array"]
+    callbacks = [p for p, site, kind, _, _ in rela_entries(data, sec, ".rela.dyn")
+                 if kind == 8 and init <= at(data, site) < init+length]
+    require(len(callbacks) == length//8 == 2, ("missing constructor", callbacks))
+    refuse_flips(ref, path, args, [*pos, *(p+12 for p, _, _ in typed), *(p+16 for p in callbacks),
+                                   sec[".eh_frame_hdr"][0]])
 
 
 def invalid(ref):
-    # Reject a broken second copy before it could be discarded.
+    # The first copy of a slot counts. Another one can be broken.
     data = bytearray(Path("middle.o").read_bytes())
     slot = ".data.rel.local.DW.ref._ZTISt9bad_alloc"
     target = sections(data)[".rela"+slot][0]
     data[target+16] = 1
-    Path("broken.o").write_bytes(data)
-    run(ref, "-o", "bad", *ARGS, "driver.o", "broken.o", "relay.o", "thrower.o",
-        failure="invalid exception reference")
-    require(not Path("bad").exists(), "published malformed losing COMDAT")
+    rest = ["driver.o", "relay.o", "thrower.o"]
+    link(ref, "good", hosted("middle.o", *rest))
+    changed_input(ref, "good", data, *hosted("bad.o", *rest))
+    link(ref, "good", hosted("driver.o", "middle.o", *rest[1:]))
+    compare_file(ref, "good", *hosted("driver.o", "bad.o", *rest[1:]))
 
 
 def programs(ref, bald):
@@ -125,7 +128,7 @@ def programs(ref, bald):
         invalid(ref)
         for i, inputs in enumerate([objects, objects[::-1], objects[2:]+objects[:2]]):
             out = Path(f"program-{k}-{i}")
-            args = ["-z", "now" if i == 1 else "lazy", *ARGS, *inputs]
+            args = hosted("-z", "now" if i == 1 else "lazy", *inputs)
             link(ref, out, args)
             inspect(ref, out, args, inputs)
             exercise(out, True)

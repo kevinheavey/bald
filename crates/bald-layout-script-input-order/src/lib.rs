@@ -462,22 +462,31 @@ fn remember_types(
 #[inline]
 pub fn init_priority_of(name: &[u8]) -> Option<u32> {
     let dot = name.iter().rposition(|&b| b == b'.')?;
-    let digits = &name[dot + 1..];
-    if !digits.first()?.is_ascii_digit() {
+    let value = decimal(&name[dot + 1..])?;
+    // Aeneas cannot join two branches that each borrow another constant.
+    let legacy = name.starts_with(b".ctors") | name.starts_with(b".dtors");
+    priority(value, (dot == 6) & legacy)
+}
+
+/// The number that these digits spell. Like `strtoul`, it stops at the largest.
+fn decimal(digits: &[u8]) -> Option<u64> {
+    if digits.is_empty() {
         return None;
     }
-    if !digits.iter().all(u8::is_ascii_digit) {
-        return None;
+    let mut value = 0u64;
+    for &digit in digits {
+        if !digit.is_ascii_digit() {
+            return None;
+        }
+        value = value.saturating_mul(10).saturating_add(u64::from(digit - b'0'));
     }
-    // `strtoul` saturates at ULONG_MAX on overflow.
-    let value: u64 = std::str::from_utf8(digits).ok()?.parse().unwrap_or(u64::MAX);
-    let value = if dot == 6 && (name.starts_with(b".ctors") || name.starts_with(b".dtors")) {
-        65535u64.wrapping_sub(value)
-    } else {
-        value
-    };
-    // Only invalid or out-of-range priorities fall back to names.
-    u32::try_from(value).ok().filter(|&v| v <= i32::MAX as u32)
+    Some(value)
+}
+
+/// Legacy lists count down. Only invalid or out-of-range priorities fall back to names.
+fn priority(value: u64, legacy: bool) -> Option<u32> {
+    let value = if legacy { 65535u64.wrapping_sub(value) } else { value };
+    if value <= i32::MAX as u64 { Some(value as u32) } else { None }
 }
 
 fn lld_priority(name: &[u8]) -> i64 {
