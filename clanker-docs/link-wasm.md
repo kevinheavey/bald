@@ -79,7 +79,7 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 
 ### Tests
 
-[One test](../verification/wasm_link_basic.py) compares about 60 sets of options, random C++ programs, `-r` and
+[One test](../verification/wasm_link_basic.py) compares over 100 sets of options, random C++ programs, `-r` and
 debug information with LLD. [The corpus](#programs) runs whole programs.
 
 ## Reading files

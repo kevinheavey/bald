@@ -53,8 +53,9 @@ for (const line of fs.readFileSync(0, 'utf8').split('\n').filter(x => x)) {
       try { while (grown < 20) { x.grow(1); grown++; } } catch {}
       seen.growth = grown;
     } else if (x instanceof WebAssembly.Table) seen.table = x.length;
-    // Addresses can differ, so numbers are not compared.
+    // Addresses of data can differ, so other numbers are not compared.
   }
+  if (exports.__stack_high) seen.stack = exports.__stack_high.value;
   if (exports.start) seen.results = [0, 1, 6].map(n => { try { return exports.start(n); } catch (e) { return e.name; } });
   seen.log = log;
   console.log(JSON.stringify(seen));
@@ -122,6 +123,11 @@ OPTIONS = [
     ["--allow-undefined"], ["--import-undefined"], ["--unresolved-symbols=report-all"], ["--features=mutable-globals"],
     ["--features=mutable-globals,sign-ext"], ["--features=atomics", "--no-check-features"], ["--extra-features=simd128"],
     ["--build-id=0x1234"], ["--build-id=0x123"], ["--build-id"], ["--build-id=none"], ["--fatal-warnings"], ["--no-such-option"],
+    # `-z` takes numbers in other bases, and the other options do not.
+    *[["-z", f"stack-size={n}", "--export=__stack_high"] for n in ("0200000", "0x20000", "0X20000", "0b100000000000000000", "0o200000", "0O200000", "08",
+                                          "1_6", "+16", "", "0x", "18446744073709551616")],
+    *[[f"--{o}={n}"] for o in ("global-base", "initial-memory", "max-memory", "initial-heap", "table-base")
+      for n in ("0x20000", "0131072", "1_0", "", "18446744073709551616")],
     ["--shared-memory"], ["--gc-sections", "--no-demangle", "--threads=2"], ["--whole-archive", "--no-whole-archive"],
 ]
 
