@@ -1002,8 +1002,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   move its choice of files into pure functions.
 - Library scripts with relative names, other scripts among their files, or `--whole-archive` around them are not covered, and
   no library script at all with `--sysroot`.
-- Cover the other options of `LinkReferenceOptions`. Of the 134 long names that it does not simply ignore, 98 are
-  covered. Next are `--defsym`, `-z` words with a value, `--image-base`, `--dynamic-list-data` and `--exclude-libs`.
+- Cover the other options of `LinkReferenceOptions`. Of the 135 long names that it does not simply ignore, 101 are
+  covered. Next are `--defsym`, `--dynamic-list-data`, `--exclude-libs`, `-Ttext` and `--section-start`.
   Then come the options that change how warnings are shown, and those that read a file with symbols. Add each to
   `bald_args_plain::step` and to `words::joined`, because the first unknown word sends the rest of the line to
   handlers without proofs. Each one makes `Handled` hold for more commands.

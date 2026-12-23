@@ -82,7 +82,6 @@ impl Setting {
         })
     }
 
-    #[expect(clippy::too_many_arguments, reason = "the parts of the parser state that these options change")]
     pub fn set(
         self,
         input: &mut InputState<'_>,

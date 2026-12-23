@@ -2392,6 +2392,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   the names after `-m`. [CommandSettings](../verification/aeneas/CommandSettings.lean) reads their rows with the reference.
   [CommandNamed](../verification/aeneas/CommandNamed.lean) shows that `set` then keeps both programs alike, and
   [CommandKeywords](../verification/aeneas/CommandKeywords.lean) shows it for the words after `-z`.
+  [CommandNumbers](../verification/aeneas/CommandNumbers.lean): Bald reads each number that the reference accepts, decimal or
+  hexadecimal, and gets the same value.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.
   [CommandLine](../verification/aeneas/CommandLine.lean) defines the covered lines.
@@ -2436,7 +2438,8 @@ calls it before its own loop, which then has nothing left to do for a covered li
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names` and `choices`. `keywords`
-lists those of `-z` and `targets` those of `-m`. To cover another option without a value, or with a value that Bald keeps as it is,
+lists those of `-z` without a value (`Keyword` adds `max-page-size=` and `stack-size=`), `targets` those of `-m`, and `bases`
+the two options for the address of the output. To cover another option without a value, or with a value that Bald keeps as it is,
 add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options
 that take one of a few words. An empty `-soname`, a style of `--build-id` that depends on more than its name (`uuid`, `0x...`),
 and `--icf` with its mode in the next word still go to the other handlers. `levels` has `-O1` to `-O3`, which
