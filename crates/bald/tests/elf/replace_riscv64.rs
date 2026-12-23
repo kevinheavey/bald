@@ -402,6 +402,28 @@ fn riscv64_code_that_runs_on_stays_next_to_what_it_runs_into() {
     }
 }
 
+/// A thread-local that changes places with its neighbour in the section still
+/// has its old address, which says nothing of where the section goes.
+#[test]
+fn riscv64_swapped_thread_locals_stay_off_another_objects() {
+    skip_unless!(RV.cross());
+    let main = "#include <stdio.h>\nextern __thread int a;\nlong other(void);\n\
+                int main(void) { printf(\"%lx %d\\n\", other(), a); return 0; }\n";
+    let other = "__thread long first = 7;\nlong other(void) { return first; }\n";
+    let word = |name: &str, value: u32| format!(".type {name}, @object\n{name}: .word {value}\n.size {name}, 4\n");
+    let start = ".globl a\n.section .tdata,\"awT\"\n.p2align 2\n";
+    for lld in [false, true] {
+        let t = TestDir::new();
+        let inputs =
+            [RV.compile(&t, "main.c", main, &["-O1"]), RV.compile(&t, "other.c", other, &["-O1"]), t.path("d.o")];
+        for data in [[word("a", 1), word("b", 9)], [word("b", 9), word("a", 1)]] {
+            RV.compile(&t, "d.s", &format!("{start}{}", data.concat()), &[]);
+            RV.link(&t, lld, "out", &[], &inputs);
+            assert_eq!(RV.run(&t, "out"), (Some(0), "7 1\n".to_owned()), "lld: {lld}");
+        }
+    }
+}
+
 /// Exceptions unwind through re-placed code: its new frame descriptions
 /// (whose ranges and advances RISC-V gives as pairs of labels), its landing
 /// pads and its tables, which a static image's start-up code also
