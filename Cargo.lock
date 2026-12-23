@@ -12397,6 +12397,7 @@ dependencies = [
 name = "bald-macho-incr-lto-roots"
 version = "3.0.0"
 dependencies = [
+ "bald-macho-literal-fold",
  "bald-binary-read",
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
@@ -12526,6 +12527,7 @@ version = "5.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-id",
+ "bald-macho-literal-fold",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-slots-state",

@@ -29,6 +29,8 @@ pub struct Split {
     /// The image's own references to weak names go through dyld
     /// (MH_BINDS_TO_WEAK), which a patch does not redo.
     pub binds_to_weak: bool,
+    /// String literals keep their input section (`-separate_cstring_literal_sections`).
+    pub separate_literals: bool,
     /// The full link moved constant `__DATA` sections to `__DATA_CONST`
     /// and renamed nothing else: changed atoms go where the full link put them.
     pub data_const: bool,
@@ -107,6 +109,41 @@ fn fail<T>(message: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal::Fail(bald_relink_reason::Decline::proof(message)))
 }
 
+/// The full link merged every input's Objective-C image info into the first's:
+/// each flag stays, or a version is the lowest, only as all of them agree. A
+/// changed object whose own record is the merged one leaves that as it is,
+/// whatever its old record was. Give the first input's object that record and
+/// empty the others', as the full link did; false if any record differs.
+fn keep_image_info(
+    objects: &mut [MachoObject<'static>],
+    old_atoms: &[Vec<AtomState>],
+    out_secs: &[OutSec],
+    old_bytes: &dyn Fn(u64, usize) -> Option<Vec<u8>>,
+) -> bool {
+    let info = |name: &str| bald_macho_types::SectionKind::ObjcImageInfo.is(name);
+    for (object, old) in objects.iter_mut().zip(old_atoms) {
+        for index in 0..object.sections.len() {
+            let section = &object.sections[index];
+            if !info(&section.sectname) {
+                continue;
+            }
+            let Some(out) = out_secs.iter().position(|out| info(&out.sectname) && out.segname == section.segname)
+            else {
+                return false;
+            };
+            if old_bytes(out_secs[out].addr, 8).as_deref() != Some(object.section_bytes(section)) {
+                return false;
+            }
+            if !old.iter().any(|atom| atom.out_sec as usize == out && atom.size == 8) {
+                let section = &mut object.sections[index];
+                section.size = 0;
+                section.extras_mut().rewritten = Some(Vec::new());
+            }
+        }
+    }
+    true
+}
+
 /// `old_bytes` reads the image; `new_imports` supplies new dylib ordinals.
 /// `linker_held` identifies metadata consumers; `required` names must stay defined.
 #[expect(clippy::too_many_arguments)]
@@ -129,13 +166,18 @@ pub fn prepare(
     if objects.iter().any(|object| object.cputype != arch.cputype() || object.has_indirect_symbols) {
         return fail("a changed object has a different architecture or indirect aliases");
     }
-    if split.data_const {
-        for section in objects.iter_mut().flat_map(|object| object.sections.iter_mut()) {
-            if section.segname == "__DATA"
-                && bald_macho_section_renames::const_data(Some(true), true, &section.segname, &section.sectname)
-            {
-                section.segname = bald_macho_section_name::SectionName::literal("__DATA_CONST");
-            }
+    for section in objects.iter_mut().flat_map(|object| object.sections.iter_mut()) {
+        let merged = section.sect_type() == bald_macho_types::S_CSTRING_LITERALS
+            && !split.separate_literals
+            && section.sectname != "__objc_methname";
+        if merged {
+            section.segname = bald_macho_section_name::SectionName::literal("__TEXT");
+            section.sectname = bald_macho_section_name::SectionName::literal("__cstring");
+        } else if split.data_const
+            && section.segname == "__DATA"
+            && bald_macho_section_renames::const_data(Some(true), true, &section.segname, &section.sectname)
+        {
+            section.segname = bald_macho_section_name::SectionName::literal("__DATA_CONST");
         }
     }
     if split.all {
@@ -563,6 +605,9 @@ pub fn prepare(
         .chain(removed.iter().copied().map(Some))
         .map(|owner| owner.map(|index| state.atoms(index).collect()).unwrap_or_default())
         .collect();
+    if !keep_image_info(&mut objects, &old_atoms, &out_secs, old_bytes) {
+        return fail("a changed object may change the merged Objective-C image info");
+    }
     if !bald_macho_incr_live::placement::attributes_preserved(&objects, &live, &old_atoms, &out_secs, state, &old_all) {
         return fail("the changed objects change section attributes");
     }

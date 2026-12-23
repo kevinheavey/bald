@@ -19,6 +19,17 @@ pub fn literal_names<'a>(segment: &'a str, section: &'a str, separate: bool) -> 
     if !separate && section != "__objc_methname" { ("__TEXT", "__cstring") } else { (segment, section) }
 }
 
+/// The section names an atom is keyed under. The full link records its input's
+/// own names; a patch has already renamed its atoms' as the output's are, so
+/// both name merged string literals and `__DATA_CONST` alike.
+pub fn key_names(section: &MachoSection) -> (&str, &str) {
+    let (segment, name) = (section.segname.as_str(), section.sectname.as_str());
+    if section.sect_type() == 0x2 {
+        return literal_names(segment, name, false);
+    }
+    (if segment == "__DATA_CONST" { "__DATA" } else { segment }, name)
+}
+
 /// Explicit input renames also change the namespace used for sharing literals.
 ///
 /// With `candidates`, per object, only those atoms may fold: the others

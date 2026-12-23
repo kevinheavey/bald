@@ -316,6 +316,7 @@ fn link_inner<'scope, 'link: 'scope>(
                                             keep_all_globals: !executable || macho_args.export_dynamic,
                                             weak_exports: false,
                                             binds_to_weak: false,
+                                            separate_literals: macho_args.separate_cstring_literals,
                                             data_const: false,
                                         },
                                         symbols: bald_macho_incr_linkedit::linkedit::SymbolOptions {

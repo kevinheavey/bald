@@ -16,6 +16,7 @@ rustc-hash.workspace = true
 bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-incr-live.workspace = true
+bald-macho-literal-fold.workspace = true
 bald-macho-incr-refs.workspace = true
 bald-macho-incr-state.workspace = true
 bald-macho-names.workspace = true
