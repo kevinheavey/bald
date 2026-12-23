@@ -5249,6 +5249,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-fast-relink-absent"
+version = "1.0.0"
+dependencies = [
+ "bald-input-file-name",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+ "rustc-hash",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-fast-relink-cache"
 version = "8.0.0"
 dependencies = [
@@ -5256,6 +5268,7 @@ dependencies = [
  "bald-chroot",
  "bald-elf-archive-patch",
  "bald-elf-replace-spaced",
+ "bald-fast-relink-absent",
  "bald-fast-relink-inspect",
  "bald-fast-relink-plan",
  "bald-input-cache-format",
@@ -12384,6 +12397,7 @@ dependencies = [
  "bald-macho-incr-gone",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-macho-literal-fold",
  "bald-macho-live",
  "bald-macho-names",
  "bald-macho-types",
@@ -12397,7 +12411,6 @@ dependencies = [
 name = "bald-macho-incr-lto-roots"
 version = "3.0.0"
 dependencies = [
- "bald-macho-literal-fold",
  "bald-binary-read",
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
@@ -12514,6 +12527,7 @@ dependencies = [
  "bald-macho-incr-live",
  "bald-macho-incr-refs",
  "bald-macho-incr-state",
+ "bald-macho-literal-fold",
  "bald-macho-live",
  "bald-macho-names",
  "bald-macho-patch-snapshot",
@@ -12527,7 +12541,6 @@ version = "5.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-id",
- "bald-macho-literal-fold",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-slots-state",

@@ -14,7 +14,7 @@ const LIST_FROM: usize = 64;
 type Group<'a> = (&'a str, Vec<&'a str>);
 
 /// Whether no path of `misses` exists, checked on the pool if there is one.
-pub(crate) fn hold(par: Option<&bald_par::Par>, misses: &[Cow<'_, str>]) -> bool {
+pub fn hold(par: Option<&bald_par::Par>, misses: &[Cow<'_, str>]) -> bool {
     if misses.len() < LIST_FROM {
         return misses.iter().all(|path| absent(path));
     }
@@ -43,28 +43,50 @@ fn group<'a>(misses: &'a [Cow<'_, str>]) -> (Vec<Group<'a>>, Vec<&'a str>) {
     (listed.into_iter().collect(), single)
 }
 
-/// Whether the directory has none of `names`. A name it lists is asked for
-/// itself, as a dangling link is listed; so are all if it has no listing.
+/// Whether the directory has none of `names`. A name it may list is asked
+/// for itself, as a dangling link is listed; so are all if it has no listing.
 fn none_listed((directory, names): &Group<'_>) -> bool {
-    let missing = |name: &&&str| absent(&format!("{directory}/{name}"));
+    let missing = |name: &str| absent(&format!("{directory}/{name}"));
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
-        Err(_) => return names.iter().all(|name| missing(&name)),
+        Err(_) => return names.iter().all(|name| missing(name)),
     };
-    let mut present = FxHashSet::default();
-    for entry in entries {
-        match entry {
-            Ok(entry) => _ = present.insert(entry.file_name()),
-            Err(_) => return names.iter().all(|name| missing(&name)),
-        }
-    }
-    names.iter().filter(|name| present.contains(std::ffi::OsStr::new(name))).all(|name| missing(&name))
+    let Ok(present) = entries.map(|entry| entry.map(|entry| entry.file_name())).collect::<Result<Vec<_>, _>>() else {
+        return names.iter().all(|name| missing(name));
+    };
+    maybe_present(&present, names).into_iter().all(missing)
+}
+
+/// Those of `names` a directory listing `present` may have. By default a
+/// macOS volume finds `libFoo.a` when asked for `libfoo.a`: ASCII case is
+/// ignored. Outside ASCII it folds and composes names by its own tables, so
+/// any such name leaves them all to be asked for.
+fn maybe_present<'a>(present: &[std::ffi::OsString], names: &[&'a str]) -> Vec<&'a str> {
+    let folded: Option<FxHashSet<String>> = (present.iter())
+        .map(|name| name.to_str().filter(|name| name.is_ascii()).map(str::to_ascii_lowercase))
+        .collect();
+    let may = |name: &str| {
+        folded.as_ref().is_none_or(|folded| !name.is_ascii() || folded.contains(&name.to_ascii_lowercase()))
+    };
+    names.iter().copied().filter(|name| may(name)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_the_volume_may_fold_to_a_listed_one_is_asked_for() {
+        let maybe = |present: &[&str], names: &[&'static str]| {
+            maybe_present(&present.iter().map(std::ffi::OsString::from).collect::<Vec<_>>(), names)
+        };
+        assert_eq!(maybe(&["libfoo.a", "other"], &["libFoo.a", "libbar.a"]), ["libFoo.a"]);
+        assert_eq!(maybe(&["libfoo.a"], &["lib\u{e9}.a", "libbar.a"]), ["lib\u{e9}.a"]);
+        // The Kelvin sign folds to an ASCII `k`.
+        assert_eq!(maybe(&["lib\u{212a}.a"], &["libk.a"]), ["libk.a"]);
+        assert!(maybe(&[], &["libk.a"]).is_empty());
+    }
 
     #[test]
     #[cfg(unix)]

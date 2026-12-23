@@ -414,6 +414,7 @@ bald-wasm-load-symbols = { path = "crates/bald-wasm-load-symbols", version = "1.
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "4.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "8.0.0" }
+bald-fast-relink-absent = { path = "crates/bald-fast-relink-absent", version = "1.0.0" }
 bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "4.0.0" }
 bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "10.0.0" }
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "11.0.0" }
