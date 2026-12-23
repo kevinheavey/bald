@@ -301,3 +301,43 @@ fn early_bss_merges_keep_initialized_input_extent_and_virtual_tail() {
         assert_eq!(data.raw_size(), 32768);
     }
 }
+
+/// Processor time this process has used, in clock ticks.
+#[cfg(target_os = "linux")]
+fn processor_ticks() -> u64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    let fields: Vec<_> = stat[stat.rfind(')').unwrap() + 2..].split(' ').collect();
+    fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+}
+
+/// Each rule once visited every placement and every section name, and the
+/// first section of a new `.rdata` was sought with a walk of as many steps as
+/// there are rules from each rule: half a minute for these.
+#[test]
+#[cfg(target_os = "linux")]
+fn thousands_of_merges_visit_the_placements_once() {
+    const RULES: usize = 20_000;
+    let names: &'static [String] = Box::leak((0..RULES).map(|i| format!(".d{i}")).collect());
+    let directives: String = names.iter().map(|name| format!(" /merge:{name}=target")).collect();
+    let bytes = object_bytes(directives.as_bytes());
+    let objects = [CoffObject::parse("many", &bytes).unwrap()];
+    let mut d = fixture(0, 0);
+    let first = d.outsecs.len();
+    let mut row = Vec::new();
+    for name in names {
+        let id = OutputSectionId::from_usize_unchecked(d.outsecs.len());
+        d.outsecs.push(OutSec::unplaced(name.as_bytes(), d.outsecs[0].chars, 64, 64, true));
+        d.out_index.insert(name.as_bytes(), id);
+        row.push(Placement { out: id, off: 1, ..Default::default() });
+    }
+    d.placements = vec![row];
+    let start = processor_ticks();
+    let plan = place_sections(&objects, d, DefaultMerges::Msvc).unwrap();
+    assert!(processor_ticks() - start < 500, "merging took over five seconds of processor time");
+    let target = plan.out_index[b"target".as_slice()];
+    let mut offsets: Vec<_> = plan.placements.iter().flatten().map(|place| (place.out, place.off)).collect();
+    offsets.sort_unstable_by_key(|&(_, off)| off);
+    assert!(offsets.iter().enumerate().all(|(i, &place)| place == (target, 64 * (i as u64 + 1) + 1)));
+    assert_eq!(plan.outsecs[target.index()].size, 64 * (RULES as u64 + 1));
+    assert!(plan.outsecs[first..first + RULES].iter().all(|section| section.size == 0));
+}
