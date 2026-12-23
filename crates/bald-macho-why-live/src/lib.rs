@@ -5,14 +5,21 @@
 use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
+use std::io::{Read as _, Write};
 
 /// An object's path, and the name each of its atoms is known by.
 type Described<'a> = (String, Vec<Option<&'a [u8]>>);
 
-/// The report for `wanted`, given liveness that recorded parents. A name
-/// nothing defines, or whose definition is dead, reports nothing.
-pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -> String {
-    let mut text = String::new();
+/// Write the report for `wanted` to `out`, given liveness that recorded
+/// parents. A name nothing defines, or whose definition is dead, reports
+/// nothing. A glob can match every symbol of a large program, so no part of
+/// the report is kept.
+pub fn report(
+    objects: &[MachoObject],
+    live: &LiveSections,
+    wanted: &[String],
+    out: &mut impl Write,
+) -> std::io::Result<()> {
     // A chain cannot be longer than there are atoms; the bound guards
     // against a cycle in a malformed parent table.
     let atoms: usize = objects.iter().map(|object| object.sections.len()).sum();
@@ -33,8 +40,8 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
                     .get_or_insert_with(|| (display_path(&objects[index].name), atom_names(&objects[index])));
                 let label = if depth == 0 { name } else { names[atom.section().index()].unwrap_or(name) };
                 // A format width tops out at u16::MAX; a chain can go deeper.
-                text.extend(std::iter::repeat_n(' ', depth * 2));
-                text.extend([&String::from_utf8_lossy(label), " from ", path.as_str(), "\n"]);
+                std::io::copy(&mut std::io::repeat(b' ').take(depth as u64 * 2), out)?;
+                writeln!(out, "{} from {path}", String::from_utf8_lossy(label))?;
                 depth += 1;
                 match live.parent(atom) {
                     Some(parent) if depth <= atoms => atom = parent,
@@ -43,7 +50,7 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
             }
         }
     }
-    text
+    Ok(())
 }
 
 /// The live atoms of the section symbols `pattern` matches, with their names.

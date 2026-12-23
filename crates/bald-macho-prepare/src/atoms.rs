@@ -3,7 +3,6 @@ use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_symbol_pattern::bytes::BytePattern;
-use std::io::Write as _;
 pub struct Plan {
     pub folds: Folds,
     /// Where in its representative a folded atom is placed, if not at the start.
@@ -204,7 +203,9 @@ pub fn plan(
     if let Some(live) = &live
         && !opts.why_live.is_empty()
     {
-        let _ = write!(std::io::stderr(), "{}", bald_macho_why_live::report(objects, live, opts.why_live));
+        let mut out = std::io::BufWriter::new(std::io::stderr());
+        // What is still buffered is written when `out` goes out of scope.
+        let _ = bald_macho_why_live::report(objects, live, opts.why_live, &mut out);
     }
     let folds_code = opts.icf.folds_code() && !folds.is_empty();
     if live.is_some() || !weak_folds.is_empty() {
