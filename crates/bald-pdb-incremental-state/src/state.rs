@@ -9,11 +9,17 @@ pub fn position(index: &Index) -> (usize, usize) {
     (usize::from(index.space == Space::Id), (index.value - FIRST) as usize)
 }
 
+/// The strings a module puts in /names.
 pub fn names(module: &Module<'_>) -> Vec<u8> {
     let mut out = Vec::new();
     put(&mut out, module.sources.len());
     for name in module.sources.iter().chain(module.symbol_names.iter().map(|(_, _, n)| n)) {
         blob(&mut out, name.as_bytes());
+    }
+    // Many functions share a frame program.
+    let mut seen = FxHashSet::default();
+    for (_, program) in module.frame_data.iter().filter(|(_, program)| seen.insert(program)) {
+        blob(&mut out, program.as_bytes());
     }
     out
 }

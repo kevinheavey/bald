@@ -1185,6 +1185,45 @@ fn i386_incremental_relinks_keep_fpo_frame_data_current() {
     assert_eq!(patched, dump("fresh", &grown));
 }
 
+/// The same for a patch that changes a function where it is: its frames now
+/// cover less code.
+#[test]
+fn i386_patches_in_place_rewrite_fpo_frame_data() {
+    let Some(t) = P::with_llvm("llvm-pdbutil") else {
+        return;
+    };
+    let object = |adds: usize| {
+        let body = "volatile int v = x; ".to_owned() + &"v += 3; ".repeat(adds);
+        t.cc_flags(
+            "i686-pc-windows-msvc",
+            "a.c",
+            &format!(
+                "int f(int x) {{ {body} return v; }}\n\
+                 int g(int x) {{ volatile int v = x; return v; }}\n\
+                 int entry(void) {{ return f(5) + g(2); }}\n"
+            ),
+            &["-O1", "-g", "-gcodeview", "-ffunction-sections", "-fno-inline"],
+        )
+    };
+    let link = |name: &str, object: &Path| {
+        let mut command = t.as_lld_link();
+        command.args(["/incremental", "--stats"]).env_remove("BALD_CACHE");
+        command.args(["/entry:entry", "/subsystem:console", "/debug", "/nodefaultlib", "/machine:x86", "/safeseh:no"]);
+        command.arg(format!("/out:{}", t.path(&format!("{name}.exe")).display()));
+        let pdb = t.path(&format!("{name}.pdb"));
+        let out = command.path_arg("/pdb", &pdb).arg(object).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{log}");
+        (pdbutil(&["dump", "-fpo"], &pdb), log)
+    };
+    let (before, _) = link("inc", &object(6));
+    let shrunk = object(5);
+    let (patched, log) = link("inc", &shrunk);
+    assert!(log.contains("patch-link:"), "{log}");
+    assert_ne!(patched, before);
+    assert_eq!(patched, link("fresh", &shrunk).0);
+}
+
 /// libgcc's unwinder reads i386 MinGW's `.eh_frame` up to its first zero
 /// length word: a relink whose edit shrinks an object's frame descriptions
 /// must not leave zeros in its old slot, which hide every later FDE and

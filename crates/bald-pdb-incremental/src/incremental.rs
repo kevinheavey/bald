@@ -414,6 +414,10 @@ pub fn prepare_with_aliases(
     }
     let index_of = |module: usize| objects.get(module).copied().context("no such PDB module");
     let names = bald_pdb_incremental_edits::edits::name_ids(&name_stream)?;
+    if !replacing {
+        let modules = changes.iter().map(|c| Ok((index_of(c.module)?, &c.input))).collect::<Result<Vec<_>>>()?;
+        streams.extend(bald_pdb_incremental_frames::replace(&dbi, &modules, &names, stream)?);
+    }
     // Each changed module's stream, in parallel: a commit that changed a
     // header rebuilds dozens.
     use bald_par::ParIteratorExt as _;
