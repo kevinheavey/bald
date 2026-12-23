@@ -131,17 +131,18 @@ def SameRow (b : ByteArray) (r : bald_elf_abi.Rela) (p : Nat) : Prop :=
   r.r_offset.val = number b p 8 ∧ r.r_info.val = number b (p+8) 8 ∧
     r.r_addend.bv.toNat = number b (p+16) 8
 
-/-- Bald and the reference read the same object. -/
-structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
+/-- Bald and the reference read the same sections, symbols and names. -/
+structure ReadsTables (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
   read : Relr.Elf.Objects.readInfoAs 8 1 b = .ok f
   bytes : bytesOf u.file.data = b
   sections : List.Forall₂ SameSection u.file.sections.val f.sections.toList
-  /-- Names and alignments of sections. The reference reads them where it needs them.
+  /-- Names, if the file has a table of them, and alignments of sections. The
+  reference reads them where it needs them.
   Like GNU ld, Bald repairs an alignment that is not a power of two, and the
   reference refuses it. -/
   headers : ∀ i h, u.file.sections.val[i]? = some h →
     (∀ a, a = number b (number b 40 8 + 64*i + 48) 8 → (a = 0 ∨ ∃ k, a = 2^k) → h.sh_addralign.val = a) ∧
-    ∀ t, f.sections[Relr.Elf.Objects.sectionNames b]? = some t →
+    ∀ t, f.sections[Relr.Elf.Objects.sectionNames b]? = some t → t.kind = 3 →
       ∀ n, Relr.Elf.Objects.nameAt b t (number b (number b 40 8 + 64*i) 4) = .ok n →
         text u.file.shstrtab h.sh_name.val = n
   symbols : u.file.symbols.val.length = f.symbols.size ∧
@@ -149,6 +150,9 @@ structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) 
   /-- Locals come first. Neither parser requires it, but the reference
   checks it before it uses an object. -/
   globals : orderedBindings f = true → ∀ i s, f.symbols[i]? = some s → (s.binding = 0 ↔ i < u.file.first_global.val)
+
+/-- Bald and the reference read the same object. -/
+structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop extends ReadsTables u b f where
   /-- The rows of loaded sections. The reference first expands CREL tables into
   RELA records at the end of the file. -/
   relocations : ∀ c g, StaticRelocations.expand b f = .ok (c,g) → ∀ s ∈ g.sections.toList,
