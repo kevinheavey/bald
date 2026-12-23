@@ -2458,9 +2458,10 @@ writers of notes, headers, section names and section headers. It covers x86-64 f
 GNU mode only (`Described.gnu`). Links in LLD mode, which plain `bald` uses, state wider alignments and make
 the file longer for them. `Supplied` lists the assumptions:
 
-* `Ready`: what the layout has to settle, in `Settled`, `Fits` and `Labelled`. For example, the table has room
-  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, every header ends inside the
-  file, and one loaded section with the name `.note.gnu.build-id` starts with the build ID.
+* `Ready`: what the layout has to settle, in `Given`, `Rowed` and `Labelled`. For example, the table has room
+  for exactly `count` rows and the spare ones, no more than 1170 rows are needed, and one loaded section with the
+  name `.note.gnu.build-id` starts with the build ID. The RELRO range has its first page for itself and starts at
+  bytes of a LOAD. `HeaderImage.within` proves from this and stage 85 that every header ends inside the file.
 * `Shaped`: Bald plans the section names and headers with `section_names`, `headers`, `count` and `file_size`, for a
   file that is not too large. `HeaderPlan.gives` proves from it what the writers need.
 * `Known`: the note has room for an ID of the size that the options ask for, and input sections have 32-bit numbers.

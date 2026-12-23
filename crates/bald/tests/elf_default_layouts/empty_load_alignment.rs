@@ -58,3 +58,23 @@ fn an_empty_load_stays_inside_the_file_when_a_later_section_is_wide() {
         }
     }
 }
+
+/// GNU ld writes the place of the section, and llvm-objcopy refuses its output.
+#[test]
+fn the_segment_of_a_numa_node_without_file_bytes_stays_inside_the_file() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    const PT_GNU_MBIND_LO: u32 = 0x6474_e555;
+    let t = AsmLinks::new();
+    let object = t.obj(
+        "node",
+        ".text\n.globl _start\n_start: mov $60,%eax\nxor %edi,%edi\nsyscall\n\
+         .section .node,\"0x1000003\",@nobits\n.zero 64\n",
+    );
+    t.link_ok(&t.bald("ld.bfd"), &["-s", &object]);
+    let size = std::fs::metadata(t.path("out")).unwrap().len();
+    let image = Image::read(&t.path("out"));
+    let node = image.segments.iter().find(|s| s.kind == PT_GNU_MBIND_LO).unwrap();
+    assert_eq!((node.filesz, node.memsz), (0, 64));
+    assert!(node.offset <= size, "{node:?} in {size}");
+    assert!(std::process::Command::new(t.path("out")).status().unwrap().success());
+}

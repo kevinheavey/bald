@@ -230,8 +230,8 @@ def Made (σ τ : Type) [bald_output_notes.Foreign σ] [bald_output_section_head
     bald_output_section_headers.write (σ := τ) symbols w.base w.tail w.plan w.tables = ok (.Ok (),last) ∧
     new.val = mid.val.take w.base.val ++ last.val
 
-/-- The writers get what layout settled, for a file of this size. -/
-structure Settled (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) : Prop where
+/-- What the writers get, for a file of this size. -/
+structure Given (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) : Prop where
   described : Described w.layout a
   room : NoteBytes.Room w.notes w.own.val
   sections : ∀ (k : Nat) (x : NoteBytes.Section), w.notes.outsecs.val[k]? = some x → ∃ o, a.outputs[k]? = some o ∧
@@ -243,9 +243,12 @@ structure Settled (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) 
   identity : ∀ v, w.notes.build_id = some v → s.note = some (NoteBytes.number v.section) ∧ NoteBytes.number v.section ∉ s.metadata ∧
     NoteBytes.start w.own.val v.section = 0 ∧ ∀ x, w.notes.outsecs.val[NoteBytes.number v.section]? = some x →
       x.sh_type.val ≠ 8 ∧ x.flags.val &&& 2 ≠ 0 ∧ 16 + v.value.val ≤ x.size.val
-  files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i
   sorted : a.headers ≤ w.base.val ∧ a.finish ≤ w.base.val ∧ w.base.val ≤ n
   shape : 0 < w.shnum.val ∧ w.shnum.val < 2 ^ 32 ∧ 0 < w.shoff.val
+
+/-- The same, for sections that stage 85 placed. -/
+structure Settled (w : Work) (s : BaldStage.Sections) (a : Addresses) (n : Nat) : Prop extends Given w s a n where
+  files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i
 
 theorem stored_zone {w : Work} {s a n} (set : Settled w s a n) {id : NoteBytes.Id} {at_ k : Nat} (st : NoteBytes.Stored w.notes w.own.val id at_)
     (fits : ∀ x, w.notes.outsecs.val[NoteBytes.number id]? = some x → x.flags.val &&& 2 ≠ 0 ∧ NoteBytes.start w.own.val id + k ≤ x.size.val) :

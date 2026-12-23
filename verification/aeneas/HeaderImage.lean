@@ -276,6 +276,54 @@ theorem row_eq {w : Work} {b rows} (R : Rows w b rows) {i : Nat} {r} (e : rows[i
 def Within (w : Work) (n : Nat) : Prop := ∀ v, bald_output_program_headers.program_headers w.layout = ok (.Ok v) →
   ∀ r ∈ v.val, r.p_offset.val + r.p_filesz.val ≤ n
 
+/-- What the rows describe, as far as stage 85 does not say it: the segments and sections in its statement are not repeated here. -/
+structure Rowed (l : Layout) (a : Addresses) (n : Nat) : Prop where
+  outputs : ∀ (k : Nat) (x : HeaderRows.Section), l.outsecs.val[k]? = some x → ∃ o, a.outputs[k]? = some o ∧
+    o.offset.val = x.offset.val ∧ o.size.val = x.size.val ∧ o.sh_type.val = x.sh_type.val ∧ o.flags.val = x.flags.val
+  stored : ∀ (id : Std.U32) x, l.gnu_property_sec = some id ∨ l.eh_hdr_sec = some id ∨ l.sframe_sec = some id →
+    l.outsecs.val[id.val]? = some x → x.sh_type.val ≠ 8 ∧ x.flags.val &&& 2 ≠ 0 ∧ 0 < x.size.val
+  /-- Only loaded sections can ask for the memory of a node. -/
+  nodes : ∀ x ∈ l.outsecs.val, bound l.paged x → x.flags.val &&& 2 ≠ 0
+  notes : ∀ x ∈ l.note_segments.val, x.offset.val + x.size.val ≤ n
+  tls : ∀ t, l.tls = some t → t.offset.val + t.filesz.val ≤ n
+  relro : ∀ r, l.relro = some r → Alone l r ∧
+    (∃ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val ∧ r.addr.val < s.vaddr.val + s.memsz.val) ∧
+    ∀ s ∈ l.segments.val, s.vaddr.val ≤ r.addr.val → r.addr.val < s.vaddr.val + s.memsz.val →
+      s.filesz.val ≠ 0 ∧ r.offset.val + s.vaddr.val = s.offset.val + r.addr.val ∧ r.addr.val ≤ s.vaddr.val + s.filesz.val
+
+/-- The last byte of a loaded section lies before the end of the loaded part. -/
+theorem Rowed.ends {l : Layout} {a n} (r : Rowed l a n) (files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ m, m ≠ k → ¬Zone a m i)
+    {k : Nat} {x : HeaderRows.Section} (there : l.outsecs.val[k]? = some x) (bits : x.sh_type.val ≠ 8) (loaded : x.flags.val &&& 2 ≠ 0)
+    (some_ : 0 < x.size.val) : x.offset.val + x.size.val ≤ a.finish := by
+  obtain ⟨o,out,eo,es,et,ef⟩ := r.outputs k x there
+  have := (files k (x.offset.val + x.size.val - 1) ⟨o,out,by rw [et]; exact bits,by rw [ef]; exact loaded,by omega,by omega⟩).2.1
+  omega
+
+theorem fits {w : Work} {s a n} (set : Settled w s a n) (r : Rowed w.layout a n)
+    (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) : Fits w.layout n where
+  table := Nat.le_trans set.described.headers (Nat.le_trans set.sorted.1 set.sorted.2.2)
+  sections := fun id x named there => by
+    obtain ⟨bits,loaded,some_⟩ := r.stored id x named there
+    exact Nat.le_trans (r.ends set.files there bits loaded some_) (Nat.le_trans set.sorted.2.1 set.sorted.2.2)
+  nodes := fun x mem asks bits => by
+    have loaded := r.nodes x mem asks
+    obtain ⟨k,lt,rfl⟩ := List.getElem_of_mem mem
+    have size : 0 < (w.layout.outsecs.val[k]).size.val := by
+      simp only [bound,Bool.and_eq_true,bne_iff_ne] at asks
+      exact Nat.pos_of_ne_zero fun z => asks.2 (UScalar.eq_of_val_eq z)
+    exact Nat.le_trans (r.ends set.files (List.getElem?_eq_getElem lt) bits loaded size) (Nat.le_trans set.sorted.2.1 set.sorted.2.2)
+  notes := r.notes
+  tls := r.tls
+  relro := fun q some_ => by
+    obtain ⟨alone,held,all⟩ := r.relro q some_
+    refine ⟨alone,held,fun s mem low high => ?_⟩
+    obtain ⟨bytes,place,stored⟩ := all s mem low high
+    have := extent (a.program (segment s)) (List.mem_map_of_mem (by rw [set.described.segments]; exact List.mem_map_of_mem mem))
+    have start : a.start (segment s) = s.offset.val := by rw [same_start set.described,ite_eq_left bytes]
+    change a.start (segment s) + s.filesz.val ≤ a.finish at this
+    rw [start] at this
+    exact ⟨place,stored,Nat.le_trans this (Nat.le_trans set.sorted.2.1 set.sorted.2.2)⟩
+
 theorem within {w : Work} {s a n} (set : Settled w s a n) (fits : Fits w.layout n) (extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) :
     Within w n := by
   intro v made
