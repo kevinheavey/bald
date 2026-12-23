@@ -60,7 +60,7 @@ def Claim.check (out : Module) (im : Image) (bits value : Nat) : Claim → Resul
     checkGlobal out value (n+offset) false
   | .fixedPointer n => checkGlobal out value n false
   | .trap t => checkTrap out value t
-  | .trapAddress t base => do
+  | .trapAddress t base weak => if weak = true ∧ (value : Int) = -(base : Int) % 2^bits then .ok () else do
     require (0 < value+base) "null address"
     let i ← must (entryAt out im.table (value+base)) s!"table entry {value+base} is empty"
     checkTrap out i t
@@ -78,10 +78,13 @@ theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out im bi
     exact ⟨n, must_ok hn, checkGlobal_sound h⟩
   | fixedPointer n => exact checkGlobal_sound h
   | trap t => exact checkTrap_sound h
-  | trapAddress t base =>
+  | trapAddress t base weak =>
+    simp only [Claim.check] at h
+    split at h
+    · next null => exact .inl null
     obtain ⟨_, h1, h⟩ := bind_ok.mp h
     obtain ⟨i, hi, h⟩ := bind_ok.mp h
-    exact ⟨i, require_iff h1, must_ok hi, checkTrap_sound h⟩
+    exact .inr ⟨i, require_iff h1, must_ok hi, checkTrap_sound h⟩
 
 def Link.checkField (l : Link) (out : Module) (im : Image) (f here : Nat) (p : Fixup × Nat) : Result Unit :=
   label s!"field at {p.1.offset}" do

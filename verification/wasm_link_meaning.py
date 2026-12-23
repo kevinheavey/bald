@@ -118,6 +118,8 @@ int also(int, int);
 __attribute__((export_name("start"))) int start(int x) { return x ? real() : also(x, 1); }
 """
 MISMATCH2 = "int real(int x) { return x; }\nint also(int x, int y) { return x - y; }"
+WEAKMISMATCH = "__attribute__((weak)) int real(void); __attribute__((export_name(\"start\"))) int start(int x) { return real ? real() : x; }"
+OWN = "__attribute__((noinline)) int answer(void) { return 6; } __attribute__((export_name(\"own\"))) int own(void) { return answer(); }"
 CATCH = r"""
 extern "C" int may(int);
 struct Guard { int *p; Guard(int *p) : p(p) {} ~Guard() { ++*p; } };
@@ -403,6 +405,8 @@ def freestanding(work):
     link(work, "outside", outside)
     link(work, "memory", [*outside, "--import-memory", "--export-memory=shared", "--export-table"])
     link(work, "mismatch", ["--no-entry", c("mismatch", MISMATCH, "-O1"), c("mismatch2", MISMATCH2, "-O1")])
+    link(work, "weak-mismatch", ["--no-entry", c("weak-mismatch", WEAKMISMATCH, "-O1"), c("mismatch2", MISMATCH2, "-O1")])
+    link(work, "missing-export", [*outside, "--export=nothing"])
 
     link(work, "exceptions", ["--no-entry", c("catch", CATCH, "-O1", "-fexceptions", "-fwasm-exceptions", cxx=True),
                               c("throw", THROW, "-O1", "-fexceptions", "-fwasm-exceptions", cxx=True)])
@@ -418,6 +422,7 @@ def freestanding(work):
     run(AR, "rcsT", thin, c("member", MEMBER, "-O1"), c("helpers", HELPERS, "-O1"))
     link(work, "thin", ["--no-entry", *override, c("member2", MEMBER2, "-O1"), thin])
     link(work, "wrap", ["--no-entry", c("wrapped", WRAPPED, "-O1"), c("wrap", WRAP, "-O1"), "--wrap=answer"])
+    link(work, "wrap-missing", ["--no-entry", c("own", OWN, "-O1"), "--wrap=answer", "--allow-undefined"])
 
     # wasm-ld 23 gives the missing function the address of the first table entry.
     source, null, output = (work / f"relative-null.{e}" for e in ("s", "o", "wasm"))

@@ -46,7 +46,8 @@ def Reached.claim (r : Reached) (c : Claim) : Reached × List Thing :=
   | .pointer t _ => ({r with pointers := r.pointers.push c}, [t])
   | .fixedPointer _ => ({r with pointers := r.pointers.push c}, [])
   | .trap t => (addTrap r t, [])
-  | .trapAddress t _ =>
+  | .trapAddress _ _ true => (r, [])
+  | .trapAddress t _ false =>
     let r := addTrap r t
     (if r.trapSlots.contains t then r else {r with trapSlots := r.trapSlots.push t}, [])
   | .number _ | .type _ => (r, [])

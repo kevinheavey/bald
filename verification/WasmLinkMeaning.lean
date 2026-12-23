@@ -251,8 +251,15 @@ def Link.referent (l : Link) (f i : Nat) : Result Referent := do
         require (Symbol.explicit s || l.options.allowUndefined || l.options.stubs.contains name)
           s!"undefined symbol {s.name} in {o.path}"
         let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
-        .ok (.thing (.outside imp.module imp.name shape) 0)
-      | none =>
+        -- `--wrap` changes the name that a file did not spell out.
+        .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
+      | none => match s.definition with
+      | .index n =>
+        -- A file's own `f` under `--wrap=f`, for which nothing defines `__wrap_f`.
+        let type := do typeAt o.module (← defined? o.module isFunc o.module.functions n).type
+        require (l.options.allowUndefined && s.kind = .func) s!"undefined symbol {name} in {o.path}"
+        .ok (.thing (.outside "env" name (.func (← must type s!"unsupported type of {s.name}"))) 0)
+      | _ =>
         require (l.options.allowUndefined && s.kind = .data) s!"undefined symbol {s.name} in {o.path}"
         .ok .null
   if Symbol.isLocal s then
@@ -305,8 +312,9 @@ inductive Claim where
   | fixedPointer (n : Nat)
   /-- The number of a function that only traps. -/
   | trap (type : FuncType)
-  /-- The address of one, less a base. -/
-  | trapAddress (type : FuncType) (base : Nat)
+  /-- The address of one, less a base. A weak reference may find null instead,
+  as if the function whose type it gets wrong were missing. -/
+  | trapAddress (type : FuncType) (base : Nat) (weak : Bool)
   deriving DecidableEq, Repr
 
 /-- Whether file `f` has a direct call through symbol `i`. -/
@@ -371,7 +379,7 @@ where
     match ← l.address f i with
     | .thing t offset => .ok (.thing t (offset+fx.addend-base))
     | .number a => .ok (.number (a+fx.addend-base))
-    | .trap type => .ok (.trapAddress type base)
+    | .trap type => .ok (.trapAddress type base (Symbol.weak s))
     | .null =>
       -- Code adds `__table_base` to a relative slot, and must then find null.
       require (base = 0 ∨ kind = .func) s!"relative address of missing {s.name}"
@@ -394,8 +402,8 @@ def Claim.Holds (out : Module) (im : Image) (bits value : Nat) : Claim → Prop
   | .pointer t offset => ∃ n, im.at t = some n ∧ StartsAt out value (n+offset) false
   | .fixedPointer n => StartsAt out value n false
   | .trap t => Traps out value t
-  | .trapAddress t base => ∃ i, 0 < value+base ∧ entryAt out im.table (value+base) = some i ∧
-      Traps out i t
+  | .trapAddress t base weak => weak = true ∧ (value : Int) = -(base : Int) % 2^bits ∨
+      ∃ i, 0 < value+base ∧ entryAt out im.table (value+base) = some i ∧ Traps out i t
 
 /-- `output` is the contents that `input` stands for in file `f`. -/
 def Link.Contents (l : Link) (out : Module) (im : Image) (code : Bool) (f here : Nat)
@@ -489,12 +497,15 @@ def Link.absent (l : Link) (name : String) : Bool :=
   !l.chosen.contains name && l.files.any fun o => o.symbols.any fun s =>
     s.name == name && s.definition == .undefined && Symbol.weak s
 
+/-- Whether an input or the linker defines a name. -/
+def Link.has (l : Link) (name : String) : Bool := l.chosen.contains name || madeNames.contains name
+
 /-- Names that must be exported. -/
 def Link.required (l : Link) : List String :=
   l.options.memoryNames ++ l.options.entry.toList ++
   (if l.options.exportAll then ["__wasm_call_ctors"] else []) ++
-  l.options.exports.filter (!l.absent ·) ++
-  l.options.exportsIfDefined.filter (fun n => l.chosen.contains n || madeNames.contains n) ++
+  l.options.exports.filter (fun n => !l.absent n && (!l.options.allowUndefined || l.has n)) ++
+  l.options.exportsIfDefined.filter l.has ++
   l.rows.flatMap fun r => match l.symbol? r with
     | none => []
     | some s =>

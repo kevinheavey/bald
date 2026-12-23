@@ -41,7 +41,9 @@ def Writer.value (w : Writer) (c : Claim) : Result Int := do
   | .type t => return ← must w.typeAt[t]? s!"no type {repr t}"
   | .pointer .. | .fixedPointer _ => return ← constant (← w.image.pointed c)
   | .trap t => return w.firstTrap+(← must (w.traps.idxOf? t) "no trapping function")
-  | .trapAddress t base => return (w.firstTrapSlot+(← must (w.trapSlots.idxOf? t) "no table entry") : Int)-base
+  -- As in wasm-ld, a weak reference with the wrong type finds null.
+  | .trapAddress _ base true => return -base
+  | .trapAddress t base false => return (w.firstTrapSlot+(← must (w.trapSlots.idxOf? t) "no table entry") : Int)-base
 
 def Writer.contents (w : Writer) (short : Bool) (f here : Nat) (b : ByteArray) (fixups : Array Fixup) :
     Result ByteArray :=
