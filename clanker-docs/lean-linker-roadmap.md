@@ -265,15 +265,16 @@ cannot prove these about Rust:
   asks for the number of threads or its own index is outside the model.
 - rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
-**Assumptions about unwind records.** `image` in
-[FrameImage](../verification/aeneas/FrameImage.lean) assumes these of the Rust around the
-functions it proves. Aeneas does not translate the first two functions, which hold borrows of the
+**Assumptions about unwind records.** The theorems in
+[FrameImage](../verification/aeneas/FrameImage.lean) assume these of the Rust around the
+functions that they prove. Aeneas does not translate that code, which holds borrows of the
 inputs in tables or across a loop:
 
-- `collect_serial` and `collect_parallel` in `bald-eh-frame` keep the live FDEs and the CIEs that they use,
-  without gaps, and each FDE's bytes are those of its input record. The FDEs of a CIE follow it
-  directly, as in the reference. Bald keeps the input's order, so this fails when a file reuses
-  the CIE of an earlier file after other CIEs. The theorem says nothing about such links yet.
+- `parse_records` and `retain_live_cies` in `bald-eh-frame` pass on the live FDEs, and with each one the
+  number of its CIE in the section.
+- `collect_serial` calls the proved steps in the order of the records. Its hash map returns
+  the number of the CIE that has the same bytes and relocations. `collect_parallel`, for large links, gives the same
+  result, which a test compares.
 - `write_run` in `bald-output-apply-eh` copies each record, then stores what `EhReloc::value` and
   `cie_pointer` return at offsets 8 and 4, and nothing else.
   `section_target` gives it the address of the code.

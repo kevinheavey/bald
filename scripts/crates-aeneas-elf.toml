@@ -417,9 +417,15 @@ parallel = true
 cases = "FrameHeaderCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }
 
+[eh-frame]
+roots = ["crate::_::cie", "crate::_::fde"]
+include = ["bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize"]
+cases = "FrameCollectCases"
+modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"] }
+
 [output-eh-reloc]
-uses = ["eh-frame-hdr"]
+uses = ["eh-frame-hdr", "eh-frame"]
 roots = ["crate::_::value", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"] }
