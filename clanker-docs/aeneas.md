@@ -505,6 +505,18 @@ The suite replaced 349 Kani harnesses:
   that replaces an ADRP computes the same page, and one is used exactly when it reaches. The
   theorems take the decoders of instructions as they are, `ImageMut` as a slice and `memchr_iter`
   as the positions of a byte.
+- [ComdatWalk](../verification/aeneas/ComdatWalk.lean): which COMDAT groups lose in one
+  shard, and which sections of a file they take with them. For all shards together
+  [ComdatOwners](../verification/aeneas/ComdatOwners.lean) proves that these are the sections
+  that the reference linker discards ([details](link-comdat.md)).
+- [SymbolStep](../verification/aeneas/SymbolStep.lean): what one symbol does to the global of
+  its name under GNU ld's rules, including lost and excluded sections, tentative definitions
+  and archive members that were loaded out of order.
+  [SymbolWalk](../verification/aeneas/SymbolWalk.lean): after any walk over the symbols of a
+  name, the strong definition wins, else the largest tentative size, else the weak definition
+  that was loaded first. A collision is reported exactly for a second strong definition.
+  [SymbolWinner](../verification/aeneas/SymbolWinner.lean): this is the definition that the
+  reference linker picks ([limits](link-resolve.md#connection-to-bald-and-limits)).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -959,11 +971,16 @@ None is applied to Bald, so check behavior and speed when you do.
 | `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
 | A function pointer with `&mut` parameters | None of the 22 | Take and return the value |
 | A function pointer that returns a borrow | None of the 22 | A generic `F: Fn(&T) -> &U` |
+| A loop with two parameters that share one named lifetime | `walk_shard` in `bald-resolve-comdat` | Elide the lifetimes |
+| An `Option<&[T]>` matched in a loop | `file_mask` | A helper function that gets the slice and the index |
+| A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-shards` | A helper function |
 
 After a rewrite, a function can still fail for the closures that stream 75 owns.
 "Cannot destructure a projected shared borrow" is the error for the two rows about loops.
 Compile the generated Lean before you rely on a rewrite: Aeneas can succeed and give an ill-typed
 result, for example for a generic function that receives a closure with a mutable capture.
+A closure that runs for each element, such as the body of a parallel loop, is easier to prove
+as a named function. `#[inline(always)]` keeps the machine code.
 
 ### Crates against the reference linkers
 

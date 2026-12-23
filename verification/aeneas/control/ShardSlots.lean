@@ -35,85 +35,84 @@ private def shard (t : Table) := writes t [
   (3,"_16",.other "&mut _13"),(3,"_15",.other "&two-phase-mut (*_16)"),
   (3,"_14",.call ("hashbrown#1::table::{impl core::iter::traits::iterator::Iterator<&'a mut T> " ++
     "for hashbrown#1::table::IterMut<'a, T>}::next") [.move "_15" .other]),
-  (341,"_17",.use (.move "(_14 as variant core::option::Option::Some)._0" .other)),
-  (341,"_19",.other "&two-phase-mut (*_17)"),(341,"_20",.use (.copy "_8" .u32)),
-  (341,"_18",.call "bald_resolve_names::{bald_resolve_names::ShardEntry}::rebase"
+  (211,"_17",.use (.move "(_14 as variant core::option::Option::Some)._0" .other)),
+  (211,"_19",.other "&two-phase-mut (*_17)"),(211,"_20",.use (.copy "_8" .u32)),
+  (211,"_18",.call "bald_resolve_names::{bald_resolve_names::ShardEntry}::rebase"
     [.move "_19" .other,.move "_20" .u32])]
 
 private def files (t : Table) := writes t [
-  (14,"_41",.other "&(*(*_1)._1) with_metadata(read (*_1)._1.metadata)"),
-  (14,"_40",.call "core::slice::{[T]}::iter" [.move "_41" .other]),
-  (15,"_39",.call "core::iter::traits::iterator::Iterator::enumerate" [.move "_40" .other]),
-  (16,"_38",intoIter "_39"),(17,"_42",.use (.move "_38" .other)),
-  (18,"_45",.other "&mut _42"),(18,"_44",.other "&two-phase-mut (*_45)"),
-  (18,"_43",.call ("core::iter::adapters::enumerate::{impl core::iter::traits::iterator::Iterator<" ++
-    "(usize, Clause0_Item)> for core::iter::adapters::enumerate::Enumerate<I>}::next") [.move "_44" .other]),
-  (79,"_46",.use (.copy "(_43 as variant core::option::Option::Some)._0.0" .usize)),
-  (79,"_47",.use (.copy "(_43 as variant core::option::Option::Some)._0.1" .other)),
-  (79,"_52",.other "&(*(*_1)._2)"),(79,"_53",.use (.copy "_46" .usize)),(79,"_51",index "_52" "_53"),
-  (80,"_50",.other "&(*_51)"),(80,"_48",.other "&(*_50).0"),(80,"_49",.other "&(*_50).1"),
-  (80,"_56",.other "&(*(*_48)) with_metadata(read (*_48).metadata)"),
-  (80,"_60",.use (.copy "_4" .usize)),(80,"_59",.use (.copy "(*(*_49))[copy _60]" .u32)),
-  (80,"_58",.cast .usize (.move "_59" .u32)),(80,"_64",.use (.copy "_4" .usize)),
-  (80,"_65",.binary (.add .panic) (.copy "_64" .usize) (.int .usize 1)),
-  (80,"_63",.use (.move "_65" .usize)),(80,"_62",.use (.copy "(*(*_49))[copy _63]" .u32)),
-  (80,"_61",.cast .usize (.move "_62" .u32)),
-  (80,"_57",.construct "core::ops::range::Range<usize>" none [.move "_58" .usize,.move "_61" .usize]),
-  (80,"_55",.call "core::slice::index::{impl core::ops::index::Index<I, Clause0_Output> for [T]}::index"
-    [.move "_56" .other,.move "_57" .other]),
-  (81,"_54",.other "&(*_55) with_metadata(read _55.metadata)"),
-  (81,"_67",.other "&(*_54) with_metadata(read _54.metadata)"),
-  (81,"_66",.call "core::slice::{[T]}::is_empty" [.move "_67" .other])]
+  (12,"_38",.other "&(*(*_1)._1) with_metadata(read (*_1)._1.metadata)"),
+  (12,"_37",.call "core::slice::{[T]}::iter" [.move "_38" .other]),
+  (13,"_36",.call "core::iter::traits::iterator::Iterator::enumerate" [.move "_37" .other]),
+  (14,"_35",intoIter "_36"),(15,"_39",.use (.move "_35" .other)),
+  (16,"_42",.other "&mut _39"),(16,"_41",.other "&two-phase-mut (*_42)"),
+  (16,"_40",.call ("core::iter::adapters::enumerate::{impl core::iter::traits::iterator::Iterator<" ++
+    "(usize, Clause0_Item)> for core::iter::adapters::enumerate::Enumerate<I>}::next") [.move "_41" .other]),
+  (81,"_43",.use (.copy "(_40 as variant core::option::Option::Some)._0.0" .usize)),
+  (81,"_44",.use (.copy "(_40 as variant core::option::Option::Some)._0.1" .other)),
+  (81,"_49",.other "&(*(*_1)._2)"),(81,"_50",.use (.copy "_43" .usize)),(81,"_48",index "_49" "_50"),
+  (82,"_47",.other "&(*_48)"),(82,"_45",.other "&(*_47).0"),(82,"_46",.other "&(*_47).1"),
+  (82,"_53",.other "&(*(*_45)) with_metadata(read (*_45).metadata)"),
+  (82,"_57",.use (.copy "_4" .usize)),(82,"_56",.use (.copy "(*(*_46))[copy _57]" .u32)),
+  (82,"_55",.cast .usize (.move "_56" .u32)),(82,"_61",.use (.copy "_4" .usize)),
+  (82,"_62",.binary (.add .panic) (.copy "_61" .usize) (.int .usize 1)),
+  (82,"_60",.use (.move "_62" .usize)),(82,"_59",.use (.copy "(*(*_46))[copy _60]" .u32)),
+  (82,"_58",.cast .usize (.move "_59" .u32)),
+  (82,"_54",.construct "core::ops::range::Range<usize>" none [.move "_55" .usize,.move "_58" .usize]),
+  (82,"_52",.call "core::slice::index::{impl core::ops::index::Index<I, Clause0_Output> for [T]}::index"
+    [.move "_53" .other,.move "_54" .other]),
+  (83,"_51",.other "&(*_52) with_metadata(read _52.metadata)"),
+  (83,"_64",.other "&(*_51) with_metadata(read _51.metadata)"),
+  (83,"_63",.call "core::slice::{[T]}::is_empty" [.move "_64" .other])]
 
 private def records (t : Table) := writes t [
-  (89,"_78",.other "&(*(*_1)._5)"),(89,"_79",.use (.copy "_46" .usize)),(89,"_77",index "_78" "_79"),
-  (90,"_75",.use (.copy "(*_77).0" .other)),(90,"_76",.use (.copy "(*_77).1" .usize)),
-  (90,"_81",.use (.copy "_54" .other)),
-  (90,"_80",.call ("core::slice::iter::{impl core::iter::traits::collect::IntoIterator<&'a T, " ++
-    "core::slice::iter::Iter<'a, T>> for &'a [T]}::into_iter") [.move "_81" .other]),
-  (91,"_82",.use (.move "_80" .other)),(92,"_85",.other "&mut _82"),(92,"_84",.other "&two-phase-mut (*_85)"),
-  (92,"_83",.call ("core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> " ++
-    "for core::slice::iter::Iter<'a, T>}::next") [.move "_84" .other]),
-  (95,"_86",.use (.copy "(_83 as variant core::option::Option::Some)._0" .other)),
-  (95,"_87",.other "&mut _32"),(96,"_88",.other "&mut ((*_87) as variant core::option::Option::Some)._0"),
-  (96,"_90",.other "&two-phase-mut (*_88)"),
-  (96,"_89",.call "bald_resolve_occ::{bald_resolve_occ::Lookahead<'a, 'link>}::step" [.move "_90" .other]),
-  (99,"_92",.use (.copy "(*_86).0" .u32)),(99,"_91",.cast .usize (.move "_92" .u32)),
-  (99,"_94",.use (.copy "_91" .usize)),(99,"_93",.other "&(*(*(*_47)).symbols)[copy _94]"),
-  (99,"_97",.use (.copy "_91" .usize)),(99,"_98",.use (.copy "_76" .usize)),
-  (99,"_99",.binary (.sub .panic) (.copy "_97" .usize) (.copy "_98" .usize)),
-  (99,"_96",.use (.move "_99" .usize)),
-  (99,"_95",.other "&(*_75)[copy _96]"),(99,"_105",.other "&(*_86)"),
-  (99,"_104",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::keyed" [.move "_105" .other])]
+  (91,"_75",.other "&(*(*_1)._5)"),(91,"_76",.use (.copy "_43" .usize)),(91,"_74",index "_75" "_76"),
+  (92,"_72",.use (.copy "(*_74).0" .other)),(92,"_73",.use (.copy "(*_74).1" .usize)),
+  (92,"_78",.use (.copy "_51" .other)),
+  (92,"_77",.call ("core::slice::iter::{impl core::iter::traits::collect::IntoIterator<&'a T, " ++
+    "core::slice::iter::Iter<'a, T>> for &'a [T]}::into_iter") [.move "_78" .other]),
+  (93,"_79",.use (.move "_77" .other)),(94,"_82",.other "&mut _79"),(94,"_81",.other "&two-phase-mut (*_82)"),
+  (94,"_80",.call ("core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> " ++
+    "for core::slice::iter::Iter<'a, T>}::next") [.move "_81" .other]),
+  (97,"_83",.use (.copy "(_80 as variant core::option::Option::Some)._0" .other)),
+  (97,"_84",.other "&mut _29"),(98,"_85",.other "&mut ((*_84) as variant core::option::Option::Some)._0"),
+  (98,"_87",.other "&two-phase-mut (*_85)"),
+  (98,"_86",.call "bald_resolve_occ::{bald_resolve_occ::Lookahead<'a, 'link>}::step" [.move "_87" .other]),
+  (101,"_89",.use (.copy "(*_83).0" .u32)),(101,"_88",.cast .usize (.move "_89" .u32)),
+  (101,"_92",.use (.copy "_88" .usize)),(101,"_93",.use (.copy "_73" .usize)),
+  (101,"_94",.binary (.sub .panic) (.copy "_92" .usize) (.copy "_93" .usize)),
+  (101,"_91",.use (.move "_94" .usize)),
+  (101,"_90",.other "&(*_72)[copy _91]"),(101,"_100",.other "&(*_83)"),
+  (101,"_99",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::keyed" [.move "_100" .other])]
 
 private def keyed (t : Table) := writes t [
-  (101,"_108",.other "&(*_95)"),(101,"_109",relaxed),
-  (101,"_107",atomic "load" [.move "_108" .other,.move "_109" .other]),
-  (102,"_110",.use (.copy "_107" .u32)),(102,"_111",.use (.copy "_8" .u32)),
-  (102,"_114",.other "&(*(*_1)._6)"),(102,"_113",deref "_114"),
-  (103,"_112",.other "&(*_113) with_metadata(read _113.metadata)"),
-  (103,"_117",.other "&(*(*_1)._7)"),(103,"_116",deref "_117"),
-  (104,"_115",.other "&(*_116) with_metadata(read _116.metadata)"),
-  (104,"_103",.call "bald_resolve_shards::keyed_local"
-    [.move "_110" .u32,.move "_111" .u32,.move "_112" .other,.move "_115" .other])]
+  (103,"_103",.other "&(*_90)"),(103,"_104",relaxed),
+  (103,"_102",atomic "load" [.move "_103" .other,.move "_104" .other]),
+  (104,"_105",.use (.copy "_102" .u32)),(104,"_106",.use (.copy "_8" .u32)),
+  (104,"_109",.other "&(*(*_1)._6)"),(104,"_108",deref "_109"),
+  (105,"_107",.other "&(*_108) with_metadata(read _108.metadata)"),
+  (105,"_112",.other "&(*(*_1)._7)"),(105,"_111",deref "_112"),
+  (106,"_110",.other "&(*_111) with_metadata(read _111.metadata)"),
+  (106,"_98",.call "bald_resolve_shards::keyed_local"
+    [.move "_105" .u32,.move "_106" .u32,.move "_107" .other,.move "_110" .other])]
 
 private def publish (t : Table) := writes t [
-  (106,"_106",.other "&(*_86)"),
-  (106,"_103",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::local" [.move "_106" .other]),
-  (108,"_119",.use (.copy "_103" .u32)),
-  (108,"_118",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::from_u32"
-    [.move "_119" .u32]),
-  (109,"_121",.other "&(*_95)"),
-  (109,"_124",.use (.copy "_118" .other)),(109,"_125",.use (.copy "_8" .u32)),
-  (109,"_123",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::rebase"
-    [.move "_124" .other,.move "_125" .u32]),
-  (110,"_122",.call "bald_input_types::{bald_input_types::GlobalId}::get" [.move "_123" .other]),
-  (111,"_126",relaxed),
-  (111,"_120",atomic "store" [.move "_121" .other,.move "_122" .u32,.move "_126" .other])]
+  (108,"_101",.other "&(*_83)"),
+  (108,"_98",.call "bald_resolve_occ::{bald_resolve_occ::Occ}::local" [.move "_101" .other]),
+  (110,"_114",.use (.copy "_98" .u32)),
+  (110,"_113",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::from_u32"
+    [.move "_114" .u32]),
+  (111,"_116",.other "&(*_90)"),
+  (111,"_119",.use (.copy "_113" .other)),(111,"_120",.use (.copy "_8" .u32)),
+  (111,"_118",.call "bald_resolve_shard_state::{bald_resolve_shard_state::ShardGlobalId}::rebase"
+    [.move "_119" .other,.move "_120" .u32]),
+  (112,"_117",.call "bald_input_types::{bald_input_types::GlobalId}::get" [.move "_118" .other]),
+  (113,"_121",relaxed),
+  (113,"_115",atomic "store" [.move "_116" .other,.move "_117" .u32,.move "_121" .other])]
 
 def checkFlow : IO Unit := do
-  for (pc,test) in [(4,Test.variant "_14"),(19,.variant "_43"),(82,.value "move _66"),
-      (93,.variant "_83"),(95,.variant "(*_87)"),(100,.value "copy _104")] do
+  for (pc,test) in [(4,Test.variant "_14"),(17,.variant "_40"),(84,.value "move _63"),
+      (95,.variant "_80"),(97,.variant "(*_84)"),(102,.value "copy _99")] do
     let some (some block) := fn_publish[pc]? | throw (IO.userError s!"missing bb{pc}")
     let .switch actual .. := block.exit | throw (IO.userError s!"missing switch at bb{pc}")
     unless actual == test do throw (IO.userError s!"unexpected test at bb{pc}")
@@ -121,55 +120,55 @@ def checkFlow : IO Unit := do
     [(0,"_8 =","base"),(1,"::into_iter","entries"),(3,"::next","next")] [] {stop := [3]}
   sequences "map entries" fn_publish 1 (fun b => [(4,arm (b 0) "Some" "None")])
     (fun b => if b 0 then ["rebase","next"] else ["files","enumerate","file"])
-    [(341,"::rebase","rebase"),(3,"::next","next"),(14,"::iter","files"),
-      (15,"::enumerate","enumerate"),(18,"::next","file")]
-    {entry := 4,stop := [3,18]} [4]
-  sequences "file range" fn_publish 2 (fun b => [(19,arm (b 0) "Some" "None"),(82,bit (b 1))])
+    [(211,"::rebase","rebase"),(3,"::next","next"),(12,"::iter","files"),
+      (13,"::enumerate","enumerate"),(16,"::next","file")]
+    {entry := 4,stop := [3,16]} [4]
+  sequences "file range" fn_publish 2 (fun b => [(17,arm (b 0) "Some" "None"),(84,bit (b 1))])
     (fun b => if b 0 then ["file","range","empty"] ++
       (if b 1 then ["next"] else ["output","walk","record"]) else ["finish"])
-    [(79,"::index","file"),(80,"::index","range"),(81,"::is_empty","empty"),
-      (18,"::next","next"),(89,"::index","output"),(90,"::into_iter","walk"),
-      (92,"::next","record"),(20,"::count","finish")]
-    {entry := 19,stop := [18,20,92]} [19,82]
+    [(81,"::index","file"),(82,"::index","range"),(83,"::is_empty","empty"),
+      (16,"::next","next"),(91,"::index","output"),(92,"::into_iter","walk"),
+      (94,"::next","record"),(18,"::count","finish")]
+    {entry := 17,stop := [16,18,94]} [17,84]
   sequences "file slot" fn_publish 3
-    (fun b => [(93,arm (b 0) "Some" "None"),(95,arm (b 1) "Some" "*"),(100,bit (b 2))])
+    (fun b => [(95,arm (b 0) "Some" "None"),(97,arm (b 1) "Some" "*"),(102,bit (b 2))])
     (fun b => if b 0 then (if b 1 then ["ahead"] else []) ++ ["keyed"] ++
       (if b 2 then ["load","rank"] else ["local"]) ++
       ["id","rebase","get","write","region"] else ["file"])
-    [(18,"::next","file"),(96,"::step","ahead"),(99,"::keyed","keyed"),
-      (101,"::load","load"),
-      (104,"::keyed_local","rank"),(106,"::local","local"),(108,"::from_u32","id"),
-      (109,"::rebase","rebase"),(110,"::get","get"),(111,"::store","write"),(112,"::index","region")]
-    {entry := 93,stop := [18,112]} [93,95,100]
+    [(16,"::next","file"),(98,"::step","ahead"),(101,"::keyed","keyed"),
+      (103,"::load","load"),
+      (106,"::keyed_local","rank"),(108,"::local","local"),(110,"::from_u32","id"),
+      (111,"::rebase","rebase"),(112,"::get","get"),(113,"::store","write"),(114,"::index","region")]
+    {entry := 95,stop := [16,114]} [95,97,102]
 
 def checkInputs : IO Unit := do
   rejectChanges data_fn_publish shard [
     (0,"_9",.use (.int .usize 0)),(0,"_8",.use (.int .u32 0)),
-    (341,"_19",.other "&two-phase-mut _5"),(341,"_20",.use (.int .u32 0))]
+    (211,"_19",.other "&two-phase-mut _5"),(211,"_20",.use (.int .u32 0))]
   rejectChanges data_fn_publish files [
-    (79,"_53",.use (.copy "_4" .usize)),(80,"_48",.other "&(*_50).1"),
-    (80,"_60",.use (.copy "_46" .usize)),(80,"_64",.use (.copy "_46" .usize)),
-    (80,"_65",.binary (.add .panic) (.copy "_64" .usize) (.int .usize 2)),
-    (80,"_62",.use (.copy "(*(*_49))[copy _60]" .u32)),
-    (80,"_57",.construct "core::ops::range::Range<usize>" none [.move "_61" .usize,.move "_58" .usize]),
-    (81,"_67",.other "&(*_55) with_metadata(read _55.metadata)")]
+    (81,"_50",.use (.copy "_4" .usize)),(82,"_45",.other "&(*_47).1"),
+    (82,"_57",.use (.copy "_43" .usize)),(82,"_61",.use (.copy "_43" .usize)),
+    (82,"_62",.binary (.add .panic) (.copy "_61" .usize) (.int .usize 2)),
+    (82,"_59",.use (.copy "(*(*_46))[copy _57]" .u32)),
+    (82,"_54",.construct "core::ops::range::Range<usize>" none [.move "_58" .usize,.move "_55" .usize]),
+    (83,"_64",.other "&(*_52) with_metadata(read _52.metadata)")]
   rejectChanges data_fn_publish records [
-    (89,"_79",.use (.copy "_4" .usize)),(90,"_76",.use (.int .usize 0)),
-    (90,"_81",.use (.copy "_56" .other)),(99,"_92",.use (.copy "(*_86).1" .u32)),
-    (99,"_94",.use (.copy "_76" .usize)),(99,"_97",.use (.copy "_76" .usize)),
-    (99,"_98",.use (.copy "_91" .usize)),
-    (99,"_99",.binary (.add .panic) (.copy "_97" .usize) (.copy "_98" .usize)),
-    (99,"_95",.other "&(*_75)[copy _91]"),(99,"_105",.other "&(*_93)")]
+    (91,"_76",.use (.copy "_4" .usize)),(92,"_73",.use (.int .usize 0)),
+    (92,"_78",.use (.copy "_53" .other)),(101,"_89",.use (.copy "(*_83).1" .u32)),
+    (101,"_92",.use (.copy "_73" .usize)),
+    (101,"_93",.use (.copy "_88" .usize)),
+    (101,"_94",.binary (.add .panic) (.copy "_92" .usize) (.copy "_93" .usize)),
+    (101,"_90",.other "&(*_72)[copy _88]"),(101,"_100",.other "&(*_90)")]
   rejectChanges data_fn_publish keyed [
-    (101,"_108",.other "&(*_75)[copy _91]"),
-    (101,"_107",atomic "store" [.move "_108" .other,.move "_109" .other]),
-    (102,"_110",.use (.copy "_92" .u32)),(102,"_111",.use (.int .u32 0)),
-    (102,"_114",.other "&(*(*_1)._7)"),(103,"_117",.other "&(*(*_1)._6)")]
+    (103,"_103",.other "&(*_72)[copy _88]"),
+    (103,"_102",atomic "store" [.move "_103" .other,.move "_104" .other]),
+    (104,"_105",.use (.copy "_89" .u32)),(104,"_106",.use (.int .u32 0)),
+    (104,"_109",.other "&(*(*_1)._7)"),(105,"_112",.other "&(*(*_1)._6)")]
   rejectChanges data_fn_publish publish [
-    (106,"_106",.other "&(*_93)"),(108,"_119",.use (.copy "_92" .u32)),
-    (109,"_121",.other "&(*_75)[copy _91]"),
-    (109,"_125",.use (.copy "_103" .u32)),
-    (111,"_120",atomic "store" [.move "_121" .other,.move "_103" .u32,.move "_126" .other])]
+    (108,"_101",.other "&(*_90)"),(110,"_114",.use (.copy "_89" .u32)),
+    (111,"_116",.other "&(*_72)[copy _88]"),
+    (111,"_120",.use (.copy "_98" .u32)),
+    (113,"_115",atomic "store" [.move "_116" .other,.move "_98" .u32,.move "_121" .other])]
 
 end ShardSlots
 

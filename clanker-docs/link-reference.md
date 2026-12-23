@@ -3795,12 +3795,13 @@ placements from the entry and relocation graph alone.
    At the [binding call](../verification/aeneas/control/ShardBinding.lean),
    Rust passes the **absolute symbol index** with the compact file
    number. The checker distinguishes this from the suffix index used
-   for publication. It checks the duplicate policy, extraction-order
-   test and closure arguments, and the separate COMMON size, alignment
-   and type. It follows the section cache write when the slot exists
-   and the selected source matches. Five reversed branches and 22
-   changed operands must be rejected. The closure bodies and cache
-   encoding remain outside this check.
+   for publication. It checks the arguments of `resolve_symbol`, its
+   duplicate policy, extraction-order test and closure arguments, and
+   the separate COMMON size, alignment and type. It follows the section
+   cache write when the slot exists and the selected source matches,
+   and what a selection displaces.
+   [SymbolStep](../verification/aeneas/SymbolStep.lean) proves what the
+   function does to a global under GNU ld's rules.
 
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of

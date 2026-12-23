@@ -5,6 +5,7 @@
 [models]
 "core.char.methods.Char.is_digit" = "fun c r => do let d ← core.char.methods.Char.to_digit c r; ok d.isSome"
 "core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"Shared0U64.Insts.CoreOpsBitBitAndU64U64.bitand" = "fun x y => ok (x &&& y)"
 "core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
 "U32.Insts.CoreHashHash.hash" = "fail"
 "core.intrinsics.size_of" = "fail .undef"
@@ -88,6 +89,12 @@ fun places hash same => do
 "add_place" = "fun places hash place => ok ((hash, place) :: places)"
 # A filter for names that no input refers to. Providers are chosen without it.
 "bald_resolve_queries.NameQueries" = "Unit"
+# The signatures of one shard as a list. hashbrown finds an entry if the key comparison accepts one.
+"Signatures" = "List (Std.U64 × Std.U32)"
+"Signatures.repeats" = "fun seen confirm len => ok (decide ((confirm, len) ∈ seen), if (confirm, len) ∈ seen then seen else (confirm, len) :: seen)"
+# A cursor that only fetches memory early.
+"Ahead" = "Unit"
+"Ahead.step" = "fun ahead => ok ahead"
 # The first NUL, whichever SIMD path finds it.
 "nul_len" = "fun s => ok (Std.Usize.ofNatCore (s.val.findIdx (·.val = 0)) (by have := s.property; have := List.findIdx_le_length (p := fun x : Std.U8 => decide (x.val = 0)) (xs := s.val); scalar_tac))"
 # A ragged table is the list of its rows, which always fit in memory.
@@ -788,3 +795,18 @@ functions = [
 ]
 cases = "X86ApplyCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ApplyStore = [], ApplyValue = [], ApplyFields = [], ApplyRule = ["written"], ApplyEdit = [], ApplyTls = ["gd_small", "gd_large", "gd_form", "general_dynamic"], ApplyTlsForms = [], ApplyTlsWritten = ["initial_exec", "descriptor", "descriptor_call"], ApplyTlsModule = ["local_dynamic"], ApplyTlsSlot = ["keeps_offset", "keeps_index", "keeps_descriptor", "general_dynamic_slot", "descriptor_slot"], ApplyGot = ["relax_load", "relax_call", "relax_jump", "relax_immediate", "relax_load_immediate", "keep_load", "keep_arithmetic", "keep_branch", "direct_written"], ApplyStatic = ["fixed_finds"], ApplyRow = ["store_written"], ApplyPlain = ["field_step"], ApplyMerged = ["general_merged", "merged_written", "row_erased", "row_flipped", "row_applied"], LinkBytes = [], LinkFields = [], ApplyRun = ["Turns.run"], ApplySection = ["section_written"], ApplyImage = ["new_settled", "static_known"] }
+
+[resolve-comdat]
+roots = ["crate::walk_shard", "crate::file_mask"]
+include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_elf_types::_", "bald_elf_abi::_"]
+opaque = ["crate::Signatures", "crate::_::repeats", "crate::Ahead", "crate::_::step"]
+types = ["bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+cases = "ComdatWalkCases"
+modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwners = ["discarded_exact"] }
+
+[resolve-shards]
+roots = ["crate::resolve_symbol"]
+include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_elf_types::_", "bald_elf_abi::_", "bald_arithmetic::_", "bald_resolve_types::_", "bald_resolve_binding::_", "bald_resolve_shard_state::_"]
+types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+cases = "SymbolStepCases"
+modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"] }

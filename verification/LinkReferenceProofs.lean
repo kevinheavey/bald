@@ -87,6 +87,7 @@ import LinkReferenceTargets
 import LinkReferenceWholeProofs
 import LinkReferenceReplay
 import LinkReferenceFold
+import LinkResolveVisit
 import LinkReferenceUpgrade
 import LinkReferenceCommon
 import LinkReferenceStrippedProofs

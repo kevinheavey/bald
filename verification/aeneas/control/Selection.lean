@@ -1,5 +1,4 @@
 import Decision
-import LinkComdatMir
 import LinkPrefilterMir
 import Control_bald_resolve_comdat
 import Control_bald_elf_replace_inputs
@@ -8,7 +7,9 @@ import Control_bald_elf_replace_plan
 
 open Aeneas.Control Observe
 
-open Control_bald_resolve_comdat LinkComdat.Mir in
+open Control_bald_resolve_comdat in
+/-- `ComdatWalk` proves `walk_shard` and `file_mask`. This checks what calls
+them, and the table that the proof models as a list. -/
 private def ownership : IO Unit := do
   -- The shards and the caller's other work share one scope. The masks are
   -- built from the same losers after it returns.
@@ -30,31 +31,32 @@ private def ownership : IO Unit := do
   require fn_masks [(1, "::enumerate"), (2, "discards::{closure} { _0: move _16 }"), (2, "::map"),
     (3, "::par_collect_ok")]
   require fn_key [(0, "copy (*_3).0")]
-  require fn_lookup [(0, ".confirm"), (0, ".sig_len"), (0, "::same_name"),
-    (0, "move _4, move _5, move _7, move _8")]
-  require fn_owner [(35, ".comdat"), (36, "::entry"), (36, ".confirm"), (42, "LostGroup"),
-    (42, ".members"), (44, ".confirm"), (44, ".sig_len")]
-  sequences "COMDAT group" fn_owner 2
-    (fun b => [(35, bit (b 0)), (37, arm (b 1) "Occupied" "Vacant")])
-    (fun b => match action (b 0) (b 1) with | .skip => [] | a => [a])
-    [(42, "::push", .lose), (44, "::insert", .insert)]
-    { entry := 35, stop := [27] } [35, 37]
-  require fn_fresh [(0, "::len"), (1, "::from_elem"), (1, "const " ++ bit initial)]
-  require fn_fill [(23, "get_or_insert_with"), (24, "::deref_mut"), (25, ".members"),
-    (25, "::mark_members"), (25, "move _50, move _53")]
-  sequences "COMDAT mask result" fn_fill 1 (fun b => [(26, bit (b 0))])
-    (fun b => if b 0 then [0] else [0,1])
-    [(25, "::mark_members", 0), (33, "Result::Err", 1)]
-    { entry := 23, stop := [18,36] } [26]
-  require fn_mark [(2, "::next"), (4, "_0 = const true"), (5, "::index"),
-    (6, "::len"), (7, "move _13 >= move _14"), (10, "_16 = copy _10")]
-  for n in [0, 1, 7] do
-    for i in [n-1, n, n+1] do
-      decisions "COMDAT member" fn_mark 0 (fun _ => [(7, bit (decide (i ≥ n)))])
-        (fun _ => mark i n)
-        [(8, "_0 = const false", none), (10, "(*_1)[copy _16] = const true", some true)]
-        { entry := 5, stop := [2,9] } [7]
-
+  require fn_lookup [(0, "_4 = copy (*_3).0"), (0, "_6 = copy (*_3).1"), (0, "_7 = copy (*(*_1)._0)"),
+    (0, "_9 = copy (*(*_1)._1)"), (0, "::same_name"), (0, "move _4, move _5, move _7, move _8")]
+  -- The table keeps the hash and length of each signature that was not there yet.
+  require fn_repeats [(0, "_6 = copy _2"), (0, "_8 = &_2"), (0, "_9 = &_3"), (0, "::entry"),
+    (0, "move _5, move _6, move _7, move _10"), (3, "_14 = (move _15, move _16)"),
+    (3, "_15 = copy _2"), (3, "_16 = copy _3"), (3, "::insert"), (3, "move _13, move _14")]
+  sequences "COMDAT signature" fn_repeats 1 (fun b => [(1, arm (b 0) "Occupied" "Vacant")])
+    (fun b => if b 0 then ["found"] else ["insert","new"])
+    [(2, "_0 = const true", "found"), (3, "::insert", "insert"), (4, "_0 = const false", "new")]
+    { entry := 1, stop := [5] } [1]
+  -- One walk over all files with an empty table, then a sort by file if they were reordered.
+  require fn_owner [(5, "Signatures { _0: move _11 }"), (8, "_25 = &(*(*_1)._0)"), (8, "_29 = &(*(*_1)._4)"),
+    (8, "::as_deref"), (9, "::unwrap_or"), (10, "_33 = copy _3"), (10, "::walk_shard"),
+    (10, "move _25, move _26, move _33, move _34, move _36, move _38"), (14, "closure#4}::{closure#2}"),
+    (17, "_0 = move _16")]
+  sequences "COMDAT shard" fn_owner 1 (fun b => [(12, bit (b 0))])
+    (fun b => ["walk"] ++ if b 0 then ["sort"] else [])
+    [(10, "::walk_shard", "walk"), (14, "::sort_unstable_by_key", "sort")]
+    { entry := 10, stop := [19] } [12]
+  require fn_fill [(0, "_4 = copy _3.0"), (0, "_5 = copy _3.1"), (0, "::from_usize_unchecked"),
+    (1, "_9 = &(*(*_1)._0)"), (1, "_11 = &(*(*(*_5)).comdat_groups)"), (1, "_13 = &(*(*(*_5)).sections)"),
+    (2, "::file_mask"), (2, "move _9, move _10, move _11, move _12")]
+  sequences "COMDAT mask result" fn_fill 1 (fun b => [(3, arm (b 0) "Some" "None")])
+    (fun b => if b 0 then ["mask"] else ["refuse"])
+    [(16, "Result::Ok", "mask"), (9, "Result::Err", "refuse")]
+    { entry := 3, stop := [20] } [3]
 
 open Control_bald_elf_replace_inputs LinkPrefilter.Mir in
 private def archives : IO Unit := do
