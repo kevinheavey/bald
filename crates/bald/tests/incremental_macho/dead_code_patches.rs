@@ -241,3 +241,37 @@ fn a_losing_weak_copy_uses_no_import() {
         }
     }
 }
+
+/// The first of two weak copies wins, and is exported, though hidden in
+/// its own object, because the other is visible. An edit that drops the
+/// last use left it exported, and bound by its name.
+#[test]
+fn a_hidden_winner_with_a_visible_copy_dies_with_its_last_use() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-e", "_ea", "-undefined", "dynamic_lookup"];
+    let t = Md::new();
+    let assemble = |name: &str, source: &str| {
+        t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+    };
+    let copy = ".globl _f\n.weak_definition _f\n.p2align 2\n_f: ret";
+    let winner = assemble("a.s", &format!(".private_extern _f\n{copy}"));
+    let visible = assemble("b.s", copy);
+    let system = t.path("libSystem.tbd");
+    let stub = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n\
+                exports:\n  - targets: [ arm64-macos ]\n    symbols: [ dyld_stub_binder ]\n...\n";
+    std::fs::write(&system, stub).unwrap();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    for body in ["bl _f", "nop\nbl _f", "nop"] {
+        let user = assemble("c.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret"));
+        for cold in [false, true] {
+            let mut command = bald_test_support_macho::macho::link_command();
+            command
+                .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(["-arch", "arm64", "-platform_version", "macos", "11", "11"])
+                .args(flags)
+                .args([&winner, &visible, &user, &system]);
+            crate::link_edit(&t, &mut command, cold);
+        }
+        assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
+    }
+}
