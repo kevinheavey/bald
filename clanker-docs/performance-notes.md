@@ -8941,11 +8941,12 @@ Fastest of five, cache off. These searched a list per item:
 - `--print-gc-sections` wrote each line to standard error by itself.
 
 Growth is still worse than linear, and left alone because no real
-link has the shape: ICF of call chains thousands deep (12,000: 2.0 s, LLD
-9 s, Mold 0.8 s), thousands of `--section-start` options (8,000: 0.4 s),
+link has the shape: thousands of `--section-start` options (8,000: 0.4 s),
 and scripts with thousands of wildcard rules, memory regions or output
 sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
-0.4-0.6 s).
+0.4-0.6 s). ICF of call chains thousands deep was on this list (12,000: 2.0 s,
+LLD 9 s, Mold 0.8 s) until `bald-icf-partition` learned to compare only the
+members a split affects (`peel`).
 
 `subprocess.run(timeout=...)` in Python polls with sleeps that double up to
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
