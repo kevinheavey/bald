@@ -1318,6 +1318,9 @@ These differences are left. Another linker refuses each of these links, and we m
   `R_X86_64_NONE` for a dynamic name, and TLS code whose sequence is damaged. LLD takes most of them. No test has them.
 - LLD refuses a relocation to a strong definition in a dropped COMDAT group. `link_libc_inline.py` expects the same output as without the change.
 
+In the comparison, one difference is left. A GNU ld that writes DT_RPATH by default, as its own build does unlike that of Ubuntu, gets
+"dynamic search paths differ", since we write DT_RUNPATH. Four tests fail with such a build of 2.44.
+
 Bald differs from LLD in these cases, which nobody has looked at yet:
 - As ld.lld, it exports a definition `x@@V` that a library only asks for as `x@V`. LLD does not.
 - As ld.lld, it leaves a copied variable's name to an earlier library that defines it. LLD exports it.
