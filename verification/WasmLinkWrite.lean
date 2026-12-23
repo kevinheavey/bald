@@ -1,6 +1,6 @@
 import WasmLinkPlan
 import WasmLinkMeaningCheck
-import WasmLinkReloc
+import WasmLinkFill
 import WasmLinkTables
 
 /-! Write the module that a plan describes, except its custom sections. Each
@@ -8,24 +8,6 @@ relocated field gets the number that its claim asks for, in the
 encoding of its relocation type. -/
 namespace WasmLink.Meaning
 open CoreLink Tables
-
-/-- A number in the fewest bytes, or in all that the relocation reserves. -/
-def encodeField (short : Bool) (f : Field) (v : Int) : ByteArray :=
-  if short ∧ f.leb then
-    if f.signed then putSigned (f.number v) else putUnsigned (f.number v).toNat
-  else ⟨(f.encode v).toArray⟩
-
-/-- `b` with a new number in each field. -/
-def fillFields (short : Bool) (b : ByteArray) (fixups : Array Fixup) (value : Fixup → Result Int) : Result ByteArray := do
-  let mut out := ByteArray.emptyWithCapacity b.size
-  let mut done := 0
-  for fx in fixups do
-    let r ← must (rule fx.kind) s!"unsupported relocation type {fx.kind}"
-    let v ← value fx
-    require (r.fits false v) s!"relocation type {fx.kind} at {fx.offset} is out of range: {v}"
-    out := out ++ b.extract done fx.offset ++ encodeField short r.field v
-    done := fx.offset+r.field.width
-  return out ++ b.extract done b.size
 
 /-- The contents of a group of segments, and the number of the output's segment that holds
 them. Zeros need none. -/

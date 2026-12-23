@@ -47,7 +47,9 @@ no effect.
 **Fields.** I32 and I64 fields are little-endian. LEB fields always take 5 bytes, or
 10 for the wide types, so filling one in moves nothing. A type index is written
 unsigned, but block types and heap types read it as signed. Both readings give the same
-index (`index_signed`).
+index (`index_signed`). This only holds for a padded field. With `--compress-relocations`
+the linker writes a type index as a signed number ([`WasmLinkFill`](../verification/WasmLinkFill.lean)):
+64 in the fewest unsigned bytes is 0x40, which means "no type" in a block type.
 
 **Ranges.** "Exact" numbers must fit the field. In particular, a load's offset
 cannot be negative, because an engine does not wrap the sum of the pointer and
@@ -84,6 +86,11 @@ Results are for the LLD in the pinned Rust toolchain.
   such addresses from a global, so only assembly code is affected.
 - Without `--shared-memory`, LLD gives the offset of a thread-local variable even to code
   that asks for its address. Bald gives the address.
+- With `--compress-relocations` LLD writes a type index as an unsigned number.
+  Block types with an index from 64 on are then wrong, and engines refuse the
+  module. Bald writes signed numbers. The Lean linker made the same mistake
+  until `type_indices` in [`wasm_link_basic.py`](../verification/wasm_link_basic.py) tested
+  it. `Request.check` still accepts both forms.
 
 ## Test
 
