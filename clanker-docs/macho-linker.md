@@ -141,6 +141,8 @@ them on. `-no_implicit_dylibs` turns this off.
 - **Passing on symbols.** A dylib exports a library's symbol if `-exported_symbol` or
   `-reexported_symbols_list` names it, or through an alias. Programs and bundles do not, as in Bald.
   LLD does it for programs too. A listed name that no library has is an error unless it is a pattern.
+  Patterns in `-reexported_symbols_list` are an extension that Bald has too. Apple's linker
+  silently leaves out names that only a pattern there matches (seen on macOS 15, 2026-12-23).
 - **Aliases** come from `-alias`, `-alias_list` or an object's `N_INDR` symbol. No other name is ever
   bound, so an alias has the same stub and pointer as its target. It is global even if the target is
   hidden, as in Bald, while an alias in LLD is hidden with its target. A missing target is an error, where Bald only warns.
