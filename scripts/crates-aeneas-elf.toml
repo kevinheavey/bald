@@ -383,6 +383,24 @@ functions = ["dynamic_links", "relations"]
 cases = "SectionHeaderCases"
 modules = { Straight = [], FileParts = [], SectionNames = ["names"], SectionRows = ["table"], SectionBytes = ["wrote"], SectionPlan = ["planned", "sized"] }
 
+[input-parse]
+uses = ["output-apply-types"]
+roots = ["crate::object_file"]
+include = ["bald_input_parse_tables::_", "bald_elf64_view::section_records", "bald_elf64_view::section_name_index", "bald_elf64_view::section_name_table", "bald_elf64_view::select_symtab_companion", "bald_elf64_view::ELF64_SECTION_HEADER_SIZE", "bald_elf64_view::Elf64View", "bald_elf64_view::SectionHeader", "bald_elf64_view::Error", "bald_elf64_view::_::parse", "bald_elf64_view::_::file_range", "bald_elf64_view::_::section_type", "bald_elf64_view::_::offset", "bald_elf64_view::_::size", "bald_elf64_view::_::new", "bald_elf64_view::_::section_count", "bald_elf64_view::_::section_table_offset", "bald_elf64_view::_::section_name_table", "bald_binary_read::_", "bald_elf_string_table::_", "bald_input_decompress::section_data", "bald_elf_abi::_", "bald_elf_types::_", "bald_input_scan::normalize_section_alignments", "bald_input_scan::normalize_large_commons", "bald_input_scan::normalize_index", "bald_input_scan::validate_compact_object", "bald_input_section_classify::Summary", "bald_input_types::SectionId", "bald_input_types::ObjectFile", "bald_input_types::aligned_slice", "bald_input_elf32::needs_transcoding", "bald_input_elf32::names_ppc64"]
+opaque = ["crate::hash_globals", "crate::reject_slim_lto", "crate::lookup_cache", "crate::usable_cache_key", "crate::record_tables", "crate::section_sizes", "crate::global_symbol_metadata", "crate::version_codes", "crate::parse_comdat_tables", "bald_input_parse_tables::has_version", "bald_input_parse_tables::bad_section_header", "bald_input_parse_tables::truncated_section", "bald_input_parse_tables::_::error", "bald_input_parse_tables::advise_heap", "bald_input_parse_tables::observe_common"]
+arbitrary = true
+cases = "ObjectTableCases"
+modules = { Straight = [], LinkBytes = [], StubBytes = [], LeFields = [], LinkFields = [], ParseRun = [], ParseBytes = [], ParseHeader = ["names_index"], ParseTables = ["headers_ok"], ParseSections = ["scan_ok"], ParseSymbols = ["tables_ok"], ParseReference = [], ParseObject = [], ParseReads = ["object_file_reads"] }
+
+[input-parse.models]
+"core.mem.size_of" = "arbitrary"
+"anyhow.Error" = "Unit"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"bald_arena_core.StorageOwner.retain" = "fun _ x => ok x"
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"bald_input_storage.LinkStorage.copy_slice" = "fun _ s => ok (s, fun _ => ())"
+"bald_input_storage.LinkStorage.aligned_copy" = "fun _ s => ok s"
+
 [output-program-headers]
 roots = ["crate::write_elf_headers"]
 include = ["bald_elf_types::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::is_nobits", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_elf_abi::Phdr", "bald_elf_abi::Ehdr", "bald_layout_placement::Segment", "bald_layout_records::NoteSegment", "bald_layout_types::TlsInfo", "bald_layout_mbind::segment", "bald_layout_mbind::FLAG", "bald_layout_mbind::SEGMENT_BASE", "bald_elf_arm::PT_ARM_EXIDX", "bald_layout_placement::phdr_size", "bald_layout_placement::shdr_size", "bald_layout_placement::PHDR_SIZE", "bald_layout_placement::SHDR_SIZE", "bald_layout_placement::header_segment", "bald_address_domains::_", "bald_id::_"]

@@ -65,10 +65,12 @@ def catalog(form):
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
     for i, (name, crate) in enumerate(crates.items()):
-        crate["models"] = models
+        # An entry can replace a shared model, or leave the item arbitrary.
+        own = models | crate.get("models", {})
+        crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -217,6 +219,58 @@ def bind_foreign(path, types, functions):
         # The signatures can name the crate's own types, which come earlier.
         start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
+
+
+def bind_rest(path, models):
+    """Make every foreign item without a model an arbitrary parameter. The types that the
+    signatures name move to the front, so one class can hold all of the functions."""
+    text = path.read_text()
+    start = re.search(r"^namespace .*\n", text, re.M).end()
+    blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
+    end = text[text.rindex("\nend "):]
+    word = re.compile(r"[\w«»'][\w.«»']*")
+    declared = re.compile(r"^(axiom|def|abbrev|structure|inductive)\s+([\w.«»']+)(.*)", re.M | re.S)
+    names, words, fields, types, functions = {}, [], {}, [], []
+    for i, block in enumerate(blocks):
+        found = declared.search(block)
+        kind, name, rest = found.groups() if found else ("", "", "")
+        names[name] = i
+        # The name of a field or argument is not a use.
+        words.append(set(word.findall(re.sub(r"[\w«»']+\s*:(?!=)", ":", rest))))
+        if kind == "axiom" and name not in models:
+            rest = re.sub(r"\bType _", "Type", rest).strip()
+            item = types if re.search(r":\s+Type$", rest) else functions
+            field = f"{'type' if item is types else 'function'}{len(item)}"
+            item.append(f"  {field} {rest}\n")
+            fields[i] = name, field, item is types
+    if not fields:
+        return
+    front, todo = set(), [i for i, (_, _, is_type) in fields.items() if is_type]
+    for i, (name, _, is_type) in fields.items():
+        if not is_type:
+            todo += [names[other] for other in words[i] if other in names and other != name]
+    while todo:
+        i = todo.pop()
+        if i in front:
+            continue
+        if i in fields and not fields[i][2]:
+            raise ValueError(f"a signature in {path.name} needs {fields[i][0]}")
+        front.add(i)
+        todo += [names[other] for other in words[i] if other in names and names[other] != i]
+    # Longest names first, since a class cannot see the abbreviations for its own types.
+    own = sorted(((name, field) for name, field, is_type in fields.values() if is_type), key=lambda pair: -len(pair[0]))
+    for name, field in own:
+        types = [re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", field, line) for line in types]
+    for i, (name, field, is_type) in fields.items():
+        blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
+                     else f"def {name} := @Calls.{field} σ _ _\n")
+    foreign = ("class Foreign (model : outParam Type) where\n" + "".join(types)
+               + "variable {σ : Type} [Foreign σ]\n")
+    calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
+             + "variable [Calls σ]\n")
+    order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
+             + [block for i, block in enumerate(blocks) if i not in front])
+    path.write_text(text[:start] + "\n".join(order) + end)
 
 
 def bind_models(path, models):
@@ -383,6 +437,8 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
+        if crate.get("arbitrary"):
+            bind_rest(cwd / f"{module}.lean", crate["models"])
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):

@@ -401,6 +401,16 @@ The suite replaced 349 Kani harnesses:
   exchange or rename, for arbitrary operations and errors. An operation that a theorem does
   not mention can panic, so the code does not run it. Aeneas ignores destructors, so a native
   test tries all outcomes with the guard that removes the temporary file.
+- [ParseReads](../verification/aeneas/ParseReads.lean): if `object_file` accepts an x86-64 object
+  and the reference does too, both have the same section headers, section names, symbols, symbol
+  names, extended section indices and first global symbol, for any file and any options except
+  LLD's. Bald replaces an alignment that is not a power of two by its lowest set bit, and large
+  COMMON symbols by ordinary ones. The proof covers the checked header
+  ([ParseHeader](../verification/aeneas/ParseHeader.lean)), the casts to ELF records
+  ([ParseTables](../verification/aeneas/ParseTables.lean)), the walk over sections
+  ([ParseSections](../verification/aeneas/ParseSections.lean)) and the symbol table
+  ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). Relocations, COMDAT groups, section
+  classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with
   one provider per symbol accepts exactly distinct IDs inside its domain.
@@ -976,6 +986,10 @@ job, add its shards to the matrix in [aeneas.yml](../.github/workflows/aeneas.ym
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
   `[models]` or `functions` to define.
+- `arbitrary = true` does this for every foreign type and function without a model, instead of a
+  list. Use it for a large function of which a theorem describes only some results: a proof that
+  [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
+- `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to

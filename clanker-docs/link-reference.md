@@ -232,6 +232,8 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
 Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
+Of 79, [object_file_reads](../verification/aeneas/ParseReads.lean) proves `ReadsTables` for Bald's parser:
+everything in `Reads` except the relocations.
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
@@ -275,6 +277,8 @@ versions were wrong, and the same cases can come up in the proofs:
   reference refuses them.
 * GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.
   The claim does not see file names, so it is still wrong for such a file.
+* `Reads` compared section names even for a file without a table of them. The reference then takes the
+  null section for the table, so the names could be any bytes of a file with 0xff00 sections or more.
 * Every writer can write behind the loaded part, for example debug information.
 * `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
   It now says that every section with a table is divided (`tabled`).
@@ -308,6 +312,25 @@ functions of Bald have a theorem, for any input:
   several tables.
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
+
+### Reading relocation tables
+
+`Reads.relocations` is open. `parse_impl` in `bald-input-relocations` is one loop that stores
+borrowed tables, which Aeneas rejects at every version tried.
+
+* Branch `lean/stream-79-relocations` splits it into functions that translate with `lean-fixes`
+  commit `d4d10135`, but not with the pin. Do not merge it as it is: it collects tables into a
+  growing `Vec`, and an object with 200 small functions took three times the instructions of the old pass.
+* Instead let the arena fill a slice: a `LinkStorage` method that takes the number of tables and a
+  closure `|n| read_table(..)`, and keeps the unsafe code. That form translates at the same commit.
+  Return the few lazy tables apart from the others, so that each record stays small.
+* Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of `e_ident`,
+  and reads the tables of such an image differently. A native file with these bytes set would be misread,
+  but no reader requires them to be zero. The proof needs that condition.
+
+`ParseClaim.complete` is open too, and false as it stands. The reference accepts objects that
+Bald refuses, for example with a string table that does not start and end with a zero byte.
+It needs an exception for such files, like `Unmergeable`.
 
 ## Static links and audits
 
