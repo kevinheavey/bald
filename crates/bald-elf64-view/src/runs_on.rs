@@ -10,8 +10,8 @@
 //! on, but for zeros, which are data. One instruction in 30 looks like such an end by its operand's bytes.
 
 use bald_elf_types::{
-    EM_AARCH64, EM_RISCV, EM_X86_64, SHF_ALLOC, SHF_EXECINSTR, SHT_PROGBITS, SHT_SYMTAB, STT_FUNC, STT_GNU_IFUNC,
-    STT_NOTYPE,
+    EM_AARCH64, EM_RISCV, EM_X86_64, SHF_ALLOC, SHF_EXECINSTR, SHT_PROGBITS, SHT_RISCV_ATTRIBUTES, SHT_SYMTAB,
+    STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE,
 };
 
 /// What an instruction does with the one after it.
@@ -159,6 +159,18 @@ fn riscv(mut code: &[u8]) -> Flow {
     }
 }
 
+/// Whether RISC-V `code` ends in CM.POPRET or CM.POPRETZ, or C.FSDSP, which
+/// has the same encoding: no processor has both.
+fn pops(code: &[u8]) -> bool {
+    riscv_last(code).is_some_and(|(instruction, _)| instruction & 0xffff_fd03 == 0xbc02)
+}
+
+/// Whether the attributes of a RISC-V object name the extension of the former.
+fn has_zcmp(data: &[u8], headers: &[[u8; 64]]) -> bool {
+    let named = |header| contents(data, header).is_some_and(|bytes| bytes.windows(5).any(|name| name == b"_zcmp"));
+    headers.iter().any(|header| kind(header) == SHT_RISCV_ATTRIBUTES && named(header))
+}
+
 /// What `code` for `machine` ends in.
 fn flow(machine: u16, code: &[u8]) -> Flow {
     match machine {
@@ -177,12 +189,12 @@ pub fn known(machine: u16) -> bool {
 }
 
 /// Whether code for `machine` that ends in `code`, some bytes of an image,
-/// surely runs on: no call, whose return is in doubt, and no filler.
+/// surely runs on: no call, whose return is in doubt, no filler and no CM.POPRET.
 pub fn surely(machine: u16, code: &[u8]) -> bool {
     const NOP: [u8; 4] = 0xd503_201f_u32.to_le_bytes();
     let filler = match machine {
         EM_AARCH64 => code.ends_with(&NOP),
-        EM_RISCV => matches!(riscv_last(code), Some((1 | 0x13, _))),
+        EM_RISCV => pops(code) || matches!(riscv_last(code), Some((1 | 0x13, _))),
         _ => false,
     };
     known(machine) && !code.is_empty() && !filler && flow(machine, code) == Flow::Continues
@@ -194,6 +206,10 @@ fn word<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
 
 fn wide(bytes: &[u8], at: usize) -> Option<u64> {
     word(bytes, at).map(u64::from_le_bytes)
+}
+
+fn kind(header: &[u8; 64]) -> u32 {
+    word(header, 4).map_or(0, u32::from_le_bytes)
 }
 
 /// The contents of the section `header` describes.
@@ -212,9 +228,8 @@ pub fn any(data: &[u8]) -> bool {
     }
     let headers = view.section_table_bytes().as_chunks::<64>().0;
     headers.iter().enumerate().any(|(index, header)| {
-        let kind = word(header, 4).map_or(0, u32::from_le_bytes);
         let flags = wide(header, 8).unwrap_or(0);
-        if kind != SHT_PROGBITS || flags & (SHF_ALLOC | SHF_EXECINSTR) != SHF_ALLOC | SHF_EXECINSTR {
+        if kind(header) != SHT_PROGBITS || flags & (SHF_ALLOC | SHF_EXECINSTR) != SHF_ALLOC | SHF_EXECINSTR {
             return false;
         }
         // The pieces of `.init` and `.fini` all run on; no layout parts them.
@@ -225,15 +240,17 @@ pub fn any(data: &[u8]) -> bool {
         }
         let Some(code) = contents(data, header) else { return false };
         let flow = flow(view.machine(), code);
-        let size = wide(header, 32).unwrap_or(0);
-        !code.is_empty() && flow != Flow::Stops && !ends(data, headers, index, size, flow).unwrap_or(false)
+        !code.is_empty()
+            && flow != Flow::Stops
+            && !(view.machine() == EM_RISCV && pops(code) && has_zcmp(data, headers))
+            && !ends(data, headers, index, code.len() as u64, flow).unwrap_or(false)
     })
 }
 
 /// Whether symbols show that code of `size` in section `index` does not run
 /// on: its last bytes are data, or a function that ends there ends in a call.
 fn ends(data: &[u8], headers: &[[u8; 64]], index: usize, size: u64, flow: Flow) -> Option<bool> {
-    let table = headers.iter().find(|header| word(*header, 4).map(u32::from_le_bytes) == Some(SHT_SYMTAB))?;
+    let table = headers.iter().find(|header| kind(header) == SHT_SYMTAB)?;
     let names = contents(data, headers.get(u32::from_le_bytes(word(table, 40)?) as usize)?)?;
     let mut mapped = (0, false);
     for symbol in contents(data, table)?.as_chunks::<24>().0 {
@@ -260,7 +277,7 @@ fn ends(data: &[u8], headers: &[[u8; 64]], index: usize, size: u64, flow: Flow) 
 
 #[cfg(test)]
 mod tests {
-    use super::{Flow, aarch64, exits, flow, riscv, surely, x86_64};
+    use super::{Flow, aarch64, exits, flow, pops, riscv, surely, x86_64};
     use bald_elf_types::{EM_AARCH64, EM_RISCV, EM_X86_64};
 
     #[test]
@@ -304,53 +321,41 @@ mod tests {
 
     #[test]
     fn the_last_bytes_of_x86_64_code_are_known() {
-        for (code, expected) in [
-            (&[0xc3][..], Flow::Stops),                           // ret
-            (&[0xc2, 8, 0], Flow::Stops),                         // ret $8
-            (&[0xe9, 0, 0, 0, 0], Flow::Stops),                   // jmp f
-            (&[0xeb, 0xfe], Flow::Stops),                         // jmp .
-            (&[0xff, 0xe0], Flow::Stops),                         // jmp *%rax
-            (&[0xff, 0x25, 0, 0, 0, 0], Flow::Stops),             // jmp *f(%rip)
-            (&[0xff, 0x24, 0xc5, 0, 0, 0, 0], Flow::Stops),       // jmp *0(,%rax,8)
-            (&[0xff, 0x64, 0x24, 8], Flow::Stops),                // jmp *8(%rsp)
-            (&[0x0f, 0x0b], Flow::Stops),                         // ud2
-            (&[0xc3, 0x66, 0x0f, 0x1f, 0x44, 0, 0], Flow::Stops), // ret; nopw 0(%rax,%rax)
-            (&[0xe8, 0, 0, 0, 0], Flow::Calls),                   // call f
-            (&[0xff, 0x15, 0, 0, 0, 0], Flow::Calls),             // call *f(%rip)
-            (&[0xff, 0x50, 0x18], Flow::Calls),                   // call *24(%rax)
-            (&[0x83, 0xc0, 1], Flow::Continues),                  // add $1, %eax
-            (&[0xb8, 5, 0, 0, 0], Flow::Continues),               // mov $5, %eax
-            (&[0x74, 0xfe], Flow::Continues),                     // je .
-            (&[0xff, 0xc0], Flow::Continues),                     // inc %eax
-        ] {
-            assert_eq!(x86_64(code), expected, "{code:x?}");
-        }
+        let all =
+            |expected, codes: &[&[u8]]| codes.iter().for_each(|code| assert_eq!(x86_64(code), expected, "{code:x?}"));
+        // ret; ret $8; jmp f; jmp .; jmp *%rax.
+        all(Flow::Stops, &[&[0xc3], &[0xc2, 8, 0], &[0xe9, 0, 0, 0, 0], &[0xeb, 0xfe], &[0xff, 0xe0]]);
+        // jmp *f(%rip); jmp *0(,%rax,8); jmp *8(%rsp).
+        all(Flow::Stops, &[&[0xff, 0x25, 0, 0, 0, 0], &[0xff, 0x24, 0xc5, 0, 0, 0, 0], &[0xff, 0x64, 0x24, 8]]);
+        // ud2; ret and nopw 0(%rax,%rax).
+        all(Flow::Stops, &[&[0x0f, 0x0b], &[0xc3, 0x66, 0x0f, 0x1f, 0x44, 0, 0]]);
+        // call f; call *f(%rip); call *24(%rax).
+        all(Flow::Calls, &[&[0xe8, 0, 0, 0, 0], &[0xff, 0x15, 0, 0, 0, 0], &[0xff, 0x50, 0x18]]);
+        // add $1, %eax; mov $5, %eax; je .; inc %eax.
+        all(Flow::Continues, &[&[0x83, 0xc0, 1], &[0xb8, 5, 0, 0, 0], &[0x74, 0xfe], &[0xff, 0xc0]]);
     }
 
     #[test]
     fn the_last_bytes_of_riscv_code_are_known() {
-        for (code, expected) in [
-            (&[0x82, 0x80][..], Flow::Stops),                     // ret
-            (&[0x67, 0x80, 0, 0], Flow::Stops),                   // jalr x0, ra
-            (&[0x6f, 0, 0, 0], Flow::Stops),                      // j .
-            (&[0x01, 0xa0], Flow::Stops),                         // c.j .
-            (&[0x02, 0x90], Flow::Stops),                         // c.ebreak
-            (&[0x73, 0, 0x20, 0x30], Flow::Stops),                // mret
-            (&[0x73, 0x10, 0, 0xc0], Flow::Stops),                // unimp
-            (&[0x82, 0x80, 1, 0, 0x13, 0, 0, 0], Flow::Stops),    // ret; c.nop; nop
-            (&[0x15, 0x05, 1, 0], Flow::Continues),               // c.addi a0, 5; c.nop
-            (&[0x73, 0, 0, 0], Flow::Calls),                      // ecall
-            (&[0x73, 0, 0x50, 0x10], Flow::Continues),            // wfi
-            (&[0x13, 0x05, 0, 0], Flow::Continues),               // li a0, 0
-            (&[0x83, 0x45, 1, 0], Flow::Continues),               // lbu a1, 0(sp)
-            (&[0x37, 0x05, 1, 0], Flow::Continues),               // lui a0, 16
-            (&[0x93, 0x05, 0xf3, 0xff, 0x82, 0x80], Flow::Stops), // addi a1, t1, -1; ret
-            (&[0xe7, 0x80, 0, 0], Flow::Calls),                   // jalr ra
-            (&[0x82, 0x97], Flow::Calls),                         // c.jalr a5
-            (&[0x15, 0x05], Flow::Continues),                     // c.addi a0, 5
-            (&[0x3b, 0x05, 0xa5, 0], Flow::Continues),            // addw a0, a0, a0
-        ] {
-            assert_eq!(riscv(code), expected, "{code:x?}");
-        }
+        let code = |instructions: &[u32]| {
+            let bytes = instructions.iter().map(|i| (i.to_le_bytes(), if i & 3 == 3 { 4 } else { 2 }));
+            bytes.flat_map(|(bytes, length)| bytes.into_iter().take(length)).collect::<Vec<u8>>()
+        };
+        let all = |expected, instructions: &[u32]| {
+            instructions.iter().for_each(|&i| assert_eq!(riscv(&code(&[i])), expected, "{i:#x}"));
+        };
+        // c.jr ra, jalr x0, ra, j ., c.j ., c.ebreak, mret, unimp.
+        all(Flow::Stops, &[0x8082, 0x8067, 0x6f, 0xa001, 0x9002, 0x3020_0073, 0xc000_1073]);
+        // ecall, jalr ra, c.jalr a5.
+        all(Flow::Calls, &[0x73, 0x80e7, 0x9782]);
+        // wfi, li a0, 0, lbu a1, 0(sp), lui a0, 16, c.addi a0, 5, add a0, a0, a0.
+        all(Flow::Continues, &[0x1050_0073, 0x513, 0x1_4583, 0x1_0537, 0x515, 0xa5_053b]);
+        // ret; c.nop; nop, then c.addi a0, 5; c.nop, then addi a1, t1, -1; ret.
+        assert_eq!(riscv(&code(&[0x8082, 1, 0x13])), Flow::Stops);
+        assert_eq!(riscv(&code(&[0x515, 1])), Flow::Continues);
+        assert_eq!(riscv(&code(&[0xfff3_0593, 0x8082])), Flow::Stops);
+        // cm.popret {ra, s0}, 16; cm.popretz {ra}, 16; c.fsdsp fa0, 0(sp) is no return.
+        assert!(pops(&code(&[0xbe52])) && pops(&code(&[0xbc42])) && !pops(&code(&[0xa02a])));
+        assert!(!surely(EM_RISCV, &code(&[0xbe52])) && surely(EM_RISCV, &code(&[0xa02a])));
     }
 }
