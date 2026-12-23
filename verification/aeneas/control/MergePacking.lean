@@ -26,16 +26,22 @@ theorem live (size deleted : Nat) :
     expr data_fn_geometry 6 "_21" [("_17",size),("_18",deleted)] =
       some (Rust.bytes size deleted) := by rfl
 
-theorem endOffset (start reserved : Nat) :
-    expr data_fn_place 14 "_33" [("_6",start),("_32",reserved)] =
-      some (Rust.advance start reserved) := by rfl
-
+/-- `assign` replaces each advance with the input's offset and returns the
+size of the output section (`OffsetAssign.assign_exact`). A new order stores
+both as they are. -/
 def offsets (t : Table) := writes t [
-  (9,"_14",.use (.copy "_16.0" .u64)),(9,"_15",.use (.copy "_16.1" .u64)),
-  (9,"_22",.use (.copy "_6" .u64)),(9,"_23",.use (.copy "_15" .u64)),
-  (10,"_6",.use (.move "_21" .u64)),(10,"_24",.use (.copy "_6" .u64)),
-  (14,"(*(*_3)[copy _25])[copy _29].offset",.use (.move "_24" .u64)),
-  (14,"_32",.use (.copy "_14" .u64)),(14,"_6",.use (.move "_33" .u64))]
+  (2,"_6",.call "core::iter::traits::iterator::Iterator::collect" [.move "_7" .other]),
+  (3,"_19",.other "&mut _6"),(3,"_18",.other "&mut (*_19)"),
+  (4,"_16",.other "&two-phase-mut (*_17) with_metadata(read _17.metadata)"),
+  (4,"_15",.call "bald_layout_bin_order::assign" [.move "_16" .other,.move "_20" .other]),
+  (7,"_13",.use (.copy "_24" .u64)),(7,"(*_4).size",.use (.move "_13" .u64)),
+  (9,"_29",.use (.move "_6" .other)),
+  (9,"_26",.call "core::iter::traits::iterator::Iterator::zip"
+    [.move "_27" .other,.move "_29" .other]),
+  (18,"_34",.use (.copy "(_31 as variant core::option::Option::Some)._0.0" .other)),
+  (18,"_35",.use (.copy "(_31 as variant core::option::Option::Some)._0.1.0" .u64)),
+  (18,"_36",.use (.copy "_35" .u64)),
+  (22,"(*(*_3)[copy _37])[copy _41].offset",.use (.move "_36" .u64))]
 
 /-- The live size is the advance without a slot name, and the closure's
 input with one. The alignment is returned unchanged. -/
@@ -127,9 +133,13 @@ def verify : IO Unit := do
     [(0,"::parts",0),(2,"::rank_key",2),(3,"::get",3),(6,"::as_slice",6),(7,"::first_match",7)] {} [1]
   sequences "first matching chunk" fn_firstMatch 0 (fun _ => []) (fun _ => [0,1])
     [(0,"::iter",0),(1,"::position",1)]
-  check "one packed section" fn_place [[8,9,14,15]]
-    [(8,"::input_geometry",8),(9,"::align_up_pow2",9),(14,".offset",14),(14,"panic.+",15)] []
-    {entry := 8,stop := [2]}
+  sequences "all offsets" fn_assignAll 0 (fun _ => []) (fun _ => [0,1])
+    [(0,"bald_arithmetic::offsets::assign",0),(1,"::map_err",1)]
+  sequences "new order" fn_place 1 (fun b => [(6,residual (b 0))])
+    (fun b => if b 0 then [0] else [0,1,2])
+    [(4,"::assign<",0),(7,"(*_4).size = move _13",1),(9,"::zip",2)] {stop := [12]} [6]
+  check "one input of a new order" fn_place [[22]] [(4,"::assign<",4),(22,".offset",22)] []
+    {entry := 13,choices := [[(13,"Some")]],stop := [12]}
   check "section geometry" fn_geometry [[4,5,6,7]]
     [(4,"::section_geometry",4),(5,"::total",5),(6,"panic.-",6),(6,"::map_or",7)]
   check "reserved geometry" fn_reserved [[2]] [(2,"::slot_advance",2)]
@@ -140,10 +150,10 @@ def verify : IO Unit := do
     [(6,"_21",.binary (.add .panic) (.copy "_17" .u64) (.copy "_18" .u64)),
      (6,"_24",.use (.copy "_9" .u64)),(7,"_30",.use (.copy "_9" .u64))]
   rejectChanges data_fn_reserved reserved [(2,"_11",.use (.copy "(*_1._1)" .u64))]
-  rejectChanges data_fn_place (fun t =>
-    expr t 14 "_33" [("_6",16),("_32",8)] == some (Rust.advance 16 8) && offsets t)
-    [(14,"_33",.binary (.sub .panic) (.copy "_6" .u64) (.copy "_32" .u64)),
-     (14,"_32",.use (.copy "_15" .u64)),(9,"_23",.use (.copy "_14" .u64))]
+  rejectChanges data_fn_place offsets
+    [(7,"_13",.use (.int .u64 0)),(9,"_29",.use (.move "_5" .other)),
+     (18,"_35",.use (.copy "(_31 as variant core::option::Option::Some)._0.1.1" .u64)),
+     (22,"(*(*_3)[copy _37])[copy _41].offset",.use (.move "_35" .u64))]
   rejectChanges data_fn_checked growth
     [(2,"_8",.binary (.sub .panic) (.copy "_7" .u64) (.int .u64 31)),
      (4,"_15",.binary (.add .panic) (.copy "_10" .u64) (.int .u64 47))]
