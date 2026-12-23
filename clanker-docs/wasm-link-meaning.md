@@ -39,7 +39,8 @@ says that one choice of numbers (`Image`) explains the whole module:
   zero, and apart from other data and from the stack.
 - A function's address is a table entry that holds that function, and no
   two functions share one.
-- Each export is what the inputs define by that name, and required ones exist.
+- Each export is what the inputs define by that name, and required ones exist. An
+  `export_name` takes the place of the symbol's name.
 - Memory and the globals that hold addresses are as wide as `-m` and every input say. Code need not
   depend on that, but the host sees the type of an exported memory or global.
 - Constructors of live files run once each, in order of priority, either
@@ -47,6 +48,8 @@ says that one choice of numbers (`Image`) explains the whole module:
 - Symbols that the linker defines hold what programs rely on. For example,
   `__heap_base` is above all data, and `__start_x` to `__stop_x` covers
   the segments named `x` that are kept, without gaps. No segment that has to stay is missing.
+
+- With shared memory, one thread fills it, and each has its own thread-locals. See [below](#start-up-and-threads).
 
 [`check_sound`](../verification/WasmLinkMeaningCheck.lean) proves that a module
 which passes satisfies all of this. [`WasmLinkMeaningProofs`](../verification/WasmLinkMeaningProofs.lean)
@@ -61,21 +64,50 @@ so stripped output is no different.
 
 The code of a shared module finds addresses in globals, some of which the start function sets. Addresses in
 data are stored by `__wasm_apply_data_relocs`, called the relocator here. `startup` in
-[`WasmLinkMeaningModule`](../verification/WasmLinkMeaningModule.lean) runs both without knowing where the
+[`WasmLinkMeaningStart`](../verification/WasmLinkMeaningStart.lean) runs both without knowing where the
 module will be. Each result is an `Address`: an offset from zero, from `__memory_base`, from
 `__table_base` or from the value that the loader puts in an imported global. If either function
 does anything else, the module is refused. The start function may also clear memory. `Preserves` then says:
 
 - A number in `Image` counts from the module's base, and all segments are placed from there.
 - A field that holds an address holds the right offset from the right base once the relocator has run.
-- The start function sets only globals that hold addresses, and clears only memory that is zero already.
+- The start function sets only globals that hold addresses. Memory is what the segments and it leave.
   The relocator writes only to such fields, or where nothing that is used stands.
 - A name that another module may replace is reached through an import, also from the file that defines it.
   `Link.replaceable` says which: those that the module exports, unless `-Bsymbolic` is given.
 - A name that a shared library on the command line supplies takes the place of a weak definition.
 
 `global_exact` draws out what this means for code that reads an address from a global. That the loader puts the right
-addresses in the imports, and calls the relocator before anything else, is assumed.
+addresses in the imports, clears the module's part of memory, and calls the relocator before anything else, is assumed.
+
+## Start-up and threads
+
+All threads run the start function of the same module, on the same memory. With `--shared-memory` it has to do its
+work once, in whichever thread comes first. [`WasmLinkMeaningThreads`](../verification/WasmLinkMeaningThreads.lean) reads
+its code: `boot?` accepts only the form that wasm-ld gives it (`once`), and says what it writes to memory
+and globals. `byteAt` is memory after that. `Link.Begins` then requires that
+
+- shared memory has no active segments, as every thread would copy those over what others have changed;
+- the word that marks memory as filled is apart from all data and the stack, and is the exported `__wasm_init_memory_flag`;
+- the start function changes no global that belongs to the program;
+- an imported memory is written wherever the program has data, zeros included;
+- thread-locals lie in one block, whose size and alignment are `__tls_size` and `__tls_align`.
+
+`__wasm_init_tls` must copy the block as it was at the start to the address it is given, and make
+`__tls_base` and every global with the address of a thread-local lead there (`SetsUp`, `threadPointer`). An exported
+thread-local is an offset from `__tls_base`, with and without shared memory.
+
+[`WasmLinkMeaningThreadsProofs`](../verification/WasmLinkMeaningThreadsProofs.lean) has an interpreter for these instructions, and proves that reading
+the code this way agrees with running it:
+
+- `start_first`, `start_shared`: an instance that finds the flag at 0 leaves memory as `byteAt` says, and the flag at 2.
+- `start_later`: one that finds 2 changes neither memory nor its globals.
+- `start_between`: one that finds 1 waits, and changes nothing after it wakes up.
+- `thread_exact`: `__wasm_init_tls` fills the new block and changes no other byte.
+
+Each theorem follows one thread. That threads take turns correctly rests on the atomic exchange, which only one of them can win,
+and on the flag becoming 2 after everything else is written. A thread that runs `__wasm_init_tls` must pass room for
+`__tls_size` bytes, aligned to `__tls_align`.
 
 ## What is left free
 
@@ -91,6 +123,7 @@ addresses in the imports, and calls the relocator before anything else, is assum
 - Whether a function's number has its body or a call that passes its arguments on to the body, which
   Bald leaves behind when an edit outgrows a function's place (`Runs`).
 - Whether equal strings share storage.
+- What `__tls_base` holds before anything sets it.
 - How many globals or trapping functions stand for the same missing symbol. A
   claim about one says what it contains, not which one it is.
 
@@ -124,6 +157,10 @@ addresses in the imports, and calls the relocator before anything else, is assum
 - An archive member is loaded in the middle of the file that needs it. "First weak
   definition" therefore means first in reading order, not file order.
 
+- If something has to run constructors, wasm-ld has every exported function run them first. That includes `__wasm_init_tls`.
+- For a thread-local whose address code takes from a global, wasm-ld 23 stores only the offset in the first thread.
+  The checker rejects that. Bald stores the address.
+
 ## What is assumed
 
 - Which archive members are loaded, and which of several weak definitions wins.
@@ -139,6 +176,5 @@ addresses in the imports, and calls the relocator before anything else, is assum
   each exported function run the constructors, `__wasm_apply_data_relocs` too. Constructors then see data without its addresses.
   The checker does not notice.
 
-`-r` and shared memory are errors here. [Object files from `-r`](link-wasm.md#object-files-from--r) have their own
-statement. A module with shared memory fills it from a start function, so `byteAt` would have to describe what
-that does. [Stream 42](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.
+`-r` is an error here. [Object files from `-r`](link-wasm.md#object-files-from--r) have their own
+statement. So is shared memory in modules that need a loader. [Stream 42](lean-linker-roadmap.md#streams-35-to-47-features) can extend it.

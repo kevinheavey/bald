@@ -67,6 +67,7 @@ structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Eff
   uuid : v.uuid.isSome = true
   /-- Each definition that the resolver chose is one, and has that name. -/
   honest : ∀ g ∈ x.job.resolved.table.globals.toList, x.job.resolved.Honest g
+  follows : ∀ g ∈ x.job.resolved.table.globals.toList, x.job.resolved.Follows g
   /-- Exactly the pieces that something needs are in the image. -/
   live : x.plan.live = (x.job.live x.plan.pieces).toArray
   placed : ∀ i ∈ List.range x.plan.pieces.all.size, (x.layout.places[i]?).join.isSome = x.plan.live[i]!
@@ -143,6 +144,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     let flags ← need _ "flag"
     let uuid ← need _ "UUID"
     let honest ← need _ "definition"
+    let follows ← need _ "alias"
     let live ← need _ "live code"
     let placed ← need _ "placement"
     let apart ← need _ "overlap"
@@ -162,7 +164,7 @@ def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
     return ⟨v,c,es,rows,(check_sound read).1,(check_sound read).2,valid,effects,unwindRows,
       { arch := arch.down, kind := kind.down, platforms := platforms.down, loader := loader.down, install := install.down
         entry := entry.down, dependencies := dependencies.down, runpaths := runpaths.down, sections := sections.down
-        segments := segments.down, last := last.down, flags := flags.down, uuid := uuid.down, honest := honest.down
+        segments := segments.down, last := last.down, flags := flags.down, uuid := uuid.down, honest := honest.down, follows := follows.down
         live := live.down, placed := placed.down, apart := apart.down, inside := inside.down
         copied := copied.down, pointers := pointers.down, stored := stored.down, separate := separate.down
         stubs := stubs.down, thunks := thunks.down, symbols := symbols.down, exports := exports.down, strong := strong.down

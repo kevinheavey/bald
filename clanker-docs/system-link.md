@@ -182,6 +182,9 @@ the references under test. The theorems say what a successful comparison means:
   frame record. The record has the input's bytes outside relocated fields, or
   the same instructions if GNU ld trimmed its padding.
 
+An error that starts with `unsupported` means that the comparison has no rule for something, so
+the file can still be right. [Recorded links](link-capture.md) are compared in the same way.
+
 To compare a program together with its libraries, compare each file with its own
 command.
 

@@ -1,10 +1,10 @@
 # The Lean WebAssembly linker
 
 This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
-for wasm32 and wasm64, including shared libraries and position-independent programs. It checks every file it writes, and a proof says what
+for wasm32 and wasm64, with or without threads, including shared libraries and position-independent programs. It checks every file it writes, and a proof says what
 [a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
 [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
-Shared memory is still an error.
+Shared memory is still an error in modules that need a loader.
 
 ```sh
 scripts/check-lean-formats.py --format wasm     # compile and test everything
@@ -26,6 +26,31 @@ clang --target=wasm32 -nostdlib -fuse-ld=PATH/WasmLinkMain ...
 | `WasmLinkObject` | Writing an object file: symbols, relocations and the rest of `linking` |
 | `WasmLinkMain` | The command, with the same form of messages as `wasm-ld` |
 
+### Rust
+
+rustc's own link commands work for `wasm32-unknown-unknown`, `wasm32v1-none`, `wasm32-wasip1` and
+`wasm32-wasip2`. For the last, `wasm-component-ld` calls the linker and makes a component of the result:
+
+```sh
+rustc --target=wasm32-unknown-unknown -Clinker=PATH/WasmLinkMain -Clinker-flavor=wasm-ld ...
+rustc --target=wasm32-wasip2 -Clink-arg=--wasm-ld-path=PATH/WasmLinkMain ...
+```
+
+Three things that Rust needs and C seldom does:
+
+- `wasm-component-ld` passes the optimization level as `-O 3`, in two arguments.
+- An `export_name` replaces a symbol's own name, even if `--entry` or `--export` asks for the symbol. The start
+  file of `wasm32-wasip2` relies on this. A component may not have the additional export `_start`.
+- `--export-all` also exports `__start_X` and `__stop_X` for each section that is kept and has a C identifier as its name.
+
+On 2026-12-23 these gave the same results as with LLD, outside the corpus: a `wasm-bindgen` library with serde, regex
+and `inventory`, in Node after `wasm-bindgen` itself; `catch_unwind` with a `std` built for unwinding; and ripgrep and
+`wasm-tools`. Compile the linker with `compile-lean.py --opt 2` for such programs.
+It takes about 14 seconds for ripgrep with its debug information (77 MB of inputs) and 25 for `wasm-tools` (216 MB).
+
+`-Clinker-plugin-lto` is an error, as it needs LTO. `-Clto`, which rustc does itself, works.
+`--emit-relocs`, `--Map` and other options that only print or keep additional data are errors as well.
+
 ### What a successful link means
 
 `link_sound`: if `link` returns a file, its inputs resolved to some `Link`,
@@ -39,8 +64,9 @@ only a hint to the checker. `Sound` says:
   imports that something asked for are left. The stack and heap fit in memory, whose size and limit
   are those of the options. For a module that a loader places, `dylink.0` asks for that much room,
   and lists the libraries it needs and the imports that may be missing (`Described`).
+  With `--shared-memory`, [one thread fills memory](wasm-link-meaning.md#start-up-and-threads).
 - `Joined`: each custom section holds every live input's part, with
-  its relocations applied. Debug information names the places of the
+  its relocations applied, including those to other custom sections. Debug information names the places of the
   functions in this file, not just in the inputs.
 
 It does not say that a link succeeds, nor anything of the warnings, the names in the `name`
@@ -113,6 +139,11 @@ Segments with one name stay apart, and there is no `name` section, since the sym
   Clang write it. Bald does the same, but the pinned LLD writes a module that is not valid.
 - A module imports a function only if it calls it. LLD also imports some whose address it takes from the GOT.
 - The address of a missing hidden name is null in a shared module, as in Bald. LLD 23 [writes `__memory_base`](../crates/bald-wasm/PARITY.md).
+- Thread-locals that code finds through a global (`-fPIC` for Emscripten) have the right address in every
+  thread, as in Bald. wasm-ld 23 leaves only the offset there until a thread calls `__wasm_init_tls`.
+- Without shared memory, zeros in an imported memory come from a data segment. wasm-ld and
+  Bald fill them from a start function if the features allow it, and `--export-all` then exports that.
+- `--cooperative-threading` is an error, like any unknown option.
 - Names stay mangled in the `name` section and in messages.
 - An option that would change the result and is not supported is an error.
 - `--strip-debug` also drops the `name` section and `--strip-all` keeps custom sections of the
@@ -121,7 +152,7 @@ Segments with one name stay apart, and there is no `name` section, since the sym
 
 ### Tests
 
-[One test](../verification/wasm_link_basic.py) compares over 100 sets of options, random C++ programs, `-r` and
+[One test](../verification/wasm_link_basic.py) compares over 100 sets of options, random C++ programs, threads, `-r` and
 debug information with LLD, for wasm32 and wasm64. [Another](../verification/wasm_link_exceptions.py) does so for tags, and checks that a
 module with a wrong one is refused. [The corpus](#programs) runs whole programs.
 [Another](../verification/wasm_link_shared.py) makes programs with shared libraries with all three linkers, some
@@ -250,9 +281,9 @@ indices for them, and the pinned LLD gives wasm64 a table with 64-bit ones.
 
 ## Programs
 
-[The corpus](../verification/wasm_link_programs.py) has 78 cases. Clang or rustc runs each link, as it would
+[The corpus](../verification/wasm_link_programs.py) has 86 cases. Clang or rustc runs each link, as it would
 for a user, once with LLD 23 from the pinned Rust toolchain, once
-with Bald, and once with the Lean linker unless `LATER` in the test names the case. Each program then runs in Node. Its output and exit status
+with Bald, and once with the Lean linker. Each program then runs in Node. Its output and exit status
 must match a recorded file, and its imports and exports must have the
 same names with every linker.
 
@@ -262,13 +293,13 @@ same names with every linker.
 | `reject-*` | Links that must fail, with the name that the error must give |
 | `wasi-*` | C with wasi-libc, as a command and as a reactor |
 | `cxx-*` | C++ with libc++: classes, templates and constructors across files, a reactor, and exceptions of every kind: both encodings, shared with JavaScript, through JavaScript, from archives |
-| `rust-*` | `wasm32-wasip1` programs, a panic, `cdylib`, `staticlib` and crates with C code |
+| `rust-*` | `wasm32-wasip1` programs, a panic, `cdylib`, `staticlib`, crates with C code, custom sections and constructors, `wasm32v1-none`, and `wasm32-wasip2` components |
 | `threads-*` | Shared memory and thread-locals in C, and `std::thread` on `wasm32-wasip1-threads` |
 | `shared-*` | A main and a side module that use each other's functions and data |
 
 ```sh
 apt-get install wasi-libc libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 libclang-rt-18-dev-wasm32
-rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads
+rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads wasm32-wasip2 wasm32v1-none
 python3 verification/wasm_link_programs.py                          # LLD and Bald, and Lean's from $LEAN_PATH
 python3 verification/wasm_link_programs.py --linker lean=PATH --only c-files
 python3 verification/wasm_link_programs.py --only wasi- --keep DIRECTORY
@@ -282,6 +313,7 @@ inputs and output. Running the arguments there again gives the same bytes.
 A few facts about the tools shaped the cases:
 
 - rustc puts `-flavor wasm` before the other arguments.
+- Node cannot run components. The test takes the first module out of one and plays the part of WASI.
 - Clang 18's wasm64 objects call through 32-bit table indices, and LLD 23
   always makes a 64-bit table, so the result is invalid. These cases
   compile Clang's LLVM IR with the pinned Rust's `llc`.

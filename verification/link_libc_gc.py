@@ -14,7 +14,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_throw import execute
 from link_reference_tls import tls_header
-from link_reference_tools import require, run
+from link_reference_tools import compare_linked, require, run
 
 
 GC = ["--gc-sections"]
@@ -94,7 +94,7 @@ def regular(ref, cc, drivers):
         run("gcc", driver, "-pie", "-Wl,--gc-sections", "-o", "native", *inputs)
         execute(Path("native"), [42])
         tls(Path("native"), False)
-        run(ref, "--compare-unwind", "native", *GC, *ARGS, *inputs)
+        compare_linked(ref, "native")
 
 
 def library(cc, body):
@@ -142,10 +142,10 @@ def exceptions(ref, cc, drivers):
     for driver in drivers:
         run("g++", driver, "-Wl,--gc-sections", "-o", "control", "entry.o", "library.o")
         execute(Path("control"), [1, 42])
-        run(ref, "--compare-unwind", "control", *GC, *ARGS, "entry.o", "library.o")
+        compare_linked(ref, "control")
         run("g++", driver, "-Wl,-rpath,$ORIGIN", "-o", "external", "entry.o", lib)
         execute(Path("external"), [1, 42])
-        run(ref, "--compare-unwind", "external", *GC, *ARGS, "entry.o", lib)
+        compare_linked(ref, "external")
 
 
 def callbacks(ref, cc):

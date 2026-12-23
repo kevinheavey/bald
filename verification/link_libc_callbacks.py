@@ -13,7 +13,7 @@ from link_dynamic_tls_indirect import build
 from link_libc import ARGS
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 # Preinit runs before numbered constructors. The last destructor
@@ -30,7 +30,6 @@ __attribute__((destructor(285))) static void remove_one(void) { state -= 6; }
 __attribute__((destructor)) static void finish(void) { state += 3; }
 int main(void) { return state+2; }
 """
-MODES = ["--compare-startup", "--compare-tls", "--compare-unwind"]
 
 
 def corrupt(ref, data, options, packed):
@@ -52,19 +51,18 @@ def corrupt(ref, data, options, packed):
     def word(pos):
         return struct.unpack_from("<Q", data, pos)[0]
 
-    def reject(changes, modes=MODES[:1]):
+    def reject(changes):
         bad = without_sections(data)
         for p, fmt, v in changes:
             require(struct.unpack_from("<"+fmt, bad, p)[0] != v, ("unchanged", p, v))
             struct.pack_into("<"+fmt, bad, p, v)
         Path("changed").write_bytes(bad)
-        for mode in modes:
-            run(ref, mode, "changed", *options, failure="different startup callbacks")
+        refuse_linked(ref, "changed")
 
     require([value(k) for k in [33, 27, 28]] == [8, 32, 32], "missing callback")
     # The third entry in each array belongs to the startup objects.
     # Drop an application initializer by repeating frame_dummy instead.
-    reject([(slot(25, 0), "Q", word(slot(25, 2)))], MODES)
+    reject([(slot(25, 0), "Q", word(slot(25, 2)))])
     reject([(slot(32, 0), "Q", word(slot(26, 0)))])
     for tag in [25, 26]:
         a, b = slot(tag, 0), slot(tag, 1)
@@ -130,9 +128,8 @@ int value(void) { return extra; }
                 struct.pack_into("<I", bad, p+12, other)
             Path("changed.so").write_bytes(bad)
             out.write_bytes(without_sections(data))
-            for mode in MODES[1:]:
-                run(ref, mode, out, *args)
-                run(ref, mode, "changed.so", *args, failure="different startup callbacks")
+            compare_linked(ref, out)
+            refuse_linked(ref, "changed.so")
             for preload in [False, True]:
                 env = ["env", "-u", "LD_LIBRARY_PATH", "-u", "LD_PRELOAD"]
                 if preload:
@@ -172,11 +169,11 @@ def main():
                     execute(out, [42])
                     data = out.read_bytes()
                     if driver and cc == "gcc":
+                        compare_linked(ref, out)
                         corrupt(ref, data, options, packed)
                     out.write_bytes(without_sections(data))
                     execute(out, [42])
-                    for mode in MODES:
-                        run(ref, mode, out, *options)
+                    compare_linked(ref, out)
     print("Preinit, ordered constructors, reverse finalizers, packed callbacks and CRT checks passed")
 
 

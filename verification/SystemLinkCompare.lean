@@ -320,6 +320,15 @@ inductive Step (c : Context) where
   | edge (name : String) (value : Nat)
   | settled
 
+/-- How an error starts if there is no rule for something. The file can be right. -/
+def noRule := "unsupported "
+
+/-- Name the place of an error, and keep `noRule` in front. -/
+private def within (place : String) (r : Result α) : Result α :=
+  r.mapError fun e => match e.dropPrefix? noRule with
+    | some what => s!"{noRule}{what} in {place}"
+    | none => s!"{place}: {e}"
+
 private def describe (c : Context) (k : Key) : String := s!"`{c.x.plan.label k}'"
 
 private def mergeable (d : Contribution) : Bool := d.flags &&& 0x10 != 0
@@ -656,7 +665,7 @@ def Context.atom (c : Context) (i base : Nat) : Result (Array (Step c) × Conten
   let a := c.x.plan.atoms[i]!
   let d := origin c.x i
   let named := s!"{(c.x.plan.link.source.files[a.file]!).path}:({a.data.name})"
-  label named do
+  within named do
     let mut steps := #[]
     let mut loose : Array (Loose (origin c.x i)) := #[]
     let mut module : Option Nat := none
@@ -739,16 +748,17 @@ def Context.unwind (c : Context) (i base : Nat) : Result (Array (Step c) × Arra
     let first ← Frames.instructions a.data.data cie encoding record.start
     if size == 0 then continue
     let code := (((base+off : Nat) : Int)+subject.addend).toNat
-    let (more,frame) ← label s!"unwind information at offset {code-base} of ({c.x.plan.atoms[i]!.data.name})" do
+    let (more,frame) ← within s!"unwind information at offset {code-base} of ({c.x.plan.atoms[i]!.data.name})" do
       let sorted ← need _ "unsorted search table"
       let hit : PLift (c.table.size ≠ 0 ∧ Unwind.lookup c.table code = (code,(Unwind.lookup c.table code).2)) ← need _ "missing frame"
       let alone : PLift (∀ row ∈ c.table, row.1 ≤ code ∨ code+size ≤ row.1) ← need _ "another frame starts in the function"
       let at_ := (Unwind.lookup c.table code).2
       let (more,⟨loose,same⟩) ← c.record j record first at_
-      let named := (c.near (at_+8) 16).bind fun p => (Frames.address c.b encoding p (at_+8)).toOption
+      let some p := c.near at_ 8 | throw "missing frame"
+      -- Nothing has to follow the last record.
+      let named := (c.near (at_+8) (number c.b p 4-4)).bind fun q => (Frames.address c.b encoding q (at_+8)).toOption
       require (named == some code) "the frame names other code"
       -- The header has the rules at the start of the function.
-      let some p := c.near at_ 8 | throw "missing frame"
       let some header := (← Frames.records a.data).find? (·.start == cie) | throw "missing CIE"
       let (rest,_) ← c.record j header header.size (at_+4-number c.b (p+4) 4)
       return (more ++ rest,(⟨j,record,loose,code,size,at_,sorted.down,hit.down,alone.down,first,same.down⟩ : Frame c.x c.v c.b c.table))
@@ -901,6 +911,9 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
         if (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
           require ((raw i).any fun p => weak (bytes c.b (p+4)/16) == weak x.tables.rows[row]!.binding)
             s!"different binding of {describe c k}"
+          let index := (c.v.tags.lookup 0x6ffffff0).bind fun t => c.v.offset c.b (t+2*i) 2
+          require (weak x.tables.rows[row]!.binding || !(index.any fun p => c.v.optional.contains (number c.b p 2)))
+            s!"optional version of {describe c k}"
       continue
     let found := (c.rows.getD want.name []).filterMap fun i => ((c.v.symbol c.b i).filter fun s =>
       s.defined && s.tag == want.tag).map (i,·)

@@ -60,6 +60,12 @@ structure Options where
   exportedFiles : List String := []
   unexported : List String := []
   unexportedFiles : List String := []
+  /-- Names from libraries to pass on. -/
+  reexported : List String := []
+  reexportedFiles : List String := []
+  /-- A symbol, and another name for it. -/
+  aliases : List (String × String) := []
+  aliasFiles : List String := []
   padding : Nat := 32
   longNames : Bool := false
   chains : Option Bool := none
@@ -180,6 +186,11 @@ def step (o : Options) (arg : String) (rest : List String) : Result (Options × 
   | "-exported_symbols_list" => value fun x => return { o with exportedFiles := o.exportedFiles ++ [x] }
   | "-unexported_symbol" => value fun x => return { o with unexported := o.unexported ++ [named x] }
   | "-unexported_symbols_list" => value fun x => return { o with unexportedFiles := o.unexportedFiles ++ [x] }
+  | "-reexported_symbols_list" => value fun x => return { o with reexportedFiles := o.reexportedFiles ++ [x] }
+  | "-alias" => match rest with
+    | target::name::rest => return ({ o with aliases := o.aliases ++ [(named target,named name)] },rest)
+    | _ => throw "missing argument of -alias"
+  | "-alias_list" => value fun x => return { o with aliasFiles := o.aliasFiles ++ [x] }
   | "-headerpad" => value fun x => return { o with padding := ← hexadecimal x }
   | "-headerpad_max_install_names" => flag { o with longNames := true }
   | "-fixup_chains" => flag { o with chains := some true }
@@ -207,6 +218,7 @@ def settle (o : Options) : Result Options := do
   require o.platform.isSome "missing -platform_version"
   require (o.exported.isEmpty && o.exportedFiles.isEmpty || o.unexported.isEmpty && o.unexportedFiles.isEmpty)
     "names can be exported or unexported, not both"
+  require (o.kind == .library || o.reexportedFiles.isEmpty) "only a dylib can pass on symbols of other libraries"
   require (o.loader.isNone || o.kind == .bundle) "-bundle_loader needs -bundle"
   require (o.kind == .library || o.install.isNone && !o.strippable) "the output is not a dylib"
   require (o.kind == .program || o.stack == 0) "-stack_size needs a program"
@@ -258,6 +270,13 @@ def patterns (text : String) : List String :=
   (text.splitOn "\n").filterMap fun line =>
     let line := ((line.splitOn "#").headD "").trimAscii.toString
     if line.isEmpty then none else some (named line)
+
+/-- Two names on each line: a symbol and its alias. -/
+def aliasList (text : String) : Result (List (String × String)) :=
+  (patterns text).mapM fun line =>
+    match (line.split Char.isWhitespace).toList.map (·.toString) |>.filter (!·.isEmpty) with
+    | [target,name] => .ok (target,name)
+    | _ => .error s!"expected a symbol and its alias, not {line}"
 
 /-- Whether chained fixups are the default. Older systems cannot read them. -/
 def chained (arch : Arch) (p : Platform) : Bool :=

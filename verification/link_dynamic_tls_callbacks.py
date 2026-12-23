@@ -13,10 +13,11 @@ from link_dynamic_tls_indirect import build
 from link_libc import ARGS, INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_file, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
-MODES = ["--compare-tls", "--compare-unwind"]
 FLAGS = ["-rpath", "$ORIGIN", *ARGS]
 IE = ["-ftls-model=initial-exec"]
 
@@ -27,7 +28,7 @@ def library(ref, tool, out, *inputs):
         link(ref, out, options)
     else:
         run(tool, "--eh-frame-hdr", "-o", out, *options)
-    run(ref, "--compare-unwind", out, *options)
+    compare_linked(ref, out)
 
 
 def override(ref, tools):
@@ -41,7 +42,7 @@ extern int anchor(void), value(void);
 static __thread volatile int penalty;
 int main(void) { return anchor()+value()+penalty; }
 """)
-    for name, body in [("over", "void begin(void) {}"), ("missing", ""), ("bad", "int begin = 1;")]:
+    for name, body in [("over", "void begin(void) {}"), ("bad", "int begin = 1;")]:
         build("gcc", "over.o", [], body+" int anchor(void) { return 0; }")
         run("ld.bfd", "-shared", "-soname", "over.so", "--eh-frame-hdr", "-o", name+".so", "over.o")
     opts = [*FLAGS, "caller.o", "--as-needed"]
@@ -53,16 +54,6 @@ int main(void) { return anchor()+value()+penalty; }
             link(ref, out, [*opts, *order])
             require(needed(out)[-2:] == order, needed(out))
             execute(out, [42 if i else 1])
-            for mode in MODES:
-                run(ref, mode, out, *opts, *order)
-                # Dropping the override matters only if it was the winner.
-                if i:
-                    run(ref, mode, out, *opts, *order, "--against", lib, "missing.so")
-                else:
-                    run(ref, mode, out, *opts, *order, "--against", "missing.so", lib,
-                        failure="different library callback binding")
-                    run(ref, mode, out, *opts, *order, "--against", "bad.so", lib,
-                        failure="invalid TLS library callbacks")
         run(ref, "-o", "invalid", *opts, "bad.so", lib, failure="invalid TLS library callbacks")
         require(not Path("invalid").exists(), "accepted a data definition as a constructor")
 
@@ -108,8 +99,7 @@ int value(void) { return state + total(); }
                 changed = without_sections(data)
                 changed[a:a+size], changed[b:b+size] = changed[b:b+size], changed[a:a+size]
                 Path("changed.so").write_bytes(changed)
-                run(ref, "--compare-unwind", out, *opts, "--against", "changed.so",
-                    failure="different library callback binding" if size == 8 else None)
+                compare_linked(ref, "changed.so", refuse=size == 8)
 
 
 def private(ref, tools):
@@ -142,9 +132,7 @@ int main(void) { return state == value() ? state : 2; }
     link(ref, "missing/read", [*opts, "missing/local.so"])
     require(Path("read").read_bytes() == Path("missing/read").read_bytes(), "expected identical PIE")
     execute(Path("missing/read"), [1])
-    for mode in MODES:
-        run(ref, mode, "missing/read", *opts, "local.so", "--against", "missing/local.so",
-            failure="different library callback sequence")
+    compare_file(ref, "missing/local.so", *args, failure="link-reference: ")
     for j, tool in enumerate(tools[1:]):
         folder = Path(f"private-{j}")
         folder.mkdir()
@@ -154,8 +142,8 @@ int main(void) { return state == value() ? state : 2; }
         sec = sections(data)
         rows = list(rela_entries(data, sec, ".rela.dyn"))
         a, b = [p for p, _, k, _, _ in rows if k == 8]
-        run(ref, "--compare-unwind", "read", *opts, "local.so", "--against", native)
         native.write_bytes(without_sections(data))
+        compare_linked(ref, native)
         link(ref, folder/"read", [*opts, native])
         execute(folder/"read", [42])
         changed = without_sections(data)
@@ -168,16 +156,9 @@ int main(void) { return state == value() ? state : 2; }
                     if symbol_name(data, sec, i, True) == b"shadow"]
         changed = bytearray(data)
         struct.pack_into("<I", changed, word+12, shadow)
-        Path("original.so").write_bytes(data)
-        Path("redirected.so").write_bytes(changed)
-        run(ref, "--compare-unwind", folder/"read", *opts, "original.so", "--against",
-            "redirected.so", failure="different library callback sequence")
         Path("redirected.so").write_bytes(without_sections(changed))
-        for mode in MODES:
-            run(ref, mode, folder/"read", *opts, "local.so", "--against", native)
-            for bad in ["swapped.so", "redirected.so"]:
-                run(ref, mode, folder/"read", *opts, "local.so", "--against", bad,
-                    failure="different library callback sequence")
+        for bad in ["swapped.so", "redirected.so"]:
+            refuse_linked(ref, bad)
 
         # gcc's extra init/fini routines and array entries are
         # recognized independently of section names and symbols.
@@ -199,10 +180,8 @@ int main(void) { return state == value() ? state : 2; }
         first, second = struct.unpack_from("<QQ", changed, start)
         struct.pack_into("<QQ", changed, start, second, first)
         Path("packed.so").write_bytes(changed)
-        for mode in MODES:
-            run(ref, mode, folder/"read", *opts, "local.so", "--against", native)
-            run(ref, mode, folder/"read", *opts, "local.so", "--against", "packed.so",
-                failure="different library callback sequence")
+        compare_linked(ref, native)
+        refuse_linked(ref, "packed.so")
 
 
 def dynamic(ref, tools):
@@ -238,8 +217,7 @@ int value(void) { return state; }
             native.write_bytes(raw)
             link(ref, folder/exe, [*opts[:-1], native])
             execute(folder/exe, [42])
-            for mode in MODES:
-                run(ref, mode, folder/exe, *opts, "--against", native)
+            compare_linked(ref, native)
             [shadow] = [i for i in range(sec[".dynsym"][1]//24)
                         if symbol_name(data, sec, i, True) == b"shadow"]
             rows = [r for tab in [".rela.dyn", ".rela.plt"] if tab in sec
@@ -252,8 +230,7 @@ int value(void) { return state; }
             for p in sites:
                 struct.pack_into("<I", changed, p+12, shadow)
             Path("rerouted.so").write_bytes(changed)
-            run(ref, "--compare-unwind", exe, *opts, "--against", "rerouted.so",
-                failure="different library callback sequence")
+            refuse_linked(ref, "rerouted.so")
             # Keep the slot and name intact but redirect the call or
             # change the register used for TLSDESC_CALL.
             changed = bytearray(raw)
@@ -263,8 +240,7 @@ int value(void) { return state; }
             field = start+1 if name == "desc" else start+len(op)
             changed[field] ^= 1
             Path("changed.so").write_bytes(changed)
-            run(ref, "--compare-tls", exe, *opts, "--against", "changed.so",
-                failure="different library callback sequence")
+            refuse_linked(ref, "changed.so")
 
 
 def main():

@@ -41,7 +41,8 @@ def Link.Described (l : Link) (s : Settings) (out : Module) : Prop :=
 
 /-- The engine can start the module, and its memory is as the options say. -/
 structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop where
-  data : ∀ d ∈ out.data, Lands out (fun _ => memorySize out) d.bytes.size d.placement
+  /-- `Begins` covers what code copies. -/
+  data : ∀ d ∈ out.data, d.placement = .passive ∨ Lands out (fun _ => memorySize out) d.bytes.size d.placement
   elements : ∀ e ∈ out.elements, Lands out (tableSize out) e.items.size e.placement
   /-- An engine refuses to start a module if one import is missing. -/
   imports : ∀ i ∈ out.imports, Wanted s out im i
@@ -52,7 +53,7 @@ structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop wh
   size : memorySize out ≤ leastMemory out
   limit : (memory? out).map (·.max) = some (match s.maxMemory with
     | some n => some (n/pageSize)
-    | none => if s.growableMemory then none else some (leastMemory out/pageSize))
+    | none => if s.growableMemory ∧ !s.options.shared then none else some (leastMemory out/pageSize))
   imported : ∀ p, s.importMemory = some p → ∃ i ∈ out.imports, isMemory i.item = true ∧ (i.module, i.name) = p
   table : s.exportTable = true → ∃ e ∈ out.exports, e.name = tableName ∧ e.space = .table
   described : l.loads = true → l.Described s out
@@ -60,6 +61,10 @@ structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop wh
 def lands (m : Module) (room : Nat → Nat) (size : Nat) : Placement → Bool
   | .active i e => (origin? m e).any fun a => a+size ≤ room i
   | _ => false
+
+def passive : Placement → Bool | .passive => true | _ => false
+
+theorem passive_sound {p} (h : passive p = true) : p = .passive := by cases p <;> first | rfl | cases h
 
 theorem lands_sound {m room size p} (h : lands m room size p = true) : Lands m room size p := by
   cases p with
@@ -97,7 +102,7 @@ theorem Link.checkDescribed_sound {l : Link} {s out} (h : l.checkDescribed s out
   exact ⟨x, hx, by simpa using h⟩
 
 def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result Unit := do
-  require (out.data.all fun d => lands out (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
+  require (out.data.all fun d => passive d.placement || lands out (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
   require (out.elements.all fun e => lands out (tableSize out) e.items.size e.placement) "functions outside the table"
   checkAll (fun i => require (wanted s out im i) s!"unexpected import {i.module}.{i.name}") out.imports.toList
   require (s.initialMemory.all (leastMemory out = ·)) "wrong size of memory"
@@ -106,7 +111,7 @@ def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result U
   require (memorySize out ≤ leastMemory out) "less memory than data"
   require ((memory? out).map (·.max) = some (match s.maxMemory with
     | some n => some (n/pageSize)
-    | none => if s.growableMemory then none else some (leastMemory out/pageSize))) "wrong limit of memory"
+    | none => if s.growableMemory ∧ !s.options.shared then none else some (leastMemory out/pageSize))) "wrong limit of memory"
   require (s.importMemory.all fun p => out.imports.toList.any fun i => isMemory i.item && (i.module, i.name) == p)
     "memory is not imported"
   require (!s.exportTable || out.exports.toList.any fun e => e.name == tableName && e.space == .table) "the table is not exported"
@@ -131,7 +136,7 @@ theorem checkStarts_sound {s l out im} (h : checkStarts s l out im = .ok ()) : S
   have h8 := require_ok.mp h8
   rw [Array.all_eq_true_iff_forall_mem] at h1 h2
   constructor
-  · exact fun d hd => lands_sound (h1 d hd)
+  · exact fun d hd => ((Bool.or_eq_true ..).mp (h1 d hd)).imp passive_sound lands_sound
   · exact fun e he => lands_sound (h2 e he)
   · exact fun i hi => wanted_sound (require_ok.mp (checkAll_sound h3 i (Array.mem_toList_iff.mpr hi)))
   · intro n hn
@@ -154,34 +159,34 @@ theorem checkStarts_sound {s l out im} (h : checkStarts s l out im = .ok ()) : S
 
 /-! ## The finished file -/
 
-/-- `p` has the places of the function bodies in the file. -/
-def Located (b : ByteArray) (m : Module) (p : Positions) : Prop :=
-  p.imported = (importsOf m isFunc).size ∧
+/-- `p` has the places of the function bodies and of the joined sections' parts in the file. -/
+def Located (b : ByteArray) (m : Module) (joins : Array Join) (p : Positions) : Prop :=
+  p.imported = (importsOf m isFunc).size ∧ p.parts = partStarts joins ∧
   ∃ sections, readLayout b = .ok (m, sections) ∧
     (m.functions.size = 0 ∨ ∃ s ∈ sections, s.id = 10 ∧ p.bodies.size = m.functions.size ∧
       ∀ x ∈ p.bodies.toList.zip (m.functions.map (·.body)).toList, Stands s.contents x.2 x.1)
 
 def locate (m : Module) (sections : Array Section) (joins : Array Join) : Result Positions := do
   let imported := (importsOf m isFunc).size
-  if m.functions.size = 0 then return ⟨imported, #[], joins⟩
+  if m.functions.size = 0 then return ⟨imported, #[], partStarts joins⟩
   match sections.find? (·.id == 10) with
   | none => throw "no code section"
-  | some s => return ⟨imported, ← itemStarts (ending Codec.blob.get id) s.contents (m.functions.map (·.body)), joins⟩
+  | some s => return ⟨imported, ← itemStarts (ending Codec.blob.get id) s.contents (m.functions.map (·.body)), partStarts joins⟩
 
 theorem locate_sound {b m sections joins p} (read : readLayout b = .ok (m, sections))
-    (h : locate m sections joins = .ok p) : Located b m p := by
+    (h : locate m sections joins = .ok p) : Located b m joins p := by
   unfold locate at h
   split at h
   · rename_i none_
     cases h
-    exact ⟨rfl, sections, read, .inl none_⟩
+    exact ⟨rfl, rfl, sections, read, .inl none_⟩
   split at h
   · cases h
   rename_i s found
   obtain ⟨starts, hs, h⟩ := bind_ok.mp h
   cases h
   obtain ⟨size, stand⟩ := itemStarts_ok hs
-  exact ⟨rfl, sections, read, .inr ⟨s, Array.mem_of_find?_eq_some found,
+  exact ⟨rfl, rfl, sections, read, .inr ⟨s, Array.mem_of_find?_eq_some found,
     by simpa using Array.find?_some found, by simpa using size, stand⟩⟩
 
 /-- What a successful link has written. -/
@@ -190,7 +195,7 @@ structure Sound (s : Settings) (l : Link) (b : ByteArray) : Prop where
   valid : ∃ m, Tables.decode b = .ok m ∧ ∃ c, counted b = .ok c ∧ Valid m c
   /-- It does what the inputs say, and can start. Debug information and
   other joined sections describe it. -/
-  preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m p ∧
+  preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m (l.joins s.strip) p ∧
     ∀ j ∈ l.joins s.strip, ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im j.name c.data x
 
 def checkJoin (p : Positions) (l : Link) (im : Image) (m : Module) (j : Join) : Result Unit := label j.name do
@@ -252,7 +257,6 @@ def Settings.refuse (s : Settings) (l : Link) : Result Unit := do
           require (t = type) s!"function signature mismatch: {sym.name}, called in {o.path}"
   let (_, errors) := l.features s
   require errors.isEmpty ("\n".intercalate errors)
-  require (!s.sharedMemory) "--shared-memory is not supported"
   require (!s.compress || s.strip != .nothing || (l.joins s.strip).all fun j => !j.name.startsWith ".debug_")
     "--compress-relocations is incompatible with output debug information. Please pass --strip-debug or --strip-all"
 

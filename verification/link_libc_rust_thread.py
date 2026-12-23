@@ -11,7 +11,7 @@ from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
 from link_reference_tls import tls_header
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name
 
 
 SOURCE = Path(__file__).with_suffix(".rs").resolve()
@@ -96,7 +96,7 @@ def main():
             run("gcc", option, "-pie", "-Wl,-rpath,"+str(libdir), "-o", "other",
                 "worker.o", runtime, "-lgcc_s")
             execute(Path("other"))
-            run(ref, "--compare-unwind", "other", *options)
+            compare_linked(ref, "other")
     print("Rust thread creation, TLS destruction, panic joins and libstd data imports passed")
 
 

@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, at, compare_linked, rela_entries, require, run, symbol_name
 
 
 THROW = """
@@ -67,7 +67,7 @@ def compare(ref, bald, path, args, inputs, expected):
     for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("g++", "-pie", option, "-o", "other", *inputs)
         execute(Path("other"), expected)
-        run(ref, "--compare-unwind", "other", *args)
+        compare_linked(ref, "other")
 
 
 def inspect(ref, path, args):

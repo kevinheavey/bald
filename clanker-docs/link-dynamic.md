@@ -1034,14 +1034,9 @@ loaded pointer in both images, accounting for different data addresses,
 symbol slots, version indices and relocation order. Every byte outside
 those pointer fields must agree after loading.
 
-For eagerly bound TLS callers, [`--compare-tls`](link-tls.md#comparing-dynamic-tls)
-also accepts reordered functions and the x86-64 GD and descriptor
-relaxations to initial-exec.
-
-For ordinary PIEs and DSOs, [`--compare-unwind FILE`](link-unwind.md#comparing-dynamic-unwind-tables)
-compares the CFA rules and lookup ranges at their respective text
-addresses. Supply `--against` to use a different set of providers
-for the candidate.
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) compares unwind
+tables and thread-local accesses. It checks one file with its own command, so
+compare a program and its libraries separately.
 
 ### Independent library layouts
 

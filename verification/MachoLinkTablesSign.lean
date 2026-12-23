@@ -1,4 +1,4 @@
-import MachoLinkRuntimeSha
+import CoreLinkSha
 import MachoLinkTables
 
 /-! The ad-hoc code signature that arm64 kernels require: a SuperBlob that

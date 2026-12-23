@@ -193,7 +193,7 @@ before_tail:
         for tool in tools:
             path = Path(f"{name}-{Path(tool).name}.so")
             args = ["-shared", "-soname", path, obj]
-            compare_library(ref, tool, path, args, framed=framed)
+            compare_library(ref, tool, path, args)
             if tool == ref:
                 run(ref, "--check", path, *args)
             value = run(sys.executable, "-c",

@@ -13,12 +13,14 @@ theorem visibility (s : Sym) : bald_elf_replace_elf.Symbol.impl.visibility s = o
 
 def pinnedTarget (s : Sym) (p : Pinned) (old : Option Sym) : Target :=
   { defined s p.address p.size with
+    function := p.function
     gnu_hidden := p.visibility.any hidden || old.any (fun g => hidden (vis g))
     gnu_localized := old.any (fun g => decide (bindOf g = 0#u8)) }
 
 def imageTarget (s g : Sym) : Target :=
   { defined s g.value g.size with
     absolute := decide (g.shndx = 65521#u32)
+    function := decide (tag g = 2#u8)
     gnu_hidden := hidden (vis g)
     gnu_localized := decide (bindOf g = 0#u8) }
 
@@ -72,7 +74,7 @@ theorem retained {q : Query} {s g : Sym} (sym : External s)
     q.run s = ok (.Ok (imageTarget s g)) := by
   enter_lookup sym preempt
   simp only [own,bind_ok,image,define q,kind,ite_eq_right normal,
-    visibility,binding,imageTarget,hidden]
+    visibility,binding,imageTarget,hidden,bald_elf_types.STT_FUNC]
   rcases within with h | ⟨h,escape⟩
   · rw [h,bind_ok,ite_eq_right (by decide)]
     generalize vis g = v

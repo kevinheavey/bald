@@ -790,7 +790,7 @@ Re-placed modules are compared by what the program returns and exports rather
 than byte for byte.
 
 They can also hold every module against the Lean checkers: it must be valid
-and, unless it is shared, position-independent or threaded, [mean what its inputs
+and, unless it is shared or position-independent, [mean what its inputs
 say](../clanker-docs/wasm-link-meaning.md). CI runs a few edits
 (`verification/wasm_link_histories.py`). For long histories, build the checkers and the linker,
 then use the variables above:

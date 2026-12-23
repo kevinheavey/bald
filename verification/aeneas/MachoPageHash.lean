@@ -5,7 +5,7 @@ import MachoZeroPage
 SHA-256 is. That function is in another crate and stays a parameter here. -/
 open Aeneas Aeneas.Std Result bald_macho_sign
 open MachoLink.Tables (pageCount pageHashes)
-open MachoLink.Sha (sha256)
+open CoreLink.Sha (sha256)
 open MachoBytes (raw)
 open MachoSeal (digest)
 -- The overflow mode decides which form of a step applies.

@@ -29,6 +29,8 @@ structure Group where
   stop : Nat
   /-- File, segment and address. -/
   parts : Array (Nat × Nat × Nat)
+  /-- The largest alignment that a part asks for. -/
+  align : Nat
   deriving Repr, Inhabited
 
 structure Plan where
@@ -52,7 +54,11 @@ structure Plan where
   /-- Globals that hold addresses, by value. The start function sets those that count from a base. -/
   constants : Array Address := #[]
   constantAt : Std.HashMap Address Nat := {}
+  /-- After those, globals that hold addresses of thread-locals. This has the first thread's. -/
+  pointers : Array Nat := #[]
   groups : Array Group := #[]
+  /-- The word that lets one thread initialize shared memory. There is none if nothing needs it. -/
+  flag : Option Nat := none
   hasTable : Bool := false
   /-- Whether the table has 64-bit indices. -/
   wideTable : Bool := false
@@ -89,9 +95,10 @@ def Link.placeGroup (l : Link) (low : Nat) (name : String) (parts : Array (Nat �
   let pieces := parts.toList.map fun (f, s) =>
     ((l.files[f]!.module.data[s]!).bytes.size, 2^(l.files[f]!.segments[s]!).align)
   -- Programs that walk a section start where its first segment does.
-  let start := alignUp low (pieces.foldl (fun a p => max a p.2) 1)
+  let align := pieces.foldl (fun a p => max a p.2) 1
+  let start := alignUp low align
   let spans := Layout.place start pieces
-  ⟨name, start, stop start spans, (parts.toList.zip spans).toArray.map fun ((f, s), (a, _)) => (f, s, a)⟩
+  ⟨name, start, stop start spans, (parts.toList.zip spans).toArray.map fun ((f, s), (a, _)) => (f, s, a), align⟩
 
 /-- Where data starts, by the options. -/
 def _root_.WasmLink.Settings.dataStart (s : Settings) : Result Nat := do
@@ -129,8 +136,9 @@ def _root_.WasmLink.Settings.memoryLimits (s : Settings) (used : Nat) : Result L
       let p ← pages most "maximum memory" n
       require (min ≤ p) s!"maximum memory too small, {min*pageSize} bytes needed"
       pure (some p)
-    | none => pure (if s.growableMemory then none else some min)
-  return ⟨min, max, false, s.options.wide, none⟩
+    -- Shared memory always has a limit.
+    | none => pure (if s.growableMemory ∧ !s.options.shared then none else some min)
+  return ⟨min, max, s.options.shared, s.options.wide, none⟩
 
 /-! ## The whole plan -/
 
@@ -149,12 +157,15 @@ def Image.pointed (o : Options) (im : Image) : Claim → Result Address
   | .loaded t offset => return o.addressOf t (← must (im.at t) s!"{repr t} has no number") offset
   | .pointer t offset => return ⟨.fixed, (← must (im.at t) s!"{repr t} has no number")+offset⟩
   | .fixedPointer n => .ok ⟨.fixed, n⟩
+  | .threadPointer t offset => return ⟨.fixed, (← must (im.at t) s!"{repr t} has no number")+offset⟩
+  | .threadOffset t offset => return ⟨.fixed, (← must (im.at t) s!"{repr t} has no number")+offset-im.threadBase⟩
   | _ => .error "not a pointer"
 
 def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && !s.options.movable && l.files.any (·.module.imports.any (isTable ·.item)))
     ((l.features s).1.contains "mutable-globals")
   let r ← l.gather offers
+  let (offers, r) := if s.options.exportAll then l.offerBounds offers r else (offers, r)
   let movable := s.options.movable
   /- A loader has the only table for functions. As in wasm-ld, no table is imported for nothing. -/
   let needsTable := r.seen.contains (.made tableName) || !r.trapSlots.isEmpty || r.things.any fun
@@ -184,25 +195,32 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let made (n : String) := r.things.filter (· == .made n)
   let wraps := l.wrapsCommands r.live
   let commands := if !wraps then #[] else offers.toArray.filterMap fun o =>
-    match exportClaim l.options wraps o.space o.what with
+    match l.exportClaim wraps o.space o.what with
     | some (.thing (.command t) _) => some (Thing.command t)
     | _ => none
   let commands := commands.foldl (fun a t => if a.contains t then a else a.push t) #[]
-  let ctors := made "__wasm_call_ctors"
+  /- Shared memory has to be initialized by code. -/
+  let boots := s.options.shared && r.things.any fun
+    | .data f i _ => (l.segment? f i).any fun (_, b, _) => !b.isEmpty
+    | _ => false
+  for name in s.options.exports do
+    require (boots || !startNames.contains name || l.chosen.contains name) s!"symbol exported via --export not found: {name}"
+  let offers := if boots then offers else offers.filter fun o => !startNames.any fun n => o.what == .thing (.made n) 0
+  let own := made "__wasm_call_ctors" ++ made threadName ++ if boots then #[.made "__wasm_init_memory"] else #[]
   let inputs := (sorted fun | .func f i => some (f, i) | _ => none).toArray
   let first := (outside .func).size
-  let firstTrap := first+ctors.size
-  at_ := number at_ first ctors
+  let firstTrap := first+own.size
+  at_ := number at_ first own
   at_ := number at_ (firstTrap+r.traps.size) inputs
   at_ := number at_ (firstTrap+r.traps.size+inputs.size) commands
-  let functions := ctors.map .thing ++ r.traps.map .trap ++ inputs.map .thing ++ commands.map .thing
+  let functions := own.map .thing ++ r.traps.map .trap ++ inputs.map .thing ++ commands.map .thing
   /- Tables. The one for functions comes first, for code that takes that for granted. -/
   let slots := r.things.filter fun | .slot _ => true | _ => false
   let hasTable := needsTable || s.importTable
   let tables := (sorted fun | .table f i => some (f, i) | _ => none).toArray
-  let own := if s.importTable then 1 else 0
+  let given := if s.importTable then 1 else 0
   let table := if s.importTable then 0 else (outside .table).size
-  at_ := number at_ own (outside .table)
+  at_ := number at_ given (outside .table)
   at_ := number at_ ((outside .table).size+hasTable.toNat) tables
   at_ := number at_ table (made tableName)
   at_ := number at_ s.tableBase slots
@@ -224,14 +242,17 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let mut low := start
   let mut groups := #[]
   let mut segments : Std.HashMap (Nat × Nat) Nat := {}
-  let mut threadBase := 0
+  let mut threads : Image := {}
   for (name, parts) in l.grouped s.mergeSegments live do
     let g := l.placeGroup low name parts
     low := g.stop
     groups := groups.push g
-    if name == ".tdata" then threadBase := g.start
+    if name == ".tdata" then
+      threads := {threadBase := g.start, threadSize := g.stop-g.start, threadAlign := g.align}
     for (f, i, a) in g.parts do segments := segments.insert (f, i) a
-  let dataEnd := low
+  let flag := if boots then some (alignUp low 4) else none
+  let dataEnd := (flag.map (·+4)).getD low
+  if let some a := flag then at_ := at_.insert (.made flagName) a
   for t in r.things do if let .data f i p := t then
     at_ := at_.insert t ((segments.getD (f, i) 0)+p)
   let after := alignUp dataEnd stackAlign
@@ -258,23 +279,31 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let globals := (r.things.filter fun | .made n => madeGlobals.contains n | _ => false) ++
     (sorted fun | .global f i => some (f, i) | _ => none).toArray
   at_ := number at_ (outside .global).size globals
-  let image : Image := {
-    place := at_, live := r.live, table := if hasTable then table else 0, tableBase := s.tableBase, threadBase,
+  let image : Image := {threads with
+    place := at_, live := r.live, table := if hasTable then table else 0, tableBase := s.tableBase
     stackTop := if movable then none else some top }
   let mut constants := #[]
   let mut constantAt : Std.HashMap Address Nat := {}
-  let exported := offers.filterMap fun o => exportClaim l.options wraps o.space o.what
-  for c in r.pointers.toList ++ exported.filter fun | .pointer .. | .fixedPointer _ => true | _ => false do
+  let exported := offers.filterMap fun o => l.exportClaim wraps o.space o.what
+  let there : Claim → Bool
+    | .loaded (.made n) _ | .pointer (.made n) _ => boots || !startNames.contains n
+    | _ => true
+  for c in r.pointers.toList.filter there ++ exported.filter fun | .pointer .. | .fixedPointer _ | .threadOffset .. => true | _ => false do
     let a ← image.pointed l.options c
     if !constantAt.contains a then
       constantAt := constantAt.insert a ((outside .global).size+globals.size+constants.size)
       constants := constants.push a
+  let mut pointers := #[]
+  for c in r.threadPointers do
+    let a := (← image.pointed l.options c).offset
+    if !pointers.contains a then pointers := pointers.push a
   let functions := functions ++ (if constants.any (·.base != .fixed) then #[.start] else #[]) ++
     if r.stores then #[.relocator] else #[]
   let wideTable := l.wideTable r.things
   require (!movable || wideTable == s.options.wide) "code for a 32-bit table in a module that a loader is to place"
   return {
     link := l, settings := s, image, offers, imports, functions, slots := entries, globals, tables, tags
-    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, groups, hasTable, memory, wideTable }
+    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, pointers, groups, flag
+    hasTable, memory, wideTable }
 
 end WasmLink.Meaning

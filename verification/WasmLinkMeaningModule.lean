@@ -1,7 +1,8 @@
 import WasmLinkMeaningField
 import WasmLinkTablesCustom
 
-/-! What a finished module is to the engine that runs it and to the loader that places it. -/
+/-! What a finished module is to the engine that runs it and to the loader that places it.
+`WasmLinkMeaningStart` has what its own code does before the program runs. -/
 namespace WasmLink.Meaning
 open CoreLink
 
@@ -69,24 +70,85 @@ def memory? (m : Module) : Option Limits :=
   | [l] => some l
   | _ => none
 
-/-- The type of an address in the module's memory. -/
-def pointerType (m : Module) : ValType :=
-  if (memory? m).any (·.wide) then .i64 else .i32
+/-- Whether addresses in the module's memory have 64 bits. -/
+def wideMemory (m : Module) : Bool := (memory? m).any (·.wide)
 
-/-- The few instructions that linkers use in functions of their own. -/
+def sharedMemory (m : Module) : Bool := (memory? m).any (·.shared)
+
+/-- The type of an address in the module's memory. -/
+def pointerType (m : Module) : ValType := if wideMemory m then .i64 else .i32
+
+/-- The width of an address. -/
+def addressBits (m : Module) : Nat := if wideMemory m then 64 else 32
+
+/-- The few instructions that linkers use in functions of their own. Atomic
+ones work on aligned 32-bit words of memory 0, without an offset. -/
 inductive Op where
   | call (index : Nat)
   | localGet (index : Nat)
   | drop | unreachable
+  | block | «end»
+  | br (depth : Nat)
+  /-- Leave a block chosen by a number, or by `last` if it is too large. -/
+  | brTable (depths : List Nat) (last : Nat)
   | globalGet (index : Nat)
   | globalSet (index : Nat)
-  /-- A constant, sum or stored number is as wide as an address. -/
-  | const (wide : Bool) (value : Int)
+  /-- Constants, sums and stored numbers have 64 bits if `wide`, and 32 if not. -/
+  | const (wide : Bool) (value : Nat)
   | add (wide : Bool)
   | store (wide : Bool) (offset : Nat)
-  /-- Set a range of memory to one byte. -/
+  /-- `memory.init`, `memory.fill` and `data.drop`. -/
+  | copy (segment : Nat)
   | fill
+  | dropData (segment : Nat)
+  /-- `i32.atomic.rmw.cmpxchg`, `i32.atomic.store`, `memory.atomic.wait32` and `.notify`. -/
+  | exchange | mark | wait | notify
   deriving DecidableEq, Repr
+
+/-- `n` LEB128 numbers. -/
+def ulebs : Nat → Bytes → Option (List Nat × Bytes)
+  | 0, rest => some ([], rest)
+  | n+1, b => do
+    let (v, b) ← uleb 5 b
+    let (vs, b) ← ulebs n b
+    return (v :: vs, b)
+
+/-- The address offset of a store. The number before it is only a hint about alignment, unless it names a memory. -/
+def memoryOffset (code : Bytes) : Option (Nat × Bytes) :=
+  (uleb 5 code).bind fun (align, rest) => if align < 64 then uleb 10 rest else none
+
+/-- Read an instruction. -/
+def op? : Bytes → Option (Op × Bytes)
+  | 0x00 :: b => some (.unreachable, b)
+  | 0x02 :: 0x40 :: b => some (.block, b)
+  | 0x0b :: b => some (.«end», b)
+  | 0x0c :: b => (uleb 5 b).map fun (n, b) => (.br n, b)
+  | 0x0e :: b => do
+    let (n, b) ← uleb 5 b
+    let (depths, b) ← ulebs n b
+    let (last, b) ← uleb 5 b
+    return (.brTable depths last, b)
+  | 0x10 :: b => (uleb 5 b).map fun (n, b) => (.call n, b)
+  | 0x1a :: b => some (.drop, b)
+  | 0x20 :: b => (uleb 5 b).map fun (n, b) => (.localGet n, b)
+  | 0x23 :: b => (uleb 5 b).map fun (n, b) => (.globalGet n, b)
+  | 0x24 :: b => (uleb 5 b).map fun (n, b) => (.globalSet n, b)
+  | 0x36 :: b => (memoryOffset b).map fun (n, b) => (.store false n, b)
+  | 0x37 :: b => (memoryOffset b).map fun (n, b) => (.store true n, b)
+  | 0x41 :: b => ((Format.mk .sleb 32).read b).map fun (n, b) => (.const false n, b)
+  | 0x42 :: b => ((Format.mk .sleb 64).read b).map fun (n, b) => (.const true n, b)
+  | 0x6a :: b => some (.add false, b)
+  | 0x7c :: b => some (.add true, b)
+  | 0xfc :: 8 :: b => (uleb 5 b).bind fun (n, b) => match b with
+    | 0 :: b => some (.copy n, b)
+    | _ => none
+  | 0xfc :: 9 :: b => (uleb 5 b).map fun (n, b) => (.dropData n, b)
+  | 0xfc :: 11 :: 0 :: b => some (.fill, b)
+  | 0xfe :: 0x00 :: 2 :: 0 :: b => some (.notify, b)
+  | 0xfe :: 0x01 :: 2 :: 0 :: b => some (.wait, b)
+  | 0xfe :: 0x17 :: 2 :: 0 :: b => some (.mark, b)
+  | 0xfe :: 0x48 :: 2 :: 0 :: b => some (.exchange, b)
+  | _ => none
 
 /-- The instructions before the final `end`. -/
 def instructions? (code : Bytes) : Option (List Op) := go code.length code []
@@ -94,23 +156,8 @@ where
   go : Nat → Bytes → List Op → Option (List Op)
     | _, [0x0b], done => some done.reverse
     | n+1, 0x01 :: rest, done => go n rest done
-    | n+1, 0x00 :: rest, done => go n rest (.unreachable :: done)
-    | n+1, 0x1a :: rest, done => go n rest (.drop :: done)
-    | n+1, 0x6a :: rest, done => go n rest (.add false :: done)
-    | n+1, 0x7c :: rest, done => go n rest (.add true :: done)
-    | n+1, 0x10 :: rest, done => (uleb 5 rest).bind fun (i, rest) => go n rest (.call i :: done)
-    | n+1, 0x20 :: rest, done => (uleb 5 rest).bind fun (i, rest) => go n rest (.localGet i :: done)
-    | n+1, 0x23 :: rest, done => (uleb 5 rest).bind fun (i, rest) => go n rest (.globalGet i :: done)
-    | n+1, 0x24 :: rest, done => (uleb 5 rest).bind fun (i, rest) => go n rest (.globalSet i :: done)
-    | n+1, 0x41 :: rest, done => (sleb 5 rest).bind fun (v, rest) => go n rest (.const false v :: done)
-    | n+1, 0x42 :: rest, done => (sleb 10 rest).bind fun (v, rest) => go n rest (.const true v :: done)
-    -- The number after the opcode is only a hint about alignment, unless it names a memory.
-    | n+1, 0x36 :: rest, done => (memoryOffset rest).bind fun (p, rest) => go n rest (.store false p :: done)
-    | n+1, 0x37 :: rest, done => (memoryOffset rest).bind fun (p, rest) => go n rest (.store true p :: done)
-    | n+1, 0xfc :: 0x0b :: 0x00 :: rest, done => go n rest (.fill :: done)
+    | n+1, b, done => (op? b).bind fun (op, rest) => go n rest (op :: done)
     | _, _, _ => none
-  memoryOffset (code : Bytes) : Option (Nat × Bytes) :=
-    (uleb 5 code).bind fun (align, rest) => if align < 64 then uleb 10 rest else none
 
 /-- The code of a function without locals. -/
 def ops? (body : Bytes) : Option (List Op) :=
@@ -149,8 +196,6 @@ structure Address where
 /-- An address of `bits` bits. Arithmetic on addresses wraps. -/
 def Address.from (bits : Nat) (base : Base) (offset : Int) : Address := ⟨base, (offset % 2^bits).toNat⟩
 
-def addressBits (m : Module) : Nat := if (memory? m).any (·.wide) then 64 else 32
-
 /-- Imported global `i`, before the loader has done more than instantiate the module. -/
 def importedGlobal? (m : Module) (i : Nat) : Option Address :=
   (importsOf m isGlobal)[i]?.map fun g =>
@@ -179,8 +224,8 @@ def runOps (look : Nat → Option Address) (bits : Nat) (home : Base) :
     List Op → List Address → Effects → Option (List Address × Effects)
   | [], stack, e => some (stack, e)
   | .const false 0 :: .const wide size :: .fill :: rest, a :: stack, e =>
-    if wide = (bits = 64) ∧ a.base = home ∧ 0 ≤ size then
-      runOps look bits home rest stack {e with zeros := (a.offset, size.toNat) :: e.zeros}
+    if wide = (bits = 64) ∧ a.base = home then
+      runOps look bits home rest stack {e with zeros := (a.offset, size) :: e.zeros}
     else none
   | .const wide v :: rest, stack, e =>
     if wide = (bits = 64) then runOps look bits home rest (.from bits .fixed v :: stack) e else none
@@ -211,70 +256,7 @@ def value? (m : Module) (e : Expr) : Option Address :=
 /-- Where a segment goes, counted from the module's base. -/
 def origin? (m : Module) (e : Expr) : Option Nat := (value? m e).map (·.offset)
 
-/-- What the start function does. It runs before the loader knows where other modules are, so
-it can only use the module's own bases. -/
-def startEffects? (m : Module) : Option Effects :=
-  match m.start with
-  | none => some {}
-  | some n => do
-    let look (i : Nat) := (importedGlobal? m i).filter fun a => a.base = .memory ∨ a.base = .table
-    let code (n : Nat) := (functionAt m n).bind fun (_, body) => ops? body
-    -- It may call others that do the work.
-    let parts ← (← code n).mapM fun
-      | .call n => code n
-      | op => some [op]
-    let (_, e) ← runOps look (addressBits m) (homeBase m) parts.flatten [] {}
-    if e.stores.isEmpty then some e else none
-
-/-- The function that a loader calls when all modules are in place. -/
-def relocator : String := "__wasm_apply_data_relocs"
-
-/-- The value of a global while the program runs, given what the start function
-did. One that can change later has none. -/
-def Effects.global? (start : Effects) (m : Module) (n : Nat) : Option Address :=
-  match start.globals[n]? with
-  | some a => some a
-  | none =>
-    if n < (importsOf m isGlobal).size then importedGlobal? m n else
-    (defined? m isGlobal m.globals n).bind fun g => if g.type.mutable then none else value? m g.init
-
-/-- What the relocator does, given what the start function did. -/
-def relocate? (m : Module) (start : Effects) : Option Effects :=
-  match m.exports.find? fun e => e.name = relocator ∧ e.space = .func with
-  | none => some {}
-  | some e => do
-    let (type, body) ← functionAt m e.index
-    if type ≠ ⟨[], []⟩ then none
-    let (_, e) ← runOps (start.global? m) (addressBits m) (homeBase m) (← ops? body) [] {}
-    if e.globals.isEmpty ∧ e.zeros.isEmpty then some e else none
-
-/-- What a module does before the program in it runs. -/
-structure Startup where
-  /-- By the start function. -/
-  start : Option Effects
-  /-- By the relocator. -/
-  loaded : Option Effects
-
-def startup (m : Module) : Startup :=
-  let start := startEffects? m
-  ⟨start, start.bind (relocate? m)⟩
-
-/-- The address that a global holds while the program runs. -/
-def Startup.global? (s : Startup) (m : Module) (n : Nat) : Option Address := s.start.bind (·.global? m n)
-
-/-- The size and value of what the relocator stores at an address. -/
-def Startup.stored? (s : Startup) (a : Nat) : Option (Nat × Address) := s.loaded.bind (·.stores[a]?)
-
 /-! ## Memory and tables -/
-
-/-- The byte at an address when the module starts. A later segment
-overwrites an earlier one, and the rest of memory is zero. The address counts from
-the start of the module's memory if a loader places it, and so does an entry of its table. -/
-def byteAt (m : Module) (a : Nat) : UInt8 :=
-  (m.data.toList.reverse.findSome? fun d =>
-    match d.placement with
-    | .active 0 e => (origin? m e).bind fun p => if p ≤ a then d.bytes[a-p]? else none
-    | _ => none).getD 0
 
 /-- The function in entry `i` of a table when the module starts. -/
 def entryAt (m : Module) (table i : Nat) : Option Nat :=

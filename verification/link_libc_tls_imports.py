@@ -9,7 +9,7 @@ from link_dynamic import sections
 from link_dynamic_objects import link
 from link_libc import ARGS, exercise
 from link_reference_tls import tls_header
-from link_reference_tools import require, rela_entries, run, symbol_name
+from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name
 
 
 MAIN = """
@@ -81,7 +81,7 @@ def build(cc, indirect):
 
 
 def inspect(ref, out, options, indirect):
-    run(ref, "--compare-tls", out, *options)
+    compare_linked(ref, out)
     data = out.read_bytes()
     sec = sections(data)
     _, start, size, length, align = tls_header(data)
@@ -139,7 +139,7 @@ def main():
             for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                 run("gcc", option, "-pie", "-o", "other", *objs, *libs, "-pthread", "-Wl,-rpath,$ORIGIN")
                 exercise(Path("other"), b"")
-                run(ref, "--compare-unwind", "other", *ARGS, "-rpath", "$ORIGIN", *objs, *libs)
+                compare_linked(ref, "other")
             for i, mode in enumerate(["lazy", "now"]):
                 out = Path(f"{Path(cc).name}-{mode}-{int(indirect)}")
                 files = objs+libs if i == 0 else objs[::-1]+libs[::-1]
@@ -156,7 +156,7 @@ def main():
             out = Path(model)
             options = ["-rpath", "$ORIGIN", *ARGS, "single.o", "x.so"]
             link(ref, out, options)
-            run(ref, "--compare-tls", out, *options)
+            compare_linked(ref, out)
             exercise(out, b"")
             tags = run("readelf", "-Wd", out)
             require(("STATIC_TLS" in tags) == (model == "ie"), "wrong initial-exec flag")

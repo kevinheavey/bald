@@ -80,8 +80,9 @@ inductive ExportTarget where
   | regular (address : Nat)
   | absolute (value : Nat)
   | threadLocal (address : Nat)
-  /-- A dependency, and the name to find there. -/
-  | reexport (library : Nat) (name : String)
+  /-- A dependency, and the name to find there. dyld follows it, but static
+  linkers read here whether it is a thread-local. -/
+  | reexport (library : Nat) (name : String) (threadLocal : Bool := false)
   /-- The stub, and the resolver that picks its destination. -/
   | resolver (stub function : Nat)
   deriving DecidableEq, Repr, Inhabited

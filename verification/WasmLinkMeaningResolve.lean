@@ -55,6 +55,8 @@ structure Options where
   /-- What stub libraries say the host supplies, and the exports that each name needs
   in return. -/
   stubs : Std.HashMap String (List String) := {}
+  /-- --shared-memory -/
+  shared : Bool := false
   /-- The names that memory is exported by. -/
   memoryNames : List String := ["memory"]
   deriving Repr, Inhabited

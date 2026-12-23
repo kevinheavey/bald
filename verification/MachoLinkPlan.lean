@@ -100,13 +100,19 @@ private def loadedLibraries (j : Job) (used : Numbered Nat) : Numbered Nat := Id
 def make (j : Job) : Result Plan := do
   let r := j.resolved
   for name in Job.roots j.options do
-    require (r.home (.global name) != .missing) s!"undefined symbol: {Archive.readable name}, named on the command line"
-  for name in j.options.exported do
+    require (r.home (r.named name) != .missing) s!"undefined symbol: {Archive.readable name}, named on the command line"
+  for name in j.options.reexported do
     if Options.literal name then
-      require (!(r.home (.global name) matches .outside _)) s!"exporting {name} from another library is unsupported"
+      require (r.home (r.named name) matches .outside _) s!"{Archive.readable name} cannot be passed on, since no library has it"
   let pieces ← Pieces.make r
   let mut x : Plan := { job := j, pieces, live := (j.live pieces).toArray }
   let mut missing : Array (String × String) := #[]
+  for g in r.table.globals do
+    if (r.aliased g.name).isSome && r.home (r.named g.name) == .missing then
+      missing := missing.push (r.follow g.name,r.table.files[g.chosen.elim 0 (·.file)]!)
+  for (name,target,p) in j.reexports do
+    require (p.origin matches .library _) s!"{Archive.readable name} cannot be passed on, since no library has it"
+    x := x.refer (.global target) {}
   for p in pieces.all, live in x.live do
     let some file := p.file | continue
     if !live then continue
@@ -123,14 +129,16 @@ def make (j : Job) : Result Plan := do
       if r.home s == .missing then missing := missing.push (match s with | .global n => n | _ => "",r.table.files[f.file]!)
       x := x.refer s { slot := true }
   if j.options.kind == .program then
-    if r.home (.global j.options.entry) matches .outside _ then x := x.refer (.global j.options.entry) { stub := true }
+    let entry := r.named j.options.entry
+    if r.home entry matches .outside _ then x := x.refer entry { stub := true }
   if !missing.isEmpty then
     let names := (missing.foldl (fun (n : Numbered String) (name,_) => n.add name) {}).all.toList
     throw ("\n".intercalate (names.map fun name =>
       let files := (missing.toList.filter (·.1 == name)).map (·.2) |>.eraseDups
       s!"undefined symbol: {Archive.readable name}, referenced by {", ".intercalate (files.take 3)}"))
-  let strict := r.files.foldl (init := {}) fun out f => f.symbols.foldl (init := out) fun out s =>
-    if s.external && s.location matches .undefined && !s.weakReference then out.insert s.name else out
+  let strict := r.files.foldl (init := HashSet.ofList (j.reexports.map (·.2.1))) fun out f =>
+    f.symbols.foldl (init := out) fun out s =>
+      if s.external && s.location matches .undefined && !s.weakReference then out.insert (r.follow s.name) else out
   return { x with strict, loaded := loadedLibraries j x.loaded }
 
 variable (x : Plan)
