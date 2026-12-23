@@ -114,7 +114,6 @@ bald-elf-replace-reach = 50
 bald-gc-unwind = 40
 bald-input-cache-merge-scan = 10
 bald-input-name = 50
-bald-input-patch-relocs = 15
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60

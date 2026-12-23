@@ -92,7 +92,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 168 Kani harnesses:
+The suite replaced 170 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -324,8 +324,13 @@ The suite replaced 168 Kani harnesses:
   number of inputs and boundaries (Kani checked four inputs and two boundaries).
 - [PcRebase](../verification/aeneas/PcRebase.lean): a PC-relative field of two, four or
   eight bytes keeps its target when its section moves, or is refused if the new value
-  does not fit. The two harnesses on `prepare` in the same crate stay on Kani for now:
-  as one function it takes eight minutes to translate.
+  does not fit.
+  [MovedFields](../verification/aeneas/MovedFields.lean): there is a plan for the
+  moved fields exactly when the records pair up, every field stays inside both sections and
+  no two overlap, for tables of any size (Kani checked one pair of records). For AArch64 this
+  covers tables without branches and instruction windows.
+  [FieldOverlap](../verification/aeneas/FieldOverlap.lean) is the overlap test, whether or
+  not the fields are in order.
 - [JobSchedule](../verification/aeneas/JobSchedule.lean): every copy into the output gets
   the slot that a serial walk over the output sections and then the files gives it, for
   any files, sections and chunks (Kani checked two files with two copies each).
