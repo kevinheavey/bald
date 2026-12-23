@@ -28,10 +28,6 @@ RES6	dso-gnu-hash	visible_chain_prefers_first_strong_then_first_weak	self.syms[i
 RES7	gc-unwind	newly_armed_sources_reach_the_least_closed_set	changed = true;	changed = !found.is_empty();	changed == (added != 0)
 RES9	input-dedup	removed_indices_repair_all_boundaries	at < *position as usize	at <= *position as usize	positions[0] == rank
 OPT5	timing	trace_name_round_trips	HEX[c as usize >> 4]	HEX[c as usize >> 5]	read(&mut chars) == c
-ALT2.late	jobserver-tokens	cancellation_returns_the_exact_bytes	self.tokens.push(token);	if !self.stopped { self.tokens.push(token); }	final_batch.len() == remaining + usize::from(late)
-ALT2.idle	jobserver-tokens	cancellation_returns_the_exact_bytes	self.tokens.split_off(self.tokens.len() - count)	self.tokens.split_off(count)	batch.len() == idle
-ALT2.byte	jobserver-tokens	cancellation_returns_the_exact_bytes	self.tokens.push(token);	self.tokens.push(token | 1);	token == bytes[index]
-ALT2.retry	jobserver-tokens	transient_errors_retry_only_the_unsent_byte	error != ErrorKind::Interrupted && error != ErrorKind::WouldBlock	error != ErrorKind::Interrupted	sent == bytes.len()
 ALT1.write	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	write(&mut file)?;	let _ = write(&mut file);	temporary.name.get() == Entry::Complete
 ALT1.rename	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	rename(&self)?;	let _ = rename(&self);	result == expected
 ALT1.cleanup	atomic-write	ordinary_publication_preserves_the_previous_generation_on_error	self.disarm();	if false { self.disarm(); }	scratch.get() == if moved { Entry::Reused } else { Entry::Missing }

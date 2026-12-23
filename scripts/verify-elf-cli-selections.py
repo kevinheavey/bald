@@ -680,8 +680,6 @@ def main():
             ("build_id_replacement", "build_id_hex_replacement", "build_id_uuid_replacement"),
             ("UUID descriptor selected", "entropy failure reported"), package="bald-args-build-id",
             extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("thread_selection_and_thinlto_override",),
-                                ("explicit ThinLTO jobs override the spelling",), package="bald-args-threads")
         verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
                                 ("a superseded shared request precedes the conflict", "the active shared request conflicts"),
                                 package="bald-args-output-mode")

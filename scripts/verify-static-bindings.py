@@ -146,8 +146,6 @@ def main():
     parser.add_argument("--linker", type=Path, help="only check complete links, using this bald-elf executable")
     supplied = parser.parse_args().linker
     if supplied is None:
-        subprocess.run(["cargo", "kani", "--lib", "-p", "bald-resolve-shards", "--harness", "ordinary_binding_base",
-                        "--harness", "ordinary_binding_step"], cwd=Path(__file__).resolve().parents[1], check=True)
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

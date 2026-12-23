@@ -11,9 +11,6 @@ use bald_resolve_types::{
     TLS_REFERENCE, UniqueState,
 };
 
-#[cfg(kani)]
-mod binding_proofs;
-
 /// Positional evidence retained when selecting an object-file winner.
 /// Only a weak section definition has a defining input file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,7 +98,6 @@ pub struct Collision {
 
 /// The definition-selection options that affect a binding.
 #[derive(Clone, Copy)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct DefinitionPolicy {
     pub lld_duplicates: bool,
     pub allow_multiple_def: bool,

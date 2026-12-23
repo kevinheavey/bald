@@ -67,15 +67,14 @@ as a section offset. The layout supplies the base. The native selection
 fixtures use distinct marker words as values so that equal-rank winners
 are observable independently of their addresses.
 
-The [Rust binding harness](../crates/bald-resolve-binding/src/binding_proofs.rs)
-checks the production transition for direct input definitions in load
-order. [prefix_exact](../verification/LinkResolveContract.lean) proves the
+[prefix_exact](../verification/LinkResolveContract.lean) proves the
 corresponding first-weak and first-strong summaries and accumulated strict
 collision flag agree with the ordered specification for lists of any
 length. The [MIR binding proof](link-binding-mir.md) connects these
 summaries to the ordinary Rust selection transition. It assumes effective
-load order. Rust scheduling and the Kani harness's undefined-reference
-path remain separate.
+load order. [ReferenceState](../verification/aeneas/ReferenceState.lean)
+covers the undefined references that arrive between definitions. Rust
+scheduling remains separate.
 The [archive queue](../crates/bald-resolve-extract-drain/src/lib.rs),
 [group walk](../crates/bald-resolve-comdat/src/lib.rs),
 [ordinary binder](../crates/bald-resolve-binding/src/lib.rs) and

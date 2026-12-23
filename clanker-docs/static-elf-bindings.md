@@ -6,12 +6,13 @@ including references from files visited before the winner. By default a second s
 definition is an error even when both definitions have the same type and size.
 
 Run `python3 scripts/verify-static-bindings.py` on x86-64 Linux with the
-repository Rust toolchain, Kani 0.68.0 (`cargo kani setup`), GNU `as`, and
-an executable temporary filesystem. This runs both Kani harnesses, builds
-`bald-elf` and checks 300 complete links. Use `--linker PATH` to run the
+repository Rust toolchain, GNU `as`, and
+an executable temporary filesystem. This builds
+`bald-elf` and checks 300 complete links. `scripts/check-aeneas.sh` and
+`scripts/check-crates-aeneas.py /path/to/aeneas resolve-binding` check the proofs. Use `--linker PATH` to run the
 complete links against an existing executable.
 
-## What Kani proves
+## What Lean proves
 
 Given the occurrences of one name in direct input order, the production
 shard's definition selection and reference observation preserve the following
@@ -24,19 +25,18 @@ rules after every prefix.
 | Strong undefined references | The resolver retains the first demanding file, independently of the winner. |
 | References and no definitions | The resolver has a zero value before layout. It classifies the name as unbound weak exactly when no strong reference has appeared. |
 
-The specification stores the first weak definition, first strong definition,
-first demanding file and whether any reference was seen. The base harness
-checks the empty state. The step starts from an arbitrary such prefix and appends
-one symbolic strong or weak definition or reference. It checks the production
-state and collision event against the updated specification. This gives induction
-over any finite stream of representable occurrences. File and symbol indices
-range over their production widths, with the three reserved strong-reference
-encodings excluded from demanding file indices.
+Two proofs over the translated Rust give this. [LinkBindingRefines](link-binding-mir.md)
+covers `select` and the fold over any number of definitions, with both values of the
+LLD duplicate and allow-multiple-definition settings. It leaves the recorded
+demand alone. [ReferenceState](../verification/aeneas/ReferenceState.lean) covers
+the empty state and `observe_reference`, including its repeated-reference fast
+path. Any run of references changes only the demand and the TLS record, so the two
+results hold together for a stream that mixes both kinds. That last step is an
+argument about the two theorems and has no Lean proof of its own. File and symbol
+indices range over their production widths, with the three reserved
+strong-reference encodings excluded from demanding file indices.
 
-The proof calls the same Rust functions used by the shard, including its
-repeated-reference fast path. The definition step checks both values of the
-LLD duplicate and allow-multiple-definition settings. The reference step
-uses GNU reference handling. It assumes the shard supplies occurrences of
+The reference proof uses GNU reference handling. Both assume the shard supplies occurrences of
 one ordinary, unversioned, default-visible name in input order, with non-TLS
 section definitions and untyped references. For direct objects in this order,
 the incoming object never loaded before the incumbent. The history callback
@@ -70,7 +70,7 @@ output path absent.
 | Duplicate strong rejection | 12 |
 
 As a sensitivity check, changing the production selector to keep an early weak
-definition over a later strong one failed the Kani rank invariant. The linker
+definition over a later strong one failed the rank invariant. The linker
 built with that change put the weak provider's address (`0x405001`) in the
 client instruction. The complete-link checker required the strong provider's
 address (`0x405007`) and rejected the image.

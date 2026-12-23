@@ -80,3 +80,10 @@ OpcodeImports	macho-opcodes	src/lib.rs	if library != Some(ordinal) {	if library.
 OpcodeBefore	macho-opcodes	src/lib.rs	strong[i] < name	!(name < strong[i])	some (1,[72,97,0])	some (2,[72,97,0,72,98,0])	MachoOpcodeWeak	put_strong_before
 OpcodeDefined	macho-opcodes	src/lib.rs	return next + 1;	return next;	some (2,[72,98,0])	some (1,[72,98,0])	MachoOpcodeWeak	put_weak_name
 OpcodeAfter	macho-opcodes	src/lib.rs	while next < strong.len() {	while next + 1 < strong.len() {	some [81,72,97,0,72,98,0,113,8,144,72,99,0,0,0,0]	some [81,72,97,0,72,98,0,113,8,144,0,0,0,0,0,0]	MachoOpcodeWeak	put_weak_binds
+FrameStart	macho-eh-prune	src/implicit.rs	start <= target	start < target	some 7	none	FramePair	containing_exact
+FrameEnd	macho-eh-prune	src/implicit.rs	(target < end)	(target <= end)	none	some 7	FramePair	containing_exact
+FrameCount	macho-eh-prune	src/implicit.rs	if count > 0x00ff_ffff {	if count > 0x0100_0000 {	false	true	FramePair	check_ordinals_iff
+FrameIndex	macho-eh-prune	src/implicit.rs	(index < 0x00ff_ffff)	(index <= 0x00ff_ffff)	none	some 16777216	FramePair	section_ordinal
+FrameFlags	macho-eh-prune	src/implicit.rs	(length << 25)	(length << 24)	[1442840577, 100663298]	[1392508929, 50331650]	FramePair	pair_exact
+FrameWidth	macho-eh-prune	src/implicit.rs	0x00 | 0x04 | 0x0c =>	0x00 | 0x04 =>	true	false	FramePair	decode_exact
+FrameKind	macho-eh-prune	src/implicit.rs	cputype == CPU_TYPE_X86_64	cputype != CPU_TYPE_X86_64	5	1	FramePair	subtractor_kind

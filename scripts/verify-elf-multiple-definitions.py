@@ -60,8 +60,6 @@ def main():
     if supplied is None:
         verify_policy_harnesses(("multiple_definition_defaults", "multiple_definition_transition"), (),
                                 package="bald-args-common")
-        verify_policy_harnesses(("ordinary_binding_base", "ordinary_binding_step"), (),
-                                package="bald-resolve-shards", target="--lib")
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)

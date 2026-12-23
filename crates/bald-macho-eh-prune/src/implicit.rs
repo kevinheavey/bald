@@ -348,6 +348,3 @@ mod tests {
         assert!(super::check_ordinals(0x0100_0000).is_err());
     }
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -107,7 +107,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 1393a09bd8 | Partial | X83–X85 catch excess bits in the tenth ULEB byte and names that use bytes from the following section. Both original functions also failed when restored together |
 | cc979b76ad | Gap | X86–X87 check placement from a GNU LOAD's AT address through the first file-backed section and header mapping. Omitting the header prefix changes both its load address and its file offset |
 | 9e257cdf3a | Gap | X88–X89 restore the old i386 GOT branch relaxation for fixed targets. The branch then reaches the wrong address under a nonzero load bias |
-| 8ec5154624 | Gap | X90–X91 catch admission of a split section count exceeding 24 bits and detect a stray bit in the emitted Mach-O frame relocation flags |
+| 8ec5154624 | Gap | The [FramePair](../verification/aeneas/FramePair.lean) proof rejects admission of a split section count exceeding 24 bits and any wrong bit in the emitted Mach-O frame relocations |
 | a61b38dd22 | Partial | X92–X93 catch the reader rejecting valid GNU v4 records and the rewriter treating the two layout bytes as alignment factors |
 | 451cbb9252 | Gap | X95–X96 catch placing the PIC stack after data and omitting heap alignment when only a reference requests it |
 | 5a250810ee | Gap | X97 detects a merged intermediate boundary taking the reserved slot for LLD's final CANTUNWIND row |

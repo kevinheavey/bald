@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 139 Kani harnesses:
+The suite replaced 144 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -274,6 +274,16 @@ The suite replaced 139 Kani harnesses:
   [CompareGaps](../verification/aeneas/CompareGaps.lean): a contribution is unchanged
   exactly if the old output has the same bytes outside the windows, and the listed gaps
   are exactly those that differ. Relaxed sections, whose bytes moved, are not covered.
+- [ReferenceState](../verification/aeneas/ReferenceState.lean): after any run of
+  untyped references with GNU rules a global keeps its first strong reference, and
+  its definition, rank and other fields are as they were. `LinkBindingRefines`
+  proves the other half of the step, `select`, in the ELF suite.
+- [TokenStream](../verification/aeneas/TokenStream.lean): the jobserver client gives
+  back every byte that it read, in order, for any number of tokens (Kani checked
+  four), and after a passing failure offers the same byte again.
+- [DynamicFlags](../verification/aeneas/DynamicFlags.lean): `DT_FLAGS` and
+  `DT_FLAGS_1` for every architecture, any requested bits and a GOT of any size
+  (Kani checked two slots).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
@@ -659,6 +669,10 @@ These functions of the same part have no theorem yet. Tests cover them:
   image, and `pad_frames` in `bald-macho-incr-clear` pads a patched one. Both work on an
   `Overlay` of a mapped file. `pad_frames` writes the CIE that `UnwindPad` covers, but has its
   own loop to grow a record.
+- [FramePair](../verification/aeneas/FramePair.lean) covers the relocations that
+  `bald-macho-eh-prune` adds for a resolved frame pointer: the section that holds
+  the target, for any number of sorted atoms (Kani checked two), and every bit of
+  the pair. The reference has no such relocations.
 - `prune_eh_frame` and `resolve_cie_pointers` in `bald-macho-eh-prune` rewrite an
   input's `__eh_frame`. The reference has no definition of that yet, because it
   does not link DWARF frames before stream 45. They also change whole `MachoObject`s

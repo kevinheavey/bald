@@ -1355,7 +1355,7 @@ the fraction of all bugs ruled out.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
-| RES1 | S | Partial | [resolve-shards::resolve_phase1](../crates/bald-resolve-shards/src/lib.rs#L78) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Single-name ordinary binding does not establish sharded order. For two shards and three files, compare emitted occurrences and the winning definition with a command-order fold. Force a routing collision, a weak-to-strong transition and a duplicate strong definition. |
+| RES1 | S | Partial | [resolve-shards::resolve_phase1](../crates/bald-resolve-shards/src/lib.rs#L78) | [observe_exact](../verification/aeneas/ReferenceState.lean#L44) · [references_exact](../verification/aeneas/ReferenceState.lean#L120) | Single-name ordinary binding does not establish sharded order. For two shards and three files, compare emitted occurrences and the winning definition with a command-order fold. Force a routing collision, a weak-to-strong transition and a duplicate strong definition. |
 | RES2 | S | Open | [resolve-comdat::drop_link_order_dependents](../crates/bald-resolve-comdat/src/lib.rs#L177) | — | For two competing groups and a linked section outside the losing group, check the drop mask and byte accounting against a set keyed by section identity. Include a section already dropped so its bytes cannot be counted twice. |
 | RES3 | S | Partial | [gc-state::group_ring](../crates/bald-gc-state/src/lib.rs#L32) | [reachable_sections_are_exactly_the_least_closed_set](../crates/bald-gc-edges/src/walk.rs#L78) | The edge closure proof starts with supplied edges. Construct two disjoint groups over four sections. From each root, following the generated ring must visit precisely its group, leave outsiders alone and terminate on repeated membership. |
 | RES4 | S | Sufficient | [icf-refine::targets_equal](../crates/bald-icf-refine/src/lib.rs#L200) | [refinement_uses_semantic_identity](../crates/bald-icf-refine/src/proofs.rs#L41) · [colliding_inline_seeds_still_compare_full_payloads](../crates/bald-icf-refine/src/proofs.rs#L74) · [separate_wide_slots_compare_the_original_values](../crates/bald-icf-refine/src/proofs.rs#L91) | False equality can fold calls to different destinations. Check class and offset equality for candidate targets and compare static or mixed targets with their semantic identities. Include equal hashes with distinct payloads and a refinement that separates two classes. |
@@ -1516,7 +1516,7 @@ preparation paths matched the previous implementations.
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
 | ALT1 | C | Unsuitable | [atomic-write::replace_impl](../crates/bald-atomic-write/src/lib.rs#L26) | [ordinary_publication_preserves_the_previous_generation_on_error](../crates/bald-atomic-write/src/proofs.rs#L146) · [exchange_or_fallback_publishes_once_and_cleans_up](../crates/bald-atomic-write/src/proofs.rs#L151) | Kani checks publication order, errors and cleanup assuming atomic filesystem operations. Fault injection, child exits and concurrent readers check visibility on a live filesystem. Durability across power loss depends on filesystem persistence semantics. |
-| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L173) | [cancellation_returns_the_exact_bytes](../crates/bald-jobserver-tokens/src/proofs.rs#L9) · [transient_errors_retry_only_the_unsent_byte](../crates/bald-jobserver-tokens/src/proofs.rs#L60) | Kani checks byte accounting and retries. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
+| ALT2 | C | Unsuitable | [jobserver-unix::run](../crates/bald-jobserver-unix/src/lib.rs#L173) | [cancellation_exact](../verification/aeneas/TokenStream.lean#L59) · [send_exact](../verification/aeneas/TokenStream.lean#L160) | Lean checks byte accounting and retries, for any number of tokens. Loom checks shutdown interleavings. Progress still depends on real pipe scheduling and wakeups, exercised by the timed two-process FIFO test. |
 | ALT3 | C | Unsuitable | [lto-index::claim_many](../crates/bald-lto-index/src/host.rs#L57) | [rejected](../verification/aeneas/SessionDrain.lean#L34) · [drained](../verification/aeneas/SessionDrain.lean#L50) | Lean checks callback order and draining after an error, for a batch of any length. Native tests compare the real plugin hosts, generated code and process failures. The pure resolution ordering rule is tracked in DRV1. |
 | ALT4 | C | Unsuitable | [debug-compress::zstd](../crates/bald-debug-compress/src/lib.rs#L81) | [unpacked](../verification/aeneas/RunRestore.lean#L339) · [combined](../verification/aeneas/AdlerJoin.lean#L74) | Lean checks cache reconstruction and checksum composition. Independent Zstandard and zlib decoders exercise real streams and damaged inputs. |
 | ALT5 | C | Unsuitable | [pool-policy::automatic_route](../crates/bald-pool-policy/src/lib.rs#L321) | [automatic](../verification/aeneas/PoolRoutes.lean#L108) · [single](../verification/aeneas/PoolRoutes.lean#L231) · [refinement](../verification/aeneas/PoolRoutes.lean#L303) · [explicit](../verification/aeneas/PoolRoutes.lean#L337) | Lean proves the worker budgets and route thresholds. Measure actual latency with matched release sweeps under verified residency. Wider hosts and the Mold captures are needed to tune the policy. |
@@ -1582,12 +1582,12 @@ every byte must go back exactly once, including a read that finishes after
 cancellation. Equal bytes count separately. The [transfer code](../crates/bald-jobserver-tokens/src/lib.rs)
 is shared by the client and the checks below.
 
-- Kani 0.68.0 checked every idle count for up to three held bytes and
-  one optional late read. It checked the exact idle batch and final
-  drain, including a second empty drain. A separate harness checked
-  three bytes with four arbitrary write attempts (success, interrupted
-  or would block) followed by successful writes. All seven coverage
-  goals were reached.
+- [TokenStream](../verification/aeneas/TokenStream.lean) proves for any number
+  of held bytes, any idle count and any late reads that the idle batch and the
+  final drain are exactly the bytes read. The sender offers each byte in
+  order. After an interrupted or blocked write it waits once and offers the
+  same byte again. A permanent error drops that byte alone. The theorem holds for
+  any writer, as long as the run ends.
 - The [Loom tests](../crates/bald-jobserver-tokens/tests/loom.rs) use a byte
   queue and a gate with one lease. Loom 0.7.3 explored 14 executions
   racing a blocking read against shutdown, including one read after the
@@ -1602,8 +1602,8 @@ is shared by the client and the checks below.
   with both an anonymous pipe and a FIFO. It and the competing-process
   test each passed 50 consecutive runs on Linux x86-64.
 
-Kani caught dropping a late read, splitting the wrong idle batch, changing
-a byte and skipping a blocked write. In isolated copies, Loom caught
+The Lean proof rejects dropping a late read, splitting the wrong idle batch,
+changing a byte and skipping a blocked write. In isolated copies, Loom caught
 opening the gate before joining the helper, dropping a late read, skipping
 an idle return, duplicating the final return and allowing a worker to
 read after shutdown.
@@ -1614,8 +1614,7 @@ scheduler fairness and macOS signal delivery remain outside this evidence.
 Reproduce the checks on Linux x86-64 with
 
 ```sh
-python3 scripts/kani.py --parallel bald-jobserver-tokens
-python3 scripts/kani-mutations.py ALT2
+python3 scripts/check-crates-aeneas.py /path/to/aeneas jobserver-tokens
 cargo test --locked -p bald-jobserver-unix -p bald-jobserver-tokens -- --nocapture
 ```
 
@@ -1782,7 +1781,7 @@ still exercise the platform primitives.
 | INIT21 | S | Open | [pe-icf-candidates::build_reusing](../crates/bald-pe-icf-candidates/src/lib.rs#L19) | — | Use two objects with retained and excluded sections. Compare candidate indices and node ownership with a fresh serial construction, including reuse of an existing session and an empty object. |
 | INIT22 | S | Open | [pe-icf-targets::resolve](../crates/bald-pe-icf-targets/src/lib.rs#L27) | — | With two candidate sections and three references, check the planned and emitted target counts agree and every initialized target has the expected source and ordinal. Include a singleton class that needs no target slots and mixed section and candidate targets. |
 | INIT23 | S | Open | [reloc-scan::seen_or_insert](../crates/bald-reloc-scan/src/import_filter.rs#L25) | — | Trace enablement through two competing keys sharing a direct-mapped slot. Require initialization before any enabled read and forbid a false hit suppressing a first demand. Include zero and the maximum global ID. The all-ones empty marker is outside the packed domain. |
-| INIT24 | S | Partial | [resolve-shards::resolve_mid_exclusions](../crates/bald-resolve-shards/src/lib.rs#L378) | [ordinary_binding_step](../crates/bald-resolve-binding/src/binding_proofs.rs#L66) | Two nonempty shards separated by an empty shard. Check prefix offsets and complete global initialization before exclusions are applied. Compare each local-to-global mapping to the concatenated serial table. |
+| INIT24 | S | Partial | [resolve-shards::resolve_mid_exclusions](../crates/bald-resolve-shards/src/lib.rs#L378) | [observe_exact](../verification/aeneas/ReferenceState.lean#L44) · [references_exact](../verification/aeneas/ReferenceState.lean#L120) | Two nonempty shards separated by an empty shard. Check prefix offsets and complete global initialization before exclusions are applied. Compare each local-to-global mapping to the concatenated serial table. |
 | INIT25 | S | Open | [symbol-insertion::plan](../crates/bald-symbol-insertion/src/lib.rs#L47) | — | Three parts with one empty and one repeated name. Key and entry writes must be paired at every published slot. Check insertion order against command order across a part boundary. |
 | INIT26 | S | Open | [symbol-insertion-names::materialize](../crates/bald-symbol-insertion-names/src/deferred.rs#L95) | — | Compare deferred and eager name materialization after two batches with a nonempty prefix. Check the same names in the same order with exactly one write to each new slot, including a filtered symbol. |
 | INIT27 | S | Open | [veneer-bins::new](../crates/bald-veneer-bins/src/lib.rs#L214) | — | Two outputs and four call sites with filtering. Require exactly one initialized row per kept site, no other rows and a correct final bin sentinel. Compare against a serial histogram. |

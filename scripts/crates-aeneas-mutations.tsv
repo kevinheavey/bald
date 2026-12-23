@@ -233,3 +233,15 @@ CopyCursor	output-patch-windows	src/lib.rs	at = window.end;	at = end;	some [2, 1
 CompareTail	input-patch-compare	src/lib.rs	input[at..] == out[at..]	input[..at] == out[..at]	none	some []	CompareGaps	compare_output_exact
 CompareGap	input-patch-compare	src/lib.rs	input_end: start, output_start: at }	input_end: start, output_start: start }	some [(1, 3, 1)]	some [(1, 3, 3)]	CompareGaps	compare_output_exact
 CompareMany	input-patch-compare	src/lib.rs	&& windows.len() > 1	&& windows.len() > 2	some [(1, 3, 1)]	none	CompareGaps	compare_output_exact
+ReferencePlain	resolve-binding	src/lib.rs	global.tls |= TLS_PLAIN_REFERENCE;	global.tls |= TLS_REFERENCE;	(2, 8)	(1, 8)	ReferenceState	observe_exact
+ReferenceFast	resolve-binding	src/lib.rs	&& global.strong_ref().is_some() &&	&& global.strong_ref().is_none() &&	(2, 8)	(2, 0)	ReferenceState	observe_exact
+ReferenceWeak	resolve-binding	resolve-shard-state:src/undefined.rs	if !declaration.weak && !had_strong {	if !had_strong {	(2, 8)	(2, 7)	ReferenceState	observe_exact
+TokenLate	jobserver-tokens	src/lib.rs	self.tokens.push(token);	if !self.stopped { self.tokens.push(token); }	([4], [1, 2, 6], 3)	([4], [1, 2], 3)	TokenStream	record_exact
+TokenIdle	jobserver-tokens	src/lib.rs	self.tokens.split_off(self.tokens.len() - count)	self.tokens.split_off(count)	([4], [1, 2, 6], 3)	([2, 4], [1, 6], 3)	TokenStream	detach_exact
+TokenByte	jobserver-tokens	src/lib.rs	self.tokens.push(token);	self.tokens.push(token | 1);	([4], [1, 2, 6], 3)	([5], [1, 3, 7], 3)	TokenStream	record_exact
+TokenPeak	jobserver-tokens	src/lib.rs	self.peak.max(self.tokens.len())	self.tokens.len()	([2, 4], [1, 6], 3)	([2, 4], [1, 6], 2)	TokenStream	record_exact
+TokenRetry	jobserver-tokens	src/lib.rs	ErrorKind::Interrupted | ErrorKind::WouldBlock	ErrorKind::Interrupted	([5, 6], 1)	([6], 0)	TokenStream	send_exact
+FlagsNegative	layout-dyn-init	src/lib.rs	GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)	GotEntry::TpOffAt(..)	(16, 0)	(0, 0)	DynamicFlags	flags_exact
+FlagsArm	layout-dyn-init	src/lib.rs	&& (lld || !arch.is_aarch64())	&& (lld || arch.is_aarch64())	(0, 0)	(16, 0)	DynamicFlags	flags_exact
+FlagsPic	layout-dyn-init	src/lib.rs	let gnu_pic = !lld	let gnu_pic = lld	(16, 134217728)	(0, 134217728)	DynamicFlags	flags_exact
+FlagsKeep	layout-dyn-init	src/lib.rs	match shared || lld {	match lld {	(16, 255)	(16, 151)	DynamicFlags	flags_exact

@@ -87,7 +87,7 @@ SHARED_RUN = {
     "bald-layout-bin-chunks", "bald-lld-lto-options",
     "bald-llvm-lto-types", "bald-macho-chain-encoding",
     "bald-pe-lto-support", "bald-pe-write-types",
-    "bald-resolve-binding", "bald-validate-slots",
+    "bald-validate-slots",
 }
 
 

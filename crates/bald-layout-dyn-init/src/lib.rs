@@ -81,6 +81,14 @@ pub fn configure_init_fini(
     }
 }
 
+/// Whether a slot holds an offset from the thread pointer.
+#[inline]
+fn has_thread_offset(got: &GotTable) -> bool {
+    got.entries
+        .iter()
+        .any(|(entry, _)| matches!(entry, GotEntry::TpOff(_) | GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)))
+}
+
 /// DT_FLAGS and DT_FLAGS_1.
 pub fn configure_dynamic_flags(
     got: &GotTable,
@@ -111,10 +119,7 @@ pub fn configure_dynamic_flags(
     if (shared || pie && gnu_pic)
         && (lld || !arch.is_aarch64())
         && !got.only_indexed_addresses()
-        && got
-            .entries
-            .iter()
-            .any(|(entry, _)| matches!(entry, GotEntry::TpOff(_) | GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)))
+        && has_thread_offset(got)
     {
         flags |= DF_STATIC_TLS;
     }

@@ -12,6 +12,9 @@
 "core.mem.maybe_uninit.MaybeUninit" = "Option T"
 "core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
 "bald_output_bytes.copy_streaming" = "fun dst src => if dst.length = src.length then ok src else fail .panic"
+"Shared0U64.Insts.CoreOpsBitBitAndU64U64.bitand" = "fun x y => ok (x &&& y)"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (by have := v.property; simp only [List.length_drop]; omega), .from (v.val.take i.val) (by have := v.property; simp only [List.length_take]; omega)) else fail .panic"
 
 [bumpalloc-classes]
 roots = ["crate::class_of", "crate::bucket_size"]
@@ -353,3 +356,22 @@ roots = ["crate::compare_output"]
 include = ["bald_input_patch_spans::_", "bald_input_fingerprint::_"]
 cases = "CompareGapsCases"
 modules = { Straight = [], WindowGaps = [], CompareGaps = ["compare_output_exact", "differing_none"] }
+
+[resolve-binding]
+roots = ["crate::observe_reference", "bald_resolve_types::Global::undefined", "bald_resolve_types::Global::is_unbound_weak"]
+include = ["bald_resolve_types::_", "bald_resolve_shard_state::_", "bald_input_types::_", "bald_elf_types::STB_WEAK", "bald_elf_types::STT_NOTYPE", "bald_elf_types::STT_TLS", "bald_elf_types::STB_GNU_UNIQUE"]
+types = ["bald_global_name.ShortBytes"]
+functions = ["bald_global_name.ShortBytes.new"]
+cases = "ReferenceStateCases"
+modules = { Straight = [], ReferenceState = ["observe_exact", "references_exact", "undefined_exact"] }
+
+[jobserver-tokens]
+roots = ["crate::State::record", "crate::State::detach", "crate::State::drain", "crate::send_tokens"]
+cases = "TokenStreamCases"
+modules = { Straight = [], TokenStream = ["record_exact", "detach_exact", "drain_exact", "cancellation_exact", "send_exact", "send_retries"] }
+
+[layout-dyn-init]
+roots = ["crate::configure_dynamic_flags"]
+include = ["bald_got_types::_", "bald_got_key::_", "bald_elf_types::_", "bald_input_types::_"]
+cases = "DynamicFlagsCases"
+modules = { Straight = [], DynamicFlags = ["flags_exact"] }
