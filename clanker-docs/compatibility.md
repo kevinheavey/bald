@@ -519,6 +519,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - In GNU mode an assignment ahead of every input (`f = g;` or `--defsym=f=g`)
   keeps archive members from being extracted for `f`, unless `-u`, `EXTERN`,
   the entry or an earlier expression asked for it, as in GNU ld.
+- Under `-r` in LLD mode a script may merge a COMDAT group's member with other
+  sections, as in lld. Bald then writes no such group and makes its symbols
+  weak; lld (22) leaves the merged section in the group, so the next link can
+  discard all of it. GNU mode keeps the member apart, as GNU ld does.
 - `MEMORY` without SECTIONS replaces the layout in GNU mode, with every
   section an orphan. In LLD mode the default layout stays, and each section
   enters the region its flags select, or continues the last one an INSERTed
@@ -1823,6 +1827,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 - Erratum stubs follow the last code of an output section, not a table that a
   script puts behind it (`.fini_array` between symbols in `.text`), which a
   program would walk into.
+- Under lazy binding an IFUNC slot is in read-only `.got`, in reach of `-fpic`
+  loads, but its `R_AARCH64_IRELATIVE` follows the jump slots in `.rela.plt` in
+  GNU mode. BOLT (22) sorts that table by address, which breaks lazy calls: link
+  with `-z now` for it. LLD mode has the record in `.rela.dyn`.
 - **`--fix-cortex-a53-835769`** works as in GNU ld (lld lacks it).
 - **Branch protection.** `GNU_PROPERTY_AARCH64_FEATURE_1_AND` is also merged
   from `.ARM.attributes`' `aeabi_feature_and_bits`, as mold does. A group
