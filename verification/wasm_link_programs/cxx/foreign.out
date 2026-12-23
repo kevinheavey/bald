@@ -1,0 +1,11 @@
+cleanup 0
+quiet returned 0
+cleanup 5
+ours threw ours 5
+cleanup 105
+other threw other 105
+cleanup 6
+ours into C++ returned 1
+cleanup 106
+other into C++ threw other 106
+from C++ threw ours 7

@@ -2,8 +2,9 @@
 #include <windows.h>
 /* Compiled by Clang, which uses the native thread-local directory. */
 static _Thread_local int start = 7, zero;
-/* Wine 9 aligns the block to no more than 16 bytes. */
-static _Thread_local _Alignas(16) char wide[64];
+/* Wine 9 aligns the block to no more than two pointers. */
+#define ALIGNMENT (2 * sizeof(void *))
+static _Thread_local _Alignas(ALIGNMENT) char wide[64];
 extern _Thread_local int other;
 static LONG calls;
 static void NTAPI callback(PVOID self, DWORD why, PVOID reserved) {
@@ -15,7 +16,7 @@ static DWORD WINAPI work(void *p) {
     zero++;
     other *= 2;
     *(int *)p = start * 1000 + zero * 100 + other;
-    return ((ULONG_PTR)wide & 15) == 0;
+    return (ULONG_PTR)wide % ALIGNMENT == 0;
 }
 int main(void) {
     int data[3] = {1, 2, 3};

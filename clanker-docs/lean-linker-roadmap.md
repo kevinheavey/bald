@@ -70,11 +70,11 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36 is finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 40 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
-| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74 |
+| [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Now, all at once except 74. 66 is finished |
 | **Shared work** | | |
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
@@ -392,8 +392,8 @@ ELF. Two things helped, and the other formats could copy them:
   whole command then only unfolds them.
 
 **Stream 33 is finished.** [The WebAssembly linker](link-wasm.md#linking) links the corpus's C
-programs for wasm32, including `-r`. The C++ cases and the Rust ones without threads already pass too,
-so streams 40 and 41 start from there. Streams 42 and 43 take their programs out of `LATER` in
+programs for wasm32, including `-r`. The Rust cases without threads already pass too,
+so stream 41 starts from there. Streams 42 and 43 take their programs out of `LATER` in
 `verification/wasm_link_programs.py`.
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
@@ -413,7 +413,7 @@ its programs in the corpus link, run and pass in CI.
 
 | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- |
-| 35 DLLs, exports and import libraries | 40 C++ and exceptions | 44 Dylibs and bundles |
+| 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles |
 | 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
 | 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
@@ -423,6 +423,10 @@ its programs in the corpus link, run and pass in CI.
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
 rows and handlers that the inputs name. ARM64 records belong to 38, and i386, which has no
 exception directory, to 39.
+
+**Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
+with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
+wasi-sdk and Emscripten [link too](wasm-projects.md). Shared modules in C++ belong to 43, and C++ threads to 42.
 
 ### Streams 48 to 56: prove Bald's Rust
 
@@ -495,7 +499,7 @@ output than the tests do. No Lean linker is needed.
 
 | | PE/COFF | WebAssembly | Mach-O |
 | --- | --- | --- | --- |
-| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | 63 |
+| Long histories of incremental edits | [57, finished](pe-relink-histories.md) | [60, finished](wasm-relink-histories.md) | [63, finished](macho-relink-histories.md) |
 | Large real programs | [58, finished](pe-real-programs.md) | 61 | [64, finished](macho-apps.md) |
 | Unusual options and generated inputs | 59 | 62 | [65, finished](macho-fuzzing.md) |
 
@@ -531,11 +535,11 @@ Move the rest to Lean and delete each Rust crate when nothing depends on it.
 [The validator plan](translation-validation-plan.md) and [contract](../crates/bald-validate/README.md)
 say what the Rust side checks today. Add nothing new there: new checks go here.
 
-All but 74 can start now, each in its own session.
+66 is finished. All others but 74 can start now, each in its own session.
 
 | Stream | Goal | Owns | Deletes |
 | --- | --- | --- | --- |
-| [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | `bald-validate-wasm` |
+| [66](#stream-66-webassembly) | WebAssembly | `verification/wasm_link_meaning.py`, `WasmLinkMeaning*` | Finished |
 | [67](#stream-67-freestanding-aarch64-and-rv64) | Freestanding AArch64 and RV64 | `link_arch_audit.py`, `LinkReferenceArch*Audit*` | `bald-validate-aarch64`, `-riscv64` |
 | [68](#stream-68-real-dynamic-programs) | Real dynamic x86-64 programs | `SystemLinkCompare.lean`, `LinkReferenceCompare.lean` | |
 | [69](#stream-69-static-programs) | Static x86-64 programs | `SystemLinkCompareStatic*` | |
@@ -570,18 +574,9 @@ The failures below were seen on 2026-12-23 at `9861d2a9`, on Ubuntu 24.04 with G
 
 #### Stream 66: WebAssembly
 
-**Now:** `WasmLinkMeaningReplay` accepts the direct-call programs of the Rust
-crate's tests, for wasm32 and wasm64, with and without `--gc-sections` and with `--incremental`. It
-rejects a call that was pointed at the wrong function, and an old file after an edit.
-
-**Next**
-- Go through the remaining tests in `crates/bald-validate-wasm/tests`: arrays, wide indices,
-  recursion and memory64. Move what `wasm_link_meaning.py` lacks.
-- The Rust crate also checks the exact room Bald leaves for edits (`src/reserved.rs`) and
-  that no unused function is kept. Lean allows any. Move these to a Bald test if none covers them.
-- Delete the crate and its step in `deep-validation.yml`.
-
-**Done when** the crate is gone and CI's `formats` job covers its cases.
+**Finished.** [`wasm_link_meaning.py`](wasm-link-meaning.md) links the programs that `bald-validate-wasm` tested and
+rejects the same damage, except where no program or host can tell. CI's `formats` job runs it. A Bald test
+checks the exact room for edits and that no unused function is kept.
 
 #### Stream 67: Freestanding AArch64 and RV64
 
@@ -602,18 +597,10 @@ supports them.
 #### Stream 68: Real dynamic programs
 
 **Now:** [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) accepts small C and C++
-programs, including one with `--icf=all`. It wrongly rejects Rust release programs from every linker
-that was tried. `rustc -O` on a hello world, linked by Bald, is enough (names demangled):
-
-> `(.text.main): missing relocation for 'std::rt::lang_start_internal'`
-
-A larger program (`bald-validate` itself) gives that message for Bald, `GOT or PLT reference to
-'std::panicking::HOOK' differs` for GNU ld, and `reference to '.Lanon…' differs` in a
-switch table for LLD and for the Lean linker's own file. Each stops at the first error, so
-there may be more behind it.
+programs, including one with `--icf=all`, and small Rust programs that use the standard library, with
+and without optimization. Larger programs may still fail. Each stops at the first error.
 
 **Next**
-- Fix these three, each with a small test.
 - Take in shared libraries, C++ release programs, ripgrep and Ninja, then a development build of Bald
   (2.4 million relocations). Measure time and memory. Comparing a 37 MB program took about a second up to
   the first error. The Rust validator took 73 to 104 seconds on links of Bald.

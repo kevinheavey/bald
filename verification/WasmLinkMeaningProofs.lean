@@ -2,7 +2,8 @@ import WasmLinkMeaningCheck
 
 /-! What `Preserves` says about the ways that a program reaches a function:
 an export, a direct call and a call through a table. In each case it is
-the definition that symbol resolution chose. -/
+the definition that symbol resolution chose. The same goes for the tags by
+which an exception finds the code that catches it. -/
 namespace WasmLink.Meaning
 open CoreLink
 
@@ -43,6 +44,72 @@ theorem call_exact {l : Link} {out im f i n t s} {fx : Fixup} (h : Preserves l o
   simp only [Link.claim, hk, must, hs, ht, bind, Except.bind] at hc
   cases hc
   exact h.reaches hh
+
+/-- Code that throws or catches names the tag that was chosen for its symbol,
+which has the type that the code expects. -/
+theorem tag_exact {l : Link} {out im f i n t s} {fx : Fixup} (h : Preserves l out im)
+    (hn : im.at (.func f i) = some n) (hk : field? fx.kind = some (format, .tag))
+    (hs : fx.target = .symbol s) (ht : l.tag f s = .ok t) :
+    ∃ input fixups type k body values, Same true 0 input fixups body values ∧
+      Runs out type n k ∧ functionAt out k = some (type, body) ∧
+      ∀ value, (fx, value) ∈ values →
+        ∃ m, value = m % 2^format.bits ∧ im.at t = some m ∧ l.Placed out im m t := by
+  obtain ⟨o, g, type, fixups, k, body, values, _, _, _, _, hr, hb, hsame, hv⟩ := h.function hn
+  refine ⟨_, _, type, k, body, values, hsame, hr, hb, fun value hm => ?_⟩
+  obtain ⟨c, format', role, hf, hc, hh⟩ := hv _ hm
+  simp only [hk, Option.some.injEq, Prod.mk.injEq] at hf
+  obtain ⟨rfl, rfl⟩ := hf
+  simp only [Link.claim, hk, must, hs, ht, bind, Except.bind, pure, Except.pure] at hc
+  cases hc
+  exact h.reaches hh
+
+/-- A resolved tag has the type that the file declares for it. -/
+theorem tag_type {l : Link} {f i t} (h : l.tag f i = .ok t) :
+    ∃ type, l.tagDeclared f i = some type ∧ l.tagType t = some type := by
+  unfold Link.tag at h
+  obtain ⟨_, _, h⟩ := bind_ok.mp h
+  obtain ⟨_, _, h⟩ := bind_ok.mp h
+  obtain ⟨type, hd, h⟩ := bind_ok.mp h
+  obtain ⟨r, _, h⟩ := bind_ok.mp h
+  cases r with
+  | thing u _ =>
+    obtain ⟨_, hu, h⟩ := bind_ok.mp h
+    cases h
+    exact ⟨type, must_ok hd, require_iff hu⟩
+  | _ => cases h
+
+/-- Different tags have different numbers, whether they are defined or
+imported. So an exception is caught only by code that means the tag with
+which it was thrown. -/
+theorem tag_injective {l : Link} {out im t u n} (h : Preserves l out im)
+    (ht : im.at t = some n) (hu : im.at u = some n)
+    (hx : (l.tagType t).isSome = true) (hy : (l.tagType u).isSome = true) : t = u := by
+  have inside : ∀ {f i}, im.at (.tag f i) = some n → (importsOf out isTag)[n]? = none := by
+    intro f i hn
+    obtain ⟨_, _, _, _, _, _, _, hd, _⟩ := h.placed _ _ hn
+    simp only [defined?] at hd
+    split at hd
+    · cases hd
+    · exact Array.getElem?_eq_none (by omega)
+  cases t <;> simp only [Link.tagType, Option.isSome_none, Bool.false_eq_true] at hx
+  all_goals cases u <;> simp only [Link.tagType, Option.isSome_none, Bool.false_eq_true] at hy
+  · exact h.distinct _ _ n .tag ht hu rfl rfl
+  · rename_i shape
+    cases shape <;> simp only [Option.isSome_none, Bool.false_eq_true] at hy
+    obtain ⟨_, hi, _⟩ := h.placed _ _ hu
+    simp only [inside ht, reduceCtorEq] at hi
+  · rename_i shape _ _
+    cases shape <;> simp only [Option.isSome_none, Bool.false_eq_true] at hx
+    obtain ⟨_, hi, _⟩ := h.placed _ _ ht
+    simp only [inside hu, reduceCtorEq] at hi
+  · rename_i a _ _ b
+    cases a <;> simp only [Option.isSome_none, Bool.false_eq_true] at hx
+    cases b <;> simp only [Option.isSome_none, Bool.false_eq_true] at hy
+    obtain ⟨_, hi, rfl, rfl, hs⟩ := h.placed _ _ ht
+    obtain ⟨_, hj, rfl, rfl, hs'⟩ := h.placed _ _ hu
+    cases hi.symm.trans hj
+    cases hs.symm.trans hs'
+    rfl
 
 /-- The table entry at a function's address holds that function. -/
 theorem pointer_exact {l : Link} {out im t p} (h : Preserves l out im)

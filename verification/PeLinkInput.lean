@@ -10,6 +10,19 @@ inductive Machine where
   | i386 | x64 | arm64
   deriving DecidableEq, Repr, Inhabited
 
+/-- Bytes in a pointer. -/
+def Machine.width : Machine → Nat
+  | .i386 => 4
+  | .x64 | .arm64 => 8
+
+def Machine.name : Machine → String
+  | .i386 => "i386"
+  | .x64 => "x64"
+  | .arm64 => "ARM64"
+
+/-- The symbol of a C function or variable. Those of i386 start with an underscore. -/
+def Machine.decorate (m : Machine) (name : String) : String := if m = .i386 then "_" ++ name else name
+
 /-- `kind` is IMAGE_REL_*, whose meaning depends on the machine. `target`
 is a position in `ObjectFile.symbols`. IMAGE_REL_*_PAIR records are
 folded into the relocation before them, as its addend. -/
@@ -91,6 +104,9 @@ structure ObjectFile where
   directives : List String
   /-- The value of `@feat.00`, zero when absent. -/
   features : Nat
+  /-- The functions that `.sxdata` lists as exception handlers, by position in
+  `symbols`. Only i386 has them. -/
+  handlers : Array Nat
   deriving Inhabited
 
 /-- How the loader finds an imported symbol in its DLL. -/

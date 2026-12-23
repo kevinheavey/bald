@@ -1,0 +1,8 @@
+cleanup=1
+returned=0
+cleanup=1
+fault=10
+cleanup=1
+something else=0
+wide=2.5
+wide fault=30

@@ -175,6 +175,71 @@ def libraries(bench, check, where):
                     check(out, [a for a in args if a != "-Bsymbolic"], failure="symbolic binding differs")
 
 
+OPERANDS = """
+.section .note.GNU-stack,"",@progbits
+.data
+value: .long 7
+.globl shown
+shown: .long 9
+.text
+one: ret
+.globl main
+main:
+  push %r12
+  mov value@GOTPCREL(%rip),%r12
+  mov value@GOTPCREL(%rip),%rcx
+  cmp value@GOTPCREL(%rip),%r12
+  jne 1f
+  xor shown@GOTPCREL(%rip),%r12
+  sub shown@GOTPCREL(%rip),%rcx
+  test value@GOTPCREL(%rip),%rcx
+  # The older relocation, for a load and a call.
+  .byte 0x4c,0x8b,0x05
+  .reloc .,R_X86_64_GOTPCREL,shown-4
+  .long 0
+  .byte 0xff,0x15
+  .reloc .,R_X86_64_GOTPCREL,one-4
+  .long 0
+  mov (%r8),%eax
+  sub $9,%eax
+  # The second name in the table, whose addend is a place in the table.
+  lea names(%rip),%rdx
+  movslq 4(%rdx),%rcx
+  cmpb $'b',(%rcx,%rdx)
+  jne 1f
+  pop %r12
+  ret
+1: ud2
+.section .rodata.names,"a"
+names: .long first-names, second-names
+.section .rodata.str1.1,"aMS",@progbits,1
+first: .string "a"
+second: .string "b"
+"""
+
+
+def operands(bench, check, where):
+    """Instructions that linkers change if they know the address."""
+    obj = where/"operands.o"
+    run("as", "-o", str(obj), source=OPERANDS)
+    for kind in ("-pie", "-no-pie"):
+        for who, linker in bench.linkers.items():
+            out = where/(who+kind)
+            args = bench.argv("gcc", kind, str(obj), "-o", str(out))
+            run(linker, *args)
+            run(out)
+            check(out, args)
+            # Any change to an opcode, a register or a prefix is one of meaning.
+            good = out.read_bytes()
+            start = good.index(b"\x41\x54", sections(good)[".text"][0])+2
+            stop = good.index(b"\x41\x8b\x00\x83", start)
+            for spot in range(start, stop):
+                data = bytearray(good)
+                data[spot] ^= 8
+                (where/"bad").write_bytes(data)
+                check(where/"bad", args, failure="link-reference: ")
+
+
 def threads(bench, check, clang, where):
     """One job for each model of thread-local access, in programs and libraries."""
     [outside, user] = compile_all("gcc", [OUTSIDE, USER], ["-fPIC"], where)
@@ -289,12 +354,13 @@ def main():
             return Path(root)/name
         jobs = [pool.submit(damages, bench, check, folder("damages")),
                 pool.submit(libraries, bench, check, folder("libraries"))]
+        jobs.append(pool.submit(operands, bench, check, folder("operands")))
         models = [pool.submit(*job) for job in threads(bench, check, options.clang, folder("threads"))]
         jobs += [pool.submit(program, folder(name), cc, sources, flags, ld)
                  for name, cc, sources, flags, ld, _ in programs(options.clang) if "static" not in name]
         for job in [*jobs, *models]:
             job.result()
-    print(f"compared {len(jobs)-2} programs, {12*(len(models)-1)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
+    print(f"compared {len(jobs)-3} programs, {12*(len(models)-1)} files with thread-local accesses and 6 libraries from four linkers, and rejected damaged files")
 
 
 if __name__ == "__main__":

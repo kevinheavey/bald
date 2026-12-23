@@ -9,7 +9,11 @@ int same(int (*f)(int)) { return f == twice; }
 
 int fallback(void) { return 5; }
 #ifdef _MSC_VER
+#ifdef _M_IX86
+#pragma comment(linker, "/alternatename:_absent=_fallback")
+#else
 #pragma comment(linker, "/alternatename:absent=fallback")
+#endif
 int absent(void);
 #else
 __attribute__((weak)) int absent(void) { return 5; }

@@ -115,6 +115,8 @@ structure ObjectFile.Reads (o : ObjectFile) (b : ByteArray) (h : Header) (rows :
   extra : ∀ i, h.sections ≤ i → ∀ t, o.sections[i]? = some t → ∃ r ∈ rows, r.declares ∧ t = declared r
   count : o.symbols.size = rows.size
   symbols : ∀ (k : Nat) (r : Row), rows[k]? = some r → ∃ s, o.symbols[k]? = some s ∧ Describes h r s
+  handlers : ∃ headed, handlersOf headed rows (numbering h rows) = .ok o.handlers ∧ headed.size = h.sections ∧
+    ∀ (i : Nat) (t : Section), headed[i]? = some t → o.sections[i]? = some t
 
 theorem finishSection_ok {found : Array Section} {rows : Array Row} {numbers : Array Nat}
     {comdats : Array (Option Comdat)} {i : Nat} {s t : Section} (hs : found[i]? = some s)
@@ -145,11 +147,11 @@ theorem readObject_ok {path : String} {b : ByteArray} {o : ObjectFile}
     (ok : readObject path b = .ok o) : o.path = path ∧ o.Valid ∧ ∃ h rows, o.Reads b h rows := by
   simp only [readObject, bind_ok, pure_ok, require_ok] at ok
   obtain ⟨h, header, found, hfound, rows, table, comdats, -, symbols, hsymbols, sections, hsections,
-    _, check, rfl⟩ := ok
+    _, listed, _, check, rfl⟩ := ok
   obtain ⟨-, found⟩ := mapM_range hfound
   obtain ⟨count, symbols⟩ := mapM_range hsymbols
   obtain ⟨size, sections⟩ := mapM_range hsections
-  refine ⟨rfl, valid_of_check check, h, rows, header, table, rfl, ?_, ?_, count, ?_⟩
+  refine ⟨rfl, valid_of_check check, h, rows, header, table, rfl, ?_, ?_, count, ?_, _, listed, size, fun i t ht => ?_⟩
   · intro i hi
     obtain ⟨s, hs, read⟩ := found i hi
     obtain ⟨t, ht, finish⟩ := sections i hi
@@ -162,6 +164,8 @@ theorem readObject_ok {path : String} {b : ByteArray} {o : ObjectFile}
   · intro k r hr
     obtain ⟨s, hs, read⟩ := symbols k (Array.getElem?_eq_some_iff.mp hr).1
     exact ⟨s, hs, symbolAt_ok hr read⟩
+  · rw [Array.getElem?_append_left (Array.getElem?_eq_some_iff.mp ht).1]
+    exact ht
 
 theorem field_ok {b : ByteArray} {p n v : Nat} (h : field b p n = .ok v) :
     p+n ≤ b.size ∧ v = Relr.Elf.number b p n := by

@@ -328,8 +328,10 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) : Result (St
     let some i := c.atoms[(f,n)]? | throw s!"{describe c k} is in a discarded section"
     let d := p.atoms[i]!.data
     if mergeable d then
-      -- An operand before the end of its instruction has a negative rest.
-      let addend := max 0 addend
+      -- A named constant is the one at the symbol. Only for a section symbol
+      -- does the addend choose. It is negative if an operand comes before
+      -- the end of its instruction.
+      let addend := if p.kind k == 3 then max 0 addend else 0
       let at_ := (off+addend).toNat
       require (at_ < d.size && c.same d at_ (((a : Int)+addend) % 2^64).toNat) differs
       return .settled
@@ -338,7 +340,22 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) : Result (St
       pure start
     require (off ≤ a) differs
     return .section_ i (a-off)
-  | .shared .. => require (published ()) differs; return .settled
+  | .shared l i =>
+    require (published ()) differs
+    let lib := p.link.source.libraries[l]!
+    let s := lib.symbols[i]!
+    if p.function k then
+      -- The PLT entry stands for the function in every module.
+      let site ← c.entry a
+      if h : Bound c.x c.v c.b .address k 0 site then return .bound ⟨a,.address,k,0,site,h⟩
+      throw differs
+    -- The loader copies the variable here, perhaps by another of its names.
+    let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
+    let some copied := c.v.symbol c.b e.row | throw differs
+    require (c.v.machine.request e.code == some .copy && copied.value == a && c.v.allows 6 a (c.v.written c.b e) &&
+      lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && t.size == c.v.written c.b e)
+      s!"invalid copy of {describe c k}"
+    return .settled
   | .absolute n => require (a == n) differs; return .settled
   | .missing => return .settled
   | .layout _ =>
@@ -406,16 +423,28 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
   | .slotRelative .address =>
     let old := fun i => bytes d.data (r.offset-i)
     let new := fun i => bytes c.b (p-i)
-    if r.offset ≥ 2 && [41,42].contains r.code && r.addend == -4 then
-      if old 2 == 0x8b && new 2 == 0x8d then
+    let register := old 1/8%8
+    -- Relocation 9 does not promise which instruction it is in.
+    let load := old 1 % 64/8*8+5 == old 1 && (r.code != 9 || old 3/8 == 9 && old 6 != 0x62)
+    if r.offset ≥ 2 && [9,41,42,43].contains r.code && r.addend == -4 then
+      if old 2 == 0x8b && load && new 2 == 0x8d && new 1 == old 1 then
         return ((r.offset-2,6),← c.direct k (relative ()) 0)
-      -- `mov $f, %reg` moves the top bit of the register number.
-      if old 2 == 0x8b && new 2 == 0xc7 then
-        return ((r.offset-min r.offset 3,7),← c.direct k (displacement c.b p 4 % 2^64).toNat 0)
       if old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
         return ((r.offset-2,6),← c.branch a (relative ()) k)
       if old 2 == 0xff && old 1 == 0x25 && new 2 == 0xe9 && bytes c.b (p+3) == 0x90 then
         return ((r.offset-2,6),← c.branch a (((a : Int)+3+displacement c.b (p-1) 4) % 2^64).toNat k)
+      -- The address as an operand. The register moves to another field, and
+      -- so do its top bits in the prefix.
+      let operand := match old 2 with
+        | 0x8b => some (0xc7,0xc0+register)
+        | 0x85 => some (0xf7,0xc0+register)
+        | op => if op % 8 == 3 && op < 0x40 then some (0x81,0xc0+op+register-3) else none
+      if operand == some (new 2,new 1) && load && r.code != 9 then
+        let target ← c.direct k (displacement c.b p 4 % 2^64).toNat 0
+        if r.code == 41 then return ((r.offset-2,6),target)
+        let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
+        require (r.offset ≥ 3 && new 3 == prefix_) s!"changed instruction for {describe c k}"
+        return ((r.offset-3,7),target)
     return (own,← c.word a (relative ()) k 0)
   | .tableRelative | .size => return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
@@ -706,6 +735,18 @@ private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v 
       | .settled => r := {r with local_ := r.local_+1}
     follow c fuel next r
 
+/-- NOPs of any length, as linkers and assemblers write them. -/
+private def idle : Nat → List Nat → Bool
+  | _, [] => true
+  | 0, _ => false
+  | fuel+1, code =>
+    -- Prefixes for operand size and for the CS segment.
+    match code.dropWhile fun n => n == 0x66 || n == 0x2e with
+    | 0x90::rest => idle fuel rest
+    | 0x0f::0x1f::0x00::rest | 0x0f::0x1f::0x40::0::rest | 0x0f::0x1f::0x44::0::0::rest
+    | 0x0f::0x1f::0x80::0::0::0::0::rest | 0x0f::0x1f::0x84::0::0::0::0::0::rest => idle fuel rest
+    | _ => false
+
 /-- Places that the loader knows without following a reference. -/
 private def Context.seeds (c : Context) : Result (List (Nat × Nat)) := do
   let x := c.x
@@ -718,12 +759,24 @@ private def Context.seeds (c : Context) : Result (List (Nat × Nat)) := do
     | _ => none
   for (k,row) in x.tables.rowOf.toList do
     let want := x.wantedSymbol k
-    if !(x.plan.place k matches .inside ..) then continue
+    let raw := fun i => (c.v.tags.lookup 6).bind fun t => c.v.offset c.b (t+24*i) 24
+    if !(x.plan.place k matches .inside ..) then
+      -- The loader only goes on without a definition if the reference is weak.
+      let weak := fun n : Nat => n == 2
+      for i in c.rows.getD want.name [] do
+        if (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
+          require ((raw i).any fun p => weak (bytes c.b (p+4)/16) == weak x.tables.rows[row]!.binding)
+            s!"different binding of {describe c k}"
+      continue
     let found := (c.rows.getD want.name []).filterMap fun i => ((c.v.symbol c.b i).filter fun s =>
       s.defined && s.tag == want.tag).map (i,·)
     let [(i,s)] := found | throw s!"missing or ambiguous export {describe c k}"
     let own := x.tables.rows[row]!
-    let some p := (c.v.tags.lookup 6).bind fun t => c.v.offset c.b (t+24*i) 24 | throw "missing symbol table"
+    let some p := raw i | throw "missing symbol table"
+    -- Index one is for definitions without a version.
+    if want.tag.isNone then
+      if let some t := c.v.tags.lookup 0x6ffffff0 then
+        require ((c.v.offset c.b (t+2*i) 2).any fun p => number c.b p 2 == 1) s!"different version of {describe c k}"
     require (bytes c.b (p+4) % 16 == own.kind && bytes c.b (p+5) % 4 == own.visibility % 4 && number c.b (p+16) 8 == own.size)
       s!"different type or size of {describe c k}"
     out := (start k s.value).toList ++ out
@@ -744,10 +797,11 @@ private def Context.seeds (c : Context) : Result (List (Nat × Nat)) := do
     let s := x.layout.sections[i]!
     if x.defined k != s.addr then continue
     let some at_ := c.v.tags.lookup tag | throw s!"missing {symbol}"
-    -- It also runs through the space between two pieces.
+    -- It also runs through the space between two pieces. LLD puts traps there.
     for (q,next) in s.pieces.toList.zip (s.pieces.toList.drop 1) do
       let from_ := q.2+x.plan.atoms[q.1]!.data.size
-      require ((List.range (next.2-from_)).all fun n => c.starts (at_+from_+n) [0x90]) s!"different code in {symbol}"
+      let some p := c.near (at_+from_) (next.2-from_) | throw s!"different code in {symbol}"
+      require (idle (next.2-from_) ((List.range (next.2-from_)).map fun n => bytes c.b (p+n))) s!"different code in {symbol}"
     out := s.pieces.toList.map (fun (i,off) => (i,at_+off)) ++ out
   return out
 

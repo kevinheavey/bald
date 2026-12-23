@@ -98,10 +98,9 @@ files that define the same names. The `*_link_order.py` tests compare which defi
 reach the output, and the order of constructors, with LLD and Bald. Contents may
 otherwise be in any order.
 
-Bald's Mach-O linker can run constructors of archive members in another order than
-`ld64.lld`, as it did in 33 of 400 such links. C++ does not promise an order between files, so the
-test allows it. In one of them Bald also kept another weak definition, because one member
-asked for the other and both define the name. That case is listed as `KNOWN`.
+If an object follows an archive, Bald's Mach-O linker places files
+[as ld64 does](compatibility.md). Constructors can then run in another order than with
+`ld64.lld`, which the test allows. C++ does not promise an order between files.
 
 ### In the order of the archive
 

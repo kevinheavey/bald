@@ -103,7 +103,11 @@ private theorem step_known (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
     obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
     cases ok
     exact (h.ask hr).1
-  | alternates => exact substitute_known h ok
+  | alternates =>
+    obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
+    obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact substitute_known (substitute_known h one) two
 
 private theorem walk_known {c d : Choosing} {pool rest : Pool Task} {work : List Task} (h : Known c.resolved)
     (ok : Choosing.walk.run c pool work = .ok (d,rest)) : Known d.resolved :=
@@ -128,11 +132,10 @@ private theorem run_known {q : Request} {r : Resolved} (ok : Resolved.run q = .o
   obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok
   exact settle_known (walk_known (walk_known (walk_known start one) two) three) ok
 
-/-- If no name is left undefined, each symbol that a file needs from
-elsewhere has a definition with its name in a file of the link. -/
+/-- Each symbol that a file needs from elsewhere, if its name is not left undefined, has a definition with its name in a file of the link. -/
 theorem Resolved.run_exact {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r)
-    (none : r.table.undefined = []) {i k : Nat} {o : ObjectFile} {s : Symbol}
-    (ho : r.files[i]? = some (.object o)) (hs : o.symbols[k]? = some s) (needs : s.needs = true) :
+    {i k : Nat} {o : ObjectFile} {s : Symbol} (ho : r.files[i]? = some (.object o)) (hs : o.symbols[k]? = some s)
+    (needs : s.needs = true) (there : s.name ∉ r.table.undefined) :
     ∃ g c f, r.table.find? s.name = some g ∧ g.chosen = some c ∧ r.files[c.file]? = some f ∧
       f.Defines c.symbol s.name := by
   obtain ⟨ss,sound,size,each⟩ := run_known ok
@@ -141,7 +144,7 @@ theorem Resolved.run_exact {q : Request} {r : Resolved} (ok : Resolved.run q = .
     simp only [ObjectFile.summary,List.mem_toArray,List.mem_filterMap,List.mem_range]
     exact ⟨k,(Array.getElem?_eq_some_iff.mp hs).1,by
       simp only [hs,Option.filter_some,needs,ite_true,Option.map_some]⟩
-  obtain ⟨g,c,t,hg,hc,ht,p,hp,name,symbol⟩ := Table.resolved sound none (List.mem_of_getElem? hu) hd rfl
+  obtain ⟨g,c,t,hg,hc,ht,p,hp,name,symbol⟩ := Table.defined sound (List.mem_of_getElem? hu) hd rfl there
   have lt : c.file < r.files.size := size ▸ (List.getElem?_eq_some_iff.mp ht).1
   obtain ⟨t',ht',d⟩ := each c.file _ (Array.getElem?_eq_getElem lt)
   cases ht.symm.trans ht'

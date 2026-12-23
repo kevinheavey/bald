@@ -24747,14 +24747,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-validate-wasm"
-version = "0.1.0"
-dependencies = [
- "tempfile",
- "wasmparser",
-]
-
-[[package]]
 name = "bald-validate-x86"
 version = "0.1.0"
 dependencies = [

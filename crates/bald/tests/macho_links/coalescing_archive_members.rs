@@ -118,3 +118,49 @@ fn lazily_loaded_archive_member_precedes_later_inputs() {
          `pick = 1` is kept; bald placed the lazily loaded member after the later input: {failures:?}"
     );
 }
+
+/// `-u _a` loads `m3.o`, whose references load `m1.o`, whose reference loads
+/// `m2.o`. ld64 and ld64.lld keep the first weak copy that they read, so `_b` is
+/// `m3.o`'s and `_c` is `m1.o`'s, although ld64.lld places the members in the opposite order.
+#[test]
+fn the_first_member_read_supplies_a_weak_definition() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = crate::support::puts_sdk(&t);
+    for arch in ["arm64", "x86_64"] {
+        let target = format!("{arch}-apple-macos11");
+        let weak = |name: &str, value: u32| {
+            format!(".globl {name}\n.weak_definition {name}\n.p2align 2\n{name}: .long {value}\n")
+        };
+        let members = [
+            ("m1", [weak("_b", 11), weak("_c", 12), ".globl _m1\n_m1: .quad _f\n".into()]),
+            ("m2", [weak("_c", 22), weak("_f", 23), String::new()]),
+            ("m3", [weak("_a", 30), weak("_b", 31), ".globl _m3\n_m3: .quad _c\n".into()]),
+        ]
+        .map(|(name, parts)| {
+            let source = format!(".data\n{}.subsections_via_symbols\n", parts.concat());
+            t.compile(&["clang", "-target", &target], &format!("{name}_{arch}.s"), &source, &[])
+        });
+        // GNU ar writes no symbol index for Mach-O, and ld64.lld then loads every member.
+        let archive = t.path(&format!("libm_{arch}.a"));
+        crate::support::llvm_archive(&archive, &members.each_ref().map(|m| m.as_path()));
+        let observed = [reference_lld_path(Flavor::Ld64Lld), bald_executable()].map(|linker| {
+            let out = t.path(&format!("weak_{arch}.dylib"));
+            let inputs = ["-dylib", "-u", "_a", archive.to_str().unwrap()];
+            assert_success(&link(&linker, arch, &root, &out, &inputs, false), "link");
+            let data = std::fs::read(&out).unwrap();
+            let symbols = symbol_table(&data);
+            let data = &data;
+            let mut found: Vec<_> = (symbols.iter())
+                .filter(|s| ["_a", "_b", "_c", "_f"].contains(&s.name.as_str()))
+                .map(|s| {
+                    let bytes = read_at_vmaddr(data, s.n_value, 4).expect("the definition has contents");
+                    (s.n_value, s.name.clone(), u32::from_le_bytes(bytes.try_into().unwrap()))
+                })
+                .collect();
+            found.sort();
+            found.into_iter().map(|(_, name, value)| (name, value)).collect::<Vec<_>>()
+        });
+        let expected = [("_f", 23), ("_c", 12), ("_a", 30), ("_b", 31)].map(|(n, v)| (n.to_owned(), v)).to_vec();
+        assert_eq!(observed, [expected.clone(), expected], "{arch}: ld64.lld, then Bald");
+    }
+}
