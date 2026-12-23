@@ -8,12 +8,14 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_dynamic_tls_callbacks import FLAGS, IE, MODES
+from link_dynamic_tls_callbacks import FLAGS, IE
 from link_dynamic_tls_indirect import build
 from link_libc import INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 SOURCE = """
@@ -30,8 +32,6 @@ int value(void) { return state; }
 int other(void) { return spare; }
 """
 CLIENT = "int value(void); int main(void) { return value(); }"
-MODES_WITH_STARTUP = [*MODES, "--compare-startup"]
-FAIL = "different library callback sequence"
 
 
 def arrays(data, sec, packed):
@@ -52,7 +52,7 @@ def fields():
     return [(off, k) for _, off, k, _, _ in rela_entries(data, sec, table)]
 
 
-def mutate(ref, out, args, lib, original, data, model, packed):
+def mutate(ref, out, lib, data, model, packed):
     sec = sections(data)
     rows = [r for tab in (".rela.dyn", ".rela.plt") if tab in sec for r in rela_entries(data, sec, tab)]
     a, b = arrays(data, sec, packed)
@@ -63,8 +63,7 @@ def mutate(ref, out, args, lib, original, data, model, packed):
     bad[a:a+8], bad[b:b+8] = bad[b:b+8], bad[a:a+8]
     lib.write_bytes(bad)
     execute(out, [12])
-    for mode in MODES_WITH_STARTUP:
-        run(ref, mode, out, *args, original, "--against", lib, failure=FAIL)
+    refuse_linked(ref, lib)
 
     # Change only the first constructor. The exported reader and
     # the complete set of private slots and TLS bytes stay identical.
@@ -89,7 +88,7 @@ def mutate(ref, out, args, lib, original, data, model, packed):
         struct.pack_into("<i", bad, pc+off, alt-here)
     lib.write_bytes(bad)
     execute(out, [6])
-    run(ref, "--compare-tls", out, *args, original, "--against", lib, failure=FAIL)
+    refuse_linked(ref, lib)
 
     # Damage an operand in each resolver call, the descriptor call
     # register, or the original MOV register. No input was changed.
@@ -101,7 +100,7 @@ def mutate(ref, out, args, lib, original, data, model, packed):
         bad = bytearray(raw)
         bad[pc+off] ^= 1
         lib.write_bytes(bad)
-        run(ref, "--compare-unwind", out, *args, original, "--against", lib, failure=FAIL)
+        refuse_linked(ref, lib)
     lib.write_bytes(raw)
 
 
@@ -129,11 +128,9 @@ def compare(ref, tools, model, flags, packed):
         data = lib.read_bytes()
         lib.write_bytes(without_sections(data))
         execute(out, [42])
-        for mode in MODES_WITH_STARTUP:
-            run(ref, mode, out, *args, original, "--against", lib)
         if tool != ref:
-            run(ref, "--compare-unwind", out, *args, lib, "--against", original)
-            mutate(ref, out, args, lib, original, data, model, packed)
+            compare_linked(ref, lib)
+            mutate(ref, out, lib, data, model, packed)
 
 
 def mixed(ref, tools, tag, flags, direct):
@@ -181,9 +178,7 @@ def mixed(ref, tools, tag, flags, direct):
         sec = sections(data)
         lib.write_bytes(without_sections(data))
         execute(out, [42])
-        for mode in MODES_WITH_STARTUP:
-            run(ref, mode, out, *args, original, "--against", lib)
-            run(ref, mode, out, *args, lib, "--against", original)
+        compare_linked(ref, lib)
         if tool != "ld.bfd":
             continue
         # Check the actual rewrite and corrupt it independently at
@@ -202,8 +197,7 @@ def mixed(ref, tools, tag, flags, direct):
             bad = without_sections(data)
             bad[off] ^= 1
             lib.write_bytes(bad)
-            for mode in MODES:
-                run(ref, mode, out, *args, original, "--against", lib, failure=FAIL)
+            refuse_linked(ref, lib)
 
 
 def main():

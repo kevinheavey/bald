@@ -30,7 +30,7 @@ def exportLine (e : Export) : String :=
     | .regular a => s!"regular {a}"
     | .absolute v => s!"absolute {v}"
     | .threadLocal a => s!"thread-local {a}"
-    | .reexport l n => s!"reexport {l} {n}"
+    | .reexport l n t => s!"reexport {l} {n}{if t then " thread-local" else ""}"
     | .resolver s f => s!"resolver {s} {f}"
   s!"export {e.name} {target}{if e.weak then " weak" else ""}"
 
@@ -87,7 +87,7 @@ seldom write some of them. -/
 def samples (base : Nat) : List Export := [
   ⟨"_name",.regular (base+0x1000),false⟩, ⟨"_names",.regular (base+0x4000),true⟩,
   ⟨"_na",.absolute 0xfedcba9876543210,false⟩, ⟨"_local",.threadLocal (base+0x2000),false⟩,
-  ⟨"_lo",.reexport 0 "_lo",false⟩, ⟨"_long",.reexport 0 "_puts",true⟩,
+  ⟨"_lo",.reexport 0 "_lo",false⟩, ⟨"_long",.reexport 0 "_puts",true⟩, ⟨"_lone",.reexport 0 "_alone" true,false⟩,
   ⟨"_chosen",.resolver (base+0x3000) (base+0x3010),false⟩, ⟨"other",.regular base,false⟩]
 
 def main : List String → IO UInt32

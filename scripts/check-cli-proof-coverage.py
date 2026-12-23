@@ -43,12 +43,17 @@ def lean_runners():
 def cataloged():
     """The theorems whose axioms check-crates-aeneas.py checks in CI."""
     workflow = (ROOT / ".github/workflows/aeneas.yml").read_text()
-    # The job runs the shared catalog in shards and one catalog for each other format.
-    formats = re.search(r"^ *format: \[([^\]]*)\]", workflow, re.M)
-    if "scripts/check-crates-aeneas.py" not in workflow or not formats:
+    # Each job runs one shard of the catalogs that its matrix row names.
+    shards = {}
+    for formats, index, count in re.findall(r"^ *- \{formats: ([\w ]+), shard: (\d+)/(\d+)\}$", workflow, re.M):
+        for name in formats.split():
+            shards.setdefault(name, []).append((int(index), int(count)))
+    if "scripts/check-crates-aeneas.py" not in workflow or not shards:
         raise ValueError("missing the catalog job in aeneas.yml")
-    stems = ["crates-aeneas"] if re.search(r"\bformat: shared\b", workflow) else []
-    stems += [f"crates-aeneas-{name}" for name in re.findall(r"\w+", formats[1])]
+    for name, found in shards.items():
+        if sorted(found) != [(i, len(found)) for i in range(1, len(found) + 1)]:
+            raise ValueError(f"aeneas.yml does not run every shard of the {name} catalog once")
+    stems = ["crates-aeneas" if name == "shared" else f"crates-aeneas-{name}" for name in shards]
     return {(module, theorem) for stem in stems
             for crate in tomllib.loads((ROOT / f"scripts/{stem}.toml").read_text()).values()
             for module, theorems in crate.get("modules", {}).items() for theorem in theorems}

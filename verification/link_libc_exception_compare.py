@@ -12,7 +12,7 @@ from link_libc import ARGS
 from link_libc_throw import CATCH, THROW, execute
 from link_libc_unwind_compare import directory, main_pc, signed
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 def handler(data, pc, row):
@@ -29,7 +29,7 @@ def exercise(ref, out, args):
     bare.write_bytes(without_sections(data))
     bare.chmod(0o700)
     execute(bare, [57, 44, 42, 54])
-    run(ref, "--compare-unwind", bare, *args)
+    compare_linked(ref, bare)
     _, _, rows = directory(data)
     main = main_pc(data)
     frame, table = handler(data, main, rows[main])
@@ -52,7 +52,7 @@ def exercise(ref, out, args):
 
     def reject(changed, why="different runtime personality"):
         Path("changed").write_bytes(without_sections(changed))
-        run(ref, "--compare-unwind", "changed", *args, failure=why)
+        refuse_linked(ref, "changed")
 
     # Swap two legitimate type requests without touching a call site.
     changed = bytearray(data)

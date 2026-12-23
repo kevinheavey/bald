@@ -11,7 +11,7 @@ import tempfile
 from link_dynamic import damaged, sections
 from link_dynamic_objects import link
 from link_libc import ARGS, exercise
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 STATE = """
@@ -60,8 +60,7 @@ def run_all(ref, bald, files, *opts):
     for flag in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
         run("gcc", flag, "-pie", "-Wl,-rpath,$ORIGIN", "-o", "other", *opts, *files, "-pthread")
         exercise(Path("other"), b"")
-        run(ref, "--compare-tls", "other", *args)
-        run(ref, "--compare-unwind", "other", *args)
+        compare_linked(ref, "other")
     return out, args
 
 
@@ -166,15 +165,14 @@ int main(void) {
             link(ref, out, args)
             require("_TLS_MODULE_BASE_" not in run("readelf", "-Ws", out), "exported the module marker")
         exercise(out, b"")
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, out, *args)
+        compare_linked(ref, out)
         data = out.read_bytes()
         base = defined(data, b"value", not flag)
         for offset in [field-3, field, field+4, *dtp]:
             bad = bytearray(data)
             bad[at(data, base+offset)] ^= 1
             Path("wrong-base").write_bytes(bad)
-            run(ref, "--compare-tls", "wrong-base", *args, failure="uncaught exception")
+            refuse_linked(ref, "wrong-base")
     for pos in [sec[".symtab"][0]+24*idx+4, sec[".text.value"][0]+field-1,
                 a+16, marker, marker+12, marker+16]:
         bad = bytearray(src)

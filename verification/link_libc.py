@@ -9,7 +9,9 @@ import subprocess
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 from link_reference_tls import tls_header
 
 
@@ -111,9 +113,7 @@ def inspect(ref, path, obj):
 
 
 def compare_startup(ref, image, obj, mutate=False):
-    run(ref, "--compare-startup", image, *ARGS, obj)
-    if obj != "simple.o":
-        run(ref, "--compare-unwind", image, *ARGS, obj)
+    compare_linked(ref, image)
     if not mutate:
         return
     data = image.read_bytes()
@@ -132,7 +132,7 @@ def compare_startup(ref, image, obj, mutate=False):
         damaged = bytearray(data)
         damaged[offset] ^= 1
         Path("bad-entry").write_bytes(damaged)
-        run(ref, "--compare-startup", "bad-entry", *ARGS, obj, failure="uncaught exception")
+        refuse_linked(ref, "bad-entry")
 
 
 def link(ref, bald, name, source, flags=(), stdout=b""):

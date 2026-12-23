@@ -73,8 +73,8 @@ theorem retained {q : Query} {s g : Sym} (sym : External s)
     (within : Within q) (normal : tag g ≠ 10#u8) :
     q.run s = ok (.Ok (imageTarget s g)) := by
   enter_lookup sym preempt
-  simp only [own,bind_ok,image,define q,kind,ite_eq_right normal,bald_elf_types.STT_FUNC,
-    visibility,binding,imageTarget,hidden]
+  simp only [own,bind_ok,image,define q,kind,ite_eq_right normal,
+    visibility,binding,imageTarget,hidden,bald_elf_types.STT_FUNC]
   rcases within with h | ⟨h,escape⟩
   · rw [h,bind_ok,ite_eq_right (by decide)]
     generalize vis g = v

@@ -16,6 +16,10 @@ inductive Source where
   /-- A thing: an input function, the constructors or a wrapper. -/
   | thing (t : Thing)
   | trap (type : FuncType)
+  /-- Work out the module's own addresses when it starts. -/
+  | start
+  /-- Store addresses in data once other modules are there. -/
+  | relocator
   deriving Repr, Inhabited
 
 /-- Data segments that go together, one after another. -/
@@ -45,9 +49,9 @@ structure Plan where
   /-- The number of the first trapping function, and the table entry of the first with an address. -/
   firstTrap : Nat := 0
   firstTrapSlot : Nat := 0
-  /-- Constant globals that hold addresses, by value. -/
-  constants : Array Nat := #[]
-  constantAt : Std.HashMap Nat Nat := {}
+  /-- Globals that hold addresses, by value. The start function sets those that count from a base. -/
+  constants : Array Address := #[]
+  constantAt : Std.HashMap Address Nat := {}
   groups : Array Group := #[]
   hasTable : Bool := false
   /-- Whether the table has 64-bit indices. -/
@@ -137,16 +141,27 @@ def Shape.space : Shape → Space
 def number (im : Std.HashMap Thing Nat) (first : Nat) (things : Array Thing) : Std.HashMap Thing Nat :=
   things.toList.zipIdx.foldl (fun im (t, i) => im.insert t (first+i)) im
 
-/-- The address in a constant global, for a claim that one exists. -/
-def Image.pointed (im : Image) : Claim → Result Nat
-  | .pointer t offset => return (← must (im.at t) s!"{repr t} has no number")+offset
-  | .fixedPointer n => .ok n
+def Options.addressOf (o : Options) (t : Thing) (n : Nat) (offset : Int) : Address :=
+  t.address o.movable (if o.wide then 64 else 32) n offset
+
+/-- The address in a global of the module's own, for a claim that one exists. -/
+def Image.pointed (o : Options) (im : Image) : Claim → Result Address
+  | .loaded t offset => return o.addressOf t (← must (im.at t) s!"{repr t} has no number") offset
+  | .pointer t offset => return ⟨.fixed, (← must (im.at t) s!"{repr t} has no number")+offset⟩
+  | .fixedPointer n => .ok ⟨.fixed, n⟩
   | _ => .error "not a pointer"
 
 def Link.plan (l : Link) (s : Settings) : Result Plan := do
-  let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && l.files.any (·.module.imports.any (isTable ·.item)))
+  let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && !s.options.movable && l.files.any (·.module.imports.any (isTable ·.item)))
     ((l.features s).1.contains "mutable-globals")
   let r ← l.gather offers
+  let (offers, r) := if s.options.exportAll then l.offerBounds offers r else (offers, r)
+  let movable := s.options.movable
+  /- A loader has the only table for functions. As in wasm-ld, no table is imported for nothing. -/
+  let needsTable := r.seen.contains (.made tableName) || !r.trapSlots.isEmpty || r.things.any fun
+    | .slot _ => true
+    | _ => false
+  let s := {s with importTable := needsTable && (s.importTable || movable)}
   let rank : Std.HashMap Nat Nat := l.listed.zipIdx.foldl (fun m (f, i) => m.insert f i) {}
   /- Things of one kind in the order of the files. -/
   let sorted (index : Thing → Option (Nat × Nat)) : List Thing :=
@@ -170,7 +185,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let made (n : String) := r.things.filter (· == .made n)
   let wraps := l.wrapsCommands r.live
   let commands := if !wraps then #[] else offers.toArray.filterMap fun o =>
-    match exportClaim wraps o.space o.what with
+    match exportClaim l.options wraps o.space o.what with
     | some (.thing (.command t) _) => some (Thing.command t)
     | _ => none
   let commands := commands.foldl (fun a t => if a.contains t then a else a.push t) #[]
@@ -184,7 +199,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let functions := ctors.map .thing ++ r.traps.map .trap ++ inputs.map .thing ++ commands.map .thing
   /- Tables. The one for functions comes first, for code that takes that for granted. -/
   let slots := r.things.filter fun | .slot _ => true | _ => false
-  let hasTable := !slots.isEmpty || !r.trapSlots.isEmpty || r.seen.contains (.made tableName) || s.importTable
+  let hasTable := needsTable || s.importTable
   let tables := (sorted fun | .table f i => some (f, i) | _ => none).toArray
   let own := if s.importTable then 1 else 0
   let table := if s.importTable then 0 else (outside .table).size
@@ -206,7 +221,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let live := (live.toList.map fun | .data f s _ => (f, s) | _ => (0, 0)).mergeSort fun (f, i) (g, j) =>
     let (f, g) := (rank.getD f 0, rank.getD g 0)
     f < g ∨ f = g ∧ i ≤ j
-  let start ← s.dataStart
+  let start ← if movable then pure 0 else s.dataStart
   let mut low := start
   let mut groups := #[]
   let mut segments : Std.HashMap (Nat × Nat) Nat := {}
@@ -221,8 +236,8 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   for t in r.things do if let .data f i p := t then
     at_ := at_.insert t ((segments.getD (f, i) 0)+p)
   let after := alignUp dataEnd stackAlign
-  let top := if s.stackFirst then s.options.stackSize else after+s.options.stackSize
-  let heap := if s.stackFirst then after else top
+  let top := if movable then 0 else if s.stackFirst then s.options.stackSize else after+s.options.stackSize
+  let heap := if movable then dataEnd else if s.stackFirst then after else top
   let memory ← s.memoryLimits heap
   /- Symbols of the linker's own that are addresses. -/
   for t in r.things do if let .made name := t then
@@ -246,18 +261,21 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   at_ := number at_ (outside .global).size globals
   let image : Image := {
     place := at_, live := r.live, table := if hasTable then table else 0, tableBase := s.tableBase, threadBase,
-    stackTop := some top }
+    stackTop := if movable then none else some top }
   let mut constants := #[]
-  let mut constantAt : Std.HashMap Nat Nat := {}
-  let exported := offers.filterMap fun o => exportClaim wraps o.space o.what
+  let mut constantAt : Std.HashMap Address Nat := {}
+  let exported := offers.filterMap fun o => exportClaim l.options wraps o.space o.what
   for c in r.pointers.toList ++ exported.filter fun | .pointer .. | .fixedPointer _ => true | _ => false do
-    let a ← image.pointed c
+    let a ← image.pointed l.options c
     if !constantAt.contains a then
       constantAt := constantAt.insert a ((outside .global).size+globals.size+constants.size)
       constants := constants.push a
+  let functions := functions ++ (if constants.any (·.base != .fixed) then #[.start] else #[]) ++
+    if r.stores then #[.relocator] else #[]
+  let wideTable := l.wideTable r.things
+  require (!movable || wideTable == s.options.wide) "code for a 32-bit table in a module that a loader is to place"
   return {
     link := l, settings := s, image, offers, imports, functions, slots := entries, globals, tables, tags
-    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, groups, hasTable, memory
-    wideTable := l.wideTable r.things }
+    traps := r.traps, trapSlots := r.trapSlots, firstTrap, firstTrapSlot, constants, constantAt, groups, hasTable, memory, wideTable }
 
 end WasmLink.Meaning

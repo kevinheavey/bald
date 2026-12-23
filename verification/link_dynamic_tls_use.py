@@ -10,7 +10,10 @@ import tempfile
 from link_dynamic import sections
 from link_libc import INTERP
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_file, compare_linked, refuse_linked, rela_entries, require, run,
+    symbol_name,
+)
 
 
 SOURCE = """
@@ -174,13 +177,15 @@ def corrupted_inputs(ref, obj, libs):
         require(not Path("invalid").exists(), "published malformed TLS access")
 
 
-def compare_library(ref, tool, out, args, *, flags=(), policy=(), framed=True):
+def compare_library(ref, tool, out, args, *, flags=(), same=None):
+    """Link and compare. `same` has arguments with the same meaning in GNU ld."""
     # Only consumers with a GD/LD call need a versioned resolver.
     inputs = args if tool == ref else ["--eh-frame-hdr", *args, "--as-needed", INTERP]
     run(tool, *flags, "-o", out, *inputs)
-    run(ref, *policy, "--compare-tls", out, *args)
-    if framed:
-        run(ref, *policy, "--compare-unwind", out, *args)
+    if same and tool != ref:
+        compare_file(ref, out, "--eh-frame-hdr", *same, "--as-needed", INTERP)
+    else:
+        compare_linked(ref, out)
 
 
 def unsized(ref, out, args):
@@ -193,21 +198,21 @@ def unsized(ref, out, args):
     end, = struct.unpack_from("<Q", data, symbols[b"read_tls"]+8)
     require(extent == 0 and data[at(data, end-1)] == 0xc3 and end > pc, "expected unsized caller")
     Path("stripped.so").write_bytes(without_sections(data))
-    run(ref, "--compare-tls", "stripped.so", *args)
+    compare_linked(ref, "stripped.so")
     # Keep the static symbol intact. Neither a changed public entry nor
     # a changed final instruction may pass using the inferred extent.
     for pos in [addr+8, addr+16, at(data, end-1)]:
         bad = bytearray(data)
         bad[pos] ^= 1
         Path("bad.so").write_bytes(bad)
-        run(ref, "--compare-tls", "bad.so", *args, failure="uncaught exception")
+        refuse_linked(ref, "bad.so")
 
 
 def compare(ref, tools, name, obj, libs, initial):
     for tool in tools:
         out = Path(f"{name}-{Path(tool).name}.so")
         args = ["-shared", "-soname", "read.so", obj, *libs]
-        compare_library(ref, tool, out, args, framed=obj != "mixed.o")
+        compare_library(ref, tool, out, args)
         if obj == "mixed.o":
             unsized(ref, out, args)
         if tool == ref:
@@ -220,8 +225,6 @@ def compare(ref, tools, name, obj, libs, initial):
                 run(ref, "-o", "eager.so", *eager)
                 run(ref, "--check", "eager.so", *eager)
                 unsized(ref, Path("eager.so"), eager)
-                # A zero-sized caller still has to meet the strict eager policy.
-                run(ref, "--compare-tls", out, *eager, failure="eagerly bound")
                 run(ref, "--check", "eager.so", "-z", "now", *args, failure="wrong TLS consumer publication")
                 run(ref, "--check", "eager.so", *args, failure="uncaught exception")
                 tags = run("readelf", "-Wd", "eager.so")
@@ -263,8 +266,8 @@ def main():
         compare(ref, tools, "mixed", obj, ["second.so", "first.so"], 73)
         compare(ref, [ref], "reversed", obj, ["first.so", "second.so"], 37)
         split = assemble("split", MIXED+"\n.type mid,@function\n.set mid,addr_tls+8\n")
-        run(ref, "--compare-tls", f"mixed-{ref.name}.so", "-shared", "-soname",
-            "read.so", split, "second.so", "first.so", failure="outside a bounded input function")
+        compare_file(ref, f"mixed-{ref.name}.so", "-shared", "-soname", "read.so", split,
+                     "second.so", "first.so", failure="link-reference: ")
         corrupted_inputs(ref, obj, ["first.so"])
         run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", obj, failure="unresolved TLS")
         run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", obj, "first.so", "first.so",

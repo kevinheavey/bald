@@ -1,7 +1,7 @@
 # Inputs of the Lean linker for Mach-O
 
-[The linker](macho-linker.md) reads its inputs with these modules. Streams 44 to 47 of the
-[roadmap](lean-linker-roadmap.md) extend it. [Mach-O programs](macho-programs.md) describes
+[The linker](macho-linker.md) reads its inputs with these modules. Stream 46 of the
+[roadmap](lean-linker-roadmap.md) extends it. [Mach-O programs](macho-programs.md) describes
 the programs it is tested on.
 
 ## Reading files

@@ -258,7 +258,7 @@ background() {
 rust_job() {
     # The wasm32 targets are for verification/wasm_link_programs.py.
     for target in aarch64-unknown-linux-gnu x86_64-pc-windows-msvc \
-        wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads; do
+        wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads wasm32-wasip2 wasm32v1-none; do
         (cd "$ROOT" && rustup target add "$target" >/dev/null 2>&1) \
             && log "rust target $target ready" \
             || log "could not add rust target $target"

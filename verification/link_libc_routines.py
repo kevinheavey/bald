@@ -10,10 +10,11 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_libc import ARGS
-from link_libc_callbacks import MODES
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 PROGRAM = """
@@ -109,14 +110,13 @@ def corrupt(ref, data, options, shared):
             pcs = [first, second, second+5]
         require(all(data[at(data, pc)] == 0xe8 for pc in pcs), ("unexpected calls", pcs))
 
-        def reject(changes, modes=MODES[1:2] if shared else MODES[:1]):
+        def reject(changes):
             bad = without_sections(data)
             for off, fmt, value in changes:
                 require(struct.unpack_from("<"+fmt, bad, off)[0] != value, ("unchanged", off))
                 struct.pack_into("<"+fmt, bad, off, value)
             Path("bad-routine").write_bytes(bad)
-            for mode in modes:
-                run(ref, mode, "bad-routine", *options, failure="different startup callbacks")
+            refuse_linked(ref, "bad-routine")
 
         reject([(entries[tag], "Q", address+1)])
         reject([(at(data, q+3), "B", 16)])
@@ -132,8 +132,7 @@ def corrupt(ref, data, options, shared):
         # and the symbol table intact. In a DSO one call uses the PLT.
         a, b = pcs[:2]
         x, y = [pc+5+struct.unpack_from("<i", data, at(data, pc+1))[0] for pc in (a, b)]
-        reject([(at(data, a+1), "i", y-a-5), (at(data, b+1), "i", x-b-5)],
-               MODES[1:] if shared else MODES)
+        reject([(at(data, a+1), "i", y-a-5), (at(data, b+1), "i", x-b-5)])
 
 
 def malformed(ref, objects):
@@ -173,9 +172,6 @@ def replacement(ref, cc, original, lib, data):
     execute(exe, [42])
     if original == lib:
         return
-    for mode in MODES:
-        run(ref, mode, exe, *args, original, "--against", active)
-        run(ref, mode, exe, *args, active, "--against", original)
     if cc != "gcc":
         return
 
@@ -195,8 +191,7 @@ def replacement(ref, cc, original, lib, data):
         bad = without_sections(data)
         bad[off:off+len(val)] = val
         active.write_bytes(bad)
-        run(ref, "--compare-unwind", exe, *args, original, "--against", active,
-            failure="different library callback sequence")
+        refuse_linked(ref, active)
 
 
 def exercise(ref, drivers, cc, shared, collect, private=False):
@@ -220,6 +215,7 @@ def exercise(ref, drivers, cc, shared, collect, private=False):
             link(ref, out, options)
             inspect(ref, out, options)
         data = out.read_bytes()
+        compare_linked(ref, out)
         if collect and cc == "gcc":
             corrupt(ref, data, options, shared)
         if collect:
@@ -228,8 +224,7 @@ def exercise(ref, drivers, cc, shared, collect, private=False):
             if i == 0:
                 original = out
             replacement(ref, cc, original, out, data)
-        for mode in (MODES[1:] if shared else MODES):
-            run(ref, mode, out, *options)
+        compare_linked(ref, out)
         if shared:
             load(out)
         else:
@@ -267,8 +262,7 @@ local_handler:
                 entries = tags(out.read_bytes())
                 require(tag in entries and missing not in entries, entries)
             execute(out, [42])
-            for mode in MODES:
-                run(ref, mode, out, *options)
+            compare_linked(ref, out)
 
 
 def language(ref, drivers, cc):
@@ -307,8 +301,7 @@ int main() { return state; }
         else:
             link(ref, out, options)
         execute(out, [42])
-        for mode in MODES:
-            run(ref, mode, out, *options)
+        compare_linked(ref, out)
         data = out.read_bytes()
         entries = tags(data)
         start, stop = [struct.unpack_from("<Q", data, entries[t])[0] for t in (12, 13)]
@@ -319,7 +312,7 @@ int main() { return state; }
         bad = without_sections(data)
         struct.pack_into("<i", bad, at(data, start+1), other-start-5)
         Path("wrong-import").write_bytes(bad)
-        run(ref, "--compare-unwind", "wrong-import", *options, failure="different startup callbacks")
+        refuse_linked(ref, "wrong-import")
 
 
 def main():

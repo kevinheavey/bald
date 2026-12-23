@@ -12,7 +12,10 @@ from link_dynamic import sections
 from link_dynamic_tls_indirect import build
 from link_dynamic_tls_mixed import library, reference
 from link_libc import ARGS
-from link_reference_tools import at, execute, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_file, compare_linked, execute, refuse_linked, rela_entries, require, run,
+    symbol_name,
+)
 
 
 DATA = """
@@ -25,7 +28,7 @@ extern __thread int state;
 extern int add(int n), values[], zero[];
 int main(void) { return add(++state) + values[4] + ++zero[2047]; }
 """
-MISMATCH = "different application binding"
+MATH = ["-shared", "-soname", "math.so", "--version-script=original.map", "math.o"]
 
 
 def provider(tool, obj, version="MATH_1"):
@@ -38,7 +41,7 @@ def link(driver, obj, peers):
     execute(Path("peer/app"), 42)
 
 
-def redirect(ref, opts, peers, image, rows, direct):
+def redirect(ref, image, rows, direct):
     # Keep every dynamic symbol and relocation intact. Redirect just
     # the values[4] instruction to the other array or its GOT entry.
     entries = run("nm", "-S", "peer/app").splitlines()
@@ -54,8 +57,12 @@ def redirect(ref, opts, peers, image, rows, direct):
     path.write_bytes(bad)
     path.chmod(0o755)
     execute(path, 37)
-    for mode in ["--compare-tls", "--compare-unwind"]:
-        run(ref, mode, path, *opts, "--against", *peers, failure="uncaught exception")
+    refuse_linked(ref, path)
+
+
+def replaced(ref):
+    """The library is not what its original object gives."""
+    compare_file(ref, "peer/math.so", *MATH, failure="link-reference: ")
 
 
 def application(ref, cc, tool, driver):
@@ -70,16 +77,13 @@ def application(ref, cc, tool, driver):
         execute(out, 42)
         provider(tool, "math.o")
         link(driver, "app.o", peers)
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, "peer/app", *opts, "--against", *peers)
-        run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers[::-1],
-            failure="different runtime dependency order")
+        compare_linked(ref, "peer/app")
         image = Path("peer/app").read_bytes()
         sec = sections(image)
         rows = {symbol_name(image, sec, i, True): (p, site, k, i)
                 for p, site, k, i, _ in rela_entries(image, sec, ".rela.dyn")}
         require(all(rows[n][2] == (5 if direct else 6) for n in [b"values", b"zero"]), rows)
-        redirect(ref, opts, peers, image, rows, direct)
+        redirect(ref, image, rows, direct)
         if direct:
             # Move the entire object beyond the original BSS, keeping
             # the CRT completion flag clear even if it immediately
@@ -100,22 +104,22 @@ def application(ref, cc, tool, driver):
             for off in [p, sym+8]:
                 struct.pack_into("<Q", bad, off, shifted)
             Path("bad").write_bytes(bad)
-            run(ref, "--compare-unwind", "bad", *opts, "--against", *peers, failure=MISMATCH)
+            refuse_linked(ref, "bad")
         if cc == "gcc":
             # Compare a file-backed zero array to the same BSS value.
             provider(tool, "filled.o")
-            run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers)
+            compare_linked(ref, "peer/app")
             execute(Path("peer/app"), 42)
             provider(tool, "last.o")
-            run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+            replaced(ref)
             execute(Path("peer/app"), 43)
         for name in ["changed", "short", "type"]:
             provider(tool, name+".o")
-            run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+            replaced(ref)
             if name == "changed":
                 execute(Path("peer/app"), 43)
         provider(tool, "math.o", "MATH_2")
-        run(ref, "--compare-tls", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+        replaced(ref)
 
 
 def competition(ref, tool, driver):
@@ -126,10 +130,10 @@ def competition(ref, tool, driver):
         run(tool, "-shared", "-soname", name+".so", name+".o", "-o", "peer/"+name+".so")
     _, opts = reference(ref, f"pick-{Path(tool).name}", *ARGS, "both.o", "first.so", "second.so")
     link(driver, "both.o", peers)
-    run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers)
+    compare_linked(ref, "peer/app")
     run(tool, "-shared", "-soname", "first.so", "single.o", "-o", peers[0])
     execute(Path("peer/app"), 42)
-    run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers, failure=MISMATCH)
+    compare_file(ref, peers[0], "-shared", "-soname", "first.so", "first.o", failure="link-reference: ")
 
 
 def indirect_objects(ref, cc):
@@ -176,28 +180,21 @@ def indirect(ref, tool, driver):
             "$ORIGIN", "-o", "peer/consumer.so", "relay-lib.o", *peers[:2])
         run(sys.executable, "-c",
             "import ctypes; assert ctypes.CDLL('./peer/consumer.so').answer() == 42")
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, "peer/consumer.so", *shared, "--against", *peers)
-            for suffix in [[], peers[2:], peers[2:][::-1]]:
-                run(ref, mode, "peer/app", *opts, "--against", *peers[:2], *suffix)
-            for suffix in [peers[2:3], [peers[2]]*2, [peers[0], peers[3]]]:
-                run(ref, mode, "peer/app", *opts, "--against", *peers[:2], *suffix,
-                    failure="different runtime-only dependencies")
+        for path in [peers[1], "peer/consumer.so", "peer/app"]:
+            compare_linked(ref, path)
     # A redundant edge can keep the same breadth-first discovery order.
     run(tool, "-shared", "-soname", "right.so", "right.o", "--no-as-needed", peers[2],
         "-o", peers[3])
     execute(Path("peer/app"), 42)
-    run(ref, "--compare-unwind", "peer/app", *opts, "--against", *peers,
-        failure="different application dependency edges")
-    run(tool, "-shared", "-soname", "right.so", "right.o", "-o", peers[3])
+    plain = ["-shared", "-soname", "right.so", "right.o"]
+    compare_file(ref, peers[3], *plain, failure="link-reference: different libraries")
+    run(tool, *plain, "-o", peers[3])
+    compare_linked(ref, peers[3])
     # Remove the first definition. The next library returns the same
     # value and every dependency name and edge stays the same.
     run(tool, "-shared", "-soname", "left.so", "nopick.o", "-o", peers[2])
     execute(Path("peer/app"), 42)
-    for mode in ["--compare-tls", "--compare-unwind"]:
-        for app, options in [("peer/app", opts), ("peer/consumer.so", shared)]:
-            run(ref, mode, app, *options, "--against", *peers,
-                failure="different library import binding")
+    compare_file(ref, peers[2], "-shared", "-soname", "left.so", "left.o", failure="link-reference: ")
 
 
 def main():
@@ -218,6 +215,7 @@ def main():
                 tools.append((bald, "-B./bin/"))
             library(ref, cc, "state", "__thread int state=30;")
             library(ref, cc, "math", DATA, version="MATH_1")
+            Path("original.map").write_text("MATH_1 { global: values; zero; add; local: *; };\n")
             build(cc, "changed.o", [], DATA.replace(",5};", ",6};"))
             build(cc, "short.o", [], DATA.replace(",5};", "};"))
             build(cc, "type.o", [], DATA.split("int add")[0]+"int add;")

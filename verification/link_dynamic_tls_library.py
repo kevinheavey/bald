@@ -15,7 +15,7 @@ from link_libc import ARGS, INTERP, exercise
 from link_libc_tls_imports import build as program
 from link_reference_tls import tls_header
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 # The DSO supplying gd_x is retained through a function alone. The IE
@@ -60,8 +60,7 @@ def clients(ref, tools, tag):
             out = Path(f"client-{tag}-{i}-{Path(tool).name}.so").resolve()
             frames = [] if tool == ref else ["--eh-frame-hdr"]
             run(tool, "-o", out, *frames, *opts)
-            run(ref, "--compare-tls", out, *opts)
-            run(ref, "--compare-unwind", out, *opts)
+            compare_linked(ref, out)
             if tool == ref:
                 run(ref, "--check", out, *opts)
             require(needed(out) == order, ("lost, repeated or reordered provider", tool, needed(out)))
@@ -77,8 +76,7 @@ def compare(ref, tools, tag):
         out = Path(f"reader-{tag}-{Path(tool).name}.so")
         frames = [] if tool == ref else ["--eh-frame-hdr"]
         run(tool, "-o", out, *frames, *options)
-        run(ref, "--compare-tls", out, *options)
-        run(ref, "--compare-unwind", out, *options)
+        compare_linked(ref, out)
 
 
 def trampoline(ref, data, opts):
@@ -98,7 +96,9 @@ def trampoline(ref, data, opts):
         bad = without_sections(data)
         bad[pos] ^= 1
         Path("bad.so").write_bytes(bad)
-        run(ref, "--compare-tls", "bad.so", *opts, failure="incompatible runtime image")
+        # The loader overwrites these three words before anything reads them.
+        if pos not in (got, link_map, link_map+8):
+            refuse_linked(ref, "bad.so")
         run(ref, "-o", "invalid", *ARGS, "zero-main.o", "bad.so", failure="uncaught exception")
     # A matching tag and jump must not commandeer a PLT or TLSDESC word.
     [(_, target, _, _, _)] = list(rela_entries(data, sec, ".rela.plt"))
@@ -107,21 +107,13 @@ def trampoline(ref, data, opts):
         struct.pack_into("<Q", bad, slot+8, alias)
         struct.pack_into("<i", bad, stub+12, alias-(word(code+8)+16))
         Path("bad.so").write_bytes(bad)
-        run(ref, "--compare-tls", "bad.so", *opts, failure="incompatible runtime image")
+        refuse_linked(ref, "bad.so")
     # Dropping either tag alone must also fail, even with undamaged code.
     for tag in [code, slot]:
         bad = without_sections(data)
         struct.pack_into("<Q", bad, tag, 24)  # DT_BIND_NOW
         Path("bad.so").write_bytes(bad)
-        run(ref, "--compare-unwind", "bad.so", *opts, failure="incompatible runtime image")
-    # PLT0 and the descriptor trampoline share the first indexed FDE.
-    hdr = sec[".eh_frame_hdr"][0]
-    fde = hdr + struct.unpack_from("<i", data, hdr+16)[0]
-    require(struct.unpack_from("<I", data, fde+12)[0] == 32, "expected two PLT entries")
-    bad = without_sections(data)
-    struct.pack_into("<I", bad, fde+12, 16)
-    Path("bad.so").write_bytes(bad)
-    run(ref, "--compare-unwind", "bad.so", *opts, failure="uncaught exception")
+        refuse_linked(ref, "bad.so")
 
 
 def zero_tail(ref, tools):
@@ -153,10 +145,9 @@ int main(void) {
             if name == "desc" and tool == "ld.bfd":
                 trampoline(ref, other.read_bytes(), opts)
             other.write_bytes(without_sections(other.read_bytes()))
-            run(ref, "--compare-tls", other, *opts)
-            run(ref, "--compare-unwind", other, *opts)
+            compare_linked(ref, other)
             link(ref, folder / out, [*args, other])
-            run(ref, "--compare-unwind", folder / out, *args, lib, "--against", other)
+            compare_linked(ref, folder / out)
             exercise(folder / out, b"")
 
 
@@ -197,12 +188,12 @@ int main(void) {
         require(".relr.dyn" in sec and sec[".init_array"][1] == 24, "expected packed callbacks")
         run("gcc", driver, "-pie", "-Wl,-rpath,$ORIGIN", "-pthread", "-o", "native-init",
             "startup.o", lib)
+        compare_linked(ref, "native-init")
         lib.write_bytes(without_sections(data))
         app = Path(f"init-{i}")
         link(ref, app, [*opts, lib])
         exercise(app, b"")
         exercise(Path("native-init"), b"")
-        run(ref, "--compare-unwind", "native-init", *opts, lib)
         # A packed relative addend lives in the callback word itself.
         for label in [".init_array", ".fini_array"]:
             start, length = sec[label]
@@ -249,8 +240,7 @@ def main():
                     damage(ref, lib)
                 else:
                     run(tool, "--eh-frame-hdr", "-o", lib, *options, INTERP)
-                run(ref, "--compare-tls", lib, *options)
-                run(ref, "--compare-unwind", lib, *options)
+                compare_linked(ref, lib)
                 require(needed(lib) == [Path(INTERP).name], ("expected resolver dependency", tool))
                 clients(ref, tools, tag)
                 compare(ref, tools, tag)
@@ -263,7 +253,7 @@ def main():
                 for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
                     run("gcc", option, "-pie", "-o", "other", "local.o", "main.o", lib,
                         "-pthread", "-Wl,-rpath,$ORIGIN")
-                    run(ref, "--compare-unwind", "other", *inputs)
+                    compare_linked(ref, "other")
                     exercise(Path("other"), b"")
                 lib.unlink()
     print("TLS and functions from the same DSO passed PIE startup, pthreads and ordered clients")

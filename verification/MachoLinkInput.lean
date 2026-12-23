@@ -135,6 +135,9 @@ structure ObjectFile where
   dataInCode : Array DataInCode
   /-- The reader leaves this empty. `ObjectFile.explicit` fills it in. -/
   frames : Array FrameRecord := #[]
+  /-- Functions that choose what a name stands for when the program runs, as
+  positions in `symbols` of the name and of the function. `ObjectFile.expand` fills this in. -/
+  resolvers : Array (Nat × Nat) := #[]
   deriving Inhabited
 
 structure LibraryExport where

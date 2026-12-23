@@ -11,7 +11,7 @@ from link_dynamic_needed import needed
 from link_dynamic_tls_use import compare_library
 from link_dynamic_objects import compile_c, link
 from link_libc import ARGS
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, driver_arguments, require, run
 
 LOAD = """
 import ctypes as c
@@ -45,10 +45,14 @@ def shared(ref, bald, flavor):
         ("empty.o two.so code.o two.so one.so", ["two.so"]),
     ]
     for i, (inputs, expected) in enumerate(cases):
-        options = ["-rpath", "$ORIGIN", "-shared", "-soname", "client.so", "--as-needed", *inputs.split()]
+        fixed = ["-rpath", "$ORIGIN", "-shared", "-soname", "client.so", "--as-needed"]
+        options = [*fixed, *inputs.split()]
+        # LLD lets later objects use a library. GNU ld needs the objects first.
+        same = [*fixed, *sorted(inputs.split(), key=lambda s: not s.endswith(".o"))]
         for linker, tool, flags in tools:
             out = Path(f"{flavor}-{i}-{linker}.so").resolve()
-            compare_library(ref, tool, out, options, flags=flags, policy=["--flavor", flavor])
+            compare_library(ref, tool, out, options, flags=flags,
+                            same=same if flavor == "ld.lld" else None)
             if tool == ref:
                 run(ref, *flags, "--check", out, *options)
             libs = needed(out)
@@ -68,17 +72,18 @@ def pie(ref, flavor):
     out = Path(flavor+"-main").resolve()
     run(ref, "--flavor", flavor, "-o", out, *options)
     run(ref, "--flavor", flavor, "--check", out, *options)
-    run(ref, "--flavor", flavor, "--compare-unwind", out, *options)
     gnu = flavor == "ld.bfd"
     other = "ld.lld" if gnu else "ld.bfd"
     run(ref, "--flavor", other, "--check", out, *options, failure="uncaught exception")
     expect = "two.so" if gnu else "one.so"
     require(needed(out) == ["libc.so.6", expect, "ld-linux-x86-64.so.2"], needed(out))
-    run("gcc", "-fuse-ld="+flavor[3:], "-pie", "-Wl,-rpath,$ORIGIN,--as-needed", "-o", "other",
-        "one.so", "entry.o", "code.o", "unused.so", "two.so")
-    run(ref, "--flavor", flavor, "--compare-tls", "other", *options)
-    run(ref, "--flavor", flavor, "--compare-unwind", "other", *options)
-    run(ref, "--flavor", other, "--compare-tls", "other", *options, failure="uncaught exception")
+    driver = ["gcc", "-pie", "-Wl,-rpath,$ORIGIN,--as-needed"]
+    files = ["one.so", "entry.o", "code.o", "unused.so", "two.so"]
+    run(*driver, "-fuse-ld="+flavor[3:], "-o", "other", *files)
+    # LLD acts as if the objects came first.
+    objects_first = sorted(files, key=lambda s: not s.endswith(".o"))
+    for order, good in [(files, gnu), (objects_first, not gnu)]:
+        compare_file(ref, "other", *driver_arguments(*driver, *order), failure=None if good else "link-reference: different libraries")
     for image in [out, Path("other").resolve()]:
         p = subprocess.run([image], env={}, capture_output=True, timeout=10)
         require((p.returncode, p.stdout, p.stderr) == (42 if gnu else 31, b"", b""), p)

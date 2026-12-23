@@ -15,7 +15,7 @@ from link_dynamic_tls_private import DATA, OPTIONS, SLOTS, USE, observe
 from link_libc import ARGS, INTERP, exercise
 from link_reference_frame_audit import without_sections
 from link_reference_tls import tls_header
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 LIBRARY = """
@@ -78,7 +78,7 @@ def mutations(ref, data, args, kind):
         require(not Path("invalid").exists(), ("bad private TLS library", pos, value))
 
 
-def redirects(ref, data, kind, args, out):
+def redirects(ref, data, kind):
     sec = sections(data)
     rows = [r for table in [".rela.dyn", ".rela.plt"] if table in sec
             for r in rela_entries(data, sec, table) if r[2] == kind and not r[3]]
@@ -95,9 +95,7 @@ def redirects(ref, data, kind, args, out):
         for pos, value in edits:
             struct.pack_into("<Q", bad, pos, value)
         Path("broken.so").write_bytes(bad)
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, out, *args, "private.so", "--against", "broken.so",
-                failure="different private TLS dependency")
+        refuse_linked(ref, "broken.so")
 
 
 def damaged_objects(ref, opts, kind):
@@ -149,9 +147,7 @@ def damaged_output(ref, opts, data, kind, reference):
             Path("broken.so").write_bytes(bad)
             run(ref, "--check", "broken.so", *opts, failure="uncaught exception")
         Path("broken.so").write_bytes(without_sections(bad))
-        run(ref, "--compare-tls", "broken.so", *opts, failure="uncaught exception")
-        if offset == pos+16:
-            run(ref, "--compare-unwind", "broken.so", *opts, failure="uncaught exception")
+        refuse_linked(ref, "broken.so")
 
 
 def private_only(ref, tools, cc, flag):
@@ -172,8 +168,7 @@ int set(void) { return zero += 21; }
         require(" TLS " not in run("readelf", "--dyn-syms", "-W", out), "published private TLS")
         require(tls_header(out.read_bytes())[2:4] == (0, 4), "dead TLS survived collection")
         out.write_bytes(without_sections(out.read_bytes()))
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, out, *opts)
+        compare_linked(ref, out)
         code = "import ctypes, sys; f=ctypes.CDLL(sys.argv[1]).set; print(f(), f())"
         require(run(sys.executable, "-c", code, out.resolve()).strip() == "21 42", out)
 
@@ -194,18 +189,14 @@ def providers(ref, tools, cc, flag, kind):
         else:
             run(tool, "--eh-frame-hdr", "-o", lib, *opts)
         data = lib.read_bytes()
+        compare_linked(ref, lib)
         damaged_output(ref, opts, data, kind, tool == ref)
         mutations(ref, data, args, kind)
         lib.write_bytes(without_sections(data))
         out.unlink(missing_ok=True)
         link(ref, out, [*args, lib])
         exercise(out, b"")
-        redirects(ref, data, kind, args, out)
-        if i == 0:
-            Path("first.so").write_bytes(lib.read_bytes())
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, lib, *opts)
-            run(ref, mode, out, *args, "first.so", "--against", lib)
+        redirects(ref, data, kind)
 
 
 PRIVATE = """
@@ -243,7 +234,7 @@ def private_rewrite(ref, data, opts):
         bad = without_sections(data)
         bad[a:a+len(body)] = body
         Path("bad-code.so").write_bytes(bad)
-        run(ref, "--compare-tls", "bad-code.so", *opts, failure="different private static TLS access")
+        refuse_linked(ref, "bad-code.so")
 
 
 def live(ref, tools, root, clang):
@@ -265,8 +256,7 @@ def live(ref, tools, root, clang):
             link(ref, out, opts)
         else:
             run(tool, "-o", out, "--eh-frame-hdr", *opts, INTERP)
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, out, *opts)
+        compare_linked(ref, out)
         private_rewrite(ref, out.read_bytes(), opts)
         preload = f"{Path('override.so').resolve()}:{out.resolve()}"
         trace = run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={preload}",
@@ -307,7 +297,6 @@ int main(void) { *hit() += 25; return *other(); }
     src = Path("first.o").read_bytes()
     [f] = [r[1] for r in rela_entries(src, sections(src), ".rela.text") if r[2] in (19, 34)]
     lib = Path("pair.so")
-    first = Path(tag+"-reference.so")
     descriptor = tag == "desc"
     for i, tool in enumerate([ref, *tools]):
         lib.unlink(missing_ok=True)
@@ -322,23 +311,15 @@ int main(void) { *hit() += 25; return *other(); }
                    if symbol_name(data, sec, j, True) == b"hit"]
         pc = at(data, entry+f)
         lib.write_bytes(without_sections(data))
-        if tool == ref:
-            first.write_bytes(lib.read_bytes())
         exe = Path(f"caller-{tag}-{i}")
         link(ref, exe, [*args, lib])
         exercise(exe, b"")
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, lib, *opts)
-            run(ref, mode, exe, *args, first, "--against", lib)
-            run(ref, mode, exe, *args, lib, "--against", first)
+        compare_linked(ref, lib)
         for off in ([pc-3, pc, pc+4, pc+5] if descriptor else [pc-4, pc, pc+7, pc+8]):
             bad = without_sections(data)
             bad[off] ^= 1
             Path("wrong-pair.so").write_bytes(bad)
-            for mode in ["--compare-tls", "--compare-unwind"]:
-                run(ref, mode, "wrong-pair.so", *opts, failure="uncaught exception")
-            run(ref, "--compare-tls", exe, *args, first, "--against", "wrong-pair.so",
-                failure="different private TLS dependency")
+            refuse_linked(ref, "wrong-pair.so")
 
 
 def main():

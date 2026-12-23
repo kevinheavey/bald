@@ -187,7 +187,7 @@ def effects : Result (List Effect) := do
 /-- LC_MAIN names the program's own function, or the stub of a library's. -/
 def entry : Result (Option Entry) := do
   if x.job.options.kind != .program then return none
-  let r := Referent.global x.job.options.entry
+  let r := x.job.resolved.named x.job.options.entry
   let some a := (match (x.resolve r).map Reloc.Resolved.home with
     | some (.image a) => some a.toNat
     | _ => x.stub r) | throw s!"the entry point {x.job.options.entry} is not a function"
@@ -229,9 +229,12 @@ def globalRows : List (Bool × OutputSymbol) := Id.run do
   for g in x.job.resolved.table.globals do
     let some c := g.chosen | continue
     let seen := x.job.visible g.name
-    let h := x.job.resolved.home (.global g.name)
-    let desc := keptBits (((x.files[c.file]?).bind (·.symbols[c.symbol]?)).elim 0 (·.desc)) + if c.claim.weak && seen then 0x80 else 0
+    let h := x.job.resolved.home (x.job.resolved.named g.name)
+    -- An alias is as weak as its target.
+    let weak := (x.job.resolved.chosen (x.job.resolved.follow g.name)).any (·.claim.weak)
+    let desc := keptBits (((x.files[c.file]?).bind (·.symbols[c.symbol]?)).elim 0 (·.desc)) + if weak && seen then 0x80 else 0
     match h with
+    | .header => out := (seen,{ name := g.name, place := .inside 0 x.layout.base, external := seen, hidden := false, desc }) :: out
     | .absolute v => out := (seen,{ name := g.name, place := .absolute v, external := seen, hidden := false, desc }) :: out
     | _ =>
       if let some s := x.plan.pieces.of x.job.resolved h then
@@ -269,14 +272,32 @@ def symbols : List OutputSymbol × List OutputSymbol × List OutputSymbol :=
   (x.localRows ++ (globals.filter (!·.1)).map (·.2) |>.filter fun s => !x.job.options.stripLocals || s.external,
     (globals.filter (·.1)).map (·.2),x.importRows)
 
+/-- The function that chooses what a name stands for, if there is one. -/
+def resolver (name : String) : Option Nat := do
+  let c ← x.job.resolved.chosen (x.job.resolved.follow name)
+  let (_,function) ← (← x.files[c.file]?).resolvers.find? (·.1 == c.symbol)
+  x.spot (← x.plan.pieces.of x.job.resolved (x.job.resolved.home (.own c.file function)))
+
+/-- The names that dyld finds here but takes from a library. -/
+def reexports : List Export :=
+  x.job.reexports.filterMap fun (name,target,p) =>
+    match x.plan.origin p with
+    | .library k => some ⟨name,.reexport k target p.threadLocal,p.weak⟩
+    | _ => none
+
 /-- The export trie lists every external definition. -/
-def exports : Result (List Export) :=
-  x.symbols.2.1.mapM fun s =>
+def exports : Result (List Export) := do
+  let own ← x.symbols.2.1.mapM fun s =>
     let weak := s.desc &&& 0x80 != 0
     match s.place with
     | .absolute v => return ⟨s.name,.absolute v,weak⟩
-    | .inside k a => return ⟨s.name,if (x.layout.sections[k]?).any (·.flags%256 == 0x13) then .threadLocal a else .regular a,weak⟩
+    | .inside k a =>
+      let target := match x.resolver s.name with
+        | some f => .resolver a f
+        | none => if (x.layout.sections[k]?).any (·.flags%256 == 0x13) then .threadLocal a else .regular a
+      return ⟨s.name,target,weak⟩
     | _ => throw s!"{s.name} has no address to export"
+  return (own ++ x.reexports).mergeSort fun a b => a.name ≤ b.name
 
 /-- The names of stubs and cells, in the order of the sections that hold them. -/
 def named : List Referent := x.plan.stubs.all.toList ++ x.plan.slots.all.toList ++ x.plan.threads.all.toList

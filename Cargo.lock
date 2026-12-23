@@ -11717,7 +11717,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dylib-directives"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-macho-dylib",
  "memchr",
@@ -13434,7 +13434,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-stub-prepare"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-macho-dylib",
  "bald-macho-dylib-directives",
@@ -13735,7 +13735,7 @@ dependencies = [
 
 [[package]]
 name = "bald-memory-advice"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-par",
  "libc",
@@ -14860,7 +14860,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-debug-split"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -14876,7 +14876,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-debug-split-contents"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -16889,7 +16889,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-command-symbols"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17623,7 +17623,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",

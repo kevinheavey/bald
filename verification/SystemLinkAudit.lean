@@ -27,6 +27,8 @@ structure View where
   sites : HashMap Nat Entry
   /-- Library and version names by version index. -/
   versions : List (Nat × List Nat × List Nat)
+  /-- The indexes of those that the loader only warns about when missing. -/
+  optional : List Nat
   /-- The versions that the file defines, by index. -/
   own : List (Nat × List Nat)
 
@@ -49,11 +51,12 @@ private def rela (b : ByteArray) (t : Option Table) : List Entry :=
     ⟨number b p 8,number b (p+8) 4,number b (p+12) 4,number b (p+16) 8⟩
 
 private def needs (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
-    Result (List (Nat × List Nat × List Nat)) := do
+    Result (List (Nat × List Nat × List Nat) × List Nat) := do
   let at_ := fun (p : Nat) => match mapRange ss b.size p 16 with
     | some n => (.ok n : Result Nat)
     | none => .error "unmapped version requirements"
   let mut out := []
+  let mut weak := []
   let mut p := first
   for _ in [:count] do
     let n ← at_ p
@@ -65,9 +68,10 @@ private def needs (b : ByteArray) (ss : List Mapping.Segment) (strings first cou
       let name := text b (strings+number b (m+8) 4)
       require (number b m 4 == Dynamic.HashIndex.sysvHash name) "invalid version hash"
       out := (number b (m+6) 2,library,name) :: out
+      if number b (m+4) 2 / 2 % 2 == 1 then weak := number b (m+6) 2 :: weak
       q := q+number b (m+12) 4
     p := p+number b (n+12) 4
-  return out
+  return (out,weak)
 
 /-- The defined versions. The first record names the file. -/
 private def defs (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) :
@@ -131,8 +135,8 @@ def read (b : ByteArray) (machine : Machine) (startup : Option (Nat × Nat)) : R
       pure (some ⟨p,off,n⟩)
     | _, _, _ => throw "incomplete PLT tags"
   let entries := packedEntries ++ rela b main ++ rela b jumps
-  let versions ← match ts.lookup 0x6ffffffe, ts.lookup 0x6fffffff, ts.lookup 5 with
-    | none, none, _ => pure []
+  let (versions,optional) ← match ts.lookup 0x6ffffffe, ts.lookup 0x6fffffff, ts.lookup 5 with
+    | none, none, _ => pure ([],[])
     | some p, some n, some s =>
       let some strings := mapRange ss b.size s 1 | throw "unmapped dynamic strings"
       needs b ss strings p n
@@ -149,7 +153,7 @@ def read (b : ByteArray) (machine : Machine) (startup : Option (Nat × Nat)) : R
   require (sections+64*rows ≤ b.size) "truncated section headers"
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
   return {machine, kind := number b 16 2, start := number b 24 8, segments := ss, access, physical, tags := ts, interp, entries
-          sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, own}
+          sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, optional, own}
 
 variable (v : View) (b : ByteArray)
 
