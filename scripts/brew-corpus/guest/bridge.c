@@ -1,5 +1,6 @@
 // Pairs TCP connections to 127.0.0.1:3128 with connections the host opened to
-// vsock port 5000 (proxy.py), and copies bytes both ways.
+// vsock port 5000 (proxy.py), and copies bytes both ways. Each host connection
+// gets a byte when it is accepted, so that the host can retry one that is not.
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
@@ -13,6 +14,40 @@
 #include <poll.h>
 
 struct pair { int from, to; };
+
+enum { QUEUE = 256 };
+static int idle[QUEUE], idle_count;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t arrived = PTHREAD_COND_INITIALIZER;
+
+static void *accept_host(void *arg) {
+    int listening = *(int *)arg;
+    for (;;) {
+        int fd = accept(listening, NULL, NULL);
+        if (fd < 0) continue;
+        pthread_mutex_lock(&lock);
+        if (idle_count < QUEUE && write(fd, "+", 1) == 1) {
+            idle[idle_count++] = fd;
+            pthread_cond_signal(&arrived);
+        } else {
+            close(fd);
+        }
+        pthread_mutex_unlock(&lock);
+    }
+}
+
+static int take_host(void) {
+    for (;;) {
+        pthread_mutex_lock(&lock);
+        while (!idle_count) pthread_cond_wait(&arrived, &lock);
+        int fd = idle[--idle_count];
+        pthread_mutex_unlock(&lock);
+        // Skip idle connections whose host end has gone.
+        struct pollfd p = {.fd = fd, .events = POLLIN};
+        if (poll(&p, 1, 0) == 0) return fd;
+        close(fd);
+    }
+}
 
 static void *copy(void *arg) {
     struct pair p = *(struct pair *)arg;
@@ -55,17 +90,12 @@ int main(void) {
                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     int host = listener(AF_VSOCK, (struct sockaddr *)&vm, sizeof vm);
     int local = listener(AF_INET, (struct sockaddr *)&in, sizeof in);
+    pthread_t acceptor;
+    if (pthread_create(&acceptor, NULL, accept_host, &host)) return 1;
     for (;;) {
         int client = accept(local, NULL, NULL);
         if (client < 0) continue;
-        int remote;
-        for (;;) {
-            if ((remote = accept(host, NULL, NULL)) < 0) continue;
-            // Skip idle connections whose host end has gone.
-            struct pollfd p = {.fd = remote, .events = POLLIN};
-            if (poll(&p, 1, 0) == 0) break;
-            close(remote);
-        }
+        int remote = take_host();
         struct pair *p = malloc(sizeof *p);
         *p = (struct pair){client, remote};
         pthread_t t;
