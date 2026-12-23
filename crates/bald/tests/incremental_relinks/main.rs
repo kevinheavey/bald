@@ -76,6 +76,7 @@ mod wasm_gc_proofs;
 mod wasm_input_offsets;
 mod wasm_partial_proofs;
 mod wasm_relink_fuzzing;
+mod wasm_relinked;
 mod wasm_relocation_tuples;
 mod wasm_replace_bindings;
 mod wasm_room_layout;

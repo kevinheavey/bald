@@ -1,5 +1,7 @@
+use crate::wasm_relinked::Relinked;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
+use bald_test_support_wasm_objects::NO_REPLACE;
 use std::path::Path;
 use std::process::Command;
 
@@ -36,27 +38,47 @@ fn link(dir: &Path, wide: bool, shared: bool, fresh: bool, extra: &[&str]) -> St
     }
     checked(&mut command)
 }
+/// Edits the in-place patch declines, so that a re-place takes them.
+fn re_places(edits: &[&str], compile_edit: &dyn Fn(&Path, &str), fixed: &str, expression: &str) {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("skipping: node not available");
+        return;
+    }
+    let temp = bald_test_support_incremental::fixture();
+    let dir = temp.path();
+    compile(dir, false, "fixed", fixed);
+    let mut relinked = Relinked::default();
+    for edit in edits {
+        compile_edit(dir, edit);
+        let log = link(dir, false, false, false, &[]);
+        link(dir, false, false, true, &[]);
+        relinked.check(&dir.join("out"), &dir.join("scratch/out"), &log, expression);
+        assert!(link(dir, false, false, false, &[]).contains("null-link"));
+    }
+    assert!(relinked.replaced > 0);
+}
+
 fn strings(wide: bool, shared: bool) {
     let temp = bald_test_support_incremental::fixture();
     let dir = temp.path();
     compile(dir, wide, "fixed", "const char *b(void){return \"ple\";}");
     for text in ["apple", "apric", "apple", "ample"] {
         compile(dir, wide, "edit", &format!("const char *a(void){{return \"{text}\";}}"));
-        link(dir, wide, shared, false, &[]);
+        link(dir, wide, shared, false, &[NO_REPLACE]);
         if !wide && Command::new("node").arg("--version").output().is_ok() {
             // Verify the unchanged suffix consumer, independently of byte equality.
             let output = Command::new("node").args(["-e", "const fs=require('fs');const e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1])),{}).exports;process.stdout.write(Buffer.from(e.memory.buffer,e.b(),3).toString())"])
                 .arg(dir.join("out")).checked_output();
             assert_eq!(output.stdout, b"ple");
         }
-        link(dir, wide, shared, true, &[]);
+        link(dir, wide, shared, true, &[NO_REPLACE]);
         bald_test_support_incremental::assert_scratch(dir);
-        assert!(link(dir, wide, shared, false, &[]).contains("null-link"));
+        assert!(link(dir, wide, shared, false, &[NO_REPLACE]).contains("null-link"));
     }
     // A body edit with unchanged pooled bytes still uses the localized patch.
     compile(dir, wide, "edit", "const char *a(void){__asm__(\"nop\");return \"ample\";}");
-    assert!(link(dir, wide, shared, false, &[]).contains("patch-link"));
-    link(dir, wide, shared, true, &[]);
+    assert!(link(dir, wide, shared, false, &[NO_REPLACE]).contains("patch-link"));
+    link(dir, wide, shared, true, &[NO_REPLACE]);
     bald_test_support_incremental::assert_scratch(dir);
 }
 #[test]
@@ -70,6 +92,15 @@ fn wasm64_shared_string_edits_preserve_unchanged_suffix_consumers() {
 #[test]
 fn wasm32_active_string_edits_preserve_unchanged_suffix_consumers() {
     strings(false, false);
+    let source = |dir: &Path, text: &str| {
+        compile(dir, false, "edit", &format!("const char *a(void){{return \"{text}\";}}"));
+    };
+    re_places(
+        &["apple", "apric", "apple", "ample"],
+        &source,
+        "const char *b(void){return \"ple\";}",
+        "[e.a(),e.b()].map(p=>{const b=new Uint8Array(e.memory.buffer);let s='';while(b[p])s+=String.fromCharCode(b[p++]);return s})",
+    );
 }
 #[test]
 fn module_name_cache_distinguishes_default_and_explicit_empty_names() {
@@ -105,7 +136,7 @@ fn bss(wide: bool, shared: bool, extra: &[&str], relocated: bool) {
             &["-target", if wide { "wasm64" } else { "wasm32" }, "-matomics", "-mbulk-memory"],
         );
         let log = link(dir, wide, shared, false, extra);
-        if step == 1 || (step > 0 && (!extra.is_empty() || relocated)) {
+        if step == 1 || (step > 0 && (extra != [NO_REPLACE] || relocated)) {
             assert!(log.contains("patch-link"), "{log}");
         }
         link(dir, wide, shared, true, extra);
@@ -120,11 +151,23 @@ fn bss(wide: bool, shared: bool, extra: &[&str], relocated: bool) {
 fn zero_fill_transitions_refresh_segments_and_initializers() {
     for wide in [false, true] {
         for shared in [false, true] {
-            bss(wide, shared, &[], false);
+            bss(wide, shared, &[NO_REPLACE], false);
             bss(wide, shared, &["--emit-relocs"], false);
         }
         bss(wide, false, &["-r"], false);
     }
+    let source = |dir: &Path, value: &str| {
+        let source = format!(
+            ".section .data.target,\"\",@\n.type target,@object\ntarget: .int32 42\n.size target,4\n.section .bss.value,\"\",@\n.p2align 2\n.globl value\n.type value,@object\nvalue: .int32 {value}\n.size value,4\n"
+        );
+        bald_test_support_incremental::clang_object(dir, "edit", "s", source, &["-target", "wasm32"]);
+    };
+    re_places(
+        &["7", "0", "11", "0", "0", "5"],
+        &source,
+        "extern int value; int a(void){return value;} int b(void){return value;}",
+        "[e.a(),e.b()]",
+    );
 }
 
 #[test]

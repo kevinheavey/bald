@@ -1,4 +1,5 @@
 use bald_test_support_incremental::{compile_asm, fixture, fresh_equal, link};
+use bald_test_support_wasm_objects::NO_REPLACE;
 
 #[test]
 fn paired_wasm64_addend_edits_are_not_transplanted() {
@@ -28,8 +29,17 @@ fn successive_wasm_tuple_and_offset_edits_match_fresh_links() {
     for width in [32, 64] {
         let temp = fixture();
         let dir = temp.path();
-        let mut args =
-            vec!["-flavor", "wasm", "--no-entry", "--threads=1", "--stats", "--incremental", "--export=run", "edit.o"];
+        let mut args = vec![
+            "-flavor",
+            "wasm",
+            "--no-entry",
+            "--threads=1",
+            "--stats",
+            "--incremental",
+            "--export=run",
+            "edit.o",
+            NO_REPLACE,
+        ];
         let mut pairs = vec![(1i64, 2i64), (2, 1), (3, 0), (1, 2)];
         if width == 64 {
             args.push("-mwasm64");

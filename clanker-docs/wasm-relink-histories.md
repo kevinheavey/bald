@@ -9,7 +9,7 @@ and links each version through the cache and from scratch.
 
 - Null links, in-place patches and full links must be byte-identical to a link from scratch, until the first
   re-placing patch.
-- After a re-placing patch, which only rustc's units take, bytes may differ. The program must then return the same
+- After a re-placing patch bytes may differ. The program must then return the same
   value, run its constructors in the same order, have the same exports and the same custom section.
 - `WasmLinkValidMain` accepts every module. So does `WasmLinkMeaningReplay`.
 
@@ -42,6 +42,8 @@ Most failures took 20 to 150 edits. COMDATs and weak symbols make most edits lin
 3% of the links were re-placed. The `rust` variant, which has neither, re-places one in six and found
 the custom section bugs in minutes. If you add a construct, check in the summary
 that `Replace` stays common in some variant.
+The other variants toggle `--emit-relocs` and `--incremental`, which leaves almost no room for re-places: `roomy` and
+`plain` always keep it, for C objects.
 
 CI runs [a short fixed set](../verification/wasm_link_histories.py) in 40 seconds.
 
@@ -57,5 +59,18 @@ Each seed is 300 edits, on four cores. Seeds are new after each fix.
 | `rust`, after the fixes | 28 | 5 | Nothing |
 | All seven | 128 | 22 | Nothing, in 8,882 patches, of which 2,128 re-placed units |
 | `shared` and `pie`, once the meaning checker judged them | 56 | 15 | Nothing, after two mistakes of the checker in shorter runs |
+| `roomy` and `plain`, once C objects were re-placed | 36 | 26 | Nothing, in 1,242 re-places |
 
 These ran on 2026-12-23. The two bugs with members that stay were found while the generator was being written.
+
+## Edits that stay full links
+
+Rust programs, Lua and SQLite were edited and relinked on 2026-12-23. An edit that adds or drops a constructor or an export
+links in full: a re-place keeps the image's constructor calls and export list. So does one that adds a Cargo
+dependency, which changes the command line. Only `--incremental` links keep room for a re-place.
+
+In C++, a function that several objects define, such as a template or an inline
+constructor, links in full. The re-place state keeps neither which copy the link chose nor the order of
+the inputs, so a re-place cannot show that a full link would choose the same one. In a program of 13 objects that use
+`std::map`, this was the only refusal, for 29 of 31 edits. The other two were patched in place.
+The other refusals are in [compatibility.md](compatibility.md).
