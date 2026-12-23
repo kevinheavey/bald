@@ -1,15 +1,17 @@
 //! Deterministic wrong links for the pinned x86-64 corpus. Select changes
-//! from the original ELF alone, before consulting the validator's verdicts.
+//! from the original ELF alone, before consulting the Lean checker's verdicts.
 //! Never publish a changed executable or pass one to the runtime tests.
 mod coordinated;
+mod dead;
 
+use crate::validation::Checker;
 use anyhow::{Context, Result, ensure};
-use bald_validate::{Error, validate_invocation};
+use dead::Dead;
 use iced_x86::{Code, Decoder, DecoderOptions, Mnemonic};
 use object::read::elf::ElfFile64;
 use object::{LittleEndian as Le, Object, ObjectSection, ObjectSymbol, SymbolKind, elf};
 use serde_json::{Value, json};
-use std::ffi::{OsStr, OsString};
+use std::fs;
 
 type Image<'a> = ElfFile64<'a, Le>;
 
@@ -73,13 +75,14 @@ fn permissions(file: &Image<'_>) -> Option<Vec<Edit>> {
 
 // Use decoded function bodies and redirect to another destination of the
 // same kind already used by this binary. Leave all opcodes unchanged.
-fn redirect(file: &Image<'_>, seed: usize, call: bool) -> Option<Vec<Edit>> {
+fn redirect(file: &Image<'_>, dead: &Dead, seed: usize, call: bool) -> Option<Vec<Edit>> {
     let text = file.section_by_name(".text")?;
     let range = file.section_by_name(".rodata").map(|s| s.address()..s.address() + s.size());
     let mut first = None;
     let symbols: Vec<_> = file
         .symbols()
         .filter(|s| s.kind() == SymbolKind::Text && s.section_index() == Some(text.index()) && s.size() > 0)
+        .filter(|s| !dead.covers(s.address()))
         .collect();
     for (_, symbol) in rotated(&symbols, seed) {
         let Some(bytes) = text.data_range(symbol.address(), symbol.size()).ok().flatten() else { continue };
@@ -113,11 +116,11 @@ fn redirect(file: &Image<'_>, seed: usize, call: bool) -> Option<Vec<Edit>> {
 
 // Exchange two different JUMP_SLOT symbol indices without disturbing the
 // table order, jump stubs, relocation types or locations of the GOT slots.
-fn imports(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
+fn imports(file: &Image<'_>, dead: &Dead, seed: usize) -> Option<Vec<Edit>> {
     let section = file.section_by_name(".rela.plt")?;
     let start = section.file_range()?.0 as usize;
     let mut rows = rotated(section.data().ok()?.as_chunks::<24>().0, seed)
-        .filter(|(_, r)| word(&r[8..]) == elf::R_X86_64_JUMP_SLOT);
+        .filter(|(_, r)| word(&r[8..]) == elf::R_X86_64_JUMP_SLOT && dead.uses(long(&r[..])));
     let (i, a) = rows.next()?;
     let (j, b) = rows.find(|(_, r)| r[12..16] != a[12..16])?;
     Some(vec![Edit::new(start + i * 24 + 12, &b[12..16]), Edit::new(start + j * 24 + 12, &a[12..16])])
@@ -125,11 +128,11 @@ fn imports(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
 
 // Swap two pointer targets, including each pre-loader word when the
 // linker stores the addend there. A zero-initialized RELA site stays zero.
-fn pointers(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
+fn pointers(file: &Image<'_>, dead: &Dead, seed: usize) -> Option<Vec<Edit>> {
     let section = file.section_by_name(".rela.dyn")?;
     let start = section.file_range()?.0 as usize;
     let mut rows = rotated(section.data().ok()?.as_chunks::<24>().0, seed)
-        .filter(|(_, r)| word(&r[8..]) == elf::R_X86_64_RELATIVE && long(&r[16..]) != 0);
+        .filter(|(_, r)| word(&r[8..]) == elf::R_X86_64_RELATIVE && long(&r[16..]) != 0 && !dead.covers(long(&r[..])));
     let (i, a) = rows.next()?;
     let (j, b) = rows.find(|(_, r)| r[16..] != a[16..])?;
     let mut edits = Vec::new();
@@ -150,7 +153,7 @@ fn pointers(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
 }
 
 // The PCs remain sorted, but each now finds the other function's unwind record.
-fn unwind(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
+fn unwind(file: &Image<'_>, dead: &Dead, seed: usize) -> Option<Vec<Edit>> {
     let section = file.section_by_name(".eh_frame_hdr")?;
     let data = section.data().ok()?;
     if data.get(..4)? != [1, 0x1b, 3, 0x3b] {
@@ -160,38 +163,38 @@ fn unwind(file: &Image<'_>, seed: usize) -> Option<Vec<Edit>> {
     if rows.len() != word(&data[8..]) as usize {
         return None;
     }
-    let mut candidates = rotated(rows, seed);
+    let live = |row: &[u8; 8]| {
+        section.address().checked_add_signed(i64::from(word(row) as i32)).is_some_and(|pc| !dead.covers(pc))
+    };
+    let mut candidates = rotated(rows, seed).filter(|(_, row)| live(row));
     let (i, a) = candidates.next()?;
     let (j, b) = candidates.find(|(_, row)| row[4..] != a[4..])?;
     let start = section.file_range()?.0 as usize + 16;
     Some(vec![Edit::new(start + i * 8, &b[4..]), Edit::new(start + j * 8, &a[4..])])
 }
 
-pub fn run(linker: &OsStr, args: &[OsString], image: &[u8], hash: &[u8; 32]) -> Result<Value> {
+pub fn run(checker: &Checker<'_>, image: &[u8], hash: &[u8; 32], report: &str) -> Result<Value> {
     let file = Image::parse(image)?;
-    let argv: Vec<_> = std::iter::once(linker.to_owned()).chain(args.iter().cloned()).collect();
-    let mut invocation = bald_validate_invocation::capture(&std::env::current_dir()?, &argv)?;
-    // The real build ID has already been checked by the ordinary CLI.
-    // Pin it for the control and every trial to isolate semantic checks.
-    let id = file.build_id()?.map(hex);
-    if let Some(id) = &id {
-        invocation.build_id = format!("0x{id}").parse().map_err(anyhow::Error::msg)?;
-    }
-    validate_invocation(&invocation, image).context("mutation control did not verify")?;
+    let dead = Dead::new(&file, report)?;
     let seed = |index: usize| word(&hash[4 * index..]) as usize;
     let mut cases = json!({});
+    let folder = tempfile::tempdir()?;
+    // The untouched program comes first.
+    let mut files = vec![folder.path().join("control")];
+    fs::write(&files[0], image)?;
+    let mut names = Vec::new();
     for (name, changes) in [
-        ("call_target", redirect(&file, seed(0), true)),
-        ("rodata_reference", redirect(&file, seed(1), false)),
+        ("call_target", redirect(&file, &dead, seed(0), true)),
+        ("rodata_reference", redirect(&file, &dead, seed(1), false)),
         ("entry_and_symbols", entry(&file)),
         ("load_permissions", permissions(&file)),
-        ("import_pair", imports(&file, seed(2))),
-        ("relative_pointers", pointers(&file, seed(3))),
-        ("unwind_index", unwind(&file, seed(4))),
+        ("import_pair", imports(&file, &dead, seed(2))),
+        ("relative_pointers", pointers(&file, &dead, seed(3))),
+        ("unwind_index", unwind(&file, &dead, seed(4))),
         ("startup_target", coordinated::startup(&file, seed(5))),
-        ("frame_range", coordinated::frame(&file, seed(6))),
-        ("versioned_imports", coordinated::versions(&file, seed(7))),
-        ("lazy_binding", coordinated::lazy(&file, seed(2))),
+        ("frame_range", coordinated::frame(&file, &dead, seed(6))),
+        ("versioned_imports", coordinated::versions(&file, &dead, seed(7))),
+        ("lazy_binding", coordinated::lazy(&file, &dead, seed(2))),
         ("startup_arrays", coordinated::hooks(&file)),
     ] {
         let Some(changes) = changes else {
@@ -208,12 +211,24 @@ pub fn run(linker: &OsStr, args: &[OsString], image: &[u8], hash: &[u8; 32]) -> 
             changed[range].copy_from_slice(&bytes);
         }
         ensure!(!edits.is_empty(), "empty {name} mutation");
-        let (status, reason) = match validate_invocation(&invocation, &changed) {
-            Ok(_) => ("survived", None),
-            Err(Error::Contradiction(reason)) => ("detected", Some(reason)),
-            Err(Error::Unsupported(reason)) => ("unsupported", Some(reason)),
-        };
-        cases[name] = json!({"status":status,"reason":reason,"edits":edits});
+        let path = folder.path().join(name);
+        fs::write(&path, changed)?;
+        files.push(path);
+        names.push(name);
+        cases[name] = json!({"edits": edits});
     }
-    Ok(json!({"control":"verified","build_id":id,"cases":cases}))
+    let mut verdicts = checker.each(&files)?.into_iter();
+    if let Some(why) = verdicts.next().context("no verdicts")? {
+        anyhow::bail!("mutation control did not verify: {why}");
+    }
+    for (name, reason) in names.into_iter().zip(verdicts) {
+        let status = match &reason {
+            None => "survived",
+            Some(why) if why.starts_with("unsupported ") => "unsupported",
+            Some(_) => "detected",
+        };
+        cases[name]["status"] = status.into();
+        cases[name]["reason"] = json!(reason);
+    }
+    Ok(json!({"control": "verified", "cases": cases}))
 }

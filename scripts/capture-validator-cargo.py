@@ -99,8 +99,8 @@ def rust_main_controls(args, pin):
                if start <= at < start + entry["size"] and kind == 2 and addend == -4 and symbols[sym]["type"] == 2]
     field, = targets
     return stale_objects(args, manifest, [
-        ("entry opcode", row, text["offset"] + start, "unrelocated byte"),
-        ("entry pointer", row, field, "expected target"),
+        ("entry opcode", row, text["offset"] + start, "changed caller instructions"),
+        ("entry pointer", row, field, "contradiction: "),
     ])
 
 

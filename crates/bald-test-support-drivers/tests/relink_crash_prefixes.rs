@@ -209,14 +209,13 @@ impl<'a> Fixture<'a> {
                 assert_eq!(fs::read(self.work.join(name)).unwrap(), *data, "link changed {name}");
             }
             let mut command = Command::new(binary);
-            command.current_dir(&self.work).arg("out").args(&self.names);
+            command.current_dir(&self.work).args(["out", "-o", "out"]).args(&self.names);
             let good = run(&mut command, 0);
-            let expected = format!("verified {} contributions,", self.names.len());
-            assert!(good.stdout.starts_with(expected.as_bytes()), "{good:?}");
+            assert!(good.stdout.starts_with(b"Compared "), "{good:?}");
             self.install(1 - version, 2);
             let stale = run(&mut command, 1);
             let error = String::from_utf8_lossy(&stale.stderr);
-            assert!(error.starts_with("contradiction:") && error.contains("unrelocated byte at 0x1 "), "{error}");
+            assert!(error.starts_with("link-reference: ") && error.contains("changed caller instructions"), "{error}");
         }
         image
     }
@@ -393,7 +392,8 @@ fn mapped_steps(writes: &[Store<'_>], trace: &str, files: usize) -> Vec<usize> {
 }
 
 fn check(routes: &[(Route, usize)], validator: Option<PathBuf>) {
-    let validator = validator.map(|path| path.canonicalize().expect("the selected validator"));
+    let validator =
+        validator.map(|path| path.canonicalize().expect("the selected checker").with_file_name("LinkReferenceCompare"));
     let binary = PathBuf::from(std::env::var_os("BALD_TEST_LINKER").expect("set BALD_TEST_LINKER"))
         .canonicalize()
         .expect("the selected Bald binary");
@@ -430,7 +430,7 @@ fn elf_mapped_commit_boundary() {
 }
 
 #[test]
-#[ignore = "requires a dynamically linked ELF Bald, bald-validate and cc"]
+#[ignore = "requires a dynamically linked ELF Bald, LinkReferenceCompare and cc"]
 fn elf_positional_publication() {
     let validator = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR").expect("set BALD_INTERNAL_TEST_VALIDATOR");
     check(&[(Route::ElfPatch, 1), (Route::ElfNull, 1)], Some(validator.into()));

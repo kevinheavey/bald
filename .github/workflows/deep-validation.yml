@@ -51,7 +51,7 @@ jobs:
         shell: bash
     timeout-minutes: 60
     outputs:
-      digest: ${{ steps.release.outputs.digest }}
+      digest: ${{ steps.candidate.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
       - &setup
@@ -86,20 +86,23 @@ jobs:
           } >> "$GITHUB_ENV"
           sccache --start-server
       - name: Release builds and validation harnesses
-        id: release
         run: |
           RUSTC_WRAPPER=sccache BALD_RELEASE_RUSTC_WRAPPER=sccache scripts/test-all.sh --release-checks
           python3 scripts/test_validator_candidate.py
-          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate -p bald-validate-capture --bin bald-validate --example link_snapshot
-          # Cargo's dep-info points into the build runner's own source tree.
-          python3 scripts/check-validator-dependencies.py --built target/release/bald-validate target/release/bald-elf
+          RUSTC_WRAPPER=sccache cargo build --locked --release -p bald-validate-capture --example link_snapshot
+      - uses: ./.github/actions/lean-checkers
+        with:
+          output: target/release
+      - name: Record and pack the candidate
+        id: candidate
+        run: |
           # A multiline upload path can mix host and container temp paths.
           # Pass a single directory so both files land at the artifact root.
           bundle="$RUNNER_TEMP/deep-inputs"
           mkdir "$bundle"
           digest=$(python3 scripts/verify-validator-candidate.py "$bundle/candidate.json" --start)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          tar -cf - target/release/{bald,bald-elf,bald-validate,examples/link_snapshot} target/ci-test/libbald-lto.so |
+          tar -cf - target/release/{bald,bald-elf,LinkReferenceCaptureMain,LinkReferenceCompare,examples/link_snapshot} target/ci-test/libbald-lto.so |
             zstd -T0 -1 -o "$bundle/candidate.tar.zst"
           test -s "$bundle/candidate.json"
           test -s "$bundle/candidate.tar.zst"
@@ -178,7 +181,7 @@ jobs:
           tar --zstd -xf "$RUNNER_TEMP/candidate.tar.zst"
           python3 scripts/verify-validator-candidate.py "$RUNNER_TEMP/candidate.json" --check
           echo "BALD_INTERNAL_TEST_GC_LINKER=$PWD/target/release/bald-elf" >> "$GITHUB_ENV"
-          echo "BALD_INTERNAL_TEST_VALIDATOR=$PWD/target/release/bald-validate" >> "$GITHUB_ENV"
+          echo "BALD_INTERNAL_TEST_VALIDATOR=$PWD/target/release/LinkReferenceCaptureMain" >> "$GITHUB_ENV"
       - name: Validate static images, stale fields and publication
         id: static
         run: |
@@ -193,9 +196,9 @@ jobs:
           python3 scripts/verify-validator-floors.py --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
             --snapshot "$PWD/target/release/examples/link_snapshot" --validator "$BALD_INTERNAL_TEST_VALIDATOR" --edits --runs 0 >"$static_dir/1.log" 2>&1 &
           pids+=($!)
-          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/bald-validate >"$static_dir/2.log" 2>&1 &
+          python3 scripts/verify-static-link-core.py --linker target/release/bald-elf --validator target/release/LinkReferenceCaptureMain >"$static_dir/2.log" 2>&1 &
           pids+=($!)
-          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/release/bald-validate \
+          python3 scripts/verify-validator-edits.py --linker target/release/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot >"$static_dir/3.log" 2>&1 &
           pids+=($!)
           python3 scripts/verify-static-relink-closure.py --binary "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$BALD_INTERNAL_TEST_VALIDATOR" >"$static_dir/4.log" 2>&1 &
@@ -466,10 +469,10 @@ jobs:
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate --test hosted_publication -- --ignored --test-threads=1 >"$probes/pub-test.log" 2>&1 &
           p0=$!
           python3 scripts/verify-validator-publication.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate >"$probes/pub-crash.log" 2>&1 &
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain >"$probes/pub-crash.log" 2>&1 &
           p1=$!
           python3 scripts/verify-validator-hosted-tls.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot >"$probes/tls-crash.log" 2>&1 &
           p2=$!
           pre_rc=0
@@ -512,24 +515,24 @@ jobs:
             report_history "$name" "$rc" "$cmd_line"
           }
           native_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/native.json")
           abort_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --release-workspace abort \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-abort.json")
           unwind_cmd=$(printf '%q ' python3 scripts/verify-validator-cargo-native.py --release-workspace unwind \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-unwind.json")
           python3 scripts/verify-validator-cargo-native.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/native.json" >"$probes/cargo-native.log" 2>&1 &
           p_native=$!
           python3 scripts/verify-validator-cargo-native.py --release-workspace abort \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-abort.json" >"$probes/cargo-native.abort.log" 2>&1 &
           p_abort=$!
           python3 scripts/verify-validator-cargo-native.py --release-workspace unwind \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/native-unwind.json" >"$probes/cargo-native.unwind.log" 2>&1 &
           p_unwind=$!
           rc_native=0 rc_abort=0 rc_unwind=0
@@ -540,7 +543,7 @@ jobs:
           report_history cargo-native.abort "$rc_abort" "$abort_cmd"
           report_history cargo-native.unwind "$rc_unwind" "$unwind_cmd"
           check_history cargo-graph --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --json "$probes/graph.json"
           test "$completed" -eq "${#planned[@]}"
       - *verify
@@ -635,15 +638,15 @@ jobs:
           wait "$p_zlib"
           # The harness verifies the pinned archive before extraction.
           tools=(--linker "$PWD/target/release/bald-elf" --snapshot "$PWD/target/release/examples/link_snapshot"
-                 --validator "$PWD/target/release/bald-validate")
+                 --validator "$PWD/target/release/LinkReferenceCaptureMain")
           minigzip_cmd=$(printf '%q ' python3 scripts/verify-validator-minigzip.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/minigzip")
           shared_cmd=$(printf '%q ' python3 scripts/verify-validator-shared-zlib.py "${tools[@]}" \
             --zlib "$probes/zlib.tar.gz" --destination "$probes/shared-zlib")
           python3 scripts/verify-validator-minigzip.py --commit-crash \
-            --linker target/ci-test/bald-elf --validator target/release/bald-validate \
+            --linker target/ci-test/bald-elf --validator target/release/LinkReferenceCaptureMain \
             --snapshot target/release/examples/link_snapshot --zlib "$probes/zlib.tar.gz" \
             --destination "$probes/minigzip" >"$probes/minigzip.log" 2>&1 &
           p_mini=$!
@@ -669,19 +672,19 @@ jobs:
             BALD_INTERNAL_TEST_LTO_CAPTURE="$PWD/target/ci-test/examples/capture_lto" \
             RUSTC_WRAPPER=sccache cargo test --locked --profile ci-test -p bald-validate-lto --test hosted --test interactions -- --ignored
           thin0_cmd=$(printf '%q ' python3 scripts/verify-validator-thinlto.py --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin")
+            --capture target/ci-test/examples/capture_lto --validator target/release/LinkReferenceCaptureMain --zlib "$probes/zlib.tar.gz" --destination "$probes/thin")
           thin1_cmd=$(printf '%q ' python3 scripts/verify-validator-thinlto.py --archive thin --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-thin")
+            --capture target/ci-test/examples/capture_lto --validator target/release/LinkReferenceCaptureMain --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-thin")
           thin2_cmd=$(printf '%q ' python3 scripts/verify-validator-thinlto.py --archive full --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full")
+            --capture target/ci-test/examples/capture_lto --validator target/release/LinkReferenceCaptureMain --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full")
           python3 scripts/verify-validator-thinlto.py --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/thin" >"$probes/thinlto.log" 2>&1 &
+            --capture target/ci-test/examples/capture_lto --validator target/release/LinkReferenceCaptureMain --zlib "$probes/zlib.tar.gz" --destination "$probes/thin" >"$probes/thinlto.log" 2>&1 &
           p_t0=$!
           python3 scripts/verify-validator-thinlto.py --archive thin --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-thin" >"$probes/thinlto.thin.log" 2>&1 &
+            --capture target/ci-test/examples/capture_lto --validator target/release/LinkReferenceCaptureMain --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-thin" >"$probes/thinlto.thin.log" 2>&1 &
           p_t1=$!
           python3 scripts/verify-validator-thinlto.py --archive full --linker target/release/bald-elf \
-            --capture target/ci-test/examples/capture_lto --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full" >"$probes/thinlto.full.log" 2>&1 &
+            --capture target/ci-test/examples/capture_lto --validator target/release/LinkReferenceCaptureMain --zlib "$probes/zlib.tar.gz" --destination "$probes/ir-full" >"$probes/thinlto.full.log" 2>&1 &
           p_t2=$!
           rc_t0=0 rc_t1=0 rc_t2=0 rc_ninja=0
           wait "$p_t0" || rc_t0=$?

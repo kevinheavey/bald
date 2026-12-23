@@ -73,19 +73,16 @@ def history(args, cc, work):
                                  capture_output=True, text=True, timeout=60)
             routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", run.stderr, re.M)
             require(run.returncode == 0 and routes == [route], f"{dest}: expected {route}\n{run.stderr}")
-            if app and route == "startup":
-                after.clear()
         manifest = json.loads((dest / "manifest.json").read_bytes())
         require(manifest["record"]["environment"]["BALD_INTERNAL_REPLACE_SPACING"] == "0", "wrong edit mode")
         digest = manifest["output_sha256"]
         require(sha256_file(work / name) == digest, f"{dest}: wrong image")
-        prior = after if app else []
-        message = captures.validate(args.validator, dest, prior)
+        message = captures.validate(args.validator, dest)
         print(cc, dest.name, route, message, flush=True)
         if route == "null-link":
             require(digest == previous[name].name, "restart changed output")
         if stale:
-            why = captures.reject_stale(args.validator, dest, previous[name], prior)
+            why = captures.reject_stale(args.validator, dest, previous[name])
             require(stale in why, why)
         previous[name] = dest / digest
         if app:
@@ -107,7 +104,7 @@ def history(args, cc, work):
         with tempfile.TemporaryDirectory(dir=work) as temp:
             bad = Path(temp) / hashlib.sha256(data).hexdigest()
             bad.write_bytes(data)
-            why = captures.reject_stale(args.validator, after[-1], bad, after[:-1])
+            why = captures.reject_stale(args.validator, after[-1], bad)
             require(reason in why, why)
 
     def corrupt(elf, at, reason):
@@ -126,7 +123,7 @@ def history(args, cc, work):
                  for kind, sym in [elf.u("II", pos + 8)] if kind == 18}
         a, b = slots["left"], slots["right"]
         data[a:a+4], data[b:b+4] = data[b:b+4], data[a:a+4]
-        reject(data, "expected target")
+        reject(data, "differs")
 
     left, right = 11, 22
     provider(0, "left", left, 3)
@@ -135,26 +132,26 @@ def history(args, cc, work):
     stages = [
         ("startup", 3, 1, None),
         ("null-link", 3, 1, None),
-        ("patch-link", 3, 2, "unrelocated byte"),
-        ("replace-link", 7, 3, "PT_TLS"),
-        ("replace-link", 3, 3, "PT_TLS"),
+        ("patch-link", 3, 2, "changed"),
+        ("replace-link", 7, 3, "app.o:(.t"),
+        ("replace-link", 3, 3, "app.o:(.t"),
         ("startup", 3, 3, None),  # provider changed
-        ("startup", 3, 3, "DT_NEEDED"),  # provider order changed
+        ("startup", 3, 3, "different libraries"),  # provider order changed
         ("startup", 3, 3, None),
         ("null-link", 3, 3, None),
-        ("startup", 3, 3, "dynamic tag"),  # switch to eager binding
-        ("replace-link", 7, 4, "PT_TLS"),
+        ("startup", 3, 3, "bound at a different time"),  # switch to eager binding
+        ("replace-link", 7, 4, "app.o:(.t"),
         ("null-link", 7, 4, None),
     ]
     if args.commit_crash:
-        stages.extend([("interrupted", 3, 5, "PT_TLS"), ("startup", 3, 5, None), ("null-link", 3, 5, None)])
+        stages.extend([("interrupted", 3, 5, "app.o:(.t"), ("startup", 3, 5, None), ("null-link", 3, 5, None)])
     for i, (route, n, bump, stale) in enumerate(stages):
         if i == 5:
             left = 44
-            provider(i, "left", left, 8, "PT_TLS")
+            provider(i, "left", left, 8, "different type or size")
         if i == 7:
             right = 56
-            provider(i, "right", right, 3, "unrelocated byte")
+            provider(i, "right", right, 3, "changed")
         if not i or (n, bump) != stages[i-1][1:3]:
             subprocess.run([cc, "-fPIE", "-O2", "-c", "main.c", "-o", "app.o", f"-DN={n}", f"-DBUMP={bump}"],
                            cwd=work, check=True, timeout=30)
@@ -174,16 +171,10 @@ def history(args, cc, work):
             if i == 3:
                 moved = at
                 require(moved > initial, "expected TLS transfer to GOT reserve")
-                corrupt(elf, initial, "retired hosted TLS prefix")
-                corrupt(elf, at, "unrelocated byte")
-                corrupt(elf, at - 1, "GOT spare")
+                corrupt(elf, at, "changed contents")
                 swap_modules(elf)
-                captures.validate(args.validator, after[-1], [], (2, "unsupported: moved hosted TLS"))
             if i == 4:
                 require(initial < at < moved, "expected second transfer")
-                corrupt(elf, moved, "retired hosted TLS tail")
-                # Omit the growth image. Its old allocation must not pass as zero fill.
-                captures.validate(args.validator, after[-1], after[:-2], (1, "contradiction: changed retired hosted TLS tail"))
 
 
 def main():

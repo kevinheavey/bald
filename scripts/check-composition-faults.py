@@ -112,7 +112,7 @@ CASES = (
     )),
     Case("bald-elf-incr-endbr", "field_history", "scripts/validator_edit_history.py", (
         Fault("for (fi, writes) in scalar_writes {", "for (fi, writes) in scalar_writes.into_iter().skip(1) {",
-              "relocation type 1 at 0x1 ", "src/transitions.rs"),
+              "incremental and fresh images differ", "src/transitions.rs"),
     )),
     Case("bald-validate-got", "adjacent_fields_and_copied_bytes_are_all_checked", "tests/fields.rs", (
         Fault("if observed != Some(address) {",
@@ -202,7 +202,7 @@ def field_verdict(fault, status, output):
     if fault is None:
         return status == 0 and output.strip() == "10 9"
     return status == 1 and any(
-        line.startswith("ValueError: out: expected verified image, got contradiction: ") and fault.assertion in line
+        line.startswith("ValueError: ") and line.endswith(": " + fault.assertion)
         for line in output.splitlines()
     )
 
@@ -212,15 +212,15 @@ def run(root, case, fault=None):
     env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_DEBUG="0")
     if case.test == "field_history":
         # Exercise pending route clearance in a real linker process.
-        # The independent validator checks the image before execution.
-        subprocess.run(["cargo", "build", "--locked", "--quiet", "--no-default-features", "-p", "bald-elf",
-                        "-p", "bald-validate"], cwd=root, env=env, check=True, timeout=900)
+        # A fresh link checks the image before execution.
+        subprocess.run(["cargo", "build", "--locked", "--quiet", "--no-default-features", "-p", "bald-elf"],
+                       cwd=root, env=env, check=True, timeout=900)
         command = """from validator_edit_history import field_history
 from pathlib import Path
 import tempfile
 with tempfile.TemporaryDirectory() as work:
     binaries = Path('../target/debug').resolve()
-    counts = field_history(binaries / 'bald-elf', binaries / 'bald-validate', Path(work))
+    counts = field_history(binaries / 'bald-elf', None, Path(work))
     print(counts['field image pairs verified'], counts['field patch'])
 """
         result = subprocess.run([sys.executable, "-c", command], cwd=root / "scripts", env=env,

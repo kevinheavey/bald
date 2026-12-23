@@ -14,8 +14,7 @@ workspace = true
 bald-validate-bitcode = { path = "../bald-validate-bitcode" }
 bald-validate-capture = { path = "../bald-validate-capture" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
-bald-validate = { path = "../bald-validate" }
-bald-validate-elf = { path = "../bald-validate-elf" }
+object = { version = "0.38.1", default-features = false, features = ["read_core", "elf", "archive", "std", "unaligned"] }
 
 [dev-dependencies]
 tempfile.workspace = true

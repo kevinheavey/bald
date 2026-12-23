@@ -15,10 +15,10 @@ on:
       - 'scripts/verify-static-*.py'
       - '.github/workflows/validator-smoke.yml'
       - '.github/workflows/validator-corpus.yml'
-      - '.github/workflows/validator-scale.yml'
       - '.github/workflows/deep-validation.yml'
       - '.github/workflows/linux-acceptance.yml'
       - '.github/actions/pinned-ubuntu/**'
+      - '.github/actions/lean-checkers/**'
   # Main is pushed to often: check it nightly, not per push.
   schedule:
     - cron: '47 0 * * *' # 04:47 in Asia/Dubai
@@ -57,6 +57,9 @@ jobs:
         with:
           disable-host-core-handler: 'false'
           packages: clang lld llvm sccache
+      - uses: ./.github/actions/lean-checkers
+        with:
+          output: target/debug
       - name: Speed up capture and replay
         # Each capture hashes the entire linker before and after the link.
         # Keep debug assertions and optimize only SHA-256. Drop the linker's
@@ -81,11 +84,9 @@ jobs:
           pids+=($!)
           python3 scripts/test_validator_cargo_build.py >"$py_dir/3.log" 2>&1 &
           pids+=($!)
-          python3 scripts/test_validator_scale.py >"$py_dir/4.log" 2>&1 &
+          python3 scripts/test_validator_candidate.py >"$py_dir/4.log" 2>&1 &
           pids+=($!)
-          python3 scripts/test_validator_candidate.py >"$py_dir/5.log" 2>&1 &
-          pids+=($!)
-          python3 scripts/test_validator_corpus.py Corpus >"$py_dir/6.log" 2>&1 &
+          python3 scripts/test_validator_corpus.py Corpus >"$py_dir/5.log" 2>&1 &
           pids+=($!)
           failed=0
           for i in "${!pids[@]}"; do
@@ -129,9 +130,8 @@ jobs:
         run: |
           set -o pipefail
           cargo build --locked --no-default-features -p bald-elf -p bald-validate
-          python3 scripts/check-validator-dependencies.py --built target/debug/bald-validate target/debug/bald-elf
           export BALD_INTERNAL_TEST_GC_LINKER="$PWD/target/debug/bald-elf"
-          cargo build --locked -p bald-validate-capture --example link_snapshot -p bald-validate --example reduce_capture
+          cargo build --locked -p bald-validate-capture --example link_snapshot
           smoke_bins=$(cargo test --locked --no-run --message-format=json -p bald-validate \
             --test client \
             --test hosted_winner --test hosted_versions --test hosted_order --test hosted_archive_graph \
@@ -168,16 +168,15 @@ jobs:
           verify_dir="$(mktemp -d)"
           trap 'rm -rf "$verify_dir"' EXIT
           python3 scripts/verify-validator-archive-alias.py \
-            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/bald-validate" >"$verify_dir/0.log" 2>&1 &
+            --linker "$BALD_INTERNAL_TEST_GC_LINKER" --validator "$PWD/target/debug/LinkReferenceCaptureMain" >"$verify_dir/0.log" 2>&1 &
           p0=$!
-          BALD_INTERNAL_TEST_REDUCER="$PWD/target/debug/examples/reduce_capture" \
-            BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
-            BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/bald-validate" \
-            python3 scripts/test_validator_corpus.py CompilerProbe.test_reduce_a_resealed_stale_startup_inside_a_history \
+          BALD_INTERNAL_TEST_SNAPSHOT="$PWD/target/debug/examples/link_snapshot" \
+            BALD_INTERNAL_TEST_VALIDATOR="$PWD/target/debug/LinkReferenceCaptureMain" \
+            python3 scripts/test_validator_corpus.py CompilerProbe.test_reject_a_resealed_stale_startup_inside_a_history \
               CompilerProbe.test_nested_responses_and_oversized_elf_tables_under_process_limits >"$verify_dir/1.log" 2>&1 &
           p1=$!
           python3 scripts/verify-validator-edits.py --jobs 2 --linker "$BALD_INTERNAL_TEST_GC_LINKER" \
-            --validator target/debug/bald-validate >"$verify_dir/2.log" 2>&1 &
+            --validator target/debug/LinkReferenceCaptureMain >"$verify_dir/2.log" 2>&1 &
           p2=$!
           rc=0
           for pair in "0:$p0" "1:$p1" "2:$p2"; do
@@ -193,7 +192,7 @@ jobs:
         id: bundle
         run: |
           bash crates/bald-validate-capture/tests/isolated.sh target/debug/bald-elf \
-            target/debug/examples/link_snapshot target/debug/bald-validate replay
+            target/debug/examples/link_snapshot target/debug/LinkReferenceCaptureMain replay
           cd replay
           digest=$(sha256sum check gcc.pin clang.pin rustc.pin | sha256sum)
           echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
@@ -243,9 +242,11 @@ jobs:
           test "${digest%% *}" = "$EXPECTED"
           chmod -R a+rX saved
           chmod 755 . check
-          mkdir lib64 lib
+          mkdir lib64 lib dev
           cp -L /lib64/ld-linux-x86-64.so.2 lib64/
-          cp -L /lib/x86_64-linux-gnu/{libc.so.6,libgcc_s.so.1} lib/
+          cp -L /lib/x86_64-linux-gnu/{libc.so.6,libm.so.6,libpthread.so.0,libdl.so.2,librt.so.1} lib/
+          # The checker's runtime seeds a hash table from it.
+          head -c 4096 /dev/urandom > dev/urandom
           replay=(env -i /usr/sbin/chroot --userspec=65534:65534 . /check --replay-capture)
           for cc in gcc clang rustc; do
             echo "$cc"

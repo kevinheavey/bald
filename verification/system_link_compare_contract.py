@@ -276,6 +276,15 @@ class Case:
                     # copy can go by any name of its variable, and those are often neighbors.
                     spots += [(p, 8), (p+8, 1 if kind not in (6, 7) else 2)] + ([(p+12, 64 if kind == 5 else 1)] if kind not in (8, 37) else []) + \
                         ([(p+16, 1)] if kind not in (5, 6, 7, 16) else [])
+        if ".relr.dyn" in table:
+            # The table starts with the address of a pointer.
+            at, _ = table[".relr.dyn"]
+            pointer, = struct.unpack_from("<Q", good, at)
+            header, count = struct.unpack_from("<Q", good, 32)[0], struct.unpack_from("<H", good, 56)[0]
+            parts = [struct.unpack_from("<QQQQ", good, header+56*i+8) for i in range(count)
+                     if struct.unpack_from("<I", good, header+56*i)[0] == 1]
+            offset, address = next((o, a) for o, a, _, size in parts if a <= pointer < a+size)
+            spots += [(at, 8), (pointer-address+offset, 1)]
         names, _ = table[".dynsym"]
         rows = table[".dynsym"][1]//24
         versions = table.get(".gnu.version")

@@ -11,6 +11,8 @@ on:
       - 'scripts/upstream-elf/**'
       - 'scripts/bench-llvm-multisource.py'
       - '.github/actions/pinned-ubuntu/**'
+      - '.github/actions/lean-checkers/**'
+      - 'verification/SystemLink*.lean'
       - '.github/workflows/upstream-elf.yml'
   # Main is pushed to often: check it nightly, not per push.
   schedule:
@@ -79,6 +81,11 @@ jobs:
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           sccache --start-server
+      - uses: ./.github/actions/lean-checkers
+        with:
+          output: target/lean-checkers
+      - name: Select the Lean checker
+        run: echo "UPSTREAM_CHECKER=$PWD/target/lean-checkers/LinkReferenceCompare" >> "$GITHUB_ENV"
       - name: Build ELF linker
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'

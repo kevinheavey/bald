@@ -10,7 +10,7 @@ use object::read::elf::ElfFile64;
 use object::{Architecture, Object, ObjectKind, ObjectSegment, SegmentFlags, elf};
 use sha2::{Digest, Sha256};
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -32,7 +32,7 @@ fn executable(bytes: &[u8]) -> Result<()> {
     anyhow::bail!("entry {entry:#x} is outside file-backed executable segments")
 }
 
-fn record(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<()> {
+fn record(path: &Path, args: &[OsString]) -> Result<()> {
     let path = path.canonicalize()?;
     if path == Path::new("/dev/null") {
         return Ok(()); // Toybox probes for optional libraries.
@@ -41,7 +41,7 @@ fn record(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<()> {
     executable(&bytes)?;
     let hash: [u8; 32] = Sha256::digest(&bytes).into();
     let digest: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-    let validation = validation::selected(&path, linker, args, &bytes, &hash)?;
+    let validation = validation::selected(&path, args, &bytes, &hash)?;
     let mut line = serde_json::to_vec(&(path, digest, validation))?;
     line.push(b'\n');
     let mut log = OpenOptions::new()
@@ -56,8 +56,7 @@ fn record(path: &Path, linker: &OsStr, args: &[OsString]) -> Result<()> {
 
 fn main() -> Result<ExitCode> {
     let mut args: Vec<OsString> = env::args_os().skip(1).collect();
-    // Make the runner's cold layout explicit in both invocations. The
-    // independent validator does not read Bald's test environment variables.
+    // Make the runner's cold layout explicit.
     if env::var_os("UPSTREAM_VALIDATOR").is_some() {
         args.insert(0, "--no-incremental".into());
     }
@@ -72,7 +71,7 @@ fn main() -> Result<ExitCode> {
         && let Some(pair) = args.windows(2).find(|pair| pair[0] == "-o")
     {
         let path = Path::new(&pair[1]);
-        record(path, &linker, &args).with_context(|| format!("checking {} from {linker:?}", path.display()))?;
+        record(path, &args).with_context(|| format!("checking {} from {linker:?}", path.display()))?;
     }
     Ok(ExitCode::SUCCESS)
 }

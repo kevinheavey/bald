@@ -392,14 +392,19 @@ private def describe (c : Context) (k : Key) : String := s!"`{c.x.plan.label k}'
 
 private def mergeable (d : Contribution) : Bool := d.flags &&& 0x10 != 0
 
+/-- The size of the string at `first`, with its end. Its characters have `step` bytes. This only
+looks as far as the string goes, as there can be thousands of references to a big section. -/
+private def stringSize (data : ByteArray) (first step : Nat) : Option Nat := Id.run do
+  for i in [0:(data.size-first)/step] do
+    if (List.range step).all fun j => data[first+i*step+j]? == some 0 then return some (step*(i+1))
+  return none
+
 /-- Linkers join equal strings and constants, so compare the contents. -/
 private def Context.same (c : Context) (d : Contribution) (off a : Nat) : Bool := (do
   let step := max d.stride 1
   let first := off/step*step
   let a := a-(off-first)
-  let size ← if d.flags &&& 0x20 == 0 then some step else
-    ((List.range ((d.size-first)/step)).find? fun i =>
-      (List.range step).all fun j => d.data[first+i*step+j]? == some 0).map fun n => step*(n+1)
+  let size ← if d.flags &&& 0x20 == 0 then some step else stringSize d.data first step
   let p ← c.near a size
   guard (c.fixed a size 4)
   return (c.b.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false
@@ -1110,6 +1115,8 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
         else if a < off then none else some (.section_ i (a-off))
     | _ => none
   let section_ := fun (at_ : Nat) ((i,off) : Nat × Nat) => (.section_ i (at_+off) : Step c)
+  -- The loader only looks for the definitions that a relocation asks for.
+  let asked : HashSet Nat := c.v.sites.fold (fun s _ e => s.insert e.row) {}
   for (k,row) in x.tables.rowOf.toList do
     let want := x.wantedSymbol k
     let raw := fun i => (c.v.tags.lookup 6).bind fun t => c.v.offset c.b (t+24*i) 24
@@ -1118,7 +1125,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
       let weak := fun n : Nat => n == 2
       for i in c.rows.getD want.name [] do
         -- With a copy of the variable in this file, the loader always finds a definition.
-        if !want.defined && (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
+        if !want.defined && asked.contains i && (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
           require ((raw i).any fun p => weak (bytes c.b (p+4)/16) == weak x.tables.rows[row]!.binding)
             s!"different binding of {describe c k}"
           let index := (c.v.tags.lookup 0x6ffffff0).bind fun t => c.v.offset c.b (t+2*i) 2

@@ -24113,12 +24113,6 @@ dependencies = [
  "bald-test-support-host-tools",
  "bald-test-support-incremental",
  "bald-test-support-lld",
- "bald-validate",
- "bald-validate-client",
- "bald-validate-dynsym",
- "bald-validate-invocation",
- "bald-validate-pie",
- "bald-validate-provider",
  "nix",
  "regex-lite",
  "rustix",
@@ -24397,6 +24391,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-test-support-upstream"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "iced-x86",
+ "object",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-test-support-verdict"
 version = "1.0.0"
 
@@ -24574,7 +24580,6 @@ dependencies = [
 name = "bald-validate"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "bald-validate-application",
  "bald-validate-archive",
  "bald-validate-bindings",
@@ -24602,10 +24607,8 @@ dependencies = [
  "bald-validate-slots",
  "bald-validate-startup",
  "bald-validate-tls",
- "iced-x86",
  "object",
  "serde_json",
- "sha2",
  "tempfile",
 ]
 
@@ -24894,11 +24897,10 @@ dependencies = [
 name = "bald-validate-lto"
 version = "0.1.0"
 dependencies = [
- "bald-validate",
  "bald-validate-bitcode",
  "bald-validate-capture",
- "bald-validate-elf",
  "bald-validate-invocation",
+ "object",
  "tempfile",
 ]
 
