@@ -1969,6 +1969,8 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   after a 256-aligned `.got` and inside `PT_GNU_RELRO`, also under an
   `INSERT` script, where GNU ld's default `.got : ALIGN(256) { *(.got .toc) }`
   still applies (GNU ld merges the two). `.TOC.` is `.got` + 0x8000.
+  A script expression reads it too, except in GNU mode when a `.toc` output
+  section could start the TOC.
 - **One TOC.** `-mcmodel=small` objects whose TOC entries exceed 64 KiB in
   total are refused (`.toc` out of range), big-endian too. GNU ld splits them
   into several TOCs with stubs that switch r2.
