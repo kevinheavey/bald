@@ -1,6 +1,10 @@
 # Mach-O crates proved by scripts/check-crates-aeneas.py --format macho.
 # See scripts/crates-aeneas.toml and scripts/crates-aeneas-wasm.toml for the keys.
 
+# All arrays of a slice as one slice, which they already are in memory.
+[models]
+"core.slice.SliceArray.as_flattened" = "fun s => if h : (s.val.flatMap (·.val)).length ≤ Std.Usize.max then ok (.from _ h) else fail .panic"
+
 [macho-stubs]
 roots = ["crate::encode_stub", "crate::write_objc_stub", "crate::encode_objc_stub_small", "crate::write_objc_stub_x86_64", "crate::write_objc_stub_arm"]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_", "bald_macho_core::Arch"]
@@ -54,3 +58,12 @@ roots = ["crate::encode", "crate::direct"]
 include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_"]
 cases = "MachoThunkCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoWords = [], MachoThunk = ["direct_iff", "thunk"] }
+
+# Hashes come from another crate and stay a parameter. The proofs assume that
+# they are SHA-256.
+[macho-sign]
+roots = ["crate::encode", "crate::code_page_hash", "crate::rehash_pages"]
+include = ["bald_macho_types::_"]
+functions = ["bald_sha256.sha256"]
+cases = "MachoSealCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash"] }

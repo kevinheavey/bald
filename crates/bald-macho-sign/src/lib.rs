@@ -5,10 +5,9 @@
 //! No CMS / identity is involved (`CS_ADHOC`): the CodeDirectory's own hash is
 //! the code's identity. All fields in this format are big-endian.
 
-use bald_binary_read::endian::{Be, ByteOrder};
 pub mod pages;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, anyhow};
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_types::{
     CODEDIRECTORY_VERSION, CS_ADHOC, CS_EXECSEG_MAIN_BINARY, CS_HASHTYPE_SHA256, CS_LINKER_SIGNED, CS_PAGE_SIZE_LOG2,
@@ -16,6 +15,7 @@ use bald_macho_types::{
 };
 use bald_sha256::sha256;
 use rayon::prelude::*;
+use std::num::TryFromIntError;
 
 /// Fixed CodeDirectory header size for version 0x20400.
 const CD_HEADER: usize = 88;
@@ -28,25 +28,60 @@ pub fn n_code_slots(code_limit: u64) -> Result<usize> {
         .map_err(|e| int_context(e, "Mach-O code-slot count exceeds usize"))
 }
 
+/// Why a signature cannot be encoded.
+enum Refusal {
+    Nul,
+    /// A number needs more than 32 bits.
+    Wide(TryFromIntError, &'static str),
+    Beyond,
+    Overflow,
+    Hashes(usize),
+}
+
+impl Refusal {
+    #[cold]
+    fn error(self, code_limit: u64, file_len: usize, hashes: usize) -> anyhow::Error {
+        match self {
+            Self::Nul => anyhow!("Mach-O code-signature identifier contains a NUL byte"),
+            Self::Wide(e, what) => int_context(e, what),
+            Self::Beyond => {
+                anyhow!("Mach-O CodeDirectory code limit {code_limit} exceeds the {file_len}-byte image")
+            }
+            Self::Overflow => anyhow!("Mach-O embedded-signature size overflows usize"),
+            Self::Hashes(slots) => anyhow!("Mach-O CodeDirectory has {slots} code slots, but {hashes} page hashes"),
+        }
+    }
+}
+
 /// Byte size of the whole embedded signature for a given identifier and code
 /// page count (nSpecialSlots = 0).
 pub fn signature_size(ident: &str, n_slots: usize) -> Result<usize> {
-    if ident.as_bytes().contains(&0) {
-        bail!("Mach-O code-signature identifier contains a NUL byte");
+    size(ident.as_bytes(), n_slots).map(|sizes| sizes.total as usize).map_err(|refusal| refusal.error(0, 0, 0))
+}
+
+/// Every length that the headers hold.
+struct Sizes {
+    slots: u32,
+    directory: u32,
+    total: u32,
+}
+
+// Keep the sizes and bytes apart from the formatted errors, so that the Lean
+// proof can follow them. `verification/aeneas/MachoSeal.lean` compares them
+// with the reference linker's signature.
+fn size(ident: &[u8], n_slots: usize) -> Result<Sizes, Refusal> {
+    if ident.contains(&0) {
+        return Err(Refusal::Nul);
     }
-    let cd_len = CD_HEADER
-        .checked_add(ident.len())
-        .and_then(|len| len.checked_add(1))
-        .and_then(|len| n_slots.checked_mul(32).and_then(|hashes| len.checked_add(hashes)))
-        .context("Mach-O CodeDirectory size overflows usize")?;
-    u32::try_from(cd_len).map_err(|e| int_context(e, "Mach-O CodeDirectory exceeds 4 GiB"))?;
-    u32::try_from(n_slots).map_err(|e| int_context(e, "Mach-O code-slot count exceeds u32"))?;
-    let total = SUPERBLOB_HEADER
-        .checked_add(BLOB_INDEX)
-        .and_then(|header| header.checked_add(cd_len))
-        .context("Mach-O embedded-signature size overflows usize")?;
-    u32::try_from(total).map_err(|e| int_context(e, "Mach-O embedded signature exceeds 4 GiB"))?;
-    Ok(total)
+    let hashes = n_slots.checked_mul(32).ok_or(Refusal::Overflow)?;
+    let directory = (CD_HEADER + 1).checked_add(ident.len()).ok_or(Refusal::Overflow)?;
+    let directory = directory.checked_add(hashes).ok_or(Refusal::Overflow)?;
+    let total = directory.checked_add(SUPERBLOB_HEADER + BLOB_INDEX).ok_or(Refusal::Overflow)?;
+    Ok(Sizes {
+        directory: u32::try_from(directory).map_err(|e| Refusal::Wide(e, "Mach-O CodeDirectory exceeds 4 GiB"))?,
+        slots: u32::try_from(n_slots).map_err(|e| Refusal::Wide(e, "Mach-O code-slot count exceeds u32"))?,
+        total: u32::try_from(total).map_err(|e| Refusal::Wide(e, "Mach-O embedded signature exceeds 4 GiB"))?,
+    })
 }
 
 // SHA-256 of a complete 4 KiB zero page. Alignment padding can fill many
@@ -126,71 +161,64 @@ pub fn build_with_hashes(
     main_binary: bool,
     hashes: &[[u8; 32]],
 ) -> Result<Vec<u8>> {
-    let code_limit_u32 =
-        u32::try_from(code_limit).map_err(|e| int_context(e, "Mach-O CodeDirectory code limit exceeds 4 GiB"))?;
-    let code_limit =
-        usize::try_from(code_limit).map_err(|e| int_context(e, "Mach-O CodeDirectory code limit exceeds usize"))?;
-    if code_limit > file_len {
-        bail!("Mach-O CodeDirectory code limit {code_limit} exceeds the {file_len}-byte image");
+    encode(ident.as_bytes(), file_len, code_limit, exec_base, exec_limit, main_binary, hashes)
+        .map_err(|refusal| refusal.error(code_limit, file_len, hashes.len()))
+}
+
+fn encode(
+    ident: &[u8],
+    file_len: usize,
+    code_limit: u64,
+    exec_base: u64,
+    exec_limit: u64,
+    main_binary: bool,
+    hashes: &[[u8; 32]],
+) -> Result<Vec<u8>, Refusal> {
+    let limit = u32::try_from(code_limit).map_err(|e| Refusal::Wide(e, "Mach-O CodeDirectory code limit exceeds 4 GiB"))?;
+    if code_limit > file_len as u64 {
+        return Err(Refusal::Beyond);
     }
-    let n_slots = n_code_slots(code_limit_u32.into())?;
-    let total = signature_size(ident, n_slots)?;
-    let cd_len = total - SUPERBLOB_HEADER - BLOB_INDEX;
-
-    // Build the CodeDirectory directly after the outer header reservation.
-    // Its offsets remain relative to the CodeDirectory, not the SuperBlob.
-    let mut out = Vec::with_capacity(total);
-    out.resize(SUPERBLOB_HEADER + BLOB_INDEX, 0);
-    let ident_off = u32::try_from(CD_HEADER).expect("fixed CodeDirectory header fits u32");
-    let hash_off = ident_off
-        .checked_add(u32::try_from(ident.len()).map_err(|e| int_context(e, "Mach-O signature identifier exceeds u32"))?)
-        .and_then(|offset| offset.checked_add(1))
-        .context("Mach-O CodeDirectory hash offset exceeds u32")?; // no special slots
-    let cd_len_u32 = u32::try_from(cd_len).map_err(|e| int_context(e, "Mach-O CodeDirectory exceeds u32"))?;
-    let n_slots_u32 = u32::try_from(n_slots).map_err(|e| int_context(e, "Mach-O code-slot count exceeds u32"))?;
-    let flags = CS_ADHOC | CS_LINKER_SIGNED;
-    let exec_flags = if main_binary { CS_EXECSEG_MAIN_BINARY } else { 0 };
-
-    out.extend_from_slice(&CSMAGIC_CODEDIRECTORY.to_be_bytes());
-    out.extend_from_slice(&cd_len_u32.to_be_bytes());
-    out.extend_from_slice(&CODEDIRECTORY_VERSION.to_be_bytes());
-    out.extend_from_slice(&flags.to_be_bytes());
-    out.extend_from_slice(&hash_off.to_be_bytes());
-    out.extend_from_slice(&ident_off.to_be_bytes());
-    out.extend_from_slice(&0u32.to_be_bytes()); // nSpecialSlots
-    out.extend_from_slice(&n_slots_u32.to_be_bytes());
-    out.extend_from_slice(&code_limit_u32.to_be_bytes());
-    out.push(32); // hashSize (SHA-256)
-    out.push(CS_HASHTYPE_SHA256);
-    out.push(0); // platform
-    out.push(CS_PAGE_SIZE_LOG2);
-    out.extend_from_slice(&0u32.to_be_bytes()); // spare2
-    out.extend_from_slice(&0u32.to_be_bytes()); // scatterOffset
-    out.extend_from_slice(&0u32.to_be_bytes()); // teamOffset
-    out.extend_from_slice(&0u32.to_be_bytes()); // spare3
-    out.extend_from_slice(&0u64.to_be_bytes()); // codeLimit64
-    out.extend_from_slice(&exec_base.to_be_bytes());
-    out.extend_from_slice(&exec_limit.to_be_bytes());
-    out.extend_from_slice(&exec_flags.to_be_bytes());
-    out.extend_from_slice(ident.as_bytes());
-    out.push(0);
+    let n_slots = limit.div_ceil(1 << CS_PAGE_SIZE_LOG2) as usize;
+    let Sizes { slots, directory, total } = size(ident, n_slots)?;
     if hashes.len() != n_slots {
-        bail!("Mach-O CodeDirectory has {n_slots} code slots, but {} page hashes", hashes.len());
+        return Err(Refusal::Hashes(n_slots));
     }
-    out.extend_from_slice(hashes.as_flattened());
-    debug_assert_eq!(out.len(), total);
+    // `size` checked that the longer directory length fits.
+    let hash_offset = CD_HEADER as u32 + ident.len() as u32 + 1;
 
-    // Seal the outer SuperBlob header without copying the CodeDirectory.
-    Be::put_at::<u32>(&mut out, 0, CSMAGIC_EMBEDDED_SIGNATURE);
-    out[4..8].copy_from_slice(
-        &u32::try_from(total).map_err(|e| int_context(e, "Mach-O embedded signature exceeds u32"))?.to_be_bytes(),
-    );
-    Be::put_at(&mut out, 8, 1u32); // one blob
-    Be::put_at::<u32>(&mut out, 12, CSSLOT_CODEDIRECTORY);
-    out[16..20].copy_from_slice(
-        &u32::try_from(SUPERBLOB_HEADER + BLOB_INDEX).expect("fixed SuperBlob headers fit u32").to_be_bytes(),
-    );
+    let mut out = Vec::with_capacity(total as usize);
+    // The SuperBlob, with one blob.
+    push(&mut out, &CSMAGIC_EMBEDDED_SIGNATURE.to_be_bytes());
+    push(&mut out, &total.to_be_bytes());
+    push(&mut out, &1u32.to_be_bytes());
+    push(&mut out, &CSSLOT_CODEDIRECTORY.to_be_bytes());
+    push(&mut out, &((SUPERBLOB_HEADER + BLOB_INDEX) as u32).to_be_bytes());
+
+    // The CodeDirectory. Its offsets are relative to its own start.
+    push(&mut out, &CSMAGIC_CODEDIRECTORY.to_be_bytes());
+    push(&mut out, &directory.to_be_bytes());
+    push(&mut out, &CODEDIRECTORY_VERSION.to_be_bytes());
+    push(&mut out, &(CS_ADHOC | CS_LINKER_SIGNED).to_be_bytes());
+    push(&mut out, &hash_offset.to_be_bytes());
+    push(&mut out, &(CD_HEADER as u32).to_be_bytes());
+    push(&mut out, &0u32.to_be_bytes()); // nSpecialSlots
+    push(&mut out, &slots.to_be_bytes());
+    push(&mut out, &limit.to_be_bytes());
+    push(&mut out, &[32, CS_HASHTYPE_SHA256, 0, CS_PAGE_SIZE_LOG2]); // hashSize, hashType, platform, pageSize
+    push(&mut out, &[0; 24]); // spare2, scatterOffset, teamOffset, spare3, codeLimit64
+    push(&mut out, &exec_base.to_be_bytes());
+    push(&mut out, &exec_limit.to_be_bytes());
+    let flags = if main_binary { CS_EXECSEG_MAIN_BINARY } else { 0 };
+    push(&mut out, &flags.to_be_bytes());
+    push(&mut out, ident);
+    push(&mut out, &[0]);
+    push(&mut out, hashes.as_flattened());
     Ok(out)
+}
+
+#[inline(always)]
+fn push(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(bytes);
 }
 
 #[cfg(test)]

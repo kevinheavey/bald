@@ -40,3 +40,8 @@ ThunkPage	macho-thunks	src/lib.rs	(i128::from(target & !0xfff) - i128::from(at &
 ThunkRange	macho-thunks	src/lib.rs	(-(1 << 20)..(1 << 20)).contains(&pages)	(-(1 << 20)..=(1 << 20)).contains(&pages)	some none	some (some 2424307728)	MachoThunk	thunk
 ThunkReach	macho-thunks	src/lib.rs	(-i128::from(REACH)..i128::from(REACH)).contains(&distance)	(-i128::from(REACH)..=i128::from(REACH)).contains(&distance)	some false	some true	MachoThunk	direct_iff
 ThunkAlign	macho-thunks	src/lib.rs	(place ^ target) & 3 == 0	(place ^ target) & 1 == 0	some false	some true	MachoThunk	direct_iff
+SignOffset	macho-sign	src/lib.rs	CD_HEADER as u32 + ident.len() as u32 + 1;	CD_HEADER as u32 + ident.len() as u32;	some (some 90)	some (some 89)	MachoSeal	encode_signs
+SignName	macho-sign	src/lib.rs	if ident.contains(&0) {	if ident.contains(&0) && n_slots == 0 {	some none	some (some 90)	MachoSeal	encode_signs
+SignLimit	macho-sign	src/lib.rs	if code_limit > file_len as u64 {	if code_limit != file_len as u64 {	some (some 90)	some none	MachoSeal	encode_signs
+PageZero	macho-sign	src/lib.rs	if bytes.len() == 4096 {	if bytes.len() >= 4096 {	some 8	some 173	MachoPageHash	page_hash
+PageLast	macho-sign	src/lib.rs	range.end.div_ceil(page)	range.end / page	some [9, 4]	some [9, 9]	MachoPageHash	rehash
