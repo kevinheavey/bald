@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-unwind.workspace = true
 bald-layout-section-overlap.workspace = true
 bald-par.workspace = true
 bald-layout-options.workspace = true
