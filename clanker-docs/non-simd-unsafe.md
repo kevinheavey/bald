@@ -306,9 +306,21 @@ the NUL scanners compile to the same instructions as before. A CPU level in an
 `AtomicU8` with direct calls would save a block there, but was up to 11% slower
 on short names in a noisy run, so it was not kept.
 
-`bald-bumpalloc` passes, except the test that starts child processes, with
-these edits in a scratch copy: a 256 MiB region instead of `getrlimit`, no
-`MAP_NORESERVE`, no `madvise`, and tests that check every 4,099th byte. Miri
-cannot start processes, and has no tests to run on Linux for
-`bald-alloc-pages` or `bald-output-early-map`. Its report in
-`bald-thread-reservoir`'s tests is about `nix`'s `prctl` getter.
+Of 287 tests in 35 crates, 241 passed: 208 as they are and 33 in a scratch
+copy with smaller inputs or stubbed system calls. 29 were still running after
+five minutes, and 15 need something Miri lacks, mostly starting processes. The
+other two, in `bald-memory-advice`, unmap the ends of a mapping. Linux allows
+that, but Miri models a mapping as one allocation. `bald-parallel-write`'s 20
+tests also pass. `bald-alloc-pages` and `bald-output-early-map` have no tests
+to run on Linux, and the report in `bald-thread-reservoir`'s tests is about
+`nix`'s `prctl` getter.
+
+For `bald-bumpalloc` the scratch copy used a 256 MiB region instead of
+`getrlimit`, no `MAP_NORESERVE`, no `madvise`, and tests that check every
+4,099th byte. Run each test in its own process with a time limit, or one slow
+test hides the rest:
+
+```sh
+MIRIFLAGS="-Zmiri-tree-borrows -Zmiri-ignore-leaks -Zmiri-disable-isolation" \
+  cargo +nightly miri test -p <crate> --tests -- --exact <test>
+```
