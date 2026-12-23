@@ -14,7 +14,8 @@
 //! is that of its earliest such reference. An object's definition at
 //! position `i` defines the name from `i` on; a shared library's does the
 //! same for references with default visibility. Where this cannot prove it
-//! matches lld (two definers of one name loading at the same time), or the
+//! matches lld (two definers of one name loading at the same time, or members
+//! that only need each other), or the
 //! link uses anything else (scripts, LTO, --wrap, versioned archive names,
 //! shared-library references, COMMON upgrades, hidden references to names a
 //! shared library defines), it returns `None` and the
@@ -25,6 +26,7 @@ use bald_input_types::{GsymMeta, LazyKind, LazyRows, ObjectFile};
 use bald_par::{Mutex, Once, Par, ParIteratorExt};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots, Selection};
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// Name-map shards, by the name's route hash.
@@ -33,6 +35,9 @@ const BUCKETS: usize = 64;
 const GROUP: usize = 64;
 /// Members parsed in turn by one task.
 const PARSE_RUN: usize = 4;
+
+/// Marks the input of a weak definition in [`GroupDefinitions`].
+const WEAK: u32 = 1 << 31;
 
 /// A group's definitions, (confirm, length, input) by bucket: each bucket's
 /// offset into one array.
@@ -67,6 +72,10 @@ struct Entry {
     /// Index of its definers in the bucket's list when several members
     /// define it, else `NONE`.
     definers: u32,
+    /// Whether one member defines it weakly, and whether another does too:
+    /// the first of them that lld reads is kept.
+    weak: bool,
+    weak_again: bool,
 }
 
 /// A group's definitions in `bucket`.
@@ -280,6 +289,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let definition = |syms: LazyRows<'_>, meta: &[GsymMeta], index: usize| {
         matches!(LazyKind::of(syms, meta, index), Some(LazyKind::Def | LazyKind::StrongDef | LazyKind::Common))
     };
+    if end >= WEAK as usize {
+        return None;
+    }
     let members = (0..end).filter(|&index| member(index).is_some()).count();
     // One shard per thirty-two members, up to BUCKETS.
     let buckets = (members / 32).next_power_of_two().clamp(1, BUCKETS);
@@ -340,7 +352,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                             blocked.store(true, Relaxed);
                         }
                         let at = &mut cursor[m.h as usize & (buckets - 1)];
-                        lists[*at as usize] = (m.c, m.len, index as u32);
+                        let weak = if LazyKind::of(syms, meta, row) == Some(LazyKind::Def) { WEAK } else { 0 };
+                        lists[*at as usize] = (m.c, m.len, index as u32 | weak);
                         *at += 1;
                     }
                 }
@@ -360,7 +373,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 let mut entries: Vec<Entry> = Vec::with_capacity(count);
                 let mut definers: Vec<Vec<u32>> = Vec::new();
                 for group in &groups {
-                    for &(confirm, len, file) in bucket_of(group, bucket) {
+                    for &(confirm, len, marked) in bucket_of(group, bucket) {
+                        let (file, weak) = (marked & !WEAK, marked & WEAK != 0);
                         let found = table.find(confirm, |&i| {
                             let e = &entries[i as usize];
                             e.confirm == confirm && e.len == len
@@ -377,12 +391,16 @@ fn decide<'link, T: ExtractionInput<'link>>(
                                     shared: AtomicU32::new(NONE),
                                     local_ref: AtomicBool::new(false),
                                     definers: NONE,
+                                    weak: false,
+                                    weak_again: false,
                                 });
                                 table.insert_unique(confirm, next as u32, |&i| entries[i as usize].confirm);
                                 next
                             }
                         };
                         let entry = &mut entries[index];
+                        entry.weak_again |= entry.weak && weak;
+                        entry.weak |= weak;
                         if entry.first != file {
                             if entry.definers == NONE {
                                 entry.definers = definers.len() as u32;
@@ -596,7 +614,12 @@ fn decide<'link, T: ExtractionInput<'link>>(
             let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
             let consistent = AtomicBool::new(true);
             let ties = Mutex::new(Vec::new());
-            let check = |r: Reference<'_>| match unmet(&time, r) {
+            // Members whose own time a root or an earlier member's reference gives.
+            let led: Vec<AtomicBool> = (0..end).map(|_| AtomicBool::new(false)).collect();
+            // Whether another definer meets a reference to a loaded provider: that
+            // reference may have proposed the provider before the definer loaded.
+            let rivals = AtomicBool::new(false);
+            let check = |r: Reference<'_>, referrer: Option<u32>| match unmet(&time, r) {
                 // A member's hidden reference to a name a shared library defines
                 // (see above).
                 _ if r.local && r.name.entry.shared.load(Relaxed) != NONE => consistent.store(false, Relaxed),
@@ -606,24 +629,69 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         consistent.store(false, Relaxed);
                     }
                     best[provider].fetch_min(r.at, Relaxed);
+                    let loaded = time[provider].load(Relaxed);
+                    if loaded == r.at && referrer.is_none_or(|at| at < loaded) && !led[provider].load(Relaxed) {
+                        led[provider].store(true, Relaxed);
+                    }
                 }
-                Some(false) => {}
+                Some(false) => {
+                    if !r.name.definers.is_empty()
+                        && !rivals.load(Relaxed)
+                        && time[r.name.entry.first as usize].load(Relaxed) != NONE
+                    {
+                        rivals.store(true, Relaxed);
+                    }
+                }
                 None => ties.with(|ties| ties.push((r.name.entry.first as usize, r.at))),
             };
-            par.iter(&roots_list).for_each(|&r| check(r));
+            par.iter(&roots_list).for_each(|&r| check(r, None));
             let loaded: Vec<usize> = par.into_iter(0..end).filter(|&index| time[index].load(Relaxed) != NONE).collect();
             par.iter(&loaded).for_each(|&index| {
                 let at = time[index].load(Relaxed);
                 for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
-                    check(Reference { name, at: name.entry.first.max(at), local });
+                    check(Reference { name, at: name.entry.first.max(at), local }, Some(at));
                 }
             });
             let fixed = par.iter(&loaded).all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
-            let decided = ties.into_inner().iter().all(|&(provider, at)| {
+            let ties = ties.into_inner();
+            let decided = ties.iter().all(|&(provider, at)| {
                 let loaded = time[provider].load(Relaxed);
                 loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
             });
-            (consistent.load(Relaxed) && fixed && decided).then_some(loaded)
+            if !(consistent.load(Relaxed) && fixed && decided) {
+                return None;
+            }
+            // Members that need each other keep each other's times even if what
+            // proposed the first of them was met after all. Then lld loads none.
+            if (rivals.load(Relaxed) || !ties.is_empty()) && loaded.iter().any(|&index| !led[index].load(Relaxed)) {
+                let mut frontier: Vec<usize> =
+                    loaded.iter().copied().filter(|&index| led[index].load(Relaxed)).collect();
+                while !frontier.is_empty() {
+                    frontier = par
+                        .iter(&frontier)
+                        .flat_map_iter(|&index| {
+                            let at = time[index].load(Relaxed);
+                            let mut next = Vec::new();
+                            for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
+                                let provider = name.entry.first as usize;
+                                let r = Reference { name, at: name.entry.first.max(at), local };
+                                if time[provider].load(Relaxed) == r.at
+                                    && !led[provider].load(Relaxed)
+                                    && unmet(&time, r) == Some(true)
+                                    && !led[provider].swap(true, Relaxed)
+                                {
+                                    next.push(provider);
+                                }
+                            }
+                            next
+                        })
+                        .collect();
+                }
+                if loaded.iter().any(|&index| !led[index].load(Relaxed)) {
+                    return None;
+                }
+            }
+            Some(loaded)
         });
         let loaded = planned?;
 
@@ -633,6 +701,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         let mut live = bald_resolve_extract_types::eager_inputs(files);
         let mut by_time: Vec<(u32, usize)> = loaded.iter().map(|&index| (time[index].load(Relaxed), index)).collect();
         par.sort_unstable(&mut by_time);
+        order_ties(par, &map, &time, &mut by_time, &roots_list, &refs_of);
         let mut load_at = Vec::new();
         for &(at, index) in &by_time {
             live[index] = true;
@@ -652,6 +721,81 @@ fn decide<'link, T: ExtractionInput<'link>>(
             script_definitions: Vec::new(),
         })
     }
+}
+
+/// Order the members that load at one time as lld's depth-first walk does,
+/// where they define a name weakly: lld keeps the first definition it reads.
+/// Members that need each other always load at one time. `by_time` holds each
+/// member's time and index, sorted.
+fn order_ties<'m>(
+    par: &Par,
+    map: &'m Map,
+    time: &[AtomicU32],
+    by_time: &mut [(u32, usize)],
+    roots: &[Reference<'_>],
+    refs_of: &(dyn Fn(usize) -> &'m [Ref] + Sync),
+) {
+    // The times at which two members with such a name load.
+    let mut contested: Vec<u32> = par
+        .iter(&map.buckets)
+        .flat_map_iter(|bucket| {
+            let mut found = Vec::new();
+            for entry in bucket.entries.iter().filter(|entry| entry.weak_again && entry.definers != NONE) {
+                let mut times: Vec<u32> = bucket.definers[entry.definers as usize]
+                    .iter()
+                    .map(|&member| time[member as usize].load(Relaxed))
+                    .filter(|&at| at != NONE)
+                    .collect();
+                times.sort_unstable();
+                found.extend(times.windows(2).filter(|pair| pair[0] == pair[1]).map(|pair| pair[0]));
+            }
+            found
+        })
+        .collect();
+    if contested.is_empty() {
+        return;
+    }
+    contested.sort_unstable();
+    contested.dedup();
+    let mut starts: Vec<Vec<Reference<'_>>> = vec![Vec::new(); contested.len()];
+    for &root in roots {
+        if let Ok(slot) = contested.binary_search(&root.at) {
+            starts[slot].push(root);
+        }
+    }
+    let mut groups: Vec<&mut [(u32, usize)]> =
+        by_time.chunk_by_mut(|a, b| a.0 == b.0).filter(|group| contested.binary_search(&group[0].0).is_ok()).collect();
+    par.iter_mut(&mut groups).zip(&starts).for_each(|(group, starts)| {
+        let at = group[0].0;
+        // The provider that a reference loads now, if nothing defines its name yet.
+        let loads = |(name, local): (Name<'_>, bool), read: &FxHashSet<usize>| {
+            let entry = name.entry;
+            let first = entry.first as usize;
+            let unread = |member: usize| time[member].load(Relaxed) >= at && !read.contains(&member);
+            (time[first].load(Relaxed) == at
+                && unread(first)
+                && entry.object.load(Relaxed) > at
+                && (local || entry.shared.load(Relaxed) > at)
+                && name.definers.iter().all(|&member| unread(member as usize)))
+            .then_some(first)
+        };
+        let own = group.iter().any(|&(_, member)| member == at as usize).then_some(at as usize);
+        let read = bald_resolve_scan_order::depth_first(
+            own,
+            |from, row| match from {
+                Some(member) => refs_of(member).get(row).map(|r| r.get(map)),
+                None => starts.get(row).map(|r| (r.name, r.local)),
+            },
+            loads,
+        );
+        // Every member's time leads back to a root, so the walk reaches all.
+        debug_assert_eq!(read.len(), group.len(), "at {at}: {group:?}, but read {read:?}");
+        if read.len() == group.len() {
+            for (slot, member) in group.iter_mut().zip(read) {
+                slot.1 = member;
+            }
+        }
+    });
 }
 
 /// A default-version definition in an object (`foo@@V`, as `.symver` leaves

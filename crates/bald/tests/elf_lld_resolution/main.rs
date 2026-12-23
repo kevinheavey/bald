@@ -1,4 +1,5 @@
 mod archive_extraction_fuzzing;
+mod archive_member_cycles;
 mod as_needed_order_and_undefined_import_types;
 mod assignment_expression_archive_extraction;
 mod commons_lto_partial_groups;
