@@ -111,7 +111,7 @@ partial def Link.reachFrom (l : Link) (constructors : Std.HashMap Nat (List Thin
 def Link.offer? (l : Link) (name : String) : Option Offered :=
   (l.exported name).findSome? fun r =>
     [Space.func, .global, .table, .tag].findSome? fun space =>
-      if (l.exportClaim [] space r).isSome then some ⟨name, space, r⟩ else none
+      if (exportClaim false space r).isSome then some ⟨name, space, r⟩ else none
 
 /-- Every export but memory, in order. Beyond what `required` lists, wasm-ld
 exports names of its own when told to export everything. -/
@@ -167,9 +167,10 @@ def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
   let mut r : Reached := {live := direct}
   let mut work := direct.reverse.flatMap fun f => constructors.getD f []
   unless l.callsConstructors do work := work ++ l.destructors.toList
+  let wraps := l.wrapsCommands []
   for o in offers do
     -- Wrappers of commands get their numbers later.
-    if let some c := l.exportClaim [] o.space o.what then
+    if let some c := exportClaim wraps o.space o.what then
       let (r', more) := r.claim c
       r := r'
       work := work ++ more.map fun | .command t => t | t => t

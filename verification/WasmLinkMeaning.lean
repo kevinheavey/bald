@@ -458,10 +458,12 @@ def Link.exported (l : Link) (name : String) : List Referent :=
       if isMade k name then some (.thing (.made name) 0) else none
   renamed ++ defined ++ made
 
-/-- What the index of an export must be, given what its name refers to. -/
-def Link.exportClaim (l : Link) (live : List Nat) (space : Space) : Referent → Option Claim
+/-- What the index of an export must be, given what its name refers to and
+whether functions are wrapped. That takes a look at every symbol to find out,
+so callers do it once for all exports. -/
+def exportClaim (wraps : Bool) (space : Space) : Referent → Option Claim
   | .thing t offset => match space, t with
-    | .func, .func .. => some (.thing (if l.wrapsCommands live then .command t else t) 0)
+    | .func, .func .. => some (.thing (if wraps then .command t else t) 0)
     | .func, .made n => if isMade .func n then some (.thing t 0) else none
     | .global, .global .. => some (.thing t 0)
     | .global, .made n =>
@@ -474,8 +476,8 @@ def Link.exportClaim (l : Link) (live : List Nat) (space : Space) : Referent →
   | .number a => if space = .global then some (.fixedPointer a) else none
   | _ => none
 
-def Link.exportClaims (l : Link) (live : List Nat) (e : Export) : List Claim :=
-  (l.exported e.name).filterMap (l.exportClaim live e.space)
+def Link.exportClaims (l : Link) (wraps : Bool) (e : Export) : List Claim :=
+  (l.exported e.name).filterMap (exportClaim wraps e.space)
 
 /-- Whether files only refer to a name weakly. Nothing is exported by it then. -/
 def Link.absent (l : Link) (name : String) : Bool :=
@@ -655,7 +657,7 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
   /-- Each export is what the inputs mean by that name. -/
   exports : ∀ e ∈ out.exports,
     (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
-      ∃ c ∈ l.exportClaims im.live e, c.Holds out im 32 e.index
+      ∃ c ∈ l.exportClaims (l.wrapsCommands im.live) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
   /-- Code without a relocation for them uses memory 0 and table 0. -/
   memory : (memory? out).isSome = true

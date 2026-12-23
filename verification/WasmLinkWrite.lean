@@ -140,8 +140,8 @@ def Plan.sourceType (p : Plan) : Source → Result FuncType
   | .thing (.command t) | .thing t => must (p.link.typeOf t) s!"{repr t} has an unsupported type"
 
 /-- An export with the number of what it stands for. -/
-def Writer.export_ (w : Writer) (o : Offered) : Result Export := do
-  let c ← must (w.link.exportClaim w.image.live o.space o.what) s!"cannot export {o.name}"
+def Writer.export_ (w : Writer) (wraps : Bool) (o : Offered) : Result Export := do
+  let c ← must (exportClaim wraps o.space o.what) s!"cannot export {o.name}"
   return ⟨o.name, o.space, (← w.value c).toNat⟩
 
 /-- The writer, the module without custom sections, and the name of each data segment. -/
@@ -177,7 +177,7 @@ def Plan.write (p : Plan) : Result (Writer × Module × Array String) := do
       type (← must ((defined? o.module isTag o.module.tags i).bind (Meaning.typeAt o.module)) s!"{o.path}: no tag {i}")
     | _ => throw "not a tag"
   let globals ← p.globals.mapM w.global
-  let exports ← p.offers.toArray.mapM w.export_
+  let exports ← p.offers.toArray.mapM (w.export_ (w.link.wrapsCommands w.image.live))
   let module : Module := {
     types := w.types, imports, functions, tags, data
     tables := (if p.hasTable ∧ !s.importTable then #[w.tableType] else #[]) ++ tables

@@ -117,8 +117,9 @@ partial def Link.follow (l : Link) (out : Module) (memory : ByteArray) (im : Ima
 
 def Link.find (l : Link) (out : Module) : Image := Id.run do
   let all := List.range l.files.size
-  let roots (live : List Nat) := out.exports.toList.filterMap fun e =>
-    (l.exportClaims live e).findSome? fun c => c.solve out 32 e.index
+  let roots (live : List Nat) :=
+    let wraps := l.wrapsCommands live
+    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out 32 e.index
   let live := if l.options.gc then l.reach ((roots all).map (·.1)) else all
   let memory := startMemory out
   let mut im : Image := {live}
