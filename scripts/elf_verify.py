@@ -3,8 +3,9 @@
 Every check is a rule any correct linker output satisfies, whatever the
 linker: segments map the sections they claim to, symbols lie inside their
 sections, dynamic tags point at the tables they name, hash tables find every
-exported symbol, version indices resolve, `.eh_frame_hdr` indexes the FDEs
-`.eh_frame` holds, relocations stay inside their sections, and so on.
+exported symbol, version indices resolve, `.eh_frame_hdr` finds every FDE
+`.eh_frame` holds, segments grant only what their sections need, relocations
+stay inside their sections, and so on.
 
 `check(path)` returns a list of `(rule, message)`; an empty list means the file
 passed. Rules are named so that findings cluster by kind. Only the standard
@@ -25,6 +26,7 @@ SHT_RELR, SHT_GNU_HASH, SHT_VERDEF, SHT_VERNEED, SHT_VERSYM = (
 PT_LOAD, PT_DYNAMIC, PT_INTERP, PT_NOTE, PT_PHDR, PT_TLS = 1, 2, 3, 4, 6, 7
 PT_GNU_EH_FRAME, PT_GNU_RELRO = 0x6474E550, 0x6474E552
 EM_386, EM_PPC64, EM_X86_64, EM_ARM, EM_AARCH64, EM_AMDGPU, EM_RISCV = 3, 21, 62, 40, 183, 224, 243
+EM_68K, EM_S390, EM_SH, EM_LOONGARCH = 4, 22, 42, 258
 # Dynamic tags whose value is the address of a section of the given type.
 DT_POINTERS = {
     5: ("DT_STRTAB", (SHT_STRTAB,)), 6: ("DT_SYMTAB", (SHT_DYNSYM,)),
@@ -44,6 +46,19 @@ DT_STRINGS = {1: "DT_NEEDED", 14: "DT_SONAME", 15: "DT_RPATH", 29: "DT_RUNPATH"}
 # R_*_RELATIVE and R_*_JUMP_SLOT per machine.
 RELATIVE = {EM_X86_64: 8, EM_386: 8, EM_AARCH64: 1027, EM_ARM: 23, EM_RISCV: 3,
             EM_PPC64: 22, EM_AMDGPU: 13}
+# R_*_JUMP_SLOT per machine: a slot lazy binding writes after startup.
+JUMP_SLOT = {EM_X86_64: 7, EM_386: 7, EM_AARCH64: 1026, EM_ARM: 22, EM_RISCV: 5,
+             EM_PPC64: 21, EM_68K: 21, EM_S390: 11, EM_SH: 164, EM_LOONGARCH: 5}
+# The words .got.plt begins with, which only the loader writes, once.
+GOTPLT_RESERVED = {EM_X86_64: 3, EM_386: 3, EM_AARCH64: 3, EM_RISCV: 2, EM_ARM: 3,
+                   EM_68K: 3, EM_S390: 3, EM_SH: 3, EM_LOONGARCH: 2}
+IRELATIVE = {EM_X86_64: 37, EM_386: 42, EM_AARCH64: 1032, EM_RISCV: 58, EM_ARM: 160,
+             EM_S390: 61, EM_LOONGARCH: 12}
+TLSDESC = {EM_X86_64: 36, EM_386: 41, EM_AARCH64: 1031, EM_RISCV: 12, EM_ARM: 13,
+           EM_LOONGARCH: 14}
+# Writable sections only the loader writes, which RELRO is for.
+RELRO_SECTIONS = {".dynamic", ".got", ".data.rel.ro", ".bss.rel.ro", ".tdata"}
+RELRO_TYPES = (SHT_INIT_ARRAY, SHT_FINI_ARRAY, SHT_PREINIT_ARRAY)
 LINKER_NOTES = (".note.gnu.build-id", ".note.gnu.property")
 # Layouts a linker script may ask for on purpose (GNU ld writes them too):
 # overlapping or unsorted LOADs, NOBITS inside a LOAD's file image, sections
@@ -55,6 +70,7 @@ SCRIPT_LAYOUT = {
     "section-addr-align", "section-offset", "section-past-filesz", "section-split",
     "section-overlap", "relro", "note-segment", "interp", "tls", "dynamic-range",
     "symbol-range", "function-in-data", "eh-frame", "arm-exidx", "note",
+    "excess-permissions", "eh-frame-no-segment",
 }
 # Symbols of a removed output section move to a neighbour, as in GNU ld, so
 # these flag a GNU-compatible choice as often as a defect.
@@ -241,6 +257,7 @@ class Checker:
                 self.bad("permissions", f"writable {s['name']} is in a read-only LOAD")
             if s["flags"] & SHF_EXEC and not p["flags"] & 1:
                 self.bad("permissions", f"executable {s['name']} is in a non-executable LOAD")
+        self.excess_permissions()
         for i, p in enumerate(elf.segments):
             if p["type"] == PT_PHDR:
                 # LLD reserves room for headers it later drops, so only a
@@ -275,10 +292,33 @@ class Checker:
                     if s["flags"] & SHF_ALLOC and s["size"] and s["type"] != SHT_NOTE and \
                             p["vaddr"] <= s["addr"] < p["vaddr"] + p["memsz"]:
                         self.bad("note-segment", f"PT_NOTE covers non-note {s['name']}")
+        if not any(p["type"] == PT_GNU_EH_FRAME for p in elf.segments):
+            for s in self.secs:
+                if s["name"] == ".eh_frame_hdr" and s["flags"] & SHF_ALLOC and s["size"]:
+                    self.bad("eh-frame-no-segment", "no PT_GNU_EH_FRAME names .eh_frame_hdr")
         tls = [s for s in self.secs if s["flags"] & SHF_TLS and s["flags"] & SHF_ALLOC
                and s["size"]]
         if tls and not any(p["type"] == PT_TLS for p in elf.segments) and self.loads:
             self.bad("tls", f"{tls[0]['name']} is TLS but there is no PT_TLS")
+
+    def excess_permissions(self):
+        """A LOAD may be written or run only where a section of it is."""
+        for p in self.loads:
+            end = p["vaddr"] + p["memsz"]
+            # Empty sections count: linkers size a LOAD's permissions by them.
+            held = [s for s in self.secs if s["flags"] & SHF_ALLOC
+                    and p["vaddr"] <= s["addr"] <= end]
+            if not held:
+                continue
+            where = f"LOAD {p['vaddr']:#x}+{p['memsz']:#x}"
+            needless = [word for flag, word, need in ((2, "writable", SHF_WRITE), (1, "executable", SHF_EXEC))
+                        if p["flags"] & flag and not any(s["flags"] & need for s in held)]
+            for word in needless:
+                self.bad("excess-permissions", f"{where} is {word}, but no section in it is")
+            if p["flags"] & 3 == 3 and not needless and not any(
+                    s["flags"] & (SHF_WRITE | SHF_EXEC) == SHF_WRITE | SHF_EXEC for s in held):
+                self.bad("excess-permissions", f"{where} is both writable and executable, "
+                         "but no section in it is both")
 
     def tls_segment(self, p):
         top = 1
@@ -301,6 +341,9 @@ class Checker:
             # lld lets RELRO span two LOADs; only a gap is an error.
             if not any(q["vaddr"] <= p["vaddr"] < q["vaddr"] + q["memsz"] for q in self.loads):
                 self.bad("relro", "PT_GNU_RELRO starts outside every PT_LOAD")
+        if (p["vaddr"] + p["memsz"]) % 0x1000:
+            self.bad("relro", f"PT_GNU_RELRO ends at {p['vaddr'] + p['memsz']:#x}, inside a page, "
+                     "which the loader leaves writable")
         for s in self.secs:
             if not s["size"] or not s["flags"] & SHF_ALLOC:
                 continue
@@ -314,42 +357,75 @@ class Checker:
                 if s["addr"] + s["size"] > p["vaddr"] + p["memsz"] and s["type"] != SHT_NOBITS \
                         and not self.lazy_plt_relro_prefix(p, s):
                     self.bad("relro", f"PT_GNU_RELRO ends inside {name}")
+            elif self.wants_relro(s):
+                self.bad("relro", f"PT_GNU_RELRO leaves out {s['name']}, which only the loader writes")
 
-    def lazy_plt_relro_prefix(self, relro, section):
-        """GNU x86-64 protects three reserved GOTPLT words, not lazy slots.
-
-        Keep this exception ABI-specific and prove its complete shape: the
-        boundary is exactly after the reserved prefix, dynamic tags select
-        lazy RELA binding, and every advertised JUMP_SLOT stays writable.
-        """
-        elf = self.elf
-        end = relro["vaddr"] + relro["memsz"]
-        if elf.machine != EM_X86_64 or not elf.is64 or section["name"] != ".got.plt" \
-                or not section["flags"] & SHF_WRITE or end != section["addr"] + 3 * self.ptr:
-            return False
+    def dynamic_tags(self):
+        """The first value of each dynamic tag."""
+        fmt, size = ("qQ", 16) if self.elf.is64 else ("iI", 8)
         tags = {}
         for dynamic in self.by_type(SHT_DYNAMIC):
-            for offset in range(dynamic["offset"], dynamic["offset"] + dynamic["size"], 16):
-                tag, value = elf.u("qQ", offset)
+            for offset in range(dynamic["offset"], dynamic["offset"] + dynamic["size"], size):
+                tag, value = self.elf.u(fmt, offset)
                 if tag == 0:
                     break
                 tags.setdefault(tag, value)
+        return tags
+
+    def wants_relro(self, s):
+        if not s["flags"] & SHF_WRITE:
+            return False
+        if s["type"] not in RELRO_TYPES and s["name"] not in RELRO_SECTIONS and \
+                not s["name"].startswith((".data.rel.ro.", ".bss.rel.ro.")):
+            return False
+        # Slots bound at the first call must stay writable.
+        slot = JUMP_SLOT.get(self.elf.machine)
+        return s["name"] != ".got" or slot is not None and not any(
+            kind == slot and s["addr"] <= offset < s["addr"] + s["size"]
+            for table in self.by_type(SHT_RELA) + self.by_type(SHT_REL) if table["flags"] & SHF_ALLOC
+            for offset, kind, _, _ in self.elf.relocations(table))
+
+    def lazy_plt_relro_prefix(self, relro, section):
+        """GNU ld protects .got.plt's reserved words, not its lazy slots.
+
+        Keep this exception ABI-specific and prove its complete shape: the
+        boundary is exactly after the reserved prefix, dynamic tags select
+        lazy binding, and every slot they advertise stays writable.
+        """
+        elf = self.elf
+        end = relro["vaddr"] + relro["memsz"]
+        # x32's slots are as wide as x86-64's.
+        width = 8 if elf.machine == EM_X86_64 else self.ptr
+        slot, reserved = JUMP_SLOT.get(elf.machine), GOTPLT_RESERVED.get(elf.machine)
+        if slot is None or reserved is None or section["name"] != ".got.plt" \
+                or not section["flags"] & SHF_WRITE or end != section["addr"] + reserved * width:
+            return False
+        tags = self.dynamic_tags()
         if 24 in tags or tags.get(30, 0) & 8 or tags.get(0x6FFFFFFB, 0) & 1:
             return False  # DT_BIND_NOW / DF_BIND_NOW / DF_1_NOW
-        if tags.get(3) != section["addr"] or tags.get(20) != 7:
-            return False  # DT_PLTGOT must name this section; DT_PLTREL is RELA.
-        table = next((s for s in self.by_type(SHT_RELA)
+        # DT_PLTGOT must name this section, and DT_PLTREL the table's type.
+        if tags.get(3) != section["addr"] or tags.get(20) not in (7, 17):
+            return False
+        table = next((s for s in self.by_type(SHT_RELA if tags[20] == 7 else SHT_REL)
                       if s["addr"] == tags.get(23) and s["size"] == tags.get(2)), None)
         load = self.load_of(section)
         if table is None or not table["size"] or load is None or not load["flags"] & 2:
             return False
-        if table["entsize"] not in (0, 24) or table["size"] % 24 or not table["flags"] & SHF_ALLOC:
+        size = {(SHT_RELA, True): 24, (SHT_RELA, False): 12, (SHT_REL, False): 8}.get((table["type"], elf.is64))
+        if table["entsize"] not in (0, size) or size is None or table["size"] % size \
+                or not table["flags"] & SHF_ALLOC:
             return False
         records = elf.relocations(table)
-        return bool(records) and all(kind == 7 and symbol and end <= offset
-                   and offset + self.ptr <= section["addr"] + section["size"]
-                   and offset % self.ptr == 0
-                   for offset, kind, symbol, _ in records)
+        # Indirect functions, which the table may also list, are resolved
+        # before the loader protects anything: their slots may be anywhere
+        # but in the prefix.
+        eager = [offset for offset, kind, _, _ in records if kind == IRELATIVE.get(elf.machine)]
+        lazy = [row for row in records if row[1] != IRELATIVE.get(elf.machine)]
+        return bool(lazy) and not any(section["addr"] <= offset < end for offset in eager) and all(
+            (symbol if kind == slot else kind == TLSDESC.get(elf.machine)) and end <= offset
+            and offset + width <= section["addr"] + section["size"]
+            and offset % width == 0
+            for offset, kind, symbol, _ in lazy)
 
 
     def symbols(self):
@@ -434,6 +510,12 @@ class Checker:
                 if s is None or s["addr"] != first[tag]:
                     self.bad("dynamic-pointer", f"{name} {first[tag]:#x} is not the start "
                              f"of a {'/'.join(section_type(t) for t in types)} section")
+        # The loader finds a table by its tag alone.
+        for tag, (name, types) in DT_POINTERS.items():
+            if tag not in first:
+                for s in self.secs:
+                    if s["type"] in types and s["type"] != SHT_STRTAB and s["flags"] & SHF_ALLOC and s["size"]:
+                        self.bad("dynamic-pointer", f"no {name} names {s['name']}")
         strsz = first.get(10)
         for tag, val in tags:
             if tag in DT_STRINGS and strsz is not None and val >= strsz:
@@ -520,7 +602,8 @@ class Checker:
         if not dynsym:
             return
         syms = elf.symbols(dynsym[0])
-        defined = [i for i, s in enumerate(syms) if i and s["shndx"] != 0]
+        # Nothing looks up a local, such as the section symbols GNU ld keeps.
+        defined = [i for i, s in enumerate(syms) if s["bind"] != 0 and s["shndx"] != 0]
         for h in self.by_type(SHT_HASH):
             if elf.sections[h["link"]] is not dynsym[0]:
                 continue
@@ -553,9 +636,10 @@ class Checker:
             bits = self.ptr * 8
             fmt = "Q" if elf.is64 else "I"
             for i in defined:
-                if i < symoff:
-                    continue
                 name = syms[i]["name"]
+                if i < symoff:
+                    self.bad("gnu-hash", f".gnu.hash leaves out {name}")
+                    continue
                 hv = gnu_hash(elf.cbytes(syms[i]["name_at"]))
                 if bloom_size:
                     wv = elf.u(fmt, bloom + ((hv // bits) % bloom_size) * self.ptr)[0]
@@ -626,13 +710,64 @@ class Checker:
                 self.bad("versym", f"{syms[i]['name']} has version index {v}, defined nowhere")
 
 
+    def fde_encoding(self, body, at):
+        """The pointer encoding a CIE gives its FDEs, or None if unknown."""
+        def leb():
+            nonlocal at
+            while body[at] & 0x80:
+                at += 1
+            at += 1
+
+        version = body[at + 8]
+        end = body.index(b"\0", at + 9)
+        augmentation = body[at + 9:end]
+        at = end + 1
+        if version not in (1, 3) or augmentation.startswith(b"eh"):
+            return None
+        leb()  # code alignment
+        leb()  # data alignment
+        if version == 1:
+            at += 1  # return address register
+        else:
+            leb()
+        if not augmentation.startswith(b"z"):
+            return None if augmentation else 0
+        leb()  # augmentation length
+        for c in augmentation[1:]:
+            if c == ord("R"):
+                return body[at]
+            if c == ord("L"):
+                at += 1
+            elif c == ord("P"):
+                size = {0: self.ptr, 2: 2, 3: 4, 4: 8}.get(body[at] & 7)
+                if size is None or body[at] & 0x70 == 0x50:
+                    return None
+                at += 1 + size
+            elif c not in b"SBG":
+                return None
+        return 0
+
+    def fde_range(self, section, body, fde, encoding):
+        """The address an FDE's code starts at and its length, or None if its
+        encoding is not decoded."""
+        native = "Q" if self.elf.is64 else "I"
+        size, fmt = {0: (self.ptr, native), 2: (2, "H"), 3: (4, "I"), 4: (8, "Q"),
+                     10: (2, "h"), 11: (4, "i"), 12: (8, "q")}.get(encoding & 15, (0, ""))
+        if not size or encoding & 0xF0 not in (0, 0x10):
+            return None
+        start = struct.unpack_from(self.elf.e + fmt, body, fde + 8)[0]
+        if encoding & 0x10:
+            start += section["addr"] + fde + 8
+        length = struct.unpack_from(self.elf.e + fmt.upper(), body, fde + 8 + size)[0]
+        return start & ((1 << 8 * self.ptr) - 1), length
+
     def eh_frame(self):
         elf = self.elf
         frames = [s for s in self.secs if s["name"] == ".eh_frame" and s["type"] != SHT_NOBITS]
         if not frames or not self.final:
             return
         s = frames[0]
-        body, off, cies, fdes = elf.body(s), 0, set(), []
+        body, off, cies, fdes = elf.body(s), 0, {}, {}
         while off + 4 <= len(body):
             length = struct.unpack_from(elf.e + "I", body, off)[0]
             if length == 0:
@@ -644,13 +779,15 @@ class Checker:
                 return
             cie_id = struct.unpack_from(elf.e + "I", body, off + 4)[0]
             if cie_id == 0:
-                cies.add(off)
+                cies[off] = self.fde_encoding(body, off)
             else:
                 cie = off + 4 - cie_id
                 if cie not in cies:
                     self.bad("eh-frame", f".eh_frame FDE at +{off:#x} points to +{cie:#x}, "
                              "which is not a CIE before it")
-                fdes.append(off)
+                encoding = cies.get(cie)
+                fdes[s["addr"] + off] = None if encoding is None else \
+                    self.fde_range(s, body, off, encoding)
             off += 4 + length
         hdr = [h for h in self.secs if h["name"] == ".eh_frame_hdr"]
         if not hdr:
@@ -670,19 +807,29 @@ class Checker:
         if 12 + 8 * count > len(data):
             self.bad("eh-frame-hdr", f".eh_frame_hdr fde_count {count} overruns the section")
             return
-        fde_addrs = {s["addr"] + f for f in fdes}
         prev = None
+        found = set()
         for i in range(count):
             loc, fde = struct.unpack_from(elf.e + "ii", data, 12 + 8 * i)
             loc += h["addr"]
             fde += h["addr"]
-            if fde not in fde_addrs:
+            found.add(loc)
+            if fde not in fdes:
                 self.bad("eh-frame-hdr", f".eh_frame_hdr entry {i} points to {fde:#x}, "
                          "which is not an FDE")
+            elif fdes[fde] is not None and fdes[fde][0] != loc:
+                self.bad("eh-frame-hdr", f".eh_frame_hdr entry {i} starts at {loc:#x}, "
+                         f"but its FDE at {fdes[fde][0]:#x}")
             if prev is not None and loc < prev:
                 self.bad("eh-frame-hdr", ".eh_frame_hdr's table is not sorted")
                 break
             prev = loc
+        # Of several FDEs for one address (folded functions), one is enough,
+        # and one of no length, as a patch leaves of code it moves, covers none.
+        lost = sorted({known[0] for known in fdes.values() if known is not None and known[1]} - found)
+        if lost:
+            self.bad("eh-frame-hdr", f".eh_frame_hdr has no entry for {len(lost)} of "
+                     f"{len(fdes)} FDEs, the first for {lost[0]:#x}")
 
 
     def static_relocs(self):

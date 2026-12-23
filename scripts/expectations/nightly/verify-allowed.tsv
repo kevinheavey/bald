@@ -12,6 +12,9 @@ entsize	out
 symbol-section	out
 gnu-hash	out
 versym	out
+# -Ttext and -Tdata put code and data on one page, which one LOAD must then
+# make both writable and executable (loads_placed_on_one_page_are_...).
+excess-permissions	joined
 # A script host section holding .dynsym and other contents.
 entsize	synthetic-constraints.out
 #

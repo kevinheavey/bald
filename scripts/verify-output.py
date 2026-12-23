@@ -16,9 +16,11 @@ formats (Wasm, COFF objects) pass. Exit status: 0 clean or not checked, 1
 broken rules, 2 unreadable.
 
 A hook-form link with a linker script skips the layout rules a script may
-break on purpose (elf_verify.SCRIPT_LAYOUT), and every link skips the rules
-that GNU ld's moving of symbols out of removed sections also breaks
-(elf_verify.MOVED_SYMBOLS); BALD_VERIFY_STRICT=1 keeps them all.
+break on purpose (elf_verify.SCRIPT_LAYOUT), one with -N or -n may write its
+code, one with --section-start or --section-order may keep a section out of
+RELRO, and every link skips the rules that GNU ld's moving of symbols out of
+removed sections also breaks (elf_verify.MOVED_SYMBOLS); BALD_VERIFY_STRICT=1
+keeps them all.
 BALD_VERIFY_SKIP is a comma-separated list of further rules to ignore,
 BALD_VERIFY_LOG names a file that gets one JSON line per checked output, and
 BALD_VERIFY_KEEP names a directory that keeps a copy of each rejected output.
@@ -50,6 +52,12 @@ def scripted(args):
         # -Tfile, but not -Ttext=/-Tdata=/-Tbss= (section addresses).
         if a.startswith("-T") and not a.startswith(("-Ttext", "-Tdata", "-Tbss")):
             return True
+        # A script among the inputs. (Objects and archives have a NUL early.)
+        if not a.startswith("-") and os.path.isfile(a):
+            with open(a, "rb") as f:
+                text = f.read(1 << 16)
+            if b"\0" not in text and b"SECTIONS" in text:
+                return True
     return False
 
 
@@ -59,6 +67,12 @@ def verify(path, command=None):
         skip |= elf_verify.MOVED_SYMBOLS
         if command and scripted(command[1:]):
             skip |= elf_verify.SCRIPT_LAYOUT
+        if command and not {"-N", "--omagic", "-n", "--nmagic"}.isdisjoint(command[1:]):
+            skip.add("excess-permissions")
+        # A section placed by hand may lie away from the others RELRO covers.
+        by_hand = ("--section-start", "-section-start", "--section-order")
+        if command and any(a.startswith(by_hand) for a in command[1:]):
+            skip.add("relro")
     try:
         problems = None
         for checker in (elf_verify, macho_verify, pe_verify):

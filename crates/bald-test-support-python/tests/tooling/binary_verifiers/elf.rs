@@ -137,6 +137,29 @@ fn reference_elf_links_pass_and_each_invalid_field_reports_its_rule() {
     no_bloom[at + 16..at + 16 + 8 * bloom_size].fill(0);
     fixtures.push(("gnu-hash", no_bloom));
 
+    // Every bucket empty, and the first hashed symbol past the last one.
+    let mut hidden_exports = shared.clone();
+    let buckets = Le::get_at::<u32>(&hidden_exports, at) as usize;
+    let symbols = number(sections(&lib_layout, ".dynsym"), "size") / 24;
+    Le::put_at(&mut hidden_exports, at + 4, symbols as u32);
+    let first = at + 16 + 8 * bloom_size;
+    hidden_exports[first..first + 4 * buckets].fill(0);
+    fixtures.push(("gnu-hash", hidden_exports));
+
+    let mut everything_writable = shared.clone();
+    let (at, load) = segment(&lib_layout, |segment| segment["type"] == 1 && segment["flags"] == 5);
+    assert_ne!(number(load, "memsz"), 0);
+    Le::put_at(&mut everything_writable, at + 4, 7u32);
+    fixtures.push(("excess-permissions", everything_writable));
+
+    let mut unprotected = shared.clone();
+    let (at, relro) = segment(&lib_layout, |segment| segment["type"] == 0x6474e552u32);
+    assert_ne!(number(relro, "memsz"), 0);
+    for field in [32, 40] {
+        Le::put_at(&mut unprotected, at + field, 0u64);
+    }
+    fixtures.push(("relro", unprotected));
+
     let mut invalid_version = shared;
     let version = sections(&lib_layout, ".gnu.version");
     Le::put_at(&mut invalid_version, number(version, "offset") + number(version, "size") - 2, 9u16);
@@ -147,6 +170,16 @@ fn reference_elf_links_pass_and_each_invalid_field_reports_its_rule() {
     let count = Le::get_at::<u32>(&extra_fde, at);
     Le::put_at(&mut extra_fde, at, count + 1);
     fixtures.push(("eh-frame-hdr", extra_fde));
+
+    let mut lost_fde = pie.clone();
+    Le::put_at(&mut lost_fde, at, count - 1);
+    fixtures.push(("eh-frame-hdr", lost_fde));
+
+    let mut stale_start = pie.clone();
+    let last = at + 4 + 8 * (count as usize - 1);
+    let start = Le::get_at::<u32>(&stale_start, last);
+    Le::put_at(&mut stale_start, last, start + 1);
+    fixtures.push(("eh-frame-hdr", stale_start));
 
     let mut moved_symtab = pie;
     let at = dynamic_tag(&moved_symtab, sections(&pie_layout, ".dynamic"), 6) + 8;
