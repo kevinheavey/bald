@@ -41,6 +41,13 @@ wait for both groups. [The Lean scheduler](../scripts/aeneas-lean-parallel.py)
 starts the longest chains of local imports first and prints results in
 the order the caller requested.
 
+The patch proofs run beside all of that, because they take as long and
+share only the reference model. Six of their modules need 6 to 8 GB each,
+including mapped imports. The scheduler's `--heavy` option runs those one at a
+time; three at once ran out of memory on a 16 GB machine. With the global
+record proofs also compiled together, a local four-core `--reference` run took
+808 seconds and left at least 4.6 GB free.
+
 The generated modules stay out of Git.
 The [Lean pin](../lean-toolchain) is shared by the extracted proofs,
 standalone proofs and image probes. Run `elan toolchain install "$(cat lean-toolchain)"`
