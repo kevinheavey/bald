@@ -21,7 +21,9 @@ theorem input : ∃ i, bald_args_state.InputState.Insts.CoreDefaultDefault.defau
   constructor
 
 theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.default = ok c ∧
-    c.mode = .Gnu (.Executable false) ∧ c.args.output = (toStr "a.out").val ∧ c.args.entry = .DriverDefault := by
+    c.mode = .Gnu (.Executable false) ∧ c.args.output = (toStr "a.out").val ∧ c.args.entry = .DriverDefault ∧
+    c.args.strip_all = false ∧ c.args.strip_debug = false ∧ c.args.discard_locals = false ∧
+    c.args.temporaries = .OutsideMerge := by
   simp [bald_args_state.CommonState.Insts.CoreDefaultDefault.default,std.path.PathBuf.Insts.CoreConvertFromShared0T.from,
     bald_args_common.CommonArgs.Insts.CoreDefaultDefault.default,
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,

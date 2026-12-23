@@ -72,6 +72,7 @@ inductive Spelled : List String → List String → Prop
   | file {w raw ws} : isFile w = true → Spelled raw ws → Spelled (w::raw) (w::ws)
   | scope {w o raw ws} : scopes.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | kept {w o raw ws} : sections.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | removal {w o raw ws} : removals.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | kind {w m raw ws} : kinds.lookup w = some m → Spelled raw ws → Spelled (w::raw) (w::ws)
   | value {w o x raw ws} : operands.lookup w = some o → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
   | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
@@ -86,6 +87,7 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | file a _ ih => exact .file a ih
   | scope a _ ih => exact .scope a ih
   | kept a _ ih => exact .kept a ih
+  | removal a _ ih => exact .removal a ih
   | kind a _ ih => exact .kind a ih
   | value a _ ih => exact .value a ih
   | long a _ _ ih => exact .value a ih
@@ -110,6 +112,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | file a _ ih => intro s; rw [read_file _ a,read_file _ a,ih]
   | scope a _ ih => intro s; obtain ⟨n,read⟩ := read_scope (lookup_mem a); rw [read,read,funext ih]
   | kept a _ ih => intro s; obtain ⟨n,read⟩ := read_section (lookup_mem a); rw [read,read,ih]
+  | removal a _ ih => intro s; obtain ⟨n,read⟩ := read_removal (lookup_mem a); rw [read,read,ih]
   | kind a _ ih => intro s; obtain ⟨n,read⟩ := read_kind (lookup_mem a); rw [read,read,ih]
   | value a _ ih => intro s; obtain ⟨n,read⟩ := read_value (lookup_mem a); rw [read,read,funext ih]
   | long o a _ ih =>

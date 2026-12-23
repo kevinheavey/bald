@@ -67,8 +67,9 @@ theorem lookup_mem {α : Type} {rows : List (String × α)} {w : String} {x : α
       simp [ih h]
 
 theorem short_words : (∀ r ∈ scopes, r.1.toByteArray.size ≤ 64) ∧ (∀ r ∈ sections, r.1.toByteArray.size ≤ 64) ∧
-    (∀ r ∈ modes, r.1.toByteArray.size ≤ 64) ∧ ∀ r ∈ operands, r.1.toByteArray.size ≤ 64 := by
-  refine ⟨?_,?_,?_,?_⟩ <;> simp only [scopes,sections,modes,operands,List.forall_mem_cons] <;> decide +kernel
+    (∀ r ∈ modes, r.1.toByteArray.size ≤ 64) ∧ (∀ r ∈ operands, r.1.toByteArray.size ≤ 64) ∧
+    ∀ r ∈ removals, r.1.toByteArray.size ≤ 64 := by
+  refine ⟨?_,?_,?_,?_,?_⟩ <;> simp only [scopes,sections,modes,operands,removals,List.forall_mem_cons] <;> decide +kernel
 
 /-- The reference's name for the option in the goal. -/
 local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
@@ -111,6 +112,35 @@ theorem read_section {w : String} {o} (h : (w,o) ∈ sections) :
   · long "no-gc-sections"
   · long "eh-frame-hdr"
   · long "no-eh-frame-hdr"
+
+/-- What the reference does for the options in `removals`. -/
+def gone (s : State) : Removal → State
+  | .all => s.finishing ({· with strip := .all})
+  | .debug => s.finishing ({· with strip := .debug})
+  | .locals => s.finishing ({· with discard := .all})
+  | .temporaries => s.finishing ({· with discard := .temporaries})
+  | .nothing => s.finishing ({· with discard := .nothing})
+
+/-- A short option without a value. -/
+local macro "short " w:term : tactic => `(tactic| exact ⟨_,fun _ _ => read_short_switch (w := $w) _
+  (by decide +kernel) (by decide +kernel) rfl rfl⟩)
+
+theorem read_removal {w : String} {o} (h : (w,o) ∈ removals) :
+    ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (gone (noted s n) o) rest := by
+  simp only [removals,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  · short "-s"
+  · long "strip-all"
+  · short "-S"
+  · long "strip-debug"
+  · short "-X"
+  · long "discard-locals"
+  · long "discard-locals"
+  · long "discard-none"
+  · short "-x"
+  · long "discard-all"
+  · long "discard-all"
 
 theorem read_kind {w : String} {m} (h : (w,m) ∈ kinds) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (chosen m (noted s n)) rest := by

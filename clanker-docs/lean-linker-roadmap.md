@@ -804,7 +804,7 @@ the same library for a name.
 - Prove `static_output` of `bald-elf-driver-inputs`, which decides whether shared libraries are searched.
 - Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
   large to translate, so split off the choice of a handler.
-- Cover the other options of `LinkReferenceOptions`, 115 of its 148 long names: first `-m`, `-z`, `--build-id`, `-s`,
+- Cover the other options of `LinkReferenceOptions`, 110 of its 148 long names: first `-m`, `-z`, `--build-id`,
   `--defsym`, `--hash-style` and `--dynamic-linker`, which compilers pass. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link

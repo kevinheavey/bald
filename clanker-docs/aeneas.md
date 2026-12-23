@@ -1778,7 +1778,7 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 [claim](link-reference.md#the-stages-of-bald), that Bald reads a command as the reference does.
 `parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
-the output, its kind, the entry, forced names and kept sections are therefore in a small crate,
+the output, its kind, the entry, forced names, kept sections and stripping are therefore in a small crate,
 `bald-args-plain`, whose only entry point is `step`.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
@@ -1794,14 +1794,14 @@ the output, its kind, the entry, forced names and kept sections are therefore in
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
   for a command after its response files are expanded.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): covered words leave every other option of the
-  reference at its default. `options` therefore uses constants for definitions and for the options that
-  finish a file. It does not say what Bald's code does with those.
+  reference at its default. `options` therefore uses constants for definitions and for those finishing options that
+  do not leave out symbols, such as `--build-id`. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
   like two words. Bald splits them before `step`.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`.
 
-The covered words are listed in the tables `scopes`, `sections`, `kinds` and `operands`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
+The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
 connects the theorems to a whole command.
 
 * Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.

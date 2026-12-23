@@ -78,6 +78,9 @@ def ScopeApply := seen [toStr "--whole-archive",lib,word] input
 def SectionSwitch := seen [toStr "--no-gc-sections"] (·.layout.args.gc_sections)
 def ForcedName := seen [toStr "-u",word] fun p => p.dynamic.args.undefined.val.map fun v => number v.val
 def ArgsSearchStatic := seen [toStr "-Bstatic",toStr "-Bdynamic",lib,word] input
+def StripLast := seen [toStr "-s",toStr "-S"] fun p => [p.common.args.strip_all,p.common.args.strip_debug]
+def DiscardLast := seen [toStr "-x",toStr "--discard-none"] fun p =>
+  (p.common.args.discard_locals,p.common.args.temporaries matches .All)
 def Settled := match (do bald_args_output_mode.OutputMode.resolve (← start).common.mode false).match with
   | .ok (.Ok .Executable) => true
   | _ => false

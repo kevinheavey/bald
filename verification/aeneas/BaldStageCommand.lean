@@ -24,7 +24,7 @@ structure Default (b : Bald σ) : Prop where
 /-- Both start alike. -/
 theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) : Carries defaults b ∧ Spare b k := by
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
-  obtain ⟨c,c0,c1,c2,c3⟩ := CommandStart.common
+  obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4⟩ := CommandStart.layout names
   obtain ⟨z,z0,z1,z2⟩ := CommandStart.link
@@ -38,7 +38,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]
@@ -51,6 +51,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   · exact c3
   · rw [i8]; exact .nil
   · rw [y1]; exact .nil
+  · simp only [finishing,c4,c5,c6,c7]; rfl
   · simpa [i7] using short
   · simpa [d.stack] using short
   · simpa [i9] using short
@@ -222,8 +223,8 @@ open LinkReference.Command (interpret)
 open CoreLink (Files Snapshot)
 
 /-- Bald's options as the later stages see them. The driver turns the first
-state of the entry into `_start`. No covered word sets `defined` or `finish`, so they are constants
-here: the theorem does not say what Bald's code does with them. -/
+state of the entry into `_start`. No covered word defines a name, so `defined` is a constant here: the theorem
+does not say what Bald's code does with it. Of the options in `finish` it covers those that leave out symbols. -/
 def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   entry := match b.common.args.entry with
     | .CommandLine x => x.toUTF8.data.toList.map UInt8.toNat
@@ -232,7 +233,7 @@ def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   defined := []
   gc := b.layout.args.gc_sections
   index := b.layout.args.eh_frame_hdr
-  finish := {}
+  finish := finishing b.common.args
   words := words
 
 theorem symbol_bytes {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .ok n) :
@@ -293,7 +294,7 @@ theorem options {files : Files} {args raw words : List String}
     | nil => rfl
     | cons a _ ih => simp only [List.map_cons,ih]; exact congrArg (· :: _) a
   · rw [plain.2.2.2.2.2.2.1]; rfl
-  · rw [plain.2.2.1]; rfl
+  · exact h.finish.symm
 
 #print axioms command
 #print axioms options

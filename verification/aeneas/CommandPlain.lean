@@ -6,7 +6,7 @@ namespace CommandPlain
 
 /-- The job is the first one, up to what covered lines set. -/
 def Plain (s : State) : Prop :=
-  s.dynamicLinker = true ∧ s.job.loading = defaults.job.loading ∧ s.job.finish = defaults.job.finish ∧
+  s.dynamicLinker = true ∧ s.job.loading = defaults.job.loading ∧ (∃ strip discard, s.job.finish = {strip,discard}) ∧
   s.job.machine = none ∧ s.job.sysroot = defaults.job.sysroot ∧ s.job.systemDirs = defaults.job.systemDirs ∧
   s.job.options.definitions = [] ∧ (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start)
 
@@ -58,6 +58,13 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [read] at e
     refine ih e ?_
     obtain ⟨_ | _,on⟩ := o <;> exact h
+  | @removal w o _ look _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := read_removal (lookup_mem look)
+    rw [read] at e
+    refine ih e ?_
+    obtain ⟨a,b,⟨strip,discard,finish⟩,c⟩ := h
+    cases o <;> exact ⟨a,b,⟨_,_,by simp only [gone,State.finishing,State.link,noted,finish]; rfl⟩,c⟩
   | @kind w m _ look _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_kind (lookup_mem look)
@@ -83,15 +90,15 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
       cases c
       exact h
 
-theorem start_plain : Plain defaults := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,fun _ => rfl⟩
+theorem start_plain : Plain defaults := ⟨rfl,rfl,⟨_,_,rfl⟩,rfl,rfl,rfl,rfl,fun _ => rfl⟩
 
 /-- Then the last step of the reference changes nothing. It refuses a PIE, for which a command has to
 name a dynamic linker or refuse one. -/
 theorem finish_plain {s t : State} (h : Plain s) (e : s.finish = .ok t) : t.job = s.job ∧ s.job.kind ≠ .pie := by
-  obtain ⟨link,loading,finish,_⟩ := h
+  obtain ⟨link,loading,⟨strip,discard,finish⟩,_⟩ := h
   have settled : s.job.finish.settle = .ok s.job.finish := by rw [finish]; rfl
   have quiet : s.job.loading.missing.fatal = false ∧ s.job.loading.interpreter = none := by rw [loading]; exact ⟨rfl,rfl⟩
-  have whole : s.job.finish.relocatable = false := by rw [finish]; rfl
+  have whole : s.job.finish.relocatable = false := by rw [finish]
   unfold State.finish at e
   rw [settled] at e
   simp only [Bind.bind,Except.bind,State.link] at e
