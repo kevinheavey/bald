@@ -728,7 +728,7 @@ bald-lto-symbols = { path = "crates/bald-lto-symbols", version = "3.0.0" }
 bald-lto-wrap = { path = "crates/bald-lto-wrap", version = "1.2.0" }
 bald-macho-aliases = { path = "crates/bald-macho-aliases", version = "7.0.0" }
 bald-macho-atoms = { path = "crates/bald-macho-atoms", version = "8.0.0" }
-bald-macho-chain-encoding = { path = "crates/bald-macho-chain-encoding", version = "3.0.0" }
+bald-macho-chain-encoding = { path = "crates/bald-macho-chain-encoding", version = "3.1.0" }
 bald-macho-chained = { path = "crates/bald-macho-chained", version = "3.0.0" }
 bald-macho-coalesce = { path = "crates/bald-macho-coalesce", version = "7.0.0" }
 bald-macho-commands = { path = "crates/bald-macho-commands", version = "8.0.0" }
@@ -750,7 +750,7 @@ bald-macho-driver-paths = { path = "crates/bald-macho-driver-paths", version = "
 bald-macho-driver-selection = { path = "crates/bald-macho-driver-selection", version = "2.0.0" }
 bald-macho-dyld = { path = "crates/bald-macho-dyld", version = "10.0.0" }
 bald-macho-trie-node = { path = "crates/bald-macho-trie-node", version = "1.0.0" }
-bald-macho-trie-splice = { path = "crates/bald-macho-trie-splice", version = "1.0.0" }
+bald-macho-trie-splice = { path = "crates/bald-macho-trie-splice", version = "2.0.0" }
 bald-macho-incr-roots = { path = "crates/bald-macho-incr-roots", version = "1.0.0" }
 bald-macho-incr-retention = { path = "crates/bald-macho-incr-retention", version = "3.0.0" }
 bald-macho-dylib = { path = "crates/bald-macho-dylib", version = "6.0.0" }
@@ -862,7 +862,7 @@ bald-macho-tbd-json-schema = { path = "crates/bald-macho-tbd-json-schema", versi
 bald-macho-tbd-policy = { path = "crates/bald-macho-tbd-policy", version = "2.0.0" }
 bald-macho-tbd-syntax = { path = "crates/bald-macho-tbd-syntax", version = "2.0.0" }
 bald-macho-thunks = { path = "crates/bald-macho-thunks", version = "7.0.0" }
-bald-macho-types = { path = "crates/bald-macho-types", version = "4.1.0" }
+bald-macho-types = { path = "crates/bald-macho-types", version = "4.2.0" }
 bald-macho-unwind = { path = "crates/bald-macho-unwind", version = "5.0.0" }
 bald-macho-unwind-graph = { path = "crates/bald-macho-unwind-graph", version = "8.0.0" }
 bald-macho-unwind-bound = { path = "crates/bald-macho-unwind-bound", version = "4.0.0" }
@@ -1583,7 +1583,7 @@ bald-wasm-types = { path = "crates/bald-wasm-types", version = "9.0.0" }
 bald-wasm-unresolved = { path = "crates/bald-wasm-unresolved", version = "1.0.0" }
 bald-wasm-used-types = { path = "crates/bald-wasm-used-types", version = "4.0.0" }
 bald-wasm-value-types = { path = "crates/bald-wasm-value-types", version = "7.0.0" }
-bald-wasm-values = { path = "crates/bald-wasm-values", version = "7.0.0" }
+bald-wasm-values = { path = "crates/bald-wasm-values", version = "7.1.0" }
 bald-wasm-variants = { path = "crates/bald-wasm-variants", version = "9.0.0" }
 bald-wasm-why-replay = { path = "crates/bald-wasm-why-replay", version = "7.0.0" }
 bald-wasm-wrap = { path = "crates/bald-wasm-wrap", version = "6.0.0" }
