@@ -101,6 +101,7 @@ libc.workspace = true
 rayon = "1.12.0"
 bald-test-support-coarse-mount = { path = "../bald-test-support-coarse-mount" }
 bald-test-support-relink = { path = "../bald-test-support-relink" }
+bald-test-support-relink-macho = { path = "../bald-test-support-relink-macho" }
 bald-test-support-relink-wasm = { path = "../bald-test-support-relink-wasm" }
 bald-test-support-relink-program = { path = "../bald-test-support-relink-program" }
 bald-test-support-relink-dialect = { path = "../bald-test-support-relink-dialect" }

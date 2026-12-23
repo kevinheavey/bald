@@ -101,6 +101,7 @@ dependencies = [
  "bald-test-support-python",
  "bald-test-support-relink",
  "bald-test-support-relink-dialect",
+ "bald-test-support-relink-macho",
  "bald-test-support-relink-program",
  "bald-test-support-relink-rng",
  "bald-test-support-relink-wasm",
@@ -23854,6 +23855,20 @@ version = "1.0.0"
 [[package]]
 name = "bald-test-support-relink-dialect"
 version = "1.0.0"
+
+[[package]]
+name = "bald-test-support-relink-macho"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-test-support-base",
+ "bald-test-support-drivers",
+ "bald-test-support-macho",
+ "bald-test-support-relink",
+ "bald-test-support-relink-dialect",
+ "bald-test-support-relink-program",
+ "bald-test-support-verdict",
+]
 
 [[package]]
 name = "bald-test-support-relink-minimize"

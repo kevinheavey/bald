@@ -729,9 +729,10 @@ BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 
   cargo test --profile ci-test -p bald --test elf_relink_fuzz -- --nocapture
 ```
 
-The Mach-O tests cover arm64 and x86-64, plain C, C++ and units linked into
-a dylib. The C++ programs add [exceptions, weak data, initializers, jump
-tables and tables of pointers](../crates/bald-test-support-relink-cxx/src/lib.rs).
+The Mach-O tests, in `crates/bald-test-support-relink-macho`, cover arm64 and
+x86-64, plain C, C++ and units linked into a dylib. The C++ programs add
+[exceptions, weak data, initializers, jump tables and tables of
+pointers](../crates/bald-test-support-relink-cxx/src/lib.rs).
 After a patch that moves code, instructions are compared only on arm64;
 on x86-64 only running the program finds a wrong one.
 
@@ -751,6 +752,10 @@ BALD_RELINK_FUZZ_EMULATOR=/tmp/unicorn/bin/python \
 BALD_RELINK_FUZZ_STEPS=300 BALD_RELINK_FUZZ_SEEDS=20 BALD_RELINK_FUZZ_JOBS=4 \
   cargo test --profile ci-test -p bald --test macho_relink_fuzz relinks_match -- --nocapture --test-threads 1
 ```
+
+`verification/macho_link_histories.py` runs a few fixed histories this way in CI,
+without the emulator. Its `BALD_RELINK_FUZZ_SKIP` leaves out what makes most
+links full.
 
 Timing samples are single unpaired `--no-fork` links of small programs: a
 screen for losing routes, not a benchmark.
