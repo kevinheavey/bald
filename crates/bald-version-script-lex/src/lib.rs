@@ -173,7 +173,8 @@ fn tokenize_lines_in_parallel(b: &[u8], lld: bool, script: Option<&Segment>) -> 
         })
     };
     let scanned: Vec<Option<Result<Vec<Tok>, &'static str>>> = std::thread::scope(|scope| {
-        let others: Vec<_> = runs[1..].iter().map(|&run| scope.spawn(move || scan(run))).collect();
+        let others: Vec<_> =
+            runs[1..].iter().map(|&run| bald_execution::threads::spawn_scoped(scope, move || scan(run))).collect();
         let first = scan(runs[0]);
         std::iter::once(first)
             .chain(others.into_iter().map(|thread| thread.join().unwrap_or(Some(Err("version script scan failed")))))

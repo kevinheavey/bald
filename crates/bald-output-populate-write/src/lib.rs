@@ -38,7 +38,8 @@ impl PopulatingMap {
         assert!(len <= map.len());
         let cancel = stop.clone();
         let base = map.as_ptr() as usize;
-        let handle = std::thread::spawn(move || {
+        // Without a thread, the writer faults the pages itself.
+        let populate = std::thread::Builder::new().spawn(move || {
             plan.visit(len, &cancel, |offset, size| {
                 // SAFETY: visit clips each chunk to len. The owner joins
                 // us before moving out or dropping the mapping. This
@@ -48,7 +49,7 @@ impl PopulatingMap {
                 }
             });
         });
-        let worker = Some(Worker { stop, handle: Some(handle) });
+        let worker = populate.ok().map(|handle| Worker { stop, handle: Some(handle) });
         Self { worker, map, len }
     }
 

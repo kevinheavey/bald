@@ -6391,6 +6391,7 @@ dependencies = [
  "bald-test-support-par",
  "bytemuck",
  "memmap2",
+ "nix",
  "tempfile",
 ]
 
@@ -9442,6 +9443,7 @@ dependencies = [
  "bald-address-domains",
  "bald-elf-types",
  "bald-error",
+ "bald-execution",
  "bald-global-name",
  "bald-id",
  "bald-input-storage",
@@ -16331,6 +16333,7 @@ dependencies = [
 name = "bald-output-spare"
 version = "9.0.0"
 dependencies = [
+ "bald-execution",
  "bald-input-cache-io",
  "bald-output-stage",
  "bald-output-stat",
@@ -16395,6 +16398,7 @@ name = "bald-output-strtab"
 version = "6.0.0"
 dependencies = [
  "bald-elf-abi",
+ "bald-execution",
  "bald-output-digest",
  "bald-output-unmap",
  "bald-par",
@@ -21381,6 +21385,7 @@ dependencies = [
  "bald-cache-path-policy",
  "bald-default-cache",
  "bald-env",
+ "bald-execution",
  "bald-fast-relink-probe",
  "bald-input-cache-format",
  "bald-input-cache-io",

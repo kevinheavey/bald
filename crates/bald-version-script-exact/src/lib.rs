@@ -51,7 +51,7 @@ fn parallel(parts: usize, work: impl Fn(usize) + Sync) {
     std::thread::scope(|scope| {
         for thread in 1..threads {
             let work = &work;
-            scope.spawn(move || (thread..parts).step_by(threads).for_each(work));
+            bald_execution::threads::spawn_scoped(scope, move || (thread..parts).step_by(threads).for_each(work));
         }
         (0..parts).step_by(threads).for_each(&work);
     });

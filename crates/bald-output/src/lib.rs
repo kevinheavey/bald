@@ -764,7 +764,7 @@ fn write_inner(
     let (file, prepared_map, current_len) =
         bald_output_oversized::settle(file, prepared_map, reused, total_size, (output_transaction, path))?;
     let shrink = (!bald_execution::embedded() && !reused && current_len > total_size)
-        .then(|| file.try_clone().map(|f| std::thread::spawn(move || f.set_len(total_size))))
+        .then(|| file.try_clone().map(|f| bald_execution::threads::spawn(move || f.set_len(total_size))))
         .transpose()?;
     let same_size_compare = current_len == total_size && compare_reused;
     if shrink.is_none() && !(reused && tail_follows && current_len > total_size) && !same_size_compare {

@@ -68,7 +68,13 @@ impl FinishedImage {
 /// holds the file's write count, so the owner must be joined (or dropped,
 /// which joins) before the output is reported complete: a build that then
 /// executes the output would otherwise see ETXTBSY.
-pub struct PendingUnmap(Option<std::thread::JoinHandle<()>>);
+pub struct PendingUnmap(Option<Running>);
+
+enum Running {
+    /// An unmap, done already where no thread could be made.
+    Unmap(bald_execution::threads::Join<'static, ()>),
+    Thread(std::thread::JoinHandle<()>),
+}
 
 impl PendingUnmap {
     /// Wait until the mapping is gone.
@@ -77,11 +83,13 @@ impl PendingUnmap {
     }
 
     fn wait(&mut self) {
-        if let Some(handle) = self.0.take() {
-            // The thread only issues advice and unmaps; a panic there leaves
-            // nothing to recover, and the mapping is gone either way.
-            let _ = handle.join();
-        }
+        // The thread only issues advice and unmaps; a panic there leaves
+        // nothing to recover, and the mapping is gone either way.
+        let _ = match self.0.take() {
+            Some(Running::Unmap(unmap)) => unmap.join(),
+            Some(Running::Thread(thread)) => thread.join(),
+            None => Ok(()),
+        };
     }
 }
 
@@ -106,7 +114,7 @@ pub fn discard_in_background(map: MmapMut) -> PendingUnmap {
         drop(map);
         return PendingUnmap(None);
     }
-    let handle = std::thread::spawn(move || {
+    let unmap = bald_execution::threads::spawn(move || {
         #[cfg(target_os = "linux")]
         {
             const CHUNK: usize = 64 << 20;
@@ -120,7 +128,7 @@ pub fn discard_in_background(map: MmapMut) -> PendingUnmap {
         }
         drop(map);
     });
-    PendingUnmap(Some(handle))
+    PendingUnmap(Some(Running::Unmap(unmap)))
 }
 
 static DEFERRED: bald_par::Mutex<Vec<PendingUnmap>> = bald_par::Mutex::new(Vec::new());
@@ -135,7 +143,7 @@ pub fn defer_until_exit(pending: PendingUnmap) {
 /// Keep a teardown thread running until [`join_deferred`], as
 /// [`defer_until_exit`] does an unmap.
 pub fn defer_thread_until_exit(thread: std::thread::JoinHandle<()>) {
-    defer_until_exit(PendingUnmap(Some(thread)));
+    defer_until_exit(PendingUnmap(Some(Running::Thread(thread))));
 }
 
 /// Join `pending` now, or with [`defer`] leave it for [`join_deferred`].

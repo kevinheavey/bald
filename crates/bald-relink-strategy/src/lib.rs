@@ -394,7 +394,9 @@ impl<'link> Strategy<'link> {
                             clippy::disallowed_methods,
                             reason = "a root: the output is copied on a thread of its own"
                         )]
-                        let copying = beside.map(|job| scope.spawn(move || bald_par::Par::enter(|par| job(par))));
+                        let copying = beside.map(|job| {
+                            bald_execution::threads::spawn_scoped(scope, move || bald_par::Par::enter(|par| job(par)))
+                        });
                         bald_input_cache_store::persist_best_effort(
                             par,
                             finalized.with_dependency_order(dependencies),
