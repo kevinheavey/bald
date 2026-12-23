@@ -152,7 +152,7 @@ pub fn apply(
                 Machine::Riscv64 => bald_elf_types::Arch::Riscv64,
             };
             let paired = machine.paired(address, &mut relocations.iter().map(resolve), context)?;
-            for rela in &relocations {
+            for (r, rela) in relocations.iter().enumerate() {
                 // Only a full link can set the cache flag that makes later
                 // edits revisit unchanged readers of a symbol's size.
                 if !size_relocations
@@ -166,7 +166,14 @@ pub fn apply(
                 // what refers to a function other than by its entry.
                 if !size_relocations
                     && target.function
-                    && bald_elf_reloc_names::interior::interior(arch, executable, fields.0, fields.2)
+                    && (bald_elf_reloc_names::interior::interior(arch, executable, fields.0, fields.2)
+                        || executable
+                            && bald_elf_reloc_names::interior::reads(
+                                arch,
+                                &bytes,
+                                (rela.kind, rela.offset),
+                                relocations[r + 1..].iter().map(|rela| (rela.kind, rela.offset)),
+                            ))
                 {
                     return Err("the first reference into a function needs a full link".into());
                 }

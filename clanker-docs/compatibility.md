@@ -903,11 +903,15 @@ An ELF patch moves a function that outgrew its place and leaves a jump
 there. A jump serves only references to the entry, so a full link that
 finds one to `function+offset`, or a load from a function, records it, and
 such an image's patches lay out again what refers to a function they move.
-The first such reference an edit adds links in full. So does a changed
-object with a section no patch writes (one not loaded, other than debug
-information: SystemTap's `.note.stapsdt`), and one whose part of a section
-the program names itself (`.cmds`) changed size: a first and a last object
-may bound it. A `.data.NAME`, `.rodata.NAME` or the like is such a part
+The first such reference an edit adds links in full. A program that reads a
+function's bytes through a pointer (to copy or hash its code; at `-fPIE`
+every such read is one) shows no relocation that says so: after a patch it
+finds the jump. Link such a program with `--no-incremental`.
+
+A changed object also links in full if it has a section no patch writes (one
+not loaded, other than debug information: SystemTap's `.note.stapsdt`), or if
+its part of a section the program names itself (`.cmds`) changed size: a first
+and a last object may bound it. A `.data.NAME`, `.rodata.NAME` or the like is such a part
 where its object has no symbol `NAME`: `-fdata-sections` names a section
 after its symbol (of 20,000 such sections in the system's and Rust's
 libraries, 4 are not). One named as a symbol of its object is taken for

@@ -287,3 +287,22 @@ fn an_edit_can_leave_a_backward_reference_to_warn_of() {
     let edits = [("g.c", plain), ("f.c", "int f(int x) { return x; }"), ("f.c", late)];
     compare((&["-O1"], &["-Wl,--warn-backrefs"]), &files, &edits, warnings);
 }
+
+/// A program that reads a function's first bytes must find the function's,
+/// not the jump a patch leaves where the function was.
+#[test]
+fn a_program_that_reads_a_moved_functions_bytes_finds_them() {
+    let main = "#include <stdio.h>\nint f(int);\n\
+        int main(void) { printf(\"%x %d\\n\", READ, f(1)); return 0; }";
+    let small = "int f(int x) { return x * 5; }";
+    let large = "int f(int x) { volatile int y = x; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; return y; }";
+    let larger = "int f(int x) { volatile int y = x; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; \
+        y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; y ^= 13; y *= 3; y ^= 5; y *= 7; y ^= 9; y *= 11; return y; }";
+    let [plain, whole] = ["0", "*(volatile unsigned *)f"].map(|read| main.replace("READ", read));
+    let compile = ["-O1", "-fno-pie", "-fno-pic", "-fcf-protection=none"];
+    let edits = [("f.c", large), ("f.c", larger), ("f.c", small)];
+    compare((&compile, &["-no-pie"]), &[("main.c", &whole), ("f.c", small)], &edits, |image, _| printed(image));
+    // An edit adds the first such read.
+    let edits = [("main.c", whole.as_str()), ("f.c", large), ("f.c", larger)];
+    compare((&compile, &["-no-pie"]), &[("main.c", &plain), ("f.c", small)], &edits, |image, _| printed(image));
+}
