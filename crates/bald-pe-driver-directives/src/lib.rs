@@ -98,7 +98,7 @@ fn check<'o>(
             ensure!(value[..at] != value[at + 1..], "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
         }
         if !gnu && let Some(option) = option {
-            check_value(option, name, value, &object.name)?;
+            check_value(option, name, value, &object.name, native_msvc)?;
         }
         if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
             continue;
@@ -125,6 +125,7 @@ fn check_value(
     name: &[u8],
     value: Option<&[u8]>,
     object: &str,
+    native_msvc: bool,
 ) -> Result<()> {
     use bald_coff_directive_option::DirectiveOption as Directive;
     let allowed = match option {
@@ -138,7 +139,9 @@ fn check_value(
         | Directive::AlignComm
         | Directive::GuardSym => value.is_some(),
         Directive::Release | Directive::EditAndContinue | Directive::ThrowingNew => value.is_none(),
-        Directive::InferAsanLibs => value.is_none_or(|value| value.eq_ignore_ascii_case(b"no")),
+        // lld-link has no `:YES`, which RAD's linker takes for the bare option.
+        Directive::InferAsanLibs => value
+            .is_none_or(|value| value.eq_ignore_ascii_case(b"no") || native_msvc && value.eq_ignore_ascii_case(b"yes")),
         // Their readers refuse a missing value; /INCREMENTAL is link.exe's.
         Directive::NoDefaultLib
         | Directive::Section
@@ -493,5 +496,18 @@ mod tests {
         let mut symbols = vec!["cli".to_owned()];
         excluded_symbols(&objects, &mut symbols);
         assert_eq!(symbols, ["cli", "a", "b"]);
+    }
+
+    #[test]
+    fn only_native_link_mode_takes_an_explicit_yes_for_asan_libraries() {
+        let allowed = |value: Option<&[u8]>, native_msvc| {
+            let option = bald_coff_directive_option::DirectiveOption::InferAsanLibs;
+            check_value(option, b"INFERASANLIBS", value, "a.obj", native_msvc).is_ok()
+        };
+        for native_msvc in [false, true] {
+            assert!(allowed(None, native_msvc) && allowed(Some(b"no"), native_msvc));
+            assert!(!allowed(Some(b"x"), native_msvc) && !allowed(Some(b""), native_msvc));
+            assert_eq!(allowed(Some(b"YES"), native_msvc), native_msvc);
+        }
     }
 }
