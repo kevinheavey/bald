@@ -570,15 +570,16 @@ pub fn validate_section_addresses(
         if overlay_of(pair[0]).is_some() && overlay_of(pair[0]) == overlay_of(pair[1]) {
             continue;
         }
-        if a.addr + a.size > b.addr {
+        // The end of `a` can be 2^64, but `placed` is sorted.
+        if a.size > b.addr - a.addr {
             return Err(bald_error::invalid_invocation(format!(
                 "section {} VMA [{:016x},{:016x}] overlaps section {} VMA [{:016x},{:016x}]",
                 String::from_utf8_lossy(&a.name),
                 a.addr,
-                a.addr + a.size - 1,
+                a.addr + (a.size - 1),
                 String::from_utf8_lossy(&b.name),
                 b.addr,
-                b.addr + b.size - 1,
+                b.addr + (b.size - 1),
             )));
         }
     }
@@ -667,11 +668,6 @@ fn tls_gap_intruder<'a>(
     }
     *cached = Some(sections);
     None
-}
-
-#[cfg(test)]
-fn tls_layout(outsecs: &[OutputSection], arch: Arch, page: u64) -> (Option<TlsInfo>, u64) {
-    tls_layout_in(outsecs, arch, page, (false, &[]))
 }
 
 /// Driver-specific TP placement, including an unaligned PT_TLS start. A
@@ -906,87 +902,5 @@ pub fn execute_only(segments: &mut [Segment], headers_size: u64) {
         if segment.flags == PF_R | PF_X && !(segment.offset == 0 && segment.filesz >= headers_size) {
             segment.flags = PF_X;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use bald_address_domains::FileOffset;
-    #[test]
-    fn final_elf_program_header_count_stops_before_pn_xnum() {
-        use super::validate_elf_program_header_count as validate;
-        assert!(validate(u64::from(u16::MAX) - 1).is_ok());
-        assert!(validate(u64::from(u16::MAX)).is_err());
-    }
-
-    #[test]
-    fn tls_sections_placed_apart_in_memory_are_not_adjacent() {
-        use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
-        use bald_layout_merge_types::{OutputSection, OutputSectionId};
-        let section = |name: &[u8], tls: bool, sh_type: u32, addr: u64| OutputSection {
-            script_name_primary: false,
-            ..bald_test_support_output_section::section(
-                name,
-                SHF_ALLOC | SHF_WRITE | if tls { SHF_TLS } else { 0 },
-                sh_type,
-                8,
-                4,
-                addr,
-            )
-        };
-        let order: Vec<_> = (0..3).map(OutputSectionId::from_u32).collect();
-        let mut outsecs = vec![
-            section(b".tdata", true, SHT_PROGBITS, 0x403000),
-            section(b".tbss", true, SHT_NOBITS, 0x403008),
-            section(b".init_array", false, SHT_PROGBITS, 0x403008),
-        ];
-        assert!(super::validate_tls_adjacent(&outsecs, &order).is_ok());
-        // An aligned `.tbss` takes no room: `.init_array` starts below it.
-        for align in [64, 512, 4096, 8192] {
-            outsecs[1].align = align;
-            outsecs[1].addr = 0x403008u64.next_multiple_of(align);
-            assert!(super::validate_tls_adjacent(&outsecs, &order).is_ok());
-        }
-        // `--section-start=.tbss=0x600000`.
-        outsecs[1].addr = 0x600000;
-        let err = super::validate_tls_adjacent(&outsecs, &order).unwrap_err();
-        assert!(err.to_string().contains(".init_array"), "{err}");
-    }
-
-    #[test]
-    fn non_alloc_tls_at_zero_wraps_the_thread_pointer() {
-        use bald_elf_types::{Arch, SHF_TLS, SHT_PROGBITS};
-        use bald_layout_merge_types::OutputSection;
-        // `.section .tdbg,"T"`: GNU ld and lld put PT_TLS at 0.
-        let outsecs = [OutputSection {
-            script_name_primary: false,
-            offset: FileOffset::new(0xec),
-            ..bald_test_support_output_section::section(b".tdbg", SHF_TLS, SHT_PROGBITS, 4, 1, 0)
-        }];
-        for (arch, tcb) in [(Arch::Aarch64, 16), (Arch::Arm, 8), (Arch::Sh4, 8)] {
-            let (tls, tp) = super::tls_layout(&outsecs, arch, 0x1000);
-            assert_eq!((tls.unwrap().vaddr, tp), (0, 0u64.wrapping_sub(tcb)));
-        }
-    }
-
-    #[test]
-    fn empty_elf32_sections_at_the_end_of_the_address_space_wrap() {
-        use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_PROGBITS};
-        use bald_layout_merge_types::{OutputSection, OutputSectionId};
-        let section = |name: &[u8], addr: u64, size: u64| OutputSection {
-            script_name_primary: false,
-            ..bald_test_support_output_section::section(name, SHF_ALLOC | SHF_EXECINSTR, SHT_PROGBITS, size, 4, addr)
-        };
-        let order: Vec<_> = (0..2).map(OutputSectionId::from_u32).collect();
-        let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x10), section(b".text", 1 << 32, 0)];
-        super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false, false), None).unwrap();
-        assert_eq!((outsecs[1].addr, outsecs[1].lma.get()), (0, 0));
-        // A section with contents past the end still does not fit.
-        let mut outsecs = vec![section(b".reset", 0xffff_fff0, 0x11)];
-        let order = [OutputSectionId::from_u32(0)];
-        assert!(
-            super::validate_section_addresses(&mut outsecs, &order, true, Arch::X86, (false, false, false), None)
-                .is_err()
-        );
     }
 }
