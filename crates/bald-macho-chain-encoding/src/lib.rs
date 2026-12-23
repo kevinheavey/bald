@@ -1,6 +1,7 @@
 use bald_macho_ids::DylibOrdinal;
 
 pub mod imports;
+pub mod table;
 
 pub type DiagnosticResult<T> = std::result::Result<T, bald_error::Diagnostic>;
 

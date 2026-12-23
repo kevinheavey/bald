@@ -45,3 +45,11 @@ SignName	macho-sign	src/lib.rs	if ident.contains(&0) {	if ident.contains(&0) && 
 SignLimit	macho-sign	src/lib.rs	if code_limit > file_len as u64 {	if code_limit != file_len as u64 {	some (some 90)	some none	MachoSeal	encode_signs
 PageZero	macho-sign	src/lib.rs	if bytes.len() == 4096 {	if bytes.len() >= 4096 {	some 8	some 173	MachoPageHash	page_hash
 PageLast	macho-sign	src/lib.rs	range.end.div_ceil(page)	range.end / page	some [9, 4]	some [9, 9]	MachoPageHash	rehash
+TablePlace	macho-chain-encoding	src/table.rs	(table + records.len()) as u32	records.len() as u32	some [0,0,0,0,16,0,0,0]	some [0,0,0,0,0,0,0,0]	MachoChainTable	segments_table
+TableSize	macho-chain-encoding	src/table.rs	let size = 22 + 2 * starts.len();	let size = 24 + 2 * starts.len();	some [24,0,0,0]	some [26,0,0,0]	MachoChainRecord	put_segment
+TableNames	macho-chain-encoding	src/table.rs	format.width() * rows.len()	4 * rows.len()	some [48,0,0,0]	some [44,0,0,0]	MachoChainWhole	write_table
+PageOverlap	macho-chained	src/pages.rs	delta < 8 ||	delta < 4 ||	none	some ([0],1,1)	MachoChainedSteps	strides
+PageStraddle	macho-chained	src/pages.rs	offset - start + 8 > left	offset - start > left	none	some ([12],1,0)	MachoChainedSteps	strides
+PageEmpty	macho-chained	src/pages.rs	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE)	starts.resize(page as usize, DYLD_CHAINED_PTR_START_NONE - 1)	some ([0,65535,0],1,2)	some ([0,65534,0],1,2)	MachoChainedSegment	segment
+PageFile	macho-chained	src/pages.rs	.checked_add(span.file_offset.0)	.checked_add(span.offset.0)	some ([0],7,0)	some ([0],0,7)	MachoChainedSteps	store
+PageBase	macho-chained	src/pages.rs	target.wrapping_add(base)	target.wrapping_sub(base)	some ([0],240,15)	none	MachoChainedWords	word

@@ -46,4 +46,25 @@ def ImportMany : Option Nat :=
   | .ok .Wide => some 3
   | _ => none
 
+def segment : SegmentSpan := ⟨0#u64,4096#u64,0#u64⟩
+def list {α : Type} (l : List α) (short : l.length ≤ Std.Usize.max) : Slice α := .from l short
+def starts (l : List Std.U16) (short : l.length ≤ Std.Usize.max) : alloc.vec.Vec Std.U16 := .from l short
+
+/-- Some bytes of a table. -/
+def part (r : Result (Option (alloc.vec.Vec Std.U8))) (from_ n : Nat) : Option (List Nat) :=
+  match r.match with
+  | .ok (some x) => some (((x.val.drop from_).take n).map (·.val))
+  | _ => none
+
+/-- Two segments, the first without pointers. -/
+def two := table.write_table 4096#u16 6#u16 (list [segment,segment] (by scalar_tac))
+  (list [starts [] (by simp),starts [8#u16] (by scalar_tac)] (by scalar_tac)) (list [] (by simp)) (list [] (by simp))
+/-- The positions of the two segments' records. -/
+def TablePlace := part two 36 8
+/-- The size of the only record. -/
+def TableSize := part two 48 4
+/-- The position of the names after a record with an addend. -/
+def TableNames := part (table.write_table 4096#u16 6#u16 (list [] (by simp)) (list [] (by simp))
+  (list [⟨1#i64,false,1#u32,5#i64⟩] (by scalar_tac)) (list [0#u8] (by scalar_tac))) 12 4
+
 end MachoChainCases

@@ -388,6 +388,18 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   record has the reference's bytes.
   [MachoChainFormat](../verification/aeneas/MachoChainFormat.lean): the table's
   format is the narrowest in which the reference can write every record.
+- [MachoChainWhole](../verification/aeneas/MachoChainWhole.lean): the bytes of
+  the whole table, and [MachoChainRead](../verification/aeneas/MachoChainRead.lean):
+  the reference's reader finds the imports, page starts and pointers in them.
+- [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean): the page
+  starts of a segment are the reference's, the image changes by exactly the
+  reference's words, and following the chains gives back the pointers. Format 1,
+  for arm64e on releases before macOS 12, is not in the reference's reader, so for
+  it only the words and starts are proved.
+- `build_impl` in `bald-macho-chained`, which numbers the imports, sorts the
+  pointers and splits them among segments and threads, is not translated: it uses a
+  hash map's entry API, a stable sort by key and Rayon. It writes no bytes itself.
+  It gives the proved functions at most 2^24 rows, or fails.
 
 [MachoBytes](../verification/aeneas/MachoBytes.lean) relates writes into a Rust slice to
 the byte lists of the Mach-O reference, and

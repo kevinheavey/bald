@@ -17,9 +17,9 @@ cases = "MachoBranchCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBranch = ["retarget", "read", "pc", "imported", "veneer"] }
 
 [macho-chain-encoding]
-roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen"]
+roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_link", "crate::Stride::checked", "crate::inline_bind_addend_fits", "crate::imports::put_import", "crate::imports::ImportFormat::widen", "crate::table::write_table"]
 cases = "MachoChainCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"] }
 
 [macho-unwind-table]
 roots = ["crate::regular", "crate::compressed", "crate::regular_size"]
@@ -67,3 +67,10 @@ include = ["bald_macho_types::_"]
 functions = ["bald_sha256.sha256"]
 cases = "MachoSealCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoSeal = ["encode_signs", "encode_beyond"], MachoZeroPage = ["zero_page"], MachoPageHash = ["page_hash", "rehash"] }
+
+[macho-chained]
+uses = ["macho-chain-encoding"]
+include = ["bald_macho_chain_encoding::_"]
+roots = ["crate::pages::chain_segment"]
+cases = "MachoChainedCases"
+modules = { MachoStore = [], MachoChainedWords = ["word"], MachoChainedSteps = ["strides", "store"], MachoChainedPages = ["page"], MachoChainedSegment = ["segment", "segment_reads"] }
