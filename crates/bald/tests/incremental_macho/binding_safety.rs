@@ -601,9 +601,13 @@ fn a_definition_weak_no_longer_leaves_no_weak_lookups() {
             let user = format!(".text\n.globl _user\n_user: {load}\n");
             let pointer = ".data\n.globl _user\n.p2align 3\n_user: .quad _v\n".to_owned();
             let weak = ".weak_definition _v\n";
-            for (kind, user, [before, after]) in
-                [("a thread-local", user, [weak, ""].map(thread_local)), ("a pointer", pointer, [weak, ""].map(data))]
-            {
+            // It loses to the other copy, but its object's pointer is bound.
+            let losing = format!("{pointer}{}", data(weak));
+            for (kind, user, [before, after]) in [
+                ("a thread-local", user, [weak, ""].map(thread_local)),
+                ("a pointer", pointer, [weak, ""].map(data)),
+                ("a pointer beside a losing copy", losing, [weak, ""].map(data)),
+            ] {
                 let p = Project::with_entry(arch, chained, "");
                 std::fs::write(
                     p.t.path("libSystem.tbd"),
@@ -616,7 +620,7 @@ fn a_definition_weak_no_longer_leaves_no_weak_lookups() {
                 .unwrap();
                 p.object("user", &user);
                 p.object("v", &before);
-                let inputs = ["entry.o", "user.o", "v.o", "libSystem.tbd"];
+                let inputs = ["entry.o", "v.o", "user.o", "libSystem.tbd"];
                 let weak_lookups = |image: &Path| {
                     let binds =
                         objdump(&["--macho", "--weak-bind"], image) + &objdump(&["--macho", "--dyld-info"], image);
