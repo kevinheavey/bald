@@ -25316,6 +25316,7 @@ dependencies = [
  "bald-wasm-signature-stubs",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
+ "memchr",
  "tempfile",
 ]
 
