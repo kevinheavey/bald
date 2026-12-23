@@ -72,27 +72,29 @@ def ObjectFile.losers (o : ObjectFile) (t : Table Claim) : HashSet Nat := Id.run
           out := out.insert n
   return out
 
-/-- A leader always competes, so that the groups are compared. The other
-symbols of a losing group do not. -/
-def ObjectFile.summary (o : ObjectFile) (lost : HashSet Nat) : Summary Claim := Id.run do
-  let mut offers := #[]
-  let mut demands := #[]
-  for k in [:o.symbols.size] do
-    let s := o.symbols[k]!
-    if !s.isGlobal then continue
-    match s.location with
-    | .undefined =>
-      if s.weak.isSome then offers := offers.push ⟨s.name,k,.fallback⟩
-      else demands := demands.push ⟨s.name,k,true,true⟩
-    | .absolute => offers := offers.push ⟨s.name,k,.absolute s.value⟩
-    | .common => offers := offers.push ⟨s.name,k,.common s.value⟩
-    | .debug => continue
-    | .inside n =>
-      if let some c := o.leads k then
-        let x := o.sections[n]!
-        offers := offers.push ⟨s.name,k,.comdat c.selection x.data x.size c.checksum⟩
-      else if !lost.contains n then offers := offers.push ⟨s.name,k,.regular⟩
-  return ⟨o.path,offers,demands⟩
+/-- What a symbol offers to other files. A leader always competes, so that
+the groups are compared. The other symbols of a losing group do not. -/
+def ObjectFile.offer (o : ObjectFile) (lost : HashSet Nat) (k : Nat) : Option (Offer Claim) := do
+  let s ← o.symbols[k]?
+  if !s.isGlobal then none else
+  match s.location with
+  | .undefined => if s.weak.isSome then some ⟨s.name,k,.fallback⟩ else none
+  | .absolute => some ⟨s.name,k,.absolute s.value⟩
+  | .common => some ⟨s.name,k,.common s.value⟩
+  | .debug => none
+  | .inside n =>
+    if let some c := o.leads k then
+      let x := o.sections[n]!
+      some ⟨s.name,k,.comdat c.selection x.data x.size c.checksum⟩
+    else if lost.contains n then none else some ⟨s.name,k,.regular⟩
+
+/-- Whether a symbol needs a definition from elsewhere. -/
+def Symbol.needs (s : Symbol) : Bool := s.isGlobal && s.location == .undefined && s.weak.isNone
+
+def ObjectFile.summary (o : ObjectFile) (lost : HashSet Nat) : Summary Claim :=
+  let rows := List.range o.symbols.size
+  ⟨o.path,(rows.filterMap (o.offer lost)).toArray,(rows.filterMap fun k =>
+    (o.symbols[k]?.filter Symbol.needs).map fun s => ⟨s.name,k,true,true⟩).toArray⟩
 
 /-- Names that the object's `.drectve` text asks for with `/include:`. -/
 def ObjectFile.includes (o : ObjectFile) : List String :=

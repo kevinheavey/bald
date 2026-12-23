@@ -68,7 +68,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [14 to 19](#pecoff-streams-14-to-19) | Parts of the PE/COFF linker | Finished |
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
-| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Now, all at once |
+| [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | 32 is finished. 33 and 34 now |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 lands the shared setup first |
@@ -266,7 +266,7 @@ checks them against a specification. A theorem says that every successful
 link passed. The limits at the top of this document apply here too. LLD is
 the reference: `lld-link` and `ld.lld` for PE, `wasm-ld` and `ld64.lld`.
 
-**Now:** the [PE reader and table writers](link-pe.md), the
+**Now:** the [x64 PE linker](pe-linker.md), the [PE reader and table writers](link-pe.md), the
 [PE relocations](pe-relocations.md), the [checker for PE runtime
 tables](pe-runtime.md), the [Mach-O reader](macho-link.md), the [checker for
 Mach-O images](macho-image-check.md), [Mach-O relocations](macho-link-relocations.md)
@@ -372,17 +372,23 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 
 ### Streams 32 to 34: basic linkers
 
-One session per format joins the finished parts: 32 is PE for x64, 33 is
-wasm32 and 34 is Mach-O for arm64. Each owns `PeLink*`, `WasmLink*` or
-`MachoLink*` names that no other stream lists. Start with PE, which will show where
-the core still assumes ELF. Do resolution, live code, layout and writing
-in that order. [The PE linker](pe-linker.md) links the corpus's x64 C programs. Its
-option tests and the theorems that follow from its audit remain. State
-the meaning of a successful link and prove that the linker's
-own check implies it.
+One session per format joins the finished parts: 33 is wasm32 and 34 is Mach-O
+for arm64. Each owns `WasmLink*` or `MachoLink*` names that no other stream lists.
+Do resolution, live code, layout and writing in that order. State the meaning of a
+successful link and prove that the linker's own check implies it.
 
 **Done when** the C programs of the format's corpus link from the exact driver
 command, run, and pass in CI.
+
+**Stream 32 is finished.** [The PE linker](pe-linker.md) links the x64 C programs of the
+corpus and static C++, and theorems say what its output does once loaded. Streams 35 to 39 take
+their programs out of `LATER` in `verification/pe_link_programs.py`. Nothing in the core assumed
+ELF. Two things helped, and the other formats could copy them:
+
+- Turn whatever the linker adds into sections and symbols of ordinary objects first,
+  so that layout, relocation and the audit have one case.
+- Keep each step a plain function whose result the next one takes. The theorem about the
+  whole command then only unfolds them.
 
 ### Streams 35 to 47: features
 

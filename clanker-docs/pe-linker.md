@@ -24,6 +24,7 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | `PeLinkPlan` | Choose live sections and give each an address. Compute relocated fields |
 | `PeLinkWrite` | Write headers, sections, base relocations and exception rows |
 | `PeLinkAudit` | Read the finished bytes back and check them against the plan |
+| `PeLinkSystem` | All of these steps as one function, `link`, that `PeLinkMain` runs |
 
 `PeLinkPrepare` keeps the later steps simple. A short import record becomes the
 `.idata$` sections and the thunk that an older import library would contain. Common symbols
@@ -42,14 +43,47 @@ written that failed the audit. The audit reads the file from its headers on, as 
   use. It is aligned, overlaps no other and has at least the access that its flags ask for.
 - Its bytes are those of the input, except that each relocated field has the
   value that the [relocation's rule](pe-relocations.md) gives. The rest of it is zero.
+  Fields do not overlap.
 - Sections of one output section are in order of their full names, which puts the
   parts after `$` in order.
 - The base relocations are exactly the absolute pointers of the inputs, or
   there are none if the base is fixed.
 - The exception directory has exactly the rows of the inputs, sorted.
-- The loader fills every import slot, and each import record gets the name and
-  library that it asks for.
+- The loader fills every import slot and writes no import anywhere else. Each
+  import record gets the name and library that it asks for.
 - `_tls_used` is the thread-local directory, and its template holds every `.tls` section.
+
+## What is proved
+
+`link` is an ordinary function when it runs on a fixed set of files.
+`link_exact` in [PeLinkSystemProofs](../verification/PeLinkSystemProofs.lean) says that if it
+succeeds, its output passed the audit, and the definitions in it are those that symbol resolution chose
+from the inputs, with none missing. The rest follows from that:
+
+| Theorem | Meaning |
+| --- | --- |
+| `Resolved.run_exact` | Each name that a file needs has a definition in some file of the link |
+| `kept_exact` | Each live section is in the image |
+| `link_runs` | `Runs` holds after Windows loads the image at any address it allows and binds its imports. Memory then has the bytes of the inputs, fields that depend on the base have moved with it, and each import record's slot holds the imported address |
+| `relative_exact`, `pointer_exact` | A call or a pointer in the loaded program reaches S + A |
+| `target_exact` | S is where the image has the section of the chosen definition |
+| `order_exact` | In an output section, a smaller name comes first, so `.CRT$XCA` is before `.CRT$XCU` |
+| `unwind_exact` | Windows finds each function's own exception row, and its record is sound |
+
+These trust the model of the loader in [PeLinkImageProofs](link-pe-image.md) and the `sectionAt`
+meaning of input files. It is tested and not proved that:
+
+- option parsing, library search and `/alternatename` do what LLD does
+- the choice of live sections is right. An omitted section that something refers to is an
+  error, but one that nothing refers to would go unnoticed
+- `PeLinkPrepare` builds the right sections for an import record. The audit does check the resulting import
+
+## Tests
+
+[pe_link_programs.py](pe-link-programs.md) links the corpus and runs it.
+[pe_link_system.py](../verification/pe_link_system.py) covers options, directives and errors with small
+programs. Their headers must be as LLD writes them, or GNU ld for its command line, and
+all linkers' programs must return the same number.
 
 ## Limits
 
@@ -59,6 +93,8 @@ These are errors:
 - Data of a DLL that is used without `dllimport`. Shared libstdc++ needs this, so
   C++ programs link only with `-static` (stream 37).
 - `/debug`, since PDB files are not planned. DWARF sections are kept.
+- A 32-bit absolute address in an image that can move. LLD accepts it, but the
+  program breaks if Windows loads it above 4 GiB.
 
 The output has no COFF symbol table. Resources must come from one object file,
 since resource trees are not merged. The audit rejects the result otherwise.

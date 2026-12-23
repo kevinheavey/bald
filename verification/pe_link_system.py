@@ -1,0 +1,204 @@
+"""Test what the Lean linker for PE does with options, directives and bad
+input. pe_link_programs.py has the ordinary programs.
+
+LLD links the same files, and GNU ld those for its command line. Every program
+must exit with the expected number under Wine. Each header must be as LLD
+writes it, or for the GNU command line as one of the two does, since they
+differ in some defaults."""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from link_reference_tools import require, run
+
+LEAN = Path(os.environ["LEAN_PATH"], "PeLinkMain")
+LLD = Path(os.environ["LLD_DIR"])
+KERNEL = Path(__file__).resolve().parent / "pe_link_programs/kernel32.def"
+TOOLS = {name: shutil.which(name) or shutil.which(f"{name}-18") for name in
+         ("clang", "x86_64-w64-mingw32-ld", "llvm-ar", "llvm-dlltool", "llvm-readobj", "wine", "wineboot", "wineserver")}
+MSVC, MINGW = "x86_64-pc-windows-msvc", "x86_64-w64-mingw32"
+FIELDS = ("ImageBase", "SectionAlignment", "FileAlignment", "MajorOperatingSystemVersion", "MinorOperatingSystemVersion",
+          "MajorImageVersion", "MinorImageVersion", "MajorSubsystemVersion", "MinorSubsystemVersion", "Subsystem",
+          "SizeOfStackReserve", "SizeOfStackCommit", "SizeOfHeapReserve", "SizeOfHeapCommit")
+FLAGS = ("IMAGE_DLL_CHARACTERISTICS_\\w+", "IMAGE_FILE_LARGE_ADDRESS_AWARE", "IMAGE_FILE_RELOCS_STRIPPED")
+
+EXIT = "__declspec(dllimport) __declspec(noreturn) void __stdcall ExitProcess(unsigned);\n"
+SOURCES = {
+    # Without a runtime library. The pointer needs a base relocation.
+    "plain": EXIT + "static int seven = 7; int *volatile where = &seven; void start(void) { ExitProcess(*where); }",
+    "alternate": EXIT + """
+#pragma comment(linker, "/alternatename:absent=backup")
+#pragma comment(linker, "/alternatename:present=backup")
+int absent(void); int present(void) { return 1; } int backup(void) { return 20; }
+void start(void) { ExitProcess(absent() + present()); }""",
+    # One library is asked for by the program and the next by that library.
+    "asks": EXIT + """
+#pragma comment(lib, "first")
+int first(void); void start(void) { ExitProcess(first()); }""",
+    "first": '#pragma comment(lib, "second.lib")\nint second(void); int first(void) { return second() + 1; }',
+    "second": "int second(void) { return 30; }",
+    "sorted": EXIT + """
+#pragma section(".list$c", read)
+#pragma section(".list$a", read)
+#pragma section(".list$b", read)
+__declspec(allocate(".list$c")) const int last = 0;
+__declspec(allocate(".list$b")) const int middle = 5;
+__declspec(allocate(".list$a")) const int first = 4;
+void start(void) { int n = 0; for (const int *volatile p = &first; p != &last; p++) n = n * 10 + *p; ExitProcess(n); }""",
+    # No option names the entry point, so it follows from `main`.
+    "inferred": EXIT + "int main(void) { return 9; } void mainCRTStartup(void) { ExitProcess(main()); }",
+    "storage": EXIT + """
+__declspec(align(256)) char big[3]; char small; void start(void) { ExitProcess(((unsigned long long)big % 256) + big[1] + 3); }""",
+    "groups": EXIT + """
+__declspec(selectany) const char unused[] = "nobody needs this"; __declspec(selectany) int used = 11;
+void start(void) { ExitProcess(used); }""",
+    "missing": EXIT + "int nowhere(void); int elsewhere(void); void start(void) { ExitProcess(nowhere() + elsewhere()); }",
+    "twice": "int seven; void start(void) {}",
+    "exports": EXIT + "__declspec(dllexport) int shared(void) { return 1; } void start(void) { ExitProcess(shared()); }",
+    "narrow": EXIT + 'int target = 2; __asm__(".globl load\\nload: movl $target, %eax\\nret"); int load(void);\n'
+              "void start(void) { ExitProcess(*(int *)(unsigned long long)(unsigned)load()); }",
+    "strict": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/failifmismatch:mode=1 \\"");',
+    "loose": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/failifmismatch:mode=2 \\"");',
+    "unusual": '__asm__(".section .drectve,\\"yni\\"\\n.ascii \\"/surprise:1 \\"");',
+}
+
+# Name, style, arguments, expected exit status.
+PROGRAMS = [
+    ("defaults", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "kernel32.lib"], 7),
+    ("headers", "lld-link", ["/ENTRY:start", "-subsystem:windows,6.1", "/base:0x180000000", "/stack:0x300000,0x2000",
+                             "/heap:0x200000,8192", "/version:3.4", "/osversion:6.1", "/align:8192", "/filealign:1024",
+                             "/highentropyva:no", "/tsaware:no", "plain.obj", "kernel32.lib"], 7),
+    ("fixed", "lld-link", ["/entry:start", "/subsystem:console", "/fixed", "/base:0x400000", "plain.obj", "kernel32.lib"], 7),
+    ("alternate", "lld-link", ["/entry:start", "/subsystem:console", "alternate.obj", "kernel32.lib"], 21),
+    ("asks", "lld-link", ["/entry:start", "/subsystem:console", "/libpath:lib", "asks.obj", "/defaultlib:kernel32.lib"], 31),
+    ("sorted", "lld-link", ["/entry:start", "/subsystem:console", "/merge:.list=.rdata", "sorted.obj", "kernel32.lib"], 45),
+    ("inferred", "lld-link", ["inferred.obj", "kernel32.lib"], 9),
+    ("storage", "lld-link", ["/entry:start", "/subsystem:console", "storage.obj", "kernel32.lib"], 3),
+    ("collected", "lld-link", ["/entry:start", "/subsystem:console", "groups.obj", "kernel32.lib"], 11),
+    ("kept", "lld-link", ["/entry:start", "/subsystem:console", "/opt:noref", "groups.obj", "kernel32.lib"], 11),
+    ("response", "lld-link", ["@response.txt"], 7),
+    ("narrow", "lld-link", ["/entry:start", "/subsystem:console", "/fixed", "/base:0x400000", "/largeaddressaware:no",
+                            "narrow.obj", "kernel32.lib"], 2),
+    ("gnu", "ld.lld", ["-m", "i386pep", "-e", "start", "plain.o", "-L.", "-lkernel32"], 7),
+    ("gnu-headers", "ld.lld", ["-m", "i386pep", "--entry=start", "plain.o", "-L", ".", "-l:libkernel32.a", "--subsystem",
+                               "windows:6.2", "--image-base=0x150000000", "--stack", "0x500000,0x3000", "--heap=0x300000,4096",
+                               "--major-image-version", "2", "--minor-image-version=5", "--disable-high-entropy-va",
+                               "--disable-tsaware", "--file-alignment=1024", "--section-alignment=0x4000"], 7),
+    ("gnu-whole", "ld.lld", ["-m", "i386pep", "-e", "start", "--whole-archive", "libplain.a", "--no-whole-archive",
+                             "libkernel32.a"], 7),
+]
+
+# Name, style, arguments, part of the message.
+REFUSED = [
+    ("undefined", "lld-link", ["/entry:start", "/subsystem:console", "missing.obj", "kernel32.lib"], "undefined symbol"),
+    ("duplicate", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "twice.obj", "kernel32.lib"], "duplicate symbol start"),
+    ("dll", "lld-link", ["/dll", "/noentry", "plain.obj", "kernel32.lib"], "unsupported option /dll"),
+    ("shared", "ld.lld", ["-m", "i386pep", "-shared", "plain.o"], "unsupported option -shared"),
+    ("exports", "lld-link", ["/entry:start", "/subsystem:console", "exports.obj", "kernel32.lib"], "exports are not supported"),
+    ("pdb", "lld-link", ["/entry:start", "/subsystem:console", "/debug", "plain.obj", "kernel32.lib"], "unsupported option /debug"),
+    ("unknown", "lld-link", ["/entry:start", "/frobnicate", "plain.obj"], "unsupported option /frobnicate"),
+    ("directive", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "unusual.obj", "kernel32.lib"], "unsupported directive surprise"),
+    ("mismatch", "lld-link", ["/entry:start", "/subsystem:console", "plain.obj", "strict.obj", "loose.obj", "kernel32.lib"], "disagree on mode"),
+    ("machine", "lld-link", ["/entry:start", "/subsystem:console", "plain32.obj", "kernel32.lib"], "not an object for x64"),
+    ("emulation", "ld.lld", ["-m", "i386pe", "-e", "start", "plain.o"], "unsupported machine i386pe"),
+    ("absent", "lld-link", ["/entry:start", "/subsystem:console", "nothing.obj"], "cannot open nothing.obj"),
+    ("library", "ld.lld", ["-m", "i386pep", "-e", "start", "plain.o", "-lnothing"], "cannot find library nothing"),
+    ("subsystem", "lld-link", ["/entry:start", "plain.obj", "kernel32.lib"], "no subsystem"),
+    ("base", "lld-link", ["/entry:start", "/subsystem:console", "/base:0x1234", "plain.obj", "kernel32.lib"], "unsupported image base"),
+    ("damaged", "lld-link", ["/entry:start", "/subsystem:console", "damaged.obj", "kernel32.lib"], "damaged.obj"),
+    ("narrow", "lld-link", ["/entry:start", "/subsystem:console", "narrow.obj", "kernel32.lib"], "narrow.obj: .text"),
+    ("moving", "lld-link", ["/entry:start", "/subsystem:console", "/base:0x400000", "narrow.obj", "kernel32.lib"], "a fixed base"),
+]
+
+
+def compile_inputs(root):
+    def clang(name, target, out, *more):
+        run(TOOLS["clang"], f"--target={target}", "-O1", "-c", *more, root / f"{name}.c", "-o", root / out)
+
+    for name, text in SOURCES.items():
+        (root / f"{name}.c").write_text(text)
+        clang(name, MSVC, f"{name}.obj")
+    clang("plain", MINGW, "plain.o")
+    clang("plain", "i686-pc-windows-msvc", "plain32.obj")
+    (root / "lib").mkdir()
+    for library, member in (("lib/first.lib", "first.obj"), ("lib/second.lib", "second.obj"), ("libplain.a", "plain.o")):
+        run(TOOLS["llvm-ar"], "rcs", root / library, root / member)
+    for library in ("kernel32.lib", "libkernel32.a"):
+        run(TOOLS["llvm-dlltool"], "-m", "i386:x86-64", "-d", KERNEL, "-l", root / library)
+    (root / "response.txt").write_text('/entry:start "/subsystem:console"\nplain.obj\r\nkernel32.lib')
+    good = (root / "plain.obj").read_bytes()
+    (root / "damaged.obj").write_bytes(good[:len(good) // 2])
+
+
+def link(root, tool, style, args, out):
+    command = [tool, *(["-o", out] if style == "ld.lld" else [f"/out:{out}"]), *args]
+    return subprocess.run(command, cwd=root, text=True, capture_output=True, timeout=60)
+
+
+def headers(path):
+    text = run(TOOLS["llvm-readobj"], "--file-headers", path)
+    return {**{f: re.search(rf"^\s*{f}: (\S+)", text, re.M)[1] for f in FIELDS}, "flags": sorted(set(re.findall("|".join(FLAGS), text)))}
+
+
+def program(root, wine, case):
+    name, style, args, status = case
+    linkers = {"Lean": root / "tools" / style, "LLD": LLD / style}
+    if style == "ld.lld":
+        linkers["GNU ld"] = TOOLS["x86_64-w64-mingw32-ld"]
+    outputs = {}
+    for i, (who, tool) in enumerate(linkers.items()):
+        out = f"{name}-{i}.exe"
+        result = link(root, tool, style, args, out)
+        require(result.returncode == 0, f"{name}: {who} failed: {result.stderr}")
+        ran = subprocess.run([TOOLS["wine"], out], cwd=root, env=wine, capture_output=True, timeout=60)
+        require(ran.returncode == status, f"{name}: {who}'s program exited with {ran.returncode}, not {status}: {ran.stderr}")
+        outputs[who] = root / out
+    ours, *others = [headers(path) for path in outputs.values()]
+    for field, value in ours.items():
+        require(value in [other[field] for other in others], f"{name}: {field} is {value}, not {[other[field] for other in others]}")
+    if name in ("collected", "kept"):
+        for who, path in outputs.items():
+            require((b"nobody needs this" in path.read_bytes()) == (name == "kept"), f"{name}: {who} kept the wrong groups")
+
+
+def refused(root, case):
+    name, style, args, message = case
+    out = f"refused-{name}.exe"
+    result = link(root, root / "tools" / style, style, args, out)
+    require(result.returncode == 1 and message in result.stderr,
+            f"{name}: exited with {result.returncode}, expected {message!r}: {result.stderr}")
+    require("internal error" not in result.stderr, f"{name}: only the audit noticed: {result.stderr}")
+    require(not (root / out).exists(), f"{name}: wrote a file after an error")
+
+
+def main():
+    for tool, path in TOOLS.items():
+        require(path, f"missing {tool}")
+    with tempfile.TemporaryDirectory(prefix="pe-link-system-") as temporary:
+        root = Path(temporary)
+        (root / "tools").mkdir()
+        for name in "ld.lld", "lld-link":
+            (root / "tools" / name).symlink_to(LEAN)
+        compile_inputs(root)
+        wine = {**os.environ, "WINEPREFIX": str(root / "wine"), "WINEDEBUG": "-all",
+                "WINEDLLOVERRIDES": "mscoree,mshtml,winemenubuilder.exe="}
+        wine.pop("DISPLAY", None)
+        try:
+            with ThreadPoolExecutor(os.cpu_count()) as pool:
+                early = [pool.submit(refused, root, case) for case in REFUSED]
+                subprocess.run([TOOLS["wineboot"], "-i"], env=wine, check=True, timeout=300, capture_output=True)
+                errors = [str(e) for job in early + [pool.submit(program, root, wine, c) for c in PROGRAMS] if (e := job.exception())]
+        finally:
+            subprocess.run([TOOLS["wineserver"], "-k"], env=wine)
+            subprocess.run([TOOLS["wineserver"], "-w"], env=wine, timeout=60)
+    require(not errors, "\n".join(errors))
+    print(f"{len(PROGRAMS)} programs have the headers and results of other linkers, {len(REFUSED)} bad links were refused")
+
+
+if __name__ == "__main__":
+    main()

@@ -119,7 +119,7 @@ def placeGroup (j : Job) (low number : Nat) (g : Group) : List Part × Option Ou
     (parts,some { name := g.1, address := start, size := stop start spans-start, filled
                   flags := (if filled == 0 then 0x80 else 0) ||| flags ||| if g.2.any (·.2.discardable) then 0x2000000 else 0 })
 
-private def placeGroups (j : Job) (x : Plan) (gs : List Group) : Plan := gs.foldl (init := x) fun x g =>
+def placeGroups (j : Job) (x : Plan) (gs : List Group) : Plan := gs.foldl (init := x) fun x g =>
   let (parts,out) := placeGroup j (max x.headerSize ((x.outputs.back?.map fun o => o.address+o.size).getD 0)) x.names.size g
   { x with parts := x.parts ++ parts, outputs := x.outputs ++ out.toList, names := x.names.push g.1
            index := parts.foldl (fun m p => m.insert p.piece p.address) x.index }
@@ -170,6 +170,10 @@ structure Field where
 
 def dialect : Reloc.Dialect := if x.job.style == .gnu then .gnu else .microsoft
 
+/-- How the loader has to change a field. Debug information is not loaded. -/
+def _root_.PeLink.Link.Part.rebase (p : Part) (r : Reloc.Rule) (t : Reloc.Target) : Result (Option Nat) :=
+  if p.section_.discardable then .ok none else r.rebase t
+
 /-- The effect of one relocation, if it has any. Debug information about code
 that was left out keeps its field. -/
 def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
@@ -182,8 +186,7 @@ def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
     | some t =>
       let old ← CoreLink.field p.section_.data q.offset r.field.width
       let value ← r.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old
-      -- Debug information is not loaded.
-      return some ⟨q.offset,r.field.width,value,← if p.section_.discardable then pure none else r.rebase t⟩
+      return some ⟨q.offset,r.field.width,value,← p.rebase r t⟩
 
 /-- Names for messages. -/
 def describe (p : Part) (q : Option Fixup) : String :=
@@ -255,6 +258,16 @@ end Plan
 def livePieces (j : Job) (r : Resolved) : List (Piece × Section) :=
   (r.live j.collect fun s => j.debug && s.name.startsWith ".debug_").toList
 
+/-- Add the section with the table of base relocations, if there are any. -/
+def placeRelocations (x : Plan) : Result Plan :=
+  if x.rebased.isEmpty then .ok x else do
+    -- The loader could move the image above 4 GiB.
+    require (x.rebased.all (·.2 == 10)) "a 32-bit address needs an image with a fixed base"
+    let start := up x.job.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
+    let table ← Tables.writeRelocations start x.rebased
+    let n := table.directory.2
+    return { x with outputs := x.outputs.push ⟨".reloc",0x42000040,start,n,n⟩, relocations := (start,n) }
+
 /-- Decide where everything goes. Base relocations come after all that is
 loaded, and debug information last, so that neither moves what the other
 describes. -/
@@ -270,13 +283,8 @@ def arrange (j : Job) (entry : String) (p : Prepared) : Result Plan := do
   let (last,main) := rest.partition fun g => g.2.any (·.2.discardable)
   let x := placeGroups j x main
   let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
-  let rebased ← if j.fixed then pure [] else x.rebases
-  let x := { x with entry := entryAt, rebased }
-  let x ← if rebased.isEmpty then pure x else do
-    let start := up j.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
-    let table ← Tables.writeRelocations start rebased
-    let n := table.directory.2
-    pure { x with outputs := x.outputs.push ⟨".reloc",0x42000040,start,n,n⟩, relocations := (start,n) }
+  let rebased ← (if j.fixed then .ok [] else x.rebases)
+  let x ← placeRelocations { x with entry := entryAt, rebased }
   return placeGroups j x last
 
 end PeLink.Link

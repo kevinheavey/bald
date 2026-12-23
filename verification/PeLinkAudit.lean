@@ -26,7 +26,8 @@ structure Relocated (x : Plan) (p : Part) (d : ByteArray) : Prop where
   size : d.size = p.section_.data.size
   fields : ∃ fs, x.fields p = .ok fs ∧
     (wipe d (fs.map (·.span))).data = (wipe p.section_.data (fs.map (·.span))).data ∧
-    ∀ f ∈ fs, f.offset+f.width ≤ d.size ∧ Elf.number d f.offset f.width = f.value
+    (∀ f ∈ fs, f.offset+f.width ≤ d.size ∧ Elf.number d f.offset f.width = f.value) ∧
+    (fs.map (·.span)).Pairwise Apart ∧ ∀ f ∈ fs, f.rebase.isSome = true → x.job.fixed = true ∨ f.width = 8
 
 /-- What a section of the image must allow, by the flags of an input section. -/
 def allows (flags : Nat) (r : Region) : Bool :=
@@ -88,6 +89,9 @@ def TlsHeld (v : View) (p : Part) : Prop :=
 
 instance (v : View) (p : Part) : Decidable (TlsHeld v p) := inferInstanceAs (Decidable (_ → _ → _))
 
+/-- The slots of imports, which the loader writes. -/
+def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
+
 /-- What a successful link means for its output. `PeLinkProofs` draws
 conclusions about the running program. -/
 structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
@@ -102,6 +106,9 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- A part is a section of the inputs, at the address that symbols and
   relocations use. -/
   own : ∀ p ∈ x.parts.toList, sectionOf x.resolved p.piece = some p.section_ ∧ x.index[p.piece]? = some p.address
+  /-- The addresses that symbols and relocations use are those of parts. -/
+  indexed : ∀ y a, x.index[y]? = some a → ∃ p ∈ x.parts.toList, p.piece = y ∧ p.address = a
+  sized : ∀ p ∈ x.parts.toList, p.section_.data.size ≤ p.section_.size ∧ (p.section_.size = 0 → p.section_.fixups.size = 0)
   apart : Layout.separate 0 (x.parts.toList.map fun p => (p.address,p.section_.size)) = true
   aligned : ∀ p ∈ x.parts.toList, alignOf (outputName x.job p.section_.name) p.section_ ∣ p.address
   held : ∀ p ∈ x.parts.toList, p.section_.size ≠ 0 → x.isUnwind p = false → ∃ r, HeldIn x b v p r
@@ -112,7 +119,9 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   /-- The exception directory has exactly the rows of the inputs. -/
   rows : (∀ p ∈ x.parts.toList, x.isUnwind p = true → ∃ d, x.contents p = .ok d ∧ Relocated x p d) ∧
     x.rows = .ok v.unwind.toList
-  slots : ∀ p ∈ x.parts.toList, p.section_.name.startsWith ".idata$5" = true → SlotsFilled b v p
+  slots : ∀ p ∈ x.parts.toList, p.isSlots = true → SlotsFilled b v p
+  /-- Imports are written nowhere else. -/
+  slotted : ∀ a ∈ v.slots false, ∃ p ∈ x.parts.toList, p.isSlots = true ∧ p.address ≤ a ∧ a+8 ≤ p.stop
   imported : ∀ i ∈ x.records.toList, imports x v i = true
   /-- The directory that the C runtime defines is the one that Windows uses. -/
   threads : v.directory 9 = ((x.named "_tls_used").map (·,40)).getD (0,0)
@@ -133,7 +142,9 @@ private def relocated (x : Plan) (p : Part) (d : ByteArray) : Result (PLift (Rel
   | .ok fs =>
     let copied ← rule ((wipe d (fs.map (·.span))).data = (wipe p.section_.data (fs.map (·.span))).data) "contents were changed"
     let values ← rule (∀ f ∈ fs, f.offset+f.width ≤ d.size ∧ Elf.number d f.offset f.width = f.value) "wrong relocated field"
-    return ⟨size.down,fs,h,copied.down,values.down⟩
+    let far ← apart _ "relocated fields overlap"
+    let wide ← rule _ "the loader cannot move an address this narrow"
+    return ⟨size.down,fs,h,copied.down,values.down,far.down,wide.down⟩
 
 private def heldIn (x : Plan) (b : ByteArray) (v : View) (p : Part) : Result (PLift (∃ r, HeldIn x b v p r)) :=
   match h : (v.mapped b).region p.address p.section_.size with
@@ -157,6 +168,15 @@ private def unwindPart (x : Plan) (p : Part) :
 
 private def named (x : Plan) (p : Part) (r : Result α) : Result α := label (x.describe p none) r
 
+private def indexed (x : Plan) :
+    Result (PLift (∀ y a, x.index[y]? = some a → ∃ p ∈ x.parts.toList, p.piece = y ∧ p.address = a)) := do
+  let known := Std.HashSet.ofList (x.parts.toList.map fun p => (p.piece,p.address))
+  let ok ← rule (∀ e ∈ x.index.toList, known.contains e = true) "an address belongs to no section"
+  return ⟨fun y a h => by
+    have := ok.down (y,a) (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr h)
+    simp only [known,Std.HashSet.contains_ofList,List.contains_iff_mem,List.mem_map,Prod.mk.injEq] at this
+    exact this⟩
+
 /-- Read the finished file back and check it. -/
 def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b y.1 y.2} := do
   let ⟨(v,r),sound,runtime,unwind,tls⟩ ← examine b
@@ -164,6 +184,9 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let kept ← rule (∀ y ∈ livePieces x.job x.resolved, (x.index[y.1]?).isSome) "a section was left out"
   let own ← every (fun p => named x p (rule (sectionOf x.resolved p.piece = some p.section_ ∧ x.index[p.piece]? = some p.address)
     "wrong contents or address")) x.parts.toList
+  let indexed ← indexed x
+  let sized ← rule (∀ p ∈ x.parts.toList, p.section_.data.size ≤ p.section_.size ∧
+    (p.section_.size = 0 → p.section_.fixups.size = 0)) "a section is shorter than its contents"
   let apart ← rule (Layout.separate 0 (x.parts.toList.map fun p => (p.address,p.section_.size)) = true) "sections overlap"
   let aligned ← every (fun p => named x p (rule (alignOf (outputName x.job p.section_.name) p.section_ ∣ p.address) "misaligned"))
     x.parts.toList
@@ -178,21 +201,26 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
     "wrong base relocations"
   let rows ← every (fun p => named x p (unwindPart x p)) x.parts.toList
   let all ← rule (x.rows.toOption = some v.unwind.toList) "wrong exception directory"
-  let slots ← rule (∀ p ∈ x.parts.toList, p.section_.name.startsWith ".idata$5" = true →
+  let slots ← rule (∀ p ∈ x.parts.toList, p.isSlots = true →
     ∀ i ∈ List.range (p.section_.size/8), (v.mapped b).number (p.address+8*i) 8 ≠ 0 → p.address+8*i ∈ v.slots false)
     "the loader misses an import"
+  let tables := x.parts.toList.filter (·.isSlots)
+  let slotted ← rule (∀ a ∈ v.slots false, tables.any (fun p => decide (p.address ≤ a ∧ a+8 ≤ p.stop)) = true)
+    "an import is written outside the import tables"
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
   let threads ← rule (v.directory 9 = ((x.named "_tls_used").map (·,40)).getD (0,0)) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by
     cases y <;> simp_all [Except.toOption]
-  return ⟨(v,r),sound,runtime,unwind,tls,headed.down,kept.down,own.down,apart.down,aligned.down,held.down,names.down,
+  return ⟨(v,r),sound,runtime,unwind,tls,headed.down,kept.down,own.down,indexed.down,sized.down,apart.down,aligned.down,held.down,names.down,
     sorted.down,by
       have h := rebased.down
       split at h
       · rename_i f; simp only [f,ite_true]; exact h
       · rename_i f; simp only [f]; exact exact h,
-    ⟨rows.down,exact all.down⟩,slots.down,imported.down,threads.down,template.down⟩
+    ⟨rows.down,exact all.down⟩,slots.down,fun a h => by
+      obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
+      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,threads.down,template.down⟩
 
 /-- Only bytes that pass the audit leave the linker. -/
 def Plan.emit (x : Plan) : Result {y : ByteArray × View × Runtime // Facts x y.1 y.2.1 y.2.2} := do

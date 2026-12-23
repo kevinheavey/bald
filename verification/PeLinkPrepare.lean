@@ -171,14 +171,20 @@ structure Prepared where
   records : Array Record
   deriving Inhabited
 
-def prepare (alignments : Array (String × Nat)) (r : Resolved) : Result Prepared := do
+/-- Whether all files are for x64, and all names have a definition. -/
+def complete (r : Resolved) : Result Unit := do
   for f in r.files do
     if let .object o := f then
       require (o.machine.all (· == .x64)) s!"{o.path}: not an object for x64"
     if let .import i := f then
       require (i.machine == .x64) s!"{i.path}: not an import for x64"
-  if let name::_ := r.table.undefined then
-    throw s!"undefined symbol {name}{if r.table.undefined.length == 1 then "" else s!" and {r.table.undefined.length-1} more"}"
+  match r.table.undefined with
+  | [] => return ()
+  | [name] => throw s!"undefined symbol {name}"
+  | name::more => throw s!"undefined symbol {name} and {more.length} more"
+
+def prepare (alignments : Array (String × Nat)) (r : Resolved) : Result Prepared := do
+  complete r
   let (files,records) := lowerImports r.files
   let files := lowerCommons alignments r.table files
   return ⟨← lowerTls {r with files},records⟩
