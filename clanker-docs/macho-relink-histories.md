@@ -44,6 +44,9 @@ as does a program when its dylib changed.
 | With `-undefined dynamic_lookup`, dead code used a name nothing defined, and an archive member came to define it | The image lacked the member a full link loads | `a_member_that_defines_a_name_only_dead_code_uses_is_loaded` |
 | A variable became a function, and a patch left a branch where the variable was | Other objects read an instruction as data | `a_variable_that_becomes_a_function_leaves_no_thunk` |
 | Off macOS, two links of one output at once both checked its file, and the second patched it over the first | An edit applied twice, in an image later links called up to date | `an_output_another_link_is_patching_is_left_alone` |
+| A patch that recounted a library's users missed weak uses of weak definitions, whose binds name no library, and uses in dropped code | A library the image can do without became required, or the reverse | `weak_uses_of_weak_definitions_keep_a_library_optional` |
+| Under `-flat_namespace`, full links and patches credited a library's exports to an earlier library that re-exports it | A library with only weak uses was required | `a_flat_link_credits_a_library_over_its_reexporter` |
+| A patch bound a new import to a library whose stub reaches, through a private one, a stub that inlines the public library | The import was lost with an optional library that does not define it | `a_public_library_inlined_two_stubs_down_is_bound_by_name` |
 
 The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.

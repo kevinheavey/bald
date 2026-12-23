@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-macho-dylib.workspace = true
 bald-macho-dylib-directives.workspace = true
+bald-macho-dylib-search.workspace = true
 rustc-hash.workspace = true
 
 [lints]

@@ -524,10 +524,9 @@ fn parse_inner<const EARLY: bool>(
                         .push(format!("using '-application_extension' with unsafe dylib: {}", nested.install_name));
                 }
                 into.warnings.append(&mut nested.warnings);
-                if flat_namespace
-                    && flat_only.with(|map| map.get(&froms[from].0).is_some_and(|names| names.contains(&install_name)))
-                {
-                    into.flat_inherited.extend(nested.exports.iter().cloned());
+                if flat_namespace {
+                    let only = flat_only.with(|m| m.get(&froms[from].0).is_some_and(|all| all.contains(&install_name)));
+                    bald_macho_stub_prepare::inherit_flat(into, &nested, only);
                 }
                 bald_macho_stub_prepare::absorb(into, &mut nested);
                 owner

@@ -29,9 +29,14 @@ pub fn update(
         let after = before + strong_delta;
         if state.import_users(index) == 0
             && users == 0
-            && import.ordinal() > 0
             && (before == 0 || after == 0)
-            && bald_macho_incr_import_declarations::library(state, mini, import.ordinal()).lost()
+            && match import.ordinal() {
+                ordinal @ 1.. => bald_macho_incr_import_declarations::library(state, mini, ordinal).lost(),
+                -3 | -2 if source.1.implicit_dylibs || source.1.drops_unused => {
+                    bald_macho_incr_import_declarations::name_lost(state, mini, index)
+                }
+                _ => false,
+            }
         {
             // Implicit re-export loads can appear/disappear here. Changing
             // their ordinal namespace needs the full load-command planner.

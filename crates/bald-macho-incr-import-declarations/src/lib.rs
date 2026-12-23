@@ -52,25 +52,53 @@ pub fn library(state: &StateView<'_>, mini: &Mini, ordinal: i64) -> Presence {
     Presence { before, after }
 }
 
-/// Flat binds carry no provider ordinal. Preserve declaration presence and
-/// strength while collecting their names for one provider lookup batch.
-pub fn flat(state: &StateView<'_>, mini: &Mini) -> FxHashMap<String, bool> {
-    let mut declarations = FxHashMap::<String, bool>::default();
+/// Whether the changed objects held the last declarations of the import at
+/// `index`. A name bound by special lookup names no library, so this stands
+/// in for [`library`]: its library may have lost its last user.
+pub fn name_lost(state: &StateView<'_>, mini: &Mini, index: usize) -> bool {
+    let mut before = false;
+    for object in 0..state.object_count() {
+        if state.import_declarations(object).any(|(declared, _, _)| declared == index) {
+            if !mini.old.contains(&object) && !mini.removed.contains(&object) {
+                return false;
+            }
+            before = true;
+        }
+    }
+    let name = mini.names.find(state.import_at(index).name.as_bytes());
+    before
+        && !name
+            .is_some_and(|name| mini.import_ordinal.contains_key(&name) || mini.declared_imports.contains_key(&name))
+}
+
+/// The imports of a library, or of a special lookup, that `wanted` accepts by
+/// ordinal, and whether every remaining declaration is weak. Discarded code
+/// counts, as it does in a full link's library load policy.
+pub fn remaining(state: &StateView<'_>, mini: &Mini, wanted: impl Fn(i64) -> bool) -> FxHashMap<String, (i64, bool)> {
+    let mut declarations = FxHashMap::<String, (i64, bool)>::default();
+    // Whether each import has a weak and a strong declaration.
+    let mut declared = vec![(false, false); state.imports().count()];
     for object in 0..state.object_count() {
         if mini.old.contains(&object) || mini.removed.contains(&object) {
             continue;
         }
         for (index, weak, _) in state.import_declarations(object) {
-            let import = state.import_at(index);
-            if matches!(import.ordinal(), -2 | -3) {
-                declarations.entry(import.name.to_owned()).and_modify(|was_weak| *was_weak &= weak).or_insert(weak);
+            if weak {
+                declared[index].0 = true;
+            } else {
+                declared[index].1 = true;
             }
         }
     }
+    for (import, (weak, strong)) in state.imports().zip(declared) {
+        if (weak || strong) && wanted(import.ordinal()) {
+            declarations.insert(import.name.to_owned(), (import.ordinal(), !strong));
+        }
+    }
     for (&name, &weak) in &mini.declared_imports {
-        if mini.import_ordinal.get(&name).is_some_and(|ordinal| matches!(ordinal.raw(), -2 | -3)) {
+        if let Some(ordinal) = mini.import_ordinal.get(&name).map(|ordinal| ordinal.raw()).filter(|&raw| wanted(raw)) {
             let name = String::from_utf8_lossy(mini.names.get(name)).into_owned();
-            declarations.entry(name).and_modify(|was_weak| *was_weak &= weak).or_insert(weak);
+            declarations.entry(name).and_modify(|(_, was_weak)| *was_weak &= weak).or_insert((ordinal, weak));
         }
     }
     declarations

@@ -348,6 +348,7 @@ fn link_inner<'scope, 'link: 'scope>(
                                             macho_args.platform.version.0,
                                         )
                                         .with_min_os(macho_args.platform.version.1)
+                                        .dropping_unused(macho_args.dead_strip_dylibs)
                                         .with_loader(macho_args.bundle_loader.as_deref()),
                                         static_executable,
                                         required: &required,
