@@ -4,7 +4,8 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan};
 use bald_elf_replace_state::{Region, State};
-use bald_elf_types::{PT_TLS, SHF_ALLOC, SHF_COMPRESSED, SHT_NOBITS, STB_LOCAL};
+use bald_elf_types::{PT_TLS, SHF_ALLOC, SHF_COMPRESSED, SHF_TLS, SHT_NOBITS, SHT_PROGBITS, STB_LOCAL};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_elf_replace_state::EMPTIED as RECORDED;
 
@@ -128,6 +129,52 @@ fn resolve_symbol(
         Some(target) if symbol.binding() != STB_LOCAL && !target.weak_undefined => Resolved::Address(target.address),
         _ => Resolved::Discarded,
     })
+}
+
+/// Where the image keeps another object's copy of each COMDAT section that it
+/// has not of `object`: GNU ld has debug information of the dropped copy
+/// describe the kept one if both are the same size. (LLD marks it dead.)
+#[cold]
+fn kept_copies(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    object: &Object<'_>,
+    laid: &bald_elf_replace_plan::Laid,
+    plan: &Plan,
+) -> FxHashMap<usize, u64> {
+    let dropped = |&section: &usize| {
+        let kind =
+            object.elf.sections.get(section).map(|section| (section.kind, section.flags & (SHF_ALLOC | SHF_TLS)));
+        kind == Some((SHT_PROGBITS, SHF_ALLOC)) && !laid.live.get(section).copied().unwrap_or(false)
+    };
+    let members = object.groups.iter().filter(|group| group.comdat).flat_map(|group| group.members.iter().copied());
+    let dropped: FxHashSet<usize> = members.filter(dropped).collect();
+    // A name of the whole section tells its copy, and its copy's size.
+    let whole = |(i, symbol): (usize, &bald_elf_replace_elf::Symbol)| {
+        let section = symbol.shndx as usize;
+        let named = symbol.binding() != STB_LOCAL && symbol.in_section() && symbol.value == 0 && symbol.size != 0;
+        (named && dropped.contains(&section) && object.elf.sections[section].size == symbol.size)
+            .then(|| (section, object.symbol_name(i), symbol.size))
+    };
+    let whole: Vec<(usize, &[u8], u64)> = object.symbols.iter().enumerate().filter_map(whole).collect();
+    let globals = image.globals(par, &whole.iter().map(|&(_, name, _)| name).collect());
+    let moved: FxHashMap<u64, u64> = plan.thunks.iter().copied().collect();
+    // Not the jump an earlier patch left where the copy was.
+    let stands = |section: usize, address: u64| {
+        let first = object.relocations_of(par, section).iter().map(|rela| rela.offset).min().unwrap_or(u64::MAX);
+        let length = first.saturating_sub(3).min(object.elf.sections[section].size).min(16);
+        let mine = object.elf.bytes(section).and_then(|bytes| span(bytes, 0, length));
+        mine.is_some() && mine == image.elf.offset_of(address).and_then(|at| span(image.elf.data, at, length))
+    };
+    let kept = |(section, name, size): (usize, &[u8], u64)| {
+        let placed = plan.defined.iter().find_map(|defined| defined.get(name)).filter(|placed| placed.size == size);
+        let address = placed.map(|placed| placed.address).or_else(|| {
+            let old = globals.get(name).and_then(Option::as_ref).filter(|old| old.in_section() && old.size == size)?;
+            (moved.contains_key(&old.value) || stands(section, old.value)).then_some(old.value)
+        })?;
+        Some((section, moved.get(&address).copied().unwrap_or(address)))
+    };
+    whole.into_iter().filter_map(kept).collect()
 }
 
 /// Rewrite the image's debug sections for `objects`, laid out by `plan`.
@@ -260,7 +307,18 @@ pub fn rewrite(
     let tls = plan.template.map(|template| template.start).or(tls);
     let mut recorded = Vec::with_capacity(objects.len());
     for (k, (object, old)) in objects.iter().enumerate() {
-        let resolve = |s| resolve_symbol(object, old, (plan, k), &sections[k], &starts[k], s);
+        let laid = &plan.objects[k];
+        let kept = std::cell::OnceCell::new();
+        let resolve = |s: usize| {
+            let resolved = resolve_symbol(object, old, (plan, k), &sections[k], &starts[k], s)?;
+            if lld || !matches!(resolved, Resolved::Discarded) {
+                return Ok(resolved);
+            }
+            let symbol = object.symbols[s];
+            let kept = kept.get_or_init(|| kept_copies(par, image, object, laid, plan));
+            let copy = kept.get(&(symbol.shndx as usize)).filter(|_| symbol.in_section());
+            Ok(copy.map_or(resolved, |copy| Resolved::Address(copy + symbol.value)))
+        };
         let mut own = Vec::new();
         for (j, &i) in sections[k].iter().enumerate() {
             let (o, start) = starts[k][j];

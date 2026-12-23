@@ -257,11 +257,12 @@ def cases():
                    # libstdc++'s headers name a function that its i386 library
                    # misspells. Only GNU ld ignores a name without relocations.
                    linkers=(*BALD, "gnu") if "i386" in name else supported(cc))
-    for name, cc in ("gcc", GXX), ("clang", CLANGXX), ("arm64", ARMXX):
+    for name, cc in ("gcc", GXX), ("clang", CLANGXX), ("arm64", ARMXX), ("i386", GXX32):
         yield Case(f"cxx-dll-{name}", [f"{cc} -DBUILDING -c S/objects.cc -o objects.o",
                                       f"{cc} -DAPART -c S/objects_main.cc -o main.o"],
                    [f"{cc} -shared ../objects.o -Wl,--out-implib,libobjects.dll.a -o objects.dll",
-                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, linkers=supported(cc), expect=objects)
+                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, expect=objects,
+                   linkers=(*BALD, "gnu") if name == "i386" else supported(cc))
     for name, cc, link in ("shared", POSIX, ""), ("static", POSIX, "-static"), ("static-arm64", ARMXX, "-static"):
         yield Case(f"cxx-threads-{name}", [f"{cc} -O1 -c S/workers.cc -o workers.o"],
                    [f"{cc} {link} ../workers.o -o out.exe"], linkers=supported(cc), expect=("10 unset 4", "moved"))
@@ -292,6 +293,10 @@ def execute(command, where, env=None, timeout=60):
         return subprocess.run(command, cwd=where, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise AssertionError(f"timed out after {timeout} s: {shlex.join(map(str, command))}") from None
+
+
+# How the error of a program that did not end begins.
+STUCK = "timed out after 60 s: wine"
 
 
 def run_windows(command, where, env):
@@ -463,6 +468,8 @@ def check(case, root, linkers, wine, libraries):
             seen[linker] = output
         except AssertionError as error:
             failures.append(f"{linker}: {error}")
+            if case.arm64 and STUCK in str(error):
+                break  # The other linkers' programs would wait too, and main tries again.
     if len(set(seen.values())) > 1:
         failures.append(f"the outputs differ: {seen}")
     if failures:
@@ -536,8 +543,19 @@ def main():
             for env in wines.values():
                 env["LC_ALL"] = "C.UTF-8"
             jobs = [(c.name, pool.submit(check, c, root, linkers, wines[c.arm64], libraries)) for c in work]
-            for name, job in jobs:
-                if error := job.exception():
+            errors = {name: error for name, job in jobs if (error := job.exception())}
+            # QEMU can deadlock while a service of the ARM64 Wine starts, and then every program
+            # there hangs. Try those in another Wine. One that hangs by itself does so again.
+            stuck = [c for c in work if c.arm64 and STUCK in str(errors.get(c.name))]
+            if stuck:
+                print(f"trying {len(stuck)} ARM64 programs again that timed out", flush=True)
+                again = started.enter_context(arm64_windows.running(Path(temporary, "wine-again"), True))
+                again["LC_ALL"] = "C.UTF-8"
+                (root / "again").mkdir()
+                jobs = [(c.name, pool.submit(check, c, root / "again", linkers, again, libraries)) for c in stuck]
+                errors |= {name: job.exception() for name, job in jobs}
+            for name, error in errors.items():
+                if error:
                     failed += 1
                     print(f"FAILED {name}: {error}", flush=True)
         if failed:

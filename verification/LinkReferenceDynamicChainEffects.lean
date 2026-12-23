@@ -7,11 +7,11 @@ that name at a different address. -/
 namespace LinkReference.Dynamic.Compare.Chain
 open Relr.Elf Relr.Dynamic
 
-variable {j : Job} {b : ByteArray} {g : Group j b} {c t : Cpu g}
+variable {src : Source} {files : List Source} {g : Loaded src files} {c t : Cpu g}
     {xs : List Event} {m : View g} {n : Nat} {k : Label}
 
 /-- Overlay the program's own writes on a real post-binding memory. -/
-def modified (g : Group j b) (h : History g) (heap : Heap) (o : Member g) (p : Nat) :=
+def modified (g : Loaded src files) (h : History g) (heap : Heap) (o : Member g) (p : Nat) :=
   (heap.lookup (o.val.dir.soname,p)).getD ((g.after o.val (h o)).mem p)
 
 theorem scalarAfter (h : History g) {heap : Heap} {r : Region g} {off v : Nat}
@@ -59,7 +59,7 @@ theorem transition (ok : step m c = .ok (.more xs t)) :
 
 /-- Include the ending CPU in a terminating execution so a client
 can observe the exact final object bytes. -/
-inductive Finishes (g : Group j b) : Cpu g → List Event → Nat → Cpu g → Prop where
+inductive Finishes (g : Loaded src files) : Cpu g → List Event → Nat → Cpu g → Prop where
   | halt {c : Cpu g} {n : Nat} (exit : ∀ h, step (live g h) c = .ok (.halt n)) : Finishes g c [] n c
   | next {c t u : Cpu g} {xs rest : List Event} {n : Nat} (one : ∀ h, step (live g h) c = .ok (.more xs t))
       (later : Finishes g t rest n u) : Finishes g c (xs++rest) n u
@@ -81,50 +81,67 @@ theorem effects (r : Finishes g c xs n t) :
     exact ⟨fun e he => he.elim (ok e) (ih.1 e),
       by rw [ih.2,eq]; simp [commit,List.filterMap_append]⟩
 
-theorem empty (ok : start g m = .ok c) : c.heap = [] := by
+theorem empty [Program src files] (ok : start g m = .ok c) : c.heap = [] := by
   unfold start at ok
-  split at ok <;> try contradiction
-  split at ok <;> try contradiction
   obtain ⟨_,_,h⟩ := Dir.bound ok
   obtain ⟨_,_,h⟩ := Dir.bound h
   obtain ⟨_,_,done⟩ := Dir.bound h
   cases done
   rfl
 
-def Final (g : Group j b) (xs : List Event) (n : Nat) (t : Cpu g) :=
+def Final [Program src files] (g : Loaded src files) (xs : List Event) (n : Nat) (t : Cpu g) :=
   ∃ c, (∀ h, start g (live g h) = .ok c) ∧ Finishes g c xs n t
 
-theorem final (r : Exits g xs n) : ∃ t, Final g xs n t := by
+theorem final [Program src files] (r : Exits g xs n) : ∃ t, Final g xs n t := by
   obtain ⟨c,beginAt,ran⟩ := r
   obtain ⟨t,finish⟩ := finalState ran
   exact ⟨t,c,beginAt,finish⟩
 
 /-- Every permitted history at every step gives this final write map.
 Before a byte's first write its value comes from the loaded object. -/
-theorem outcome (r : Final g xs n t) (k : Label) :
+theorem outcome [Program src files] (r : Final g xs n t) (k : Label) :
     stored (updates xs) k = (locate (catalog g) k).bind (fun p => t.heap.lookup p) := by
   obtain ⟨_,entry,finish⟩ := r
   obtain ⟨ok,eq⟩ := effects finish
   rw [eq,empty (entry (fun _ => []))]
   exact lastWrite ok k
 
-theorem sameWrites {libs fuel} (a : AgreementAt j b libs n fuel)
+section Twin
+variable {dst : Source} {others : List Source} [Program src files] [Program dst others]
+  {left : Loaded src files} {right : Loaded dst others}
+
+/-- The last value of every byte with a public name is the same in both. -/
+theorem Twin.writes {fuel} (a : Twin left right n fuel) {l : Cpu left} {r : Cpu right}
+    (one : Final left a.trace n l) (two : Final right a.trace n r) (k : Label) :
+    (locate (catalog left) k).bind (fun p => l.heap.lookup p) =
+    (locate (catalog right) k).bind (fun p => r.heap.lookup p) := by
+  rw [← outcome one,← outcome two]
+
+theorem Twin.state {fuel} (a : Twin left right n fuel) :
+    ∃ l r, Final left a.trace n l ∧ Final right a.trace n r ∧
+      ∀ k, (locate (catalog left) k).bind (fun p => l.heap.lookup p) =
+        (locate (catalog right) k).bind (fun p => r.heap.lookup p) := by
+  obtain ⟨_,one,two⟩ := a.exits
+  obtain ⟨l,hl⟩ := final one
+  obtain ⟨r,hr⟩ := final two
+  exact ⟨l,r,hl,hr,a.writes hl hr⟩
+
+end Twin
+
+theorem sameWrites {j : Job} {b : ByteArray} {libs fuel} (a : AgreementAt j b libs n fuel)
     {l : Cpu a.left} {r : Cpu a.right}
     (left : Final a.left a.trace n l) (right : Final a.right a.trace n r) (k : Label) :
     (locate (catalog a.left) k).bind (fun p => l.heap.lookup p) =
-    (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) := by
-  rw [← outcome left,← outcome right]
+    (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) :=
+  a.toTwin.writes left right k
 
-theorem stateAgreement {libs fuel} (a : AgreementAt j b libs n fuel) :
+theorem stateAgreement {j : Job} {b : ByteArray} {libs fuel} (a : AgreementAt j b libs n fuel) :
     ∃ l r, Final a.left a.trace n l ∧ Final a.right a.trace n r ∧
       ∀ k, (locate (catalog a.left) k).bind (fun p => l.heap.lookup p) =
-        (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) := by
-  obtain ⟨_,left,right⟩ := sameExitAt a
-  obtain ⟨l,hl⟩ := final left
-  obtain ⟨r,hr⟩ := final right
-  exact ⟨l,r,hl,hr,sameWrites a hl hr⟩
+        (locate (catalog a.right) k).bind (fun p => r.heap.lookup p) :=
+  a.toTwin.state
 
-theorem observed {v : Nat} (r : Final g xs n t) (w : stored (updates xs) k = some v) :
+theorem observed [Program src files] {v : Nat} (r : Final g xs n t) (w : stored (updates xs) k = some v) :
     ∃ p, locate (catalog g) k = some p ∧
       ∃ o : Member g, o.val.dir.soname = p.1 ∧ ∀ h, modified g h t.heap o p.2 = v := by
   have found := w

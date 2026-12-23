@@ -1,9 +1,12 @@
 use bald_layout_script_types::ScriptItem;
 use bald_script_claim::Claim;
 /// Separate backend payload identities from script hosts before address replay.
+/// The payload keeps its identity, except the unwind table: other inputs of a
+/// `.eh_frame` description are placed in the same section, so they keep it.
 pub fn script_hosts(
     outputs: &mut Vec<bald_layout_merge_types::OutputSection>,
     plans: &mut [bald_layout_script_types::ScriptSecPlan],
+    frames: &mut Option<bald_layout_merge_types::OutputSectionId>,
 ) {
     for plan in plans {
         let id = plan.out_sec;
@@ -21,6 +24,15 @@ pub fn script_hosts(
         }
         let mut host = outputs[id.index()].clone();
         let new = bald_layout_merge_types::OutputSectionId::from_usize_unchecked(outputs.len());
+        if *frames == Some(id) {
+            let mut payload = host;
+            payload.script_command = None;
+            payload.inputs = Default::default();
+            outputs[id.index()].backend_metadata = Default::default();
+            outputs.push(payload);
+            *frames = Some(new);
+            continue;
+        }
         outputs[id.index()].script_command = None;
         host.backend_metadata = Default::default();
         outputs.push(host);

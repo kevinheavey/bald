@@ -136,7 +136,11 @@ impl<'a, 'link> Classes<'a, 'link> {
         true
     }
     pub fn section(&self, outputs: &mut OutSecs, name: &[u8], flags: u64, kind: u32, lld: bool) -> OutputSectionId {
-        if self.script.default_precedes && !lld {
+        // GNU ld's default script, which an INSERT script only adds to, claims
+        // these inputs: they are no orphans and join its statement whatever
+        // their class is.
+        let claimed = outputs.append_descriptions && bald_layout_default_names::named_by_default_script(name);
+        if (self.script.default_precedes || claimed) && !lld {
             return outputs.get_default_sec(name, flags, kind);
         }
         let class = (flags & SHF_ALLOC != 0, flags & SHF_ALLOC != 0 && kind != SHT_NOBITS, kind);

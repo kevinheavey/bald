@@ -24,12 +24,12 @@ pub(crate) fn sweep<'a, 'link>(
         use rayon::prelude::*;
         (
             par.iter(&manifest.files).map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            par.iter(&manifest.misses).all(|path| bald_input_file_name::absent(path)),
+            bald_fast_relink_absent::hold(Some(par), &manifest.misses),
         )
     } else {
         (
             manifest.files.iter().map(|file| file_verdict(file, fixed, ordinary_elf)).collect(),
-            manifest.misses.iter().all(|path| bald_input_file_name::absent(path)),
+            bald_fast_relink_absent::hold(None, &manifest.misses),
         )
     };
     let verdicts = verdicts?;

@@ -549,6 +549,7 @@ pub fn prepare_raw<'link>(
     timer: &mut Timer,
     raw: Vec<RawInput<'link>>,
     lto: Option<Plugins<'link>>,
+    excluded_lto_symbols: ExcludedLtoSymbols,
     layout_prepopulate: Option<LayoutPrepopulate>,
 ) -> Result<PreparedLink<'link>> {
     prepare_population(
@@ -563,7 +564,7 @@ pub fn prepare_raw<'link>(
         resolve::select_live_raw_pipelined,
         materialize::materialize_selected_raw,
         lto,
-        Default::default(),
+        excluded_lto_symbols,
         layout_prepopulate,
     )
 }

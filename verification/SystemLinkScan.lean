@@ -30,6 +30,9 @@ inductive Amount where
   | block (key : Key)
   /-- The symbol relative to the thread pointer. -/
   | thread (key : Key)
+  /-- What the loader has to add to the address of the function of this PLT
+  entry, on machines where the slot holds a distance. -/
+  | entry (index : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- One dynamic relocation. -/
@@ -162,7 +165,7 @@ def threadLocal (k : Key) : Bool :=
 /-- What a reference adds to the plan. Reading a plan and changing it are
 separate steps, so that its tables can grow in place: one copy for each
 relocation would make a large link quadratic. -/
-private inductive Need where
+inductive Need where
   | slot (s : Slot) (k : Key)
   | call (k : Key)
   /-- Every use of a local indirect function refers to its PLT entry. -/
@@ -171,20 +174,24 @@ private inductive Need where
   | copy (c : Copy)
   | field (a : Action)
 
-private def addSlot (s : Slot) (k : Key) : Plan :=
+def addSlot (s : Slot) (k : Key) : Plan :=
   let k := if s == .module then 0 else k
   if p.slotAt.contains (s,k) then p else
     let word := p.words
     {p with slots := p.slots.push (s,k,word), slotAt := p.slotAt.insert (s,k) word
             words := word+s.words, staticThread := p.staticThread || s == .threadOffset}
 
-private def addCall (k : Key) : Plan :=
+/-- If the address of a function is that of its PLT entry, only a jump slot leads past the entry.
+Otherwise SPARC uses a GOT entry, as the loader calls resolvers wrongly for a distance. -/
+def distant (k : Key) : Bool := p.machine.distant && p.canonical.contains k
+
+def addCall (k : Key) : Plan :=
   if p.calls.contains k then p else {p with calls := p.calls.push k}
 
-private def addResolver (k : Key) : Plan :=
+def addResolver (k : Key) : Plan :=
   if !p.indirect k || p.resolvers.contains k then p else {p with resolvers := p.resolvers.push k}
 
-private def add : Need → Plan
+def add : Need → Plan
   | .slot s k => p.addSlot s k
   | .call k => p.addCall k
   | .resolver k => p.addResolver k
@@ -194,7 +201,7 @@ private def add : Need → Plan
     {p with copyAt := p.copyAt.insert (c.library,c.value) i, copies := p.copies.push c}
   | .field a => {p with fields := p.fields.push a}
 
-private def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
+def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
   let lib := p.link.source.libraries[l]!
   let s := lib.symbols[i]!
   if p.copyAt.contains (l,s.value) then return []
@@ -211,24 +218,20 @@ private def needCopy (l i : Nat) (k : Key) : Result (List Need) := do
 
 /-- Code or read-only data holds the address of a name bound by the
 loader. Give it a fixed address inside the executable. -/
-private def fix (what : String) (k : Key) : Result (List Need) := do
+def fix (what : String) (k : Key) : Result (List Need) := do
   require (!p.shared) s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
   match p.place k with
   | .shared l i =>
     let kind := p.link.source.libraries[l]!.symbols[i]!.kind
+    require (kind != 10 || !p.machine.distant) s!"{what} cannot hold the address of the indirect function {p.label k}, recompile with -fPIC"
     if kind == 2 || kind == 10 then return [.call k,.canonical k]
     p.needCopy l i k
   | _ =>
     require (!p.options.kind.pic) s!"{what} cannot refer to undefined {p.label k}, recompile with -fPIC"
     return []
 
-private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) := do
-  if p.machine.marker r.code then return []
-  let file := p.link.source.files[a.file]!
-  let some rule := p.machine.rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
-  let k := p.link.key a.file r.symbol
-  let what := s!"{file.path}: relocation type {r.code} in {a.data.name}"
-  require (r.offset+rule.width ≤ a.data.size) s!"{what} is outside the section"
+/-- The symbol of a relocation is one that the output has. -/
+def checkTarget (file : ObjectFile) (what : String) (k : Key) : Result Unit := do
   let place := p.place k
   if p.link.isGlobal k then
     let g := p.link.source.globals[k]!
@@ -240,12 +243,13 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
   if let .inside f n _ := place then
     require (!p.link.source.dropped[f]!.contains n && p.link.source.files[f]!.sections[n]!.alloc)
       s!"{what} refers to {p.label k} in a discarded section"
-  if place != .missing && rule.value != .size && rule.value.slot != some .module then
-    require (rule.value.tls == p.threadLocal k) s!"{what} disagrees about whether {p.label k} is thread-local"
+
+/-- What a relocation needs that has no GOT entry. -/
+def direct (atom : Nat) (a : Atom) (r : Reloc) (rule : Rule) (what : String) (k : Key) : Result (List Need) := do
   let dynamic := p.dynamic k
-  if let some s := rule.value.slot then
-    return [.resolver k,.slot s k]
-  if rule.value == .difference then
+  let own := Need.resolver k
+  match rule.value with
+  | .difference =>
     -- Both labels must move together or not at all. The second is local.
     require (!dynamic && p.moves k == p.moves (p.link.key a.file (r.less.getD 0)))
       s!"{what} cannot refer to {p.label k}, recompile with -fPIC"
@@ -253,8 +257,6 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
     if let .inside f n _ := p.place (p.link.key a.file j) then
       require (!p.link.source.dropped[f]!.contains n) s!"{what} refers to a discarded section"
     return []
-  let own := Need.resolver k
-  match rule.value with
   | .branch | .branchFromTable => return if dynamic then [own,.call k] else [own]
   | .tableRelative => return [own]
   | .size =>
@@ -272,15 +274,32 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
     let field := fun (request : LoaderRequest) (symbol : Option Key) (addend : Amount) =>
       [own,.field ⟨.field atom r.offset,request,symbol,addend⟩]
     if dynamic then
-      if rule.width == 8 && a.data.writes then return field .pointer (some k) (.constant r.addend)
+      if rule.pointer p.machine.word && a.data.writes then return field .pointer (some k) (.constant r.addend)
       -- The address of a PLT entry or copy still moves with the image.
       require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
       return own :: (← p.fix what k)
     if !p.moves k then return [own]
-    require (rule.width == 8) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+    require (rule.pointer p.machine.word) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
     require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
     return field .relative none (.address k r.addend)
   | _ => throw s!"{what} is not supported here"
+
+def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) := do
+  if p.machine.marker r.code then return []
+  let file := p.link.source.files[a.file]!
+  let some rule := p.machine.rule r.code | throw s!"{file.path}: unsupported relocation type {r.code} in {a.data.name}"
+  let k := p.link.key a.file r.symbol
+  let what := s!"{file.path}: relocation type {r.code} in {a.data.name}"
+  require (r.offset+rule.width ≤ a.data.size) s!"{what} is outside the section"
+  p.checkTarget file what k
+  require (p.place k == .missing || rule.value == .size || rule.value.slot == some .module || rule.value.tls == p.threadLocal k)
+    s!"{what} disagrees about whether {p.label k} is thread-local"
+  match rule.value.slot with
+  | some s =>
+    if let .slotAddress _ := rule.value then
+      require (!p.options.kind.pic) s!"{what} is not position-independent, recompile with -fPIC"
+    return [.resolver k,.slot s k]
+  | none => p.direct atom a r rule what k
 
 def scan (options : Options) (link : Linkage) (atoms : Array Atom) : Result Plan := do
   let mut p : Plan := {options, link, atoms}
@@ -323,20 +342,26 @@ def resolutions : Array Action :=
 
 /-- Whether these follow the PLT relocations. With lazy binding, some
 loaders do not expect them there. -/
-def lateResolvers : Bool := !(p.machine == .power || p.machine == .loongarch) || p.options.static
+def lateResolvers : Bool := ![.power,.loongarch,.arm,.sh,.sparc,.ppc32].contains p.machine || p.options.static
 
-/-- Everything in the main relocation table, relative ones first. -/
+/-- Everything in the main relocation table: relative ones first, and those that can run a resolver last. -/
 def actions : Array Action :=
   let table := p.slots.flatMap fun (s,k,n) => (p.entry s k n).2.toArray
   let copies := p.copies.mapIdx fun i c => Action.mk (.copy i) .copy (some c.key) .zero
   let all := p.fields ++ table ++ copies
-  all.filter (·.request == .relative) ++ all.filter (·.request != .relative) ++
+  let calls := p.calls.mapIdx fun i k =>
+    if p.distant k then Action.mk (.jump i) .jump (some k) (.entry i)
+    else ⟨.jump i,if p.machine.distant then .slot else .jump,some k,.zero⟩
+  let all := if p.machine.eager then all ++ calls else all
+  -- A resolver can read data that the loader has to fill first.
+  let resolves := fun (a : Action) => a.symbol.any fun k => p.kind k == 10
+  all.filter (·.request == .relative) ++ all.filter (fun a => a.request != .relative && !resolves a) ++ all.filter resolves ++
     if p.lateResolvers then #[] else p.resolutions
 
 /-- The PLT relocations follow the entries. Indirect functions come
 last, so a resolver runs when everything else is in place. -/
 def jumps : Array Action :=
-  p.calls.mapIdx (fun i k => ⟨.jump i,.jump,some k,.zero⟩) ++
+  (if p.machine.eager then #[] else p.calls.mapIdx fun i k => ⟨.jump i,.jump,some k,.zero⟩) ++
     if p.lateResolvers then p.resolutions else #[]
 
 end Plan

@@ -123,7 +123,7 @@ pub fn bin_finish_options<'opts>(opts: &'opts Options<'opts>) -> bald_layout_bin
         balanced_order: opts.sections.balanced_order,
         call_graph_profile_sort: opts.sections.call_graph_profile_sort,
         call_graph_order: opts.sections.call_graph_order,
-        print_symbol_order: opts.sections.print_symbol_order,
+        print_symbol_order: opts.sections.print_symbol_order.as_ref(),
         section_order: &opts.sections.section_order,
         gc_sections: opts.sections.gc_sections,
         force_common: opts.script.force_common,
@@ -273,6 +273,7 @@ where
             // `-z ibtplt` is x86's; AArch64's pads follow the merged BTI bit.
             ibt_plt: opts.image.cet.ibt_plt && opts.target.arch.is_x86_family(),
             pac_plt: opts.image.cet.pac_plt && opts.target.arch.is_aarch64(),
+            sections_placed: !opts.script.section_start.is_empty(),
             retpoline_plt: opts.image.cet.retpoline_plt,
             memtag: (opts.image.memtag).dynamic_tags(opts.target.arch.is_aarch64()),
         },

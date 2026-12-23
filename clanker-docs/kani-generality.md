@@ -61,11 +61,9 @@ The ratings below describe the frozen revision. The following changes extend the
 | --- | --- | --- |
 | X17 | Inspect only the first object record before filtering changed owners | A replaced owner can precede the surviving caller. Check the resulting liveness and call destination. |
 | X48 | Require equal section indices in different objects | Vary the caller index independently of the callee. The Kani walk has one candidate object. Stopping at an unrecorded owner escaped this bound, so the native test places one before the real caller. |
-| X106 | Disarm the temporary guard after a successful exchange | Check removal of the old destination after exchange and preservation of the source name after fallback rename. Filesystem effects remain modeled. |
-| X114 | Clear earlier directives before appending | Check directive lengths, names and flags in order, including after appending a definition with no directives. |
 | X117 | Drop the parsed list path in index-only mode | Check the path in the plan alongside retained arguments and output selection. |
-| X118 | Pass the last decimal digit of the task ID to the path builder | Extend the ordered pair through ID 10 and check both names and writes. |
-| X122 | Ignore the multiplier in the section ASSERT recognizer | Classify every multiplier on the lowered tree. Only zero proceeds to the existing assignment check with a stubbed evaluator. |
+| X118 | Pass the last decimal digit of the task ID to the path builder | Extend the ordered pair through ID 10 and check both names and writes. Now a native test. |
+| X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof | Ignore the multiplier in the section ASSERT recognizer | Classify every expression. Only the parser's form counts as an assertion, and its value is then the plain evaluation. |
 | X149 | Record the member index as the triggering name | Permute the two name IDs independently of member order. Check the recorded extraction pairs on the fixed nested graph. |
 | X150 | Ignore a current body definition when the opening observation is false | Check the same name after a body write and an unrelated absent name. Opening facts are still supplied. |
 | X165 | Traverse the archive in reverse | Add an optional x86-64 relocatable after the RISC-V member. The first target must win. |
@@ -76,7 +74,7 @@ The ratings below describe the frozen revision. The following changes extend the
 With Kani 0.68.0, run the clean proofs and the original catalog mutations from a committed checkout.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X106 X114 X117 X118 X122 X123 X149 X150 X165 X184 X186 X192 X198
+python3 scripts/kani-mutations.py --exact X17 X19 X48 X74 X123 X149 X150 X165 X184 X186 X192 X198
 scripts/check-spans-aeneas.sh /path/to/aeneas
 ```
 

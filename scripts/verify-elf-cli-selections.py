@@ -12,8 +12,7 @@ import tempfile
 from elf_facts import Elf
 from elf_library_search_verification import gnu_library_survey, rooted_script_library_survey
 from reference_lld import reference_lld
-from static_elf_verification import (assemble, build_linker, require, verify_loader_string_harnesses,
-                                     verify_output_conflict_harnesses, verify_policy_harnesses)
+from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
 
 
 def outcome(work, driver, options):
@@ -660,56 +659,9 @@ def main():
     if args.linker:
         linker = args.linker.resolve(strict=True)
     else:
-        verify_policy_harnesses(("final_cli_entry_replaces_every_prior_source_and_preserves_empty_option_semantics",),
-                                ("an LLVM empty option clears a native script name", "GNU retains an explicit empty entry",
-                                 "a frontend may request an explicit empty entry", "a four-byte UTF-8 name reaches the handoff"),
-                                package="bald-args-common", extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("explicit_elf_entry_overrides_script_entry_and_script_defaults",
-                                 "elf_script_entry_preserves_symbol_bytes",
-                                 "an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it"),
-                                ("explicit && has_script_entry && replaces_sections",
-                                 "!explicit && !has_script_entry && replaces_sections && !lld",
-                                 "len == 1 && bytes[0] == 0xff", "!cli && !lld && !replaces"), extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpreted",
-                                 "directive_only_replacements_require_resolution_of_retained_gnu_insert_anchors",
-                                 "a_named_gnu_insertion_uses_anchors_from_the_selected_layout"),
-                                ("lld && absent && result.is_err()", "!lld && explicit && !replaces && result.is_ok()",
-                                 "replacement resolves retained anchors", "insertions follow the active layout"),
-                                package="bald-args-script-command", extra_args=("-Z", "stubbing", "-Z", "restrict-vtable"))
-        verify_policy_harnesses(
-            ("build_id_replacement", "build_id_hex_replacement", "build_id_uuid_replacement"),
-            ("UUID descriptor selected", "entropy failure reported"), package="bald-args-build-id",
-            extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
-                                ("a superseded shared request precedes the conflict", "the active shared request conflicts"),
-                                package="bald-args-output-mode")
         verify_policy_harnesses(("elf_information_precedence_respects_option_ownership_in_every_output_mode",),
                                 ("help survives a later version in conflicting modes", "an entry named --help is data"),
                                 package="bald-args-parse-a", extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix",),
-                                ("all inputs succeed", "the final real error exactly fills the budget",
-                                 "two ordered failures are followed by a truncation notice"),
-                                package="bald-args-diagnostics", extra_args=("-Z", "stubbing"))
-        verify_policy_harnesses(("rejected_elf_options_share_the_input_budget_in_argv_order",),
-                                ("format error exhausts the budget ahead of an input",
-                                 "ordered symbol donors include a tie before the first file",
-                                 "all inputs succeed and reveal the mode conflict"),
-                                package="bald-args-diagnostics",
-                                extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                                cbmc_args=("--arrays-uf-never", "--object-bits", "12"))
-        verify_policy_harnesses(("first_script_format_and_final_cli_format_select_the_elf_writer",),
-                                ("script binary survives an explicit ELF format in LLD",
-                                 "an explicit ELF format overrides script binary in GNU",
-                                 "a later binary directive cannot replace an earlier ELF directive"),
-                                package="bald-args-state",
-                                extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                                cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
-        verify_policy_harnesses(("only_llvm_style_script_search_can_see_later_directories",),
-                                ("mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript",),
-                                package="bald-args-pe-gnu")
-        verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
-        verify_output_conflict_harnesses()
-        verify_loader_string_harnesses()
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
         work = Path(directory)

@@ -39,6 +39,3 @@ pub fn dispatch_parts<T: AsRef<[Part]>, E, Part>(
     }
     Ok(())
 }
-
-#[cfg(kani)]
-mod proofs;

@@ -125,8 +125,8 @@ pub fn parse_record<'a>(b: &'a [u8], refs: &mut Vec<Reference>) -> Result<Record
         0x1002 => {
             add_refs(b, refs, 4, 1, Type)?;
             let attrs = u32_at(b, 8)?;
-            ensure!(!matches!(attrs & 31, 3..=9), "based CodeView pointers are not supported");
-            if matches!((attrs >> 5) & 7, 2 | 3) {
+            // To a member, or based on a type (`__based`).
+            if attrs & 31 == 8 || matches!((attrs >> 5) & 7, 2 | 3) {
                 add_refs(b, refs, 12, 1, Type)?;
             }
         }
@@ -194,7 +194,7 @@ pub fn parse_record<'a>(b: &'a [u8], refs: &mut Vec<Reference>) -> Result<Record
                         add_refs(b, refs, start + 4, 1, Type)?;
                         cstring_end(b, numeric_end(b, start + 8)?)?
                     }
-                    0x150e | 0x150f | 0x1510 | 0x1512 => {
+                    0x150c | 0x150e | 0x150f | 0x1510 | 0x1512 => {
                         add_refs(b, refs, start + 4, 1, Type)?;
                         cstring_end(b, start + 8)?
                     }
@@ -231,7 +231,8 @@ pub fn parse_record<'a>(b: &'a [u8], refs: &mut Vec<Reference>) -> Result<Record
         }
         0x1509 => bail!("LF_PRECOMP must be the first object type record"),
         0x0014 => bail!("LF_ENDPRECOMP requires the PCH object merger"),
-        _ => bail!("unsupported CodeView type leaf {kind:#06x}"),
+        // As lld-link does, copy a rare type (Fortran's, HLSL's) as it is.
+        _ => {}
     }
     let minimum = match kind {
         0x1001 | 0x1205 => 10,

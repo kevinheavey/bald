@@ -32,6 +32,16 @@ def imported (name : Name) := typeNames.contains name
 
 end LinkReference.Dynamic.Cxx
 
+namespace LinkReference.Dynamic.RuntimeCompare
+
+/-- COPY reserves the complete runtime object. In addition to the
+fundamental types, std::exception has a header and the other supported
+standard exceptions have one extra base pointer. -/
+def typeSize (name : Name) :=
+  ((Cxx.builtins.lookup name).map Prod.snd).getD (if name == ascii "_ZTISt9exception" then 16 else 24)
+
+end LinkReference.Dynamic.RuntimeCompare
+
 namespace LinkReference.Dynamic.Rtti
 namespace Mangled
 

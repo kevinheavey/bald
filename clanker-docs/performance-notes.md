@@ -8913,6 +8913,84 @@ sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
 114 ms. Use `timeout 60 COMMAND` instead.
 
+## Unusual shapes in relinks and other formats (Ryzen 9 7950X3D, 2026-12-23)
+
+The ELF shapes above again, each as a relink with nothing changed and after
+a one-byte edit of code, and 82 Mach-O, PE and Wasm shapes against LLD.
+Unchanged relinks took 3 ms for most shapes at either size. What cost more
+than a full link:
+
+- **Maps and saved state.** With `-Map` and a cache, an ELF link hashed
+  every input on one thread, and read the map back, before it released the
+  build, to keep a copy for the next link. It did so even for maps over the
+  64 MB limit, which it then dropped, and for `--cref` links, which are
+  never reused. The copy is now made only when it can be used, with its
+  hashes on the pool, and after the release if there are more than 4 MB of
+  map and inputs to read. (Always after it, 3 of 9,000 pairs of tiny links
+  run back to back on a busy host linked in full the second time: a link
+  waits for its predecessor's teardown for 50 ms at least but not for ever.)
+  An unchanged relink no longer rewrites the copy it just checked.
+
+  | Link with `-Map`, saving state | Before (ms) | After (ms) |
+  |---|---:|---:|
+  | Clang release (113 MB map) | 210 | 189 |
+  | Godot debug (224 MB) | 968 | 859 |
+  | Clang debug (788 MB) | 3,628 | 3,076 |
+  | 80,000 sections, first link | 43 | 26 |
+  | 80,000 sections, unchanged relink | 70 | 18 |
+
+- **Library searches.** The relink check asked for each path a `-l` had not
+  been found at. It now lists a directory with 64 or more of them once, as
+  the search itself does. 200 libraries sought in 800 directories: 36 to
+  23 ms. LibreOffice's 3,716 misses are spread over too many directories to
+  change.
+- **Wasm `--wrap`** scanned every symbol per option: 12,000 of them took 144,
+  now 52 ms (wasm-ld 50 ms).
+
+No other Mach-O, PE or Wasm shape grew faster than about four times for four
+times the input, and none lost to LLD.
+
+### Reusing a link with a large map
+
+A link whose map was over 64 MB was never reused, nor one whose cache left
+out the hash of an input (with `--no-fork`, and always for Wasm, inputs over
+4 MB). ELF, Mach-O and Wasm links now share one record
+(`bald_relink_artifact::map`). It names the recording's generation instead
+of a hash of every input, and a map over the limit by its file's identity
+instead of a copy. Such a map is reused where it is, with a new time, if
+nothing has touched it; if something has, the link is a full one.
+
+| Unchanged relink with a map | Map | Before (ms) | After (ms) |
+|---|---:|---:|---:|
+| Clang release | 113 MB | 176 | 13 |
+| Firefox release | 210 MB | 322 | 16 |
+| Godot debug | 224 MB | 765 | 51 |
+| Godot debug, `--no-fork` | 224 MB | 1,310 | 51 |
+| Clang debug | 788 MB | 3,150 | 170 |
+| Mach-O, 200,000 functions | 87 MB | 609 | 9 |
+| Wasm, 100,000 functions | 89 MB | 431 | 7 |
+| Wasm, 10,000 functions | 8 MB | 43 | 11 |
+
+A one-instruction edit of the Mach-O link is now patched: 622 to 45 ms.
+First links are level. What is left is hashing the output, which the record
+also names: a patch that dies before it records its map must not leave the
+old map standing for the new output.
+
+PE links already proved large maps in place with their other side outputs
+(90 MB: 17 ms). With `--no-fork` the cache left out the hashes of inputs
+over 4 MB, although the link had just taken them for the record of those
+outputs. No later link could then prove its copies of them, and each
+unchanged relink made them again. The cache now gets the hashes: 201 to
+20 ms.
+
+A PE relink also renewed only the image's time. Ninja, told that a link
+makes a PDB or a map, found it older than a touched input and linked again
+on every build. A relink now dates those too, and leaves alone an import
+library whose contents hold, as a full link does.
+
+To test reuse, build the reference link in another directory: moving the
+output aside and back changes its times, and every relink is then full.
+
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 
 A sweep of about 90 options over the README links, in both modes, looking for
@@ -9061,6 +9139,73 @@ used to rebuild the image twice on one thread. Medians in ms, ext4:
 **Benchmark.** `scripts/bench-elf-options.py` now times options, `-r` and GNU
 mode, which is how these had gone unnoticed. Its first run found the
 `--gdb-index` combination above.
+
+## A search for losses against Mold (i9-14900K, 2026-12-23)
+
+Bald in both modes and Mold 3.0 over the README programs: about 60 options,
+partial links, 1 to 8 threads, small links, relinking over an old output, and
+tmpfs. What lost, medians in ms:
+
+| link | before | now | Mold 3.0 |
+|---|---:|---:|---:|
+| ClickHouse release, `-r` | 54,163 | 2,125 | 7,247 |
+| Godot debug, `--repro` | 3,881 | 900 | 2,449 |
+| Clang release, `--repro` | 405 | 144 | 345 |
+
+Chrome x86-64 release with `-r` did not lose, but went from 2,281 to 1,879
+(Mold 3,053).
+
+- **Ordering `SHF_LINK_ORDER` sections** was quadratic in the number of their
+  outputs. A partial link has one for each section described, ClickHouse
+  hundreds of thousands: finding the distinct ones, a vector of counters for
+  each file and a pass over all files for each output took 52 s.
+- **`--repro`** read all inputs into memory, joined them on one thread and
+  wrote the result. The archive is now laid out from the files' sizes and each
+  input is read into its place (`bald-reproduce-archive`). A file that shrinks
+  meanwhile is reported and filled up with zeros.
+- **Compact relocations (CREL)** kept partial links' relocation rewrite on one
+  thread; they are decoded first now.
+
+**`--unique` on AArch64 did not finish.** Mold has no such option, but the
+sweep found Bald at it for 37 minutes on Firefox debug before it was stopped;
+now it takes 12 s, most of it five layout passes. The veneer planner had been
+written for a few outputs, and `--unique` gives every input its own: it
+searched a list of outputs for each branch, read all inputs for each output
+(for the boundary index, for each boundary query and to move the inputs), and
+compared each veneer group's output with all others. More than 16 outputs now
+get a sorted list of their inputs' starts from one pass. Ordinary links are
+byte-identical, as are 150 random ARM and AArch64 links of 20 to 60 outputs.
+
+**GNU mode with many shared libraries**, medians in ms:
+
+| release link, `--flavor ld.bfd` | before | now | Mold 3.0 | default mode |
+|---|---:|---:|---:|---:|
+| Blender | 351 | 320 | 273 | 160 |
+| libmergedlo | 289 | 264 | 248 | 157 |
+| ClickHouse | 788 | 768 | 868 | 548 |
+
+GNU ld's order is replayed once in full for each round of `--as-needed`
+libraries that activate: five walks for Blender. Skipping a replay was unsound
+when tried (2026-12-22). About half of selection's 164 ms was not in the walks,
+though, and a walk repeats much that cannot have changed:
+
+- **Which definitions and strong references a member has** is listed once, in
+  parallel (`bald-resolve-extract-walks::lists`), for all walks. Most
+  definitions of a C++ link are of names nothing asks for; each walk read them
+  all, and looked each up in a filter to prove it unused. References are listed
+  whether or not a shared library hides them, since activation can change that.
+- **Group passes** number their names in one sharded table that replays share.
+- **The needed-library query** passed over every input, archive members
+  included, for each name to find the libraries and for each library to find
+  its group's end: 7 ms of libmergedlo.
+- Visits yet to come are kept unsorted until their turn.
+
+Selection is unchanged: 25,000 random links of archives, groups and
+`--as-needed` libraries gave the bytes they gave before. The lists are only made
+for large links, so 20,000 of those ran in a build that always makes them. Left
+for Blender is just under 50 ms of walks and as much spread over the rest of
+selection. Restarting a walk from the first changed input has not been tried:
+it needs a copy of the whole walk's state at that point.
 
 ## Many ELF links at once (Ryzen 9 7950X3D, 2026-12-22)
 

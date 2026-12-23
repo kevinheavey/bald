@@ -1,6 +1,6 @@
 import LinkReferenceDynamicSearchProofs
 import LinkReferenceDynamicRustPersonalityProofs
-import LinkReferenceDynamicTlsLanguageProofs
+import LinkReferenceDynamicTlsRtti
 
 /-! Read the LSDA through the actual loaded FDE in the same
 memory used by an executable's dynamic TLS lookups. -/

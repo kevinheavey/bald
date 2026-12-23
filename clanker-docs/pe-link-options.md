@@ -81,6 +81,15 @@ others, but for the last, in [`lld_link_options.rs`](../crates/bald/tests/pe/lld
   COMDAT that `/opt:ref` drops defines it too. The test is in
   [`weak_default_duplicates.rs`](../crates/bald/tests/pe_coff_links/weak_default_duplicates.rs).
 
+A later fuzzer for `/export`, `/alternatename`, `/includeoptional` and `/entry` with LTO found the
+last of these, tested in
+[`export_library_fallbacks.rs`](../crates/bald/tests/pe_coff_links/export_library_fallbacks.rs):
+
+- `/includeoptional` of a name that is also an export or the entry point loaded its member too late.
+- An export could take the weak copy beside the entry point though a library had a strong one.
+- LTO dropped a library member, with its initializers, if it removed the only use of it. Members
+  loaded before code generation now stay, in their order.
+
 ## Where the two differ
 
 The generator allows for these, and Bald is meant to behave as it does.
@@ -97,6 +106,8 @@ The generator allows for these, and Bald is meant to behave as it does.
   Bald refuses with a misleading "duplicate symbol".
 - LLD leaves thunks that load an import by ordinal out of the Control Flow Guard table.
 - LLD loads the members of a `/start-lib` group depth first.
+- With LTO, Bald may keep one more name in the symbol table and the map: a definition that only
+  `/includeoptional` names, or a name in a cycle of `/alternatename` options.
 - Only Bald writes unwind records for the ARM64 code that loads delayed DLLs.
 - Both keep the unwind records of a function whose COMDAT lost to a larger copy, so the
   exception table has overlapping rows. Compilers use that selection only for data, and

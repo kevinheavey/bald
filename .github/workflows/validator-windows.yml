@@ -5,12 +5,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'crates/bald-validate-coff/**'
-      - 'crates/bald-validate-coff-policy/**'
-      - 'crates/bald-validate-pe/**'
-      - 'scripts/validator-pe/**'
-      - 'scripts/verify-validator-pe-app.py'
-      - 'scripts/validator_adler.py'
+      - 'scripts/pe-app/**'
+      - 'scripts/verify-pe-app.py'
       - '.github/workflows/validator-windows.yml'
 
 permissions:
@@ -38,7 +34,7 @@ jobs:
       - uses: ./.github/actions/windows-rust-cache
         with:
           key-prefix: bald-validator-windows-sccache-v1
-      - name: Build the PE linker and checker while installing LLVM and archives
+      - name: Build the PE linker while installing LLVM and archives
         shell: pwsh
         env:
           RUSTC_WRAPPER: sccache
@@ -60,7 +56,7 @@ jobs:
             curl.exe -fsSL --retry 3 -o $sdk https://deb.debian.org/debian/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb
             if ($LASTEXITCODE) { throw "mingw download failed ($LASTEXITCODE)" }
           }
-          cargo build --locked --no-default-features -p bald-pe -p bald-validate-pe
+          cargo build --locked --no-default-features -p bald-pe
           if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
           foreach ($job in @($llvmJob, $dlJob)) {
             Wait-Job $job | Out-Null
@@ -74,10 +70,11 @@ jobs:
         run: |
           sccache --show-stats || true
           sccache --stop-server || true
-      - name: Validate and run every application revision
+      # deep-validation.yml checks the same revisions against their inputs in Lean.
+      - name: Link and run every application revision
         shell: pwsh
         run: |
           $source = Join-Path $env:RUNNER_TEMP zlib.tar.gz
           $sdk = Join-Path $env:RUNNER_TEMP mingw.deb
-          python scripts/verify-validator-pe-app.py --native --zlib $source --mingw $sdk `
-            --linker target/debug/bald-pe.exe --validator target/debug/bald-validate-pe.exe
+          python scripts/verify-pe-app.py --native --zlib $source --mingw $sdk `
+            --linker target/debug/bald-pe.exe

@@ -178,6 +178,8 @@ def programs():
         ("", " ".join(f"-Wl,-exported_symbol,_{n}" for n in ["twice", "add", "values", "choice", "counter", "bump"]), ()),
         ("-listed", "-Wl,-reexported_symbols_list,names", ("lld",)),
         ("-listed-old", "-Wl,-reexported_symbols_list,names", ("lld",)),
+        # Apple's linker leaves out names that only a pattern matches.
+        ("-patterns", "-Wl,-reexported_symbols_list,patterns", ("lld", "apple")),
     ]:
         yield Program(f"c-reexport{name}", "c_reexport", [
             library.format("libinner") + " inner.c", library.format("libouter") + f" outer.c -L. -linner {options}",

@@ -6,27 +6,39 @@ use bald_coff::CoffObject;
 
 /// Apply the requested hot-patch padding to eligible input objects.
 pub fn function_padding(objects: &mut [CoffObject<'_>], pe_args: &PeArgs, machine: u16) -> Result<u32> {
+    let padding = requested_padding(pe_args, machine)?;
+    if padding != 0 {
+        pad_objects(objects, padding, all_hot_patchable(pe_args, machine));
+    }
+    Ok(padding)
+}
+
+/// MSVC treats x64 functions as hot-patchable even in objects without
+/// CodeView. x86 still needs the compiler's /hotpatch record.
+fn all_hot_patchable(pe_args: &PeArgs, machine: u16) -> bool {
+    pe_args.native_msvc && machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+}
+
+fn pad_objects(objects: &mut [CoffObject<'_>], padding: u32, all: bool) {
+    for object in objects {
+        if all || hot_patchable(object) {
+            object.hotpatch_padding = padding;
+        }
+    }
+}
+
+fn requested_padding(pe_args: &PeArgs, machine: u16) -> Result<u32> {
     let padding = match pe_args.function_pad_min {
         FunctionPadding::Disabled => 0,
-        FunctionPadding::MachineDefault => match machine {
-            machine if bald_coff_types::is_any_arm64(machine) => {
-                bail!("/functionpadmin: invalid argument for this machine")
-            }
-            bald_coff_types::IMAGE_FILE_MACHINE_I386 => 5,
-            _ => 6,
-        },
+        FunctionPadding::MachineDefault if bald_coff_types::is_any_arm64(machine) => {
+            bail!("/functionpadmin: invalid argument for this machine")
+        }
+        FunctionPadding::MachineDefault if machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 => 5,
+        FunctionPadding::MachineDefault => 6,
         FunctionPadding::Bytes(bytes) => bytes,
     };
     if !pe_args.ex_dll_characteristics.accepts_function_padding(padding) {
         bail!("/hotpatchcompatible: requires at least 6 bytes of /functionpadmin");
-    }
-    if padding != 0 {
-        // MSVC treats x64 functions as hot-patchable even in objects without
-        // CodeView. x86 still needs the compiler's /hotpatch record.
-        let x64 = pe_args.native_msvc && machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
-        for object in objects.iter_mut().filter(|object| x64 || hot_patchable(object)) {
-            object.hotpatch_padding = padding;
-        }
     }
     Ok(padding)
 }
@@ -130,7 +142,7 @@ pub fn pdb_environment(
     ]
 }
 
-#[cfg(any(test, kani))]
+#[cfg(test)]
 fn record(machine: u16, flags: u32) -> [u8; 100] {
     let mut data = [0u8; 100];
     data[..2].copy_from_slice(&machine.to_le_bytes());
@@ -172,6 +184,18 @@ mod tests {
     }
 
     #[test]
+    fn only_the_hot_patch_bit_of_the_compile_flags_marks_an_object() {
+        for bit in 0..32 {
+            let data = record(IMAGE_FILE_MACHINE_I386, 1 << bit);
+            let mut objects = [CoffObject::parse("a.obj", &data).unwrap()];
+            assert_eq!(objects[0].compile_flags(), Some(1 << bit));
+            let args = PeArgs { function_pad_min: FunctionPadding::Bytes(7), ..PeArgs::default() };
+            function_padding(&mut objects, &args, IMAGE_FILE_MACHINE_I386).unwrap();
+            assert_eq!(objects[0].hotpatch_padding, if bit == 14 { 7 } else { 0 }, "bit {bit}");
+        }
+    }
+
+    #[test]
     fn only_the_default_depends_on_the_machine() {
         for (machine, default) in [
             (IMAGE_FILE_MACHINE_I386, Some(5)),
@@ -200,6 +224,3 @@ mod tests {
         }
     }
 }
-
-#[cfg(kani)]
-mod proofs;

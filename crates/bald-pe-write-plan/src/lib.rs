@@ -138,8 +138,7 @@ pub struct ArchiveRecord {
     pub offers: bald_pe_archive_offers::Offers,
 }
 
-/// `PeOptions::incremental_archives`: the background archive record, received
-/// once under the lock.
+/// `PeOptions::incremental_archives`: the background archive record, received once under the lock.
 type ArchiveReceiver = bald_par::Mutex<std::sync::mpsc::Receiver<ArchiveRecord>>;
 
 /// Image identity, characteristics and optional header values after driver defaults.
@@ -224,8 +223,7 @@ pub struct PeOptions {
     pub incremental_generation: bald_input_cache_format::Generation,
     /// Objects eligible for changed-object patches, by name: loose inputs and archive members (`archive(member)`).
     pub incremental_inputs: Option<FxHashSet<String>>,
-    /// What incremental patches record of the input archives, computed
-    /// alongside the link and received when the link records its state.
+    /// What patches record of the input archives, computed beside the link, received when it records its state.
     pub incremental_archives: Option<ArchiveReceiver>,
     /// Per output section, how many times its default reserve to leave,
     /// grown where patches ran out of room.
@@ -266,6 +264,8 @@ pub struct PeOptions {
     pub safe_seh: bool,
     /// A COFF symbol table at the end of the image, as GNU ld writes one.
     pub coff_symbols: bool,
+    /// The image keeps the inputs' DWARF sections, though none may have any.
+    pub keep_dwarf: bool,
     /// lld-link's warning for each long section name it writes.
     pub warn_long_section_names: bool,
     /// LLD MinGW: split output names at dots as well as COFF `$` suffixes.
@@ -885,9 +885,6 @@ pub fn aligned_size(value: u64, alignment: u64) -> Result<u64> {
 pub type ImageWriter<'a> = dyn Fn(&bald_par::Par, &[u8]) -> anyhow::Result<()> + Sync + 'a;
 /// Where the image is built: given its length and room to grow, the output file's mapping.
 pub type ImageTarget<'a> = dyn Fn(&bald_par::Par, usize, usize) -> Option<bald_pe_image_buf::ImageBuf> + Sync + 'a;
-
-#[cfg(kani)]
-mod proofs;
 
 #[test]
 fn import_roles_share_a_specification_but_not_a_loader_slot() {

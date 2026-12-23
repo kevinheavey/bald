@@ -117,6 +117,71 @@ OPTIONS:
     --version       Print version and exit
     -v, -V          Print version, then link any inputs
 
+Other supported options:
+    --no-allow-multiple-definition --allow-shlib-undefined
+    --no-allow-shlib-undefined --android-memtag-note --apply-dynamic-relocs
+    --no-apply-dynamic-relocs --auxiliary=<value> --Bdynamic --be8
+    --Bno-symbolic --bp-compression-sort=<value>
+    --bp-compression-sort-startup-functions --bp-startup-sort=<value>
+    --branch-to-branch --no-branch-to-branch --Bshareable --Bstatic
+    --Bsymbolic --Bsymbolic-functions --Bsymbolic-non-weak
+    --Bsymbolic-non-weak-functions --call-graph-ordering-file=<value>
+    --call-graph-profile-sort=<value> --call_shared --check-sections
+    --no-check-sections --cmse-implib --color-diagnostics[=<value>]
+    --no-color-diagnostics --cref --debug-names --no-debug-names
+    --default-script=<value> --demangle --dependent-libraries
+    --no-dependent-libraries --discard-all --discard-locals --discard-none
+    --dynamic-linker=<value> --no-dynamic-linker --dynamic-list=<value>
+    --no-eh-frame-hdr --emit-relocs --end-group --end-lib --entry=<value>
+    --error-limit=<value> --error-unresolved-symbols --execute-only
+    --no-execute-only --no-export-dynamic --export-dynamic-symbol=<value>
+    --export-dynamic-symbol-list=<value> --fat-lto-objects
+    --no-fat-lto-objects --fatal-warnings --no-fatal-warnings --filter=<value>
+    --fini=<value> --fix-cortex-a53-835769 --fix-cortex-a53-843419
+    --fix-cortex-a8 --force-group-allocation --format=<value> --fortran-common
+    --no-fortran-common --gdb-index --no-gdb-index --gnu-unique
+    --no-gnu-unique --ignore-data-address-equality
+    --ignore-function-address-equality --image-base=<value>
+    --in-implib=<value> --init=<value> --irpgo-profile=<value>
+    --just-symbols=<value> --keep-unique=<value> --library[=<value>]
+    --library-path[=<value>] --lto=<value> --lto-basic-block-address-map
+    --no-lto-basic-block-address-map --lto-basic-block-sections=<value>
+    --lto-cs-profile-file=<value> --lto-cs-profile-generate
+    --lto-debug-pass-manager --lto-emit-asm --lto-emit-llvm
+    --lto-partitions=<value> --lto-pgo-warn-mismatch
+    --no-lto-pgo-warn-mismatch --lto-sample-profile=<value>
+    --lto-unique-basic-block-section-names
+    --no-lto-unique-basic-block-section-names
+    --no-lto-validate-all-vtables-have-type-infos
+    --lto-whole-program-visibility --no-lto-whole-program-visibility
+    --Map=<value> --merge-exidx-entries --no-merge-exidx-entries --nmagic
+    --no-nmagic --noinhibit-exec --non_shared --nostdlib --oformat=<value>
+    --omagic --no-omagic --opt-remarks-filename --opt-remarks-format
+    --opt-remarks-hotness-threshold=<value> --opt-remarks-passes
+    --opt-remarks-with-hotness --optimize-bb-jumps --no-optimize-bb-jumps
+    --orphan-handling=<value> --output[=<value>] --pack-dyn-relocs=<value>
+    --package-metadata=<value> --pic-executable --pic-veneer --pie
+    --power10-stubs[=<value>] --no-power10-stubs --print-archive-stats=<value>
+    --no-print-gc-sections --print-icf-sections --no-print-icf-sections
+    --print-map --print-memory-usage --print-symbol-order=<value> --relax
+    --no-relax --relax-gp --no-relax-gp --relocatable --remap-inputs=<value>
+    --remap-inputs-file=<value> --reproduce=<value>
+    --retain-symbols-file=<value> --rosegment --no-rosegment --rpath=<value>
+    --save-temps --shared --shuffle-sections=<value> --soname=<value>
+    --sort-section=<value> --start-group --start-lib --static --strip-all
+    --strip-debug --symbol-ordering-file=<value> --target1-abs --target1-rel
+    --target2=<value> --Tbss=<value> --Tdata=<value>
+    --thinlto-cache-dir=<value> --thinlto-cache-policy=<value>
+    --thinlto-jobs=<value> --time-trace-granularity=<value> --trace
+    --trace-symbol=<value> --Ttext=<value> --undefined=<value>
+    --undefined-glob=<value> --undefined-version --no-undefined-version
+    --unique --unresolved-symbols=<value> --use-android-relr-tags
+    --no-use-android-relr-tags --verbose --verbose-bp-section-orderer
+    --warn-backrefs --no-warn-backrefs --warn-backrefs-exclude=<value>
+    --warn-common --no-warn-common --no-warn-mismatch --warn-symbol-ordering
+    --no-warn-symbol-ordering --warn-unresolved-symbols --no-warnings
+    --why-live=<value>
+
 Layout defaults depend on the driver and its debug and optimization options.
 Use --cache=0 to disable reuse of unchanged output.
 

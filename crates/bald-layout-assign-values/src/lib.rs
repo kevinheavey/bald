@@ -370,6 +370,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn layout(&self) -> &'a PreparedLayout<'link> {
         self.layout
     }
+    /// Whether undefined symbols can count on `.dynsym`: a GNU script may discard it.
+    fn has_dynsym(&self, info: &bald_layout_types::DynInfo) -> bool {
+        self.lld
+            || self.prep.emit_relocs
+            || self.layout.sections.outsecs[info.layout.dynsym_sec].sh_type == bald_elf_types::SHT_DYNSYM
+    }
     fn unused_discarded_copy(&self, index: usize, global: &Global<'_>) -> bool {
         let ordinary = matches!(global.strong_ref(), None | Some(StrongReference::File(_)));
         (self.gc_sections || !self.lld && global.lost_copy == LostCopy::Strong)
@@ -631,18 +637,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     return self.resolve_general(global_index, (global, assigned));
                 }
                 *assigned = SymbolValue::ZERO;
+                // GNU ld lists one only when an output .dynsym imports it.
+                let dynamic = self.layout.dyn_info.as_ref().filter(|info| self.has_dynsym(info));
+                let imported = dynamic.is_some_and(|info| info.metadata.dynsym_map.get(id).is_some());
                 // TLS-use bits record ordinary declarations too; a pure -u
                 // root has neither that input provenance nor a lost copy.
-                if (!self.lld
-                    && !self.shared
-                    && global.strong_ref().is_none()
-                    // GNU ld lists one in a static executable never, and in
-                    // a non-PIE dynamic one only when .dynsym imports it.
-                    && self.layout.dyn_info.as_ref().is_none_or(|info| {
-                        info.layout.dt_flags_1 & bald_elf_types::DF_1_PIE == 0
-                            && info.metadata.dynsym_map.get(GlobalId::from_usize_unchecked(global_index)).is_none()
-                    })
-                    && !self.prep.emit_relocs)
+                if (!self.lld && global.strong_ref().is_none() && !imported && !self.prep.emit_relocs)
                     || (!self.lld
                         && global.strong_ref().is_some()
                         && (global.strong_ref() != Some(StrongReference::Forced)
@@ -710,8 +710,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 if let Some(dynamic) = &self.layout.dyn_info {
                     let global_id = GlobalId::from_usize_unchecked(global_index);
                     listed = (!self.lld && global.strong_ref() == Some(StrongReference::Forced))
-                        || dynamic.metadata.dynsym_map.get(global_id).is_some()
-                        || self.relocation_needed.get(global_index).copied() == Some(true);
+                        || self.has_dynsym(dynamic)
+                            && (dynamic.metadata.dynsym_map.get(global_id).is_some()
+                                || self.relocation_needed.get(global_index).copied() == Some(true));
                     if let Some(address) = dynamic.plt_addr(outsecs, global_id) {
                         canonical = !dynamic.metadata.shared && dynamic.metadata.canonical_plts.contains(&global_id);
                         if canonical
@@ -820,7 +821,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 let original = self.rejected.get(&id);
                 let header = ehdr
                     || !explicit
-                        && bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
+                        && (bald_layout_symbol_range::header_anchor(global.name(), self.lld, &self.symbols.by_name)
+                            || bald_layout_symbol_range::header_alias(self.linker_aliases, self.lld, global.name()))
                         && value == self.headers.address.unwrap_or(self.layout.image.base);
                 let (shndx, index) = if header || (!self.lld && global.name() == b"_TLS_MODULE_BASE_") {
                     self.layout

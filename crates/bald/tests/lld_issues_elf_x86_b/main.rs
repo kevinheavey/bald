@@ -280,6 +280,29 @@ fn lld_64573_lto_keeps_script_dot_move_between_functions_and_data() {
     assert!(bar >= main + 0x100000, "main={main:#x} bar={bar:#x}");
 }
 
+/// A partial link has no addresses to get wrong: its LTO code keeps a section
+/// per function and variable with a script as without one, for the final link
+/// to collect from. Linux makes the `vmlinux.o` of a ThinLTO kernel this way,
+/// and its `modpost` refused one whose variables had all gone to `.data`.
+#[test]
+fn partial_lto_links_keep_split_sections_with_a_script() {
+    let Some(t) = ready(&["clang"]).then(TestDir::new) else { return };
+    let source = "int counter = 1;\nint used(void) { return counter++; }\nint other(void) { return 3; }\n\
+                  __attribute__((section(\".init.text\"))) int first(void) { return used(); }\n";
+    write(&t, "init.lds", "SECTIONS { .init.text : { *(.init.text) } }\n");
+    for target in ["x86_64-linux-gnu", "aarch64-linux-gnu"] {
+        for lto in ["-flto=thin", "-flto=full"] {
+            compile(&t, "clang", "x.c", source, &["-O2", lto, &format!("--target={target}")]);
+            for script in [&[][..], &["-T", "init.lds"]] {
+                lld_ok(&t, &[&["-r", "x.c.o", "-o", "x.o"], script].concat());
+                for name in [".init.text", ".text.used", ".text.other", ".data.counter"] {
+                    assert!(section(&t.path("x.o"), name).is_some(), "{target} {lto} {script:?}: no {name}");
+                }
+            }
+        }
+    }
+}
+
 /// LLD #70126: `--why-extract=<file>` wrote nothing when the link then
 /// failed (here on a duplicate symbol), though that is when it helps most.
 #[test]

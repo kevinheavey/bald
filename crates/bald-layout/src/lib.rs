@@ -73,6 +73,8 @@ pub fn compute<'link>(
         layout = compute_impl(par, diagnostics, cache, inputs, resolution, None, (Some(&far), &kept))
             .with_kind(malformed)?;
     }
+    // Only now: a layout that another replaced takes its warnings with it.
+    diagnostics.report(std::mem::take(&mut layout.warnings));
     if inputs.options.image.noinhibit_exec {
         bald_reloc_recovery::preflight::discarded(
             diagnostics,
@@ -816,11 +818,12 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
         let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
         let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
         let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
-        let mut layout = assign_addresses(
+        let held = diagnostics.held();
+        let assigned = assign_addresses(
             par,
             bald_layout_assign::AssignInputs {
                 storage: inputs.storage,
-                diagnostics,
+                diagnostics: &held,
                 objects: (inputs.files, inputs.dsos),
                 options: assign,
                 deletions,
@@ -830,7 +833,9 @@ impl<'link> LayoutPlan<'_, '_, 'link> {
             resolution,
             bin,
             shape,
-        )?;
+        );
+        let mut layout = assigned.inspect_err(|_| diagnostics.report_failure(&held))?;
+        layout.warnings = held.take_retained_diagnostics();
         layout.relocations.jump_sites = jump_sites;
         layout.symbols.lazy_locals = lazy_locals;
         Ok(layout)

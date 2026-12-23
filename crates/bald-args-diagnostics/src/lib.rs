@@ -13,24 +13,32 @@ pub fn requested_color(args: &[&str]) -> bool {
 /// Resolve early error color using the selected frontend's operand grammar.
 /// Scan only through the last candidate and do no grammar work without one.
 pub fn color_mode_with_operands(args: &[&str], separate_value: impl Fn(&str) -> bool) -> ColorMode {
-    let Some(last_candidate) = args.iter().rposition(|arg| color_value(arg).is_some()) else { return ColorMode::Auto };
-    let mut last = None;
+    let Some(last) = args.iter().rposition(|arg| requested(arg).is_some()) else { return ColorMode::Auto };
+    let mut mode = ColorMode::Auto;
     let mut operand = false;
-    for (at, &arg) in args.iter().enumerate() {
-        if !operand {
-            if arg == "--" {
-                break;
+    for (at, arg) in args.iter().copied().enumerate() {
+        if operand {
+            operand = false;
+        } else if arg == "--" {
+            break;
+        } else {
+            if let Some(request) = requested(arg) {
+                mode = request;
             }
-            if let Some(value) = color_value(arg) {
-                last = Some(value);
-            }
+            operand = at != last && separate_value(arg);
         }
-        if at == last_candidate {
+        if at == last {
             break;
         }
-        operand = !operand && separate_value(arg);
     }
-    last.and_then(ColorMode::parse).unwrap_or(ColorMode::Auto)
+    mode
+}
+
+/// The mode a color option asks for. An unrecognized value leaves the choice
+/// to the terminal.
+fn requested(arg: &str) -> Option<ColorMode> {
+    let value = color_value(arg)?;
+    Some(ColorMode::parse(value).unwrap_or(ColorMode::Auto))
 }
 
 /// The supported values of a diagnostic color option.
@@ -55,20 +63,26 @@ impl ColorMode {
 
     #[inline]
     pub fn enabled(self) -> bool {
+        self.resolved(|| {
+            let on_terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
+            #[cfg(unix)]
+            {
+                on_terminal && terminal::has_colors()
+            }
+            #[cfg(not(unix))]
+            {
+                on_terminal
+            }
+        })
+    }
+
+    /// Only an automatic choice asks `detect`.
+    #[inline]
+    fn resolved(self, detect: impl FnOnce() -> bool) -> bool {
         match self {
             Self::Always => true,
             Self::Never => false,
-            Self::Auto => {
-                let on_terminal = std::io::IsTerminal::is_terminal(&std::io::stderr());
-                #[cfg(unix)]
-                {
-                    on_terminal && terminal::has_colors()
-                }
-                #[cfg(not(unix))]
-                {
-                    on_terminal
-                }
-            }
+            Self::Auto => detect(),
         }
     }
 }
@@ -121,6 +135,8 @@ pub struct Diagnostics {
     /// silences, but not past `--fatal-warnings`.
     forced_output: AtomicBool,
     retained: Mutex<Option<Vec<RetainedDiagnostic>>>,
+    /// Retain messages without printing or counting them: see [`Self::held`].
+    held: bool,
     color: AtomicU8,
     quiet: AtomicBool,
     // Bit 0 enables demangling; bit 1 selects LLVM rather than GNU spelling.
@@ -146,6 +162,7 @@ impl Default for Diagnostics {
             error_dependencies: AtomicBool::new(false),
             forced_output: AtomicBool::new(false),
             retained: Mutex::new(None),
+            held: false,
             color: AtomicU8::new(ColorMode::Never as u8),
             quiet: AtomicBool::new(false),
             // ld and mold demangle symbol names in diagnostics by default.
@@ -183,12 +200,16 @@ impl Diagnostics {
     }
 
     pub fn replay_warning(&self, text: &str) {
+        self.replay(text, WarningDependency::Unknown);
+    }
+
+    fn replay(&self, text: &str, dependency: WarningDependency) {
         if let Some(text) = text.strip_prefix(RECOVERED_ERROR) {
-            self.recovered_error(format_args!("{text}"));
+            self.emit::<false, false>(format_args!("{text}"), dependency);
         } else if let Some(text) = text.strip_prefix(BFD_WARNING) {
-            self.bfd_warning(format_args!("{text}"), WarningDependency::Unknown);
+            self.bfd_warning(format_args!("{text}"), dependency);
         } else {
-            self.warn(format_args!("{text}"));
+            self.warn_with_dependency(format_args!("{text}"), dependency);
         }
     }
 
@@ -198,7 +219,7 @@ impl Diagnostics {
         if self.quiet.load(Ordering::Relaxed) && (!BFD || self.name_style.load(Ordering::Relaxed) & 2 != 0) {
             return;
         }
-        if warning {
+        if warning && !self.held {
             self.warnings.fetch_add(1, Ordering::Relaxed);
         }
         // `Arguments` is not `Send`: format outside the lock, and only when
@@ -214,6 +235,9 @@ impl Diagnostics {
                     messages.push(RetainedDiagnostic { text: message, dependency });
                 }
             });
+        }
+        if self.held {
+            return;
         }
         // lld prints a warning `--fatal-warnings` made an error as one.
         let warning = warning && !self.fatal.load(Ordering::Relaxed);
@@ -239,6 +263,39 @@ impl Diagnostics {
         let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), &text);
     }
 
+    /// The same policy for work that may be done over, such as a layout pass:
+    /// its messages wait in [`Self::take_retained_diagnostics`] for
+    /// [`Self::report`], or go unreported with a result nobody uses.
+    pub fn held(&self) -> Self {
+        let flag = |value: &AtomicBool| AtomicBool::new(value.load(Ordering::Relaxed));
+        Self {
+            fatal: flag(&self.fatal),
+            recoverable_errors: flag(&self.recoverable_errors),
+            error_dependencies: flag(&self.error_dependencies),
+            forced_output: flag(&self.forced_output),
+            retained: Mutex::new(Some(Vec::new())),
+            held: true,
+            color: AtomicU8::new(self.color.load(Ordering::Relaxed)),
+            quiet: flag(&self.quiet),
+            name_style: AtomicU8::new(self.name_style.load(Ordering::Relaxed)),
+            error_limit: AtomicUsize::new(self.error_limit()),
+            ..Self::default()
+        }
+    }
+
+    /// Report messages another value [`Self::held`] back.
+    pub fn report(&self, messages: Vec<RetainedDiagnostic>) {
+        for RetainedDiagnostic { text, dependency } in messages {
+            self.replay(&text, dependency);
+        }
+    }
+
+    /// Report everything about `held`'s work, which failed.
+    pub fn report_failure(&self, held: &Self) {
+        self.set_error_dependencies(held.error_dependencies());
+        self.report(held.take_retained_diagnostics());
+    }
+
     /// Retain warnings for replay by a successful incremental link.
     pub fn retain_warnings(&self) {
         self.retained.with(|retained| *retained = Some(Vec::new()));
@@ -258,11 +315,15 @@ impl Diagnostics {
 
     /// Resolve automatic color on the first diagnostic of this link.
     pub fn color_enabled(&self) -> bool {
+        self.resolve_color(|| ColorMode::Auto.enabled())
+    }
+
+    fn resolve_color(&self, detect: impl FnOnce() -> bool) -> bool {
         let mode = self.color.load(Ordering::Relaxed);
         if mode != ColorMode::Auto as u8 {
             return mode == ColorMode::Always as u8;
         }
-        let enabled = ColorMode::Auto.enabled();
+        let enabled = detect();
         let resolved = if enabled { ColorMode::Always } else { ColorMode::Never };
         match self.color.compare_exchange(mode, resolved as u8, Ordering::Relaxed, Ordering::Relaxed) {
             Ok(_) => enabled,
@@ -360,6 +421,11 @@ impl Diagnostics {
     /// `--warn-backrefs` / `--no-warn-backrefs`.
     pub fn set_warn_backrefs(&self, enabled: bool) {
         self.backrefs.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Whether `--warn-backrefs` is in force.
+    pub fn warns_backrefs(&self) -> bool {
+        self.backrefs.load(Ordering::Relaxed)
     }
 
     /// `--warn-backrefs-exclude=<glob>`.
@@ -491,3 +557,25 @@ pub fn report_duplicate(warnings: Option<&Diagnostics>, errors: &mut Vec<Resolve
 // Stored only inside the existing private warning envelope, never a disk path.
 const RECOVERED_ERROR: &str = "\0bald-recovered-error\0";
 const BFD_WARNING: &str = "\0bald-bfd-warning\0";
+
+#[cfg(test)]
+mod tests {
+    use super::{ColorMode, Diagnostics};
+
+    #[test]
+    fn a_link_asks_the_terminal_once_and_only_for_automatic_color() {
+        for (mode, fixed) in [(ColorMode::Never, false), (ColorMode::Always, true)] {
+            let diagnostics = Diagnostics::default();
+            diagnostics.set_color(mode);
+            assert_eq!(diagnostics.resolve_color(|| unreachable!()), fixed);
+        }
+        for terminal in [false, true] {
+            let diagnostics = Diagnostics::default();
+            for sample in [terminal, !terminal] {
+                diagnostics.set_color(ColorMode::Auto);
+                assert_eq!(diagnostics.resolve_color(|| sample), sample);
+                assert_eq!(diagnostics.resolve_color(|| unreachable!()), sample);
+            }
+        }
+    }
+}

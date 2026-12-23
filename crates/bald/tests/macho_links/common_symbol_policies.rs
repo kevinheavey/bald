@@ -54,3 +54,31 @@ fn commons_option_chooses_between_the_common_and_a_dylib_export() {
     }
     t.link_fails(&bald, &[&args[..], &["-commons", "error"]].concat(), "_value");
 }
+
+/// The option decides a common in bitcode too, which code generation must
+/// not make private to the image, or drop, first.
+#[test]
+fn commons_option_applies_to_bitcode() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    t.write(
+        "lib.tbd",
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: /usr/lib/libvalue.dylib\n\
+         exports:\n  - targets: [ x86_64-macos ]\n    symbols: [ _value ]\n...\n",
+    );
+    t.write("get.c", "int value; int get(void) { return value; }\n");
+    t.write("main.c", "extern int get(void); int start(void) { return get(); }\n");
+    let bald = t.bald("bald");
+    for lto in ["-flto=full", "-flto=thin"] {
+        for name in ["get", "main"] {
+            let (source, object) = (format!("{name}.c"), format!("{name}.o"));
+            t.tool("clang", &["-target", TARGET, "-O1", "-fcommon", lto, "-c", &source, "-o", &object]);
+        }
+        let args = [&MACOS[..], &["-e", "_start", "get.o", "main.o", "lib.tbd"]].concat();
+        for (treatment, imported) in [("ignore_dylibs", false), ("use_dylibs", true)] {
+            t.link_ok(&bald, &[&args[..], &["-commons", treatment]].concat());
+            let symbols = t.tool("llvm-nm", &["out"]);
+            assert_eq!(symbols.contains("U _value"), imported, "{lto} {treatment}: {symbols}");
+        }
+        t.link_fails(&bald, &[&args[..], &["-commons", "error"]].concat(), "_value");
+    }
+}

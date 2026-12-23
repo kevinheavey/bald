@@ -50,3 +50,27 @@ fn the_size_of_an_unused_linker_table_is_zero() {
         assert_eq!(output.status.success(), links, "{table}: {}", String::from_utf8_lossy(&output.stderr));
     }
 }
+
+/// GNU ld drops an empty section, whose `ALIGN` reads `.` in the region
+/// before its own: it takes no room there, nor leaves the region below its origin.
+#[test]
+fn a_removed_aligned_section_leaves_its_region_alone() {
+    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    t.add_source(
+        "a.s",
+        ".globl _start\n_start: ret\n.section .e,\"aw\",@nobits\n.data\n.long 3\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    for (first, address) in [("", 0x300000), (".pre : { LONG(1) } >RAM AT>ROM", 0x300004)] {
+        let script = t.write(
+            "s.ld",
+            format!(
+                "MEMORY {{ ROM : ORIGIN = 0x100000, LENGTH = 1M RAM : ORIGIN = 0x300000, LENGTH = 1M }}
+                 SECTIONS {{ .text : {{ *(.text) }} >ROM {first} .e ALIGN(32) : {{ *(.e) }} >RAM AT>ROM
+                 .data : {{ *(.data) }} >RAM AT>ROM ASSERT(ADDR(.data) == {address}, \"data\") }}"
+            ),
+        );
+        let (_, output) = t.link(&["-flavor", "ld.bfd", "-T", script.to_str().unwrap()]);
+        assert!(output.status.success(), "{first}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+}

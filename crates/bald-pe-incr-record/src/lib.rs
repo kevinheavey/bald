@@ -286,7 +286,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
-                no_pdb_module: object.lto_summary && !inputs.options.gnu_symbols,
+                no_pdb_module: object.lto_summary.is_some() && !inputs.options.gnu_symbols,
                 discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
                     par,
                     object,
@@ -424,11 +424,18 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             pairs
         }),
         // As the export writer decides it: then every new name is an export.
-        exports_all: inputs.options.export_all_symbols
-            || (inputs.options.auto_export_all
-                && inputs.options.exports.is_empty()
-                && (inputs.objects.iter())
-                    .all(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none())),
+        new_names: bald_pe_incr_export_state::NewNames::new(
+            inputs.options.export_all_symbols
+                || (inputs.options.auto_export_all
+                    && inputs.options.exports.is_empty()
+                    && (inputs.objects.iter()).all(|o| {
+                        o.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_none()
+                    })),
+            (inputs.objects.iter().filter_map(|o| o.lto_summary.as_deref()).flatten())
+                .filter(|name| !inputs.definitions.contains_key(name))
+                .map(|name| name_key(name)),
+        ),
+        keeps_dwarf: inputs.options.keep_dwarf,
         exports: Some(Box::new(bald_pe_incr_export_state::Exports::record(
             inputs.objects,
             bald_pe_incr_export_state::Link {
@@ -502,7 +509,8 @@ type Users = (u32, u32);
 const FEW: u32 = 16;
 const MANY: u32 = u32::MAX;
 /// (object, name key), sorted, for each weak alias an object gives a name
-/// the link resolved to another object, an archive member, all the same.
+/// the link resolved to another object, an archive member, or an import all
+/// the same.
 fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)> {
     let mut kept: Vec<(u32, u128)> = par
         .iter(inputs.objects)
@@ -511,9 +519,14 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
             (0..object.symbols.len()).filter_map(move |index| {
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
                 let name = object.symbol_name(&object.symbols[index]);
-                let definer = inputs.definitions.get(name)?.source_object()?;
-                (definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0)
-                    .then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
+                let loaded = match inputs.definitions.get(name).and_then(|def| def.source_object()) {
+                    Some(definer) => definer != oi && inputs.objects.get(definer)?.origin.archive_name_len() != 0,
+                    None => {
+                        inputs.import_thunks.contains_key(name)
+                            || name.strip_prefix(b"__imp_").is_some_and(|name| inputs.import_slots.contains_key(name))
+                    }
+                };
+                loaded.then(|| (oi as u32, bald_pe_incr_state::state::name_key(name)))
             })
         })
         .collect();

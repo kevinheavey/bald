@@ -217,7 +217,7 @@ pub fn place_with_roots<'a>(
     let word = gnu_idata.is_some().then_some(import_word);
     plan.traditional_import =
         traditional_import(objects, &plan.out_index, &mut plan.outsecs, &mut plan.placements, word)?;
-    if default_merges != DefaultMerges::None {
+    if default_merges == DefaultMerges::Msvc {
         attribute_conflicts(&mut plan);
     }
     Ok(plan)

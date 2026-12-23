@@ -76,7 +76,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
         let by_atom = atom_symbols(object);
         let mut ranks: FxHashMap<(&str, &str), usize> = FxHashMap::default();
         for (atom_index, atom) in object.sections.iter().enumerate() {
-            let rank = ranks.entry((atom.segname.as_str(), atom.sectname.as_str())).or_default();
+            let rank = ranks.entry(bald_macho_literal_fold::key_names(atom)).or_default();
             *rank += 1;
             let id = AtomId::from_indices_unchecked(object_index, atom_index);
             let Some(placement) = source.placements.get(id) else {

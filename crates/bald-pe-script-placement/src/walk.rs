@@ -20,9 +20,13 @@ pub struct Program<'a> {
     pub starts: Vec<(OutputSectionId, u64)>,
     pub tables: Vec<(usize, OutputSectionId, u64, u64)>,
     pub offsets: Vec<(usize, usize, u64)>,
+    /// The section offset of each of `Prepared::script_commons`.
+    pub commons: Vec<Option<u64>>,
     /// ARM64 range thunks' output sections, planned offsets and new ones.
     pub thunks: Vec<((OutputSectionId, u64), u64)>,
     pub sizes: FxHashMap<OutputSectionId, (u64, u64)>,
+    /// The import thunks' offset in `.text`, after all its input.
+    pub import_thunks: Option<u64>,
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
 }
 pub fn run<'a, const STRICT: bool>(
@@ -96,9 +100,11 @@ pub fn run<'a, const STRICT: bool>(
             starts: Vec::new(),
             data: Vec::new(),
             offsets: Vec::new(),
+            commons: vec![None; p.script_commons.len()],
             thunks: Vec::new(),
             tables: Vec::new(),
             sizes: FxHashMap::default(),
+            import_thunks: None,
         };
         let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
         let mut image_dot = opts.image.base + headers;
@@ -184,7 +190,13 @@ pub fn run<'a, const STRICT: bool>(
                         .transpose()?
                         .unwrap_or(if dropped { 1 } else { section.align });
                     ensure!(alignment.is_power_of_two(), "invalid PE script alignment");
-                    let value = output.addr.as_ref().map(|e| bald_script_expr::eval(e, &env)).transpose()?;
+                    // `-Ttext` and `--section-start` replace the script's address.
+                    let start = opts.section_starts.iter().rev().find(|start| start.0.as_bytes() == section.name);
+                    let value = match (start, &output.addr) {
+                        (Some(&(_, start)), _) => Some(start),
+                        (None, Some(expr)) => Some(bald_script_expr::eval(expr, &env)?),
+                        (None, None) => None,
+                    };
                     let minimum = if dropped { 1 } else { p.sect_align };
                     let address = if repeated {
                         opts.image.base + section.rva
@@ -354,6 +366,21 @@ pub fn run<'a, const STRICT: bool>(
                                         let _ = off;
                                     }
                                 }
+                                if spec.common && p.common_out == Some(id) {
+                                    for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
+                                        let object = &objects[common.object];
+                                        if place.is_none()
+                                            && spec.matches_common_file(object.origin.source(&object.name))
+                                        {
+                                            let align = subalign.unwrap_or(common.align);
+                                            let next =
+                                                bald_pe_script_plan::environment::align(start + end, align)? - start;
+                                            *place = Some(next);
+                                            end = next + common.size;
+                                            ranges.push((next, end));
+                                        }
+                                    }
+                                }
                                 ranges.sort_unstable();
                                 end = cursor;
                                 for (off, finish) in ranges {
@@ -361,10 +388,6 @@ pub fn run<'a, const STRICT: bool>(
                                         padding(&mut program, id, end, off, &fill);
                                     }
                                     end = end.max(finish);
-                                }
-                                if spec.common && p.common_out == Some(id) {
-                                    end = end
-                                        .max(p.common_spans.iter().map(|(off, size)| off + size).max().unwrap_or(end));
                                 }
                                 cursor = end;
                             }
@@ -375,19 +398,55 @@ pub fn run<'a, const STRICT: bool>(
                         // Lookup tables and strings occupy the merged tail after native input.
                         size = size.max(p.idata_plan.size);
                     }
-                    for (oi, object) in objects.iter().enumerate() {
+                    let last = !p.script_outputs[command_index + 1..].contains(&Some(id));
+                    // Inputs that no statement names follow what the script places.
+                    let mut rest = Vec::new();
+                    for (oi, object) in objects.iter().enumerate().filter(|_| last) {
                         for (si, h) in object.sections.iter().enumerate() {
                             let pl = p.placements[oi][si];
                             if !claimed[oi][si] && !pl.dropped() && pl.out == id {
-                                size = size.max(pl.off + u64::from(h.size_of_raw_data.max(h.virtual_size)));
-                                if let Some(slot) = islands.get(&(oi, si)).and_then(|slots| slots.last()) {
-                                    size = size.max(slot + bald_pe_range_thunks::THUNK_SIZE);
-                                }
+                                let align = bald_coff_types::align_of_characteristics(h.characteristics);
+                                let length = u64::from(h.size_of_raw_data.max(h.virtual_size));
+                                rest.push((pl.off, oi, si, length, align));
                             }
                         }
                     }
-                    if p.common_out == Some(id) {
-                        size = size.max(p.common_spans.iter().map(|(o, s)| o + s).max().unwrap_or(0));
+                    rest.sort_unstable();
+                    for (off, oi, si, length, align) in rest {
+                        let slots = islands.get(&(oi, si)).map(Vec::as_slice).unwrap_or_default();
+                        // Merged import tables already lie among these inputs.
+                        if mixed_import {
+                            size = size.max(off + length);
+                            if let Some(slot) = slots.last() {
+                                size = size.max(slot + bald_pe_range_thunks::THUNK_SIZE);
+                            }
+                            continue;
+                        }
+                        let next = bald_pe_script_plan::environment::align(start + size, align)? - start;
+                        program.offsets.push((oi, si, next));
+                        size = next + length;
+                        if !slots.is_empty() {
+                            size = bald_pe_script_plan::environment::align(start + size, 4)? - start;
+                        }
+                        for &slot in slots {
+                            program.thunks.push(((id, slot), size));
+                            size += bald_pe_range_thunks::THUNK_SIZE;
+                        }
+                    }
+                    if p.common_out == Some(id) && last {
+                        for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
+                            if place.is_none() {
+                                let next = bald_pe_script_plan::environment::align(start + size, common.align)? - start;
+                                *place = Some(next);
+                                size = next + common.size;
+                            }
+                        }
+                    }
+                    let last_thunk = p.thunk_syms.len().checked_sub(1).filter(|_| p.text_idx == Some(id));
+                    if let Some(last) = last_thunk.and_then(|last| p.thunk_offset(last)) {
+                        let base = bald_pe_script_plan::environment::align(start + size, 16)? - start;
+                        program.import_thunks = Some(base);
+                        size = base + last + p.thunk_size;
                     }
                     if dropped {
                         ensure!(

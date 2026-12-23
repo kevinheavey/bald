@@ -12,6 +12,7 @@ fn only_an_adopted_body_returns_its_remaining_range() {
             code_limit: 16384,
             zeros: Vec::new(),
             renamed: Default::default(),
+            literals: false,
         },
         prepared: body.map(|artifact| Prepared { artifact, remaining: (4096, 8192) }),
     };

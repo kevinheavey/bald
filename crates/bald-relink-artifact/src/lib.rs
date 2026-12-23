@@ -2,12 +2,17 @@
 //! shared output proof runs first; this sealed record binds the map to that
 //! exact output generation. Resizing/re-placement must regenerate the map.
 
+pub mod map;
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_output_identity::OUTPUT_DIGEST_LEN;
+use bald_fast_relink_plan::{FastRelinkMiss, ForeignVerdict};
 use bald_input_cache_state::CacheRead;
+use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 
-fn path(cache: &Path) -> PathBuf {
+/// The record beside `cache` that holds a link's map.
+pub fn record_path(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".relink-map")
 }
 
@@ -15,65 +20,100 @@ fn path(cache: &Path) -> PathBuf {
 /// output may omit. Bind those source bytes, not merely the output's inode.
 /// Full links take this before recording consumes the notes; fast links read
 /// the committed note hashes. Unknown hashes decline reuse conservatively.
-pub fn input_manifest(cache: CacheRead<'_>) -> Option<u64> {
-    let mut inputs = std::collections::BTreeMap::new();
+pub fn input_manifest(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<u64> {
     let notes = cache.recorded_inputs();
-    if notes.is_empty() {
-        if bald_input_cache_state::cache_stale(cache) {
+    if !notes.is_empty() {
+        let hashes = content_hashes(par, cache, &notes);
+        return Some(manifest(notes.into_iter().zip(hashes).map(|(note, hash)| (note.path, (note.size, hash)))));
+    }
+    if bald_input_cache_state::cache_stale(cache) {
+        return None;
+    }
+    let loaded = cache.loaded()?;
+    let mut notes = loaded.decode_notes()?;
+    let mut inputs = Vec::new();
+    for _ in 0..notes.counts.notes {
+        let note = notes.cursor.next_note()?;
+        if note.content_hash == 0 {
             return None;
         }
-        let loaded = cache.loaded()?;
-        let mut notes = loaded.decode_notes()?;
-        for _ in 0..notes.counts.notes {
-            let note = notes.cursor.next_note()?;
-            if note.content_hash == 0 {
-                return None;
-            }
-            inputs.insert(note.path.to_owned(), (note.size, note.content_hash));
-        }
-    } else {
-        // A full load in this process records its inputs without content
-        // hashes. An input the committed notes name with the same identity
-        // keeps the hash they recorded, as a patch's unchanged inputs do:
-        // hashing every input again cost a PE relink that selects archive
-        // members again 0.3 s on Clang's 3.4 GB of archives.
-        let known = (cache.loaded())
-            .and_then(|loaded| bald_input_cache_notes::retained::RetainedNotes::decode(loaded.notes, loaded.notes_off));
-        for note in notes {
-            let hash = note.content_hash.unwrap_or_else(|| {
+        inputs.push((note.path.to_owned(), (note.size, note.content_hash)));
+    }
+    Some(manifest(inputs.into_iter()))
+}
+
+/// [`input_manifest`] of a full link, before its cache is written. A cache
+/// written on the build's time leaves out the hashes of large inputs, and a
+/// later link could then not take this manifest again: having hashed them,
+/// give it those of inputs that are still the files that were read.
+pub fn record_manifest(par: &bald_par::Par, context: &bald_input_load::InputContext<'_>) -> Option<u64> {
+    let cache = context.cache_read();
+    let notes = cache.recorded_inputs();
+    if notes.is_empty() || bald_input_cache_io::output_digest::forked() {
+        return input_manifest(par, cache);
+    }
+    let hashes = content_hashes(par, cache, &notes);
+    let current: Vec<Option<u64>> = (par.iter(&notes).zip(par.iter(&hashes)))
+        .map(|(note, &hash)| {
+            let time = || bald_input_cache_io::time_now(context.resolve(Path::new(&note.path)), note.size);
+            (hash != 0 && !note.racy && (note.stable || time() == Some(note.time))).then_some(hash)
+        })
+        .collect();
+    bald_input_cache_state::note_content_hashes(context.cache_recorder(), &current);
+    Some(manifest(notes.into_iter().zip(hashes).map(|(note, hash)| (note.path, (note.size, hash)))))
+}
+
+/// The content hash of each input this link noted.
+fn content_hashes(par: &bald_par::Par, cache: CacheRead<'_>, notes: &[bald_input_note::Note<'_>]) -> Vec<u64> {
+    // A full load in this process records its inputs without content
+    // hashes. An input the committed notes name with the same identity
+    // keeps the hash they recorded, as a patch's unchanged inputs do:
+    // hashing every input again cost a PE relink that selects archive
+    // members again 0.3 s on Clang's 3.4 GB of archives.
+    let known = (cache.loaded())
+        .and_then(|loaded| bald_input_cache_notes::retained::RetainedNotes::decode(loaded.notes, loaded.notes_off));
+    (par.iter(notes))
+        .map(|note| {
+            note.content_hash.unwrap_or_else(|| {
                 (known.as_ref().filter(|_| !note.racy))
                     .and_then(|known| known.content_hash(&note.path, note.size, note.time))
                     .filter(|&hash| hash != 0)
                     .unwrap_or_else(|| bald_input_fingerprint::probe_hash(note.data))
-            });
-            inputs.insert(note.path, (note.size, hash));
-        }
-    }
+            })
+        })
+        .collect()
+}
+
+/// One hash of the inputs' names, sizes and content hashes.
+fn manifest(inputs: impl Iterator<Item = (String, (u64, u64))>) -> u64 {
     let mut bytes = Vec::new();
-    for (name, (size, hash)) in inputs {
+    for (name, (size, hash)) in inputs.collect::<std::collections::BTreeMap<_, _>>() {
         bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
         bytes.extend_from_slice(name.as_bytes());
         bytes.extend_from_slice(&size.to_le_bytes());
         bytes.extend_from_slice(&hash.to_le_bytes());
     }
-    Some(bald_input_fingerprint::probe_hash(&bytes))
+    bald_input_fingerprint::probe_hash(&bytes)
 }
 
 /// Before any full link, retire the old layout's artifact. A failed retire
 /// vetoes cache reuse, rather than certifying an old map with a new output.
 pub fn forget(context: &bald_input_load::InputContext<'_>) {
     if let Some(cache) = context.cache_read().cache_path() {
-        let path = path(cache);
+        let path = record_path(cache);
         if std::fs::remove_file(&path).is_err() && path.exists() {
             bald_input_cache_state::veto_null(context.cache_recorder());
         }
     }
 }
 
+/// A larger map is not kept.
+const PAYLOAD_LIMIT: u64 = (64 << 20) - 56;
+
 /// The cached map after the shared cache has proved its output generation.
 pub fn load(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<Vec<u8>> {
     cache.loaded()?;
-    let path = path(cache.cache_path()?);
+    let path = record_path(cache.cache_path()?);
     let size = std::fs::metadata(&path).ok()?.len();
     if size > 64 << 20 {
         return None;
@@ -90,17 +130,52 @@ pub fn load(par: &bald_par::Par, cache: CacheRead<'_>) -> Option<Vec<u8>> {
     if bytes.get(16..36)? != digest {
         return None;
     }
-    if bytes.get(36..44)? != input_manifest(cache)?.to_le_bytes() {
+    if bytes.get(36..44)? != input_manifest(par, cache)?.to_le_bytes() {
         return None;
     }
     Some(bytes.get(44..)?.to_vec())
+}
+
+/// Links in full where a renamed input leaves something the old link made
+/// stale. `map` is whether the link map asked for, if any, was retained: it
+/// names each input. And an input renamed to the path of another that `-l`
+/// or an autolink option found is that input again, which some options and
+/// archives load once.
+pub fn judge_renames(cache: CacheRead<'_>, verdict: ForeignVerdict, map: Option<bool>) -> ForeignVerdict {
+    let rename = match &verdict {
+        ForeignVerdict::Null(plan) => plan.rename.as_ref(),
+        ForeignVerdict::Changed(changes) => changes.cache.rename.as_ref(),
+        ForeignVerdict::Full(_) => return verdict,
+    };
+    if map == Some(false) || map.is_some() && rename.is_some() {
+        return ForeignVerdict::Full(FastRelinkMiss::MapNeedsRebuild);
+    }
+    if rename.is_some_and(|rename| joins_another(cache, &rename.renamed).unwrap_or(true)) {
+        return ForeignVerdict::Full(FastRelinkMiss::InputProofFailed);
+    }
+    verdict
+}
+
+/// Whether an input took the path of one that keeps it.
+fn joins_another(cache: CacheRead<'_>, renamed: &[(String, String)]) -> Option<bool> {
+    let mut taken: std::collections::HashSet<&str> = renamed.iter().map(|(_, new)| new.as_str()).collect();
+    for (old, _) in renamed {
+        taken.remove(old.as_str());
+    }
+    let mut notes = cache.loaded()?.decode_notes()?;
+    for _ in 0..notes.counts.notes {
+        if taken.contains(notes.cursor.next_note()?.path) {
+            return Some(true);
+        }
+    }
+    Some(false)
 }
 
 /// Retain a bounded artifact payload, sealed to image and input generation.
 /// The caller encodes any artifact paths or formats needed for replay.
 pub fn save_payload(par: &bald_par::Par, cache: &Path, output: &Path, payload: &[u8], manifest: u64) -> Option<()> {
     let record = || -> Option<()> {
-        if payload.len() > (64 << 20) - 56 {
+        if payload.len() as u64 > PAYLOAD_LIMIT {
             return None;
         }
         let mut bytes = b"BRLMAPAR".to_vec();
@@ -109,27 +184,13 @@ pub fn save_payload(par: &bald_par::Par, cache: &Path, output: &Path, payload: &
         sealed.extend_from_slice(payload);
         bytes.extend_from_slice(&bald_input_fingerprint::probe_hash(&sealed).to_le_bytes());
         bytes.extend(sealed);
-        bald_atomic_write::replace(&path(cache), &bytes).ok()
+        bald_atomic_write::replace(&record_path(cache), &bytes).ok()
     };
     let result = record();
     if result.is_none() {
-        let _ = std::fs::remove_file(path(cache));
+        let _ = std::fs::remove_file(record_path(cache));
     }
     result
-}
-
-/// Recreate the map even if a build system deleted or edited its old copy.
-pub fn replay(
-    par: &bald_par::Par,
-    cache: CacheRead<'_>,
-    output: &Path,
-    map: &Path,
-    bytes: &[u8],
-    transaction: &bald_output_io::OutputTransaction,
-) -> anyhow::Result<()> {
-    bald_output_io::write_artifact(par, map, bytes, transaction)?;
-    after_publish(cache, output, map, transaction);
-    Ok(())
 }
 
 /// The digest `load` last took, with the output's path and identity.
@@ -140,7 +201,7 @@ static TAKEN: bald_par::Mutex<Option<Taken>> = bald_par::Mutex::new(None);
 /// `load` last hashed it: a relink loads the retained map for its proof and
 /// again for its commit, before it writes, and the commit trusts the same
 /// identity before writing.
-fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
+pub fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
     let (_, before) = bald_input_cache_io::stat_path(output)?;
     let hit = TAKEN.with(|taken| match taken {
         Some((path, identity, digest)) if path == output && *identity == before => Some(*digest),
@@ -154,39 +215,4 @@ fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_DIGES
         TAKEN.with(|taken| *taken = Some((output.to_owned(), before, digest)));
     }
     Some(digest)
-}
-
-/// Record only a published output and published map, never their working files.
-pub fn save(par: &bald_par::Par, cache: &Path, output: &Path, map: &Path, manifest: u64) {
-    let record = || -> Option<()> {
-        if std::fs::metadata(map).ok()?.len() > (64 << 20) - 56 {
-            return None;
-        }
-        let bytes = bald_input_cache_io::read_regular(map).ok()?;
-        save_payload(par, cache, output, &bytes, manifest)
-    };
-    if record().is_none() {
-        let _ = std::fs::remove_file(path(cache));
-    }
-}
-
-pub fn after_publish(cache: CacheRead<'_>, output: &Path, map: &Path, transaction: &bald_output_io::OutputTransaction) {
-    let cache_read = cache;
-    if let Some(cache) = cache.cache_path() {
-        let (cache, output, map) = (cache.to_owned(), output.to_owned(), map.to_owned());
-        let manifest = input_manifest(cache_read);
-        let retract = path(&cache);
-        transaction.after_publish(
-            move |par| {
-                if let Some(manifest) = manifest {
-                    save(par, &cache, &output, &map, manifest);
-                } else {
-                    let _ = std::fs::remove_file(path(&cache));
-                }
-            },
-            move || {
-                let _ = std::fs::remove_file(retract);
-            },
-        );
-    }
 }

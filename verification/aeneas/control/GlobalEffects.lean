@@ -33,7 +33,7 @@ private def store : Rhs → Event
   | .use (.move "_80" .other) => .set .computed
   | .use (.move "_90" .other) => .set .stub
   | .use (.move "_237" .other) => .set .absolute
-  | .use (.move "_796" .other) => .set .linker
+  | .use (.move "_802" .other) => .set .linker
   | .use (.move "_477" .other) => .set .plt
   | .use (.move "_488" .other) => .set .copy
   | _ => .invalid

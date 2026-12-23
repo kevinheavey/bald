@@ -35,7 +35,7 @@ inductive Orphans where
   deriving DecidableEq, Repr, Inhabited
 
 structure Options where
-  /-- Search archives and optional libraries in LLD's order. -/
+  /-- Search archives and optional libraries in LLD's order, and collect sections by its rules. -/
   lazy : Bool := false
   machine : Machine := .x86
   output : String := "a.out"
@@ -53,6 +53,8 @@ structure Options where
   newTags : Bool := true
   now : Bool := false
   relro : Bool := true
+  /-- Whether the command asks for that, instead of leaving it to the default. -/
+  protect : Bool := false
   relr : Bool := false
   gnuHash : Bool := true
   sysvHash : Bool := true

@@ -111,10 +111,10 @@ and an expected assertion failure. All bounds below are part of the result.
 | a61b38dd22 | Partial | X92–X93 catch the reader rejecting valid GNU v4 records and the rewriter treating the two layout bytes as alignment factors |
 | 451cbb9252 | Gap | X95–X96 catch placing the PIC stack after data and omitting heap alignment when only a reference requests it |
 | 5a250810ee | Gap | X97 detects a merged intermediate boundary taking the reserved slot for LLD's final CANTUNWIND row |
-| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99 checks that only the sections consumed by a successful plan are dropped |
+| 5525da65ed | Partial | X98 catches empty SFrame sections reaching the planner. X99, now the [SframeRetired](../verification/aeneas/SframeRetired.lean) proof, checks that only the sections consumed by a successful plan are dropped |
 | 146c135559 | Partial | X101 detects the old unaligned Mach-O string table after both indirect symbols and a caller-supplied reservation |
-| 91d7ea35ce | Gap | X102–X103 catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
-| e32095b596 | Partial | X106 catches a temporary guard changing attributes on a source name that may have been reused after rename |
+| 91d7ea35ce | Gap | [PePadding](../verification/aeneas/PePadding.lean) and [PeFunctionPadding](../verification/aeneas/PeFunctionPadding.lean) catch the explicit maximum PE function padding count collapsing to the default at parse time or when the driver selects the amount |
+| e32095b596 | Partial | A native test catches a temporary guard changing attributes on a source name that may have been reused after rename |
 | 2469b071d4 | Gap | X107 catches a second removal after rollback when the failed link used a redirected output |
 | cd85b67fd4 | Gap | X108 detects eager Wasm symbol lookups on type indices that may exceed the symbol count |
 | 99ac99dbfc | Gap | X109 catches aligning the lazy GOT header to the LOAD page instead of the smaller protection page |
@@ -122,7 +122,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 418de39cda | Gap | X111 catches rollback of modified bytes even when metadata and change time match |
 | 615b1e9e73 | Gap | X112 detects stale TLS section alignments in encoded ELF headers after placement |
 | f55c37a1f0 | Gap | X113 detects reserved growth bytes published as Mach-O section contents |
-| 0c7bf76617 | Gap | X114 catches dropping explicit SECTIONS directives under GNU defaults |
+| 0c7bf76617 | Gap | [PeDefinitions](../verification/aeneas/PeDefinitions.lean) catches dropping explicit SECTIONS directives under GNU defaults |
 | 92c0e6498b | Gap | X115 detects a PE SECTION sentinel counting the relocation section twice |
 | 5f974a8855 | Gap | X116 detects GNU garbage collection losing an ordinary object definition requested with `-u` |
 | 1e58cda0e2 | Partial | X117 detects loss of the LLVMgold index list option for a regular partition |
@@ -130,7 +130,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | deb69eaf69 | Gap | X119 detects a Wasm definition moving twice when new and old positions coincide |
 | 009ce8d0cf | Gap | X120 detects a mismatched memory width accepted during a lazy Wasm member scan |
 | 8d9e175e04 | Gap | X121 catches Gold sending a separate `-R` file operand to the runtime search path |
-| b4938e5a51 | Gap | X122 catches a GNU section ASSERT that adds the section base to the location counter twice |
+| b4938e5a51 | Gap | X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof, catches a GNU section ASSERT that adds the section base to the location counter twice |
 | 415742323c | Gap | X123 catches growth of a Mach-O unwind table beyond its advertised size |
 | 3e0677519c | Gap | X124 detects a missing Natvis dependency note when hashing the file failed |
 | af3803d1dc | Gap | X125 detects a DSO reference keeping a hidden GNU IR definition externally visible |
@@ -179,7 +179,7 @@ and an expected assertion failure. All bounds below are part of the result.
 | 11362691e1 | Partial | X196 catches an explicit Wasm table displacing the implicit call target at index zero |
 | cfa78535b3 | Gap | X197 catches stale debug ranges when an unchanged object regains a live section |
 | 9f55df78a7 | Partial | X198 catches dropping an unchanged caller when a rebuilt archive is absent from the link list |
-| bc8e614b99 | Gap | X213 catches splitting MinGW LLD names at colons by checking all output ranges in order |
+| bc8e614b99 | Gap | [PeExclusions](../verification/aeneas/PeExclusions.lean) catches splitting MinGW LLD names at colons for operands of any length |
 
 The direct replays above caught restored historical decisions.
 X52 tests admission because the current type cannot hold the nil index.
@@ -238,8 +238,9 @@ temporary crates without changing the checkout.
 
 ## Corrections to the original sample
 
-[X209 and X210](kani-compositions.md#revisiting-the-final-five-entries)
-verify the current page-size and map-output policies. Accepting invalid
+[X209](kani-compositions.md#revisiting-the-final-five-entries) and
+[MapDispatch](../verification/aeneas/MapDispatch.lean) verify the current
+page-size and map-output policies. Accepting invalid
 page sizes would introduce a new bug. Treating GNU map-file failures as
 nonfatal would reinstate behavior superseded by the reference linker.
 Neither is the selected historical fault.
@@ -278,11 +279,11 @@ Neither is the selected historical fault.
 | [992dca54d6](https://github.com/kevinheavey/bald/commit/992dca54d6c38689c3189e6ef93457f85eecad31) | GNU CIE version 4 decoding and rewriting must consume and validate both address fields before alignment factors | `mixed_formats_advance_to_the_terminator_or_fail_once` checks record boundaries without decoding CIE augmentations |
 | [c1cd22d8e0](https://github.com/kevinheavey/bald/commit/c1cd22d8e0e50aa2990fc9f2257d891daefd7a53) | Inserting the default version must invalidate cached classifications for shifted version nodes | `exact_collisions_obey_list_precedence` builds one index and never reuses a cached classification after insertion |
 | [29882e1de6](https://github.com/kevinheavey/bald/commit/29882e1de63aa7a4bbf3521aaf70e6d596f39d27) | ARM64 thunk planning must retain cross-section branches that incremental tail reserves could put out of range | `margin_covers_every_aligned_drift` checks a supplied margin and misses the early span shortcut in sites |
-| [4a1269bdfe](https://github.com/kevinheavey/bald/commit/4a1269bdfe40f7e633bf4c43bdb5ff356c9514e4) | A Wasm function name left undefined by signature selection must still extract a later lazy provider | `repeated_wasm_providers_preserve_member_order_across_selection_changes` checks provider order without signature variants |
+| [4a1269bdfe](https://github.com/kevinheavey/bald/commit/4a1269bdfe40f7e633bf4c43bdb5ff356c9514e4) | A Wasm function name left undefined by signature selection must still extract a later lazy provider | [choose_exact](../verification/aeneas/ProviderChoice.lean) checks provider order without signature variants |
 | [cd48c4449b](https://github.com/kevinheavey/bald/commit/cd48c4449b8f0e8bdae1b229d135eeb611ce5ee1) | Reproducer response files must omit both separate and joined cache path options | `elf_capture_consumes_the_output_operand` checks option grouping but never inspects cache filtering or response bytes |
 | [e0bc26a349](https://github.com/kevinheavey/bald/commit/e0bc26a349f67ce1803220669837c36c2312f1fa) | Dead functions named by symbols must contribute no compact unwind entry even at image base zero | `merged_entries_match_fresh_precedence_and_boundaries` receives resolved rows and never checks dead symbol placement |
 | [0cb61f2535](https://github.com/kevinheavey/bald/commit/0cb61f25359d56a3ad7eaffb1bd785329eb21d1d) | A partial Wasm link must preserve implicit calls on table zero even when it also emits explicit table symbols | WAS2 `resolved_import_precedes_the_implicit_table` substitutes a symbol-less pin check and omits partial-link flags and PIC writes |
-| [662722120d](https://github.com/kevinheavey/bald/commit/662722120da1c2132f50b40e2251b0d295c4e369) | Wasm COMDATs and signature variants must resolve in encounter order and discarded definitions retain their binding | `repeated_wasm_providers_preserve_member_order_across_selection_changes` omits nested parse order and discarded symbol binding |
+| [662722120d](https://github.com/kevinheavey/bald/commit/662722120da1c2132f50b40e2251b0d295c4e369) | Wasm COMDATs and signature variants must resolve in encounter order and discarded definitions retain their binding | [choose_exact](../verification/aeneas/ProviderChoice.lean) omits nested parse order and discarded symbol binding |
 | [c861775b62](https://github.com/kevinheavey/bald/commit/c861775b62a0c8a70cdfa016d561983079c7338f) | COFF placement compares everything after the first dollar sign | `after_removal_fits_agrees_with_every_retained_contribution` uses a single separator |
 | [ea4221eb86](https://github.com/kevinheavey/bald/commit/ea4221eb865734aa0e542d1070c4b03a92602f43) | A PDB module stream index cannot be the nil value 65535 | DBI file information proofs check names and counts without exercising `ModuleStreamIndex::new` |
 | [eb3958b475](https://github.com/kevinheavey/bald/commit/eb3958b4757d63dcf6d0ccf27851c34b9c8ba2a5) | A short resident page must refuse an overlong chunk when the write limit grows | The write proofs use full pages at a fixed limit |

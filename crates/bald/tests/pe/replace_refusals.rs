@@ -360,6 +360,24 @@ fn removed_names_lose_their_public_symbols() {
     assert!(!publics.contains("unused_name"), "{publics}");
 }
 
+/// Clang declares a class's `??_E` a weak alias in each object that uses it,
+/// which may be the changed object alone.
+#[test]
+fn patched_objects_keep_the_publics_of_their_weak_aliases() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let pdb = format!("/pdb:{}", t.path("app.pdb").display());
+    let extra = ["/debug:full", pdb.as_str()];
+    let main = t.cc("m.s", ".globl entry\nentry: call real\n call f\n ret\n.globl real\nreal: movl $7, %eax\n ret\n");
+    let source = |code: &str| format!(".globl f\nf: {code}\n call al\n ret\n.weak al\n.set al, real\n");
+    let a = t.cc("a.s", &source("nop"));
+    link_to(&t, "app", &[&main, &a], &extra);
+    t.cc("a.s", &source("addl $1, %eax\n addl $2, %eax"));
+    assert_patched(&link_to(&t, "app", &[&main, &a], &extra), "weak alias");
+    let publics = Command::new("llvm-pdbutil").args(["dump", "-publics"]).arg(t.path("app.pdb")).checked_output();
+    let publics = String::from_utf8_lossy(&publics.stdout);
+    assert!(publics.contains("`al`"), "{publics}");
+}
+
 /// In a GNU-style link a patch's new public in code is a PDB function even
 /// without the COFF function type, as the full link's are (GNU ld's
 /// `--pdb` rule).
@@ -510,6 +528,38 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
     link("fresh.exe", Some("0"));
     let app = fs::read(t.path("app.exe")).unwrap();
     assert!(app == fs::read(t.path("fresh.exe")).unwrap());
+}
+
+/// A library's member that only defines a name weakly does not end GNU ld's
+/// search, so the first reference to the name can load another one as well.
+#[test]
+fn references_to_a_library_name_defined_weakly_first_match_a_full_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let link = |out: &str, cache: Option<&str>| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args(["--no-fork", "--stats", "-m", "i386pep", "--incremental"])
+            .args(["-e", "entry", "-o"])
+            .arg(t.path(out))
+            .args(["m.o", "other.o", "lib.a"].map(|name| t.path(name)));
+        match cache {
+            Some(cache) => command.env("BALD_CACHE", cache),
+            None => command.env_remove("BALD_CACHE"),
+        };
+        command.checked_output()
+    };
+    let compile = |name: &str, src: &str| compile_mingw(&t, name, src);
+    compile("weak", "__attribute__((weak)) int chosen(void) { return 1; }");
+    compile("strong", "int chosen(void) { return 7; }");
+    compile("other", "int other(void) { return 5; }");
+    t.llvm_ar("lib.a", &[&t.path("weak.o"), &t.path("strong.o")]);
+    compile("m", "int other(void); int entry(void) { return other()*3; }");
+    link("app.exe", None);
+    compile("m", "int other(void); int chosen(void); int entry(void) { return other()*3 + chosen(); }");
+    link("app.exe", None);
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine"), 22);
+    link("fresh.exe", Some("0"));
+    assert_exit_in_prefix(&t.path("fresh.exe"), &t.path("wine"), 22);
 }
 
 /// GNU `--defsym name=target` redirects references to `name` even where an

@@ -8,19 +8,19 @@ use bald_fast_relink_probe::{
 use bald_input_cache_state as input_cache;
 use bald_input_load::InputContext;
 use bald_output_io::OutputTransaction;
+use bald_relink_artifact::map::{self, Map};
 use bald_timing::{Timer, report};
 
 mod ctf;
 mod gdb;
 mod icf;
-mod map;
 mod names;
 mod unmoved;
 
 pub struct Plan<'cmd> {
     lazy: Option<Box<bald_relink_lazy_patch::Patch>>,
     verdict: FastVerdict,
-    map: Option<Vec<u8>>,
+    map: Option<Map>,
     mode: bald_output_io::OutputMode,
     endbr: Option<bald_elf_incr_endbr::Pending>,
     errata: Option<bald_elf_incr_errata::patch::Pending>,
@@ -154,10 +154,14 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
         verdict = FastVerdict::Full(FastRelinkMiss::PatchProofFailed);
     }
     let mut map = None;
-    if args.common.map_file.is_some() && !matches!(verdict, FastVerdict::Full(_)) {
-        map = bald_relink_artifact::load(par, cache).and_then(|bytes| match &verdict {
-            FastVerdict::Null(plan) if plan.rename.is_none() => Some(bytes),
-            FastVerdict::Patch(plan) if plan.cache.rename.is_none() => map::rewrite(&bytes, plan),
+    if let Some(path) = &args.common.map_file
+        && !matches!(verdict, FastVerdict::Full(_))
+    {
+        map = map::load(par, cache, path).and_then(|map| match &verdict {
+            FastVerdict::Null(plan) if plan.rename.is_none() => Some(map),
+            FastVerdict::Patch(plan) if plan.cache.rename.is_none() => {
+                bald_elf_relink_map::rewrite(&map.into_bytes(path)?, plan).map(Map::Copy)
+            }
             FastVerdict::Full(_) | FastVerdict::Null(_) | FastVerdict::Patch(_) => None,
         });
         if map.is_none() {
@@ -341,6 +345,9 @@ pub fn complete(
         }
     }
     let null = matches!(&plan.verdict, FastVerdict::Null(_));
+    if !null && map.is_some() {
+        map::before_patch(cache.read());
+    }
     let result = bald_fast_relink::complete_fast_relink_mode(
         par,
         cache,
@@ -378,14 +385,8 @@ pub fn complete(
             session.save();
         }
         if let Some(map) = map {
-            bald_relink_artifact::replay(
-                par,
-                cache.read(),
-                output,
-                map,
-                plan.map.as_deref().context("the recorded map became unavailable")?,
-                transaction,
-            )?;
+            let retained = plan.map.context("the recorded map became unavailable")?;
+            map::replay(par, context, (output, map), retained, null, transaction)?;
         }
         if null {
             bald_elf_replace_verified::preserve_null(par, cache);

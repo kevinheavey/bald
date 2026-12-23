@@ -258,7 +258,7 @@ pub fn type_sources<'a>(
     omit_lto_summaries: bool,
 ) -> Result<Vec<bald_pdb_model::TypeSource<'a>>> {
     par.iter(objects)
-        .filter(|object| !(omit_lto_summaries && object.lto_summary))
+        .filter(|object| !(omit_lto_summaries && object.lto_summary.is_some()))
         .map(|object| Ok(bald_pdb_model::TypeSource { name: &object.name, types: object.codeview_types()? }))
         .collect()
 }
@@ -404,13 +404,14 @@ pub fn pdb<'a>(
     // Directive-only IR views preserve link policy, but are not LLD PDB compilands.
     let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
     let omit_lto_summaries = !options.gnu_symbols;
-    let pdb_objects: Vec<_> =
-        (hidden..objects.len()).filter(|&index| !(omit_lto_summaries && objects[index].lto_summary)).collect();
+    let pdb_objects: Vec<_> = (hidden..objects.len())
+        .filter(|&index| !(omit_lto_summaries && objects[index].lto_summary.is_some()))
+        .collect();
     let mut modules: Vec<_> = modules
         .into_iter()
         .enumerate()
         .filter_map(|(index, module)| {
-            (index >= hidden && !(omit_lto_summaries && objects[index].lto_summary)).then_some(module)
+            (index >= hidden && !(omit_lto_summaries && objects[index].lto_summary.is_some())).then_some(module)
         })
         .collect();
     // Linker-defined publics include import slots/thunks and allocated

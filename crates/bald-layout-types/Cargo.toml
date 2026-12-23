@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "19.0.0"
+version = "20.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -29,6 +29,7 @@ bald-folded-sections.workspace = true
 bald-veneer-routes.workspace = true
 bald-layout-placement.workspace = true
 rustc-hash.workspace = true
+bald-args-diagnostics.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
 bald-elf-sparc64-plt.workspace = true

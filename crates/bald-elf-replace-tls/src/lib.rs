@@ -484,10 +484,8 @@ pub fn place(
     let tls = image.tls.ok_or("a changed object has thread-local data the image lacks")?;
     let section = object.elf.sections[i];
     let mut bases: Vec<u64> = (pinned.iter()).map(|&(value, address, _)| address.wrapping_sub(value)).collect();
-    // A local's name is the image's only when one symbol has it, and then
-    // the place is this object's only if the full link put it there.
-    let named = bases.is_empty();
-    if named {
+    // A local's name is the image's only when one symbol has it.
+    if bases.is_empty() {
         let symbols: Vec<(usize, &[u8])> = (object.symbols.iter().enumerate())
             .filter(|(_, s)| s.shndx as usize == i && s.kind() == STT_TLS)
             .map(|(k, _)| (k, object.symbol_name(k)))
@@ -509,9 +507,11 @@ pub fn place(
     } else {
         tls.start <= base && end <= tls.initialized
     };
-    let owned = || (ranges.iter()).any(|&(at, size, _)| at <= base && end <= at.saturating_add(size));
+    // A symbol that changed places with its neighbour in the section, or one
+    // of another object's name, gives a place the full link gave others.
+    let owned = (ranges.iter()).any(|&(at, size, _)| at <= base && end <= at.saturating_add(size));
     let fits = (pinned.iter()).all(|&(value, _, room)| value <= section.size && section.size - value <= room);
-    if bases.iter().any(|&b| b != base) || !fits || base % section.align.max(1) != 0 || !room || (named && !owned()) {
+    if bases.iter().any(|&b| b != base) || !fits || base % section.align.max(1) != 0 || !room || !owned {
         return Err("a changed object's thread-local data would move or grow".into());
     }
     Ok(base)

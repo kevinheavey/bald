@@ -129,6 +129,105 @@ pub enum IdProviders {
     Multiple(RaggedTable<usize>),
 }
 
+/// What a member's definitions add to an index with one provider per ID.
+#[derive(Clone, Copy)]
+enum Claimed {
+    Once,
+    Outside,
+    Twice,
+}
+
+fn enter_unique<D: AsRef<[usize]>>(providers: &mut [usize], members: &[D]) -> Claimed {
+    for (member, definitions) in members.iter().enumerate() {
+        match claim_free(providers, definitions.as_ref(), member) {
+            Claimed::Once => {}
+            refused @ (Claimed::Outside | Claimed::Twice) => return refused,
+        }
+    }
+    Claimed::Once
+}
+
+#[inline(always)]
+fn claim_free(providers: &mut [usize], definitions: &[usize], member: usize) -> Claimed {
+    for &id in definitions {
+        if id >= providers.len() {
+            return Claimed::Outside;
+        }
+        if providers[id] != usize::MAX {
+            return Claimed::Twice;
+        }
+        providers[id] = member;
+    }
+    Claimed::Once
+}
+
+/// Group every claim by its ID, keeping member order. `counts` starts at zero
+/// for each ID. None if a definition names another ID.
+fn group<D: AsRef<[usize]>>(mut counts: Vec<usize>, members: &[D]) -> Option<IdProviders> {
+    if !count_all(&mut counts, members) {
+        return None;
+    }
+    if counts.iter().all(|&count| count <= 1) {
+        counts.fill(usize::MAX);
+        for (member, definitions) in members.iter().enumerate() {
+            enter(&mut counts, definitions.as_ref(), member);
+        }
+        return Some(IdProviders::Single(counts));
+    }
+    // Revisit the caller's compact member lists, avoiding another full
+    // (symbol, member) claim array just to transpose already-interned IDs.
+    let mut providers = empty_rows(&counts);
+    counts.fill(0);
+    for (member, definitions) in members.iter().enumerate() {
+        append_all(&mut providers, &mut counts, definitions.as_ref(), member);
+    }
+    Some(IdProviders::Multiple(providers))
+}
+
+fn count_all<D: AsRef<[usize]>>(counts: &mut [usize], members: &[D]) -> bool {
+    for definitions in members {
+        if !count(counts, definitions.as_ref()) {
+            return false;
+        }
+    }
+    true
+}
+
+#[inline(always)]
+fn count(counts: &mut [usize], definitions: &[usize]) -> bool {
+    for &id in definitions {
+        if id >= counts.len() {
+            return false;
+        }
+        counts[id] += 1;
+    }
+    true
+}
+
+#[inline(always)]
+fn enter(providers: &mut [usize], definitions: &[usize], member: usize) {
+    for &id in definitions {
+        providers[id] = member;
+    }
+}
+
+#[inline(always)]
+fn append_all(providers: &mut RaggedTable<usize>, counts: &mut [usize], definitions: &[usize], member: usize) {
+    for &id in definitions {
+        append(providers, counts, id, member);
+    }
+}
+
+#[inline(always)]
+fn append(providers: &mut RaggedTable<usize>, counts: &mut [usize], row: usize, member: usize) {
+    providers[row][counts[row]] = member;
+    counts[row] += 1;
+}
+
+fn empty_rows(counts: &[usize]) -> RaggedTable<usize> {
+    RaggedTable::filled(counts.iter().copied(), 0)
+}
+
 /// The same member-order policy for callers that already intern symbol names.
 /// Provider rows are indexed directly by ID. Later symbols outside the initial
 /// domain have no providers; selection still survives live-symbol restarts.
@@ -149,12 +248,10 @@ impl IdMemberOrder {
         let mut providers = Vec::<usize>::new();
         providers.try_reserve_exact(symbol_count)?;
         providers.resize(symbol_count, usize::MAX);
-        for (member, definitions) in members.iter().enumerate() {
-            for &id in definitions.as_ref() {
-                let slot = providers.get_mut(id).context("archive symbol ID outside initial domain")?;
-                anyhow::ensure!(*slot == usize::MAX, "duplicate archive symbol ID in unique index");
-                *slot = member;
-            }
+        match enter_unique(&mut providers, members) {
+            Claimed::Once => {}
+            Claimed::Outside => anyhow::bail!("archive symbol ID outside initial domain"),
+            Claimed::Twice => anyhow::bail!("duplicate archive symbol ID in unique index"),
         }
         Ok(Self { providers: IdProviders::Single(providers), selected: vec![false; members.len()] })
     }
@@ -167,41 +264,17 @@ impl IdMemberOrder {
         let mut counts = Vec::<usize>::new();
         counts.try_reserve_exact(symbol_count)?;
         counts.resize(symbol_count, 0);
-        for definitions in members {
-            for &id in definitions.as_ref() {
-                *counts.get_mut(id).context("archive symbol ID outside initial domain")? += 1;
-            }
-        }
-        if counts.iter().all(|&count| count <= 1) {
-            counts.fill(usize::MAX);
-            for (member, definitions) in members.iter().enumerate() {
-                for &id in definitions.as_ref() {
-                    counts[id] = member;
-                }
-            }
-            return Ok(Self { providers: IdProviders::Single(counts), selected: vec![false; members.len()] });
-        }
-        // Revisit the caller's compact member lists, avoiding another full
-        // (symbol, member) claim array just to transpose already-interned IDs.
-        let mut providers = RaggedTable::filled(counts.iter().copied(), 0);
-        counts.fill(0);
-        for (member, definitions) in members.iter().enumerate() {
-            for &id in definitions.as_ref() {
-                providers[id][counts[id]] = member;
-                counts[id] += 1;
-            }
-        }
-        Ok(Self { providers: IdProviders::Multiple(providers), selected: vec![false; members.len()] })
+        let providers = group(counts, members).context("archive symbol ID outside initial domain")?;
+        Ok(Self { providers, selected: vec![false; members.len()] })
     }
 
     fn from_claims(mut counts: Vec<usize>, claims: Vec<(usize, usize)>, selected: Vec<bool>) -> Self {
         // Transpose member claims into one provider allocation. Preserve the
         // original member order, including duplicate and discarded claims.
-        let mut providers = RaggedTable::filled(counts.iter().copied(), 0);
+        let mut providers = empty_rows(&counts);
         counts.fill(0);
         for (row, member) in claims {
-            providers[row][counts[row]] = member;
-            counts[row] += 1;
+            append(&mut providers, &mut counts, row, member);
         }
         Self { providers: IdProviders::Multiple(providers), selected }
     }

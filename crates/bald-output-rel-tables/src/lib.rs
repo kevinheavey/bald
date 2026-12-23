@@ -116,8 +116,11 @@ pub fn build_section_names(
             relocations.len()
         )));
     }
-    // Reserve room for metadata and one short name per section without a sizing pass.
-    let mut table = Vec::with_capacity(64 + 8 * outsecs.len());
+    // A partial link of split sections has tens of megabytes of names.
+    let names: usize = (outsecs.iter().zip(relocations))
+        .map(|(section, records)| section.name.len() + 1 + if records.is_empty() { 0 } else { ".crel".len() })
+        .sum();
+    let mut table = Vec::with_capacity(128 + names);
     table.push(0);
     let mut offsets = Vec::with_capacity(outsecs.len());
     for (index, (section, records)) in outsecs.iter().zip(relocations).enumerate() {

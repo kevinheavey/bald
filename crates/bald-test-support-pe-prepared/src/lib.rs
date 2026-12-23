@@ -42,6 +42,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         common_place: Default::default(),
         common_out: None,
         common_spans: Default::default(),
+        script_commons: Default::default(),
         forced_symbols: Default::default(),
         forced_imports: Default::default(),
         thunk_syms: Default::default(),

@@ -424,13 +424,14 @@ pub fn collect_call_graph(
 /// answer.
 pub fn write_symbol_order(
     par: &bald_par::Par,
-    path: &std::path::Path,
+    report: &bald_call_graph_types::SymbolOrderReport<'_>,
     output_transaction: &bald_output_io::OutputTransaction,
     order: &[InputSectionId],
     files: &[FileRef],
     resolution: &Resolution,
 ) -> Result<()> {
     use std::io::Write as _;
+    let Some(path) = report.take() else { return Ok(()) };
     let mut by_section: FxHashMap<InputSectionId, Vec<&[u8]>> = FxHashMap::default();
     let _ = resolution;
     let ordered: rustc_hash::FxHashSet<_> = order.iter().copied().collect();

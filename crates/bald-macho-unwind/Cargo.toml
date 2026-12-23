@@ -13,9 +13,6 @@ bald-binary-read.workspace = true
 bald-eh-frame-read.workspace = true
 bald-macho-types.workspace = true
 
-[target.'cfg(kani)'.dependencies]
-bald-macho-unwind-table.workspace = true
-
 [lints]
 workspace = true
 

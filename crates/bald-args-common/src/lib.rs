@@ -209,10 +209,8 @@ impl EntryPoint {
 
     pub fn as_bytes(&self) -> &[u8] {
         match self {
-            Self::DriverDefault => b"_start",
-            Self::ScriptFallback => b"start",
-            Self::CommandLine(name) => name.as_bytes(),
             Self::Script(name) => name,
+            Self::DriverDefault | Self::ScriptFallback | Self::CommandLine(_) => self.text().as_bytes(),
         }
     }
 

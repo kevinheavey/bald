@@ -12,7 +12,7 @@ private def query (kind : Kind) (values variants : List String) : Tests :=
 
 private def check (k : Kind) (bits options : List String) (want : Assignment) : IO Unit := do
   let q := query k bits options
-  let xs := execute compiled q.ask 613 0
+  let xs := execute compiled q.ask 618 0
   unless xs == some (outcome k q) && xs.bind decode == some want && assigned k q == want do
     throw (IO.userError s!"wrong {repr k} result for {bits}, {options}: {repr xs}")
 
@@ -52,7 +52,7 @@ def run : IO Unit := do
     let want : Assignment := if ok then ⟨.ok,.linker⟩ else ⟨.failed,.previous⟩
     let delegated : List Fast.Signal := if ok then [.delegate,.compact,.success] else [.delegate,.error]
     unless caller.resolve == want &&
-        (execute compiled caller.reentry.ask 613 0).bind decode == some want &&
+        (execute compiled caller.reentry.ask 618 0).bind decode == some want &&
         execute Fast.actual (caller.answers (fun _ => !ok)).ask 91 0 == some delegated do
       throw (IO.userError "weak retry did not determine the fast caller result")
 

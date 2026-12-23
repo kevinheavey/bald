@@ -1,4 +1,6 @@
 //! Runtime relocation order: resolvers may read slots filled by earlier records.
+pub mod relative;
+
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, RelocFormat, SHN_UNDEF, STT_GNU_IFUNC};
 

@@ -39,7 +39,7 @@ still rely on the enclosing code supplying the events in order.
 | --- | --- | --- |
 | ALT3.drain, now the [SessionDrain](../verification/aeneas/SessionDrain.lean) proof | Start with success or any first claim error. Check one more frame, transport failure or EOF through the real drain loop. A separate run checks up to four complete frames. | Continue past a transport error. |
 | X97 | Start with no prior ARM unwind description or any saved description. Check which row survives and the new state, including external references. The writer still has three boundaries and a terminal. | Coalesce adjacent external references when merging is enabled. |
-| X98, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) proof, and X99 | The SFrame filter is stateless. Check the inputs and header reads for any number of sections at 32-bit indices. X99 still collects four sections. | Narrow the section index to 16 bits. |
+| X98 and X99, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) and [SframeRetired](../verification/aeneas/SframeRetired.lean) proofs | The SFrame filter is stateless. Check the inputs and header reads for any number of sections at 32-bit indices. X99 checks any placements. | Narrow the section index to 16 bits. |
 | X140 | A prior stack maximum and the current request determine the next maximum under the selected policy. A neighboring memory seal must survive. | Overwrite the maximum with the latest request. |
 | X158, now the [DebugMapSizes](../verification/aeneas/DebugMapSizes.lean) proof | The Mach-O suppression bit starts clear. Check any named function or anonymous size from either state, including repeated sizes and terminating translation errors. | Clear suppression on the first skipped size. |
 | X193 | An empty run or one owner's bounding interval summarizes earlier accepted placements. Success extends the interval and refusal leaves it intact. The three other runs stay fixed. | Use the latest end as the upper bound even when it shrinks the interval. |
@@ -52,7 +52,7 @@ The last column describes the observation that distinguishes it.
 
 | Case | Fault to reproduce | New distinction |
 | --- | --- | --- |
-| [PE image base](../crates/bald-pe-write-plan/src/image_base.rs) | Halve the PE32 slot range by clearing bit 27. | Exact offset for any 64-bit final hash and start, plus the real hash scan for zero to three ASCII bytes. |
+| PE image base, now the [AutoBase](../verification/aeneas/AutoBase.lean) proof | Halve the PE32 slot range by clearing bit 27. | GNU ld's exact base for a name of any length and any start. |
 | [PE2.direct](../crates/bald-pe-range-thunks/src/proofs.rs) | Force both direct branches to use 16-bit reach. | Independent 16-, 21- and 28-bit routes to a shared island. |
 | X110 | Skip the identity recheck after verifying the digest. | Replacement inode at the same path must survive rollback. |
 | X111 | Allow a second move to replace an armed rollback. | Both name pairs and the first rollback's authority must survive refusal. |
@@ -88,7 +88,6 @@ The last column describes the observation that distinguishes it.
 | X195 | Compare the end address instead of the last occupied byte. | Distinguish page boundaries from interiors for any power-of-two page size. |
 | X196 | Scan only the first code chunk. | A discarded or relocated call can precede an implicit call. |
 | X197 | Edit only the first DWARF range set. | Check both adjacent records and untouched storage after a shorter contribution. |
-| X213 | Return at most two nonempty names. | Five ASCII bytes admit three names. Check every ordered span. |
 
 ## Cases retained
 
@@ -110,7 +109,6 @@ These are review findings, without a claim that a new mutant passed.
 | X51 | Two providers plus demand and signature transitions. | Reenter a caller during extraction of competing offers. |
 | X86–X87 | Header charging and modular addresses for the first member. | Select the right AT expression across multiple LOADs. |
 | X101 | All relevant alignment residues and arbitrary start and final lengths. | Check size conversion on a single piece exceeding 32 bits. |
-| X102–X103 | Every 32-bit value and a nibble of overflow, then one decoded object. | Propagate independently marked objects through the same link. |
 | X107 | Exact cleanup count around name reuse. | Handle unlink failure followed by retry. |
 | X113 | Both widths and all fitting private tails. | Give file offsets and virtual addresses distinct origins. |
 | X115 | Two disjoint deferred jobs including reversed and adjacent ranges. | Exercise other job orders and count validation before increment. |
@@ -155,13 +153,10 @@ goal or exhausted unwind bound does not count.
 cargo test --locked -p bald-eh-frame-read -p bald-eh-frame-rewrite
 cargo kani --lib -Z stubbing -p bald-eh-frame-read --harness signed_data_alignment_agrees_in_scan_and_replacement
 cargo kani --lib -Z stubbing -p bald-eh-frame-rewrite --harness conversion_preserves_signed_data_alignment
-cargo kani --lib -Z stubbing -p bald-pe-write-plan --harness automatic_base_matches_every_final_hash
-cargo kani --tests -Z stubbing -p bald-pe-write-plan --harness automatic_bases_fit_their_field_for_any_start
-python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97 X99
-python3 scripts/kani-mutations.py --exact X124
+python3 scripts/kani-mutations.py --exact PE2.direct X92 X93 X97
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X159 X160 X161
-python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197 X213
+python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197
 ```
 
 For a new fault, edit one production site in a disposable checkout
@@ -196,8 +191,7 @@ The [composition notes](kani-compositions.md) give the exact input bounds.
 | X51 | Suppress competing extraction only for provided names. | A nested reference revisits an already defined name while its caller is suspended. |
 | X86–X87 | Always use the first or always the last AT expression. | Each LOAD uses its own cursor even when another has a higher AT. A native test separates them with PT_NOTE. |
 | X101 | Narrow a stream length before checking it. | Call the layout conversion with an arbitrary length, including 4 GiB, without allocating the payload. |
-| X102–X103 | Treat a single digit as the default or stop after the first object. | Vary numeric spelling and check each object's independent hotpatch flag and prior padding. |
-| X107 | Retry a failed temporary unlink. | Check the exact attempts and ownership across rollback and name reuse. |
+| X107 | Retry a failed temporary unlink. | Check the exact attempts and ownership across rollback and name reuse. Now a native test. |
 | X113 | Write the virtual address as the file offset. | Vary both origins independently for ARM and ARM64. |
 | X115 | Sort only the first two deferred ranges. | A third range can cover an earlier field. Separately check section numbers at their 16-bit limits. |
 | X144 | Stop looking past leading dashes after six bytes. | Vary twelve bytes and run the actual validator with up to 4,096 dashes in a Unix test. |
@@ -227,9 +221,9 @@ other proofs in the same crates and checks the companion counts in
 
 ```sh
 python3 scripts/kani-mutations.py --exact WAS4 X44 X46 X47 X49 X50 X51 X86 X87
-python3 scripts/kani-mutations.py --exact X101 X102 X103 X107 X113 X144
+python3 scripts/kani-mutations.py --exact X101 X113
 python3 scripts/kani-mutations.py --exact X149 X155 X164 X185 X187
-python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-pe-driver-lld-options bald-relink-lazy-layout
+python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-relink-lazy-layout
 ```
 
 For an independent fault, change `offset.wrapping_shl(scale)` to

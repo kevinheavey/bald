@@ -1,31 +1,7 @@
-use super::{FreeGap, Gaps, OutputState, Pinned, SectionState};
+use super::{FreeGap, Gaps, SectionState};
 
 fn gap(capacity: u64) -> SectionState {
     SectionState { key: b"\0cold\0".to_vec(), out: 0, off: 0, len: capacity, capacity }
-}
-
-#[kani::proof]
-#[kani::unwind(8)]
-fn a_pin_excludes_exactly_its_half_open_gap() {
-    let (rva, capacity, pin): (u64, u64, u64) = kani::any();
-    kani::assume(rva <= u64::MAX - capacity);
-    let output = OutputState {
-        name: vec![],
-        chars: 0,
-        rva,
-        file_off: 0,
-        size: capacity,
-        raw: capacity,
-        reserve: (capacity, capacity),
-        cursor: capacity,
-    };
-    let pinned = Pinned { key: 1, rva: pin, thunk_room: 16 };
-    let outputs = [output];
-    let eligible = FreeGap::eligible(&gap(capacity), &[pinned], None, &outputs);
-    assert_eq!(eligible, FreeGap::eligible(&gap(capacity), &[], Some(&[pin]), &outputs));
-    let blocked = pin.checked_sub(rva).is_some_and(|offset| offset < capacity);
-    assert_eq!(eligible, !blocked);
-    kani::cover!(capacity > 0 && pin == rva + capacity, "a pin just beyond the gap permits reuse");
 }
 
 // The allocator only copies split keys. Preserve their address identity

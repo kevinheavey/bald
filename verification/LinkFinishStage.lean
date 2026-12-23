@@ -26,7 +26,7 @@ structure Inputs where
 abbrev Edit := StateT Inputs (Except String)
 
 def isObject (b : ByteArray) : Bool :=
-  b.size ≥ 64 && number b 0 4 == 0x464c457f && number b 4 2 == 0x102 && number b 16 2 == 1
+  b.size ≥ 52 && number b 0 4 == 0x464c457f && (Format.of b).number b 16 2 == 1
 
 /-- True for the archives named by `--exclude-libs`. -/
 def Options.excluded (o : Options) (archive : String) : Bool :=
@@ -66,7 +66,7 @@ def Options.object (o : Options) (name : String) (hide : Bool) (b : ByteArray) :
     modify fun s => {s with names := s.names.insertIfNew (new.getD b) name}
     return new
   if !isObject b then return none
-  modify fun s => {s with target := s.target <|> some (number b 18 2,number b 48 4)}
+  modify fun s => {s with target := s.target <|> some ((Format.of b).number b 18 2,(Format.of b).flags b)}
   match LinkEdit.decode b with
   | .error e =>
     modify fun s => {s with failure := s.failure <|> some s!"{name}: {e}"}
@@ -134,10 +134,10 @@ loader read what the program headers of `own` name, which lies below the
 cut. There, only the place of the section headers and the value of
 the build ID can differ. -/
 def Extends (own new : ByteArray) : Prop :=
-  new = own ∨ ∃ x, Image.read own = .ok x ∧ ∀ i < x.cut, ¬ directoryField i →
+  new = own ∨ ∃ x, Image.read own = .ok x ∧ ∀ i < x.cut, ¬ directoryField (Format.of own) i →
     (∀ p n, x.identity = some (p,n) → i < p ∨ p+n ≤ i) → new.data[i]? = own.data[i]?
 
-instance (i : Nat) : Decidable (directoryField i) := by unfold directoryField; infer_instance
+instance (f : Format) (i : Nat) : Decidable (directoryField f i) := by unfold directoryField; infer_instance
 
 /-- Whether byte `i` belongs to the value of the build ID. -/
 def within (id : Option (Nat × Nat)) (i : Nat) : Bool :=
@@ -152,7 +152,7 @@ def extended (own new : ByteArray) : Bool :=
     | .ok x =>
       let id := x.identity
       (List.range x.cut).all fun i =>
-        decide (directoryField i) || within id i || decide (new.data[i]? = own.data[i]?)
+        decide (directoryField (Format.of own) i) || within id i || decide (new.data[i]? = own.data[i]?)
 
 theorem extended_sound {own new : ByteArray} (ok : extended own new = true) : Extends own new := by
   unfold extended at ok
@@ -216,6 +216,7 @@ theorem Stage.run_extends {s : Stage} {random own : ByteArray} {o : Outcome}
     simp only [pure,Except.pure,Except.ok.injEq] at ok
     subst o
     refine .inr ⟨x,read,fun i here other apart => ?_⟩
+    have other : ¬ directoryField x.format i := by unfold Image.format; rwa [read_file read]
     have same := (finish_loaded done).2 i here other fun p n h => apart p n (finish_identity done _ h)
     rw [read_file read] at same
     exact same

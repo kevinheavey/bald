@@ -645,6 +645,7 @@ pub fn resolve_finish<'link>(
                 discarded,
                 dsos,
                 shared,
+                magic,
                 dynamic,
                 pic,
                 relocatable,

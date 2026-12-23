@@ -398,6 +398,7 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
         },
         symbols: SymbolLayout { values, symtab, symbol_flags, lazy_locals: false, debug },
         metadata,
+        warnings: Vec::new(),
     })
 }
 

@@ -512,6 +512,7 @@ single adhoc_codesign
 single alias
 single alias_list
 single all_load
+single allow_sub_type_mismatches
 single allowable_client
 single appcontainer
 single application_extension

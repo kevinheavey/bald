@@ -55,6 +55,7 @@ fn explicit_undefined_strengthens_a_weak_dso_import_but_lld_globs_do_not() {
                         discarded: &[],
                         dsos: &dsos,
                         shared: false,
+                        magic: false,
                         dynamic: true,
                         pic: true,
                         relocatable: false,

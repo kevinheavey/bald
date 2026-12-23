@@ -129,6 +129,26 @@ pub fn choose_weak<'state>(
         let visible = rest.visible > 0
             || (copies.iter())
                 .any(|&(object, symbol)| !bald_macho_live::roots::hidden_copy(&objects[object].symbols[symbol]));
+        // The archive member that supplied a name is not loaded for it if an
+        // object that had none now defines it, though the member still does.
+        if let Some(global) = global_of(name)
+            && let Some(provider) = global.definer
+            && replaced.contains(&provider.get())
+            && provider.index() < state.object_count()
+            && state.object_name(provider.index()).ends_with(')')
+            && state.object_name(provider.index()).contains('(')
+        {
+            let strong = strong.get(&name).map(|def| match def {
+                Def::Section { obj, .. } => old.owner(obj.index()),
+                Def::Absolute { .. } | Def::Common { .. } => usize::MAX,
+            });
+            let owners = || copies.iter().map(|&(object, _)| old.owner(object)).chain(strong);
+            if owners().any(|owner| owner == provider.index())
+                && owners().any(|owner| owner != provider.index() && !had_copy(owner, global.name))
+            {
+                return Err(format!("{} may change its archive selection", global.name));
+            }
+        }
         let winner = if strong.contains_key(&name) {
             None
         } else {
@@ -245,6 +265,15 @@ fn elect(
         // link order.
         Some(global) if global.addr != 0 && rest.copies != 0 && global.flags & GlobalState::WEAK == 0 => {
             return Err(format!("{} is weak now, and an earlier weak copy may win", global.name));
+        }
+        // An unchanged object's strong definition wins, though nothing used
+        // it and dead stripping dropped it: it is not in the image to use.
+        Some(global)
+            if global.addr == 0
+                && global.flags & (GlobalState::WEAK | GlobalState::ABSOLUTE) == 0
+                && global.definer.is_some_and(|definer| !replaced(definer.get())) =>
+        {
+            return Err(format!("weak {} loses to a definition the image dropped", global.name));
         }
         // Its copies were all dead in the image: an unchanged object's copy
         // may come first in link order.

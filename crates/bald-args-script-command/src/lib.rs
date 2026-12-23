@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_args_script::{LinkerScriptState, ScriptInputMode, apply_linker_script};
 use bald_args_state::{
     CommonState, DefaultScript, ElfDynamicState, ElfLinkState, InputState, ParseState, PrintRequest, ScriptState,
+    require_anchors,
 };
 
 pub struct State<'state, 'arg> {
@@ -14,13 +15,7 @@ pub struct State<'state, 'arg> {
 
 pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> {
     if default {
-        let path = path.to_owned();
-        match &mut state.script.default_script {
-            Some(current) if state.common.mode.lld() => {
-                current.superseded.push(std::mem::replace(&mut current.path, path));
-            }
-            current => *current = Some(DefaultScript { path, superseded: Vec::new() }),
-        }
+        DefaultScript::choose(&mut state.script.default_script, path.to_owned(), state.common.mode.lld());
         return Ok(());
     }
     state.script.explicit_script = true;
@@ -42,7 +37,7 @@ pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
                 path,
                 &state.input.lib_dirs,
                 &mut state.common.aux_hash,
-                state.script.file_remap.as_ref(),
+                state.script.file_remap.as_ref().map(|remap| &remap.0),
             )
         };
         for earlier in superseded {
@@ -101,7 +96,7 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
     apply_linker_script(
         path,
         LinkerScriptState {
-            file_remap: state.script.file_remap.as_ref(),
+            file_remap: state.script.file_remap.as_ref().map(|remap| &remap.0),
             pages: (state.elf_link.z.max_page_size, state.elf_link.z.flags.common_page_size),
             default_max_page_size: 0x1000,
             lld: state.common.mode.lld(),
@@ -164,9 +159,8 @@ fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Resu
                 Vec::new(),
             )
         });
-        sections.inserts.retain(|insert| insert.anchor().is_some());
         // A directive-only replacement also removes the built-in insertion anchors.
-        sections.pending_inserts |= !sections.inserts.is_empty();
+        require_anchors(&mut sections.inserts, &mut sections.pending_inserts, |insert| insert.anchor().is_some());
     }
     if !state.common.mode.lld()
         && let Some(script) = &state.script.script_sections

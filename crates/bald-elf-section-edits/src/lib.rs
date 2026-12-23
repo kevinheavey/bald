@@ -92,7 +92,7 @@ pub fn discard_common(
     if !changed {
         return Ok(());
     }
-    par.iter(files).enumerate().try_for_each(|(fi, file)| -> Result<()> {
+    let check = |(fi, file): (usize, &FileRef<'_>)| -> Result<()> {
         for (si, section) in file.sections.iter().enumerate() {
             if section.sh_flags & SHF_ALLOC == 0 || discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
                 continue;
@@ -120,7 +120,9 @@ pub fn discard_common(
             }
         }
         Ok(())
-    })
+    };
+    // The first file's error, whichever thread met one first.
+    par.iter(files).enumerate().find_map_first(|input| check(input).err()).map_or(Ok(()), Err)
 }
 
 /// Excluded definitions are restored and diagnosed for the same live

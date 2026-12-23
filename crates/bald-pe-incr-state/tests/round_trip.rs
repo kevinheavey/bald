@@ -96,7 +96,8 @@ fn fixture() -> State<'static> {
         tls_alignments: Vec::new(),
         dependent_load_flags: None,
         fail_if_mismatch: Some(vec![(b"_ITERATOR_DEBUG_LEVEL".to_vec(), b"2".to_vec())]),
-        exports_all: true,
+        new_names: bald_pe_incr_export_state::NewNames::new(true, [7].into_iter()),
+        keeps_dwarf: true,
         exports: None,
         shadowed: Vec::new(),
         pdata: Some((0, 24)),
@@ -199,7 +200,7 @@ fn state_round_trips() {
     assert_eq!(decoded.code, state.code);
     assert_eq!(decoded.objects[0].discarded_comdats, 0x5678);
     assert_eq!(decoded.objects[0].contents_comdats, 0x9abc);
-    assert!(decoded.exports_all);
+    assert!(decoded.new_names.exports_all && decoded.new_names.used_by_lto(7));
     assert_eq!(decoded.resolve(b"missing"), None,);
     // A patch's tail, spliced over the old one, decodes to its state.
     decoded.add(name_key(b"new"), Resolved::Address(0x40));
@@ -393,10 +394,10 @@ fn pseudo(owner: u32, output: u32, rva: u32, capacity: u32) -> Vec<u8> {
 fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     let mut state = fixture();
     let ordinary = state.encode();
-    assert_eq!(&ordinary[..8], b"BPEINCST");
+    assert_eq!(&ordinary[..8], b"BPEINCSU");
     state.pseudo = Some(pseudo(0, 0, 0x1800, 3));
     let encoded = state.encode();
-    assert_eq!(&encoded[..8], b"BPEINCPS");
+    assert_eq!(&encoded[..8], b"BPEINCPT");
     assert_eq!(&encoded[8..ordinary.len() - 2], &ordinary[8..ordinary.len() - 2]);
     // The optional GUID mode and optional binding root terminate both tails.
     assert_eq!(&encoded[encoded.len() - 2..], &ordinary[ordinary.len() - 2..]);
@@ -420,7 +421,7 @@ fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     corrupt[ordinary.len() + 20] ^= 1;
     assert!(State::decode(&corrupt).is_none());
     let mut mislabeled = encoded;
-    mislabeled[..8].copy_from_slice(b"BPEINCST");
+    mislabeled[..8].copy_from_slice(b"BPEINCSU");
     assert!(State::decode(&mislabeled).is_none());
     assert!(State::decode(&ordinary).unwrap().pseudo.is_none());
 }

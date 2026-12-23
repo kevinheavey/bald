@@ -49,15 +49,6 @@ pub fn check(elf: &Elf<'_>, text: Option<u64>, data: Option<u64>, replaced: Opti
     check_static(elf, text, data, replaced, replaced.is_some(), false, None)
 }
 
-/// Static ELF32 uses a shorter main header and shorter program headers.
-/// The caller checks architecture-specific flags and 32-bit extents.
-pub fn check32(elf: &Elf<'_>) -> Result<(), Error> {
-    if elf.kind != 2 {
-        return Err(Contradiction("expected ET_EXEC".into()));
-    }
-    check_loads(elf, None, None, None, Profile { elf32: true, ..Profile::default() }, Padding::Plain)
-}
-
 /// The admitted SECTIONS grammar locates every load explicitly and omits
 /// FILEHDR and PHDRS. The header bytes remain outside all load segments.
 pub fn check_script(elf: &Elf<'_>, implicit_text_entry: bool) -> Result<(), Error> {
@@ -157,7 +148,6 @@ pub fn check_dynamic(elf: &Elf<'_>, shared: bool, frames: bool) -> Result<(), Er
 struct Profile {
     scripted: bool,
     implicit_text_entry: bool,
-    elf32: bool,
     shared: bool,
     client: bool,
     frames: bool,
@@ -267,11 +257,10 @@ fn check_loads(
     if elf.sections.is_empty() {
         return Err(Unsupported("expected section headers".into()));
     }
-    let (main_size, row_size) = if profile.elf32 { (52, 32) } else { (64, 56) };
-    if elf.phoff != main_size {
+    if elf.phoff != 64 {
         return Err(Unsupported("expected program headers directly after the ELF header".into()));
     }
-    let table_size = row_size * elf.segments.len() as u64;
+    let table_size = 56 * elf.segments.len() as u64;
     let headers = elf.phoff + table_size;
     let mut mapped_header = None;
     let mut phdr = None;
@@ -545,19 +534,18 @@ fn check_contents(
     for (index, s) in sections.iter().enumerate() {
         let permissions = match s.name {
             b".text" => 5,
-            b".ARM.exidx" if profile.elf32 && s.kind == 0x7000_0001 && s.flags == 0x82 => 4,
             b".init" | b".fini" if !dynamic || client => 5,
             b".iplt" if !dynamic || client => 5,
             b".rela.iplt" if !dynamic => 4,
             b".igot" if !dynamic || client => 6,
             b".stapsdt.base" if !dynamic || client && (s.kind, s.flags, s.size) == (1, 2, 1) => 4,
-            b"xray_instr_map" | b"xray_fn_idx" if !profile.elf32 && s.kind == 1 && s.flags == 0x82 => 4,
+            b"xray_instr_map" | b"xray_fn_idx" if s.kind == 1 && s.flags == 0x82 => 4,
             b"__patchable_function_entries"
-                if !dynamic && !profile.elf32 && s.kind == 1 && matches!(s.flags, 3 | 0x83) =>
+                if !dynamic && s.kind == 1 && matches!(s.flags, 3 | 0x83) =>
             {
                 6
             }
-            name if client && !profile.elf32 && s.kind == 1 && bald_validate_elf::is_identifier(name) => {
+            name if client && s.kind == 1 && bald_validate_elf::is_identifier(name) => {
                 match s.flags & !0x20_0000 {
                     2 => 4,
                     3 => 6,
@@ -566,7 +554,6 @@ fn check_contents(
                 }
             }
             name if !dynamic
-                && !profile.elf32
                 && s.kind == 1
                 && s.flags == 2
                 && bald_validate_elf::is_identifier(name) =>
@@ -613,11 +600,7 @@ fn check_contents(
             && s.name == b".got.plt"
             && s.size > 24
             && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
-        let alignment = if after_relro || after_headers {
-            align.max(PAGE)
-        } else {
-            align
-        };
+        let alignment = if after_relro || after_headers { align.max(PAGE) } else { align };
         // .tbss can align the ordinary section following .tdata without
         // consuming load space. The TLS checker verifies its exact start.
         let after_tls = index > 0

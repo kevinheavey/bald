@@ -120,7 +120,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
                 &cache_path,
                 &output,
                 &payload,
-                bald_relink_artifact::input_manifest(cache).unwrap(),
+                bald_relink_artifact::input_manifest(par, cache).unwrap(),
             )
         })
         .unwrap();
@@ -142,7 +142,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
                 &cache_path,
                 &output,
                 &unbound,
-                bald_relink_artifact::input_manifest(cache).unwrap(),
+                bald_relink_artifact::input_manifest(par, cache).unwrap(),
             )
         })
         .unwrap();
@@ -153,7 +153,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
                 &cache_path,
                 &output,
                 &payload,
-                bald_relink_artifact::input_manifest(cache).unwrap(),
+                bald_relink_artifact::input_manifest(par, cache).unwrap(),
             )
         })
         .unwrap();
@@ -255,7 +255,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
                     &cache_path,
                     &output,
                     &payload,
-                    bald_relink_artifact::input_manifest(cache).unwrap(),
+                    bald_relink_artifact::input_manifest(par, cache).unwrap(),
                 )
             })
             .unwrap();

@@ -3,6 +3,7 @@ import DynScriptPlan
 import LinkObjects
 import CoreLinkDisk
 import LinkReferenceThin
+import LinkReferenceSearch
 
 /-! Resolve the input-producing part of a script in argument order.
 Expand INCLUDE at its lexical position, including inside a SECTIONS body.
@@ -68,6 +69,14 @@ def State.files (s : State) : List Argument :=
 def target (name : String) : Option Nat :=
   match name with
   | "i386:x86-64" | "elf64-x86-64" => some 62
+  | "i386:x64-32" | "elf32-x86-64" => some 0x1003e
+  | "i386" | "elf32-i386" => some 3
+  | "arm" | "elf32-littlearm" => some 40
+  | "s390:64-bit" | "elf64-s390" => some 22
+  | "m68k" | "elf32-m68k" => some 4
+  | "sh" | "sh4" | "elf32-sh-linux" => some 42
+  | "powerpc" | "powerpc:common" | "elf32-powerpc" => some 20
+  | "sparc:v9" | "elf64-sparc" => some 43
   | "powerpc:common64" | "powerpc64" | "powerpc64le" | "elf64-powerpcle" => some 21
   | "loongarch" | "loongarch64" | "elf64-loongarch" => some 258
   | "aarch64" | "elf64-littleaarch64" => some 183
@@ -78,33 +87,6 @@ def constrain (s : State) (name : String) : ResultOf State := do
   let some machine := target name | throw "unsupported script target"
   unless s.machine.all (· == machine) do throw "inconsistent script targets"
   return {s with machine := some machine}
-
-/-- Bare paths are tried as written. Library requests search the
-supplied directories in order. -/
-def locate [Disk m] (dirs : List String) (name : String) (library : Bool) : m String := do
-  if name.isEmpty || name.contains '\x00' then Disk.fail "invalid script filename"
-  let p := System.FilePath.mk name
-  if !library || p.isAbsolute then
-    if ← Disk.present name then return name
-  if !p.isAbsolute then
-    for d in dirs do
-      let path := System.FilePath.mk d / p
-      if ← Disk.present path.toString then return path.toString
-  Disk.fail s!"missing linker input {name}"
-
-/-- Each directory offers its shared library before its archive. A
-later directory is consulted only when an earlier one has neither. -/
-def library [Disk m] (dirs : List String) (name : String) (static : Bool) : m String := do
-  if let some file := name.dropPrefix? ":" then return ← locate dirs file.toString true
-  unless static do
-    for d in dirs do
-      for ext in [".so",".a"] do
-        let path := System.FilePath.mk d / s!"lib{name}{ext}"
-        if ← Disk.present path.toString then return path.toString
-  for d in dirs do
-    let path := System.FilePath.mk d / s!"lib{name}.a"
-    if ← Disk.present path.toString then return path.toString
-  Disk.fail s!"cannot find -l{name}"
 
 def inputPath [Disk m] (dirs : List String) (name : String) (static fromScript : Bool) : m String := do
   if name.startsWith "-l" && name.length > 2 then

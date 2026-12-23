@@ -584,11 +584,12 @@ pub fn tlsgd_form(sec: &[u8], r_offset: u64, x32: bool) -> Option<GdForm> {
     if off < 3 || off + 12 > sec.len() || sec[off - 3..off] != [0x48, 0x8d, 0x3d] {
         return None;
     }
-    if x32 || off >= 4 && sec[off - 4] == 0x66 {
-        let call = &sec[off + 4..off + 8];
-        return (call == [0x66, 0x66, 0x48, 0xe8] || call == [0x66, 0x48, 0xff, 0x15]).then_some(GdForm::Small);
+    // The call decides the model: a 66 can also end the previous instruction.
+    let call = &sec[off + 4..off + 8];
+    if call == [0x66, 0x66, 0x48, 0xe8] || call == [0x66, 0x48, 0xff, 0x15] {
+        return (x32 || off >= 4 && sec[off - 4] == 0x66).then_some(GdForm::Small);
     }
-    large_model_call(sec, off).then_some(GdForm::Large)
+    (!x32 && large_model_call(sec, off)).then_some(GdForm::Large)
 }
 
 /// Validate a TLSDESC code sequence (-mtls-dialect=gnu2, small model):

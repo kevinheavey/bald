@@ -33,18 +33,20 @@ structure Program where
   align : Nat
 
 def readProgram (b : ByteArray) (i : Nat) : Program :=
-  let p := number b 32 8 + 56*i
-  let u := number b
-  ⟨u p 4,u (p+4) 4,u (p+8) 8,u (p+16) 8,u (p+32) 8,u (p+40) 8,u (p+48) 8⟩
+  let f := Format.of b
+  let h := f.readProgram b ((f.programs b).1+f.program*i)
+  ⟨h.kind,h.flags,h.offset,h.addr,h.filesz,h.memsz,h.align⟩
 
 def programs (b : ByteArray) : List Program :=
-  (List.range (number b 56 2)).map (readProgram b)
+  (List.range ((Format.of b).programs b).2).map (readProgram b)
 
 structure Image where
   file : ByteArray
   rows : Array Row
   /-- End of the headers, the segments and the sections of the layout. -/
   cut : Nat
+
+def Image.format (x : Image) : Format := Format.of x.file
 
 /-- Sections of the layout. A script can leave the processor's attributes
 outside every segment, and this stage never adds a section of such a kind. -/
@@ -53,23 +55,25 @@ def Row.laid (r : Row) := r.allocated || (0x70000000 ≤ r.kind && r.kind < 0x80
 def fileEnd (r : Row) := if r.kind == 8 then 0 else r.start+r.size
 
 def Image.read (b : ByteArray) : ResultOf Image := do
-  let u := number b
-  need (b.size ≥ 64 && u 0 4 == 0x464c457f && u 4 1 == 2 && u 5 1 == 1 && u 54 2 == 56 && u 58 2 == 64)
-    "expected a linked little-endian ELF64 image"
-  let sh := u 40 8
-  let count := Objects.sectionCount b
-  need (count > 0 && sh ≥ 64 && sh+64*count ≤ b.size) "invalid output section directory"
-  let names := sh+64*Objects.sectionNames b
-  let (ns,ne) := (u (names+24) 8,u (names+24) 8+u (names+32) 8)
+  let f := Format.of b
+  let u := f.number b
+  need (b.size ≥ f.header && (List.range 6).all (fun i => bytes b i == ((f.ident[i]?).getD 0).toNat) &&
+    u (f.header-10) 2 == f.program && u (f.header-6) 2 == f.section_) "expected a linked ELF image"
+  let sh := f.sections b
+  let count := f.sectionCount b
+  need (count > 0 && sh ≥ f.header && sh+f.section_*count ≤ b.size) "invalid output section directory"
+  let names := f.readSection b 0 (sh+f.section_*f.sectionNames b)
+  let (ns,ne) := (names.start,names.start+names.size)
   let mut rows := #[]
   for i in [:count] do
-    let p := sh+64*i
+    let p := sh+f.section_*i
     let name ← if i == 0 then pure .empty else cstring b (ns+u p 4) ne
-    rows := rows.push ⟨name,u (p+4) 4,u (p+8) 8,u (p+16) 8,u (p+24) 8,u (p+32) 8,u (p+40) 4,u (p+44) 4,
-      u (p+48) 8,u (p+56) 8⟩
+    let s := f.readSection b i p
+    rows := rows.push ⟨name,s.kind,s.flags,f.address b (p+8+f.word),s.start,s.size,s.link,s.info,f.sectionAlign b p,s.stride⟩
   let ends := (programs b).map (fun h => h.offset+h.filesz) ++
     (rows.toList.filter (·.laid)).map fileEnd
-  let cut := ends.foldl max (max 64 (u 32 8 + 56*u 56 2))
+  let (ph,n) := f.programs b
+  let cut := ends.foldl max (max f.header (ph+f.program*n))
   need (cut ≤ b.size) "invalid output segment extent"
   return ⟨b,rows,cut⟩
 
@@ -86,24 +90,23 @@ structure Extra where
 
 /-! ## The loaded part is preserved -/
 
-def word8 (v : Nat) : ByteArray :=
-  ⟨#[v.toUInt8,(v/256).toUInt8,(v/65536).toUInt8,(v/2^24).toUInt8,(v/2^32).toUInt8,(v/2^40).toUInt8,
-    (v/2^48).toUInt8,(v/2^56).toUInt8]⟩
-def word2 (v : Nat) : ByteArray := ⟨#[v.toUInt8,(v/256).toUInt8]⟩
-
 /-- Only e_shoff, e_shnum and e_shstrndx change before the cut. -/
-def join (b : ByteArray) (cut shoff count names : Nat) (tail : ByteArray) : ByteArray :=
-  b.extract 0 40 ++ (word8 shoff ++ (b.extract 48 60 ++ (word2 count ++ (word2 names ++ (b.extract 64 cut ++ tail)))))
+def join (f : Format) (b : ByteArray) (cut shoff count names : Nat) (tail : ByteArray) : ByteArray :=
+  let at_ := f.tableField
+  b.extract 0 at_ ++ (f.encode f.word shoff ++ (b.extract (at_+f.word) (f.header-4) ++
+    (f.encode 2 count ++ (f.encode 2 names ++ (b.extract f.header cut ++ tail)))))
 
-def directoryField (i : Nat) := (40 ≤ i ∧ i < 48) ∨ (60 ≤ i ∧ i < 64)
+def directoryField (f : Format) (i : Nat) :=
+  (f.tableField ≤ i ∧ i < f.tableField+f.word) ∨ (f.header-4 ≤ i ∧ i < f.header)
 
-theorem join_bytes {b tail : ByteArray} {cut shoff count names i : Nat}
-    (lo : 64 ≤ cut) (hi : cut ≤ b.size) (here : i < cut) (other : ¬ directoryField i) :
-    (join b cut shoff count names tail).data[i]? = b.data[i]? := by
+theorem join_bytes {f : Format} {b tail : ByteArray} {cut shoff count names i : Nat}
+    (lo : f.header ≤ cut) (hi : cut ≤ b.size) (here : i < cut) (other : ¬ directoryField f i) :
+    (join f b cut shoff count names tail).data[i]? = b.data[i]? := by
   have size : b.size = b.data.size := rfl
-  unfold directoryField at other
-  simp only [join,word8,word2,ByteArray.data_append,ByteArray.data_extract,Array.getElem?_append,
-    Array.size_extract,Array.getElem?_extract,List.size_toArray,List.length_cons,List.length_nil]
+  unfold directoryField Format.tableField Format.header at other
+  unfold Format.header at lo
+  simp only [join,Format.tableField,Format.header,ByteArray.data_append,ByteArray.data_extract,Array.getElem?_append,
+    Array.size_extract,Array.getElem?_extract,Format.encode_size]
   rw [size] at hi
   repeat' split
   all_goals first | omega | (congr 1; omega)
@@ -112,7 +115,7 @@ theorem join_bytes {b tail : ByteArray} {cut shoff count names i : Nat}
 
 /-- The tables of a linked image which this stage writes again. -/
 def Image.tables (x : Image) : List Nat :=
-  let own := Objects.sectionNames x.file
+  let own := x.format.sectionNames x.file
   own :: (x.rows.toList.zipIdx.filter fun (r,_) => r.kind == 2 || r.kind == 18).flatMap fun (r,i) =>
     if r.kind == 2 then [i,r.link] else [i]
 
@@ -157,21 +160,21 @@ def Image.tail (x : Image) (extras : List Extra) : ResultOf Tail := do
   let shoff := x.cut+body.size
   let names := kept.size+extras.length
   let count := names+1
-  need (count < 2^32 && shoff+64*count < 2^63) "output file too large"
+  need (count < 2^32 && shoff+64*count < x.format.space/2) "output file too large"
   let first : Header :=
     ⟨0,0,0,0,0,if count ≥ 0xff00 then count else 0,if names ≥ 0xff00 then names else 0,0,0,0⟩
   let rows := first::(headers.reverse.drop 1 ++ hs ++ [⟨own,3,0,0,start,known.data.size,0,0,1,0⟩])
   return ⟨shoff,if count ≥ 0xff00 then 0 else count,if names ≥ 0xff00 then 0xffff else names,
-    rows.foldl (fun b h => h.write b) body⟩
+    rows.foldl (fun b h => h.write b x.format) body⟩
 
 def Image.rebuild (x : Image) (extras : List Extra) : ResultOf ByteArray := do
-  need (decide (64 ≤ x.cut ∧ x.cut ≤ x.file.size)) "invalid output cut"
+  need (decide (x.format.header ≤ x.cut ∧ x.cut ≤ x.file.size)) "invalid output cut"
   let t ← x.tail extras
-  return join x.file x.cut t.shoff t.count t.names t.data
+  return join x.format x.file x.cut t.shoff t.count t.names t.data
 
 /-- The kernel and the dynamic loader read nothing but these bytes. -/
 def SameLoaded (old new : ByteArray) (cut : Nat) :=
-  ∀ i < cut, ¬ directoryField i → new.data[i]? = old.data[i]?
+  ∀ i < cut, ¬ directoryField (Format.of old) i → new.data[i]? = old.data[i]?
 
 theorem rebuild_loaded {x : Image} {es : List Extra} {b : ByteArray}
     (ok : x.rebuild es = .ok b) : SameLoaded x.file b x.cut := by
@@ -189,13 +192,14 @@ theorem rebuild_loaded {x : Image} {es : List Extra} {b : ByteArray}
 out. Undo this stage on a candidate, keeping every loaded byte as found. -/
 
 def restore (original candidate : ByteArray) (cut : Nat) : ByteArray :=
-  join candidate cut (number original 40 8) (number original 60 2) (number original 62 2)
+  let f := Format.of candidate
+  join f candidate cut (f.sections original) (f.number original (f.header-4) 2) (f.number original (f.header-2) 2)
     (original.extract cut original.size)
 
 /-- Undoing keeps the candidate's loaded bytes, so a check of the restored
 image is a check of what would be loaded. -/
 theorem restore_loaded {original candidate : ByteArray} {cut : Nat}
-    (lo : 64 ≤ cut) (hi : cut ≤ candidate.size) :
+    (lo : (Format.of candidate).header ≤ cut) (hi : cut ≤ candidate.size) :
     SameLoaded candidate (restore original candidate cut) cut :=
   fun _ here other => join_bytes lo hi here other
 

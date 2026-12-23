@@ -71,8 +71,8 @@ private theorem parts_clean (c : Context) (next : Nat) (sub : Option Nat) (ps : 
     (h : (ps.foldl (Work.part c next sub) w).state.problem = none) : w.state.problem = none :=
   fold_clean Work.state (Work.part c next sub) (part_clean c next sub) ps w h
 
-private theorem finish_clean {before e : Script.Env} {cmd : Script.Command} {o : Output} {ms : List Member} {at_ : Berth}
-    {w : Work} (h : (finish before e cmd o ms at_ w).problem = none) : w.state.problem = none := by
+private theorem finish_clean {m : Machine} {before e : Script.Env} {cmd : Script.Command} {o : Output} {ms : List Member} {at_ : Berth}
+    {w : Work} (h : (finish m before e cmd o ms at_ w).problem = none) : w.state.problem = none := by
   unfold finish at h
   dsimp only at h
   split at h

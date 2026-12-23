@@ -1,4 +1,5 @@
 import LinkStaticRelocations
+import ElfFormat
 
 /-! An editable ELF64 relocatable object. Relocation tables are attached to
 their target section, and groups list their members by section. Offsets,
@@ -55,6 +56,9 @@ structure Object where
   sections : Array Section
   /-- Entry zero is the null symbol. -/
   symbols : Array Symbol
+  format : Format := {}
+  /-- Relocations have no addend of their own. It is in the field instead. -/
+  inPlace : Bool := false
   deriving DecidableEq
 
 def absolute := 0x100000000 + 0xfff1
@@ -78,17 +82,23 @@ def cstring (b : ByteArray) (start stop : Nat) : ResultOf Name := do
 
 private def table (kind : Nat) := [2,3,18].contains kind
 
+/-- An addend without room of its own is a signed word in the field. Only
+relocations of data have one that this stage needs. -/
+def heldAddend (f : Format) (b : ByteArray) (target : Objects.Section) (offset : Nat) : Nat :=
+  if target.kind == 8 || offset+4 > target.size then 0 else (f.signed (f.number b (target.start+offset) 4) % 2^64).toNat
+
 def decode (b : ByteArray) : ResultOf Object := do
-  let u := number b
-  need (b.size ≥ 64 && u 0 4 == 0x464c457f && u 4 1 == 2 && u 5 2 == 0x101 && u 16 2 == 1 &&
-    u 20 4 == 1 && u 52 2 == 64 && u 58 2 == 64) "expected a little-endian ELF64 object"
-  let sh := u 40 8
-  let count := sectionCount b
-  need (count > 0 && count < 0x100000000 && sh ≥ 64 && sh+64*count ≤ b.size) "section headers"
-  let raw := (Array.range count).map fun i => readSection b 8 i (sh+64*i)
+  let f := Format.of b
+  let u := f.number b
+  need (b.size ≥ f.header && (List.range 7).all (fun i => bytes b i == ((f.ident[i]?).getD 0).toNat) && u 16 2 == 1 &&
+    u 20 4 == 1 && u (f.header-12) 2 == f.header && u (f.header-6) 2 == f.section_) "expected an ELF object"
+  let sh := f.sections b
+  let count := f.sectionCount b
+  need (count > 0 && count < 0x100000000 && sh ≥ f.header && sh+f.section_*count ≤ b.size) "section headers"
+  let raw := (Array.range count).map fun i => f.readSection b i (sh+f.section_*i)
   need (raw.all fun s => s.index == 0 || s.kind == 8 || s.kind == 0 || s.start+s.size ≤ b.size)
     "section outside file"
-  let some names := raw[sectionNames b]? | throw "missing section names"
+  let some names := raw[f.sectionNames b]? | throw "missing section names"
   let tables := raw.filter (·.kind == 2)
   need (tables.size ≤ 1) "multiple symbol tables"
   let extra := raw.find? (·.kind == 18)
@@ -102,10 +112,10 @@ def decode (b : ByteArray) : ResultOf Object := do
   let mut symbols := #[]
   if let some t := tables[0]? then
     let some strings := raw[t.link]? | throw "missing symbol names"
-    need (t.stride == 24 && t.size%24 == 0 && strings.start+strings.size ≤ b.size) "bad symbol table"
-    for i in [:t.size/24] do
-      let p := t.start+24*i
-      let shndx := u (p+6) 2
+    let row := f.symbol
+    need (t.stride == row && t.size%row == 0 && strings.start+strings.size ≤ b.size) "bad symbol table"
+    for i in [:t.size/row] do
+      let (name,info,other,shndx,value,size) := f.readSymbol b (t.start+row*i)
       let sect ← if shndx == 0xffff then do
           let some x := extra | throw "missing extended symbol indices"
           need (4*i+4 ≤ x.size) "truncated extended symbol indices"
@@ -117,8 +127,7 @@ def decode (b : ByteArray) : ResultOf Object := do
           let some pos := position[sect]? | throw "symbol section out of range"
           -- Assemblers can emit section symbols for tables. They name no storage.
           pure ((pos.map (·+1)).getD 0)
-      symbols := symbols.push ⟨← cstring b (strings.start+u p 4) (strings.start+strings.size),
-        u (p+4) 1,u (p+5) 1,sect,u (p+8) 8,u (p+16) 8⟩
+      symbols := symbols.push ⟨← cstring b (strings.start+name) (strings.start+strings.size),info,other,sect,value,size⟩
   if symbols.isEmpty then symbols := #[⟨.empty,0,0,0,0,0⟩]
   let mut relocs : Array (Array Reloc) := Array.replicate next #[]
   for s in raw do
@@ -128,10 +137,22 @@ def decode (b : ByteArray) : ResultOf Object := do
       need (tables.any (·.index == s.link)) "bad relocation symbol table"
       let mut rows := relocs[pos]!
       if s.kind == 4 then
-        need (s.stride == 24 && s.size%24 == 0) "bad relocation table"
-        for i in [:s.size/24] do
-          let p := s.start+24*i
-          rows := rows.push ⟨u p 8,u (p+8) 4,u (p+12) 4,u (p+16) 8⟩
+        let row := f.relocation true
+        need (s.stride == row && s.size%row == 0) "bad relocation table"
+        for i in [:s.size/row] do
+          let p := s.start+row*i
+          let (sym,kind) := f.info (f.address b (p+f.word))
+          let own := (f.signed (f.address b (p+2*f.word)) % 2^64).toNat
+          -- Objects for SH-4 have a part of the addend in the field.
+          let more := if u 18 2 == 42 then heldAddend f b target (f.address b p) else 0
+          rows := rows.push ⟨f.address b p,kind,sym,(own+more)%2^64⟩
+      else if f != {} then
+        let row := f.relocation false
+        need (s.kind == 9 && s.stride == row && s.size%row == 0) "bad relocation table"
+        for i in [:s.size/row] do
+          let p := s.start+row*i
+          let (sym,kind) := f.info (f.address b (p+f.word))
+          rows := rows.push ⟨f.address b p,kind,sym,heldAddend f b target (f.address b p)⟩
       else
         let t ← LinkReference.StaticRelocations.decodeTable b s
         for r in t.rows do
@@ -143,7 +164,7 @@ def decode (b : ByteArray) : ResultOf Object := do
   let mut sections := #[]
   for s in raw do
     let some (some pos) := position[s.index]? | continue
-    let p := sh+64*s.index
+    let p := sh+f.section_*s.index
     let name ← cstring b (names.start+u p 4) (names.start+names.size)
     let order ← if s.flags &&& 0x80 != 0 && s.link != 0 then do
         let some (some target) := position[s.link]? | throw "bad link-order section"
@@ -162,9 +183,9 @@ def decode (b : ByteArray) : ResultOf Object := do
     else
       need (s.link == 0 || order.isSome) "unsupported section link"
       sections := sections.push
-        {name, kind := s.kind, flags := s.flags, align := max 1 (u (p+48) 8), stride := s.stride,
+        {name, kind := s.kind, flags := s.flags, align := max 1 (f.sectionAlign b p), stride := s.stride,
          size := s.size, data, order, relocs := relocs[pos]!}
-  return ⟨u 18 2,u 48 4,u 7 1,sections,symbols⟩
+  return ⟨u 18 2,f.flags b,u 7 1,sections,symbols,f,f != {} && raw.any (·.kind == 9)⟩
 
 /-! ## Encoding -/
 
@@ -175,6 +196,9 @@ def push (n value : Nat) (b : ByteArray) : ByteArray := Id.run do
     out := out.push v.toUInt8
     v := v/256
   return out
+
+/-- Append a number in the byte order of a format. -/
+def pushAs (f : Format) (n value : Nat) (b : ByteArray) : ByteArray := if f.big then b ++ f.encode n value else push n value b
 
 def pad (b : ByteArray) (align : Nat) : ByteArray := Id.run do
   let mut out := b
@@ -226,21 +250,29 @@ structure Header where
   align : Nat := 1
   stride : Nat := 0
 
-def Header.write (h : Header) (b : ByteArray) : ByteArray :=
-  b |> push 4 h.name |> push 4 h.kind |> push 8 h.flags |> push 8 h.addr |> push 8 h.start |>
-    push 8 h.size |> push 4 h.link |> push 4 h.info |> push 8 h.align |> push 8 h.stride
+def Header.write (h : Header) (b : ByteArray) (f : Format := {}) : ByteArray :=
+  let push := pushAs f
+  let w := f.word
+  b |> push 4 h.name |> push 4 h.kind |> push w h.flags |> push w h.addr |> push w h.start |>
+    push w h.size |> push 4 h.link |> push 4 h.info |> push w h.align |> push w h.stride
 
 def ascii (s : String) : Name := s.toUTF8
 
 /-- Section rows and the symbol table, with offsets assigned in file order.
 Both the object encoder and the final image use the same ELF records. -/
-def symbolRow (name : Nat) (s : Symbol) (sect : Nat) (b : ByteArray) : ByteArray :=
+def symbolRow (name : Nat) (s : Symbol) (sect : Nat) (b : ByteArray) (f : Format := {}) : ByteArray :=
+  let push := pushAs f
   let field := if sect ≥ 0x100000000 then sect-0x100000000 else if sect ≥ 0xff00 then 0xffff else sect
-  b |> push 4 name |> push 1 s.info |> push 1 s.other |> push 2 field |> push 8 s.value |> push 8 s.size
+  if f.word == 4 then b |> push 4 name |> push 4 s.value |> push 4 s.size |> push 1 s.info |> push 1 s.other |> push 2 field
+  else b |> push 4 name |> push 1 s.info |> push 1 s.other |> push 2 field |> push 8 s.value |> push 8 s.size
 
 def indexWord (sect : Nat) := if sect ≥ 0xff00 && sect < 0x100000000 then sect else 0
 
 def write (o : Object) : ByteArray := Id.run do
+  let f := o.format
+  let push := pushAs f
+  let w := f.word
+  let row := f.relocation !o.inPlace
   let n := o.sections.size
   let owners := (Array.range n).filter fun i => (o.sections[i]?).any (!·.relocs.isEmpty)
   let relas := renumberOwners n owners
@@ -248,7 +280,7 @@ def write (o : Object) : ByteArray := Id.run do
   let strtab := symtab+1
   let wide : Bool := n ≥ 0xff00
   let names := strtab+1+wide.toNat
-  let mut b := ByteArray.mk (Array.replicate 64 0)
+  let mut b := ByteArray.mk (Array.replicate f.header 0)
   let mut strings : Strings := {}
   let mut headers : Array Header := #[⟨0,0,0,0,0,0,0,0,0,0⟩]
   let grouped := o.sections.foldl (init := (Std.HashSet.emptyWithCapacity : Std.HashSet Nat)) fun acc s =>
@@ -270,24 +302,25 @@ def write (o : Object) : ByteArray := Id.run do
       b := b ++ s.data
   for i in owners do
     let some s := o.sections[i]? | continue
-    let (t,name) := strings.add (ascii ".rela" ++ s.name)
+    let (t,name) := strings.add (ascii (if o.inPlace then ".rel" else ".rela") ++ s.name)
     strings := t
-    b := pad b 8
-    headers := headers.push ⟨name,4,if grouped.contains i then 0x240 else 0x40,0,b.size,24*s.relocs.size,symtab,i+1,8,24⟩
+    b := pad b w
+    headers := headers.push ⟨name,if o.inPlace then 9 else 4,if grouped.contains i then 0x240 else 0x40,0,b.size,row*s.relocs.size,symtab,i+1,w,row⟩
     for r in s.relocs do
-      b := b |> push 8 r.offset |> push 4 r.kind |> push 4 r.sym |> push 8 r.addend
+      b := b |> push w r.offset |> push w (f.joinInfo r.sym r.kind)
+      if !o.inPlace then b := push w r.addend b
   let mut symbolNames : Strings := {}
-  b := pad b 8
+  b := pad b w
   let start := b.size
   let mut locals := 0
   for s in o.symbols do
     let (t,name) := symbolNames.add s.name
     symbolNames := t
     if s.isLocal then locals := locals+1
-    b := symbolRow name s s.sect b
+    b := symbolRow name s s.sect b f
   let (t,name) := strings.add (ascii ".symtab")
   strings := t
-  headers := headers.push ⟨name,2,0,0,start,24*o.symbols.size,strtab,locals,8,24⟩
+  headers := headers.push ⟨name,2,0,0,start,f.symbol*o.symbols.size,strtab,locals,w,f.symbol⟩
   let (t,name) := strings.add (ascii ".strtab")
   strings := t
   headers := headers.push ⟨name,3,0,0,b.size,symbolNames.data.size,0,0,1,0⟩
@@ -301,17 +334,17 @@ def write (o : Object) : ByteArray := Id.run do
   let (t,name) := strings.add (ascii ".shstrtab")
   strings := t
   headers := headers.push ⟨name,3,0,0,b.size,strings.data.size,0,0,1,0⟩
-  b := pad (b ++ strings.data) 8
+  b := pad (b ++ strings.data) w
   let shoff := b.size
   let count := headers.size
   headers := headers.modify 0 fun h =>
     {h with size := if count ≥ 0xff00 then count else 0, link := if names ≥ 0xff00 then names else 0}
-  for h in headers do b := h.write b
-  let head := ByteArray.empty |> push 4 0x464c457f |> push 4 (0x010102+o.ident*2^24) |> push 8 0 |> push 2 1 |>
-    push 2 o.machine |> push 4 1 |> push 8 0 |> push 8 0 |> push 8 shoff |> push 4 o.flags |> push 2 64 |>
-    push 2 0 |> push 2 0 |> push 2 64 |> push 2 (if count ≥ 0xff00 then 0 else count) |>
+  for h in headers do b := h.write b f
+  let head := (⟨(f.ident ++ [o.ident.toUInt8]).toArray⟩ : ByteArray) |> push 8 0 |> push 2 1 |>
+    push 2 o.machine |> push 4 1 |> push w 0 |> push w 0 |> push w shoff |> push 4 o.flags |> push 2 f.header |>
+    push 2 0 |> push 2 0 |> push 2 f.section_ |> push 2 (if count ≥ 0xff00 then 0 else count) |>
     push 2 (if names ≥ 0xff00 then 0xffff else names)
-  return head.copySlice 0 b 0 64
+  return head.copySlice 0 b 0 f.header
 where
   renumberOwners (n : Nat) (owners : Array Nat) : Array (Option Nat) := Id.run do
     let mut out := Array.replicate n none

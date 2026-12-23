@@ -9,10 +9,15 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-note.workspace = true
+bald-output-stat.workspace = true
+bald-input-cache-format.workspace = true
 bald-atomic-write.workspace = true
 bald-par.workspace = true
+rayon.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
+bald-fast-relink-plan.workspace = true
 bald-input-load.workspace = true
 bald-input-cache-notes.workspace = true
 bald-input-cache-state.workspace = true

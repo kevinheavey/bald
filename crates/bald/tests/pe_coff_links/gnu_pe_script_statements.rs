@@ -1,0 +1,190 @@
+//! Statements of a GNU PE linker script that place, keep or name symbols.
+//! Expected values are GNU ld's.
+use crate::support::{bald_command, mc_tools, text};
+use bald_test_support_drivers::write_fixture;
+use bald_test_support_pe::pe::{P, readobj, run};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const TARGETS: [&str; 2] = ["x86_64-w64-mingw32", "i686-w64-mingw32"];
+
+/// A symbol's section number and its offset there.
+fn symbol(image: &Path, wanted: &str) -> (i64, u64) {
+    let dump = readobj(&["--symbols"], image);
+    let mut lines = dump.lines().map(str::trim).skip_while(|line| *line != format!("Name: {wanted}"));
+    let mut field = |key: &str| {
+        let line = lines.find_map(|line| line.strip_prefix(key)).unwrap_or_else(|| panic!("no {wanted}: {dump}"));
+        line.trim().to_owned()
+    };
+    let value = field("Value:").parse().unwrap();
+    let section = field("Section:");
+    let number = section.rsplit_once('(').unwrap().1.trim_end_matches(')').parse().unwrap();
+    (number, value)
+}
+
+/// The name, address and characteristics of each section.
+fn sections(image: &Path) -> Vec<(String, u64, u64)> {
+    let dump = readobj(&["--sections"], image);
+    let blocks = dump.split("Section {").skip(1);
+    blocks
+        .map(|block| {
+            let field = |key: &str| {
+                let line = block.lines().find_map(|line| line.trim().strip_prefix(key)).unwrap();
+                line.trim().trim_start_matches("Characteristics [ (").to_owned()
+            };
+            let hex =
+                |text: &str| u64::from_str_radix(text.trim_start_matches("0x").trim_end_matches(')'), 16).unwrap();
+            let name = field("Name:").split_whitespace().next().unwrap().to_owned();
+            (name, hex(&field("VirtualAddress:")), hex(&field("Characteristics [ (")))
+        })
+        .collect()
+}
+
+fn link(t: &P, target: &str, script: &str, args: &[&str], inputs: &[&Path]) -> PathBuf {
+    let script = write_fixture(t.path("s.ld"), script);
+    let image = t.path("out.exe");
+    let mut command = bald_command(t, &format!("{target}-ld"));
+    command.args(["-e", "start", "-T"]).arg(script).args(args).args(inputs).arg("-o").arg(&image);
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{target}: {}", text(&output));
+    image
+}
+
+/// Common symbols kept the offsets of a plain layout while a script moved
+/// everything else, so they lay inside other variables or reserved space.
+#[test]
+fn commons_go_where_the_script_says() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble(
+            "a",
+            target,
+            "\t.text\n\t.globl start\nstart:\n\tret\n\t.bss\n\t.globl big\n\t.p2align 5\nbig:\n\t.space 0x80\n\
+             \t.comm counters, 64, 5\n\t.comm one, 1, 0\n",
+        );
+        let around = |bss: &str| {
+            format!("SECTIONS {{ .text __image_base__ + 0x1000 : {{ *(.text) }} .bss BLOCK(0x1000) : {{ {bss} }} }}")
+        };
+        let bss = "heap = .; . += 0x8000; end = .; *(.bss) . = ALIGN(0x100); cs = .; *(COMMON) ce = .;";
+        let image = link(&t, target, &around(bss), &[], &[&object]);
+        let at = |name| symbol(&image, name).1;
+        assert_eq!((at("end"), at("big"), at("cs")), (0x8000, 0x8000, 0x8100), "{target}");
+        assert!(at("counters") >= at("cs") && at("counters") % 32 == 0 && at("one") >= at("cs"), "{target}");
+        assert!(at("counters") + 64 <= at("ce") && at("one") < at("ce") && at("ce") <= 0x8160, "{target}");
+
+        // Commons no statement names follow the whole section.
+        let image = link(&t, target, &around("*(.bss) . += 0x4000; stack = .;"), &[], &[&object]);
+        let at = |name| symbol(&image, name).1;
+        assert_eq!(at("stack"), 0x4080, "{target}");
+        assert!(at("counters") >= at("stack") && at("one") >= at("stack"), "{target}");
+    }
+}
+
+/// So did inputs that no statement names, such as `.data$foo` in `.data`.
+#[test]
+fn unnamed_inputs_follow_the_space_a_script_reserves() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble(
+            "a",
+            target,
+            "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.p2align 4\n\t.globl named\nnamed:\n\t.space 16\n\
+             \t.section .data$foo,\"dw\"\n\t.p2align 4\n\t.globl unnamed\nunnamed:\n\t.long 2\n",
+        );
+        let script = "SECTIONS { .text __image_base__ + 0x1000 : { *(.text) }
+             .data BLOCK(0x1000) : { LONG(3) heap = .; . += 0x100; *(.data) end = .; } }";
+        let image = link(&t, target, script, &[], &[&object]);
+        let at = |name| symbol(&image, name).1;
+        assert_eq!((at("heap"), at("named"), at("end"), at("unnamed")), (4, 0x110, 0x120, 0x120), "{target}");
+    }
+}
+
+/// `KEEP` matched an archive member under its `lib.a(member.o)` spelling, so
+/// a pattern that names the archive or the member kept nothing.
+#[test]
+fn keep_names_archives_and_their_members() {
+    let Some(t) = mc_tools(&["llvm-ar"]).then(P::new) else { return };
+    for target in TARGETS {
+        let main = t.assemble("main", target, "\t.text\n\t.globl start\nstart:\n\t.rva plugin\n");
+        let member = t.assemble(
+            "reg",
+            target,
+            "\t.section .text$p,\"xr\"\n\t.globl plugin\nplugin:\n\tret\n\t.section .init_tab,\"dr\"\n\t.long 7\n",
+        );
+        let archive = t.path(&format!("libreg-{target}.a"));
+        run(Command::new("llvm-ar").arg("rcs").arg(&archive).arg(&member));
+        for pattern in ["*libreg*.a:*(.init_tab)", "*libreg*.a:(.init_tab)", "*reg*.o*(.init_tab)"] {
+            let script = format!(
+                "SECTIONS {{ .text __image_base__ + 0x1000 : {{ *(.text .text$p) }}
+                 .tab BLOCK(0x1000) : {{ from = .; KEEP({pattern}) to = .; LONG(0) }} }}"
+            );
+            let image = link(&t, target, &script, &["--gc-sections"], &[&main, &archive]);
+            assert_eq!(symbol(&image, "to").1 - symbol(&image, "from").1, 4, "{target}: {pattern}");
+        }
+    }
+}
+
+/// A `(NOLOAD)` section that only reserves space had no access at all.
+#[test]
+fn noload_reserved_space_is_writable() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble("a", target, "\t.text\n\t.globl start\nstart:\n\tret\n");
+        let script = "SECTIONS { .text __image_base__ + 0x1000 : { *(.text) }
+             .noinit BLOCK(0x1000) (NOLOAD) : { from = .; . += 0x2000; } }";
+        let image = link(&t, target, script, &[], &[&object]);
+        let found = sections(&image);
+        let noinit = found.iter().find(|section| section.0 == ".noinit").unwrap();
+        assert_eq!(noinit.2 & 0xc200_0000, 0xc200_0000, "{target}: {found:x?}");
+    }
+}
+
+/// Garbage collection dropped data that only the script's alias refers to,
+/// and an alias of a `--defsym` name was unknown; both refused the link.
+#[test]
+fn script_aliases_find_their_symbols() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble(
+            "a",
+            target,
+            "\t.text\n\t.globl start\nstart:\n\t.rva alias\n\
+             \t.section .data$r,\"dw\"\n\t.globl real\nreal:\n\t.long 5\n\
+             \t.section .data$u,\"dw\"\n\t.globl unused\nunused:\n\t.long 6\n",
+        );
+        let script = |value: &str| {
+            format!(
+                "alias = {value}; SECTIONS {{ .text __image_base__ + 0x1000 : {{ *(.text) }}
+                 .data BLOCK(0x1000) : {{ LONG(1) *(.data$*) }} }}"
+            )
+        };
+        let image = link(&t, target, &script("real"), &["--gc-sections"], &[&object]);
+        assert_eq!(symbol(&image, "alias"), symbol(&image, "real"), "{target}");
+        assert!(!readobj(&["--symbols"], &image).contains("Name: unused"), "{target}");
+
+        let image = link(&t, target, &script("q"), &["--defsym", "q=real"], &[&object]);
+        assert_eq!(symbol(&image, "alias"), symbol(&image, "real"), "{target}");
+    }
+}
+
+/// `-Ttext` replaces the script's address and the following sections move
+/// along. Bald kept them where they were, and refused the overlap.
+#[test]
+fn a_command_line_section_address_replaces_the_scripts() {
+    let Some(t) = mc_tools(&[]).then(P::new) else { return };
+    for target in TARGETS {
+        let object = t.assemble(
+            "a",
+            target,
+            "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.long 5\n\t.section .rdata,\"dr\"\n\t.long 6\n",
+        );
+        let script = "SECTIONS { .text __image_base__ + 0x1000 : { *(.text) }
+             .data BLOCK(0x1000) : { *(.data) } .rdata BLOCK(0x1000) : { *(.rdata) } }";
+        for (option, expected) in [("-Ttext", [0x3000, 0x4000, 0x5000]), ("-Tdata", [0x1000, 0x3000, 0x4000])] {
+            let args = ["--image-base", "0x400000", option, "0x403000"];
+            let found = sections(&link(&t, target, script, &args, &[&object]));
+            let addresses: Vec<_> = found.iter().take(3).map(|section| section.1).collect();
+            assert_eq!(addresses, expected, "{target} {option}: {found:x?}");
+        }
+    }
+}

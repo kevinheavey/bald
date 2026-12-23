@@ -416,9 +416,20 @@ fn note_orphans(sc: &Sections, outputs: &[OutputSection], order: &[OutputSection
 /// A loader maps an empty LOAD's whole page when its address is inside one,
 /// over the contents, `.bss` and permissions of a neighbour there. Such a
 /// LOAD goes to the next page boundary instead, where nothing is mapped.
+/// One whose sections were all dropped has no address: it follows the LOADs
+/// before it, since glibc refuses a library whose LOADs do not ascend.
 pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], page: u64) {
+    let mut end = 0;
     for index in 0..headers.len() {
-        let header = &headers[index];
+        let header = &mut headers[index];
+        if header.p_type == PT_LOAD && header.p_memsz != 0 {
+            end = end.max(header.p_vaddr.saturating_add(header.p_memsz));
+        }
+        if header.p_type == PT_LOAD && header.p_memsz == 0 && header.p_filesz == 0 && header.p_vaddr == 0 {
+            // The top page of either address space has no boundary after it.
+            header.p_vaddr = end.checked_next_multiple_of(page).filter(|next| next >> 32 == end >> 32).unwrap_or(0);
+            continue;
+        }
         if header.p_type != PT_LOAD
             || header.p_memsz != 0
             || header.p_filesz != 0
@@ -437,10 +448,32 @@ pub fn move_empty_loads_off_shared_pages(headers: &mut [bald_elf_abi::Phdr], pag
         let Some(next) = start.checked_add(page).filter(|next| next >> 32 == start >> 32) else { continue };
         if shared {
             let header = &mut headers[index];
-            header.p_offset += next - header.p_vaddr;
+            // Congruent to the address, but not past the end of the file:
+            // llvm-objcopy and llvm-strip refuse such a header.
+            header.p_offset = next % header.p_align.max(1);
             header.p_vaddr = next;
         }
     }
+}
+
+/// Which empty LOADs keep an image from loading: the kernel and glibc take the
+/// first LOAD for the start of the image, and glibc wants ascending addresses.
+/// An image whose other LOADs do not ascend is for no such loader.
+#[cold]
+pub fn trips_loaders(headers: &[bald_elf_abi::Phdr]) -> Vec<bool> {
+    let filled = |header: &&bald_elf_abi::Phdr| header.p_type == PT_LOAD && header.p_memsz != 0;
+    let ascending = headers.iter().filter(filled).is_sorted_by_key(|header| header.p_vaddr);
+    let trips = |(index, header): (usize, &bald_elf_abi::Phdr)| {
+        let (before, after) = headers.split_at(index);
+        ascending
+            && header.p_type == PT_LOAD
+            && header.p_memsz == 0
+            && after.iter().find(filled).is_some_and(|next| {
+                before.iter().rfind(filled).is_none_or(|last| last.p_vaddr > header.p_vaddr)
+                    || next.p_vaddr < header.p_vaddr
+            })
+    };
+    headers.iter().enumerate().map(trips).collect()
 }
 
 /// A placed NOBITS section has no file range to retag as a note.
@@ -514,6 +547,16 @@ pub fn without_empty_tail<'a>(outsecs: &[OutputSection], mut sections: &'a [usiz
         sections = rest;
     }
     sections
+}
+
+/// The load address of an LLD-mode LOAD at `vaddr` that `.tbss` leads. Loading
+/// nothing, `.tbss` has no say: the first section that holds something has.
+pub fn base_after_tbss(outsecs: &[OutputSection], sections: impl Iterator<Item = usize>, vaddr: u64) -> Option<u64> {
+    let tbss = |section: &OutputSection| section.flags & SHF_TLS != 0 && section.is_nobits();
+    let mut sections = sections.map(|index| &outsecs[index]).filter(|section| section.size != 0).peekable();
+    let led = sections.peek().is_some_and(|first| tbss(first));
+    let first = sections.find(|section| !tbss(section)).filter(|_| led)?;
+    Some(first.lma.get().wrapping_sub(first.addr.wrapping_sub(vaddr)))
 }
 
 /// Whether one distance separates address from load address in every section

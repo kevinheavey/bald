@@ -98,3 +98,26 @@ fn retained_links_moving_an_insert_across_data_match_fresh_ones() {
         assert_eq!(t.exit_code("out"), Some(42), "{side}");
     }
 }
+
+/// With pages larger than the kernel's, the PT_GNU_RELRO before an inserted
+/// writable section was padded past the LOAD that holds it. Nothing is mapped
+/// there, so the loader refused the program.
+#[test]
+fn lld_relro_before_an_inserted_section_stays_inside_its_load() {
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]), "skipping: needs gcc on an x86-64 Linux ELF host");
+    let t = GccLinks::new();
+    t.write(
+        "main.c",
+        "__attribute__((section(\".mylist\"),used)) volatile int items[4]={1,2,3,4};\n\
+         int main(void){items[1]=9;return items[1]==9?42:43;}\n",
+    );
+    let bald = t.linker_dir("bald", "ld.lld", None);
+    for page in ["0x1000", "0x4000", "0x10000"] {
+        for body in ["*(.mylist)", "*(.mylist) . = ALIGN(4096);"] {
+            t.write("insert.ld", &format!("SECTIONS {{ .mylist : {{ {body} }} }} INSERT AFTER .init_array;"));
+            let page = format!("-Wl,-z,max-page-size={page}");
+            t.link(&bald, "lld", &["-O1", "-fPIE", "-pie", "main.c", "-Wl,-T,insert.ld", &page], "app");
+            assert_eq!(Command::new(t.path("app")).status().unwrap().code(), Some(42), "{page} {body}");
+        }
+    }
+}

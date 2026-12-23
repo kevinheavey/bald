@@ -8,7 +8,7 @@ open Relr.Elf Relr.Store Relr.Dynamic Relr.Dynamic.Runtime
 open Relr.Dynamic.Machine (Domain Session)
 open Relr.Dynamic.Machine.Eager (Answer Runs)
 
-variable {j : LinkReference.Dynamic.Job} {main : Option Nat} {o root : Mixed.Image}
+variable {j : Extended.Object} {main : Option Nat} {o root : Mixed.Image}
     {ctx : Extended.Context} {g : Extended.Group j main root initial ctx}
     {fuel : Nat} {cache : Bool} {d : Domain} {s t : Session} {h : List Runtime.Call}
     {sites : List Nat} {es : List Demand} {e : Demand} {p : Nat}
@@ -73,10 +73,44 @@ theorem computed (a : Startup g fuel) {x : Machine.Eager.Job} (mem : x ∈ jobs 
   rw [(a.targets y hy).1]
   exact ⟨(a.targets y hy).2,splitRun a.runs hy⟩
 
-/-- The PC comes from the writer's IRELATIVE addend. It was run at
-that site after exactly the preceding eager jobs, with no supplied
-return address. Subsequent calls preserve the result. -/
-theorem localSlot {b : ByteArray} (c : Extended.Checked j main b)
+/-- An IRELATIVE record runs the function at its addend, after exactly the preceding eager
+jobs, with no supplied return address. Subsequent calls preserve the result. -/
+theorem irelativeSlot (r : Report g fuel sites cache) (ho : o ∈ root::g.libs) {row : Runtime.Record}
+    (hr : row ∈ Records o) (kind : row.kind = 37) (index : row.index = 0) :
+    let site := o.src.bias+row.offset
+    let pc := (o.src.bias+row.addend)%2^64
+    ∃ v, PhysicalRecord o row ∧
+      Computed r.startup ⟨site,pc,0⟩ v ∧ read r.demands.last.mem site 8 = word v := by
+  have pad : row.padding = false := by
+    unfold Runtime.Record.padding
+    rw [beq_eq_false_iff_ne]
+    intro h
+    subst row
+    contradiction
+  have app : Extended.application j main o row ctx := by
+    simp [Extended.application,pad,Extended.external,index]
+  have job : Machine.Eager.Job.mk (o.src.bias+row.offset) ((o.src.bias+row.addend)%2^64) 0 ∈ jobs g :=
+    jobs_iff.mpr ⟨_,ho,row,hr,app,by
+      simpa only [Machine.add,Machine.modulus] using Machine.Eager.irelative (cfg := Extended.config initial) (os := scope g) (o := o) kind⟩
+  have ho' : o ∈ root::r.startup.final.libs := by rw [r.startup.same]; exact ho
+  obtain ⟨raw,stored⟩ := Resolver.irelative r.startup.final ho' hr kind index
+  obtain ⟨_,cell,hc,atSite,act⟩ := Resolver.physical r.startup.final ho' hr app
+  unfold lower at act
+  obtain ⟨k,pk,hk⟩ := Dir.bound act
+  unfold recipe at pk
+  obtain ⟨_,_,rest⟩ := Dir.bound pk
+  simp only [kind,beq_self_eq_true,Bool.or_true,ite_true] at rest
+  obtain ⟨_,_,done⟩ := Dir.bound rest
+  cases done
+  have size : cell.size = 8 := by
+    have eq := (Except.ok.inj hk).symm
+    simp [Runtime.Cell.size,eq,Recipe.action]
+  have tied := (loaded r).1 _ hc
+  rw [atSite,size] at tied
+  exact ⟨_,raw,computed r.startup job,tied.trans (stored _)⟩
+
+/-- The PC comes from the writer's IRELATIVE addend. -/
+theorem localSlot {j : LinkReference.Dynamic.Job} {b : ByteArray} (c : Extended.Checked j main b)
     {a : Extended.Group j main c.root initial ctx} (r : Report a fuel sites cache)
     {x : ResolverSlot} (mem : x ∈ j.resolvers.slots) :
     let layout := (plan j).spots
@@ -84,38 +118,12 @@ theorem localSlot {b : ByteArray} (c : Extended.Checked j main b)
     let pc := x.pc layout
     ∃ v, PhysicalRecord c.root ⟨site,37,0,pc,false⟩ ∧
       Computed r.startup ⟨site,pc,0⟩ v ∧ read r.demands.last.mem site 8 = word v := by
-  let layout := (plan j).spots
-  let site := x.site layout
-  let pc := x.pc layout
-  let recd : Runtime.Record := ⟨site,37,0,pc,false⟩
   obtain ⟨exec,row⟩ := c.resolvers.2.2.1 x mem
-  have fit : pc < 2^64 := by
+  have fit : x.pc (plan j).spots < 2^64 := by
     simp only [Provider.executable,Bool.and_eq_true,decide_eq_true_eq] at exec
-    unfold pc layout
     omega
-  have app : Extended.application j main c.root recd ctx := by
-    simp [Extended.application,recd,Runtime.Record.padding,Extended.external]
-  have job : Machine.Eager.Job.mk site pc 0 ∈ jobs a := by
-    refine jobs_iff.mpr ⟨_,List.mem_cons_self ..,recd,row,app,?_⟩
-    simpa only [recd,c.resolvers.1,Nat.zero_add,Machine.add,Machine.modulus,Nat.mod_eq_of_lt fit]
-      using Machine.Eager.irelative (cfg := Extended.config initial) (os := scope a)
-        (o := c.root) (r := recd) rfl
-  obtain ⟨raw,stored⟩ := Resolver.slot c r.startup.final mem
-  obtain ⟨_,cell,hc,atSite,act⟩ := Resolver.physical r.startup.final (List.mem_cons_self ..)
-    (r := recd) row app
-  unfold lower at act
-  obtain ⟨k,pk,hk⟩ := Dir.bound act
-  unfold recipe at pk
-  obtain ⟨_,_,rest⟩ := Dir.bound pk
-  simp only [recd,beq_self_eq_true,Bool.or_true,ite_true] at rest
-  obtain ⟨_,_,done⟩ := Dir.bound rest
-  cases done
-  have size : cell.size = 8 := by
-    have eq := (Except.ok.inj hk).symm
-    simp [Runtime.Cell.size,eq,Recipe.action]
-  have tied := (loaded r).1 _ hc
-  rw [atSite,c.resolvers.1,Nat.zero_add,size] at tied
-  exact ⟨_,raw,computed r.startup job,tied.trans (stored _)⟩
+  simpa only [c.resolvers.1,Nat.zero_add,Nat.mod_eq_of_lt fit] using
+    irelativeSlot r (List.mem_cons_self ..) row rfl rfl
 
 private theorem firstCall (p : Nat) (ds : List Demand) :
     first p (ds.map Demand.call) = (ds.find? (fun z => z.site == p)).map Demand.call := by

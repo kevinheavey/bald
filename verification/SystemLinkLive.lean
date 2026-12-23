@@ -180,8 +180,9 @@ private def Graph.describe (g : Graph) (rows : Array (Array (Nat × Array Frames
   return {g with frames}
 
 /-- `kept` names globals which must survive collection, and `pinned`
-chooses sections. -/
-def select (l : Linkage) (gc : Bool) (kept : List Key) (pinned : Nat → Contribution → Bool) :
+chooses sections. With `lld`, the symbols around a section do not keep pieces that
+describe another section. -/
+def select (l : Linkage) (gc lld : Bool) (kept : List Key) (pinned : Nat → Contribution → Bool) :
     Result (Array Atom) := do
   let r := l.source
   let candidate := fun (f : Nat) (c : Contribution) =>
@@ -205,11 +206,11 @@ def select (l : Linkage) (gc : Bool) (kept : List Key) (pinned : Nat → Contrib
     for c in file.sections do
       if !candidate f c then continue
       if Frames.named c then
-        rows := rows.push (c.index,← (Frames.records c).mapError fun e => s!"{file.path}: {e}")
+        rows := rows.push (c.index,← (Frames.records c l.source.machine).mapError fun e => s!"{file.path}: {e}")
       else
         let x := base+c.index
         if implicit c || pinned f c then roots := x :: roots
-        if Resolved.identifier c.name then bounded := bounded.insert c.name (x :: bounded.getD c.name [])
+        if Resolved.identifier c.name && !(lld && c.flags &&& 0x80 != 0) then bounded := bounded.insert c.name (x :: bounded.getD c.name [])
         if c.flags &&& 0x80 != 0 then
           partners := partners.insert (base+c.link) (x :: partners.getD (base+c.link) [])
     frames := frames.push rows
@@ -242,7 +243,7 @@ def select (l : Linkage) (gc : Bool) (kept : List Key) (pinned : Nat → Contrib
         | _ => pure ()
       -- An empty section carries the label for the start of the table.
       let used := c.size == 0
-      let c := Frames.rebuild c rs fun x => alive.contains x.start
+      let c := Frames.rebuild c rs (fun x => alive.contains x.start) l.source.machine
       if used || c.size != 0 then out := out.push ⟨f,c⟩
   return out
 

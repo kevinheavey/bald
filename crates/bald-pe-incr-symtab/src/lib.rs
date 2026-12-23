@@ -443,11 +443,10 @@ fn rewrite(
         })
         .collect();
     overlay.rows.retain(|row| {
-        if row.source && row.owner.is_none() && replaced.contains(&name_key(&row.name)) {
-            return false;
-        }
-        // The object that now defines a moved name lists it anew.
-        if row.source && row.class == IMAGE_SYM_CLASS_EXTERNAL && state.moved.contains_key(&name_key(&row.name)) {
+        // The object that now defines a replaced or moved name lists it anew.
+        let external = row.class == IMAGE_SYM_CLASS_EXTERNAL;
+        let anew = |key| row.owner.is_none() && replaced.contains(&key) || external && state.moved.contains_key(&key);
+        if row.source && anew(name_key(&row.name)) {
             return false;
         }
         let Some(layout) = row.owner.and_then(|i| changed.get(&i)) else {
@@ -455,7 +454,7 @@ fn rewrite(
         };
         let rva = headers.sections.get(row.section as usize - 1).map(|s| u64::from(s.rva) + u64::from(row.value));
         // Shared COMDAT storage retained for untouched users remains live.
-        rva.is_some_and(|rva| !layout.old_ranges.iter().any(|&(a, b)| a <= rva && rva < b))
+        rva.is_some_and(|rva| !layout.held(rva, || external.then(|| state.resolve(&row.name))))
     });
     overlay.rows.retain_mut(|row| {
         if row.class != IMAGE_SYM_CLASS_EXTERNAL || row.owner.is_some() {

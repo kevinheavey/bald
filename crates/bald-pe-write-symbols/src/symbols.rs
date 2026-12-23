@@ -27,6 +27,7 @@ pub struct SymbolPlan<'a> {
     pub common_out: Option<OutputSectionId>,
     /// Each common symbol's (offset, size) in `common_out`.
     pub common_spans: Vec<(u64, u64)>,
+    pub script_commons: Vec<ScriptCommon<'a>>,
 }
 
 pub fn plan<'a>(
@@ -107,7 +108,7 @@ pub fn plan<'a>(
     };
     let ctor_list_out = runtime_list(b".ctors", ctor, script_ctor, references_ctor_list);
     let dtor_list_out = runtime_list(b".dtors", dtor, script_dtor, references_dtor_list);
-    let (common_place, common_out, common_spans) = if kinds.common {
+    let (common_place, common_out, common_spans, script_commons) = if kinds.common {
         allocate_commons(
             par,
             objects,
@@ -190,6 +191,7 @@ pub fn plan<'a>(
         common_place,
         common_out,
         common_spans,
+        script_commons,
     })
 }
 /// An IMPORT_OBJECT_CONST member (a `.def` file's `CONSTANT` export)
@@ -268,8 +270,32 @@ fn synthesize_runtime_list<'a>(
 }
 
 /// Each common symbol's `.bss` offset, that section when any exist, and
-/// each one's (offset, size) there.
-type CommonLayout<'a> = (FxHashMap<&'a [u8], u64>, Option<OutputSectionId>, Vec<(u64, u64)>);
+/// each one's (offset, size) there, with what a script places them by.
+type CommonLayout<'a> = (FxHashMap<&'a [u8], u64>, Option<OutputSectionId>, Vec<(u64, u64)>, Vec<ScriptCommon<'a>>);
+
+/// A common symbol as a script's `*(COMMON)` sees it.
+pub struct ScriptCommon<'a> {
+    pub name: &'a [u8],
+    pub size: u64,
+    pub align: u64,
+    /// The object whose `COMMON` section holds it: the first with the largest size.
+    pub object: usize,
+}
+
+/// Each common symbol's largest copy, and the first object that has it.
+fn common_owners<'a>(objects: &'a [CoffObject<'a>]) -> FxHashMap<&'a [u8], (usize, usize)> {
+    let mut owners: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
+    for (index, object) in objects.iter().enumerate() {
+        for symbol in &object.symbols {
+            let Some(size) = symbol.common_size() else { continue };
+            let owner = owners.entry(object.symbol_name(symbol)).or_insert((size as usize, index));
+            if size as usize > owner.0 {
+                *owner = (size as usize, index);
+            }
+        }
+    }
+    owners
+}
 
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the planning inputs")]
 fn allocate_commons<'a>(
@@ -290,17 +316,18 @@ fn allocate_commons<'a>(
         let defined = |name: &[u8]| defined.contains_key(name) || absolutes.contains(name);
         bald_pe_common_chunks::gnu(objects, defined, alignment)
     };
+    let owners = script.map(|_| common_owners(objects)).unwrap_or_default();
     let common_place = match script {
-        Some(script) => scripted_place(objects, script, &commons)?,
+        Some(script) => scripted_place(objects, script, &commons, &owners)?,
         None => None,
     };
     let common_name = match common_place {
-        Some(Place::Discard) => return Ok((FxHashMap::default(), None, Vec::new())),
+        Some(Place::Discard) => return Ok(CommonLayout::default()),
         Some(Place::Into { name, .. }) => name,
         None => b".bss",
     };
     if commons.is_empty() {
-        return Ok((FxHashMap::default(), None, Vec::new()));
+        return Ok(CommonLayout::default());
     }
     let alignments = common_alignments(objects)?;
     // lld-link aligns only a live DefinedCommon; a copy another definition
@@ -334,7 +361,11 @@ fn allocate_commons<'a>(
         output.size = offset + size;
         output.align = output.align.max(align);
     }
-    Ok((placements, Some(index), spans))
+    // Without a script there are no owners, and so nothing to place.
+    let script_commons = (commons.iter().filter(|common| common.3))
+        .filter_map(|&(name, size, align, _)| Some(ScriptCommon { name, size, align, object: owners.get(name)?.1 }))
+        .collect();
+    Ok((placements, Some(index), spans, script_commons))
 }
 
 /// Where a script puts the common symbols, each of which goes with the file
@@ -343,21 +374,12 @@ fn scripted_place<'a>(
     objects: &'a [CoffObject<'a>],
     script: &'a bald_script_sections::Sections,
     commons: &[bald_pe_common_chunks::Chunk<'a>],
+    owners: &FxHashMap<&[u8], (usize, usize)>,
 ) -> Result<Option<Place<'a>>> {
     use bald_script_claim::Claim as _;
-    let mut owners: FxHashMap<&[u8], (usize, &CoffObject<'_>)> = FxHashMap::default();
-    for object in objects {
-        for symbol in &object.symbols {
-            let Some(size) = symbol.common_size() else { continue };
-            let owner = owners.entry(object.symbol_name(symbol)).or_insert((size as usize, object));
-            if size as usize > owner.0 {
-                *owner = (size as usize, object);
-            }
-        }
-    }
     let mut found: Option<(&[u8], Option<Place<'_>>)> = None;
     for &(name, ..) in commons {
-        let Some((_, object)) = owners.get(name) else { continue };
+        let Some(object) = owners.get(name).map(|owner| &objects[owner.1]) else { continue };
         let place = script.common_place_for(Some(object.origin.source(&object.name)));
         let output = |place: Option<Place<'a>>| match place {
             Some(Place::Into { name, .. }) => Some(name),

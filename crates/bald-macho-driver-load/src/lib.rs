@@ -658,7 +658,11 @@ fn load_resolved_input<'link>(
         return Ok(LoadedInput::Dylib(path.to_path_buf(), DylibKind::Binary, weak, data));
     }
     if data.starts_with(bald_ar::ARCHIVE_MAGIC) || data.starts_with(bald_ar::THIN_MAGIC) {
-        let ArchiveLoad::First { whole } = archive else { return Ok(LoadedInput::Archive(Vec::new())) };
+        let ArchiveLoad::First { whole } = archive else {
+            // Renamed, either occurrence is an archive of its own.
+            bald_input_cache_state::veto_rename(input_context.cache_recorder());
+            return Ok(LoadedInput::Archive(Vec::new()));
+        };
         return load_archive(par, input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics);
     }
 
@@ -850,6 +854,10 @@ fn add_autolinked_libraries<'link>(
                     continue;
                 };
                 if !seen.insert(path.clone()) {
+                    // Renamed, an archive given directly is no longer this one.
+                    if path.extension().is_some_and(|extension| extension == "a") {
+                        bald_input_cache_state::veto_rename(input_context.cache_recorder());
+                    }
                     continue;
                 }
                 // -force_load_swift_libs: lld loads `-lswift*` archives whole.

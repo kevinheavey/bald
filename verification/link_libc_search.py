@@ -8,7 +8,7 @@ import tempfile
 from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_throw import compare, execute
-from link_reference_tools import require, run
+from link_reference_tools import require, run, unwind_linked
 
 
 TYPES = """
@@ -105,8 +105,8 @@ int main() {
 """
 
 
-def check_imports(replay):
-    rows = [line.split() for line in run(replay, "--imports").splitlines()]
+def check_imports(ref):
+    rows = [line.split() for line in run(ref.with_name("SystemLinkUnwindMain"), "--imports").splitlines()]
     names = [name for name, _, _, _ in rows]
     require(len(names) == len(set(names)) and len(names) >= 95, names)
     requests = "".join(f"{name} {version} {width}\n" for name, version, width, _ in rows)
@@ -147,7 +147,7 @@ def inspect(result, expected):
             (pads, selectors))
 
 
-def exercise(ref, replay, bald, clang, opt, reverse):
+def exercise(ref, bald, clang, opt, reverse):
     cc = ["g++", clang]
     if reverse:
         cc.reverse()
@@ -162,9 +162,9 @@ def exercise(ref, replay, bald, clang, opt, reverse):
     out = Path(f"search-{opt}-{reverse}")
     args = [*ARGS, *objects]
     compare(ref, bald, out, args, objects, statuses)
-    result = run(replay, out, *objects, "--search", *SOURCES)
+    result = unwind_linked(ref, "other", *("--search="+name for name in SOURCES))
     inspect(result, expected)
-    run(replay, out, *objects, "--search", "_ZTI1Q", failure="incomplete action search")
+    unwind_linked(ref, "other", "--search=_ZTI1Q", failure="incomplete action search")
     packed = out.with_suffix(".packed")
     link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *args])
     execute(packed, statuses)
@@ -173,21 +173,19 @@ def exercise(ref, replay, bald, clang, opt, reverse):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
-    parser.add_argument("replay", type=Path)
     parser.add_argument("--bald", type=Path)
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     ref = args.ref.resolve()
-    replay = args.replay.resolve()
     bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as root, chdir(root):
-        check_imports(replay)
+        check_imports(ref)
         if bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
         for opt in ["0", "2"]:
             for reverse in [False, True]:
-                exercise(ref, replay, bald, args.clang, opt, reverse)
+                exercise(ref, bald, args.clang, opt, reverse)
     print("Checked ordered typed catches, catch-all and cleanup decisions in loaded LSDAs")
 
 

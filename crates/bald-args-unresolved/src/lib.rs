@@ -141,6 +141,6 @@ impl ResolvedPolicy {
     }
 
     pub fn libraries(&self) -> Preference {
-        self.0.libraries
+        self.0.libraries()
     }
 }

@@ -53,23 +53,24 @@ theorem stamp_bytes {b new : ByteArray} {p i : Nat} (fits : p+new.size ≤ b.siz
     | (symm; rw [Array.getElem?_eq_none]; omega)
 
 /-- The position of the build ID among the notes from `p` to `stop`. -/
-def noteIn (b : ByteArray) (stop : Nat) : Nat → Nat → Option Nat
+def noteIn (f : Format) (b : ByteArray) (stop : Nat) : Nat → Nat → Option Nat
   | 0, _ => none
   | fuel+1, p =>
     if p+16 > stop then none else
-    let name := (number b p 4+3)/4*4
-    let size := (number b (p+4) 4+3)/4*4
-    if number b p 4 == 4 && number b (p+8) 4 == 3 && number b (p+12) 4 == 0x554e47 then some p
-    else noteIn b stop fuel (p+12+name+size)
+    let name := (f.number b p 4+3)/4*4
+    let size := (f.number b (p+4) 4+3)/4*4
+    -- The name is text, whatever the order of numbers.
+    if f.number b p 4 == 4 && f.number b (p+8) 4 == 3 && number b (p+12) 4 == 0x554e47 then some p
+    else noteIn f b stop fuel (p+12+name+size)
 
 /-- The descriptor of the build ID note. A script can put the note into a
 section with others. -/
 def Image.identity (x : Image) : Option (Nat × Nat) := do
   let named := x.rows.find? fun r => r.allocated && (r.name == ascii idCarrier || r.name == ascii idName)
   let joined := x.rows.findSome? fun r => if !r.allocated || r.kind != 7 then none else
-    (noteIn x.file (r.start+r.size) r.size r.start).map fun p => {r with start := p, size := r.start+r.size-p}
+    (noteIn x.format x.file (r.start+r.size) r.size r.start).map fun p => {r with start := p, size := r.start+r.size-p}
   let r ← named <|> joined
-  let n := number x.file (r.start+4) 4
+  let n := x.format.number x.file (r.start+4) 4
   guard (r.kind == 7 && 16+n ≤ r.size)
   return (r.start+16,n)
 
@@ -87,12 +88,14 @@ def BuildId.value (id : BuildId) (random b : ByteArray) : ByteArray :=
 /-! ## Sections -/
 
 /-- Debug sections compress only if that makes them smaller. -/
-def compressed (e : Extra) : ResultOf Extra := do
+def compressed (e : Extra) (f : Format := {}) : ResultOf Extra := do
   if !hasPrefix e.name ".debug" then return e
   let small ← LinkZlib.deflate e.data
-  if small.size+24 ≥ e.data.size then return e
-  let head := .empty |> push 4 1 |> push 4 0 |> push 8 e.data.size |> push 8 (max 1 e.align)
-  return {e with flags := e.flags+0x800, align := 8, data := head ++ small}
+  if small.size+f.compression ≥ e.data.size then return e
+  let push := pushAs f
+  let head := if f.word == 4 then .empty |> push 4 1 |> push 4 e.data.size |> push 4 (max 1 e.align)
+    else .empty |> push 4 1 |> push 4 0 |> push 8 e.data.size |> push 8 (max 1 e.align)
+  return {e with flags := e.flags+0x800, align := f.word, data := head ++ small}
 
 /-- Labels that an assembler makes up. The second form is LoongArch's. -/
 def temporary (n : Name) : Bool := hasPrefix n ".L" || hasPrefix n "L0\x01"
@@ -122,16 +125,16 @@ def sections (x : Image) (o : Options) (inputs : Linked) (symbols : Array Symbol
       pure ((combine (← inputs.units.mapM Input.expanded) true).outputs.toList.map fun c =>
         ⟨c.name,c.kind,c.flags,c.align,if c.flags == 0 then 0 else c.stride,0,0,c.data⟩)
     else (·.map Prod.fst) <$> debugSections inputs (o.strip != .nothing)
-  let debug ← if o.compress then debug.mapM compressed else pure debug
+  let debug ← if o.compress then debug.mapM (compressed · x.format) else pure debug
   if o.strip == .all then return debug
   let table := first+debug.length
   let kept := (symbols.filter (keepSymbol o.discard)).map localized
-  if !o.emitRelocs then return debug ++ symbolTables table (arrange kept)
+  if !o.emitRelocs then return debug ++ symbolTables table (arrange kept) x.format
   -- The null symbol stays first. The section symbols follow it.
   let symbols := arrange (kept.extract 0 1 ++ sectionSymbols x first debug.length ++ kept.extract 1 kept.size)
   let rows ← emitted x inputs (·.wrap o.wrap) (o.strip != .nothing) symbols first
   let nameOf := fun i => if i < first then ((x.rows[i]?).map (·.name)).getD .empty else ((debug[i-first]?).map (·.name)).getD .empty
-  return debug ++ symbolTables table symbols ++ relocationTables nameOf table rows
+  return debug ++ symbolTables table symbols x.format ++ relocationTables nameOf table rows
 
 /-- Fill in the build ID, which names every other byte of the file. -/
 def Image.sealWith (x : Image) (id : Option BuildId) (random b : ByteArray) : ResultOf Result :=
@@ -169,7 +172,7 @@ def Image.finish (x : Image) (o : Options) (random : ByteArray)
 the section directory and the build ID differ. -/
 theorem finish_loaded {x : Image} {o : Options} {random : ByteArray} {l : Linked × Array Symbol}
     {r : Result} (ok : x.finish o random l = .ok r) :
-    r.cut = x.cut ∧ ∀ i < x.cut, ¬ directoryField i →
+    r.cut = x.cut ∧ ∀ i < x.cut, ¬ directoryField x.format i →
       (∀ p n, r.identity = some (p,n) → i < p ∨ p+n ≤ i) → r.file.data[i]? = x.file.data[i]? := by
   unfold Image.finish at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
@@ -207,7 +210,7 @@ def Result.reopen (r : Result) (original candidate : ByteArray) : ByteArray :=
   let same := match Image.read original, Image.read candidate with
     | .ok x, .ok y => y.cut == r.cut && placed x == placed y
     | _, _ => false
-  if candidate.size < r.cut || r.cut < 64 || !same then candidate else
+  if candidate.size < r.cut || r.cut < (Format.of candidate).header || !same then candidate else
   let b := restore original candidate r.cut
   match r.identity with
   | none => b
@@ -221,8 +224,10 @@ def unfinished (original candidate : ByteArray) : ByteArray :=
 
 /-- The rest of a finished file is a function of the inputs and options. -/
 def Result.sameMetadata (r : Result) (candidate : ByteArray) : Bool :=
+  let f := Format.of r.file
+  let same := fun p q => candidate.extract p q == r.file.extract p q
   candidate.extract r.cut candidate.size == r.file.extract r.cut r.file.size &&
-    candidate.extract 40 48 == r.file.extract 40 48 && candidate.extract 60 64 == r.file.extract 60 64 &&
+    same f.tableField (f.tableField+f.word) && same (f.header-4) f.header &&
     r.identity.all fun (p,n) => candidate.extract p (p+n) == r.file.extract p (p+n)
 
 end LinkFinish

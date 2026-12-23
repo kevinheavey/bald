@@ -1,5 +1,6 @@
 """Shared ELF64 fixture and inspection helpers for reference linker tests."""
 
+from contextlib import chdir
 from pathlib import Path
 import re
 import shlex
@@ -54,6 +55,30 @@ def original(path):
     return min(changes, key=changes.get)
 
 
+def linked_by(path):
+    """The directory and command of the link that made a file, or the file that it is a copy of."""
+    path = Path(path).resolve()
+    return LINKS.get(path) or LINKS[original(path)]
+
+
+def linker_arguments(command):
+    """The arguments of the linker in a command, which can be that of a compiler."""
+    driver = re.search(r"(gcc|g\+\+|clang)[^/]*$", str(command[0]))
+    return driver_arguments(*command) if driver else command[1:]
+
+
+def unwind_linked(reference, path, *options, failure=None):
+    """Find the unwind information of the inputs in a file and in our own link of the same command."""
+    folder, command = linked_by(path)
+    path = Path(path).resolve()
+    args = [str(a) for a in linker_arguments(command)]
+    # `run` takes a command with an output for the link that made it.
+    i = args.index("-o")
+    with chdir(folder):
+        return run(Path(reference).with_name("SystemLinkUnwindMain"), path, *options, *args[:i], *args[i+2:],
+                   failure=failure, timeout=300)
+
+
 def compare_linked(reference, path, refuse=False):
     """Compare a file with the plan for the command that made it.
 
@@ -61,7 +86,7 @@ def compare_linked(reference, path, refuse=False):
     The older dynamic command takes options that no linker has. Its files are
     compared when it writes them, and its `--check` reads the changed copies."""
     path = Path(path).resolve()
-    folder, command = LINKS.get(path) or LINKS[original(path)]
+    folder, command = linked_by(path)
     if Path(command[0]).name == "LinkReferenceDynamicMain":
         if refuse:
             i = command.index("-o")
@@ -69,8 +94,7 @@ def compare_linked(reference, path, refuse=False):
             p = subprocess.run([command[0], *args], cwd=folder, text=True, capture_output=True, timeout=300)
             require(p.returncode == 1 and "uncaught exception" in p.stderr, (path, command, p))
         return
-    driver = re.search(r"(gcc|g\+\+|clang)[^/]*$", str(command[0]))
-    args = driver_arguments(*command) if driver else command[1:]
+    args = linker_arguments(command)
     tool = Path(reference).with_name("LinkReferenceCompare")
     p = subprocess.run([tool, path, *args], cwd=folder, text=True, capture_output=True, timeout=300)
     if refuse:

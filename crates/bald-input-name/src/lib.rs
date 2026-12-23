@@ -135,7 +135,7 @@ fn name_route_hash(name: &[u8]) -> u64 {
         let half = name.as_chunks::<2>().0.len();
         let lo = *name[..half].last_chunk::<4>().unwrap();
         let hi = *name[half..2 * half].first_chunk::<4>().unwrap();
-        let middle = u64::from_le_bytes(bytemuck::cast([lo, hi]));
+        let middle = u64::from(u32::from_le_bytes(lo)) | (u64::from(u32::from_le_bytes(hi)) << 32);
         let tail = u64::from_le_bytes(*name.last_chunk().unwrap());
         (head, middle, tail)
     } else {
@@ -240,7 +240,8 @@ fn symbol_len(rest: &[u8]) -> usize {
 pub fn c_str_hash2<'a>(keys: &NameHashKeys, strtab: &'a [u8], offset: u32) -> (&'a [u8], u64, u64) {
     let offset = offset as usize;
     if offset >= strtab.len() {
-        return (b"", name_hash_finish(0, 0), name_confirm(keys, b""));
+        let empty = &strtab[..0];
+        return (empty, name_hash_finish(0, 0), name_confirm(keys, empty));
     }
     let rest = &strtab[offset..];
     #[cfg(target_arch = "aarch64")]
@@ -938,35 +939,5 @@ mod tests {
         assert_eq!(first.keys().words(), &first_words);
         assert_eq!(second.keys().words(), &second_words);
         assert!(!first.install(&second_words));
-    }
-}
-
-#[cfg(kani)]
-mod relink_proofs {
-    use super::{NH_KEY_WORDS, NameHashKeys, c_str_hash2, name_key};
-
-    // The first NUL is two bytes past st_name in this fixture. Stub that
-    // scan so the proof checks the prefilter independently of CPU dispatch.
-    #[allow(dead_code, reason = "called through Kani stubbing")]
-    fn two(_: &[u8]) -> usize {
-        2
-    }
-
-    #[kani::proof]
-    #[kani::unwind(4)]
-    #[kani::stub(super::nul_len, two)]
-    fn captured_global_survives_the_dependency_prefilter() {
-        let (a, b): (u8, u8) = kani::any();
-        kani::assume(a != 0 && b != 0);
-        let table = [0, b'x', 0, a, b, 0];
-        let offset = 3;
-        let expected = &table[3..5];
-        let mut keys = NameHashKeys([0; NH_KEY_WORDS]);
-        keys.0[0] = u64::from(kani::any::<u8>());
-        keys.0[1] = 1;
-        let (captured, route, confirm) = c_str_hash2(&keys, &table, offset);
-        assert_eq!(captured, expected);
-        assert_eq!((captured.len() as u32, route, confirm), name_key(&keys, expected));
-        kani::cover!(a != b, "embedded nonempty symbol name");
     }
 }

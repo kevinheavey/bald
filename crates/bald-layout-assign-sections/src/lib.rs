@@ -233,7 +233,7 @@ pub fn prepare<'link>(
         dyn_info,
         ifunc_sections,
         eh,
-        eh_sec,
+        mut eh_sec,
         eh_hdr_sec,
         got_sec,
         ..
@@ -244,7 +244,7 @@ pub fn prepare<'link>(
         &mut script_plans,
         opts.script,
     );
-    bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans);
+    bald_layout_script_input_order::own::script_hosts(&mut outsecs, &mut script_plans, &mut eh_sec);
     let (emit_reloc_secs, mut named) = bald_layout_emit_relocs::plan_sections_with_pool(
         Some(par),
         (opts.emit_relocs, opts.lld),
@@ -448,17 +448,16 @@ pub fn prepare<'link>(
         } else {
             got_sec
         };
-        bald_layout_script_state::add_backend_symbols(
+        bald_layout_script_imports::add_backend_symbols(
             resolution,
-            got_base,
+            (got_base, got.ppc32_base),
             dyn_info.as_ref().map(|dynamic| dynamic.layout.dynamic_sec),
+            got_sec.filter(|_| arch.is_ppc64()).and_then(|got| {
+                let toc_output = by_name.contains_key(b".toc".as_slice());
+                bald_layout_script_imports::toc_symbol(resolution, got, (opts.lld, toc_output))
+            }),
             &mut script_objsyms,
         );
-        if let Some(bald_layout_script_state::ObjSym::Output(_, offset)) =
-            script_objsyms.get_mut(b"_GLOBAL_OFFSET_TABLE_".as_slice())
-        {
-            *offset += got.ppc32_base;
-        }
     }
     bald_script_object_values::add_common_symbols(
         opts.script,
@@ -815,6 +814,11 @@ pub fn prepare<'link>(
                 named[id.index()] = true;
             }
         }
+    }
+    // An `.eh_frame` without records exists for the code that names a place in it.
+    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0) {
+        named.resize(outsecs.len(), false);
+        named[eh.index()] = true;
     }
     let numbered = order.clone();
     bald_layout_segments::drop_empty_sections(

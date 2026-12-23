@@ -115,3 +115,32 @@ fn provide_identity_and_section_rejection_are_separate_decisions() {
         assert!(!kinds.absolute.contains(&dropped));
     }
 }
+
+/// Only the script names `_end` and `__executable_start`, so resolution holds
+/// no symbol for them. They still move with the image; their distance is a
+/// number.
+#[test]
+fn linker_made_operands_that_only_a_script_names_move() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let mut resolution = empty_resolution(keys, Vec::new());
+    resolution.shards = bald_resolve_types::NameIndex::new(
+        (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
+        None,
+    );
+    let source = "size = _end - __executable_start; end = _end; bytes = .sizeof.data;";
+    let script = bald_script_parse::parse(source).unwrap().sections.unwrap();
+    let ids: Vec<_> = ["size", "end", "bytes"]
+        .iter()
+        .map(|name| {
+            let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name.as_bytes());
+            resolution.globals[id.index()].def = Definition::LinkerDefined;
+            id
+        })
+        .collect();
+    for lld in [false, true] {
+        let kinds = absolute_assignments(&script, &[], &resolution, &[], lld);
+        assert_eq!(kinds.fixed, [ids[0], ids[2]]);
+        assert!(!kinds.absolute.contains(&ids[1]));
+    }
+}

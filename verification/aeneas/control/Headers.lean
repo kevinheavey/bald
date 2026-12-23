@@ -127,9 +127,9 @@ def visibility : IO Unit := do
       writes data_fn_advertise [(12,"_0",.not (.move "_15" .bool))] do
     throw (IO.userError "unexpected visibility operands")
   rejectChanges data_fn_prepare (fun t => HeaderVisibility.linked t data_fn_filterInterp) [
-    (357,"_593",.other "&(*_7.image).headerless"),
-    (358,"_596",.other "&_576"),
-    (359,"_597",.use (.copy "(*_7.image).headerless" .bool))]
+    (357,"_595",.other "&(*_7.image).headerless"),
+    (358,"_598",.other "&_578"),
+    (359,"_599",.use (.copy "(*_7.image).headerless" .bool))]
   rejectChanges data_fn_filterInterp (HeaderVisibility.linked data_fn_prepare) [
     (3,"_9",.use (.read "other::{promoted_const}" .other))]
   -- The last arm returns the negation of the NMagic comparison.
@@ -168,8 +168,8 @@ def writer : IO Unit := do
     (176,"_297",.use (.copy "_193" .other)),(177,"_298",.use (.copy "_256" .other)),
     (206,"_339",.use (.copy "_256" .other)),(207,"_340",.use (.move "_232" .other))]
   rejectChanges data_fn_prepare (fun t => (HeaderOrder.sumInputs t).isSome) [
-    (363,"_638",.use (.copy "_594" .bool)),
-    (380,"_692",.binary (.sub .panic) (.copy "_607" .u64) (.copy "_690" .u64))]
+    (363,"_640",.use (.copy "_596" .bool)),
+    (380,"_694",.binary (.sub .panic) (.copy "_609" .u64) (.copy "_692" .u64))]
 
 end HeaderChecks
 

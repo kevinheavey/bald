@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-relink-map.workspace = true
 bald-file-ranges.workspace = true
 bald-script-claim.workspace = true
 bald-par.workspace = true

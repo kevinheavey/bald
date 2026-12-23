@@ -61,6 +61,11 @@ pub fn allocate(
             return Ok(Allocation { arena, rva, size });
         }
     }
+    fresh(output_index, output, size, alignment)
+}
+
+/// Claim new space at the allocation cursor.
+fn fresh(output_index: u32, output: &mut OutputState, size: u64, alignment: u64) -> Result<Allocation, Decline> {
     if output.rva == 0 || output.cursor < output.reserve.0 || output.cursor > output.reserve.1 {
         return Err("COMMON output has no valid allocation cursor".into());
     }
@@ -175,6 +180,3 @@ fn common_edits_always_have_at_least_one_span() {
         assert_eq!((change.before(), change.after()), (before, after));
     }
 }
-
-#[cfg(kani)]
-mod proofs;

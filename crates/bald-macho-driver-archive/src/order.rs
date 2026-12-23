@@ -15,31 +15,6 @@ struct Node<'a, 'link> {
 }
 
 /// Ordinary eager-prefix/archive-suffix links need no additional ordering replay.
-pub fn interleaved(state: &LoadedState<'_>) -> bool {
-    let Some(order) = &state.input_order else {
-        return false;
-    };
-    let last = state
-        .bitcode
-        .iter()
-        .map(|input| input.bytes().as_ptr() as usize)
-        .chain(state.objects.iter().map(|object| object.data.as_ptr() as usize))
-        .filter_map(|data| order.get(&data).map(|p| p.0))
-        .max();
-    let Some(last) = last else {
-        return false;
-    };
-    state
-        .bitcode_members
-        .iter()
-        .map(|(_, input)| input.bytes())
-        .chain(state.archive_members.iter().map(|member| match member {
-            bald_macho_load_types::ArchiveMember::Lazy { data, .. } => *data,
-            bald_macho_load_types::ArchiveMember::Parsed(object) => object.data,
-        }))
-        .any(|data| order.get(&(data.as_ptr() as usize)).is_some_and(|p| p.0 < last))
-}
-
 pub fn indices<'a, 'link>(
     state: &'a LoadedState<'link>,
     session: &Session,
@@ -195,24 +170,6 @@ fn load<'a, 'link>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn eager_prefix_keeps_the_ordinary_lto_fast_path() {
-        let main = [1u8];
-        let member = [2u8];
-        let mut state = LoadedState::default();
-        state.bitcode.push(NativeInput::named(&main, "main.bc".to_owned()));
-        state
-            .bitcode_members
-            .push(("lib.a(member.bc)".to_owned(), NativeInput::named(&member, "member.bc".to_owned())));
-        state.input_order = Some(Box::new(FxHashMap::from_iter([
-            (main.as_ptr() as usize, (0, 0)),
-            (member.as_ptr() as usize, (1, 0)),
-        ])));
-        assert!(!interleaved(&state));
-        state.input_order.as_mut().unwrap().insert(main.as_ptr() as usize, (2, 0));
-        assert!(interleaved(&state));
-    }
 
     #[test]
     fn first_read_rank_precedes_a_recursively_requested_earlier_archive_member() {

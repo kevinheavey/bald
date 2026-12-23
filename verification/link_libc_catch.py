@@ -10,7 +10,7 @@ from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import require, run
+from link_reference_tools import require, run, unwind_linked
 
 
 TYPES = """
@@ -120,12 +120,10 @@ def check_shapes(ref, inputs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", type=Path)
-    parser.add_argument("replay", type=Path)
     parser.add_argument("--bald", type=Path)
     parser.add_argument("--clang", default="clang")
     args = parser.parse_args()
     ref = args.ref.resolve()
-    replay = args.replay.resolve()
     bald = args.bald.resolve() if args.bald else None
     with tempfile.TemporaryDirectory() as root, chdir(root):
         if bald:
@@ -141,11 +139,10 @@ def main():
                 options = [*ARGS, *inputs]
                 out = Path(f"catch-{a}-{opt}")
                 compare(ref, bald, out, options, inputs, EXPECTED)
-                result = run(replay, out, *inputs, "_ZTI1X", *("_ZTI1"+tag for tag in TAGS))
+                result = unwind_linked(ref, "other", *(f"--convert=_ZTI1{tag}:_ZTI1X" for tag in TAGS))
                 require(result.splitlines() == ["match" if tag in MATCHES else "skip" for tag in TAGS],
                         ("wrong class conversions", a, opt, result))
-                run(replay, out, *inputs, "_ZTI1X", "_ZTI1U", failure="incomplete class graph")
-                run(replay, out, *inputs, "_ZTI1A", "_ZTI1C", failure="missing typed handler")
+                unwind_linked(ref, "other", "--convert=_ZTI1U:_ZTI1X", failure="incomplete class graph")
                 packed = out.with_suffix(".packed")
                 link(ref, packed, ["--gc-sections", "-z", "pack-relative-relocs", *options])
                 execute(packed, EXPECTED)

@@ -166,9 +166,10 @@ pub fn link(
         timer.phase("wasm-retain");
         // Seal the map before the cache is published: a link that starts
         // once it is, while this one still finishes, must find the map too.
-        let map_manifest = opts.map.as_ref().and_then(|_| bald_relink_artifact::input_manifest(cache.commit().read()));
-        if let Some(((cache, map), manifest)) = cache.commit().cache_path().zip(opts.map.as_ref()).zip(map_manifest) {
-            bald_relink_artifact::save(par, cache, &opts.module.output, map, manifest);
+        if let Some(map) = &opts.map {
+            let (cache, output) = (cache.commit().read(), &opts.module.output);
+            let generation = context.cache_recorder().next_generation();
+            bald_relink_artifact::map::record(par, cache, generation, output, map);
         }
         crate::relink::finish(par, &context, cache.commit(), diagnostics.warnings() > 0, opts, argv, dependencies);
         timer.phase("wasm-cache");

@@ -1,4 +1,4 @@
-use super::{CommonState, DiagnosticsState, ElfLayoutState, IcfArg, OptimizationState, PathBuf, Result, check_oformat};
+use super::{CommonState, DiagnosticsState, IcfArg, OptimizationState, PathBuf, Result, check_oformat};
 use anyhow::Context as _;
 use bald_args_script_files::{read_aux_file, trim_list_line};
 use bald_args_state::IcfRequest;
@@ -8,7 +8,6 @@ pub(super) struct State<'state, 'arg> {
     pub input_position: usize,
     pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
-    pub elf_layout: &'state mut ElfLayoutState,
     pub optimization: &'state mut OptimizationState,
 }
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
@@ -150,7 +149,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--emit-relocs" | "-q" => optimization.emit_relocs = true,
         "--check-sections" => optimization.check_sections = true,
         "--no-check-sections" => optimization.check_sections = false,
-        "--gc-sections" => state.elf_layout.args.gc_sections = true,
         "--no-icf" => state.common.icf = IcfRequest::Mode(IcfArg::None),
         s if s == "--icf" || s.starts_with("--icf=") => {
             let mode = match s.split_once('=') {
@@ -164,7 +162,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 other => return Err(message(format!("unknown --icf mode: {other}"))),
             });
         }
-        "--no-gc-sections" => state.elf_layout.args.gc_sections = false,
         _ => return Ok(false),
     }
     Ok(true)

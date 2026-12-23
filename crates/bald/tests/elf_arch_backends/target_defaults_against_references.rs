@@ -109,15 +109,24 @@ fn padding_obj(t: &AsmLinks, target: &str) -> String {
     )
 }
 
+/// GNU ld's own scripts pad with no-ops, which code can fall through; zero is
+/// an undefined instruction. A script that gives no fill gets zeros from GNU
+/// ld, but the same no-ops from bald: nothing depends on those bytes but code
+/// that runs into them.
 #[test]
-fn aarch64_code_padding_is_zero() {
+fn aarch64_code_padding_is_no_ops() {
     let Some(t) = AsmLinks::ready(&["clang", "llvm-objcopy"], false) else { return };
-    let obj = padding_obj(&t, "aarch64-linux-gnu");
+    let scripted = padding_obj(&t, "aarch64-linux-gnu");
+    let first = t.obj_for("first", "aarch64-linux-gnu", &[], ".text\n.globl _start\n_start: nop\n");
+    let aligned = t.obj_for("aligned", "aarch64-linux-gnu", &[], ".text\n.balign 32\nnop\n");
+    let no_ops = 0xd503_201f_u32.to_le_bytes().repeat(7);
     let gnu = works("aarch64-linux-gnu-ld", &["--version"]).then(|| PathBuf::from("aarch64-linux-gnu-ld"));
     for linker in gnu.into_iter().chain([t.bald("ld.bfd")]) {
-        t.link_ok(&linker, &[&obj, "-T", "s.ld"]);
-        assert_eq!(t.dump(".text")[4..32], [0; 28], "{}", linker.display());
+        t.link_ok(&linker, &[&first, &aligned]);
+        assert_eq!(t.dump(".text")[4..32], no_ops, "{}", linker.display());
     }
+    t.link_ok(&t.bald("ld.bfd"), &[&scripted, "-T", "s.ld"]);
+    assert_eq!(t.dump(".text")[4..32], no_ops);
 }
 
 #[test]

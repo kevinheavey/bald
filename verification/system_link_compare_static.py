@@ -13,7 +13,7 @@ import tempfile
 from link_dynamic import sections
 from link_reference_tools import require, run, symbols
 from system_link import Bench
-from system_link_compare import address
+from system_link_compare import address, followed
 
 MAIN = """
 #include <stdio.h>
@@ -120,7 +120,7 @@ def main():
     tool = options.reference.resolve().with_name("LinkReferenceCompare")
 
     def check(path, args, failure=None):
-        return run(tool, path, *args, failure=failure)
+        return followed(tool, path, args, failure)
 
     def compile_(cc, source, out, *flags):
         run(cc, "-O1", "-ffunction-sections", *flags, "-xc++" if cc == "g++" else "-xc", "-c", "-", "-o", str(out), source=source)

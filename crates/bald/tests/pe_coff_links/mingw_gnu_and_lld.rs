@@ -108,3 +108,74 @@ fn gnu_direct_dll_import_descriptors_follow_the_dll_names() {
     }
     assert_eq!(link(&mut bald_command(&t, "x86_64-w64-mingw32-ld"), &t.path("bald.exe")), ["alpha.dll", "zeta.dll"]);
 }
+
+/// GNU ld finds a stdcall or fastcall function by its cdecl name for names
+/// the command line forces too, not only for objects' references.
+#[test]
+fn gnu_forced_symbols_get_the_stdcall_fixup() {
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
+    let source = ".text\n.globl _start\n_start: ret\n.globl _sc@8\n_sc@8: ret $8\n.globl @fc@8\n@fc@8: ret\n";
+    let object = t.assemble("decorated", "i686-w64-mingw32", &source.replace("@fc@8", "\"@fc@8\""));
+    let link = |program: &mut Command, flag: &str| {
+        let image = t.path("forced.exe");
+        program.args(["-m", "i386pe", "-e", "_start", flag, "-o"]).arg(image).arg(&object).output().unwrap()
+    };
+    let reference = gnu_ld().with_file_name("i686-w64-mingw32-ld");
+    for (flag, name) in
+        [("--require-defined=_sc", "_sc"), ("--require-defined=_fc", "_fc"), ("--defsym=_alias=_sc", "_sc")]
+    {
+        let warning = format!("resolving {name} by linking to ");
+        if reference.exists() {
+            let output = link(&mut Command::new(&reference), flag);
+            assert!(output.status.success() && text(&output).contains(&warning), "GNU ld {flag}: {}", text(&output));
+        }
+        let output = link(&mut bald_command(&t, "i686-w64-mingw32-ld"), flag);
+        assert!(output.status.success() && text(&output).contains(&warning), "{flag}: {}", text(&output));
+    }
+}
+
+/// Clang's `.gcc_except_table` is read-only and GCC's is not, on i386. Only
+/// link.exe warns of one name's differing attributes (LNK4078); neither MinGW
+/// linker does, and `--fatal-warnings` must not refuse the link.
+#[test]
+fn mingw_links_do_not_warn_of_differing_section_attributes() {
+    let Some(t) = clang_tools(&[]).then(P::new) else { return };
+    let object = |name: &str, flags: &str, text: &str| {
+        let source = format!("{text}.section .gcc_except_table,\"{flags}\"\n.long 1\n");
+        t.assemble(name, "i686-w64-mingw32", &source)
+    };
+    let main = object("main", "dr", ".text\n.globl _start\n_start: ret\n");
+    let other = object("other", "dw", "");
+    for name in ["ld.lld", "i686-w64-mingw32-ld"] {
+        let output = bald_command(&t, name)
+            .args(["-m", "i386pe", "-e", if name == "ld.lld" { "start" } else { "_start" }, "--fatal-warnings", "-o"])
+            .arg(t.path("sections.exe"))
+            .args([&main, &other])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name}: {}", text(&output));
+        assert!(!text(&output).contains("different attributes"), "{name}: {}", text(&output));
+    }
+}
+
+/// ld.lld's MinGW driver translates these options for lld-link, but goes on
+/// reading `-Map x` as ld does, not as `/map` and an input file.
+#[test]
+fn lld_mingw_options_after_a_translated_one_stay_gnu() {
+    let Some(t) = P::with_tools() else { return };
+    let object = t.cc_flags(
+        "x86_64-w64-windows-gnu",
+        "s.c",
+        "int start(void) { return 0; }\nvoid *__delayLoadHelper2(void) { return 0; }\n",
+        &["-O1"],
+    );
+    for first in ["--functionpadmin", "--undefined-glob=zz*", "--dependent-load-flag=0x800", "--delayload=x.dll"] {
+        let _ = std::fs::remove_file(t.path("s.map"));
+        let mut link = bald_command(&t, "ld.lld");
+        link.current_dir(t.dir.path()).args(["-m", "i386pep", first]).arg(&object);
+        link.args(["-Map", "s.map", "-entry", "start", "-subsystem", "windows", "-stack", "0x300000", "-o", "s.exe"]);
+        let output = link.output().unwrap();
+        assert!(output.status.success(), "{first}: {}", text(&output));
+        assert!(t.path("s.map").exists(), "{first}");
+    }
+}

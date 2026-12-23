@@ -39,11 +39,11 @@ __declspec(dllimport) unsigned second(unsigned, const unsigned char *, unsigned)
 unsigned revision(void);
 extern unsigned char msg[];
 extern unsigned seed, log;
-int one(int), two(int), tail(int), either(int);
+int one(int), two(int), tail(int), either(int), jumps(int);
 typedef void step(void);
 extern step *const steps[], *const steps_end[];
 unsigned char *volatile pointer = msg + 1;
-static int (*const table[])(int) = {one, two};
+static int (*const table[])(int) = {one, two, one};
 extern unsigned _tls_index;
 __declspec(thread) int here = 9;
 int start(void) {
@@ -51,7 +51,7 @@ int start(void) {
   for (step *const *p = steps; p < steps_end; p++) if (*p) (*p)();
   for (unsigned i = 0; i < sizeof room; i++) ((volatile char *)room)[i] = i;
   unsigned a = %s(seed, pointer, 1) + 3 * second(seed, msg + 1, 5);
-  return a + revision() + one(room[7]) * 5 + two(room[8]) + table[log & 1](2) + tail(3) + either(4) + here++;
+  return a + revision() + one(room[7]) * 5 + two(room[8]) + table[log & 1](2) + tail(3) + either(4) + jumps(5) + here++;
 }
 """
 PARTS = """
@@ -60,6 +60,10 @@ unsigned log;
 __attribute__((noinline)) int one(int x) { return x + 0x1234; }
 __attribute__((noinline)) int two(int x) { return x + 0x4321; }
 __attribute__((noinline)) int tail(int x) { return two(x) * 5; }
+/* Without dllimport the linker makes a jump through each slot. */
+unsigned first(unsigned, const unsigned char *, unsigned), second(unsigned, const unsigned char *, unsigned);
+extern unsigned char msg[];
+int jumps(int x) { return first(x, msg, 2) - second(x, msg, 3); }
 static void early(void) { log = log * 10 + 1; }
 static void late(void) { log = log * 10 + 2; }
 typedef void step(void);
@@ -128,9 +132,15 @@ class Project:
     def __init__(self, work, machine, linker, incremental=False, debug=()):
         self.work, self.machine, self.linker, self.debug = work, machine, linker, debug
         self.clang = MACHINES[machine]
-        self.env = {**os.environ, "BALD_CACHE": "0", "BALD_INCREMENTAL": str(int(incremental)), "BALD_INTERNAL_REPLACE_SPACING": "0"}
+        self.env = {**os.environ, "BALD_CACHE": "0", "BALD_INTERNAL_REPLACE_SPACING": "0"}
+        self.env.pop("BALD_INCREMENTAL", None)
+        if incremental:
+            del self.env["BALD_CACHE"]
+        self.incremental, self.patches = incremental, 0
         work.mkdir()
-        common = [f"/machine:{machine}", "/nodefaultlib", "/opt:ref,noicf", "/safeseh:no"]
+        # Links that drop unused sections are seldom patched.
+        common = [f"/machine:{machine}", "/nodefaultlib", "/opt:noref,noicf" if incremental else "/opt:ref,noicf", "/safeseh:no",
+                  *(["/incremental"] if incremental else [])]
         self.dll = [*common, "/dll", "/noentry", "/out:checks.dll", "/implib:checks.lib", "/export:first", "/export:second",
                     "/export:count,DATA", "/export:chosen,DATA", "library.obj"]
         self.exe = [*common, "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj", "parts.obj", "data.obj",
@@ -158,7 +168,8 @@ class Project:
 
     def link(self):
         for args in self.dll, self.exe:
-            run(self.linker, *args, where=self.work, env=self.env)
+            report = ["--stats", "--no-fork"] if self.incremental else []
+            self.patches += "patch-link:" in run(self.linker, *report, *args, where=self.work, env=self.env)
         expect(self.work, "its DLL", True, "checks.dll", self.dll)
         expect(self.work, "its program", True, "app.exe", self.exe)
 
@@ -235,6 +246,10 @@ def damaged_program(image, project):
         yield "a call of the wrong function", image.add(first, starts[1] - starts[0])
         other = next(at for at in calls if target(at) == starts[1])
         yield "two exchanged calls", image.set((first, starts[1] - first - 4), (other, (starts[0] - other - 4) % 2**32))
+        jump, last = (i + 2 for i in range(start, start + size - 5) if raw[i:i + 2] == b"\xff\x25")
+        distance = last - jump if word == 8 else 0
+        slot, other = image.number(jump), image.number(last)
+        yield "two exchanged import jumps", image.set((jump, other + distance), (last, slot - distance))
     if project.machine == "x64":
         iat = image.number(descriptor + 16)
         for i in range(start, start + size - 6):
@@ -364,7 +379,164 @@ def edits(root, machine, linker, incremental):
         project.edit(*stage)
         expect(project.work, f"the program from before the edit to {stage}", False, "app.exe", project.exe)
         project.link()
-    return f"{name}: {len(stages)} outdated programs rejected"
+    if incremental and project.patches < 3:
+        ERRORS.append(f"{name}: only {project.patches} links were patches")
+    return f"{name}: {len(stages)} outdated programs rejected, {project.patches} patches"
+
+
+def jumps(image, machine):
+    """Jumps between functions, as (place, target). Bald surrounds them with traps."""
+    text, start, size, _ = image.sections[".text"]
+    trap = bytes.fromhex("200020d4") if machine == "arm64" else b"\xcc" * 4
+    for at in range(start + 4, start + size - 8, 4 if machine == "arm64" else 1):
+        if image.raw[at - 4:at] != trap:
+            continue
+        if machine == "arm64":
+            word = image.number(at)
+            if word >> 26 == 5 and image.raw[at + 4:at + 8] == trap:
+                yield at, at + 4 * ((word & 0x3FFFFFF) - ((word & 0x2000000) << 1))
+        elif image.raw[at] == 0xE9 and image.raw[at + 5:at + 8] == trap[:3]:
+            yield at, at + 5 + int.from_bytes(image.raw[at + 1:at + 5], "little", signed=True)
+
+
+def leave(machine, at, target):
+    """A jump at `at`, as a change for Image.set."""
+    if machine == "arm64":
+        return at, 5 << 26 | ((target - at) // 4 & 0x3FFFFFF)
+    return at + 1, (target - at - 5) % 2**32
+
+
+def moves(root, machine):
+    """Functions that outgrow their place leave jumps behind, one for each."""
+    project = Project(root / f"{machine}-moved", machine, LINKERS["bald"], True)
+    project.link()
+    project.compile("parts", PARTS.replace("return x + 0x1234;", "for (int i = 0; i < x; i++) log ^= log * 3 + i; return x + 0x1234;"))
+    before = project.patches
+    project.link()
+    image = Image(project.work / "app.exe")
+    found = list(jumps(image, machine))
+    if project.patches == before or len(found) < 3:
+        ERRORS.append(f"{machine}-moved: {len(found)} jumps in {project.patches - before} patches")
+        return "no functions were moved"
+    (a, one), (b, two) = found[:2]
+    text, start, *_ = image.sections[".text"]
+    pointers = {image.number(image.optional + (24 if image.wide else 28), image.word) + p - start + text: p for p, _ in found}
+    # The table in main.obj has the addresses of two of them.
+    _, offset, size, _ = image.sections[".rdata"]
+    held = next(p for p in range(offset, offset + size, image.word) if image.number(p, image.word) in pointers)
+    old = pointers[image.number(held, image.word)]
+    count = refuse(project, "app.exe", project.exe, [
+        ("two exchanged jumps", image.set(leave(machine, a, two), leave(machine, b, one))),
+        ("a jump into a function", image.set(leave(machine, a, one + 4))),
+        ("a pointer that differs from the others", image.set((held, image.number(held) + dict(found)[old] - old))),
+    ])
+    return f"{machine}-moved: {len(found)} functions left jumps, {count} changes rejected"
+
+
+def tables(root):
+    """Patches leave a table of a program's own with room in between and libraries in an older order."""
+    work = root / "tables"
+    work.mkdir()
+    entry = '#pragma section(".list", read)\n__declspec(allocate(".list")) const int in_%s = %d;\n'
+    sources = {"one": entry % ("one", 1) + "int one(void) { return 1; }", "two": entry % ("two", 2) + "int two(void) { return 2; }",
+               "main": entry % ("main", 3) + "int one(void), two(void); const int *volatile list; int start(void) { list = &in_main; return one() + two(); }"}
+    for name, source in sources.items():
+        (work / f"{name}.c").write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-c", f"{name}.c", "-o", f"{name}.obj", where=work)
+    run("llvm-ar", "rcs", "both.lib", "one.obj", "two.obj", where=work)
+    args = ["/nodefaultlib", "/opt:noref,noicf", "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj", "both.lib"]
+    run(LINKERS["lld"], *args, where=work)
+    image = Image(work / "app.exe")
+    _, at, _, header = image.sections[".list"]
+    words = lambda *values: image.set((header + 8, 4 * len(values)), (at, b"".join(v.to_bytes(4, "little") for v in values)))
+    # What is in the table, and whether a full link and an incremental link may leave it.
+    expect(work, "the program with a table", True, "app.exe", args)
+    cases = [((3, 2, 1), False, True), ((3, 0, 1, 2), False, True), ((3, 0, 2, 0, 0, 1), False, True),
+             ((1, 3, 2), False, False), ((3, 7, 1, 2), False, False), ((3, 1), False, False), ((3, 1, 1), False, False)]
+    for values, full, patched in cases:
+        (work / "table.exe").write_bytes(words(*values))
+        expect(work, f"the table {values}", full, "table.exe", args)
+        expect(work, f"the table {values} of an incremental link", patched, "table.exe", ["/incremental", *args])
+    return f"tables: {len(cases)} tables checked for full and incremental links"
+
+
+def malformed(root):
+    """Objects that no compiler writes, given for a program that was linked from a good one."""
+    work = root / "malformed"
+    work.mkdir()
+
+    def coff(*fields, row=0):
+        """A function of 16 bytes with relocations (offset, type) of its own symbol."""
+        size = 10 * len(fields)
+        header = struct.pack("<HHIIIHH", 0x8664, 1, 0, 76 + size, 1, 0, 0)
+        section = struct.pack("<8s6IHHI", b".text", 0, 0, 16, 60, 76 if fields else 0, 0, len(fields), 0, 0x60500020)
+        return b"".join((header, section, b"\x56" + bytes(15), *(struct.pack("<IIH", at, row, kind) for at, kind in fields),
+                         struct.pack("<8sIhHBB", b"start", 0, 1, 0x20, 2, 0), struct.pack("<I", 4)))
+
+    args = ["/nodefaultlib", "/entry:start", "/subsystem:console", "/fixed:no", "/out:app.exe", "main.obj"]
+    good, count = coff((1, 4)), 0
+    # REL32 and REL32_1 to REL32_5 count from different places.
+    for kind in range(4, 10):
+        (work / "main.obj").write_bytes(coff((1, kind)))
+        run(LINKERS["lld"], *args, where=work)
+        expect(work, f"relocation type {kind}", True, "app.exe", args)
+        image = Image(work / "app.exe")
+        start = image.sections[".text"][1]
+        for at in 1, 5:
+            (work / "bad.exe").write_bytes(image.add(start + at, 1))
+            expect(work, f"relocation type {kind} with another byte {at}", False, "bad.exe", args)
+            count += 1
+    (work / "main.obj").write_bytes(good)
+    run(LINKERS["lld"], *args, where=work)
+    expect(work, "a small object", True, "app.exe", args)
+    cases = {"a field past the end": coff((9, 1)), "fields that overlap": coff((1, 1), (8, 4)), "a repeated field": coff((1, 4), (1, 4)),
+             "an unknown relocation": coff((1, 17)), "a missing symbol": coff((1, 4), row=1)}
+    # The last four bytes are the size of an empty string table, which nothing needs.
+    cases |= {f"the first {n} bytes": good[:n] for n in range(len(good) - 4)}
+
+    def attempt(item):
+        i, (name, raw) = item
+        (work / f"{i}.obj").write_bytes(raw)
+        expect(work, name, False, "app.exe", [*args[:-1], f"{i}.obj"])
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(attempt, enumerate(cases.items())))
+    return f"malformed: {count + len(cases)} changes rejected"
+
+
+def folds(root):
+    """Functions with equal bytes may share an address only if their relocations agree too."""
+    work = root / "folds"
+    work.mkdir()
+    (work / "main.c").write_text("""
+#define F __attribute__((noinline))
+volatile int log;
+F int one(int x) { return log += x; }
+F int two(int x) { return log -= x; }
+F int first(int x) { return one(x) + 0x1234; }
+F int same(int x) { return one(x) + 0x1234; }
+F int other(int x) { return two(x) + 0x1234; }
+int start(void) { return first(1) + same(2) * 3 + other(3) * 5; }
+""")
+    run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-ffunction-sections", "-c", "main.c", "-o", "main.obj", where=work)
+    args = ["/nodefaultlib", "/entry:start", "/subsystem:console", "/out:app.exe", "main.obj"]
+    for linker in LINKERS:
+        run(LINKERS[linker], "/opt:ref,icf", *args, where=work)
+        expect(work, f"the folded program of {linker}", True, "app.exe", ["/opt:ref,icf", *args])
+        expect(work, f"folding by {linker} without leave", False, "app.exe", ["/opt:ref,noicf", *args])
+        image = Image(work / "app.exe")
+        text, start, size, _ = image.sections[".text"]
+        code = image.raw[start:start + size]
+        # `first` and `other` are the two functions that contain the number.
+        calls = [i for i in range(size - 5) if code[i] == 0xE8]
+        target = lambda i: i + 5 + int.from_bytes(code[i + 1:i + 5], "little", signed=True)
+        entry = image.number(image.optional + 16) - text
+        first, same, other = [i for i in calls if i > entry][:3]
+        assert target(first) == target(same) != target(other), linker
+        wrong = image.add(start + other + 1, target(first) - target(other))
+        (work / "bad.exe").write_bytes(wrong)
+        expect(work, f"{linker} with functions folded that call different ones", False, "bad.exe", ["/opt:ref,icf", *args])
+    return f"folds: {2 * len(LINKERS)} programs rejected"
 
 
 def main():
@@ -376,6 +548,8 @@ def main():
         root = Path(os.environ.get("KEEP") or temporary)
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
+        jobs += [pool.submit(moves, root, m) for m in MACHINES]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, folds)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

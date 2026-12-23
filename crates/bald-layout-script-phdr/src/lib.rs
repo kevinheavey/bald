@@ -11,7 +11,9 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, ehdr_size, elf_class};
 use bald_layout_script_empty::EmptySections;
 use bald_layout_script_output::{FinalLayout, congruent};
-use bald_layout_script_phdr_members::{load_members_with_anchors, phdr_members, phdr_members_with_anchors};
+use bald_layout_script_phdr_members::{
+    base_after_tbss, load_members_with_anchors, phdr_members, phdr_members_with_anchors, trips_loaders,
+};
 use bald_layout_script_state::{ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_script_sections::{Command, Sections};
 use rustc_hash::FxHashMap;
@@ -285,8 +287,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         if !lld {
             bald_layout_script_phdr_members::gnu_segment_checks(di, (d.p_type, d.filehdr || d.phdrs), secs, outsecs)?;
         }
-        let mut vaddr: Option<u64> = None;
-        let mut paddr: Option<u64> = None;
+        let (mut vaddr, mut paddr): (Option<u64>, Option<u64>) = (None, None);
         let mut offset: Option<u64> = None;
         let mut file_end = 0u64;
         let mut mem_end = 0u64;
@@ -299,10 +300,15 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         // puts nothing in the segment, so it gives no permission, unless
         // nothing else does.
         let sized = secs.iter().any(|&si| outsecs[si].size != 0);
+        let mut loaded = false;
         for &si in secs {
             let o = &outsecs[si];
             vaddr = Some(vaddr.map_or(o.addr, |current| current.min(o.addr)));
-            paddr = Some(paddr.map_or(o.lma.get(), |current| current.min(o.lma.get())));
+            // An empty `.bss` behind an AT that did not hold has the address after that AT.
+            if !(lld && loaded && o.size == 0) {
+                paddr = Some(paddr.map_or(o.lma.get(), |current| current.min(o.lma.get())));
+            }
+            loaded |= o.size != 0;
             // `.tbss` takes no room outside PT_TLS: its range overlaps the
             // sections after it (BFD's ELF_TBSS_SPECIAL).
             let tbss = o.flags & SHF_TLS != 0 && o.is_nobits();
@@ -346,9 +352,7 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             mem_end = mem_end.max(end);
         }
         if let Some(segment) = loads[di] {
-            offset = secs
-                .iter()
-                .map(|&si| &outsecs[si])
+            offset = (secs.iter().map(|&si| &outsecs[si]))
                 .filter(|section| !section.is_nobits())
                 .map(|section| segment.offset + (section.lma - Lma::new(segment.paddr)))
                 .min();
@@ -360,14 +364,13 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
                 .iter()
                 .find(|(index, _)| *index == di)
                 .ok_or_else(|| bald_error::implementation::missing("PHDRS LOAD has no physical placement group"))?;
-            lma_end = group
-                .iter()
-                .map(|&(_, index)| &outsecs[index])
+            lma_end = (group.iter().map(|&(_, index)| &outsecs[index]))
                 .filter(|section| section.flags & SHF_TLS == 0 || !section.is_nobits())
                 .fold(0, |end, section| u128::from(section.lma.get()).max(end) + u128::from(section.size));
         }
         let mut vaddr = vaddr.unwrap_or(0);
-        let mut paddr = paddr.unwrap_or(0);
+        let led = (lld && d.p_type == PT_LOAD).then(|| base_after_tbss(outsecs, secs.iter().copied(), vaddr));
+        let mut paddr = led.flatten().or(paddr).unwrap_or(0);
         // A LOAD whose lowest section is NOBITS (`.stack (NOLOAD)` ahead of
         // `.data`) starts in the file where that section would sit, the file
         // holding its zeros, as ld lays a segment out (offset = p_offset +
@@ -722,10 +725,9 @@ pub fn validate_relocatable_flags(
     Ok(warnings.into_inner())
 }
 
-/// ld.lld's removeEmptyPTLoad drops a declared LOAD that no section,
-/// header or table is assigned to, though the header room stays reserved: kept, it maps at
-/// address zero past the other LOADs and the loader rejects the image.
-/// Returns how many it dropped.
+/// ld.lld's removeEmptyPTLoad drops a declared LOAD that nothing is assigned to, though the header
+/// room stays reserved: kept, it maps at address zero past the other LOADs and the loader rejects
+/// the image, as it does for one that trips loaders. Returns how many it dropped.
 pub fn drop_memberless_loads(
     sc: Option<&Sections>,
     outputs: &[OutputSection],
@@ -740,12 +742,14 @@ pub fn drop_memberless_loads(
     // A statement naming the segment keeps it even when its section is
     // dropped as empty (LLD #94668).
     let outputs = sc.commands().iter().filter_map(bald_script_sections::Command::output);
-    let mut kept = members.iter().zip(sc.phdrs()).map(|(members, decl)| {
+    // Only an image that maps its headers is for such a loader.
+    let loaded = sc.phdrs().iter().any(|decl| decl.p_type == PT_LOAD && (decl.filehdr || decl.phdrs));
+    let trips = trips_loaders(headers).into_iter().map(|trips| loaded && trips);
+    let mut kept = members.iter().zip(sc.phdrs()).zip(trips).map(|((members, decl), trips)| {
         decl.p_type != PT_LOAD
             || decl.filehdr
             || decl.phdrs
-            || !members.is_empty()
-            || outputs.clone().any(|output| output.phdrs.contains(&decl.name))
+            || !trips && (!members.is_empty() || outputs.clone().any(|output| output.phdrs.contains(&decl.name)))
     });
     headers.retain(|_| kept.next().unwrap_or(true));
     Ok((before - headers.len()) as u64)

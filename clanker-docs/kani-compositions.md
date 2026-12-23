@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 30 harnesses with 151 goals. Native
+goals. The current Kani catalog covers 15 harnesses with 66 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -456,11 +456,11 @@ baseline, individual faults and remaining gaps.
   [GotRange](../verification/aeneas/GotRange.lean) proofs, classifies plain
   GOTPCREL in a section of any size, at any offset. Only complete eligible
   loads and calls can go direct, and none can use an immediate.
-* [X40](../crates/bald-output-apply-x86-64/src/got/proofs.rs) checks
-  the cold write after a tentative LEA. A nine-byte window includes two
-  arbitrary preceding bytes, a register, the field and a trailing byte.
-  Either the LEA gets the exact signed displacement with neighbors intact
-  or the original MOV returns intact for the caller to finish (4ab99baeb1).
+* X40, now the [MovFallback](../verification/aeneas/MovFallback.lean) proof,
+  checks the cold write after a tentative LEA, at any offset of a section
+  of any size. Either the LEA gets the exact signed displacement and no
+  other byte changes, or the original MOV returns intact for the caller
+  to finish (4ab99baeb1).
 * X41, now the [GotScan](../verification/aeneas/GotScan.lean) proof, checks when the far scan
   can omit a slot for a legacy MOV, including unknown and absolute targets.
   Every accepted site remains directly writable under any net layout
@@ -661,14 +661,14 @@ does not unwind the entire linker over an unbounded input.
   independently decodes the instruction at any offset of a section of any
   size, for arbitrary relocation kinds and addends. It checks the GOT32X decision
   and the kind, offset and addend retained after rewriting.
-  [X89](../crates/bald-output-apply-i386/src/site/proofs.rs) follows a
-  complete GNU call or jump through the actual direct and slot writers.
-  It decodes the instruction after a symbolic 32-bit load bias, checks
+  X89, now the [Got32Write](../verification/aeneas/Got32Write.lean) proof,
+  follows a GNU call or jump through the direct writer and the slot's
+  field. It decodes the instruction after any load bias, checks
   both call padding policies and preserves the neighboring bytes.
-  It assumes an allocated, locally bound non-IFUNC site with a non-SIB
-  base, the resolved movement flag and an assigned slot for indirect
-  branches. The proof checks the address of that slot, excluding its
-  contents and the dynamic loader.
+  It assumes an allocated, locally bound non-IFUNC site, the resolved
+  movement flag and an assigned slot for indirect branches. The proof
+  checks the address of that slot, excluding its contents and the
+  dynamic loader.
 * X90–X91, now the [FramePair](../verification/aeneas/FramePair.lean) proof,
   compare the section count after splitting and the one-based ordinal
   with the 24-bit field limit for all machine-sized inputs. For any number
@@ -722,17 +722,16 @@ does not unwind the entire linker over an unbounded input.
 
 ### SFrame input selection and placement
 
-* X98, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) proof, and
-  [X99](../crates/bald-layout-bin-sframe/src/proofs.rs) follow section
+* X98 and X99, now the [SframeInputs](../verification/aeneas/SframeInputs.lean) and
+  [SframeRetired](../verification/aeneas/SframeRetired.lean) proofs, follow section
   identifiers from the placement table into SFrame planning and back to the
   original file. X98 checks the exact ordered list for any number of placements,
   any 32-bit file and section index, all representable output targets, all special
   placement states and 64-bit section sizes. Only the headers of sections mapped to
-  the output are read. X99 collects two sections
-  from each of two files, assumes planning succeeds and checks every resulting
-  placement and offset. The proof models the parallel collector by concatenating
-  the two iterators. It excludes scheduling, parsing and the contents of the
-  merged table.
+  the output are read. X99 checks that exactly the sections of a successful plan are
+  dropped, and that every other placement keeps its section and offset, for any files
+  and sections. The proof excludes the parallel collector, scheduling, parsing and the
+  contents of the merged table.
 
 ### Mach-O string offsets and PE function padding
 
@@ -746,34 +745,14 @@ does not unwind the entire linker over an unbounded input.
   The shared payload size conversion is also checked for every `usize`,
   including the first length above 32 bits. The proof substitutes
   diagnostic formatting and backtrace handling.
-* [X102](../crates/bald-args-pe-values/src/padding_proofs.rs) checks missing and
-  empty values, up to ten decimal or leading-zero octal bytes, and either hex
-  prefix with zero to nine suffix bytes. Arbitrary ASCII covers invalid digits
-  and overflow. Check the exact value or the original error argument and
-  unchanged slot. [X103](../crates/bald-pe-driver-lld-options/src/proofs.rs)
-  starts from every setting and 16-bit machine code. Check rejection or
-  the selected count and the effect on one decoded object. The proof
-  equates the production CodeView reader to a single-record accessor
-  for an optional compile record with arbitrary flags. A companion uses
-  this accessor on two independently marked objects, varying explicit
-  32-bit counts, prior padding, hotpatch compatibility and the native
-  x64 override. A native test parses three COFF objects. The Kani
-  proofs exclude outer COFF parsing and code layout.
-
 ### Further historical replays
 
-* [X106](../crates/bald-atomic-write/src/proofs.rs) varies write, exchange and rename outcomes
-  through the publication routine and the real temporary path guard. A single-name
-  model observes unlinks and the Windows attribute update that a call to `keep` can
-  perform. Failed writes and renames must clean up once. A successful exchange leaves
-  the old destination to clean up. A successful rename (including fallback)
-  transfers ownership and ends access to the source name.
-
-* [X107](../crates/bald-special-output/src/proofs.rs) checks the real redirect
+* X107 checked the real redirect
   destructor and later cleanup in a single-name filesystem model. Redirection,
   linker mode, input protection, path tracking, unlink failure and reuse during
-  rollback can vary. The proof checks file presence and exact unlink attempts.
-  Path lookup and rollback are modeled by their effects.
+  rollback could vary. The proof checked file presence and exact unlink attempts.
+  A [native test](../crates/bald-special-output/src/lib.rs) now runs every combination
+  with real files and counts the unlinks.
 
 * [X108](../crates/bald-wasm-object/tests/kani/imports.rs) checks one compact or
   wide relocation in non-PIC GOT function discovery. For arbitrary relocation kinds
@@ -819,13 +798,6 @@ does not unwind the entire linker over an unbounded input.
   independently. For representable extents and private tails, check segment
   spans, addresses, offsets and visible sizes. Only diagnostics are stubbed.
 
-* [X114](../crates/bald-pe-driver-load/src/proofs.rs) merges two decoded definitions
-  under GNU defaults, each with one read or write SECTIONS directive and an
-  independently chosen positional or `/DEF:` origin. The section names may match or
-  differ. With other metadata empty and space for both decoded entries, the proof
-  checks the length, section name and flag of each directive after appending
-  the merged result and then an empty definition.
-
 * X115, now the [FinalSections](../verification/aeneas/FinalSections.lean) and
   [SectionNumbers](../verification/aeneas/SectionNumbers.lean) proofs, checks
   header numbering for arbitrary section counts. At 65,535 sections the absolute
@@ -853,8 +825,8 @@ does not unwind the entire linker over an unbounded input.
   It stubs path display and the bitstream classifier and assumes an ordinary process.
   LLVMgold writes the list and output files outside this model.
 
-* [X118](../crates/bald-lto-assembly/src/combined/proofs.rs) checks the production
-  assembly staging loop in `combined::emit` with an ordered pair of distinct regular
+* X118, now a [native test](../crates/bald-lto-assembly/src/combined/stages.rs), checks the production
+  assembly staging loop in `combined::emit` with every ordered pair of distinct regular
   LLVM task IDs from zero through ten. It checks the task passed to the staging
   path callback, the bytes written in memory and the source and destination pairs.
   A native test compares all eleven target names in the stub with `temporary_path`.
@@ -882,13 +854,10 @@ does not unwind the entire linker over an unbounded input.
   of a prior operand and checks positions, preserved arguments and the auxiliary
   hash through a second explicit symbols input.
 
-* [X122](../crates/bald-script-dot-offset/src/proofs.rs) checks `eval_assignment` on
-  the lowered ASSERT tree over a symbol in its own section, for every 64-bit section
-  base and counter. It checks the offset classification and preserves the counter
-  and section. It rejects every nonzero multiplier in the ASSERT recognizer. The
-  proof supplies successful expression evaluation, traps an
-  unexpected `eval_dot` and specializes recursive traversal to this tree with the
-  production binary rules and no competing script definitions.
+* X122, now the [SectionAssert](../verification/aeneas/SectionAssert.lean) proof, checks the
+  recognizer of a lowered section ASSERT on every expression, and that the assignment of
+  such an ASSERT is its plain evaluation. It is never taken as a move of the location
+  counter or as an offset from the section, for either linker.
 
 * [X123](../crates/bald-macho-incr-tables/tests/kani/unwind.rs) checks publication
   after placement for 74, 76 or 84 supplied bytes in a 76-byte reservation, varying
@@ -900,13 +869,9 @@ does not unwind the entire linker over an unbounded input.
   Oversize output must be rejected before writing. Encoding the payload is outside
   the proof.
 
-* [X124](../crates/bald-relink-args/src/proofs.rs) checks the normalization used
-  by `hash_with_natvis`, then the resulting key, recorded path and either
-  candidate note from `noted`. A prior unrelated digest can put the match
-  second. For one option spelling it varies temporary status, direct input
-  treatment, readability and a byte of content. The Unix model unrolls the
-  seven-byte prefix comparison, classifies the path, models reads, observes the
-  hash call, represents the formatted key and compares single-component names.
+* X124, now the [NatvisNotes](../verification/aeneas/NatvisNotes.lean) proof, says when
+  a Natvis file goes without a dependency note, for any option, any files recorded
+  before and any comparison of paths: exactly if its contents went into a key.
 
 * [X125](../crates/bald-link-lto/tests/kani/dso.rs) checks
   `forget_hidden_dso_references` with two names, either or both of which can
@@ -992,11 +957,10 @@ than one bucket, a later first row and the order of name lookups.
   remained empty. Success returns the staged revision when saved and the
   unpublished marker when optional state could not be saved.
 
-* [X144](../crates/bald-native-argv/src/proofs.rs) classifies native option words of
-  up to twelve arbitrary bytes, including UTF-8 spellings and empty input. A
-  symbolic answer models driver recognition. It checks classification, whether
-  recognition runs at all and the exact borrowed directory span for non-Mach-O
-  joined `-L`.
+* X144, now the [NativeOptions](../verification/aeneas/NativeOptions.lean) proof,
+  classifies native option words of any length, including UTF-8 spellings and empty
+  input, for any driver table. It says whether the table is consulted at all and gives the
+  bytes of the directory for a non-Mach-O joined `-L`.
 
 * [X145](../verification/aeneas/WasmPublish.lean) follows a successful
   `DataExtent::for_image` through publication and `reserve_aligned` for
@@ -1039,12 +1003,11 @@ than one bucket, a later first row and the order of name lookups.
   single-entry lookups. A current body write must override a negative observation. It
   excludes input resolution and PROVIDE selection.
 
-* [X151](../crates/bald-macho-unwind/src/proofs.rs) runs the external UNSIGNED
-  resolver's `symbol_offset` and `UnwindEntry::with_end` for one defined symbol or
-  import, an optional placement, arbitrary 64-bit addresses, little-endian addend
-  and image base, 32-bit length and encoding and optional LSDA. Widened arithmetic
-  checks offset eligibility, function row and zero-encoding boundary for
-  representable pairs.
+* X151, now the [FrameValue](../verification/aeneas/FrameValue.lean) proof, runs the external
+  UNSIGNED resolver's `symbol_offset` for any symbol, section bytes, image base and
+  placement. `symbol_placed` shows that the placement is asked for only if the symbol is in
+  a section, and that a missing one gives no offset, even at image base zero.
+  [UnwindEnd](../verification/aeneas/UnwindEnd.lean) covers `UnwindEntry::with_end`.
 
 * [X152](../crates/bald-pe-incr-pdb/src/proofs.rs) runs `alias_edits` and
   `AliasEdits::apply` with one alias, one ledger entry, two patched objects and
@@ -1317,14 +1280,6 @@ than one bucket, a later first row and the order of name lookups.
   page-index calculation. The mutation treats an invalid size as one byte. The
   original parent already rejected it.
 
-* [X210](../crates/bald-elf-map/src/output/proofs.rs) checks map output for final
-  and relocatable ELF links under GNU and LLD. Path presence, print requests,
-  cross-reference-only output and independent file and stdout results vary. The
-  proof compares the render mode, byte sequence, sink order and tagged error. A file
-  error must stop stdout. Real filesystem writes, transaction commit and diagnostic
-  formatting are outside the model. The mutation restores the superseded nonfatal
-  GNU branch.
-
 * [X211](../crates/bald-macho-incr-image/tests/kani/overlay.rs) loads and edits the
   final body page before the Mach-O link-edit handoff. With two mapped four-byte
   pages, all nonempty body extents and all valid edit positions vary. Only
@@ -1345,15 +1300,6 @@ than one bucket, a later first row and the order of name lookups.
   The proof supplies exact-array classification, fixed alignment and one
   output slot. Losing the private tail exposes reserve bytes. This checks the live
   path independently of the deleted plan cache.
-
-* [X213](../crates/bald-args-parse-pe/src/exclusions.rs) checks the PE exclusion
-  rule on every Unicode scalar and compares the real split iterator against an
-  independent byte scanner on every ASCII operand of up to five bytes under both
-  drivers. The complete ordered sequence of offsets and lengths checks up to
-  three fields, including duplicates, empty fields and embedded colons. A native
-  test exercises joined and separate options, Unicode names, list selection,
-  appending and operand consumption. Restoring GNU delimiters for LLD changes
-  the resulting names.
 
 ## Production fault replay
 
@@ -1395,7 +1341,7 @@ needed the original Git history. They checked ten more goals on the fixed
 commits and expected assertion failures on their parents.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X209 X210 X211 X212 X213
+python3 scripts/kani-mutations.py --exact X209 X211 X212
 ```
 
 X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
@@ -1409,38 +1355,37 @@ python3 scripts/kani-mutations.py --exact X192 X193 X194 X195 X196 X197 X198
 
 X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
 The page-mapping and RISC-V relocation fixes each have two proofs.
-The current catalog retains four Kani checks in this range. Run
+The current catalog retains three Kani checks in this range. Run
 the [WebAssembly proofs](aeneas.md#webassembly-sections-and-memory-layout)
 to replay X145 along with X83–X85, X95–X96 and WAS6.
 
 ```sh
 scripts/check-wasm-aeneas.sh /path/to/aeneas
 scripts/check-spans-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X144 X151
+scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
 ```
 
-X106–X125 each cover one historical decision. The nine remaining Kani
-harnesses require 47 named witnesses. Run X120 through Aeneas and the rest with
+X108–X125 each cover one historical decision. Run X120 and X124 through Aeneas and the rest with
 Kani 0.68.0 from a committed revision.
 
 ```sh
-python3 scripts/kani-mutations.py --exact X106 X107 X113 X114
-python3 scripts/kani-mutations.py --exact X118 X122 X124
+python3 scripts/kani-mutations.py --exact X113
+scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X97–X99 and X101–X103, run
+For X97 and X101, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-arm-exidx bald-layout-bin-sframe bald-macho-linkedit bald-args-pe-values bald-pe-driver-lld-options
-python3 scripts/kani-mutations.py --exact X97 X99 X101 X102 X103
+python3 scripts/kani.py --parallel bald-arm-exidx bald-macho-linkedit
+python3 scripts/kani-mutations.py --exact X97 X101
 ```
 
 For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-output-apply-i386 bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X89 X92 X93
+python3 scripts/kani.py --parallel bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X92 X93
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 

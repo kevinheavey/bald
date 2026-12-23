@@ -123,7 +123,7 @@ pub fn assign(
     let mut previous: Option<Symbols> = None;
     let mut snapshot = FxHashMap::default();
     let mut common_block = None;
-    for _ in 0..8 {
+    for _ in 0..32 {
         bald_layout_script_state::refresh_objsyms(&mut object_symbols, &bin.placements);
         bald_layout_script_state::refresh_common_symbols(&mut object_symbols, common_block);
         let (pass, _) = bald_layout_script_walk::one_pass(
@@ -180,6 +180,7 @@ pub fn assign(
             && previous.as_ref().is_some_and(|p| p.values == pass.symbols && p.sections == pass.symbol_sections);
         snapshot = next;
         if settled {
+            bald_layout_script_replay::refuse_moved_back(pass.replayed.moved_back, outsecs)?;
             if sc.noinhibit_exec {
                 for message in &pass.assertion_failures {
                     sc.lazy_warnings

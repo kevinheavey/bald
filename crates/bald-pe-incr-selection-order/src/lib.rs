@@ -674,7 +674,7 @@ fn kept_dwarf(state: &State<'_>, oi: usize, object: &CoffObject<'_>) -> bool {
     let dwarf = |name: &[u8]| bald_coff_types::section_family::is_dwarf(name);
     state.objects.get(oi).and_then(|o| o.detail.as_ref()).is_some_and(|detail| {
         detail.sections.iter().any(|s| dwarf(&state.outputs[s.out as usize].name))
-            || state.outputs.iter().any(|o| dwarf(&o.name))
+            || (state.keeps_dwarf || state.outputs.iter().any(|o| dwarf(&o.name)))
                 && (0..object.sections.len()).any(|si| dwarf(object.section_name_at(si)))
     })
 }

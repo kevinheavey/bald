@@ -241,3 +241,96 @@ fn a_losing_weak_copy_uses_no_import() {
         }
     }
 }
+
+/// The first of two weak copies wins, and is exported, though hidden in
+/// its own object, because the other is visible. An edit that drops the
+/// last use left it exported, and bound by its name.
+#[test]
+fn a_hidden_winner_with_a_visible_copy_dies_with_its_last_use() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-e", "_ea", "-undefined", "dynamic_lookup"];
+    let t = Md::new();
+    let assemble = |name: &str, source: &str| {
+        t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+    };
+    let copy = ".globl _f\n.weak_definition _f\n.p2align 2\n_f: ret";
+    let winner = assemble("a.s", &format!(".private_extern _f\n{copy}"));
+    let visible = assemble("b.s", copy);
+    let system = t.path("libSystem.tbd");
+    let stub = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n\
+                exports:\n  - targets: [ arm64-macos ]\n    symbols: [ dyld_stub_binder ]\n...\n";
+    std::fs::write(&system, stub).unwrap();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    for body in ["bl _f", "nop\nbl _f", "nop"] {
+        let user = assemble("c.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret"));
+        for cold in [false, true] {
+            let mut command = bald_test_support_macho::macho::link_command();
+            command
+                .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
+                .args(["-arch", "arm64", "-platform_version", "macos", "11", "11"])
+                .args(flags)
+                .args([&winner, &visible, &user, &system]);
+            crate::link_edit(&t, &mut command, cold);
+        }
+        assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
+    }
+}
+
+/// Dead stripping dropped a strong function nothing used. A weak copy that
+/// an edit brings, and calls, still loses to it: a patch called the copy.
+#[test]
+fn a_new_weak_copy_loses_to_a_stripped_strong_definition() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-exported_symbol", "_ea", "-undefined", "dynamic_lookup"];
+    for hidden in ["", ".private_extern _f\n"] {
+        let t = Md::new();
+        std::fs::create_dir(t.path("fresh")).unwrap();
+        let assemble = |name: &str, source: &str| {
+            t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+        };
+        let strong = assemble("b.s", ".globl _f\n.p2align 2\n_f: mov w0, #1\nret");
+        let copy = format!("{hidden}.globl _f\n.weak_definition _f\n.p2align 2\n_f: mov w0, #2\nret");
+        for (body, copy) in [("nop", ""), ("nop\nnop", ""), ("bl _f", &*copy), ("nop", ""), ("bl _f", "")] {
+            let object = assemble("a.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret\n{copy}"));
+            for cold in [false, true] {
+                link(&t, &[&object, &strong], &flags, cold);
+                let path = t.path(if cold { "fresh/out" } else { "out" });
+                let image = bald_test_support_incremental::read_output(path).unwrap();
+                if let Some(f) = symbol_table(&image).iter().find(|symbol| symbol.name == "_f") {
+                    let code = bald_test_support_macho::image::read_at_vmaddr(&image, f.n_value, 4).unwrap();
+                    // `mov w0, #1`
+                    assert_eq!(code, 0x5280_0020u32.to_le_bytes(), "{hidden}{body} cold={cold}");
+                }
+            }
+            assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{hidden}{body}");
+        }
+    }
+}
+
+/// The edit that drops the last use of a hidden function also has it call
+/// a library's. A patch kept the function, and bound the new import.
+#[test]
+fn a_function_that_dies_brings_in_no_import() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let flags = ["-dead_strip", "-exported_symbol", "_e*"];
+    let t = Md::new();
+    let system = t.path("libSystem.tbd");
+    let stub = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n\
+                exports:\n  - targets: [ arm64-macos ]\n    symbols: [ dyld_stub_binder, _puts ]\n...\n";
+    std::fs::write(&system, stub).unwrap();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble = |name: &str, source: &str| {
+        t.cc_for("arm64-apple-macos11", name, &format!(".text\n{source}\n.subsections_via_symbols\n"))
+    };
+    for (body, hidden) in [("bl _f", "nop"), ("nop\nbl _f", "nop"), ("nop", "bl _puts")] {
+        let user = assemble("a.s", &format!(".globl _ea\n.p2align 2\n_ea: {body}\nret"));
+        let owner = format!(".globl _eb\n.p2align 2\n_eb: ret\n.private_extern _f\n.p2align 2\n_f: {hidden}\nret");
+        let owner = assemble("b.s", &owner);
+        for cold in [false, true] {
+            link(&t, &[&user, &owner, &system], &flags, cold);
+        }
+        // Code nothing reaches may stay behind, but no import for it.
+        let imported = |path: &str| names(&t, path).contains(&"_puts".to_owned());
+        assert_eq!(imported("out"), imported("fresh/out"), "{body}");
+    }
+}

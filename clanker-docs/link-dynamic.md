@@ -1020,8 +1020,8 @@ ld.bfd -shared -soname libptr.so -o other.so ptr.o libcount.so
 ```
 
 It replaced the modes `--compare-plt`, `--compare-got`, `--compare-data` and
-`--compare-pointers` of this command. The captured checks below and
-`--compare-scope`, `--compare-code` and `--compare-publication` still use the
+`--compare-pointers` of this command, and later `--compare-scope`, `--compare-code` and
+`--compare-publication`. The captured checks below and `--compare-exit` still use the
 older readers of [data](../verification/LinkReferenceDynamicData.lean),
 [pointers](../verification/LinkReferenceDynamicComparePointers.lean) and
 [calls](../verification/LinkReferenceDynamicCompareGot.lean).
@@ -1038,54 +1038,13 @@ those pointer fields must agree after loading.
 tables and thread-local accesses. It checks one file with its own command, so
 compare a program and its libraries separately.
 
-### Independent library layouts
-
-`--compare-code FILE` takes a complete second set of libraries after
-`--against`. Each side gets its own [loader group](../verification/LinkReferenceDynamicIndependent.lean).
-Both groups must have the same reachable SONAMEs and ordered DT_NEEDED
-edges. The snapshot order, file offsets, dynamic symbol indices and
-modeled load biases may differ. To compare the answer example above
-with an executable and provider both linked by GNU ld, run
-
-```sh
-mkdir -p gnu
-echo 'ANSWER_1 { global: answer; };' > answer.map
-ld.bfd -shared -soname libanswer.so --version-script answer.map -o gnu/libanswer.so answer.o
-ld.bfd --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 -o gnu/app start.o gnu/libanswer.so
-"$ref" --compare-code gnu/app -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
-python3 verification/link_dynamic_code.py "$ref" --bald target/debug/bald-elf
-```
-
-The [checker](../verification/LinkReferenceDynamicCompareCode.lean) follows
-all imported PLT and GOT operands of the caller to sized function
-definitions. It checks the winning provider, name, version, default
-status, visibility, binding and all bytes within the declared function
-extent. The [proof](../verification/LinkReferenceDynamicCompareCodeProofs.lean)
-recovers those bytes at each actual target minus its provider's bias
-after arbitrary caller and provider binding histories.
-
-This comparison requires executable, non-writable, relocation-free
-target bytes. It suits small leaf functions. Equal bytes alone give
-no guarantee about data read by those instructions or their result.
-The [replay](../verification/link_dynamic_code.py) separately executes
-the PIE and shared callers in lazy, eager and uncached modes and checks
-that every pair returns 42.
-
 ### Joint publication of code and data
 
-`--compare-publication FILE` checks an ordinary shared object or
-freestanding PIE against a fresh link of the same inputs. Use
-`--against` for a separately linked set of libraries. As with
-`--compare-scope`, both sides must discover the same ordered graph.
-Each side can place its providers, symbols and relocation slots
-independently. Use the same hash, binding and protection options as
-the link being checked. With the freestanding inputs above, run
-
-```sh
-target/debug/bald-elf --flavor ld.bfd --hash-style=both -z relro -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so -o bald-app
-"$ref" --compare-publication bald-app --hash-style=both -z relro -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
-python3 verification/link_dynamic_program.py "$ref" --bald target/debug/bald-elf
-```
+The [captured graph check](dyn-proof.md#checking-a-graph-of-code-and-data-publications)
+compares each file with a fresh link of its inputs, and the group that it loads with. Each side
+gets its own [loader group](../verification/LinkReferenceDynamicIndependent.lean). Both
+must have the same reachable SONAMEs and ordered DT_NEEDED edges, but file offsets,
+symbol indices and load biases may differ.
 
 The [symbol checker](../verification/LinkReferenceDynamicProgramSymbols.lean)
 maps each planned row to a distinct physical slot by definition status,
@@ -1111,62 +1070,15 @@ also checks hash style, binding time, the GNU_RELRO pages and any
 supported input unwind frames. It requires an entry or public definitions
 to locate the text and at least one public label per data contribution.
 Keep the same instruction encodings outside the checked displacements.
-COPY and IFUNC use the mixed publication checks below. For a
+It does not cover COPY and IFUNC. The [mixed proofs](../verification/LinkReferenceDynamicPublicationPairProofs.lean)
+do: they connect each resolver's machine return to the installed word and show that a second
+demand reads the cache. No command runs their checker any more. For a
 comparison of calls that execute different instructions see
 [exit status](#exit-status-from-bound-calls).
 
-The replay links the four members of a dependency diamond, including
-a PIC C callee, and executes the results with glibc. It changes a version
-at a call, redirects a GOT load and swaps pointer targets while keeping
-the set of runtime lookups intact. All three changes fail publication.
-
-For a provider-first list of Bald commands, the
-[captured graph check](dyn-proof.md#checking-a-graph-of-code-and-data-publications)
-also verifies the input archive selections and the translated retention
+It also verifies the input archive selections and the translated retention
 loop. Each physical site is traced back to an original SHT_RELA entry
 in a selected object or archive member.
-
-### Joint publication with COPY and IFUNC
-
-The same `--compare-publication FILE` command also accepts mixed x86-64
-images. It links the original inputs afresh, reads each group separately
-and executes all eager resolvers in dependency order. Each lazy IFUNC
-then receives two requests. The [proofs](../verification/LinkReferenceDynamicPublicationPairProofs.lean)
-connect the machine return to the installed word and show that the
-second demand reads the cache without changing the session.
-`--max-steps N` immediately after the filename changes the default limit
-of 4096 instructions per resolver or implementation.
-
-The [input checks](../verification/LinkReferenceDynamicPublicationUses.lean)
-follow actual displacements to PLT entries, GOT slots, local IFUNC stubs
-and COPY destinations. They require the provider's section alignment at
-the source symbol's offset. A page-aligned address in one layout alone
-doesn't impose page alignment in the other. Each COPY name and alias
-must select the right storage in both lookup directions. The entire
-destination equals the relocated source even after lazy demands. The
-[comparison](../verification/LinkReferenceDynamicPublicationPair.lean)
-keeps literal bytes intact and uses logical addresses for complete
-relocated pointer fields, including self-pointers.
-
-The comparison requires section tables consistent with the load mappings,
-corresponding positions within input text and data, matching GNU
-properties, and matching resolver and implementation locations. It
-checks straight-line implementation bytes through RET. A change between
-an implementation address and a canonical PLT address is observable.
-The C entry variant uses the reference startup stub. System ABI imports
-stay external. These checks cover publication and binding, without
-claiming arbitrary application execution or equivalence of private
-resolver side effects.
-
-The [glibc replay](../verification/link_dynamic_mixed_publication.py)
-links the same bodies with Lean, GNU ld, LLD and Bald. It exercises
-eager and lazy calls, versioned storage, reverse alias binding,
-relocated self-pointers, an IFUNC and a COPY in one executable, and
-a replacement library whose implementation changes with no name change.
-
-```sh
-python3 verification/link_dynamic_mixed_publication.py "$ref" --bald target/debug/bald-elf
-```
 
 ### Exit status from bound calls
 
@@ -1174,6 +1086,10 @@ For the freestanding example, check that both entries call the same
 providers in the same order and exit with status 42.
 
 ```sh
+mkdir -p gnu
+echo 'ANSWER_1 { global: answer; };' > answer.map
+ld.bfd -shared -soname libanswer.so --version-script answer.map -o gnu/libanswer.so answer.o
+ld.bfd --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 -o gnu/app start.o gnu/libanswer.so
 "$ref" --compare-exit gnu/app 42 -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
 python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
 ```
@@ -1263,7 +1179,7 @@ The [prefix proof](../verification/LinkReferenceDynamicChainDifference.lean)
 establishes that all earlier events agree. A changed write can differ
 in value or in the aliases that cover its bytes. The comparison makes
 no claim about unobserved initial values.
-Use `--compare-code` for literal equality of the entire selected functions.
+Use `LinkReferenceCompare` for literal equality of the code.
 
 The [handoff proof](../verification/LinkReferenceDynamicChainHandoff.lean)
 splits a terminating run at the actual ELF entry. Registers and private
@@ -1283,13 +1199,13 @@ definition. An initializer reads it and adds the value to COMMON storage.
 Another initializer calls across a DSO boundary to add 27. The replay
 checks first-load refusal under NOOPEN, startup reuse, a versioned lookup
 and publication across GNU, LLD, Bald and Lean layouts. Changing the
-initializer from 15 to 271 preserves the exit byte and passes publication.
+initializer from 15 to 271 preserves the exit byte.
 The execution comparison reports the first different load at event 2.
 
 The [leaf](../verification/link_dynamic_exit.py) and
 [nested](../verification/link_dynamic_chain.py) replays run all four
 linkers under lazy, eager and uncached binding. Changing the inner
-function from 42 to 43 preserves scope agreement and fails execution
+function from 42 to 43 preserves all bindings and fails execution
 agreement. Returning 298 instead preserves even the process exit status.
 A wrapper also passes a pointer to an imported array and an integer
 argument to independently compiled GCC and Clang callees. A separate
@@ -1311,7 +1227,7 @@ python3 verification/link_dynamic_writes.py "$ref" --bald target/debug/bald-elf
 
 ### Transitive symbol bindings
 
-`--compare-scope FILE` uses the same `--against` syntax and checks each
+`--compare-exit` and the captured checks first compare each
 symbol relocation throughout the reachable graph. The [comparison](../verification/LinkReferenceDynamicCompareScope.lean)
 includes the requesting SONAME, the reference and selected definition
 with their names, versions, binding and visibility, and any absolute
@@ -1327,7 +1243,6 @@ symbol contributes zero. Relative relocations have no symbol lookup.
 This comparison alone makes no claim about implementation bytes.
 
 ```sh
-"$ref" --compare-scope gnu/app -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
 python3 verification/link_dynamic_scope.py "$ref" --bald target/debug/bald-elf
 ```
 

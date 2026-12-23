@@ -14,7 +14,9 @@ bald-pe-incr-state.workspace = true
 bald-pe-incr-archive.workspace = true
 bald-input-storage.workspace = true
 bald-input-cache-manifest.workspace = true
+bald-coff.workspace = true
 bald-coff-archive.workspace = true
+bald-coff-types.workspace = true
 
 [lints]
 workspace = true

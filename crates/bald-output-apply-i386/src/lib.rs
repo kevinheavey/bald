@@ -132,9 +132,8 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> anyhow::Er
         // no base register in the instruction, the slot's own address (the
         // scan refuses that form in a PIC image).
         R_386_GOT32 | R_386_GOT32X => {
-            let base = if bald_elf_i386::got32_has_base(dst, off as u64) { got } else { 0 };
-            let v = slot("R_386_GOT32")? - base + a;
-            Le::put_at::<u32>(dst, off, v as u32);
+            let v = got32_field(dst, off, slot("R_386_GOT32")?, got, a);
+            Le::put_at::<u32>(dst, off, v);
         }
         // Local-exec TLS: the variable's offset from the thread pointer,
         // which on i386 (variant 2) is negative (`@ntpoff`), or that offset
@@ -224,6 +223,13 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> anyhow::Er
         }
     }
     Ok(())
+}
+
+/// The word that makes the instruction around the field at `off` address the
+/// GOT slot at `slot`, by its offset from `got` or by itself.
+fn got32_field(dst: &[u8], off: usize, slot: i64, got: i64, addend: i64) -> u32 {
+    let base = if bald_elf_i386::got32_has_base(dst, off as u64) { got } else { 0 };
+    (slot - base + addend) as u32
 }
 
 /// Rewrite the instruction whose `@indntpoff` field is at `off` to take an

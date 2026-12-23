@@ -34,6 +34,25 @@ pub fn raise_and_record_definitions<'table>(
     })
 }
 
+/// [`raise_and_record_definitions`] from the member's listed definitions.
+pub fn raise_and_record_listed<'table>(
+    lazy: &'table LazyTable,
+    definitions: &[(EntryRef<'table>, Definition)],
+    mut record: impl FnMut(EntryRef<'table>, Definition),
+) {
+    for (index, &(entry, state)) in definitions.iter().enumerate() {
+        if let Some((ahead, _)) = definitions.get(index + 8) {
+            ahead.prefetch(lazy);
+        }
+        entry.raise_definition(lazy, state);
+        for entry in [Some(entry), entry.default_plain(lazy)].into_iter().flatten() {
+            if entry.multi() || entry.dup() {
+                record(entry, state);
+            }
+        }
+    }
+}
+
 #[inline]
 fn raise_with<'table, const SHARED: bool>(
     lazy: &'table LazyTable,
@@ -72,16 +91,42 @@ fn raise_with<'table, const SHARED: bool>(
     Ok(())
 }
 
-/// Append references in symbol order. GNU callers raise all definitions first;
+/// Append a member's references in symbol order. GNU callers raise all definitions first;
 /// LLD callers fuse that work into this walk and settle references afterwards.
 #[expect(
     clippy::too_many_arguments,
     reason = "append into the drain's existing queue without allocating temporary vectors"
 )]
+#[inline]
 pub fn append_references<'link, 'table, const LLD: bool, R>(
     lazy: &LazyTable,
     chosen: &Chosen,
+    symbols: MemberSymbols<'_, 'link, 'table>,
+    rename: &R,
+    want_why: bool,
+    member: usize,
+    live: &[bool],
+    entries: &mut Vec<QueueEntry<'table>>,
+    member_causes: &mut Vec<Cause<'link>>,
+) -> Result<()>
+where
+    R: Fn(&[u8]) -> Option<&'link [u8]>,
+{
+    let rows = 0..symbols.0.len().min(symbols.2.len());
+    append_rows::<LLD, _>(lazy, chosen, symbols, rows, rename, want_why, member, live, entries, member_causes)
+}
+
+/// [`append_references`] of the symbols at `rows`, in order: for a GNU
+/// caller they need only include every strong reference and common.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "append into the drain's existing queue without allocating temporary vectors"
+)]
+pub fn append_rows<'link, 'table, const LLD: bool, R>(
+    lazy: &LazyTable,
+    chosen: &Chosen,
     (symbols, metadata, resolved): MemberSymbols<'_, 'link, 'table>,
+    rows: impl Iterator<Item = usize>,
     rename: &R,
     want_why: bool,
     member: usize,
@@ -93,7 +138,8 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]>,
 {
     let referrer = WhyReferrer::File(FileId::from_usize_unchecked(member));
-    for (index, (symbol, &entry)) in symbols.iter().zip(resolved).enumerate() {
+    for index in rows {
+        let (symbol, entry) = (&symbols[index], resolved[index]);
         // Ordered extraction processes these references only after this entire
         // walk. A definition later in this member settles any earlier queued
         // self-reference at pop, including aliases introduced by --wrap.

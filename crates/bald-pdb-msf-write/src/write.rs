@@ -93,7 +93,6 @@ fn allocate_to<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32)
         allocate_small(next, count, &mut blocks, |page| page & (block_size.get() - 1))
             .context("PDB block count overflow")?;
     } else {
-        std::hint::cold_path();
         allocate_small(next, count, &mut blocks, |page| page % block_size).context("PDB block count overflow")?;
     }
     Ok(blocks)
@@ -117,17 +116,6 @@ fn allocate_small(next: &mut u32, count: u32, blocks: &mut impl BlockList, resid
 #[inline]
 fn allocate_runs<B: BlockList>(next: &mut u32, count: u32, block_size: NonZeroU32) -> Option<B> {
     let mut blocks = B::reserve(count);
-    for_runs(next, count, block_size, |run| blocks.run(run))?;
-    Some(blocks)
-}
-
-#[inline(always)]
-fn for_runs(
-    next: &mut u32,
-    count: u32,
-    block_size: NonZeroU32,
-    mut emit: impl FnMut(std::ops::Range<u32>),
-) -> Option<()> {
     let mut left = count;
     while left != 0 {
         let mut residue = *next % block_size;
@@ -144,11 +132,11 @@ fn for_runs(
             return None;
         }
         let end = *next + run;
-        emit(*next..end);
+        blocks.run(*next..end);
         *next = end;
         left -= run;
     }
-    Some(())
+    Some(blocks)
 }
 
 pub fn build_msf(par: &bald_par::Par, streams: &[Vec<u8>]) -> Result<Vec<u8>> {
@@ -325,12 +313,9 @@ pub fn write_msf(
 // Both free-page maps describe every page in a freshly allocated image.
 #[inline]
 fn mark_pages_used(out: &mut [u8], block_count: usize, block_size: usize) {
-    if block_count == 0 {
-        return;
-    }
     let span = block_size * 8;
-    for (interval, first) in (0..block_count).step_by(span).enumerate() {
-        let used = (block_count - first).min(span);
+    for interval in 0..block_count.div_ceil(span) {
+        let used = (block_count - interval * span).min(span);
         let whole = used / 8;
         let tail = used % 8;
         for slot in [1, 2] {
@@ -570,5 +555,3 @@ mod tests {
     }
 }
 
-#[cfg(kani)]
-mod proofs;

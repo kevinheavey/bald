@@ -45,6 +45,7 @@ bald-relink-reason.workspace = true
 bald-pe-incr-refs.workspace = true
 memmap2.workspace = true
 bald-coff-archive.workspace = true
+bald-pe-incr-drop.workspace = true
 bald-pe-incr-pull.workspace = true
 bald-pe-incr-pull-source.workspace = true
 bald-coff.workspace = true

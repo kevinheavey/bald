@@ -318,12 +318,14 @@ pub fn named(dylibs: &[MachoDylib], uses: &[DylibUse]) -> Vec<String> {
 /// renumbering the ordinals of the rest. Apple `ld` keeps libSystem
 /// regardless: its initializers set up the process. Returns the weak export
 /// names of removed libraries so native overrides survive reexport stripping.
+/// `left_out` gains the names whose chosen library was removed.
 pub fn strip(
     unused: &[usize],
     all: bool,
     dylibs: &mut Vec<MachoDylib>,
     uses: &mut Vec<DylibUse>,
     import_ordinal: &mut FxHashMap<NameId, DylibOrdinal>,
+    left_out: &mut FxHashSet<NameId>,
 ) -> Vec<Vec<u8>> {
     let dropped: Vec<bool> = (0..dylibs.len())
         .map(|index| {
@@ -345,7 +347,7 @@ pub fn strip(
         renumbered.push((!drop).then_some(next));
         next += usize::from(!drop);
     }
-    import_ordinal.retain(|_, ordinal| {
+    import_ordinal.retain(|&name, ordinal| {
         if ordinal.raw() <= 0 {
             return true;
         }
@@ -355,7 +357,10 @@ pub fn strip(
                 *ordinal = DylibOrdinal::from_load_command_index_unchecked(new);
                 true
             }
-            None => false,
+            None => {
+                left_out.insert(name);
+                false
+            }
         }
     });
     let mut removed_weak = Vec::new();
@@ -476,7 +481,14 @@ mod tests {
                 );
                 let value = names.find(b"_value").unwrap();
                 assert_eq!(result.import_ordinal[&value].raw(), 1);
-                strip(&[0, 1], true, &mut result.dylibs, &mut result.uses, &mut result.import_ordinal);
+                strip(
+                    &[0, 1],
+                    true,
+                    &mut result.dylibs,
+                    &mut result.uses,
+                    &mut result.import_ordinal,
+                    &mut FxHashSet::default(),
+                );
                 assert_eq!(result.dylibs.len(), usize::from(requested.needed || requested.reexport));
             }
         }
@@ -531,7 +543,8 @@ mod removed_metadata_tests {
             },
         ];
         let mut uses = vec![DylibUse { autolinked: true, ..Default::default() }, DylibUse::default()];
-        let removed = strip(&[0, 1], false, &mut dylibs, &mut uses, &mut FxHashMap::default());
+        let removed =
+            strip(&[0, 1], false, &mut dylibs, &mut uses, &mut FxHashMap::default(), &mut FxHashSet::default());
         assert_eq!(removed, [b"_removed".to_vec()]);
         assert_eq!(dylibs.len(), 1);
         assert_eq!(dylibs[0].weak_exports, [b"_kept".to_vec()]);

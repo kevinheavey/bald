@@ -1,9 +1,5 @@
 mod driver;
 mod elf;
-#[cfg(not(kani))]
-mod link_mode;
-#[cfg(kani)]
-pub mod link_mode;
 mod reporting;
 #[cfg(not(kani))]
 mod unresolved_action;
@@ -16,6 +12,7 @@ use bald_args_macho::MachoArgs;
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{
     CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, ParseAction,
+    SavedInputState,
 };
 use bald_args_values::{
     apply_section_start, check_input_format, parse_compress_rule, parse_orphan_handling, parse_section_address,
@@ -24,6 +21,7 @@ use bald_args_values::{
 use std::path::PathBuf;
 pub struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
+    pub input_stack: &'state mut Vec<SavedInputState>,
     pub formats: &'state mut Vec<(usize, bool)>,
     pub common: &'state mut CommonState<'arg>,
     pub elf_layout: &'state mut ElfLayoutState,

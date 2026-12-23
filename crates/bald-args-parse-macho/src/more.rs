@@ -174,6 +174,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let names = crate::read_pattern_list::<21>(state.common, name, &value(name)?)?;
             (macho.reexported_symbols.get_or_insert_default()).extend(names);
         }
+        "-allow_sub_type_mismatches" => macho.allow_sub_type_mismatches = true,
         "-no_weak_imports" => macho.no_weak_imports = true,
         "-no_inits" => macho.no_inits = true,
         "-init_offsets" => macho.init_offsets = true,

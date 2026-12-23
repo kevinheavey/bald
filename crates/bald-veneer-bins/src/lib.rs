@@ -319,7 +319,7 @@ pub struct FileWalk {
     pub short: bool,
     /// Every far call's origin is known.
     pub exact: bool,
-    /// The output sections holding far calls.
+    /// The output sections holding far calls, perhaps repeated.
     pub outputs: Vec<OutputSectionId>,
 }
 
@@ -344,8 +344,10 @@ impl FileWalk {
         if short || !in_reach || call.target.abs_diff(call.site) >= near_limit {
             call.index = self.count as u32;
             self.exact &= call.origin.known();
-            if self.far.last().is_none_or(|last| last.out_sec != call.out_sec) && !self.outputs.contains(&call.out_sec)
-            {
+            // A few repeats cost less than searching a long list.
+            let known = self.far.last().is_some_and(|last| last.out_sec == call.out_sec)
+                || self.outputs.len() <= 8 && self.outputs.contains(&call.out_sec);
+            if !known {
                 self.outputs.push(call.out_sec);
             }
             self.far.push(call);

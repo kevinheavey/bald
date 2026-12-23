@@ -182,6 +182,59 @@ fn null_touch_changed_input_and_side_output_recovery() {
     assert_ne!(read(&t, "app.exe"), image);
 }
 
+/// A relink with nothing to do dates every output it keeps as a full link
+/// would: Ninja, told of a PDB or map older than an input, linked for ever.
+/// An import library keeps its time while its contents do.
+#[test]
+fn unchanged_relinks_renew_every_output_but_the_import_library() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let o = t.cc("entry.c", "__declspec(dllexport) int entry(void){return 42;}");
+    let map = format!("/map:{}", t.path("app.map").display());
+    let modified = |name: &str| fs::metadata(t.path(name)).unwrap().modified().unwrap();
+    let library = {
+        assert!(!null(&link(&t, &o, &[&map])));
+        modified("app.lib")
+    };
+    for round in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        set_mtime(&o, SystemTime::now());
+        let result = link(&t, &o, &[&map]);
+        assert!(null(&result), "round {round}: {}", stderr(&result));
+        for output in ["app.exe", "app.pdb", "app.map"] {
+            assert!(modified(output) >= fs::metadata(&o).unwrap().modified().unwrap(), "round {round}: {output}");
+        }
+        assert_eq!(modified("app.lib"), library);
+        // The new times are the ones recorded.
+        assert!(null(&link(&t, &o, &[&map])));
+    }
+    // An edit by another hand still ends the reuse.
+    flip_byte_keeping_mtime(&t.path("app.pdb"), |length| length - 1);
+    if cfg!(unix) {
+        assert_full(&link(&t, &o, &[&map]), "edited PDB");
+    }
+}
+
+/// The cache of a link that did not fork kept no hash of an input over 4 MB,
+/// so the copies of its side outputs could not be proved, and each unchanged
+/// relink made them again.
+#[test]
+fn an_unforked_link_with_a_large_input_can_restore_its_side_outputs() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    // Large in names: a large section can be hashed as it is copied.
+    let names: String = (0..700).map(|i| format!("int g{i}_{};", "x".repeat(8000))).collect();
+    let o = t.cc("entry.c", &format!("{names}int entry(void){{return 42;}}"));
+    assert!(fs::metadata(&o).unwrap().len() > 4 << 20);
+    // A file written just now is hashed in any case.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let map = format!("/map:{}", t.path("app.map").display());
+    assert!(!null(&link(&t, &o, &[&map])));
+    let (image, side) = (read(&t, "app.exe"), read(&t, "app.map"));
+    fs::remove_file(t.path("app.map")).unwrap();
+    let result = link(&t, &o, &[&map]);
+    assert!(null(&result), "{}", stderr(&result));
+    assert_eq!((read(&t, "app.exe"), read(&t, "app.map")), (image, side));
+}
+
 #[test]
 fn output_edits_that_restore_the_mtime_link_in_full() {
     let Some(t) = P::with_tools_quiet() else { return };
@@ -1444,6 +1497,70 @@ fn re_placed_functions_keep_their_old_address_through_a_jump() {
     // Shrinking back fits the old slot again.
     let small = helper("static const char*const s0=\"x\";int helper(void){return 41+(s0[0]-'x');}");
     check_nopdb_patch(&t, &[&entry, &small], 42, "shrunk");
+}
+
+/// A patch raised the alignment in `_tls_used` only to that of the changed
+/// objects' `.tls` sections, though others needed more: under GNU ld's rules,
+/// whose links leave the field alone, and when the patch itself brought the
+/// directory. The loader then misaligns each thread's copy.
+#[test]
+fn patches_keep_the_tls_alignment_of_a_full_link() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    for (target, gnu) in [(X64, false), ("x86_64-w64-mingw32", true)] {
+        let object = |name: &str, body: &str| {
+            t.cc_flags(target, &format!("{name}{}.c", u8::from(gnu)), body, &["-O1", "-fno-emulated-tls"])
+        };
+        let aligned =
+            object("aligned", "_Thread_local _Alignas(64) int variable = 41;int other(void){return variable;}");
+        let main = |directory: bool, value: u32| {
+            let used = "struct{void*start,*end,*index,*callbacks;unsigned zero,flags;}_tls_used={&_tls_start,&_tls_end,&_tls_index};";
+            let source = format!(
+                "unsigned _tls_index;__attribute__((section(\".tls\"))) char _tls_start;\
+                 __attribute__((section(\".tls$ZZZ\"))) char _tls_end;{}\
+                 int other(void);int entry(void){{return (&_tls_start!=&_tls_end)*0+{value}+0*other();}}",
+                if directory { used } else { "" }
+            );
+            object("main", &source)
+        };
+        let link = |name: &str, objects: &[&Path], cached: bool| {
+            let mut command = Command::new(bald_executable());
+            command.args(["--no-fork", "--stats"]);
+            if gnu {
+                command.args(["-m", "i386pep", "--incremental", "-e", "entry", "-o"]).arg(t.path(name));
+            } else {
+                command.args(["/incremental", "/entry:entry", "/subsystem:console", "/nodefaultlib"]);
+                command.path_arg("/out", &t.path(name));
+            }
+            command.args(objects);
+            if cached {
+                command.env_remove("BALD_CACHE")
+            } else {
+                command.env("BALD_CACHE", "0")
+            };
+            run_link(&mut command)
+        };
+        let flags = |name: &str| {
+            let dump = readobj(&["--coff-tls-directory"], &t.path(name));
+            dump[dump.find("Characteristics").expect("a TLS directory")..].to_owned()
+        };
+        for first in [true, false] {
+            fs::remove_file(t.path("app.exe")).ok();
+            link("app.exe", &[&aligned, &main(first, 1)], true);
+            let edited = main(true, 2);
+            let out = link("app.exe", &[&aligned, &edited], true);
+            if first {
+                assert_patched(&out, "an edit beside aligned thread-locals");
+            }
+            link("scratch.exe", &[&aligned, &edited], false);
+            assert_eq!(
+                flags("app.exe"),
+                flags("scratch.exe"),
+                "GNU: {gnu}, had a directory: {first}\n{}",
+                stderr(&out)
+            );
+            assert_eq!(flags("app.exe").contains("ALIGN_64BYTES"), !gnu);
+        }
+    }
 }
 
 fn pdbutil(args: &[&str], pdb: &Path) -> String {

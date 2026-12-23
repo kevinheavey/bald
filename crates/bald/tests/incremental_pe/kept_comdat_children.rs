@@ -158,3 +158,35 @@ fn an_unreferenced_comdat_copy_stays_when_its_last_other_definer_drops_it() {
         assert!(rdata.windows(LITERAL.len()).any(|w| w == LITERAL), "{image}: {}", stderr(&live));
     }
 }
+
+/// MinGW C++ gives each inline variable a `.data$name` section of its own.
+/// The patch lays the table they make out from its objects' entries: a copy
+/// it keeps for another object must not be cleared with the rest.
+#[test]
+fn a_kept_inline_variable_keeps_its_value() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let gnu = "x86_64-w64-windows-gnu";
+    let shared = "inline int first = 0x11223344; inline int second = 0x55667788;\n";
+    let flags = ["-std=c++17"];
+    let inputs = [
+        t.cc_flags(gnu, "main.cpp", "int ia(); int ib();\nextern \"C\" int entry() { return ia() + ib(); }\n", &flags),
+        t.cc_flags(gnu, "a.cpp", &format!("{shared}int ia() {{ return first + second; }}\n"), &flags),
+        t.cc_flags(gnu, "b.cpp", &format!("{shared}int ib() {{ return first - second; }}\n"), &flags),
+    ];
+    let link = |image: &str, cache: &Path| {
+        let output = Command::new(bald_executable())
+            .args(["-flavor", "ld.lld", "--no-fork", "--incremental", "-m", "i386pep", "-e", "entry", "-o"])
+            .arg(t.path(image))
+            .args(&inputs)
+            .env("BALD_CACHE", cache)
+            .output()
+            .unwrap();
+        assert_ok(&output);
+        let data = pe_section_bytes(&t.path(image), b".data");
+        [0x1122_3344u32, 0x5566_7788].map(|value| data.windows(4).any(|bytes| bytes == value.to_le_bytes()))
+    };
+    assert_eq!(link("live.exe", &t.path("gnu-cache")), [true; 2]);
+    t.cc_flags(gnu, "a.cpp", "int ia() { return 1; }\n", &flags);
+    assert_eq!(link("live.exe", &t.path("gnu-cache")), [true; 2]);
+    assert_eq!(link("fresh.exe", "0".as_ref()), [true; 2]);
+}

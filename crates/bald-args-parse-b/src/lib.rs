@@ -7,14 +7,13 @@ use bald_args_package_metadata::parse_package_metadata;
 use bald_args_pe::PeArgs;
 use bald_args_script::read_symbol_list;
 use bald_args_state::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputScope, InputState,
-    OptimizationState, ParseAction, SavedInputState,
+    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState,
+    ParseAction,
 };
 use bald_args_values::{apply_section_start, parse_hash_style, parse_unresolved, push_defsym};
 use std::path::PathBuf;
 pub struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
-    pub input_stack: &'state mut Vec<SavedInputState>,
     pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub elf_dynamic: &'state mut ElfDynamicState,
@@ -39,7 +38,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         core::State {
             input_position: state.input.inputs.len(),
             input_group: state.input.group(),
-            input: InputScope::new(&mut *state.input, &mut *state.input_stack),
             common: &mut *state.common,
             diagnostics: &mut *state.diagnostics,
             elf_dynamic: &mut *state.elf_dynamic,

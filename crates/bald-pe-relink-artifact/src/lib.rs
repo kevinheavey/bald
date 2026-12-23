@@ -178,6 +178,21 @@ impl Proof {
         Some(Self { status, sides, maps, args_hash, rewritten: false })
     }
 
+    fn save(&self, cache: CacheRead<'_>) -> bool {
+        proof_path(cache).is_some_and(|path| save_bytes(&path, &self.sides.proof()).is_some())
+    }
+
+    /// Bring the side outputs up to the image's time, as a full link does:
+    /// a build system links for ever if its PDB is older than an input. An
+    /// import library keeps its time, for what links against it, while its
+    /// contents hold. Whether any changed.
+    fn renew(&mut self, request: &LinkRequest<'_, '_>) -> Option<bool> {
+        let image = bald_output_stat::stat_output(request.output())?.identity.mtime_ns;
+        let implib = request.options.out_implib.clone().or_else(|| request.default_implib());
+        let mut outputs = request.cache_side_outputs().into_iter().filter(|path| Some(path) != implib.as_ref());
+        outputs.try_fold(false, |renewed, path| Some(self.sides.renew(&path, image)? || renewed))
+    }
+
     /// Stage side outputs from the verified generation before publication.
     pub fn stage<'r, 'a, 'b>(
         self,
@@ -259,7 +274,8 @@ impl PublishedArtifacts<'_, '_, '_> {
             && (matches!(proof.status, SideOutputProof::Empty)
                 || matches!(update, Update::Null) && matches!(proof.status, SideOutputProof::Sealed))
         {
-            return (true, None);
+            let renewed = proof.renew(request);
+            return (renewed.is_some_and(|renewed| !renewed || proof.save(cache)), None);
         }
         let mut valid = true;
         if let SideOutputProof::Restore(restore) = &proof.status {
@@ -282,9 +298,10 @@ impl PublishedArtifacts<'_, '_, '_> {
                 }
             }
         }
+        let renewed = proof.renew(request);
         // A failed refresh must not publish identities captured before replay
         // (which may legitimately describe a then-missing map).
-        if !valid {
+        if !valid || renewed.is_none() {
             return (false, None);
         }
         // Replacing image bytes does not change untouched side identities.
@@ -292,8 +309,9 @@ impl PublishedArtifacts<'_, '_, '_> {
         if matches!(proof.status, SideOutputProof::Restore(_) | SideOutputProof::Reseal)
             || matches!(update, Update::Pdb)
             || proof.rewritten
+            || renewed == Some(true)
         {
-            valid = proof_path(cache).is_some_and(|p| save_bytes(&p, &proof.sides.proof()).is_some());
+            valid = proof.save(cache);
         }
         let pending = (valid && !proof.maps.is_empty())
             .then(|| {
@@ -326,7 +344,7 @@ impl PendingPayload {
     }
     fn save(self, par: &bald_par::Par, cache: CacheRead<'_>) {
         if self.belongs_to(cache)
-            && let Some(manifest) = bald_relink_artifact::input_manifest(cache)
+            && let Some(manifest) = bald_relink_artifact::input_manifest(par, cache)
         {
             let _ = bald_relink_artifact::save_payload(par, &self.cache, &self.output, &self.payload, manifest);
         }
@@ -365,7 +383,7 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
-            let manifest = bald_relink_artifact::input_manifest(context.cache_read());
+            let manifest = bald_relink_artifact::record_manifest(par, context);
             let proof = output_proof(&paths)?;
             let payload = args_hash.and_then(|args| {
                 cache_path

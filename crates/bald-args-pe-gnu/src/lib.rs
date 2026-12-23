@@ -50,7 +50,6 @@ impl Emulation {
 
 /// The GNU PE option table selected by an x86 emulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum GnuPeTable {
     Unspecified,
     I386,
@@ -82,7 +81,6 @@ impl ScriptSearch {
 /// Native parser modes. Only GNU PE has an x86 option table. COFF and
 /// Mach-O retain their own grammar when the invocation also selects PE emulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum ParserDriver {
     Native,
     Gnu,
@@ -98,8 +96,14 @@ impl ParserDriver {
     pub fn select(program: Option<&OsStr>, argv: &[&str], default_pe: bool, environment: Option<&str>) -> Self {
         let origin = ProgramDriver::for_program(program);
         let emulation = emulation(origin, program, argv, default_pe, environment);
+        let driver = scan::selected_driver(origin, argv, emulation.is_pe());
+        // A flavor-bearing alias can also end in -ld.bfd.
+        Self::of(driver, emulation, program.is_some_and(bald_args_spelling::names_ld_bfd))
+    }
+
+    fn of(driver: Driver, emulation: Emulation, bfd_semantics: bool) -> Self {
         let pe_emulation = emulation.is_pe();
-        match scan::selected_driver(origin, argv, pe_emulation) {
+        match driver {
             Driver::Native => Self::Native,
             Driver::Gnu => Self::Gnu,
             Driver::Ld => Self::Ld,
@@ -108,8 +112,7 @@ impl ParserDriver {
                 Emulation::I386Pep => GnuPeTable::Amd64,
                 Emulation::Other | Emulation::Pe => GnuPeTable::Unspecified,
             }),
-            // A flavor-bearing alias can also end in -ld.bfd.
-            Driver::Elf => Self::Elf { bfd_semantics: program.is_some_and(bald_args_spelling::names_ld_bfd) },
+            Driver::Elf => Self::Elf { bfd_semantics },
             Driver::Macho => Self::Macho { pe_emulation },
             Driver::Coff => Self::Coff { pe_emulation },
             Driver::Mingw => Self::Mingw,

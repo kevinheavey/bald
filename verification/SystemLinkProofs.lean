@@ -6,6 +6,8 @@ bytes, so none of these results assumes anything about the writer. -/
 namespace SystemLink
 open Std Relr Relr.Elf
 
+/-! An address is a number modulo `x.machine.space`, which is 2^64 or 2^32. -/
+
 /-- Every written image has the meaning stated by `Facts`. -/
 theorem link_sound {x : Image} {b : ByteArray} (ok : x.emit = .ok b) : Sound x b := by
   unfold Image.emit at ok
@@ -76,13 +78,13 @@ theorem spans_apart {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) :
 which define it. -/
 theorem lookup_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     (dynamic : x.plan.options.static = false) :
-    ∃ tables, Dynamic.HashIndex.decode b v.segments v.tags = .ok (x.tables.rows.size,tables) ∧ tables ≠ [] ∧
+    ∃ tables, Hash.read x.machine b v.segments v.tags = .ok (x.tables.rows.size,tables) ∧ tables ≠ [] ∧
       ∀ t ∈ tables, ∀ name i,
         i ∈ t.candidates (x.tables.rows.toList.map fun r => letters r.name)
             ((List.range x.tables.rows.size).filter fun i => x.tables.rows[i]!.defined) name ↔
           (i < x.tables.rows.size ∧ x.tables.rows[i]!.defined = true) ∧
             (x.tables.rows.toList.map fun r => letters r.name)[i]? = some name := by
-  obtain ⟨_,tables,decoded,nonempty,exact⟩ := Dynamic.hashes_exact (h.hashed dynamic)
+  obtain ⟨tables,decoded,nonempty,exact⟩ := Hash.check_exact (h.hashed dynamic)
   refine ⟨tables,by simpa using decoded,nonempty,fun t ht name i => ?_⟩
   rw [exact t ht name i]
   simp
@@ -100,22 +102,24 @@ structure Bound (x : Image) (c : View.Choice) (address : Key → Nat) : Prop whe
 
 private theorem target_exact {x : Image} {c : View.Choice} {address : Key → Nat} (ok : Bound x c address)
     {k : Key} (row : x.plan.dynamic k = true → (x.tables.rowOf[k]?).isSome = true) (a : Int) :
-    ((x.target k a).eval c : Int) = (address k+a) % 2^64 := by
+    ((x.target k a).eval c : Int) % x.machine.space = (address k+a) % x.machine.space := by
   unfold Image.target
+  have size := x.machine.space_cases
   split
   next d =>
     obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp (row d)
     rw [hi,ok.found k i d hi]
     simp only [Option.getD_some,View.Word.eval]
-    omega
+    rcases size with s | s <;> simp only [s] <;> omega
   next d =>
     have := ok.inside k (by simpa using d)
     split <;> rename_i m <;> simp only [m,ite_true,Bool.false_eq_true,ite_false] at this <;>
-      simp only [View.Word.eval] <;> omega
+      simp only [View.Word.eval] <;> rcases size with s | s <;> simp only [s] <;> omega
 
 theorem denotes_exact {x : Image} {c : View.Choice} {address : Key → Nat} (ok : Bound x c address)
     {w : Option View.Word} {k : Key} {a : Int} (h : x.denotes w k a) :
-    ∃ n, w = some n ∧ (n.eval c : Int) = (address k+a) % 2^64 := by
+    ∃ n, w = some n ∧ (n.eval c : Int) % x.machine.space = (address k+a) % x.machine.space := by
+  have size := x.machine.space_cases
   rcases h with ⟨eq,row⟩ | ⟨some_,eq⟩
   · exact ⟨_,eq,target_exact ok row a⟩
   refine ⟨_,eq,?_⟩
@@ -124,7 +128,8 @@ theorem denotes_exact {x : Image} {c : View.Choice} {address : Key → Nat} (ok 
   | true =>
     have := ok.own k d some_
     cases p : x.plan.options.kind.pic <;> simp only [p,ite_true,Bool.false_eq_true,ite_false] at this <;>
-      simp only [Bool.true_or,Bool.and_true,ite_true,Bool.false_eq_true,ite_false,View.Word.eval] <;> omega
+      simp only [Bool.true_or,Bool.and_true,ite_true,Bool.false_eq_true,ite_false,View.Word.eval] <;>
+      rcases size with s | s <;> simp only [s] <;> omega
   | false =>
     have := ok.inside k d
     cases m : x.plan.moves k with
@@ -135,37 +140,54 @@ theorem denotes_exact {x : Image} {c : View.Choice} {address : Key → Nat} (ok 
         exact m.1
       simp only [m,ite_true] at this
       simp only [p,Bool.false_or,Bool.and_true,ite_true,View.Word.eval]
-      omega
+      rcases size with s | s <;> simp only [s] <;> omega
     | false =>
       simp only [m,Bool.false_eq_true,ite_false] at this
       simp only [Bool.or_self,Bool.and_false,Bool.false_eq_true,ite_false,View.Word.eval]
-      omega
+      rcases size with s | s <;> simp only [s] <;> omega
 
 /-- After loading, each pointer in the inputs holds S + A for the
 run-time address of its symbol, wherever the loader puts the image. The exception is
 a weak name that was absent from the link, in read-only storage. -/
 theorem pointer_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {f : Image.Field}
-    (mem : f ∈ x.fields) (kind : f.rule.value = .address) (wide : f.rule.width = 8)
+    (mem : f ∈ x.fields) (whole : f.rule.pointer x.machine.word = true)
     (present : ¬x.absent f) :
-    ∃ n, v.word b f.addr = some n ∧ (n.eval c : Int) = (address (x.fieldKey f)+f.reloc.addend) % 2^64 :=
-  denotes_exact ok ((h.words f (Array.mem_toList_iff.mpr mem) kind wide).resolve_right fun a => present a.1)
+    ∃ n, v.word b f.addr = some n ∧ (n.eval c : Int) % x.machine.space =
+      (address (x.fieldKey f)+f.reloc.addend) % x.machine.space :=
+  denotes_exact ok ((h.words f (Array.mem_toList_iff.mpr mem) whole).resolve_right fun a => present a.1)
 
 /-- After loading, each address entry of the GOT holds the run-time
 address of its symbol. -/
 theorem slot_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
     {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat}
     (mem : (Slot.address,k,n) ∈ x.plan.slots) :
-    ∃ w, v.word b (x.word n) = some w ∧ (w.eval c : Int) = (address k+0) % 2^64 :=
+    ∃ w, v.word b (x.word n) = some w ∧ (w.eval c : Int) % x.machine.space = (address k+0) % x.machine.space :=
   denotes_exact ok (h.slots _ (Array.mem_toList_iff.mpr mem) rfl)
 
 /-- Once bound, a PLT entry jumps to the loader's choice of function. -/
 theorem call_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
-    {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat}
+    {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat} (whole : x.plan.distant k = false)
     (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) :
-    ∃ w, v.word b (x.jumpSlot n) = some w ∧ (w.eval c : Int) = (address k+0) % 2^64 := by
+    ∃ w, v.word b (x.jumpSlot n) = some w ∧ (w.eval c : Int) % x.machine.space = (address k+0) % x.machine.space := by
   obtain ⟨_,row,eq⟩ := h.jumps _ mem
+  simp only [Image.bound,whole,Bool.false_eq_true,ite_false] at eq
   exact ⟨_,eq,target_exact ok (fun _ => row) 0⟩
+
+/-- On SPARC some entries add the address of its second instruction to what the slot
+holds, which gives the same function. -/
+theorem call_distance {x : Image} {b : ByteArray} {v : View} (h : Facts x b v)
+    {c : View.Choice} {address : Key → Nat} (ok : Bound x c address) {k : Key} {n : Nat} (apart : x.plan.distant k = true)
+    (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) :
+    ∃ w, v.word b (x.jumpSlot n) = some w ∧
+      ((w.eval c : Int) + (c.bias+x.stub n+4)) % x.machine.space = address k % x.machine.space := by
+  obtain ⟨dynamic,row,eq⟩ := h.jumps _ mem
+  simp only [Image.bound,apart,ite_true] at eq
+  refine ⟨_,eq,?_⟩
+  obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp row
+  rw [ok.found k i dynamic hi,hi]
+  simp only [Option.getD_some,View.Word.eval]
+  rcases x.machine.space_cases with s | s <;> simp only [s] <;> omega
 
 /-- A program without a loader imports nothing, and its startup code
 meets only relative and indirect-function relocations. At a fixed
@@ -181,11 +203,14 @@ offset from the thread pointer if the block is at a fixed distance. -/
 structure Threaded (x : Image) (c : View.Choice) (module block thread : Key → Nat) : Prop where
   own : ∀ k, x.plan.dynamic k = false →
     module k = (if x.plan.shared then c.module 0 else 1) ∧
-    (block k : Int) = ((x.symbol k : Int)-x.layout.block) % 2^64 ∧
-    (thread k : Int) % 2^64 = (if x.plan.shared then (c.thread 0 : Int)+((x.symbol k : Int)-x.layout.template)
-      else (x.symbol k : Int)-x.layout.thread) % 2^64
+    (block k : Int) = ((x.symbol k : Int)-x.layout.block) % x.machine.space ∧
+    (thread k : Int) % x.machine.space = (if x.plan.shared then (c.thread 0 : Int)+((x.symbol k : Int)-x.layout.template)
+      else (x.symbol k : Int)-x.layout.thread) % x.machine.space
   found : ∀ k row, x.plan.dynamic k = true → x.tables.rowOf[k]? = some row →
     module k = c.module row ∧ block k = c.block row ∧ thread k = c.thread row
+
+private theorem wrapped (m : Machine) (n : Nat) : n % 18446744073709551616 % m.space = n % m.space := by
+  rcases m.space_cases with s | s <;> rw [s] <;> omega
 
 /-- The argument of `__tls_get_addr` names the module and offset of the
 symbol, whichever module defines it. -/
@@ -193,7 +218,7 @@ theorem general_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {
     {module block thread : Key → Nat} (ok : Threaded x c module block thread) {k : Key} {n : Nat}
     (mem : (Slot.general,k,n) ∈ x.plan.slots) :
     ∃ m o, v.word b (x.word n) = some m ∧ v.word b (x.word (n+1)) = some o ∧
-      m.eval c = module k % 2^64 ∧ o.eval c = block k % 2^64 := by
+      m.eval c % x.machine.space = module k % x.machine.space ∧ o.eval c % x.machine.space = block k % x.machine.space := by
   obtain ⟨row,words⟩ := h.threads _ (Array.mem_toList_iff.mpr mem) (by simp) (by simp)
   simp only at row words
   cases d : x.plan.dynamic k with
@@ -201,33 +226,35 @@ theorem general_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {
     obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp (row (by simp) d)
     obtain ⟨hm,hb,_⟩ := ok.found k i d hi
     simp only [Image.threadWords,d,ite_true,hi,Option.getD_some,List.zipIdx_cons,List.zipIdx_nil,List.forall_mem_cons] at words
-    exact ⟨_,_,words.1,words.2.1,by simp [View.Word.eval,hm],by simp [View.Word.eval,hb]⟩
+    exact ⟨_,_,words.1,words.2.1,by simp [View.Word.eval,hm,wrapped],by simp [View.Word.eval,hb,wrapped]⟩
   | false =>
     obtain ⟨hm,hb,_⟩ := ok.own k d
     simp only [Image.threadWords,d,Bool.false_eq_true,ite_false,List.zipIdx_cons,List.zipIdx_nil,List.forall_mem_cons] at words
     refine ⟨_,_,words.1,words.2.1,?_,?_⟩
     · rw [hm]
-      cases x.plan.shared <;> simp [View.Word.eval]
-    · simp only [View.Word.eval]
-      omega
+      cases x.plan.shared <;> simp [View.Word.eval,wrapped]
+    · clear hm
+      simp only [View.Word.eval]
+      rcases x.machine.space_cases with s | s <;> simp only [s] at hb ⊢ <;> omega
 
 /-- An initial-exec entry holds the distance of the symbol from the
 thread pointer. -/
 theorem thread_exact {x : Image} {b : ByteArray} {v : View} (h : Facts x b v) {c : View.Choice}
     {module block thread : Key → Nat} (ok : Threaded x c module block thread) {k : Key} {n : Nat}
     (mem : (Slot.threadOffset,k,n) ∈ x.plan.slots) :
-    ∃ w, v.word b (x.word n) = some w ∧ w.eval c = thread k % 2^64 := by
+    ∃ w, v.word b (x.word n) = some w ∧ w.eval c % x.machine.space = thread k % x.machine.space := by
   obtain ⟨row,words⟩ := h.threads _ (Array.mem_toList_iff.mpr mem) (by simp) (by simp)
   simp only [Image.threadWords,List.zipIdx_cons,List.zipIdx_nil,List.forall_mem_cons] at row words
   refine ⟨_,words.1,?_⟩
   cases d : x.plan.dynamic k with
   | true =>
     obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp (row (by simp) d)
-    simp [View.Word.eval,hi,(ok.found k i d hi).2.2]
+    simp [View.Word.eval,hi,(ok.found k i d hi).2.2,wrapped]
   | false =>
     have ht := (ok.own k d).2.2
     cases s : x.plan.shared <;>
-      simp only [s,Bool.false_eq_true,ite_false,ite_true] at ht ⊢ <;> simp only [View.Word.eval] <;> omega
+      simp only [s,Bool.false_eq_true,ite_false,ite_true] at ht ⊢ <;> simp only [View.Word.eval] <;>
+      rcases x.machine.space_cases with s | s <;> simp only [s] at ht ⊢ <;> omega
 
 /-- An unwinder stopped anywhere from the start of a function up to the
 next one in the table finds a frame description from the inputs for

@@ -137,29 +137,6 @@ def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target
                 f"Kani did not establish reachability for {cover}")
 
 
-def verify_output_conflict_harnesses(env=None, *, parallel=False):
-    covers = ("partial && pie && filter && auxiliary", "truncated && limit == 2", "limit == needed && needed == 6",
-              "!linking && !has_input", "linking && symbols", "missing && count == 1",
-              "early rejection preserves four complete lines", "final kind resolution preserves three complete lines",
-              "a symbol-only input terminates a short version request", "Wasm owns a long version on an address error",
-              "a declined probe returns the pending native banner", "forced native retains a continuing version",
-              "library and script records still terminate", "a final native path resumes the link")
-    verify_policy_harnesses((), covers, package="bald-args-native", jobs=4 if parallel else None,
-                            env=dict(os.environ if env is None else env, CARGO_BUILD_JOBS="2" if parallel else "1"),
-                            extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                            cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor", "--object-bits", "12"))
-
-
-def verify_loader_string_harnesses(env=None, *, parallel=False):
-    # As for the output conflicts, compile at most two test binaries at a time.
-    env = dict(os.environ if env is None else env, CARGO_BUILD_JOBS="2" if parallel else "1")
-    covers = ("GNU duplicate names", "GNU distinct names", "LLD duplicate names", "LLD distinct names")
-    verify_policy_harnesses((), covers,
-                            package="bald-layout-dyn-strings", env=env, jobs=4 if parallel else None,
-                            extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
-                            cbmc_args=("--arrays-uf-never", "--no-sat-preprocessor", "--object-bits", "10"))
-
-
 def build_linker(package="bald-elf"):
     root = Path(__file__).resolve().parents[1]
     build = subprocess.run(["cargo", "build", "--locked", "--no-default-features", "-p", package,

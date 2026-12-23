@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
 use bald_pe_write_prepare::Prepared;
@@ -145,14 +145,23 @@ fn unresolved<'a>(
         .filter(|_| collected)
         .flat_map_iter(|(object_index, object)| {
             let placements = &prepared.placements[object_index];
-            (object.symbols.iter())
-                .filter(|symbol| {
-                    symbol.section_number > 0
-                        && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && (placements.get(symbol.section_number as usize - 1))
-                            .is_some_and(|placement| placement.collected())
+            let gone = move |symbol: &bald_coff_types::Symbol| {
+                symbol.section_number > 0
+                    && (placements.get(symbol.section_number as usize - 1))
+                        .is_some_and(|placement| placement.collected())
+            };
+            (object.symbols.iter().enumerate())
+                .filter(move |&(index, symbol)| match symbol.storage_class {
+                    IMAGE_SYM_CLASS_EXTERNAL => gone(symbol),
+                    // A weak external stands for its static default, whose
+                    // own name says nothing.
+                    IMAGE_SYM_CLASS_WEAK_EXTERNAL => object
+                        .weak_fallback_index(SymbolId::from_usize_unchecked(index))
+                        .and_then(|default| object.symbols.get(default.index()))
+                        .is_some_and(|default| default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(default)),
+                    _ => false,
                 })
-                .map(|symbol| object.symbol_name(symbol))
+                .map(|(_, symbol)| object.symbol_name(symbol))
         })
         .collect();
     // Every scanned relocation's target is resolved: in parallel per object,

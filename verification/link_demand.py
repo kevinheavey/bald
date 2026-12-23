@@ -74,8 +74,9 @@ def capture(work, linker, driver):
     work.mkdir()
     (work / driver).symlink_to(linker)
     (work / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
-    assemble(work, "_start", "mov $entry@SIZE+9,%edx\nmovabs $entry@SIZE-2,%rcx\ncall entry\nret\n.quad entry")
-    assemble(work, "extra", "ret\n.quad _start")
+    # Each ends in a return: Bald leaves a function in place if the code before it may run on into it.
+    assemble(work, "_start", "mov $entry@SIZE+9,%edx\nmovabs $entry@SIZE-2,%rcx\ncall entry\nret\n.quad entry\nret")
+    assemble(work, "extra", "ret\n.quad _start\nret")
     argv = [f"./{driver}", "-static", "--incremental", "--eh-frame-hdr", "--no-fork", "--threads=1",
             "--stats", "-o", "app", "_start.o", "entry.o", "extra.o"]
     for i, length in enumerate((6, 35, 9, 150, 196)):
