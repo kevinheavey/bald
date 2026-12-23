@@ -116,6 +116,12 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "max-page-size" | "common-page-size" | "stack-size" if lld => {
             return Err(msg(format!("invalid {kw}: ")));
         }
+        "start-stop-visibility" | "memtag-mode" if lld => {
+            return Err(msg(format!("unknown -z {kw}= value: ")));
+        }
+        "dead-reloc-in-nonalloc" if lld => {
+            return Err(literal("-z dead-reloc-in-nonalloc: expected <section_glob>=<value>"));
+        }
         "memory-seal" | "nomemory-seal" if !lld => z.flags.memory_seal = Some(kw == "memory-seal"),
         s if s.starts_with("start-stop-visibility=") => {
             z.flags.symbols.start_stop_visibility = Some(match &s["start-stop-visibility=".len()..] {
@@ -562,6 +568,13 @@ pub fn parse_remap_bytes_for(rule: &[u8], lld: bool) -> Result<(Vec<u8>, PathBuf
 pub fn check_text_segment(address: Option<&str>) -> Result<()> {
     let address = address.ok_or_else(|| literal("-Ttext-segment requires an argument"))?;
     parse_section_address(address, false).map(drop).map_err(|_| literal("invalid address for -Ttext-segment"))
+}
+/// Bald sizes its stub groups itself, but refuses a size GNU ld cannot read.
+pub fn check_stub_group_size(text: &str, lld: bool) -> Result<()> {
+    if !lld && bald_args_spelling::numbers::gnu_unsigned(text).is_none() {
+        return Err(msg(format!("--stub-group-size: invalid number `{text}'")));
+    }
+    Ok(())
 }
 pub fn parse_hash_style(style: &str) -> Result<HashStyle> {
     Ok(match style {

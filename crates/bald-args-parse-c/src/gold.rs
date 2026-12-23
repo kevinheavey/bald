@@ -44,9 +44,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         | "--build-id-min-file-size-for-treehash"
         | "--hash-bucket-empty-fraction"
         | "--icf-iterations"
-        | "--rosegment-gap"
-        | "--stub-group-size" => {
+        | "--rosegment-gap" => {
             next(arg)?;
+        }
+        "--stub-group-size" => bald_args_values::check_stub_group_size(next(arg)?, state.common.mode.lld())?,
+        s if s.starts_with("--stub-group-size=") => {
+            bald_args_values::check_stub_group_size(&s["--stub-group-size=".len()..], state.common.mode.lld())?;
         }
         s if s.starts_with("--thread-count-initial=")
             || s.starts_with("--thread-count-middle=")
@@ -55,8 +58,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             || s.starts_with("--build-id-min-file-size-for-treehash=")
             || s.starts_with("--hash-bucket-empty-fraction=")
             || s.starts_with("--icf-iterations=")
-            || s.starts_with("--rosegment-gap=")
-            || s.starts_with("--stub-group-size=") => {}
+            || s.starts_with("--rosegment-gap=") => {}
         "--keep-files-mapped"
         | "--no-keep-files-mapped"
         | "--posix-fallocate"
