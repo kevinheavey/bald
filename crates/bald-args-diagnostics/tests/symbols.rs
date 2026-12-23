@@ -16,6 +16,9 @@ fn diagnostics_preserve_vtables_empty_packs_and_literal_fallbacks() {
             assert!(matches!(symbol_name(literal, true, lld), Cow::Borrowed(_)));
         }
         assert_eq!(symbol_name(b"_Z\xff", true, lld), "_Z\u{fffd}");
+        for (name, expected) in [("_Z3foov@V1", "foo()@V1"), ("_Z3foov@@V1", "foo()@@V1"), ("foo@V1", "foo@V1")] {
+            assert_eq!(symbol_name(name.as_bytes(), true, lld), expected);
+        }
     }
 }
 

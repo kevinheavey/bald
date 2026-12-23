@@ -12,6 +12,8 @@ use std::rc::Rc;
 #[derive(Default)]
 pub struct LineCache {
     rows: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
+    /// Each file's variables, read only for a reference in data.
+    variables: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
     symbols: RefCell<rustc_hash::FxHashMap<usize, Rc<Symbols>>>,
     /// Read legacy `.zdebug_*` tables too, as GNU ld does (ld.lld does not).
     zdebug: bool,
@@ -33,9 +35,17 @@ impl LineCache {
         files: &[FileRef<'_>],
         (file, section, offset): (usize, usize, u64),
     ) -> Option<SourceLine> {
+        let object = &files[file];
         let mut rows = self.rows.borrow_mut();
-        let table = rows.entry(file).or_insert_with(|| table(&files[file], self.zdebug));
-        table.as_ref()?.find(section, offset).cloned()
+        let table = rows.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::read));
+        if let Some(line) = table.as_ref()?.find(section, offset) {
+            return Some(line.clone());
+        }
+        // An initializer has no row: its line is the variable's.
+        let variable = self.symbols(files, file).enclosing(section, offset)?;
+        let mut variables = self.variables.borrow_mut();
+        let table = variables.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::variables));
+        table.as_ref()?.declared_at(section, object.symbols[variable].st_value).cloned()
     }
 }
 
@@ -83,10 +93,16 @@ fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bo
     Some(bytes)
 }
 
-fn table(object: &FileRef<'_>, zdebug: bool) -> Option<LineTable> {
+/// Read `object`'s debug sections with [`LineTable::read`] or
+/// [`LineTable::variables`].
+fn read(
+    object: &FileRef<'_>,
+    zdebug: bool,
+    parse: impl FnOnce(&[Vec<u8>; SECTIONS.len()], bool, SectionBases) -> LineTable,
+) -> Option<LineTable> {
     let bases = SectionBases::new(
         (object.sections.iter()).map(|section| if section.sh_flags & SHF_ALLOC == 0 { 0 } else { section.sh_size }),
     );
     let data = SECTIONS.map(|name| relocated(object, name, &bases, zdebug).unwrap_or_default());
-    (!data[2].is_empty()).then(|| LineTable::read(&data, object.big_endian, bases))
+    (!data[2].is_empty()).then(|| parse(&data, object.big_endian, bases))
 }
