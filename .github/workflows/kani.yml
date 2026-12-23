@@ -82,7 +82,7 @@ jobs:
           packages: >-
             clang gdb llvm-dev python3-pycparser ${{ matrix.suite == 'dynamic' && 'gnu-efi' || '' }}
             ${{ matrix.suite == 'formats' && 'llvm python3-yaml mingw-w64 wine wine32:i386 wine64 wasi-libc
-            libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32' || '' }}
+            libclang-rt-18-dev-wasm32 libc++-18-dev-wasm32 libc++abi-18-dev-wasm32 qemu-user-static' || '' }}
             ${{ matrix.suite == 'machines' && 'g++-aarch64-linux-gnu g++-riscv64-linux-gnu g++-powerpc64le-linux-gnu
             g++-14-loongarch64-linux-gnu qemu-user-static' || '' }}
       # Ubuntu's Node 18 cannot give a WASI module its imports.
@@ -129,6 +129,13 @@ jobs:
             rm -f lean.tar.zst
           fi
           echo "$RUNNER_TEMP/bald-lean/bin" >> "$GITHUB_PATH"
+      # LLVM-MinGW and Wine, for clanker-docs/pe-link-programs.md#arm64.
+      - name: Cache the tools for ARM64 Windows programs
+        if: matrix.suite == 'formats'
+        uses: actions/cache@v5
+        with:
+          path: target/arm64-windows
+          key: arm64-windows-${{ hashFiles('scripts/arm64_windows.py') }}
       # Mach-O programs run in an emulator that uv fetches.
       - name: Install uv
         if: matrix.suite == 'formats'

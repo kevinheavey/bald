@@ -21,9 +21,23 @@ it must accept each file.
 `PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `LATER` in the test lists the
 cases it cannot link yet, by the stream that adds them. `--lean PATH` runs them too.
 
-It takes about 20 seconds after the build, and CI runs it in the `formats`
+It takes about two minutes after the build, and CI runs it in the `formats`
 job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, and Wine
 with its 32-bit side. A missing tool is an error.
+
+## ARM64
+
+Cases that end in `-arm64` need `qemu-aarch64-static` too, from the package `qemu-user-static`.
+[A script](../scripts/arm64_windows.py) fetches the other tools, 160 MB, into the target directory: LLVM-MinGW to
+compile, and Debian's ARM64 Wine 10, which runs under QEMU. It can also run any program:
+
+```sh
+python3 scripts/arm64_windows.py hello.exe
+```
+
+Ubuntu's ARM64 Wine 9 is no use, since functions with variable arguments get wrong values. Wine 10 loops
+when it unwinds signed return addresses, so QEMU emulates a processor without them.
+No GNU ld here writes ARM64, so only LLD, Bald and Lean are compared.
 
 ## How a program is linked
 
@@ -43,8 +57,8 @@ every `.exe` and `.dll` below `DIR`.
 
 | Cases | Contents |
 | --- | --- |
-| `bare*` | No C runtime, on x64 and i386: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
-| `hello*` | The C runtime on x64 and i386: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
+| `bare*` | No C runtime, on each machine: import slots and thunks, base relocations, COMDATs, `$` section order, weak symbols. Also in MSVC style, with short import records, `/alternatename` and a DLL |
+| `hello*` | The C runtime on each machine: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
 | `wide*` | `-municode` and `-mwindows` |
 | `archives*` | Groups, common and weak symbols, a member that must not be loaded |
 | `dll*` | Exported code and data, automatic imports and exports, `.def` files with ordinals and forwarders, delayed loading, two DLLs with the same base |
@@ -74,5 +88,4 @@ agree on a wrong answer still fail.
 - MinGW GCC turns an undefined weak symbol into an ordinary undefined one, so
   only Clang's `archives` case has one.
 - Wine 9 gives `_exception_code()` as 0 inside an `__except` block, so programs save it in the filter.
-- ARM64 programs cannot run here, and Rust programs are not included yet.
-  Streams 37 and 38 add them.
+- Rust programs are not included yet. Stream 37 adds them.

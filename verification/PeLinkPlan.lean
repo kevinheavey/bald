@@ -260,14 +260,34 @@ def handlers : Result (List Nat) := do
   let all ← (x.parts.toList.filter (·.isHandlers)).mapM fun p => do listed (← x.contents p)
   return all.flatten.mergeSort
 
+/-- The last part that starts at or before an address. Its position is in `low..high`. -/
+def partBefore (a low high : Nat) : Option Part :=
+  if low < high then
+    let mid := low+(high-low)/2
+    if x.parts[mid]!.address ≤ a then partBefore a (mid+1) high else partBefore a low mid
+  else if low = 0 then none else x.parts[low-1]?
+termination_by high-low
+decreasing_by all_goals omega
+
+/-- A row of the exception directory. For ARM64 it does not say where the
+function ends. Its unwind record does, or the row itself if it is packed. -/
+def row (b : ByteArray) (a : Nat) : Result Unwind := do
+  let start ← CoreLink.field b a 4
+  match x.job.target with
+  | .arm64 =>
+    let data ← CoreLink.field b (a+4) 4
+    if data%4 != 0 then return ⟨start,start+data/4%2048*4,data,true⟩
+    let some p := x.partBefore data 0 x.parts.size | throw s!"no unwind record at {data}"
+    return ⟨start,start+(← CoreLink.field p.section_.data (data-p.address) 4)%2^18*4,data,false⟩
+  | _ => return ⟨start,← CoreLink.field b (a+4) 4,← CoreLink.field b (a+8) 4,false⟩
+
 /-- The rows of the exception directory that the inputs ask for. -/
 def rows : Result (List Unwind) := do
-  let all ← (x.parts.toList.filter x.isUnwind).mapM fun p => do
+  let size := x.job.target.unwindStride
+  let all ← (x.parts.toList.filter x.isUnwind).mapM fun p => label (x.describe p none) do
     let b ← x.contents p
-    require (b.size%12 == 0) s!"{x.describe p none}: incomplete exception row"
-    (List.range (b.size/12)).mapM fun i => do
-      return ({ start := ← CoreLink.field b (12*i) 4, stop := ← CoreLink.field b (12*i+4) 4, data := ← CoreLink.field b (12*i+8) 4
-                packed := false } : Unwind)
+    require (b.size%size == 0) "incomplete exception row"
+    (List.range (b.size/size)).mapM fun i => x.row b (size*i)
   return all.flatten.mergeSort fun a b => decide (a.start ≤ b.start)
 
 /-- The range of the parts that pass a test. -/
@@ -321,10 +341,11 @@ def placeRelocations (x : Plan) : Result Plan :=
     let n := table.directory.2
     return { x with outputs := x.outputs.push ⟨".reloc",0x42000040,start,n,n⟩, relocations := (start,n) }
 
-/-- Decide where everything goes. Base relocations come after all that is
-loaded, and debug information last, so that neither moves what the other
-describes. -/
-def arrange (entry : String) (p : Prepared) : Result Plan := do
+/-- Debug information, and everything else. -/
+def apartFromDebug (gs : List Group) : List Group × List Group := gs.partition fun g => g.2.any (·.2.discardable)
+
+/-- Place everything that is loaded, and leave the rest for later. -/
+def begin_ (p : Prepared) : Plan × List Group :=
   let j := p.job
   let groups := group j p.resolved.files (livePieces j p.resolved)
   let blank : Plan := { job := j, resolved := p.resolved, records := p.records, headerSize := 0, outputs := #[], names := #[], parts := #[]
@@ -334,8 +355,18 @@ def arrange (entry : String) (p : Prepared) : Result Plan := do
   let count := (rest.filter fun g => g.2.any fun s => s.2.size != 0).length+1
   let x := placeGroups j blank first
   let x := { x with headerSize := up j.fileAlign (0x40+24+optionalSize j.target+40*count) }
-  let (last,main) := rest.partition fun g => g.2.any (·.2.discardable)
-  let x := placeGroups j x main
+  let (last,main) := apartFromDebug rest
+  (placeGroups j x main,last)
+
+/-- The addresses of all that is loaded. -/
+def loaded (p : Prepared) : Plan := (begin_ p).1
+
+/-- Decide where everything goes. Base relocations come after all that is
+loaded, and debug information last, so that neither moves what the other
+describes. -/
+def arrange (entry : String) (p : Prepared) : Result Plan := do
+  let j := p.job
+  let (x,last) := begin_ p
   let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
   let rebased ← (if j.fixed then .ok [] else x.rebases)
   let x ← placeRelocations { x with entry := entryAt, rebased }

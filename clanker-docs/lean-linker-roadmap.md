@@ -70,7 +70,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 40 and 47 are finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -416,13 +416,17 @@ its programs in the corpus link, run and pass in CI.
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles |
 | 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
-| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
+| 38 ARM64 (finished) | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
 | 39 i386 | | |
 
 **Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
-rows and handlers that the inputs name. ARM64 records belong to 38, and i386, which has no
-exception directory, to 39.
+rows and handlers that the inputs name. i386, which has no exception directory, belongs to 39.
+
+**Stream 38 is finished.** [The PE linker](pe-linker.md#arm64) links the corpus's C and static C++
+programs for ARM64 in both styles, with stubs for branches that are too far, and they run
+under Wine and QEMU. Theorems say where branches, address pairs and stubs lead. The ARM64 DLLs
+of the corpus wait for 35, and shared libc++ for 37.
 
 **Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from

@@ -1,6 +1,7 @@
 import PeLinkSystem
 import PeLinkProofs
 import PeLinkResolveProofs
+import PeLinkReachProofs
 
 /-! The meaning of a whole link: if the command succeeds on some files, its
 output runs as the chosen input sections say. -/
@@ -54,6 +55,7 @@ private theorem handlers_table {j k : Job} {r s : Resolved} (h : lowerHandlers j
 private theorem prepare_table {j : Job} {r : Resolved} {p : Prepared}
     (h : prepare j r = .ok p) : p.resolved.table = r.table ∧ missing j r = [] := by
   obtain ⟨_,ok,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
   obtain ⟨s,hs,h⟩ := bind_ok.mp h
   obtain ⟨⟨_,_⟩,ht,h⟩ := bind_ok.mp h
   cases h
@@ -71,6 +73,17 @@ private theorem missing_none {j : Job} {r : Resolved} (h : missing j r = []) :
   split at h
   · simpa using List.filter_eq_nil_iff.mp h name mem
   · rw [h] at mem; cases mem
+
+private theorem extend_table : ∀ {fuel : Nat} {p q : Prepared}, extend fuel p = .ok q →
+    q.resolved.table = p.resolved.table
+  | 0, _, _, h => by cases h
+  | fuel+1, p, q, h => by
+    unfold extend at h
+    split at h
+    · cases h; rfl
+    · split at h
+      · cases h; rfl
+      · have := extend_table h; exact this
 
 private theorem places_same (j : Job) (gs : List Group) (x : Plan) :
     (placeGroups j x gs).job = x.job ∧ (placeGroups j x gs).resolved = x.resolved := by
@@ -91,7 +104,7 @@ private theorem relocations_same {x y : Plan} (h : placeRelocations x = .ok y) :
 private theorem arrange_same {entry : String} {p : Prepared} {x : Plan} (h : arrange entry p = .ok x) :
     x.job = p.job ∧ x.resolved = p.resolved := by
   unfold arrange at h
-  simp only at h
+  simp only [begin_] at h
   split at h
   · obtain ⟨_,_,h⟩ := bind_ok.mp h
     obtain ⟨y,hy,h⟩ := bind_ok.mp h
@@ -119,6 +132,7 @@ theorem link_exact {style : Style} {searches args : List String} {files : Files}
   obtain ⟨_,_,h⟩ := bind_run.mp h
   obtain ⟨g,hg,h⟩ := bind_run.mp h
   obtain ⟨p,hp,h⟩ := bind_run.mp h
+  obtain ⟨p',hp',h⟩ := bind_run.mp h
   obtain ⟨x,hx,h⟩ := bind_run.mp h
   obtain ⟨⟨⟨_,v,r⟩,facts⟩,_,h⟩ := bind_run.mp h
   cases h
@@ -126,7 +140,7 @@ theorem link_exact {style : Style} {searches args : List String} {files : Files}
   obtain ⟨_,_,hg⟩ := bind_run.mp hg
   obtain ⟨_,_,hg⟩ := bind_run.mp hg
   have table := prepare_table (lift_run.mp hp)
-  exact ⟨g.resolved,x,gather_from hg,missing_none table.2,by rw [(arrange_same (lift_run.mp hx)).2]; exact table.1,v,r,facts⟩
+  exact ⟨g.resolved,x,gather_from hg,missing_none table.2,by rw [(arrange_same (lift_run.mp hx)).2,extend_table (lift_run.mp hp')]; exact table.1,v,r,facts⟩
 
 /-- A relocation of any file that refers to a name from elsewhere has a
 definition of that name in a file of the link. -/

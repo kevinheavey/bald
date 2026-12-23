@@ -44,6 +44,7 @@ import sys
 import time
 import urllib.parse
 
+from arm64_windows import LLVM_MINGW
 from reference_lld import reference_lld_dir
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,9 +54,6 @@ WINE = Path("/usr/lib/x86_64-linux-gnu/wine/x86_64-windows")
 LINKERS = ("lld", "bald", "incremental")
 ARTIFACTS = "https://github.com/kevinheavey/bald-artifacts/releases/download/captures-windows-x64/"
 MSYS2 = "https://repo.msys2.org/mingw/"
-LLVM_MINGW = ("https://github.com/mstorsjo/llvm-mingw/releases/download/20251216/"
-              "llvm-mingw-20251216-ucrt-ubuntu-22.04-x86_64.tar.xz",
-              "db561734a05eb4a0695d5e901aadd6c1cda74bba4c9e102b677f81c6fd59849a")
 SQLITE = ("https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip",
           "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032")
 LUA = ("https://www.lua.org/ftp/lua-5.4.7.tar.gz", "9fbf5e28ef86c69858f6d3d34eccc32e911c1a28b4120ff3e84aaa70cfbf1e30")

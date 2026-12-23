@@ -72,7 +72,7 @@ def write : Result ByteArray := do
   if !rows.isEmpty then
     if let some (a,_) := (rows.zip (rows.drop 1)).find? fun (a,b) => b.start < a.stop then
       throw s!"{x.owner a.start}: exception rows overlap, so Windows could miss a function's record"
-    tables := tables ++ (← Tables.writeUnwind .x64 x.exceptions.1 rows).pieces
+    tables := tables ++ (← Tables.writeUnwind x.job.target x.exceptions.1 rows).pieces
   let handlers ← x.handlers
   if !handlers.isEmpty then
     b ← Patch.put b (← position (x.output handlerList).1) (join (handlers.map (le 4)))
