@@ -37,7 +37,7 @@ structure Image where
   place : HashMap Thing Nat := {}
   /-- An incremental link that moves functions leaves jumps at their old
   addresses. The keys are a file, a section and an offset in it: a function in the section.
-  Every reference by the name of the function uses the jump, so that pointers to it stay equal. -/
+  Every pointer to the function uses the jump, so that all stay equal. -/
   routes : HashMap (Nat × Nat × Nat) Nat := {}
   /-- The list that MinGW's startup code works through: a slot, a field to
   correct by what the loader wrote to the slot, and the width in bits. -/
@@ -395,16 +395,26 @@ def Link.fields (l : Link) (x : Output) (im : Image) (f : Nat) (s : Section) : R
       let (target,correction) ← label s!"field at {q.offset}" (l.target x im f q)
       return some ⟨q.offset,rule,target,q.addend,← CoreLink.field s.data q.offset rule.field.width,correction⟩
 
+/-- How far behind its field a direct call or jump counts from. `none` for any other field, such as a pointer. -/
+def Field.calls? (x : Output) (a : Nat) (f : Field) : Option Nat :=
+  if f.rule = ⟨.relative 0,.branch26⟩ then some 0 else
+  if (f.rule = ⟨.relative 4,.bytes 4 .signed⟩ ∨ f.rule = ⟨.relative 4,.bytes 4 .wrap⟩) ∧ x.runs (a+f.offset-1) 5 = true ∧
+    ((x.number? (a+f.offset-1) 1).any [0xe8,0xe9].contains) = true then some 4 else none
+
 /-- The value `w` of a field is what the relocation asks for. A branch may also
-go to a jump that leads there. -/
+go to a jump that leads there. If the relocation asks for the jump to a function that was
+moved, as pointers do, a call may go to the function itself. -/
 def Field.Holds (x : Output) (a : Nat) (f : Field) (w : Nat) : Prop :=
   (f.rule.apply ⟨x.view.base,a+f.offset⟩ f.target f.addend f.old).toOption = some w ∨
     (f.rule = ⟨.relative 0,.branch26⟩ ∧ f.rule.field.rest w = f.rule.field.rest f.old ∧
       0 ≤ ((a+f.offset : Nat) : Int)+f.rule.field.read w ∧
       (x.hop (((a+f.offset : Nat) : Int)+f.rule.field.read w).toNat).map Int.ofNat =
-        some (f.target.rva+(f.rule.field.read f.old+f.addend)))
+        some (f.target.rva+(f.rule.field.read f.old+f.addend))) ∨
+    (f.rule.field.read f.old+f.addend = 0 ∧ f.rule.field.rest w = f.rule.field.rest f.old ∧ 0 ≤ f.target.rva ∧
+      ((f.calls? x a).any fun n =>
+        (x.hop f.target.rva.toNat).map Int.ofNat == some (((a+f.offset : Nat) : Int)+n+f.rule.field.read w)) = true)
 
-instance (x : Output) (a : Nat) (f : Field) (w : Nat) : Decidable (f.Holds x a w) := inferInstanceAs (Decidable (_ ∨ _))
+instance (x : Output) (a : Nat) (f : Field) (w : Nat) : Decidable (f.Holds x a w) := inferInstanceAs (Decidable (_ ∨ _ ∨ _))
 
 /-- The loader corrects a field exactly if its value moves with the image. -/
 def Field.Moves (x : Output) (a : Nat) (f : Field) : Prop :=
