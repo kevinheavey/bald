@@ -23,6 +23,24 @@ impl From<&str> for SymbolName {
     }
 }
 
+/// The `--print-symbol-order` file, written by the first layout of a link:
+/// relaxation lays out again, in the same order.
+#[derive(Debug)]
+pub struct SymbolOrderReport<'a> {
+    path: &'a std::path::Path,
+    written: std::sync::atomic::AtomicBool,
+}
+
+impl<'a> SymbolOrderReport<'a> {
+    pub fn new(path: &'a std::path::Path) -> Self {
+        Self { path, written: Default::default() }
+    }
+    /// The path to write, once.
+    pub fn take(&self) -> Option<&'a std::path::Path> {
+        (!self.written.swap(true, std::sync::atomic::Ordering::Relaxed)).then_some(self.path)
+    }
+}
+
 /// One named edge read from `--call-graph-ordering-file`.
 #[repr(C)]
 #[derive(Clone, Debug, Eq, PartialEq)]

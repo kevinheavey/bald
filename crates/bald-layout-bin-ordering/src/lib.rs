@@ -241,7 +241,7 @@ pub struct CodeOrder<'a, 'link> {
     pub warn_missing: bool,
     pub profile_sort: CallGraphProfileSort,
     pub text_edges: &'a [NamedCallGraphEdge],
-    pub print_order: Option<&'a std::path::Path>,
+    pub print_order: Option<&'a bald_call_graph_types::SymbolOrderReport<'a>>,
 }
 
 impl CodeOrder<'_, '_> {
@@ -355,8 +355,8 @@ impl CodeOrder<'_, '_> {
                     CallGraphProfileSort::None | CallGraphProfileSort::Hfsort => cgsort::c3::sort(&sizes, &graph),
                 };
                 let graph_order: Vec<InputSectionId> = node_order.into_iter().map(|node| nodes[node.index()]).collect();
-                if let Some(path) = self.print_order {
-                    write_symbol_order(par, path, self.output_transaction, &graph_order, files, resolution)?;
+                if let Some(report) = self.print_order {
+                    write_symbol_order(par, report, self.output_transaction, &graph_order, files, resolution)?;
                 }
                 order = graph_order;
             }

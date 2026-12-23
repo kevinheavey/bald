@@ -223,3 +223,21 @@ fn loongarch_relaxation_temporaries_stay_out_of_the_symbol_table() {
     assert!(!symbols.contains(".Lkept"), "{symbols}");
     assert!(symbols.contains(" named"), "{symbols}");
 }
+
+/// Relaxation lays out twice; the order is written once.
+#[test]
+fn a_relaxed_link_prints_its_symbol_order() {
+    let Some(c) = Case::new(&["llvm-mc"]) else { return };
+    let source = ".globl _start\n_start: call f\n.section .text.f,\"ax\"\nf: ret\n.section .text.g,\"ax\"\ng: ret\n\
+                  .cg_profile f, g, 10\n";
+    let Some(object) = c.mc("riscv64", "a.s", source, &["-mattr=+relax"]) else { return };
+    for sort in ["--call-graph-profile-sort=hfsort", "--bp-compression-sort=function"] {
+        let order = c.path(sort);
+        c.link_ok("out", &[sort, &format!("--print-symbol-order={}", order.display())], &[&object]);
+        assert!(order.exists(), "{sort}");
+        if sort.contains("hfsort") {
+            let order = std::fs::read_to_string(order).unwrap();
+            assert_eq!(order.lines().filter(|name| !name.starts_with('$')).collect::<Vec<_>>(), ["f", "g"]);
+        }
+    }
+}
