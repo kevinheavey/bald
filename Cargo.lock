@@ -7938,7 +7938,6 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
- "bald-layout-section-init",
  "bald-section-hints",
 ]
 

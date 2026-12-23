@@ -263,3 +263,6 @@ NumberOctal	script-number	src/lib.rs	if end > 1 && src[0] == b'0' { 8 }	if end >
 NumberName	script-number	src/lib.rs	if src.get(len).is_some_and	if src.get(end).is_some_and	some (1024, 3)	none	ScriptNumbers	dollar_exact
 NumberLarge	script-number	src/lib.rs	unwrap_or(u64::MAX)	unwrap_or(0)	some (18446744073709551615, 18)	some (0, 18)	ScriptNumbers	strtoul_exact
 NumberWord	script-number	src/lib.rs	if len < text.len()	if len + 1 < text.len()	none	some (1, 2)	ScriptNumbers	digits_exact
+HintedStore	layout-bin-hinted	src/lib.rs	self.0[name.index()] = Some(id);	self.0[name.index()] = Some(OutputSectionId::from_u32(0));	some 1	some 0	HintedNames	section_exact
+HintedType	layout-bin-hinted	src/lib.rs	out.secs[id.index()].sh_type == sh_type	out.secs[id.index()].sh_type <= sh_type	some [1]	some [8]	HintedNames	section_exact
+LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if index != added {	some 1	none	HintedNames	lookup_exact

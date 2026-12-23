@@ -740,7 +740,7 @@ pub fn linker_made(outsecs: &[OutputSection]) -> Vec<LinkerMade> {
                 flags: if name.starts_with(b".note.") {
                     SHF_ALLOC
                 } else {
-                    bald_layout_script_types::backend_flags(name, section.flags)
+                    bald_gnu_section_policy::backend_flags(name, section.flags)
                 },
             })
         })
