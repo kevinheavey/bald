@@ -416,11 +416,10 @@ pub fn apply_script_order(
             .filter_map(|(name, _)| LINKER_MADE.iter().find(|(n, _)| n == name))
             .collect();
         let idx = match outsecs.by_command.get(&ci).copied().or_else(|| {
-            outsecs
-                .by_name
-                .get(os.name.as_bytes())
-                .copied()
+            (outsecs.by_name.get(os.name.as_bytes()).copied())
                 .filter(|index| !sc.default_precedes && outsecs.secs[*index].script_index().is_none()
+                    // GNU ld's default script has its own description of these.
+                    && !(outsecs.append_descriptions && bald_layout_default_names::named_by_default_script(os.name.as_bytes()))
                     && (!relocatable || lld && !gold || outsecs.secs[*index].flags & bald_elf_types::SHF_GROUP == 0))
         }) {
             Some(i) => i,

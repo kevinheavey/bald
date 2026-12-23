@@ -261,3 +261,45 @@ fn gnu_mergeable_orphans_join_an_inserted_description() {
     };
     assert_eq!(size(&bald), size(&reference));
 }
+
+/// An `INSERT` script's `.text` or `.data` is another section than the one
+/// GNU ld's default script describes. When it matched no input, Bald gave it
+/// the default one's: `(NOLOAD)` dropped the code and the program moved. A
+/// group anchored to such a description of its own was refused.
+#[test]
+fn gnu_inserted_descriptions_do_not_take_over_default_sections() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let object = t.obj(
+        "a",
+        ".globl _start\n.text\n_start: ret\n.data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let [[reference, bald], _] = t.pairs();
+    // Bald places the orphan `.foo` elsewhere than GNU ld for two of these.
+    for (script, in_order) in [
+        ("SECTIONS { .text (NOLOAD) : { *(.none) } } INSERT AFTER .data;", true),
+        ("SECTIONS { .data (NOLOAD) : { *(.none) } } INSERT BEFORE .data;", false),
+        ("SECTIONS { .data (NOLOAD) : { BYTE(1) } } INSERT AFTER .data;", false),
+        ("SECTIONS { bar : { *(.foo) } .data : { *(.none) } } INSERT AFTER .data;", true),
+        ("SECTIONS { bar : { } .rodata : { *(.none) } .one : { *(.foo) } } INSERT AFTER .rodata;", true),
+        ("SECTIONS { .one : { *(.foo) } .text : { } } INSERT AFTER .data;", true),
+    ] {
+        t.write("t.ld", script);
+        let sections = |linker: &std::path::Path| {
+            t.link_ok(linker, &["-T", "t.ld", &object]);
+            let sections = t.readelf("-SW");
+            let mut sections: Vec<_> = (sections.lines())
+                .filter_map(|line| {
+                    let fields: Vec<_> = line.split_once("] ")?.1.split_whitespace().collect();
+                    let allocated = fields.len() > 7 && fields[6].contains('A');
+                    allocated.then(|| [fields[0], fields[1], fields[4]].map(str::to_owned))
+                })
+                .collect();
+            if !in_order {
+                sections.sort();
+            }
+            sections
+        };
+        assert_eq!(sections(&bald), sections(&reference), "{script}");
+    }
+}

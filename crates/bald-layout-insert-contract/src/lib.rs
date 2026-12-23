@@ -237,8 +237,11 @@ pub fn group_order(sc: &Sections, arch: Arch) -> anyhow::Result<std::borrow::Cow
 }
 /// Empty descriptions still mark positions within an INSERT group. Resolve
 /// them to a neighboring emitted description, or their group's own anchor.
+/// An anchor that the inserted group `own` describes itself stays: GNU ld
+/// means its default script's description.
 pub fn effective_anchor<'a>(
     sc: &'a Sections,
+    own: &Range<usize>,
     mut anchor: &'a [u8],
     mut after: bool,
     present: impl Fn(usize) -> bool,
@@ -252,9 +255,8 @@ pub fn effective_anchor<'a>(
         if present(ci) {
             break;
         }
-        let Some((insert, mut range)) = sc.insert_groups().find(|(_, range)| range.contains(&ci)) else {
-            break;
-        };
+        let group = sc.insert_groups().find(|(_, range)| range.contains(&ci));
+        let Some((insert, mut range)) = group.filter(|(_, range)| range != own) else { break };
         let preceding = range.clone().take_while(|&i| i < ci).filter(|&i| present(i)).last();
         let following = range.find(|&i| i > ci && present(i));
         if let Some(neighbor) = preceding.or(following) {

@@ -283,7 +283,7 @@ pub fn insert_order(
             // not its place in the default statement list.
             continue;
         }
-        let (anchor, after) = insert::effective_anchor(sc, ins.anchor_bytes(), ins.after(), |ci| {
+        let (anchor, after) = insert::effective_anchor(sc, &commands, ins.anchor_bytes(), ins.after(), |ci| {
             order.iter().any(|section| outsecs[*section].script_index() == Some(ci))
         });
         // An orphan's section is not a statement GNU's INSERT can find.
