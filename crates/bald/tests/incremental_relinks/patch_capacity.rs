@@ -231,10 +231,68 @@ fn a_resized_archive_member_past_the_limit_declines_before_the_archive_is_read()
         let _ = std::fs::remove_file(dir.join("libbig.a"));
         checked(Command::new("ar").current_dir(dir).args(["rcs", "libbig.a", "big.o"]));
     };
-    member(3 << 20);
+    member(5 << 20);
     link(dir, false, &["entry.o", "libbig.a"]);
-    member((3 << 20) + 64);
+    member((5 << 20) + 64);
     let log = link(dir, false, &["entry.o", "libbig.a"]);
     assert!(log.contains("re-place not tried: its changed inputs: InspectionBytePolicy"), "{log}");
     assert!(!log.contains("replace-inputs:") && !log.contains("replace-declined:"), "{log}");
+}
+
+/// Debug information costs a patch little for its size: an edit of objects
+/// that are mostly that is patched where one of as much data is not.
+#[test]
+#[cfg(target_os = "linux")]
+fn debug_information_counts_little_toward_the_limit() {
+    let (debug, data) = (".section .debug_ranges,\"\",@progbits", ".section .rodata");
+    // (A small program is linked in full too soon for that.)
+    for (section, program, patched) in [(debug, 8, true), (data, 8, false), (debug, 0, false)] {
+        let dir = &bald_test_support_drivers::scratch_dir();
+        let entry = ".text\n.globl entry\nentry: .cfi_startproc\ncall body\nud2\n.cfi_endproc\n";
+        let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+        x86_64_asm(dir, "entry", &format!("{entry}{stack}"));
+        x86_64_asm(dir, "rest", &format!(".data\n.fill {},1,7\n{stack}", program << 20));
+        for (name, status, room) in [("base", 1, 0), ("body", 2, 64)] {
+            let code = format!(".fill {room},1,0x90\nmov $60, %eax\nmov ${status}, %edi\nsyscall\nud2\n");
+            let text = format!(".text\n.globl body\nbody: .cfi_startproc\n{code}.cfi_endproc\n{section}\n");
+            let asm = format!("{text}.fill {},1,7\n.section .rodata\n.fill {},1,7\n{stack}", 2 << 20, 512 << 10);
+            x86_64_asm(dir, name, &asm);
+        }
+        std::fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
+        link(dir, false, &["entry.o", "rest.o", "input.o"]);
+        std::fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
+        let log = link(dir, false, &["entry.o", "rest.o", "input.o"]);
+        assert_eq!(log.contains("replace-link"), patched, "{log}");
+        assert_eq!(log.contains("not tried: its changed inputs: InspectionBytePolicy"), !patched, "{log}");
+        assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(2));
+    }
+}
+
+/// Each patch leaves the debug information it replaces in the file. A full
+/// link makes the file small again before that is many times the program.
+#[test]
+#[cfg(target_os = "linux")]
+fn patches_do_not_grow_debug_information_without_end() {
+    let dir = &bald_test_support_drivers::scratch_dir();
+    let entry = ".text\n.globl entry\nentry: .cfi_startproc\ncall body\nud2\n.cfi_endproc\n";
+    x86_64_asm(dir, "entry", &format!("{entry}.section .note.GNU-stack,\"\",@progbits\n"));
+    let debug = 2 << 20;
+    for (name, status, room) in [("base", 1, 0), ("body", 2, 64)] {
+        let code = format!(".fill {room},1,0x90\nmov $60, %eax\nmov ${status}, %edi\nsyscall\nud2\n");
+        let text = format!(".text\n.globl body\nbody: .cfi_startproc\n{code}.cfi_endproc\n");
+        let info = format!(".section .debug_ranges,\"\",@progbits\n.fill {debug},1,7\n");
+        x86_64_asm(dir, name, &format!("{text}{info}.section .note.GNU-stack,\"\",@progbits\n"));
+    }
+    let (mut patched, mut compacted) = (0, 0);
+    for edit in 0..16 {
+        let (name, status) = [("base", 1), ("body", 2)][edit % 2];
+        std::fs::copy(dir.join(format!("{name}.o")), dir.join("input.o")).unwrap();
+        let log = link(dir, false, &["entry.o", "input.o"]);
+        patched += usize::from(log.contains("replace-link"));
+        compacted += usize::from(log.contains(".debug_ranges has grown to what a full link makes small again"));
+        let size = std::fs::metadata(dir.join("out")).unwrap().len();
+        assert!(size < 32 * debug, "{size} bytes after {edit} edits: {log}");
+        assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(status));
+    }
+    assert!(patched >= 10 && compacted >= 1, "{patched} patched, {compacted} compacted");
 }

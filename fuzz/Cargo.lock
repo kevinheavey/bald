@@ -1747,6 +1747,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-budget"
+version = "8.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-types",
+ "bald-fast-relink-plan",
+ "bald-input-cache-format",
+ "bald-input-name",
+ "bald-performance-policy",
+]
+
+[[package]]
 name = "bald-elf-replace-churn"
 version = "1.0.0"
 dependencies = [
@@ -1933,6 +1945,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-chroot",
  "bald-elf-archive-patch",
+ "bald-elf-replace-budget",
  "bald-elf-replace-spaced",
  "bald-fast-relink-inspect",
  "bald-fast-relink-plan",

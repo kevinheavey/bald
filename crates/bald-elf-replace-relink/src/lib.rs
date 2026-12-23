@@ -343,9 +343,8 @@ fn place(
     let loaded = read.loaded().ok_or("the cache is unreadable")?;
     let size = std::fs::metadata(output).map_or(0, |meta| meta.len() as usize);
     let loose = bald_elf_replace_budget::loose(&attempt.changes);
-    bald_elf_replace_budget::sooner(loose, size, || bald_elf_replace_budget::rustc(loaded))?;
-    let loose = |file: &&bald_fast_relink_plan::ChangedInput| !file.data.starts_with(b"!<arch>\n");
-    bald_elf_replace_budget::fewer(attempt.changes.files.iter().filter(loose).count(), size, loaded)?;
+    bald_elf_replace_budget::sooner(loose.clone(), size, || bald_elf_replace_budget::rustc(loaded))?;
+    bald_elf_replace_budget::fewer(loose.count(), size, loaded)?;
     let renames = Renames::of(attempt.changes.cache.rename.as_ref());
     let null_only = matches!(Replay::for_edit(loaded, &attempt.changes, attempt.elf), Replay::UnchangedInputs);
     if null_only && (attempt.changes.churn.is_some() || attempt.changes.cache.rename.is_some()) {

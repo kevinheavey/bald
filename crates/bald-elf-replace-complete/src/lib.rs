@@ -246,7 +246,7 @@ pub fn complete<'a>(
         if loads().next().is_some() && !unwarned(loaded, loads) {
             return Err("an archive member the edit loads uses a symbol an input warns of".into());
         }
-        let more = pulled.iter().map(|&index| held[index].data.len());
+        let more = pulled.iter().map(|&index| held[index].data);
         bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
         for index in pulled {
             let (held, takes) = (&held[index], takes.remove(&index).unwrap_or_default());

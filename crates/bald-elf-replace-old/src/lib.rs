@@ -629,7 +629,9 @@ pub fn tried(
     if bald_elf_replace_spaced::Record::of(Some(cache)).outgrew(inputs.iter().map(|input| input.key.as_str())) {
         return Err("the last edit of an object this one changes reached more than a patch lays out sooner".into());
     }
-    let bytes = inputs.iter().map(|input| input.data.len()).sum::<usize>();
+    // In the units its record is compared in before the inputs are read.
+    let weigh = bald_elf_replace_budget::weigher(loaded, size);
+    let bytes = inputs.iter().map(|input| weigh(input.data)).sum::<usize>();
     match bald_elf_replace_spaced::Record::of(Some(cache)).large(bytes) {
         true => Err(format!("the edit changes {} KiB, as much as one a full link placed sooner", bytes >> 10)),
         false => Ok(()),
@@ -662,7 +664,7 @@ pub fn changed_objects<'a, 'l>(
         && changes.churn.is_none()
         && !is_archive(input.data)
     {
-        sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
+        sooner(loose(changes), image.elf.data.len(), || rustc(loaded))?;
         fewer(1, image.elf.data.len(), loaded)?;
         if let Some(object) = loose_object(par, input, &[]) {
             return Ok((vec![object?], Vec::new()));
@@ -730,7 +732,8 @@ pub fn changed_objects<'a, 'l>(
         .collect();
     // A member not proved to be what it was changed: an edit of more than
     // a patch places is told so before any of them is found in the image.
-    let differing: usize = proved.iter().filter(|&(_, &same)| !same).map(|(&(_, size), _)| size).sum();
+    let differing =
+        told.iter().map(|&(.., member)| member).filter(|member| proved.get(&extent(member)) == Some(&false));
     let driver = std::cell::OnceCell::new();
     let rustc = || *driver.get_or_init(|| rustc(loaded));
     // So did a member a patch placed that hashes otherwise than it did.
@@ -738,8 +741,8 @@ pub fn changed_objects<'a, 'l>(
         let key = stable(&format!("{}({name})", input.cache_path));
         records.get(key.as_str()).is_some_and(|record| record.hash != hash(member))
     };
-    let placed: Vec<usize> = par.iter(&told).filter(placed).map(|&(_, _, member)| member.len()).collect();
-    sooner(loose(changes) + differing + placed.iter().sum::<usize>(), image.elf.data.len(), rustc)?;
+    let placed: Vec<&[u8]> = par.iter(&told).filter(placed).map(|&(_, _, member)| member).collect();
+    sooner(loose(changes).chain(differing).chain(placed.iter().copied()), image.elf.data.len(), rustc)?;
     // Or more of them: before where each was is found.
     let objects = changes.files.iter().filter(|input| !is_archive(input.data)).count();
     let members = proved.values().filter(|&&same| !same).count() + placed.len();
@@ -750,9 +753,9 @@ pub fn changed_objects<'a, 'l>(
         Some(churn) => (churn.added.as_slice(), churn.removed.as_slice()),
         None => (&[][..], &[][..]),
     };
-    let mut rebuilt = loose(changes);
-    let sooner = |bytes: usize| sooner(bytes, image.elf.data.len(), rustc);
-    sooner(rebuilt)?;
+    let mut rebuilt: Vec<&[u8]> = loose(changes).collect();
+    let sooner = |rebuilt: &[&[u8]]| sooner(rebuilt.iter().copied(), image.elf.data.len(), rustc);
+    sooner(&rebuilt)?;
     for path in units_removed {
         let key = stable(path);
         let old = match state.and_then(|s| from_state(s, &key)) {
@@ -877,8 +880,8 @@ pub fn changed_objects<'a, 'l>(
                 Verdict::Changed(key, digest, member, origin) => changes.push((key, digest, member, origin)),
             }
         }
-        rebuilt += changes.iter().map(|(_, _, member, _)| member.len()).sum::<usize>();
-        sooner(rebuilt)?;
+        rebuilt.extend(changes.iter().map(|&(_, _, member, _)| member));
+        sooner(&rebuilt)?;
         pending.push((found.len(), changes));
     }
     // Too many, with those that came and went, are told before where each

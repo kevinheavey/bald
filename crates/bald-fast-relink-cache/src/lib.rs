@@ -92,6 +92,7 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
         fixed_macho_inputs: None,
         max_files: FAST_RELINK_POLICY.patch_count_limit(),
         rebuilt_limit: None,
+        cost: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
         null_only: false,
@@ -168,6 +169,7 @@ pub fn null_relink<'arg>(
         fixed_macho_inputs: None,
         max_files: FAST_RELINK_POLICY.patch_count_limit(),
         rebuilt_limit: None,
+        cost: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
         null_only: false,
@@ -212,11 +214,16 @@ pub fn replace_relink<'arg>(
 
 fn replace_reads(cache: CacheRead<'_>) -> inspect::Reads<'_> {
     let limit = FAST_RELINK_POLICY.max_replace_rehash_bytes();
-    let (rebuilt_limit, rebuilt_most) = rebuilt_limit(cache).unzip();
+    let (rebuilt_limit, rebuilt_most, rustc) = match rebuilt_limit(cache) {
+        Some((bytes, objects, rustc)) => (Some(bytes), objects, rustc),
+        None => (None, usize::MAX, false),
+    };
+    let size = cache.loaded().map_or(0, |loaded| loaded.output().identity().size as usize);
     inspect::Reads {
         limit,
         rebuilt_limit,
-        rebuilt_most: rebuilt_most.unwrap_or(usize::MAX),
+        cost: (!rustc).then_some((bald_elf_replace_budget::cost, size)),
+        rebuilt_most,
         // A link that looks only for a rebuild that changed nothing.
         sizes_unchanged: bald_elf_replace_spaced::looks_for_unchanged(),
         ..foreign_reads(cache, None)
@@ -253,8 +260,8 @@ pub fn foreign_relink_manifest(
 
 /// The objects a re-placing patch lays out sooner than a full link writes
 /// the image. A project whose every edit
-/// rebuilds more is told so before a byte of them is read.
-fn rebuilt_limit(cache: CacheRead<'_>) -> Option<(u64, usize)> {
+/// rebuilds more is told so before a byte of them is read. And whether `rustc` drove it.
+fn rebuilt_limit(cache: CacheRead<'_>) -> Option<(u64, usize, bool)> {
     let loaded = cache.loaded()?;
     let direct = loaded.index.keys().filter(|key| !key.contains(&b'(')).filter_map(|key| std::str::from_utf8(key).ok());
     let rustc = bald_output_retain::driven_by_rustc(direct);
@@ -263,7 +270,7 @@ fn rebuilt_limit(cache: CacheRead<'_>) -> Option<(u64, usize)> {
     // full, less one: what a patch costs for its size is the project's.
     let learned = bald_elf_replace_spaced::Record::of(cache.cache_path()).learned();
     let objects = FAST_RELINK_POLICY.replace_sooner_objects(loaded.output().identity().size, rustc);
-    Some((learned.map_or(most, |lost| most.min(lost.saturating_sub(1))), objects))
+    Some((learned.map_or(most, |lost| most.min(lost.saturating_sub(1))), objects, rustc))
 }
 
 /// The patch keeps the changed inputs' bytes for the rest of the process,
@@ -281,6 +288,7 @@ fn foreign_reads<'a, 'link: 'a>(
         fixed_macho_inputs,
         max_files: FAST_RELINK_POLICY.max_foreign_patch_files(),
         rebuilt_limit: None,
+        cost: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
         null_only: false,

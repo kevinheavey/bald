@@ -929,6 +929,17 @@ link with the layout on by default prepares its cache and leaves room for
 patches, so its first relink can already patch (`speculative_cold` in
 bald-relink-strategy checks the format).
 
+A relink patches an ELF output only while that is sooner than a full link:
+when the changed objects are at most a 48th of the output's size, or 1 MiB
+(for `rustc`'s, a 64th, or 5 MiB). Except for `rustc`'s, eight bytes of
+uncompressed debug information count as one, as a patch only moves them; the
+sum counts for more in an output smaller than 8 MiB (`cost` in
+bald-elf-replace-budget), where a full link is quick. A
+patch adds the new debug information to the file and leaves the old there, so
+the output grows with each. Once a debug section is past three times what the
+last full link made it, and 8 MiB, the next edit links in full, and the output
+is small again.
+
 Unlike GNU ld and lld, a link leaves room in its output for relinks to
 patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
 level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by

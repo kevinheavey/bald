@@ -35,6 +35,9 @@ impl<P> Build<'_, P> {
     }
 }
 
+/// What the bytes of an object count as in a link of an image of a size.
+pub type Cost = fn(&[u8], usize) -> usize;
+
 /// Bounded changed-input reads, mapped rather than copied when `map`.
 #[derive(Clone, Copy)]
 pub struct Reads<'proof> {
@@ -51,6 +54,9 @@ pub struct Reads<'proof> {
     /// then, whatever they hold) that a backend places sooner than a full
     /// link does: past it nothing is read or hashed.
     pub rebuilt_limit: Option<u64>,
+    /// What an object's bytes count as toward that limit, if not each as
+    /// one: asked, of its headers, only where the bytes are past it.
+    pub cost: Option<(Cost, usize)>,
     /// The most loose objects that changed that it places sooner.
     pub rebuilt_most: usize,
     /// Whether the proof is only of a rebuild that changed nothing: a loose
@@ -121,6 +127,23 @@ fn loose(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> bool {
     loaded.index.get(candidate.check.cache_path.as_bytes()).is_some_and(|entry| !archive_patch(entry))
 }
 
+/// What `files`, loose objects, and `more` bytes count toward `most`: as
+/// they are, if that is within it.
+fn counted<'a, 'c: 'a, 'l: 'c>(
+    files: impl Iterator<Item = &'a Candidate<'c, 'l>> + Clone,
+    more: u64,
+    most: u64,
+    reads: Reads<'_>,
+) -> u64 {
+    let bytes = more.saturating_add(inspection_bytes_of(files.clone()));
+    let Some((cost, size)) = reads.cost.filter(|_| bytes > most) else { return bytes };
+    let cost = |c: &Candidate<'_, '_>| {
+        let mapped = InputBytes::map(&c.check.disk_path, c.observed, u64::MAX);
+        mapped.map_or_else(|| inspection_bytes_of(std::iter::once(c)), |(data, _)| cost(&data, size) as u64)
+    };
+    files.map(cost).fold(more, u64::saturating_add)
+}
+
 /// The members of an archive whose size is not the one the link recorded
 /// for them: their bytes, and how many they are. A member it did not
 /// record, or one of the same size, counts for nothing: this is the least
@@ -129,7 +152,7 @@ fn loose(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> bool {
 /// `rustc` names a codegen unit's object after the session that built it,
 /// so every member of a library it rebuilds has another name than the link
 /// recorded: such a member is told by its name in every build.
-fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> (u64, usize) {
+fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, cost: impl Fn(&[u8]) -> usize) -> (u64, usize) {
     let mapped = bald_input_patch_bytes::InputBytes::map(&candidate.check.disk_path, candidate.observed, u64::MAX);
     let Some((bytes, _)) = mapped else {
         return (0, 0);
@@ -157,7 +180,7 @@ fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>) -> (u64, usize) {
         }
     };
     let resized = members.iter().filter(|(name, data)| was(name).is_some_and(|size| size != data.len() as u64));
-    resized.fold((0, 0), |(bytes, count), (_, data)| (bytes + data.len() as u64, count + 1))
+    resized.fold((0, 0), |(bytes, count), (_, data)| (bytes + cost(data) as u64, count + 1))
 }
 
 fn inspection_bytes(candidates: &[Candidate<'_, '_>]) -> u64 {
@@ -211,7 +234,7 @@ fn within_policy(
     }
     if limit.sizes_unchanged {
         for candidate in candidates.iter().filter(|c| c.kind == CandidateKind::SizeChanged) {
-            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, candidate).1 };
+            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, candidate, <[u8]>::len).1 };
             if changed != 0 {
                 return Err(FastRelinkMiss::InspectionFilePolicy { candidates: changed, limit: 0 });
             }
@@ -219,18 +242,27 @@ fn within_policy(
     }
     if let Some(most) = limit.rebuilt_limit {
         let rebuilt = |c: &&Candidate<'_, '_>| c.kind == CandidateKind::SizeChanged && loose(loaded, c);
-        let mut bytes = inspection_bytes_of(candidates.iter().filter(rebuilt));
+        let bytes = counted(candidates.iter().filter(rebuilt), 0, most, limit);
+        if bytes > most {
+            return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: most });
+        }
         // An archive's members of another size than they were changed too,
         // which its headers say: a build that archives its objects is told
         // so before the archive is read.
         let archived = |c: &&Candidate<'_, '_>| c.kind == CandidateKind::SizeChanged && !loose(loaded, c);
-        let mut members = 0;
+        let (mut archived_bytes, mut members) = (0u64, 0);
         for candidate in candidates.iter().filter(archived) {
-            if bytes <= most && members <= limit.rebuilt_most {
-                let (more, count) = resized(loaded, candidate);
-                (bytes, members) = (bytes.saturating_add(more), members + count);
+            if archived_bytes <= most && members <= limit.rebuilt_most {
+                let (more, count) =
+                    resized(loaded, candidate, |data| limit.cost.map_or(data.len(), |(cost, size)| cost(data, size)));
+                (archived_bytes, members) = (archived_bytes.saturating_add(more), members + count);
             }
         }
+        // (With no archive's, this was asked.)
+        let bytes = match archived_bytes {
+            0 => bytes,
+            more => counted(candidates.iter().filter(rebuilt), more, most, limit),
+        };
         if bytes > most {
             return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: most });
         }
@@ -263,7 +295,8 @@ fn within_policy(
             } else {
                 same.iter().filter(changed).copied().collect()
             };
-            let bytes = bytes.saturating_add(inspection_bytes_of(changed.iter().copied()));
+            let files = candidates.iter().filter(rebuilt).chain(changed.iter().copied());
+            let bytes = counted(files, archived_bytes, most, limit);
             if bytes > most {
                 return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: most });
             }
@@ -500,13 +533,18 @@ fn inspect_serial<P: Send>(
     build: &Build<'_, P>,
     parallel: bool,
 ) -> Result<Inspection<P>, FastRelinkMiss> {
+    // What each counts as matters only if all of them may be too much.
+    let weighed = limit.rebuilt_limit.is_some_and(|most| inspection_bytes(candidates) > most);
     in_turn(
         candidates,
         limit.rebuilt_limit,
         |some| ahead(par, loaded, some, limit, parallel),
         |candidate, found, patches| {
             let inspected = inspect_next(par, loaded, candidate, (candidates.len(), patches), limit, build, found)?;
-            let size = rebuilt_size(loaded, candidate, &inspected);
+            let size = match rebuilt_size(loaded, candidate, &inspected) {
+                size if size == 0 || !weighed => size,
+                _ => counted(std::iter::once(candidate), 0, 0, limit),
+            };
             Ok((inspected, size))
         },
     )
@@ -905,6 +943,7 @@ mod tests {
             fixed_macho_inputs: None,
             max_files: 1024,
             rebuilt_limit: None,
+            cost: None,
             rebuilt_most: usize::MAX,
             sizes_unchanged: false,
             null_only: false,
@@ -912,6 +951,13 @@ mod tests {
         let (local, _) = read_candidate(&check, Some(observed), reads).unwrap();
         let mapped_reads = Reads { map_medium: true, ..reads };
         let (batch, _) = read_candidate(&check, Some(observed), mapped_reads).unwrap();
+        // Its headers are asked for only past the limit.
+        let candidates = [Candidate { check: &check, kind: CandidateKind::SizeChanged, observed: Some(observed) }];
+        let size = bytes.len() as u64;
+        let tenth = Reads { cost: Some((|data, _| data.len() / 10, 0)), ..reads };
+        assert_eq!(super::counted(candidates.iter(), 5, size + 5, tenth), size + 5);
+        assert_eq!(super::counted(candidates.iter(), 5, size, tenth), size / 10 + 5);
+        assert_eq!(super::counted(candidates.iter(), 5, size, reads), size + 5);
         assert!(matches!(&local, InputBytes::Read(_)));
         assert!(matches!(&batch, InputBytes::Mapped(..)));
         assert_eq!(&*batch, &bytes);
