@@ -316,12 +316,21 @@ fn push_loads(rows: &mut Vec<Phdr>, layout: &ElfHeaderLayout<'_>) {
     }
 }
 
+/// Under -N/-n nothing in the image is page-separated, and saying otherwise would claim an alignment the file does not
+/// have: 1, or a script's widest section alignment, as GNU ld and lld give. A section aligned beyond the page raises it,
+/// as in lld. The loader ignores that for a LOAD at a fixed address. One without file bytes that starts elsewhere would
+/// then need an offset that can lie past the end of the file, so it states the page. lld's files reach that offset.
+fn load_alignment(layout: &ElfHeaderLayout<'_>, seg: &Segment) -> u64 {
+    if layout.load_align == 1 {
+        return seg.align.max(1);
+    }
+    let widest = layout.load_align.max(seg.align);
+    let fixed = !layout.lld && !layout.pie && seg.filesz == 0;
+    if fixed && !seg.vaddr.is_multiple_of(widest) { layout.load_align } else { widest }
+}
+
 fn load_row(layout: &ElfHeaderLayout<'_>, seg: &Segment) -> Phdr {
-    // Under -N/-n nothing in the image is page-separated, and saying
-    // otherwise would claim an alignment the file does not have: 1, or
-    // a script's widest section alignment, as GNU ld and lld give. A
-    // section aligned beyond the page raises it, as in lld.
-    let p_align = if layout.load_align == 1 { seg.align.max(1) } else { layout.load_align.max(seg.align) };
+    let p_align = load_alignment(layout, seg);
     Phdr {
         p_type: PT_LOAD,
         p_flags: seg.flags,

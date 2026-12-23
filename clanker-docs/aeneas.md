@@ -588,8 +588,9 @@ The suite replaced 377 Kani harnesses:
   comes before `.bss`, nothing but `.bss` and other NOBITS sections follows `.bss`, and no
   section is both writable and executable. It is not proved that the order has these
   properties. The large-model sections `.lrodata` and `.ldata` come after `.bss`, so such
-  links are not covered. With separate loadable segments, a LOAD without file bytes states an offset inside
-  the loaded part of the file, unless a section asks for more than a page (`Extent`). The theorem composes the
+  links are not covered. With separate loadable segments, every LOAD lies inside the loaded part of the
+  file, also one without file bytes: it states the page as its alignment if it does not start on the wider
+  one that a section asks for. The theorem composes the
   calls; it does not translate the code between them.
 - [SymbolValues](../verification/aeneas/SymbolValues.lean): `section_sym_value` for 64-bit
   files. An absolute symbol keeps its value. A symbol in a section that is copied whole moves

@@ -555,7 +555,8 @@ theorem empty (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) (p a : 
 
 /-- p_align of a LOAD. -/
 def step (l : ElfHeaderLayout) (s : Segment) : Nat :=
-  if l.load_align.val = 1 then max 1 s.align.val else max l.load_align.val s.align.val
+  if l.load_align.val = 1 then max 1 s.align.val else
+    if l.lld = false ∧ s.filesz.val = 0 ∧ ¬max l.load_align.val s.align.val ∣ s.vaddr.val then l.load_align.val else max l.load_align.val s.align.val
 
 /-- The row of a LOAD. -/
 structure LoadRow (l : ElfHeaderLayout) (s : Segment) (r : Phdr) : Prop where
@@ -580,24 +581,34 @@ theorem step_power (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) : 
   · rcases own with e | e
     · exact ⟨0,by decide,by rw [e]; rfl⟩
     · exact ⟨max 0 j,by omega,by rw [e]; exact larger 0 j⟩
+  split
+  · exact ⟨i,hi,page⟩
   · rcases own with e | e
     · exact ⟨i,hi,by rw [e,page]; exact Nat.max_eq_left (Nat.zero_le _)⟩
     · exact ⟨max i j,by omega,by rw [e,page]; exact larger i j⟩
 
 theorem load (st : Static l) (s : Segment) (mem : s ∈ l.segments.val) : ∃ r, load_row l s = ok r ∧ LoadRow l s r := by
   obtain ⟨k,_,power⟩ := step_power st s mem
-  have align : ∃ a, (if l.load_align = 1#u64 then ok (core.cmp.impls.OrdU64.max s.align 1#u64)
-      else ok (core.cmp.impls.OrdU64.max l.load_align s.align)) = ok a ∧ a.val = step l s := by
-    unfold step
+  have align : ∃ a, load_alignment l s = ok a ∧ a.val = step l s := by
+    unfold step load_alignment
     by_cases one_ : l.load_align.val = 1
     · have one' : l.load_align = 1#u64 := UScalar.eq_of_val_eq one_
       refine ⟨core.cmp.impls.OrdU64.max s.align 1#u64,?_,?_⟩
       · rw [ite_eq_left one']
       · rw [ite_eq_left one_]; simp [Nat.max_comm]
-    · have one' : ¬l.load_align = 1#u64 := fun h => one_ (by rw [h]; rfl)
-      refine ⟨core.cmp.impls.OrdU64.max l.load_align s.align,?_,?_⟩
-      · rw [ite_eq_right one']
-      · rw [ite_eq_right one_]; simp
+    have one' : ¬l.load_align = 1#u64 := fun h => one_ (by rw [h]; rfl)
+    have top : (core.cmp.impls.OrdU64.max l.load_align s.align).val = max l.load_align.val s.align.val := by simp
+    have pos : (core.cmp.impls.OrdU64.max l.load_align s.align).val ≠ 0 := by
+      obtain ⟨i,_,page⟩ := st.align
+      have := Nat.two_pow_pos i
+      omega
+    have zero_ : (s.filesz = 0#u64) ↔ s.filesz.val = 0 := by rw [UScalar.eq_equiv]; rfl
+    rw [ite_eq_right one',ite_eq_right one_]
+    have even : core.num.U64.is_multiple_of s.vaddr (core.cmp.impls.OrdU64.max l.load_align s.align) =
+        ok (decide (s.vaddr.val % (core.cmp.impls.OrdU64.max l.load_align s.align).val = 0)) := rfl
+    simp only [lift,bind_ok,st.fixed.1,zero_,even]
+    cases l.lld <;> by_cases empty_ : s.filesz.val = 0 <;> by_cases on : max l.load_align.val s.align.val ∣ s.vaddr.val <;>
+      simp [empty_,on,Nat.dvd_iff_mod_eq_zero.symm]
   obtain ⟨a,run,is⟩ := align
   unfold load_row
   simp only [run,bind_ok]

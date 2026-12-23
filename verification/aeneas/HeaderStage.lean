@@ -21,6 +21,8 @@ def threadHeader (t : bald_output_program_headers.bald_layout_types.TlsInfo) : R
 /-- The writer of the headers gets the addresses that layout settled. -/
 structure Described (l : Layout) (a : Addresses) : Prop where
   static : Static l
+  /-- LLD states wider alignments, and makes the file longer for them. -/
+  gnu : l.lld = false
   machine : l.output_machine.val = 62
   segments : a.segments = l.segments.val.map segment
   page : a.page = l.load_align.val
@@ -37,7 +39,7 @@ structure Described (l : Layout) (a : Addresses) : Prop where
 variable {l : Layout} {a : Addresses}
 
 theorem same_step (h : Described l a) (s : Segment) : a.step (segment s) = step l s := by
-  simp only [Addresses.step,step,h.page,segment]
+  simp only [Addresses.step,step,h.page,segment,h.gnu,true_and]
 
 theorem same_start (h : Described l a) (s : Segment) :
     a.start (segment s) = if s.filesz.val ≠ 0 then s.offset.val else hollow l.segments.val s l.load_align.val (step l s) := by

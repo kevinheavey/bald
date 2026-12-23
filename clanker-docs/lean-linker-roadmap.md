@@ -932,7 +932,7 @@ Two sessions share what is left. **90a** has `Opens`, `parse_options` and the st
 The stream is not finished. No theorem gives `BaldStage.Addressed` for the shipped code.
 Two sessions share what is left:
 
-- **85a, layout:** glue, order, other layouts, LOADs without file bytes, the other fields, and the
+- **85a, layout:** glue, order, other layouts, the other fields, and the
   layout facts that [the header proof assumes](#stream-10-rust-equivalence).
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
@@ -950,11 +950,6 @@ These parts have no proof about Rust yet:
   places are the ones in the tables (`Spot`), for each symbol of a file, and `missing` has no proof.
 - **The thread-local block.** `DynTlsRefines` proves `tls_layout_in`, which computes its header.
   `template` still has to be derived from that and the places of the thread-local parts.
-- **LOADs without file bytes.** With separate loadable segments, `LoadStage.Extent` puts the offset that
-  the header states inside the loaded part of the file, unless a section asks for more than a page.
-  `extent` then wants a zero-filled part with bytes that asks for it, but an empty section can do so too.
-  Bald's file was still long enough in the links tried, because its tail starts behind the reserved
-  offset. Either prove that and weaken `extent`, or restrict the statement.
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 
