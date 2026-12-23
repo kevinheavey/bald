@@ -501,7 +501,7 @@ pub fn pdb<'a>(
             image,
             inputs: &contributions,
             library: &library,
-            groups: !options.gnu_symbols,
+            groups: !options.mingw_symbols(),
         },
     );
     phase("pe-pdb-synthetic");

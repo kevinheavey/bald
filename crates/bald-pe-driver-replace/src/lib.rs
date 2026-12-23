@@ -126,7 +126,8 @@ pub fn replace(
         bytes,
         file: Some(file),
         page_size: c.request.options.pdb_page_size,
-        code_publics: !c.request.options.lld_link,
+        code_publics: !c.request.lld(),
+        coff_groups: c.request.options.lld_link && !c.request.options.lld_mingw,
         uses: packed_uses
             .or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]])))
             .map(bald_pdb_uses::uses::UseTables::from_wire),
