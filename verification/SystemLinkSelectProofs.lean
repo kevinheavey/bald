@@ -243,6 +243,18 @@ def Reason (base : Summary Claim) (needs : List Demand) (es : List Entered) : Ca
         ((∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = o.name ∧ d.strict = true) ∨
           ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed))
 
+/-- The offers of one name, and which of them wins. -/
+def Leads (multiple : Bool) (base : Summary Claim) (es : List Entered) (name : String) (claim : Claim) : Prop :=
+  ∃ d, winner (Claim.join multiple) name (offersOf (base :: es.map Entered.summary) name) = .ok (some d) ∧ d.claim = claim
+
+/-- In GNU ld's order, an archive member also comes in if it initializes a name
+that only has tentative definitions so far. Its definition is strong, and not a
+function. -/
+def Initializes (multiple : Bool) (base : Summary Claim) (es : List Entered) : Candidate → Prop
+  | .object f _ s => ∃ o ∈ s.offers, o.claim = .regular false ∧ f.symbols[o.symbol]!.kind ≠ 2 ∧
+      ∃ n a, Leads multiple base es o.name (.common n a)
+  | .shared .. => False
+
 theorem History.open_iff (h : History base needs c es) (n : String) :
     (c.table.find? n).any CoreLink.Global.missing = true ↔ Open base needs es n := by
   obtain ⟨ds,table,asked⟩ := h.table
@@ -268,6 +280,27 @@ theorem History.wants_iff (h : History base needs c es) (x : Candidate) : c.want
     rw [← named]
     cases c.table.find? o.name <;> simp only [Option.any_some,Option.any_none,Bool.and_eq_true,Bool.or_eq_true,Bool.false_eq_true,false_and]
 
+theorem History.initializes_iff (h : History base needs c es) (x : Candidate) :
+    c.initializes x = true ↔ Initializes c.multiple base es x := by
+  cases x with
+  | shared => simp [initializes,Initializes]
+  | object f always s =>
+    obtain ⟨ds,table,_⟩ := h.table
+    have wins : ∀ n, ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common ..) = true ↔ ∃ m a, Leads c.multiple base es n (.common m a) := by
+      intro n
+      unfold Leads
+      rw [table.chosen n]
+      cases (c.table.find? n).bind (·.chosen) with
+      | none => simp
+      | some d => cases e : d.claim <;> simp [e]
+    simp only [initializes,Initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,bne_iff_ne,ne_eq,and_assoc]
+    exact exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => wins o.name
+
+theorem History.search_iff (h : History base needs c es) (x : Candidate) :
+    search.wants c x = true ↔ Initializes c.multiple base es x ∨ Reason base needs es x := by
+  rw [← h.initializes_iff,← h.wants_iff]
+  exact Bool.or_eq_true (c.initializes x) (c.wants x) ▸ Iff.rfl
+
 inductive Pairs (r : α → β → Prop) : List α → List β → Prop
   | nil : Pairs r [] []
   | cons {a : α} {b : β} {as : List α} {bs : List β} (first : r a b) (rest : Pairs r as bs) : Pairs r (a::as) (b::bs)
@@ -276,7 +309,8 @@ inductive Pairs (r : α → β → Prop) : List α → List β → Prop
 theorem loads_history {ms : List Candidate} (h : History base needs c es) (honest : ∀ m ∈ ms, m.Honest supplied)
     (ok : search.Loads c ms c') :
     ∃ more, History base needs c' (es++more) ∧ Pairs Enters ms more ∧ c'.multiple = c.multiple ∧ c'.machine = c.machine ∧
-      ∀ before e after, more = before ++ e::after → ∃ m ∈ ms, Enters m e ∧ Reason base needs (es++before) m := by
+      ∀ before e after, more = before ++ e::after → ∃ m ∈ ms, Enters m e ∧
+        (Initializes c.multiple base (es++before) m ∨ Reason base needs (es++before) m) := by
   induction ok generalizing es with
   | none => exact ⟨[],by simpa using h,.nil,rfl,rfl,by simp⟩
   | @more s t u m ms wanted loaded _ ih =>
@@ -286,12 +320,12 @@ theorem loads_history {ms : List Candidate} (h : History base needs c es) (hones
     cases before with
     | nil =>
       cases eq
-      exact ⟨m,List.mem_cons_self,enters,by simpa using (h.wants_iff m).mp wanted⟩
+      exact ⟨m,List.mem_cons_self,enters,by simpa using (h.search_iff m).mp wanted⟩
     | cons _ before =>
       obtain ⟨e',tail⟩ := List.cons.inj eq
       subst e'
       obtain ⟨n,hn,a,b⟩ := why before f after tail
-      exact ⟨n,List.mem_cons_of_mem _ hn,a,by simpa using b⟩
+      exact ⟨n,List.mem_cons_of_mem _ hn,a,by rw [m1] at b; simpa using b⟩
 
 end Choosing
 
@@ -363,7 +397,7 @@ structure Request.Chooses (q : Request) (inputs : List Input) (c : Choosing) (es
   settings : c.multiple = q.multiple ∧ c.machine = q.machine
   /-- Each file comes from an input and has a reason when it enters. -/
   why : ∀ before e after, es = before ++ e::after → ∃ i ∈ inputs, ∃ x, i.Has q.supplied x ∧ Choosing.Enters x e ∧
-    Choosing.Reason q.base q.needs before x
+    (Choosing.Initializes q.multiple q.base before x ∨ Choosing.Reason q.base q.needs before x)
 
 theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved × Option Scripted.Source}
     (ok : Resolved.run q inputs = .ok out) :
@@ -385,6 +419,6 @@ theorem Resolved.run_chooses {q : Request} {inputs : List Input} {out : Resolved
   refine ⟨c,es,⟨by simpa using done,⟨m3.trans m1,m4.trans m2⟩,fun before e after eq => ?_⟩,rfl,_,parts,h,visits,all,pairs⟩
   obtain ⟨m,hm,enters,reason⟩ := why before e after eq
   obtain ⟨i,hi,has⟩ := from_ m hm
-  exact ⟨i,hi,m,has,enters,by simpa using reason⟩
+  exact ⟨i,hi,m,has,enters,by rw [m1] at reason; simpa using reason⟩
 
 end SystemLink

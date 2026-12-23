@@ -160,7 +160,7 @@ theorem reason_shared (h : q.Chooses inputs c es) {before after : List Entered} 
   | object => cases enters
   | shared k always t =>
     obtain ⟨rfl,rfl⟩ := enters
-    exact ⟨i,hi,!always,by simpa using has,has.honest,by simpa using why⟩
+    exact ⟨i,hi,!always,by simpa using has,has.honest,by simpa using why.resolve_left id⟩
 
 /-- No two libraries of the link have the same SONAME. -/
 theorem unique (h : q.Chooses inputs c es) : c.sonames.Nodup := by

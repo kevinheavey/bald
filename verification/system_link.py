@@ -504,6 +504,33 @@ def unneeded(bench, where):
     require({("--gc-sections", "dead.o", 0), ("--no-gc-sections", "dead.o", 1)} <= counts, counts)
 
 
+def tentative(bench, where):
+    """GNU ld loads a member that initializes a tentative definition, and LLD does not."""
+    build = ["gcc", "-O1", "-fPIC", "-fcommon", "-x", "c", "-c", "-", "-o"]
+    run(*build, str(where/"main.o"), source="""
+        int x; extern __attribute__((weak)) int loaded;
+        void _start(void) {long n = 1+2*(&loaded != 0);
+        __asm__ volatile ("syscall" :: "a"(60L), "D"(n)); __builtin_unreachable();}""")
+    linkers, seen = bench.linkers, set()
+    for i, code in enumerate(("int x = 5;", "int x = 0;", "const int x = 5;", "__attribute__((weak)) int x = 5;", "int x[9];",
+                              "void x(void) {}", '__asm__(".globl x\\nx = 7");',
+                              '__asm__(".pushsection .data\\n.type x,@gnu_unique_object\\nx: .long 5\\n.size x,4\\n.popsection");')):
+        run(*build, str(where/"member.o"), source=code+" int loaded = 1;")
+        (where/"libx.a").unlink(missing_ok=True)
+        run("ar", "rcs", str(where/"libx.a"), str(where/"member.o"))
+        for flags in ((), ("-pie",), ("-shared",)):
+            for other, own in ((("gnu", ()), ("lld", ("--flavor", "ld.lld")))):
+                got = []
+                for command in ([linkers[other]], [linkers["reference"], *own]):
+                    out = where/"out"
+                    run(*command, "-o", str(out), "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", *flags,
+                        str(where/"main.o"), str(where/"libx.a"))
+                    got.append(bool(re.search(r"\b[1-9]\d* loaded$|OBJECT .* loaded$", run("readelf", "-sW", str(out)), re.M)))
+                require(got[0] == got[1], (i, code, flags, other, got))
+                seen.add((other, got[0]))
+    require(seen == {("gnu", True), ("gnu", False), ("lld", False)}, seen)
+
+
 def nested(bench, where):
     """A thin archive that lists the members of a regular one."""
     objects = compile_all("gcc", [USES, "int live(void) {return 7;}", "int unused;"], [], where)
@@ -538,6 +565,28 @@ def versions(bench, where):
         require(observe(out)[0] == (22+7+11-42) % 256, (libs, observe(out)))
 
 
+def aliases(bench, where):
+    """More names of a copied variable: a longer one, and one that an earlier library also has."""
+    for name, code in (("names", "    .globl count, twin\n    .type count,@object\n    .type twin,@object\ncount:\ntwin: .quad 7,42\n"
+                                 "    .size count,8\n    .size twin,16\n    .text\n    .globl read_twin\n    .type read_twin,@function\n"
+                                 "read_twin: mov twin@GOTPCREL(%rip),%rax\n    mov NUMBER(%rax),%eax\n    ret\n"),
+                       ("shadow", "    .globl twin\n    .type twin,@object\n    .size twin,8\ntwin: .quad 42\n")):
+        for number in (0, 8):
+            obj, out = where/f"{name}{number}.o", where/f"lib{name}{number}.so"
+            run("as", "-o", str(obj), source=".data\n"+code.replace("NUMBER", str(number)))
+            run("ld.bfd", "-shared", "-soname", out.name, "-o", str(out), str(obj))
+    code = "extern long count; extern int read_twin(void); int main(void) {count = 29; return read_twin();}"
+    client = compile_all("gcc", [code], ["-O1", "-fno-pie"], where)
+    for libs in (("names8",), ("shadow0", "names0"), ("names0", "shadow0")):
+        here = where/"-".join(libs)
+        here.mkdir()
+        # LLD copies only the short name and always publishes both. GNU ld never publishes the second.
+        skip = ("lld",) if libs[0] == "shadow0" else ("lld", "gnu")
+        out = compare(bench, here, lambda who, out: bench.link(who, out, "gcc", "-no-pie", *client, f"-L{where}", "-Wl,--no-as-needed",
+                                                               *(f"-l{x}" for x in libs), f"-Wl,-rpath,{where}"), skip=skip)
+        require(observe(out)[0] == (29 if libs == ("names0", "shadow0") else 42), (libs, observe(out)))
+
+
 def repairs(bench, where):
     """An update of any earlier file gives the bytes of a new link."""
     objects = compile_all("gcc", [SORT, WORK], ["-O2", "-fPIC"], where)
@@ -545,6 +594,8 @@ def repairs(bench, where):
     for kind in ("-pie", "-no-pie", "-static", "-static-pie", "-shared"):
         def link(name, files, *flags):
             out = where/(name+kind)
+            # Only LLD accepts .preinit_array in a library.
+            flags += ("-Wl,--flavor,ld.lld",) if kind == "-shared" else ()
             text = bench.link("reference", out, "gcc", kind, *files, "-lm", *flags)
             return out.read_bytes(), text
         fresh, _ = link("fresh", objects)
@@ -584,7 +635,20 @@ def refusals(bench, where):
     bench.link("reference", where/"libopen.so", "gcc", "-shared", *open_)
     late = ["gcc", *good, "-Wl,--no-as-needed", str(where/"libopen.so")]
     refuse("undefined reference to `absent'", *late)
+    # Nothing would run this. LLD accepts it.
+    (where/"early").mkdir()
+    early = compile_all("gcc", ['void f(void) {} __attribute__((section(".preinit_array"),used)) void (*p)(void) = f;'], ["-fPIC"], where/"early")
+    refuse(".preinit_array is not allowed in a shared library", "gcc", "-shared", *early)
     bench.link("reference", out, *late, "-Wl,--allow-shlib-undefined")
+    # A library that another one loads defines the name without being needed here.
+    for name, code, needs in (("absent", "int absent(void){return 1;}", []), ("middle", "int middle(void){return 1;}", ["absent"])):
+        obj = compile_all("gcc", [code], ["-fPIC"], where/"1")
+        bench.link("gnu", where/f"lib{name}.so", "gcc", "-shared", f"-Wl,--no-as-needed,-soname,lib{name}.so", *obj,
+                   *(where/f"lib{n}.so" for n in needs))
+    late += [str(where/"libmiddle.so"), "-Wl,--as-needed", str(where/"libabsent.so")]
+    for who in ("gnu", "reference"):
+        bench.link(who, out, *late)
+        require("libabsent.so" not in run("readelf", "-dW", str(out)), who)
     out.unlink()
     refuse("-lnowhere", "gcc", *good, "-lnowhere")
     refuse("--no-such-option", "gcc", *good, "-Wl,--no-such-option")
@@ -646,8 +710,8 @@ def drive(collect, what):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, nested, versions, repairs,
-                                     refusals)}
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, tentative, nested, versions,
+                                     aliases, repairs, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
             objects = compile_all(cc, sources, flags, where)

@@ -467,6 +467,11 @@ def Context.direct (c : Context) (k : Key) (a : Nat) (addend : Int) (taken : Boo
     -- The loader copies the variable here, perhaps by another of its names.
     let some e := c.v.sites[a]? | throw s!"missing copy of {describe c k}"
     let some copied := c.v.symbol c.b e.row | throw differs
+    -- LLD can ask by a short name of a longer variable, which loses the rest.
+    let rest := c.x.tables.rows.any fun r => match r.source with
+      | .copy n => p.copies[n]!.library == l && p.copies[n]!.value == s.value && r.size > c.v.written c.b e
+      | _ => false
+    require (!rest) s!"incomplete copy of {describe c k}"
     require (c.v.machine.request e.code == some .copy && copied.value == a && c.v.allows 6 a (c.v.written c.b e) &&
       lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == copied.name && t.size == c.v.written c.b e &&
         copied.version == t.version.map fun v => (letters lib.soname,letters v))
@@ -1295,10 +1300,16 @@ def shareable (x : Image) (folding : Option Folding) (i : Nat) : Bool :=
 /-- The kernel and startup code read the program headers. A header has one place in memory
 and in the file, and PT_PHDR is the table itself, where LLD can leave space for headers that it
 drops. The loader makes whole pages read-only, so GNU ld can round PT_GNU_RELRO up past the end of
-its segment. Those pages are there, and hold no data that has to stay writable. The stack is
+its segment. Those pages are there, and hold no data that has to stay writable. Memory is
+writable and executable at once, or cannot be read, only if some of ours is. The stack is
 executable if and only if ours is. If an object has no note about it, GNU ld can also make it
 executable, or leave out the header. LLD ignores the notes. -/
 private def Context.headers (c : Context) (r : Report c.x c.v c.b c.table) : Result Unit := do
+  let ours := fun (p : Nat → Bool) => c.x.layout.segments.any fun s => s.kind == 1 && p s.flags
+  for (s,f,_) in c.v.access do
+    if s.kind == 1 && s.memsz != 0 then
+      require (f &&& 3 != 3 || ours (· &&& 3 == 3)) "a segment is writable and executable"
+      require (f &&& 4 != 0 || ours (· &&& 4 == 0)) "a segment cannot be read"
   for s in c.v.segments do
     if s.filesz != 0 && [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind then
       require (c.v.offset c.b s.vaddr s.filesz == some s.offset) "inconsistent program headers"

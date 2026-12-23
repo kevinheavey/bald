@@ -45,12 +45,12 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
     if s.defined then m.insert (s.name,s.tag) else m
   let show_ := fun (l : List Nat) => String.ofList (l.map Char.ofNat)
   let mut asked : HashSet Nat := {}
-  let mut defined : HashMap (List Nat) Nat := {}
+  let mut defined : HashMap (List Nat × Option (List Nat)) Nat := {}
   for e in v.entries do if e.row != 0 then asked := asked.insert e.row
   for i in [1:n] do
     let some s := v.symbol b i | throw "invalid dynamic symbol"
     if s.defined then
-      defined := defined.insert s.name s.value
+      defined := defined.insert (s.name,s.version.map (·.2)) s.value
       -- GNU ld also exports its own symbols, which have no type, and
       -- an absolute one for each version that the file defines.
       let name := show_ s.name
@@ -78,7 +78,8 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let mut storage : HashMap Nat (Option Nat) := {}
   for r in x.tables.rows do
     let .copy i := r.source | continue
-    let place := defined[letters r.name]?
+    let version := r.version.map fun (_,v) => letters v
+    let place := defined[(letters r.name,version)]?
     if place.isNone && r.binding == 2 then continue
     storage := storage.insertIfNew i place
     require (place.isSome && storage[i]? == some place) s!"missing copy of `{r.name}'"

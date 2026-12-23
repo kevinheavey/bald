@@ -817,8 +817,18 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   every module sees one address. GNU ld gives it two in a PIE.
 - For a name with a version, only the version script node of that version
   can make it local, as in GNU ld. LLD lets the version in the name win.
+- A program publishes a definition with a version if a library defines the name
+  at that version, as in GNU ld. A library's old version of a name does not stop an archive
+  from defining the plain name, although it does in GNU ld.
 - The [output stage](link-output.md) joins sections that are not loaded, for
   example `.comment`, probe notes and the `.rustc` metadata of a Rust `dylib`.
+- The request for a copied variable names its longest alias, as the loader copies no more than
+  that name covers. LLD can ask by a shorter one, which the comparison refuses. A name that an
+  earlier library also defines stays with that library, as in GNU ld.
+- `.preinit_array` is an error in a shared library, as in GNU ld, since nothing would run it.
+  `--flavor ld.lld` accepts it.
+- An archive member that initializes a tentative definition is loaded, as in GNU ld.
+  With `--flavor ld.lld` the tentative definition stays.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, as in GNU ld.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
@@ -837,7 +847,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   entry, which a PIE cannot store without a text relocation. This is an
   error. GNU ld warns and emits DT_TEXTREL.
 - An executable link checks a library's own undefined references when all
-  its dependencies are part of the link, as in LLD.
+  its dependencies are part of the link, as in LLD. An `--as-needed` library
+  that the link leaves out can still define such a name if a library in the link loads it.
 - `.ctors` and `.dtors` become `.init_array` and `.fini_array`, as in GNU ld.
 - On x86-64, only a static PIE relaxes TLS and GOT accesses. Elsewhere that only costs speed.
 - An input section with the name of a linker-made one, such as `.got` or
