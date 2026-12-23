@@ -71,10 +71,11 @@ pub fn configure_ifunc_sections(
     let count = iplt.keys.len() as u64;
     let word = arch.got_entry_size();
     let rel_bytes = arch.reloc_entry_size();
-    // GNU PowerPC64 scripts place `.iplt` with loader-filled data, even inside
-    // RELRO. Its executable IFUNC stubs belong with `.text.*`, separately
+    // GNU PowerPC scripts place `.iplt` with loader-filled data, on PowerPC64
+    // even inside RELRO. The executable IFUNC stubs belong with `.text.*`, separately
     // from the regular PLT's `.glink` payload and its independent sizing.
-    let script_iplt = arch.is_ppc64() && !lld || replacing_script && matches!(arch, Arch::Ppc64 | Arch::Ppc64Be);
+    let script_iplt =
+        arch.is_ppc64() && !lld || replacing_script && matches!(arch, Arch::Ppc32 | Arch::Ppc64 | Arch::Ppc64Be);
     let name = if script_iplt { b".text.iplt".as_slice() } else { b".iplt".as_slice() };
     let flags = SHF_ALLOC | SHF_EXECINSTR | if lld && arch.is_aarch64() { 0x2000_0000 } else { 0 };
     let iplt_section = outsecs.get_payload_sec(name, flags, SHT_PROGBITS);

@@ -18,6 +18,9 @@ setup scripts. Only main saves them. Each job still checks the Charon
 pin and runs Lake to validate the library. When running locally, also run
 `lake build Aeneas.Control.Boolean Aeneas.Control.Branches` in the fork's `backends/lean` directory.
 
+CI caches the built tools. When the pin changes on `main`, [one job](../.github/workflows/aeneas-tools.yml)
+rebuilds them for all proof jobs.
+
 The workflow runs nightly on main and for pull requests that touch its inputs.
 Pushes to main do not run it, because main is pushed to often; dispatch it to
 check main sooner.
@@ -341,6 +344,14 @@ The suite replaced 170 Kani harnesses:
   bytes in the destination, however the [chunks](#parallel-code) are scheduled.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
+- [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
+  answer for each library, in the libraries' order.
+- [DrainPool](../verification/aeneas/DrainPool.lean): work whose result does not depend on the
+  schedule gives the same result on the drain's own pool.
+- [LiveMark](../verification/aeneas/LiveMark.lean): of the threads that mark a section, exactly the
+  first wins, also if its load missed another thread's mark.
+- [Chase](../verification/aeneas/Chase.lean) and [Drain](../verification/aeneas/Drain.lean): the
+  [parallel drain](#parallel-code) of GC loses no section, and ends at the reachability closure.
 - [PhaseJoin](../verification/aeneas/PhaseJoin.lean): `bald_join::join` returns the same results
   on one worker as on several, for jobs whose own results do not depend on the schedule. Its serial
   path catches panics, which does not translate, so a model of `serial_with` stands for that.
@@ -356,6 +367,8 @@ The suite replaced 170 Kani harnesses:
   the writer makes.
 - [ImageSame](../verification/aeneas/ImageSame.lean): the incremental PE route's `same` says
   whether two images have equal bytes, for any division among [threads](#parallel-code).
+- [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean): a replaced `.eh_frame_hdr` lists its
+  functions by address, with the same rows for every schedule of the [sort](#parallel-code).
 - [ScalarEdits](../verification/aeneas/ScalarEdits.lean): the edits deferred by an
   incremental link name exactly the RELA records which differ, and replaying them
   gives the new records, for tables of any size (Kani checked two records).
@@ -439,6 +452,50 @@ Lean reports.
   into `Writes`, and `for_each` puts each result back in its own place.
 - The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
   returns, and never the other way round.
+
+[Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what this assumes of Rayon and
+the compiler. Proofs of these functions show how to use the model:
+
+| Operation | Function | Proof |
+| --- | --- | --- |
+| `map` and `collect` | `page_hashes` in `bald-macho-sign` | [MachoPageHash](../verification/aeneas/MachoPageHash.lean) |
+| `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
+| `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
+| `unzip` | `focus` in `bald-resolve-demand-state` | [FocusLibraries](../verification/aeneas/FocusLibraries.lean) |
+| `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
+| Stable sort | `build_reloc` in `bald-pe-write-reloc` | [BaseSort](../verification/aeneas/BaseSort.lean) |
+| Unstable sort | `header` in `bald-elf-replace-eh` | [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean) |
+| `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
+| `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
+| `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
+| Atomic bit set | `Live::mark` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean) |
+
+The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
+`filter_map`, `any`, `find_first` and `find_any`, which no translated function uses yet.
+`count`, `find_map_first`, `extend` and `windows` have a model but no lemma.
+
+Aeneas rejects the signatures of `scope` and `Scope::spawn`, whose lifetimes are higher-ranked.
+Keep the body of a spawned job in a function that takes what it spawns with as a closure, like
+`chase`, and prove that function. `Chase` shows that one worker of the GC drain expands or hands over
+every section it is given. `Drain` shows that such workers, in any interleaving of their steps, mark
+exactly what the roots reach. A shared word is a pair in the model: what a load sees, and
+what each read-modify-write would find. `LiveMark` proves `mark` for any values that
+[relaxed atomics](lean-linker-roadmap.md#stream-10-rust-equivalence) allow. `expand_pre`, which
+walks the edges between the two, has no proof yet.
+
+These have no model, since no proof has needed them:
+
+- `bridge`, `flat_map_iter`, `fold`, `map_init`, `chunk_by_mut` and the exact chunks.
+- `join_context`, `broadcast`, `scope_fifo` and `spawn`. A job that outlives its caller has no
+  result to state.
+- `yield_now` and `yield_local`, which run unrelated work.
+- The locks and `Once` cells of `bald-par`. Aeneas does not show what they hold.
+
+These parallel functions do not translate: `has_version`, `matches_parts`, `alongside_image`,
+`append_link_order_edges` and `group` in `bald-stable-buckets`, whose closures keep or receive
+borrows, and `sweep_pre` and `bald_join::ordered`, which are internal errors of Aeneas. A function
+of another crate used directly as a closure, such as `.reduce(|| 0, u64::saturating_add)`, gives a
+type that Lean cannot parse. Write `|a, b| a.saturating_add(b)`.
 
 ### Crates against the reference linkers
 

@@ -421,6 +421,13 @@ as well as numeric diagnostics and information requests.
   reproduce: Bald orders them by calling object. In `-r` output Bald
   places them after the calling object's functions, where wasm-ld places
   them first.
+- **Constructors in the linker's own exports.** When nothing calls or exports
+  `__wasm_call_ctors`, each exported function runs the constructors first.
+  wasm-ld 23 does this for its own `__wasm_apply_data_relocs` and
+  `__wasm_init_tls` too. Constructors then run before data has its addresses, where
+  a call through a pointer traps and the module never starts, and again for
+  each new thread, where they use address 0 for its thread-locals. Bald exports
+  these two as they are.
 - **Data addresses of a trap stub in PIC output.** A stub has no table slot,
   so a function pointer in data that binds to one is null, as wasm-ld 23
   writes it outside PIC and in a stub's GOT entry. In PIC data wasm-ld 23's

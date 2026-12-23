@@ -30,6 +30,13 @@
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
 "core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
 "core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorFilter traitsiteratorIteratorInst opsfunctionFnMutPTupleSharedClause0_ItemBoolInst) opsfunctionFnMutFoldPairAccInst i acc f"
+"core.sync.atomic.private.Align4" = "T"
+"core.sync.atomic.private.Align8" = "T"
+# What one call sees of a shared word: its load, and what each read-modify-write would find.
+"core.sync.atomic.Atomic" = "T × (T → T)"
+"core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
+"core.sync.atomic.AtomicU64Align8U64.fetch_or" = "fun word bits _ => ok (word.2 bits)"
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
 
 [bucket-sort]
@@ -85,6 +92,30 @@ roots = ["crate::par_copy"]
 parallel = true
 cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
+
+[gc-state]
+roots = ["crate::Live::get", "crate::Live::mark"]
+include = ["bald_input_types::_"]
+cases = "LiveMarkCases"
+modules = { Straight = [], LiveMark = ["get_sees", "mark_wins"] }
+
+[gc-closure]
+roots = ["crate::chase"]
+include = ["bald_input_types::_"]
+cases = "ChaseCases"
+modules = { Straight = [], Chase = ["owes_nothing"], Drain = ["closure"] }
+
+[resolve-demand-state]
+roots = ["crate::focus"]
+parallel = true
+cases = "FocusLibrariesCases"
+modules = { Straight = [], FocusLibraries = ["in_order"] }
+
+[resolve-extract-speculate]
+roots = ["crate::on_drain_pool"]
+parallel = true
+cases = "DrainPoolCases"
+modules = { DrainPool = ["same_result"] }
 
 [resolve-dso-types]
 roots = ["crate::defined_types"]

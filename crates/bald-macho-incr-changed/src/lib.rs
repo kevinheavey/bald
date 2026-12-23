@@ -544,12 +544,12 @@ pub fn hidden_export(
 }
 
 /// Parse changed inputs and apply the same archive visibility as a full link.
+/// `image` is the output's header and load commands.
 pub fn parse(
     par: &bald_par::Par,
     changed: &[Changed],
-    hidden_archives: &[std::path::PathBuf],
-    no_inits: bool,
-    platform: u32,
+    (hidden_archives, no_inits, platform): (&[std::path::PathBuf], bool, u32),
+    image: &[u8],
 ) -> Result<Vec<bald_macho_input::MachoObject<'static>>, String> {
     use rayon::prelude::*;
     let mut objects: Vec<_> = par
@@ -557,8 +557,13 @@ pub fn parse(
         .map(|object| bald_macho_input::parse_bytes(object.name.clone(), object.data))
         .collect::<Result<_, _>>()
         .map_err(|error| error.to_string())?;
+    let targets: Vec<_> =
+        bald_macho_read::os_versions(image).ok_or("the image's load commands cannot be read")?.collect();
     for object in &objects {
         object.validate_platform(platform).map_err(|error| error.to_string())?;
+        if bald_macho_read::needs_newer_os(object.data, &targets) {
+            return Err(format!("{} targets a newer OS than the link, which a full link warns about", object.name));
+        }
     }
     if no_inits && let Some(object) = objects.iter().find(|object| bald_macho_driver_ld64::has_initializer(object)) {
         return Err(format!("static initializer found in '{}'", object.name));

@@ -78,3 +78,29 @@ fn folding_keeps_functions_that_unwind_differently_apart() {
     apart.dedup();
     assert_eq!(apart.len(), 5, "{}", t.readelf(&["-s", "-u"], "image"));
 }
+
+/// Code without unwind information, more than 1 GiB from the table (tightly
+/// coupled memory at 0, external memory at 0x80000000 and flash between), got
+/// a CANTUNWIND entry its PREL31 field cannot hold, and the link failed. GNU
+/// ld ends the described code before it instead.
+#[test]
+fn undescribed_code_beyond_the_reach_of_the_table_needs_no_entry() {
+    let Some(t) = setup() else { return };
+    let flash = function("flash", ".flash,\"ax\",%progbits", "r4, lr", "");
+    let bare = |name| format!("\t.section .{name},\"ax\",%progbits\n{name}:\n\tbx lr\n");
+    t.write("o.s", &format!("{START}{flash}{}{}", bare("itcm"), bare("sdram")));
+    t.tool("as", &["o.s", "-o", "o.o"]);
+    t.write(
+        "o.ld",
+        "SECTIONS { .itcm 0x400 : { *(.itcm) } .text 0x50000000 : { *(.text) }\n\
+         .ARM.exidx : { *(.ARM.exidx*) } .flash : { *(.flash) } .sdram 0x98000000 : { *(.sdram) } }\n",
+    );
+    for flag in ["--merge-exidx-entries", "--no-merge-exidx-entries"] {
+        t.bald_ok(&["--no-fork", "-T", "o.ld", flag, "-o", "image", "o.o"]);
+        let table = t.readelf(&["-u"], "image");
+        let entries: Vec<_> = table.lines().filter(|line| line.starts_with("0x")).collect();
+        let last = entries.last().unwrap();
+        assert!(last.contains("<flash+0x8>") && last.contains("cantunwind"), "{table}");
+        assert!(entries[entries.len() - 2].contains("<flash>: 0x80a8b0b0"), "{table}");
+    }
+}

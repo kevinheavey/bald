@@ -572,7 +572,7 @@ fn common_place<'a>(
     script: &'a bald_script_sections::Sections,
     file: bald_input_origin::Source<'_>,
 ) -> Option<bald_script_sections::Place<'a>> {
-    script.common_place_for(Some(file)).or_else(|| script.common_place())
+    script.common_home(file)
 }
 /// GNU attaches linker-created inputs to the first regular input. Ordinary
 /// selectors can keep matching the empty name when that gives the same answer.

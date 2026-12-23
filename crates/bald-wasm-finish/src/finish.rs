@@ -27,7 +27,6 @@ pub struct Finish<'ctx, 'a> {
     pub tls_base: u64,
     pub values: bald_wasm_values::values::SymbolValues,
     pub weak_functions: Vec<bald_wasm_object::object::Stub>,
-    pub synthetic_wrapper_ids: hashbrown::HashMap<bald_wasm_options::SyntheticFunction, u32>,
     pub wrapper_ids: hashbrown::HashMap<(usize, usize), u32>,
 }
 
@@ -55,7 +54,6 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         values,
         weak_functions,
         wrapper_ids,
-        synthetic_wrapper_ids,
     } = input;
     let functions = native.chunks();
     let function_ids = native.ids();
@@ -181,9 +179,6 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
             }
             for (&r, &index) in &wrapper_ids {
                 names[index as usize] = Some(wrapper_name(r).into());
-            }
-            for (name, &index) in &synthetic_wrapper_ids {
-                names[index as usize] = Some(format!("{}.command_export", name.name()).into());
             }
             let mut global_names = vec![None; output_global_count];
             for (i, g) in global_imports.iter().enumerate() {
@@ -343,9 +338,6 @@ pub fn finish(par: &bald_par::Par, input: Finish<'_, '_>) -> Result<Linked> {
         }
         for (&r, &index) in &wrapper_ids {
             internal(wrapper_name(r), index);
-        }
-        for (name, &index) in &synthetic_wrapper_ids {
-            internal(format!("{}.command_export", name.name()), index);
         }
         for (global, &index) in &synthetic_global_ids {
             rows.push(crate::reports::MapSymbol::internal(

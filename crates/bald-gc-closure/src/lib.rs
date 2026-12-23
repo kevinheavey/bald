@@ -133,6 +133,31 @@ fn expand_pre(graph: GcGraphView<'_, '_>, live: &Live, section: InputSectionId, 
     }
 }
 
+const BATCH: usize = 64;
+/// One worker's share of [`drain_pre`]. `expand` adds what a batch newly marks
+/// to an empty list, and `spawn` hands a batch to another worker.
+#[inline]
+fn chase(
+    mut batch: Vec<InputSectionId>,
+    expand: &mut impl FnMut(&[InputSectionId], Vec<InputSectionId>) -> Vec<InputSectionId>,
+    spawn: &mut impl FnMut(Vec<InputSectionId>),
+) {
+    let mut found = Vec::new();
+    loop {
+        found.clear();
+        found = expand(&batch, found);
+        if found.is_empty() {
+            return;
+        }
+        // Hand off all but one batch; carry on with the rest on this
+        // worker, which keeps a deep narrow chase spawn-free.
+        while found.len() > BATCH {
+            spawn(found.split_off(found.len() - BATCH));
+        }
+        std::mem::swap(&mut batch, &mut found);
+    }
+}
+
 /// Drain a worklist to its fixpoint over the compact edges.
 pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSectionId>) {
     // Work-stealing traversal, no global rounds: level-synchronous rounds
@@ -143,7 +168,6 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
     // it newly marked, so no node is ever expanded twice and the scope ends
     // exactly at the fixpoint. The live set is a reachability closure, so
     // traversal order cannot change it.
-    const BATCH: usize = 64;
     if worklist.is_empty() {
         return;
     }
@@ -151,32 +175,25 @@ pub fn drain_pre(par: &bald_par::Par, graph: GcGraphView<'_, '_>, live: &Live, w
         sc: Scope<'_, 'sc>,
         graph: GcGraphView<'sc, 'link>,
         live: &'sc Live,
-        mut batch: Vec<InputSectionId>,
+        batch: Vec<InputSectionId>,
     ) {
-        let mut found = Vec::new();
-        loop {
-            found.clear();
-            // Prefetch each section's edge bounds before its first edge.
-            for (index, &section) in batch.iter().enumerate() {
-                if let Some(&ahead) = batch.get(index + 8) {
-                    graph.prefetch_offsets(ahead);
+        chase(
+            batch,
+            &mut |batch, mut found| {
+                // Prefetch each section's edge bounds before its first edge.
+                for (index, &section) in batch.iter().enumerate() {
+                    if let Some(&ahead) = batch.get(index + 8) {
+                        graph.prefetch_offsets(ahead);
+                    }
+                    if let Some(&ahead) = batch.get(index + 4) {
+                        graph.prefetch_edges(ahead);
+                    }
+                    expand_pre(graph, live, section, &mut found);
                 }
-                if let Some(&ahead) = batch.get(index + 4) {
-                    graph.prefetch_edges(ahead);
-                }
-                expand_pre(graph, live, section, &mut found);
-            }
-            if found.is_empty() {
-                return;
-            }
-            // Hand off all but one batch; carry on with the rest on this
-            // worker, which keeps a deep narrow chase spawn-free.
-            while found.len() > BATCH {
-                let tail = found.split_off(found.len() - BATCH);
-                sc.spawn(move |_, sc| go(sc, graph, live, tail));
-            }
-            std::mem::swap(&mut batch, &mut found);
-        }
+                found
+            },
+            &mut |tail| sc.spawn(move |_, sc| go(sc, graph, live, tail)),
+        );
     }
     let seed = std::mem::take(worklist);
     par.scope(|_, sc| {

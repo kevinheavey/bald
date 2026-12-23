@@ -1219,6 +1219,7 @@ fn exports_fallbacks_and_optional_names_load_members_in_order() {
     for (args, expected) in [
         (optional("opt"), "opt bar bdep foo goo fdep"),
         ([absent("opt"), optional("alt")].concat(), "opt alt bar bdep foo goo fdep"),
+        ([export("goo"), optional("goo"), absent("opt")].concat(), "goo opt bar bdep foo fdep"),
         ([export("goo"), absent("opt")].concat(), "goo opt bar bdep foo fdep"),
         ([export("expo"), export("bdep"), optional("fdep")].concat(), "expo bdep fdep opt bar foo goo"),
         ([export("fdep"), optional("expo"), absent("goo")].concat(), "fdep goo expo opt bar bdep foo"),

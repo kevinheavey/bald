@@ -19,7 +19,6 @@ bald-layout-merge-types.workspace = true
 bald-memory-advice.workspace = true
 bald-output-debug-split-contents.workspace = true
 bald-output-io.workspace = true
-bald-output-prepopulate.workspace = true
 bald-par.workspace = true
 bald-special-output.workspace = true
 libc.workspace = true
@@ -27,6 +26,7 @@ memmap2.workspace = true
 rayon.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-output-prepopulate.workspace = true
 nix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]

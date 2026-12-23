@@ -4,7 +4,9 @@
 # module of observations for the mutation checks, and the audited theorems of
 # each proof module in import order. `types` names foreign types without a
 # model, which become arbitrary parameters of the translation. `functions` does
-# the same for foreign functions. `exclude` names items to leave out of it.
+# the same for foreign functions. `exclude` names items to leave out of it, and
+# `opaque` items whose body stays out. `parallel = true` binds bald-par and Rayon
+# to verification/aeneas/ParModel.lean.
 
 # Foreign functions by what they compute.
 [models]

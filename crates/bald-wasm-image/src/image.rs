@@ -45,7 +45,6 @@ pub fn image(
             functions: ref function_layout,
             mut wrappers,
             wrapper_ids,
-            synthetic_wrapper_ids,
             mut code_offsets,
             mut code_offset,
             custom_strings,
@@ -295,7 +294,6 @@ pub fn image(
         data: &data,
         exports,
         wrapper_ids: &wrapper_ids,
-        synthetic_wrapper_ids: &synthetic_wrapper_ids,
         global_imports: &global_imports,
         want_ctors,
         runtime_exports,
@@ -903,7 +901,6 @@ pub fn image(
             values,
             weak_functions,
             wrapper_ids,
-            synthetic_wrapper_ids,
         },
     )?;
     if let Some((witnesses, ordered)) = witnesses {

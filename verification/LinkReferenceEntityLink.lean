@@ -34,18 +34,25 @@ instance (resolve : Resolve) (es : List Entry) (a : Site) : Decidable (Movable r
   unfold Movable
   infer_instance
 
-def Safe (j : Job) (es : List Entry) : Prop :=
+/-- The divided job describes the same program. -/
+def Divides (j : Job) (es : List Entry) : Prop :=
   let q := lower j es
   let before := oracle j.source.input
   let after := oracle q.source.input
   let original := sites j.source before
-  Supported q ∧
   ((q.parts.map (·.block.id)) ++ q.absoluteIds).Nodup ∧
   (∀ e ∈ es, after e.key = some e.defn ∧
     ∃ p ∈ j.parts, e.owner = p.block.id ∧ UnitSpan p e.span) ∧
   (∀ d ∈ (select j.source.input).flatMap Object.defs, after d.key = before d.key) ∧
   (∀ a ∈ original, Movable before es a ∧ a.key.bind after = a.key.bind before) ∧
   sites q.source after = original.map (move before es)
+
+instance (j : Job) (es : List Entry) : Decidable (Divides j es) := by
+  unfold Divides
+  infer_instance
+
+/-- The writer can also lay it out. -/
+def Safe (j : Job) (es : List Entry) : Prop := Supported (lower j es) ∧ Divides j es
 
 instance (j : Job) (es : List Entry) : Decidable (Safe j es) := by
   unfold Safe

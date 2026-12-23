@@ -112,7 +112,7 @@ pub fn assign_refined(
             inputs.object_symbols = assigned.object_symbols;
         }
     }
-    if !arch.is_arm() || !inputs.lld {
+    if !arch.is_arm() {
         return assign(inputs, outsecs, plans, anchors, placements, extras, arch);
     }
     let assigned = assign(

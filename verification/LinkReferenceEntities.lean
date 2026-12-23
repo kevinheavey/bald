@@ -34,12 +34,13 @@ def spans (p : Part) :=
   let stops := ends p
   (0 :: stops).zipWith Span.mk stops
 
-/-- A section symbol's addend selects a byte within the input. For a
-named label the offset is already known and the addend applies after
-placement. Keep ambiguous PC-relative section uses in one piece. -/
+/-- A section symbol's addend selects a byte within the input, also in a
+PC-relative field, whose addend includes the distance to the next
+instruction. GNU ld, LLD and Bald read it like this, and assemblers keep a
+label where it would matter. For a named label the offset is already known
+and the addend applies after placement. -/
 def offset (a : Site) (d : Defn) : Option Nat := do
   if d.kind != 3 then return d.value
-  guard (a.kind == .abs64 || a.kind == .abs32 || a.kind == .signed32)
   let i := (d.value : Int) + a.addend
   guard (0 ≤ i)
   return i.toNat
@@ -92,9 +93,11 @@ def entries (j : Job) : List Entry := Id.run do
 def find (es : List Entry) (id n : Nat) :=
   es.find? fun e => e.owner == id && e.span.has n
 
+/-- An address at the end of the section belongs to its last entry. -/
 def destination (es : List Entry) (a : Site) (d : Defn) : Option Entry := do
   guard (!a.kind.isSize)
-  find es d.sectionId (← offset a d)
+  let n ← offset a d
+  (find es d.sectionId n).or (es.find? fun e => e.owner == d.sectionId && e.span.stop == n)
 
 def move (resolve : Resolve) (es : List Entry) (a : Site) : Site := Id.run do
   if let some e := find es a.owner a.offset then

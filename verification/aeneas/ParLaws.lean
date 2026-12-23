@@ -203,6 +203,26 @@ theorem collect_ok {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs
   obtain ⟨v,run,is⟩ := vec_ok room
   exact ⟨v,by simp only [collect.default,drive,bind_ok]; exact run,is⟩
 
+theorem unzip_ok {inst : rayon.iter.ParallelIterator Self (α × β)} {i : Self} {xs : List (α × β)}
+    {newA : core.default.Default (alloc.vec.Vec α)} {newB : core.default.Default (alloc.vec.Vec β)} (h : Gives inst i xs)
+    (emptyA : newA.default = ok (alloc.vec.Vec.new α)) (emptyB : newB.default = ok (alloc.vec.Vec.new β))
+    (room : xs.length ≤ Std.Usize.max) : ∃ a b, unzip.default inst inst newA
+      (alloc.vec.Vec.Insts.RayonIterParallelExtend α) newB (alloc.vec.Vec.Insts.RayonIterParallelExtend β) i = ok (a,b) ∧ a.val = xs.map (·.1) ∧ b.val = xs.map (·.2) := by
+  obtain ⟨r,drive,rfl⟩ := h
+  have split {γ : Type} (f : α × β → γ) := mapRuns_ok (fun _ xs => ok (xs.map f))
+    (fun _ xs ys out h => ⟨_,_,rfl,rfl,by rw [ok.injEq] at h; rw [← h,List.map_append]⟩) r.runs 0 _ rfl
+  obtain ⟨left,run_left,is_left⟩ := split Prod.fst
+  obtain ⟨right,run_right,is_right⟩ := split Prod.snd
+  obtain ⟨a,run_a,is_a⟩ := vec_ok (xs := r.all.map (·.1)) (by simpa using room)
+  obtain ⟨b,run_b,is_b⟩ := vec_ok (xs := r.all.map (·.2)) (by simpa using room)
+  refine ⟨a,b,?_,is_a,is_b⟩
+  have none {γ : Type} : (alloc.vec.Vec.new γ).val = [] := rfl
+  simp only [unzip.default,drive,bind_ok,Items.mapRuns,run_left,run_right,emptyA,emptyB,
+    alloc.vec.Vec.Insts.RayonIterParallelExtend,none,List.nil_append,
+    Items.all,is_left,is_right]
+  simp only [Items.all] at run_a run_b
+  simp only [run_a,run_b,bind_ok]
+
 theorem all_ok {P : Type} {inst : rayon.iter.ParallelIterator Self Item} {fn : core.ops.function.Fn P Item Bool}
     {i : Self} {xs : List Item} (p : P) {g : Item → Bool} (h : Gives inst i xs) (run : ∀ x ∈ xs, fn.call p x = ok (g x)) :
     all.default inst fn i p = ok (xs.all g) := by

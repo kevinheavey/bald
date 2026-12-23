@@ -119,9 +119,7 @@ fn check_section(
             Some(name) if external => tlv_globals.contains(&name) && !is_bound(object.sym_name(symbol)),
             _ => !external && own_tlv,
         };
-        // The end of a section is where the next begins, so the address of
-        // `section$end$` can be a descriptor's, but it names no variable.
-        if thread_local && (own_tlv || !bald_macho_names::unreported_undefined(object.sym_name(symbol))) {
+        if thread_local {
             // A GOT load of a local definition takes no slot, so this
             // is where it meets the variable: worded as lld's GOT_LOAD.
             use bald_macho_types::{ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12};

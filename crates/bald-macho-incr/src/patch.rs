@@ -268,9 +268,8 @@ pub fn patch(
         data_const: (request.data_const)(image.head.arch()),
         ..request.split
     };
-    let parse = |changed: &[Changed]| {
-        bald_macho_incr_changed::parse(par, changed, request.hidden_archives, request.no_inits, request.dylibs.platform)
-    };
+    let policy = (request.hidden_archives, request.no_inits, request.dylibs.platform);
+    let parse = |changed: &[Changed]| bald_macho_incr_changed::parse(par, changed, policy, &image.head);
     let parsed = parse(&changed)?;
     if let Some(name) = bald_macho_incr_changed::hidden_export(request.symbols.exported, &parsed) {
         return Err(format!("{name} is exported but hidden, which a full link warns about").into());
