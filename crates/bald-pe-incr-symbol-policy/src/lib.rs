@@ -234,6 +234,11 @@ pub fn symbol_shape(object: &CoffObject<'_>) -> [u8; 16] {
         bytes.extend_from_slice(&symbol.sym_type.to_le_bytes());
         bytes.push(symbol.storage_class);
     }
+    // A section's name and flags can keep it out of the image.
+    for (index, section) in object.sections.iter().enumerate() {
+        write_blob(&mut bytes, object.section_name_at(index));
+        bytes.extend_from_slice(&section.characteristics.to_le_bytes());
+    }
     twox_hash::XxHash3_128::oneshot(&bytes).to_le_bytes()
 }
 

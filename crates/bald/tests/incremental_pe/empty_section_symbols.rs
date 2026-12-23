@@ -116,3 +116,14 @@ fn a_local_label_at_a_sections_end_stays_with_its_object() {
         assert!(listed_like_fresh(&t, flavor, &inputs, &edits, &["edge", "next"]) > 4, "{flavor}");
     }
 }
+
+#[test]
+fn a_name_moving_to_a_dropped_section_leaves_the_symbol_table() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let entry = ".text\n.globl entry\nentry: ret\n.section .kept,\"dw\"\n.globl first\nfirst: .long 1\n";
+    let kept = ".section .kept,\"dw\"\n.globl moved\nmoved: .long 2\n";
+    let dropped = ".section .debug_own,\"ndr\"\n.globl moved\nmoved: .long 2\n";
+    let edits = [("entry", entry), ("edited", kept), ("edited", dropped)];
+    let patches = listed_like_fresh(&t, "lld-link", &["entry.obj", "edited.obj"], &edits, &["first", "moved"]);
+    assert_eq!(patches, 1);
+}
