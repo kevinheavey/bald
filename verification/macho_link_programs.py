@@ -208,6 +208,11 @@ def programs():
     yield Program("c-tls-dylib", "c_tls", [library.format("libtls") + " variables.c",
                                            "cc main.c libtls.dylib -Wl,-rpath,@executable_path -o out"],
                   tls, libraries=["libtls.dylib"])
+    for name, options, minimum in [("", "", "13.0"), ("-dead-strip", "-O2 -Wl,-dead_strip", "13.0"), ("-old", "", "11.0")]:
+        yield Program(f"c-tls-weak{name}", "c_tls_weak", [
+            library.format("libtls") + f" library.c {options}", "cc -c kept.c", "ar libkept.a kept.o",
+            f"cc main.c other.c libtls.dylib -L. -lkept -Wl,-rpath,@executable_path {options} -o out"],
+            "6 1 6\n22 1 200\n2 7 9 0\n41 0\n", libraries=["libtls.dylib"], minimum=minimum)
     for name, option, names in [
         ("listed", "-exported_symbols_list,listed", ["_shown", "_shown_too", "_total"]),
         ("unlisted", "-unexported_symbols_list,unlisted", ["_shown", "_total"]),
