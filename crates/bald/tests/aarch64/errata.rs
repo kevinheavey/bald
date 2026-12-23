@@ -872,3 +872,29 @@ fn erratum_843419_stubs_keep_the_page_offsets_of_later_code() {
     }
     assert_eq!(patched, 1);
 }
+
+/// Code may run off its section's end into the next one, so a sequence that
+/// ends with the section, whichever its length, is moved as any other.
+#[test]
+fn erratum_843419_sequences_reach_the_end_of_their_section() {
+    let Some(t) = A::with_tools() else { return };
+    for (between, load) in [("", 0), ("    nop\n", 1)] {
+        for offset in [0xff8, 0xffc] {
+            let source = format!(
+                ".section .text.a,\"ax\"\n.balign 4096\n.globl _start, site\n_start:\n    mov x0, #0\n    b 1f\n    .org {offset}\n\
+                 1:  adrp x1, value\n    ldr x2, [sp]\n{between}site:\n    ldr x3, [x1, :lo12:value]\n\
+                 .section .text.b,\"ax\"\n    mov x0, x3\n    mov x8, #93\n    svc #0\n\
+                 .data\n.balign 8\nvalue: .quad 42\n"
+            );
+            let o = assemble(&t, "end.s", &source);
+            let exe = link(&t, "end", &[&o], &["--fix-cortex-a53-843419=adrp"], None);
+            let site = sym_addr(&exe, "site");
+            assert_eq!(site & 0xfff, (offset + 8 + 4 * load) & 0xfff);
+            let stub = branch_target(&exe, site);
+            assert_eq!(word(&exe, stub) & 0xffc0_03ff, ldr64(3, 1, 0), "{between:?} at {offset:#x}");
+            if let Some(status) = run(&exe) {
+                assert_eq!(status, 42);
+            }
+        }
+    }
+}

@@ -242,8 +242,12 @@ const fn has_writeback(insn: u32) -> bool {
         || is_st1_multiple_post(insn)
 }
 
+/// Whether `insn` writes the general register `register`. A SIMD load of the
+/// same number does not, though LLD 23 takes `ldr q0, [x3]` to write x0 and
+/// leaves the sequence it is in.
 const fn writes_register(insn: u32, register: u32) -> bool {
-    (is_v8_load(insn) && rt(insn) == register) || (has_writeback(insn) && rn(insn) == register)
+    (is_v8_load(insn) && insn & 0x0400_0000 == 0 && rt(insn) == register)
+        || (has_writeback(insn) && rn(insn) == register)
 }
 
 /// ADRP to Rn; a load or store not writing Rn; a load/store (unsigned

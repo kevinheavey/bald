@@ -1948,6 +1948,9 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   symbols are not scanned. A site near the start of an input section larger
   than the branch range gets its stub right before that section, where lld
   puts it after the section and reaches it through range-extension thunks.
+  A sequence whose second instruction loads the SIMD register of the ADRP's
+  number (`adrp x0; ldr q0, [x3]`) is fixed too, as in GNU ld; LLD 23 takes
+  the load to write x0.
 - Erratum stubs follow the last code of an output section, not a table that a
   script puts behind it (`.fini_array` between symbols in `.text`), which a
   program would walk into.
