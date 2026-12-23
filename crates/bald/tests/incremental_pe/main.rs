@@ -33,6 +33,7 @@ mod pc_capture;
 mod permission_variants_and_pdb_globals;
 mod provider_index;
 mod provider_proof;
+mod pseudo_labels;
 mod repartitioned_units;
 mod replaced_contribution_metadata;
 mod restored_generation_state;

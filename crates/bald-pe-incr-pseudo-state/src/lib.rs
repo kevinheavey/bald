@@ -109,6 +109,19 @@ pub struct View<'a> {
     providers: providers::View<'a>,
 }
 impl<'a> View<'a> {
+    /// The labels at the table's start and end the link defined itself.
+    pub fn owned_bounds(&self) -> impl Iterator<Item = &'static [u8]> + use<> {
+        let owned = self.owned;
+        let names: [&[u8]; 6] = [
+            b"__RUNTIME_PSEUDO_RELOC_LIST__",
+            b"___RUNTIME_PSEUDO_RELOC_LIST__",
+            b"__RUNTIME_PSEUDO_RELOC_LIST_END__",
+            b"___RUNTIME_PSEUDO_RELOC_LIST_END__",
+            b"__rt_psrelocs_start",
+            b"__rt_psrelocs_end",
+        ];
+        names.into_iter().enumerate().filter(move |(bit, _)| owned & (1 << bit) != 0).map(|(_, name)| name)
+    }
     pub fn parse(bytes: &'a [u8]) -> Option<Self> {
         if bytes.get(..8)? != MAGIC {
             return None;
