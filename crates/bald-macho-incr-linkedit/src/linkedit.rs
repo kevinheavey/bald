@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_ids::{InputSymbolId, ObjectId, OutputSectionId};
+use bald_macho_ids::{ObjectId, OutputSectionId};
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_image::overlay::LinkeditOverlay;
 use bald_macho_incr_place::place::Mini;
@@ -174,15 +174,7 @@ pub fn rebuild(
             Ok((index, path.to_vec()))
         })
         .collect::<Result<_, String>>()?;
-    let redeclared = (mini.objects.iter().enumerate())
-        .flat_map(|(index, object)| {
-            (object.symbols.iter().enumerate()).filter(|(_, symbol)| symbol.is_common()).map(move |(symbol, _)| {
-                mini.names.get(mini.object_names.get(InputSymbolId::from_indices_unchecked(index, symbol))).to_vec()
-            })
-        })
-        .collect();
-    let changed_names =
-        bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases, redeclared);
+    let changed_names = bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases);
     let stale = |symbol: &Nlist64, name: Option<&[u8]>| {
         freed.stale(symbol, &changed_names, || name.ok_or_else(|| "a name cannot be read".into()))
     };
@@ -283,8 +275,14 @@ pub fn rebuild(
         .collect();
     // The changed objects' tentative definitions keep their debug-map entries.
     let commons = if options.debug_map {
-        let paths: Vec<Vec<u8>> =
-            (mini.objects.iter()).map(|object| resolved(&mut resolver, &object.name, options.oso_prefix)).collect();
+        // The old groups go by the names the objects had: a build may give
+        // an edited object a new one.
+        let paths: Vec<Vec<u8>> = (mini.objects.iter().enumerate())
+            .map(|(index, object)| {
+                let had = mini.old.recorded_owner(index).map(|old| state.object_name(old));
+                resolved(&mut resolver, had.unwrap_or(&object.name), options.oso_prefix)
+            })
+            .collect();
         let names = (&mini.names, &mini.object_names);
         bald_macho_incr_symtab_stale::changed_commons(
             &mini.objects,

@@ -482,7 +482,9 @@ fn emit_parts(
                 // hundreds of thousands of names, so the scan runs in parallel:
                 // the link-edit writers wait on it. A TLVP slot is bound by name
                 // only for a weak definition, so a name only such a slot holds
-                // (the flag) must be one.
+                // (the flag) must be one, but in a library or bundle with
+                // flat lookup, which binds every name it exports.
+                let flat = options.commands.flat_namespace && matches!(mode, OutputMode::Dylib | OutputMode::Bundle);
                 let mut local: FxHashMap<&[u8], (NameId, bool)> =
                     defined_tlvs().map(|id| (names.get(id), (id, true))).collect();
                 local.extend(local_got_names.iter().map(|&id| (names.get(id), (id, false))));
@@ -492,7 +494,7 @@ fn emit_parts(
                         let start = nlists[at].n_strx as usize;
                         let length = memchr::memchr(0, strtab.get(start..)?)?;
                         let &(name, tlv_only) = local.get(&strtab[start..start + length])?;
-                        if tlv_only && nlists[at].n_desc & N_WEAK_DEF == 0 {
+                        if tlv_only && !flat && nlists[at].n_desc & N_WEAK_DEF == 0 {
                             return None;
                         }
                         Some((name, OutputSymbolId::try_from_index(at)?))

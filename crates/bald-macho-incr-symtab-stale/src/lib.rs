@@ -83,7 +83,7 @@ impl<'a> Freed<'a> {
         if symbol.n_type & N_TYPE == N_SECT && global && place != Place::Unchanged && self.at_boundary(symbol.n_value) {
             let name = name()?;
             // A boundary can also hold a common the linker allocated beside
-            // a changed atom: it stays unless a changed object declares it.
+            // a changed atom: it stays, whichever objects declare it.
             if names.kept_common(name, self.state) {
                 return Ok(false);
             }
@@ -171,30 +171,31 @@ pub struct ChangedNames<'a> {
     pub defined: FxHashSet<&'a [u8]>,
     /// None of `defined` is a common: known without a lookup of each.
     plain: bool,
-    /// The tentative definitions the changed objects declare now: their
-    /// symbols are written afresh.
-    pub redeclared: FxHashSet<Vec<u8>>,
+    /// `-alias` pairs, (real name, alias).
+    aliases: &'a [(String, String)],
 }
 
 impl ChangedNames<'_> {
+    /// Whether `name` is a common's, or an alias of one. A patch writes no
+    /// common's symbol, and none changes: one whose object declares another
+    /// is refused (`bald_macho_incr_refs::commons::check`).
     fn kept_common(&self, name: &[u8], state: &StateView<'_>) -> bool {
         use bald_macho_incr_state::GlobalState;
-        !(self.plain && self.defined.contains(name))
-            && !self.redeclared.contains(name)
-            && std::str::from_utf8(name)
-                .ok()
-                .and_then(|name| state.global(name))
-                .is_some_and(|global| global.flags & GlobalState::COMMON != 0)
+        if self.plain && self.defined.contains(name) {
+            return false;
+        }
+        let Ok(mut name) = std::str::from_utf8(name) else { return false };
+        // An alias may name another.
+        for _ in 0..self.aliases.len() {
+            let Some((real, _)) = self.aliases.iter().find(|(_, alias)| alias == name) else { break };
+            name = real;
+        }
+        state.global(name).is_some_and(|global| global.flags & GlobalState::COMMON != 0)
     }
 }
 
 impl<'a> ChangedNames<'a> {
-    pub fn new(
-        state: &StateView<'a>,
-        changed: &FxHashSet<usize>,
-        aliases: &'a [(String, String)],
-        redeclared: FxHashSet<Vec<u8>>,
-    ) -> Self {
+    pub fn new(state: &StateView<'a>, changed: &FxHashSet<usize>, aliases: &'a [(String, String)]) -> Self {
         use bald_macho_incr_state::GlobalState;
         let (mut absolute, mut defined) = (FxHashSet::default(), FxHashSet::default());
         let mut commons = false;
@@ -209,7 +210,7 @@ impl<'a> ChangedNames<'a> {
         let plain = !commons && aliases.is_empty();
         bald_macho_aliases::expand_names(&mut absolute, aliases);
         bald_macho_aliases::expand_names(&mut defined, aliases);
-        Self { absolute, defined, plain, redeclared }
+        Self { absolute, defined, plain, aliases }
     }
 }
 
@@ -225,7 +226,7 @@ pub struct OwnedCommon {
 /// common's declarations (see `bald_macho_incr_refs::commons::check`), so
 /// the object that owned one, by the largest declaration, still does. The
 /// rest are listed under no object, for their section alone. `paths`
-/// holds each changed object's debug-map path.
+/// holds the debug-map path each changed object had.
 pub fn changed_commons(
     objects: &[MachoObject<'_>],
     (names, object_names): (&NameTable<'_>, &ObjectNames),

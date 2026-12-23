@@ -6,10 +6,15 @@ const N_GSYM: u8 = 0x20;
 
 /// Links `inputs` into a dylib, patching (`cold` false) or fresh.
 fn link(t: &Md, inputs: &[&std::path::Path], cold: bool) -> String {
+    link_with(t, inputs, &[], cold)
+}
+
+fn link_with(t: &Md, inputs: &[&std::path::Path], options: &[&str], cold: bool) -> String {
     let mut command = bald_test_support_macho::macho::link_command();
     command
         .args(bald_test_support_incremental::SERIAL_INCREMENTAL)
         .args(bald_test_support_incremental::dylib_args("arm64", "11", "/symtab"))
+        .args(options)
         .args(inputs);
     crate::link_edit(t, &mut command, cold)
 }
@@ -244,4 +249,87 @@ fn patches_keep_an_unchanged_objects_common_after_a_changed_atom() {
     let log = link(&t, &[&a, &b("long more(long x) { return x * 7 + 1; }", "sink = more(sink);")], false);
     assert!(log.contains("patch-link:"), "{log}");
     assert_eq!(named(&t, "_hc"), 1, "the common `_hc` is gone");
+}
+
+/// A common beside a changed atom is no atom's label. A patch dropped its
+/// symbol when it also changed the common's object, as if it wrote it
+/// afresh, and that of its alias whichever object changed.
+#[test]
+fn patches_keep_the_symbols_of_commons_their_objects_declare() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let compile = |name: &str, source: &str| {
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &["-O1", "-fno-common"])
+    };
+    let edits = [
+        ("int f(void) { return 1; }", "int g(void) { return 2; }"),
+        (
+            "int f(void) { return 1; }\nint h(void) { return 4; }",
+            "int g(void) { return 2; }\nint k(void) { return 5; }",
+        ),
+        (
+            "int f(void) { return 1; }\nint m(void) { return 6; }",
+            "int g(void) { return 2; }\nint k(void) { return 5; }",
+        ),
+    ];
+    for (step, (first, second)) in edits.into_iter().enumerate() {
+        let first = compile("a.c", &format!("long s;\n{first}\n"));
+        let second = compile("b.c", &format!("__attribute__((common)) long c0;\n{second}\n"));
+        let log = link_with(&t, &[&first, &second], &["-alias", "_c0", "_zz"], false);
+        assert!(step == 0 || log.contains("patch-link:"), "{log}");
+        let table = symbols(&t, "out");
+        let value = |name: &str| table.iter().find(|symbol| symbol.name == name).map(|symbol| symbol.n_value);
+        assert!(value("_c0").is_some(), "{step}: no _c0");
+        assert_eq!(value("_zz"), value("_c0"), "{step}");
+    }
+}
+
+/// An edited object under a new name, as build tools hash them, still owns
+/// its commons: their `N_GSYM`s went by the new name, which no old group had.
+#[test]
+fn renamed_objects_keep_owned_commons_in_the_debug_map() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let compile = |name: &str, source: &str| {
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &["-g", "-O1", "-fcommon"])
+    };
+    let other = compile("b.c", "int k(void) { return 1; }\n");
+    let object = compile("a1.c", "long gc;\nint fa(void) { return 1; }\n");
+    link(&t, &[&object, &other], false);
+    std::fs::remove_file(&object).unwrap();
+    let object = compile("a2.c", "long gc;\nint fa(void) { return 1; }\nint fb(void) { return 2; }\n");
+    let log = link(&t, &[&object, &other], false);
+    assert!(log.contains("patch-link:"), "{log}");
+    let owned = symbols(&t, "out").iter().filter(|symbol| symbol.n_type == N_GSYM && symbol.name == "_gc").count();
+    assert_eq!(owned, 1);
+}
+
+/// Flat lookup binds a library's own thread-local by name, so its pointer's
+/// slot names it in the indirect table.
+#[test]
+fn flat_namespace_thread_pointers_name_their_variable() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let source = "__thread long tv = 5;\nlong f(void) { return tv++; }\n";
+    let object = t.compile(&["clang", "-target", "arm64-apple-macos11"], "a.c", source, &["-O1"]);
+    std::fs::write(
+        t.path("tlv.tbd"),
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos ]\ninstall-name: '/x/tlv.dylib'\nexports:\n  \
+         - targets: [ arm64-macos ]\n    symbols: [ __tlv_bootstrap, dyld_stub_binder ]\n...\n",
+    )
+    .unwrap();
+    let library = t.path("tlv.tbd");
+    link_with(&t, &[&object, &library], &["-flat_namespace"], true);
+    let dump = std::process::Command::new("llvm-objdump")
+        .args(["--macho", "--indirect-symbols"])
+        .arg(t.path("fresh/out"))
+        .output()
+        .unwrap();
+    let dump = String::from_utf8(dump.stdout).unwrap();
+    let slots = dump.split("__thread_ptrs)").nth(1).expect("no __thread_ptrs slots");
+    let slots = slots.split("Indirect symbols for").next().unwrap();
+    assert!(slots.contains("_tv") && !slots.contains("LOCAL"), "{dump}");
 }
