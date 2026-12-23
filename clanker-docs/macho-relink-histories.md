@@ -41,6 +41,7 @@ as does a program when its dylib changed.
 | Of two archive members with one name, the one the link left out was recorded as the linked one | Editing the unused member put its code in the image | `archive_members_of_one_name_are_patched_apart` |
 | A definition moved from an object before an archive to one after it, and a patch did not ask the archive for it | The image lacked the member a full link loads | `a_definition_moved_past_an_archive_selects_its_member` |
 | A weak or tentative copy that a later strong definition beat was edited, and a patch looked only at the winner | The image kept or lacked a member a full link leaves out or loads | `copies_that_lost_decide_what_archives_load` |
+| With `-undefined dynamic_lookup`, dead code used a name nothing defined, and an archive member came to define it | The image lacked the member a full link loads | `a_member_that_defines_a_name_only_dead_code_uses_is_loaded` |
 | A variable became a function, and a patch left a branch where the variable was | Other objects read an instruction as data | `a_variable_that_becomes_a_function_leaves_no_thunk` |
 | Off macOS, two links of one output at once both checked its file, and the second patched it over the first | An edit applied twice, in an image later links called up to date | `an_output_another_link_is_patching_is_left_alone` |
 
@@ -48,7 +49,7 @@ The lease is taken in links of every format, and another program that opened the
 output at that moment could end the link too.
 
 These histories name every member differently, never change what kind of symbol
-a name is, and run one link at a time, so other fuzzers found the last five.
+a name is, and run one link at a time, so other fuzzers found the last six.
 Members are told apart by where their bytes lie in the archive. If the link took
 several members of one name, an edit to one of them that changes more than plain
 bytes still links in full; edits to other objects patch.
