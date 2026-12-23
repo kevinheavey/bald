@@ -67,7 +67,7 @@ class Mutations(unittest.TestCase):
         jobs = planner["matrix"](selected, cases)["include"]
         # A full sweep can need fewer runners as Lean takes over proofs.
         self.assertLessEqual(len(jobs), 18)
-        self.assertEqual(len(jobs), 9)
+        self.assertEqual(len(jobs), 8)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertCountEqual([name for group in groups for name in group], names)

@@ -130,6 +130,7 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
 
 - Sections that the program does not write have their input bytes outside relocated fields (`section_loaded`),
   and each relocated field in them its ABI value (`field_loaded`).
+- Zero-filled storage reads as zero (`zero_loaded`).
 - Pointers and GOT words hold the address of their symbol (`pointer_loaded`, `slot_loaded`), and thread-local GOT
   entries the module and offsets (`general_loaded`, `thread_loaded`).
 - On x86-64, each thread-local access in code computes the address of its variable in the block of the current
@@ -164,7 +165,36 @@ The same command checks what the [dynamic section](../verification/SystemLinkDir
 - where the loader looks for libraries, with DT_RUNPATH or DT_RPATH (`directories`)
 - that each hash table finds the defined rows of a name and no others (`Directory.lookup`), and that the packed table
   describes exactly the packed relocations (`packed`)
-- that a weak name reads as zero if no module defines it (`Names.weak_zero`).
+- that a weak name reads as zero if no module defines it (`Names.weak_zero`)
+- the GNU properties of the file (`noted`), merged as GNU ld does: the largest stack request (`stack_request`), markers that one
+  file sets for all (`marker_kept`), and those that every file must have (`used_everywhere`, `feature_shared`). LLD and Bald keep only the last kind.
+
+**Two programs with the same libraries.** `SystemLinkRunMain both FILE --with=LIBRARY... ARGUMENT...` compares a program with our link of the same
+command. With `--libc`, libc stays outside of the model, so this also covers ordinary C programs. [Then](../verification/SystemLinkBoth.lean):
+
+- the loader finds the same library definition for each reference in both (`Both.same_lookup`)
+- both hold copies of the same variables, with the same bytes at the start (`Both.same_copy`)
+- both run the same functions at startup and exit, in the same order (`SameStart.same_functions`, `same_routines`)
+- with `--resolvers=LIMIT`, both run the same resolvers and get the same functions (`SameResolvers`). Each linker
+  sorts relocations in its own way, so the order can differ.
+
+**Two programs with libraries of their own.** `SystemLinkRunMain programs FILE --with=OURS... --against=THEIRS... ARGUMENT...` compares a program
+and all of its libraries with our link of the same command, where the other linker may have made its libraries too. A library that is not
+named belongs to the system. [Then](../verification/SystemLinkPrograms.lean) both load libraries of the same names in the same order, and:
+- each import of the program or of a library finds the same definition (`same_import`, `library_imports`);
+- imported and copied variables have the same contents, in each new thread too (`same_bytes`, `same_copy`, `same_thread`);
+- the libraries run the same functions at startup and exit, and their array words lead to them (`library_callbacks`, `library_routines`, `library_words`);
+- their GNU properties and thread-local variables of their own are the same (`library_properties`, `library_threads`).
+
+This does not compare the code of the libraries. Compare each of them with its own command for that.
+
+**Unwinding out of the PLT.** GNU ld and Bald describe their PLT to unwinders. LLD and our linker don't. `SystemLinkRunMain plt FILE ARGUMENT...` checks
+these records in another linker's file. [Then](../verification/SystemLinkPltFrames.lean) an unwinder that stops at any instruction of the PLT finds the
+caller, before and after the entry has pushed its number (`late_caller`, `first_caller`, `plain_caller`).
+
+**Libraries of thread-local variables.** `SystemLinkRunMain supply FILE ARGUMENT...` compares a shared object with our link of the same command. [If it
+passes](../verification/SystemLinkTlsProvider.lean), both have the same template, and each exported variable has the same offset, first bytes and storage
+of its own, without any program that uses it (`SameSupply.same_variable`).
 
 **Copied variables.** `SystemLinkRunMain copies --with=LIBRARY... ARGUMENT...` checks the variables of libraries that a program holds
 a copy of. [Each copy](../verification/SystemLinkCopy.lean) starts with the relocated bytes of the library (`Copied.loaded`), every module finds it under

@@ -27,7 +27,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3⟩ := CommandStart.link
   obtain ⟨y,y0,y1⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
   obtain rfl : i = b.input := by simpa using i0.symm.trans d.input
@@ -38,7 +38,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,z3⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]
@@ -111,7 +111,7 @@ theorem past {α β : Type} {m : Result α} {f : α → Result β} {p : β → P
 end parts
 
 /-- `build_elf_args` hands on what the options said. It cannot fail, and changes
-only the search index of the unwind records, for an incremental link. -/
+only the search index of the unwind records, for an incremental link. RELRO also needs the ordinary memory layout. -/
 theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_build_elf.ElfBuildStates (σ := σ))
     (same : states.elf_layout = b.layout ∧ states.elf_link = b.link ∧ states.elf_dynamic = b.dynamic)
     (kind : bald_args_elf.OutputKind) (left : Bool) (debug hash dirs) (static needed : Bool) :
@@ -120,21 +120,27 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
       (elf.layout.eh_frame_hdr = true ↔ t.job.frameHeader = true ∨
         b.link.args.incremental = true ∧ b.layout.eh_frame_hdr_explicit = false ∧ kind ≠ .Relocatable) ∧
       elf.linking.static_mode = b.layout.static_mode ∧
-      List.Forall₂ Symbol elf.dynamic.undefined.val t.job.options.forced := by
+      List.Forall₂ Symbol elf.dynamic.undefined.val t.job.options.forced ∧
+      elf.layout.now = t.job.loading.now ∧ elf.linking.z_flags.no_copy_reloc = !t.job.loading.copies ∧
+      (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] →
+        elf.layout.relro = t.job.loading.output.relro) := by
   obtain ⟨build,lld,layout,link,dynamic,diagnostics,script,optimization⟩ := states
   obtain ⟨rfl,rfl,rfl⟩ := same
   obtain ⟨u,u0⟩ := action b.link.unresolved_diagnostics lld
   obtain ⟨r,r0⟩ := packing h.elf.2.2 b.link.z.pack_relative_relocs
   obtain ⟨x,y,z,x0,y0,z0⟩ := packed r
   have forced := h.forced
-  rw [← h.gc,← h.header]
+  obtain ⟨now,relro_,copies⟩ := h.switches
+  rw [← h.gc,← h.header,← now,← relro_,← copies]
   unfold bald_args_build_elf.build_elf_args
   let handed (elf : bald_args_elf.ElfArgs (σ := σ)) := elf.output_kind = kind ∧
     elf.layout.gc_sections = b.layout.args.gc_sections ∧
     (elf.layout.eh_frame_hdr = true ↔ b.layout.args.eh_frame_hdr = true ∨
       b.link.args.incremental = true ∧ b.layout.eh_frame_hdr_explicit = false ∧ kind ≠ .Relocatable) ∧
     elf.linking.static_mode = b.layout.static_mode ∧
-    List.Forall₂ Symbol elf.dynamic.undefined.val t.job.options.forced
+    List.Forall₂ Symbol elf.dynamic.undefined.val t.job.options.forced ∧ elf.layout.now = b.link.z.now ∧
+    elf.linking.z_flags.no_copy_reloc = b.link.z.flags.no_copy_reloc ∧
+    (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] → elf.layout.relro = b.link.z.relro)
   suffices ∃ r, bald_args_build_elf.build_elf_args ⟨build,lld,b.layout,b.link,b.dynamic,diagnostics,script,optimization⟩
       (kind,left) debug hash dirs static needed = ok r ∧ ∃ elf, r = .Ok elf ∧ handed elf by
     obtain ⟨_,e,elf,rfl,rest⟩ := this
@@ -147,7 +153,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   · split <;> exact ⟨_,rfl⟩
   refine past ?_ fun nmagic _ => ?_
   · split <;> exact ⟨_,rfl⟩
-  refine past ?_ fun relro _ => ?_
+  refine past ?_ fun relro protect => ?_
   · split
     · simp only [alloc.vec.Vec.is_empty,bind_ok]
       (repeat' split) <;> exact ⟨_,rfl⟩
@@ -182,7 +188,12 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   · cases script.script_sections <;> simp [core.option.Option.map,
       P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once,alloc.rcs.arc.Arc.new]
   simp only [lift,bind_ok]
-  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced⟩
+  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,fun normal order => ?_⟩
+  rotate_left
+  · change relro = _
+    clear * - protect normal order
+    cases e : b.link.z.relro <;>
+      simp_all [alloc.vec.Vec.is_empty,bald_args_elf.Magic.Insts.CoreCmpPartialEqMagic.eq]
   change header = true ↔ _
   replace index := index.symm
   clear * - index

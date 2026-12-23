@@ -749,7 +749,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
-| Atomic bit set | `Live::mark` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean) |
+| Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 
 The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
 `filter_map`, `any`, `find_first` and `find_any`, which no translated function uses yet.
@@ -757,12 +757,19 @@ The other sorts share the definitions of these two. `ParLaws` also has lemmas fo
 
 Aeneas rejects the signatures of `scope` and `Scope::spawn`, whose lifetimes are higher-ranked.
 Keep the body of a spawned job in a function that takes what it spawns with as a closure, like
-`chase`, and prove that function. `Chase` shows that one worker of the GC drain expands or hands over
-every section it is given. `Drain` shows that such workers, in any interleaving of their steps, mark
-exactly what the roots reach. A shared word is a pair in the model: what a load sees, and
-what each read-modify-write would find. `LiveMark` proves `mark` for any values that
-[relaxed atomics](lean-linker-roadmap.md#stream-10-rust-equivalence) allow. `expand_pre`, which
-walks the edges between the two, has no proof yet.
+`chase`, and prove that function. The GC drain has these parts:
+
+- [Chase](../verification/aeneas/Chase.lean): one worker expands or hands over every section it is given.
+- [GcExpand](../verification/aeneas/GcExpand.lean): what `expand_batch` asks for a section: the targets of
+  its edges and the next member of its COMDAT group, in order. `turn` is about one edge, so it holds
+  whatever other threads mark between two edges.
+- [LiveMark](../verification/aeneas/LiveMark.lean): exactly one of the calls that mark a section wins. It
+  holds for any values that [relaxed atomics](lean-linker-roadmap.md#stream-10-rust-equivalence) allow. A
+  shared word is a pair in the model: what a load sees, and what each read-modify-write would find.
+- [Drain](../verification/aeneas/Drain.lean): such workers, in any interleaving of their steps, mark
+  exactly what the roots reach.
+
+No theorem says that the shipped `drain_pre` takes the steps of `Drain`, because `go` spawns itself through `scope`.
 
 These have no model, since no proof has needed them:
 
@@ -1166,12 +1173,25 @@ Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
   and [CommonArena](../verification/aeneas/CommonArena.lean): incremental links refuse a gap
   exactly when a pinned address is in it, reuse a slot exactly when it still fits, and keep common symbols
   aligned, inside the arena and apart from each other.
+- [GapTake](../verification/aeneas/GapTake.lean): a section gets the first gap, in order of size,
+  that holds it at the next aligned address, a quarter more room from 256 bytes on, and the
+  rest of the gap goes back in order. This is for the sorted list of up to 64 gaps, not for the tree
+  that replaces a longer one.
 - [UnwindRows](../verification/aeneas/UnwindRows.lean): an incremental link reads back the
   exception records of exactly the functions that start in a range, from a table of any size.
 - [IndexingOnly](../verification/aeneas/IndexingOnly.lean): only a ThinLTO link that stops
   after indexing passes its list and side outputs to the backend.
 - [PseudoField](../verification/aeneas/PseudoField.lean): a 32-bit address may wrap only at the
   relocations that the table for MinGW's runtime lists, and gets its base relocation there.
+- [HeaderWrites](../verification/aeneas/HeaderWrites.lean): if the PE header writer succeeds, every
+  field of the options and every data directory is where the format puts it, for any sections
+  and DOS program. The theorem does not say what the section headers and the totals of
+  code and data hold. [LoadFlags](../verification/aeneas/LoadFlags.lean): `/DEPENDENTLOADFLAG`
+  changes only its field.
+- [OrderedDecode](../verification/aeneas/OrderedDecode.lean): an incremental link accepts saved
+  TLS and CRT rows exactly when the bytes are the number and the encoding of valid rows, and then gets
+  those rows. [OrderedRows](../verification/aeneas/OrderedRows.lean) proves that the writer
+  stores that encoding for each row. The digest and the length around each block are not covered.
 - [HeaderWidths](../verification/aeneas/HeaderWidths.lean): only i386 refuses stack and heap
   sizes, and only those over 32 bits.
 
@@ -1183,6 +1203,14 @@ For PDB files, from `bald-pdb-msf-write`:
   directory fits and whose file, laid out by that allocator, is within LLVM's bound.
 - [PageMaps](../verification/aeneas/PageMaps.lean): both copies of the free-page map mark
   exactly the file's pages as used. The parallel copying of the streams is not covered.
+
+For CodeView type records, from `bald-codeview-reindex`:
+
+- [IndexCheck](../verification/aeneas/IndexCheck.lean): the tables of kept types pass exactly when every
+  old index is in range and no two entries of a table name the same one, for tables of any size.
+- [ReferenceRewrite](../verification/aeneas/ReferenceRewrite.lean): every reference of a record gets
+  its new index, counted from the old record, and all other bytes stay as they were. The record is
+  refused if a type is gone or a reference lies outside it.
 
 The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
@@ -1852,9 +1880,10 @@ the output, its kind, the entry, forced names, kept sections, stripping and the 
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
-The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `-z relro` and
-`-m elf_x86_64` are covered too, but `Run` assumes what Bald's handlers do with them. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
-connects the theorems to a whole command.
+The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `keywords`
+lists those of `-z`, which the theorems follow through `Switch::parse` and `Switch::set`. For `-m elf_x86_64`, `Run`
+assumes what Bald's handler does. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
+the theorems to a whole command.
 
 * Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.
 * An enum's `Default` or `PartialEq` impl from another crate stays foreign unless `include` names it.

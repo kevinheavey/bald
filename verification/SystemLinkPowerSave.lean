@@ -51,7 +51,7 @@ def Family.object (f : Family) : ObjectFile :=
   { path := "<register save functions>", machine := .power, flags := 2
     sections := #[default,⟨1,".text",1,6,4,data.size,0,0,data,#[]⟩]
     symbols := (⟨"",0,0,0,.undefined,0,0,0⟩ :: symbols).toArray
-    comdats := [], groups := [], features := 0, execStack := false, bytes := .empty, cuts := #[] }
+    comdats := [], groups := [], features := 0, markers := [], execStack := false, bytes := .empty, cuts := #[] }
 
 /-- Like a library after all inputs, so that other definitions win. -/
 def library : Input := .archive (families.map Family.object).toArray false

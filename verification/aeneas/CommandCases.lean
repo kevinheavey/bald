@@ -82,6 +82,18 @@ def StripLast := seen [toStr "-s",toStr "-S"] fun p => [p.common.args.strip_all,
 def DiscardLast := seen [toStr "-x",toStr "--discard-none"] fun p =>
   (p.common.args.discard_locals,p.common.args.temporaries matches .All)
 def IdentityOff := seen [toStr "--build-id",toStr "--no-build-id"] (·.layout.build_id matches .Disabled)
+/-- What `-z` with this keyword makes of the first settings, with `now` on. -/
+def keyed (word : Std.Str) : Option (Bool × Bool × Bool) :=
+  match (do
+    let link ← bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default
+    match ← bald_args_z_switches.Switch.parse word false with
+    | some (switch,on) => switch.set {link.z with now := true} on
+    | none => fail .panic).match with
+  | .ok z => some (z.now,z.relro,z.relro_explicit)
+  | _ => none
+
+def KeywordLast := keyed (toStr "lazy")
+def RelroOff := keyed (toStr "norelro")
 def Settled := match (do bald_args_output_mode.OutputMode.resolve (← start).common.mode false).match with
   | .ok (.Ok .Executable) => true
   | _ => false

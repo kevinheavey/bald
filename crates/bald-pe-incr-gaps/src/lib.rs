@@ -51,7 +51,12 @@ trait GapQueue {
 macro_rules! put_back_small {
     ($rows:ident, $rest:ident) => {{
         let at = $rows.partition_point(|g| g.0.capacity < $rest.0.capacity);
-        $rows.insert(at, $rest);
+        // The proof's model of `insert` needs a place before the end.
+        if at == $rows.len() {
+            $rows.push($rest);
+        } else {
+            $rows.insert(at, $rest);
+        }
     }};
 }
 
@@ -307,6 +312,3 @@ mod tests {
         assert_eq!(taken, [(0, 9), (12, 9), (24, 9), (36, 9), (48, 9)]);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

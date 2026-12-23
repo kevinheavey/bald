@@ -6,15 +6,15 @@ use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
 
 // DOS stub code and message; the "MZ" header is written separately.
-const DOS_STUB: &[u8] = &[
+const DOS_STUB: [u8; 64] = [
     0x0e, 0x1f, 0xba, 0x0e, 0x00, 0xb4, 0x09, 0xcd, 0x21, 0xb8, 0x01, 0x4c, 0xcd, 0x21, b'T', b'h', b'i', b's', b' ',
     b'p', b'r', b'o', b'g', b'r', b'a', b'm', b' ', b'c', b'a', b'n', b'n', b'o', b't', b' ', b'b', b'e', b' ', b'r',
     b'u', b'n', b' ', b'i', b'n', b' ', b'D', b'O', b'S', b' ', b'm', b'o', b'd', b'e', b'.', b'\r', b'\r', b'\n',
     b'$', 0, 0, 0, 0, 0, 0, 0,
 ];
 
-const LLD_DOS_STUB: &[u8] =
-    b"\x0e\x1f\xba\x0e\x00\xb4\x09\xcd\x21\xb8\x01\x4c\xcd\x21This program cannot be run in DOS mode.$\0\0";
+const LLD_DOS_STUB: [u8; 56] =
+    *b"\x0e\x1f\xba\x0e\x00\xb4\x09\xcd\x21\xb8\x01\x4c\xcd\x21This program cannot be run in DOS mode.$\0\0";
 
 pub struct HeaderInputs<'a> {
     pub options: HeaderOptions<'a>,
@@ -87,15 +87,13 @@ fn align_section(value: u64, alignment: u64) -> DiagnosticResult<u64> {
         .ok_or_else(|| invariant(format!("PE section value {value:#x} overflows while aligning")))
 }
 
-fn encoded_directory(directory: [u64; 2], name: &str) -> DiagnosticResult<[u32; 2]> {
-    if directory[1] == 0 {
+fn encoded_directory([rva, size]: [u64; 2], name: &str) -> DiagnosticResult<[u32; 2]> {
+    if size == 0 {
         return Ok([0, 0]);
     }
     Ok([
-        u32::try_from(directory[0])
-            .map_err(|_| invariant(format!("PE {name} directory RVA value {:#x} exceeds u32", directory[0])))?,
-        u32::try_from(directory[1])
-            .map_err(|_| invariant(format!("PE {name} directory size value {:#x} exceeds u32", directory[1])))?,
+        u32::try_from(rva).map_err(|_| invariant(format!("PE {name} directory RVA value {rva:#x} exceeds u32")))?,
+        u32::try_from(size).map_err(|_| invariant(format!("PE {name} directory size value {size:#x} exceeds u32")))?,
     ])
 }
 
@@ -104,85 +102,102 @@ pub fn write_headers(file: &mut [u8], inputs: &HeaderInputs<'_>) -> bald_error_c
         .map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))
 }
 
-fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> DiagnosticResult<()> {
-    let &HeaderInputs {
-        options: opts,
-        dos_stub,
-        output_sections: outsecs,
-        section_order: order,
-        statement_only,
-        text_section,
-        entry_rva,
-        image_end,
-        headers_size,
-        reloc_rva,
-        reloc_size,
-        import_dirs,
-        exception_dir,
-        export_dir,
-        tls_dir,
-        debug_dir,
-        delay_dir,
-        load_config_dir,
-        resource_dir,
-    } = inputs;
-    let image = opts.image;
-    let file_align = u64::from(image.file_alignment);
-    let put16 = |f: &mut [u8], o: usize, v: u16| Le::put_at::<u16>(f, o, v);
-    let put32 = |f: &mut [u8], o: usize, v: u32| Le::put_at::<u32>(f, o, v);
-    let put64 = |f: &mut [u8], o: usize, v: u64| Le::put_at::<u64>(f, o, v);
+/// What the headers say, with every number in the width of its field.
+struct Encoded {
+    pe_offset: u32,
+    section_count: u16,
+    entry_rva: u32,
+    image_end: u32,
+    headers_size: u32,
+    /// By the index of the data directory. An empty one is zero.
+    export: [u32; 2],
+    import: [u32; 2],
+    resource: [u32; 2],
+    exception: [u32; 2],
+    reloc: [u32; 2],
+    debug: [u32; 2],
+    tls: [u32; 2],
+    load_config: [u32; 2],
+    iat: [u32; 2],
+    delay: [u32; 2],
+    content: Content,
+}
 
-    let pe_off = pe_offset_for(dos_stub, opts.gnu_ld);
+/// What the headers say of the sections.
+struct Content {
+    size_code: u32,
+    size_init: u32,
+    size_uninit: u32,
+    base_of_code: u32,
+    sections: Vec<EncodedSection>,
+}
+
+/// Check every field before the image changes, so callers never receive a
+/// partially rewritten header after a range error.
+fn encode(file_len: usize, inputs: &HeaderInputs<'_>) -> DiagnosticResult<Encoded> {
+    let &HeaderInputs { section_order: order, import_dirs, .. } = inputs;
+    let pe_off = pe_offset_for(inputs.dos_stub, inputs.options.gnu_ld);
     let pe_offset = u32::try_from(pe_off).map_err(|_| invariant("PE header offset exceeds u32"))?;
     let section_count =
         u16::try_from(order.len()).map_err(|_| invariant(format!("PE section count {} exceeds u16", order.len())))?;
-    let coff = pe_off + 4;
-    let opt = coff + 20;
-    // A 32-bit x86 image's PE32 optional header: a 32-bit image base after
-    // BaseOfData, 32-bit stack and heap sizes, 16 bytes shorter.
-    let pe32 = image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    let optional_size: usize = if pe32 { 224 } else { 240 };
-    let wide = if pe32 { 0 } else { 16 };
-    let required_size = opt
+    let required_size = (pe_off + 24)
         .checked_add(240)
         .and_then(|size| order.len().checked_mul(40).and_then(|headers| size.checked_add(headers)))
         .ok_or_else(|| invariant("PE header size overflows usize"))?;
-    if file.len() < required_size {
-        return Err(invariant(format!("PE output is {} bytes, but its headers require {required_size}", file.len())));
+    if file_len < required_size {
+        return Err(invariant(format!("PE output is {file_len} bytes, but its headers require {required_size}")));
     }
 
     // The entry symbol's value is an object's, which may be anything.
-    let encoded_entry_rva = u32::try_from(entry_rva).map_err(|_| {
+    let entry_rva = inputs.entry_rva;
+    let entry_rva = u32::try_from(entry_rva).map_err(|_| {
         Diagnostic::new(
             ErrorKind::InvalidInput,
             format!("the entry RVA {entry_rva:#x} (its symbol's value) is outside the image"),
         )
     })?;
-    let encoded_image_end = u32_field(image_end, "image size")?;
-    let encoded_headers_size = u32_field(headers_size, "headers size")?;
-    let encoded_reloc = encoded_directory([reloc_rva, reloc_size], "base relocation")?;
-    let encoded_import = encoded_directory([import_dirs[0], import_dirs[1]], "import")?;
+    let image_end = u32_field(inputs.image_end, "image size")?;
+    let headers_size = u32_field(inputs.headers_size, "headers size")?;
+    let reloc = encoded_directory([inputs.reloc_rva, inputs.reloc_size], "base relocation")?;
+    let import = encoded_directory([import_dirs[0], import_dirs[1]], "import")?;
     // GNU ld and lld leave an empty IAT out of the directory.
-    let encoded_iat = if import_dirs[1] == 0 || import_dirs[3] == 0 {
-        [0, 0]
-    } else {
-        [u32_field(import_dirs[2], "IAT directory RVA")?, u32_field(import_dirs[3], "IAT directory size")?]
-    };
-    let encoded_exception = encoded_directory(exception_dir, "exception")?;
-    let encoded_export = encoded_directory(export_dir, "export")?;
-    let encoded_tls = encoded_directory(tls_dir, "TLS")?;
-    let encoded_debug = encoded_directory(debug_dir, "debug")?;
-    let encoded_resource = encoded_directory(resource_dir, "resource")?;
-    let encoded_load_config = encoded_directory(load_config_dir, "load configuration")?;
-    let encoded_delay = encoded_directory(delay_dir, "delay import")?;
+    let iat = encoded_directory([import_dirs[2], if import_dirs[1] == 0 { 0 } else { import_dirs[3] }], "IAT")?;
+    let exception = encoded_directory(inputs.exception_dir, "exception")?;
+    let export = encoded_directory(inputs.export_dir, "export")?;
+    let tls = encoded_directory(inputs.tls_dir, "TLS")?;
+    let debug = encoded_directory(inputs.debug_dir, "debug")?;
+    let resource = encoded_directory(inputs.resource_dir, "resource")?;
+    let load_config = encoded_directory(inputs.load_config_dir, "load configuration")?;
+    let delay = encoded_directory(inputs.delay_dir, "delay import")?;
+    let content = encode_sections(inputs)?;
+    Ok(Encoded {
+        pe_offset,
+        section_count,
+        entry_rva,
+        image_end,
+        headers_size,
+        export,
+        import,
+        resource,
+        exception,
+        reloc,
+        debug,
+        tls,
+        load_config,
+        iat,
+        delay,
+        content,
+    })
+}
 
+fn encode_sections(inputs: &HeaderInputs<'_>) -> DiagnosticResult<Content> {
+    let outsecs = inputs.output_sections;
+    let image = inputs.options.image;
+    let file_align = u64::from(image.file_alignment);
     let direct_mapping = image.section_alignment < 0x1000 && u64::from(image.section_alignment) >= file_align;
-    let mut encoded_sections = Vec::with_capacity(order.len());
-    let mut size_code = 0u64;
-    let mut size_init = 0u64;
-    let mut size_uninit = 0u64;
-    let mut base_of_code = 0u64;
-    for &index in order {
+    let mut sections = Vec::with_capacity(inputs.section_order.len());
+    let mut totals = Totals { code: 0, init: 0, uninit: 0, base_of_code: 0 };
+    for &index in inputs.section_order {
         let os = outsecs.get(index.index()).ok_or_else(|| {
             invariant(format!(
                 "PE section order references index {}, but only {} sections exist",
@@ -191,114 +206,183 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
             ))
         })?;
         let aligned_size = align_section(os.raw_size(), file_align)?;
-        // LLD's getSizeOfInitializedData sums the raw size of every section
-        // flagged CNT_INITIALIZED_DATA (code sections included, flagless ones
-        // not); SizeOfCode is the `.text` section's raw size.
-        if !opts.gnu_ld && os.chars & IMAGE_SCN_CNT_INITIALIZED_DATA != 0 {
-            size_init = size_init
-                .checked_add(aligned_size)
-                .ok_or_else(|| invariant("PE aggregate section size overflows u64"))?;
-        }
-        let total = if !opts.gnu_ld {
-            (text_section == Some(index) && os.chars & IMAGE_SCN_CNT_CODE != 0).then(|| {
-                if base_of_code == 0 {
-                    base_of_code = os.rva;
-                }
-                &mut size_code
-            })
-        } else if os.chars & IMAGE_SCN_CNT_CODE != 0 {
-            if opts.gnu_ld || text_section == Some(index) {
-                if base_of_code == 0 {
-                    base_of_code = os.rva;
-                }
-                Some(&mut size_code)
-            } else {
-                None
-            }
-        } else if os.chars & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-            // LLD's writeHeader never sets SizeOfUninitializedData.
-            opts.gnu_ld.then_some(&mut size_uninit)
-        } else if opts.gnu_ld
-            && (os.name.starts_with(b".debug")
-                || os.name.starts_with(b".zdebug")
-                || os.name.starts_with(b".stab")
-                || statement_only.get(index.index()).copied().unwrap_or(false))
-        {
-            None
-        } else {
-            Some(&mut size_init)
-        };
-        let aggregate_size = if os.chars & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-            align_section(os.size, file_align)?
-        } else {
-            aligned_size
-        };
-        if let Some(total) = total {
-            *total = total
-                .checked_add(aggregate_size)
-                .ok_or_else(|| invariant("PE aggregate section size overflows u64"))?;
-        }
-        encoded_sections.push(EncodedSection {
-            output_index: index,
-            virtual_size: u32_field(os.size, "section virtual size")?,
-            rva: u32_field(os.rva, "section RVA")?,
-            raw_size: if os.raw_size() != 0 { u32_field(aligned_size, "section raw size")? } else { 0 },
-            file_offset: if os.raw_size() != 0 || direct_mapping {
-                u32_field(os.file_off, "section file offset")?
-            } else {
-                0
-            },
-        });
+        totals.add(inputs, index, os, aligned_size, file_align)?;
+        sections.push(encode_section(index, os, aligned_size, direct_mapping)?);
     }
-    let encoded_size_code = u32_field(size_code, "code size")?;
-    let encoded_size_init = u32_field(size_init, "initialized-data size")?;
-    let encoded_size_uninit = u32_field(size_uninit, "uninitialized-data size")?;
-    let encoded_base_of_code = u32_field(base_of_code, "base of code")?;
+    Ok(Content {
+        size_code: u32_field(totals.code, "code size")?,
+        size_init: u32_field(totals.init, "initialized-data size")?,
+        size_uninit: u32_field(totals.uninit, "uninitialized-data size")?,
+        base_of_code: u32_field(totals.base_of_code, "base of code")?,
+        sections,
+    })
+}
 
-    // Validate every on-disk field before mutating the image, so callers never
-    // receive a partially rewritten header after a range error.
+fn encode_section(
+    index: OutputSectionId,
+    os: &OutSec,
+    aligned_size: u64,
+    direct_mapping: bool,
+) -> DiagnosticResult<EncodedSection> {
+    let raw = os.raw_size() != 0;
+    Ok(EncodedSection {
+        output_index: index,
+        virtual_size: u32_field(os.size, "section virtual size")?,
+        rva: u32_field(os.rva, "section RVA")?,
+        raw_size: u32_field(if raw { aligned_size } else { 0 }, "section raw size")?,
+        file_offset: u32_field(if raw || direct_mapping { os.file_off } else { 0 }, "section file offset")?,
+    })
+}
+
+/// The sizes of code, initialized and uninitialized data, and the address
+/// of the first section with code.
+struct Totals {
+    code: u64,
+    init: u64,
+    uninit: u64,
+    base_of_code: u64,
+}
+
+impl Totals {
+    fn add(
+        &mut self,
+        inputs: &HeaderInputs<'_>,
+        index: OutputSectionId,
+        os: &OutSec,
+        aligned_size: u64,
+        file_align: u64,
+    ) -> DiagnosticResult<()> {
+        let is = |flag: u32| os.chars & flag != 0;
+        let aggregate_size =
+            if is(IMAGE_SCN_CNT_UNINITIALIZED_DATA) { align_section(os.size, file_align)? } else { aligned_size };
+        let code = is(IMAGE_SCN_CNT_CODE) && (inputs.options.gnu_ld || inputs.text_section == Some(index));
+        if code {
+            if self.base_of_code == 0 {
+                self.base_of_code = os.rva;
+            }
+            grow(&mut self.code, aggregate_size)?;
+        }
+        if !inputs.options.gnu_ld {
+            // LLD's getSizeOfInitializedData sums the raw size of every
+            // section flagged CNT_INITIALIZED_DATA (code sections included,
+            // flagless ones not); SizeOfCode is the `.text` section's raw
+            // size, and its writeHeader never sets SizeOfUninitializedData.
+            return if is(IMAGE_SCN_CNT_INITIALIZED_DATA) { grow(&mut self.init, aligned_size) } else { Ok(()) };
+        }
+        if code {
+            Ok(())
+        } else if is(IMAGE_SCN_CNT_UNINITIALIZED_DATA) {
+            grow(&mut self.uninit, aggregate_size)
+        } else if uncounted(inputs, index, os) {
+            Ok(())
+        } else {
+            grow(&mut self.init, aggregate_size)
+        }
+    }
+}
+
+fn grow(total: &mut u64, size: u64) -> DiagnosticResult<()> {
+    *total = total.checked_add(size).ok_or_else(|| invariant("PE aggregate section size overflows u64"))?;
+    Ok(())
+}
+
+/// GNU ld: sections that no size in the header counts.
+fn uncounted(inputs: &HeaderInputs<'_>, index: OutputSectionId, os: &OutSec) -> bool {
+    os.name.starts_with(b".debug")
+        || os.name.starts_with(b".zdebug")
+        || os.name.starts_with(b".stab")
+        || inputs.statement_only.get(index.index()).copied().unwrap_or(false)
+}
+
+fn put16(file: &mut [u8], at: usize, value: u16) {
+    Le::put_at::<u16>(file, at, value);
+}
+
+fn put32(file: &mut [u8], at: usize, value: u32) {
+    Le::put_at::<u32>(file, at, value);
+}
+
+fn put64(file: &mut [u8], at: usize, value: u64) {
+    Le::put_at::<u64>(file, at, value);
+}
+
+fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> DiagnosticResult<()> {
+    let encoded = encode(file.len(), inputs)?;
+    write_encoded(file, inputs, &encoded)
+}
+
+fn write_encoded(file: &mut [u8], inputs: &HeaderInputs<'_>, encoded: &Encoded) -> DiagnosticResult<()> {
+    let opts = &inputs.options;
+    // A 32-bit x86 image's PE32 optional header: a 32-bit image base after
+    // BaseOfData, 32-bit stack and heap sizes, 16 bytes shorter.
+    let pe32 = opts.image.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
+    let pe_off = encoded.pe_offset as usize;
+    let opt = pe_off + 24;
+    let directories = if pe32 { 96 } else { 112 };
+    write_dos(file, inputs.dos_stub, opts.gnu_ld, pe_off);
+    put32(file, 0x3C, encoded.pe_offset);
+    write_coff(file, pe_off, opts, pe32, encoded.section_count);
+    write_sizes(file, opt, opts.gnu_ld, encoded);
+    write_base(file, opt, opts.image.base, pe32, base_of_data(inputs, pe32, &encoded.content.sections))?;
+    write_options(file, opt, opts);
+    write_memory(file, opt, opts.image, pe32)?;
+    write_directories(file, opt + directories, encoded);
+    write_sections(file, opt + directories + 128, inputs.output_sections, &encoded.content.sections);
+    Ok(())
+}
+
+/// BFD names .data specifically; LLD leaves this PE32 field zero.
+fn base_of_data(inputs: &HeaderInputs<'_>, pe32: bool, sections: &[EncodedSection]) -> u32 {
+    if !pe32 || !inputs.options.gnu_ld {
+        return 0;
+    }
+    let outsecs = inputs.output_sections;
+    sections.iter().find(|encoded| outsecs[encoded.output_index.index()].name == b".data").map_or(0, |data| data.rva)
+}
+
+/// The DOS program before the PE header, without the header's offset.
+fn write_dos(file: &mut [u8], dos_stub: Option<&[u8]>, gnu_ld: bool, pe_off: usize) {
     if let Some(stub) = dos_stub {
         // As link.exe and lld-link do, whatever e_lfanew the stub holds.
         file[..stub.len()].copy_from_slice(stub);
         file[stub.len()..pe_off].fill(0);
-    } else {
-        file[0] = b'M';
-        file[1] = b'Z';
-        // As lld-link: the DOS program's size (last-page bytes and pages),
-        // its 4-paragraph header and relocation table offset, so DOS loads
-        // the stub's code at CS:0 rather than running the header.
-        let stub = if opts.gnu_ld { DOS_STUB } else { LLD_DOS_STUB };
-        if opts.gnu_ld {
-            // bfd's fixed fields (peXXigen.c): 0x90 bytes in the last of 3
-            // pages, the largest extra allocation, and SP 0xb8.
-            put16(file, 2, 0x90);
-            put16(file, 4, 3);
-            put16(file, 0x0c, 0xffff);
-            put16(file, 0x10, 0xb8);
-        } else {
-            let dos_size = 64 + stub.len();
-            put16(file, 2, (dos_size % 512) as u16);
-            put16(file, 4, dos_size.div_ceil(512) as u16);
-        }
-        put16(file, 8, 4);
-        put16(file, 0x18, 64);
-        file[64..64 + stub.len()].copy_from_slice(stub);
+        return;
     }
-    put32(file, 0x3C, pe_offset);
+    file[0] = b'M';
+    file[1] = b'Z';
+    // As lld-link: the DOS program's size (last-page bytes and pages),
+    // its 4-paragraph header and relocation table offset, so DOS loads
+    // the stub's code at CS:0 rather than running the header.
+    let stub: &[u8] = if gnu_ld { &DOS_STUB } else { &LLD_DOS_STUB };
+    if gnu_ld {
+        // bfd's fixed fields (peXXigen.c): 0x90 bytes in the last of 3
+        // pages, the largest extra allocation, and SP 0xb8.
+        put16(file, 2, 0x90);
+        put16(file, 4, 3);
+        put16(file, 0x0c, 0xffff);
+        put16(file, 0x10, 0xb8);
+    } else {
+        let dos_size = 64 + stub.len();
+        put16(file, 2, (dos_size % 512) as u16);
+        put16(file, 4, dos_size.div_ceil(512) as u16);
+    }
+    put16(file, 8, 4);
+    put16(file, 0x18, 64);
+    file[64..64 + stub.len()].copy_from_slice(stub);
+}
 
-    // PE signature + COFF file header.
+/// The signature and the COFF file header, up to the optional header.
+fn write_coff(file: &mut [u8], pe_off: usize, opts: &HeaderOptions<'_>, pe32: bool, section_count: u16) {
+    let image = opts.image;
     file[pe_off..pe_off + 4].copy_from_slice(b"PE\0\0");
     // An ARM64EC image is an x64 image to the loader, as lld-link writes it.
-    put16(
-        file,
-        coff,
-        if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC { 0x8664 } else { image.machine },
-    );
-    put16(file, coff + 2, section_count);
-    put32(file, coff + 4, opts.timestamp); // TimeDateStamp
-    put32(file, coff + 8, 0); // PointerToSymbolTable
-    put32(file, coff + 12, 0); // NumberOfSymbols
-    put16(file, coff + 16, optional_size as u16); // SizeOfOptionalHeader
+    let arm64ec = image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
+    put16(file, pe_off + 4, if arm64ec { 0x8664 } else { image.machine });
+    put16(file, pe_off + 6, section_count);
+    put32(file, pe_off + 8, opts.timestamp); // TimeDateStamp
+    put32(file, pe_off + 12, 0); // PointerToSymbolTable
+    put32(file, pe_off + 16, 0); // NumberOfSymbols
+    put16(file, pe_off + 20, if pe32 { 224 } else { 240 }); // SizeOfOptionalHeader
     // Characteristics: EXECUTABLE_IMAGE, optional LARGE_ADDRESS_AWARE, plus DLL.
     let mut characteristics = 0x0002 | u16::from(image.fixed) | image.file_characteristics;
     if image.large_address_aware {
@@ -310,34 +394,42 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
     if pe32 {
         characteristics |= 0x0100; // IMAGE_FILE_32BIT_MACHINE
     }
-    put16(file, coff + 18, characteristics);
+    put16(file, pe_off + 22, characteristics);
+}
 
-    // Optional header (PE32+, or PE32).
-    put16(file, opt, if pe32 { 0x10b } else { 0x20b });
-    file[opt + 2] = if opts.gnu_ld { 2 } else { 14 }; // MajorLinkerVersion
-    file[opt + 3] = if opts.gnu_ld { 44 } else { 0 }; // MinorLinkerVersion
-    put32(file, opt + 4, encoded_size_code);
-    put32(file, opt + 8, encoded_size_init);
-    put32(file, opt + 12, encoded_size_uninit);
-    put32(file, opt + 16, encoded_entry_rva);
-    put32(file, opt + 20, encoded_base_of_code);
+/// The optional header's fields that depend on the layout.
+fn write_sizes(file: &mut [u8], opt: usize, gnu_ld: bool, encoded: &Encoded) {
+    file[opt + 2] = if gnu_ld { 2 } else { 14 }; // MajorLinkerVersion
+    file[opt + 3] = if gnu_ld { 44 } else { 0 }; // MinorLinkerVersion
+    put32(file, opt + 4, encoded.content.size_code);
+    put32(file, opt + 8, encoded.content.size_init);
+    put32(file, opt + 12, encoded.content.size_uninit);
+    put32(file, opt + 16, encoded.entry_rva);
+    put32(file, opt + 20, encoded.content.base_of_code);
+    put32(file, opt + 52, 0); // Win32VersionValue
+    put32(file, opt + 56, encoded.image_end); // SizeOfImage
+    put32(file, opt + 60, encoded.headers_size); // SizeOfHeaders
+    put32(file, opt + 64, 0); // CheckSum
+}
+
+/// The optional header's magic and image base (PE32+, or PE32).
+fn write_base(file: &mut [u8], opt: usize, base: u64, pe32: bool, base_of_data: u32) -> DiagnosticResult<()> {
     if pe32 {
-        // BFD names .data specifically; LLD leaves this PE32 field zero.
-        let base_of_data = if opts.gnu_ld {
-            encoded_sections
-                .iter()
-                .find(|encoded| outsecs[encoded.output_index.index()].name == b".data")
-                .map_or(0, |encoded| encoded.rva)
-        } else {
-            0
-        };
-        let image_base = u32::try_from(image.base).map_err(|_| invariant("a 32-bit image's base exceeds u32"))?;
+        let base = u32::try_from(base).map_err(|_| invariant("a 32-bit image's base exceeds u32"))?;
+        put16(file, opt, 0x10b);
         put32(file, opt + 24, base_of_data);
-        put32(file, opt + 28, image_base);
+        put32(file, opt + 28, base);
     } else {
-        put64(file, opt + 24, image.base);
+        put16(file, opt, 0x20b);
+        put64(file, opt + 24, base);
     }
-    put32(file, opt + 32, inputs.options.section_alignment);
+    Ok(())
+}
+
+/// The optional header's fields that the options alone decide.
+fn write_options(file: &mut [u8], opt: usize, opts: &HeaderOptions<'_>) {
+    let image = opts.image;
+    put32(file, opt + 32, opts.section_alignment);
     put32(file, opt + 36, image.file_alignment);
     put16(file, opt + 40, image.os_version.0);
     put16(file, opt + 42, image.os_version.1);
@@ -345,10 +437,6 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
     put16(file, opt + 46, image.version.1);
     put16(file, opt + 48, image.subsystem_version.0);
     put16(file, opt + 50, image.subsystem_version.1);
-    put32(file, opt + 52, 0); // Win32VersionValue
-    put32(file, opt + 56, encoded_image_end); // SizeOfImage
-    put32(file, opt + 60, encoded_headers_size); // SizeOfHeaders
-    put32(file, opt + 64, 0); // CheckSum
     put16(file, opt + 68, image.subsystem);
     // DllCharacteristics: HIGH_ENTROPY_VA | DYNAMIC_BASE | NX_COMPAT, and
     // whatever else the options asked for.
@@ -362,9 +450,16 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
             | if image.nx_compat { 0x0100 } else { 0 }
             | if opts.guard_cf { 0x4000 } else { 0 },
     );
+}
+
+/// The optional header's stack and heap sizes.
+fn write_memory(
+    file: &mut [u8],
+    opt: usize,
+    image: &bald_pe_write_plan::ImageOptions,
+    pe32: bool,
+) -> DiagnosticResult<()> {
     if pe32 {
-        let narrow =
-            |value: u64| u32::try_from(value).map_err(|_| invariant("a 32-bit image's stack or heap size exceeds u32"));
         put32(file, opt + 72, narrow(image.stack_reserve)?);
         put32(file, opt + 76, narrow(image.stack_commit)?);
         put32(file, opt + 80, narrow(image.heap_reserve)?);
@@ -375,41 +470,51 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
         put64(file, opt + 88, image.heap_reserve);
         put64(file, opt + 96, image.heap_commit);
     }
-    put32(file, opt + 88 + wide, 0); // LoaderFlags
-    put32(file, opt + 92 + wide, 16); // NumberOfRvaAndSizes
-    // Data directories (16 x 8 bytes). Absent optional directories leave
-    // their existing bytes untouched.
-    let dd = opt + 96 + wide;
-    let put_dir = |file: &mut [u8], index: usize, [rva, size]: [u32; 2]| {
-        put32(file, dd + index * 8, rva);
-        put32(file, dd + index * 8 + 4, size);
-    };
-    if reloc_size > 0 {
-        put_dir(file, 5, encoded_reloc);
-    }
-    if import_dirs[1] > 0 {
-        put_dir(file, 1, encoded_import);
-        put_dir(file, 12, encoded_iat);
-    }
-    if exception_dir[1] > 0 {
-        put_dir(file, 3, encoded_exception);
-    }
-    if export_dir[1] > 0 {
-        put_dir(file, 0, encoded_export);
-    }
-    if tls_dir[1] > 0 {
-        put_dir(file, 9, encoded_tls);
-    }
-    if debug_dir[1] > 0 {
-        put_dir(file, 6, encoded_debug);
-    }
-    put_dir(file, 2, encoded_resource);
-    put_dir(file, 10, encoded_load_config);
-    put_dir(file, 13, encoded_delay);
+    Ok(())
+}
 
-    // Section headers.
-    let mut sh = opt + optional_size;
-    for encoded in encoded_sections {
+fn narrow(value: u64) -> DiagnosticResult<u32> {
+    u32::try_from(value).map_err(|_| invariant("a 32-bit image's stack or heap size exceeds u32"))
+}
+
+/// The end of the optional header, whose 16 data directories start at `dd`.
+/// Absent optional directories leave their existing bytes untouched.
+fn write_directories(file: &mut [u8], dd: usize, encoded: &Encoded) {
+    put32(file, dd - 8, 0); // LoaderFlags
+    put32(file, dd - 4, 16); // NumberOfRvaAndSizes
+    if encoded.reloc[1] > 0 {
+        put_directory(file, dd + 5 * 8, encoded.reloc);
+    }
+    if encoded.import[1] > 0 {
+        put_directory(file, dd + 8, encoded.import);
+        put_directory(file, dd + 12 * 8, encoded.iat);
+    }
+    if encoded.exception[1] > 0 {
+        put_directory(file, dd + 3 * 8, encoded.exception);
+    }
+    if encoded.export[1] > 0 {
+        put_directory(file, dd, encoded.export);
+    }
+    if encoded.tls[1] > 0 {
+        put_directory(file, dd + 9 * 8, encoded.tls);
+    }
+    if encoded.debug[1] > 0 {
+        put_directory(file, dd + 6 * 8, encoded.debug);
+    }
+    put_directory(file, dd + 2 * 8, encoded.resource);
+    put_directory(file, dd + 10 * 8, encoded.load_config);
+    put_directory(file, dd + 13 * 8, encoded.delay);
+}
+
+fn put_directory(file: &mut [u8], at: usize, [rva, size]: [u32; 2]) {
+    put32(file, at, rva);
+    put32(file, at + 4, size);
+}
+
+/// The section headers, from `at` on.
+fn write_sections(file: &mut [u8], at: usize, outsecs: &[OutSec], sections: &[EncodedSection]) {
+    let mut sh = at;
+    for encoded in sections {
         let os = &outsecs[encoded.output_index.index()];
         let mut nm = [0u8; 8];
         let n = os.name.len().min(8);
@@ -426,7 +531,6 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
         put32(file, sh + 36, section_flags(os)); // Characteristics
         sh += 40;
     }
-    Ok(())
 }
 
 #[cfg(test)]

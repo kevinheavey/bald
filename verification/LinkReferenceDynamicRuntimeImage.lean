@@ -1,3 +1,4 @@
+import LinkReferenceDynamicSharedLanguage
 import LinkReferenceDynamicRuntimeIndex
 import LinkReferenceDynamicIbt
 import LinkReferenceDynamicTlsCompareCode
@@ -84,15 +85,6 @@ instance (x o rs) : Decidable (Valid x o rs) := by
   unfold Valid Row
   infer_instance
 
-/-- Read either a static or a dynamic definition. Stripped images can
-supply public symbols through the hash-checked dynamic table. -/
-def symbols (o : Image) : List Objects.Symbol :=
-  let dynamic := o.raw.indexed.map fun (i,s) =>
-    Objects.Symbol.mk s.name s.shndx s.info s.visibility s.value (o.size i)
-  match Objects.readInfoAs 8 3 o.src.bytes with
-  | .ok f => f.symbols.toList ++ dynamic
-  | .error _ => dynamic
-
 structure Scan (x : Subject) (b : ByteArray) where
   obj : Image
   rows : List Record
@@ -111,10 +103,6 @@ def scan (x : Subject) (b : ByteArray) : Except String (Scan x b) := do
   let ⟨v⟩ ← Extended.require (Valid x o rs) "incompatible runtime image, dependencies or writes"
   let ⟨props⟩ ← Extended.require (Ibt.Compatible x.job b o rs) "different GNU properties or split PLT"
   return ⟨o,rs,ho,hr,hi,v,symbols o,rfl,props⟩
-
-def frameAddresses (o : Image) (size : Nat) :=
-  (directory o).toOption.toList.flatMap fun h =>
-    (h.rows.filter (·.span.size == size)).map (·.span.start)
 
 def candidates (o : Image) (syms : List Objects.Symbol) (f : RuntimeLabel) :=
   let named := syms.filter fun s => s.name == f.name && s.sect > 0 && s.sect < 0xff00

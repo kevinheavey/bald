@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeBindings
+import LinkReferenceDynamicRuntimeLibrary
 
 /-! Read an ordinary import from a dependency's own dynamic tables.
 Establish the winning definition or the unresolved weak case, and
@@ -7,7 +7,7 @@ namespace LinkReference.Dynamic.RuntimeCompare.Application.Library
 open Relr.Dynamic
 open TlsUse.Dependencies
 
-variable {x y : TlsUse.Image} {a b : Object} {s : Site} {k : Binding}
+variable {x y : TlsUse.Dependencies.Program} {a b : Object} {s : Site} {k : Binding}
 
 def Winner (os : List Object) (d : Runtime.Entry) (w : Option Runtime.Entry) :=
   let scope := (Runtime.entries os).map Runtime.Entry.sym
@@ -104,9 +104,5 @@ theorem accounted {o : Object} {rs : List Runtime.Record} {r : Runtime.Record}
   simp only [decoded,Except.toOption,Option.toList_some,List.flatMap_cons,
     List.flatMap_nil,List.append_nil]
   exact List.mem_map.mpr ⟨r,List.mem_filter.mpr ⟨row,by simp [app,request,crt]⟩,rfl⟩
-
-theorem sameImports {z : Subject} {data : ByteArray} {p : Pair z data} (h : Agreement p) :
-    Matches h.left h.right ∧ Matches h.right h.left :=
-  ⟨matched _ _ h.imports.1,matched _ _ h.imports.2⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application.Library

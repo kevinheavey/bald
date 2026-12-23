@@ -11,10 +11,10 @@ open LinkObjects LinkPlan LinkLayout LinkResolve Relr.Elf
 def terminated (p : Part) :=
   (p.block.sites.drop (p.size-p.stride)).all fun a => a.addend == 0
 
-/-- Permission to pool also needs whole read-only units, literal bytes
+/-- Permission to pool also needs whole units that are not writable, literal bytes
 and an order that no other section decides. -/
 def eligible (p : Part) :=
-  p.flags &&& 16 != 0 && p.flags &&& 7 == 2 && !p.zeroFill && !p.block.unwind &&
+  p.flags &&& 16 != 0 && p.flags &&& 3 == 2 && !p.zeroFill && !p.block.unwind &&
   p.stride > 0 && p.size > 0 && p.size % p.stride == 0 &&
   (p.block.sites.all fun a => a.kind == .literal && a.key.isNone) && p.flags &&& 0x480 == 0 &&
   (p.flags &&& 32 == 0 || terminated p)
@@ -32,27 +32,19 @@ def compatible (p q : Part) := related p q && p.flags == q.flags
 
 def zeroSite (id i : Nat) : Site := ⟨id,i,.literal,none,0,false⟩
 
-def ZeroEntry (p : Part) : Prop :=
-  p.stride ∈ [1,2,4,8] ∧ p.size = p.stride ∧
-  p.block.sites = (List.range p.size).map (zeroSite p.block.id)
+/-- Bald stores equal bytes once, whatever their entry size and name: an
+empty string and a zero constant, or "abc" and 0x636261. Allow this for two
+whole contributions at the same virtual address and file offset. -/
+def SameBytesAt (p q : Part) (a b : Base) : Prop :=
+  a.address = b.address ∧ a.file = b.file ∧ p.size = q.size ∧ eligible p = true ∧ eligible q = true ∧
+  p.block.sites.map Site.addend = q.block.sites.map Site.addend
 
-instance (p : Part) : Decidable (ZeroEntry p) := by
-  unfold ZeroEntry
+instance (p q : Part) (a b : Base) : Decidable (SameBytesAt p q a b) := by
+  unfold SameBytesAt
   infer_instance
 
-/-- Bald can intern an empty string and a zero constant together.
-Allow the SHF_STRINGS bit alone to differ, only for a single whole
-zero unit at exactly the same virtual address and file offset. -/
-def SameZeroAt (p q : Part) (a b : Base) : Prop :=
-  p.flags ^^^ q.flags = 32 ∧ p.size = q.size ∧
-  a.address = b.address ∧ a.file = b.file ∧ ZeroEntry p ∧ ZeroEntry q
-
-instance (p q : Part) (a b : Base) : Decidable (SameZeroAt p q a b) := by
-  unfold SameZeroAt
-  infer_instance
-
-abbrev SameZero (l : Layout) (p q : Part) :=
-  SameZeroAt p q (atId l p.block.id) (atId l q.block.id)
+abbrev SameBytes (l : Layout) (p q : Part) :=
+  SameBytesAt p q (atId l p.block.id) (atId l q.block.id)
 
 /-- Two smaller inputs can overlap inside a larger host without
 one containing the other. They must overlap at the same entity
@@ -60,9 +52,10 @@ boundary and at the same relative offset in both coordinates. -/
 def sharedAt (x y : Part × Base) :=
   let (p,a) := x
   let (q,b) := y
-  related p q && (p.flags == q.flags || decide (SameZeroAt p q a b)) &&
+  (compatible p q &&
     a.address < b.address + q.size && b.address < a.address + p.size &&
-    a.address + b.file == b.address + a.file && a.address % p.stride == b.address % q.stride
+    a.address + b.file == b.address + a.file && a.address % p.stride == b.address % q.stride) ||
+  decide (SameBytesAt p q a b)
 
 def shared (l : Layout) (p q : Part) := sharedAt (withBase l p) (withBase l q)
 

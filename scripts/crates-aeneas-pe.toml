@@ -7,9 +7,14 @@
 "anyhow.__private.must_use" = "fun e => ok e"
 "anyhow.__private.not" = "BoolInst.not"
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref"
+"Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s"
+"alloc.borrow.Cow.Insts.CoreConvertAsRef.as_ref" = "fun c => alloc.borrow.Cow.deref ToOwnedInst c"
 "core.iter.adapters.step_by.StepBy.Insts.CoreIterTraitsIteratorIterator.try_fold" = "fail"
 "bald_pe_write_types.OutputSectionId" = "Unit"
 "bald_pe_auto_import_loader.Reserved" = "Unit"
+"Usize.Insts.CoreOpsArithDivNonZeroUsizeNonZeroUsizeInnerUsize.div" = "fun x y => x / y.inner.val"
 "bald_error.Diagnostic" = "Unit"
 "bald_error.Diagnostic.new" = "fun _ _ => ok ()"
 "alloc.vec.Vec.Insts.CoreCmpPartialEqShared0Array.eq" = "fun v a => alloc.vec.partial_eq.PartialEqVec.eq corecmpPartialEqInst v (.from a.val (by scalar_tac))"
@@ -108,10 +113,12 @@ cases = "ModuleFileCases"
 modules = { Straight = [], StubBytes = [], ModuleSizes = ["override_exact", "said_exact", "used_exact", "merge_exact"], ModuleNames = ["name_exact", "output_exact", "image_exact"] }
 
 [pe-incr-gaps]
-roots = ["crate::FreeGap::eligible", "crate::reuse::Request::can_reuse"]
+roots = ["crate::FreeGap::eligible", "crate::reuse::Request::can_reuse", "crate::Gaps::take_from", "{impl crate::GapQueue for alloc::vec::Vec<crate::FreeGap>}::take", "{impl crate::GapQueue for alloc::vec::Vec<crate::FreeGap>}::put_back"]
+opaque = ["crate::key"]
+functions = ["key"]
 include = ["bald_pe_incr_model::_"]
 cases = "GapCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], GapPins = ["eligible_exact"], SlotReuse = ["reuse_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], GapPins = ["eligible_exact"], SlotReuse = ["reuse_exact"], GapTake = ["take_exact"] }
 
 [pe-incr-common]
 roots = ["crate::allocate"]
@@ -151,3 +158,21 @@ roots = ["crate::too_wide"]
 include = ["bald_coff_types::_"]
 cases = "HeaderWidthCases"
 modules = { HeaderWidths = ["wide_exact"] }
+
+[pe-write-headers]
+roots = ["crate::write_headers_inner", "crate::write_dependent_load_flags"]
+include = ["bald_coff_types::_", "bald_binary_read::endian::_", "bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_warning::_", "bstr::bstring::_"]
+cases = "HeaderCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = [], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact"], LoadFlags = ["flags_exact"] }
+
+[codeview-reindex]
+roots = ["crate::check_indices", "crate::rewrite_references"]
+include = ["bald_codeview_types::_", "bald_binary_read::_"]
+cases = "ReindexCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], IndexCheck = ["check_exact"], ReferenceRewrite = ["rewrite_exact", "rewrites_each"] }
+
+[pe-incr-ordered-state]
+roots = ["crate::decode_rows", "crate::encode_row"]
+include = ["bald_cache_codec::_", "bald_binary_read::_", "bald_coff_types::section_family::_", "bald_coff_types::subsection::_"]
+cases = "OrderedCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], IteratorStream = [], SnapshotCursor = [], OrderedRows = ["encode_exact", "checked_run"], OrderedDecode = ["finish_run", "rows_run", "decode_exact"] }

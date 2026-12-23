@@ -1,4 +1,5 @@
 import SystemLinkRules
+import LinkProperty
 import RelrObjects
 import RelrNumber
 
@@ -91,6 +92,8 @@ structure ObjectFile where
   /-- The bits of the property that all inputs have to share, zero when
   absent. -/
   features : Nat
+  /-- Its other GNU properties, such as a stack request. -/
+  markers : LinkProperty.Rows
   execStack : Bool
   /-- The whole file, for the parts of the output which are not loaded. -/
   bytes : ByteArray
@@ -216,10 +219,15 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
   let features := (sections.toList.zip f.sections.toList).foldl (init := 0) fun n (s,raw) =>
     if s.kind == 7 && s.alloc && s.name == propertyName then
       n ||| (machine.property.elim 0 fun p => featureBits machine b p raw.start raw.size) else n
+  -- A linker ignores properties that it does not know.
+  let markers := if machine.word != 8 then [] else (sections.toList.zip f.sections.toList).foldl (init := []) fun rows (s,raw) =>
+    if s.kind == 7 && s.alloc && s.name == propertyName then
+      ((LinkProperty.decodeAll b raw.start raw.size machine.code).toOption.elim rows LinkProperty.join).filter
+        (!LinkProperty.featureKinds.contains ·.1) else rows
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨path,machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,execStack,b,#[]⟩
+  return ⟨path,machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[]⟩
 
 /-- A definition or reference in the dynamic symbol table of a library. -/
 structure SharedSymbol where

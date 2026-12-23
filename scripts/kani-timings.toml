@@ -15,7 +15,7 @@
 # Include earlier harnesses when updating multi-proof suites.
 bald-macho-commands = 60
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
-# refactored suites using local measurements. PE gap, ordered state and Mach-O
+# refactored suites using local measurements. Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
 # and CFI suites use rounded local estimates pending hosted timings.
 # Local Kani 0.68 estimates for suites with X86–X93. For the rewriter
@@ -54,9 +54,6 @@ bald-args-parse-b = 70
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
 bald-elf-replace-population = 80
-bald-pe-write-headers = 140
-bald-pe-incr-gaps = 127
-bald-pe-incr-ordered-state = 87
 bald-macho-driver-ld64 = 72
 bald-macho-incr-state = 48
 
@@ -68,7 +65,6 @@ bald-elf-replace-symtab = 55
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-codeview-reindex = 5
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60

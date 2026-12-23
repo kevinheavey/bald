@@ -1021,7 +1021,7 @@ ld.bfd -shared -soname libptr.so -o other.so ptr.o libcount.so
 
 It replaced the modes `--compare-plt`, `--compare-got`, `--compare-data` and
 `--compare-pointers` of this command, and later `--compare-scope`, `--compare-code` and
-`--compare-publication`. The captured checks below and `--compare-exit` still use the
+`--compare-publication`. [`SystemLinkRunMain`](system-link.md#in-memory) replaced `--compare-exit`. The captured checks below still use the
 older readers of [data](../verification/LinkReferenceDynamicData.lean),
 [pointers](../verification/LinkReferenceDynamicComparePointers.lean) and
 [calls](../verification/LinkReferenceDynamicCompareGot.lean).
@@ -1090,7 +1090,7 @@ mkdir -p gnu
 echo 'ANSWER_1 { global: answer; };' > answer.map
 ld.bfd -shared -soname libanswer.so --version-script answer.map -o gnu/libanswer.so answer.o
 ld.bfd --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 -o gnu/app start.o gnu/libanswer.so
-"$ref" --compare-exit gnu/app 42 -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so --against gnu/libanswer.so
+SystemLinkRunMain 42 gnu/app --with=libanswer.so --against=gnu/libanswer.so -z lazy -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 python3 verification/link_dynamic_exit.py "$ref" --bald target/debug/bald-elf
 ```
 
@@ -1143,11 +1143,10 @@ lists every public object name, version and offset that covers it.
 Later reads use the last write, even across calls, partial stores and
 overlapping aliases. Unwritten bytes still come from the loaded image.
 
-Each execution has a default limit of 1,024 steps across the whole
-group. Each instruction and each callback dispatch costs one step. Immediately after the exit status, pass `--max-steps N`
-for an explicit limit or `--until-exit` to search without a fixed
-cutoff. The latter doubles the budget only after exhaustion. Use a
-finite budget for a program that may loop forever. The two layouts can
+Each execution starts with a limit of 1,024 steps across the whole
+group. Each instruction and each callback dispatch costs one step. After
+exhaustion the limit doubles, up to about two million steps. Pass `--max-steps=N`
+for a fixed limit, for example for a program that may loop forever. The two layouts can
 take different numbers of steps.
 
 Each run keeps one catalogue of object names and extents, with a proof
@@ -1227,7 +1226,7 @@ python3 verification/link_dynamic_writes.py "$ref" --bald target/debug/bald-elf
 
 ### Transitive symbol bindings
 
-`--compare-exit` and the captured checks first compare each
+`SystemLinkRunMain` and the captured checks first compare each
 symbol relocation throughout the reachable graph. The [comparison](../verification/LinkReferenceDynamicCompareScope.lean)
 includes the requesting SONAME, the reference and selected definition
 with their names, versions, binding and visibility, and any absolute

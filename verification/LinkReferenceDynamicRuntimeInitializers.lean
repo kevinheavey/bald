@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeScope
+import LinkReferenceDynamicRuntimeGroup
 import LinkReferenceDynamicRuntimeFragments
 
 /-! Account for every symbolic array entry or direct PLT call in
@@ -39,7 +39,7 @@ def calls (v : Crt.View) (init : Bool) :=
     ((Crt.trace v tag).fields.filterMap (jump v)).map fun r => Site.mk v.obj init r true
   else []
 
-variable {x y : TlsUse.Image} {a b : Object}
+variable {x y : TlsUse.Dependencies.Program} {a b : Object}
 
 def sites (g : Group x a) : List Site :=
   g.libs.flatMap fun o => (Runtime.records o).toOption.toList.flatMap fun rs =>

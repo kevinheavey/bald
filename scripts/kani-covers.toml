@@ -5,9 +5,6 @@
 unbiased_addend_iff_loaded_address_is_correct = 1
 relr_bitmap_emits_exactly_the_advertised_slots = 2
 
-[bald-pe-incr-gaps]
-"proofs::aligned_allocation_accounts_for_padding_growth_and_remainder" = 4
-
 [bald-eh-frame-read]
 "proofs::signed_data_alignment_agrees_in_scan_and_replacement" = 1
 

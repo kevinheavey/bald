@@ -102,18 +102,19 @@ structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m :
 def alive (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : List Part :=
   keptBy (Broken.rooted gc opt i ps start) (winners i).find Part.block ps
 
-/-- Stage 82. Bald keeps every section that the reference keeps. A
-section that only Bald keeps cannot make the link fail. Unwind records
-follow their functions, so they are the business of stage 88. -/
-structure Live (d : Demand) (own : List Nat → Prop) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
+/-- Stage 82. Bald keeps every section that the reference keeps, and the
+others that GNU ld keeps. Unwind records follow their functions, so they are
+the business of stage 88. -/
+structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
     (i : Input) (ps : List Part) : Prop where
   kept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
     ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false →
       ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true
-  harmless : Supplied d own opt → ∀ start, (winners i).find (key opt.start.bytes) = some start →
-    ∀ p ∈ ps, p ∉ alive d.request.gc opt i ps start → p.block.unwind = false →
-      ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true →
-        ∀ a ∈ p.block.sites, ∀ k, a.key = some k → a.weakUndef = false → (oracle i k).isSome
+  extra : d.request.gc = true → ∀ start, (winners i).find (key opt.start.bytes) = some start →
+    ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
+      ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
+        p.block.id = m.section file sec → live file sec = true →
+          Spared.Keeps (d.request.regular ++ ms) i ps (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 
@@ -134,6 +135,15 @@ inductive Selects (d : Demand) : Target → Prop
       Selects d ⟨x.job,some x,fun _ _ => True⟩
 
 def Target.tls (t : Target) : List Part := (t.runtime.map (·.tls)).getD []
+
+/-- The program with its thread-local parts, before a layout decides where they go. -/
+def Target.all (t : Target) : LinkObjects.Job :=
+  match t.runtime with
+  | none => t.job
+  | some x => {t.job with
+      parts := t.job.parts ++ x.tls
+      source := {t.job.source with blocks := (t.job.parts ++ x.tls).map Part.block, gc := false}}
+
 def Target.records (t : Target) : List Frames.Record := (t.runtime.map (·.records)).getD []
 
 /-- Stages 80 to 82 describe this program. -/
@@ -141,7 +151,7 @@ structure Knows (x : Settings) (d : Demand) (raw : List ByteArray) (us : List (P
     (b : Binding σ) (live : Nat → Nat → Bool) (t : Target) : Prop where
   selects : Selects d t
   world : ∃ opt i ps, Offers d b.Own opt ∧ Decoded d opt i ps ∧ t.job.source.input = i ∧
-    SameFiles x d raw m i ∧ Bound d raw us m b opt i ps ∧ Live d b.Own opt m live i ps ∧
+    SameFiles x d raw m i ∧ Bound d raw us m b opt i ps ∧ Live d us opt m live i ps ∧
     ∃ start, (winners i).find (key opt.start.bytes) = some start ∧ t.job.start = start ∧
       ∀ p ∈ t.job.parts ++ t.tls, p ∈ alive d.request.gc opt i ps start ∧ p.block.unwind = false
 
@@ -152,12 +162,13 @@ IDs, which is all that decides whether each field has a target. -/
 def blank (j : LinkObjects.Job) (parts : List Part) : Layout :=
   parts.map (fun p => ⟨p.block.id,0,0⟩) ++ j.absoluteBases
 
-/-- Stage 86. Each live field has a target in the program. Bald can still
+/-- Stage 86. Each live field has a target in the program, also in
+thread-local data. Bald can still
 reserve entries of tables, such as the GOT. No field of the reference
 refers to those, so nothing is claimed about them. -/
 structure Scanned (t : Target) : Prop where
   sound : LinkResolve.Sound t.job.source.input
-  covered : covers t.job.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true
+  covered : covers t.all.source (blank t.job (t.job.parts ++ t.tls)) (oracle t.job.source.input) = true
   /-- Fields of thread-local data lie inside their parts. -/
   contained : ∀ x, t.runtime = some x → ∀ block, Contained (Tls.Audit.withParts x.job x.tls block)
 

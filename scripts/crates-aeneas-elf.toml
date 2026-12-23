@@ -40,9 +40,12 @@
 "core.sync.atomic.private.Align8" = "T"
 # What one call sees of a shared word: its load, and what each read-modify-write would find.
 "core.sync.atomic.Atomic" = "T × (T → T)"
+"core.sync.atomic.AtomicU32Align4U32.store" = "fun _ _ _ => ok ()"
 "core.sync.atomic.AtomicU64Align8U64.load" = "fun word _ => ok word.1"
 "core.sync.atomic.AtomicU8Align1U8.load" = "fun word _ => ok word.1"
 "core.sync.atomic.AtomicU64Align8U64.fetch_or" = "fun word bits _ => ok (word.2 bits)"
+# A hint to the processor. It reads nothing.
+"bald_parallel_write.prefetch_read" = "fun _ => ok ()"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "lookup.same_name" = "fun a b => ok (decide (a = b))"
 "serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
@@ -169,17 +172,11 @@ parallel = true
 cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
 
-[gc-state]
-roots = ["crate::Live::get", "crate::Live::mark"]
-include = ["bald_input_types::_"]
-cases = "LiveMarkCases"
-modules = { Straight = [], LiveMark = ["get_sees", "mark_wins"] }
-
 [gc-closure]
-roots = ["crate::chase"]
-include = ["bald_input_types::_"]
-cases = "ChaseCases"
-modules = { Straight = [], Chase = ["owes_nothing"], Drain = ["closure"] }
+roots = ["crate::chase", "crate::expand_batch", "crate::activate_group", "crate::GcTarget::resolved"]
+include = ["bald_input_types::_", "bald_gc_edges::_", "bald_gc_state::_", "bald_gc_unwind::_"]
+cases = "GcClosureCases"
+modules = { Straight = [], LoopRounds = [], Chase = ["owes_nothing"], Drain = ["closure"], LiveMark = ["get_sees", "mark_wins"], GcExpand = ["resolved_section", "turn", "expand_exact", "batch_exact"], UnwindPass = ["one_pass", "fixpoint"] }
 
 [resolve-demand-state]
 roots = ["crate::focus"]
@@ -285,7 +282,7 @@ opaque = ["bald_input_relocations::lazy::LazyRelocations"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
 functions = ["bald_global_name.ShortBytes.get"]
 cases = "BaldStageCases"
-modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
+modules = { BaldStageTables = ["output_exact", "merge_exact"], BaldStage = [], BaldStageNames = [], BaldStageLayout = [], BaldStageOutput = [], BaldStages = [], BaldStageEntries = ["merged_of_tables"], BaldJoinInputs = [], BaldJoinLayout = [], BaldJoinImage = [], BaldJoin = ["join"] }
 
 [layout-segments]
 roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only"]
@@ -300,15 +297,15 @@ cases = "RowIndexCases"
 modules = { Straight = [], DecodedRows = ["keep_exact", "collect_exact", "fill_exact", "pieces_join"], RepeatedPaths = ["find_exact", "replace_exact", "same_exact", "index_exact", "walk_exact"] }
 
 [args]
-roots = ["bald_args_plain::step", "bald_args_state::_::push_file", "bald_args_build_elf::build_elf_args", "bald_args_output_mode::static_output", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLayoutState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_state::DiagnosticsState}::default", "{impl core::default::Default for bald_args_state::ScriptState}::default", "{impl core::default::Default for bald_args_state::OptimizationState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "bald_args_output_mode::_::resolve", "bald_args_output_mode::_::shared"]
-include = ["bald_args_plain::link_mode", "bald_args_plain::_", "bald_args_brackets::_", "bald_args_state::_", "bald_args_common::_", "bald_args_output_mode::_", "bald_args_spelling::link_mode", "bald_args_values::magic_mode", "bald_args_values::retain_mode", "bald_args_elf::_", "bald_args_threads::_", "bald_script_name::_", "bald_native_argv::Parse", "bald_native_argv::_::output", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_build_elf::_", "bald_args_unresolved::_", "bald_args_elf_formats::_", "bald_version_script::DynamicList", "bald_version_script::_::set_explicit_input", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::_::default", "bald_args_build_id::_::apply", "bald_layout_control::_::default", "bald_args_macho::option_policy::BalancedOrder", "bald_args_macho::option_policy::NegatableRefusals", "bald_args_macho::option_policy::_::default", "bald_args_macho::_::default", "bald_script_text::_", "bald_script_types::_", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_balanced_order_types::_::default"]
+roots = ["bald_args_plain::step", "bald_args_state::_::push_file", "bald_args_build_elf::build_elf_args", "bald_args_output_mode::static_output", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLayoutState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_state::DiagnosticsState}::default", "{impl core::default::Default for bald_args_state::ScriptState}::default", "{impl core::default::Default for bald_args_state::OptimizationState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "bald_args_output_mode::_::resolve", "bald_args_output_mode::_::shared", "bald_args_z_switches::_::parse", "bald_args_z_switches::_::set"]
+include = ["bald_args_plain::link_mode", "bald_args_plain::_", "bald_args_brackets::_", "bald_args_state::_", "bald_args_common::_", "bald_args_output_mode::_", "bald_args_spelling::link_mode", "bald_args_values::magic_mode", "bald_args_values::retain_mode", "bald_args_elf::_", "bald_args_threads::_", "bald_script_name::_", "bald_native_argv::Parse", "bald_native_argv::_::output", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_build_elf::_", "bald_args_unresolved::_", "bald_args_elf_formats::_", "bald_version_script::DynamicList", "bald_version_script::_::set_explicit_input", "bald_native_argv::_::default", "bald_args_gnu_defaults::_::default", "bald_args_build_id::_::default", "bald_args_build_id::_::apply", "bald_args_z_switches::_", "bald_layout_control::_::default", "bald_args_macho::option_policy::BalancedOrder", "bald_args_macho::option_policy::NegatableRefusals", "bald_args_macho::option_policy::_::default", "bald_args_macho::_::default", "bald_script_text::_", "bald_script_types::_", "bald_aarch64_errata_types::_::default", "bald_call_graph_types::_::default", "bald_balanced_order_types::_::default"]
 opaque = ["bald_args_state::FileRemap"]
 # State of other options, which these functions only carry along.
 types = ["bald_call_graph_types.SymbolName", "bald_script_sections.Sections", "bald_args_state.FileRemap", "bald_version_script.CheckedText", "bald_script_decls.MemoryAttributes", "bald_script_expr.AssignId", "bald_version_script.VersionScript", "bald_version_wildcards.any.AnyPattern", "bald_symbol_pattern.text.Name", "bald_symbol_pattern.raw.RawPattern", "bald_symbol_pattern.StarGlob", "bald_symbol_list.SymbolList", "getrandom.error.Error", "bald_symbol_pattern.bytes.BytePattern"]
 functions = ["bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default"]
 uses = ["output-apply-types", "input-selection"]
 cases = "CommandCases"
-modules = { CommandWords = ["parse_scope", "parse_mode"], CommandInputs = ["change", "push_ok'"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_value"], CommandRead = [], CommandLine = ["runs"], CommandStart = ["input", "common", "layout", "link", "dynamic", "macho"], CommandSpelled = ["covered", "same_line", "clang_spelled"], CommandPlain = ["plain", "finish_plain"], BaldStageCommand = ["command", "options", "builds", "settles", "archives"] }
+modules = { CommandWords = ["parse_scope", "parse_mode"], CommandInputs = ["change", "push_ok'"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_value", "parse_switch", "set_switch"], CommandRead = [], CommandLine = ["runs"], CommandStart = ["input", "common", "layout", "link", "dynamic", "macho"], CommandSpelled = ["covered", "same_line", "clang_spelled"], CommandPlain = ["plain", "finish_plain"], BaldStageCommand = ["command", "options", "builds", "settles", "archives"] }
 
 [archive-providers]
 roots = ["crate::enter_unique", "crate::group", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
@@ -367,12 +364,6 @@ modules = { LoopRounds = [], MapDispatch = ["unrequested", "unwritten", "request
 roots = ["crate::walk::expand", "crate::walk::_::reach"]
 cases = "WalkCases"
 modules = { Straight = [], Walk = ["closure", "refused"] }
-
-[gc-unwind]
-roots = ["crate::expand_live_dependents"]
-include = ["bald_input_types::_"]
-cases = "UnwindPassCases"
-modules = { Straight = [], LoopRounds = [], UnwindPass = ["one_pass", "fixpoint"] }
 
 [dso-selection-policy]
 roots = ["crate::required::visit_missing", "crate::required::satisfied"]
@@ -463,3 +454,9 @@ roots = ["crate::widened", "{impl core::convert::TryFrom for bald_elf_abi::Sym32
 include = ["bald_elf_abi::_", "bald_binary_read::_"]
 cases = "SymbolRecordsCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], SymbolRecords = ["narrow_exact", "widened_exact", "read_back"] }
+
+[merge-eligibility]
+roots = ["crate::is_mergeable"]
+include = ["bald_elf_types::_"]
+cases = "MergeEligibleCases"
+modules = { Straight = [], MergeEligible = ["mergeable_exact"] }

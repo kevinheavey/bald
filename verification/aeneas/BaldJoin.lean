@@ -200,10 +200,12 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.Equivalent s.link wher
   accepts files args d asks linked := by
     obtain ⟨p,ran⟩ := inputs_complete ok asks linked
     obtain ⟨xs,raw,m,u,_⟩ := understood ok asks (readable_of asks linked) ran
-    obtain ⟨n,scan⟩ := Option.isSome_iff_exists.mp (ok.scan.complete files args d xs raw m p u linked)
+    rcases ok.scan.complete files args d xs raw m p u linked with some_ | bad
+    case inr => exact .inr (.inr (.inr bad))
+    obtain ⟨n,scan⟩ := Option.isSome_iff_exists.mp some_
     obtain ⟨sizes,unwind⟩ := Option.isSome_iff_exists.mp (ok.unwind.sizes files args d xs raw m p u linked)
     rcases ok.arrange.complete files args d xs raw m p n sizes u linked scan unwind with some_ | bad
-    case inr => exact .inr (.inr bad)
+    case inr => exact .inr (.inr (.inl bad))
     obtain ⟨o,arrange⟩ := Option.isSome_iff_exists.mp some_
     obtain ⟨a,assign⟩ := Option.isSome_iff_exists.mp
       (ok.assign.complete files args d xs raw m p n sizes o u linked scan unwind arrange)

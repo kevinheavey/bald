@@ -13,37 +13,47 @@ variable {j : Job} {l : Layout} {b : ByteArray} {xs : List Alias}
 theorem verify_iff : verify j xs l b = true ↔ Verified j xs l b := by
   simp only [verify,Verified,Bool.and_eq_true,decide_eq_true_eq,verifyAt_iff,and_assoc]
 
+private theorem eligible_plain {p : Part} (h : eligible p = true) :
+    p.flags &&& 16 ≠ 0 ∧ p.zeroFill = false ∧ ∀ a ∈ p.block.sites, a.kind = .literal := by
+  simp only [eligible,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne,List.all_eq_true,beq_iff_eq] at h
+  exact ⟨h.1.1.1.1.1.1.1.1.1,h.1.1.1.1.1.1.1.2,fun a m => (h.1.1.2 a m).1⟩
+
 theorem overlap (ok : Preserves j xs l) :
     j.parts.Pairwise fun p q => ¬Apart l p q →
-      p.flags &&& 16 ≠ 0 ∧ q.flags &&& 16 ≠ 0 ∧ (p.flags = q.flags ∨ SameZero l p q) ∧
-      p.stride = q.stride ∧ family p = family q ∧ p.zeroFill = false ∧ q.zeroFill = false ∧
+      p.flags &&& 16 ≠ 0 ∧ q.flags &&& 16 ≠ 0 ∧ p.zeroFill = false ∧ q.zeroFill = false ∧
       (atId l p.block.id).address + (atId l q.block.id).file =
         (atId l q.block.id).address + (atId l p.block.id).file ∧
-      (atId l p.block.id).address % p.stride = (atId l q.block.id).address % q.stride := by
+      (SameBytes l p q ∨ (p.flags = q.flags ∧ p.stride = q.stride ∧ family p = family q ∧
+        (atId l p.block.id).address % p.stride = (atId l q.block.id).address % q.stride)) := by
   apply List.Pairwise.imp _ ok.2.1
   intro p q same touches
   have cond := same.resolve_left touches
-  simp only [shared,sharedAt,withBase,related,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at cond
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,stride⟩,flags⟩,_⟩,_⟩,delta⟩,offset⟩ := cond
-  simp only [eligible,Bool.and_eq_true,Bool.not_eq_true',bne_iff_ne] at left right
-  exact ⟨left.1.1.1.1.1.1.1.1.1,right.1.1.1.1.1.1.1.1.1,flags.imp_right of_decide_eq_true,stride,name,
-    left.1.1.1.1.1.1.1.2,right.1.1.1.1.1.1.1.2,delta,offset⟩
+  simp only [shared,sharedAt,withBase,compatible,related,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at cond
+  rcases cond with ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,name⟩,stride⟩,flags⟩,_⟩,_⟩,delta⟩,offset⟩ | same
+  · obtain ⟨m,z,_⟩ := eligible_plain left
+    obtain ⟨m',z',_⟩ := eligible_plain right
+    exact ⟨m,m',z,z',delta,.inr ⟨flags,stride,name,offset⟩⟩
+  · have same : SameBytes l p q := of_decide_eq_true same
+    obtain ⟨addr,file,_,left,right,_⟩ := same
+    obtain ⟨m,z,_⟩ := eligible_plain left
+    obtain ⟨m',z',_⟩ := eligible_plain right
+    exact ⟨m,m',z,z',by rw [addr,file],.inl ⟨addr,file,‹_›,left,right,‹_›⟩⟩
 
 /-- Equality of bytes before relocation cannot justify pooling. -/
 theorem relocated_apart (ok : Preserves j xs l) :
     j.parts.Pairwise fun p q =>
       (∃ a ∈ p.block.sites, a.kind ≠ .literal) ∨ (∃ a ∈ q.block.sites, a.kind ≠ .literal) →
         Apart l p q := by
-  have literals {p : Part} (h : eligible p) : ¬∃ a ∈ p.block.sites, a.kind ≠ .literal := by
-    rintro ⟨a,m,diff⟩
-    simp only [eligible,Bool.and_eq_true] at h
-    exact diff (beq_iff_eq.mp ((Bool.and_eq_true ..).mp (List.all_eq_true.mp h.1.1.2 a m)).1)
+  have literals {p : Part} (h : eligible p = true) : ¬∃ a ∈ p.block.sites, a.kind ≠ .literal :=
+    fun ⟨a,m,diff⟩ => diff ((eligible_plain h).2.2 a m)
   apply List.Pairwise.imp _ ok.2.1
   intro p q disj has
   refine disj.resolve_right fun overlap => ?_
-  simp only [shared,sharedAt,withBase,related,Bool.and_eq_true] at overlap
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := overlap
-  exact has.elim (literals left) (literals right)
+  simp only [shared,sharedAt,withBase,compatible,related,Bool.and_eq_true,Bool.or_eq_true] at overlap
+  rcases overlap with ⟨⟨⟨⟨⟨⟨⟨⟨left,right⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ | same
+  · exact has.elim (literals left) (literals right)
+  · obtain ⟨_,_,_,left,right,_⟩ : SameBytes l p q := of_decide_eq_true same
+    exact has.elim (literals left) (literals right)
 
 theorem physical_field (ok : Preserves j xs l)
     {a : Site} (m : a ∈ sites j.source (oracle j.source.input)) :
@@ -59,18 +69,14 @@ theorem loaded (ok : Verified j xs l b) (scope : Supported j)
     memory b f.place f.width = f.write.bytes.map some :=
   housed_field ok.2.2.1 ok.2.1 scope m (ok.2.2.2.valid.2 _ (physical_field ok.1 m))
 
-/-- The common range reads back as zero at every byte. This covers
-both original sections and entries split after section GC. -/
-theorem zero_bytes (ok : Verified j xs l b) (scope : Supported j)
-    {p q : Part} (same : SameZero l p q) (live : p.block ∈ kept j.source (oracle j.source.input)) :
-    ∀ i < q.size, memory b ((atId l q.block.id).address+i) 1 = [some 0] := by
-  obtain ⟨_,size,addr,_,⟨_,_,sitesEq⟩,_⟩ := same
-  rw [← size,← addr]
-  intro i lt
-  have site : zeroSite p.block.id i ∈ sites j.source (oracle j.source.input) := by
-    apply List.mem_flatMap.mpr
-    exact ⟨p.block,live,by rw [sitesEq]; exact List.mem_map_of_mem (List.mem_range.mpr lt)⟩
-  exact (loaded ok scope site).2
+/-- Contributions with different entry sizes that share an address supply
+the same byte there, so either one describes what the program reads. -/
+theorem same_bytes {p q : Part} (same : SameBytes l p q) (i : Nat) :
+    (atId l p.block.id).address + i = (atId l q.block.id).address + i ∧
+      (p.block.sites[i]?).map Site.addend = (q.block.sites[i]?).map Site.addend := by
+  obtain ⟨addr,_,_,_,_,bytes⟩ := same
+  refine ⟨by rw [addr],?_⟩
+  rw [← List.getElem?_map,← List.getElem?_map,bytes]
 
 theorem merged_bytes {r : Request} (ok : prepare r = .ok j) (file : Verified j xs l b)
     {inputs p idx input f s} (src : Origin inputs p idx input f s) (mem : p ∈ j.parts)
