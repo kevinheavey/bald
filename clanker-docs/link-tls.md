@@ -1372,3 +1372,61 @@ conditional moves, the handler type and the descriptor destination.
 python3 verification/link_libc_tls_unwind.py "$ref" --bald target/debug/bald-elf --clang clang
 python3 verification/link_libc_tls_pointer.py "$ref" --bald target/debug/bald-elf --clang clang
 ```
+
+## The same results without a profile
+
+The theorems above are about files of the older command, whose profile lists every section and symbol.
+These modules prove them for any planned `SystemLink.Image` on x86-64, and for any file that
+[compares equal](system-link.md#comparing-other-linkers) to one:
+
+- [`SystemLinkScanProofs`](../verification/SystemLinkScanProofs.lean): each relocation has the entries that it needs, so `Linked` holds for every
+  finished file (`linked`).
+- [`SystemLinkTls`](../verification/SystemLinkTls.lean): an entry finds the address of its variable in any thread (`entry_reaches`). `Modules` has
+  what the loader decides, namely module numbers and the place of each block.
+- [`SystemLinkTlsAccess`](../verification/SystemLinkTlsAccess.lean) and [`SystemLinkTlsLocal`](../verification/SystemLinkTlsLocal.lean): the same for the code of our own files, by each access model
+  (`access_reaches`, `local_reaches`, `exec_reaches`), and for calls, exports and initial values.
+- [`SystemLinkTlsForms`](../verification/SystemLinkTlsForms.lean): running rewritten code gives the same address.
+- [`SystemLinkCompareThread`](../verification/SystemLinkCompareThread.lean) and [`SystemLinkTlsCompareProofs`](../verification/SystemLinkTlsCompareProofs.lean): each access that a comparison follows in another
+  linker's file finds its variable (`found_finds`), and two such files use the same one (`equivalent`).
+- [`SystemLinkTlsScope`](../verification/SystemLinkTlsScope.lean): a plan as input to the check of the [library search](#ordinary-dependencies-alongside-tls), which now takes any
+  program.
+
+They assume that the loader keeps to `Modules.Answers`: the search finds what the hash tables say, and `__tls_get_addr` and the
+descriptor resolvers return what glibc's do. A weak variable that is absent from the link has no address, so `equivalent` leaves it out.
+
+`SystemLinkThreadMain FILE [--with=LIBRARY]... [--against=LIBRARY]... ARGUMENT...` follows the accesses and the library search of another
+linker's file and of our own link of the same command. `--with=` names our libraries, `--against=` those of the other file. Libraries
+that are not named belong to the system, and it assumes that they supply what the others need.
+[The test](../verification/system_link_threads.py) uses files from GNU ld, LLD and Bald.
+
+This table has each theorem that depended on the profile. The modules' names start with `LinkReferenceDynamic`.
+Those on exceptions are in [the roadmap](lean-linker-roadmap.md#stream-111-unwinding-proofs).
+
+| Old theorem | New theorem |
+| --- | --- |
+| `TlsConsumerProofs`: `linked`, `TlsLocalProofs`: `linked`, `TlsProofs`: `linked`, `TlsStartupProofs`: `linked` | `linked` |
+| `TlsConsumerProofs`: `access`, `TlsLocalProofs`: `moduleRow`, `TlsStaticProofs`: `staticRow` | `access_entry`, `slot_asks`, `module_asks` |
+| `TlsConsumerProofs`: `resolver`, `indirectResolver`, `TlsLocalProofs`: `resolver`, `directCall`, `indirectCall`, `TlsCallProofs`: `pltTarget`, `gotTarget` | `call_entry`, `call_lands`, `indirect_loads`, `indirect_imports` |
+| `TlsConsumerProofs`: `intact`, `packedInstruction` | `code_kept` |
+| `TlsConsumerProofs`: `isolated` | `relocations_apart`, `entries_apart` |
+| `TlsRuntimeProofs`: `delivered`, `initialized`, `TlsLocalProofs`: `address`, `initialized`, `active`, `installed`, `TlsLocalRuntime`: `deliveredGD`, `tupleLoaded`, `TlsStaticProofs`: `staticByte`, `staticInstalled`, `staticRead` | `access_reaches`, `entry_reaches`, `starts`, `slot_still` |
+| `TlsLocalRuntime`: `delivered`, `TlsLocalProofs`: `moduleId` | `local_reaches`, `module_asks` |
+| `TlsStartupProofs`: `initialAddress`, `localAddress`, `field` | `access_reaches`, `exec_reaches` |
+| `TlsStartupProofs`: `startup`, `firstSlot` | `Facts.start` with `indirect_imports`, `call_goes`, `first_call` |
+| `TlsLanguageProofs`: `registration` | `place_reaches`, `pointer_loaded` |
+| `TlsLanguageProofs`: `part`, `ordinaryWord`, `TlsMemory`: `source`, `unchanged` | `code_kept`, `constant_loaded`, `pointer_loaded`, `slot_loaded`, `View.settled` |
+| `TlsProofs`: `exported`, `TlsPublicProofs`: `declared`, `TlsPackProofs`: `symbol` | `symbol_place`, `symbol_published` |
+| `TlsProofs`: `template_bytes`, `TlsPackProofs`: `initialized`, `zero`, `aligned` | `data_starts`, `zero_starts` |
+| `TlsPublicProofs`: `resolution`, `singleton`, `unique`, `preempted` | `name_finds`, `own_home`, `home_found`, `preempted` |
+| `TlsRelaxProofs`: `relaxed` | `lowered_loaded`, `lowered_installed`, `program_general` |
+| `RuntimePrivateProofs`: `privateSite`, `paired`, `RuntimeStaticProofs`: `staticSite`, `pairedStatic`, `TlsCompareProofs`: `caller` | `Section.complete`, `Threads.complete` |
+| `TlsCompareProofs`: `preserved`, `target`, `stored` | `code_loaded`, `number_loaded`, `leads_loaded` |
+| `TlsCompareProofs`: `loadedBody` | `Agreement.section_loaded` |
+| `TlsCompareProofs`: `delivered`, `RuntimeTlsProofs`: `observed`, `RuntimePrivateProofs`: `lookupWords`, `privateGD`, `privateLD`, `RuntimeStaticProofs`: `descriptorOffset`, `relaxedGD`, `staticRead` | `found_finds`, `found_block`, `found_sum`, `found_load`, `found_stored`, `general_returns` |
+| `TlsCompareProofs`: `resolver` | `called_lands` |
+| `TlsCompareProofs`: `equivalent`, `RuntimeTlsProofs`: `sameOffset` | `same_variable`, `equivalent` |
+| `RuntimeTlsProofs`: `sameTemplate`, `imageBytes`, `initialized`, `RuntimePrivateProofs`: `templateByte`, `privateByte`, `initialized`, `RuntimeStaticProofs`: `staticInitial` | `part_starts`, `same_start` |
+| `TlsCrtProofs`, `TlsScopeProofs`: all | The same names. They now take any `Dependencies.Program` |
+
+`sameTemplate` said that both files have equal templates. Linkers can place the sections of one in different orders, so
+`same_start` says it for each input section at its own place.

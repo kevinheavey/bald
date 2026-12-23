@@ -69,6 +69,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
 | `SystemLinkCompare`, `SystemLinkCompareStatic`, `SystemLinkCompareScript`, `SystemLinkCompareStale`, `SystemLinkCompareMoved` | [Compare another linker's file](#comparing-other-linkers) with the plan |
+| `SystemLinkCompareThread` | Follow each [thread-local access](link-tls.md#the-same-results-without-a-profile) of a compared file |
 | `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
 | `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
@@ -131,6 +132,8 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
   and each relocated field in them its ABI value (`field_loaded`).
 - Pointers and GOT words hold the address of their symbol (`pointer_loaded`, `slot_loaded`), and thread-local GOT
   entries the module and offsets (`general_loaded`, `thread_loaded`).
+- On x86-64, each thread-local access in code computes the address of its variable in the block of the current
+  thread, by [every access model](link-tls.md#the-same-results-without-a-profile) (`access_reaches`).
 - On x86-64, running a PLT entry leads to the loader's choice of function once that is bound
   (`call_loaded`, `call_goes`). Before that, the slot has its first value (`pending_word`), and the entry leads to
   the loader's code with the module and the number of the function on the stack (`first_call`).
@@ -271,7 +274,8 @@ A thread-local access is compared by the address that it computes. A linker can
 keep its instructions, load the offset from the GOT instead, or put the offset
 in the code. Only the replacements that the ABI and known linkers use are
 accepted, together with the call that belongs to them. Module numbers, offsets
-and descriptors that the loader stores must be for the same symbol.
+and descriptors that the loader stores must be for the same symbol. The output says how many accesses it followed to
+their entry or offset. The theorems about code cover only these.
 
 A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
@@ -319,6 +323,8 @@ The theorems say what a successful comparison means:
   definition for one name, library and version.
 - `same_reference`: two files that both compare equal to one plan agree in each
   reference, including the module and offsets of thread-local ones.
+- `found_finds` and `equivalent`: each thread-local access computes the address of its variable, and two files that compare
+  equal to one plan use [the same variable](link-tls.md#the-same-results-without-a-profile).
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
 - `sections_apart`: compared sections do not share memory, apart from folded ones.

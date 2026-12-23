@@ -98,7 +98,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Now |
-| [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Now |
+| [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
@@ -885,7 +885,7 @@ been dropped.
   TLS providers in `LinkReferenceDynamicRuntimeLeafProofs.lean`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
-- Once streams 110 to 112 are finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
+- Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
   `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
   With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 
@@ -909,9 +909,10 @@ Streams 108 and 110 to 112 port proofs from profiles to a planned `SystemLink.Im
 
 ### Stream 110: thread-local proofs
 
-Port the theorems about thread-local accesses in code: `Tls*`, `RuntimeTls*`, `RuntimePrivate*` and `RuntimeStatic*`.
-
-**Done when** each of them holds for planned images and none of these modules uses `Job`.
+Finished. [The table](link-tls.md#the-same-results-without-a-profile) says which theorem about planned images replaces
+each one that used `Job`. The new modules don't use it. Stream 108 removes the old ones with the profiles, except for
+`TlsScope`, `TlsScopeProofs` and `TlsCrtProofs`, which now take any program. [Stream 111](#stream-111-unwinding-proofs) has
+`TlsRtti`, `TlsActions` and the exception theorems of `TlsLanguageProofs`.
 
 ### Stream 111: unwinding proofs
 
