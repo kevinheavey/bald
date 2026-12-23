@@ -8924,6 +8924,8 @@ from 1,367 to 1,234 (Blender 313 to 288):
 - The output is faulted in large folios, which the `-r` writer had never asked
   for. Eight writers are still the most that pay: with all threads Godot debug
   takes 1,199 ms.
+  Not with compressed debug sections, whose tables leave holes in the mapping
+  that a folio dirties: that took Godot debug from 1.5 to 2.3 s.
 
 **Left.** Assigning output sections, and the planning loop of the content copy
 (24 ms), are serial.
