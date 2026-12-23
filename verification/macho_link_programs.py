@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Apple programs through `clang` and `rustc`, then compare what they do.
+"""Build Apple programs through `clang`, `rustc` and `swiftc`, then compare what they do.
 
 Each program is built with the drivers' own link commands, once per linker,
 for arm64 and x86-64. Every linker must give the expected output.
@@ -37,7 +37,7 @@ RUN, LINK, NOTHING = "run", "link", "nothing"
 
 @dataclass
 class Program:
-    """`steps` are command lines. `cc`, `cxx`, `ar` and `rustc` stand for the
+    """`steps` are command lines. `cc`, `cxx`, `ar`, `rustc` and `swiftc` stand for the
     real tool with the options that choose the target and the linker, and
     `{rust}` for the directory of Rust's libraries. A step starting with `!`
     must fail in the linker."""
@@ -82,6 +82,42 @@ drop d0
 drop d1
 drop d2
 Some("bottom") true
+"""
+SWIFT = """Square 9.0
+no shape
+Circle 3.0
+no shape
+["side=2.0"]
+circle of 4.0 4.0
+free 4.0
+free 2.0
+14
+["cc", "bb", "aa"] c
+checked 3
+3
+checked 30
+caught tooLarge(30), true
+fill names
+2 6
+{"name":"x","sizes":[1,2]} [1, 2]
+385 55
+rings 0 5
+true 42 HEY!
+"""
+GREETED = "HELLO world 1\nhello you 1\nHELLO again 2 true\n2\n[2, 3, 4] 81\n"
+FRAMES = """leave fail
+leave shared
+leave plain
+first caught 3
+leave fail
+leave shared
+leave second
+second caught 4
+leave fail
+leave shared
+leave fail
+leave shared
+sum 48
 """
 LIBRARY = """0:3,1:3,2:3,3.1415927ff
 411
@@ -161,6 +197,8 @@ def programs():
             f"cxx {options} -dynamiclib -install_name @rpath/libproblem.dylib library.cc -o libproblem.dylib",
             f"cxx {options} main.cc libproblem.dylib -Wl,-rpath,@executable_path -o out",
         ], "caught 2\nlibrary frame unwound\ncaught 4\n504\n", libraries=["libproblem.dylib"], minimum=minimum)
+        yield Program(f"cxx-frames{name}", "cxx_frames", [f"cxx {options} main.cc second.cc -o out"], FRAMES,
+                      minimum=minimum)
         yield Program(f"cxx-library{name}", "cxx_library", [f"cxx {options} main.cc join.cc -o out"], LIBRARY, 9,
                       linux=NOTHING, minimum=minimum)
 
@@ -202,6 +240,21 @@ def programs():
         "rustc -Cprefer-dynamic -L. --extern=dep=libdep.dylib app.rs -o out "
         "-Clink-arg=-Wl,-rpath,@executable_path -Clink-arg=-Wl,-rpath,{rust}"],
         "woof 7 2\nSome(\"from dependency\")\n", linux=LINK)
+
+    # Before macOS 12, the parts of the runtime that newer systems have are linked in.
+    for name, options, minimum in [("", "", "13.0"), ("-optimized", "-O -Xlinker -dead_strip", "13.0"),
+                                   ("-debug", "-g", "13.0"), ("-old", "", "11.0")]:
+        yield Program(f"swift{name}", "swift", [f"swiftc {options} main.swift shapes.swift -o out"], SWIFT,
+                      linux=NOTHING, minimum=minimum)
+    module = "swiftc -parse-as-library -emit-module -module-name Greeter"
+    yield Program("swift-dylib", "swift", [
+        f"{module} -emit-library -enable-library-evolution greeter.swift -o libGreeter.dylib "
+        "-Xlinker -install_name -Xlinker @rpath/libGreeter.dylib",
+        "swiftc client.swift -I. -L. -lGreeter -Xlinker -rpath -Xlinker @executable_path -o out"],
+        GREETED, linux=NOTHING)
+    yield Program("swift-archive", "swift", [
+        f"{module} -c greeter.swift -o greeter.o", "ar libGreeter.a greeter.o",
+        "swiftc client.swift -I. -L. -lGreeter -o out"], GREETED, linux=NOTHING)
 
 
 class Failure(Exception):
@@ -320,6 +373,10 @@ class Setup:
             driver = linker.options() + ([] if MAC else target)
             return ["rustc", "--edition=2024", f"--target={ARCHES[arch]}", f"-Clinker={self.clang}",
                     *(f"-Clink-arg={a}" for a in driver), *args]
+        if tool == "swiftc":
+            driver = [a for option in linker.options() for a in ("-Xclang-linker", option)]
+            return ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-target",
+                    f"{arch}-apple-macosx{program.minimum}", *([] if "-c" in args else driver), *args]
         driver = {"cc": self.clang, "cxx": f"{self.clang}++"}[tool]
         return [driver, *target, *(["-std=c++17"] if tool == "cxx" else []),
                 *([] if "-c" in args else linker.options()), *args]

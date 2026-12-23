@@ -371,7 +371,7 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | [Formula and encoding](macho-link-relocations.md) of each type on arm64 and x86-64, with paired records and GOT relaxation | Finished |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
-| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): 43 programs linked from the commands of `clang` and `rustc`. Streams 34 and 44 to 47 add to it | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
+| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): programs linked from the commands of `clang`, `rustc` and `swiftc`. Streams 34 and 44 to 47 add to it | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
 
 ### Streams 32 to 34: basic linkers
 
@@ -398,9 +398,8 @@ so streams 40 and 41 start from there. Streams 42 and 43 take their programs out
 
 **Stream 34 is finished.** [The Mach-O linker](macho-linker.md) links the corpus's C programs for
 arm64, and theorems say what they do once dyld has loaded them. Dylibs, thread-locals and
-the C++ programs that Linux can run already pass too, and so does Objective-C. Left are single
-re-exported symbols, aliases and resolvers in 44, DWARF unwind records and range extension thunks
-in 45, and Swift in 46. No stream has the debug map for `-g` or the merging of equal
+the C++ programs that Linux can run already pass too. Left are single
+re-exported symbols, aliases and resolvers in 44, and range extension thunks in 45. No stream has the debug map for `-g` or the merging of equal
 literals yet.
 
 ### Streams 35 to 47: features

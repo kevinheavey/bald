@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the Lean linker for Mach-O, `MachoLinkMain`.
 
-It has to link the C and C++ programs of macho_link_programs.py for arm64
+It has to link the programs of macho_link_programs.py for arm64
 from Clang's own commands, and they have to run. They must define, import
 and export the same names as with LLD. Further cases check single options,
 errors, and that the audit of the output notices damage.
@@ -26,10 +26,10 @@ PRIVATE = {"dyld_stub_binder", "__dyld_private"}
 
 
 def programs(work):
-    subprocess.run([sys.executable, corpus.__file__, "--only", "^(c|cxx|objc)-", "--arch", "arm64", "--keep", work,
+    subprocess.run([sys.executable, corpus.__file__, "--arch", "arm64", "--keep", work,
                     "--linker", f"lean={LINKER}", "--linkers", "lld,lean"], check=True)
     images = [p for p in work.glob("*/arm64-lean/*") if p.suffix == ".dylib" or p.name == "out"]
-    if len(images) < 30:
+    if len(images) < 45:
         sys.exit(f"found only {len(images)} images")
 
     def compare(image):
@@ -45,7 +45,7 @@ def programs(work):
 
 def damage(work):
     """The audit may only miss changes to bytes that nothing reads."""
-    for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2), ("c-selectors", 2)]:
+    for name, link in [("c-basic", 1), ("c-basic-old", 1), ("c-dylib", 2), ("c-selectors", 2), ("cxx-frames", 1)]:
         where = work / name / "arm64-lean"
         lines = (where / f"link-{link}/args").read_text().splitlines()
         seen = corpus.run([AUDIT, "250", *(line[1:-1] for line in lines)], where)
@@ -194,6 +194,69 @@ def errors(work, setup, linker):
             sys.exit(f"words {flag} printed {output!r} and exited with {status} {error}")
 
 
+STUB = """--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '{0}'
+{1}exports:
+  - targets: [ arm64-macos ]
+    symbols: [ {2} ]
+...
+"""
+PASSES = """reexported-libraries:
+  - targets: [ arm64-macos ]
+    libraries: [ {} ]
+"""
+
+
+def homes(work):
+    """Which library each name comes from, if stubs pass on others or tell of older homes."""
+    work.mkdir()
+    old = "/usr/lib/swift/libold.dylib"
+    for path, passes, names in [
+        ("usr/lib/swift/libouter", ["/usr/lib/libshown.dylib", "/usr/lib/swift/libhidden.dylib"], ["_outer"]),
+        ("usr/lib/libshown", [], ["_shown", f"$ld$previous${old}$$1$11.0$14.0$_moved$", "_moved"]),
+        ("usr/lib/swift/libhidden", [], ["_hidden"]),
+        # Both have the same older home.
+        ("usr/lib/swift/libone", [], ["_one", f"$ld$previous${old}$$1$11.0$14.0$$"]),
+        ("usr/lib/swift/libtwo", [], ["_two", f"$ld$previous${old}$$1$11.0$14.0$$"]),
+    ]:
+        stub = work / f"sdk/{path}.tbd"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        passes = PASSES.format(", ".join(f"'{p}'" for p in passes)) if passes else ""
+        stub.write_text(STUB.format(f"/{path}.dylib", passes, ", ".join(f"'{n}'" for n in names)))
+    names = ["outer", "shown", "moved", "hidden", "one", "two"]
+    (work / "main.c").write_text("".join(f"void {n}(void); " for n in names) + "int main(void) { " +
+                                 "".join(f"{n}(); " for n in names) + "return 0; }")
+    corpus.run(["clang", "--target=arm64-apple-macos13.0", "-c", "main.c"], work)
+    outer, shown = "/usr/lib/swift/libouter.dylib", "/usr/lib/libshown.dylib"
+    split = {"outer": outer, "shown": shown, "moved": old, "hidden": outer, "one": old, "two": old}
+    for flags, expected in [([], split), (["-no_implicit_dylibs"], split | {"shown": outer})]:
+        corpus.run([LINKER, *BASIC, "main.o", "-syslibroot", work / "sdk", f"-L{work}/sdk/usr/lib/swift", "-louter", "-lone",
+                    "-ltwo", *flags], work)
+        text = corpus.run(["llvm-nm", "-mu", "out"], work)
+        seen = {n: re.search(rf" _{n} \(from (\w+)\)", text)[1] for n in names}
+        if seen != {n: Path(p).stem for n, p in expected.items()}:
+            sys.exit(f"wrong homes with {flags}: {seen}")
+        loaded = re.findall(r"^\t(\S+) ", corpus.run(["llvm-objdump", "--macho", "--dylibs-used", "out"], work), re.MULTILINE)
+        if sorted(loaded) != sorted(set(expected.values())):
+            sys.exit(f"wrong libraries with {flags}: {loaded}")
+
+
+def frames(work, setup):
+    """Functions that have only a record in __eh_frame, as old compilers gave them."""
+    work.mkdir()
+    source = corpus.SOURCES / "cxx_frames"
+    for name in ("main", "second"):
+        corpus.run(["clang++", "--target=arm64-apple-macos13.0", "-std=c++17", "-femit-dwarf-unwind=always", "-c",
+                    source / f"{name}.cc", "-o", f"{name}.o"], work)
+        corpus.run(["llvm-objcopy", "--remove-section=__LD,__compact_unwind", f"{name}.o"], work)
+    corpus.run([LINKER, *BASIC, "main.o", "second.o", "-syslibroot", setup.sdk, "-lSystem", "-lc++"], work)
+    output, status, error = setup.start(corpus.Program("frames", "", []), "arm64", work)
+    if (output, status) != (corpus.FRAMES, 0):
+        sys.exit(f"frames printed {output!r} and exited with {status} {error}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary).resolve()
@@ -203,7 +266,8 @@ def main():
         linker = setup.linker("lean", LINKER, True)
         with ThreadPoolExecutor() as pool:
             jobs = [pool.submit(damage, work / "programs"), pool.submit(options, setup, linker),
-                    pool.submit(errors, work / "errors", setup, linker)]
+                    pool.submit(errors, work / "errors", setup, linker), pool.submit(homes, work / "homes"),
+                    pool.submit(frames, work / "frames", setup)]
             for job in jobs:
                 job.result()
     print(f"checked {len(OPTIONS)} sets of options and {len(ERRORS) + 3} errors, and the audit noticed the damage")

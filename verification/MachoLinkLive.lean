@@ -39,7 +39,9 @@ structure Function where
   encoding : Nat
   personality : Option Referent
   lsda : Option (Nat × Nat)
-  deriving Repr, Inhabited, DecidableEq
+  /-- The piece with its record in `__eh_frame`, and the unwind program there. -/
+  frame : Option (Nat × ByteArray) := none
+  deriving Inhabited, DecidableEq
 
 structure Pieces where
   all : Array Piece := #[]
@@ -49,6 +51,9 @@ structure Pieces where
   commons : HashMap String Nat := {}
   functions : Array Function := #[]
   deriving Inhabited
+
+/-- Unwind records are never needed for themselves, only by their functions. -/
+def Piece.frames (p : Piece) : Bool := p.segment == "__TEXT" && p.name == "__eh_frame"
 
 def Section.type (s : Section) : Nat := s.flags%256
 
@@ -67,7 +72,6 @@ def ObjectFile.supported (f : ObjectFile) : Result Unit := label f.path do
   for s in f.sections do
     if s.dropped then continue
     let name := s!"{s.segment},{s.name}"
-    require (!Read.isFrames s || s.size == 0) s!"{name}: DWARF unwind records are unsupported"
     require (known.contains s.type) s!"{name}: unsupported section type {s.type}"
   for s in f.symbols do
     require (!s.resolver) s!"{s.name}: symbol resolvers are unsupported"
@@ -121,8 +125,33 @@ private def readFunction (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFil
     | some q => do
       let some p ← place q | throw "an exception table is not in the output"
       pure (some p)
-  require (encoding/2^24%16 != 3) "a function needs DWARF unwind records, which are unsupported"
-  return some ⟨file,piece,offset,← field data (a.start+8) 4,encoding%2^28,personality,lsda⟩
+  return some ⟨file,piece,offset,← field data (a.start+8) 4,encoding%2^28,personality,lsda,none⟩
+
+/-- The compact encoding that defers to `__eh_frame`. The low 24 bits say where. -/
+def dwarf : Nat := 3*2^24
+
+/-- Use the records in `__eh_frame` for the functions of a file that have no
+compact encoding, or one that asks for such a record. -/
+private def addFrames (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) : Result Pieces := do
+  let mut out := x.functions
+  let mut index := HashMap.ofList ((out.toList.zipIdx.filter (·.1.file == file)).map fun (g,i) => ((g.piece,g.offset),i))
+  let place := fun (a : Nat) => do return x.locate r file (← Dwarf.sectionAt f a) a
+  for (k,a,g) in ← f.frames do
+    let (some (piece,offset),some (record,_)) := (← place g.start,x.locate r file k a) | continue
+    let lsda ← match g.lsda with
+      | none => pure none
+      | some l => do
+        let some p ← place l | throw "an exception table is not in the output"
+        pure (some p)
+    let new : Function := ⟨file,piece,offset,g.stop-g.start,dwarf,g.personality.map (r.referent file),lsda,some (record,g.program)⟩
+    match index[(piece,offset)]? with
+    | none =>
+      index := index.insert (piece,offset) out.size
+      out := out.push new
+    | some i => if out[i]!.encoding/2^24 == 3 && out[i]!.frame.isNone then out := out.set! i new
+  for g in out do
+    require (g.file != file || g.encoding/2^24 != 3 || g.frame.isSome) "a function without its record in __eh_frame"
+  return { x with functions := out }
 
 def make (r : Resolved) : Result Pieces := do
   let mut x : Pieces := {}
@@ -140,7 +169,10 @@ def make (r : Resolved) : Result Pieces := do
       for a in atoms[k]! do
         let data := if Read.zeroFilled s.flags then .empty else s.data.extract a.start (a.start+a.size)
         -- Clang can leave the descriptors of thread-local variables unaligned, but they hold pointers.
-        all := all.push ⟨some file,k,s.segment,s.name,s.flags,(if s.type == 0x13 then max s.align 8 else s.align),a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
+        let align := if s.type == 0x13 then max s.align 8 else if Read.isFrames s then 4 else s.align
+        -- Unwinders stop at a gap between two records, so there must be none.
+        require (!Read.isFrames s || (a.start%4 == 0 && a.size%4 == 0)) s!"{f.path}: unaligned unwind records"
+        all := all.push ⟨some file,k,s.segment,s.name,s.flags,align,a.start,s.address+a.start,a.size,data,a.fixups,a.symbols⟩
     x := { x with all, first := x.first.push first, atoms := x.atoms.push atoms }
   for g in r.table.globals do
     if let some (size,align) := g.chosen.bind (·.claim.common) then
@@ -155,6 +187,7 @@ def make (r : Resolved) : Result Pieces := do
           if a.size == 0 then continue
           if let some y ← label f.path (readFunction x r file f a s.data) then
             x := { x with functions := x.functions.push y }
+    if f.sections.any (·.frames) then x ← label f.path (addFrames x r file f)
   return x
 
 end Pieces
@@ -215,7 +248,7 @@ private def pinned (s : Symbol) : Bool := s.kept || s.desc &&& 0x10 != 0
 
 /-- Whether a piece stays although nothing refers to it. -/
 def root (j : Job) (p : Piece) : Bool :=
-  if j.lost p then false
+  if j.lost p || p.frames then false
   else if !j.options.collect then true
   else
     let type := p.flags%256
@@ -239,17 +272,17 @@ def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
     (ends j.resolved.files[file]! q ((field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
       (x.reach j.resolved file e).map (·.1)
 
-/-- What each piece needs. A function needs its personality and exception
-table. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever such a piece
+/-- What each piece needs. A function needs its personality, exception table
+and unwind record. S_ATTR_LIVE_SUPPORT turns the arrow round: whatever such a piece
 refers to needs the piece. -/
 def edges (j : Job) (x : Pieces) : Array (List Nat) := Id.run do
   let mut out := x.all.map (j.targets x)
   for i in [0:x.all.size] do
-    if x.all[i]!.flags &&& 0x8000000 != 0 then
+    if x.all[i]!.flags &&& 0x8000000 != 0 && !x.all[i]!.frames then
       for t in out[i]! do out := out.modify t (i :: ·)
   for f in x.functions do
     let more := (f.personality.bind fun p => x.of j.resolved (j.resolved.home p)).toList ++ f.lsda.toList
-    out := out.modify f.piece (more.map (·.1) ++ ·)
+    out := out.modify f.piece (more.map (·.1) ++ (f.frame.map (·.1)).toList ++ ·)
   return out
 
 def starts (j : Job) (x : Pieces) : List Nat :=

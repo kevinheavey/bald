@@ -5,7 +5,7 @@ namespace MachoLink
 open CoreLink
 
 namespace Output
-variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List Unwind × Nat}
+variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List (Unwind × Option ByteArray) × Nat}
 
 /-- dyld changes nothing in a segment that cannot be written. -/
 theorem constant_exact (h : MachoLink.Facts b v) (l : Loader) {s : Segment} (hs : s ∈ v.segments.toList)

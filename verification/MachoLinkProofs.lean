@@ -70,7 +70,7 @@ theorem number_memory (b : ByteArray) : ∀ (n p a : Nat) (m : Memory), p+n ≤ 
     simp only [ByteArray.get!,ByteArray.get,getElem!_pos b.data p (by simpa using (by omega : p < b.size))]
 
 namespace Output
-variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List Unwind × Nat}
+variable {x : Output} {b : ByteArray} {v : View} {c : Runtime.Contents} {es : List Effect} {rows : List (Unwind × Option ByteArray) × Nat}
 
 /-- **The linker delivers only sound images.** -/
 theorem link_sound (ok : x.link = .ok b) : x.Sound b := by
@@ -579,11 +579,11 @@ theorem live_exact {i : Nat} (lt : i < x.plan.pieces.all.size) :
   rw [H.placed i (List.mem_range.mpr lt),H.live,← Job.live_exact lt]
   simp [lt]
 
-/-- **From every address in a function, the unwinder finds its record**, or
-that it has none. -/
-theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Unwind} (mem : u ∈ rows.1) :
+/-- **From every address in a function, the unwinder finds its record**, with the
+program in the input's `__eh_frame` if that has it, or that it has none. -/
+theorem unwind_exact {ps : List Pointer} (valid : c.Valid b ps) {u : Unwind × Option ByteArray} (mem : u ∈ rows.1) :
     ∃ t r, Runtime.Tables.read b c.header = .ok t ∧ r ∈ c.unwind ∧ seen r = u ∧
-      ∀ pc, u.start ≤ pc → pc < r.stop → t.find pc = some r.found := by
+      ∀ pc, u.1.start ≤ pc → pc < r.stop → t.find pc = some r.found := by
   obtain ⟨t,read,finds⟩ := valid.unwinds
   rw [← H.unwind] at mem
   obtain ⟨r,hr,rfl⟩ := List.mem_map.mp mem

@@ -260,8 +260,19 @@ def indirect : List Indirect :=
     | .global name => (rows[name]?).elim .unnamed .symbol
     | .own .. => .unnamed
 
-/-- A row for each function, and rows without an encoding between them. -/
-def unwindRows : Result (List Unwind × Nat) := do
+/-- The compact encoding of a function. One that defers to `__eh_frame` says how far
+its record is from the start, or zero if that is too far. -/
+def encoding (f : Function) : Result Nat :=
+  match f.frame with
+  | none => .ok f.encoding
+  | some (record,_) => do
+    let (some a,some s) := (x.spot (record,0),x.layout.find? "__TEXT" "__eh_frame")
+      | throw "an unwind record is not in the output"
+    return f.encoding+(if a-s.address < 2^24 then a-s.address else 0)
+
+/-- A row for each function, with its program in `__eh_frame` if it has one,
+and rows without an encoding between them. -/
+def unwindRows : Result (List (Unwind × Option ByteArray) × Nat) := do
   let rows ← x.plan.functions.toList.mapM fun f => do
     let some start := x.spot (f.piece,f.offset) | throw "an unwind record is about a function that is not in the output"
     let personality ← match f.personality with
@@ -274,14 +285,14 @@ def unwindRows : Result (List Unwind × Nat) := do
       | some s => match x.spot s with
         | some a => pure (some a)
         | none => throw "an exception table is not in the output"
-    return ((⟨start,f.encoding,personality,lsda⟩ : Unwind),start+f.length)
+    return ((⟨start,← x.encoding f,personality,lsda⟩ : Unwind),f.frame.map (·.2),start+f.length)
   let sorted := rows.mergeSort fun a b => a.1.start ≤ b.1.start
   let mut out := []
   let mut finish := 0
-  for (r,stop) in sorted do
+  for (r,program,stop) in sorted do
     require (finish ≤ r.start) s!"two unwind records are about the code at {r.start}"
-    if finish != 0 && finish < r.start then out := ⟨finish,0,none,none⟩ :: out
-    out := r :: out
+    if finish != 0 && finish < r.start then out := (⟨finish,0,none,none⟩,none) :: out
+    out := (r,program) :: out
     finish := stop
   return (out.reverse,finish)
 

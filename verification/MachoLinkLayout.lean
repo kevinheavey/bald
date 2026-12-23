@@ -135,6 +135,7 @@ def rank (p : Part) : Nat :=
     | "__text" => 0
     | "__stubs" => 2
     | "__unwind_info" => 4
+    | "__eh_frame" => 5
     | _ => if p.code then 1 else 3
   else
     match p.type with

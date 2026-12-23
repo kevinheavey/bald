@@ -21,6 +21,7 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | --- | --- |
 | `MachoLinkOptions` | Read the command line, export lists and the options inside objects |
 | `MachoLinkObjc` | Make an object with what the linker adds for [Objective-C](#objective-c) |
+| `MachoLinkFrames` | Give every address in `__eh_frame` a relocation, and read [its records](#unwind-records) |
 | `MachoLinkInputs` | Find and read files, choose archive members, and repeat while objects ask for more libraries |
 | `MachoLinkResolve` | Choose one definition for each name |
 | `MachoLinkLive` | Divide sections into pieces and find those that something needs |
@@ -55,7 +56,7 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 | `cell_exact`, `stub_exact` | A GOT cell holds its symbol's address, and a stub jumps to the address in its symbol's cell |
 | `byte_exact`, `pieces_apart` | Other input bytes arrive in memory unchanged |
 | `live_exact` | A piece is in the image if and only if a chain of references leads to it from a root |
-| `unwind_exact` | The unwinder finds a function's record from every address in it |
+| `unwind_exact` | From every address in a function, the unwinder finds its record. If that is in `__eh_frame`, it runs the input's program |
 | `message_exact` | A call of `_objc_msgSend$NAME` loads a reference that holds the address of the string `NAME`, and jumps to `_objc_msgSend` |
 
 `target` is the address of a symbol. For a weak definition that is
@@ -85,6 +86,28 @@ The audit then decodes the stubs in the finished file.
 LLD also merges categories into classes, makes method lists relative and shares equal selector
 references. Those only make the output smaller, so the options for them are ignored.
 
+## Unwind records
+
+A function's compact encoding can defer to a record in `__eh_frame`. Rust, Swift's `async`
+functions and C++ that uses Apple's headers need this. Old objects may have only the record.
+Its fields hold distances, some without a relocation and some relative to a symbol
+that another file can replace. `ObjectFile.settle` turns each into a relocation against
+the file's own function, and then the records are pieces like any other:
+
+- A record stays only if its function does. It brings the shared part that it starts from.
+- If a function has a compact encoding that says everything, its record is left out.
+- Records follow each other without gaps, since a zero would end the table.
+
+## Swift
+
+Swift needs nothing of its own in the output. Objects ask for their libraries, and `$ld$`
+names in the SDK say where a name was in older systems. The same install name can then stand for
+several libraries, whose names count together.
+
+If a library passes on a public one, which is one directly in `/usr/lib` or a framework of the system,
+its names come from the public library itself. An older version of the first may not pass
+them on. `-no_implicit_dylibs` turns this off.
+
 ## Choices
 
 - **Chained fixups** are the default from macOS 12, as in Bald. LLD starts with
@@ -100,8 +123,7 @@ references. Those only make the output smaller, so the options for them are igno
 
 These are errors:
 
-- DWARF unwind records, which Rust's libraries and C++ built with Apple's headers have (stream 45),
-  and x86-64 (47).
+- x86-64 (stream 47).
 - Aliases, symbols with a resolver and LTO.
 - Branches beyond 128 MB, since there are no range extension thunks.
 - Unknown options.
@@ -113,7 +135,7 @@ These only make the output larger or harder to debug:
 
 ## Tests
 
-`macho_link_basic.py` runs the C, C++ and Objective-C programs of [the corpus](macho-programs.md) and
+`macho_link_basic.py` runs the programs of [the corpus](macho-programs.md) and
 compares the names in every image with LLD's. It checks options, errors, and that equal
 inputs give equal files. `MachoLinkAuditReplay` changes one byte of an image at a time, signs
 it again, and runs the audit. The test allows it to miss only changes to bytes that nothing
@@ -123,6 +145,5 @@ reads, such as padding after names and the UUID.
 dylib, and compares what they print with LLD's. It found that Clang can leave thread-local
 descriptors unaligned, so the linker aligns them.
 
-The `lean` job of `macho-programs.yml` links the same programs, and those that need
-the real libraries, Foundation or a bundle, against the macOS SDK. It runs them on Apple silicon. It leaves out
-`cxx-library`, which needs DWARF unwind records.
+The `lean` job of `macho-programs.yml` links every program, Swift's too, against the
+macOS SDK and runs it on Apple silicon.

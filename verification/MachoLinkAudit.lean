@@ -33,12 +33,13 @@ def filled (es : List Effect) : List (Nat × Nat) := (es.flatMap Effect.spans).m
 
 deriving instance DecidableEq for Segment
 
-/-- A row of the unwind table. The upper bits of a stored encoding only say
-where to find the personality function and the exception table. -/
-def seen (r : Runtime.Compact.Row) : Unwind := { r.view with encoding := r.found.encoding%2^28 }
+/-- What the unwinder finds, and its program if that is in `__eh_frame`. The upper bits of
+a stored encoding only say where the personality function and the exception table are. -/
+def seen (r : Runtime.Compact.Row) : Unwind × Option ByteArray :=
+  ({ r.view with encoding := r.found.encoding%2^28 },r.found.program)
 
 /-- What a file and the checkers' view of it have to do with the inputs. -/
-structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List Unwind × Nat) : Prop where
+structure Facts (b : ByteArray) (v : View) (c : Runtime.Contents) (es : List Effect) (rows : List (Unwind × Option ByteArray) × Nat) : Prop where
   arch : v.arch = x.job.arch
   kind : v.kind = x.job.options.kind.code
   platforms : v.platforms = [x.job.platform]

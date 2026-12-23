@@ -13,8 +13,8 @@ python3 verification/macho_link_programs.py --list
 
 The programs cover fixup formats, archives, dylibs that pass on other dylibs,
 weak symbols, constructors, thread-locals, export lists, bundles, C++
-exceptions within and between images, selector stubs, Objective-C classes and categories, and
-Rust programs, dylibs and static libraries. Two links must fail.
+exceptions within and between images, functions whose unwind record is in `__eh_frame`, selector stubs,
+Objective-C classes and categories, and Rust and Swift programs, dylibs and static libraries. Two links must fail.
 
 ## Linux and Mac
 
@@ -27,9 +27,9 @@ Rust programs, dylibs and static libraries. Two links must fail.
 
 Linux only links the Objective-C and Rust programs, because the emulator does
 not have the libraries that they call. Programs which need the C or C++
-standard library, `dlopen` or Foundation are left to a Mac.
+standard library, `dlopen` or Foundation are left to a Mac, and so are Swift's.
 
-[The Lean linker](macho-linker.md) links the C, C++ and Objective-C programs for arm64 in both places.
+[The Lean linker](macho-linker.md) links the programs for arm64 in both places.
 
 The Mac workflow runs every night and by hand:
 `gh workflow run macho-programs.yml --ref BRANCH`. macOS runners are
