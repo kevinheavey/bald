@@ -1,6 +1,6 @@
 import SystemLinkMachineProofs
-import SystemLinkMemoryProofs
-import SystemLinkRun
+import SystemLinkHost
+import SystemLinkScope
 import SystemLinkScriptProofs
 import Lean.Elab.Command
 

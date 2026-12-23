@@ -871,7 +871,10 @@ language library. The C++, Rust and TLS proofs depend on them.
 image and the files compared with it [hold in memory](system-link.md#in-memory). It covers pointers, GOT words,
 PLT calls on x86-64, late binding, RELRO, constant data and thread-local GOT entries.
 The interpreter of `Chain*` and its theorems hold for any program with a `Program` instance, and
-[`SystemLinkRun`](../verification/SystemLinkRun.lean) gives one for planned images.
+[`SystemLinkRun`](../verification/SystemLinkRun.lean) gives one for planned images. `CompareCode*` and `Exit*`
+work the same way, with `Caller` instances.
+[`SystemLinkScope`](../verification/SystemLinkScope.lean) has the symbol search, and
+[`SystemLinkNames`](../verification/SystemLinkNames.lean) has the results of `Version*`, `Visibility*` and `Symbolic*`.
 
 About 720 of the 1050 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
 link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
@@ -880,10 +883,9 @@ been dropped.
 **Next**
 - See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
   `--compare-code`, `--compare-exit` and `--compare-publication`.
-- Port symbol search under the [rules below](#rules-for-porting-these-proofs): tie `View.Choice.find` to the breadth-first
-  search of `Relr.Dynamic.resolve`, so that `Agree` in `same_memory` follows from the libraries, and port
-  `Version*`, `Visibility*` and `Host*`. `SameRun.found` has the result for whole programs.
-  The smaller interpreters in `CompareCode*` and `Exit*` need only their caller replaced.
+- Port `HostIndirect*` under the [rules below](#rules-for-porting-these-proofs), with the ifunc resolvers that it needs
+  (`Extended`, `Resolver*`): shared objects with ifuncs that leave names to the program that opens them.
+  [`SystemLinkHost`](../verification/SystemLinkHost.lean) covers shared objects without ifuncs.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.
 - Once streams 110 to 112 are finished, port what is left and remove each profile.

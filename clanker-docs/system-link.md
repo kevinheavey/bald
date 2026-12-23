@@ -108,6 +108,7 @@ the section headers (`Stage.run_extends`). In particular:
   places. Each import names the version and library of the definition
   that was chosen, each definition has the version that its own name or the
   version script gives it, and DT_NEEDED lists those libraries in order.
+- The loader looks up no definition that the file binds itself (`Facts.public_local`).
 - Each hash table finds exactly the defined rows of a name (`lookup_exact`).
 - The RELRO range can be protected and holds no data that stays writable.
 - A static PIE has no interpreter and no DT_NEEDED. All its dynamic
@@ -136,7 +137,26 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
 - Two files that compare equal to one plan have the same value for each reference (`same_memory`), each with
   its own layout, load address and order of calls. This assumes that both loads choose the same definitions (`Agree`).
 
-What the loader's own code does, the program's writes and symbol search are not part of this model.
+What the loader's own code does and the program's writes are not part of this model.
+
+**Symbol search.** `SystemLinkRunMain loads FILE --with=LIBRARY... ARGUMENT...` compares a file with our link of
+the same command, both loaded with these libraries. [If it passes](../verification/SystemLinkScope.lean), each
+reference to a name that only a library defines holds the same address in both (`SameLoads.same_address`), if the loader uses the
+breadth-first search (`View.Loader.Follows`). Either both files search themselves first or neither does (`same_priority`).
+
+**Names and versions.** `SystemLinkRunMain names ARGUMENT...` reads our own output with
+the reader of the search theorems. [It shows](../verification/SystemLinkNames.lean) that:
+
+- each import asks for its version and names its library (`import_version`)
+- each definition can be found, with its version, visibility and binding (`export_version`, `export_binding`)
+- a protected definition always binds to itself (`protected_binding`), and no relocation looks up one that
+  `-Bsymbolic` has bound (`public_local`)
+- the version records are those of the version script (`versions`), and `name@` is hidden without a version (`hidden_global`).
+
+**Names left to the program.** A shared object can use names that no input defines. `SystemLinkRunMain opens --host=FILE ARGUMENT...`
+reads our output together with a program that opens it. [Each such name](../verification/SystemLinkHost.lean) is then found in the program or
+a library that it starts with, has the right type, and gives every reference its address (`Opened.binding`). Without `--host`,
+the names are plain requests without a version (`Opened.obligation`).
 
 **Programs that run the same way.** [`SystemLinkRunMain`](../verification/SystemLinkRunMain.lean) takes an exit
 status, the file of another linker, the libraries of both programs (`--with=` for ours) and the linker command:
@@ -158,6 +178,8 @@ choice of which functions have been bound:
 
 This covers freestanding programs with integer code whose own code is in one section. The interpreter
 rejects anything else. It takes the place of the code and the symbol that each call or load needs from the comparison.
+With `--leaf`, all calls must be to functions that call nothing. `SameCalls` then says that each call reaches
+a function of the same module, name, version and code.
 [The test](../verification/system_link_run.py) uses files from all four linkers.
 
 These choices are inputs to the theorem, not conclusions. Tests cover

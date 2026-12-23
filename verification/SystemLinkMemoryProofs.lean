@@ -476,10 +476,10 @@ def Reference.target {x : Image} {v : View} {b : ByteArray} (l : View.Loader) (r
 /-- The word of each reference has this value in memory. -/
 theorem Reference.loaded {b : ByteArray} {v : View} (usual : v.Usual) (f : Reference x v b) (r : v.Read b) (word : f.use ≠ .descriptor)
     (history : List Call) (ready : View.Ready v l history f.site) :
-    ∃ row s, v.symbol b row = some s ∧ s.name = (x.wantedSymbol f.key).name ∧ s.version = (x.wantedSymbol f.key).version ∧
+    ∃ row s, rowAt v b f.use f.addend f.site = some row ∧ v.symbol b row = some s ∧ s.name = (x.wantedSymbol f.key).name ∧ s.version = (x.wantedSymbol f.key).version ∧
       peek 8 (v.memory b l history) (l.bias+f.site) = f.target l row := by
   obtain ⟨row,hrow,s,hs,name,version⟩ := f.bound
-  refine ⟨row,s,hs,name,version,?_⟩
+  refine ⟨row,s,hrow,hs,name,version,?_⟩
   simp only [rowAt,word,ite_false,Option.mem_def,Option.bind_eq_some_iff] at hrow
   obtain ⟨w,hw,use⟩ := hrow
   rw [View.word_loaded usual r hw history ready]
@@ -497,8 +497,8 @@ theorem same_memory {a b : ByteArray} {w v : View} {k l : View.Loader} (i : Refe
     (word : j.use ≠ .descriptor) (agree : Agree w v a b k.toChoice l.toChoice) (before after : List Call)
     (left : View.Ready w k before i.site) (right : View.Ready v l after j.site) :
     peek 8 (w.memory a k before) (k.bias+i.site) = peek 8 (v.memory b l after) (l.bias+j.site) := by
-  obtain ⟨m,s,hs,ns,vs,p⟩ := i.loaded usual one (use ▸ word) before left
-  obtain ⟨n,t,ht,nt,vt,q⟩ := j.loaded usual' two word after right
+  obtain ⟨m,s,_,hs,ns,vs,p⟩ := i.loaded usual one (use ▸ word) before left
+  obtain ⟨n,t,_,ht,nt,vt,q⟩ := j.loaded usual' two word after right
   rw [key] at ns vs
   have same := agree m n s t hs ht (ns.trans nt.symm) (vs.trans vt.symm)
   rw [p,q]

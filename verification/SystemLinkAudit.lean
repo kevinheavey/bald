@@ -198,7 +198,13 @@ def symbol (i : Nat) : Option Symbol := do
     | none => pure 0
     | some t => (v.offset b (t+2*i) 2).map fun p => v.machine.read b p 2
   return ⟨name,sect != 0,value,v.versions.lookup index,
-    (v.own.lookup (index%0x8000)).map (·,index ≥ 0x8000)⟩
+    if index == 0x8001 then some ([],true) else (v.own.lookup (index%0x8000)).map (·,index ≥ 0x8000)⟩
+
+/-- The type and binding, the visibility and the size of a symbol, as stored. -/
+def attributes (i : Nat) : Option (Nat × Nat × Nat) := do
+  let size := v.machine.format.symbol
+  let (_,info,other,_,_,n) := v.machine.format.readSymbol b (← v.offset b ((← v.tags.lookup 6)+size*i) size)
+  return (info,other,n)
 
 /-- The value which a word of the size of an address has once the loader is done,
 when that is an address or a constant. -/
@@ -497,6 +503,9 @@ def absent (f : Field) : Prop :=
 
 instance (f : Field) : Decidable (x.absent f) := by unfold absent; infer_instance
 
+/-- The rows of symbols that the loader has to look up. -/
+def asked : HashSet Nat := x.tables.rowOf.toList.foldl (fun s (k,row) => if x.plan.dynamic k then s.insert row else s) {}
+
 /-- The version that a name must have in the output. -/
 def wantedVersion (k : Key) : Option (List Nat × List Nat) :=
   match x.plan.place k with
@@ -522,7 +531,9 @@ def wantedSymbol (k : Key) : View.Symbol :=
   ⟨letters (splitVersion (x.plan.label k)).1,regular,x.published k,x.wantedVersion k,
     -- Other names, such as library copies, never have a version of ours.
     match x.plan.place k with
-      | .inside .. | .absolute _ | .layout _ => (ownVersion x.plan k).map fun (v,hidden) => (letters v,hidden)
+      | .inside .. | .absolute _ | .layout _ => (ownVersion x.plan k).bind fun (v,hidden) =>
+        -- Without any version there is no table to hide a name in.
+        if v.isEmpty && x.tables.versions.isEmpty then none else some (letters v,hidden)
       | _ => none⟩
 
 /-- All memory with contents of its own, apart from the headers. -/
@@ -653,6 +664,11 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   writable : ∀ e ∈ v.entries, v.allows 2 e.site (v.written b e) = true
   /-- Each loader-bound name asks for its own library and version. -/
   symbols : ∀ r ∈ x.tables.rowOf.toList, v.symbol b r.2 = some (x.wantedSymbol r.1)
+  attributes : ∀ r ∈ x.tables.rowOf.toList, let row := x.tables.rows[r.2]!
+    v.attributes b r.2 = some (16*row.binding+row.kind,row.visibility,row.size)
+  /-- The loader looks up nothing that is bound inside the file. A copy names the variable
+  that the file itself then defines. -/
+  lookups : ∀ e ∈ v.entries, e.row = 0 ∨ v.machine.request e.code = some .copy ∨ x.asked.contains e.row = true
   owners : ∀ g ∈ x.plan.link.source.globals.toList, g.honest x.plan.link.source
   needed : (v.tags.filter (·.1 == 1)).map (fun t => v.string b t.2) =
     x.plan.link.source.libraries.toList.map fun l => some (letters l.soname)
@@ -721,6 +737,9 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let once ← need _ "relocation count"
     let writable ← need _ "relocation site"
     let symbols ← need _ "dynamic symbol"
+    let attributes ← need _ "symbol attribute"
+    let asked := x.asked
+    let lookups ← need (∀ e ∈ v.entries, e.row = 0 ∨ v.machine.request e.code = some .copy ∨ asked.contains e.row = true) "symbol lookup"
     let owners ← need _ "definition"
     let needed ← need _ "library list"
     let hashed ← need _ "hash table"
@@ -736,7 +755,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let alone ← need _ "startup relocation"
     return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
       anchors.down,stream.down,thread.down,
-      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,owners.down,
+      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
       fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),stubs.down,reach.down,resolver.down,alone.down⟩⟩
 
