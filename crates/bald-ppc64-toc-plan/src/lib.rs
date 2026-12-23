@@ -184,10 +184,12 @@ fn group(
         index.map(|index| (file, index))
     })?;
     let align = files[file].sections[index].sh_addralign;
-    (align >= 8 || bytes == 0).then(|| Group {
+    // Slots before a section that need not be aligned get room to be.
+    let slack = if align < 8 && bytes != 0 { 8 } else { 0 };
+    Some(Group {
         start: Start::Input(InputSectionId::from_usize_unchecked(file, index)),
         entries,
-        bytes: bytes.next_multiple_of(align.max(1)),
+        bytes: (bytes + slack).next_multiple_of(align.max(1)),
     })
 }
 
@@ -365,7 +367,10 @@ pub fn resolve<'link>(
         let lost = || bald_error::internal("a ppc64 TOC lost its place");
         let output = output.ok_or_else(lost)?;
         let offset = end.checked_sub(group.bytes).ok_or_else(lost)?;
-        let start = outsecs[output].addr + offset;
+        let address = outsecs[output].addr;
+        let start = address + offset;
+        let start = if group.entries.is_empty() { start } else { start.next_multiple_of(8) };
+        let offset = start - address;
         owned.push((output, offset, end));
         starts.push(start);
         pointers.push((start & !0xff) + 0x8000);

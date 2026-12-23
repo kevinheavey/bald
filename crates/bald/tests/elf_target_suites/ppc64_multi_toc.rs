@@ -353,6 +353,12 @@ fn a_conditional_branch_needs_the_toc_pointer() {
     conditional_branch(".align 3");
 }
 
+/// Copied GOT slots are aligned before a `.toc` that is not.
+#[test]
+fn unaligned_toc_sections_start_a_toc() {
+    conditional_branch("");
+}
+
 fn conditional_branch(align: &str) {
     let Some(p) = Cross::new(&LE) else { return };
     let assembly = format!(
