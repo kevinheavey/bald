@@ -587,7 +587,7 @@ fn place(
             &|name| attempt.exports.as_ref().is_some_and(|p| p.exports(name, true)),
             attempt.lld,
         )?;
-        let complete::Completed { changed: all, mut unused, wanted } =
+        let complete::Completed { changed: all, mut unused, wanted, dead } =
             complete::complete(par, &parsed, checked, &shelf, &tables, grows, &mut gc, live_only)?;
         checked = all;
         if checked.settle(par, &parsed, &shelf, collects)? {
@@ -599,7 +599,7 @@ fn place(
         };
         checked.apply(par, (&parsed, &attempt.required, attempt.elf), &shelf, &gc, &mut unused, calls.proof())?;
         let changed = checked.changes();
-        bald_elf_replace_imports::defined(&hidden, changed)?;
+        bald_elf_replace_imports::defined(par, &hidden, changed, &dead)?;
         visibility.kept(
             par,
             &parsed,

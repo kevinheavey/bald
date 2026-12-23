@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-//! Edits that want back what a full link of the program discards.
+//! Edits that name, or want back, what a full link of the program discards.
 use crate::support::{gnu_dir, stdout_of};
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_host_tools::skip_unless;
@@ -47,6 +47,38 @@ impl Session<'_> {
 
 fn patched(stats: &str) {
     assert!(stats.contains("replace-link"), "the relink did not patch\n{stats}");
+}
+
+/// Code that nothing calls names a hidden function that nothing else does,
+/// as rustc's codegen units often do. A full link discards both, so the
+/// reference hides nothing in the image. Once the code is called, what
+/// defines the function is laid out with it.
+#[test]
+fn a_hidden_name_only_dead_code_uses_is_patched_around() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let flags = ["-fPIE", "-pie", "-ffunction-sections", "-Wl,--gc-sections"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "far.o"] };
+    std::fs::write(
+        dir.join("far.c"),
+        "__attribute__((visibility(\"hidden\"))) int deep(int x) { return x + 40; }\nint near(int x) { return x + 1; }\n",
+    )
+    .unwrap();
+    session.run("0", &[&["-O1", "-c", "far.c"][..], &flags].concat());
+    let main = |dead: &str, value: &str| {
+        format!(
+            "#include <stdio.h>\nint near(int);\n__attribute__((visibility(\"hidden\"))) int deep(int);\n{dead}\
+             int main(void) {{ printf(\"%d\\n\", {value}); return 0; }}\n"
+        )
+    };
+    let dead = "int unused(int x) { return deep(x) * 2; }\n";
+    session.step("main.c", &main("", "near(1)"), "2\n");
+    patched(&session.step("main.c", &main(dead, "near(2)"), "3\n"));
+    patched(&session.step("main.c", &main(dead, "near(3)"), "4\n"));
+    patched(&session.step("main.c", &main(dead, "unused(3)"), "86\n"));
+    session.step("main.c", &main(dead, "near(4)"), "5\n");
+    session.step("main.c", &main("", "near(5)"), "6\n");
 }
 
 /// Functions of an unchanged object that the link discarded, with zero-filled
