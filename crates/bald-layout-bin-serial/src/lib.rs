@@ -10,7 +10,7 @@ use bald_elf_types::{
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_classify::{dropped_final_metadata, uses_default_init_priority};
+use bald_layout_bin_classify::{dropped_final_metadata, memtag_membership, uses_default_init_priority};
 use bald_layout_bin_names::{
     SectionDisposition, decompressed_debug_name, discarded_note, incremental_pad_eligible, incremental_slot,
     is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, merge_class_name,
@@ -155,6 +155,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             if !(obj.sec_class[shndx].named() || relocatable && shdr.sh_type == SHT_LLVM_ADDRSIG)
                 || comdat_dropped
                 || relocatable && opts.mode.lld() && shdr.sh_type == 0x6fff_4c0c
+                || relocatable && memtag_membership(obj, shndx)
                 || !relocatable && dropped_final_metadata(obj, shndx, opts.mode.lld())?
             {
                 continue;

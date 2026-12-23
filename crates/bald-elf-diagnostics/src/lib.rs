@@ -1,3 +1,4 @@
+pub mod dynamic_relocs;
 mod map;
 pub mod weak_objects;
 use anyhow::{Context as _, Result};

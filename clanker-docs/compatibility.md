@@ -471,6 +471,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   global is tagged only if every object that mentions it records it: code
   built without `-fsanitize=memtag-globals` reaches globals untagged. LLD
   also tags common symbols, which Bald leaves untagged.
+  With tagged globals the loader reads every RELATIVE place as a tag offset,
+  so no address is stored there and `--apply-dynamic-relocs` is refused. `-r`
+  drops the tagging records in both modes: merged ones cannot say which input
+  reaches a global untagged.
 - LLD mode's `-z wxneeded` and `-z nobtcfi` write LLD's section-less
   PT_OPENBSD_WXNEEDED and PT_OPENBSD_NOBTCFI headers (PF_X, all else 0,
   after PT_GNU_STACK) on every target; GNU mode warns that they are ignored,

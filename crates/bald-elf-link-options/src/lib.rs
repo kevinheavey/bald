@@ -54,13 +54,6 @@ pub fn output_final_at_write(args: &LinkArgs<'_, '_>) -> bool {
         && !args.elf.diagnostics.debug_names
         && args.elf.diagnostics.separate_debug_file.is_none()
 }
-pub fn apply_dynamic_relocs(args: &LinkArgs<'_, '_>, arch: Arch) -> bool {
-    args.elf
-        .layout
-        .content
-        .apply_dynamic_relocs
-        .unwrap_or(!matches!(arch, Arch::Riscv64 | Arch::Riscv64Be | Arch::Sparc64 | Arch::Amdgpu))
-}
 
 pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<Options<'a>> {
     let LinkOptionsInputs {
