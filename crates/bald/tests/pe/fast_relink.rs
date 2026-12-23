@@ -2001,6 +2001,24 @@ fn a_changed_res_input_patches() {
     assert_exit(&t, 42);
 }
 
+/// The image's header names where the resource directory starts. Resources
+/// that return after an empty `.res` do not go beside the empty directory.
+#[test]
+fn resources_that_return_start_where_the_header_points() {
+    let Some(t) = P::with_tools_quiet() else { return };
+    let o = t.cc("entry.s", ".text\n.globl entry\nentry: movl $42,%eax\nretq\n");
+    let res = t.path("app.res");
+    let extra = [res.to_str().unwrap()];
+    fs::write(&res, resource_file(b"version 4.5.3")).unwrap();
+    link_replacing(&t, &o, &extra);
+    // Only the empty entry every `.res` starts with.
+    fs::write(&res, &resource_file(b"")[..32]).unwrap();
+    assert_patched(&link_replacing(&t, &o, &extra), "a .res input without resources");
+    fs::write(&res, resource_file(b"version 4.5.4")).unwrap();
+    link_replacing(&t, &o, &extra);
+    assert_eq!(first_resource(&t.path("app.exe")), b"version 4.5.4");
+}
+
 /// Re-placing refuses COMDATs selected by contents and a damaged state.
 #[test]
 fn re_placing_refuses_content_comdats_and_damaged_state() {

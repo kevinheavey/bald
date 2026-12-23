@@ -613,6 +613,10 @@ pub fn place(
                 (at, capacity)
             }
         };
+        // The header names .rsrc's start, where the resource tree must stay.
+        if off != 0 && matches!(name, b".rsrc" | b".rsrc$01") && previous.is_none_or(|p| p.off != off) {
+            return Err(format!("{} would move its resource directory", object.name).into());
+        }
         if pointers && cfg(name) && previous.is_none_or(|p| (p.out, p.off, p.capacity) != (out, off, capacity)) {
             return Err(moved_pointers().into());
         }
