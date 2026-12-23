@@ -64,28 +64,25 @@ impl<T> Pending<T> {
     }
     pub fn remove(&mut self, par: &bald_par::Par, index: &usize) -> Option<T> {
         self.entries.remove(index).map(|receiver| {
-            if self.limit <= 4 {
-                // A two-worker process uses its caller as one pool worker.
-                // Help queued parses while waiting instead of idling half the
-                // pool. Outside a worker, or once only running jobs remain,
-                // the channel can wait without spinning.
-                // `return` leaves this closure, not `remove`.
-                let helped = (|| {
-                    loop {
-                        match receiver.try_recv() {
-                            Ok(value) => return Some(value),
-                            Err(mpsc::TryRecvError::Disconnected) => {
-                                panic!("archive parse worker stopped")
-                            }
-                            Err(mpsc::TryRecvError::Empty) => {}
-                        }
-                        if par.yield_now() != Some(rayon::Yield::Executed) {
-                            return None;
-                        }
-                    }
-                })();
-                if let Some(value) = helped {
-                    return value;
+            // A two-worker process uses its caller as one pool worker. Help
+            // queued parses while waiting instead of idling half the pool.
+            // In a larger pool leave them to the others, unless none comes:
+            // Rayon may wake nobody for a job in this worker's own queue.
+            let help_all = self.limit <= 4;
+            if !help_all && let Ok(value) = receiver.recv_timeout(std::time::Duration::from_millis(1)) {
+                return value;
+            }
+            // Outside a worker, or once only running jobs remain, the channel
+            // can wait without spinning.
+            loop {
+                match receiver.try_recv() {
+                    Ok(value) => return value,
+                    Err(mpsc::TryRecvError::Disconnected) => panic!("archive parse worker stopped"),
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
+                let helped = if help_all { par.yield_now() } else { par.yield_local() };
+                if helped != Some(rayon::Yield::Executed) {
+                    break;
                 }
             }
             receiver.recv().expect("archive parse worker stopped")
@@ -185,5 +182,42 @@ mod tests {
         }));
         assert!(result.is_err());
         assert_eq!(pending.available(), 2);
+    }
+
+    /// A pool may wake nobody for the parses its own worker queues, and then
+    /// that worker must run them, however many workers there are.
+    #[test]
+    fn waiting_caller_runs_the_jobs_no_other_worker_took() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let (busy, started) = mpsc::channel();
+        let finish = [(); 2].map(|()| {
+            let (finish, finished) = mpsc::channel::<()>();
+            let busy = busy.clone();
+            #[expect(clippy::disallowed_methods, reason = "a test's root")]
+            bald_par::Par::spawn_on(&pool, move |_| {
+                busy.send(()).unwrap();
+                let _ = finished.recv();
+            });
+            finish
+        });
+        started.iter().take(2).for_each(drop);
+        // Without the caller's help, the link would wait for ever.
+        let (done, waited) = mpsc::channel();
+        let watch = std::thread::spawn(move || {
+            let result = waited.recv_timeout(std::time::Duration::from_secs(20));
+            drop(finish);
+            result.is_ok()
+        });
+        bald_test_support_par::install(&pool, |par| {
+            let mut pending = Pending::new(6);
+            scoped(par, Some(&pool), |scope| {
+                assert!(pending.insert(scope.unwrap().1, 0, || 10));
+                assert!(pending.insert(scope.unwrap().1, 1, || 20));
+                assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &1)), Some(20));
+                assert_eq!(bald_test_support_par::par(|par| pending.remove(par, &0)), Some(10));
+            });
+        });
+        let _ = done.send(());
+        assert!(watch.join().unwrap(), "the parses waited for the busy workers");
     }
 }
