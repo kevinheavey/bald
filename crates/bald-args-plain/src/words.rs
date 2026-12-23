@@ -186,10 +186,8 @@ fn choose(
 
 /// GNU ld warns about it, which needs the other handlers.
 fn empty_soname(option: &str, value: Option<&str>) -> bool {
-    match value {
-        Some(value) if value.is_empty() => matches!(option, "-soname" | "--soname" | "-h"),
-        _ => false,
-    }
+    let Some(value) = value else { return false };
+    value.is_empty() && matches!(option, "-soname" | "--soname" | "-h")
 }
 
 /// Whether `step` knows the option, and the words after it that are left.
