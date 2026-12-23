@@ -264,6 +264,10 @@ impl<'a> TopParser for Parser<'a> {
         if self.st.include_depth >= 128 {
             return Err(format!("maximum include depth exceeded while reading {}", path.display()).into());
         }
+        if self.st.included >= 1 << 18 {
+            return Err(format!("too many INCLUDEd files while reading {}", path.display()).into());
+        }
+        self.st.included += 1;
         let text = load(path)?;
         let first = acc.script.inputs.len();
         self.st.include_depth += 1;
