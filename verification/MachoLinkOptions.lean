@@ -80,6 +80,8 @@ structure Options where
   objc : Bool := false
   /-- -force_load_swift_libs: load all of Swift's libraries that objects ask for. -/
   swift : Bool := false
+  /-- -no_implicit_dylibs: do not load a library only because another passes it on. -/
+  umbrellas : Bool := false
   /-- -objc_stubs_small. -/
   smallStubs : Bool := false
   deriving Inhabited
@@ -112,7 +114,7 @@ for speed, or for smaller outputs. -/
 def quiet : List String := [
   "-demangle","-dynamic","-w","-no_deduplicate","-deduplicate","-search_paths_first","-no_eh_labels",
   "-function_starts","-data_in_code_info","-no_weak_imports_warning","-no_warn_duplicate_libraries",
-  "-noall_load","-no_implicit_dylibs","-ignore_auto_link_option_errors",
+  "-noall_load","-ignore_auto_link_option_errors",
   "-objc_category_merging","-no_objc_category_merging","-objc_relative_method_lists","-no_objc_relative_method_lists"]
 
 /-- The same, with one argument. Two configure LLVM, which only compiles LTO input. The
@@ -210,6 +212,7 @@ def step (o : Options) (arg : String) (rest : List String) : Result (Options × 
   | "-export_dynamic" => flag { o with offering := true }
   | "-ObjC" => flag { o with objc := true }
   | "-force_load_swift_libs" => flag { o with swift := true }
+  | "-no_implicit_dylibs" => flag { o with umbrellas := true }
   | "-objc_stubs_small" => flag { o with smallStubs := true }
   | "-objc_stubs_fast" => flag { o with smallStubs := false }
   | "-objc_abi_version" => value fun x => do

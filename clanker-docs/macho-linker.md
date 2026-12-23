@@ -79,7 +79,7 @@ right files were found and that resolution follows LLD's
 ## Unwinding
 
 A function has a compact record, one in `__eh_frame`, or both. x86-64 objects have both for most
-functions. If the compact one says how to unwind, the other is left out, as in LLD. Rust, and C++ frames
+functions. If the compact one says how to unwind, the other is left out, as in LLD. Rust, Swift's `async` functions, and C++ frames
 that no compact encoding can describe, need the DWARF kind.
 
 An object states most distances inside `__eh_frame` without relocations. `ObjectFile.explicit` replaces
@@ -117,6 +117,16 @@ The audit then decodes the stubs in the finished file.
 
 LLD also merges categories into classes, makes method lists relative and shares equal selector
 references. Those only make the output smaller, so the options for them are ignored.
+
+## Swift
+
+Swift needs nothing of its own in the output. Objects ask for their libraries, and `$ld$`
+names in the SDK say where a name was in older systems. The same install name can then stand for
+several libraries, whose names count together.
+
+If a library passes on a public one, which is one directly in `/usr/lib` or a framework of the system,
+its names come from the public library itself. An older version of the first may not pass
+them on. `-no_implicit_dylibs` turns this off.
 
 ## Choices
 
@@ -160,7 +170,7 @@ These only make the output larger or harder to debug:
 
 ## Tests
 
-`macho_link_basic.py` links the C, C++, Objective-C and Rust programs of [the corpus](macho-programs.md) for both
+`macho_link_basic.py` links the programs of [the corpus](macho-programs.md) for both
 machines and runs those that Linux can. It compares the names in every image, its export trie, and how each function
 unwinds, with LLD's, or with Bald's where LLD cannot link the program. It checks options, errors, and that equal
 inputs give equal files. `MachoLinkAuditReplay` changes one byte of an image at a time, signs
@@ -182,5 +192,5 @@ scripts/difftest-macho-apps.py WORK lua-x86_64 liblua-x86_64 ninja-x86_64 --vari
   --bald "$LEAN_PATH/MachoLinkMain"
 ```
 
-The `lean` job of `macho-programs.yml` links the same programs, and those that need
-the real libraries, Foundation or a bundle, against the macOS SDK. It runs them all on Apple silicon, with Rosetta for x86-64.
+The `lean` job of `macho-programs.yml` links every program, Swift's too, against
+the macOS SDK. It runs them all on Apple silicon, with Rosetta for x86-64.

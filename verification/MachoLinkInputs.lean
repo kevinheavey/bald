@@ -1,6 +1,7 @@
 import MachoLinkFrames
 import MachoLinkImage
 import MachoLinkObjc
+import MachoLinkFrames
 import MachoLinkRead
 import MachoLinkResolve
 import MachoLinkResolver
@@ -16,7 +17,7 @@ open Std
 structure Linked where
   library : Library
   loading : Loading
-  /-- Its own names and those of the libraries that it passes on. -/
+  /-- Its own names and those of the private libraries that it passes on. -/
   names : Array LibraryExport
   position : Nat
   /-- Nobody named it on the command line, so it is loaded only if it is used. -/
@@ -147,28 +148,51 @@ def readLibrary (want : Wanted) (path : String) : m (Array Library) := do
   | .libraries ls => return ls
   | _ => Disk.fail s!"{path}: not a library"
 
-/-- All names that a library passes on. `done` holds the install names seen so far. -/
-def passed (o : Options) (p : Platform) (want : Wanted) : Nat → Array Library → Library → List String →
-    m (Array LibraryExport × List String)
+/-- Whether programs may load a library that they know only through others: one directly
+in `/usr/lib`, or the main file of a framework of the system. -/
+def isPublic (o : Options) (l : Library) : Bool :=
+  let parts := l.installName.splitOn "/"
+  !o.umbrellas && l.clients.isEmpty && match parts with
+    | ["","usr","lib",_] => true
+    | "" :: "System" :: "Library" :: "Frameworks" :: folder :: _ => some folder == (parts.getLast?.map (· ++ ".framework"))
+    | _ => false
+
+/-- What a library offers. -/
+structure Passed where
+  /-- Its own names and those that it passes on. -/
+  names : Array LibraryExport
+  /-- Public libraries that it passes on, with older homes of single names and all
+  their other names. The image loads these itself, since other versions of the
+  first library may not pass them on. -/
+  others : Array (Library × List Library × Array LibraryExport) := #[]
+  /-- Older homes of single names of the private ones. -/
+  older : List Library := []
+  /-- The install names seen so far. -/
+  done : List String
+
+/-- Follow the libraries that one passes on. -/
+def passed (o : Options) (p : Platform) (want : Wanted) : Nat → Array Library → Library → List String → m Passed
   | 0, _, l, _ => Disk.fail s!"{l.path}: libraries pass each other on too deeply"
   | fuel+1, beside, l, done => do
-    let mut names := l.exports
-    let mut done := done
+    let mut x : Passed := { names := l.exports, done }
     for name in l.reexports do
-      if done.contains name then continue
-      done := name::done
+      if x.done.contains name then continue
+      x := { x with done := name :: x.done }
       let (found,beside) ← match beside.find? (·.installName == name) with
-        | some x => pure (x,beside)
+        | some y => pure (y,beside)
         | none => do
           let some path ← firstPresent (reexportPaths o l name)
             | Disk.fail s!"{l.path}: cannot find {name}, which it passes on"
           let ls ← readLibrary want path
           pure (ls[0]!,ls)
-      let found := (← Disk.lift (found.interpret p)).headD found
-      let (more,seen) ← passed o p want fuel beside found done
-      names := names ++ more
-      done := seen
-    return (names,done)
+      let (found,older) := match ← Disk.lift (found.interpret p) with
+        | l::ls => (l,ls)
+        | [] => (found,[])
+      let more ← passed o p want fuel beside found x.done
+      x := { x with done := more.done }
+      x := if isPublic o found then { x with others := x.others ++ #[(found,older ++ more.older,more.names)] ++ more.others }
+        else { x with names := x.names ++ more.names, others := x.others ++ more.others, older := x.older ++ older ++ more.older }
+    return x
 
 end Inputs
 
@@ -177,6 +201,8 @@ structure Inputs where
   /-- Archives are pools of members, and any other file is one of its own. -/
   pools : Array (String × List Candidate) := #[]
   linked : Array Linked := #[]
+  /-- Paths and install names of the libraries in `linked`. -/
+  whole : HashSet (String × String) := {}
   /-- What to do again if a later request names the same file. -/
   paths : HashSet String := {}
   deriving Inhabited
@@ -190,19 +216,32 @@ def clientNames (o : Options) : List String :=
   let stem := ((own.dropPrefix "lib").toString.splitOn ".").headD own
   o.client.elim [own,stem] ([·])
 
+/-- Add a library, or its names to another with the same install name. Two libraries
+can have the same older home. -/
+def link (x : Inputs) (l : Linked) : Inputs :=
+  match x.linked.findIdx? (·.library.installName == l.library.installName) with
+  | none => { x with linked := x.linked.push l }
+  | some i => { x with linked := x.linked.modify i fun y =>
+      { y with loading := if l.loading == .regular then y.loading else l.loading, implicit := y.implicit && l.implicit
+               names := y.names ++ l.names } }
+
+/-- Add a library with the older homes of its names, once. An older home comes first, so that it wins. -/
+def linkWhole (x : Inputs) (l : Linked) (older : List Library) : Inputs :=
+  let key := (l.library.path,l.library.installName)
+  if x.whole.contains key then x.link { l with names := #[] }
+  else
+    let x := older.foldl (fun x y => x.link ⟨y,l.loading,y.exports,l.position,true⟩) x
+    { x.link l with whole := x.whole.insert key }
+
 def addLibrary (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (position : Nat) (ls : Array Library)
     (loading : Loading) (implicit : Bool) : m Inputs := do
   let some l := ls[0]? | Disk.fail "empty library"
   Disk.lift (require (l.clients.isEmpty || (clientNames o).any l.clients.contains)
     s!"{l.path}: only {", ".intercalate l.clients} may link to it directly")
-  let main::others ← Disk.lift (l.interpret p) | Disk.fail "empty library"
-  if let some i := x.linked.findIdx? (·.library.installName == main.installName) then
-    return { x with linked := x.linked.modify i fun y =>
-      { y with loading := if loading == .regular then y.loading else loading, implicit := y.implicit && implicit } }
-  let (names,_) ← passed o p want 64 ls main [l.installName]
-  let others := others.map fun y => ⟨y,loading,y.exports,position,true⟩
-  -- The older home of a name comes first, so that it wins.
-  return { x with linked := x.linked ++ others.toArray.push ⟨main,loading,names,position,implicit⟩ }
+  let main::older ← Disk.lift (l.interpret p) | Disk.fail "empty library"
+  let y ← passed o p want 64 ls main [l.installName]
+  let x := x.linkWhole ⟨main,loading,y.names,position,implicit⟩ (older ++ y.older)
+  return y.others.foldl (fun x (l,older,names) => x.linkWhole ⟨l,.regular,names,position,true⟩ older) x
 
 /-- `optional` is for requests by objects, whose file may be missing. -/
 def add (o : Options) (p : Platform) (want : Wanted) (optional : Bool) (x : Inputs) (r : Request) : m Inputs := do

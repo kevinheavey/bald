@@ -70,10 +70,10 @@ def unwinding(image, arch):
 
 
 def programs(work):
-    subprocess.run([sys.executable, corpus.__file__, "--only", "^(c|cxx|objc|rust)(-|$)", "--keep", work,
+    subprocess.run([sys.executable, corpus.__file__, "--keep", work,
                     "--linker", f"lean={LINKER}", "--linkers", "lld,bald,lean"], check=True)
     images = [p for p in work.glob("*/*-lean/*") if p.suffix == ".dylib" or p.name == "out"]
-    if len(images) < 90:
+    if len(images) < 100:
         sys.exit(f"found only {len(images)} images")
 
     def compare(image):
@@ -344,6 +344,55 @@ def frames(work):
         sys.exit(f"the unwinder finds {rule} for a function without a prologue")
 
 
+STUB = """--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-macos ]
+install-name: '{0}'
+{1}exports:
+  - targets: [ arm64-macos ]
+    symbols: [ {2} ]
+...
+"""
+PASSES = """reexported-libraries:
+  - targets: [ arm64-macos ]
+    libraries: [ {} ]
+"""
+
+
+def homes(work):
+    """Which library each name comes from, if stubs pass on others or tell of older homes."""
+    work.mkdir()
+    old = "/usr/lib/swift/libold.dylib"
+    for path, passes, names in [
+        ("usr/lib/swift/libouter", ["/usr/lib/libshown.dylib", "/usr/lib/swift/libhidden.dylib"], ["_outer"]),
+        ("usr/lib/libshown", [], ["_shown", f"$ld$previous${old}$$1$11.0$14.0$_moved$", "_moved"]),
+        ("usr/lib/swift/libhidden", [], ["_hidden"]),
+        # Both have the same older home.
+        ("usr/lib/swift/libone", [], ["_one", f"$ld$previous${old}$$1$11.0$14.0$$"]),
+        ("usr/lib/swift/libtwo", [], ["_two", f"$ld$previous${old}$$1$11.0$14.0$$"]),
+    ]:
+        stub = work / f"sdk/{path}.tbd"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        passes = PASSES.format(", ".join(f"'{p}'" for p in passes)) if passes else ""
+        stub.write_text(STUB.format(f"/{path}.dylib", passes, ", ".join(f"'{n}'" for n in names)))
+    names = ["outer", "shown", "moved", "hidden", "one", "two"]
+    (work / "main.c").write_text("".join(f"void {n}(void); " for n in names) + "int main(void) { " +
+                                 "".join(f"{n}(); " for n in names) + "return 0; }")
+    corpus.run(["clang", "--target=arm64-apple-macos13.0", "-c", "main.c"], work)
+    outer, shown = "/usr/lib/swift/libouter.dylib", "/usr/lib/libshown.dylib"
+    split = {"outer": outer, "shown": shown, "moved": old, "hidden": outer, "one": old, "two": old}
+    for flags, expected in [([], split), (["-no_implicit_dylibs"], split | {"shown": outer})]:
+        corpus.run([LINKER, *BASIC, "main.o", "-syslibroot", work / "sdk", f"-L{work}/sdk/usr/lib/swift", "-louter", "-lone",
+                    "-ltwo", *flags], work)
+        text = corpus.run(["llvm-nm", "-mu", "out"], work)
+        seen = {n: re.search(rf" _{n} \(from (\w+)\)", text)[1] for n in names}
+        if seen != {n: Path(p).stem for n, p in expected.items()}:
+            sys.exit(f"wrong homes with {flags}: {seen}")
+        loaded = re.findall(r"^\t(\S+) ", corpus.run(["llvm-objdump", "--macho", "--dylibs-used", "out"], work), re.MULTILINE)
+        if sorted(loaded) != sorted(set(expected.values())):
+            sys.exit(f"wrong libraries with {flags}: {loaded}")
+
+
 def main():
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary).resolve()
@@ -353,7 +402,8 @@ def main():
         linker = setup.linker("lean", LINKER, True)
         with ThreadPoolExecutor() as pool:
             jobs = [pool.submit(damage, work / "programs"), pool.submit(options, setup, linker),
-                    pool.submit(errors, work / "errors", setup, linker), pool.submit(frames, work / "frames")]
+                    pool.submit(errors, work / "errors", setup, linker), pool.submit(frames, work / "frames"),
+                    pool.submit(homes, work / "homes")]
             for job in jobs:
                 job.result()
     print(f"checked {len(OPTIONS)} sets of options and {len(ERRORS) + 6} errors, and the audit noticed the damage")

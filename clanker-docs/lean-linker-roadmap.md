@@ -372,7 +372,7 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | [Formula and encoding](macho-link-relocations.md) of each type on arm64 and x86-64, with paired records and GOT relaxation | Finished |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
-| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): 55 programs linked from the commands of `clang` and `rustc`. Stream 46 adds to it | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
+| 31 Programs | `macho_link_programs*` | **Finished.** [The corpus](macho-programs.md): programs linked from the commands of `clang`, `rustc` and `swiftc` | CI runs what an emulator can on Linux and everything on a Mac, and compares LLD, Bald and Apple's linker |
 
 ### Streams 32 to 34: basic linkers
 
