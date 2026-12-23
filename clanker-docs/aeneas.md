@@ -88,7 +88,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 147 Kani harnesses:
+The suite replaced 154 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -284,6 +284,22 @@ The suite replaced 147 Kani harnesses:
 - [DynamicFlags](../verification/aeneas/DynamicFlags.lean): `DT_FLAGS` and
   `DT_FLAGS_1` for every architecture, any requested bits and a GOT of any size
   (Kani checked two slots).
+- [LebUnsigned](../verification/aeneas/LebUnsigned.lean) and
+  [LebSigned](../verification/aeneas/LebSigned.lean): the LEB128 readers give the sum
+  of the digits, or the right error, and stop after the right byte, for any bytes (Kani
+  checked twelve). [LebShort](../verification/aeneas/LebShort.lean): the short reader
+  takes just the numbers of two or three bytes. Its generic wrapper is not extracted. A
+  unit test checks that it leaves the position to its fallback.
+- [ForwardCursor](../verification/aeneas/ForwardCursor.lean): the lookup that keeps a
+  cursor always finds the first item with a key, for any items and queries in any order
+  (Kani checked four of each).
+- [RaggedOrder](../verification/aeneas/RaggedOrder.lean): a set of table positions gives
+  each of them once in row and column order, whether it sorts or scans, for tables and
+  sets of any size (Kani checked four entries).
+- [RevisionStamp](../verification/aeneas/RevisionStamp.lean): a cache's ledger revision
+  reads back, and the reader rejects a field with any one byte changed.
+  [CommandStamp](../verification/aeneas/CommandStamp.lean): a cache is certified only for
+  the command whose hash is both hashes of the link.
 - [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
   scatter gives every item its own slot. The slots cover the output, buckets are in
   order, and equal buckets keep the input order, for any number of chunks, items and

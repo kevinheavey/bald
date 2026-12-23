@@ -88,17 +88,3 @@ fn header_codec_preserves_the_existing_wire_layout() {
         .with_digest(header.output.digest());
     assert_eq!(output, expected);
 }
-
-#[cfg(kani)]
-#[kani::proof]
-fn cached_churn_identity_belongs_to_the_recorded_strict_command() {
-    let (full, churn, recorded): (u64, u64, Option<u64>) = kani::any();
-    let identity = StrictChurn::from_hashes(full, churn).for_command(recorded.and_then(NonZeroU64::new));
-    let expected = recorded.filter(|hash| *hash != 0 && *hash == full && *hash == churn);
-    assert_eq!(identity.map(NonZeroU64::get), expected);
-    kani::cover!(identity.is_some(), "ordinary full command certifies both argument hashes");
-    kani::cover!(
-        full != 0 && full == churn && recorded == Some(full ^ 1),
-        "positional rename invalidates the certificate"
-    );
-}
