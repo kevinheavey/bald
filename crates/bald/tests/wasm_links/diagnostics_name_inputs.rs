@@ -33,6 +33,16 @@ fn an_unwritable_output_names_itself_and_not_a_temporary_file() {
     assert!(!stderr.contains(".tmp"), "{stderr}");
 }
 
+/// The trace is written last, and its failure named nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_time_trace_that_does_not_fit_is_named() {
+    let Some(t) = setup_with_ar() else { return };
+    let object = compile(t.path(), "start", "void _start(void) {}", &[]);
+    let stderr = refused(t.path(), &["--time-trace=/dev/full"], &[&object]);
+    assert_mentions(&stderr, &["cannot write --time-trace /dev/full: No space left on device"]);
+}
+
 #[test]
 fn inputs_that_are_not_objects_say_so() {
     let Some(t) = setup_with_ar() else { return };
