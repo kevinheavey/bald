@@ -238,3 +238,32 @@ fn a_missing_home_is_not_made_for_the_default_cache() {
         links.is_dir()
     }));
 }
+
+/// Meson's `has_link_argument` and CMake's `check_linker_flag` ask whether the
+/// linker has an option by linking with it. Under its own name Bald reads
+/// every format's options, but no ELF linker has these.
+#[test]
+fn an_elf_link_refuses_the_options_only_other_formats_have() {
+    let dir = tempfile_dir();
+    assemble(&dir, "a", ".globl _start\n_start: ret\n");
+    let object = dir.join("a.o");
+    let link = |options: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_bald"));
+        command.env("BALD_CACHE", "0").args(options).arg(&object).arg("-o").arg(dir.join("out"));
+        command.output().unwrap()
+    };
+    for option in
+        ["-dead_strip", "-search_paths_first", "-bind_at_load", "-no_compact_unwind", "--subsystem=windows", "/OPT:REF"]
+    {
+        for options in [["-m", "elf_x86_64", option], [option, "-m", "elf_x86_64"]] {
+            let out = link(&options);
+            let errors = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && errors.contains(option), "{options:?}: {errors}");
+        }
+    }
+    for option in ["--gc-sections", "-dynamic-linker=/x", "-export-dynamic", "--spare-program-headers=3", "--no-fork"] {
+        let out = link(&["-m", "elf_x86_64", option]);
+        assert!(out.status.success(), "{option}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}

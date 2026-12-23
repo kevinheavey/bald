@@ -778,7 +778,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - Under the names `ld.mold`, `mold` and a prefixed `*-ld.gold`, Mach-O options
   (`-arch`, `-preload`, `--icf=safe_thunks`) are refused, as mold and gold
   refuse them, so those names do not link Mach-O. The automatic `bald` driver
-  takes them, and prints their warnings whatever format it links.
+  takes them, and prints their warnings, unless `-m` names an ELF emulation,
+  as compiler drivers' links do. It then refuses the options only Mach-O or PE
+  linkers have: Meson's `has_link_argument('-Wl,-dead_strip')` and CMake's
+  `check_linker_flag` ask by linking, and a yes kept projects from
+  `--gc-sections`.
 - mold spellings `-nopie`/`--nopie`, `--no-build-id`, `--dc`, `--dp` work.
   `--warn-once`, `--warn-constructors`, `-nodefaultlibs`, `-z nocombreloc`,
   `--warn-ifunc-textrel`, `--no-mmap-output-file`,

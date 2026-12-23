@@ -120,6 +120,7 @@ pub fn parse_options<'arg>(
     let mut dylib_versions = Default::default();
     let mut empty_input = false;
     let mut empty_soname = false;
+    let mut foreign = None;
     let mut mingw_build_id = bald_args_pe_lld::BuildId::default();
     let mut mingw_rpath = None;
     let mut short_options = Vec::new();
@@ -218,6 +219,7 @@ pub fn parse_options<'arg>(
         if probe_gnu && let Some(short) = bald_args_gnu_clusters::misread_long_option(arg) {
             bail!("{arg}: GNU ld reads this as -{short} {}; spell the long option with two dashes (-{arg})", &arg[2..]);
         }
+        foreign = foreign.or_else(|| bald_driver_options::foreign_to_elf(driver, arg).then_some(source));
         if let Some(name) = option.pe_library(driver, arg) {
             state.input.push(InputKind::Lib(name.to_owned()));
             continue;
@@ -542,6 +544,9 @@ pub fn parse_options<'arg>(
     result?;
     if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {
         bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
+    }
+    if let Some(option) = foreign.filter(|_| state.optimization.args.emulation.is_some()) {
+        bail!("unknown argument: {option} (not an option of ELF links, which -m selects)");
     }
     if state.pe.msvc_ltcg.is_some() && state.pe.msvc_ltcg_off {
         bail!("/LTCG:OFF requires the automatic MSVC per-object compiler");
