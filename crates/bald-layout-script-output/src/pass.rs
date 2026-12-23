@@ -275,7 +275,13 @@ pub fn insert_relro_region(
                         && section.addr < padded
                         && section.addr.saturating_add(section.size) > bounds.region_end
                 });
-            (bounds.start, if can_pad { padded } else { bounds.region_end })
+            // A page larger than the kernel's can end past what the LOAD maps, and
+            // the loader stops when it cannot protect that.
+            let mapped = (segments.iter())
+                .map(|segment| (segment.vaddr, segment.vaddr.saturating_add(segment.memsz)))
+                .find(|&(start, end)| start < bounds.region_end && bounds.region_end <= end)
+                .map_or(padded, |(_, end)| end.checked_next_multiple_of(0x1000).unwrap_or(end));
+            (bounds.start, if can_pad { padded.min(mapped) } else { bounds.region_end })
         })
         .or_else(|| start.map(|start| (start, bald_arithmetic::align_up_pow2(end, page))))?;
     let load = segments
