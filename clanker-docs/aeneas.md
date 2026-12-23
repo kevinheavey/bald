@@ -910,10 +910,17 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   records and changes their strength, and
   [MachoChainRelink](../verification/aeneas/MachoChainRelink.lean) links the pointers of
   a patched page as the reference does.
-- `grow` in `bald-macho-incr-chain-pages`, which gives a segment more pages, writes a
-  new segment's record with the proved function. When it extends a record it also
-  moves the lists of pages with several chains. The reference has no such pages, so
-  only Kani checks this part. `extend` in `bald-macho-incr-chain-imports` and
+- What a patch does with the pages of a segment, from `bald-macho-incr-chain-pages`.
+  [MachoPageChains](../verification/aeneas/MachoPageChains.lean): the iterator gives the starts of a
+  page, from its word or from its list up to the marked end, and an error if the list leaves
+  the record. [MachoPageGrow](../verification/aeneas/MachoPageGrow.lean): for any table, if `grow` gives a
+  segment more pages, only its record changes. The positions of everything behind it move by
+  the same distance, and a new record goes before those of later segments.
+  [MachoPageKept](../verification/aeneas/MachoPageKept.lean): the old pages keep their chains and
+  the new ones have none. The reference has no pages with several chains, so the
+  theorems define them. They need a 64-bit host and replace three Kani harnesses, which had
+  checked one table.
+- `extend` in `bald-macho-incr-chain-imports` and
   `rechain` in `bald-macho-incr-tables` choose the inputs of the proved functions with
   hash maps and B-trees, which Aeneas does not translate.
 - `build_impl` in `bald-macho-chained`, which numbers the imports, sorts the
@@ -960,6 +967,19 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   and removed objects, `selector_edits` in `bald-macho-incr-next` changes each stub's count by its uses
   in the new objects less its uses in the old ones (Kani checked one of each). The hash map that
   collects the changes is outside the theorem.
+- What a refused patch puts back, from `bald-macho-patch-saved`.
+  [MachoSavedRecords](../verification/aeneas/MachoSavedRecords.lean): `saved` keeps all that an edit may
+  change, and after any number of edits `undo` gives the first records. That an edit changes
+  only a member's name and hashes is a hypothesis. The type `Edit` ensures it. The
+  theorem replaces two Kani harnesses, which had checked two edits of one member.
+- The parts of `__LINKEDIT`, from `bald-macho-linkedit`.
+  [MachoLinkeditPlace](../verification/aeneas/MachoLinkeditPlace.lean): the tables follow one another, the
+  strings start at a multiple of eight, and the signature at a multiple of sixteen. The offsets
+  are refused exactly if they exceed 32 bits.
+  [MachoLinkeditPlan](../verification/aeneas/MachoLinkeditPlan.lean): the jobs that the threads get write
+  each new byte of the image once. The code that runs the jobs is not translated. These
+  replace two Kani harnesses, which had checked three pieces of at most two bytes and nine
+  tables of at most 16.
 - `bald-macho-opcodes` writes the opcodes for releases before chained fixups.
   [MachoOpcodeRebase](../verification/aeneas/MachoOpcodeRebase.lean),
   [MachoOpcodeBinds](../verification/aeneas/MachoOpcodeBinds.lean) and

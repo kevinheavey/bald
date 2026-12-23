@@ -25,7 +25,6 @@ bald-eh-frame-rewrite = 120
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
 # Mach-O signature sizing and the PE padding checks (local Kani 0.68).
-bald-macho-linkedit = 50
 # Local suite time with two concurrent cache decoder checks.
 bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
@@ -41,7 +40,6 @@ bald-elf-replace-imports-kept = 90
 bald-elf-incr-endbr = 105
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
-bald-macho-patch-saved = 55
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
