@@ -1122,7 +1122,7 @@ fn pdb_publics_and_module_names_match_lld_link() {
         &["-g", "-gcodeview"],
     );
     t.llvm_lib("helper.lib", &[&helper]);
-    let dump = |linker: &Path, name: &str| {
+    let dump = |linker: &Path, name: &str, helper: &str| {
         let exe = t.path(&format!("{name}.exe"));
         let pdb = t.path(&format!("{name}.pdb"));
         run(command_in(linker, t.dir.path())
@@ -1130,7 +1130,7 @@ fn pdb_publics_and_module_names_match_lld_link() {
             .path_arg("/out", &exe)
             .path_arg("/pdb", &pdb)
             // Relative inputs: the PDB names them absolutely.
-            .args(["k.obj", "helper.lib", "kernel32.lib"]));
+            .args(["k.obj", helper, "kernel32.lib"]));
         let publics: Vec<String> = run(Command::new("llvm-pdbutil").args(["dump", "--publics"]).arg(&pdb))
             .lines()
             .filter_map(|line| {
@@ -1142,26 +1142,28 @@ fn pdb_publics_and_module_names_match_lld_link() {
         (publics, modules)
     };
     let [bald, lld] = linkers();
-    let (ours, our_modules) = dump(&bald, "ours");
-    let (theirs, their_modules) = dump(&lld, "theirs");
-    let sorted = |mut names: Vec<String>| {
-        names.sort();
-        names
-    };
-    let (ours, theirs) = (sorted(ours), sorted(theirs));
-    assert_eq!(ours, theirs);
-    for name in ["ExitProcess", "GetLastError", "__imp_ExitProcess"] {
-        assert!(ours.iter().any(|public| public == name), "{name}: {ours:?}");
+    for helper in ["helper.lib", "/wholearchive:helper.lib"] {
+        let (ours, our_modules) = dump(&bald, "ours", helper);
+        let (theirs, their_modules) = dump(&lld, "theirs", helper);
+        let sorted = |mut names: Vec<String>| {
+            names.sort();
+            names
+        };
+        let (ours, theirs) = (sorted(ours), sorted(theirs));
+        assert_eq!(ours, theirs);
+        for name in ["ExitProcess", "GetLastError", "__imp_ExitProcess"] {
+            assert!(ours.iter().any(|public| public == name), "{name}: {ours:?}");
+        }
+        let names = |modules: &str| {
+            modules
+                .lines()
+                .filter(|line| line.contains("Mod 000") || line.contains("Obj: "))
+                .take(4)
+                .map(|line| line.split('`').nth(1).unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&our_modules), names(&their_modules), "{our_modules}");
     }
-    let names = |modules: &str| {
-        modules
-            .lines()
-            .filter(|line| line.contains("Mod 000") || line.contains("Obj: "))
-            .take(4)
-            .map(|line| line.split('`').nth(1).unwrap_or_default().to_owned())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(names(&our_modules), names(&their_modules), "{our_modules}");
 }
 
 /// lld-link keeps GCC's `.gcc_except_table` and `.data2` in sections of
