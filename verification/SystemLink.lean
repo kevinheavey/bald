@@ -71,7 +71,7 @@ private def Fate.adapt (x : Fate) (a : Atom) : Result Atom := do
     require (c.relocs.isEmpty && c.data.data.all (· == 0))
       s!"{files[a.file]!.path}: section {c.name} has contents, but {output} is a NOLOAD section"
     return {a with data := {c with kind := 8, data := .empty}}
-  if backwards c && [".init_array",".fini_array"].contains output then return {a with data := reversed c}
+  if backwards c && [".init_array",".fini_array"].contains output then return {a with data := reversed c x.options.machine.word}
   return a
 
 def prepare (o : Options) (inputs : List Input) : Result Image := do

@@ -10,11 +10,22 @@ open Relr.Dynamic.Runtime (Call)
 
 variable {x : Image} {b : ByteArray} {v : View} {l : View.Loader} {address : Key → Nat}
 
+private theorem word_eight (usual : v.Usual) (h : Facts x b v) : x.machine.word = 8 := h.machine ▸ View.written_eight usual
+
+private theorem space_eight (usual : v.Usual) (h : Facts x b v) : x.machine.space = 2^64 := by
+  unfold Machine.space
+  rw [← h.machine,usual]
+  rfl
+
+private theorem usual_x86 (h : Facts x b v) (machine : x.machine = .x86) : v.Usual := by
+  rw [View.Usual,h.machine,machine]
+  rfl
+
 /-- Code, constants and the PLT keep the bytes of the file. -/
-theorem constant_loaded (h : Facts x b v) (r : v.Read b) {s : Nat × Nat} (mem : s ∈ x.constant) {p : Nat}
+theorem constant_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {s : Nat × Nat} (mem : s ∈ x.constant) {p : Nat}
     (at_ : v.offset b s.1 s.2 = some p) (history : List Call) {i : Nat} (lt : i < s.2) :
     v.memory b l history (l.bias+s.1+i) = bytes b (p+i) :=
-  View.memory_loads r.layout history s.1 s.2 p i at_ lt fun w hw => by have := h.constant s mem w hw; omega
+  View.memory_loads usual r.layout history s.1 s.2 p i at_ lt fun w hw => by have := h.constant s mem w hw; omega
 
 theorem bytes_get {d : ByteArray} {i : Nat} {y : UInt8} (h : d.data[i]? = some y) : bytes d i = y.toNat := by
   obtain ⟨lt,eq⟩ := Array.getElem?_eq_some_iff.mp h
@@ -35,29 +46,29 @@ private theorem section_constant {i : Nat} (hi : i < x.plan.atoms.size)
 
 /-- The bytes of an input section that the program does not write reach memory
 unchanged, apart from fields of relocations. -/
-theorem section_loaded (h : Facts x b v) (r : v.Read b) {i j : Nat} (hi : i < x.plan.atoms.size)
+theorem section_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {i j : Nat} (hi : i < x.plan.atoms.size)
     (stored : (x.plan.atoms[i]!).data.zero = false) (fixed : (x.plan.atoms[i]!).data.writes = false)
     (lt : j < (x.plan.atoms[i]!).data.size) (out : ¬Relocated x.machine (x.plan.atoms[i]!).data.relocs.toList j)
     {y : UInt8} (input : (x.plan.atoms[i]!).data.data.data[j]? = some y) (history : List Call) :
     v.memory b l history (l.bias+x.layout.atoms[i]!+j) = y.toNat := by
   obtain ⟨p,at_,same⟩ := byte_exact h hi stored (by omega) out
-  rw [constant_loaded h r (section_constant hi stored fixed (by omega)) at_ history lt]
+  rw [constant_loaded usual h r (section_constant hi stored fixed (by omega)) at_ history lt]
   rw [extract_get (Mapping.mapRange_sound at_).2 lt,input] at same
   exact bytes_get same
 
 /-- The same for bytes of writable sections before the program changes them. -/
-theorem data_loaded (h : Facts x b v) (r : v.Read b) {i j : Nat} (hi : i < x.plan.atoms.size)
+theorem data_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {i j : Nat} (hi : i < x.plan.atoms.size)
     (stored : (x.plan.atoms[i]!).data.zero = false) (lt : j < (x.plan.atoms[i]!).data.size)
     (out : ¬Relocated x.machine (x.plan.atoms[i]!).data.relocs.toList j)
     (away : ∀ w ∈ v.writes b, x.layout.atoms[i]!+j < w.1 ∨ w.1+w.2 ≤ x.layout.atoms[i]!+j)
     {y : UInt8} (input : (x.plan.atoms[i]!).data.data.data[j]? = some y) (history : List Call) :
     v.memory b l history (l.bias+x.layout.atoms[i]!+j) = y.toNat := by
   obtain ⟨p,at_,same⟩ := byte_exact h hi stored (by omega) out
-  rw [View.memory_loads r.layout history _ _ p j at_ lt away]
+  rw [View.memory_loads usual r.layout history _ _ p j at_ lt away]
   rw [extract_get (Mapping.mapRange_sound at_).2 lt,input] at same
   exact bytes_get same
 
-private theorem peek_file {a n p : Nat} (ok : Mapping.layoutOk v.segments b.size = true) (at_ : v.offset b a n = some p)
+private theorem peek_file (usual : v.Usual) {a n p : Nat} (ok : Mapping.layoutOk v.segments b.size = true) (at_ : v.offset b a n = some p)
     (away : ∀ w ∈ v.writes b, w.1+w.2 ≤ a ∨ a+n ≤ w.1) (history : List Call) :
     peek n (v.memory b l history) (l.bias+a) = number b p n := by
   unfold peek number
@@ -65,19 +76,19 @@ private theorem peek_file {a n p : Nat} (ok : Mapping.layoutOk v.segments b.size
   apply List.map_congr_left
   intro i hi
   have hi := List.mem_range.mp hi
-  exact View.memory_loads ok history a n p i at_ hi fun w hw => by have := away w hw; omega
+  exact View.memory_loads usual ok history a n p i at_ hi fun w hw => by have := away w hw; omega
 
 /-- A relocated field of code or constants holds its ABI value for as long as the program
 runs. In other sections this is so unless the loader has a relocation for the field. -/
-theorem field_loaded (h : Facts x b v) (r : v.Read b) {f : Image.Field} (mem : f ∈ x.fields) (solid : f.rule.width ≠ 0)
+theorem field_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {f : Image.Field} (mem : f ∈ x.fields) (solid : f.rule.width ≠ 0)
     (own : (x.plan.atoms[f.atom]!).data.writes = true → v.sites[f.addr]? = none) (history : List Call) :
     f.rule.shows (peek f.rule.width (v.memory b l history) (l.bias+f.addr)) f.value = true ∧ f.rule.holds f.value = true := by
   have mem := Array.mem_toList_iff.mpr mem
   obtain ⟨fits,p,at_,shows_⟩ := h.fields f mem
   refine ⟨?_,fits⟩
   obtain ⟨lt,stored,low,high⟩ := h.inside f mem
-  rw [peek_file r.layout at_ ?_ history]
-  · exact shows_
+  rw [peek_file usual r.layout at_ ?_ history]
+  · rwa [← h.machine,View.number_usual usual] at shows_
   cases w : (x.plan.atoms[f.atom]!).data.writes with
   | false =>
     have := h.constant _ (section_constant lt stored w (by omega))
@@ -89,21 +100,24 @@ theorem field_loaded (h : Facts x b v) (r : v.Read b) {f : Image.Field} (mem : f
     apply h.quiet (f.addr,f.rule.width) _ (own w)
     exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨f,mem,by simp [w,solid]⟩)
 
-private theorem denotes_loaded (r : v.Read b) (ok : Bound x l.toChoice address) {a : Nat} {k : Key} {n : Int}
+private theorem denotes_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {a : Nat} {k : Key} {n : Int}
     (means : x.denotes (v.word b a) k n) (history : List Call) (ready : View.Ready v l history a)
     (alone : v.sites[a]? = none → ∀ w ∈ v.writes b, w.1+w.2 ≤ a ∨ a+8 ≤ w.1) :
     (peek 8 (v.memory b l history) (l.bias+a) : Int) = (address k+n) % 2^64 := by
   obtain ⟨w,hw,value⟩ := denotes_exact ok means
-  rw [View.word_loaded r hw history ready alone,value]
+  rw [View.word_loaded usual r hw history ready alone]
+  have := View.Word.eval_lt l.toChoice w
+  rw [space_eight usual h] at value
+  omega
 
 /-- Each pointer in the inputs holds the run-time address of its symbol plus the addend,
 whichever functions have been bound. -/
-theorem pointer_loaded (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {f : Image.Field}
+theorem pointer_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {f : Image.Field}
     (mem : f ∈ x.fields) (kind : f.rule.value = .address) (wide : f.rule.width = 8) (present : ¬x.absent f)
     (history : List Call) (ready : View.Ready v l history f.addr) :
     (peek 8 (v.memory b l history) (l.bias+f.addr) : Int) = (address (x.fieldKey f)+f.reloc.addend) % 2^64 := by
   have mem := Array.mem_toList_iff.mpr mem
-  refine denotes_loaded r ok ((h.words f mem kind wide).resolve_right fun a => present a.1) history ready fun none_ => ?_
+  refine denotes_loaded usual h r ok ((h.words f mem kind (wide.trans (word_eight usual h).symm)).resolve_right fun a => present a.1) history ready fun none_ => ?_
   obtain ⟨lt,stored,low,high⟩ := h.inside f mem
   cases w : (x.plan.atoms[f.atom]!).data.writes with
   | false =>
@@ -114,49 +128,50 @@ theorem pointer_loaded (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice
     omega
   | true => exact h.quiet (f.addr,8) (List.mem_append_left _ (List.mem_filterMap.mpr ⟨f,mem,by simp [w,wide]⟩)) none_
 
-private theorem slot_quiet (h : Facts x b v) {k : Key} {s : Slot} {n i : Nat} (mem : (s,k,n) ∈ x.plan.slots)
+private theorem slot_quiet (usual : v.Usual) (h : Facts x b v) {k : Key} {s : Slot} {n i : Nat} (mem : (s,k,n) ∈ x.plan.slots)
     (inside : i < if s = .address then 1 else (x.threadWords s k).length) (none_ : v.sites[x.word (n+i)]? = none) :
     ∀ w ∈ v.writes b, w.1+w.2 ≤ x.word (n+i) ∨ x.word (n+i)+8 ≤ w.1 := by
+  have eight := word_eight usual h
   apply h.quiet (x.word (n+i),8) _ none_
   refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,Array.mem_toList_iff.mpr mem,?_⟩)
   by_cases a : s = .address
   · simp only [a,ite_true] at inside
     have : i = 0 := by omega
-    simp [a,this]
+    simp [a,this,eight]
   · simp only [a,ite_false] at inside
     simp only [beq_iff_eq,a,ite_false,List.mem_map,List.mem_range]
-    exact ⟨i,inside,rfl⟩
+    exact ⟨i,inside,by rw [eight]⟩
 
 /-- An address in the GOT is the run-time address of its symbol. -/
-theorem slot_loaded (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {k : Key} {n : Nat}
+theorem slot_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {k : Key} {n : Nat}
     (mem : (Slot.address,k,n) ∈ x.plan.slots) (history : List Call) (ready : View.Ready v l history (x.word n)) :
     peek 8 (v.memory b l history) (l.bias+x.word n) = address k % 2^64 := by
-  have := denotes_loaded r ok (h.slots _ (Array.mem_toList_iff.mpr mem) rfl) history ready
-    (slot_quiet h (i := 0) mem (by simp))
+  have := denotes_loaded usual h r ok (h.slots _ (Array.mem_toList_iff.mpr mem) rfl) history ready
+    (slot_quiet usual h (i := 0) mem (by simp))
   simp only at this
   omega
 
 /-- After its first call, or at startup without lazy binding, the slot of a PLT entry holds
 the address of the loader's choice of function. -/
-theorem call_loaded (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {k : Key} {n : Nat}
+theorem call_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice address) {k : Key} {n : Nat}
     (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) (history : List Call) (ready : View.Ready v l history (x.jumpSlot n)) :
     peek 8 (v.memory b l history) (l.bias+x.jumpSlot n) = address k % 2^64 := by
   obtain ⟨dynamic,row,eq⟩ := h.jumps _ mem
   obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp row
   have value : v.word b (x.jumpSlot n) = some (.found i 0) := by simpa [Image.target,dynamic,hi] using eq
   have := ok.found k i dynamic hi
-  rw [View.word_loaded r value history ready ?_,View.Word.eval,this,Nat.add_zero]
+  rw [View.word_loaded usual r value history ready ?_,View.Word.eval,this,Nat.add_zero]
   intro none_
   simp only [View.word,none_,Option.map_eq_some_iff,reduceCtorEq,and_false,exists_false] at value
 
-private theorem stub_byte (h : Facts x b v) (r : v.Read b) {n : Nat} (inside : n < x.plan.calls.size+x.plan.resolvers.size)
+private theorem stub_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {n : Nat} (inside : n < x.plan.calls.size+x.plan.resolvers.size)
     (history : List Call) {i : Nat} (lt : i < x.machine.stubSize) {y : UInt8}
     (code : (Plt.entry x.plt x.machine (x.stub n) (x.jumpSlot n)).data[i]? = some y) :
     v.memory b l history (l.bias+x.stub n+i) = y.toNat := by
   obtain ⟨_,p,at_,same⟩ := h.stubs n (List.mem_range.mpr inside)
   have mem : (x.stub n,x.machine.stubSize) ∈ x.constant :=
     List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨n,List.mem_range.mpr inside,rfl⟩))
-  rw [constant_loaded h r mem at_ history lt]
+  rw [constant_loaded usual h r mem at_ history lt]
   apply bytes_get
   rw [← extract_get (Mapping.mapRange_sound at_).2 lt,same,code]
 
@@ -168,8 +183,9 @@ theorem stub_goes (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86) 
     let memory := v.memory b l history
     Compare.Goes memory (l.bias+x.stub n) (peek 8 memory (l.bias+x.jumpSlot n)) := by
   intro memory
+  have usual := usual_x86 h machine
   have size : x.machine.stubSize = 16 := by rw [machine]; rfl
-  have at_ := fun {i : Nat} (lt : i < 16) {y : UInt8} code => stub_byte (l := l) h r inside history (i := i) (by omega) (y := y) code
+  have at_ := fun {i : Nat} (lt : i < 16) {y : UInt8} code => stub_byte (l := l) usual h r inside history (i := i) (by omega) (y := y) code
   rw [machine] at at_
   have near := (h.stubs n (List.mem_range.mpr inside)).1 machine
   simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at near
@@ -205,9 +221,10 @@ theorem call_goes (h : Facts x b v) (r : v.Read b) (ok : Bound x l.toChoice addr
     {k : Key} {n : Nat} (mem : (k,n) ∈ x.plan.calls.toList.zipIdx) (history : List Call)
     (ready : View.Ready v l history (x.jumpSlot n)) (small : l.bias+x.jumpSlot n < 2^64) :
     Compare.Goes (v.memory b l history) (l.bias+x.stub n) (address k % 2^64) := by
+  have usual := usual_x86 h machine
   have lt := List.snd_lt_of_mem_zipIdx mem
   have := stub_goes (l := l) h r machine (n := n) (by simp at lt; omega) history small
-  simp only [call_loaded h r ok mem history ready] at this
+  simp only [call_loaded usual h r ok mem history ready] at this
   exact this
 
 /-! ## The first call of a function -/
@@ -238,14 +255,14 @@ private theorem four_value {m : File} {a d : Nat} (small : d < 2^32) (at_ : ∀ 
 
 private theorem gap_small (t f : Nat) : Plt.gap t f < 2^32 := by unfold Plt.gap; omega
 
-private theorem lazy_byte (h : Facts x b v) (r : v.Read b) (some_ : x.plan.calls.isEmpty = false) (history : List Call)
+private theorem lazy_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (some_ : x.plan.calls.isEmpty = false) (history : List Call)
     {i : Nat} (lt : i < x.machine.lazySize x.plan.calls.size) {y : UInt8}
     (code : (Plt.lazy x.plt x.machine).data[i]? = some y) :
     v.memory b l history (l.bias+x.plt.start+i) = y.toNat := by
   obtain ⟨⟨p,at_,same⟩,_⟩ := h.resolver some_
   have mem : (x.plt.start,x.machine.lazySize x.plan.calls.size) ∈ x.constant :=
     List.mem_append_right _ (by simp [some_])
-  rw [constant_loaded h r mem at_ history lt]
+  rw [constant_loaded usual h r mem at_ history lt]
   apply bytes_get
   rw [← extract_get (Mapping.mapRange_sound at_).2 lt,same,code]
 
@@ -260,6 +277,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
     Enters memory (l.bias+x.stub n) stack (peek 8 memory (l.bias+x.plt.slots+16))
       (peek 8 memory (l.bias+x.plt.slots+8)::n::stack) := by
   intro memory
+  have usual := usual_x86 h machine
   have lt : n < x.plan.calls.size := by have := List.snd_lt_of_mem_zipIdx mem; simpa using this
   have some_ : x.plan.calls.isEmpty = false := by
     rw [Array.isEmpty_eq_false_iff]; intro e; simp [e] at lt
@@ -267,7 +285,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at one two
   have size : x.machine.lazySize x.plan.calls.size = 16*(x.plan.calls.size+1) := by rw [machine]; rfl
   have at_ := fun {i : Nat} (lt : i < 16*(x.plan.calls.size+1)) {y : UInt8} code =>
-    lazy_byte (l := l) h r some_ history (i := i) (by omega) (y := y) code
+    lazy_byte (l := l) usual h r some_ history (i := i) (by omega) (y := y) code
   rw [machine] at at_ cold
   simp only [Plt.unbound] at cold
   have entry := fun {j : Nat} (small : j < 16) {y : UInt8} code =>
@@ -369,14 +387,14 @@ private theorem queue_same {m : File} {cs : List Runtime.Cell} {src : File} {h k
 
 /-- Calls change nothing but the slots of functions that are bound late. In particular
 the memory that the loader protects after startup never changes again. -/
-theorem View.settled (history : List Call) {p : Nat}
+theorem View.settled (usual : v.Usual) (history : List Call) {p : Nat}
     (away : ∀ e ∈ v.entries, v.machine.request e.code = some .jump → v.eager = true ∨ p < e.site ∨ e.site+8 ≤ p) :
     v.memory b l history (l.bias+p) = v.memory b l [] (l.bias+p) := by
   apply queue_same
   intro c hc low high
   rcases List.mem_append.mp (List.mem_filter.mp hc).1 with hc | hc
   · obtain ⟨e,he,rfl⟩ := List.mem_map.mp hc
-    rw [View.cell_size] at high
+    rw [View.cell_size usual] at high
     simp only [View.cell] at low high
     unfold Runtime.content View.cell View.action
     cases r : v.machine.request e.code with
@@ -386,17 +404,19 @@ theorem View.settled (history : List Call) {p : Nat}
       rcases away e he r with now | out
       · simp only [now,ite_true]
         cases Runtime.first (l.bias+e.site) history <;> simp [Ifunc.Plan.value,Runtime.first]
-      · simp only [View.written,r] at high
+      · simp only [View.written,r,Machine.written,View.written_eight usual] at high
         omega
   · obtain ⟨w,_,rfl⟩ := List.mem_map.mp hc
     rfl
 
 /-- The loader protects the RELRO range after startup, and nothing would change it later. -/
-theorem relro_stable (h : Facts x b v) {s : Mapping.Segment} (mem : s ∈ v.segments) (kind : s.kind = 0x6474e552)
+theorem relro_stable (usual : v.Usual) (h : Facts x b v) {s : Mapping.Segment} (mem : s ∈ v.segments) (kind : s.kind = 0x6474e552)
     (history : List Call) {p : Nat} (low : s.vaddr ≤ p) (high : p < s.vaddr+s.memsz) :
     v.memory b l history (l.bias+p) = v.memory b l [] (l.bias+p) :=
-  View.settled history fun e he jump => by
-    rcases h.sealed s mem kind e he jump with now | out | out
+  View.settled usual history fun e he jump => by
+    have := h.sealed s mem kind e he jump
+    rw [View.written_eight usual] at this
+    rcases this with now | out | out
     · exact .inl now
     · exact .inr (.inl (by omega))
     · exact .inr (.inr (by omega))
@@ -404,7 +424,7 @@ theorem relro_stable (h : Facts x b v) {s : Mapping.Segment} (mem : s ∈ v.segm
 /-! ## Thread-local storage -/
 
 /-- The pair in the GOT is the module and offset of the variable, for `__tls_get_addr`. -/
-theorem general_loaded (h : Facts x b v) (r : v.Read b) {module block thread : Key → Nat}
+theorem general_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {module block thread : Key → Nat}
     (ok : Threaded x l.toChoice module block thread) {k : Key} {n : Nat}
     (mem : (Slot.general,k,n) ∈ x.plan.slots) (history : List Call)
     (one : View.Ready v l history (x.word n)) (two : View.Ready v l history (x.word (n+1))) :
@@ -413,17 +433,23 @@ theorem general_loaded (h : Facts x b v) (r : v.Read b) {module block thread : K
   obtain ⟨m,o,hm,ho,em,eo⟩ := general_exact h ok mem
   have size : (x.threadWords .general k).length = 2 := by
     cases d : x.plan.dynamic k <;> simp [Image.threadWords,d]
-  rw [View.word_loaded r hm history one (slot_quiet h (i := 0) mem (by simp [size])),
-    View.word_loaded r ho history two (slot_quiet h (i := 1) mem (by simp [size]))]
-  exact ⟨em,eo⟩
+  rw [View.word_loaded usual r hm history one (slot_quiet usual h (i := 0) mem (by simp [size])),
+    View.word_loaded usual r ho history two (slot_quiet usual h (i := 1) mem (by simp [size]))]
+  have := View.Word.eval_lt l.toChoice m
+  have := View.Word.eval_lt l.toChoice o
+  rw [space_eight usual h] at em eo
+  constructor <;> omega
 
 /-- An initial-exec entry holds the distance of the variable from the thread pointer. -/
-theorem thread_loaded (h : Facts x b v) (r : v.Read b) {module block thread : Key → Nat}
+theorem thread_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {module block thread : Key → Nat}
     (ok : Threaded x l.toChoice module block thread) {k : Key} {n : Nat}
     (mem : (Slot.threadOffset,k,n) ∈ x.plan.slots) (history : List Call) (ready : View.Ready v l history (x.word n)) :
     peek 8 (v.memory b l history) (l.bias+x.word n) = thread k % 2^64 := by
   obtain ⟨w,hw,value⟩ := thread_exact h ok mem
-  rw [View.word_loaded r hw history ready (slot_quiet h (i := 0) mem (by simp [Image.threadWords])),value]
+  rw [View.word_loaded usual r hw history ready (slot_quiet usual h (i := 0) mem (by simp [Image.threadWords]))]
+  have := View.Word.eval_lt l.toChoice w
+  rw [space_eight usual h] at value
+  omega
 
 /-! ## Files of other linkers -/
 
@@ -440,7 +466,7 @@ def Reference.target {x : Image} {v : View} {b : ByteArray} (l : View.Loader) (r
   | .descriptor => fun _ => 0
 
 /-- The word of each reference has this value in memory. -/
-theorem Reference.loaded {b : ByteArray} {v : View} (f : Reference x v b) (r : v.Read b) (word : f.use ≠ .descriptor)
+theorem Reference.loaded {b : ByteArray} {v : View} (usual : v.Usual) (f : Reference x v b) (r : v.Read b) (word : f.use ≠ .descriptor)
     (history : List Call) (ready : View.Ready v l history f.site) :
     ∃ row s, v.symbol b row = some s ∧ s.name = (x.wantedSymbol f.key).name ∧ s.version = (x.wantedSymbol f.key).version ∧
       peek 8 (v.memory b l history) (l.bias+f.site) = f.target l row := by
@@ -448,7 +474,7 @@ theorem Reference.loaded {b : ByteArray} {v : View} (f : Reference x v b) (r : v
   refine ⟨row,s,hs,name,version,?_⟩
   simp only [rowAt,word,ite_false,Option.mem_def,Option.bind_eq_some_iff] at hrow
   obtain ⟨w,hw,use⟩ := hrow
-  rw [View.word_loaded r hw history ready]
+  rw [View.word_loaded usual r hw history ready]
   · unfold Reference.target
     cases u : f.use <;> cases w <;> simp_all [Use.row,View.Word.eval]
   · intro none_
@@ -459,12 +485,12 @@ theorem Reference.loaded {b : ByteArray} {v : View} (f : Reference x v b) (r : v
 /-- Two files that compare equal to one plan have the same value in memory for each
 reference. Each has its own load address, layout and sequence of first calls. -/
 theorem same_memory {a b : ByteArray} {w v : View} {k l : View.Loader} (i : Reference x w a) (j : Reference x v b)
-    (one : w.Read a) (two : v.Read b) (key : i.key = j.key) (use : i.use = j.use) (addend : i.addend = j.addend)
+    (usual : w.Usual) (usual' : v.Usual) (one : w.Read a) (two : v.Read b) (key : i.key = j.key) (use : i.use = j.use) (addend : i.addend = j.addend)
     (word : j.use ≠ .descriptor) (agree : Agree w v a b k.toChoice l.toChoice) (before after : List Call)
     (left : View.Ready w k before i.site) (right : View.Ready v l after j.site) :
     peek 8 (w.memory a k before) (k.bias+i.site) = peek 8 (v.memory b l after) (l.bias+j.site) := by
-  obtain ⟨m,s,hs,ns,vs,p⟩ := i.loaded one (use ▸ word) before left
-  obtain ⟨n,t,ht,nt,vt,q⟩ := j.loaded two word after right
+  obtain ⟨m,s,hs,ns,vs,p⟩ := i.loaded usual one (use ▸ word) before left
+  obtain ⟨n,t,ht,nt,vt,q⟩ := j.loaded usual' two word after right
   rw [key] at ns vs
   have same := agree m n s t hs ht (ns.trans nt.symm) (vs.trans vt.symm)
   rw [p,q]
@@ -478,11 +504,11 @@ theorem Agreement.reads {b : ByteArray} {f : Option Folding} (a : Agreement x b 
 
 /-- The bytes of a compared section are those of the inputs in memory, except near
 relocations, after any calls. -/
-theorem Agreement.section_loaded {b : ByteArray} {f : Option Folding} (a : Agreement x b f)
+theorem Agreement.section_loaded {b : ByteArray} {f : Option Folding} (a : Agreement x b f) (usual : a.view.Usual)
     {s : Contents x a.view b} (solid : (origin x s.atom).zero = false) {q : Nat} (inside : q < (origin x s.atom).size)
     (away : touched s.loose q = false) (history : List Call) :
     a.view.memory b l history (l.bias+s.base+q) = bytes (origin x s.atom).data q :=
-  loaded_byte s (View.memory_loads a.reads.layout history) solid inside away
+  loaded_byte s (View.memory_loads usual a.reads.layout history) solid inside away
 
 end Compare
 

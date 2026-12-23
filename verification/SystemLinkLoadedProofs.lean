@@ -14,20 +14,24 @@ def Ready (v : View) (l : Loader) (history : List Call) (a : Nat) : Prop :=
   ∀ e ∈ v.entries, e.site = a → v.machine.request e.code = some .jump →
     v.eager = true ∨ (Runtime.first (l.bias+a) history).isSome = true
 
+theorem Word.eval_lt (c : Choice) (w : Word) : w.eval c < 2^64 := by
+  cases w <;> simp only [Word.eval] <;> omega
+
 /-- What a relocated word holds. -/
-theorem relocated_word (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) {e : Entry} (mem : e ∈ v.entries) {w : Word}
+theorem relocated_word (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) {e : Entry} (mem : e ∈ v.entries) {w : Word}
     (means : v.word b e.site = some w) (listed : v.sites[e.site]? = some e) (history : List Call)
     (ready : Ready v l history e.site) :
     peek 8 (v.memory b l history) (l.bias+e.site) = w.eval l.toChoice := by
   have ready := ready e mem rfl
   simp only [word,listed] at means
-  have value := entry_loaded (l := l) apart mem
+  have value := entry_loaded (l := l) usual apart mem
   unfold written Runtime.content cell action at value
   cases h : v.machine.request e.code with
   | none => simp [h] at means
   | some r =>
     simp only [h] at means value ready
-    cases r <;> simp only [Option.some.injEq,reduceCtorEq] at means <;> subst means
+    cases r <;> simp only [Option.some.injEq,reduceCtorEq] at means <;> subst means <;>
+      simp only [Machine.written,written_eight usual] at value
     case jump =>
       have value := peek_word (n := l.find e.row) (by
         rw [value (by simp) history]
@@ -42,12 +46,12 @@ theorem relocated_word (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1
     all_goals exact peek_word (value (by simp) history)
 
 /-- What the slot of a late function holds before the first call. -/
-theorem pending_word (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) {e : Entry} (mem : e ∈ v.entries)
+theorem pending_word (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) {e : Entry} (mem : e ∈ v.entries)
     (jump : v.machine.request e.code = some .jump) (late : v.eager = false) {history : List Call}
     (cold : Runtime.first (l.bias+e.site) history = none) :
     peek 8 (v.memory b l history) (l.bias+e.site) = (l.bias+v.stored b e.site) % 2^64 := by
-  have size : v.written b e = 8 := by simp [written,jump]
-  have value := entry_loaded (l := l) apart mem (by rw [size]; decide) history
+  have size : v.written b e = 8 := by simp [written,jump,Machine.written,written_eight usual]
+  have value := entry_loaded (l := l) usual apart mem (by rw [size]; decide) history
   rw [size] at value
   apply peek_word
   rw [value]
@@ -60,13 +64,13 @@ theorem mapped_byte (ok : Mapping.layoutOk v.segments b.size = true) {a n p : Na
   simp [mapped,this]
 
 /-- The memory of this model is one that the comparison of files speaks about. -/
-theorem memory_loads (ok : Mapping.layoutOk v.segments b.size = true) (history : List Call) :
+theorem memory_loads (usual : v.Usual) (ok : Mapping.layoutOk v.segments b.size = true) (history : List Call) :
     Compare.Loads v b l.bias (v.memory b l history) := by
   intro a n p q at_ lt away
-  rw [Nat.add_assoc,untouched away,mapped_byte ok at_ _ lt]
+  rw [Nat.add_assoc,untouched usual away,mapped_byte ok at_ _ lt]
 
 /-- What a word holds that the loader leaves alone. -/
-theorem fixed_word (ok : Mapping.layoutOk v.segments b.size = true) {a p : Nat} (at_ : v.offset b a 8 = some p)
+theorem fixed_word (usual : v.Usual) (ok : Mapping.layoutOk v.segments b.size = true) {a p : Nat} (at_ : v.offset b a 8 = some p)
     (away : ∀ w ∈ v.writes b, w.1+w.2 ≤ a ∨ a+8 ≤ w.1) (history : List Call) :
     peek 8 (v.memory b l history) (l.bias+a) = number b p 8 := by
   unfold peek number
@@ -74,7 +78,7 @@ theorem fixed_word (ok : Mapping.layoutOk v.segments b.size = true) {a p : Nat} 
   apply List.map_congr_left
   intro i hi
   have hi := List.mem_range.mp hi
-  rw [memory_loads ok history a 8 p i at_ hi fun w hw => by have := away w hw; omega]
+  rw [memory_loads usual ok history a 8 p i at_ hi fun w hw => by have := away w hw; omega]
 
 theorem number_small (b : ByteArray) (p n : Nat) : number b p n < 256^n := by
   have small : ∀ xs : List Nat, (∀ x ∈ xs, x < 256) → value xs < 256^xs.length := by
@@ -122,7 +126,7 @@ theorem Read.listed (r : v.Read b) {a : Nat} {e : Entry} (hit : v.sites[a]? = so
 
 /-- After startup, a word of the file holds what the view says. The two conditions
 matter for a function that is bound late, and for a word next to a relocation. -/
-theorem word_loaded (r : v.Read b) {a : Nat} {w : Word} (means : v.word b a = some w)
+theorem word_loaded (usual : v.Usual) (r : v.Read b) {a : Nat} {w : Word} (means : v.word b a = some w)
     (history : List Call) (ready : Ready v l history a)
     (alone : v.sites[a]? = none → ∀ w ∈ v.writes b, w.1+w.2 ≤ a ∨ a+8 ≤ w.1) :
     peek 8 (v.memory b l history) (l.bias+a) = w.eval l.toChoice := by
@@ -130,11 +134,12 @@ theorem word_loaded (r : v.Read b) {a : Nat} {w : Word} (means : v.word b a = so
   | some e =>
     obtain ⟨mem,eq⟩ := r.listed hit
     subst eq
-    exact relocated_word r.apart mem means hit history ready
+    exact relocated_word usual r.apart mem means hit history ready
   | none =>
     have means := means
     simp only [word,hit,Option.map_eq_some_iff] at means
     obtain ⟨p,at_,rfl⟩ := means
-    rw [fixed_word r.layout at_ (alone hit) history,Word.eval,Nat.mod_eq_of_lt (number_small b p 8)]
+    rw [written_eight usual] at at_
+    rw [address_usual usual,fixed_word usual r.layout at_ (alone hit) history,Word.eval,Nat.mod_eq_of_lt (number_small b p 8)]
 
 end SystemLink.View

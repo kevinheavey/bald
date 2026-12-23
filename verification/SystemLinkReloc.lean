@@ -156,16 +156,20 @@ def Value.compute (m : Meaning) (addend : Int) (field : Nat) : Value → Int
   | .pageRest back => beyond (m.symbol + addend) ((field : Int) - back)
   | .slotRest s back => beyond (m.slot s + addend) ((field : Int) - back)
 
-/-- Address arithmetic wraps at 64 bits. A sum stands for the number that
+/-- Address arithmetic wraps at the size of an address, usually 64 bits. A sum stands for the number that
 the instruction sees: a kernel's addresses are small negative ones. -/
-def reduce (f : Fit) (v : Int) : Int :=
+def reduce (f : Fit) (v : Int) (word := 8) : Int :=
   match f with
   | .wrap => v
-  | .unsigned => v % 2^64
-  | .signed | .either => (v+2^63) % 2^64 - 2^63
+  | .unsigned => v % 2^(8*word)
+  | .signed | .either => (v+2^(8*word-1)) % 2^(8*word) - 2^(8*word-1)
 
-theorem reduce_exact (f : Fit) (v : Int) : reduce f v % 2^64 = v % 2^64 := by
-  cases f <;> simp only [reduce] <;> omega
+theorem reduce_exact (f : Fit) (v : Int) (word : Nat) : reduce f v word % 2^(8*word) = v % 2^(8*word) := by
+  cases f <;> simp only [reduce] <;>
+    first
+    | rfl
+    | exact Int.emod_emod_of_dvd _ (Int.dvd_refl _)
+    | (rw [Int.sub_emod,Int.emod_emod_of_dvd _ (Int.dvd_refl _),← Int.sub_emod]; congr 1; omega)
 
 def Rule.holds (r : Rule) (v : Int) : Bool := r.fit.within r.bits (v+r.bias) && v % r.scale == 0
 
@@ -183,6 +187,11 @@ def Rule.erase (r : Rule) (word : Nat) : Nat := r.parts.foldl (fun w p => p.eras
 /-- The field with the value in place of its old bits. -/
 def Rule.insert (r : Rule) (word : Nat) (v : Int) : Nat :=
   r.parts.foldl (fun w p => p.erase w + p.take v * 2^p.to) word
+
+/-- The value whose bits are in the field, read as signed. -/
+def Rule.implicit (r : Rule) (word : Nat) : Int :=
+  let v := r.parts.foldl (fun v p => v + p.read word * 2^p.from_) (0 : Nat)
+  signExtend r.bits v
 
 /-- Every part of the field holds its bits of the value. -/
 def Rule.shows (r : Rule) (word : Nat) (v : Int) : Bool := r.parts.all fun p => p.read word == p.take v

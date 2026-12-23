@@ -197,6 +197,7 @@ def tables (p : Plan) : Result Tables := do
       strings := strings ++ plain s |>.push 0
   let mut number : HashMap (Nat × String) Nat := {}
   let mut next := nodes.length+1
+  let le := p.machine.store
   let mut defs : ByteArray := .empty
   for n in [:nodes.length] do
     let (name,parents,flags) := nodes[n]!
@@ -231,12 +232,15 @@ namespace Tables
 variable (t : Tables)
 
 /-- Two bits per name in a filter with one word for every few names. -/
-def gnu : ByteArray := Id.run do
+def gnu (m : Machine) : ByteArray := Id.run do
+  let bits := 8*m.word
   let hashes := (t.rows.extract t.hashed t.rows.size).map fun r => gnuHash r.name
-  let filters := 2^(hashes.size/8).log2
+  let filters := 2^(hashes.size*8/bits).log2
+  -- The second bit must not depend on the first.
+  let shift := bits.log2
   let mut bloom := Array.replicate filters 0
   for h in hashes do
-    bloom := bloom.modify (h/64%filters) fun w => w ||| (1 <<< (h%64)) ||| (1 <<< ((h >>> 6)%64))
+    bloom := bloom.modify (h/bits%filters) fun w => w ||| (1 <<< (h%bits)) ||| (1 <<< ((h >>> shift)%bits))
   let mut heads := Array.replicate t.buckets 0
   let mut chain := ByteArray.empty
   for i in [:hashes.size] do
@@ -244,11 +248,11 @@ def gnu : ByteArray := Id.run do
     let b := h % t.buckets
     if heads[b]! == 0 then heads := heads.set! b (t.hashed+i)
     let last := i+1 == hashes.size || hashes[i+1]! % t.buckets != b
-    chain := chain ++ le 4 (h/2*2 + if last then 1 else 0)
-  return join ([le 4 t.buckets,le 4 t.hashed,le 4 filters,le 4 6] ++ bloom.toList.map (le 8) ++
-    heads.toList.map (le 4)) ++ chain
+    chain := chain ++ m.store 4 (h/2*2 + if last then 1 else 0)
+  return join ([t.buckets,t.hashed,filters,shift].map (m.store 4) ++ bloom.toList.map (m.store m.word) ++
+    heads.toList.map (m.store 4)) ++ chain
 
-def sysv : ByteArray := Id.run do
+def sysv (m : Machine) : ByteArray := Id.run do
   let n := t.rows.size
   let mut heads := Array.replicate t.buckets 0
   let mut chain := Array.replicate n 0
@@ -256,7 +260,7 @@ def sysv : ByteArray := Id.run do
     let b := sysvHash t.rows[i]!.name % t.buckets
     chain := chain.set! i heads[b]!
     heads := heads.set! b i
-  return join ([le 4 t.buckets,le 4 n] ++ (heads ++ chain).toList.map (le 4))
+  return join (([t.buckets,n] ++ (heads ++ chain).toList).map (m.store m.hashWord))
 
 end Tables
 end SystemLink

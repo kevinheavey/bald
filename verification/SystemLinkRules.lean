@@ -33,6 +33,10 @@ def rule (m : Machine) (code : Nat) : Option Rule :=
   | .loongarch => LoongArch.rule code
   | .power => Power.rule code
 
+/-- The addend that a field holds, on machines without room for it in the
+relocation. -/
+def implicit (_ : Machine) (_ : Nat) (r : Rule) (word : Nat) : Int := r.implicit word
+
 /-- A note about an instruction, which changes no bytes. -/
 def marker : Machine → Nat → Bool
   | .x86 => X86.marker

@@ -18,7 +18,8 @@ def named (c : Contribution) := c.name == ".eh_frame"
 
 /-- Split a section at the length words. Zero words end the list for the
 unwinder and are left out here. The writer adds one at the end. -/
-def records (c : Contribution) : Result (Array Record) := do
+def records (c : Contribution) (m : Machine := .x86) : Result (Array Record) := do
+  let number := m.read
   let b := c.data
   let mut out := #[]
   let mut p := 0
@@ -55,7 +56,7 @@ def Record.subject (r : Record) : Result Reloc :=
 
 /-- Copy the chosen records together. Moving a record changes its
 distance to the CIE, which is the only field that needs rewriting. -/
-def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) : Contribution := Id.run do
+def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) (m : Machine := .x86) : Contribution := Id.run do
   let live := rs.filter keep
   let kept := rs.filter fun r => if r.cie.isSome then keep r else live.any (·.cie == some r.start)
   let mut data := ByteArray.empty
@@ -68,7 +69,7 @@ def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) : Co
     | none => moved := (r.start,start) :: moved
     | some old =>
       let distance := start+4-(moved.lookup old).getD 0
-      for i in [:4] do data := data.set! (start+4+i) (distance / 256^i).toUInt8
+      data := (m.store 4 distance).copySlice 0 data (start+4) 4
     relocs := relocs ++ r.relocs.map fun x => {x with offset := x.offset-r.start+start}
   return {c with data, relocs, size := data.size, align := 1}
 
@@ -78,15 +79,16 @@ partial def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
     let (v,q) := leb b (p+1)
     (x%128+128*v,q)
 
-private def pointerSize (encoding : Nat) : Option Nat :=
+private def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
   match encoding%16 with
-  | 0 | 4 | 12 => some 8
+  | 0 => some m.word
+  | 4 | 12 => some 8
   | 3 | 11 => some 4
   | 2 | 10 => some 2
   | _ => none
 
 /-- The encoding of code addresses requested by the CIE at `p`. -/
-def encoding (b : ByteArray) (p : Nat) : Result Nat := do
+def encoding (b : ByteArray) (p : Nat) (m : Machine := .x86) : Result Nat := do
   let version := bytes b (p+8)
   require (version == 1 || version == 3) "unsupported CIE version"
   let mut text := []
@@ -107,7 +109,7 @@ def encoding (b : ByteArray) (p : Nat) : Result Nat := do
     | 'R' => return bytes b q
     | 'L' => q := q+1
     | 'P' =>
-      let some n := pointerSize (bytes b q) | throw "unsupported personality encoding"
+      let some n := pointerSize m (bytes b q) | throw "unsupported personality encoding"
       q := q+1+n
     | 'S' | 'B' => pure ()
     | _ => throw "unsupported CIE augmentation"
@@ -115,25 +117,25 @@ def encoding (b : ByteArray) (p : Nat) : Result Nat := do
 
 /-- Read an absolute or PC-relative address at file position `p`
 which the program sees at address `at_`. -/
-def address (b : ByteArray) (enc p at_ : Nat) : Result Nat := do
-  let some n := pointerSize enc | throw "unsupported frame address encoding"
-  let raw := number b p n
+def address (b : ByteArray) (enc p at_ : Nat) (m : Machine := .x86) : Result Nat := do
+  let some n := pointerSize m enc | throw "unsupported frame address encoding"
+  let raw := m.read b p n
   let signed := enc%16 ≥ 8 && raw ≥ 2^(8*n-1)
-  let value := if signed then raw+2^64-2^(8*n) else raw
+  let value := if signed then raw+m.space-2^(8*n) else raw
   match enc/16 with
-  | 0 => return value%2^64
-  | 1 => return (value+at_)%2^64
+  | 0 => return value%m.space
+  | 1 => return (value+at_)%m.space
   | _ => throw "unsupported frame address encoding"
 
 /-- The size of the described code, which follows its address. -/
-def extent (b : ByteArray) (enc p : Nat) : Result Nat := do
-  let some n := pointerSize enc | throw "unsupported frame address encoding"
-  return number b (p+n) n
+def extent (b : ByteArray) (enc p : Nat) (m : Machine := .x86) : Result Nat := do
+  let some n := pointerSize m enc | throw "unsupported frame address encoding"
+  return m.read b (p+n) n
 
 /-- Where the instructions of a frame description start, counted from the
 record. Its header at `cie` says whether there is augmentation data. -/
-def instructions (b : ByteArray) (cie enc p : Nat) : Result Nat := do
-  let some n := pointerSize enc | throw "unsupported frame address encoding"
+def instructions (b : ByteArray) (cie enc p : Nat) (m : Machine := .x86) : Result Nat := do
+  let some n := pointerSize m enc | throw "unsupported frame address encoding"
   let at_ := p+8+2*n
   if bytes b (cie+9) == 0 then return at_-p
   let (size,next) := leb b at_
@@ -147,7 +149,8 @@ structure Row where
   deriving Inhabited, DecidableEq, Repr
 
 /-- Each frame description in the finished section. -/
-def index (b : ByteArray) (off addr size : Nat) : Result (Array Row) := do
+def index (b : ByteArray) (off addr size : Nat) (m : Machine := .x86) : Result (Array Row) := do
+  let number := m.read
   let mut out := #[]
   let mut p := off
   while p+8 ≤ off+size do
@@ -155,8 +158,8 @@ def index (b : ByteArray) (off addr size : Nat) : Result (Array Row) := do
     if len == 0 then break
     let id := number b (p+4) 4
     if id != 0 then
-      let enc ← encoding b (p+4-id)
-      out := out.push ⟨← address b enc (p+8) (addr+(p+8-off)),← extent b enc (p+8),addr+(p-off)⟩
+      let enc ← encoding b (p+4-id) m
+      out := out.push ⟨← address b enc (p+8) (addr+(p+8-off)) m,← extent b enc (p+8) m,addr+(p-off)⟩
     p := p+4+len
   return out
 

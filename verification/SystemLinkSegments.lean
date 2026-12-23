@@ -142,15 +142,16 @@ private def automatic (o : Options) (c : Context) (s : State) (headers : Nat) : 
     let stretch := if r.members.any fun i => sealed s.sections[i]! then s.guarded else 0
     x ← x.load c.page headers r r.flags none lead stretch
   let loads := x.segments
+  let first := o.machine.format.header
   let mut front := #[]
   if (x.block 3 4 1 ".interp").isSome then
     if let some base := x.base then
-      front := front.push ⟨6,4,64,base+64,headers-64,headers-64,8,(loads[0]!).load+64⟩
+      front := front.push ⟨6,4,first,base+first,headers-first,headers-first,o.machine.word,(loads[0]!).load+first⟩
   front := front ++ (x.block 3 4 1 ".interp").toArray
-  let mut back := (x.block 2 6 8 ".dynamic").toArray
+  let mut back := (x.block 2 6 o.machine.word ".dynamic").toArray
   for t in x.sections do
     if t.kind == 7 && t.size != 0 then back := back.push (viewOf 4 4 t.align [t])
-  back := back ++ (x.block 0x6474e553 4 8 propertyName).toArray ++ (x.block 0x6474e550 4 4 ".eh_frame_hdr").toArray
+  back := back ++ (x.block 0x6474e553 4 o.machine.word propertyName).toArray ++ (x.block 0x6474e550 4 4 ".eh_frame_hdr").toArray
   if x.sections.any (·.tls) then back := back.push (← thread x c 4)
   back := back.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16,0⟩
   let guarded := x.sections.toList.filter sealed
@@ -201,6 +202,7 @@ private def declared (o : Options) (c : Context) (s : State) (hs : List Header) 
             s!"section {t.name} is too far from the load address of segment {h.name}"
       x ← x.load c.page headers ⟨members,flags,first.addr,stop,shift,false⟩ flags h.load lead 0
     loads := loads.push x.segments.back!
+  let start := o.machine.format.header
   let mut out := #[]
   let mut next := 0
   for h in hs do
@@ -215,7 +217,7 @@ private def declared (o : Options) (c : Context) (s : State) (hs : List Header) 
       | 6 =>
         let some base := x.base | throw s!"linker script: segment {h.name} needs a PT_LOAD with the headers"
         let load := ((loads.find? fun l => l.addr == base).map (·.load)).getD base
-        pure ⟨6,h.flags.getD 4,64,base+64,headers-64,headers-64,8,load+64⟩
+        pure ⟨6,h.flags.getD 4,start,base+start,headers-start,headers-start,o.machine.word,load+start⟩
       | 7 => if ss.any (·.tls) then thread x c flags else pure (viewOf 7 flags 1 [])
       | 0x6474e551 => pure ⟨h.kind,h.flags.getD (if o.execStack then 7 else 6),0,0,0,o.stack,16,0⟩
       | 0x6474e552 =>
@@ -270,7 +272,7 @@ private def settle (o : Options) (c : Context) (hs : Option (List Header)) : Nat
     let results := c.results s
     let x := build o c hs s size
     let need := match x with
-      | .ok x => 64+56*x.segments.size
+      | .ok x => o.machine.headers x.segments.size
       | .error _ => size
     if later != some results || size < need then
       return ← settle o c hs fuel (some results) (max size need)
@@ -306,8 +308,8 @@ def arrange (o : Options) (source : Source) (p : Plan) (made : Array OutputSecti
       require (!(table.output slot).discards) s!"linker script: /DISCARD/ takes {s.name}, which the output needs"
   let (steps,orphans) := distribute table o.static all
   let tlsAlign := all.foldl (fun n m => if m.tls then max n m.align else n) 1
-  let c : Context := ⟨steps,source.banks,o.pageSize,o.relro,imports p source,tlsAlign⟩
-  let start := (source.headers.map fun hs => 64+56*hs.length).getD 64
+  let c : Context := ⟨steps,source.banks,o.pageSize,o.relro,imports p source,tlsAlign,o.machine⟩
+  let start := (source.headers.map fun hs => o.machine.headers hs.length).getD o.machine.format.header
   let (final,s,x) ← settle o c source.headers 60 none start
   let x := x.trail
   let l := Layout.make p (x.base.getD 0) final.headers x.sections x.segments tlsAlign

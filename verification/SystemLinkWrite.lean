@@ -4,7 +4,6 @@ import SystemLinkImage
 namespace SystemLink
 open Std
 open CoreLink.Patch (put)
-open Relr.Elf (number)
 
 namespace Image
 variable (x : Image)
@@ -13,16 +12,21 @@ variable (x : Image)
 private def stubs : ByteArray :=
   join ((List.range (x.plan.calls.size+x.plan.resolvers.size)).map fun i => Plt.entry x.plt x.machine (x.stub i) (x.jumpSlot i))
 
-private def modulo (v : Int) : Nat := (v % 2^64).toNat
+/-- An address or offset as a GOT entry. -/
+private def slot (v : Int) : ByteArray := x.machine.store x.machine.slot (v % 2^(8*x.machine.slot)).toNat
 
+/-- Where a relocation has no addend of its own, the entry holds it. -/
 private def got : ByteArray :=
-  join (x.plan.slots.toList.flatMap fun (s,k,n) => (x.plan.entry s k n).1.map fun a => le 8 (modulo (x.amount a)))
+  join (x.plan.slots.toList.flatMap fun (s,k,n) =>
+    let (stored,actions) := x.plan.entry s k n
+    let held := fun (i : Nat) => if !x.machine.inPlace then none else actions.find? fun a => a.spot == .table (n+i)
+    stored.zipIdx.map fun (a,i) => x.slot (x.amount (((held i).map (·.addend)).getD a)))
 
 /-- Until a function is bound, its slot leads back to the loader. -/
 private def slots : ByteArray :=
-  join ([le 8 (x.layout.addr ".dynamic")] ++ List.replicate (x.machine.slotHeader-1) (le 8 0) ++
-    (List.range x.plan.calls.size).map (fun i => le 8 (Plt.unbound x.plt x.machine i)) ++
-    x.plan.resolvers.toList.map fun k => le 8 (x.defined k))
+  join ([x.slot (x.layout.addr ".dynamic")] ++ List.replicate (x.machine.slotHeader-1) (x.slot 0) ++
+    (List.range x.plan.calls.size).map (fun i => x.slot (Plt.unbound x.plt x.machine i)) ++
+    x.plan.resolvers.toList.map fun k => x.slot (x.defined k))
 
 /-- The number of the section header holding an address of this row. -/
 private def header (r : Row) : Nat :=
@@ -46,37 +50,44 @@ private def header (r : Row) : Nat :=
 
 private def symbols : ByteArray :=
   join (x.tables.rows.toList.map fun r =>
-    join [le 4 ((x.tables.stringAt[r.name]?).getD 0),le 1 (r.binding*16+r.kind),le 1 r.visibility,
-      le 2 (x.header r),le 8 (x.value r),le 8 r.size])
+    join (x.machine.format.writeSymbol ((x.tables.stringAt[r.name]?).getD 0) (r.binding*16+r.kind) r.visibility
+      (x.header r) (x.value r) r.size))
 
 private def rela (es : Array Entry) : ByteArray :=
-  join (es.toList.map fun e => join [le 8 e.site,le 4 e.code,le 4 e.row,le 8 e.addend])
+  let w := x.machine.word
+  let le := x.machine.store
+  join (es.toList.map fun e =>
+    join ([le w e.site,le w (x.machine.format.joinInfo e.row e.code)] ++ if x.machine.inPlace then [] else [le w e.addend]))
 
 private def property : ByteArray :=
-  join [le 4 4,le 4 16,le 4 5,plain "GNU",le 1 0,le 4 (x.machine.property.getD 0),le 4 4,le 4 (features x.plan),le 4 0]
+  let le := x.machine.store
+  let w := x.machine.word
+  join [le 4 4,le 4 (8+w),le 4 5,plain "GNU",le 1 0,le 4 (x.machine.property.getD 0),le 4 4,le w (features x.plan)]
 
 /-- Contents of the sections made by the linker. -/
 def syntheticData (name : String) : Option ByteArray :=
+  let w := x.machine.word
+  let le := x.machine.store
   match name with
   | ".interp" => x.plan.options.interp.map fun s => s.toUTF8.push 0
   | ".note.gnu.property" => some x.property
   | ".note.gnu.build-id" => x.plan.options.buildId.map fun n =>
     join [le 4 4,le 4 n,le 4 3,plain "GNU",le 1 0,le (alignUp n 4) 0]
-  | ".gnu.hash" => some x.tables.gnu
-  | ".hash" => some x.tables.sysv
+  | ".gnu.hash" => some (x.tables.gnu x.machine)
+  | ".hash" => some (x.tables.sysv x.machine)
   | ".dynsym" => some x.symbols
   | ".dynstr" => some x.tables.strings
   | ".gnu.version" => some x.tables.versions
   | ".gnu.version_d" => some x.tables.defs
   | ".gnu.version_r" => some x.tables.needs
-  | ".rela.dyn" => some (rela x.explicit)
+  | ".rela.dyn" => some (x.rela x.explicit)
   | ".relr.dyn" =>
     let words := x.compact
-    some (join (words.map (le 8) ++ List.replicate (x.layout.size name/8-words.length) (le 8 1)))
-  | ".rela.plt" => some (rela x.jumps)
+    some (join (words.map (le w) ++ List.replicate (x.layout.size name/w-words.length) (le w 1)))
+  | ".rela.plt" => some (x.rela x.jumps)
   | ".plt" => some (Plt.lazy x.plt x.machine)
   | ".plt.sec" => some x.stubs
-  | ".dynamic" => some (join (x.dynamic.map fun (t,v) => le 8 t ++ le 8 v))
+  | ".dynamic" => some (join (x.dynamic.map fun (t,v) => le w t ++ le w v))
   | ".got" => some x.got
   | ".got.plt" => some x.slots
   -- The records are written once their code addresses are known.
@@ -104,8 +115,12 @@ def fieldOf (atom : Nat) (r : Reloc) (rule : Rule) : Field :=
   let meaning := x.meaning (key r.symbol)
   let meaning := if absent then {meaning with branch := p+rule.width} else meaning
   let less := (r.less.map fun s => x.symbol (key s)).getD 0
+  -- The loader adds the address of the symbol to what the field holds.
+  let bare := x.machine.inPlace && rule.value == .address && rule.width == x.machine.word && a.data.writes &&
+    x.plan.dynamic (key r.symbol)
+  let meaning := if bare then {meaning with symbol := 0} else meaning
   ⟨atom,r,rule,p,reduce rule.fit (rule.value.compute {meaning with less} r.addend
-    (x.layout.atoms[atom]! + r.base.getD r.offset))⟩
+    (x.layout.atoms[atom]! + r.base.getD r.offset)) x.machine.word⟩
 
 /-- Every field that input relocations write, in input order. -/
 def fields : Array Field := Id.run do
@@ -117,7 +132,7 @@ def fields : Array Field := Id.run do
 
 private def segmentTable : ByteArray :=
   join (x.layout.segments.toList.map fun s =>
-    join [le 4 s.kind,le 4 s.flags,le 8 s.offset,le 8 s.addr,le 8 s.load,le 8 s.filesz,le 8 s.memsz,le 8 s.align])
+    join (x.machine.format.writeProgram ⟨s.kind,s.flags,s.offset,s.addr,s.load,s.filesz,s.memsz,s.align⟩))
 
 private def link (name : String) : Nat × Nat :=
   let find := fun (n : String) => ((x.layout.at_[n]?).map (·+1)).getD 0
@@ -132,16 +147,18 @@ private def link (name : String) : Nat × Nat :=
 
 /-- Section names and headers follow the loaded part of the file. -/
 private def directory : ByteArray × Nat := Id.run do
+  let le := x.machine.store
+  let w := x.machine.word
   let mut names := le 1 0
-  let mut rows := [le 64 0]
+  let mut rows := [le x.machine.format.section_ 0]
   for s in x.layout.sections do
     let (link,info) := x.link s.name
     let flags := if s.name == ".rela.plt" then s.flags ||| 0x40 else s.flags
-    rows := join [le 4 names.size,le 4 s.kind,le 8 flags,le 8 s.addr,le 8 s.offset,
-      le 8 s.size,le 4 link,le 4 info,le 8 s.align,le 8 s.stride] :: rows
-    names := (names ++ plain s.name).push 0
+    rows := join [le 4 names.size,le 4 s.kind,le w flags,le w s.addr,le w s.offset,
+      le w s.size,le 4 link,le 4 info,le w s.align,le w s.stride] :: rows
+    names := (names ++ plain (x.machine.spell s.name)).push 0
   let at_ := x.layout.fileEnd
-  rows := join [le 4 names.size,le 4 3,le 8 0,le 8 0,le 8 at_,le 8 (names.size+10),le 4 0,le 4 0,le 8 1,le 8 0] :: rows
+  rows := join [le 4 names.size,le 4 3,le w 0,le w 0,le w at_,le w (names.size+10),le 4 0,le 4 0,le w 1,le w 0] :: rows
   names := (names ++ plain ".shstrtab").push 0
   let pad := alignUp (at_+names.size) 8 - (at_+names.size)
   return (names ++ join (List.replicate pad (le 1 0)) ++ join rows.reverse,at_+names.size+pad)
@@ -150,11 +167,14 @@ def flags : Nat := x.plan.link.source.flags.getD 0
 
 private def fileHeader (sections : Nat) : ByteArray :=
   let n := x.layout.sections.size+2
+  let f := x.machine.format
+  let w := x.machine.word
+  let le := x.machine.store
   -- Unique symbols and indirect functions are GNU extensions.
   let gnu := x.tables.rows.any fun r => r.binding == 10 || r.kind == 10
-  join [⟨#[0x7f,0x45,0x4c,0x46,2,1,1,if gnu || !x.plan.resolvers.isEmpty then 3 else 0]⟩,le 8 0,
-    le 2 (if x.plan.options.kind == .exec then 2 else 3),le 2 x.machine.code,le 4 1,le 8 x.entryPoint,le 8 64,le 8 sections,
-    le 4 x.flags,le 2 64,le 2 56,le 2 x.layout.segments.size,le 2 64,le 2 n,le 2 (n-1)]
+  join [⟨(f.ident ++ [if gnu || !x.plan.resolvers.isEmpty then 3 else 0]).toArray⟩,le 8 0,
+    le 2 (if x.plan.options.kind == .exec then 2 else 3),le 2 x.machine.code,le 4 1,le w x.entryPoint,le w f.header,le w sections,
+    le 4 x.flags,le 2 f.header,le 2 f.program,le 2 x.layout.segments.size,le 2 f.section_,le 2 n,le 2 (n-1)]
 
 /-- Harmless instructions of this total length. -/
 private def gap (n : Nat) : ByteArray :=
@@ -185,7 +205,7 @@ private def body : Result ByteArray := do
       s!"{x.plan.link.source.files[a.file]!.path}: relocation type {f.reloc.code} against " ++
         s!"{x.plan.label (x.plan.link.key a.file f.reloc.symbol)} is out of range"
     let at_ := l.offsets[f.atom]!+f.reloc.offset
-    b ← put b at_ (le f.rule.width (f.rule.insert (number b at_ f.rule.width) f.value))
+    b ← put b at_ (x.machine.store f.rule.width (f.rule.insert (x.machine.read b at_ f.rule.width) f.value))
   return b
 
 /-- The search table is sorted by code address. Offsets are relative to
@@ -196,9 +216,10 @@ def frameHeader (b : ByteArray) : Result ByteArray := do
   require (l.has ".eh_frame") "missing .eh_frame"
   let at_ := l.addr ".eh_frame"
   let start := l.addr ".eh_frame_hdr"
-  let rows ← Frames.index b (l.offset ".eh_frame") at_ (l.size ".eh_frame")
+  let rows ← Frames.index b (l.offset ".eh_frame") at_ (l.size ".eh_frame") x.machine
   let rows := rows.toList.mergeSort fun a b =>
     decide (a.code < b.code || a.code == b.code && (a.size == 0 || b.size != 0))
+  let le := x.machine.store
   let rel := fun (a base : Nat) => le 4 (((a : Int)-base) % 2^32).toNat
   require (rows.all fun r => CoreLink.Patch.Fit.signed.holds 4 ((r.code : Int)-start)) "code is too far from .eh_frame_hdr"
   return join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel at_ (start+4),le 4 rows.length] ++

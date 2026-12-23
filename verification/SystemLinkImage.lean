@@ -28,8 +28,8 @@ def machine := x.plan.machine
 
 /-- The address that pointers use for a PLT entry. -/
 def stub (n : Nat) := x.layout.addr ".plt.sec" + x.machine.stubSize*n
-def jumpSlot (n : Nat) := x.layout.addr ".got.plt" + 8*(n+x.machine.slotHeader)
-def word (n : Nat) := x.layout.addr ".got" + 8*n
+def jumpSlot (n : Nat) := x.layout.addr ".got.plt" + x.machine.slot*(n+x.machine.slotHeader)
+def word (n : Nat) := x.layout.addr ".got" + x.machine.slot*n
 
 /-- The address that table offsets in code count from. The TOC pointer of
 PowerPC lies inside its table, to reach more of it. -/
@@ -91,7 +91,7 @@ def boundary (name : String) : Nat :=
 def defined (k : Key) : Nat :=
   match x.plan.place k with
   | .absolute v => v
-  | .inside f n off => ((x.layout.located[(f,n)]?).getD 0 + off) % 2^64
+  | .inside f n off => ((x.layout.located[(f,n)]?).getD 0 + off) % x.machine.space
   | .layout _ => x.boundary (x.plan.label k)
   | _ => 0
 
@@ -156,7 +156,7 @@ structure Entry where
   deriving DecidableEq, Repr, Inhabited
 
 def entry (a : Action) : Entry :=
-  ⟨x.spot a.spot,x.machine.number a.request,(a.symbol.bind (x.tables.rowOf[·]?)).getD 0,(x.amount a.addend % 2^64).toNat⟩
+  ⟨x.spot a.spot,x.machine.number a.request,(a.symbol.bind (x.tables.rowOf[·]?)).getD 0,(x.amount a.addend % x.machine.space).toNat⟩
 
 /-- Relative relocations of even addresses can use the packed table.
 Their value is then only in the field. -/
@@ -164,7 +164,7 @@ def packed (e : Entry) : Bool := x.plan.options.relr && e.code == x.machine.numb
 
 def entries : Array Entry := x.plan.actions.map x.entry
 def explicit : Array Entry := x.entries.filter fun e => !x.packed e
-def compact : List Nat := Relr.Refinement.production 8 ((x.entries.filter x.packed).map (·.site)).toList
+def compact : List Nat := Relr.Refinement.production x.machine.word ((x.entries.filter x.packed).map (·.site)).toList
 def jumps : Array Entry := x.plan.jumps.map x.entry
 
 /-- The value of a dynamic symbol. -/
@@ -208,6 +208,7 @@ def dynamic : List (Nat × Nat) :=
     (if o.symbolic == .all && x.plan.shared && !listed then 2 else 0) + (if o.origin then 1 else 0)
   let variant := x.plan.calls.any fun k => x.plan.link.isGlobal k && r.globals[k]!.variant
   let flags1 := o.flags1 ||| (if o.now then 1 else 0) ||| (if o.kind == .pie then 0x08000000 else 0)
+  let main := if x.machine.inPlace then 17 else 7
   let relative := (x.plan.actions.filter fun a => a.request == .relative).size
   r.libraries.toList.map (fun lib => (1,text lib.soname)) ++
     o.tags.map (fun (t,s) => (t,text s)) ++
@@ -216,13 +217,13 @@ def dynamic : List (Nat × Nat) :=
     hook 12 o.init ++ hook 13 o.fini ++
     array 32 33 ".preinit_array" ++ array 25 27 ".init_array" ++ array 26 28 ".fini_array" ++
     when (has ".hash") [(4,l.addr ".hash")] ++ when (has ".gnu.hash") [(0x6ffffef5,l.addr ".gnu.hash")] ++
-    [(5,l.addr ".dynstr"),(6,l.addr ".dynsym"),(10,l.size ".dynstr"),(11,24)] ++
+    [(5,l.addr ".dynstr"),(6,l.addr ".dynsym"),(10,l.size ".dynstr"),(11,x.machine.format.symbol)] ++
     when (!x.plan.shared) [(21,0)] ++ [(3,l.addr ".got.plt")] ++
-    when (has ".rela.plt") [(2,l.size ".rela.plt"),(20,7),(23,l.addr ".rela.plt")] ++
-    when (has ".rela.dyn") ([(7,l.addr ".rela.dyn"),(8,l.size ".rela.dyn"),(9,24)] ++
+    when (has ".rela.plt") [(2,l.size ".rela.plt"),(20,if x.machine.inPlace then 17 else 7),(23,l.addr ".rela.plt")] ++
+    when (has ".rela.dyn") ([(main,l.addr ".rela.dyn"),(main+1,l.size ".rela.dyn"),(main+2,x.machine.relocation)] ++
       -- The count covers only entries which stay in this table.
-      when (!o.relr && relative != 0) [(0x6ffffff9,relative)]) ++
-    when (has ".relr.dyn") [(36,l.addr ".relr.dyn"),(35,l.size ".relr.dyn"),(37,8)] ++
+      when (!o.relr && relative != 0) [(if x.machine.inPlace then 0x6ffffffa else 0x6ffffff9,relative)]) ++
+    when (has ".relr.dyn") [(36,l.addr ".relr.dyn"),(35,l.size ".relr.dyn"),(37,x.machine.word)] ++
     when (flags != 0) [(30,flags)] ++ when (flags1 != 0) [(0x6ffffffb,flags1)] ++
     when (has ".gnu.version") [(0x6ffffff0,l.addr ".gnu.version")] ++
     when (has ".gnu.version_d") [(0x6ffffffc,l.addr ".gnu.version_d"),(0x6ffffffd,x.tables.defCount)] ++
@@ -263,34 +264,37 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   let o := p.options
   let when := fun (b : Bool) (s : OutputSection) => if b then #[s] else #[]
   let jumps := p.calls.size+p.resolvers.size
-  let lead := fun name kind stride size order => generated name kind 2 8 size stride .headers order
+  let m := p.machine
+  let (w,row,slot) := (m.word,m.relocation,m.slot)
+  let table := if m.inPlace then 9 else 4
+  let lead := fun name kind stride size order => generated name kind 2 w size stride .headers order
   let guarded := if o.relro then Region.sealed else Region.data
   (o.interp.map fun s => #[generated ".interp" 1 2 1 (s.utf8ByteSize+1) 0 .headers 0]).getD #[] ++
-  when (features p != 0) (lead propertyName 7 0 32 1) ++
+  when (features p != 0) (lead propertyName 7 0 (24+w) 1) ++
   (o.buildId.map fun n => #[generated ".note.gnu.build-id" 7 2 4 (16+alignUp n 4) 0 .headers 1]).getD #[] ++
-  when (o.gnuHash && !o.static) (lead ".gnu.hash" 0x6ffffff6 0 t.gnu.size 2) ++
-  when (o.sysvHash && !o.static) (lead ".hash" 5 4 t.sysv.size 2) ++
-  when (!o.static) (lead ".dynsym" 11 24 (24*t.rows.size) 3) ++
+  when (o.gnuHash && !o.static) (lead ".gnu.hash" 0x6ffffff6 0 (t.gnu m).size 2) ++
+  when (o.sysvHash && !o.static) (lead ".hash" 5 m.hashWord (t.sysv m).size 2) ++
+  when (!o.static) (lead ".dynsym" 11 m.format.symbol (m.format.symbol*t.rows.size) 3) ++
   when (!o.static) (generated ".dynstr" 3 2 1 t.strings.size 0 .headers 4) ++
   when (t.needCount+t.defCount != 0) (lead ".gnu.version" 0x6fffffff 2 t.versions.size 5) ++
   when (t.defCount != 0) (lead ".gnu.version_d" 0x6ffffffd 0 t.defs.size 6) ++
   when (t.needCount != 0) (lead ".gnu.version_r" 0x6ffffffe 0 t.needs.size 6) ++
-  when (explicit != 0) (lead ".rela.dyn" 4 24 (24*explicit) 7) ++
-  when (packs p) (lead ".relr.dyn" 19 8 (8*relr) 8) ++
-  when (!p.jumps.isEmpty) (lead ".rela.plt" 4 24 (24*p.jumps.size) 9) ++
+  when (explicit != 0) (lead ".rela.dyn" table row (row*explicit) 7) ++
+  when (packs p) (lead ".relr.dyn" 19 w (w*relr) 8) ++
+  when (!p.jumps.isEmpty) (lead ".rela.plt" table row (row*p.jumps.size) 9) ++
   when (p.calls.size != 0) (generated ".plt" 1 6 16 (p.machine.lazySize p.calls.size) 16 .code 1) ++
   when (jumps != 0) (generated ".plt.sec" 1 6 16 (p.machine.stubSize*jumps) p.machine.stubSize .code 2) ++
   when (o.frameHeader && frames != 0) (generated ".eh_frame_hdr" 1 2 4 (12+8*frames) 0 .constant 7) ++
-  when (!o.static) (generated ".dynamic" 6 3 8 (16*tags) 16 guarded 4) ++
-  when (p.words != 0) (generated ".got" 1 3 8 (8*p.words) 8 guarded 5) ++
+  when (!o.static) (generated ".dynamic" 6 3 w (2*w*tags) (2*w) guarded 4) ++
+  when (p.words != 0) (generated ".got" 1 3 slot (slot*p.words) slot guarded 5) ++
   when (ro != 0) (generated ".dynrelro" 1 3 64 ro 0 .sealed 3) ++
-  when (tabled p) (generated ".got.plt" 1 3 8 (8*(p.machine.slotHeader+jumps)) 8 (if o.now then guarded else .data) 2) ++
+  when (tabled p) (generated ".got.plt" 1 3 slot (slot*(m.slotHeader+jumps)) slot (if o.now then guarded else .data) 2) ++
   when (rw != 0) (generated ".dynbss" 8 3 64 rw 0 .data 8)
 
 private def countFrames (p : Plan) : Nat :=
   p.atoms.foldl (init := 0) fun n a =>
     if Frames.named a.data then
-      match Frames.records a.data with
+      match Frames.records a.data p.machine with
       | .ok rs => n + (rs.filter (·.cie.isSome)).size
       | .error _ => n
     else n

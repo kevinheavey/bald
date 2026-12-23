@@ -272,12 +272,12 @@ private def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) 
     let field := fun (request : LoaderRequest) (symbol : Option Key) (addend : Amount) =>
       [own,.field ⟨.field atom r.offset,request,symbol,addend⟩]
     if dynamic then
-      if rule.width == 8 && a.data.writes then return field .pointer (some k) (.constant r.addend)
+      if rule.width == p.machine.word && a.data.writes then return field .pointer (some k) (.constant r.addend)
       -- The address of a PLT entry or copy still moves with the image.
       require (!p.options.kind.pic) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
       return own :: (← p.fix what k)
     if !p.moves k then return [own]
-    require (rule.width == 8) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
+    require (rule.width == p.machine.word) s!"{what} cannot hold the address of {p.label k}, recompile with -fPIC"
     require a.data.writes s!"{what} needs a run-time relocation in read-only storage"
     return field .relative none (.address k r.addend)
   | _ => throw s!"{what} is not supported here"

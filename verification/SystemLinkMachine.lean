@@ -1,4 +1,5 @@
 import CoreLink
+import ElfFormat
 
 /-! The processors that a program can be linked for, and what their ABIs
 fix apart from instructions: the numbers of dynamic relocations and the
@@ -45,7 +46,62 @@ namespace Machine
 def code : Machine → Nat
   | .x86 => 62 | .aarch64 => 183 | .riscv => 243 | .loongarch => 258 | .power => 21
 
-def ofCode (n : Nat) : Option Machine := [x86,aarch64,riscv,loongarch,power].find? (·.code == n)
+def all : List Machine := [x86,aarch64,riscv,loongarch,power]
+
+/-- The size of an address and the order of bytes. -/
+def format : Machine → Relr.Elf.Format
+  | _ => {}
+
+/-- Bytes in an address. -/
+def word (m : Machine) : Nat := m.format.word
+
+/-- One more than the largest address. Sums of addresses wrap there. -/
+def space (m : Machine) : Nat := m.format.space
+
+theorem space_cases (m : Machine) : m.space = 2^32 ∨ m.space = 2^64 := by cases m <;> decide
+
+/-- Read `n` bytes of a file. -/
+def read (m : Machine) (b : ByteArray) (p n : Nat) : Nat := m.format.number b p n
+
+/-- Bytes in an entry of `.hash`. -/
+def hashWord : Machine → Nat
+  | _ => 4
+
+/-- Bytes in an entry of the GOT. -/
+def slot (m : Machine) : Nat := m.word
+
+/-- Bytes that a dynamic relocation writes, apart from copies. -/
+def written (m : Machine) : LoaderRequest → Nat
+  | .descriptor => 2*m.slot
+  | _ => m.word
+
+/-- Relocations have no addend of their own. It is in the field instead. -/
+def inPlace : Machine → Bool
+  | _ => false
+
+/-- Where the addend of a TLS descriptor lies in its two words then. -/
+def descriptorAddend (m : Machine) : Nat := m.slot
+
+/-- The name of a section that the linker makes. Everything else here calls the
+relocation tables `.rela`. -/
+def spell (m : Machine) (name : String) : String :=
+  if m.inPlace && name.startsWith ".rela." then ".rel." ++ (name.drop 6).toString else name
+
+/-- `n` bytes for a file. -/
+def store (m : Machine) (n v : Nat) : ByteArray := m.format.encode n v
+
+/-- Bytes in a relocation. -/
+def relocation (m : Machine) : Nat := m.format.relocation !m.inPlace
+
+/-- Bytes in the file header and this many program headers. -/
+def headers (m : Machine) (count : Nat) : Nat := m.format.header+m.format.program*count
+
+def ofCode (n : Nat) : Option Machine := all.find? (·.code == n)
+
+/-- The machine of a file, which must also have the format of that machine. -/
+def ofFile (b : ByteArray) : Option Machine :=
+  let f := Relr.Elf.Format.of b
+  all.find? fun m => m.format == f && m.code == f.number b 18 2
 
 def describe : Machine → String
   | .x86 => "x86-64" | .aarch64 => "AArch64" | .riscv => "RISC-V" | .loongarch => "LoongArch" | .power => "PowerPC"

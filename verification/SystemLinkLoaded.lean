@@ -59,13 +59,29 @@ def memory (history : List Call) : File := Runtime.loaded (v.mapped b l.bias) (v
 
 variable {v b l}
 
-theorem cell_size (e : Entry) : (v.cell b l e).size = v.written b e := by
+/-- This model of memory has addresses of eight bytes, lowest first. -/
+abbrev Usual (v : View) : Prop := v.machine.format = {}
+
+theorem written_eight (usual : v.Usual) : v.machine.word = 8 := by
+  unfold Machine.word
+  rw [usual]
+
+theorem number_usual (usual : v.Usual) (b : ByteArray) (p n : Nat) : v.machine.read b p n = number b p n := by
+  unfold Machine.read
+  rw [usual]
+  rfl
+
+theorem address_usual (usual : v.Usual) (b : ByteArray) (p : Nat) : v.machine.format.address b p = number b p 8 := by
+  rw [usual]
+  rfl
+
+theorem cell_size (usual : v.Usual) (e : Entry) : (v.cell b l e).size = v.written b e := by
   unfold cell action written Cell.size
   cases v.machine.request e.code with
-  | none => simp
-  | some r => cases r <;> simp
+  | none => simp [written_eight usual]
+  | some r => cases r <;> simp [Machine.written,Machine.slot,written_eight usual]
 
-theorem cell_spans : (v.entries.map (v.cell b l) ++ v.reserved b l).map (fun c => (c.site,c.size)) =
+theorem cell_spans (usual : v.Usual) : (v.entries.map (v.cell b l) ++ v.reserved b l).map (fun c => (c.site,c.size)) =
     (v.writes b).map fun w => (l.bias+w.1,w.2) := by
   have split : v.writes b = v.entries.map (fun e => (e.site,v.written b e)) ++ (v.writes b).drop v.entries.length := by
     unfold writes
@@ -75,14 +91,14 @@ theorem cell_spans : (v.entries.map (v.cell b l) ++ v.reserved b l).map (fun c =
   rw [split]
   simp only [List.map_append,List.map_map]
   congr 1
-  · exact List.map_congr_left fun e _ => by simp only [Function.comp_apply,cell_size]; rfl
+  · exact List.map_congr_left fun e _ => by simp only [Function.comp_apply,cell_size usual]; rfl
   · exact List.map_congr_left fun w _ => by simp [Cell.size]
 
-theorem cells_valid (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) : Runtime.valid (v.cells b l) = true := by
+theorem cells_valid (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) : Runtime.valid (v.cells b l) = true := by
   have pairs : (v.entries.map (v.cell b l) ++ v.reserved b l).Pairwise Runtime.apart := by
     have h : ((v.entries.map (v.cell b l) ++ v.reserved b l).map fun c => (c.site,c.size)).Pairwise
         fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1 := by
-      rw [cell_spans]
+      rw [cell_spans usual]
       exact List.pairwise_map.mpr (apart.imp fun h => by simp only; omega)
     exact List.Pairwise.of_map (R := Runtime.apart) (fun c => (c.site,c.size)) (fun _ _ h => h) h
   have pairs : (v.cells b l).Pairwise Runtime.apart := pairs.filter _
@@ -113,21 +129,21 @@ theorem peek_word {m : File} {p n : Nat} (h : Store.read m p 8 = Runtime.word n)
   exact read_word m p 8 (n % 2^64) false (Nat.mod_lt _ (by decide : 0 < 2^64))
 
 /-- A relocation leaves its value at its site, whatever happens around it. -/
-theorem entry_loaded (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) {e : Entry} (mem : e ∈ v.entries) (solid : v.written b e ≠ 0) (history : List Call) :
+theorem entry_loaded (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1) {e : Entry} (mem : e ∈ v.entries) (solid : v.written b e ≠ 0) (history : List Call) :
     Store.read (v.memory b l history) (l.bias+e.site) (v.written b e) =
       Runtime.content (Runtime.relocated (v.mapped b l.bias) (v.cells b l)) history (v.cell b l e) := by
   have hc : v.cell b l e ∈ v.cells b l :=
-    List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_map_of_mem mem),by rw [cell_size]; simpa using solid⟩
-  have := Runtime.effect (cells_valid (l := l) apart) (v.mapped b l.bias) history _ hc
-  rwa [cell_size] at this
+    List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_map_of_mem mem),by rw [cell_size usual]; simpa using solid⟩
+  have := Runtime.effect (cells_valid (l := l) usual apart) (v.mapped b l.bias) history _ hc
+  rwa [cell_size usual] at this
 
 /-- A byte that nothing writes keeps its value from the file. -/
-theorem untouched {p : Nat} (away : ∀ w ∈ v.writes b, p < w.1 ∨ w.1+w.2 ≤ p) (history : List Call) :
+theorem untouched (usual : v.Usual) {p : Nat} (away : ∀ w ∈ v.writes b, p < w.1 ∨ w.1+w.2 ≤ p) (history : List Call) :
     v.memory b l history (l.bias+p) = v.mapped b l.bias (l.bias+p) := by
   apply Runtime.preserved
   intro c hc
   have : (c.site,c.size) ∈ (v.writes b).map fun w => (l.bias+w.1,w.2) := by
-    rw [← cell_spans]
+    rw [← cell_spans usual]
     exact List.mem_map_of_mem (List.mem_filter.mp hc).1
   obtain ⟨w,hw,eq⟩ := List.mem_map.mp this
   injection eq with one two

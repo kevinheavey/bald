@@ -79,11 +79,11 @@ def backwards (c : Contribution) : Bool :=
   is ".ctors" || is ".dtors"
 
 /-- Reverse a table of words together with its relocations. -/
-def reversed (c : Contribution) : Contribution :=
+def reversed (c : Contribution) (w := 8) : Contribution :=
   let n := c.size
   {c with
-    data := ⟨Array.ofFn (n := n) fun i => c.data.data[n-8-i.val/8*8+i.val%8]!⟩
-    relocs := c.relocs.map fun r => {r with offset := n-8-r.offset/8*8+r.offset%8}}
+    data := ⟨Array.ofFn (n := n) fun i => c.data.data[n-w-i.val/w*w+i.val%w]!⟩
+    relocs := c.relocs.map fun r => {r with offset := n-w-r.offset/w*w+r.offset%w}}
 
 private def region (relro : Bool) (name : String) (c : Contribution) : Region × Nat :=
   if c.writes then
@@ -112,6 +112,7 @@ def carefully (low : Nat) : List Contribution → List (Nat × Nat)
 
 /-- Group the contributions by output name, permission and TLS use. -/
 def collect (p : Plan) : Result (Array OutputSection) := do
+  let w := p.machine.word
   let mut out : Array OutputSection := #[]
   let mut members : Array (Array Nat) := #[]
   let mut at_ : HashMap (String × Nat) Nat := {}
@@ -131,7 +132,7 @@ def collect (p : Plan) : Result (Array OutputSection) := do
       let order := if c.tls && zero then order+0 else order
       out := out.push {name, kind := if zero then 8 else if isArray name then
           (if name == ".init_array" then 14 else if name == ".fini_array" then 15 else 16)
-          else if c.kind == 7 then 7 else 1, flags, region, order, stride := if isArray name then 8 else 0}
+          else if c.kind == 7 then 7 else 1, flags, region, order, stride := if isArray name then w else 0}
       members := members.push #[]
       at_ := at_.insert (name,flags) n
     else if !zero && out[n]!.zero then
@@ -144,13 +145,13 @@ def collect (p : Plan) : Result (Array OutputSection) := do
         (members[n]!.toList.mergeSort fun a b =>
           decide (priority p.atoms[a]!.data.name ≤ priority p.atoms[b]!.data.name)).toArray
       else members[n]!
-    let mut align := if s.name == ".eh_frame" then 8 else 1
+    let mut align := if s.name == ".eh_frame" then w else 1
     -- With whole pages, the place of an instruction in its page is known here.
     let careful := p.options.erratum && s.flags &&& 4 != 0
     if careful then align := 4096
     for i in order do
       let c := p.atoms[i]!.data
-      require (!isArray s.name || c.size%8 == 0) s!"invalid size of {c.name}"
+      require (!isArray s.name || c.size%w == 0) s!"invalid size of {c.name}"
       align := max align c.align
     let contents := order.toList.map fun i => p.atoms[i]!.data
     let spans := if careful then carefully 0 contents else
@@ -269,7 +270,9 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
   let base := if o.kind.pic then 0 else o.base.getD (alignUp 0x400000 page)
   require (base%page == 0) "the image base is not a multiple of the page size"
   let count := headerCount o aligned
-  let mut pos := base+64+56*count
+  let start := o.machine.format.header
+  let table := o.machine.headers count
+  let mut pos := base+table
   let mut region := Region.headers
   let mut tlsEnd := 0
   let mut placed := #[]
@@ -296,10 +299,10 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     let mem := xs.foldl (fun n s => max n (s.addr+s.size)) start
     Segment.mk kind flags (start-base) start (stop-start) (mem-start) align start
   if o.interp.isSome then
-    segments := segments.push ⟨6,4,64,base+64,56*count,56*count,8,base+64⟩
+    segments := segments.push ⟨6,4,start,base+start,table-start,table-start,o.machine.word,base+start⟩
     segments := segments.push (seg 3 4 1 (ss.filter (·.name == ".interp")))
   let heads := ss.filter (·.region == .headers)
-  let stop := heads.foldl (fun n s => max n (s.addr+s.size)) (base+64+56*count)
+  let stop := heads.foldl (fun n s => max n (s.addr+s.size)) (base+table)
   segments := segments.push ⟨1,4,0,base,stop-base,stop-base,page,base⟩
   for r in [Region.code,.constant,.sealed,.data] do
     let xs := ss.filter fun s => s.region == r && s.solid
@@ -308,7 +311,7 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     let s := seg 1 flags page xs
     -- The loader protects whole pages, so this load has to fill its last.
     segments := segments.push (if r == .sealed then {s with memsz := alignUp (s.addr+s.memsz) page - s.addr} else s)
-  if !o.static then segments := segments.push (seg 2 6 8 (ss.filter (·.name == ".dynamic")))
+  if !o.static then segments := segments.push (seg 2 6 o.machine.word (ss.filter (·.name == ".dynamic")))
   for s in ss do
     if s.kind == 7 then segments := segments.push (seg 4 4 s.align #[s])
   for s in ss do
