@@ -296,14 +296,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         if let Some(&index) = shared {
             let library = &libraries[index];
             let export = &library.exports[external];
+            let tls = export.flags & 0x100 != 0;
+            let declared_tls =
+                s.flags & 0x100 != 0 || (s.kind == 1 && tls && bald_wasm_resolution::link::may_be_tls(objects, *r));
+            ensure!(s.kind != 1 || declared_tls == tls, "TLS attribute mismatch for {} in {}", s.name, library.name);
             ensure!(
-                s.kind != 1 || (s.flags ^ export.flags) & 0x100 == 0,
-                "TLS attribute mismatch for {} in {}",
-                s.name,
-                library.name
-            );
-            ensure!(
-                export.flags & 0x100 == 0 || (opts.shared_memory() && s.kind == 1 && s.flags & 0x100 != 0),
+                !tls || (opts.shared_memory() && s.kind == 1 && declared_tls),
                 "dynamic TLS import {} requires a TLS declaration and --shared-memory",
                 s.name
             );
