@@ -1221,6 +1221,8 @@ prefix and takes three bytes when replaced by a NOP.
 - Mach-O `-O` takes any spelling, because Apple clang 21 forwards its own
   `-O` argument (`-Os`, `-Oz`, `-Ofast`). As in ld-1267, every level except
   `-O0` deduplicates identical functions, and the last one wins.
+  As in Apple's ld, a bare `-O` has no value, except under the name `ld64.lld`
+  (or `ld64`), where it reads the next word as LLD does.
   `-image_base`/`-seg1addr` moves a dylib or bundle with classic fixups (a
   warning for PIE or chained fixups; refused for `-no_pie`/`-static`
   executables). `-lazy-l`, `-lazy_library` and `-lazy_framework` link as

@@ -14,7 +14,7 @@ def policy : ParserDriver → Option Grammar
   | .Native | .Ld | .Elf false => some .ElfLld
   | .Mingw => some .MingwLld
   | .Coff _ => some .Coff
-  | .Gnu | .GnuPe _ | .Macho _ | .Elf true => none
+  | .Gnu | .GnuPe _ | .Macho _ _ | .Elf true => none
 
 def eligible (driver : ParserDriver) (arg : Str) : Option Grammar :=
   if (bytes arg).head? = some 47#u8 then none
