@@ -57,9 +57,11 @@ def listed (o : Options) (name : String) : Bool :=
   o.patterns.any (·.test (letters (splitVersion name).1))
 
 /-- Library symbols that the executable has to publish, whether to
-satisfy a reference or to take the place of a library definition. -/
+satisfy a reference or to take the place of a library definition. A version
+kept for old programs is neither. -/
 def mentioned (r : Resolved) : HashSet String :=
-  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s => set.insert s.name) set) {}
+  r.libraries.foldl (fun set l => l.symbols.foldl (fun set s =>
+    if s.defined && s.hidden then set else set.insert s.name) set) {}
 
 /-- Regular definitions in the dynamic symbol table. -/
 def exported (o : Options) (l : Linkage) : List Key :=

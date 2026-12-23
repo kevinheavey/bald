@@ -73,8 +73,6 @@ private def ordinary (r : Request) (j : Job) (b : ByteArray) : IO Unit := do
   match r.mode with
   | "--compare-publication" => discard <| IO.ofExcept (Publication.Program.check j b libs)
   | "--compare-unwind" => discard <| IO.ofExcept (Compare.Unwind.compare j b libs)
-  | "--compare-plt" => discard <| IO.ofExcept (Compare.compareWith j b Compare.observe)
-  | "--compare-got" => discard <| IO.ofExcept (Compare.compareWith j b Compare.observeGot)
   | "--compare-data" => discard <| IO.ofExcept (Compare.compareWith j b Compare.observeData)
   | "--compare-pointers" => discard <| IO.ofExcept (Compare.Pointers.compare j b r.against)
   | "--compare-scope" => discard <| IO.ofExcept (Compare.Scope.compare j b r.against)

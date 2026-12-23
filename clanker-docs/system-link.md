@@ -68,6 +68,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkPlt`, `SystemLinkWrite` | Write PLT code and all other bytes |
 | `SystemLinkUnwind` | The unwinder's search |
 | `SystemLinkAudit`, `SystemLinkProofs`, `SystemLinkScriptProofs`, `SystemLinkMachineProofs` | State and check what the bytes mean |
+| `SystemLinkCompare` | [Compare another linker's file](#comparing-other-linkers) with the plan |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
 ## What a successful link means
@@ -123,6 +124,47 @@ them by comparing programs with the other linkers:
 - which sections `--gc-sections` removes
 - which names a version script or dynamic list matches
 - what the program does with the machine code of PLT entries
+
+## Comparing other linkers
+
+`LinkReferenceCompare FILE ARGUMENT...` checks whether an x86-64 file from
+another linker means the same as our own link of the same command. `FILE` comes
+first, then the linker arguments. It writes nothing. There are no profiles, so
+it takes the commands of `gcc` and `clang` unchanged.
+
+[The comparison](../verification/SystemLinkCompare.lean) plans the link and
+reads the other file as the loader does. It works on files without section
+headers. It finds input sections by following the file from its exports, entry
+point and initializers through every reference. Each section may be anywhere,
+but must have one address, its alignment and access, and its input bytes
+outside relocated fields. Each reference must reach
+
+- the same offset in the same input section, or an equal merged constant, or
+- a GOT word, pointer or PLT entry that the loader fills with the same name,
+  library and version.
+
+A PLT entry may use its own slot or a shared GOT word. If the slot is bound
+lazily, its first value must lead to the loader with that slot's relocation.
+`mov` and indirect calls through the GOT may have been relaxed. The libraries,
+name, search paths, interpreter, symbolic binding and GNU properties must agree.
+
+`same_value` proves that a reference found this way loads the same address as
+our own GOT entry, whatever the loader chooses, as long as both loads find one
+definition for one name, library and version.
+
+Not compared:
+
+- Thread-local accesses, and up to 16 bytes after each, which linkers rewrite.
+  The output counts them.
+- Sections that nothing leads to. The output lists them, apart from unwind
+  tables and merged constants.
+- Bytes that never run, such as the padding of a PLT entry.
+- Static files, other machines, and LLD's conversion of `.ctors`.
+
+[The test](../verification/system_link_compare.py) compares GNU ld, LLD and Bald
+on the programs of `system_link.py` and on shared libraries. It then damages
+calls, code, slots, relocations, permissions and search paths, and expects each
+to be rejected.
 
 ## Language runtimes
 

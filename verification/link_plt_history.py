@@ -7,7 +7,7 @@ import tempfile
 
 from dyn_incremental import assemble, link
 from link_dynamic import binding_flags, execute
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, require, run
 
 
 def library(work, reference, delta):
@@ -89,10 +89,10 @@ def history(work, reference):
         if expected == "replace":
             # Only the relocation targets changed. A completely valid old
             # executable still has the wrong binding for the new caller.
-            run(reference, "--compare-plt", work / "warm", *args, failure="PLT reference differs")
+            compare_file(reference, work / "warm", *args, failure="differs")
         route, log = link(work, True, ["libmath.so"], flags=flags)
         require(route == expected, f"PIE/{i}: expected {expected}, got {route}\n{log}")
-        run(reference, "--compare-plt", work / "warm", *args)
+        compare_file(reference, work / "warm", *args)
         value = seed
         for name in names:
             value = value + delta if name == "inc" else 2 * value

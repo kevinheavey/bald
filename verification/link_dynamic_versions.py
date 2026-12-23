@@ -7,7 +7,7 @@ import shutil
 import tempfile
 
 from link_dynamic import execute, observe, sections
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 PROVIDER = """
@@ -125,14 +125,14 @@ def check(ref, tools):
         require(sections(Path(app).read_bytes())[".rela.plt"][1] == 48, "expected two PLT slots")
         execute(app, 42)
         observe(ptr, "print(*(p[0] for p in (c.POINTER(c.c_long)*3).in_dll(lib,'values')))", "1 7 7")
-        run(ref, "--compare-plt", swapped(app), *pie, failure="PLT reference differs")
+        compare_file(ref, swapped(app), *pie, failure="reference to `op")
         run(ref, "--compare-data", swapped(ptr), *data, failure="dynamic observations differ")
         if producer == ref:
             run(ref, "--check", library, *shared)
             for tool in tools:
                 host(tool)
                 run(tool, "-o", "external", *pie)
-                run(ref, "--compare-plt", "external", *pie)
+                compare_file(ref, "external", *pie)
                 execute("external", 42)
                 run(tool, "-o", "other.so", *data)
                 run(ref, "--compare-data", "other.so", *data)

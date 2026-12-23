@@ -15,7 +15,7 @@ from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
 from link_reference_properties import (ABI_NEEDED, FEATURE, NEEDED, NO_COPY, STACK_SIZE, USED,
                                        annotated, inspect, program_rows)
-from link_reference_tools import at, named_sections, rela_entries, require, run
+from link_reference_tools import at, compare_file, named_sections, rela_entries, require, run
 
 
 NOTE = ".note.gnu.property"
@@ -58,7 +58,7 @@ def invalid_input(ref):
         require(not Path("invalid").exists(), "published damaged note")
 
 
-def damaged(ref, data, opts, reference, modes=MODES):
+def damaged(ref, data, opts, reference, modes=MODES, whole=False):
     sec = sections(data)
     note = sec[NOTE][0]
     cold = sec[".plt"][0]
@@ -73,12 +73,17 @@ def damaged(ref, data, opts, reference, modes=MODES):
             entry, entry+6]
     stripped = without_sections(data)
     Path("stripped").write_bytes(stripped)
+    if whole:
+        compare_file(ref, "stripped", *opts)
     for mode in modes:
         run(ref, mode, "stripped", *opts)
     for off in head+body:
         bad = bytearray(stripped)
         bad[off] ^= 1
         Path("bad").write_bytes(bad)
+        # Nothing runs the padding after the last jump of a PLT entry.
+        if whole and off != cold+30:
+            compare_file(ref, "bad", *opts, failure="link-reference: ")
         for mode in modes:
             run(ref, mode, "bad", *opts, failure="uncaught exception")
     if reference:
@@ -155,10 +160,10 @@ def helpers(ref, cc, tools):
                     failure="different dependency GNU properties or split PLT")
                 continue
             run(ref, "--compare-unwind", "stripped", *opts, "--against", peers[2])
-            run(ref, "--compare-plt", "stripped", *opts)
+            compare_file(ref, "stripped", *opts)
             run(ref, "--compare-unwind", app, *pie, "--against", peers[0], "bad.so",
                 failure="different dependency GNU properties or split PLT")
-            damaged(ref, data, opts, tool == ref, ["--compare-plt", "--compare-unwind"])
+            damaged(ref, data, opts, tool == ref, ["--compare-unwind"], whole=True)
 
 
 def providers(ref, cc, tools):

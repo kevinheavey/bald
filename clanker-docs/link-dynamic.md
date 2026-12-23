@@ -42,7 +42,7 @@ with `cargo build --locked -p bald-elf` or omit each `--bald PATH` pair.
 ```sh
 export LEAN_PATH=$(mktemp -d)
 (cd verification && python3 ../scripts/compile-lean.py --deps \
-    --exe LinkReferenceDynamicMain LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
+    --exe LinkReferenceDynamicMain --exe LinkReferenceCompare LinkDeltaDynamicProofs LinkReferenceDynamicAgreement \
     LinkReferenceDynamicDataProofs LinkReferenceDynamicVersionProofs LinkReferenceDynamicPathProofs DynSearchVerify \
     LinkReferenceDynamicTlsStartupProofs LinkReferenceDynamicImportProofs LinkReferenceDynamicPackProofs \
     LinkReferenceDynamicGotProofs LinkReferenceDynamicCompareGotProofs LinkReferenceDynamicCompareLocalProofs \
@@ -88,7 +88,7 @@ status=0
 LD_LIBRARY_PATH=. ./eager || status=$?
 test "$status" = 42
 ld.bfd -o other --enable-new-dtags -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
-"$ref" --compare-plt other -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
+"$(dirname "$ref")/LinkReferenceCompare" other -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 start.o libanswer.so
 ```
 
 ### Rebuild from a previous image
@@ -1038,53 +1038,12 @@ loaded pointer in both images, accounting for different data addresses,
 symbol slots, version indices and relocation order. Every byte outside
 those pointer fields must agree after loading.
 
-`--compare-plt FILE` compares calls in a PIE or shared object with a
-fresh Lean link using the same library snapshots. It requires at least
-one call. [The reader](../verification/LinkReferenceDynamicLocation.lean)
-recovers a PIE caller from the entry point and the input _start offset.
-For a shared object it uses one or more exported code symbols. It checks
-the interpreter or SONAME, dependency order and caller bytes outside
-the displacements. For each call it [follows the encoded branch](../verification/LinkReferenceDynamicCompare.lean)
-to the indirect jump, checks the cold GOT word, the pushed relocation
-ordinal and the PLT0 resolver addresses, then looks up the decoded import.
-
-[The agreement theorem](../verification/LinkReferenceDynamicAgreement.lean)
-gives a common target for each input call under any pair of prior
-histories. The caller and PLT instructions are read from executable,
-non-writable mappings outside all loader writes. Their bytes stay
-unchanged throughout both histories. The files may differ in section
-offsets, PLT order and GOT addresses. The comparison covers traditional
-x86-64 lazy stubs, including images loaded with eager binding. It makes no equivalence claim for unrelated
-data, instructions in the libraries, or the process exit status.
-The replay checks actual exit codes separately and redirects one call
-to a different valid stub as a negative control.
-
-`--compare-got FILE` covers the GOT operands **and** PLT calls in the
-same caller. It requires at least one indirect operand and imported
-targets. As with `--compare-plt`, the caller must have the same bytes
-and relative placement outside the checked fields. The
-[decoder](../verification/LinkReferenceDynamicCompareGot.lean) follows
-each displacement to the actual relocation site. A direct call may
-go through a traditional lazy stub or a short indirect jump using
-the function's GLOB_DAT slot. GNU ld uses the latter when the same
-function also has a GOT reference in the fixture.
-The [binding theorem](../verification/LinkReferenceDynamicCompareGotProofs.lean)
-compares a loaded word with the result of invoking a lazy stub, even
-when the files use different mechanisms. Each instruction reaches the
-same address after independent call histories. Redirecting the load
-to another valid import fails the check.
-
-
-Callers can also contain local PC32 and PLT32 displacements. The
-[checker](../verification/LinkReferenceDynamicCompareLocal.lean) recovers
-the target contribution from the caller's own base, exported definitions
-or relative pointers in exported objects. It requires one consistent
-placement, a valid mapping and the exact signed displacement. For
-private .bss it checks the zero-filled extent. The [proof](../verification/LinkReferenceDynamicCompareLocalProofs.lean)
-tracks both the local reference and its locating pointer across loader
-writes. The [replay](../verification/link_dynamic_relro.py) redirects
-either reference or the pointer while keeping all imported calls intact.
-Each of those changes fails the comparison.
+`LinkReferenceCompare` [compares GOT references and PLT calls](system-link.md#comparing-other-linkers)
+with a plan of the linker command. It replaced the modes `--compare-plt` and
+`--compare-got` of this command. The older
+[decoder](../verification/LinkReferenceDynamicCompareGot.lean) and its
+[theorem for independent call histories](../verification/LinkReferenceDynamicAgreement.lean)
+remain, because `--compare-data`, `--compare-scope` and `--compare-code` use them.
 
 For eagerly bound TLS callers, [`--compare-tls`](link-tls.md#comparing-dynamic-tls)
 also accepts reordered functions and the x86-64 GD and descriptor

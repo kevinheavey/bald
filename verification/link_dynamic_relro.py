@@ -16,7 +16,7 @@ from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
 from link_dynamic_tls_use import MIXED, PROBE
 from link_libc import ARGS, INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 ROOT = """
@@ -120,7 +120,7 @@ def redirected(ref, out, args):
         changed = bytearray(data)
         changed[offset] ^= 1
         Path("moved").write_bytes(changed)
-        run(ref, "--compare-got", "moved", *args, failure="invalid local displacement in caller")
+        compare_file(ref, "moved", *args, failure="wrap.o:")
 
 
 def inspect(ref, out, args, protected, eager):
@@ -191,7 +191,7 @@ def test(ref, tools):
                 build(tool, ref, out, args)
                 run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", sys.executable, __file__,
                     "--observe", out.resolve(), protection, mode)
-                run(ref, "--compare-got", out, *args)
+                compare_file(ref, out, *args)
                 run(ref, "--compare-scope", out, *args, "--against", "dep.so")
                 if protected and mode == "lazy":
                     redirected(ref, out, args)

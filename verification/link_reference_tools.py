@@ -24,6 +24,15 @@ def run(*args, source=None, failure=None, timeout=60):
     return p.stdout
 
 
+def compare_file(reference, path, *args, failure=None):
+    """Compare a file with the plan of the linker command for the same arguments.
+
+    The old dynamic command, which other tests in these scripts still use,
+    takes a few options that no linker has. They do not affect the comparison.
+    """
+    return run(Path(reference).with_name("LinkReferenceCompare"), path, *args, failure=failure)
+
+
 def assemble(name, source):
     path = name + ".o"
     run("as", "--64", "-o", path, source=source + '\n.section .note.GNU-stack,"",@progbits\n')

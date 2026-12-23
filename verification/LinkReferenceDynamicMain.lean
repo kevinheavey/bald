@@ -13,7 +13,7 @@ other independent ones need libraries for the second image. -/
 private def selfContained := ["--compare-tls","--compare-startup","--compare-pointers","--compare-unwind",
   "--compare-publication"]
 private def independent := selfContained ++ ["--compare-exit","--compare-code","--compare-scope"]
-private def modes := independent ++ ["-o","--check","--check-resolvers","--compare-plt","--compare-got",
+private def modes := independent ++ ["-o","--check","--check-resolvers",
   "--compare-data"]
 
 private def request (mode : String) (args : List String) :

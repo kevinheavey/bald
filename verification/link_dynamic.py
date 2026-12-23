@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 def sections(image):
@@ -60,7 +60,10 @@ def damaged(ref, path, args, label, delta, reason, mode="--check"):
     require(0 <= delta < size, (label, delta, size))
     image[off + delta] ^= 1
     Path("damaged").write_bytes(image)
-    run(ref, mode, "damaged", *args, failure=reason)
+    if mode == "file":
+        compare_file(ref, "damaged", *args, failure=reason)
+    else:
+        run(ref, mode, "damaged", *args, failure=reason)
 
 
 def observe(path, code, expected):
@@ -260,8 +263,8 @@ _start:
     run(ref, "--check", "eager", "-z", "now", *args)
     run(ref, "--check", "app", "-z", "now", *args, failure="dynamic publication")
     run(ref, "--check", "eager", *args, failure="dynamic publication")
-    run(ref, "--compare-plt", "eager", *args)
-    run(ref, "--compare-plt", "app", "-z", "now", *args)
+    compare_file(ref, "eager", *args)
+    compare_file(ref, "app", "-z", "now", *args)
     require(binding_flags("app") == (0, 0x8000000), "wrong lazy PIE flags")
     require(binding_flags("eager") == (8, 0x8000001), "wrong eager PIE flags")
     execute("eager", 31, trace="now")
@@ -271,17 +274,17 @@ _start:
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "external", *args)
         execute("external", 31)
-        run(ref, "--compare-plt", "external", *args)
+        compare_file(ref, "external", *args)
         for label, delta, reason in [
             (".text", 1, "changed caller instructions"),
             (".plt", 2, "PLT resolver path differs"),
             (".plt", 23, "PLT resolver path differs"),
             (".got.plt", 24, "PLT resolver path differs"),
         ]:
-            damaged(ref, "external", args, label, delta, reason, "--compare-plt")
+            damaged(ref, "external", args, label, delta, reason, "file")
         for style in ["sysv", "gnu"]:
             run(tool, "-o", "now", "-z", "now", f"--hash-style={style}", *args)
-            run(ref, "--compare-plt", "now", *args)
+            compare_file(ref, "now", *args)
             execute("now", 31)
 
     # Change a call to point at a different, entirely valid PLT entry.
@@ -291,7 +294,7 @@ _start:
     disp, = struct.unpack_from("<i", image, text+14)
     struct.pack_into("<i", image, text+7, disp+7)
     Path("wrong-call").write_bytes(image)
-    run(ref, "--compare-plt", "wrong-call", *args, failure="PLT reference differs")
+    compare_file(ref, "wrong-call", *args, failure="reference to `inc' differs")
 
     # A compiler-generated caller loaded as a DSO exercises rebasing of
     # both its own PLT and the provider under dlopen.
@@ -304,13 +307,13 @@ _start:
     run(ref, "-o", "wrap.so", *wrapper)
     run(ref, "-o", "now.so", "-z", "now", *wrapper)
     require(binding_flags("now.so") == (8, 1), "wrong eager shared object flags")
-    run(ref, "--compare-plt", "now.so", *wrapper)
+    compare_file(ref, "now.so", *wrapper)
     observe("now.so", "print(lib.wrap(16))", "42")
     for tool in ["ld.bfd"] + ([bald] if bald else []):
         run(tool, "-o", "other-wrap.so", *wrapper)
         run(ref, "--compare-data", "other-wrap.so", *wrapper)
-        run(ref, "--compare-plt", "other-wrap.so", *wrapper)
-        damaged(ref, "other-wrap.so", wrapper, ".text", 0, "changed caller instructions", "--compare-plt")
+        compare_file(ref, "other-wrap.so", *wrapper)
+        damaged(ref, "other-wrap.so", wrapper, ".text", 0, "changed caller instructions", "file")
 
     # The code bytes and resolver still match, but the caller could now
     # be written through the load segment.
@@ -320,7 +323,7 @@ _start:
     [rx] = [off for off in range(ph, ph+56*count, 56) if struct.unpack_from("<II", image, off) == (1, 5)]
     image[rx+4] |= 2
     Path("writable").write_bytes(image)
-    run(ref, "--compare-plt", "writable", *wrapper, failure="unmapped or writable code")
+    compare_file(ref, "writable", *wrapper, failure="unmapped or writable code")
     observe("wrap.so", """initial = c.POINTER(c.c_long).in_dll(lib, 'initial')
 print(initial[0], lib.wrap(10), lib.wrap(16), initial[0])""", "8 30 42 8")
     bad = assemble("invalid", ".text\n.globl _start\n_start: call seed@PLT")
@@ -371,10 +374,10 @@ _start:
         # At -O2 the second call in route can be a tail jump.
         run(tool, "-o", "alternate.so", "-shared", "-soname", route,
             "--version-script=route.map", "route.o", leaf)
-        run(ref, "--compare-plt", "alternate.so", "-shared", "-soname", route,
-            "--version", "ROUTE_1", "route.o", leaf)
+        compare_file(ref, "alternate.so", "-shared", "-soname", route,
+            "--version-script=route.map", "route.o", leaf)
         run(tool, "-o", "external-chain", "-rpath-link", ".", *direct)
-        run(ref, "--compare-plt", "external-chain", *args)
+        compare_file(ref, "external-chain", *direct)
         execute("external-chain", 42)
 
     run(ref, "-o", "incomplete", *direct, failure="dependency")

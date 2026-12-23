@@ -15,7 +15,7 @@ from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
 from link_dynamic_relro import ROOT, START, observe
 from link_libc import ARGS, INTERP
-from link_reference_tools import assemble, at, require, run
+from link_reference_tools import assemble, at, compare_file, require, run
 
 
 PACK = ["-z", "pack-relative-relocs"]
@@ -120,13 +120,13 @@ def mixed(ref, name, tool, mode):
         require(not explicit, "all three local slots are even")
     run("env", "-u", "LD_BIND_NOW", "-u", "LD_BIND_NOT", sys.executable, __file__,
         "--observe", path.resolve(), mode)
-    run(ref, "--compare-got", path, *args)
+    compare_file(ref, path, *args)
     run(ref, "--compare-scope", path, *args, "--against", "dep.so")
     if tool == ref:
         # The alternative caller can use ordinary RELA and a different layout.
         other = Path("ordinary-"+mode+".so")
         link(ref, other, [*args, *PLAIN])
-        run(ref, "--compare-got", other, *args)
+        compare_file(ref, other, *args)
         run(ref, "--compare-scope", other, *args, "--against", "dep.so")
         app = Path("app-"+mode)
         opts = [*PACK, "-z", mode, "-rpath", "$ORIGIN", "-pie", "--dynamic-linker",

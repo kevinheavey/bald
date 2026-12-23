@@ -145,7 +145,8 @@ def read (b : ByteArray) (machine : Machine) (startup : Option (Nat × Nat)) : R
     | _, _, _ => throw "incomplete version tags"
   let sections := number b 40 8
   let rows := number b 60 2
-  require (rows > 0 && sections+64*rows ≤ b.size) "truncated section headers"
+  -- The loader does not need them.
+  require (sections+64*rows ≤ b.size) "truncated section headers"
   let interp := (ss.find? (·.kind == 3)).map fun s => (List.range s.filesz).map fun i => bytes b (s.offset+i)
   return {machine, kind := number b 16 2, start := number b 24 8, segments := ss, access, physical, tags := ts, interp, entries
           sites := entries.foldl (fun m e => m.insert e.site e) {}, versions, own}

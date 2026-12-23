@@ -72,7 +72,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     needsEntry := j.explicitEntry
     init := SystemLink.named l.init, fini := SystemLink.named l.fini
     undefined := (j.options.forced ++ (script.elim [] fun (roots,_) => roots.externals)).map name
-    runpaths := l.rpaths.eraseDups.map SystemLink.named
+    -- GNU ld drops repeated directories.
+    runpaths := (if j.options.flavor == some .lld then l.rpaths else l.rpaths.eraseDups).map SystemLink.named
     newTags := out.newDtags
     now := l.now
     relro := out.relro

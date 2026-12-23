@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 HERE = Path(__file__).resolve().parent
@@ -43,7 +43,7 @@ def mutations(ref, out, args, without_path, legacy):
         struct.pack_into("<Q", image, field, value)
         Path("damaged").write_bytes(image)
         run(ref, "--check", "damaged", *args, failure="dynamic publication differs")
-        run(ref, "--compare-plt", "damaged", *without_path, failure="dynamic search paths differ")
+        compare_file(ref, "damaged", *without_path, failure="dynamic search paths differ")
 
 
 def check(directory, ref, tools, case):
@@ -72,24 +72,26 @@ def check(directory, ref, tools, case):
     # The executable exercises both lazy and forced immediate binding.
     for out, flags, mode in [("main.so", shared, ["-z", "now"]), ("app", pie, [])]:
         inputs = [*flags, "--runtime", lib / LEAF]
+        linked = ["-rpath-link", lib, *flags]
+        ours = [*mode, option, "-rpath", SEARCH, *linked]
         args = [*mode, opposite, "-rpath", SEARCH, *inputs, option]
         run(ref, "-o", out, *args)
         run(ref, "--check", out, *args)
-        run(ref, "--compare-plt", out, *args)
-        run(ref, "--compare-plt", out, *args, opposite, failure="dynamic search paths differ")
+        compare_file(ref, out, *ours)
+        compare_file(ref, out, *ours, opposite, failure="dynamic search paths differ")
         changed = [*mode, option, "-rpath", "$ORIGIN/env", *inputs]
         run(ref, "--check", out, *changed, failure="dynamic publication differs")
-        run(ref, "--compare-plt", out, *changed, failure="dynamic search paths differ")
+        compare_file(ref, out, *mode, option, "-rpath", "$ORIGIN/env", *linked, failure="dynamic search paths differ")
         if case in {"direct", "inherited"}:
-            mutations(ref, out, args, [*mode, option, *inputs], legacy)
+            mutations(ref, out, args, [*mode, option, *linked], legacy)
             for tool in tools:
                 run(tool, "-o", "other", option, "-rpath", SEARCH, "-rpath-link", lib, *flags)
-                run(ref, "--compare-plt", "other", *args)
+                compare_file(ref, "other", *ours)
             for tool in ["ld.bfd", "ld.lld"]:
                 first, second = SEARCH.split(":")
                 paths = ["-rpath", first, "--rpath", second, "-rpath", first]
                 run(tool, "-o", "other", option, *paths, "-rpath-link", lib, *flags)
-                run(ref, "--flavor", tool, "--compare-plt", "other", option, *paths, *inputs)
+                compare_file(ref, "other", "--flavor", tool, option, *paths, *linked)
     run(ref, "-o", "bad", "-rpath", "", *pie, failure="invalid RUNPATH")
     require(not Path("bad").exists(), "published an empty search path")
 

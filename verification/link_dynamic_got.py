@@ -11,7 +11,7 @@ import tempfile
 
 from link_dynamic import damaged, sections
 from link_dynamic_objects import compile_c, link
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, require, run
 
 
 CONSUMER = """
@@ -175,7 +175,7 @@ def compare(ref, tools, cc):
                     "mixed.o", "base.so"]
             out = Path(f"mixed-{name}-{binding}").resolve()
             run(tool, "-o", out, *args)
-            run(ref, "--compare-got", out, *args)
+            compare_file(ref, out, *args)
             rels = run("readelf", "-Wr", out)
             require(("JUMP_SLOT" in rels) == (name != "gnu"), rels)
             for mode in [{}, {"LD_BIND_NOW": "1"}, {"LD_BIND_NOT": "1"}]:
@@ -190,12 +190,12 @@ def compare(ref, tools, cc):
             require(abs(old-dest) == 8, (old, dest))
             struct.pack_into("<i", bad, code+3, dest-code-7)
             Path("redirected").write_bytes(bad)
-            run(ref, "--compare-got", "redirected", *args, failure="GOT reference differs")
-            damaged(ref, out, args, ".text", 1, "changed caller instructions", "--compare-got")
+            compare_file(ref, "redirected", *args, failure="reference to `cell' differs")
+            damaged(ref, out, args, ".text", 1, "changed caller instructions", "file")
             dso = Path(f"shared-{name}-{binding}.so").resolve()
             args = [*flags, "-shared", "-soname", "client.so", "calls.o", "base.so"]
             run(tool, "-o", dso, *args)
-            run(ref, "--compare-got", dso, *args)
+            compare_file(ref, dso, *args)
 
 
 def main():

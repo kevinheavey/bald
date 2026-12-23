@@ -104,7 +104,7 @@ the caller untouched. Bald and Lean link the same caller with an unwind
 record for `_start`. Seventeen revisions include two null hits, three
 patches and four replacements. The remaining eight use full links.
 
-At each step `--compare-plt` checks the instructions and the binding for
+At each step [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) checks the instructions and the binding for
 every call against a fresh Lean PIE. Before each replacement the previous
 executable must fail this check even though the edit changed only
 relocation targets. The two producers may choose different addresses.

@@ -12,7 +12,7 @@ from link_dynamic import damaged, sections
 from link_dynamic_got import relocations
 from link_dynamic_objects import compile_c, link
 from link_libc import ARGS
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, require, run
 
 
 CLIENT = """
@@ -79,10 +79,10 @@ def optional(ref, tools, cc):
         for name, tool in tools:
             out = Path(f"optional-{name}-{len(libraries)}.so").resolve()
             run(tool, "-o", out, *flags)
-            run(ref, "--compare-got", out, *flags)
+            compare_file(ref, out, *flags)
             if tool == ref:
                 run(ref, "--check", out, *flags)
-                damaged(ref, out, flags, ".text", fields[0]+4, "changed caller", "--compare-got")
+                damaged(ref, out, flags, ".text", fields[0]+4, "changed caller", "file")
                 damaged(ref, out, flags, ".dynsym", 24+4, "uncaught exception")
             rows = [r for r in run("readelf", "-WsD", out).splitlines() if "weak_" in r]
             require(len(rows) == 2 and all("WEAK" in r and ("@OPTIONAL" in r) == bool(libraries)
