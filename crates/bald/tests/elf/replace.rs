@@ -3443,7 +3443,8 @@ fn grown_data_moves_with_the_objects_that_read_it() {
     let inputs = [main, other, t.path("data.o"), t.path("libplugin.so")];
     let relink = |t: &TestDir, image: &str, more: &[&str]| {
         let mut command = driver(t, "cc");
-        command.args(["-pie", "-rdynamic", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-Wl,-rpath,$ORIGIN"]);
+        // (`-rdynamic` would export `_end` too, and a patch cannot move it.)
+        command.args(["-pie", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork", "-Wl,-rpath,$ORIGIN"]);
         let cache = if image == "out" { t.path("cache") } else { "0".into() };
         let out = command.args(more).arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache).output();
         let out = out.unwrap();

@@ -141,10 +141,9 @@ pub struct Options<'a> {
     /// in the link's order, for those that have thread-local data. Every
     /// object of the link that has or reads such data is among `objects`.
     pub template: Option<Vec<Option<u64>>>,
-    /// A data bound the image exports that a shared library of the link
-    /// refers to: data placed past the original ranges escapes what the
-    /// library reads of them.
-    pub library_bound: Option<&'a [u8]>,
+    /// The ends of the text, data and BSS ranges that the image exports, in
+    /// order: whatever reads them misses code or data placed past them.
+    pub exported_bounds: &'a [Vec<u8>],
     /// Some input refers to a function other than by its entry: a function
     /// that moves leaves no jump, and its users are laid out again.
     pub interior: bool,
@@ -162,6 +161,11 @@ pub const DATA_BOUNDS: [&[u8]; 9] = [
     b"__SDATA_BEGIN__",
     b"__BSS_END__",
 ];
+/// Those of [`DATA_BOUNDS`] that end a range. A patch only adds data past the
+/// image's, so the names of the starts stay right.
+pub const DATA_ENDS: [&[u8]; 6] = [b"_edata", b"edata", b"__bss_start", b"_end", b"end", b"__BSS_END__"];
+/// The names of the end of the text.
+pub const TEXT_ENDS: [&[u8]; 3] = [b"_etext", b"etext", b"__etext"];
 pub struct UnwindSection {
     pub index: usize,
     pub selected: Option<Selected>,

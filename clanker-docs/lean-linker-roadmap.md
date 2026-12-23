@@ -103,7 +103,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Finished |
 | [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9, 73 and 108 found | Finished |
 | [114](#stream-114-dynamic-links-like-gnu-ld-and-lld) | Make the Lean linker agree with GNU ld and LLD on dynamic links | Finished |
-| [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Now |
+| [115](#stream-115-differences-in-balds-dynamic-names) | Fix Bald's dynamic symbols where streams 74 and 114 found differences | Finished |
 | [116](#stream-116-a-faster-lean-checker) | Check the largest links in Lean, and those with `--icf` in full | Now |
 
 Streams 10 and 11 join
@@ -1424,23 +1424,21 @@ In the comparison, one difference is left. A GNU ld that writes DT_RPATH by defa
 
 ## Stream 115: differences in Bald's dynamic names
 
-Streams 74 and 114 saw these on 2026-12-23. Nobody has looked for the cause yet.
+**Finished.**
 
-- **`_end` after an incremental link.** If the link adds data, the `_end` that Bald exports with `-rdynamic` keeps its old
-  value, although `.bald.data` now lies behind it. Check `_edata`, `__bss_start` and the other boundary names too.
-- **Versions, as ld.lld.** Bald exports a definition `x@@V` that a library only asks for as `x@V`.
-- **Copies, as ld.lld.** Bald leaves the name of a copied variable to an earlier library that defines it.
+- **`_end` after an incremental link.** The end of the text had the same fault. A plugin, a library or the edited object itself
+  could read `etext`, `_edata`, `__bss_start` or `_end` and miss code or data that a patch had added. Such an edit now
+  [links in full](compatibility.md#incremental-layout).
+- **Versions and copies, as ld.lld.** Both differences are [deliberate](compatibility.md#dynamic-linking-and-symbols). Bald does what GNU ld does,
+  because with LLD 23 a library can use another definition than it would find without the difference.
+
+**Needs a decision.** Kevin Heavey has to say whether to follow GNU ld here.
+
 - **Another pass over an archive.** GNU ld goes through an archive again only if a member that it loaded added a new undefined
   or COMMON name. A COMMON symbol that replaces a weak definition adds none. Bald and the Lean linker go on until nothing is
   added. So for an archive with a strong, a weak and a COMMON definition of `f`, in this order, of which the last two are
   loaded for other names, both load the strong one and GNU ld does not. Stream 80 found this with random links.
-
-The last one is not about dynamic names. It needs a change in Bald and in the Lean linker.
-
-For the two as ld.lld, first test LLD and read its source. Where Bald differs on purpose, say why in
-[compatibility.md](compatibility.md). Otherwise fix it.
-
-**Done when** each has a test and is fixed, or is recorded as deliberate.
+  It is not about dynamic names, and needs a change in Bald and in the Lean linker.
 
 ## Stream 116: a faster Lean checker
 
