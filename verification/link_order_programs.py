@@ -5,7 +5,8 @@ of archives. LLD loads a member when a name asks for it, so the order of the
 command line, of the archives and of the symbols decides which members take
 part, whose definition of a name stands, and where contents go. Each
 definition holds a number that says whose it is. The numbers in the output,
-in order, must be the same with every linker."""
+in order, must be the same with every linker. Bald is left out for Mach-O, where it
+can put a member that another member asked for after that one."""
 
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -207,8 +208,9 @@ def wasm(data):
         if code != 0x10:
             return {0x41: value, 0x00: "trap"}.get(code)
         return ("import" if value < imports else meaning(bodies[value-imports])) if depth == 0 else None
-    # The linker's own function for constructors is empty.
-    return [("calls", meaning(b)) if b[0] == 0x10 else meaning(b) for b in bodies if b[0] != 0x0b]
+    # The linker's own function for constructors is empty. A linker may share the
+    # function that traps among undefined weak names.
+    return [("calls", meaning(b)) if b[0] == 0x10 else meaning(b) for b in bodies if b[0] not in (0x0b, 0x00)]
 
 
 def run(command, where):
@@ -237,7 +239,9 @@ def check(form, seed, linkers):
 def main(form):
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     only = sys.argv[2:]
-    linkers = {"lld": Path(os.environ["LLD_DIR"], LINKER[form]), "bald": Path(os.environ["BALD_DIR"], LINKER[form])}
+    linkers = {"lld": Path(os.environ["LLD_DIR"], LINKER[form])}
+    if form != "macho":
+        linkers["bald"] = Path(os.environ["BALD_DIR"], LINKER[form])
     with tempfile.TemporaryDirectory() as links:
         linkers["lean"] = Path(links, LINKER[form])
         linkers["lean"].symlink_to(Path(os.environ["LEAN_PATH"], LEAN[form]).resolve(strict=True))

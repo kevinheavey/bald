@@ -1,4 +1,5 @@
 import Std.Data.HashMap
+import CoreLinkWalk
 import WasmLinkInput
 
 /-! Which files enter a link and which definition each name gets, as
@@ -161,100 +162,122 @@ structure Loading where
   groups : Std.HashMap String Nat := {}
   names : Std.HashMap String Known := {}
   wanted : Std.HashMap String Row := {}
-  /-- Archive members, and whether each has been loaded. -/
-  members : Array (ObjectFile × Bool) := #[]
+  /-- Files that are being read, innermost first. -/
+  reading : List Nat := []
   deriving Inhabited
 
-abbrev Load := StateT Loading Result
+/-- A piece of work. One reference can load a member in the middle of a file,
+so each symbol is a piece. -/
+inductive Task where
+  /-- `direct` files are in the link whether or not anything needs them. -/
+  | start (file : ObjectFile) (direct : Bool)
+  /-- A symbol of the file that is being read. -/
+  | symbol (index : Nat)
+  | finish
+  /-- An archive member defines a name. -/
+  | offer (name : String) (member : Nat)
+  | need (name : String)
+  /-- `--wrap`, if anything mentioned the name. -/
+  | wrap (name : String)
 
-mutual
+/-- Read a file. -/
+def read (o : ObjectFile) (direct : Bool) : List Task :=
+  .start o direct :: (List.range o.symbols.size).map .symbol ++ [.finish]
+
+namespace Loading
+
 /-- A strong reference, from a file or an option. -/
-partial def need (name : String) : Load Unit := do
-  let known := (← get).names.getD name {}
-  modify fun s => {s with names := s.names.insert name {known with needed := true}}
-  if known.row.isNone then if let some m := known.member then loadMember m
+def need (s : Loading) (name : String) : Loading × List Nat :=
+  let known := s.names.getD name {}
+  ({s with names := s.names.insert name {known with needed := true}},
+    if known.row.isNone then known.member.toList else [])
 
-partial def loadMember (m : Nat) : Load Unit := do
-  let some (o, false) := (← get).members[m]? | return
-  modify fun s => {s with members := s.members.set! m (o, true)}
-  loadFile o
-
-partial def loadFile (o : ObjectFile) : Load Unit := do
-  let f := (← get).files.size
-  modify fun s => {s with
+def start (s : Loading) (o : ObjectFile) (direct : Bool) : Loading :=
+  let f := s.files.size
+  {s with
     files := s.files.push o
-    groups := o.comdats.foldl (fun g c => g.insertIfNew c.name f) s.groups}
-  for i in [0:o.symbols.size] do
-    let sym := o.symbols[i]!
-    if Symbol.isLocal sym ∨ sym.kind = .section_ then continue
-    let st ← get
-    let l : Link := {options := {}, files := st.files, listed := [], direct := [], groups := st.groups, chosen := {}}
-    if l.defines (f, i) then
-      let known := st.names.getD sym.name {}
-      let replace ← match known.row with
-        | none => pure true
-        | some r =>
-          let some old := l.symbol? r | throw "missing symbol"
-          if old.kind ≠ sym.kind then throw s!"{sym.name} has two kinds of definition"
-          if Symbol.weak sym then pure false
-          else if Symbol.weak old then pure true
-          else throw s!"duplicate symbol {sym.name} in {st.files[r.1]!.path} and {o.path}"
-      if replace then
-        set {st with names := st.names.insert sym.name {known with row := some (f, i)}}
-    else unless Symbol.weak sym do
-      modify fun s => {s with wanted := s.wanted.insertIfNew sym.name (f, i)}
-      need sym.name
-  modify fun s => {s with listed := s.listed.push f}
-end
+    groups := o.comdats.foldl (fun g c => g.insertIfNew c.name f) s.groups
+    direct := if direct then f :: s.direct else s.direct
+    reading := f :: s.reading}
 
-def offerMember (o : ObjectFile) : Load Unit := do
-  let m := (← get).members.size
-  modify fun s => {s with members := s.members.push (o, false)}
-  for sym in o.symbols do
-    if Symbol.isLocal sym ∨ sym.definition = .undefined ∨ sym.kind = .section_ then continue
-    let known := (← get).names.getD sym.name {}
-    if known.row.isNone ∧ known.member.isNone then
-      modify fun s => {s with names := s.names.insert sym.name {known with member := some m}}
-      if known.needed then loadMember m
+def symbol (s : Loading) (i : Nat) : Result (Loading × List Nat) := do
+  let f::_ := s.reading | throw "a symbol outside of a file"
+  let l : Link := {options := {}, files := s.files, listed := [], direct := [], groups := s.groups, chosen := {}}
+  let some sym := l.symbol? (f, i) | throw "missing symbol"
+  if Symbol.isLocal sym ∨ sym.kind = .section_ then return (s, [])
+  if l.defines (f, i) then
+    let known := s.names.getD sym.name {}
+    let replace ← match known.row with
+      | none => pure true
+      | some r =>
+        let some old := l.symbol? r | throw "missing symbol"
+        if old.kind ≠ sym.kind then throw s!"{sym.name} has two kinds of definition"
+        if Symbol.weak sym then pure false
+        else if Symbol.weak old then pure true
+        else throw s!"duplicate symbol {sym.name} in {s.files[r.1]!.path} and {s.files[f]!.path}"
+    return (if replace then {s with names := s.names.insert sym.name {known with row := some (f, i)}} else s, [])
+  else if Symbol.weak sym then return (s, [])
+  else return {s with wanted := s.wanted.insertIfNew sym.name (f, i)}.need sym.name
 
-/-- Load a file that the link includes whether or not anything needs it. -/
-def loadDirect (load : Load Unit) : Load Unit := do
-  let f := (← get).files.size
-  load
-  modify fun s => if f < s.files.size then {s with direct := f :: s.direct} else s
+def offer (s : Loading) (name : String) (member : Nat) : Loading × List Nat :=
+  let known := s.names.getD name {}
+  if known.row.isSome ∨ known.member.isSome then (s, [])
+  else ({s with names := s.names.insert name {known with member := some member}}, if known.needed then [member] else [])
 
-def loadInput : Input → Load Unit
-  | .object o => loadDirect (loadFile o)
-  | .archive _ members whole => for m in members do if whole then loadDirect (loadFile m) else offerMember m
-  | .shared path .. => throw s!"{path}: shared modules are not supported"
+def step (s : Loading) : Task → Result (Loading × List Nat)
+  | .start o direct => .ok (s.start o direct, [])
+  | .symbol i => s.symbol i
+  | .finish => match s.reading with
+    | [] => .error "no file is being read"
+    | f::outer => .ok ({s with listed := s.listed.push f, reading := outer}, [])
+  | .offer name member => .ok (s.offer name member)
+  | .need name => .ok (s.need name)
+  | .wrap w => .ok (if s.names.contains w then s.need ("__wrap_" ++ w) else (s, []))
 
-/-- Load and return the exports that a used stub needs. A weak reference is a
-use too, though it does not import the stub. -/
-partial def loadStubs (stubs : Std.HashMap String (List String)) (done : Std.HashSet String := {}) :
-    Load (List String) := do
-  let s ← get
-  let mut used : List String := []
-  for o in s.files do
-    for sym in o.symbols do
-      if sym.definition ≠ .undefined ∨ Symbol.isLocal sym then continue
-      if (s.names.getD sym.name {}).row.isSome then continue
-      let outer := (sym.import_.bind (o.module.imports[·]?)).map (·.name)
-      for name in sym.name :: outer.toList do
-        if stubs.contains name ∧ !done.contains name ∧ !used.contains name then used := name :: used
-  if used.isEmpty then return []
-  let exports := used.flatMap fun name => stubs.getD name []
-  exports.forM need
-  return exports ++ (← loadStubs stubs (done.insertMany used))
+def walk : Walk Loading Task := ⟨step, true⟩
+
+end Loading
+
+/-- Put archive members into the pool. Gives the work of reading the input. -/
+def shelve (pool : Pool Task) : Input → Result (Pool Task × List Task)
+  | .object o => .ok (pool, read o true)
+  | .archive _ members whole =>
+    if whole then .ok (pool, members.toList.flatMap (read · true)) else
+    .ok (pool ++ members.map fun o => some (read o false),
+      (members.toList.mapIdx fun k o => (o.symbols.toList.filter fun sym =>
+        !Symbol.isLocal sym && sym.definition != .undefined && sym.kind != .section_).map
+          fun sym => .offer sym.name (pool.size + k)).flatten)
+  | .shared path .. => .error s!"{path}: shared modules are not supported"
+
+/-- Load the exports that a used stub needs, and return them too. A weak reference is a
+use, though it does not import the stub. Each round but the last uses another stub. -/
+def loadStubs (stubs : Std.HashMap String (List String)) : Nat → Std.HashSet String → Loading → Pool Task →
+    Result (List String × Loading)
+  | 0, _, s, _ => .ok ([], s)
+  | fuel+1, done, s, pool => do
+    let mut used : List String := []
+    for o in s.files do
+      for sym in o.symbols do
+        if sym.definition ≠ .undefined ∨ Symbol.isLocal sym then continue
+        if (s.names.getD sym.name {}).row.isSome then continue
+        let outer := (sym.import_.bind (o.module.imports[·]?)).map (·.name)
+        for name in sym.name :: outer.toList do
+          if stubs.contains name ∧ !done.contains name ∧ !used.contains name then used := name :: used
+    if used.isEmpty then return ([], s)
+    let exports := used.flatMap fun name => stubs.getD name []
+    let (s, pool) ← Loading.walk.run s pool (exports.map .need)
+    let (more, s) ← loadStubs stubs fuel (done.insertMany used) s pool
+    return (exports ++ more, s)
 
 def resolve (options : Options) (inputs : List Input) : Result Link := do
-  let (stubbed, s) ← (do
-    inputs.forM loadInput
-    (options.undefined ++ options.exports ++ options.exportsIfDefined ++ options.entry.toList).forM need
-    for w in options.wraps do
-      if (← get).names.contains w then need ("__wrap_" ++ w)
-    -- libc's destructors are looked up by name for command exports.
-    need "__wasm_call_dtors"
-    loadStubs options.stubs : Load (List String)).run {}
+  let (pool, work) ← inputs.foldlM (init := (#[], [])) fun (pool, work) x => do
+    let (pool, new) ← shelve pool x
+    return (pool, new :: work)
+  let names := options.undefined ++ options.exports ++ options.exportsIfDefined ++ options.entry.toList
+  -- libc's destructors are looked up by name for command exports.
+  let (s, pool) ← Loading.walk.run {} pool (work.reverse.flatten ++ names.map .need ++ options.wraps.map .wrap ++
+    [.need "__wasm_call_dtors"])
+  let (stubbed, s) ← loadStubs options.stubs (options.stubs.size + 1) {} s pool
   let chosen := s.names.fold (fun c name k => match k.row with
     | some r => c.insert name r
     | none => c) {}
