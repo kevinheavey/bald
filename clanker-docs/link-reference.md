@@ -357,8 +357,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   against `implicitWord`.
 * `indexed`: the rows of the global names [are proved](../verification/aeneas/ParseIndexed.lean) for a file without a relink cache or an
   archive scan before it. The [order of the groups in each shard](../verification/aeneas/GroupShards.lean) is proved too.
-  `read_group` in `bald-input-parse-groups` is next: it translates with the pin. `comdat_tables` calls it from a closure
-  and waits for the newer Aeneas. The rows of a cache or an archive scan come from `hash_globals` as well, but
+  `read_group` in `bald-input-parse-groups` is next: it translates with the pin. Branch `lean/stream-79-groups` has a module
+  about its words and members (`GroupWords`). Still missing are `signature` against `groupName`, and that `places` and
+  `copies` hold the words of unaligned groups. `comdat_tables` calls `read_group` from a closure and waits for the newer Aeneas. The rows of a cache or an archive scan come from `hash_globals` as well, but
   that they belong to the same names is not proved.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
