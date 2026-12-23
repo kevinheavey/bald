@@ -969,6 +969,12 @@ in the debug information of an object left alone that names a function by a
 template argument. A program that finds code by the displacement of a call
 instruction still meets a jump: link it with `--no-incremental`.
 
+Data right before a function's entry (GHC's info tables, the type hashes of
+`-fsanitize=kcfi` and `-fsanitize=function`) is read through the function's
+address and moves with it. PE and Mach-O patches, which leave pointers at
+the jump, lay out the users of such a function again. Their symbols have no
+sizes, so only bytes that no code could end in are known as data.
+
 Unchanged callers still call the jump, and a debugger's `step` goes over a
 call to code without lines. So `.symtab` names the jump to `f` as a compiler
 names a thunk (`_ZThn0_1f`), which GDB steps through to `f`, and if its

@@ -728,6 +728,7 @@ pub fn place(
                             [si]
                             .get_or_insert_with(|| bald_pe_incr_refs::implicit::captures(object, si))
                             .names(symbol.value as usize)
+                        || bald_pe_incr_refs::implicit::data_before(object, si, symbol.value as usize)
                         || blocked
                             .partition_point(|range| range.0 <= pin.rva)
                             .checked_sub(1)

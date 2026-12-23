@@ -12765,6 +12765,8 @@ dependencies = [
 name = "bald-macho-incr-place"
 version = "3.0.0"
 dependencies = [
+ "bald-elf-types",
+ "bald-elf64-view",
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-eh-prune",
@@ -19423,6 +19425,8 @@ dependencies = [
  "bald-code-addresses",
  "bald-coff",
  "bald-coff-types",
+ "bald-elf-types",
+ "bald-elf64-view",
  "bald-par",
  "bald-pe-comdat",
  "bald-pe-write-plan",
