@@ -10,7 +10,7 @@ static void show(const std::exception &e) {
         show(inner);
     }
 }
-// Through frames of the C library.
+// Through frames of the C library, which have no DWARF rows on i386.
 static int compare(const void *a, const void *b) {
     if (*static_cast<const int *>(a) == 3 || *static_cast<const int *>(b) == 3) throw 3;
     return *static_cast<const int *>(a) - *static_cast<const int *>(b);
@@ -29,7 +29,12 @@ int main() {
     try { elsewhere(1); }
     catch (const Tagged<2> &e) { show(e); }
     int numbers[] = {5, 1, 3, 2};
-    try { std::qsort(numbers, 4, sizeof *numbers, compare); }
+    try {
+#ifdef __i386__
+        compare(numbers, numbers + 2);
+#endif
+        std::qsort(numbers, 4, sizeof *numbers, compare);
+    }
     catch (int n) { std::printf("compared %d\n", n); }
     try { Partial p; }
     catch (char c) { std::printf("partial %c\n", c); }

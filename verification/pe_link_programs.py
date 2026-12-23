@@ -200,10 +200,10 @@ def cases():
     throws = ("leave one", "caught outer", "nested in it, caught tag 1", "elsewhere tag 2", "caught tag 2", "compared 3",
               "leave first member", "partial p", "kept 1.5", "same 1", "terminated")
     # Clang and GCC mark the shared parts of the C++ library differently.
-    for name, cc, compile_, link in [("gcc", GXX, "-O2", ""), ("clang", CLANGXX, "-O2", ""),
+    for name, cc, compile_, link in [("gcc", GXX, "-O2", ""), ("clang", CLANGXX, "-O2", ""), ("i386", GXX32, "-O2", ""),
                                      ("sections", GXX, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -s")]:
         yield Case(f"throws-{name}", [f"{cc} {compile_} -c S/{s}.cc -o {s}.o" for s in ("throws", "throws_more")],
-                   [f"{GXX} -static {link} ../throws.o ../throws_more.o -o out.exe"], 6, expect=throws)
+                   [f"{GXX32 if name == 'i386' else GXX} -static {link} ../throws.o ../throws_more.o -o out.exe"], 6, expect=throws)
     # Microsoft's ABI. Merging must not hide the rows or add others.
     for name, link in [("", ""), ("-unused", ",-opt:noref"), ("-merged", ",-merge:.pdata=.rdata,-safeseh"),
                        ("-swallowed", ",-merge:.rdata=.pdata")]:

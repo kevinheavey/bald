@@ -51,7 +51,7 @@ every `.exe` and `.dll` below `DIR`.
 | `threads*` | The thread-local directory and its callbacks |
 | `structured` | `__try`, `__except` and `__finally`, with unwinding |
 | `frames` | A stack walk and an exception through frames with saved vectors, a frame register, a large allocation and a handler named in assembly. A vectored handler that resumes |
-| `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library, `terminate`. Also Clang's objects with GCC's static library |
+| `throws*` | Templates that throw in two files, nested and kept exceptions, half-built objects, frames of the C library (only on x64, as i386 has no rows for them), `terminate`. Also Clang's objects with GCC's static library |
 | `cxx-msvc*` | C++ exceptions and `__try` in Microsoft's ABI, also with `.pdata` and `.rdata` merged either way |
 | `resources*` | Numbered and named resources and strings |
 | `cxx*` | Streams, containers, destructor order, exceptions within a program and across a DLL, `std::thread` and `std::async`. On i386 the unwinder finds call frames by its own symbols and not through the headers |
