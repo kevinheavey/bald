@@ -102,6 +102,27 @@ fn defaultlib_reconsiders_failed_lookups_even_when_later_members_define_them() {
     }
 }
 
+/// Each name's definer is read ahead once: parsing the member again for
+/// every name it provides took 4 GB for 4,000 names.
+#[test]
+fn a_member_of_many_wanted_names_is_parsed_once() {
+    let Some(t) = P::with_tools() else { return };
+    let each = |of: &dyn Fn(usize) -> String| (0..10_000).map(of).collect::<String>();
+    let member = t.cc("member.c", &each(&|i| format!("int f{i}(void) {{ return {i}; }}\n")));
+    let library = t.llvm_ar("member.lib", &[&member]);
+    let calls = each(&|i| format!("f{i}();\n"));
+    let root =
+        t.cc("root.c", &format!("{}int entry(void) {{\n{calls}return 42; }}", each(&|i| format!("int f{i}(void);\n"))));
+    let image = t.path("result.exe");
+    run(Command::new(bald_executable())
+        .env("LIB", "")
+        .args(["/ENTRY:entry", "/SUBSYSTEM:CONSOLE", "/threads:2"])
+        .path_arg("/OUT", &image)
+        .arg(&root)
+        .arg(&library));
+    assert_runs_42(&image);
+}
+
 #[test]
 fn defaultlib_eager_objects_are_loaded_once_and_report_duplicates() {
     let Some(t) = P::with_tools() else { return };
