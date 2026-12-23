@@ -816,8 +816,8 @@ These split [stream 10](#stream-10-rust-equivalence) and
 the default layout. The [rules for proving Bald's Rust](#streams-48-to-56-prove-balds-rust)
 apply, with `CoreLink*` and `LinkReference*` as the reference.
 
-**Order.** Start 75, 76 and 79 to 90 now, then 91 to 95. A stream that waits for 75 or 76 can
-prove its other functions first.
+**Order.** Start 75, 76 and 79 to 92 now, then 93 to 95, which compare with a full link. A stream
+that waits for 75 or 76 can prove its other functions first.
 
 - **Prove the stage statement.** [They are listed here](link-reference.md#the-stages-of-bald). If one
   is wrong or cannot be proved, change it and repair the [join](../verification/aeneas/BaldJoin.lean)
@@ -921,7 +921,13 @@ the same library for a name.
 ### Open parts of stream 85
 
 The stream is not finished. No theorem gives `BaldStage.Addressed` for the shipped code.
-These parts of it have no proof about Rust yet:
+Two sessions share what is left:
+
+- **85a, layout:** glue, order, other layouts, LOADs without file bytes, the other fields, and the
+  layout facts that [the header proof assumes](#stream-10-rust-equivalence).
+- **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
+
+These parts have no proof about Rust yet:
 
 - **Glue.** `LoadStage` composes the calls in Lean. The driver around them, in
   `bald-layout-builtin-segments` and `bald-layout-assign`, is not translated.
@@ -944,6 +950,9 @@ These parts of it have no proof about Rust yet:
   `placed` and `compact`.
 
 ### Parts of an incremental link
+
+91 and 92 are about Bald's own checks and cache, so they do not wait for 79 to 90. They have no Lean
+statement yet: each starts by writing one that [stream 11](#stream-11-incremental-equivalence) can use.
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
