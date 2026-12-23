@@ -3,7 +3,7 @@ use bald_binary_read::endian::Endian;
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_core::Arch;
 use bald_macho_types::{N_SECT, Nlist64, RelocationInfo};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{OutSect, is_subtractor};
 use bald_macho_rel_strtab::Strtab;
@@ -42,6 +42,9 @@ mod pair {
     }
 }
 
+/// Where atoms start: output section and address.
+pub type AtomStarts = FxHashSet<(u32, u64)>;
+
 /// Make each section-based `SUBTRACTOR`/`UNSIGNED` pair in the output
 /// `__eh_frame` (an FDE's `pc_begin` or LSDA pointer) an extern pair, as
 /// ld64 -r writes them and as lld requires: the subtrahend a local symbol
@@ -49,8 +52,13 @@ mod pair {
 /// field's (negated) offset in the FDE. Symbols the pairs need and the
 /// table lacks are added as locals, ahead of the externals, whose indices
 /// move up accordingly.
+///
+/// An added label where no atom starts, as `atom_starts` lists them, is an
+/// alternate entry: a function may have several FDEs, and a plain symbol at
+/// the second would cut it in two.
 pub fn extern_eh_frame_pairs(
     arch: Arch,
+    atom_starts: &dyn Fn(&[OutSect]) -> AtomStarts,
     out: &mut [OutSect],
     out_number: &[u32],
     syms: &mut Vec<Nlist64>,
@@ -84,21 +92,32 @@ pub fn extern_eh_frame_pairs(
     let mut at: FxHashMap<(u8, u64), Sym> = FxHashMap::default();
     for (index, sym) in syms.iter().enumerate().rev() {
         if !sym.is_stab() && sym.n_type_field() == N_SECT {
-            at.insert((sym.n_sect, sym.n_value), Sym::Old(index));
+            // A strong symbol outlasts weak ones at its address, whose copy
+            // a later link may take from elsewhere.
+            let entry = at.entry((sym.n_sect, sym.n_value));
+            if sym.is_weak_def() {
+                entry.or_insert(Sym::Old(index));
+            } else {
+                entry.insert_entry(Sym::Old(index));
+            }
         }
     }
     // New locals, numbered from `first_global`, and each pair's rewrite.
     let mut locals: Vec<Nlist64> = Vec::new();
+    let mut starting = None;
+    let sections = &*out;
     let mut local = |sect: u8, value: u64, at: &mut FxHashMap<(u8, u64), Sym>| -> Result<Sym> {
         if let Some(&index) = at.get(&(sect, value)) {
             return Ok(index);
         }
         let index = Sym::New(first_global + locals.len());
+        let starts_atom = u32::from(sect) == out_number[eh]
+            || starting.get_or_insert_with(|| atom_starts(sections)).contains(&(u32::from(sect), value));
         locals.push(Nlist64 {
             n_strx: strtab.intern(format!("ltmp.eh.{sect}.{value:x}").as_bytes())?,
             n_type: N_SECT,
             n_sect: sect,
-            n_desc: 0,
+            n_desc: if starts_atom { 0 } else { bald_macho_types::N_ALT_ENTRY },
             n_value: value,
         });
         at.insert((sect, value), index);

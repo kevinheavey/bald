@@ -167,8 +167,7 @@ fn whole_without_subsections(section: &MachoSection) -> bool {
     const S_COALESCED: u32 = 0xb;
     const S_INTERPOSING: u32 = 0xd;
     const S_THREAD_LOCAL_INIT_FUNCTION_POINTERS: u32 = 0x15;
-    const S_ATTR_DEBUG: u32 = 0x0200_0000;
-    if section.flags & S_ATTR_DEBUG != 0
+    if section.flags & bald_macho_types::S_ATTR_DEBUG != 0
         || !matches!(
             section.sect_type(),
             S_REGULAR

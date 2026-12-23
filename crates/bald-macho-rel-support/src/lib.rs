@@ -664,28 +664,43 @@ fn data_in_code(
     let mut entries = Vec::new();
     for (oi, object) in objects.iter().enumerate() {
         for (address, length, kind) in object.data_in_code() {
-            let address = u64::from(address);
-            let Some((si, section)) = object
-                .sections
-                .iter()
-                .enumerate()
-                .find(|(_, section)| address >= section.addr && address - section.addr < section.size)
-            else {
-                continue;
-            };
-            let Some(place) = placements.get(bald_macho_ids::AtomId::from_indices_unchecked(oi, si)) else {
-                continue;
-            };
-            anyhow::ensure!(
-                u64::from(length) <= section.size - (address - section.addr),
-                "Mach-O data-in-code entry extends past its section"
-            );
-            let offset = out[place.out_sec.index()]
-                .addr
-                .checked_add(place.offset)
-                .and_then(|base| base.checked_add(address - section.addr))
-                .context("Mach-O -r data-in-code address overflows")?;
-            entries.push((file_offset(offset)?, length, kind));
+            let (mut address, mut left) = (u64::from(address), length);
+            let mut from = None;
+            let own = entries.len();
+            // A label inside a region has split its section there, so an
+            // entry may cover several atoms, which -r places apart.
+            loop {
+                let Some((si, section)) = object
+                    .sections
+                    .iter()
+                    .enumerate()
+                    .find(|(_, section)| address >= section.addr && address - section.addr < section.size)
+                    .filter(|(_, section)| from.is_none_or(|name| name == (section.segname, section.sectname)))
+                else {
+                    anyhow::ensure!(from.is_none(), "Mach-O data-in-code entry extends past its section");
+                    break;
+                };
+                from = Some((section.segname, section.sectname));
+                let within = address - section.addr;
+                let covered = u16::try_from(section.size - within).map_or(left, |size| size.min(left));
+                if let Some(place) = placements.get(bald_macho_ids::AtomId::from_indices_unchecked(oi, si)) {
+                    let offset = out[place.out_sec.index()]
+                        .addr
+                        .checked_add(place.offset)
+                        .and_then(|base| base.checked_add(within))
+                        .context("Mach-O -r data-in-code address overflows")?;
+                    let offset = file_offset(offset)?;
+                    match entries[own..].last_mut() {
+                        Some((start, size, _)) if *start + u32::from(*size) == offset => *size += covered,
+                        _ => entries.push((offset, covered, kind)),
+                    }
+                }
+                left -= covered;
+                address += u64::from(covered);
+                if left == 0 {
+                    break;
+                }
+            }
         }
     }
     entries.sort_unstable();

@@ -202,6 +202,8 @@ pub const S_ATTR_SOME_INSTRUCTIONS: u32 = 0x0000_0400;
 /// it (`.no_dead_strip`). Compilers set it on things reached by means the
 /// linker cannot see — ObjC metadata, initializers registered at runtime.
 pub const S_ATTR_NO_DEAD_STRIP: u32 = 0x1000_0000;
+/// Debug information, which a final link leaves out.
+pub const S_ATTR_DEBUG: u32 = 0x0200_0000;
 /// Dead stripping keeps the section only if it refers to something live
 /// (`live_support`), such as exception tables beside the code they cover.
 pub const S_ATTR_LIVE_SUPPORT: u32 = 0x0800_0000;

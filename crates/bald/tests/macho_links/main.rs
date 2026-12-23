@@ -63,6 +63,7 @@ mod reexport_and_provider_precedence;
 mod reexport_search_and_stub_keys;
 mod relocatable_and_ld64_options;
 mod relocatable_optimization_hints;
+mod relocatable_round_trips;
 mod relocatable_weak_copies;
 mod resolution_fuzzing;
 mod retained_link_fixture;
