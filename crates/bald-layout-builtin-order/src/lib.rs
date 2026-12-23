@@ -132,6 +132,9 @@ fn abi_tie_rank<const LLD: bool>(section: &OutputSection) -> u8 {
         b".got" => 1,
         b".got2" => 2,
         b".toc" => 3,
+        // glibc's dladdr takes a function's address for a descriptor's only
+        // where that is above `.dynamic`.
+        b".opd" if !LLD => 4,
         // lld makes its build ID, memtag, package and property notes after
         // every input section, in that order. Input package notes retain
         // their input order; the property note is last, so a
