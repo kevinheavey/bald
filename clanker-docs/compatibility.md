@@ -2171,6 +2171,9 @@ ELFv2 (`-m elf64lppc`). A little-endian ELFv1 object is refused.
   them goes through a stub that moves r2. Such a call needs its `nop`, unless
   the callee uses no TOC pointer. The link is laid out with one TOC first and
   again when 16-bit offsets do not reach (`bald-ppc64-toc-plan`); others pay
+  nothing. Where several TOCs may be needed (over 32 KiB of `.toc`),
+  `--icf` folds code that has relocations only within one file: another
+  file's calls have no `nop`, and its ELFv1 descriptors another TOC pointer.
   nothing. LLD 23 only sorts small-model `.toc` sections first and refuses
   what still does not fit, and so does LLD mode.
   Refused as out of range in GNU mode: one object needing more than 64 KiB

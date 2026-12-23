@@ -346,6 +346,32 @@ fn a_script_with_the_toc_in_the_got_links() {
     assert_eq!(output.status.code(), Some(6), "{output:?}");
 }
 
+/// A function that needs r2 does not stand in for another file's: that file's
+/// calls of it have no `nop`, and its ELFv1 descriptor has another TOC pointer.
+#[test]
+fn identical_functions_stay_with_their_tocs() {
+    each(|p| {
+        let file = |n: u32| {
+            let source = format!(
+                "int atoi(const char *);\n\
+                 static __attribute__((noinline)) int help(const char *p) {{ return atoi(p) + 1; }}\n\
+                 int own{n} = {n}; int (*pointer{n})(const char *) = help;\n\
+                 __attribute__((noinline)) int twice{n}(const char *p) {{ return help(p) * own{n}; }}"
+            );
+            p.small(&format!("file{n}.c"), &source, &["-fPIE", "-ffunction-sections"])
+        };
+        let main = "#include <stdio.h>\nextern int (*pointer1)(const char *), (*pointer2)(const char *);\n\
+                    int twice1(const char *), twice2(const char *);\n\
+                    int main(void) { printf(\"%d %d %d %d\\n\", twice1(\"5\"), twice2(\"5\"), pointer1(\"7\"), pointer2(\"7\")); }";
+        let objects = [p.small("main.c", main, &["-fPIE"]), file(1), file(2)];
+        for mode in ["-static", "-pie"] {
+            let inputs = objects.each_ref().map(PathBuf::as_path);
+            let image = p.link(p.target.gcc, &[mode, "-Wl,--icf=all"], &inputs, "folded");
+            assert_eq!(p.output(&image), "6 12 8 8\n", "{mode}");
+        }
+    });
+}
+
 /// A function that only branches on a condition to one that uses r2 needs
 /// its TOC pointer too.
 #[test]

@@ -7,6 +7,8 @@
 //! on a layout with one; [`Tocs`] adds the addresses of the layout made for
 //! it. A link that needs one TOC has neither.
 
+pub mod folds;
+
 use bald_got_key::GotEntry;
 use bald_got_types::GotTable;
 use bald_input_types::InputSectionId;

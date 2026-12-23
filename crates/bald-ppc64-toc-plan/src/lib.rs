@@ -133,7 +133,14 @@ pub fn plan<'link>(
     }
     share_sections(&mut plan, files, layout, folds);
     plan.users = toc_users(par, files, layout, calls)?;
-    Ok(Some(plan))
+    // `bald_ppc64_tocs::folds` keeps nearly all of these apart: a file calls
+    // its own functions without a `nop`, and an ELFv1 descriptor holds its
+    // file's TOC pointer.
+    let shared = folds.iter().any(|fold| {
+        let own = usize::from(plan.files[fold.removed().file().index()]);
+        own != plan.group(fold.representative()) && plan.users.contains(&fold.representative())
+    });
+    Ok((!shared).then_some(plan))
 }
 
 /// The pieces of `.init` and `.fini` run on into each other with one r2, and

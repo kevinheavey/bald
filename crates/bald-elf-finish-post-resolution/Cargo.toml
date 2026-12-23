@@ -26,6 +26,7 @@ bald-layout-bin-merge-dedup.workspace = true
 bald-layout-dyn-common.workspace = true
 bald-output-io.workspace = true
 bald-par.workspace = true
+bald-ppc64-tocs.workspace = true
 bald-resolve-types.workspace = true
 bald-script-sections.workspace = true
 bald-timing.workspace = true

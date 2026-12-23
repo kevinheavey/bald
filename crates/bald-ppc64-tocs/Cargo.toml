@@ -9,9 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-ppc64.workspace = true
+bald-elf-types.workspace = true
 bald-got-key.workspace = true
 bald-got-types.workspace = true
 bald-input-types.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

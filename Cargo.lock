@@ -2930,6 +2930,7 @@ dependencies = [
  "bald-layout-dyn-common",
  "bald-output-io",
  "bald-par",
+ "bald-ppc64-tocs",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
@@ -21418,9 +21419,13 @@ dependencies = [
 name = "bald-ppc64-tocs"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-ppc64",
+ "bald-elf-types",
  "bald-got-key",
  "bald-got-types",
  "bald-input-types",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
