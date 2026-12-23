@@ -50,7 +50,11 @@ pub fn uncopied<'a>(object: &Elf<'a>) -> Option<&'a [u8]> {
 
 /// Fail if a patch would leave out, or leave stale, what `object` has or,
 /// by the hash of its [`notes`], `had` in a section no patch writes.
+/// Nor does a patch keep code next to what it runs on into.
 pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> {
+    if bald_elf64_view::runs_on::any(object.data) {
+        return Err("its code runs on into the next section".into());
+    }
     match uncopied(object) {
         Some(name) => Err(format!("{} is written by full links only", String::from_utf8_lossy(name))),
         None if had.is_some_and(|notes| notes & 1 != 0) => {
@@ -58,6 +62,16 @@ pub fn check_uncopied(object: &Elf<'_>, had: Option<u64>) -> Result<(), String> 
         }
         None => Ok(()),
     }
+}
+
+/// Whether the AArch64 code before `address` runs on into what is there,
+/// which a patch must then leave in place.
+pub fn runs_into(image: &Elf<'_>, address: u64) -> bool {
+    image.header.machine == bald_elf_types::EM_AARCH64
+        && (address.checked_sub(4))
+            .and_then(|before| usize::try_from(image.offset_of(before)?).ok())
+            .and_then(|at| image.data.get(at..)?.first_chunk())
+            .is_some_and(|&word| bald_elf64_view::runs_on::surely(word))
 }
 
 /// Each property type and its payload.

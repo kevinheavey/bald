@@ -13,6 +13,7 @@ use bald_args_elf::{Bsymbolic, LinkArgs, OutputKind};
 use bald_elf_types::{Arch, SHT_X86_64_UNWIND};
 use bald_input_types::FileRef;
 use bald_layout_control::Incremental;
+use rayon::iter::ParallelIterator;
 
 /// The names the link itself refers to: the entry, the initializers and
 /// finalizers, `-u` names and `--defsym` aliases' targets.
@@ -65,7 +66,8 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
 /// re-places only in an image with unwind tables, which no input without
 /// an `.eh_frame` makes. Slots double the code of a debug build, and edits
 /// to one were never seen to patch. Nor does a link whose
-/// short-reach references the slots could part from their targets.
+/// short-reach references the slots could part from their targets, or with
+/// code that runs on into the next section.
 pub fn slots(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, files: &[FileRef<'_>]) -> bool {
     incremental(par, args, arch, files).uses_slots()
 }
@@ -90,7 +92,11 @@ pub fn incremental(par: &bald_par::Par, args: &LinkArgs<'_, '_>, arch: Arch, fil
         || !elf.layout.eh_frame_hdr
         || !files.iter().any(unwinds)
     {
-        if reach::short_of_slots(par, arch, files) { Incremental::Replace } else { Incremental::Slots }
+        let runs_on = || {
+            arch == Arch::Aarch64
+                && par.iter(files).any(|file| !file.big_endian && bald_elf64_view::runs_on::any(file.data))
+        };
+        if reach::short_of_slots(par, arch, files) || runs_on() { Incremental::Replace } else { Incremental::Slots }
     } else {
         Incremental::Replace
     }

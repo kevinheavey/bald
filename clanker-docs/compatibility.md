@@ -897,9 +897,17 @@ information: SystemTap's `.note.stapsdt`), and one whose part of a section
 the program names itself (`.cmds`) changed size: a first and a last object
 may bound it. `.data.NAME` and `.rodata.NAME` look like `-fdata-sections`
 output, so a table bounded that way inside one of them is not recognized;
-name it as a C identifier, or link with `--no-incremental`. Nor may code of
-one input section run on into the next section's: incremental layouts put
-room between them.
+name it as a C identifier, or link with `--no-incremental`.
+
+Assembly may split code over sections and run on from one into the next.
+On AArch64 the last instruction shows it: not a branch, a trap, a
+call that ends a function with a size, or an `exit` system call (no compiled
+code, nor any in glibc, libstdc++ or libgcc, is taken for it). A link with
+such an object gives no section a slot, as for short-reach references; an
+edited object with such code links in full, and so does an edit that would
+move a function the code before it runs on into. Elsewhere the end of code
+cannot be read backwards: there, `--no-incremental` keeps such code
+together.
 
 A Wasm re-place declines, and the link runs in full, when an edit could
 make a full link bind, extract or run something else. A new strong
