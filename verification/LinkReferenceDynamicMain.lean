@@ -6,29 +6,16 @@ Tests use it until they move to LinkReferenceLinker. -/
 open LinkReference LinkReference.Command LinkReference.Dynamic
 
 private def synopsis := "usage: LinkReferenceDynamicMain [--flavor ld.bfd|ld.lld] ([--repair PREVIOUS] -o|--check) FILE [OPTION | INPUT]... [--runtime LIBRARY...] " ++
-  "| --compare-exit FILE STATUS [--max-steps N|--until-exit] ... --against LIBRARY... | --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE]... ..."
+  "| --check-resolvers FILE STEPS [--bind-not] [--bind-site SITE]... ..."
 
-private def modes := ["-o","--check","--check-resolvers","--compare-exit"]
+private def modes := ["-o","--check","--check-resolvers"]
 
 private def request (mode : String) (args : List String) :
     Except String (DynamicAudit.Request × List String) := do
-  let steps := fun (s : String) => do
-    let some n := s.toNat? | throw "expected an instruction limit"
-    return n
-  match mode,args with
-  | "--check-resolvers",args => do
+  if mode == "--check-resolvers" then
     let (resolvers,rest) ← Resolver.Execution.options args
     return ({mode,resolvers},rest)
-  | "--compare-exit",value::rest => do
-    let some status := value.toNat? | throw synopsis
-    unless status < 256 do throw "exit status must fit in one byte"
-    match rest with
-    | "--until-exit"::rest => return ({mode,status},rest)
-    | "--max-steps"::n::rest => return ({mode,status,limit := some (← steps n)},rest)
-    | ["--max-steps"] => throw "missing instruction limit"
-    | rest => return ({mode,status,limit := some Compare.Chain.defaultFuel},rest)
-  | "--compare-exit",[] => throw synopsis
-  | _,rest => return ({mode},rest)
+  return ({mode},args)
 
 private def separateValue (arg : String) : Bool :=
   match longName arg with
@@ -58,17 +45,9 @@ def main (args : List String) : IO Unit := do
   let mode::path::rest := args | throw (IO.userError synopsis)
   unless modes.contains mode && (prior.isNone || mode == "-o") do throw (IO.userError synopsis)
   let (r,rest) ← IO.ofExcept (request mode rest)
-  let (rest,against) ← match rest.splitOn "--against" with
-    | [rest] => do
-      if mode == "--compare-exit" then throw (IO.userError synopsis)
-      pure (rest,[])
-    | [rest,libs] => do
-      unless mode == "--compare-exit" && !libs.isEmpty do throw (IO.userError synopsis)
-      pure (rest,← libs.mapM fun (lib : String) => return InputFile.mk (← IO.FS.readBinFile lib) (some (ascii lib)))
-    | _ => throw (IO.userError synopsis)
   let s ← IO.ofExcept (parse {job.systemDirs := false} (flavor ++ modern false rest) >>= State.finish)
   unless [.pie,.shared].contains s.job.kind do throw (IO.userError synopsis)
   if mode == "-o" then
     let p ← DynamicLink.plan s.job
     writeImage path (← LinkDelta.Dynamic.materialize prior p.target) (s.job.kind == .pie)
-  else DynamicAudit.run {r with against} s.job path
+  else DynamicAudit.run r s.job path

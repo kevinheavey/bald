@@ -128,8 +128,15 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Acceptance cannot be equal. The reference refuses some working programs, for
   example without an entry point. Bald can also refuse where the reference
   succeeds, if a 16-bit field reaches its target only in the reference's order of
-  sections (`Crowded`). Like LLD, it refuses writable mergeable sections,
-  strings without a terminator and uses past the end (`Unmergeable`).
+  sections (`Crowded`). It also refuses uses past the end of a mergeable section and
+  merged strings next to gigabytes of other data. LLD refuses writable ones and
+  strings without a terminator, too (`Unmergeable`).
+* With `--gc-sections`, GNU ld and Bald also keep what the relocations of an unloaded
+  note or `SHF_GNU_RETAIN` section refer to, `_init` and `_fini`, and the names under `KEEP` in GNU ld's script,
+  such as `.jcr`. The reference drops these unless something else needs them, so it links a
+  program where such a section uses an undefined name, and the others refuse it
+  ([Strands](../verification/LinkReferenceSpared.lean),
+  [test](../verification/link_reference_spared.py)).
 * Linkers disagree about the exact value of `_end`, `__bss_start` and similar
   names. [Named](../verification/LinkReferenceNamed.lean) says what each name
   is for, and any value that serves the purpose will do. For example,
@@ -137,6 +144,8 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
 * Only GNU ld and the reference define `__etext`, so `Asks` leaves out its users.
   It also leaves out `--icf`, where each linker picks its own folds, and options
   that only one of the two knows (`unshared`).
+* GNU ld and Bald pool a mergeable section `x` also between `__start_x` and `__stop_x`,
+  so the range is shorter than in the reference. `Asks` leaves such names out (`Unpooled`).
 * Without `--eh-frame-hdr`, no program header leads to the unwind records. The
   other linkers still join equal headers of the records, so already two ordinary
   C files broke the claim. A layout can now leave the records out
@@ -152,12 +161,29 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   about GNU mode. On 2026-12-23, 809 random links with archives, groups, weak
   definitions, COMMON and COMDAT groups selected the same files and
   definitions in GNU mode as in the reference.
+* In GNU mode Bald goes back to an archive that GNU ld has already searched
+  (`x.a main.o`, where `main.o` needs a name from `x.a`). That is
+  [deliberate](compatibility.md), but the reference leaves the name undefined. `Asks` leaves
+  out commands in which a selected file strongly needs a name that only an
+  unselected file or member defines (`Passed`). On 2026-12-23, 1,600 random
+  links with weak and COMDAT copies of six names, archives and groups gave the same winners
+  in Bald and GNU ld, or were refused by GNU ld for this reason alone.
 * Nested groups are left out (`Flat`). Bald rejects them on the command line
   and joins the `GROUP` of a library script to a group around it.
-* Sections with one name share an output section, so read-only data can
-  become writable or executable (`Named.join`). All three linkers make a
-  segment with both permissions if a name has writable and executable
-  sections. The reference never does, so `Asks` leaves such names out.
+* Sections of one [output section](../verification/LinkReferenceNamed.lean), such as
+  `.gcc_except_table.a` and `.gcc_except_table.b`, share its permissions, so read-only data can
+  become writable (`Named.join`). The first version joined only equal names, and the audit still does:
+  it rejects such files from GNU ld and Bald with "load permissions".
+* `Asks` leaves out inputs of one output section that do not agree (`Separate`): writable with
+  executable, thread-local with other data, and data in `.init`. It also leaves out two inputs that the
+  reference links in another way. An empty section can add a flag, so an empty writable `.foo`
+  makes other data in `.foo` writable. The reference aligns constructor sections to 8 bytes, the
+  others only as far as the input asks.
+* GNU ld and Bald break ties between constructor priorities by section name, so
+  `.init_array.00101` from GCC comes before `.init_array.101` from Clang in any input order.
+  With a suffix that is no number, such as `.init_array.1a`, the comparison has
+  cycles, and `.init_array.10` can come before `.init_array.2`. `Order.Arrays` says nothing
+  about either case.
 
 It also asked for too little: any [order](../verification/LinkReferenceOrder.lean)
 of constructors and `.init` fragments met it. Now the files that the
@@ -182,24 +208,28 @@ other linkers check the same property on each input.
 [BaldStages.lean](../verification/aeneas/BaldStages.lean) splits `Equivalent`
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
-proves that the link is `Equivalent` if every claim holds. Streams
+proves that the link is `Equivalent` if every claim holds and no two names in
+its inputs share a length and a hash (`Clear`). Bald compares the 64-bit hash of a name, with
+random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims. It is
 not proved yet that the driver runs these functions, which is part of stream 10.
 
 | Stream | Claim | What it says |
 | --- | --- | --- |
-| 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations |
-| 80 | `ExtractClaim` | `SameFiles`: both load the same objects |
-| 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose. Two definitions of a name are refused |
-| 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps |
+| 79 | `ParseClaim` | `Reads`: both parsers see the same sections, symbols, names and relocations. The origin of the file is kept |
+| 80 | `ExtractClaim` | `SameFiles`: both load the same objects. `Ranked`: the load ranks are right where they can decide a winner |
+| 81 | `BindClaim` | `Bound`: each name has the same definition and the same COMDAT groups lose, except for definitions that the program cannot contain. Two definitions of a name are refused |
+| 82 | `LiveClaim` | `Live`: Bald keeps what the reference keeps, and otherwise only what GNU ld keeps too |
 | 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
 | 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
 | 85 | `AssignClaim` | `Addressed`: segments that a loader accepts, and symbols at their definitions |
-| 86 | `ScanClaim` | `Scanned`: each live field has a target. A missing definition is refused |
+| 86 | `ScanClaim` | A missing definition is refused, and the scan accepts what the reference links |
 | 87 | `ApplyClaim` | `Applied`: each field has its final value |
 | 88 | `UnwindClaim` | `Unwound`: the index leads from each function to its record |
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
+
+Part of 90 [is proved](aeneas.md#command-lines-of-an-ordinary-elf-link), for the common options.
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
 the reference links the command. 83 and 84 share the function `arrange`, so they share `complete`.
@@ -211,6 +241,10 @@ the reference links the command. 83 and 84 share the function `arrange`, so they
 * Rust passes on more than these records, for example the write plan for merged strings. A stage
   can compute the rest again from the inputs, so each claim also assumes that its inputs are
   the results of the earlier stages.
+* Later stages also need `Scanned`: each live field has a target, and thread-local fields lie inside
+  their parts. This is no claim about Bald, since the reference checks it while it selects the program.
+  [LinkReferenceTargets.lean](../verification/LinkReferenceTargets.lean) proves it for every program that
+  the reference can select, whatever values the linker gives to names such as `_end`.
 * The reference chooses names such as `_end` several times, with different
   options. Claims 81 and 82 hold for every choice in `Offers`.
 * The writers fill separate zones of one buffer. A claim about contents holds for
@@ -221,6 +255,8 @@ the reference links the command. 83 and 84 share the function `arrange`, so they
 The claims were compared with the Rust code by hand and are not tested on links. Some first
 versions were wrong, and the same cases can come up in the proofs:
 
+* The reference accepts undefined names in dead code. If Bald keeps such code, it refuses the
+  link. The first claim 82 said that this cannot happen, and claim 86 now allows it (`Strands`).
 * The parser of neither program requires locals to come first. The reference checks it later.
 * The reference defines `__start_x` as zero if no section `x` is live, while Bald leaves the
   name undefined or gives it an address. Claims about values are only about names that live fields use.
@@ -228,7 +264,48 @@ versions were wrong, and the same cases can come up in the proofs:
 * Three facts about an object were too strong. Bald replaces a section alignment that is not a power
   of two with its lowest set bit, and turns large COMMON symbols into ordinary ones. It also reads CREL
   tables, which the reference first expands into RELA records, so `Reads` compares the rows after that.
+* Equal weak definitions and COMDAT groups go to the file that was loaded first. The set of
+  loaded files does not decide that, so extraction also has to give their order.
+* Bald ignores a definition in an `SHF_EXCLUDE` section, and drops an associated section
+  (`SHF_LINK_ORDER`) with its owner. The reference counts both as definitions and refuses the link if live
+  code needs one (`Unplaced`).
+* Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
+  reference refuses them.
+* GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.
+  The claim does not see file names, so it is still wrong for such a file.
 * Every writer can write behind the loaded part, for example debug information.
+* `Merged` allowed a plan without entries, for which 83 cannot give a place to a merged section.
+  It now says that every section with a table is divided (`tabled`).
+* `Scanned` left out the fields of thread-local data. `Crowded` and 84 need them.
+
+[merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
+from two assumptions. `MergeTables` says what Bald's tables contain: rows that cut each merged section
+into its strings or constants, equal places only for equal bytes, and room in the output section.
+`Sited` says that the parts of the reference keep the form in which it reads them.
+
+### Live sections
+
+Claim 82 is not proved yet. [LiveTables](../verification/aeneas/LiveTables.lean) derives it from facts
+about the tables of section GC: which roots and edges they hold, and what the sweep drops. These
+functions of Bald have a theorem, for any input:
+
+| Function | Theorem | What it says |
+| --- | --- | --- |
+| `EdgeFilter` | [keeps_edges](../verification/aeneas/EdgeFilter.lean) | The scan drops an edge only if the section already has it |
+| `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
+| `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
+| `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
+| `expand_batch` | [batch_exact](../verification/aeneas/GcExpand.lean) | The drain follows every edge and ring of the sections it is given |
+| `expand_live_dependents` | [one_pass](../verification/aeneas/UnwindPass.lean) | A pass over the conditional edges reports each change |
+| `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+
+[The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
+
+* `scan_section`, which turns relocations into edges. Aeneas rejects it.
+* `prepare_gc`, which finds the section of each symbol and the roots. It is one parallel closure over
+  several tables.
+* `StartStop`, for references to `__start_x`.
+* That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
 
 ## Static links and audits
 
@@ -965,9 +1042,10 @@ including section indices and symbol rows.
 [rule](../verification/LinkReferenceSharing.lean) pools a read-only section
 with literal bytes, a positive `sh_entsize` that divides its size and,
 for strings, a zero final character. Every other section is copied whole.
-This covers writable, executable, zero-filled and thread-local sections,
+This covers writable, zero-filled, ordered and thread-local sections,
 strings that contain pointers, and unterminated strings. GNU ld accepts
-all of these. LLD and Bald reject writable ones and unterminated strings.
+all of these, and so does Bald in GNU mode. LLD rejects writable ones and
+unterminated strings, as does the LLD mode of Bald.
 Executable `.rodata` is still an error.
 
 An ELF section can carry `SHF_STRINGS` on its own. GNU assembler's
@@ -998,12 +1076,11 @@ A placement script controls the position of each contribution.
 Scripted links and runtime images, including TLS and compacted unwind
 data, keep separate copies.
 
-Bald sometimes gives an empty string and a zero constant the same
-address. Both audits accept this when the only differing flag is
-`SHF_STRINGS` and the two entries occupy the same single unit of
-1, 2, 4 or 8 bytes in the file and in memory. The
-[sharing proof](../verification/LinkReferenceSharingProofs.lean)
-checks that every byte reads back as zero. The
+Bald compares only the bytes within an output section, so the string `"abc"`
+and the constant `0x636261` get one address, as do equal strings
+of `.lrodata.one` and `.lrodata.two`. Both audits accept this for two whole
+contributions of equal size and bytes at the same place in the file and in memory
+(`SameBytes` in the [sharing check](../verification/LinkReferenceSharing.lean)). The
 [Lean producer](../verification/LinkReferenceMergeProofs.lean)
 continues to require equal flags and entry widths for every alias.
 
@@ -4666,8 +4743,9 @@ upgrade. Script options inside a command-line group remain unsupported.
 
 The proofs use the little-endian integer reader, ABI relocation
 codes and decoding of GNU archive filenames. For large section tables
-[the compiled field reader](../verification/RelrNumber.lean) accumulates
-bytes directly without allocating a list for each field. Its equality to
+[the compiled field reader](../verification/RelrNumber.lean) reads fields of
+four and eight bytes in machine words, and accumulates the bytes of others
+directly without allocating a list for each field. Its equality to
 the list decoder holds for every offset and field width. They check
 the decoded ELF64 directory and symbol slots against the input bytes.
 Conformance with the entire ELF ABI, the Linux kernel's execution of

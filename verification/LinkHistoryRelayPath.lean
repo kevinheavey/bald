@@ -11,15 +11,15 @@ structure Route where
   leaf : Code.Function
   deriving DecidableEq
 
-variable {j : Job} {b : ByteArray} {g : Group j b}
+variable {src : Relr.Dynamic.Source} {files : List Relr.Dynamic.Source} [c : Code.Caller src files] {g : Loaded src files}
 
-inductive Path (g : Group j b) : Frame → Route → Prop where
-  | done {f} (ok : Loaded g f) (leaf : wrapper f.fn.body = none) : Path g f ⟨[],f.fn⟩
-  | through {f t r k} (ok : Loaded g f) (step : Step g f t k) (rest : Path g t r) :
+inductive Path (g : Loaded src files) : Frame → Route → Prop where
+  | done {f} (ok : Present g f) (leaf : wrapper f.fn.body = none) : Path g f ⟨[],f.fn⟩
+  | through {f t r k} (ok : Present g f) (step : Step g f t k) (rest : Path g t r) :
       Path g f ⟨Scope.key f.sym :: r.via,r.leaf⟩
 
-def chase (g : Group j b) :
-    Nat → (f : Frame) → Loaded g f → Except String {r : Route // Path g f r}
+def chase (g : Loaded src files) :
+    Nat → (f : Frame) → Present g f → Except String {r : Route // Path g f r}
   | 0, _, _ => throw "nested call depth exceeded"
   | fuel+1, f, h => do
     match shape : wrapper f.fn.body with
@@ -29,27 +29,27 @@ def chase (g : Group j b) :
       let ⟨r,rest⟩ ← chase g fuel t ready
       return ⟨⟨Scope.key f.sym :: r.via,r.leaf⟩,.through h step rest⟩
 
-def Entered (g : Group j b) (base : Nat) (op : Operand) (r : Route) : Prop :=
+def Entered (g : Loaded src files) (base : Nat) (op : c.Op) (r : Route) : Prop :=
   ∃ e f, Bound g g.main e f ∧ Path g f r ∧ ∀ calls,
-    decode j g.main (fetch g.main (g.after g.main calls).mem) base op = .ok e
+    c.decode g.main (fetch g.main (g.after g.main calls).mem) base op = .ok e
 
-def check (g : Group j b) (base : Nat) (op : Operand) :
+def check (g : Loaded src files) (base : Nat) (op : c.Op) :
     Except String {r : Route // Entered g base op r} := do
-  match reached : decode j g.main (fetch g.main g.main.mem) base op with
+  match reached : c.decode g.main (fetch g.main g.main.mem) base op with
   | .error e => throw e
   | .ok e =>
     let ⟨f,ready,bound⟩ ← imported g g.main (rootInScope g) e
     let ⟨r,path⟩ ← chase g 64 f ready
     return ⟨r,e,f,bound,path,by
       intro calls
-      rw [fetchAfter]
+      rw [fetchObjectAfter g (rootInScope g)]
       exact reached⟩
 
-def observe (g : Group j b) (base : Nat) :=
-  (operands j).mapM fun op => Subtype.val <$> check g base op
+def observe (g : Loaded src files) (base : Nat) :=
+  c.operands.mapM fun op => Subtype.val <$> check g base op
 
 theorem entered {base i : Nat} {op r routes} (ok : observe g base = .ok routes)
-    (site : (operands j)[i]? = some op) (found : routes[i]? = some r) :
+    (site : c.operands[i]? = some op) (found : routes[i]? = some r) :
     Entered g base op r := by
   obtain ⟨row,eq,checked⟩ := (Dir.mapped ok).2 _ _ site
   rw [found] at eq

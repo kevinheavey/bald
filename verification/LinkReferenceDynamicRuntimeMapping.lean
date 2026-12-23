@@ -11,6 +11,9 @@ def initial (o : Image) := Relr.Dynamic.memory o.src o.dir
 def Target (o : Image) (p dst : Nat) :=
   fits dst (p+4) ∧ peek 4 (initial o) p = disp dst (p+4)
 
+/-- ENDBR64 precedes the jump in a split x86-64 PLT. -/
+def opcode (m : Relr.Store.File) (p : Nat) := if peek 4 m p == 0xfa1e0ff3 then p+4 else p
+
 end LinkReference.Dynamic.TlsCompare
 namespace LinkReference.Dynamic.RuntimeCompare
 open Relr.Mapping

@@ -7,7 +7,7 @@ use bald_input_types::{FileRef, GlobalId};
 use bald_iplt_table::IpltTable;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
-use bald_layout_types::{GlobalSet, IPLT_ENTRY_SIZE, IfuncSections};
+use bald_layout_types::{GlobalSet, IPLT_ENTRY_SIZE, IfuncSections, IpltTail};
 use bald_reloc_scan::GF_BASE_REL;
 use bald_resolve_types::Resolution;
 
@@ -58,7 +58,7 @@ pub fn configure_ifunc_sections(
     iplt: &IpltTable,
     routing: IfuncRouting,
     arch: Arch,
-    lld: bool,
+    (lld, pic): (bool, bool),
     retpoline: bool,
     ibt: bool,
     pac: bool,
@@ -68,6 +68,13 @@ pub fn configure_ifunc_sections(
         return None;
     }
 
+    let tail = if arch == Arch::X86 && pic && !iplt.canonical.is_empty() {
+        IpltTail::AnyCaller
+    } else if retpoline && arch.is_x86_family() {
+        IpltTail::Retpoline
+    } else {
+        IpltTail::None
+    };
     let count = iplt.keys.len() as u64;
     let word = arch.got_entry_size();
     let rel_bytes = arch.reloc_entry_size();
@@ -89,10 +96,8 @@ pub fn configure_ifunc_sections(
         Arch::Sparc64 => bald_elf_sparc64::iplt_size(count),
         Arch::Ppc32 => count * bald_elf_ppc32::PLT_ENTRY_SIZE,
         Arch::Aarch64 | Arch::Aarch64Be if pac => count * 24,
-        // `-z retpolineplt`: the stubs jump to a thunk after them.
-        Arch::X86_64 | Arch::X32 | Arch::X86 if retpoline => {
-            count * IPLT_ENTRY_SIZE + bald_x86_retpoline::IPLT_THUNK_SIZE
-        }
+        // The stubs jump to code after them.
+        _ if tail != IpltTail::None => count * IPLT_ENTRY_SIZE + bald_x86_retpoline::IPLT_THUNK_SIZE,
         _ => count * IPLT_ENTRY_SIZE,
     };
 
@@ -125,7 +130,7 @@ pub fn configure_ifunc_sections(
         igot: igot_section,
         rela_iplt,
         in_rela_dyn: routing.in_rela_dyn,
-        retpoline: retpoline && matches!(arch, Arch::X86_64 | Arch::X32 | Arch::X86),
+        tail,
         ibt: ibt && matches!(arch, Arch::X86_64 | Arch::X32 | Arch::X86),
         pac: pac && arch.is_aarch64(),
     })

@@ -81,6 +81,9 @@ impl<T: Copy + Send + Sync> Slots<T> {
         self.metadata.push(Some(metadata));
         index
     }
+    pub fn states(&self) -> &[StatePair] {
+        &self.states
+    }
     pub fn reset_states(&self, par: &bald_par::Par) {
         par.iter(&self.states).for_each(|pair| {
             pair.regular.store(0, Ordering::Relaxed);
@@ -97,7 +100,7 @@ impl<T: Copy + Send + Sync> Slots<T> {
 /// A computation-local ordinal with cached provider flags, never a persisted
 /// symbol ID. Checked packing preserves a nonzero niche for optional handles.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct NameOrdinal(NonZeroUsize);
 impl NameOrdinal {
     pub fn new(index: usize) -> Option<Self> {

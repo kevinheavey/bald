@@ -96,10 +96,10 @@ and independently emits the fresh placement. Its two-probe manifest
 supplies symbol addresses and PT_LOAD mappings from the Python reader.
 
 For shared 32- and 64-bit fields the Lean semantics match the ordinary static cases of Rust
-[apply](../crates/bald-elf-replace-reloc/src/lib.rs) checked by the
-[existing Kani harness](../crates/bald-elf-replace-reloc/tests/ordinary_fields.rs).
+[apply](../crates/bald-elf-replace-reloc/src/lib.rs), as
+[LinkRepairRefines](../verification/aeneas/LinkRepairRefines.lean) proves.
 The native replacement writer declines byte and halfword fields.
-Those harnesses and native checks are separate evidence. The minimality
+The native checks are separate evidence. The minimality
 theorem concerns Lean's writer. Rust may conservatively rewrite more
 fields. This model assumes the caller supplies all live fields and
 correct physical mappings. It does not certify unrepresented padding,

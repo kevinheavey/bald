@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-layout-types.workspace = true
-bald-output-patch.workspace = true
+bald-output-program-headers.workspace = true
 bald-elf-types.workspace = true
 
 [lints]

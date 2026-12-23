@@ -10,7 +10,7 @@ from link_dynamic_code import build
 from link_dynamic_objects import compile_c
 from link_dynamic_scope import execute, library
 from link_libc import INTERP
-from link_reference_tools import assemble, compare_file, run
+from link_reference_tools import assemble, compare_file, run, same_run
 
 
 START = """
@@ -78,8 +78,7 @@ def chain(tool, ref, d, variant, *, data=False, now=False, answer="answer.o", ex
 
 
 def check(ref, args, alt, files, failure=None):
-    pair = [*args, "--against", *files]
-    run(ref, "--compare-exit", alt/"app", "42", *pair, failure=failure)
+    same_run(ref, alt/"app", 42, args, files, failure=failure)
 
 
 def forwarded(ref, tools, clang):
@@ -114,24 +113,20 @@ def long_runs(ref, tools):
     for tag, tool in tools:
         alt = Path(tag+"-loop")
         _, files = chain(tool, ref, alt, "plt", now=True, answer=loop("shorter", 800))
-        params = [*args, "--against", *files]
-        cmd = [ref, "--compare-exit", alt/"app", "42"]
-        run(*cmd, *params, failure="instruction budget exhausted")
-        run(*cmd, "--max-steps", str(2*n+10), *params, failure="instruction budget exhausted")
-        run(*cmd, "--max-steps", str(2*n+11), *params)
-        run(*cmd, "--until-exit", *params)
-    run(ref, "--compare-exit", "unused", "42", "--max-steps", "bad", failure="expected an instruction limit")
+        for steps in (1024, 2*n+10):
+            same_run(ref, alt/"app", 42, args, files, f"--max-steps={steps}", failure="instruction budget exhausted")
+        same_run(ref, alt/"app", 42, args, files, f"--max-steps={2*n+11}")
+        same_run(ref, alt/"app", 42, args, files)
+        same_run(ref, alt/"app", 42, args, files, "--max-steps=bad", failure="expected an instruction limit")
     wrong = Path("bad-loop")
     _, files = chain(ref, ref, wrong, "plt", answer=loop("changed-loop", 3200, 298))
-    run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
-        "--against", *files, failure="event 3 (return values 42 and 298)")
+    same_run(ref, wrong/"app", 42, args, files, failure="event 3 (return values 42 and 298)")
     # The right run has an unsupported instruction while the left one
     # still needs more steps. Only a budget failure can trigger a retry.
     obj = assemble("unsupported", ANSWER.replace("mov $42,%eax", "ud2"))
     broken = wrong/"broken"
     build(ref, ref, broken, library(LEAF, obj))
-    run(ref, "--compare-exit", wrong/"app", "42", "--until-exit", *args,
-        "--against", wrong/WRAPPER, broken, failure="unsupported or incomplete execution")
+    same_run(ref, wrong/"app", 42, args, [wrong/WRAPPER, broken], failure="unsupported or incomplete execution")
 
 
 def test(ref, tools, clang):

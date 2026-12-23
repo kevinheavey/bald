@@ -1,4 +1,3 @@
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_eh_frame_read::{
     Entry, Format, Record,
     augmentation::{Cie, replacement_cie},
@@ -60,7 +59,10 @@ fn width(encoding: u8) -> Option<usize> {
 
 fn skip_encoded(data: &[u8], at: &mut usize, encoding: u8) -> Option<()> {
     match encoding & 0x0f {
-        0x01 | 0x09 => uleb(data, at).map(drop),
+        0x01 | 0x09 => {
+            uleb(data, at)?;
+            Some(())
+        }
         _ => {
             *at = at.checked_add(width(encoding)?)?;
             (data.get(..*at).is_some()).then_some(())
@@ -159,14 +161,20 @@ pub fn end(data: &[u8]) -> Option<usize> {
 /// The FDE at `at` of `data`, an `.eh_frame` section, read with its CIE
 /// alone: a patch of a large image looks at a handful of its records.
 pub fn fde_at(data: &[u8], at: usize) -> Option<Fde> {
-    let record_at = |offset| match entry_at(data, offset)?.ok()? {
+    let fde = record_at(data, at)?;
+    let cie_at = fde.id_offset().checked_sub(fde.id() as usize)?;
+    let cie = record_at(data, cie_at)?;
+    if !fde.is_fde() || !cie.is_cie() || cie.end() > at {
+        return None;
+    }
+    parse_fde(data, at, fde.end(), cie_at, replacement_cie(cie.bytes()).ok()?).ok()
+}
+
+fn record_at(data: &[u8], at: usize) -> Option<Record<'_>> {
+    match entry_at(data, at)?.ok()? {
         Entry::Record(record) => (record.format() == Format::Dwarf32).then_some(record),
         Entry::Terminator { .. } => None,
-    };
-    let fde: Record<'_> = record_at(at)?;
-    let cie_at = fde.id_offset().checked_sub(fde.id() as usize)?;
-    let cie = record_at(cie_at).filter(|cie| fde.is_fde() && cie.is_cie() && cie.end() <= at)?;
-    parse_fde(data, at, fde.end(), cie_at, replacement_cie(cie.bytes()).ok()?).ok()
+    }
 }
 
 /// The parsed section loaded at `to` instead of `from`: every
@@ -190,64 +198,51 @@ fn move_records(
 ) -> Option<Vec<u8>> {
     let mut out = data.to_vec();
     let delta = from.wrapping_sub(to) as i64;
-    let mut adjust = |at: usize, encoding: u8, lsda: bool| -> Option<()> {
-        if encoding & 0x70 != PCREL {
-            return Some(());
-        }
-        let tail = out.get_mut(at..)?;
-        // A zero LSDA means the function has no exception table. For
-        // other pointers unwinders differ on whether zero takes a base.
-        let rebase = |value: i64| {
-            let next = value.wrapping_add(delta);
-            if value == 0 { (lsda || delta == 0).then_some(0) } else { (next != 0).then_some(next) }
-        };
-        match encoding & 0x0f {
-            0x02 => {
-                let word = tail.first_chunk_mut::<2>()?;
-                *word = u16::try_from(rebase(i64::from(u16::from_le_bytes(*word)))?).ok()?.to_le_bytes();
-            }
-            0x0a => {
-                let word = tail.first_chunk_mut::<2>()?;
-                *word = i16::try_from(rebase(i64::from(i16::from_le_bytes(*word)))?).ok()?.to_le_bytes();
-            }
-            0x03 => {
-                let word = tail.first_chunk_mut::<4>()?;
-                *word = u32::try_from(rebase(i64::from(u32::from_le_bytes(*word)))?).ok()?.to_le_bytes();
-            }
-            0x0b => {
-                let word = tail.first_chunk_mut::<4>()?;
-                *word = i32::try_from(rebase(i64::from(i32::from_le_bytes(*word)))?).ok()?.to_le_bytes();
-            }
-            0x00 | 0x04 | 0x0c => {
-                let word = tail.first_chunk_mut::<8>()?;
-                *word = rebase(i64::from_le_bytes(*word))?.to_le_bytes();
-            }
-            _ => return None,
-        }
-        Some(())
-    };
     for (at, encoding) in personalities {
-        adjust(at, encoding, false)?;
+        move_field(&mut out, at, encoding, false, delta)?;
     }
     for fde in fdes {
-        adjust(fde.begin, fde.encoding, false)?;
+        move_field(&mut out, fde.begin, fde.encoding, false, delta)?;
         if let Some((at, encoding)) = fde.lsda {
-            adjust(at, encoding, true)?;
+            move_field(&mut out, at, encoding, true, delta)?;
         }
     }
     Some(out)
 }
 
-/// Empty an FDE's address range, so no unwinder takes it for its function.
-pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
-    let field = data.get_mut(fde.range..)?;
-    match fde.encoding & 0x0f {
-        0x02 | 0x0a => *field.first_chunk_mut::<2>()? = [0; 2],
-        0x03 | 0x0b => *field.first_chunk_mut::<4>()? = [0; 4],
-        0x00 | 0x04 | 0x0c => *field.first_chunk_mut::<8>()? = [0; 8],
+/// Keep what the pointer at `at` names when its section moves by `-delta`.
+fn move_field(out: &mut [u8], at: usize, encoding: u8, lsda: bool, delta: i64) -> Option<()> {
+    if encoding & 0x70 != PCREL {
+        return Some(());
+    }
+    let value = rebased(read(out, at, encoding)?, lsda, delta)?;
+    store(out, at, encoding, value)
+}
+
+/// Write a fixed-width field that [`read`] gives back as `value`.
+fn store(data: &mut [u8], at: usize, encoding: u8, value: i64) -> Option<()> {
+    let field = data.get_mut(at..)?;
+    match encoding & 0x0f {
+        0x02 => *field.first_chunk_mut::<2>()? = u16::try_from(value).ok()?.to_le_bytes(),
+        0x0a => *field.first_chunk_mut::<2>()? = i16::try_from(value).ok()?.to_le_bytes(),
+        0x03 => *field.first_chunk_mut::<4>()? = u32::try_from(value).ok()?.to_le_bytes(),
+        0x0b => *field.first_chunk_mut::<4>()? = i32::try_from(value).ok()?.to_le_bytes(),
+        0x00 | 0x04 | 0x0c => *field.first_chunk_mut::<8>()? = value.to_le_bytes(),
         _ => return None,
     }
     Some(())
+}
+
+/// A zero LSDA means the function has no exception table. For other
+/// pointers unwinders differ on whether zero takes a base.
+fn rebased(value: i64, lsda: bool, delta: i64) -> Option<i64> {
+    let next = value.wrapping_add(delta);
+    if value == 0 { (lsda || delta == 0).then_some(0) } else { (next != 0).then_some(next) }
+}
+
+/// Empty an FDE's address range, so no unwinder takes it for its function.
+pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
+    store(data, fde.range, fde.encoding, 0)
 }
 
 /// An FDE's initial location, the section loaded at `address`.
@@ -288,7 +283,7 @@ pub fn select(
     // A relocation of type zero (`R_X86_64_NONE`) relocates nothing. A
     // field may have several, which apply in the table's order: RISC-V
     // gives a range as one label added and another subtracted.
-    let mut sorted: Vec<&Rela> = relocations.iter().filter(|r| r.kind != 0).collect();
+    let mut sorted: Vec<Rela> = relocations.iter().filter(|r| r.kind != 0).copied().collect();
     sorted.sort_by_key(|r| r.offset);
     let mut placed_cies = FxHashMap::default();
     let place_cie = |cie, next| match placed_cies.entry(cie) {
@@ -312,54 +307,78 @@ fn cie_pointer(fde: usize, cie: usize) -> Option<u32> {
     u32::try_from(fde.checked_sub(cie)?).ok()?.checked_add(4)
 }
 
+/// The relocations from `start` up to `end`, of a table in offset order.
+fn within(sorted: &[Rela], start: usize, end: usize) -> &[Rela] {
+    let from = sorted.partition_point(|r| r.offset < start as u64);
+    let rest = &sorted[from..];
+    &rest[..rest.partition_point(|r| r.offset < end as u64)]
+}
+
+fn first_at(sorted: &[Rela], at: usize) -> Option<Rela> {
+    within(sorted, at, at + 1).first().copied()
+}
+
+/// The section of an FDE's exception table.
+fn lsda_of(sorted: &[Rela], fde: &Fde, section_of: &impl Fn(&Rela) -> Option<usize>) -> Option<usize> {
+    let (at, _) = fde.lsda?;
+    section_of(&first_at(sorted, at)?)
+}
+
+impl Selected {
+    /// Copy a record with its relocations. Returns its place.
+    fn copy(&mut self, data: &[u8], sorted: &[Rela], start: usize, end: usize) -> usize {
+        let at = self.bytes.len();
+        self.bytes.extend_from_slice(&data[start..end]);
+        for &rela in within(sorted, start, end) {
+            self.relocations.push(Rela { offset: rela.offset - start as u64 + at as u64, ..rela });
+        }
+        at
+    }
+
+    /// Copy an FDE whose CIE is at `cie`, if it can reach it there.
+    fn copy_fde(&mut self, data: &[u8], sorted: &[Rela], fde: &Fde, cie: usize) -> Option<()> {
+        let at = self.copy(data, sorted, fde.start, fde.end);
+        let pointer = cie_pointer(at, cie)?;
+        self.bytes[at + 4..at + 8].copy_from_slice(&pointer.to_le_bytes());
+        Some(())
+    }
+}
+
 fn select_fdes(
     data: &[u8],
     fdes: &[Fde],
-    sorted: &[&Rela],
-    section_of: &dyn Fn(&Rela) -> Option<usize>,
-    live: &dyn Fn(usize) -> bool,
+    sorted: &[Rela],
+    section_of: impl Fn(&Rela) -> Option<usize>,
+    live: impl Fn(usize) -> bool,
     pic: bool,
     mut place_cie: impl FnMut(usize, usize) -> CiePlacement,
 ) -> Result<Selected, String> {
-    let within = |start: usize, end: usize| {
-        let from = sorted.partition_point(|r| r.offset < start as u64);
-        &sorted[from..from + sorted[from..].partition_point(|r| r.offset < end as u64)]
-    };
     let mut selected =
         Selected { bytes: Vec::new(), relocations: Vec::new(), functions: Vec::new(), lsdas: Vec::new() };
-    let copy = |selected: &mut Selected, start: usize, end: usize| -> usize {
-        let at = selected.bytes.len();
-        selected.bytes.extend_from_slice(&data[start..end]);
-        let moved = |&&rela: &&Rela| Rela { offset: rela.offset - start as u64 + at as u64, ..rela };
-        selected.relocations.extend(within(start, end).iter().map(moved));
-        at
-    };
     for fde in fdes {
-        if pic && fde.encoding & 0x70 == 0 {
+        let absolute = fde.encoding & 0x70 == 0;
+        if pic & absolute {
             return Err("absolute FDE conversion requires a full PIC layout".into());
         }
         // A full link keeps an FDE whose initial location is a constant;
         // nothing ties it to a function a patch places.
-        let Some(rela) = within(fde.begin, fde.begin + 1).first() else {
+        let Some(rela) = first_at(sorted, fde.begin) else {
             return Err("an FDE's initial location is not relocated".into());
         };
-        let Some(function) = section_of(rela) else {
-            continue; // an FDE of a discarded function
-        };
+        // An FDE of a discarded function has no section.
+        let Some(function) = section_of(&rela) else { continue };
         if !live(function) {
             continue;
         }
         let cie_at = match place_cie(fde.cie, selected.bytes.len()) {
             CiePlacement::Placed(at) => at,
-            CiePlacement::CopyThrough(end) => copy(&mut selected, fde.cie, end),
+            CiePlacement::CopyThrough(end) => selected.copy(data, sorted, fde.cie, end),
         };
-        let at = copy(&mut selected, fde.start, fde.end);
-        let pointer = cie_pointer(at, cie_at).ok_or("a selected FDE cannot reach its CIE")?;
-        Le::put_at::<u32>(&mut selected.bytes, at + 4, pointer);
+        if selected.copy_fde(data, sorted, fde, cie_at).is_none() {
+            return Err("a selected FDE cannot reach its CIE".into());
+        }
         selected.functions.push(function);
-        if let Some((lsda_at, _)) = fde.lsda
-            && let Some(lsda) = within(lsda_at, lsda_at + 1).first().and_then(|r| section_of(r))
-        {
+        if let Some(lsda) = lsda_of(sorted, fde, &section_of) {
             selected.lsdas.push(lsda);
         }
     }
@@ -402,9 +421,3 @@ fn encode_header(table: &[(u64, u64)], frame_address: u64, address: u64) -> Opti
     }
     Some(out)
 }
-
-#[cfg(kani)]
-mod proofs;
-
-#[cfg(kani)]
-mod header_proofs;

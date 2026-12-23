@@ -62,6 +62,33 @@ fn icf_drops_the_link_order_metadata_of_folded_functions() {
     }
 }
 
+/// Equal records describe different sections, so SHF_MERGE must not pool them.
+#[test]
+fn mergeable_link_order_records_stay_one_per_section() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let mut source = String::from(".text\n.globl _start\n_start: mov $7,%edi\n mov $60,%eax\n syscall\n");
+    for (f, record) in [("f1", "same"), ("f2", "other"), ("f3", "same")] {
+        source.push_str(&format!(
+            ".section .text.{f},\"ax\",@progbits\n{f}: ret\n\
+             .section records,\"aMSo\",@progbits,1,.text.{f}\n.asciz \"{record}\"\n"
+        ));
+    }
+    source.push_str(".section .note.GNU-stack,\"\",@progbits\n");
+    t.add_source("records.s", &source);
+    for flavor in ["ld", "ld.lld"] {
+        let output = t.path(&format!("out-{flavor}"));
+        Command::new(bald_as(t.dir.path(), flavor))
+            .args(["--no-gc-sections", "-o"])
+            .arg(&output)
+            .args(&t.objects)
+            .checked_as("link mergeable metadata");
+        assert_eq!(run(&output).status.code(), Some(7));
+        assert_eq!(section_size(&output, "records"), Some(16), "{flavor}");
+        let image = std::fs::read(&output).unwrap();
+        assert!(image.windows(16).any(|bytes| bytes == b"same\0other\0same\0"), "{flavor}");
+    }
+}
+
 #[test]
 fn markers_only_a_shared_library_names_are_defined_and_exported() {
     let Some(mut t) = TestDir::x86_64() else { return };

@@ -1,6 +1,6 @@
-use anyhow::Result;
 use bald_binary_read::leb128::{Leb128Error, read_uleb128};
 use bald_eh_frame_read::augmentation::DataAlignment;
+use std::num::TryFromIntError;
 pub mod cfi;
 
 /// Native address size. Explicit DW_EH_PE encodings can specify a
@@ -58,150 +58,209 @@ impl Plan {
         self.records.binary_search_by_key(&offset, |row| row.0).ok().map(|i| &self.records[i].1)
     }
 }
-fn leb_error(error: Leb128Error) -> anyhow::Error {
-    match error {
-        Leb128Error::Truncated => bald_error::implementation::missing("eh_frame: truncated augmentation"),
-        Leb128Error::Overflow | Leb128Error::TooLong => {
-            bald_error::implementation::literal("eh_frame: augmentation LEB overflow")
+/// Why a record cannot be converted.
+enum Failure {
+    Missing(&'static str),
+    Invalid(&'static str),
+    TooLarge(TryFromIntError, &'static str),
+    Opcode(u8),
+}
+impl Failure {
+    #[cold]
+    fn report(self) -> anyhow::Error {
+        match self {
+            Self::Missing(text) => bald_error::implementation::missing(text),
+            Self::Invalid(text) => bald_error::implementation::literal(text),
+            Self::TooLarge(error, text) => bald_error::implementation::integer_context(error, text),
+            Self::Opcode(op) => bald_error::implementation::message(format!(
+                "eh_frame: unknown CFI instruction {op:#x} in absolute conversion"
+            )),
         }
     }
 }
-fn leb(bytes: &[u8], at: &mut usize) -> Result<u64> {
+
+fn leb_error(error: Leb128Error) -> Failure {
+    match error {
+        Leb128Error::Truncated => Failure::Missing("eh_frame: truncated augmentation"),
+        Leb128Error::Overflow | Leb128Error::TooLong => Failure::Invalid("eh_frame: augmentation LEB overflow"),
+    }
+}
+fn leb(bytes: &[u8], at: &mut usize) -> Result<u64, Failure> {
     read_uleb128(bytes, at).map_err(leb_error)
 }
-fn skip(bytes: &[u8], at: &mut usize, width: usize) -> Result<()> {
-    *at = at
-        .checked_add(width)
-        .ok_or_else(|| bald_error::implementation::missing("eh_frame: augmentation offset overflow"))?;
-    bytes.get(..*at).ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated augmentation"))?;
-    Ok(())
+fn skip(bytes: &[u8], at: usize, width: usize) -> Result<usize, Failure> {
+    let end = at.checked_add(width).ok_or(Failure::Missing("eh_frame: augmentation offset overflow"))?;
+    if end > bytes.len() {
+        return Err(Failure::Missing("eh_frame: truncated augmentation"));
+    }
+    Ok(end)
 }
-fn encoded(bytes: &[u8], at: &mut usize, encoding: u8, address: AddressWidth) -> Result<()> {
+fn encoded(bytes: &[u8], mut at: usize, encoding: u8, word: usize) -> Result<usize, Failure> {
     match encoding & 15 {
-        0 | 8 => skip(bytes, at, address as usize),
+        0 | 8 => skip(bytes, at, word),
         2 | 10 => skip(bytes, at, 2),
         3 | 11 => skip(bytes, at, 4),
         4 | 12 => skip(bytes, at, 8),
-        1 | 9 => leb(bytes, at).map(drop),
-        _ => Err(bald_error::implementation::literal("eh_frame: unsupported augmentation encoding")),
+        1 | 9 => {
+            leb(bytes, &mut at)?;
+            Ok(at)
+        }
+        _ => Err(Failure::Invalid("eh_frame: unsupported augmentation encoding")),
     }
 }
-fn length(record: &mut Record, big: bool) -> Result<()> {
-    let size = u32::try_from(record.bytes.len() - 4).map_err(|error| {
-        bald_error::implementation::integer_context(error, "eh_frame: rewritten record exceeds u32")
-    })?;
-    record.bytes[..4].copy_from_slice(&if big { size.to_be_bytes() } else { size.to_le_bytes() });
+/// Pad the record to four bytes and store its length.
+fn finish(bytes: &mut Vec<u8>, big: bool) -> Result<(), Failure> {
+    while !bytes.len().is_multiple_of(4) {
+        bytes.push(0);
+    }
+    let size = u32::try_from(bytes.len() - 4)
+        .map_err(|error| Failure::TooLarge(error, "eh_frame: rewritten record exceeds u32"))?;
+    bytes[..4].copy_from_slice(&if big { size.to_be_bytes() } else { size.to_le_bytes() });
     Ok(())
 }
+
 /// Parse a validated CIE. Ordinary PC-relative encodings return without copying.
-pub fn cie(bytes: &[u8], address: AddressWidth, big: bool) -> Result<Option<Cie>> {
-    let version = *bytes.get(8).ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated CIE"))?;
-    let end = 9 + bytes
-        .get(9..)
-        .ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated CIE"))?
-        .iter()
-        .position(|&c| c == 0)
-        .ok_or_else(|| bald_error::implementation::missing("eh_frame: unterminated augmentation"))?;
-    let augmentation = &bytes[9..end];
-    let augmented = augmentation.first() == Some(&b'z');
-    let mut at = end + 1;
-    if version == 4 {
-        // The address and segment sizes precede both alignment factors. The
-        // relocation scanner can visit these bytes before CIE validation.
-        skip(bytes, &mut at, 2)?;
-        if usize::from(bytes[at - 2]) != address as usize || bytes[at - 1] != 0 {
-            return Ok(None);
-        }
-    }
-    leb(bytes, &mut at)?; // code alignment factor
-    let _: DataAlignment = DataAlignment::read(bytes, &mut at).map_err(leb_error)?;
-    if version == 1 {
-        skip(bytes, &mut at, 1)?;
-    } else {
-        leb(bytes, &mut at)?;
-    }
-    let size_at = at;
-    let data_end = if augmented {
-        let size = usize::try_from(leb(bytes, &mut at)?).map_err(|error| {
-            bald_error::implementation::integer_context(error, "eh_frame: augmentation size overflow")
-        })?;
-        at.checked_add(size)
-            .ok_or_else(|| bald_error::implementation::missing("eh_frame: augmentation size overflow"))?
-    } else {
-        bytes.len()
-    };
-    let data_start = at;
-    let mut encoding = 0;
-    let mut encoding_at = None;
-    for &kind in &augmentation[usize::from(augmented)..] {
-        match kind {
-            b'R' => {
-                encoding_at = Some(at);
-                encoding = *bytes
-                    .get(at)
-                    .ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated R augmentation"))?;
-                skip(bytes, &mut at, 1)?;
-            }
-            b'L' => skip(bytes, &mut at, 1)?,
-            b'P' => {
-                let enc = *bytes
-                    .get(at)
-                    .ok_or_else(|| bald_error::implementation::missing("eh_frame: truncated P augmentation"))?;
-                at += 1;
-                encoded(bytes, &mut at, enc, address)?;
-            }
-            b'S' | b'B' | b'G' => {}
-            _ => {
-                return Err(bald_error::implementation::literal(
-                    "eh_frame: unsupported augmentation in absolute conversion",
-                ));
-            }
-        }
-    }
-    if augmented && (at > data_end || data_end > bytes.len()) {
-        return Err(bald_error::implementation::literal("eh_frame: invalid augmentation bounds"));
-    }
-    if encoding & 0x70 != 0 || encoding == 255 {
+pub fn cie(bytes: &[u8], address: AddressWidth, big: bool) -> anyhow::Result<Option<Cie>> {
+    convert(bytes, address as usize, big).map_err(Failure::report)
+}
+
+fn convert(bytes: &[u8], word: usize, big: bool) -> Result<Option<Cie>, Failure> {
+    let Some(fields) = parse(bytes, word)? else {
         return Ok(None);
-    }
-    let width = match encoding & 15 {
-        0 | 8 => address as usize,
-        2 | 10 => 2,
-        3 | 11 => 4,
-        4 | 12 => 8,
-        _ => return Ok(None),
     };
-    let relative = if encoding & 0x7f == 0 {
-        (encoding & 128)
-            | 0x10
-            | match address {
-                AddressWidth::Bits64 => 12,
-                AddressWidth::Bits32 => 11,
-            }
-    } else {
-        encoding | 0x10
+    let Some((width, relative)) = conversion(fields.encoding, word) else {
+        return Ok(None);
     };
     let mut record =
         Record { width, signed: relative & 8 != 0, bytes: bytes.to_vec(), insertions: Vec::new(), fields: Vec::new() };
-    let mode = if augmentation.is_empty() {
-        Augmentation::InsertSize
-    } else if augmented {
-        Augmentation::ExistingZ
+    if let Some(at) = fields.encoding_at {
+        record.bytes[at] = relative;
     } else {
-        Augmentation::Unprefixed
+        insert_encoding(&mut record, fields.mode, fields.size_at, fields.data_start, fields.data_end, relative);
+    }
+    record.fields = cfi::offsets(bytes, fields.cfi_at, width)?;
+    finish(&mut record.bytes, big)?;
+    Ok(Some(Cie { record, encoding: relative, augmentation: fields.mode, width }))
+}
+
+/// The width of a pointer with this encoding, and the encoding of the same
+/// pointer relative to its place. None if it needs no conversion.
+fn conversion(encoding: u8, word: usize) -> Option<(usize, u8)> {
+    if encoding & 0x70 != 0 || encoding == 255 {
+        return None;
+    }
+    let relative =
+        if encoding & 0x7f == 0 { (encoding & 128) | 0x10 | if word == 8 { 12 } else { 11 } } else { encoding | 0x10 };
+    match encoding & 15 {
+        0 | 8 => Some((word, relative)),
+        2 | 10 => Some((2, relative)),
+        3 | 11 => Some((4, relative)),
+        4 | 12 => Some((8, relative)),
+        _ => None,
+    }
+}
+
+/// Where the parts of a CIE are.
+struct Fields {
+    mode: Augmentation,
+    /// The augmentation length, or the place for one.
+    size_at: usize,
+    data_start: usize,
+    data_end: usize,
+    cfi_at: usize,
+    encoding: u8,
+    encoding_at: Option<usize>,
+}
+
+/// None if a version 4 CIE has other addresses than the target.
+fn parse(bytes: &[u8], word: usize) -> Result<Option<Fields>, Failure> {
+    let version = *bytes.get(8).ok_or(Failure::Missing("eh_frame: truncated CIE"))?;
+    let end = terminator(bytes)?;
+    let letters = &bytes[9..end];
+    let Some(at) = address_layout(bytes, end + 1, version, word)? else {
+        return Ok(None);
     };
-    let cfi_at = if augmented { data_end } else { at };
-    if let Some(encoding_at) = encoding_at {
-        record.bytes[encoding_at] = relative;
-    } else {
-        insert_encoding(&mut record, mode, size_at, data_start, data_end, relative);
+    let size_at = factors(bytes, at, version)?;
+    if letters.first() == Some(&b'z') {
+        return Ok(Some(sized(bytes, &letters[1..], size_at, word)?));
     }
-    record.fields = cfi::locations(bytes, cfi_at, width)?;
-    while !record.bytes.len().is_multiple_of(4) {
-        record.bytes.push(0);
+    let (cfi_at, encoding, encoding_at) = data(bytes, letters, size_at, word)?;
+    let mode = if letters.is_empty() { Augmentation::InsertSize } else { Augmentation::Unprefixed };
+    Ok(Some(Fields { mode, size_at, data_start: size_at, data_end: bytes.len(), cfi_at, encoding, encoding_at }))
+}
+
+/// The parts after the return address register if the augmentation data has a
+/// length. It can hold more than the letters say.
+fn sized(bytes: &[u8], letters: &[u8], size_at: usize, word: usize) -> Result<Fields, Failure> {
+    let mut data_start = size_at;
+    let size = usize::try_from(leb(bytes, &mut data_start)?)
+        .map_err(|error| Failure::TooLarge(error, "eh_frame: augmentation size overflow"))?;
+    let data_end = data_start.checked_add(size).ok_or(Failure::Missing("eh_frame: augmentation size overflow"))?;
+    let (at, encoding, encoding_at) = data(bytes, letters, data_start, word)?;
+    if at > data_end || data_end > bytes.len() {
+        return Err(Failure::Invalid("eh_frame: invalid augmentation bounds"));
     }
-    length(&mut record, big)?;
-    Ok(Some(Cie { record, encoding: relative, augmentation: mode, width }))
+    let mode = Augmentation::ExistingZ;
+    Ok(Fields { mode, size_at, data_start, data_end, cfi_at: data_end, encoding, encoding_at })
+}
+
+/// The end of the augmentation string.
+#[expect(clippy::needless_range_loop, reason = "Aeneas cannot translate a position in a slice of a slice")]
+fn terminator(bytes: &[u8]) -> Result<usize, Failure> {
+    for at in 9..bytes.len() {
+        if bytes[at] == 0 {
+            return Ok(at);
+        }
+    }
+    Err(Failure::Missing("eh_frame: unterminated augmentation"))
+}
+
+/// The address and segment sizes of version 4 precede both alignment factors.
+/// The relocation scanner can visit these bytes before CIE validation.
+fn address_layout(bytes: &[u8], at: usize, version: u8, word: usize) -> Result<Option<usize>, Failure> {
+    if version != 4 {
+        return Ok(Some(at));
+    }
+    let end = skip(bytes, at, 2)?;
+    if usize::from(bytes[at]) != word || bytes[at + 1] != 0 {
+        return Ok(None);
+    }
+    Ok(Some(end))
+}
+
+/// Pass over the alignment factors and the return address register.
+fn factors(bytes: &[u8], mut at: usize, version: u8) -> Result<usize, Failure> {
+    leb(bytes, &mut at)?; // code alignment factor
+    let _: DataAlignment = DataAlignment::read(bytes, &mut at).map_err(leb_error)?;
+    if version == 1 {
+        return skip(bytes, at, 1);
+    }
+    leb(bytes, &mut at)?;
+    Ok(at)
+}
+
+/// Read the field that each letter stands for. Returns their end, and the
+/// last FDE encoding with its offset.
+fn data(bytes: &[u8], letters: &[u8], mut at: usize, word: usize) -> Result<(usize, u8, Option<usize>), Failure> {
+    let mut encoding = 0;
+    let mut encoding_at = None;
+    for &letter in letters {
+        match letter {
+            b'R' => {
+                encoding_at = Some(at);
+                encoding = *bytes.get(at).ok_or(Failure::Missing("eh_frame: truncated R augmentation"))?;
+                at += 1;
+            }
+            b'L' => at = skip(bytes, at, 1)?,
+            b'P' => {
+                let enc = *bytes.get(at).ok_or(Failure::Missing("eh_frame: truncated P augmentation"))?;
+                at = encoded(bytes, at + 1, enc, word)?;
+            }
+            b'S' | b'B' | b'G' => {}
+            _ => return Err(Failure::Invalid("eh_frame: unsupported augmentation in absolute conversion")),
+        }
+    }
+    Ok((at, encoding, encoding_at))
 }
 
 #[inline(always)]
@@ -250,34 +309,31 @@ fn insert_encoding(
     }
 }
 
-#[cfg(kani)]
-mod cie_proofs;
+pub fn fde(bytes: &[u8], cie: &Cie, big: bool) -> anyhow::Result<Record> {
+    convert_fde(bytes, cie, big).map_err(Failure::report)
+}
 
-pub fn fde(bytes: &[u8], cie: &Cie, big: bool) -> Result<Record> {
+fn convert_fde(bytes: &[u8], cie: &Cie, big: bool) -> Result<Record, Failure> {
     let mut at = 8 + 2 * cie.width;
     if cie.augmentation == Augmentation::ExistingZ {
-        let size = usize::try_from(leb(bytes, &mut at)?).map_err(|error| {
-            bald_error::implementation::integer_context(error, "eh_frame: FDE augmentation size overflow")
-        })?;
-        skip(bytes, &mut at, size)?;
+        let size = usize::try_from(leb(bytes, &mut at)?)
+            .map_err(|error| Failure::TooLarge(error, "eh_frame: FDE augmentation size overflow"))?;
+        at = skip(bytes, at, size)?;
     }
     let mut fields = vec![8];
-    fields.extend(cfi::locations(bytes, at, cie.width)?);
+    fields.extend(cfi::offsets(bytes, at, cie.width)?);
     let mut record =
         Record { width: cie.width, signed: cie.record.signed, bytes: bytes.to_vec(), insertions: Vec::new(), fields };
     if cie.augmentation == Augmentation::InsertSize {
         record.insertions.push((at, 1));
         record.bytes.insert(at, 0);
     }
-    while !record.bytes.len().is_multiple_of(4) {
-        record.bytes.push(0);
-    }
-    length(&mut record, big)?;
+    finish(&mut record.bytes, big)?;
     Ok(record)
 }
 #[cfg(test)]
 /// Identify an input absolute PC field for the cold relocation scanner.
-pub(crate) fn field(section: &[u8], offset: usize, address: AddressWidth, big: bool) -> Result<bool> {
+pub(crate) fn field(section: &[u8], offset: usize, address: AddressWidth, big: bool) -> anyhow::Result<bool> {
     let read = |at: usize| -> Option<u32> {
         let raw: [u8; 4] = section.get(at..at + 4)?.try_into().ok()?;
         Some(if big { u32::from_be_bytes(raw) } else { u32::from_le_bytes(raw) })
@@ -317,7 +373,7 @@ pub(crate) fn field(section: &[u8], offset: usize, address: AddressWidth, big: b
 
 /// All absolute pointer fields converted in a section, in original coordinates.
 /// Called only by the lazy absolute-relocation scanner; normal CFI never visits it.
-pub fn fields(section: &[u8], address: AddressWidth, big: bool) -> Result<Vec<u64>> {
+pub fn fields(section: &[u8], address: AddressWidth, big: bool) -> anyhow::Result<Vec<u64>> {
     let read = |at: usize| -> Option<u32> {
         let raw: [u8; 4] = section.get(at..at + 4)?.try_into().ok()?;
         Some(if big { u32::from_be_bytes(raw) } else { u32::from_le_bytes(raw) })

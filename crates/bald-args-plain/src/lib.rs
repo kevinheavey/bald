@@ -1,9 +1,11 @@
 //! The options of an ordinary static link: its inputs and how they are
-//! searched, its output and entry, and the sections it keeps.
+//! searched, its output and entry, and the sections and symbols it keeps.
 pub mod link_mode;
 
 use bald_args_brackets::Bracket;
-use bald_args_common::InputKind;
+use bald_args_build_id::Request as BuildId;
+use bald_args_common::{InputKind, Temporaries};
+use bald_args_elf::HashStyle;
 use bald_args_macho::MachoArgs;
 use bald_args_state::{
     CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, SavedInputState, operand::Operand,
@@ -68,7 +70,7 @@ pub fn step<'arg>(
             }),
         };
     }
-    if select_sections(layout, arg) {
+    if select_sections(layout, arg) || leave_out(common, link, arg, macho.ld64_syntax) {
         return Ok(Step::Handled);
     }
     if matches!(arg, "-u" | "--undefined") {
@@ -76,6 +78,15 @@ pub fn step<'arg>(
             return Err(Refusal::Missing(if arg == "-u" { "-u" } else { "--undefined" }));
         };
         dynamic.args.undefined.push(name.into());
+        return Ok(Step::Handled);
+    }
+    if matches!(arg, "-dynamic-linker" | "--dynamic-linker") {
+        let Some(path) = argv.next() else {
+            let single = arg == "-dynamic-linker";
+            return Err(Refusal::Missing(if single { "-dynamic-linker" } else { "--dynamic-linker" }));
+        };
+        layout.args.dynamic_linker = path.into();
+        layout.args.dynamic_linker_given = true;
         return Ok(Step::Handled);
     }
     let ld64 = macho.ld64_syntax;
@@ -106,7 +117,8 @@ pub fn step<'arg>(
     Ok(Step::Handled)
 }
 
-/// Section garbage collection and the unwind table's search index.
+/// Section garbage collection, the unwind table's search index, and the build ID
+/// and symbol hash tables that compilers ask for.
 fn select_sections(layout: &mut ElfLayoutState, arg: &str) -> bool {
     match arg {
         "--gc-sections" => layout.args.gc_sections = true,
@@ -115,6 +127,43 @@ fn select_sections(layout: &mut ElfLayoutState, arg: &str) -> bool {
             layout.args.eh_frame_hdr = arg == "--eh-frame-hdr";
             layout.eh_frame_hdr_explicit = true;
         }
+        // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
+        "--build-id" => layout.build_id.apply(BuildId::DefaultStyle, false),
+        "--no-build-id" => layout.build_id.apply(BuildId::Disable, false),
+        "--hash-style=sysv" => layout.args.hash_style = HashStyle::Sysv,
+        "--hash-style=gnu" => layout.args.hash_style = HashStyle::Gnu,
+        "--hash-style=both" => layout.args.hash_style = HashStyle::Both,
+        _ => return false,
+    }
+    true
+}
+
+/// Which debug sections and symbols to leave out. GNU ld and lld keep one strip
+/// mode and one discard mode, so a later option undoes an earlier one.
+fn leave_out(common: &mut CommonState<'_>, link: &mut ElfLinkState, arg: &str, ld64: bool) -> bool {
+    match arg {
+        // ld64 ignores its obsolete -s with a warning, which its own handler gives.
+        "-s" if ld64 => return false,
+        "-s" | "--strip-all" => {
+            common.args.strip_all = true;
+            bald_args_values::retain_mode::<false>(common, link);
+        }
+        "-S" | "--strip-debug" => {
+            common.args.strip_debug = true;
+            bald_args_values::retain_mode::<false>(common, link);
+            common.args.strip_all &= ld64;
+        }
+        // Either undoes an earlier -x. ld64's -X does nothing.
+        "-X" | "--discard-locals" | "-discard-locals" => {
+            common.args.temporaries = Temporaries::None;
+            common.args.discard_locals &= ld64;
+        }
+        "--discard-none" => {
+            common.args.temporaries = Temporaries::All;
+            common.args.discard_locals = false;
+        }
+        // -x keeps static globals, discards ordinary locals; every backend reads it once the format is known.
+        "-x" | "--discard-all" | "-discard-all" => common.args.discard_locals = true,
         _ => return false,
     }
     true

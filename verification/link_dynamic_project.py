@@ -179,7 +179,7 @@ def pointers(p):
 
 
 def replay(tool, records, failure=None):
-    result = subprocess.run([tool], input="\n".join(records)+"\n", text=True,
+    result = subprocess.run([tool, "--alone"], input="\n".join(records)+"\n", text=True,
                             capture_output=True, timeout=300)
     if failure:
         require(result.returncode > 0 and failure in result.stderr, (failure, result))
@@ -201,7 +201,7 @@ def changed_leaf(tool, records, dso, app):
     try:
         for path in files:
             path.write_bytes(changed)
-        replay(tool, records[:int(app.name)+1], f"{app}: different nested call trace or exit status")
+        replay(tool, records[:int(app.name)+1], f"{dso}: more0.o:(.text): changed caller instructions")
     finally:
         for path in files:
             path.write_bytes(original)
@@ -225,9 +225,9 @@ def controls(tool, records, direct_files, indirect, data):
     # Restore an old immediate in the plan *only*. The unused export
     # never appears on a caller trace. It still has to match a fresh link.
     tamper(patch, "obs-patch-plan", lambda b: b.replace(b"\xb8+\0\0\0\xc3", b"\xb8*\0\0\0\xc3"),
-           "exported function bodies differ")
-    tamper(patch, "warm", lambda _: (initial / "warm").read_bytes(), "dynamic publication differs")
-    tamper(start, "inputs/lib1.so", lambda _: (initial / "warm").read_bytes(), "stale input DSO")
+           "main.o:(.text): changed caller instructions")
+    tamper(patch, "warm", lambda _: (initial / "warm").read_bytes(), "different native publication")
+    tamper(start, "inputs/lib1.so", lambda _: (initial / "warm").read_bytes(), "stale input DSO or runtime snapshot")
     tamper(start, "obs-unit-1", lambda b: b[1:], "dynamic input bytes differ from driver snapshots")
     tamper(patch, "obs-unit-0", lambda b: b[:-1], "dynamic input bytes differ from driver snapshots")
     tamper(start, "observed", lambda b: b.replace(b" Gnu ", b" Both "),
@@ -239,7 +239,7 @@ def controls(tool, records, direct_files, indirect, data):
     tamper(rejected, "observed", lambda b: b.replace(b"rollback ok", b"rollback err"),
            "unrecognized dynamic call sequence")
     tamper(changed, "inputs/lib1.so", lambda _: (old / "inputs/lib1.so").read_bytes(),
-           "stale input DSO")
+           "stale input DSO or runtime snapshot")
     prefix = records[:int(changed.name)+1]
     prefix[-1] = prefix[-1].replace("nested-19", "nested-16")
     replay(tool, prefix, "different nested call trace or exit status")
@@ -252,10 +252,10 @@ def controls(tool, records, direct_files, indirect, data):
         require(plan[-16:] == bytes(8)+(64).to_bytes(8, "little"), "wrong pointer window")
         return plan[:-16]+(8).to_bytes(8, "little")+plan[-8:]
 
-    tamper(data, "obs-patch-plan", expose, "different data, pointer target or placement")
+    tamper(data, "obs-patch-plan", expose, "two addresses for main.o:(.data)")
     prefix = records[:int(start.name)+1]
     prefix[-1] = prefix[-1].replace("exit-21", "exit-20")
-    replay(tool, prefix, "different call trace or exit status")
+    replay(tool, prefix, "different exit status than expected")
 
 
 def history(p, tool):
@@ -291,56 +291,37 @@ def check_repaired(p):
 
 
 def main():
+    import link_client_imports
+    import link_client_project
+    import link_client_startup
+    import link_guard_dynamic
+    import link_mutation_project
+    import link_read_project
+    import link_tls_project
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("reference", type=Path)
+    parser.add_argument("reference", type=Path, help="LinkReferenceLinker, with the replay programs beside it")
     parser.add_argument("--linker", required=True, type=Path)
-    parser.add_argument("--replay", required=True, type=Path)
-    parser.add_argument("--tls-replay", type=Path)
-    parser.add_argument("--guard-replay", type=Path)
-    parser.add_argument("--client-replay", type=Path)
     args = parser.parse_args()
+    reference = args.reference.resolve(strict=True)
+    tool = reference.with_name("LinkHistoryClientsReplay")
+    guard = reference.with_name("LinkGuardDynamicReplay")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
-        project = Project(root, args.linker.resolve(strict=True), probe(root),
-                          args.reference.resolve(strict=True))
-        history(project, args.replay.resolve(strict=True))
-        guard = args.guard_replay.resolve(strict=True) if args.guard_replay else None
-        if guard:
-            import link_guard_dynamic
-            link_guard_dynamic.history(project, guard, "ordinary")
-        import link_read_project
-        values = root / "scalars"
-        values.mkdir()
-        reader = Project(values, project.bald, project.observer, project.ref)
-        link_read_project.history(reader, args.replay.resolve(strict=True), replay, check_repaired)
-        if guard:
-            link_guard_dynamic.history(reader, guard, "scalars")
-        import link_mutation_project
-        cells = root / "mutable"
-        cells.mkdir()
-        writer = Project(cells, project.bald, project.observer, project.ref)
-        link_mutation_project.history(writer, args.replay.resolve(strict=True), replay, check_repaired)
-        if guard:
-            link_guard_dynamic.history(writer, guard, "mutable")
-        if args.client_replay:
-            import link_client_imports
-            import link_client_project
-            import link_client_startup
-            drivers = [("clients", link_client_project), ("imports", link_client_imports),
-                       ("startup", link_client_startup)]
-            for name, driver in drivers:
-                clients = root / name
-                clients.mkdir()
-                library = Project(clients, project.bald, project.observer, project.ref)
-                driver.history(library, args.client_replay.resolve(strict=True))
-        if args.tls_replay:
-            import link_tls_project
-            tls = root / "tls"
-            tls.mkdir()
-            linked = Project(tls, project.bald, project.observer, project.ref)
-            link_tls_project.history(linked, args.tls_replay.resolve(strict=True), replay, check_repaired)
-            if guard:
-                link_guard_dynamic.history(linked, guard, "tls")
+        observer = probe(root)
+
+        def project(name):
+            (root / name).mkdir()
+            return Project(root / name, args.linker.resolve(strict=True), observer, reference)
+
+        for name, family in [("ordinary", None), ("scalars", link_read_project), ("mutable", link_mutation_project), ("tls", link_tls_project)]:
+            p = project(name)
+            if family:
+                family.history(p, tool, replay, check_repaired)
+            else:
+                history(p, tool)
+            link_guard_dynamic.history(p, guard, name)
+        for name, family in [("clients", link_client_project), ("imports", link_client_imports), ("startup", link_client_startup)]:
+            family.history(project(name), tool)
 
 
 if __name__ == "__main__":

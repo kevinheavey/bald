@@ -44,6 +44,13 @@ impl MapWalk {
     ) {
         self.script = bald_resolve_script_opening::State::new(keys, files, lazy, rename, commands, roots, keep);
     }
+    pub fn has_script(&self) -> bool {
+        self.script.is_some()
+    }
+    /// The names that a COMMON upgrade may ask about, if collected.
+    pub fn commons(&self) -> Option<&FxHashSet<usize>> {
+        self.commons.as_ref()
+    }
     pub fn script_libraries(&self) -> &[(usize, Option<usize>)] {
         self.script.as_ref().map_or(&[], |script| script.libraries())
     }

@@ -1,4 +1,5 @@
-import LinkReferenceDynamicRuntimeScope
+import LinkReferenceDynamicRuntimeGroup
+import LinkReferenceDynamicRuntimeMapping
 
 /-! Ordinary application data beside TLS. Compare at most the file
 prefix. A large zero-filled object must not allocate a list of its

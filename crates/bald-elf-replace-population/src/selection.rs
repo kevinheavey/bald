@@ -203,12 +203,8 @@ pub fn read<'a>(
             direct,
             &mut selected,
             positional.then_some(&positions),
-            |i, ask| {
-                for name in &rows[i].demands {
-                    ask(*providers.get(name)?);
-                }
-                Some(())
-            },
+            |i| rows[i].demands.len(),
+            |i, k| providers.get(&rows[i].demands[k]).copied(),
         )?;
         if !resolved {
             return Some(Outcome::FullLink("a strong demand reaches an earlier unselected archive"));

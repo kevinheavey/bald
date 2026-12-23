@@ -13,7 +13,7 @@ import struct
 import subprocess
 import tempfile
 
-from link_reference_tools import at, require, run, symbols
+from link_reference_tools import at, refuse_copies, require, run, symbols, verdicts
 from system_link import Bench
 
 MAIN = """
@@ -129,7 +129,7 @@ def redirect(data, spot, delta):
     struct.pack_into("<i", data, spot, old+delta)
 
 
-def damages(check, out, args, bad, shared):
+def damages(check, out, args, shared):
     """Change what a caller of the old address of `grow` depends on."""
     good = out.read_bytes()
     names = symbols(str(out))
@@ -147,27 +147,29 @@ def damages(check, out, args, bad, shared):
         jump += 4
     require(good[jump] == 0xe9, (out, "no jump at the old address"))
 
+    copies = []
+
     def reject(change):
         data = bytearray(good)
         change(data)
-        bad.write_bytes(data)
-        check(bad, args, failure="link-reference: ")
+        copies.append(data)
     reject(lambda d: redirect(d, jump+1, other-grow))
     reject(lambda d: redirect(d, jump+1, 1))
     reject(lambda d: d.__setitem__(jump, 0xe8))
     if jump != at(good, old):
         reject(lambda d: d.__setitem__(jump-4, 0x90))
+    refuse_copies(check.tool, out, good, copies, args)
     # Pointers to one function have to agree. In a library the loader has the only one.
     if shared:
         return 1
+    copies = []
     p = -1
     while (p := good.find(struct.pack("<Q", old), p+1)) >= 0:
         data = bytearray(good)
         struct.pack_into("<Q", data, p, grow)
-        bad.write_bytes(data)
-        message = subprocess.run([check.tool, bad, *args], text=True, capture_output=True).stderr
-        if "two addresses for one function" in message:
-            return 1
+        copies.append(data)
+    if any("two addresses for one function" in (text or "") for text in verdicts(check.tool, out, good, copies, args)):
+        return 1
     raise AssertionError((out, "no pointer with the old address"))
 
 
@@ -208,7 +210,7 @@ def history(bench, check, where, name, compile_flags, driver, shared):
         kept.chmod(0o755)
         files.append(kept)
         objects.append(Path(edit).read_bytes())
-        damaged += damages(check, kept, args, where/"bad", shared)
+        damaged += damages(check, kept, args, shared)
     for i, data in enumerate(objects):
         Path(edit).write_bytes(data)
         for j in (i-1, i, i+1):

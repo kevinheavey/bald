@@ -35,6 +35,10 @@ impl SectionClass {
         if shdr.sh_flags & SHF_MERGE != 0 {
             class |= Self::MERGE;
         }
+        // GNU ld and ld.lld keep an unloaded one too, and what it refers to.
+        if shdr.sh_flags & (SHF_ALLOC | SHF_GNU_RETAIN) == SHF_GNU_RETAIN {
+            class |= Self::GC_PINNED;
+        }
         // Ordinary payload needs neither metadata classification nor note policy.
         if shdr.sh_type == SHT_PROGBITS {
             return Self(class | Self::COPIED | Self::NAMED);
@@ -50,7 +54,7 @@ impl SectionClass {
         }
         if shdr.sh_type == bald_elf_types::SHT_NOTE {
             std::hint::cold_path();
-            // Without GC_NAMED, GC_PINNED records an intrinsic ungrouped note.
+            // Without GC_NAMED, GC_PINNED records an ungrouped note or a retained unloaded section.
             if shdr.sh_flags & bald_elf_types::SHF_GROUP == 0 {
                 class |= Self::GC_PINNED;
             }
@@ -90,7 +94,7 @@ impl SectionClass {
         self.0 & Self::ALLOC != 0
     }
 
-    /// A graph source: allocated data/code or an intrinsic note. No new byte.
+    /// A graph source: allocated data/code, an intrinsic note or a retained section. No new byte.
     #[inline]
     pub fn gc_source(self) -> bool {
         self.alloc() || self.0 & (Self::GC_NAMED | Self::GC_PINNED) == Self::GC_PINNED
@@ -238,10 +242,10 @@ pub fn keeps_pin_with_script(name: &[u8], shdr: &Shdr, lld: bool, builtin: bool)
 pub const STAPSDT_NOTE: &[u8] = b".note.stapsdt";
 
 /// Whether the LLD personalities treat a non-allocated pin candidate as a
-/// GC root: only the probe note, checked once per candidate.
+/// GC root: the probe note and retained sections, checked once per candidate.
 #[inline]
 pub fn lld_non_alloc_root(name: &[u8], shdr: &Shdr) -> bool {
-    shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
+    shdr.sh_flags & SHF_GNU_RETAIN != 0 || shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
 }
 
 /// The cached classifier is a driver-independent candidate set. Apply
@@ -279,7 +283,7 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
 /// Header counterpart of the compact graph-source classifier.
 #[inline]
 pub fn gc_source_header(header: &Shdr) -> bool {
-    header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_LINK_ORDER) != 0
+    header.sh_flags & (bald_elf_types::SHF_ALLOC | bald_elf_types::SHF_LINK_ORDER | SHF_GNU_RETAIN) != 0
         || header.sh_type == bald_elf_types::SHT_NOTE && header.sh_flags & bald_elf_types::SHF_GROUP == 0
 }
 

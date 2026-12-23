@@ -1,11 +1,13 @@
 """Shared ELF64 fixture and inspection helpers for reference linker tests."""
 
 from contextlib import chdir
+import itertools
 from pathlib import Path
 import re
 import shlex
 import struct
 import subprocess
+import tempfile
 
 
 # The directory and command that made each linked file, and the file compared last.
@@ -31,6 +33,19 @@ def run(*args, source=None, failure=None, timeout=60):
         if "-o" in args[1:-1]:
             LINKS[Path(args[args.index("-o")+1]).resolve()] = Path.cwd(), args
     return p.stdout
+
+
+def same_run(ref, app, status, args, files, *options, failure=None):
+    """Interpret a program from another linker beside the Lean linker's own link of `args`. Its libraries
+    are the shared objects of `args`, some after --runtime, and the program's own are `files`."""
+    own = [str(a) for a in args if str(a).endswith(".so")]
+    command = [str(a) for a in args]
+    if "--runtime" in command:
+        command = command[:command.index("--runtime")]
+    now = "NOW" in subprocess.run(["readelf", "-dW", app], text=True, capture_output=True, check=True).stdout
+    paths = [f"-rpath-link={Path(p).parent}" for p in own]
+    return run(Path(ref).with_name("SystemLinkRunMain"), str(status), app, *(f"--with={p}" for p in own), *(f"--against={p}" for p in files),
+               *options, *paths, *command, "-z", "now" if now else "lazy", failure=failure)
 
 
 def driver_arguments(*driver):
@@ -111,6 +126,32 @@ def refuse_linked(reference, path):
     compare_linked(reference, path, refuse=True)
 
 
+def verdicts(tool, path, good, copies, args, timeout=300):
+    """What `LinkReferenceCompare` finds wrong with each changed copy of a file, or None if it accepts one.
+
+    It plans the link once for all of them, which takes much longer than a comparison. It also has to
+    accept the good data: a wrong command or a changed input would otherwise refuse every copy."""
+    path = Path(path)
+    with tempfile.TemporaryDirectory(prefix=path.name+"-", dir=path.parent) as folder:
+        names = []
+        for n, data in enumerate(itertools.chain([good], copies)):
+            names.append(Path(folder)/str(n))
+            names[-1].write_bytes(data)
+        out = run(tool, "--each", *names, "--", *args, timeout=timeout)
+    rows = [row.partition(" ") for row in out.splitlines()]
+    require(len(rows) == len(names) and all(word in ("same", "refused") for word, _, _ in rows), (path, args, out))
+    require(rows[0][0] == "same", (path, args, "the good file", rows[0]))
+    return [text if word == "refused" else None for word, _, text in rows[1:]]
+
+
+def refuse_copies(tool, path, good, copies, args, reasons=None):
+    """Check that the comparison refuses every changed copy, and for the given reasons."""
+    copies = list(copies)
+    found = verdicts(tool, path, good, copies, args)
+    for n, (text, reason) in enumerate(zip(found, reasons or [""]*len(copies), strict=True)):
+        require(text is not None and reason in text, (path, args, n, reason, text))
+
+
 def compare_file(reference, path, *args, failure=None):
     """Compare a file with the plan of the linker command for the same arguments.
 
@@ -125,11 +166,6 @@ def check_link(reference, path, *args, failure=None):
     if Path(reference).name == "LinkReferenceLinker":
         return compare_file(reference, path, *args, failure=failure)
     return run(reference, "--check", path, *args, failure=failure)
-
-
-def compare_runs(reference, *args, flavor=(), failure=None):
-    """Compare what two programs do until they exit. Only the older dynamic command can."""
-    return run(Path(reference).with_name("LinkReferenceDynamicMain"), *flavor, "--compare-exit", *args, failure=failure)
 
 
 def assemble(name, source):

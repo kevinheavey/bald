@@ -1,5 +1,5 @@
 import LinkReferenceDynamicRuntimeProviders
-import LinkReferenceDynamicTlsScope
+import LinkReferenceDynamicRuntimeGroup
 
 /-! Rebuild the search order for each mixed application. After
 the direct providers, the candidate may replace the entire set of
@@ -38,20 +38,5 @@ def supply (x : Subject) (libs : List ByteArray) : Except String TlsUse.Image :=
   let job := {app.job with libraries := files}
   return {app with
     modules := ds.modules, job, placed := TlsUse.place job app.sites app.localSites app.staticSites}
-
-structure Group (app : TlsUse.Image) (root : Image) extends Graph app root where
-  batches : List (List Runtime.Cell)
-  lowered : libs.mapM (batch app root libs) = .ok batches
-  safe : Runtime.valid batches.flatten
-  reserved : Runtime.protects (root::libs) batches.flatten
-
-def group (app : TlsUse.Image) (root : Image) : Except String (Group app root) := do
-  let g ← graph app root
-  let libs := g.libs
-  let os := root::libs
-  let ⟨batches,lowered⟩ ← Extended.witness (libs.mapM (batch app root libs))
-  let ⟨safe⟩ ← Extended.require (Runtime.valid batches.flatten) "overlapping library writes"
-  let ⟨reserved⟩ ← Extended.require (Runtime.protects os batches.flatten) "reserved library slot"
-  return ⟨g,batches,lowered,safe,reserved⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application

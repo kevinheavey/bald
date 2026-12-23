@@ -6,17 +6,16 @@ call to the wrong copy. The test checks the address as well as the bytes.
 
 ## Run the experiment
 
-Use Linux, Python 3, GNU `as`, the repository Rust toolchain and Kani 0.68.0
-for the optional symbolic check. From the repository root run
+Use Linux, Python 3, GNU `as` and the repository Rust toolchain. From the repository root run
 
 ```sh
-python3 scripts/verify-static-calls.py --with-proofs
+python3 scripts/verify-static-calls.py
 python3 scripts/verify-static-calls.py --linker target/debug/bald-elf
 python3 scripts/verify-static-calls.py --check-image ./program caller.o left.o right.o
 ```
 
-The first command runs Kani and builds the ELF linker. The second runs the
-native matrix against an existing build. The third only reads the image and
+The first command builds the ELF linker and runs the native matrix on it. The second uses
+an existing build. The third only reads the image and
 the direct objects in their original command order. Nothing runs on the
 production link path.
 
@@ -48,37 +47,17 @@ to the losing copy, preserving both implementations.
 
 ## Where the symbolic claim starts and ends
 
-The [Kani harness](../crates/bald-elf-replace-reloc/tests/loaded_call.rs)
-uses Bald's ELF symbol and RELA readers, ordinary definition selector,
-patch cursor, relocation target lookup, replacement writer and segment
-encoder. It follows the selected definition through a direct call into a
-144-byte sectionless image. An independent decoder reads the emitted
-program header, maps the entry and call destination and checks the exact
-winning slot and its return opcode.
+[link_agrees](link-reference.md#from-translated-rust-to-loaded-bytes) proves in Lean that the
+replacement writer puts into a caller what the loader needs to reach the selected definition. It uses
+Bald's symbol and RELA readers, definition selector and writer, for any number of definitions. The
+first strong definition wins, or else the first weak one, and two strong ones collide.
+[patch_slot](../verification/aeneas/LinkTargetPatch.lean) covers the lookup in a target table by symbol
+index. Until 2026-12 a Kani harness checked this for two providers and one caller in a small image.
 
-There are three eight-byte slots, one caller and two providers. Kani
-varies both binding strengths, all three caller positions, the common
-provider prefix from zero to three bytes and the reference index between
-two target slots. Two strong definitions must report a collision.
-The first weak definition wins a tie. A successful proof must reach a
-backward weak tie and a forward call to a later strong provider.
-
-The harness supplies the one-name grouping, the target table construction,
-the fixed ELF header and the copy schedule. Diagnostics are replaced with
-panics. The native run exercises the cold linker. The symbolic run uses
-the replacement writer and does not prove the cold driver, its parser,
-its scheduling or equality of the two writers. An attempt to include the
-general ELF parser in the proof was stopped during symbolic execution.
-The independent decoder avoids allocating tables for a fixed one-load image.
+The native run exercises the cold linker. The proof is about the replacement writer. It does not
+prove the cold driver, its parser, its scheduling or equality of the two writers.
 
 ## Results on the change based on `95ba1e7e51`
-
-Kani 0.68.0 with CBMC 6.11.0 passed in 112 seconds with all three covers,
-unwind checks enabled and a symbolic base of `(u32 + 1) * 4096` in wide
-arithmetic. In a separate source copy, changing `Rela::resolve` from
-`targets.get(self.sym as usize)` to `targets.get(1)` failed the assertion
-`reached == base + expected as u64`. This checks sensitivity to a caller
-whose reference uses the second target slot.
 
 The fresh debug ELF build passed 33 stripped links and the same 33 images
 with section table references removed. It refused nine duplicate strong

@@ -9,11 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-parallel-write.workspace = true
 bald-aarch64-errata-types.workspace = true
 bald-aarch64-encoding.workspace = true
 bald-binary-read.workspace = true
 memchr.workspace = true
+
+[dev-dependencies]
+bald-parallel-write.workspace = true
 
 [lints]
 workspace = true

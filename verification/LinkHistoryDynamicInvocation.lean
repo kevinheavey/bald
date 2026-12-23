@@ -1,13 +1,26 @@
-import LinkHistoryDynamicAgreement
+import LinkHistoryDynamic
+import LinkReferenceDynamicInput
 
-/-! Parse the actual argv emitted by the instrumented driver for the
-canonical LLD test commands. Runtime-only snapshots are a separate
-loader input. Direct and transitive native DSOs must be the preceding
-publications of their respective paths. -/
+/-! Read the command that the instrumented driver recorded, to check what the driver says about it. The
+link itself does not depend on this: the Lean linker reads the same words with its own command line. -/
 namespace LinkHistoryDynamic
-open LinkDelta.Dynamic LinkReference.Dynamic
+open LinkReference.Dynamic
 open LinkObjects.Observed (Kind casesToCheck)
 open Relr.Elf
+
+inductive Input where
+  | object (file : ByteArray)
+  | library (path : Nat) (asNeeded : Bool)
+
+structure Request where
+  dst : Nat
+  inputs : List Input
+  /-- Shared objects that the loader reads, but not the linker. -/
+  runtime : List Nat := []
+  interp : Option LinkReference.Name := none
+  now : Bool := false
+  binding : LocalBinding := .ordinary
+  output : OutputOptions := {}
 
 def name (key : Nat) := s!"lib{key}.so"
 
@@ -35,7 +48,7 @@ private def inputs (v : Invocation) : Bool → List String → Except String (Li
       else do pure (Input.library (← keyOf x) asNeeded)
     return head :: (← inputs v asNeeded rest)
 
-def Invocation.requestStarting (v : Invocation) (first : String) : Except String Request := do
+def Invocation.request (v : Invocation) : Except String Request := do
   let "--no-fork"::"--threads=1"::"--stats"::"--incremental"::"--build-id=none"::
     "--eh-frame-hdr"::"-z"::mode::"-z"::protection::hash::tags::args := v.args
     | throw "unknown dynamic invocation"
@@ -54,32 +67,25 @@ def Invocation.requestStarting (v : Invocation) (first : String) : Except String
   let (packRelative,args) := match args with
     | "-z"::"pack-relative-relocs"::rest => (true,rest)
     | _ => (false,args)
-  let (runpath,args) := match args with
-    | "-rpath"::p::rest => (some (ascii p),rest)
-    | _ => (none,args)
+  let args := match args with
+    | "-rpath"::_::rest => rest
+    | _ => args
   let (binding,args) := match args with
     | "-Bsymbolic"::rest => (LocalBinding.all,rest)
     | "-Bsymbolic-functions"::rest => (LocalBinding.functions,rest)
     | _ => (LocalBinding.ordinary,args)
-  let (dst,soname,interp,args) ← match args with
+  let (dst,interp,args) ← match args with
     | "-pie"::"--dynamic-linker"::loader::rest =>
-      pure (0,ascii "<main>",some (ascii loader),rest)
+      pure (0,some (ascii loader),rest)
     | "-shared"::"-soname"::s::rest => do
-      pure (← keyOf s,ascii s,none,rest)
+      pure (← keyOf s,none,rest)
     | _ => throw "missing DSO or PIE mode"
-  let (script,args) ← match args with
-    | "--version-script"::path::rest => do
-      let some text := String.fromUTF8? (← file v path) | throw "invalid version map"
-      pure (← VersionScript.parse text true,rest)
-    | _ => pure (({} : VersionScript),args)
+  let args := match args with
+    | "--version-script"::_::rest => rest
+    | _ => args
   let "-o"::"warm"::head::rest := args | throw "missing main input or output"
-  need (head == first) "unexpected first input"
   let objects ← inputs v false (head::rest)
-  return {
-    dst,soname,inputs := objects,runtime := v.runtime,interp,now,runpath,
-    script,binding,output := {hashStyle,newDtags,relro,packRelative}}
-
-def Invocation.request (v : Invocation) := v.requestStarting "main.o"
+  return {dst,inputs := objects,runtime := v.runtime,interp,now,binding,output := {hashStyle,newDtags,relro,packRelative}}
 
 def keys (r : Request) :=
   (r.inputs.filterMap fun x => match x with

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 pub mod classes;
+pub mod lld;
 
 use bald_address_domains::FileOffset;
 use bald_address_domains::Lma;

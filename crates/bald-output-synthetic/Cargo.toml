@@ -15,6 +15,7 @@ bald-riscv-encoding.workspace = true
 bald-binary-read.workspace = true
 bald-error-core.workspace = true
 bald-reloc-scan-ppc32.workspace = true
+bald-iplt-table.workspace = true
 bald-output-plt.workspace = true
 bald-address-domains.workspace = true
 bald-output-section-bits.workspace = true

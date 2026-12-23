@@ -1,3 +1,4 @@
+use bald_elf_abi::Shdr;
 use bald_elf_types::SHF_LINK_ORDER;
 use bald_gc_pre::GcPre;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId, SymbolId};
@@ -71,45 +72,66 @@ pub fn append_link_order_edges(par: &bald_par::Par, files: &[FileRef], out: &mut
 }
 
 fn link_order_group(fi: usize, obj: FileRef<'_>) -> Option<ArmedFdeGroup> {
-    const SHT_ARM_EXIDX: u32 = 0x7000_0001;
     if !obj.may_have_link_order && obj.e_machine != bald_elf_types::EM_ARM {
         return None;
     }
-    let file = FileId::from_usize_unchecked(fi);
     // A bounded hint avoids a second section walk and the first
     // few vector growth steps without reserving for unrelated sections.
-    let dependents = if obj.may_have_link_order { obj.sections.len().min(16) } else { 0 };
-    let mut group = ArmedFdeGroup { fdes: Vec::with_capacity(dependents), lsdas: Vec::with_capacity(dependents) };
+    let room = if obj.may_have_link_order { obj.sections.len().min(16) } else { 0 };
+    let mut group = ArmedFdeGroup { fdes: Vec::with_capacity(room), lsdas: Vec::with_capacity(room) };
+    let file = FileId::from_usize_unchecked(fi);
     // Off ARM, a dependent is a link-order section, which parse listed.
-    let listed = obj.e_machine != bald_elf_types::EM_ARM && !obj.link_order_sections.is_empty();
-    let candidates: Box<dyn Iterator<Item = usize>> = if listed {
-        Box::new(obj.link_order_sections.iter().map(|&index| index as usize))
+    if obj.e_machine != bald_elf_types::EM_ARM && !obj.link_order_sections.is_empty() {
+        group.add_listed(file, obj.sections, obj.link_order_sections);
     } else {
-        Box::new(0..obj.sections.len())
-    };
-    for index in candidates {
-        let section = &obj.sections[index];
-        let dependent = section.sh_flags & SHF_LINK_ORDER != 0 || section.sh_type == SHT_ARM_EXIDX;
-        if !dependent {
-            continue;
+        group.add_all(file, obj.sections);
+    }
+    (!group.fdes.is_empty()).then_some(group)
+}
+
+impl ArmedFdeGroup {
+    fn add_listed(&mut self, file: FileId, sections: &[Shdr], indices: &[u32]) {
+        for &index in indices {
+            self.add_section(file, sections, index as usize);
+        }
+    }
+
+    fn add_all(&mut self, file: FileId, sections: &[Shdr]) {
+        for index in 0..sections.len() {
+            self.add_section(file, sections, index);
+        }
+    }
+
+    /// Keep this section alive with the one that it describes, if there is one.
+    #[inline]
+    fn add_section(&mut self, file: FileId, sections: &[Shdr], index: usize) {
+        const SHT_ARM_EXIDX: u32 = 0x7000_0001;
+        let section = &sections[index];
+        if section.sh_flags & SHF_LINK_ORDER == 0 && section.sh_type != SHT_ARM_EXIDX {
+            return;
         }
         let link = section.sh_link as usize;
-        if link == 0 || link >= obj.sections.len() {
-            continue;
+        if link == 0 || link >= sections.len() {
+            return;
         }
-        let func = InputSectionId::new(file, SectionId::from_usize_unchecked(link));
+        let owner = InputSectionId::new(file, SectionId::from_usize_unchecked(link));
+        self.add(owner, InputSectionId::new(file, SectionId::from_usize_unchecked(index)));
+    }
+
+    /// Keep `dependent` alive with `func`.
+    #[inline]
+    fn add(&mut self, func: InputSectionId, dependent: InputSectionId) {
         // Consecutive dependents of one section activate together. One
         // trigger avoids repeating the same liveness test and allocation.
-        if let Some(last) = group.fdes.last_mut()
+        if let Some(last) = self.fdes.last_mut()
             && last.func == func
         {
             last.lsda_len += 1;
         } else {
-            group.fdes.push(Fde { func, lsda_start: group.lsdas.len() as u32, lsda_len: 1 });
+            self.fdes.push(Fde { func, lsda_start: self.lsdas.len() as u32, lsda_len: 1 });
         }
-        group.lsdas.push(InputSectionId::new(file, SectionId::from_usize_unchecked(index)));
+        self.lsdas.push(dependent);
     }
-    (!group.fdes.is_empty()).then_some(group)
 }
 
 /// The sections that stay alive with the function of `fde`, a member of `group`.

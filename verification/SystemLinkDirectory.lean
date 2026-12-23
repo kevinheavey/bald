@@ -3,6 +3,7 @@ import SystemLinkMemoryProofs
 import LinkReferenceDynamicHashProofs
 import LinkReferenceDynamicPathProofs
 import LinkReferencePropertyAudit
+import LinkReferencePropertyProofs
 import DynLifecycle
 
 /-! What the dynamic section of a planned file tells the loader: the functions that run at startup
@@ -61,6 +62,8 @@ structure Directory (x : Image) (o : Dso) : Prop where
   /-- An older libc, which would ignore the packed table, refuses the file. -/
   capable : packs x.plan = true → ∀ l ∈ x.plan.link.source.libraries.toList, l.versions.contains "GLIBC_ABI_DT_RELR" = true →
     (letters l.soname,letters "GLIBC_ABI_DT_RELR") ∈ o.vers.requirements
+  /-- The file has one property note, where its headers say, with exactly these rows. -/
+  noted : ∃ s, LinkReference.PropertyAudit.program (properties x.plan) o.src.bytes = .ok s
 
 def directory (x : Image) (o : Dso) : Result (PLift (Directory x o)) := do
   let arrays ← need _ "startup arrays"
@@ -75,7 +78,10 @@ def directory (x : Image) (o : Dso) : Result (PLift (Directory x o)) := do
   let found ← need _ "public symbols"
   let packed ← need _ "packed relocations"
   let capable ← need _ "loader version"
-  return ⟨⟨arrays.down,functions.down,init.down,fini.down,path.down,sysv.down,gnu.down,found.down,packed.down,capable.down⟩⟩
+  let noted ← match noted : LinkReference.PropertyAudit.program (properties x.plan) o.src.bytes with
+    | .ok s => pure (PLift.up ⟨s,noted⟩)
+    | .error e => throw e
+  return ⟨⟨arrays.down,functions.down,init.down,fini.down,path.down,sysv.down,gnu.down,found.down,packed.down,capable.down,noted.down⟩⟩
 where
   need (p : Prop) [Decidable p] (what : String) : Result (PLift p) := CoreLink.need p s!"unexpected {what}"
 
@@ -150,6 +156,127 @@ end Directory
 theorem Image.packed_or_plain (x : Image) : ((x.entries.filter x.packed) ++ x.explicit).toList.Perm x.entries.toList := by
   unfold Image.explicit
   simpa using List.filter_append_perm x.packed x.entries.toList
+
+/-! ## GNU properties -/
+
+section
+open LinkProperty
+
+/-- A row of the output is about the property that the rule for it chose. -/
+theorem properties_lookup (p : Plan) {k : Nat} (known : k ∈ kinds) (other : k ∉ featureKinds) (wide : p.machine.word = 8) :
+    (properties p).lookup k = if retain k (marked p) (value k (marked p)) then some (value k (marked p)) else none := by
+  have general : ∀ (ks : List Nat) (g : Nat → Option Nat), ks.Nodup → k ∈ ks →
+      (ks.filterMap fun k => (g k).map (k,·)).lookup k = g k := by
+    intro ks g
+    induction ks with
+    | nil => intro _ h; cases h
+    | cons a ks ih =>
+      intro nd h
+      obtain ⟨out,nd⟩ := List.nodup_cons.mp nd
+      rcases List.mem_cons.mp h with rfl | h
+      · cases e : g k with
+        | some v => simp [e]
+        | none =>
+          rw [List.filterMap_cons,e]
+          simp only [Option.map_none]
+          rw [List.lookup_eq_none_iff]
+          intro r hr
+          obtain ⟨b,hb,eq⟩ := List.mem_filterMap.mp hr
+          obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp eq
+          simp only [bne_iff_ne,ne_eq]
+          exact fun same => out (same ▸ hb)
+      · have ne : k ≠ a := fun eq => out (eq ▸ h)
+        cases e : g a with
+        | none => simpa [e] using ih nd h
+        | some v => simpa [e,List.lookup_cons,beq_false_of_ne ne] using ih nd h
+  let g := fun k => if featureKinds.contains k then
+      if p.machine.property == some (k % 2^32) && features p != 0 then some (features p) else none
+    else if p.machine.word == 8 && retain k (marked p) (value k (marked p)) then some (value k (marked p)) else none
+  have same : properties p = kinds.filterMap fun k => (g k).map (k,·) := by
+    unfold properties
+    dsimp only
+    refine congrArg (List.filterMap · kinds) (funext fun k => ?_)
+    simp only [g]
+    repeat' split
+    all_goals simp_all
+  rw [same,general kinds g (by decide) known]
+  simp [g,other,wide]
+
+/-- The stack request of the output is the largest of the inputs. -/
+theorem stack_request (p : Plan) (wide : p.machine.word = 8) (n : Nat) :
+    ((properties p).lookup stackSize).getD 0 ≤ n ↔ ∀ f ∈ p.link.source.files, f.bytes.size ≠ 0 → (f.markers.lookup stackSize).getD 0 ≤ n := by
+  rw [properties_lookup p (by decide) (by decide) wide]
+  have limit : value stackSize (marked p) ≤ n ↔ ∀ f ∈ p.link.source.files, f.bytes.size ≠ 0 → (f.markers.lookup stackSize).getD 0 ≤ n := by
+    rw [stack_limit]
+    constructor
+    · intro all f hf real
+      exact all _ (List.mem_map.mpr ⟨f,List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr hf,by simpa using real⟩,rfl⟩)
+    · intro all o ho
+      obtain ⟨f,hf,rfl⟩ := List.mem_map.mp ho
+      obtain ⟨hf,real⟩ := List.mem_filter.mp hf
+      exact all f (Array.mem_toList_iff.mp hf) (by simpa using real)
+  rw [← limit]
+  split
+  · rfl
+  · rename_i no
+    have zero : value stackSize (marked p) = 0 := by
+      apply Nat.le_zero.mp
+      rw [stack_limit]
+      intro o ho
+      simp only [retain,beq_self_eq_true,Bool.true_or,ite_true,List.any_eq_true,not_exists,not_and] at no
+      have := no o ho
+      simp [LinkProperty.word,Option.not_isSome_iff_eq_none.mp this]
+    simp [zero]
+
+/-- The output asks for a stack, or forbids copies of protected variables, exactly if an input does. -/
+theorem marker_kept (p : Plan) (wide : p.machine.word = 8) {k : Nat} (kind : k = stackSize ∨ k = noCopy) :
+    ((properties p).lookup k).isSome = true ↔ ∃ f ∈ p.link.source.files, f.bytes.size ≠ 0 ∧ (f.markers.lookup k).isSome = true := by
+  have known : k ∈ kinds ∧ k ∉ featureKinds := by rcases kind with rfl | rfl <;> decide
+  rw [properties_lookup p known.1 known.2 wide]
+  have kept : retain k (marked p) (value k (marked p)) = (marked p).any fun o => (o.properties.lookup k).isSome := by
+    rcases kind with rfl | rfl <;> simp [retain]
+  rw [kept]
+  have any : ((marked p).any fun o => (o.properties.lookup k).isSome) = true ↔
+      ∃ f ∈ p.link.source.files, f.bytes.size ≠ 0 ∧ (f.markers.lookup k).isSome = true := by
+    rw [List.any_eq_true]
+    constructor
+    · rintro ⟨o,ho,has⟩
+      obtain ⟨f,hf,rfl⟩ := List.mem_map.mp ho
+      obtain ⟨hf,real⟩ := List.mem_filter.mp hf
+      exact ⟨f,Array.mem_toList_iff.mp hf,by simpa using real,has⟩
+    · rintro ⟨f,hf,real,has⟩
+      exact ⟨_,List.mem_map.mpr ⟨f,List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr hf,by simpa using real⟩,rfl⟩,has⟩
+  rw [← any]
+  split <;> simp_all
+
+/-- A property that all files have to name is absent if one file does not have it. -/
+theorem used_everywhere (p : Plan) (wide : p.machine.word = 8) {k : Nat} (kind : k ∈ usedKinds)
+    {f : ObjectFile} (mem : f ∈ p.link.source.files) (real : f.bytes.size ≠ 0) (lacks : f.markers.lookup k = none) : (properties p).lookup k = none := by
+  have known : k ∈ kinds ∧ k ∉ featureKinds ∧ (k == stackSize) = false ∧ (k == noCopy) = false :=
+    (by decide : ∀ k ∈ usedKinds, k ∈ kinds ∧ k ∉ featureKinds ∧ (k == stackSize) = false ∧ (k == noCopy) = false) k kind
+  rw [properties_lookup p known.1 known.2.1 wide]
+  have all : ((marked p).all fun x => (x.properties.lookup k).isSome) = false := by
+    rw [List.all_eq_false]
+    exact ⟨_,List.mem_map.mpr ⟨f,List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr mem,by simpa using real⟩,rfl⟩,by simp [lacks]⟩
+  have zero : value k (marked p) = 0 := by
+    simp [value,known.2.2.1,known.2.1,kind,all]
+  simp [zero,retain,known.2.2.1,known.2.2.2]
+
+/-- A processor feature is on exactly if every file has it, or the command forces it. -/
+theorem feature_shared (p : Plan) (bit : Nat) (small : bit < 2) :
+    (features p).testBit bit = true ↔ (∀ f ∈ p.link.source.files, f.features.testBit bit = true) ∨ p.options.forced.testBit bit = true := by
+  have fold : ∀ (fs : List ObjectFile) (n : Nat), (fs.foldl (fun n f => n &&& f.features) n).testBit bit = true ↔
+      n.testBit bit = true ∧ ∀ f ∈ fs, f.features.testBit bit = true := by
+    intro fs
+    induction fs with
+    | nil => simp
+    | cons f fs ih => intro n; rw [List.foldl_cons,ih]; simp [and_assoc]
+  unfold features
+  rw [Nat.testBit_or,Bool.or_eq_true,← Array.foldl_toList,fold]
+  have three : (3 : Nat).testBit bit = true := by rcases bit with _ | _ | _ <;> first | rfl | omega
+  simp [three]
+
+end
 
 /-! ## In memory -/
 

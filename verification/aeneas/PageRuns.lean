@@ -74,7 +74,8 @@ theorem pages_first {size : Nat} (wide : 4 ≤ size) (n p : Nat) :
       · exact .inl e
       · exact .inr ⟨by omega,b,c⟩
 
-private theorem split (size a b p : Nat) : pages size p (a+b) = pages size p a ++ pages size (cursor size p a) b ∧
+/-- Two requests in turn get what one request for both numbers would. -/
+theorem split (size a b p : Nat) : pages size p (a+b) = pages size p a ++ pages size (cursor size p a) b ∧
     cursor size p (a+b) = cursor size (cursor size p a) b := by
   induction a generalizing p with
   | zero => simp [pages,cursor]

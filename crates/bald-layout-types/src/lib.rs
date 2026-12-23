@@ -92,6 +92,17 @@ pub struct CopyRelocation {
 }
 const _: [(); 16] = [(); std::mem::size_of::<CopyRelocation>()];
 
+/// What x86 IFUNC stubs share after the last one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum IpltTail {
+    None,
+    /// The thunk of `-z retpolineplt`.
+    Retpoline,
+    /// The code that finds an i386 stub's slot without the GOT base in %ebx,
+    /// which no caller from another module has.
+    AnyCaller,
+}
+
 /// IFUNC code/slots and the optional standalone relocation section.
 #[derive(Clone, Copy)]
 pub struct IfuncSections {
@@ -99,7 +110,7 @@ pub struct IfuncSections {
     pub igot: OutputSectionId,
     pub rela_iplt: Option<OutputSectionId>,
     pub in_rela_dyn: bool, // The allocation decision, preserved through /DISCARD/.
-    pub retpoline: bool,   // x86 stubs jump to a thunk after them (`-z retpolineplt`).
+    pub tail: IpltTail,
     pub ibt: bool,
     /// AArch64 IFUNC stubs authenticate their resolver-filled target.
     pub pac: bool,
@@ -758,6 +769,8 @@ pub struct SyntheticLayout {
     pub got_addr: u64,
     /// The resolved PowerPC64 TOC pointer, shared by inputs and generated code.
     pub ppc64_toc: u64,
+    /// Every TOC of a GNU link that needs more than that one.
+    pub ppc64_tocs: Option<Box<bald_ppc64_tocs::Tocs>>,
     pub ppc64_save_restore: Option<u64>,
     /// The address code means by `_GLOBAL_OFFSET_TABLE_`.
     /// On i386 this is `.got.plt` when present; other targets use `.got`.

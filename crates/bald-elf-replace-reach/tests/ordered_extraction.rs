@@ -25,14 +25,13 @@ fn archive_selection_matches_command_line_scans() {
                 }
             }
             let mut actual = [false; 4];
-            let resolved = select::<Vec<_>>(eager, &mut actual, Some(&positions), |i, visit| {
-                for j in 0..4 {
-                    if edges(i) & (1 << j) != 0 {
-                        visit(j);
-                    }
-                }
-                Some(())
-            })
+            let resolved = select::<Vec<_>>(
+                eager,
+                &mut actual,
+                Some(&positions),
+                |_| 4,
+                |i, j| Some(if edges(i) & (1 << j) != 0 { j } else { i }),
+            )
             .unwrap();
             assert_eq!(actual, expected, "graph {graph:x}, positions {positions:?}");
             assert_eq!(resolved, (0..4).all(|i| demands & (1 << i) == 0 || expected[i]));

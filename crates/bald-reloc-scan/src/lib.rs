@@ -302,7 +302,7 @@ pub struct ScanCommonInputs<'a> {
 /// on targets other than x86-64, and in any LoongArch executable.
 #[inline]
 pub fn notext_words(arch: Arch, notext: bool, lld: bool, pic: bool) -> bool {
-    notext && (lld || (pic || arch.is_loongarch()) && arch != Arch::X86_64)
+    notext && (lld || (pic || arch.is_loongarch()) && !arch.is_x86_64())
 }
 
 /// GNU ld's position-dependent RISC-V or ARM executable under `-z notext`:

@@ -39,36 +39,36 @@ private def partitioned (w : Write) :=
   getCall w "bald_resolve_lazy_table::{bald_resolve_lazy_table::LazyTable}::is_partitioned" "split"
 
 def direct : Region where
-  entry := 305
-  stop := output 335 "_739"
+  entry := 306
+  stop := output 336 "_750"
   inputs := [("_89",.input "lld"),("_633",.input "loads"),("_536",.input "providers")]
   external pc w := match pc, w.value with
-    | 307,_ => empty w "groups"
-    | 310,_ => empty w "reads"
-    | 312,.call "core::option::{core::option::Option<T>}::is_none_or" [_,_] => some (.neg (.input "externs"))
-    | 315,_ => unforced w
-    | 318,_ => partitioned w
-    | 325,.call "bald_performance_policy::extraction::{bald_performance_policy::extraction::ExtractionPolicy}::ordered_gnu"
+    | 308,_ => empty w "groups"
+    | 311,_ => empty w "reads"
+    | 313,.call "core::option::{core::option::Option<T>}::is_none_or" [_,_] => some (.neg (.input "externs"))
+    | 316,_ => unforced w
+    | 319,_ => partitioned w
+    | 326,.call "bald_performance_policy::extraction::{bald_performance_policy::extraction::ExtractionPolicy}::ordered_gnu"
         [.read "bald_performance_policy::extraction::PRODUCTION" _,_,_] => some (.input "large")
     | _,_ => none
 
 def compact : Region where
-  entry := 282
-  stop := output 293 "_710"
+  entry := 283
+  stop := output 294 "_714"
   inputs := [("_89",.input "lld")]
   external pc w := match pc, w.value with
-    | 282,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "globs")
-    | 285,.call "bald_resolve_extract_worklist::restart_on_conflict" [] => some (.input "host")
-    | 289,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "report")
+    | 283,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "globs")
+    | 286,.call "bald_resolve_extract_worklist::restart_on_conflict" [] => some (.input "host")
+    | 290,.call "core::option::{core::option::Option<T>}::is_some" [_] => some (.input "report")
     | _,_ => none
 
 def small : Region where
-  entry := 338
-  stop := output 349 "_772"
-  inputs := [("_710",.input "compact"),("_716",.input "conditional"),("_633",.input "loads")]
+  entry := 339
+  stop := output 350 "_783"
+  inputs := [("_714",.input "compact"),("_720",.input "conditional"),("_633",.input "loads")]
   external pc w := match pc with
-    | 340 => partitioned w
-    | 343 => unforced w
+    | 341 => partitioned w
+    | 344 => unforced w
     | _ => none
 
 def depth : Region where
@@ -89,19 +89,19 @@ def early : Region where
     | _ => none
 
 def lldReplay : Region where
-  entry := 377
+  entry := 378
   inputs := [("_89",.input "lld")]
-  stop := branchTo 380 437
-  external pc w := if pc == 378 then getCall w (chosen "lld_conflict") "conflict" else none
+  stop := branchTo 381 438
+  external pc w := if pc == 379 then getCall w (chosen "lld_conflict") "conflict" else none
 
 def gnuReplay : Region where
-  entry := 437
+  entry := 438
   inputs := [("_89",.input "lld")]
-  stop := branchTo 449 466
+  stop := branchTo 450 467
   external pc w := match pc with
-    | 438 => getCall w (chosen "in_order") "scan"
-    | 441 => getCall w (chosen "contested") "contest"
-    | 445 => getCall w "core::slice::{[T]}::is_sorted" "sorted"
+    | 439 => getCall w (chosen "in_order") "scan"
+    | 442 => getCall w (chosen "contested") "contest"
+    | 446 => getCall w "core::slice::{[T]}::is_sorted" "sorted"
     | _ => none
 
 def reverseLoad : Region where
@@ -121,10 +121,10 @@ def provider : Region where
     | _,_ => none
 
 def finish : Region where
-  entry := 240
-  inputs := [("_368",.input "released")]
-  stop := branchTo 245 244
-  external pc w := if pc == 240 then getCall w (chosen "needs_restart") "abort" else none
+  entry := 247
+  inputs := [("_387",.input "released")]
+  stop := branchTo 252 251
+  external pc w := if pc == 247 then getCall w (chosen "needs_restart") "abort" else none
 
 variable (r : String → Bool)
 

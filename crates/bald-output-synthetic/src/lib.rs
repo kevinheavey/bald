@@ -8,11 +8,13 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_records::Veneer;
 use bald_layout_script_types::ScriptWrite;
 use bald_layout_types::OutputRelocationSection;
-use bald_layout_types::{IfuncSections, Layout};
+use bald_layout_types::{IfuncSections, IpltTail, Layout};
 use bald_output_build::DebugBlob;
 use bald_output_bytes::copy_bytes;
 use bald_parallel_write::image::ImageMut;
-use bald_x86_retpoline::{write_i386_iplt_stub, write_x86_64_iplt_stub};
+use bald_x86_retpoline::{
+    write_i386_any_caller_stub, write_i386_any_caller_tail, write_i386_iplt_stub, write_x86_64_iplt_stub,
+};
 
 #[derive(Clone, Copy)]
 pub struct IpltLayout<'a> {
@@ -22,6 +24,7 @@ pub struct IpltLayout<'a> {
     pub outsecs: &'a [OutputSection],
     pub sections: IfuncSections,
     pub resolvers: &'a [u64],
+    pub table: &'a bald_iplt_table::IpltTable,
     pub pic: bool,
     pub got_base: u64,
     /// The output claims IBT or BTI, so an address-taken stub needs a
@@ -39,6 +42,7 @@ pub struct VeneerLayout<'a> {
     /// LLD's position-dependent AArch64 stubs load an absolute target.
     pub aarch64_absolute: bool,
     pub ppc64_toc: u64,
+    pub ppc64_tocs: &'a [u64],
     pub ppc64_save_restore: Option<u64>,
     pub ppc64_power10_stubs: bool,
     pub outsecs: &'a [OutputSection],
@@ -75,6 +79,7 @@ impl<'a> VeneerLayout<'a> {
                 && layout.target.lld
                 && !(layout.image.pie || layout.dynamic.shared || layout.target.arm.pic_veneer),
             ppc64_toc: layout.synthetic.ppc64_toc,
+            ppc64_tocs: layout.synthetic.ppc64_tocs.as_ref().map_or(&[], |tocs| &tocs.pointers),
             ppc64_save_restore: layout.synthetic.ppc64_save_restore,
             ppc64_power10_stubs: layout.target.ppc64_power10_stubs,
             outsecs: &layout.sections.outsecs,
@@ -96,6 +101,9 @@ impl<'a> VeneerLayout<'a> {
     pub fn veneer_len(&self, veneer: &Veneer) -> u64 {
         let (addr, target) = (veneer.address, veneer.target);
         if self.arch.is_ppc64() {
+            if let Some(call) = bald_elf_ppc64::toc_switch::TocSwitch::of(target) {
+                return call.len(addr, self.arch == Arch::Ppc64V1) as u64;
+            }
             let (to, kind) = bald_elf_ppc64::thunk_parts(target);
             if let Some(len) = bald_output_plt_ppc64::copied_helper_len(
                 to,
@@ -127,8 +135,8 @@ impl<'a> VeneerLayout<'a> {
                 .1 as u64
             }
             Arch::Ppc64V1 => {
-                let to = bald_elf_ppc64::thunk_parts(target).0;
-                bald_output_plt_ppc64::v1::thunk_code(addr, to, 0).1 as u64
+                let (to, kind) = bald_elf_ppc64::thunk_parts(target);
+                bald_output_plt_ppc64::v1::thunk_code(addr, to, kind, 0).1 as u64
             }
             _ if self.aarch64_absolute && target & bald_veneer_pads::PAD_TAG == 0 => {
                 if self.purecode(veneer) {
@@ -309,6 +317,8 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
     } else {
         16
     };
+    // A stub that is only called gets %ebx from its callers in this module.
+    let any_caller = if sections.tail == IpltTail::AnyCaller { layout.table.address_taken() } else { Vec::new() };
     for (i, &resolver) in layout.resolvers.iter().enumerate() {
         let stub_addr = iplt.addr + i as u64 * stride;
         // One slot per resolver, at the target's word size — or an ELFv1
@@ -421,7 +431,10 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
             Le::put_at::<u32>(out, stub + 8, 0xe59c_f000); // ldr pc, [ip]
             let literal = slot_addr.wrapping_sub(stub_addr + 12) as u32;
             bald_elf_byteorder::write(out, stub + 12, 4, layout.arch.big_endian(), literal.into());
-        } else if sections.retpoline {
+        } else if any_caller.get(i) == Some(&true) {
+            let tail = iplt.addr + layout.resolvers.len() as u64 * 16;
+            write_i386_any_caller_stub(&mut out[stub..stub + 16], layout.ibt, [stub_addr, slot_addr, tail]);
+        } else if sections.tail == IpltTail::Retpoline {
             // `-z retpolineplt`: through the thunk past the stubs.
             let thunk = iplt.addr + layout.resolvers.len() as u64 * 16;
             let (code, ibt) = (&mut out[stub..stub + 16], layout.ibt);
@@ -493,10 +506,14 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
             }
         }
     }
-    if sections.retpoline {
+    if sections.tail != IpltTail::None {
         let thunk = (iplt.offset + layout.resolvers.len() as u64 * 16).get() as usize;
         let thunk = thunk..thunk + bald_x86_retpoline::IPLT_THUNK_SIZE as usize;
-        bald_x86_retpoline::write_iplt_thunk(&mut out[thunk], layout.arch.is_x86_64());
+        if sections.tail == IpltTail::AnyCaller {
+            write_i386_any_caller_tail(&mut out[thunk]);
+        } else {
+            bald_x86_retpoline::write_iplt_thunk(&mut out[thunk], layout.arch.is_x86_64());
+        }
     }
     Ok(())
 }
@@ -525,6 +542,25 @@ fn write_veneers(out: &mut ImageMut<'_>, layout: VeneerLayout<'_>) -> anyhow::Re
             continue;
         }
         if layout.arch.is_ppc64() {
+            if let Some(call) = bald_elf_ppc64::toc_switch::TocSwitch::of(target) {
+                let code = if layout.arch == Arch::Ppc64V1 {
+                    call.code::<bald_elf_ppc64::V1>(addr, layout.ppc64_tocs)
+                } else if layout.arch.big_endian() {
+                    call.code::<bald_elf_ppc64::V2Be>(addr, layout.ppc64_tocs)
+                } else {
+                    call.code::<bald_elf_ppc64::V2>(addr, layout.ppc64_tocs)
+                };
+                let Some((code, len)) = code else {
+                    let to = call.address;
+                    return Err(bald_error::message(
+                        bald_error_core::ErrorKind::InvalidInput,
+                        format!("the ppc64 thunk at {addr:#x} cannot reach {to:#x} from the TOC pointer"),
+                    )
+                    .into_anyhow());
+                };
+                out[o..o + len].copy_from_slice(&code[..len]);
+                continue;
+            }
             let (to, kind) = bald_elf_ppc64::thunk_parts(target);
             let policy = bald_elf_ppc64::ThunkPolicy {
                 toc,
@@ -549,10 +585,7 @@ fn write_veneers(out: &mut ImageMut<'_>, layout: VeneerLayout<'_>) -> anyhow::Re
                 .into_anyhow());
             }
             let (code, len) = if layout.arch == Arch::Ppc64V1 {
-                let (code, len) = bald_output_plt_ppc64::v1::thunk_code(addr, to, toc);
-                let mut wide = [0; 48];
-                wide[..32].copy_from_slice(&code);
-                (wide, len)
+                bald_output_plt_ppc64::v1::thunk_code(addr, to, kind, toc)
             } else if layout.arch == Arch::Ppc64Be {
                 bald_output_plt_ppc64::thunk_code_with_policy_in::<bald_elf_ppc64::V2Be>(addr, to, kind, policy)
             } else {
@@ -863,6 +896,7 @@ mod tests {
                 pic: false,
                 aarch64_absolute: false,
                 ppc64_toc: 0x8000,
+                ppc64_tocs: &[],
                 ppc64_save_restore: None,
                 ppc64_power10_stubs: true,
                 outsecs: &sections,
@@ -903,6 +937,7 @@ mod tests {
                 pic: false,
                 aarch64_absolute: false,
                 ppc64_toc: 0x8000,
+                ppc64_tocs: &[],
                 ppc64_save_restore: None,
                 ppc64_power10_stubs: true,
                 outsecs: &sections,

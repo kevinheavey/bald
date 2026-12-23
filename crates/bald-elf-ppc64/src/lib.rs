@@ -3,15 +3,24 @@
 
 pub mod field;
 pub mod patch;
+pub mod toc_switch;
 
 use bald_binary_read::endian::{ByteOrder, Endian};
 
 /// Decode a thunk's aligned address and shape. The low two bits encode
 /// TOC (0), PC-relative (1 or forced 3), and r2-saving (forced 2) thunks.
 /// Keeping tags below the address preserves high-half kernel targets.
+/// A call that switches TOCs ([`toc_switch::TocSwitch`]) has a shape of its
+/// own.
 pub const fn thunk_parts(key: u64) -> (u64, u64) {
+    if let Some(call) = toc_switch::TocSwitch::of(key) {
+        return (call.address, THUNK_SWITCHES_TOC);
+    }
     (key & !3, if key & 1 != 0 { 1 } else { key & 2 })
 }
+
+/// [`thunk_parts`]'s shape for a thunk that saves r2 and moves it.
+pub const THUNK_SWITCHES_TOC: u64 = 4;
 
 /// One ppc64 ABI and byte order. Writers are generic over both, so the
 /// common little-endian ELFv2 path needs no byte-order branches.

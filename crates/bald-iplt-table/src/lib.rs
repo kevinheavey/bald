@@ -37,4 +37,12 @@ impl IpltTable {
         }
         true
     }
+    /// Whether each slot's stub is an address of its IFUNC, not only called.
+    pub fn address_taken(&self) -> Vec<bool> {
+        let mut taken = vec![false; self.keys.len()];
+        for slot in self.canonical.iter().filter_map(|target| self.slots.get(target)) {
+            taken[slot.index()] = true;
+        }
+        taken
+    }
 }

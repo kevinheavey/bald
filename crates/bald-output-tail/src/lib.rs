@@ -1,34 +1,13 @@
 use anyhow::Result;
 use bald_error::implementation::{integer_context as int_context, literal, message, missing};
-use bytemuck::Zeroable;
 use rayon::prelude::*;
 
-use bald_elf_abi::{Elf32RangeError, Shdr, Shdr32, Sym, Sym32};
-use bald_elf_types::{
-    Arch, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_ANDROID_RELR, SHT_DYNAMIC, SHT_DYNSYM,
-    SHT_FINI_ARRAY, SHT_GNU_HASH, SHT_GNU_VERDEF, SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_HASH, SHT_INIT_ARRAY,
-    SHT_PREINIT_ARRAY, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
-};
-use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
+use bald_elf_abi::{Elf32RangeError, Sym, Sym32};
+use bald_elf_types::SHN_XINDEX;
 use bald_layout_placement::sym_size;
-use bald_layout_types::OutputRelocationSection;
 use bald_layout_types::SymChunk;
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
-use bald_output_section_links::{SectionNumbering, index_section_links};
-
-#[derive(Clone, Copy)]
-pub struct TailLayout<'a> {
-    pub arch: Arch,
-    pub lld: bool,
-    pub dynamic_tables: Option<(OutputSectionId, OutputSectionId)>,
-    pub plt_relocations: Option<(OutputSectionId, OutputSectionId)>,
-    pub outsecs: &'a [OutputSection],
-    pub order: &'a [OutputSectionId],
-    pub emit_relocs: &'a [OutputRelocationSection],
-    pub link_order_targets: &'a [LinkOrderTarget],
-    pub verneed_count: usize,
-    pub verdef_count: usize,
-}
+use bald_output_section_headers::{SectionHeaderPlan, SymbolTables, TailLayout};
 
 pub struct SymbolTablePlan<'a, 'link> {
     pub local_chunks: &'a [SymChunk<'link>],
@@ -42,56 +21,6 @@ pub struct SymbolTablePlan<'a, 'link> {
     pub strtab_off: u64,
     pub strtab_size: u64,
     pub first_global: u32,
-}
-
-/// `.symtab_shndx`: the true section index of each symbol whose `st_shndx`
-/// says `SHN_XINDEX`, which a symbol table needs once the section count
-/// reaches `SHN_LORESERVE`. It sits between `.strtab` and `.shstrtab`.
-#[derive(Clone, Copy)]
-pub struct ShndxTable {
-    pub name: u32,
-    pub offset: u64,
-    pub size: u64,
-}
-
-impl ShndxTable {
-    /// The table for `symbols` entries after a `.strtab` ending at
-    /// `strtab_end`, when `section_names` gave it a name.
-    pub fn after(name: Option<u32>, strtab_end: u64, symbols: u64) -> Option<Self> {
-        name.map(|name| Self { name, offset: strtab_end.next_multiple_of(4), size: symbols * 4 })
-    }
-
-    pub fn end(self) -> u64 {
-        self.offset + self.size
-    }
-}
-
-/// A header plan borrows one complete section-name table.
-#[cfg_attr(doctest, doc = include_str!("../tests/sections.md"))]
-pub struct SectionHeaderPlan<'a> {
-    shstrtab_off: u64,
-    shoff: u64,
-    no_shdrs: bool,
-    shstrtab: &'a [u8],
-    name_offsets: &'a [u32],
-    /// `.symtab`'s and `.strtab`'s names, or `None` under `-s`, which
-    /// leaves both headers out as GNU ld and lld do.
-    symtab_name: Option<u32>,
-    strtab_name: Option<u32>,
-    symtab_shndx: Option<ShndxTable>,
-    shstrtab_name: u32,
-}
-
-impl SectionHeaderPlan<'_> {
-    #[inline]
-    pub fn shoff(&self) -> u64 {
-        self.shoff
-    }
-
-    #[inline]
-    pub fn has_symtab_shndx(&self) -> bool {
-        self.symtab_shndx.is_some()
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -111,67 +40,6 @@ pub struct TailRequest<'a, 'link> {
     pub symbols: SymbolTablePlan<'a, 'link>,
     pub sections: SectionHeaderPlan<'a>,
     pub mode: TailMode,
-}
-
-/// `.shstrtab`'s bytes and the offsets of the names the headers use.
-pub struct SectionNames {
-    bytes: Vec<u8>,
-    offsets: Vec<u32>,
-    symtab: Option<u32>,
-    strtab: Option<u32>,
-    symtab_shndx: Option<u32>,
-    shstrtab: u32,
-}
-
-impl SectionNames {
-    /// Borrow the name bytes and their offsets together, including the
-    /// optional extended-index table selected for this header order.
-    pub fn headers(&self, strtab_end: u64, symbols: u64, no_shdrs: bool) -> SectionHeaderPlan<'_> {
-        let symtab_shndx = ShndxTable::after(self.symtab_shndx, strtab_end, symbols);
-        let shstrtab_off = symtab_shndx.map_or(strtab_end, ShndxTable::end);
-        SectionHeaderPlan {
-            shstrtab_off,
-            shoff: if no_shdrs { 0 } else { (shstrtab_off + self.bytes.len() as u64).next_multiple_of(8) },
-            no_shdrs,
-            shstrtab: &self.bytes,
-            name_offsets: &self.offsets,
-            symtab_name: self.symtab,
-            strtab_name: self.strtab,
-            symtab_shndx,
-            shstrtab_name: self.shstrtab,
-        }
-    }
-}
-
-/// Build `.shstrtab`: each output section's name in header order, then
-/// `.symtab` and `.strtab` when `symbol_tables` (and `.symtab_shndx` when
-/// a section index reaches `SHN_LORESERVE`), then `.shstrtab`.
-pub fn section_names(outsecs: &[OutputSection], order: &[OutputSectionId], symbol_tables: bool) -> SectionNames {
-    let mut bytes = vec![0];
-    let mut offsets = Vec::with_capacity(outsecs.len());
-    for &i in order {
-        let section = &outsecs[i];
-        offsets.push(bytes.len() as u32);
-        bytes.extend_from_slice(&section.name);
-        bytes.push(0);
-    }
-    let (symtab, strtab) = if symbol_tables {
-        let symtab = bytes.len() as u32;
-        bytes.extend_from_slice(b".symtab\0");
-        let strtab = bytes.len() as u32;
-        bytes.extend_from_slice(b".strtab\0");
-        (Some(symtab), Some(strtab))
-    } else {
-        (None, None)
-    };
-    let symtab_shndx = (symbol_tables && order.len() >= usize::from(SHN_LORESERVE)).then(|| {
-        let name = bytes.len() as u32;
-        bytes.extend_from_slice(b".symtab_shndx\0");
-        name
-    });
-    let shstrtab = bytes.len() as u32;
-    bytes.extend_from_slice(b".shstrtab\0");
-    SectionNames { bytes, offsets, symtab, strtab, symtab_shndx, shstrtab }
 }
 
 pub fn write_tail(
@@ -196,9 +64,10 @@ pub fn write_tail(
                 strtab_size,
                 ..
             },
-        sections: SectionHeaderPlan { shstrtab_off, symtab_shndx: shndx_table, .. },
+        ref sections,
         mode: TailMode { compare_reused, hash_id, prepared_covers_output, .. },
     } = request;
+    let (shstrtab_off, shndx_table) = (sections.shstrtab_off(), sections.symtab_shndx());
     let tail_off = usize::try_from(symtab_off).map_err(|e| int_context(e, "symbol-table offset exceeds usize"))?;
     if !strip {
         // Assemble .symtab/.strtab in place. Fresh mmap pages are zero, so
@@ -492,18 +361,7 @@ fn finish_tail(
         pages,
         layout,
         symbols: SymbolTablePlan { symtab_off, symtab_size, strtab_off, strtab_size, first_global, .. },
-        sections:
-            SectionHeaderPlan {
-                shstrtab_off,
-                shoff,
-                no_shdrs,
-                shstrtab,
-                name_offsets,
-                symtab_name,
-                strtab_name,
-                symtab_shndx: shndx_table,
-                shstrtab_name,
-            },
+        sections,
         mode: TailMode { compare_reused, hash_id, tail_chunk, streaming_write, giant_write, .. },
     } = request;
     #[cfg(not(target_os = "linux"))]
@@ -512,266 +370,14 @@ fn finish_tail(
     // -z nosectionheader: the file ends with the last section. No
     // header table, and none of the name and symbol tables that only
     // a header table could have pointed at.
-    if !no_shdrs {
-        if name_offsets.len() != layout.order.len() {
-            return Err(literal("section-name offset count does not match output-section order"));
-        }
-        for &section in layout.order {
-            if layout.outsecs.get(section.index()).is_none() {
-                return Err(literal("output-section order contains an out-of-range index"));
-            }
-        }
-        let numbering = SectionNumbering::new(layout.order.len())?;
-        let verneed_count =
-            u32::try_from(layout.verneed_count).map_err(|e| int_context(e, "ELF version-need count exceeds u32"))?;
-        let verdef_count = u32::try_from(layout.verdef_count)
-            .map_err(|e| int_context(e, "ELF version-definition count exceeds u32"))?;
-        let shstr_start = usize::try_from(
-            shstrtab_off.checked_sub(base).ok_or_else(|| missing("section-name table precedes the tail"))?,
-        )
-        .map_err(|e| int_context(e, "section-name table offset exceeds usize"))?;
-        let shstr_end = shstr_start
-            .checked_add(shstrtab.len())
-            .ok_or_else(|| missing("section-name table range overflows usize"))?;
-        let shoff_relative =
-            usize::try_from(shoff.checked_sub(base).ok_or_else(|| missing("section-header table precedes the tail"))?)
-                .map_err(|e| int_context(e, "section-header table offset exceeds usize"))?;
-        if shstr_end > shoff_relative {
-            return Err(literal("section-name table overlaps the section-header table"));
-        }
-        tail.get_mut(shstr_start..shstr_end)
-            .ok_or_else(|| missing("section-name table exceeds the tail buffer"))?
-            .copy_from_slice(shstrtab);
-        // Alignment pad up to the section header table (<= 7 bytes).
-        tail.get_mut(shstr_end..shoff_relative)
-            .ok_or_else(|| missing("section-header padding exceeds the tail buffer"))?
-            .fill(0);
-
-        // Section metadata readers (readelf, gdb) expect: dynsym/rela link
-        // to their string/symbol tables with the right entry sizes.
-        let shdr_index = |name: &[u8]| -> u32 {
-            layout
-                .order
-                .iter()
-                .position(|section| layout.outsecs[*section].name.as_ref() == name)
-                .map(|p| numbering.output(p))
-                .unwrap_or(0)
-        };
-        // Backend IDs can remain private after a script absorbs their bytes.
-        // Prefer identity; otherwise require containment in both file and virtual
-        // address space so an overlapping VMA alone cannot select the host.
-        let table_index = |id: OutputSectionId| {
-            let host = layout.outsecs[id].combined_host().unwrap_or(id);
-            layout
-                .order
-                .iter()
-                .position(|&section| section == host)
-                .or_else(|| {
-                    let target = &layout.outsecs[host];
-                    layout.order.iter().position(|&section| {
-                        let output = &layout.outsecs[section];
-                        target.size != 0
-                            && (output.flags & bald_elf_types::SHF_ALLOC) == (target.flags & bald_elf_types::SHF_ALLOC)
-                            && target.addr >= output.addr
-                            && target.offset >= output.offset
-                            && target.addr - output.addr == (target.offset - output.offset)
-                            && (target.offset - output.offset) <= output.size.saturating_sub(target.size)
-                            && target.size <= output.size
-                    })
-                })
-                .map_or(0, |position| numbering.output(position))
-        };
-        let (dynsym_shndx, dynstr_shndx) = layout
-            .dynamic_tables
-            .map(|(symbols, strings)| (table_index(symbols), table_index(strings)))
-            .unwrap_or_else(|| (shdr_index(b".dynsym"), shdr_index(b".dynstr")));
-
-        let plt_links =
-            layout.plt_relocations.map(|(relocations, target)| (table_index(relocations), table_index(target)));
-
-        // --emit-relocs sections point at the static symbol table and at the
-        // section they describe, not at .dynsym like the loader's own.
-        let symtab_shndx = numbering.symtab;
-        let links = index_section_links(
-            layout.outsecs.len(),
-            layout.order,
-            numbering,
-            layout.emit_relocs,
-            layout.link_order_targets,
-        );
-
-        let mut shdrs: Vec<Shdr> = vec![Shdr::zeroed()];
-        for (k, &i) in layout.order.iter().enumerate() {
-            let osec = &layout.outsecs[i];
-            let links = links.get(i.index()).copied().unwrap_or_default();
-            if let Some(target) = links.relocation_target {
-                shdrs.push(Shdr {
-                    sh_name: name_offsets[k],
-                    sh_type: if layout.arch.uses_rela() { SHT_RELA } else { SHT_REL },
-                    sh_flags: osec.flags,
-                    sh_addr: 0,
-                    sh_offset: osec.offset.get(),
-                    sh_size: osec.size,
-                    sh_link: symtab_shndx,
-                    sh_info: target,
-                    sh_addralign: osec.align,
-                    // i386 emits REL here, eight bytes an entry; RV32
-                    // Elf32_Rela, twelve.
-                    sh_entsize: layout.arch.reloc_entry_size(),
-                });
-                continue;
-            }
-            let word = layout.arch.word_size();
-            let (sh_link, sh_info, sh_entsize) = match osec.sh_type {
-                bald_elf_types::SHT_PROGBITS if osec.name.as_ref() == b".stab" => {
-                    let strings = layout.order.iter().position(|section| {
-                        let section = &layout.outsecs[*section];
-                        section.sh_type == SHT_STRTAB && section.name.as_ref() == b".stabstr"
-                    });
-                    strings.map_or((0, 0, osec.entsize), |index| (numbering.output(index), 0, 12))
-                }
-                SHT_DYNSYM => (dynstr_shndx, 1, sym_size(layout.arch)),
-                // A 32-bit image's dynamic relocations are REL: eight
-                // bytes, addend in the content.
-                // The PLT's relocations name the GOT they patch, as ld's
-                // and lld's do (`.plt` is that GOT on PPC).
-                SHT_RELA | SHT_REL => (
-                    dynsym_shndx,
-                    match plt_links {
-                        Some((relocations, target)) if relocations == numbering.output(k) => target,
-                        _ => match osec.name.as_ref() {
-                            b".rela.plt" | b".rel.plt" => match shdr_index(b".got.plt") {
-                                0 => shdr_index(b".plt"),
-                                got => got,
-                            },
-                            _ => 0,
-                        },
-                    },
-                    if osec.sh_type == SHT_RELA { layout.arch.reloc_entry_size() } else { 8 },
-                ),
-                // .relr.dyn: word-sized entries, no symbol table (relative
-                // only). sh_entsize MUST be set — bfd (gdb/objdump/strip)
-                // rejects the whole file as "not recognized" if a SHT_RELR
-                // section has entsize 0, even though the kernel loads it fine.
-                SHT_RELR | SHT_ANDROID_RELR | bald_aarch64_pauth::SHT_AARCH64_AUTH_RELR => (0, 0, word),
-                bald_android_relocs::SHT_REL | bald_android_relocs::SHT_RELA if osec.backend_metadata.produced() => {
-                    (dynsym_shndx, 0, 1)
-                }
-                SHT_HASH => (dynsym_shndx, 0, layout.arch.sysv_hash_word()),
-                // bfd: `arch_size == 64 ? 0 : 4`; lld writes 0.
-                SHT_GNU_HASH => (dynsym_shndx, 0, if layout.lld || word == 8 { 0 } else { 4 }),
-                SHT_DYNAMIC => (dynstr_shndx, 0, word * 2),
-                SHT_GNU_VERSYM => (dynsym_shndx, 0, 2),
-                // sh_info = number of Verneed entries.
-                SHT_GNU_VERNEED => (dynstr_shndx, verneed_count, 0),
-                // sh_info = number of Verdef entries.
-                SHT_GNU_VERDEF => (dynstr_shndx, verdef_count, 0),
-                // The arrays are tables of pointers, and ld says so:
-                // an entry size of one word is what a reader uses to walk one.
-                SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY => (0, 0, word),
-                _ if osec.name.as_ref() == b".stab" && shdr_index(b".stabstr") != 0 => (shdr_index(b".stabstr"), 0, 12),
-                _ => (0, u32::from(osec.mbind_node), osec.entsize),
-            };
-            // SHF_LINK_ORDER survives into the output, pointing at the
-            // output section this one describes — the header a reader
-            // needs to know the two run in parallel.
-            let (sh_flags, sh_link) = match links.order_target {
-                Some(target) => (osec.flags | SHF_LINK_ORDER, target),
-                None => (osec.flags, sh_link),
-            };
-            let sh_info = if osec.flags & 0x0100_0000 != 0 { u32::from(osec.mbind_node) } else { sh_info };
-            let sh_flags = match osec.sh_type {
-                SHT_RELA | SHT_REL if sh_info != 0 => sh_flags | SHF_INFO_LINK,
-                _ => sh_flags,
-            };
-            shdrs.push(Shdr {
-                sh_name: name_offsets[k],
-                sh_type: osec.sh_type,
-                sh_flags,
-                sh_addr: osec.addr,
-                sh_offset: osec.offset.get(),
-                sh_size: osec.size,
-                sh_link,
-                sh_info,
-                // LLD keeps the requested alignment after warning about an
-                // unaligned script address; BFD reduces it to divide the VMA.
-                sh_addralign: if layout.lld {
-                    osec.align.max(1)
-                } else {
-                    (osec.align.max(1) | osec.addr).isolate_lowest_one()
-                },
-                sh_entsize,
-            });
-        }
-        let strtab_shndx = numbering.strtab;
-        if let (Some(symtab_name), Some(strtab_name)) = (symtab_name, strtab_name) {
-            shdrs.push(Shdr {
-                sh_name: symtab_name,
-                sh_type: SHT_SYMTAB,
-                sh_offset: symtab_off,
-                sh_size: symtab_size,
-                sh_link: strtab_shndx,
-                sh_info: first_global,
-                sh_addralign: layout.arch.word_size(),
-                sh_entsize: sym_size(layout.arch),
-                ..Shdr::zeroed()
-            });
-            shdrs.push(Shdr {
-                sh_name: strtab_name,
-                sh_type: SHT_STRTAB,
-                sh_offset: strtab_off,
-                sh_size: strtab_size,
-                sh_addralign: 1,
-                ..Shdr::zeroed()
-            });
-            if let Some(table) = shndx_table {
-                shdrs.push(Shdr {
-                    sh_name: table.name,
-                    sh_type: SHT_SYMTAB_SHNDX,
-                    sh_offset: table.offset,
-                    sh_size: table.size,
-                    sh_link: symtab_shndx,
-                    sh_addralign: 4,
-                    sh_entsize: 4,
-                    ..Shdr::zeroed()
-                });
-            }
-        }
-        shdrs.push(Shdr {
-            sh_name: shstrtab_name,
-            sh_type: SHT_STRTAB,
-            sh_offset: shstrtab_off,
-            sh_size: u64::try_from(shstrtab.len()).map_err(|e| int_context(e, "section-name table exceeds u64"))?,
-            sh_addralign: 1,
-            ..Shdr::zeroed()
-        });
-        let section_count = shdrs.len();
-        let section_name_index = section_count - 1;
-        if section_count >= usize::from(SHN_LORESERVE) {
-            shdrs[0].sh_size =
-                u64::try_from(section_count).map_err(|e| int_context(e, "ELF section-header count exceeds u64"))?;
-        }
-        if section_name_index >= usize::from(SHN_LORESERVE) {
-            shdrs[0].sh_link = u32::try_from(section_name_index)
-                .map_err(|e| int_context(e, "section-name table index exceeds u32"))?;
-        }
-        let narrowed: Vec<Shdr32>;
-        let shdr_bytes: &[u8] = if layout.arch.is_32bit() {
-            narrowed = shdrs.iter().map(Shdr32::try_from).collect::<Result<_, _>>()?;
-            bytemuck::cast_slice(&narrowed)
-        } else {
-            bytemuck::cast_slice(&shdrs)
-        };
-        let shdr_end = shoff_relative
-            .checked_add(shdr_bytes.len())
-            .ok_or_else(|| missing("section-header table range overflows usize"))?;
-        tail.get_mut(shoff_relative..shdr_end)
-            .ok_or_else(|| missing("section-header table exceeds the tail buffer"))?
-            .copy_from_slice(shdr_bytes);
+    if !sections.no_shdrs() {
+        let tables = SymbolTables { symtab_off, symtab_size, strtab_off, strtab_size, first_global };
+        bald_output_section_headers::write(tail, base, &layout, &sections, tables)?;
     }
-    if layout.arch.big_endian() && !no_shdrs {
+    if layout.arch.big_endian() && !sections.no_shdrs() {
         let class = bald_elf_byteorder::Class::of(layout.arch.is_32bit());
-        let at = usize::try_from(shoff - base).map_err(|e| int_context(e, "section headers exceed usize"))?;
+        let at =
+            usize::try_from(sections.shoff() - base).map_err(|e| int_context(e, "section headers exceed usize"))?;
         bald_elf_byteorder::swap_records(par, &mut tail[at..], class.shdr);
     }
     if !hash_id {
@@ -815,6 +421,3 @@ fn finish_tail(
         .collect();
     Ok(Some(partials))
 }
-
-#[cfg(test)]
-mod tests;

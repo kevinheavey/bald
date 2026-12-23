@@ -89,8 +89,8 @@ def subtract (t : Table) := writes t [
 theorem flags : flag data_fn_shfAlloc = some 2 ∧ flag data_fn_shfTls = some 1024 ∧
     flag data_fn_execFlag = some 4 ∧ compareOps data_fn_includeFile ∧ layoutOps data_fn_layout ∧
     subtract data_fn_align ∧ writes data_fn_applyTls [
-      (5,"_16",.use (.copy "(*_2.layout).33" .bool)),
-      (6,"_17",.use (.copy "(*_2.layout).20" .bool)),
+      (5,"_16",.use (.copy "(*_2.layout).34" .bool)),
+      (6,"_17",.use (.copy "(*_2.layout).21" .bool)),
       (9,"_19",.binary .and (.move "_20" .u64) (.read "bald_elf_types::SHF_EXECINSTR" .u64)),
       (9,"_18",.binary .ne (.move "_19" .u64) (.int .u64 0)),
       (10,"_15",.use (.copy "_7" .i64)), (19,"_39",.use (.copy "_9" .i64)),
@@ -115,7 +115,7 @@ def main : IO Unit := do
     [(10,"copy _7",1),(13,"::weak_dtp_base",0)] {entry := 5, stop := [15]} [5,6,9]
   for (kind,n) in ["Tp32","Tp64","Dtp32","Dtp64"].zip widths do
     check "TLS offset source" fn_applyTls [[kind.startsWith "Tp"]]
-      [(1,"::tls_symbol",true),(5,".33",false)] [] {choices := [[(0,kind)]], stop := [2,6,12]}
+      [(1,"::tls_symbol",true),(5,".34",false)] [] {choices := [[(0,kind)]], stop := [2,6,12]}
     check "TLS store width" fn_applyTls [[n]]
       [(19,"::put_i32",4),(38,"::put_i32",4),(36,"::write64_at_off",8)] []
       {entry := 18, choices := [[(18,kind)]], stop := [20,37,39]}

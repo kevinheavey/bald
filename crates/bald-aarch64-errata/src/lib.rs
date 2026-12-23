@@ -17,7 +17,7 @@
 use bald_aarch64_encoding::{adr_immediate, patch_adr, patch_field};
 use bald_aarch64_errata_types::Patch;
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_parallel_write::image::ImageMut;
+use core::ops::{Index, IndexMut, Range};
 
 /// Bytes of one stub: the moved instruction and the branch back.
 pub const STUB_SIZE: u64 = 8;
@@ -35,14 +35,15 @@ fn word(bytes: &[u8], at: usize) -> u32 {
     Le::get_at::<u32>(bytes, at)
 }
 
-fn output_word(out: &ImageMut<'_>, at: usize) -> u32 {
+fn output_word(out: &(impl Index<Range<usize>, Output = [u8]> + ?Sized), at: usize) -> u32 {
     word(&out[at..at + 4], 0)
 }
 
-/// Rewrite relocated output: `site` and `stub` are the file offsets of
-/// `patch.site` and `patch.stub`. A site relaxed to an ADR needs no stub,
-/// and would compute another address from one: its stub is zeroed instead.
-pub fn write(out: &mut ImageMut<'_>, site: usize, stub: usize, patch: Patch) {
+/// Rewrite relocated output, a slice or an `ImageMut`: `site` and `stub` are
+/// the file offsets of `patch.site` and `patch.stub`. A site relaxed to an ADR
+/// needs no stub, and would compute another address from one: its stub is
+/// zeroed instead.
+pub fn write(out: &mut (impl IndexMut<Range<usize>, Output = [u8]> + ?Sized), site: usize, stub: usize, patch: Patch) {
     let moved = output_word(out, site);
     if is_adr(moved) {
         out[stub..stub + STUB_SIZE as usize].fill(0);
@@ -59,7 +60,7 @@ pub fn write(out: &mut ImageMut<'_>, site: usize, stub: usize, patch: Patch) {
 /// (file offset; `address` in memory) ends a sequence whose ADRP's page is
 /// within an ADR's reach, the ADRP becomes that ADR — the same address in
 /// the register, and no ADRP left to trip the erratum. Whether it did.
-pub fn adr_fix(out: &mut ImageMut<'_>, site: usize, address: u64) -> bool {
+pub fn adr_fix(out: &mut (impl IndexMut<Range<usize>, Output = [u8]> + ?Sized), site: usize, address: u64) -> bool {
     for back in [8, 12] {
         let (Some(at), Some(adrp_address)) = (site.checked_sub(back), address.checked_sub(back as u64)) else {
             continue;
@@ -270,6 +271,12 @@ const fn is_843419_sequence(adrp: u32, second: u32, last: u32) -> bool {
 /// byte is at `address`. Only ADRPs at page offsets 0xff8 and 0xffc are
 /// decoded, as in lld.
 pub fn scan_843419(bytes: &[u8], address: u64, start: usize, end: usize, mut f: impl FnMut(usize, usize)) {
+    visit_843419(bytes, address, start, end, &mut f);
+}
+
+/// Aeneas loses the final state of a closure that is passed by value.
+#[inline(always)]
+fn visit_843419(bytes: &[u8], address: u64, start: usize, end: usize, f: &mut impl FnMut(usize, usize)) {
     let end = end.min(bytes.len());
     let mut off = start;
     while off < end {
@@ -362,6 +369,11 @@ fn is_835769_sequence(memory: u32, multiply: u32) -> bool {
 /// Visit the offset of every multiply-accumulate to move for erratum 835769
 /// in the code range `start..end` of `bytes`.
 pub fn scan_835769(bytes: &[u8], start: usize, end: usize, mut f: impl FnMut(usize)) {
+    visit_835769(bytes, start, end, &mut f);
+}
+
+#[inline(always)]
+fn visit_835769(bytes: &[u8], start: usize, end: usize, f: &mut impl FnMut(usize)) {
     let end = end.min(bytes.len());
     if end.saturating_sub(start) < 8 {
         return;
@@ -371,12 +383,7 @@ pub fn scan_835769(bytes: &[u8], start: usize, end: usize, mut f: impl FnMut(usi
     // bytes with memchr and decode just the few that end an instruction
     // word, rather than decoding each word of every code range.
     let candidates = &bytes[start + 7..end];
-    #[cfg(not(kani))]
-    let hits = memchr::memchr_iter(0x9b, candidates);
-    // Kani cannot execute memchr's runtime CPU feature detection.
-    #[cfg(kani)]
-    let hits = (0..candidates.len()).filter(|&i| candidates[i] == 0x9b);
-    for at in hits {
+    for at in memchr::memchr_iter(0x9b, candidates) {
         let off = start + at;
         if at % 4 == 0 && is_835769_sequence(word(bytes, off), word(bytes, off + 4)) {
             f(off + 4);
@@ -389,6 +396,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use bald_parallel_write::image::ImageMut;
     use std::vec::Vec;
 
     // adrp x0, 0; ldr x1, [x1]; ldr x2, [x0]; nop.
@@ -505,6 +513,3 @@ mod tests {
         assert_eq!(mapping_symbol(b"$xy"), None);
     }
 }
-
-#[cfg(kani)]
-mod proofs;

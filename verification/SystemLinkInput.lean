@@ -1,4 +1,5 @@
 import SystemLinkRules
+import LinkProperty
 import RelrObjects
 import RelrNumber
 
@@ -91,6 +92,8 @@ structure ObjectFile where
   /-- The bits of the property that all inputs have to share, zero when
   absent. -/
   features : Nat
+  /-- Its other GNU properties, such as a stack request. -/
+  markers : LinkProperty.Rows
   execStack : Bool
   /-- The whole file, for the parts of the output which are not loaded. -/
   bytes : ByteArray
@@ -165,10 +168,14 @@ private def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : S
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩
 
+-- Compiled code parses a literal this large at each use, and a constant once.
+@[noinline] private def absolute : Nat := 0x10000fff1
+@[noinline] private def common : Nat := 0x10000fff2
+@[noinline] private def largeCommon : Nat := 0x10000ff02
 private def location (raw : Nat) : Location :=
   if raw == 0 then .undefined
-  else if raw == 0x10000fff1 then .absolute
-  else if raw == 0x10000fff2 || raw == 0x10000ff02 then .common
+  else if raw == absolute then .absolute
+  else if raw == common || raw == largeCommon then .common
   else .inside raw
 
 private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) (s : Symbol) : Result InputSymbol := do
@@ -216,10 +223,15 @@ def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label
   let features := (sections.toList.zip f.sections.toList).foldl (init := 0) fun n (s,raw) =>
     if s.kind == 7 && s.alloc && s.name == propertyName then
       n ||| (machine.property.elim 0 fun p => featureBits machine b p raw.start raw.size) else n
+  -- A linker ignores properties that it does not know.
+  let markers := if machine.word != 8 then [] else (sections.toList.zip f.sections.toList).foldl (init := []) fun rows (s,raw) =>
+    if s.kind == 7 && s.alloc && s.name == propertyName then
+      ((LinkProperty.decodeAll b raw.start raw.size machine.code).toOption.elim rows LinkProperty.join).filter
+        (!LinkProperty.featureKinds.contains ·.1) else rows
   let execStack := match sections.find? (·.name == ".note.GNU-stack") with
     | some s => s.code
     | none => false
-  return ⟨path,machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,execStack,b,#[]⟩
+  return ⟨path,machine,machine.format.flags b,sections,symbols,comdats.reverse,groups,features,markers,execStack,b,#[]⟩
 
 /-- A definition or reference in the dynamic symbol table of a library. -/
 structure SharedSymbol where

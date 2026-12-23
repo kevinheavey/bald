@@ -1715,6 +1715,51 @@ fn i386_pointers_to_ifuncs_in_pic_output_hold_the_resolved_function() {
     assert_eq!(String::from_utf8_lossy(&run(&exe).stdout), "101 102 1\n");
 }
 
+/// As ld.lld, a PIC image publishes the `.iplt` stub as the address of its own
+/// IFUNC. Another module calls it with its own GOT base in %ebx, or none, so
+/// the stub has to find its slot by itself. ld.lld's stub crashes.
+#[test]
+#[cfg(unix)]
+fn i386_lld_mode_ifunc_addresses_can_be_called_from_other_modules() {
+    let Some(t) = T::with_glibc() else { return };
+    let source = "#include <stdio.h>\n#include <stdlib.h>\n\
+         static int impl(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }\n\
+         static void *pick(void) { return (void *)impl; }\n\
+         int cmp(const void *, const void *) __attribute__((ifunc(\"pick\")));\n\
+         int (*word)(const void *, const void *) = cmp;\n\
+         __attribute__((regparm(3))) static int regs(int a, int b, int c) { return a * 100 + b * 10 + c; }\n\
+         static void *pick_regs(void) { return (void *)regs; }\n\
+         __attribute__((regparm(3))) int by_register(int, int, int) __attribute__((ifunc(\"pick_regs\")));\n\
+         int main(void) { int v[4] = {4, 2, 3, 1}, w[2] = {2, 1}; qsort(v, 4, 4, cmp); qsort(w, 2, 4, word);\n\
+         __attribute__((regparm(3))) int (*volatile p)(int, int, int) = by_register;\n\
+         printf(\"%d%d%d%d %d%d %d %d\\n\", v[0], v[1], v[2], v[3], w[0], w[1], word == cmp, p(1, 2, 3)); return 0; }\n";
+    let bin = bald_ld_dir(&t);
+    for (compiler, name) in [("gcc", "gcc.c"), ("clang", "clang.c")] {
+        let obj = t.path(name).with_extension("o");
+        std::fs::write(t.path(name), source).expect("write");
+        let compiled =
+            Command::new(compiler).args(["-m32", "-O1", "-fPIE", "-c"]).arg(t.path(name)).arg("-o").arg(&obj).output();
+        if !compiled.is_ok_and(|out| out.status.success()) {
+            continue;
+        }
+        for options in [&["-pie"][..], &["-pie", "-Wl,-z,retpolineplt"], &["-pie", "-Wl,-z,now"], &["-no-pie"]] {
+            let exe = t.path("lld-mode");
+            let linked = Command::new("gcc")
+                .arg(format!("-B{}", bin.display()))
+                .args(["-m32", "-fuse-ld=lld"])
+                .args(options)
+                .arg(&obj)
+                .arg("-o")
+                .arg(&exe)
+                .output()
+                .expect("gcc");
+            assert!(linked.status.success(), "{options:?}: {}", String::from_utf8_lossy(&linked.stderr));
+            let ran = run(&exe);
+            assert_eq!(String::from_utf8_lossy(&ran.stdout), "1234 12 1 123\n", "{compiler} {options:?}");
+        }
+    }
+}
+
 /// PIC code takes its own IFUNC's address `@GOTOFF` (clang's `-fPIE`
 /// output), which only the `.iplt` stub can satisfy. A position-dependent
 /// image makes that stub the address everywhere, data words included, as

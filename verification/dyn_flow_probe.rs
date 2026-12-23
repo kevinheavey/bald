@@ -201,7 +201,7 @@ fn exercise(mode: usize, bits: usize) {
                 igot: sec,
                 rela_iplt: (mode == 16).then_some(sec),
                 in_rela_dyn: mode == 12 || mode == 15,
-                retpoline: false,
+                tail: bald_layout_types::IpltTail::None,
                 ibt: false,
                 pac: false,
             }),

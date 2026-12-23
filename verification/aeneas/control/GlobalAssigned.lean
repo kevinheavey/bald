@@ -13,22 +13,22 @@ def cleared : Assignment := ⟨.ok,.zero⟩
 namespace Dynamic
 
 def address (q : Tests) : Word :=
-  if q.bit "_454" then .plt
-  else if q.bit "_455" then .zero
-  else if q.bit "_456" then .zero
-  else if q.bit "_457" then .plt
-  else if q.bit "_460" then if q.bit "_465" then .plt else .zero
-  else if q.bit "_463" then if q.bit "_465" then .plt else .zero
+  if q.bit "_461" then .plt
+  else if q.bit "_462" then .zero
+  else if q.bit "_463" then .zero
+  else if q.bit "_464" then .plt
+  else if q.bit "_467" then if q.bit "_472" then .plt else .zero
+  else if q.bit "_470" then if q.bit "_472" then .plt else .zero
   else .zero
 
 def selected (q : Tests) : Word :=
-  if q.variant "(*_420)" then
-    if q.variant "_442" then address q
-    else if q.variant "_479" then .copy else .zero
+  if q.variant "(*_424)" then
+    if q.variant "_449" then address q
+    else if q.variant "_486" then .copy else .zero
   else .zero
 
 def effect (q : Tests) : Assignment :=
-  if q.bit "_402" && q.bit "_406" then cleared else ⟨.ok,selected q⟩
+  if q.bit "_406" && q.bit "_410" then cleared else ⟨.ok,selected q⟩
 
 private theorem addressEq (q : Tests) : interpret .zero (some .plt) (plt q) = some ⟨.ok,address q⟩ := by
   unfold plt arch nonPie address
@@ -40,32 +40,32 @@ private theorem activeEq (q : Tests) : decode (active q) = some ⟨.ok,selected 
 
 theorem stored (q : Tests) : decode (expected q) = some (effect q) := by
   unfold expected effect
-  cases q.bit "_402" <;> cases q.bit "_406" <;> first | rfl | exact activeEq q
+  cases q.bit "_406" <;> cases q.bit "_410" <;> first | rfl | exact activeEq q
 
 end Dynamic
 
 namespace Linker
 
 def resolved (q : Tests) : Assignment :=
-  if q.variant "_623" then ⟨.ok,.linker⟩ else ⟨.failed,.previous⟩
+  if q.variant "_630" then ⟨.ok,.linker⟩ else ⟨.failed,.previous⟩
 
 def checkRef (q : Tests) : Assignment :=
-  if q.bit "_552" then cleared
-  else if q.variant "_563.0" then
-    if q.answer (.value "copy _563.1") then resolved q
-    else if q.variant "(_563.0 as variant core::option::Option::Some)._0" then
-      if q.bit "_568" then ⟨.failed,.previous⟩ else resolved q
+  if q.bit "_559" then cleared
+  else if q.variant "_570.0" then
+    if q.answer (.value "copy _570.1") then resolved q
+    else if q.variant "(_570.0 as variant core::option::Option::Some)._0" then
+      if q.bit "_575" then ⟨.failed,.previous⟩ else resolved q
     else resolved q
   else resolved q
 
 def table (q : Tests) : Assignment :=
-  if q.bit "_540" then if q.bit "_545" then checkRef q else cleared
+  if q.bit "_547" then if q.bit "_552" then checkRef q else cleared
   else checkRef q
 
 def effect (q : Tests) : Assignment :=
-  if q.bit "_524" then
-    if q.bit "_529" then
-      if q.bit "_531" then if q.bit "_533" then table q else cleared
+  if q.bit "_531" then
+    if q.bit "_536" then
+      if q.bit "_538" then if q.bit "_540" then table q else cleared
       else table q
     else table q
   else table q

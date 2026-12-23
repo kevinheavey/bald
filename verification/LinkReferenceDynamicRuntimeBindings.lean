@@ -1,3 +1,5 @@
+import LinkReferenceDynamicRuntimeEntry
+import LinkReferenceDynamicRuntimeScope
 import LinkReferenceDynamicRuntimeValues
 import LinkReferenceDynamicRuntimeLibrary
 import LinkReferenceDynamicRuntimeLibraryTls

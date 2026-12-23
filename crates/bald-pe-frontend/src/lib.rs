@@ -94,6 +94,7 @@ impl NativeBackend for Backend {
                 bald_args_common::IcfArg::All => bald_pe_write_plan::IcfMode::All,
             },
             incremental: args.elf.linking.incremental,
+            incremental_requested: args.elf.linking.incremental_requested,
             undefined: &args.elf.dynamic.undefined,
             require_defined: &args.elf.dynamic.require_defined,
             version_script,

@@ -63,8 +63,10 @@ private def rela (es : Array Entry) : ByteArray :=
 
 private def property : ByteArray :=
   let le := x.machine.store
-  let w := x.machine.word
-  join [le 4 4,le 4 (8+w),le 4 5,plain "GNU",le 1 0,le 4 (x.machine.property.getD 0),le 4 4,le w (features x.plan)]
+  let rows := properties x.plan
+  join ([le 4 4,le 4 (rows.map fun r => propertySize x.machine r.1).sum,le 4 5,plain "GNU",le 1 0] ++ rows.map fun (k,v) =>
+    let n := LinkProperty.width k
+    join [le 4 (k%2^32),le 4 n,if n == 0 then .empty else le x.machine.word v])
 
 /-- Contents of the sections made by the linker. -/
 def syntheticData (name : String) : Option ByteArray :=

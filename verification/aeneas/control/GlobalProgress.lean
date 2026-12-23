@@ -32,11 +32,11 @@ def question : Test → Prompt
   | .value "copy _173" => .branch "6u8" "*"
   | .value _ => .branch "true" "false"
   | .variant "(*_4).2" => .definition
-  | .variant "(_563.0 as variant core::option::Option::Some)._0" =>
+  | .variant "(_570.0 as variant core::option::Option::Some)._0" =>
     .branch "bald_resolve_types::StrongReference::File" "*"
-  | .variant "(*_421).metadata.arch" | .variant "(*(*_1).prep).1" => .ppc64
+  | .variant "(*_425).metadata.arch" | .variant "(*(*_1).prep).1" => .ppc64
   | .variant name =>
-    if ["_42","_53","_101","_140","_176","_623","_93","_113"].contains name then
+    if ["_42","_53","_101","_140","_176","_630","_93","_113"].contains name then
       .branch "core::ops::control_flow::ControlFlow::Continue" "core::ops::control_flow::ControlFlow::Break"
     else .branch "core::option::Option::Some" "*"
 
@@ -98,7 +98,7 @@ theorem admits (q : Tests) (exit : Exit) (ok : accepts exit) :
       exact ⟨j,by simp [successor,h]⟩
     | some d => simp only [successor]; cases arms.lookup (q.ask t) <;> exact ⟨_,rfl⟩
 
-theorem forward : (List.range 618).all (progress blocks data_fn_general accepts) = true := by
+theorem forward : (List.range 621).all (progress blocks data_fn_general accepts) = true := by
   decide +kernel
 
 theorem exists_trace (q : Tests) : ∃ xs, Trace compiled q.ask 0 xs := by

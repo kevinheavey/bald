@@ -117,27 +117,27 @@ pub struct Taken {
     // Inserting above every occupied byte skips the overlap search.
     greatest_last: u64,
     /// Where the ranges of no size are.
-    points: std::collections::BTreeSet<u64>,
+    points: std::collections::BTreeMap<u64, ()>,
 }
 
 impl Taken {
     pub fn push(&mut self, (start, size): (u64, u64)) {
         self.all.push((start, size));
         let Some(mut span) = Occupied::new(start, size) else {
-            self.points.insert(start);
+            self.points.insert(start, ());
             return;
         };
         let may_overlap = span.first <= self.greatest_last;
         self.greatest_last = self.greatest_last.max(span.last);
         if may_overlap {
-            while let Some((&to, at)) = self.spans.range_mut(span.first..).next() {
-                if *at > span.last {
+            while let Some((&to, &at)) = self.spans.range(span.first..).next() {
+                if at > span.last {
                     break;
                 }
-                span = span.union(Occupied { first: *at, last: to });
+                span = span.union(Occupied { first: at, last: to });
                 if span.last == to {
-                    *at = span.first;
-                    return;
+                    // The union replaces this entry.
+                    break;
                 }
                 self.spans.remove(&to);
             }
@@ -156,7 +156,8 @@ impl Taken {
             span.is_some_and(|(_, &at)| inside_end(at))
         };
         hits_span
-            || size > 1 && self.points.range((Excluded(start), Unbounded)).next().is_some_and(|&at| at - start < size)
+            || size > 1
+                && self.points.range((Excluded(start), Unbounded)).next().is_some_and(|(&at, ())| at - start < size)
     }
 
     /// Tells whether one range taken holds the whole of (start, size).
@@ -319,9 +320,6 @@ impl Own {
         kinds.iter().find_map(|&kind| self.0.get_mut(kind)?.take(size, align))
     }
 }
-
-#[cfg(kani)]
-mod collision_proofs;
 
 #[cfg(test)]
 mod tests {

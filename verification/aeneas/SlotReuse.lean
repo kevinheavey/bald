@@ -20,7 +20,7 @@ instance (pins : List (Std.U64 × Std.U64)) (start capacity : Nat) : Decidable (
 instance (r : reuse.Request) (s : SectionState) : Decidable (Usable r s) := by unfold Usable; infer_instance
 
 /-- `order` says if the section's place among those with a `$` suffix allows the address. It is asked last. -/
-theorem reuse_exact {T : Type} (inst : core.ops.function.FnOnce T Std.U64 Bool) (r : reuse.Request) (s : SectionState) (ask : T)
+theorem reuse_exact {σ : Type} [Foreign σ] {T : Type} (inst : core.ops.function.FnOnce T Std.U64 Bool) (r : reuse.Request) (s : SectionState) (ask : T)
     (order : Std.U64 → Bool) (pure : ∀ x, inst.call_once ask x = ok (order x))
     (fits : r.rva.val + s.off.val + max s.capacity.val 1 ≤ Std.U64.max)
     (symbols : ∀ p ∈ r.pins.val, r.rva.val + s.off.val + p.1.val ≤ Std.U64.max) :

@@ -118,7 +118,12 @@ fn an_explicit_arch_is_not_upgraded_by_one_special_object() {
         }
     }
     for reference in [false, true] {
-        t.run(reference, &["-dylib", ordinary.to_str().unwrap(), "-o", "noarch"].map(OsStr::new), false);
+        // As in Apple's ld, the object gives a target the options leave out; ld64.lld refuses.
+        t.run(reference, &["-dylib", ordinary.to_str().unwrap(), "-o", "noarch"].map(OsStr::new), !reference);
+        if !reference {
+            let image = std::fs::read(t.path("noarch")).unwrap();
+            assert_eq!(image[4..8], 0x0100_0007u32.to_le_bytes(), "CPU_TYPE_X86_64");
+        }
     }
 }
 

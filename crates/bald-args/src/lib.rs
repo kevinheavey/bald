@@ -299,6 +299,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 if driver == Driver::Gnu {
                     bald_args_native::elf_output::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
                 }
+                if state.macho.selected_platform_error(state.common.mode.relocatable()).is_some() {
+                    bald_args_native::macho_platform::infer(&mut state)?;
+                }
                 if let Some(message) = state.macho.selected_platform_error(state.common.mode.relocatable()) {
                     bail!(message);
                 }

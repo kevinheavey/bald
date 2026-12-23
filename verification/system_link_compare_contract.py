@@ -17,7 +17,7 @@ import sys
 import tempfile
 
 from link_dynamic import sections
-from link_reference_tools import require, run
+from link_reference_tools import require, run, verdicts
 from system_link import Bench, compile_all
 
 STACK = '\n.section .note.GNU-stack,"",@progbits\n'
@@ -297,22 +297,19 @@ class Case:
                 if versions and info >> 4 == 1 and (section or good[versions[0]+2*i] > 1):
                     spots.append((versions[0]+2*i, 1))
 
-        def reject(n):
-            spot, bit = spots[n]
+        def change(spot, bit):
             bad = bytearray(good)
             bad[spot] ^= bit
-            path = out.with_name(f"{out.name}-bad{n}")
-            path.write_bytes(bad)
-            try:
-                self.check(path, args, failure="link-reference: ")
-                return None
-            except AssertionError:
+            return bad
+
+        def accepted(some):
+            found = verdicts(self.tool, out, good, (change(*x) for x in some), args)
+            return [x for x, reason in zip(some, found, strict=True) if reason is None]
+        # There are thousands of these.
+        for some in self.pool.map(accepted, [spots[i:i+32] for i in range(0, len(spots), 32)]):
+            for spot, bit in some:
                 part = next((n for n, (a, size) in table.items() if a <= spot < a+size), "?")
-                return f"{out.name} {part}+{spot-table.get(part, (0, 0))[0]:#x} ({bit})"
-            finally:
-                path.unlink()
-        # Each run takes a fraction of a second, but there are thousands.
-        self.accepted += filter(None, self.pool.map(reject, range(len(spots))))
+                self.accepted.append(f"{out.name} {part}+{spot-table.get(part, (0, 0))[0]:#x} ({bit})")
         self.damaged += len(spots)
 
 

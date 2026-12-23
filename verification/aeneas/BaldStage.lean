@@ -79,6 +79,8 @@ structure Sections where
 structure Addresses where
   outputs : List bald_layout_merge_types.OutputSection
   segments : List bald_layout_placement.Segment
+  /-- ImageLayout::load_align: the alignment that program headers state, or 1 without pages. -/
+  page : Nat
   tls : Option bald_layout_placement.Segment
   /-- The extent of .eh_frame_hdr. -/
   index : Option bald_layout_placement.Segment
@@ -152,6 +154,36 @@ structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) 
   relocations : ∀ c g, StaticRelocations.expand b f = .ok (c,g) → ∀ s ∈ g.sections.toList,
     s.flags &&& 2 ≠ 0 → s.flags &&& 0x800 = 0 → List.Forall₂ (SameRow c) (u.rows s.index) (rowOffsets g s)
 
+/-- How Bald looks a name up. The keys of the hash are random for each link,
+and the route picks one of 16 shards. -/
+structure Lookup where
+  hash : List Nat → Nat
+  route : List Nat → Nat
+
+/-- The parsed form of one section group. -/
+structure SameGroup (look : Lookup) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo)
+    (g : bald_input_types.ComdatGroup) (s : Relr.Elf.Objects.Section) : Prop where
+  comdat : g.comdat = (number b s.start 4 % 2 == 1)
+  members : g.members.val.map (fun m => (show Aeneas.Std.U32 from m).val) =
+    (List.range (s.size/4 - 1)).map fun j => number b (s.start+4+j*4) 4
+  signature : ∀ sym n, f.symbols[s.info]? = some sym → groupName b f sym = .ok n →
+    g.confirm.val = look.hash n ∧ g.sig_len.val = n.length ∧ g.shard.val = look.route n
+
+/-- The tables that the parser prepares for binding. -/
+structure Indexed (look : Lookup) (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
+  shards : ∀ n, look.route n < 16
+  /-- Length, shard and hash of each global name. -/
+  metas : List.Forall₂ (fun m s => m.len.val = s.name.length ∧ m.c.val = look.hash s.name ∧ m.h.val % 16 = look.route s.name)
+    u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val)
+  groups : List.Forall₂ (SameGroup look b f) u.file.comdat_groups.val
+    (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size))
+  /-- Each shard lists its groups in the order of the file. -/
+  order : ∀ sh < 16, ∃ start stop, u.file.comdat_offsets.val[sh]? = some start ∧ u.file.comdat_offsets.val[sh+1]? = some stop ∧
+    start.val ≤ stop.val ∧ stop.val ≤ u.file.comdat_order.val.length ∧
+    ((u.file.comdat_order.val.take stop.val).drop start.val).map (fun g => (show Aeneas.Std.U32 from g).val) =
+      (List.range u.file.comdat_groups.val.length).filter fun k =>
+        (u.file.comdat_groups.val[k]?).any fun g => g.shard.val == sh
+
 /-! ## The two sets of files -/
 
 /-- What the reference does to an input before it links it. The finishing
@@ -195,6 +227,41 @@ structure SameFiles (x : Settings) (d : Demand) (raw : List ByteArray) (m : Matc
   /-- The files that the command names itself keep their order. -/
   ordered : (m.slots.filter (d.named.contains ·)).Pairwise (· < ·)
   note : m.note.isSome = x.finish.buildId.isSome
+
+/-- The object that the reference selects for a file of Bald. -/
+def Match.object (m : Match) (i : LinkResolve.Input) (file : Nat) : Option LinkResolve.Object :=
+  m.slots[file]?.bind fun n => (LinkResolve.select i).find? fun o => o.fileSlot == some n
+
+/-- A file that takes part in the choice between groups. -/
+def Grouped (m : Match) (i : LinkResolve.Input) (a : Nat) : Prop :=
+  ∃ x, m.object i a = some x ∧ (x.groups ≠ [] ∨ x.linkonce.entries ≠ [])
+
+/-- Both files have a weak definition of one name, or both have groups. -/
+def Rival (m : Match) (i : LinkResolve.Input) (a b : Nat) : Prop :=
+  (Grouped m i a ∧ Grouped m i b) ∨
+    ∃ x y, m.object i a = some x ∧ m.object i b = some y ∧ ∃ d ∈ x.defs, ∃ e ∈ y.defs, d.key = e.key ∧
+      d.weak = true ∧ e.weak = true
+
+/-- The place of a file of Bald among the objects that the reference selects. -/
+def Match.turn (m : Match) (i : LinkResolve.Input) (file : Nat) : Nat :=
+  ((LinkResolve.select i).map LinkResolve.Object.fileSlot).idxOf (m.slots[file]?)
+
+/-- Bald puts its files in the order of the command, and the first copy
+of a weak definition or COMDAT group wins. An archive member can load
+earlier than that order says. Then its origin holds a rank. Bald leaves
+the ranks out if they cannot change a winner. -/
+structure InOrder (m : Match) (i : LinkResolve.Input) (origins : List bald_input_origin.Origin) : Prop where
+  length : origins.length = m.slots.length
+  /-- Two files that compete for a name or a group. -/
+  pairs : ∀ a b x y, a < b → origins[a]? = some x → origins[b]? = some y → Rival m i a b →
+    ∃ late, bald_input_origin.Origin.loaded_before y x = .ok late ∧ (late = true ↔ m.turn i b < m.turn i a)
+  /-- Ranks on extracted members alone say nothing about a file that the
+  command names, so no such file with groups can follow a member with groups. -/
+  eager : (∀ x ∈ origins, ∀ n, bald_input_origin.Origin.impl.extraction_order x = .ok n → n.val = 0 →
+      ∀ k, bald_input_origin.Origin.load_order x = .ok k → k.val = 0) →
+    ∀ a b x y n k, a < b → Grouped m i a → Grouped m i b → origins[a]? = some x → origins[b]? = some y →
+      bald_input_origin.Origin.impl.extraction_order x = .ok n → bald_input_origin.Origin.impl.extraction_order y = .ok k →
+      n.val ≠ 0 → k.val ≠ 0
 
 /-- One symbol in both numberings. A marked file has one more local
 symbol at the front. -/

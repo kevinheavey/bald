@@ -3,24 +3,7 @@ use bald_input_types::{InputSectionId, InputSymbolId};
 
 use crate::{CandidateId, Target, h};
 
-#[cfg(not(kani))]
 type Pool = bald_par::Mutex<Vec<Target>>;
-
-// No Rayon worker or contention in the sequential identity proofs. Keep
-// the actual pool, slot allocation, record encoding and lookup unchanged.
-#[cfg(kani)]
-struct Pool(std::sync::Mutex<Vec<Target>>);
-
-#[cfg(kani)]
-impl Pool {
-    fn new(values: Vec<Target>) -> Self {
-        Self(std::sync::Mutex::new(values))
-    }
-
-    fn with<R>(&self, f: impl FnOnce(&mut Vec<Target>) -> R) -> R {
-        f(&mut self.0.try_lock().unwrap())
-    }
-}
 
 /// One computation's reversible section ordinals and exact rare wide values.
 /// Records must always be interpreted with the context that constructed them.
@@ -31,11 +14,7 @@ pub struct TargetContext {
 
 impl TargetContext {
     pub fn new(section_counts: impl IntoIterator<Item = usize>) -> Option<Self> {
-        let mut starts = vec![0u32];
-        for count in section_counts {
-            starts.push(starts.last()?.checked_add(u32::try_from(count).ok()?)?);
-        }
-        Some(Self { starts, wide: Pool::new(Vec::new()) })
+        Some(Self { starts: starts(section_counts)?, wide: Pool::new(Vec::new()) })
     }
 
     fn ordinal(&self, section: InputSectionId) -> Option<u32> {
@@ -67,6 +46,18 @@ impl TargetContext {
         assert!(index <= u64::MAX >> 4);
         CompactTarget { head: (index << 4) | WIDE, value: 0 }
     }
+}
+
+/// The first number of each file's sections among those of all files, then the end.
+fn starts(section_counts: impl IntoIterator<Item = usize>) -> Option<Vec<u32>> {
+    let mut starts = Vec::new();
+    let mut next = 0u32;
+    for count in section_counts {
+        starts.push(next);
+        next = next.checked_add(u32::try_from(count).ok()?)?;
+    }
+    starts.push(next);
+    Some(starts)
 }
 
 /// Copy records have no element destructor. Pool indices are never identities,
