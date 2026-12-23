@@ -75,9 +75,9 @@ impl Relocations {
     }
     /// The symbols that code or data reaches at a module-relative address:
     /// R_WASM_{MEMORY_ADDR,TABLE_INDEX}_REL_SLEB, MEMORY_ADDR_TLS_SLEB and
-    /// their 64-bit forms, and MEMORY_ADDR_LOCREL_I32.
+    /// their 64-bit forms, and MEMORY_ADDR_LOCREL_{I32,I64}.
     pub fn each_module_relative(&self, mut f: impl FnMut(u32)) {
-        let relative = |kind| matches!(kind, 11 | 12 | 17 | 21 | 23 | 24 | 25);
+        let relative = |kind| matches!(kind, 11 | 12 | 17 | 21 | 23 | 24 | 25 | 27);
         match &self.0 {
             Storage::Compact(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
             Storage::Wide(v) => v.iter().filter(|r| relative(r.kind)).for_each(|r| f(r.index)),
