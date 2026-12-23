@@ -22,15 +22,20 @@ inductive Covered : List String → Prop
   | keyword {w k ws} : (w,k) ∈ keywords → Covered ws → Covered ("-z"::w::ws)
   /-- The default for x86-64 on Linux, which a compiler still names. -/
   | machine {ws} : Covered ws → Covered ("-m"::"elf_x86_64"::ws)
+  | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
+  /-- GCC names its plugin in every link. -/
+  | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
+  | hint {x ws} : Covered ws → Covered (("-plugin-opt=" ++ x)::ws)
 
 theorem _root_.CommandOptions.Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Spare b n := by
-  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_⟩
+  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_⟩
   · have := h.inputs.inputs; omega
   · have := h.inputs.stack; omega
   · have := h.inputs.ordinal; omega
   · have := h.inputs.depth d gnu; omega
   · have := h.dirs; omega
   · have := h.forced; omega
+  · have := h.plugins; omega
 
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :

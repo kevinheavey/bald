@@ -27,7 +27,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5,l6⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8⟩ := CommandStart.link
   obtain ⟨y,y0,y1⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
   obtain rfl : i = b.input := by simpa using i0.symm.trans d.input
@@ -38,7 +38,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_,by simpa [z7,z8] using short⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]

@@ -60,19 +60,21 @@ fn seen(state: &ParseState<'_>) -> String {
         (z.flags.dynamic_rela, z.flags.symbols.dynamic_undefined_weak, z.flags.symbols.start_stop_gc),
     );
     let targets = (format!("{:?}", link.args.target_options), &link.ignored_z, link.args.relocatable_constructors);
+    let plugins = (&link.args.plugin, &link.args.plugins, &link.args.plugin_opts, &link.args.lld_driver_plugin);
     let undefined: Vec<_> = dynamic.args.undefined.iter().map(|name| name.to_vec()).collect();
     let macho = &state.macho;
-    let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle);
+    let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
     let emulation = (
         state.optimization.args.emulation,
         state.optimization.args.osabi,
+        state.optimization.args.merge_sections,
         &state.optimization.emulation_error,
         state.optimization.args.arm.bare_metal,
         state.pe.machine,
         state.pe.lld_link,
     );
     format!(
-        "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} \
+        "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
          {undefined:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
@@ -101,7 +103,13 @@ fn outcome(words: &[&str]) -> String {
 #[test]
 fn both_routes_read_every_word_alike() {
     let mut words = spellings::gnu();
-    words.extend(["", "-", "--", "a=b.o", "-L", "-L=x", "-Lx=y", "-l:a.o", "-l=x", "-ox=y", "-o=x"].map(str::to_owned));
+    words.extend(
+        [
+            "", "-", "--", "a=b.o", "-L", "-L=x", "-Lx=y", "-l:a.o", "-l=x", "-ox=y", "-o=x", "-O", "-O0", "-O1",
+            "-O2", "-O3", "-O4",
+        ]
+        .map(str::to_owned),
+    );
     let mut differ = BTreeSet::new();
     for word in &words {
         let joined = ["=x", "=", "x", "=x=y"].map(|value| format!("{word}{value}"));

@@ -23,6 +23,7 @@
 "rustix.backend.io.errno.Errno" = "Std.U16"
 "rustix.backend.io.errno.Errno.Insts.CoreCmpPartialEqErrno.eq" = "fun x y => ok (decide (x = y))"
 "rustix.backend.io.errno.Errno.INTR" = "ok 4#u16"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 "core.str.error.Utf8Error" = "Unit"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
@@ -510,7 +511,7 @@ types = ["bald_call_graph_types.SymbolName", "bald_script_sections.Sections", "b
 functions = ["bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default"]
 uses = ["output-apply-types", "input-selection"]
 cases = "CommandCases"
-modules = { CommandWords = ["parse_scope", "parse_mode"], CommandInputs = ["change", "push_ok'"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_loader", "took_value", "parse_switch", "set_switch"], CommandRead = [], CommandLine = [], CommandSpelled = ["covered", "same_line", "clang_spelled", "clang_pie_spelled", "rust_debug_spelled"], CommandTaken = ["joined_eq", "word_alone", "word_value", "word_split", "word_file", "word_keyword", "word_machine", "reads_more", "read_all"], CommandStart = ["input", "common", "layout", "link", "dynamic", "macho"], CommandPlain = ["plain", "finish_plain"], BaldStageCommand = ["command", "options", "builds", "settles", "archives"], CommandOpens = ["finds", "Opened.unique", "same_bracket", "opens", "opened_arguments"] }
+modules = { CommandWords = ["parse_scope", "parse_mode"], CommandInputs = ["change", "push_ok'"], CommandOptions = ["took_scope", "took_section", "took_removal", "took_mode", "took_loader", "took_value", "parse_switch", "set_switch"], CommandRead = [], CommandLine = [], CommandSpelled = ["covered", "same_line", "clang_spelled", "clang_pie_spelled", "gcc_pie_spelled", "gcc_spelled", "rust_debug_spelled", "rust_release_spelled"], CommandTaken = ["joined_eq", "word_alone", "word_value", "word_split", "word_file", "word_keyword", "word_machine", "level_eq", "word_level", "word_plugin", "word_hint", "reads_more", "read_all"], CommandStart = ["input", "common", "layout", "link", "dynamic", "macho"], CommandPlain = ["plain", "finish_plain"], BaldStageCommand = ["command", "options", "builds", "settles", "archives"], CommandOpens = ["finds", "Opened.unique", "same_bracket", "opens", "opened_arguments"] }
 
 [archive-providers]
 roots = ["crate::enter_unique", "crate::group", "crate::_::first_unselected_provider", "crate::_::select_member", "crate::_::deselect", "crate::_::is_selected"]
