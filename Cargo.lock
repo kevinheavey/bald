@@ -12019,6 +12019,7 @@ dependencies = [
  "bald-env",
  "bald-error",
  "bald-input-file-name",
+ "bald-macho-atom-lookup",
  "bald-macho-commands",
  "bald-macho-core",
  "bald-macho-fat",
