@@ -367,6 +367,7 @@ theorem prepare_traced {o : Options} {inputs : List Input} {x : Image} (ok : pre
   unfold prepare at ok
   obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨p,scanned,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨y,built,ok⟩ := CoreLink.bind_ok.mp ok
   have same : y = x := by

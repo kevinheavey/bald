@@ -83,22 +83,17 @@ def gap(flavor, request, archive, shared, order, policy):
     definition of the archive where the linker uses the one of the library."""
     archive, shared = ({**FORMS, **OTHERS}[name.removesuffix("-weak")] for name in (archive, shared))
     late = order[-1] == "library"
-    if flavor == "ld.lld":
-        if request == "bare":
-            names = archive in ("", "@@V", "@@W") and shared in ("", "@@V", "@@W") and (archive or policy)
-            return "exports" if names and late else None
-        if archive == "@@V":
-            return "accepts" if shared not in ("@V", "@@V") else "exit" if late else None
-        if archive == "@V" and (late if shared in ("@V", "@@V") else shared != "@W" and not policy):
-            return "exports"
-        return None
-    if policy or order.index("archive") < order.index("caller"):
-        return None
-    if archive.startswith("@@") and shared == archive[1:] and (request == "bare" or archive == "@@V"):
-        return "exports" if late else "accepts" if request == "bare" else None
-    if request == "at" and archive == "@V" and (late if shared in ("@V", "@@V") else shared != "@W"):
-        return "exports"
-    return None
+    if flavor == "ld.bfd":
+        after = order.index("archive") == 2 and not policy
+        return "accepts" if request == "bare" and archive.startswith("@@") and shared == archive[1:] and after else None
+    if request == "bare":
+        if archive.startswith("@@") and shared == archive[1:]:
+            return None if policy else "exports"
+        names = archive in ("", "@@V", "@@W") and shared in ("", "@@V", "@@W") and (archive or policy)
+        return "exports" if names and late else None
+    if archive == "@@V":
+        return "accepts" if shared not in ("@V", "@@V") else "exit" if late else None
+    return "exports" if archive == "@V" and late and shared in ("@V", "@@V") else None
 
 
 def difference(expected, got):

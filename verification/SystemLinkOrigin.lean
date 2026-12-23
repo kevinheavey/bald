@@ -14,12 +14,16 @@ structure Uses (p : Plan) (i : Nat) (r : Reloc) (rule : Rule) (k : Key) : Prop w
   known : p.machine.rule r.code = some rule
   real : p.machine.marker r.code = false
 
-/-- Why a relocation leads to this need. -/
+/-- These two names are for the same variable of library `l`. -/
+def Shares (p : Plan) (l : Nat) (k j : Key) : Prop := ∃ s n, p.place k = .shared l s ∧ p.place j = .shared l n ∧
+  p.link.source.libraries[l]!.symbols[s]!.value = p.link.source.libraries[l]!.symbols[n]!.value
+
+/-- Why a relocation leads to this need. A copy can ask by a longer name of the same variable. -/
 def Asks (p : Plan) (i : Nat) (r : Reloc) (rule : Rule) (k : Key) : Need → Prop
   | .slot s j => j = k ∧ rule.value.slot = some s
   | .call j => j = k ∧ p.dynamic k = true
   | .resolver j | .canonical j => j = k
-  | .copy c => c.key = k ∧ p.dynamic k = true ∧ ∃ s, p.place k = .shared c.library s
+  | .copy c => p.dynamic k = true ∧ p.Shares c.library k c.key
   | .field a => rule.value = .address ∧ (p.atoms[i]?.any fun s => s.data.writes) = true ∧
       (p.dynamic k = true ∧ a = ⟨.field i r.offset,.pointer,some k,.constant r.addend⟩ ∨
         p.dynamic k = false ∧ p.moves k = true ∧ a = ⟨.field i r.offset,.relative,none,.address k r.addend⟩)
@@ -29,7 +33,7 @@ structure Traced (p q : Plan) : Prop where
   slots : ∀ e ∈ q.slots, ∃ i r rule k, p.Uses i r rule k ∧ rule.value.slot = some e.1 ∧ e.2.1 = slotKey e.1 k
   calls : ∀ k ∈ q.calls, ∃ i r rule, p.Uses i r rule k ∧ p.dynamic k = true
   resolvers : ∀ k ∈ q.resolvers, p.indirect k = true ∧ (k ∈ exported p.options p.link ∨ ∃ i r rule, p.Uses i r rule k)
-  copies : ∀ c ∈ q.copies, ∃ i r rule, p.Uses i r rule c.key ∧ p.dynamic c.key = true ∧ ∃ s, p.place c.key = .shared c.library s
+  copies : ∀ c ∈ q.copies, ∃ i r rule k, p.Uses i r rule k ∧ p.dynamic k = true ∧ p.Shares c.library k c.key
   fields : ∀ a ∈ q.fields, ∃ i r rule k, p.Uses i r rule k ∧ p.Asks i r rule k (.field a)
 
 /-- The two plans are of the same link. -/
@@ -46,7 +50,7 @@ private theorem Same.indirect {p q : Plan} (g : Same p q) (k : Key) : q.indirect
   simp only [Plan.indirect,g.dynamic,Plan.kind,Plan.libraryRow,Plan.place,g.link]
 
 private theorem Same.asks {p q : Plan} (g : Same p q) {i r rule k n} (h : q.Asks i r rule k n) : p.Asks i r rule k n := by
-  cases n <;> simpa only [Asks,g.dynamic,Plan.place,Plan.moves,g.link,g.options,g.atoms] using h
+  cases n <;> simpa only [Asks,Shares,g.dynamic,Plan.place,Plan.moves,g.link,g.options,g.atoms] using h
 
 private theorem Same.add {p q : Plan} (g : Same p q) (n : Need) : Same p (q.add n) := by
   cases n <;> simp only [Plan.add,addSlot,addCall,addResolver] <;> (repeat' split) <;> exact ⟨g.options,g.link,g.atoms⟩
@@ -86,11 +90,11 @@ private theorem add_traced {p q : Plan} (g : Same p q) (t : Traced p q) {i r rul
       · exact ⟨by rw [← g.indirect]; exact h.1,.inr ⟨i,r,rule,uses⟩⟩
   | canonical j => exact ⟨t.slots,t.calls,t.resolvers,t.copies,t.fields⟩
   | copy c =>
-    obtain ⟨rfl,open_,place⟩ := asks
+    obtain ⟨open_,same⟩ := asks
     refine ⟨t.slots,t.calls,t.resolvers,fun e he => ?_,t.fields⟩
     rcases Array.mem_push.mp he with he | rfl
     · exact t.copies e he
-    · exact ⟨i,r,rule,uses,open_,place⟩
+    · exact ⟨i,r,rule,_,uses,open_,same⟩
   | field a =>
     refine ⟨t.slots,t.calls,t.resolvers,t.copies,fun e he => ?_⟩
     rcases Array.mem_push.mp he with he | rfl
@@ -111,6 +115,42 @@ private theorem need_ok {α : Type} {b : Bool} {m : String} {f : Unit → Result
   obtain ⟨u,h,rest⟩ := CoreLink.bind_ok.mp ok
   exact ⟨CoreLink.require_ok.mp h,rest⟩
 
+private theorem global_place {p : Plan} {k : Key} {l s : Nat} (owner : p.link.source.globals[k]!.owner = .shared l s) :
+    p.place k = .shared l s := by
+  have inside : k < p.link.source.globals.size := by
+    refine Decidable.byContradiction fun out => ?_
+    rw [getElem!_neg p.link.source.globals k out] at owner
+    cases owner
+  have global_ : p.link.isGlobal k = true := by simpa [Linkage.isGlobal] using inside
+  unfold place Linkage.place
+  rw [ite_eq_left global_,owner]
+
+/-- The search for a longer name starts with the relocation's own, and each step finds the same variable. -/
+private theorem longest_shares {p : Plan} {l s : Nat} {k : Key} (at_ : p.place k = .shared l s) (xs : List SharedSymbol) :
+    ∀ best, p.Shares l k best → p.Shares l k (xs.foldl (init := best) fun best x =>
+      match p.link.source.index[x.request]? with
+      | some j => match p.link.source.globals[j]!.owner with
+        | .shared m n => if m == l && p.link.source.libraries[l]!.symbols[n]!.value == p.link.source.libraries[l]!.symbols[s]!.value &&
+            p.link.source.libraries[l]!.symbols[n]!.size > ((p.libraryRow best).map (·.size)).getD 0 then j else best
+        | _ => best
+      | none => best) := by
+  induction xs with
+  | nil => exact fun _ h => h
+  | cons x xs ih =>
+    refine fun best same => ih _ ?_
+    dsimp only
+    split
+    · split
+      · rename_i owner
+        split
+        · rename_i bigger
+          simp only [Bool.and_eq_true,beq_iff_eq] at bigger
+          obtain ⟨⟨rfl,value⟩,_⟩ := bigger
+          exact ⟨s,_,at_,global_place owner,value.symm⟩
+        · exact same
+      · exact same
+    · exact same
+
 private theorem copy_asks {p : Plan} {i r rule l s k} {ns : List Need} (open_ : p.dynamic k = true) (place : p.place k = .shared l s)
     (ok : p.needCopy l s k = .ok ns) : ∀ n ∈ ns, p.Asks i r rule k n := by
   unfold needCopy at ok
@@ -123,7 +163,10 @@ private theorem copy_asks {p : Plan} {i r rule l s k} {ns : List Need} (open_ : 
   cases ok
   intro n hn
   cases List.mem_singleton.mp hn
-  exact ⟨rfl,open_,s,place⟩
+  refine ⟨open_,?_⟩
+  dsimp only
+  rw [← Array.foldl_toList]
+  exact longest_shares place _ _ ⟨s,s,place,place,rfl⟩
 
 private theorem fix_asks {p : Plan} {i r rule what k} {ns : List Need} (open_ : p.dynamic k = true)
     (ok : p.fix what k = .ok ns) : ∀ n ∈ ns, p.Asks i r rule k n := by
@@ -287,8 +330,8 @@ inductive Cause (p : Plan) (a : Action) : Prop where
   | field {i r rule k} (uses : p.Uses i r rule k) (asks : p.Asks i r rule k (.field a))
   | table {i r rule k s n} (uses : p.Uses i r rule k) (slot : rule.value.slot = some s) (listed : (s,slotKey s k,n) ∈ p.slots)
       (mem : a ∈ (p.entry s (slotKey s k) n).2)
-  | copy {i r rule k j} (uses : p.Uses i r rule k) (open_ : p.dynamic k = true) (shared : ∃ l s, p.place k = .shared l s)
-      (spot : a.spot = .copy j) (is : a = ⟨a.spot,.copy,some k,.zero⟩)
+  | copy {i r rule k j c} (uses : p.Uses i r rule k) (open_ : p.dynamic k = true) (shared : p.Shares c.library k c.key)
+      (listed : p.copies[j]? = some c) (is : a = ⟨.copy j,.copy,some c.key,.zero⟩)
   | call {i r rule k j} (uses : p.Uses i r rule k) (open_ : p.dynamic k = true) (listed : p.calls[j]? = some k)
       (spot : a.spot = .jump j) (named : a.symbol = some k)
   | resolver {k j} (local_ : p.indirect k = true) (why : k ∈ exported p.options p.link ∨ ∃ i r rule, p.Uses i r rule k)
@@ -328,8 +371,8 @@ theorem Traced.cause {p : Plan} (t : p.Traced p) {a : Action} (mem : a ∈ p.act
           exact .table uses known slot (List.mem_toArray.mp h)
         · obtain ⟨j,lt,rfl⟩ := Array.mem_iff_getElem.mp h
           simp only [Array.size_mapIdx] at lt
-          obtain ⟨i,r,rule,uses,open_,s,place⟩ := t.copies _ (Array.getElem_mem lt)
-          exact .copy (j := j) uses open_ ⟨_,s,place⟩ (by simp) (by simp)
+          obtain ⟨i,r,rule,k,uses,open_,same⟩ := t.copies _ (Array.getElem_mem lt)
+          exact .copy uses open_ same (Array.getElem?_eq_getElem lt) (by simp)
       subst whole
       split at hb
       · rcases Array.mem_append.mp hb with h | h

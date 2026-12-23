@@ -148,8 +148,7 @@ def archives(ref, bald):
             for k, tool in enumerate(tools):
                 name = f"{mode}-{j}-{k}"
                 run(*tool, "-o", name, *PIE, "main-bare.o", *args)
-                # GNU ld and Bald also extract a member that defines a tentative name. The reference does not yet.
-                expected = 59 if j == 0 and mode == "ld.bfd" and tool[0] != ref else 42
+                expected = 59 if j == 0 and mode == "ld.bfd" else 42
                 require(status(name) == expected, (tool, args, status(name), expected))
 
 

@@ -1310,10 +1310,8 @@ expects one, change the test with the linker. All test names are in `verificatio
   and the TLS tests pass `-lgcc_s` or the loader for this reason.
 - **Names that only an indirect library needs from the program.** GNU ld exports them. Without that the program does not start.
   LLD does not export them either. `link_libc_gc.py` passes `--export-dynamic-symbol=hook`.
-- **Tentative names.** GNU ld extracts an archive member that defines one. Then the program has another value. `archives` in
-  `link_dynamic_common.py` expects 42 instead of 59 from us.
-- **Copies.** GNU ld copies the whole variable for a larger alias at the same address, and does not export an alias that an earlier library
-  defines. `link_dynamic_copy_alias.py` skips the case `earlier` for us and does not run our `alias-sizes`. LLD does what we do.
+- **Copies.** GNU ld does not export another name of a copied variable if an earlier library defines that name. `link_dynamic_copy_alias.py`
+  skips the case `earlier` for us. LLD does what we do.
 - **Archive members and libraries with versions.** `gap` in `link_dynamic_archives.py` lists each case. In some of them the program
   calls another function than LLD's.
 
@@ -1325,12 +1323,11 @@ Links that others refuse, or files that differ without another result:
 - GNU ld refuses a wrong archive index. We ignore the index, like LLD.
   `link_runtime_archives.py` expects the same output for a wrong index.
 - GNU ld refuses a section group with member 0 or a member without `SHF_GROUP`, the address of an indirect function plus an offset,
-  `.preinit_array` in a shared object, `R_X86_64_NONE` for a dynamic name, a name that is thread-local in one library and data in a later
+  `R_X86_64_NONE` for a dynamic name, a name that is thread-local in one library and data in a later
   one, and TLS code whose sequence is damaged. LLD takes most of them. No test has them.
 - LLD refuses a relocation to a strong definition in a dropped COMDAT group. `link_libc_inline.py` expects the same output as without the change.
 
 In the comparison:
-- It accepts a writable segment that is also executable. `link_dynamic_objects.py` takes away write access instead.
 - It refuses a GNU ld file that names a protected thread-local variable in its own requests. `link_dynamic_tls_public.py` compares only our file.
 - `SystemLinkUnwindMain` accepts a record without augmentation data whose CIE says that it has some. `link_libc_mixed.py` uses
   the comparison for that case.

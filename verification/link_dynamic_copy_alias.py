@@ -188,8 +188,8 @@ read_twin: mov twin@GOTPCREL(%rip),%rax
 """)
     link(ref, "sizes.so", ["-shared", "-soname", "sizes.so", "sizes.o"])
     app = Path("alias-sizes")
-    # The reference and LLD copy only the first word.
-    for tool in ["ld.bfd"] + ([bald] if bald else []):
+    # LLD copies only the first word.
+    for tool in ["ld.bfd", ref] + ([bald] if bald else []):
         run(tool, "-o", app, *PIE, "through.o", "sizes.so")
         execute(app)
     link(ref, app, [*PIE, "through.o", "sizes.so"])
