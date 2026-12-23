@@ -304,6 +304,37 @@ def Link.callee (l : Link) (f i : Nat) : Result Referent := do
   | .thing t _ => .ok (if l.typeOf t = some type then .thing t 0 else .trap type)
   | _ => .ok (.trap type)
 
+/-- The type of a tag. -/
+def Link.tagType (l : Link) : Thing → Option FuncType
+  | .tag f n => do
+    let o ← l.files[f]?
+    typeAt o.module (← defined? o.module isTag o.module.tags n)
+  | .outside _ _ (.tag t) => some t
+  | _ => none
+
+/-- The type with which file `f` uses tag symbol `i`. -/
+def Link.tagDeclared (l : Link) (f i : Nat) : Option FuncType := do
+  let o ← l.files[f]?
+  let s ← o.symbols[i]?
+  match s.definition, s.import_ with
+  | .index n, _ => typeAt o.module (← defined? o.module isTag o.module.tags n)
+  | .undefined, some n => match (← o.module.imports[n]?).item with
+    | .tag t => typeAt o.module t
+    | _ => none
+  | _, _ => none
+
+/-- The tag that file `f` throws or catches through a symbol. No code could
+use one with another type, so that is an error. -/
+def Link.tag (l : Link) (f i : Nat) : Result Thing := do
+  let s ← must (l.symbol? (f, i)) "no such symbol"
+  require (s.kind = .tag) s!"{s.name} is not a tag"
+  let type ← must (l.tagDeclared f i) s!"unsupported type of {s.name}"
+  match ← l.referent f i with
+  | .thing t _ =>
+    require (l.tagType t = some type) s!"tag type mismatch: {s.name}"
+    .ok t
+  | _ => .error s!"{s.name} is missing"
+
 /-- What the field of a fixup must hold. -/
 inductive Claim where
   /-- The number of a thing, plus an offset less a base. -/
@@ -365,7 +396,7 @@ def Link.claim (l : Link) (im : Image) (f here : Nat) (fx : Fixup) : Result Clai
         require (Symbol.weak s) "address of a function with two types"
         .ok (.fixedPointer 0)
   | .table, .symbol i => named i .table
-  | .tag, .symbol i => named i .tag
+  | .tag, .symbol i => return .thing (← l.tag f i) 0
   | .slot, .symbol i => pointer i .func 0
   | .slotFromBase, .symbol i => pointer i .func im.tableBase
   -- This is for modules at a fixed address, where `__memory_base` is zero.

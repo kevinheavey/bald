@@ -140,25 +140,6 @@ theorem checkPart_sound {p l im name data x} (h : checkPart p l im name data x =
 
 /-! ## Sections of the linker's own -/
 
-/-- The features that inputs use, and complaints about combinations that do not go together. -/
-def Link.features (l : Link) (s : Settings) : List String × List String :=
-  let files := l.listed.filterMap (l.files[·]?)
-  let used := files.flatMap fun o => o.features.filterMap fun (c, n) => if c = '+' ∨ c = '=' then some (n, o.path) else none
-  let allowed := s.features.getD (used.map (·.1))
-  let errors := if !s.checkFeatures then [] else
-    (used.filterMap fun (n, path) =>
-      if allowed.contains n then none else some s!"Target feature '{n}' used by {path} is not allowed.") ++
-    (files.flatMap fun o => o.features.filterMap fun (c, n) =>
-      if c ≠ '-' then none else (used.find? (·.1 = n)).map fun (_, path) =>
-        s!"Target feature '{n}' used in {path} is disallowed by {o.path}. Use --no-check-features to suppress.") ++
-    (if s.sharedMemory then ["atomics", "bulk-memory"].filterMap fun n => if allowed.contains n then none else
-        some s!"'{n}' feature must be used in order to use shared memory" else []) ++
-    (files.flatMap fun o => o.features.filterMap fun (c, n) =>
-      if c ≠ '=' then none else (files.find? fun p => p.features.all (· ≠ ('+', n)) ∧ p.features.all (· ≠ ('=', n))).map fun p =>
-        s!"Missing target feature '{n}' in {p.path}, required by {o.path}. Use --no-check-features to suppress.")
-  let sorted := (allowed ++ s.extraFeatures).mergeSort fun a b => a ≤ b
-  (sorted.foldr (fun n out => if out.head? = some n then out else n :: out) [], errors)
-
 /-- The tools and languages of all inputs. -/
 def Link.producers (l : Link) : Result (List (String × List (String × String))) := do
   let mut out : List (String × List (String × String)) := []

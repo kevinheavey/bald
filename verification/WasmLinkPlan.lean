@@ -145,6 +145,7 @@ def Image.pointed (im : Image) : Claim → Result Nat
 
 def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && l.files.any (·.module.imports.any (isTable ·.item)))
+    ((l.features s).1.contains "mutable-globals")
   let r ← l.gather offers
   let rank : Std.HashMap Nat Nat := l.listed.zipIdx.foldl (fun m (f, i) => m.insert f i) {}
   /- Things of one kind in the order of the files. -/
@@ -159,6 +160,9 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
     | _ => false
   require (outside .memory).isEmpty "a symbol cannot import memory"
   let imports := #[Space.func, .table, .global, .tag].flatMap outside
+  -- The host has one tag to give by each name.
+  let tags := (outside .tag).toList.filterMap fun | .outside m n _ => some (m, n) | _ => none
+  if let some (_, name) := tags.find? fun n => tags.count n > 1 then throw s!"tag type mismatch: {name}"
   let mut at_ := number {} 0 (outside .func)
   at_ := number at_ 0 (outside .global)
   at_ := number at_ 0 (outside .tag)

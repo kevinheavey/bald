@@ -179,13 +179,19 @@ theorem verify_sound {s l im b} (h : verify s l im b = .ok ()) : Sound s l b := 
 
 /-! ## The link -/
 
-/-- Undefined data that `--import-undefined` alone does not excuse. -/
-def Link.missingData (l : Link) (im : Image) : Option String :=
+/-- An undefined name that `--import-undefined` alone does not excuse. That
+option is for functions, though a host can supply what an input or a stub
+library says that it does. -/
+def Link.missing (l : Link) (im : Image) : Option String :=
   im.place.toList.findSome? fun (t, _) =>
     let in_ (f : Nat) (fixups : List Fixup) := fixups.findSome? fun fx => match fx.target with
       | .symbol i => match l.symbol? (f, i), l.referent f i with
-        | some s, .ok .null => if s.kind = .data ∧ !Symbol.weak s then
-            some s!"{(l.files[f]!).path}: undefined symbol: {s.name}" else none
+        | some s, .ok r =>
+          let excused := s.kind = .func ∨ Symbol.weak s ∨ Symbol.explicit s ∨ l.options.stubs.contains s.name
+          match r with
+          | .null | .thing (.outside ..) _ =>
+            if excused then none else some s!"{(l.files[f]!).path}: undefined symbol: {s.name}"
+          | _ => none
         | _, _ => none
       | _ => none
     match t with
@@ -218,7 +224,7 @@ def link (s : Settings) (inputs : List Input) : Result (ByteArray × List String
   let warnings := l.mismatches
   require (!s.fatalWarnings || warnings.isEmpty) ("\n".intercalate warnings)
   let p ← l.plan s
-  if s.options.allowUndefined ∧ !s.ignoreUndefined then if let some e := l.missingData p.image then throw e
+  if s.options.allowUndefined ∧ !s.ignoreUndefined then if let some e := l.missing p.image then throw e
   let (w, m, groups) ← p.write
   checkMutable s l m
   let customs ← w.customs m groups (l.joins s.strip)

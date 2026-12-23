@@ -114,13 +114,33 @@ def Link.offer? (l : Link) (name : String) : Option Offered :=
     [Space.func, .global, .table, .tag].findSome? fun space =>
       if (exportClaim false space r).isSome then some ⟨name, space, r⟩ else none
 
+/-- The features that inputs use, and complaints about combinations that do not go together. -/
+def Link.features (l : Link) (s : Settings) : List String × List String :=
+  let files := l.listed.filterMap (l.files[·]?)
+  let used := files.flatMap fun o => o.features.filterMap fun (c, n) => if c = '+' ∨ c = '=' then some (n, o.path) else none
+  let allowed := s.features.getD (used.map (·.1))
+  let errors := if !s.checkFeatures then [] else
+    (used.filterMap fun (n, path) =>
+      if allowed.contains n then none else some s!"Target feature '{n}' used by {path} is not allowed.") ++
+    (files.flatMap fun o => o.features.filterMap fun (c, n) =>
+      if c ≠ '-' then none else (used.find? (·.1 = n)).map fun (_, path) =>
+        s!"Target feature '{n}' used in {path} is disallowed by {o.path}. Use --no-check-features to suppress.") ++
+    (if s.sharedMemory then ["atomics", "bulk-memory"].filterMap fun n => if allowed.contains n then none else
+        some s!"'{n}' feature must be used in order to use shared memory" else []) ++
+    (files.flatMap fun o => o.features.filterMap fun (c, n) =>
+      if c ≠ '=' then none else (files.find? fun p => p.features.all (· ≠ ('+', n)) ∧ p.features.all (· ≠ ('=', n))).map fun p =>
+        s!"Missing target feature '{n}' in {p.path}, required by {o.path}. Use --no-check-features to suppress.")
+  let sorted := (allowed ++ s.extraFeatures).mergeSort fun a b => a ≤ b
+  (sorted.foldr (fun n out => if out.head? = some n then out else n :: out) [], errors)
+
 /-- Every export but memory, in order. Beyond what `required` lists, wasm-ld
-exports names of its own when told to export everything. -/
-def Link.offers? (l : Link) (table : Bool) : Result (List Offered) := do
+exports names of its own when told to export everything. That includes the
+stack pointer only if the inputs allow mutable globals. -/
+def Link.offers? (l : Link) (table mutable_ : Bool) : Result (List Offered) := do
   let own := if l.options.exportAll then
-      madeFunctions ++ madeGlobals ++ madeData.filter fun n => n != "__stack_pointer"
+      madeFunctions ++ madeGlobals ++ madeData
     else if l.options.exportDynamic then ["__stack_pointer"] else []
-  let extra := (own.filter fun n => !l.chosen.contains n) ++ if table then [tableName] else []
+  let extra := (own.filter fun n => !l.chosen.contains n && (mutable_ || n != "__stack_pointer")) ++ if table then [tableName] else []
   let names := (l.required ++ extra).filter fun n => !l.options.memoryNames.contains n
   let (_, names) := names.foldl (fun (seen, out) n =>
     if seen.contains n then (seen, out) else (seen.insert n, n :: out)) ((∅ : Std.HashSet String), [])
