@@ -265,6 +265,25 @@ cannot prove these about Rust:
   asks for the number of threads or its own index is outside the model.
 - rustc and LLVM keep the meaning of the Rust that Aeneas translated, on every thread.
 
+**Assumptions about unwind records.** `image` in
+[FrameImage](../verification/aeneas/FrameImage.lean) assumes these of the Rust around the
+functions it proves. Aeneas does not translate the first two functions, which hold borrows of the
+inputs in tables or across a loop:
+
+- `collect_serial` and `collect_parallel` in `bald-eh-frame` keep the live FDEs and the CIEs that they use,
+  without gaps, and each FDE's bytes are those of its input record. The FDEs of a CIE follow it
+  directly, as in the reference. Bald keeps the input's order, so this fails when a file reuses
+  the CIE of an earlier file after other CIEs. The theorem says nothing about such links yet.
+- `write_run` in `bald-output-apply-eh` copies each record, then stores what `EhReloc::value` and
+  `cie_pointer` return at offsets 8 and 4, and nothing else.
+  `section_target` gives it the address of the code.
+- The only relocation of an FDE is that of its code address, so exception tables (LSDA pointers) are not covered.
+  Each CIE's bytes in the output, with its personality pointer, are taken to be the reference's.
+- The layout reserves room for exactly these records and the header, at addresses that reach each other.
+- `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
+  into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
+- No live FDE has an empty range. Bald leaves those out of the header, but the reference does not.
+
 **Done when** one theorem covers a complete static x86-64 link and its
 assumptions concern only the compiler, OS, libraries and translation tool.
 
@@ -783,10 +802,12 @@ A stage is finished when its statement is proved for the shipped code, apart fro
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86 and 87:
 read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) first.
 
-**Stream 88 so far.** [Proved](aeneas.md#small-crates-from-one-catalog): how the code address and size of
-an FDE are read, and every byte of a narrow `.eh_frame_hdr` for a sorted table. Left: which records
-are kept and where they go, their relocated fields, the sorted table itself, the rewriting of absolute
-encodings, and the stage statement.
+**Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not proved.
+[FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
+cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
+Left: derive `Frames.Audit.Indexed` from these cells, prove the rest of the claim (sizes and completeness), and replace
+the assumptions with proofs, starting with `write_run` and `parse_records`. Bald only rewrites absolute encodings
+(`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 
 ### Parts of an incremental link
 

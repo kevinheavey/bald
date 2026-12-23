@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Order};
-use bald_binary_write::{signed32, unsigned32};
+use bald_binary_write::signed32;
 use bald_eh_frame_hdr::Far;
 use bald_eh_frame_policy::errors::{absolute_in_pic, range_error};
 use bald_elf_abi::Rela;
@@ -383,10 +383,6 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             }
             let (s, a) = layout.section_target(obj, symbol, s, rela.r_addend)?;
             let p = frag_addr.wrapping_add(rel as u64);
-            let relocation_error = || range_error(layout.arch, obj, &rela);
-            let checked_signed32 = |value| signed32(value).ok_or_else(relocation_error);
-            let checked_unsigned32 = |value| unsigned32(value).ok_or_else(relocation_error);
-            let absolute = s.wrapping_add_signed(a);
             // The scan refused globals an absolute field cannot hold in a
             // PIC image, where nothing relocates .eh_frame; locals are left
             // to here, where every field is classified anyway.
@@ -400,54 +396,30 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     absolute_in_pic(layout.arch, obj, &rela)?;
                 }
             }
+            // Naming the common kinds again lets the compiler choose once
+            // for both the value and the store.
+            let value = |kind: EhReloc, unsigned| {
+                kind.value(s, a, p, unsigned).ok_or_else(|| range_error(layout.arch, obj, &rela))
+            };
             match kind {
-                EhReloc::Abs64 => write64(out, field, s.checked_add_signed(a).ok_or_else(relocation_error)?),
-                EhReloc::Pc64 => write64(out, field, absolute.wrapping_sub(p)),
-                EhReloc::Pc32 => write32(
-                    out,
-                    field,
-                    if unsigned {
-                        checked_unsigned32(absolute.wrapping_sub(p))?
-                    } else {
-                        checked_signed32(absolute.wrapping_sub(p) as i64)?
-                    },
-                ),
+                EhReloc::Abs64 => write64(out, field, value(EhReloc::Abs64, false)?),
+                EhReloc::Pc64 => write64(out, field, value(EhReloc::Pc64, false)?),
+                EhReloc::Pc32 => write32(out, field, value(EhReloc::Pc32, unsigned)? as u32),
                 EhReloc::Pc16 => {
                     if !EXTENDED {
                         return Err(literal("internal .eh_frame extension dispatch mismatch"));
                     }
-                    let value = absolute.wrapping_sub(p) as i64;
                     let unsigned = unsigned || rel == 8 && matches!(frag.kind, FragKind::Fde { pc_enc: 0x12, .. });
-                    let (minimum, maximum) = if unsigned { (0, 0x1_0000) } else { (-0x8000, 0x8000) };
-                    if !(minimum..maximum).contains(&value) {
-                        return Err(relocation_error());
-                    }
-                    bald_elf_byteorder::write(out, field, 2, BE, value as u64 & 0xffff);
+                    bald_elf_byteorder::write(out, field, 2, BE, value(EhReloc::Pc16, unsigned)?);
                 }
-                EhReloc::PcWrap32 => write32(out, field, absolute.wrapping_sub(p) as u32),
-                EhReloc::Unsigned32 => {
-                    write32(out, field, checked_unsigned32(s.checked_add_signed(a).ok_or_else(relocation_error)?)?)
-                }
-                EhReloc::Abs32S => write32(out, field, checked_signed32(absolute as i64)?),
-                EhReloc::Abs32 => write32(
-                    out,
-                    field,
-                    signed32(absolute as i64).or_else(|| unsigned32(absolute)).ok_or_else(relocation_error)?,
-                ),
-                // i386 and RISC-V specify their absolute 32-bit relocation
-                // result modulo the field width.
-                EhReloc::Wrap32 => write32(out, field, absolute as u32),
-                EhReloc::Abs16 => {
-                    let v = absolute as i64;
-                    if !(-0x8000..0x1_0000).contains(&v) {
-                        return Err(relocation_error());
-                    }
-                    bald_elf_byteorder::write(out, field, 2, BE, v as u64 & 0xffff);
+                EhReloc::Abs16 => bald_elf_byteorder::write(out, field, 2, BE, value(EhReloc::Abs16, false)?),
+                EhReloc::PcWrap32 | EhReloc::Unsigned32 | EhReloc::Abs32S | EhReloc::Abs32 | EhReloc::Wrap32 => {
+                    write32(out, field, value(kind, false)? as u32)
                 }
                 // riscv in-place label-difference arithmetic (ADD/SUB/SET at a
                 // byte width; SET6/SUB6 touch only the low 6 bits).
                 EhReloc::Rv(kind, w) => {
-                    let v = absolute;
+                    let v = s.wrapping_add_signed(a);
                     let cur = bald_elf_byteorder::read(out, field, w, BE).unwrap_or(0);
                     let res = match kind {
                         RvKind::Add => cur.wrapping_add(v),
@@ -459,7 +431,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
                     };
                     bald_elf_byteorder::write(out, field, w, BE, res);
                 }
-            };
+            }
         }
         if let Some(record) = rewrite {
             for &input in &record.fields {
@@ -485,9 +457,7 @@ fn write_run<const BE: bool, const CLEAR_GAPS: bool, const REPLAY: bool, const E
             // Rewrite the CIE pointer: distance from this field back to the
             // (possibly deduplicated, relocated) owning CIE.
             let cie_addr = osec.addr + layout.eh.base + layout.eh.frags[cie.index()].out_off;
-            let delta = (frag_addr + 4)
-                .checked_sub(cie_addr)
-                .and_then(|delta| u32::try_from(delta).ok())
+            let delta = bald_output_eh_reloc::cie_pointer(frag_addr, cie_addr)
                 .ok_or_else(|| missing("FDE CIE pointer exceeds its 32-bit field"))?;
             write32(out, dst_off + 4, delta);
 
