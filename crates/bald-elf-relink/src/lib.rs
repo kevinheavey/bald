@@ -8,6 +8,7 @@ use bald_fast_relink_probe::{
 use bald_input_cache_state as input_cache;
 use bald_input_load::InputContext;
 use bald_output_io::OutputTransaction;
+use bald_relink_artifact::map::{self, Map};
 use bald_timing::{Timer, report};
 
 mod ctf;
@@ -19,7 +20,7 @@ mod unmoved;
 pub struct Plan<'cmd> {
     lazy: Option<Box<bald_relink_lazy_patch::Patch>>,
     verdict: FastVerdict,
-    map: Option<bald_elf_relink_map::Map>,
+    map: Option<Map>,
     mode: bald_output_io::OutputMode,
     endbr: Option<bald_elf_incr_endbr::Pending>,
     errata: Option<bald_elf_incr_errata::patch::Pending>,
@@ -156,9 +157,11 @@ pub fn cached<'cmd>(par: &bald_par::Par, context: &InputContext<'_>, args: &Link
     if let Some(path) = &args.common.map_file
         && !matches!(verdict, FastVerdict::Full(_))
     {
-        map = bald_elf_relink_map::load(par, cache, path).and_then(|map| match &verdict {
+        map = map::load(par, cache, path).and_then(|map| match &verdict {
             FastVerdict::Null(plan) if plan.rename.is_none() => Some(map),
-            FastVerdict::Patch(plan) if plan.cache.rename.is_none() => bald_elf_relink_map::patched(map, path, plan),
+            FastVerdict::Patch(plan) if plan.cache.rename.is_none() => {
+                bald_elf_relink_map::rewrite(&map.into_bytes(path)?, plan).map(Map::Copy)
+            }
             FastVerdict::Full(_) | FastVerdict::Null(_) | FastVerdict::Patch(_) => None,
         });
         if map.is_none() {
@@ -343,7 +346,7 @@ pub fn complete(
     }
     let null = matches!(&plan.verdict, FastVerdict::Null(_));
     if !null && map.is_some() {
-        bald_elf_relink_map::before_patch(cache.read());
+        map::before_patch(cache.read());
     }
     let result = bald_fast_relink::complete_fast_relink_mode(
         par,
@@ -383,7 +386,7 @@ pub fn complete(
         }
         if let Some(map) = map {
             let retained = plan.map.context("the recorded map became unavailable")?;
-            bald_elf_relink_map::replay(par, context, (output, map), retained, null, transaction)?;
+            map::replay(par, context, (output, map), retained, null, transaction)?;
         }
         if null {
             bald_elf_replace_verified::preserve_null(par, cache);

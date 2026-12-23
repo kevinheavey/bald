@@ -152,33 +152,16 @@ pub fn try_fast(
         }
         return false;
     }
-    let map = opts.map.as_ref().map(|_| bald_relink_artifact::load(par, cache.read()));
-    if matches!(map, Some(None)) {
+    let mut map = opts.map.as_ref().and_then(|map| bald_relink_artifact::map::load(par, cache.read(), map));
+    if opts.map.is_some() && map.is_none() {
         if opts.stats {
             let _ =
                 writeln!(std::io::stderr(), "bald: fast relink declined: side-output contract: no valid recorded map");
         }
         return false;
     }
-    let map = map.as_ref().and_then(|v| v.as_deref());
-    let prepare_map = |replacement: Option<&[u8]>| -> Result<_, String> {
-        let Some((path, bytes)) = opts.map.as_ref().zip(replacement.or(map)) else { return Ok(None) };
-        let transaction = bald_output_io::OutputTransaction::default();
-        bald_output_io::write_artifact(par, path, bytes, &transaction)
-            .and_then(|()| transaction.publish(par))
-            .map_err(|error| format!("{error:#}"))?;
-        Ok(Some(transaction))
-    };
-    // The record a map was loaded from still holds for a link in which
-    // nothing changed, no input's name either.
-    let finish_map = |report: Option<bald_output_io::OutputTransaction>, unchanged: bool| {
-        if let Some((transaction, path)) = report.zip(opts.map.as_ref()) {
-            if !unchanged {
-                bald_relink_artifact::after_publish(par, cache.read(), &opts.module.output, path, &transaction);
-            }
-            return transaction.commit(par).map(bald_wasm_options::remove_superseded).is_ok();
-        }
-        true
+    let commit = |transaction: bald_output_io::OutputTransaction| {
+        transaction.commit(par).map(bald_wasm_options::remove_superseded).is_ok()
     };
     let current = || direct_inputs(opts, argv);
     let verdict = bald_fast_relink_cache::foreign_relink(par, cache.read(), &current, None);
@@ -206,23 +189,48 @@ pub fn try_fast(
                 },
                 ctime_ns: loaded.out_ctime_ns,
             });
-            if let Ok(report) = prepare_map(None)
-                && bald_fast_relink_commit::commit_null(par, cache, &plan).is_ok()
-            {
+            let transaction = bald_output_io::OutputTransaction::default();
+            let files = opts.map.as_deref().map(|map| (&*opts.module.output, map));
+            let report = files.zip(map.take()).map_or(Ok(()), |(files, retained)| {
+                bald_relink_artifact::map::replay(par, context, files, retained, true, &transaction)?;
+                transaction.publish(par)
+            });
+            if report.is_ok() && bald_fast_relink_commit::commit_null(par, cache, &plan).is_ok() {
                 if let Some(before) = before {
                     let renamed = plan.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
                     bald_wasm_incr::follow_null(cache, &opts.module.output, before, renamed);
                 }
-                if finish_map(report, plan.rename.is_none()) {
+                if commit(transaction) {
                     timer.phase("null-link");
                     return true;
                 }
             }
         }
         ForeignVerdict::Changed(changes) if opts.record_patch => {
-            match bald_wasm_incr::patch(par, context, cache, opts, &changes, map, prepare_map) {
-                Ok(report) => {
-                    if finish_map(report, false) {
+            let bytes = opts.map.as_ref().zip(map.take()).and_then(|(path, map)| map.into_bytes(path));
+            if opts.map.is_some() && bytes.is_none() {
+                return false;
+            }
+            let bytes = bytes.as_deref();
+            // The record describes the output the patch changes.
+            bald_relink_artifact::map::before_patch(cache.read());
+            let prepare_map = |replacement: Option<&[u8]>| -> Result<_, String> {
+                let transaction = bald_output_io::OutputTransaction::default();
+                if let Some((path, bytes)) = opts.map.as_ref().zip(replacement.or(bytes)) {
+                    bald_output_io::write_artifact(par, path, bytes, &transaction)
+                        .and_then(|()| transaction.publish(par))
+                        .map_err(|error| format!("{error:#}"))?;
+                }
+                Ok(transaction)
+            };
+            match bald_wasm_incr::patch(par, context, cache, opts, &changes, bytes, prepare_map) {
+                Ok(transaction) => {
+                    if commit(transaction) {
+                        if let Some((map, loaded)) = opts.map.as_ref().zip(cache.read().loaded()) {
+                            let generation = bald_input_cache_format::Generation(loaded.generation);
+                            let output = &opts.module.output;
+                            bald_relink_artifact::map::record(par, cache.read(), generation, output, map);
+                        }
                         timer.phase("patch-link");
                         return true;
                     }

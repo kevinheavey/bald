@@ -2,6 +2,8 @@
 //! shared output proof runs first; this sealed record binds the map to that
 //! exact output generation. Resizing/re-placement must regenerate the map.
 
+pub mod map;
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_output_identity::OUTPUT_DIGEST_LEN;
 use bald_fast_relink_plan::{FastRelinkMiss, ForeignVerdict};
@@ -161,32 +163,6 @@ pub fn save_payload(par: &bald_par::Par, cache: &Path, output: &Path, payload: &
     result
 }
 
-/// Recreate the map of a link in which nothing changed, no input's name
-/// either. The record `load` read it from still describes that output and
-/// those inputs, so unlike [`replay`] this does not write the record again.
-pub fn replay_unchanged(
-    par: &bald_par::Par,
-    map: &Path,
-    bytes: &[u8],
-    transaction: &bald_output_io::OutputTransaction,
-) -> anyhow::Result<()> {
-    bald_output_io::write_artifact(par, map, bytes, transaction)
-}
-
-/// Recreate the map even if a build system deleted or edited its old copy.
-pub fn replay(
-    par: &bald_par::Par,
-    cache: CacheRead<'_>,
-    output: &Path,
-    map: &Path,
-    bytes: &[u8],
-    transaction: &bald_output_io::OutputTransaction,
-) -> anyhow::Result<()> {
-    bald_output_io::write_artifact(par, map, bytes, transaction)?;
-    after_publish(par, cache, output, map, transaction);
-    Ok(())
-}
-
 /// The digest `load` last took, with the output's path and identity.
 type Taken = (PathBuf, bald_input_name::MetadataIdentity, [u8; OUTPUT_DIGEST_LEN]);
 static TAKEN: bald_par::Mutex<Option<Taken>> = bald_par::Mutex::new(None);
@@ -209,50 +185,4 @@ pub fn output_digest(par: &bald_par::Par, output: &Path) -> Option<[u8; OUTPUT_D
         TAKEN.with(|taken| *taken = Some((output.to_owned(), before, digest)));
     }
     Some(digest)
-}
-
-/// Record only a published output and published map, never their working files.
-pub fn save(par: &bald_par::Par, cache: &Path, output: &Path, map: &Path, manifest: u64) {
-    let record = || -> Option<()> {
-        if std::fs::metadata(map).ok()?.len() > PAYLOAD_LIMIT {
-            return None;
-        }
-        let bytes = bald_input_cache_io::read_regular(map).ok()?;
-        save_payload(par, cache, output, &bytes, manifest)
-    };
-    if record().is_none() {
-        let _ = std::fs::remove_file(record_path(cache));
-    }
-}
-
-/// Keep a copy of the map once it and the output are published.
-pub fn after_publish(
-    par: &bald_par::Par,
-    cache: CacheRead<'_>,
-    output: &Path,
-    map: &Path,
-    transaction: &bald_output_io::OutputTransaction,
-) {
-    let cache_read = cache;
-    if let Some(cache) = cache.cache_path() {
-        let (cache, output, map) = (cache.to_owned(), output.to_owned(), map.to_owned());
-        // The manifest hashes every input. That is wasted on a map too large
-        // to keep, or on a link whose cache no later link may reuse.
-        let keep = bald_input_cache_state::null_allowed(cache_read)
-            && std::fs::metadata(transaction.resolve(&map)).is_ok_and(|map| map.len() <= PAYLOAD_LIMIT);
-        let manifest = if keep { input_manifest(par, cache_read) } else { None };
-        let retract = record_path(&cache);
-        transaction.after_publish(
-            move |par| {
-                if let Some(manifest) = manifest {
-                    save(par, &cache, &output, &map, manifest);
-                } else {
-                    let _ = std::fs::remove_file(record_path(&cache));
-                }
-            },
-            move || {
-                let _ = std::fs::remove_file(retract);
-            },
-        );
-    }
 }

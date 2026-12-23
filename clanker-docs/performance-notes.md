@@ -8952,25 +8952,37 @@ times the input, and none lost to LLD.
 
 ### Reusing a link with a large map
 
-A link whose map was over 64 MB, or one with `--no-fork` and an input over
-4 MB (whose hash the cache then omits), was never reused. The ELF record
-(`bald-elf-relink-map`) now names the recording's generation instead of a
-hash of every input, and a map over the limit by its file's identity
+A link whose map was over 64 MB was never reused, nor one whose cache left
+out the hash of an input (with `--no-fork`, and always for Wasm, inputs over
+4 MB). ELF, Mach-O and Wasm links now share one record
+(`bald_relink_artifact::map`). It names the recording's generation instead
+of a hash of every input, and a map over the limit by its file's identity
 instead of a copy. Such a map is reused where it is, with a new time, if
 nothing has touched it; if something has, the link is a full one.
 
-| Unchanged relink with `-Map` | Map | Before (ms) | After (ms) |
+| Unchanged relink with a map | Map | Before (ms) | After (ms) |
 |---|---:|---:|---:|
 | Clang release | 113 MB | 176 | 13 |
 | Firefox release | 210 MB | 322 | 16 |
 | Godot debug | 224 MB | 765 | 51 |
 | Godot debug, `--no-fork` | 224 MB | 1,310 | 51 |
 | Clang debug | 788 MB | 3,150 | 170 |
+| Mach-O, 200,000 functions | 87 MB | 609 | 9 |
+| Wasm, 100,000 functions | 89 MB | 431 | 7 |
+| Wasm, 10,000 functions | 8 MB | 43 | 11 |
 
+A one-instruction edit of the Mach-O link is now patched: 622 to 45 ms.
 First links are level. What is left is hashing the output, which the record
 also names: a patch that dies before it records its map must not leave the
-old map standing for the new output. The other formats still copy up to
-64 MB and hash their inputs.
+old map standing for the new output.
+
+PE links already proved large maps in place with their other side outputs
+(90 MB: 17 ms). With `--no-fork` they still save the payload again each
+time (167 ms), and an unchanged relink does not renew the times of a PE
+link's map or PDB, only the image's.
+
+To test reuse, build the reference link in another directory: moving the
+output aside and back changes its times, and every relink is then full.
 
 ## Options that still ran on one thread (i9-14900K, 2026-12-23)
 

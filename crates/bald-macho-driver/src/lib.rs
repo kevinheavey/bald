@@ -218,7 +218,8 @@ fn link_inner<'scope, 'link: 'scope>(
             }
             verdict => verdict,
         };
-        let retained_map = map_file.and_then(|_| bald_relink_artifact::load(par, input_context.cache_read()));
+        let retained_map =
+            map_file.and_then(|map| bald_relink_artifact::map::load(par, input_context.cache_read(), map));
         let map = map_file.map(|_| retained_map.is_some());
         let verdict = bald_relink_artifact::judge_renames(input_context.cache_read(), verdict, map);
         if !matches!(verdict, ForeignVerdict::Full(_)) {
@@ -251,13 +252,9 @@ fn link_inner<'scope, 'link: 'scope>(
                     let (output, cache) = (output.to_owned(), cache.to_owned());
                     input_context.defer(move |par, _| bald_output_retain::retain(par, &output, &cache));
                 }
-                if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                    if plan.rename.is_none() {
-                        bald_relink_artifact::replay_unchanged(par, map, bytes, output_transaction)?;
-                    } else {
-                        let cache = input_context.cache_read();
-                        bald_relink_artifact::replay(par, cache, output, map, bytes, output_transaction)?;
-                    }
+                if let Some((map, retained)) = map_file.zip(retained_map) {
+                    let files = (output, map);
+                    bald_relink_artifact::map::replay(par, input_context, files, retained, true, output_transaction)?;
                 }
                 timer.phase("null-link");
                 settle(true);
@@ -265,6 +262,7 @@ fn link_inner<'scope, 'link: 'scope>(
             }
             #[cfg(unix)]
             ForeignVerdict::Changed(changes) if !macho_args.app_extension_safe => {
+                bald_relink_artifact::map::before_patch(input_context.cache_read());
                 let hidden_archives = if incremental && !macho_args.hidden_inputs.is_empty() {
                     bald_macho_driver_load::hidden_archives(input_context, &load_request)?
                 } else {
@@ -394,15 +392,9 @@ fn link_inner<'scope, 'link: 'scope>(
                         if !relocatable {
                             ensure_executable(output)?;
                         }
-                        if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
-                            bald_relink_artifact::replay(
-                                par,
-                                input_context.cache_read(),
-                                output,
-                                map,
-                                bytes,
-                                output_transaction,
-                            )?;
+                        if let Some((map, retained)) = map_file.zip(retained_map) {
+                            let (files, transaction) = ((output, map), output_transaction);
+                            bald_relink_artifact::map::replay(par, input_context, files, retained, false, transaction)?;
                         }
                         for warning in &changes.cache.warnings {
                             diagnostics.replay_warning(warning);
@@ -922,7 +914,7 @@ fn link_inner<'scope, 'link: 'scope>(
         patch.as_mut().map(|source| &mut source.unsigned_hashes),
     )?;
     if let Some(map) = map_file {
-        bald_relink_artifact::after_publish(par, input_context.cache_read(), output, map, output_transaction);
+        bald_relink_artifact::map::after_link(input_context, output, map, output_transaction);
     }
     if let Some(source) = patch {
         let direct =

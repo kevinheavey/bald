@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-stat.workspace = true
+bald-input-cache-format.workspace = true
 bald-atomic-write.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
