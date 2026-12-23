@@ -568,3 +568,107 @@ fn a34_relax_04_lld_loongarch32_ie_becomes_le() {
         assert!(!sections.lines().any(|line| line.split_whitespace().any(|column| column == ".got")), "{sections}");
     }
 }
+
+/// Programs whose relaxed layout moves two places apart by more than either
+/// section's own alignment tells. Each links without relaxation, so it has
+/// to link with it: the linker plans once and refuses what no longer reaches.
+#[test]
+fn riscv_relaxation_holds_back_for_every_boundary_that_drifts() {
+    let dir = &scratch_dir();
+    let gp = ".globl _start\n_start: lla a0, last\n.rept CALLS\n call f\n.endr\n ret\nf: ret\n.space 200\n";
+    let code = ".globl _start\n_start: ";
+    for (name, args, start, rest) in [
+        // Without .sdata gp follows the end of .data, not the .bss there.
+        ("end", &[][..], gp, ".data\n.space 1060\n.bss\n.p2align 6\n.space 4080\nlast: .word 0\n.space 8192\n"),
+        // That end also takes over from the image's as gp's anchor.
+        (
+            "rival",
+            &[],
+            gp,
+            ".data\n.space 1044\n.section .sbss,\"aw\",@nobits\n.p2align 6\n.space 8\n\
+             .bss\n.p2align 2\n.space 4056\nlast: .word 0\n",
+        ),
+        // Code between data and gp pads too.
+        (
+            "ramfunc",
+            &[],
+            gp,
+            ".data\n.p2align 3\n.space 0x2e8\nlast: .space 0x818\n.section .ramfunc,\"awx\"\n.option norelax\n\
+             .p2align 8\n ret\n.section .sdata,\"aw\"\n.p2align 3\n.space 8\n.bss\n.space 0x6f0\n",
+        ),
+        // The image's end is rounded to a word.
+        (
+            "word",
+            &[],
+            gp,
+            ".space 4 - 4 * (CALLS & 1)\n.data\n.space 530\nlast: .space 2030\n.section .sdata,\"aw\"\n.space 16\n\
+             .section .bss,\"aw\",@nobits\n.space 2048\n",
+        ),
+        // `e` ends the section before the one it seems to lie in.
+        (
+            "label",
+            &[],
+            code,
+            "j go\n.rept CALLS\n call f\n.endr\nf: ret\n.space 24\ngo: ret\n.option norelax\n.p2align 6\n\
+             .option relax\ne:\n.section .text.b,\"ax\"\n.option norelax\n.p2align 6\nb: ret\n.space 2044\n\
+             .option relax\n tail e\n",
+        ),
+        // The symbol and the target are on two sides of the call.
+        (
+            "addend",
+            &[],
+            code,
+            "nop\n call f\n.reloc ., R_RISCV_CALL_PLT, _start + 2054\n.reloc ., R_RISCV_RELAX\n .4byte 0x317, 0x30067\nf: ret\n.space 3000\n",
+        ),
+        // `-n` puts the data in the text's segment, but not on its page.
+        (
+            "nmagic",
+            &["-n"],
+            code,
+            "j 2f\n call f\nf: ret\n.space 3702 + 4 * CALLS\nback: ret\n2: ret\n.data\n.word 1\n\
+             .section .ramfunc,\"awx\"\n tail back\n",
+        ),
+        // The data moves up a page, and the call down behind other calls.
+        (
+            "page",
+            &["-z", "separate-code"],
+            code,
+            ".rept 8 * CALLS\n call f\n.endr\n call t\n.space 0x81000 - 64 * CALLS - 10\nf: ret\n\
+             .section .data.rel.ro,\"aw\"\n.p2align 3\n.space 4096\n.data\n.space 4096\n\
+             .section .ramfunc,\"awx\"\n.space 0x7c000 + 64 * CALLS\nt: ret\n",
+        ),
+    ] {
+        for calls in 0..64 {
+            let source =
+                format!(".attribute arch, \"rv64i2p1_c2p0\"\n{start}{rest}").replace("CALLS", &calls.to_string());
+            let object = assemble(dir, "riscv64", "+c,+relax", &format!("{name}{calls}"), &source);
+            linked(dir, "ld", &[args, &["-m", "elf64lriscv", object.to_str().unwrap(), "-o", name]].concat());
+        }
+    }
+}
+
+/// A script that sets gp between two sections lets the next one round to its
+/// own alignment, or what the script aligns to, as code before both shrinks.
+#[test]
+fn riscv_gp_set_between_script_sections_keeps_its_distance_to_the_next() {
+    let dir = &scratch_dir();
+    for (name, script) in [
+        ("section", "__global_pointer$ = ALIGN(16); .sdata : ALIGN(128) { *(.sdata) }"),
+        ("dot", "__global_pointer$ = ALIGN(16); . = ALIGN(128); .sdata : { *(.sdata) }"),
+        ("symbol", "start = ALIGN(16); .sdata : ALIGN(128) { *(.sdata) } __global_pointer$ = MIN(start, . + 0x1000);"),
+    ] {
+        let script =
+            format!("ENTRY(_start) SECTIONS {{ . = 0x10000; .text : {{ *(.text*) }} . = ALIGN(16); {script} }}");
+        let path = dir.join(format!("{name}.ld"));
+        std::fs::write(&path, script).unwrap();
+        for calls in 0..64 {
+            let source = format!(
+                ".attribute arch, \"rv64i2p1_c2p0\"\n.globl _start\n_start: lla a0, last\n.rept {calls}\n call f\n.endr\n\
+                 ret\nf: ret\n.section .sdata,\"aw\"\n.space 1980\nlast: .word 0\n"
+            );
+            let object = assemble(dir, "riscv64", "+c,+relax", &format!("{name}{calls}"), &source);
+            let args = ["-m", "elf64lriscv", "-T", path.to_str().unwrap(), object.to_str().unwrap(), "-o", name];
+            linked(dir, "ld", &args);
+        }
+    }
+}

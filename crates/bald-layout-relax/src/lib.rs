@@ -11,7 +11,7 @@ use anyhow::{Result, anyhow};
 use bald_elf_types::{
     R_RISCV_ALIGN, R_RISCV_CALL, R_RISCV_CALL_PLT, R_RISCV_HI20, R_RISCV_LO12_I, R_RISCV_LO12_S, R_RISCV_PCREL_HI20,
     R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S, R_RISCV_RELAX, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20,
-    R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS,
+    R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE,
 };
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, SectionFold, SymbolId, SymbolValue};
 use bald_layout_builtin_segments::in_relro_for;
@@ -47,43 +47,57 @@ struct GpWindow {
     /// The script's own alignments in the section gp is anchored to.
     realigned: Realigned,
 }
+/// What gp follows as code shrinks.
+struct Anchor {
+    section: usize,
+    /// By less than what gp can move relative to that section.
+    slack: u64,
+}
 /// Identify the expression's section source, not the address at gp-0x800.
-/// A default GNU anchor may follow BSS's end; script expressions retain
-/// their typed output owner, and absolute/unknown expressions are conservative.
-fn gp_owner(layout: &RelaxLayout<'_, '_>, gp: u64) -> Option<usize> {
+/// Script expressions retain their typed output owner, and absolute/unknown
+/// expressions are conservative. GNU ld's default anchor is the start of
+/// .sdata or without one the end of the file-backed data, unless both the
+/// start of .data and 4 KiB before the end of the image are below it: then
+/// the later of these two.
+fn gp_owner(layout: &RelaxLayout<'_, '_>, gp: u64) -> Option<Anchor> {
+    let outsecs = layout.outsecs;
     if let Some(global) = layout.resolution.lookup_idx(b"__global_pointer$")
         && let Some(owner) = layout.resolution.script_sections.as_ref().and_then(|s| s.get(&global))
     {
-        return ((*owner as usize) < layout.outsecs.len()).then_some(*owner as usize);
+        return ((*owner as usize) < outsecs.len()).then_some(Anchor { section: *owner as usize, slack: 0 });
     }
     if layout.drift.pinned() {
         return None;
     }
     // An empty section (`as` always emits .data) owns no address to anchor gp.
-    let named = |name: &[u8]| layout.outsecs.iter().position(|s| s.name.as_ref() == name && s.size != 0);
+    let named = |name: &[u8]| outsecs.iter().position(|s| s.name.as_ref() == name && s.size != 0);
     let sdata = named(b".sdata");
     if !layout.pcrel_gp {
-        return sdata;
+        return sdata.map(|section| Anchor { section, slack: 0 });
     }
+    let ahead = |i: usize| (i, outsecs[i].addr.wrapping_add(0x800));
+    let image = || outsecs.iter().enumerate().filter(|(_, s)| takes_addresses(s));
     let data = named(b".data");
-    let end = layout
-        .outsecs
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.flags & SHF_ALLOC != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()))
-        .max_by_key(|(_, s)| s.addr + s.size)
-        .map(|(i, _)| i);
+    // Any data from .data on may be the last file-backed.
+    let file_backed = |s: &OutputSection| {
+        s.size != 0
+            && !s.is_nobits()
+            && s.flags & (SHF_EXECINSTR | SHF_WRITE) == SHF_WRITE
+            && data.is_none_or(|data| s.addr >= outsecs[data].addr)
+    };
+    let mut starts: Vec<_> = match sdata {
+        Some(sdata) => vec![ahead(sdata)],
+        None => {
+            image().filter(|(_, s)| file_backed(s)).map(|(i, s)| (i, (s.addr + s.size).wrapping_add(0x800))).collect()
+        }
+    };
     let word = if layout.files.first().is_some_and(|file| file.elf32) { 4 } else { 8 };
-    let candidates = [
-        sdata.map(|i| (i, layout.outsecs[i].addr.wrapping_add(0x800))),
-        data.map(|i| (i, layout.outsecs[i].addr.wrapping_add(0x800))),
-        end.map(|i| {
-            let s = &layout.outsecs[i];
-            (i, (s.addr + s.size).next_multiple_of(word).saturating_sub(0x800))
-        }),
-    ];
+    let last = image().max_by_key(|(_, s)| s.addr + s.size);
+    let end = last.map(|(i, s)| (i, (s.addr + s.size).next_multiple_of(word).saturating_sub(0x800)));
+    // Rounding the end to a word can give or take less than one.
+    let rounding = last.filter(|&(i, _)| layout.moves_by(i) < word).map_or(0, |_| word);
     let mut owner = None;
-    for (candidate, value) in candidates.into_iter().flatten() {
+    for (candidate, value) in starts.iter().copied().chain(data.map(ahead)).chain(end) {
         if value == gp {
             if owner.is_some_and(|prior| prior != candidate) {
                 return None;
@@ -91,23 +105,47 @@ fn gp_owner(layout: &RelaxLayout<'_, '_>, gp: u64) -> Option<usize> {
             owner = Some(candidate);
         }
     }
-    // Without .sdata and .data GNU's anchor is __SDATA_BEGIN__, the end of
-    // file-backed data: the section that starts there (.sbss, .bss) owns gp.
-    let owner = owner.or_else(|| {
-        let begin = gp.wrapping_sub(0x800);
-        let starts =
-            |s: &OutputSection| s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS == 0 && s.size != 0 && s.addr == begin;
-        layout.outsecs.iter().position(starts)
-    })?;
-    // GNU's anchor is the least or greatest of these, and one near enough to
-    // the first takes over as they drift apart. .sdata stays past .data, so
-    // only the end's place among them can change.
-    let [sdata, data, end] = candidates;
-    let ends = end.is_some_and(|(candidate, value)| candidate == owner && value == gp);
-    let rivals = if ends { [sdata, data] } else { [end, None] };
-    let drifts =
-        |(rival, value): (usize, u64)| rival != owner && value.abs_diff(gp) < layout.drift_between(owner, rival);
-    (!rivals.into_iter().flatten().any(drifts)).then_some(owner)
+    let ends = owner.is_some() && end == owner.map(|owner| (owner, gp));
+    let empty = |name: &[u8]| outsecs.iter().position(|s| s.name.as_ref() == name && s.size == 0);
+    let anchor = match owner {
+        Some(section) if ends => Anchor { section, slack: rounding },
+        // An empty .sdata after that data starts on its own alignment.
+        Some(section) if sdata.is_none() && gp != ahead(section).1 => {
+            let align = empty(b".sdata").map_or(1, |sdata| outsecs[sdata].align);
+            Anchor { section, slack: if align > outsecs[section].align { align } else { 0 } }
+        }
+        Some(section) => Anchor { section, slack: 0 },
+        // An empty .data or, without any data, the file-backed end: a place
+        // after one section's end, where another starts.
+        None => {
+            let begin = gp.wrapping_sub(0x800);
+            let (section, first) = image().find(|(_, s)| s.size != 0 && s.flags & SHF_TLS == 0 && s.addr == begin)?;
+            let before = image().filter(|(_, s)| s.size != 0 && s.addr < begin).max_by_key(|(_, s)| s.addr);
+            let before = before.filter(|&(i, _)| !layout.page_between(i, section));
+            Anchor { section, slack: before.map_or(first.align, |(i, _)| layout.alignment_between(i, section)) }
+        }
+    };
+    // One near enough to the first takes over as they drift apart. .sdata
+    // stays past .data, so only the end's place among them can change.
+    if ends {
+        starts.extend(data.map(ahead));
+    } else {
+        starts = end.into_iter().collect();
+    }
+    let near = |value: u64, drift: u64| value.abs_diff(gp) < drift + rounding;
+    let drifts = |&(rival, value): &(usize, u64)| {
+        rival != anchor.section && near(value, layout.drift_between(anchor.section, rival))
+    };
+    // An empty one still has a place, in the same segment though none lists it.
+    let beside = |name: &[u8]| {
+        named(name).is_none()
+            && empty(name).is_some_and(|i| near(ahead(i).1, layout.drift_between(anchor.section, anchor.section)))
+    };
+    (!starts.iter().any(drifts) && !(ends && (beside(b".data") || beside(b".sdata")))).then_some(anchor)
+}
+/// `.tbss` takes no address space: its range overlaps the sections after it.
+fn takes_addresses(section: &OutputSection) -> bool {
+    section.flags & SHF_ALLOC != 0 && !(section.flags & SHF_TLS != 0 && section.is_nobits())
 }
 impl GpWindow {
     /// Where a gp-relative access may point, and how much of the ±2 KB reach
@@ -127,9 +165,9 @@ impl GpWindow {
     /// more than the window, and so can anything a script or an address
     /// option pins; sections past one take no part.
     ///
-    /// Only allocated, non-executable sections near gp take part. Code moves
-    /// relative to gp by however many bytes were deleted in between, which
-    /// is not a bounded margin at all.
+    /// Only allocated, non-executable sections near gp take part: a place in
+    /// code moves by the bytes deleted before it there. Code between data and
+    /// gp only brings them closer, but counts for its alignment.
     fn new(layout: &RelaxLayout<'_, '_>) -> Self {
         let Some(gp) = layout.gp_addr else {
             return Self { gp: None, secs: Vec::new(), realigned: Realigned::default() };
@@ -139,57 +177,35 @@ impl GpWindow {
         let mut near: Vec<usize> = (0..outsecs.len())
             .filter(|&i| {
                 let s = &outsecs[i];
-                // `.tbss` takes no address space: its range overlaps the
-                // sections after it, which would then be found in it.
-                s.flags & SHF_ALLOC != 0
-                    && s.flags & SHF_EXECINSTR == 0
-                    && !(s.flags & SHF_TLS != 0 && s.is_nobits())
-                    && s.addr < gp + 4096
-                    && s.addr + s.size + 4096 > gp
+                takes_addresses(s) && s.flags & SHF_EXECINSTR == 0 && s.addr < gp + 4096 && s.addr + s.size + 4096 > gp
             })
             .collect();
         near.sort_by_key(|&i| outsecs[i].addr);
-        let anchor_pos = near.iter().position(|&i| Some(i) == owner);
-        // A default GNU gp derived from the aligned BSS end can drift by
-        // that final alignment. Keep the typed owner proof and its margin;
-        // coincident candidate owners remain conservative in gp_owner.
-        let bss_anchor = anchor_pos.filter(|&k| {
-            let s = &outsecs[near[k]];
-            layout.pcrel_gp && s.name.as_ref() == b".bss" && s.addr + s.size == gp + 0x800
-        });
         let drift = layout.drift;
         let secs = near
             .iter()
-            .enumerate()
-            .filter_map(|(k, &i)| {
+            .filter_map(|&i| {
                 let s = &outsecs[i];
-                let margin = match anchor_pos {
-                    Some(a) if a == k => {
-                        if bss_anchor.is_some() {
-                            s.align
-                        } else {
-                            0
-                        }
-                    }
+                let margin = match &owner {
+                    Some(anchor) if anchor.section == i => anchor.slack,
                     // Only the anchor itself follows gp wherever it is put.
                     _ if drift.pinned() => return None,
-                    Some(a) => {
-                        if layout.page_between(i, near[a]) {
+                    Some(anchor) => {
+                        if layout.page_between(i, anchor.section) {
                             return None;
                         }
-                        let (lo, hi) = (k.min(a), k.max(a));
-                        near[lo..=hi].iter().skip(1).map(|&j| outsecs[j].align).max().unwrap_or(0)
+                        anchor.slack + layout.alignment_between(i, anchor.section)
                     }
                     // gp names no section start, or any near it: hold back
                     // every boundary the segment has, unless one of a page
-                    // is among them.
+                    // is among them, and the end's rounding to a word.
                     None if near.iter().any(|&other| layout.page_between(i, other)) => return None,
-                    None => drift.segment_of(i).map(|seg| drift.segment_align(seg))?,
+                    None => drift.segment_of(i).map(|seg| drift.segment_align(seg) + 8)?,
                 };
                 Some((s.addr, s.addr + s.size, margin as i64))
             })
             .collect();
-        let realigned = owner.map_or_else(Realigned::default, |index| drift.realigned(&outsecs[index]));
+        let realigned = owner.map_or_else(Realigned::default, |anchor| drift.realigned(outsecs, anchor.section, gp));
         Self { gp: Some(gp as i64), secs, realigned }
     }
     /// Is `values[sym] + addend` within reach of `gp` — the whole symbol,
@@ -263,6 +279,28 @@ impl RelaxLayout<'_, '_> {
         segment.is_none() || segment != self.drift.segment_of(b) || relro(a) != relro(b)
     }
 
+    /// What section `index` moves by a multiple of: its own alignment, or
+    /// that of one before it, as only a greater one between changes how far
+    /// what follows moves. (A page boundary starts afresh.)
+    fn moves_by(&self, index: usize) -> u64 {
+        let own = &self.outsecs[index];
+        let before = |&(i, s): &(usize, &OutputSection)| {
+            takes_addresses(s) && s.addr <= own.addr && !self.page_between(i, index)
+        };
+        self.outsecs.iter().enumerate().filter(before).map(|(_, s)| s.align).max().unwrap_or(1).max(own.align)
+    }
+
+    /// How much the boundaries between the starts of sections `a` and `b` can
+    /// give or take: nothing where none is aligned to more than the lower of
+    /// the two moves by.
+    fn alignment_between(&self, a: usize, b: usize) -> u64 {
+        let (first, second) = if self.outsecs[a].addr <= self.outsecs[b].addr { (a, b) } else { (b, a) };
+        let (low, high) = (&self.outsecs[first], &self.outsecs[second]);
+        let between = |s: &&OutputSection| takes_addresses(s) && s.addr > low.addr && s.addr <= high.addr;
+        let largest = self.outsecs.iter().filter(between).map(|s| s.align).max().unwrap_or(0);
+        if largest > self.moves_by(first) { largest } else { 0 }
+    }
+
     /// Whether what starts where the empty section `empty` does still will
     /// after relaxation: none of it is aligned to more than that section is,
     /// and no page boundary or script comes in between.
@@ -271,12 +309,7 @@ impl RelaxLayout<'_, '_> {
         // RELRO ends before the first section that is not part of it, empty
         // or not: only one that may be part of it can stay behind.
         let may_be_relro = [false, true].into_iter().any(|lld| in_relro_for(section, true, lld));
-        let placed = || {
-            self.outsecs
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.flags & SHF_ALLOC != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()))
-        };
+        let placed = || self.outsecs.iter().enumerate().filter(|(_, s)| takes_addresses(s));
         let before = placed()
             .filter(|(_, s)| s.size != 0 && s.addr + s.size <= section.addr)
             .max_by_key(|(_, s)| s.addr + s.size);
@@ -683,15 +716,20 @@ impl Section<'_, '_, '_> {
     #[cold]
     #[inline(never)]
     fn lies_in_section_at(&self, sym: usize, start: u64) -> bool {
-        self.defining_symbol(sym)
-            .and_then(|(file, index)| {
-                let section = self.layout.files[file].sym_real_section(index)?;
-                self.layout.placements[file].get(section.index())?.out_sec.output_section()
-            })
-            .is_none_or(|id| {
-                let section = &self.layout.outsecs[id.index()];
-                section.addr == start && (section.size != 0 || self.layout.empty_stays_at(id.index()))
-            })
+        self.home(sym).is_none_or(|(.., home)| {
+            let section = &self.layout.outsecs[home];
+            section.addr == start && (section.size != 0 || self.layout.empty_stays_at(home))
+        })
+    }
+
+    /// The file, input section and output section `sym` is defined in.
+    #[cold]
+    #[inline(never)]
+    fn home(&self, sym: usize) -> Option<(usize, usize, usize)> {
+        let (file, index) = self.defining_symbol(sym)?;
+        let section = self.layout.files[file].sym_real_section(index)?.index();
+        let id = self.layout.placements[file].get(section)?.out_sec.output_section()?;
+        Some((file, section, id.index()))
     }
 
     /// The file and symbol table index of the section symbol `sym` names.
@@ -776,30 +814,38 @@ impl Section<'_, '_, '_> {
                             InputSymbolId::new(self.file, symbol),
                         );
                     let plt = layout.plt.filter(|_| sym >= obj.first_global);
-                    let Some(value) =
-                        plt.and_then(|plt| plt(self.file.index(), sym - obj.first_global)).or_else(|| {
-                            (moving || fixed)
-                                .then(|| {
-                                    if sym == 0 {
-                                        Some(0)
-                                    } else {
-                                        values
-                                            .get(sym)
-                                            .and_then(|value| value.get(layout.symbol_flags[self.file.index()][sym]))
-                                    }
-                                })
-                                .flatten()
-                        })
-                    else {
+                    let stub = plt.and_then(|plt| plt(self.file.index(), sym - obj.first_global));
+                    let Some(value) = stub.or_else(|| {
+                        (moving || fixed)
+                            .then(|| {
+                                if sym == 0 {
+                                    Some(0)
+                                } else {
+                                    values
+                                        .get(sym)
+                                        .and_then(|value| value.get(layout.symbol_flags[self.file.index()][sym]))
+                                }
+                            })
+                            .flatten()
+                    }) else {
                         continue;
                     };
                     let target = (value as i64).wrapping_add(rela.r_addend) as u64;
+                    let end = base + obj.sections[self.shndx].sh_size;
+                    // A label where this section starts may be the last of the
+                    // one before, and an addend may lead here from anywhere.
+                    let home = || if stub.is_none() { self.home(sym) } else { None };
+                    let here = (base..end).contains(&target)
+                        && (target != base && rela.r_addend == 0
+                            || home()
+                                .is_some_and(|(file, section, _)| (file, section) == (self.file.index(), self.shndx)));
                     let Some(margin) = (if fixed {
                         Some(layout.drift.fixed_margin(layout.outsecs, self.osec, base + off))
-                    } else if (base..base + obj.sections[self.shndx].sh_size).contains(&target) {
+                    } else if here {
                         Some(0)
                     } else {
-                        layout.drift.margin(layout.outsecs, self.osec, target)
+                        let home = || home().map(|(.., home)| home);
+                        layout.drift.margin(layout.outsecs, self.osec, target, home)
                     }) else {
                         continue;
                     };
@@ -808,9 +854,8 @@ impl Section<'_, '_, '_> {
                     // deleted before it in its own input: this call, whose
                     // deletions are planned already, or an earlier target,
                     // whose are at most its whole offset.
-                    let end = base + obj.sections[self.shndx].sh_size;
-                    let margin = match layout.incremental {
-                        true if target < base => margin.saturating_add(self.input_offset(sym, rela.r_addend)),
+                    let margin = match layout.incremental && !here {
+                        true if target <= base => margin.saturating_add(self.input_offset(sym, rela.r_addend)),
                         true if target >= end => margin.saturating_add(cuts.prefix.deleted),
                         _ => margin,
                     };
@@ -818,9 +863,16 @@ impl Section<'_, '_, '_> {
                     // target has not moved back by the bytes deleted before
                     // it either, and the drift bound is from there.
                     let d = (target as i64).wrapping_sub((base + off) as i64);
+                    // Bytes deleted between the call and the symbol itself
+                    // bring those two together, at most until the distance
+                    // is the addend: it stays between what it is and that.
+                    let reaches = |lo, hi| {
+                        reaches(d, margin, lo, hi)
+                            && (rela.r_addend == 0 || fixed || reaches(rela.r_addend, margin, lo, hi))
+                    };
                     let compressed_tail = obj.e_flags & 1 != 0
                         && d & 1 == 0
-                        && reaches(d, margin, -2048, 2048)
+                        && reaches(-2048, 2048)
                         && obj
                             .section_bytes(self.shndx)?
                             .get(off as usize + 4..off as usize + 8)
@@ -828,7 +880,7 @@ impl Section<'_, '_, '_> {
                         && self.compressible_at(off);
                     let form = if compressed_tail {
                         ShortCall::CompressedJump
-                    } else if d & 1 == 0 && reaches(d, margin, -(1 << 20), 1 << 20) {
+                    } else if d & 1 == 0 && reaches(-(1 << 20), 1 << 20) {
                         ShortCall::Jal
                     } else {
                         continue;
