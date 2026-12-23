@@ -503,7 +503,8 @@ from the reference output:
 
 - Bald computes the module base for local-dynamic code by subtracting a
   distance from the thread pointer. The distance is the size of the block
-  in its LLD flavor and zero for the large model in its GNU flavor.
+  in its LLD flavor, or zero if that is 2 GiB or more, and zero for the
+  large model in its GNU flavor.
   `TlsLower.sub_result` executes these sequences.
 - GNU ld can keep the slot and relocation of a `__tls_get_addr` call that it
   relaxed. A relative action that no input explains must be on file-backed
