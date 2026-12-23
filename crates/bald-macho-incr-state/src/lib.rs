@@ -771,6 +771,15 @@ impl<'a> StateView<'a> {
             .map(|entry| entry as usize)
     }
 
+    /// The globals only stripped atoms of object `index` refer to.
+    pub fn dead_refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+        let (start, count) = self.object_run::<16>(index);
+        (start..start + count)
+            .map(|at| u32_at(self.record::<6>(at), 0))
+            .filter(|entry| entry & DEAD_REF != 0)
+            .map(|entry| (entry & !DEAD_REF) as usize)
+    }
+
     /// Import declarations: index, weak flag, and retained-reference flag.
     pub fn import_declarations(&self, index: usize) -> impl Iterator<Item = (usize, bool, bool)> + '_ {
         let (start, count) = self.object_run::<32>(index);

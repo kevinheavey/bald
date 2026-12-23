@@ -74,8 +74,10 @@ pub fn next_state(
                     .map(str::to_owned)
                     .collect();
                 weak_refs.sort_unstable();
-                let mut dead_refs: Vec<_> =
-                    state.dead_import_refs(index).map(|import| state.import_at(import).name.to_owned()).collect();
+                let mut dead_refs: Vec<_> = (state.dead_refs(index).map(|global| state.global_at(global).name))
+                    .chain(state.dead_import_refs(index).map(|import| state.import_at(import).name))
+                    .map(str::to_owned)
+                    .collect();
                 dead_refs.sort_unstable();
                 ObjectState {
                     commons: state.object_commons(index),

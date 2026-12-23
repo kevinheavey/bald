@@ -96,3 +96,35 @@ fn patches_keep_names_folded_into_a_changed_literal() {
     assert_eq!(names(&t, "out"), names(&t, "fresh/out"));
     assert!(names(&t, "out").iter().any(|name| name == "_sb"), "the folded `_sb` is gone");
 }
+
+/// An unchanged object's dead code refers to a function too. A patch that
+/// copied the object's record forgot that only dead code did, so a later
+/// edit dropping the last live reference kept the function.
+#[test]
+fn dead_references_stay_dead_over_a_patch() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let assemble =
+        |name: &str, source: &str| t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &[]);
+    let holder = assemble(
+        "b.s",
+        ".text\n.globl _helper\n.p2align 2\n_helper: ret\n\
+         .globl _other\n.p2align 2\n_other: ret\n.subsections_via_symbols\n",
+    );
+    let user = assemble(
+        "c.s",
+        ".text\n.globl _unused\n.p2align 2\n_unused: b _helper\n\
+         .globl _used\n.p2align 2\n_used: ret\n.subsections_via_symbols\n",
+    );
+    let flags = ["-dead_strip", "-exported_symbol", "_ea"];
+    for body in ["bl _helper", "nop\nbl _helper\nnop", "nop"] {
+        let source =
+            format!(".text\n.globl _ea\n.p2align 2\n_ea: {body}\nbl _other\nbl _used\nret\n.subsections_via_symbols\n");
+        let changed = assemble("a.s", &source);
+        let log = link(&t, &[&changed, &holder, &user], &flags, false);
+        assert!(!body.starts_with("nop\n") || log.contains("patch-link:"), "{log}");
+        link(&t, &[&changed, &holder, &user], &flags, true);
+        assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
+    }
+}
