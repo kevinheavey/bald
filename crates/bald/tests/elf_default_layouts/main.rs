@@ -52,6 +52,7 @@ mod relro_coverage_of_linker_tables;
 mod relro_extents;
 mod relro_insert_alignment;
 mod removed_default_script_sections;
+mod reordered_padding_overflow;
 mod replaced_script_unwind_frames;
 mod section_start_bss_boundary_symbols;
 mod section_start_headers;

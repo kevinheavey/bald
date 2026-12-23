@@ -24,16 +24,16 @@ pub fn sort_init_priority(
     script_plans: &mut [ScriptSecPlan],
     outsecs: &mut OutSecs,
     placements: &mut [&mut [Placement]],
-) {
+) -> Result<()> {
     if relocatable || scripted {
-        return;
+        return Ok(());
     }
     let mut targets: Vec<OutputSectionId> = (0..outsecs.secs.len())
         .map(OutputSectionId::from_usize_unchecked)
         .filter(|&section| bald_layout_bin_names::is_init_priority_output(&outsecs.secs[section].name, lld))
         .collect();
     if targets.is_empty() {
-        return;
+        return Ok(());
     }
     for plan in script_plans {
         if let Some(target) = targets.iter().position(|&target| target == plan.out_sec) {
@@ -54,9 +54,10 @@ pub fn sort_init_priority(
     }
     for (&output_section, contribs) in targets.iter().zip(&mut per_target) {
         sort_inits(files, (lld, sort_names), &outsecs.secs[output_section].name, contribs);
-        outsecs.secs[output_section].size =
-            lay_out(files, deletions, placements, contribs.iter().map(|&(section, _)| section), None);
+        let inputs: Vec<_> = contribs.iter().map(|&(section, _)| section).collect();
+        lay_out(files, deletions, placements, &mut outsecs.secs[output_section], &inputs)?;
     }
+    Ok(())
 }
 
 fn input_name<'link>(files: &[FileRef<'link>], section: InputSectionId) -> &'link [u8] {
@@ -130,7 +131,7 @@ pub fn sort_small_data(
     deletions: &Deletions,
     outputs: &mut OutSecs,
     placements: &mut [&mut [Placement]],
-) {
+) -> Result<()> {
     if !files.first().is_some_and(|file| {
         matches!(
             file.e_machine,
@@ -141,10 +142,10 @@ pub fn sort_small_data(
                 | bald_elf_types::EM_SH
         )
     }) {
-        return;
+        return Ok(());
     }
     let Some(&id) = outputs.by_name.get(b".sdata".as_slice()) else {
-        return;
+        return Ok(());
     };
     let mut inputs = Vec::new();
     for (fi, file) in files.iter().enumerate() {
@@ -161,10 +162,11 @@ pub fn sort_small_data(
         }
     }
     if inputs.is_empty() {
-        return;
+        return Ok(());
     }
     inputs.sort_by_key(|&(ordinary, section)| (ordinary, section));
-    outputs.secs[id].size = lay_out(files, deletions, placements, inputs.into_iter().map(|(_, section)| section), None);
+    let inputs: Vec<_> = inputs.into_iter().map(|(_, section)| section).collect();
+    lay_out(files, deletions, placements, &mut outputs.secs[id], &inputs)
 }
 #[expect(clippy::too_many_arguments, reason = "the placement state and the Par its pass runs on")]
 pub fn apply_section_ordering(
@@ -207,8 +209,7 @@ pub fn apply_section_ordering(
         &mut placements[..],
         &mut outsecs.secs,
         incremental,
-    );
-    Ok(())
+    )
 }
 /// Symbol lists and call-graph profiles rank the same input sections.
 pub struct CodeOrder<'a, 'link> {
@@ -271,7 +272,7 @@ impl CodeOrder<'_, '_> {
                     placements,
                     &mut outsecs.secs,
                     incremental,
-                );
+                )?;
             }
         }
         Ok(())
@@ -364,7 +365,7 @@ impl CodeOrder<'_, '_> {
                 placements,
                 &mut outsecs.secs,
                 incremental,
-            );
+            )?;
         }
         Ok(())
     }
@@ -381,7 +382,7 @@ pub fn apply_section_order(
     outsecs: &mut OutSecs,
     placements: &mut [&mut [Placement]],
     incremental: bool,
-) {
+) -> Result<()> {
     let sort =
         matches!(section_order, bald_args_elf::SectionOrder::SortByName | bald_args_elf::SectionOrder::SortByAlignment);
     if *section_order != bald_args_elf::SectionOrder::Input && !relocatable {
@@ -468,10 +469,11 @@ pub fn apply_section_order(
                     &mut outsecs.secs[output_section],
                     &list,
                     incremental,
-                );
+                )?;
             }
         }
     }
+    Ok(())
 }
 #[expect(clippy::wildcard_enum_match_arm)]
 #[expect(clippy::too_many_arguments, reason = "Independent layout phase inputs and the Par they run with")]
@@ -484,7 +486,7 @@ pub fn apply_link_order(
     placements: &mut [&mut [Placement]],
     (incremental, lld, defer_mixed): (bool, bool, bool),
     addresses: Option<&[u64]>,
-) -> Vec<LinkOrderTarget> {
+) -> Result<Vec<LinkOrderTarget>> {
     let mut link_order_targets: Vec<LinkOrderTarget> = Vec::new();
     if !link_order_inputs.is_empty() {
         let outputs: Vec<Option<OutputSectionId>> = par
@@ -663,7 +665,7 @@ pub fn apply_link_order(
                 }
             }
             let output_name = &outsecs[out_idx].name;
-            let geometry: Vec<(u64, u64)> = par
+            let mut geometry: Vec<(u64, u64)> = par
                 .iter(&keyed)
                 .map(|&(_, _, section)| {
                     let file = &files[section.file().index()];
@@ -678,13 +680,9 @@ pub fn apply_link_order(
                     (advance, align)
                 })
                 .collect();
-            let mut size = 0u64;
-            let mut offsets: Vec<(InputSectionId, u64)> = Vec::with_capacity(keyed.len());
-            for (&(_, _, section), (sec_size, align)) in keyed.iter().zip(geometry) {
-                size = bald_arithmetic::align_up_pow2(size, align);
-                offsets.push((section, size));
-                size += sec_size;
-            }
+            let size = bald_layout_bin_order::assign(&mut geometry, output_name)?;
+            let mut offsets: Vec<(InputSectionId, u64)> =
+                keyed.iter().zip(geometry).map(|(&(_, _, section), (offset, _))| (section, offset)).collect();
             // Store the offsets, many of them file by file in parallel.
             if offsets.len() < 4096 {
                 for (section, offset) in offsets {
@@ -704,7 +702,7 @@ pub fn apply_link_order(
             outsecs[out_idx].size = size;
         }
     }
-    link_order_targets
+    Ok(link_order_targets)
 }
 /// An output section's shuffled order follows from the seed, its name and
 /// how many sections it has, and from nothing else in the link: an edit to
@@ -744,7 +742,7 @@ fn place_ranked(
     incremental: bool,
 ) -> Result<()> {
     if plans.is_empty() {
-        place_first(par, wanted, files, deletions, placements, outsecs, incremental);
+        place_first(par, wanted, files, deletions, placements, outsecs, incremental)?;
         return Ok(());
     }
     let ranks = wanted.iter().copied().enumerate().map(|(rank, id)| (id, rank)).collect();
@@ -754,8 +752,7 @@ fn place_ranked(
         !matches!(file.section_name(&file.sections[id.section().index()]), b".init" | b".fini")
     })?;
     let orphans = bald_layout_bin_order::ranked_orphans(wanted, placements, plans.iter().map(|plan| plan.out_sec));
-    place_first(par, &orphans, files, deletions, placements, outsecs, incremental);
-    Ok(())
+    place_first(par, &orphans, files, deletions, placements, outsecs, incremental)
 }
 /// An all-input group can be ordered in place. In a mixed group, keep
 /// assignments, alignment and synthetic items at their original positions.
@@ -839,7 +836,7 @@ pub fn shuffle_before_ordering(
     order: &bald_args_elf::SectionOrder,
     deletions: &Deletions,
     (outsecs, placements, plans): (&mut OutSecs, &mut [&mut [Placement]], &mut [ScriptSecPlan]),
-) -> bool {
+) -> Result<bool> {
     let early = lld
         && matches!(
             order,
@@ -862,10 +859,10 @@ pub fn shuffle_before_ordering(
                 outsecs,
                 placements,
                 incremental,
-            );
+            )?;
         }
     }
-    early
+    Ok(early)
 }
 
 #[cfg(test)]

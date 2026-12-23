@@ -542,6 +542,9 @@ The suite replaced 377 Kani harnesses:
   passes gives back every class, also with an offset past 4 GiB.
   [ChunkRuns](../verification/aeneas/ChunkRuns.lean): a file's sections of one name go into runs
   that start with their strictest section, at the offsets of `RunPacking`.
+  [OffsetAssign](../verification/aeneas/OffsetAssign.lean): after any sort, the inputs get the
+  offsets that binning would give them in the new order. If its padding no longer fits in 64 bits,
+  the link fails. LLD 18 wraps the size and writes overlapping symbols.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A

@@ -295,7 +295,9 @@ HintedType	layout-bin-hinted	src/lib.rs	out.secs[id.index()].sh_type == sh_type	
 LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if index != added {	some 1	none	HintedNames	lookup_exact
 AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
 AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
-AppendSize	layout-bin-serial	src/lib.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
+AppendSize	layout-bin-serial	arithmetic:src/offsets.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact
+AssignSize	layout-bin-serial	arithmetic:src/offsets.rs	size = end;	size = end - offset;	some ([0, 8, 8, 13], 14)	some ([0, 8, 0, 5], 1)	OffsetAssign	assign_exact
+AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
 ApplyCall	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	(0, 1, 5, sap	(0, 1, 0, sap	some (true, [144, 144, 232, 1, 1, 0, 0, 103])	some (true, [144, 144, 232, 1, 1, 0, 0, 0])	ApplyGot	relax_call
 ApplyFar	output-apply-x86-64-section	output-apply-x86-64:src/got.rs	dst[off - 2] = 0x8b;	dst[off - 2] = 0x8d;	some (false, [144, 72, 139, 5, 0, 0, 0, 0])	some (false, [144, 72, 141, 5, 0, 0, 0, 0])	ApplyGot	keep_load

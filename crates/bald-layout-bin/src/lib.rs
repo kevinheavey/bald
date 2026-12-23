@@ -145,7 +145,7 @@ pub fn bin_finish<'link>(
         &mut script_plans,
         &mut outsecs,
         &mut placements,
-    );
+    )?;
     if !opts.lld
         && !relocatable
         && (!scripted || gnu_text_groups & bald_layout_bin_classify::gnu_text::DEFERRED != 0)
@@ -158,7 +158,7 @@ pub fn bin_finish<'link>(
             || core_options.orphan_policy.unique()
             || files.iter().any(|file| file.section_features.has_gnu_mbind()))
     {
-        ordering::gnu_text::sort(par, files, deletions, &mut outsecs, &mut placements, incremental);
+        ordering::gnu_text::sort(par, files, deletions, &mut outsecs, &mut placements, incremental)?;
     }
     ordering::apply_section_ordering(
         par,
@@ -178,7 +178,7 @@ pub fn bin_finish<'link>(
         opts.section_order,
         deletions,
         (&mut outsecs, &mut placements, &mut script_plans),
-    );
+    )?;
     let ordering_scripted = opts.script.is_some_and(|script| script.owns_addresses())
         && !(opts.lld && script_plans.is_empty() && opts.script.is_some_and(|script| script.insert().is_some()));
     let order_folds = opts.lld
@@ -239,7 +239,7 @@ pub fn bin_finish<'link>(
             &mut outsecs,
             &mut placements,
             incremental,
-        );
+        )?;
     }
     if opts.balanced_order.enabled() && !relocatable {
         let mut order = bald_balanced_order::order(
@@ -280,7 +280,7 @@ pub fn bin_finish<'link>(
         &mut placements,
         (incremental, opts.lld, opts.script.is_none()),
         None,
-    );
+    )?;
     bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs);
     let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
@@ -290,7 +290,7 @@ pub fn bin_finish<'link>(
         Default::default()
     };
     if !opts.lld && !scripted && !relocatable {
-        ordering::sort_small_data(files, deletions, &mut outsecs, &mut placements);
+        ordering::sort_small_data(files, deletions, &mut outsecs, &mut placements)?;
     }
     let merge;
     let many_merge_frags;
