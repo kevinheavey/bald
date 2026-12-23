@@ -12,7 +12,8 @@ import zipfile
 from script_support import load_script, save_json
 
 candidate = load_script("verify-validator-candidate.py")
-THEOREM_JOBS = ("relr-theorem (static)", "relr-theorem (dynamic)", "relr-theorem (formats)")
+THEOREM_JOBS = ("relr-theorem (static)", "relr-theorem (dynamic)", "relr-theorem (formats)",
+                "relr-theorem (machines)")
 LINUX_JOBS = ("release", "validation", "histories", "differential", "candidate")
 
 
