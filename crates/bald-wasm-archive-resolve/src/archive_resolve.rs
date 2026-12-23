@@ -32,7 +32,7 @@ pub struct ResolvedInputs<'ctx, 'a> {
     pub timer: &'ctx mut bald_timing::Timer,
 }
 pub struct Resolved<'a> {
-    /// Weak data names that remain lazy after archive closure, not undefined.
+    /// Weak data and hidden functions that remain lazy after archive closure, not undefined.
     pub lazy_data: HashSet<&'a str>,
     pub stubs: HashMap<String, Vec<String>>,
     pub active: Vec<bool>,
@@ -211,7 +211,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     }
                     if s.undefined() && s.weak() {
                         let id = names.intern(s.name);
-                        if record_lazy_data && s.kind == 1 {
+                        let hidden_function = s.kind == 0 && s.flags & 4 != 0 && !lazy.is_empty();
+                        if record_lazy_data && s.kind == 1 || hidden_function {
                             weak_data.push((id, s.name));
                         }
                         file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, false).with_weak(true));
@@ -559,6 +560,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     continue;
                 }
                 if !unreached.is_empty() {
+                    unreached.iter().for_each(|&member| extraction.deselect(member));
                     extraction_rows.retain(|(member, _)| !unreached.contains(member));
                     retained_definitions = None;
                 }
