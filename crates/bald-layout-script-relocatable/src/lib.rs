@@ -89,6 +89,12 @@ pub fn assign(
     if bin.metadata.riscv_attributes.is_some() {
         bald_layout_script_pass::initialize_attribute_hosts(&mut bin.script_plans, outsecs, &[], Some(sc))?;
     }
+    if !sc.lld {
+        for (insert, commands) in sc.insert_groups() {
+            bald_layout_insert_contract::validate(sc, arch, insert.anchor_bytes(), commands)?;
+            bald_layout_insert_contract::require_statement(sc, arch, insert.anchor_bytes())?;
+        }
+    }
     let hidden = hide_absent_backend_plans(sc, &mut bin.script_plans, outsecs, &linker_made);
     let fed = fed_sections(outsecs, &bin.placements);
     let mut order: Vec<OutputSectionId> = (0..outsecs.len()).map(OutputSectionId::from_usize_unchecked).collect();

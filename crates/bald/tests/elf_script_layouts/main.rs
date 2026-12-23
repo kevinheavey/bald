@@ -83,6 +83,7 @@ mod pic_narrow_script_constants;
 mod plt_sec_and_fde_sweep;
 mod ppc64_toc_expression;
 mod real_project_scripts;
+mod reference_rejected_scripts;
 mod relro_and_discard_errors;
 mod reserved_linker_symbols;
 mod retained_dot_expressions_and_partial_rebasing;

@@ -502,6 +502,8 @@ pub struct ScriptState {
     pub file_remap: Option<FileRemap>,
     pub default_script: Option<DefaultScript>,
     pub explicit_script: bool,
+    /// The names GNU-mode `-T` options gave, none of which may come again.
+    pub script_names: Vec<String>,
     pub script_sections: Option<bald_script_sections::Sections>,
     pub script_targets: Vec<String>,
     pub target_output: Option<(usize, bool)>,

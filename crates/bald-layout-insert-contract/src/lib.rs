@@ -414,6 +414,14 @@ pub fn permits_absent(sc: &Sections, arch: Arch, anchor: &[u8]) -> bool {
         })
 }
 
+/// GNU's INSERT names a statement of the scripts or of the default script.
+pub fn require_statement(sc: &Sections, arch: Arch, anchor: &[u8]) -> anyhow::Result<()> {
+    if anchor.is_empty() || permits_absent(sc, arch, anchor) {
+        return Ok(());
+    }
+    anyhow::bail!("cannot INSERT: section {} not found for insert", String::from_utf8_lossy(anchor))
+}
+
 pub const DATA_START_ORDER: u16 = bald_gnu_default_order::DATA_START_ORDER;
 const DATA_ORDER: u16 = bald_gnu_default_order::DATA_ORDER + 1;
 const GOT_ORDER: u16 = bald_gnu_default_order::GOT_ORDER + 1;

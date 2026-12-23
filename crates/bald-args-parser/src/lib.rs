@@ -512,6 +512,7 @@ pub fn parse_options<'arg>(
     } else {
         dylib_versions.finish_parse(&mut state, target)?;
     }
+    bald_args_script_command::check_repeated_inputs(&state)?;
     bald_args_script_command::finish_default(&mut state)?;
     // MinGW prints its own help or version before it runs the translated COFF command.
     if driver == Driver::Mingw

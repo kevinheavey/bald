@@ -84,18 +84,22 @@ fn superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpre
 #[test]
 fn gnu_insertions_wait_for_an_anchor_once_a_script_replaces_the_layout() {
     let directory = directory("insert-anchors");
-    let insert = directory.join("insert");
-    let replace = directory.join("replace");
-    std::fs::write(&insert, "SECTIONS { .x : { *(.x) } } INSERT AFTER .text;").unwrap();
-    std::fs::write(&replace, "ENTRY(start)").unwrap();
+    // GNU ld refuses one name twice, so each position has its own files.
+    let files = [0, 1, 2].map(|at| {
+        let insert = directory.join(format!("insert{at}"));
+        let replace = directory.join(format!("replace{at}"));
+        std::fs::write(&insert, "SECTIONS { .x : { *(.x) } } INSERT AFTER .text;").unwrap();
+        std::fs::write(&replace, "ENTRY(start)").unwrap();
+        (insert, replace)
+    });
     for length in 1..=3 {
         for history in 0..1 << length {
             let mut state = ParseState::default();
             state.set_lld(false, Vec::new());
             let (mut inserts, mut replaced) = (0, false);
-            for at in 0..length {
+            for (at, (insert, replace)) in files.iter().take(length).enumerate() {
                 let inserting = history >> at & 1 == 1;
-                option(&mut state, if inserting { &insert } else { &replace }.to_str().unwrap(), false);
+                option(&mut state, if inserting { insert } else { replace }.to_str().unwrap(), false);
                 inserts += usize::from(inserting);
                 replaced |= !inserting;
                 let sections = state.script.script_sections.as_ref().unwrap();
