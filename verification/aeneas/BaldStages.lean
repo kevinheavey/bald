@@ -117,16 +117,23 @@ structure ExtractClaim (s : Stages σ) : Prop where
   sound : ∀ files args d x xs raw, Asks files args d → s.arguments files args = some (x,xs) →
     Arguments files args x xs → s.extract files x xs = some raw →
       ∃ m, Extracted d x (raw.map Prod.fst) m ∧ Ranked d m (raw.map Prod.snd)
+  supplied : ∀ files args d x xs raw, Asks files args d → s.arguments files args = some (x,xs) →
+    Arguments files args x xs → s.extract files x xs = some raw → ∀ b ∈ raw, Equivalence.Supplies files args b.1
   complete : ∀ files args d x xs, Asks files args d → s.arguments files args = some (x,xs) →
     Arguments files args x xs → Linked files args → (s.extract files x xs).isSome
 
+/-- Bald converts objects of other formats and marks the images in two
+padding bytes of the identification. It would misread an x86-64 object with
+these bytes set. Compilers and assemblers leave them zero. -/
+def Unmarked (b : ByteArray) : Prop := Relr.Elf.bytes b 14 ≠ 2 ∧ Relr.Elf.bytes b 15 ≠ 1
+
 /-- Stage 79. -/
 structure ParseClaim (s : Stages σ) : Prop where
-  sound : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Reads u b.1 f
+  sound : ∀ b u f, Unmarked b.1 → s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Reads u b.1 f
   indexed : ∀ b u f, s.parse b = some u → Relr.Elf.Objects.readInfoAs 8 1 b.1 = .ok f → Indexed s.look u b.1 f
+  /-- The parser starts with an empty origin, and its callers fill it in. Both belong to this function. -/
   origin : ∀ b u, s.parse b = some u → u.file.origin = b.2
-  complete : ∀ files args d x xs raw m, Asks files args d → Arguments files args x xs →
-    s.extract files x xs = some raw → Extracted d x (raw.map Prod.fst) m → Linked files args → ∀ b ∈ raw, (s.parse b).isSome
+  complete : ∀ b, (s.parse b).isSome ∨ Equivalence.Unfit b.1
 
 /-- The first three stages have run. -/
 def Read (s : Stages σ) (files : Files) (args : List String) (x : Settings) (raw : List ByteArray)
@@ -146,7 +153,7 @@ def Stages.Distinct (s : Stages σ) (us : List (Parsed σ)) : Prop :=
 
 /-- The condition on a link under which the claims together prove it. -/
 def Stages.Clear (s : Stages σ) (files : Files) (args : List String) : Prop :=
-  ∀ x raw us, Read s files args x raw us → s.Distinct us
+  ∀ x raw us, Read s files args x raw us → s.Distinct us ∧ ∀ b ∈ raw, Unmarked b
 
 /-- Stage 81. If every choice of names leaves two definitions of one name,
 Bald refuses the link, because its own choice is one of them. -/
