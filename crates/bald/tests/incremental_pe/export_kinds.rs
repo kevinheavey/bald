@@ -67,3 +67,36 @@ fn an_export_gaining_a_function_type_changes_its_import_library_entry() {
         assert!(libraries[0] == libraries[1], "{step}: the import libraries differ");
     }
 }
+
+#[test]
+fn an_explicit_export_moving_to_code_changes_its_import_library_entry() {
+    let Some(t) = P::with_extra_tools(&[]) else { return };
+    std::fs::write(t.path("named.def"), "EXPORTS\nother=moved @5\n").unwrap();
+    let definitions = format!("/def:{}", t.path("named.def").display());
+    for (triple, prefix) in [("x86_64-pc-windows-msvc", ""), ("i686-pc-windows-msvc", "_")] {
+        let named = |text: &str| text.replace('@', prefix);
+        let entry = t.assemble("entry.s", triple, &named(".text\n.globl @entry\n@entry: ret\n.zero 4096\n"));
+        let data = named(".text\nnop\n.data\n.long 1\n.globl @moved\n@moved: .long 2\n");
+        let code = named(".text\nnop\n.globl @moved\n@moved: ret\n.data\n.long 1\n");
+        for (case, export) in ["/export:moved", "/export:other=moved", &definitions].into_iter().enumerate() {
+            let cache = t.path(&format!("cache-{prefix}{case}"));
+            for (step, source) in [&data, &code, &data].into_iter().enumerate() {
+                let edited = t.assemble("edited.s", triple, source);
+                let libraries = ["warm", "fresh"].map(|name| {
+                    let directory = t.path(&format!("{name}-{prefix}{case}"));
+                    std::fs::create_dir_all(&directory).unwrap();
+                    let output = command_in(bald_executable(), &directory)
+                        .args(["-flavor", "lld-link", "--incremental", "/dll", "/noentry", "/nodefaultlib"])
+                        .args(["/safeseh:no", "/implib:app.lib", "/out:app.dll", export])
+                        .args([&entry, &edited])
+                        .env("BALD_CACHE", if name == "warm" { cache.as_os_str() } else { "0".as_ref() })
+                        .output()
+                        .unwrap();
+                    assert!(output.status.success(), "{}", stderr(&output));
+                    std::fs::read(directory.join("app.lib")).unwrap()
+                });
+                assert!(libraries[0] == libraries[1], "{triple} {export} {step}: the import libraries differ");
+            }
+        }
+    }
+}
