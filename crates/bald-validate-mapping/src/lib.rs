@@ -600,11 +600,7 @@ fn check_contents(
             && s.name == b".got.plt"
             && s.size > 24
             && end(s.addr, 24)? == end(p.vaddr, relro_size)?;
-        let alignment = if after_relro || after_headers {
-            align.max(PAGE)
-        } else {
-            align
-        };
+        let alignment = if after_relro || after_headers { align.max(PAGE) } else { align };
         // .tbss can align the ordinary section following .tdata without
         // consuming load space. The TLS checker verifies its exact start.
         let after_tls = index > 0
