@@ -34,7 +34,7 @@ def script {T F : Type} (fn : core.ops.function.FnMut F T Bool) (f : F) (s : all
     ok (kept,pending,true)
   else ok (all,s.2.1,false)
 
-private theorem kept {T F : Type} (fn : core.ops.function.FnMut F T Bool) (f : F) (named : T → Bool)
+private theorem anchors_kept {T F : Type} (fn : core.ops.function.FnMut F T Bool) (f : F) (named : T → Bool)
     (call : ∀ x, fn.call_mut f x = ok (named x,f)) (all : alloc.vec.Vec T) (pending : Bool) :
     ∃ v, require_anchors fn all pending f = ok (v,pending || all.val.any named) ∧ v.val = all.val.filter named := by
   refine ⟨alloc.vec.Vec.from (all.val.filter named) ((List.length_filter_le _ _).trans all.property),?_,by simp⟩
@@ -75,7 +75,7 @@ theorem anchors {T F : Type} (fn : core.ops.function.FnMut F T Bool) (f : F) (na
     · simp only [before,Bool.false_eq_true,ite_false] at is
       exact ⟨all,by simp,by simp [has,is]⟩
     all_goals
-      obtain ⟨w,run',is'⟩ := kept fn f named call all (scripts.any (·.2) && (scripts.flatMap (·.1)).any named)
+      obtain ⟨w,run',is'⟩ := anchors_kept fn f named call all (scripts.any (·.2) && (scripts.flatMap (·.1)).any named)
       rw [has] at is'
       rw [before,has] at run'
       refine ⟨w,?_,by rw [is',is]; simp [before,List.filter_append]⟩
