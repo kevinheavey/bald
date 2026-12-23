@@ -393,10 +393,10 @@ pub fn extract<'a>(
             )?;
             PreparedWalk::Gnu(g, reads)
         } else {
-            let known = &*names;
             if *arm64ec {
-                bald_pe_library_index::index_ec_libraries(par, archives, library_indexes, |name| known.lookup(name));
+                bald_pe_library_index::index_ec_libraries(par, archives, library_indexes, names);
             } else {
+                let known = &*names;
                 bald_pe_library_index::index_libraries(par, archives, library_indexes, exports.i386, |name| {
                     known.lookup(name)
                 });

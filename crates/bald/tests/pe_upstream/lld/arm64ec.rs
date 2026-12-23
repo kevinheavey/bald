@@ -793,3 +793,19 @@ fn an_exported_function_a_library_offers_keeps_the_imports() {
     let imports = normalized(&mut test, &["llvm-readobj", "--coff-imports", "out.dll"]);
     assert!(imports.contains("Symbol: func"), "{imports}");
 }
+
+/// x64 code a library offers reaches an ARM64EC function of the library that
+/// no other input names.
+#[test]
+fn x64_members_fetch_arm64ec_functions() {
+    let Some(mut test) = delay_import_inputs() else { return };
+    let source = ".text\n.globl \"#func\"\n\"#func\":\n mov w0, #7\n ret\n.weak_anti_dep func\n.set func, \"#func\"\n";
+    std::fs::write(test.path("callee.s"), source).unwrap();
+    std::fs::write(test.path("caller.s"), ".globl caller\ncaller:\n jmp func\n").unwrap();
+    test.assemble("-triple=arm64ec-windows", "callee.s", "callee.obj");
+    test.assemble("-triple=x86_64-windows", "caller.s", "caller.obj");
+    test.exec(&["llvm-lib", "-machine:arm64ec", "-out:both.lib", "callee.obj", "caller.obj"]);
+    test.link(&[&EC_DLL[..], &["-include:caller", "both.lib", "helper.obj"]].concat());
+    let code = normalized(&mut test, &["llvm-objdump", "-d", "--no-show-raw-insn", "out.dll"]);
+    assert!(code.contains("mov w0, #0x7"), "{code}");
+}
