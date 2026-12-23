@@ -183,22 +183,32 @@ pub fn is_pinned(name: &[u8], shdr: &Shdr) -> bool {
         SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY => return true,
         _ => {}
     }
-    // Nearly every name fails this check (function-sections links ask it
-    // for hundreds of thousands of .text.* / .rodata.* / .debug_* names),
-    // so dispatch on the second byte: the common names fall out after one
-    // or two byte compares instead of nine prefix scans.
-    let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
     if name.first() != Some(&b'.') {
         return unlinked_patchable_entries(name, shdr);
     }
+    pinned_name(name)
+}
+
+/// `base`, or `base` with a suffix after a dot.
+#[inline]
+fn dotted(name: &[u8], base: &[u8]) -> bool {
+    name == base || (name.starts_with(base) && name.get(base.len()) == Some(&b'.'))
+}
+
+/// Nearly every name fails this check (function-sections links ask it
+/// for hundreds of thousands of .text.* / .rodata.* / .debug_* names),
+/// so dispatch on the second byte: the common names fall out after one
+/// or two byte compares instead of nine prefix scans.
+#[inline]
+fn pinned_name(name: &[u8]) -> bool {
     match name.get(1) {
-        Some(b'i') => one(b".init") || one(b".init_array"),
-        Some(b'f') => one(b".fini") || one(b".fini_array"),
-        Some(b'p') => one(b".preinit_array"),
+        Some(b'i') => dotted(name, b".init") || dotted(name, b".init_array"),
+        Some(b'f') => dotted(name, b".fini") || dotted(name, b".fini_array"),
+        Some(b'p') => dotted(name, b".preinit_array"),
         Some(b'c') => name.starts_with(b".ctors"),
         Some(b'd') => name.starts_with(b".dtors"),
         Some(b'n') => false,
-        Some(b't') => one(b".tm_clone_table"),
+        Some(b't') => dotted(name, b".tm_clone_table"),
         Some(b's') => name == b".stapsdt.base",
         // GNU ld's KEEP (*(.jcr)); ld.lld keeps it too.
         Some(b'j') => name == b".jcr",
@@ -266,15 +276,20 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
     {
         return true;
     }
-    let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
-    // Intrinsic note candidates that follow another section reach this
-    // fallback too; dispatch once instead of comparing every KEEP name.
+    keep_name(name, lld)
+}
+
+/// The names that the default script of either linker keeps. Intrinsic note
+/// candidates that follow another section get here too, so dispatch once
+/// instead of comparing every name.
+#[inline]
+fn keep_name(name: &[u8], lld: bool) -> bool {
     match name.get(1) {
-        Some(b'i') => name == b".init" || one(b".init_array"),
-        Some(b'f') => name == b".fini" || (!lld && one(b".fini_array")),
+        Some(b'i') => name == b".init" || dotted(name, b".init_array"),
+        Some(b'f') => name == b".fini" || (!lld && dotted(name, b".fini_array")),
         Some(b'j') => name == b".jcr",
-        Some(b'c') => name.starts_with(b".ctors") && (lld || one(b".ctors")),
-        Some(b'd') => name.starts_with(b".dtors") && (lld || one(b".dtors")),
+        Some(b'c') => name.starts_with(b".ctors") && (lld || dotted(name, b".ctors")),
+        Some(b'd') => name.starts_with(b".dtors") && (lld || dotted(name, b".dtors")),
         Some(b'p') => !lld && name == b".preinit_array",
         _ => false,
     }

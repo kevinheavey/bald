@@ -297,6 +297,9 @@ functions of Bald have a theorem, for any input:
 
 | Function | Theorem | What it says |
 | --- | --- | --- |
+| `is_pinned`, `keeps_pin` | [keeps_pinned](../verification/aeneas/SectionPins.lean) | As GNU ld with its own script, Bald keeps a section for its flags, its type or its name. That covers the names that the reference keeps |
+| `symbol_edge` | [edge_exact](../verification/aeneas/SymbolEdge.lean) | A relocation gives an edge to its symbol if that is global, else to the section that defines it |
+| `definition_section` | [definition_exact](../verification/aeneas/SymbolEdge.lean) | A global symbol leads to the section that its definition names, in the file of the definition |
 | `EdgeFilter` | [keeps_edges](../verification/aeneas/EdgeFilter.lean) | The scan drops an edge only if the section already has it |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
@@ -307,11 +310,15 @@ functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* `scan_section`, which turns relocations into edges. Aeneas rejects it.
-* `prepare_gc`, which finds the section of each symbol and the roots. It is one parallel closure over
-  several tables.
+* That `scan_section` calls `symbol_edge` for each relocation, and what it notes for unwind records.
+* `prepare_gc`, which calls `definition_section` for each global symbol that an edge uses, and makes
+  roots of the kept sections. It is one parallel closure over several tables.
 * `StartStop`, for references to `__start_x`.
 * That `gc_early`, `gc_drain` and `gc_finish` run these parts in this order.
+
+Aeneas rejects the first three, and the version that [stream 75](lean-linker-roadmap.md) prepares does too.
+They need rewrites in Bald: loops that carry an index and not a borrowed item, and small functions in place
+of closures and of iterators that hold closures.
 
 ### Reading relocation tables
 

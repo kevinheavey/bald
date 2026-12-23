@@ -21,6 +21,12 @@ private theorem top : (1#u32 <<< 31#i32 : Result Std.U32) = ok 2147483648#u32 :=
 
 private theorem wide (n : Std.U32) : (UScalar.cast .Usize n : Std.Usize).val = n.val := by simp
 
+private theorem clear (e : Std.U32) : e &&& 2147483648#u32 = 0#u32 ↔ e.bv.getLsbD 31 = false := by
+  refine (UScalar.eq_equiv_bv_eq _ _).trans ?_
+  change e.bv &&& BitVec.twoPow 32 31 = 0#32 ↔ _
+  rw [BitVec.and_twoPow]
+  cases e.bv.getLsbD 31 <;> decide
+
 theorem Edge.global_exact (e : bald_gc_edges.GcEdge) : ∃ n : Option Std.Usize,
     bald_gc_edges.GcEdge.global_index e = ok n ∧ n.map (·.val) = Edge.global e := by
   change Std.U32 at e
@@ -33,11 +39,7 @@ theorem Edge.global_exact (e : bald_gc_edges.GcEdge) : ∃ n : Option Std.Usize,
     apply propext
     omega
   have tagged : (e &&& 2147483648#u32 != 0#u32) = decide (2^31 ≤ e.val) := by
-    have clear : e &&& 2147483648#u32 = 0#u32 ↔ e.bv.getLsbD 31 = false := by
-      refine (UScalar.eq_equiv_bv_eq _ _).trans ?_
-      change e.bv &&& BitVec.twoPow 32 31 = 0#32 ↔ _
-      rw [BitVec.and_twoPow]
-      cases e.bv.getLsbD 31 <;> decide
+    have clear := clear e
     rw [← bit]
     cases h : e.bv.getLsbD 31 with
     | false => simpa using clear.mpr h
@@ -77,5 +79,13 @@ theorem Edge.global_made (n : Std.U32) (small : n.val < 2^31) :
     rw [is]; simpa using small
   simp only [bald_gc_edges.GcEdge.global_dense,bald_gc_edges.EDGE_INDEX_LIMIT,bald_gc_edges.GcEdge.GLOBAL_BIT,top,run,
     massert,under,ite_true,bind_ok,lift]
+
+/-- The edge to a section of the file. -/
+theorem Edge.local_made (n : Std.U32) (small : n.val < 2^31) : bald_gc_edges.GcEdge.local n = ok n := by
+  have low : n &&& 2147483648#u32 = 0#u32 := (clear n).mpr (by
+    change n.bv.toNat.testBit 31 = false
+    exact Nat.testBit_lt_two_pow small)
+  simp only [bald_gc_edges.GcEdge.local,bald_input_types.SectionId.get,bald_gc_edges.GcEdge.GLOBAL_BIT,top,bind_ok,lift,low,
+    massert,ite_true]
 
 end GcEdgeWord

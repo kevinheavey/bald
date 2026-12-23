@@ -11,10 +11,13 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// Resolve a global definition to its input section for GC edges.
 #[inline]
 pub fn definition_section(files: &[FileRef], def: Definition) -> Option<InputSectionId> {
-    let Definition::Section(r) = def else {
-        return None;
-    };
-    files[r.file.index()].sym_real_section(r.sym.index()).map(|section| InputSectionId::new(r.file, section))
+    if let Definition::Section(r) = def
+        && let Some(section) = files[r.file.index()].sym_real_section(r.sym.index())
+    {
+        Some(InputSectionId::new(r.file, section))
+    } else {
+        None
+    }
 }
 
 /// A COMDAT group lives or dies as a unit, as in GNU ld and lld: each
