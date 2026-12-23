@@ -68,9 +68,11 @@ pub fn note_resolution_files<'arg>(
     args: &bald_args_elf::LinkingArgs,
     ignored: &mut bald_args_common::IgnoredArgs<'arg>,
 ) {
-    let named = read.iter().filter(|word| word.starts_with("-plugin-opt=-fresolution="));
+    const WORD: &str = "-plugin-opt=-fresolution=";
+    let option = &WORD["-plugin-opt=".len()..];
+    let named = read.iter().filter(|word| word.starts_with(WORD));
     let options = args.plugins.iter().flat_map(|(_, options)| options).chain(&args.plugin_opts);
-    if named.clone().count() == options.filter(|option| option.starts_with("-fresolution=")).count() {
+    if named.clone().count() == options.filter(|read| read.starts_with(option)).count() {
         named.for_each(|word| ignored.push(word));
     }
 }
