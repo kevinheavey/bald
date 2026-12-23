@@ -741,6 +741,37 @@ fn a_wrapped_bitcode_reference_loads_the_original_definition() {
     }
 }
 
+/// The kept copy of a COMDAT outlives LTO when the copy it replaced was
+/// `used`: that copy's `/INCLUDE` still names it.
+#[test]
+fn a_used_duplicate_keeps_the_selected_bitcode_comdat() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let native = cc(&t, "native", "__declspec(selectany) int shared = 4;", target, "-fno-lto");
+    for mode in ["-flto", "-flto=thin"] {
+        let first = cc(
+            &t,
+            "first",
+            "__declspec(selectany) int kept = 5; int g(void); int entry(void) { return g(); }",
+            target,
+            mode,
+        );
+        let second = cc(
+            &t,
+            "second",
+            "__declspec(selectany) __attribute__((used)) int kept = 5;\n\
+             __declspec(selectany) int shared = 4; int g(void) { return 42; }",
+            target,
+            mode,
+        );
+        run(command(&t, &library, "x64").args([&first, &second, &native]).env("BALD_CACHE", "0"));
+        assert_runs_42(&t.path("app.exe"));
+    }
+}
+
 /// lld-link's LTO tuning, which Chromium-style Windows ThinLTO builds pass:
 /// `/opt:lldltojobs=`, `/opt:lldltocgo=` (the code-generation level),
 /// `/opt:lldltopartitions=`, `/lldltocachepolicy:` and `-mllvm:` with a
