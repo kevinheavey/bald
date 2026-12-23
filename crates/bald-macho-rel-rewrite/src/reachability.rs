@@ -1,3 +1,4 @@
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_core::Arch;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, SymbolId};
 use bald_macho_input::MachoObject;
@@ -50,7 +51,7 @@ fn in_removed_record(arch: Arch, removed: Option<&Vec<bool>>, relocation: &Reloc
 /// defined in the object, external ones only with `externals`. A reference
 /// to an external name reaches whichever copy wins, perhaps not this one.
 fn local_target(
-    object: &MachoObject,
+    object: &AtomLookup<'_>,
     section: &bald_macho_input::MachoSection,
     index: usize,
     relocation: &RelocationInfo,
@@ -77,16 +78,19 @@ pub fn plan(
     debug_aliases: FxHashMap<AtomId, bald_macho_rel_symbols::DebugAlias>,
 ) -> Reachability {
     let mut dropped = initial_dropped(objects, demoted);
-    let mut carved_records = carve_unwind_records(objects, arch, &dropped);
-    while restore_referenced_atoms(objects, arch, &mut dropped, &carved_records, &debug_aliases) {
-        carved_records = carve_unwind_records(objects, arch, &dropped);
+    let atoms: Vec<_> = objects.iter().map(AtomLookup::new).collect();
+    let mut carved_records = carve_unwind_records(&atoms, arch, &dropped);
+    while restore_referenced_atoms(&atoms, arch, &mut dropped, &carved_records, &debug_aliases) {
+        carved_records = carve_unwind_records(&atoms, arch, &dropped);
     }
     if !demoted.is_empty() && dropped.iter().any(|row| row.contains(&true)) {
         bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
             !dropped[atom.object().index()][atom.section().index()]
         });
     }
-    drop_unreferenced_lsdas(objects, arch, &mut dropped, &carved_records);
+    // Pruning resized sections.
+    let atoms: Vec<_> = objects.iter().map(AtomLookup::new).collect();
+    drop_unreferenced_lsdas(&atoms, arch, &mut dropped, &carved_records);
     Reachability { debug_aliases, dropped, carved_records, record: arch.compact_unwind_record() }
 }
 fn initial_dropped(objects: &[MachoObject], demoted: &[InputSymbolId]) -> RaggedTable<bool> {
@@ -138,7 +142,7 @@ fn initial_dropped(objects: &[MachoObject], demoted: &[InputSymbolId]) -> Ragged
 }
 
 fn carve_unwind_records(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     arch: Arch,
     dropped: &RaggedTable<bool>,
 ) -> FxHashMap<AtomId, Vec<bool>> {
@@ -180,7 +184,7 @@ fn carve_unwind_records(
 }
 
 fn restore_referenced_atoms(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     arch: Arch,
     dropped: &mut RaggedTable<bool>,
     carved: &FxHashMap<AtomId, Vec<bool>>,
@@ -224,7 +228,7 @@ fn restore_referenced_atoms(
 }
 
 fn drop_unreferenced_lsdas(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     arch: Arch,
     dropped: &mut RaggedTable<bool>,
     carved: &FxHashMap<AtomId, Vec<bool>>,

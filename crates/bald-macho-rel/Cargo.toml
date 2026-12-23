@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-atom-lookup.workspace = true
 bald-macho-read.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-rel-rewrite.workspace = true

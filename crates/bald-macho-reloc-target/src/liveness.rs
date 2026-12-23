@@ -1,5 +1,6 @@
 //! Extra literal atoms addressed through a local symbol and an addend.
 use bald_binary_read::{read_i32_le, read_i64_le, read_u32_le};
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_types::{
@@ -162,7 +163,7 @@ pub fn arm_scattered_target(object: &MachoObject<'_>, source: &MachoSection, ind
 /// address a scattered relocation names: as for a label plus an offset
 /// (`within_own_atom`), that later string is the target.
 #[inline]
-pub fn crossed_cstring(object: &MachoObject<'_>, piece: &MachoSection, to: u32) -> Option<InputSectionId> {
+pub fn crossed_cstring(object: &AtomLookup<'_>, piece: &MachoSection, to: u32) -> Option<InputSectionId> {
     if piece.sect_type() != S_CSTRING_LITERALS || within_own_atom(piece, u64::from(to)) {
         return None;
     }
@@ -175,14 +176,14 @@ pub fn crossed_cstring(object: &MachoObject<'_>, piece: &MachoSection, to: u32) 
 /// be placed apart. `None` when `from` was not placed.
 #[inline]
 pub fn scattered_shift(
-    object: &MachoObject<'_>,
+    object: &AtomLookup<'_>,
     lookup: impl Fn(u32) -> Option<u64>,
     from: u32,
     to: u32,
 ) -> Option<i64> {
     let moved = |value: u32, addr: u64| addr as i64 - i64::from(value);
     let own = moved(from, lookup(from)?);
-    // Only a piece that moved differently needs the (linear) section search.
+    // Only a piece that moved differently needs the section search.
     Some(match lookup(to).map(|addr| moved(to, addr)) {
         Some(other)
             if other != own

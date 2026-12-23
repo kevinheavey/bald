@@ -2,8 +2,7 @@ mod graph;
 pub mod roots;
 use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
-use bald_macho_live_state::LiveSections;
-use bald_macho_live_state::index::names as index_names;
+use bald_macho_live_state::{LiveSections, index::names as index_names};
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_unwind_graph as unwind;
 use bald_ragged_table::RaggedTable;
@@ -16,14 +15,8 @@ pub fn compute(
     keep_all_globals: bool,
 ) -> LiveSections {
     let (names, object_names) = index_names(objects);
-    compute_with_edges(
-        par,
-        objects,
-        root_candidates,
-        keep_all_globals,
-        (&names, &object_names),
-        unwind_edges(par, objects),
-    )
+    let edges = unwind_edges(par, objects);
+    compute_with_edges(par, objects, root_candidates, keep_all_globals, (&names, &object_names), edges)
 }
 
 /// The unwind-table edges liveness adds to relocations: each function keeps
@@ -304,9 +297,10 @@ fn reachable(
         let mark = &marks[starts[atom.object().index()] + atom.section().index()];
         !mark.load(Ordering::Relaxed) && !mark.swap(true, Ordering::Relaxed)
     };
+    let lookups: Vec<_> = objects.iter().map(bald_macho_atom_lookup::AtomLookup::new).collect();
     let expand = |atom: AtomId, dependencies: &mut Vec<AtomId>| {
         dependencies.extend_from_slice(&edges[atom.object().index()][atom.section().index()]);
-        graph::add_dependencies(objects, atom, definitions, object_names, dependencies);
+        graph::add_dependencies(&lookups, atom, definitions, object_names, dependencies);
         named.visit(atom, |reloc| {
             graph::add_named_target(
                 &objects[atom.object().index()],
@@ -328,7 +322,7 @@ fn reachable(
         |atom: &AtomId| marks[starts[atom.object().index()] + atom.section().index()].load(Ordering::Relaxed);
     let support_references = |atom: AtomId| {
         let mut references = edges[atom.object().index()][atom.section().index()].clone();
-        graph::add_dependencies(objects, atom, &probe, object_names, &mut references);
+        graph::add_dependencies(&lookups, atom, &probe, object_names, &mut references);
         references
     };
     // A reference to a name no object defines (a dylib's) has no atom: it

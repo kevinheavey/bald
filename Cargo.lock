@@ -11882,6 +11882,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-atom-lookup"
+version = "0.1.0"
+dependencies = [
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-section-name",
+ "bald-macho-types",
+ "bald-par",
+]
+
+[[package]]
 name = "bald-macho-atoms"
 version = "9.0.0"
 dependencies = [
@@ -11940,6 +11951,7 @@ name = "bald-macho-coalesce"
 version = "8.0.0"
 dependencies = [
  "bald-macho-aliases",
+ "bald-macho-atom-lookup",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-input",
@@ -12411,6 +12423,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-eh-frame-read",
+ "bald-macho-atom-lookup",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-section-name",
@@ -13508,6 +13521,7 @@ version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-aliases",
+ "bald-macho-atom-lookup",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
@@ -13891,6 +13905,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-macho-arm",
+ "bald-macho-atom-lookup",
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-eh-prune",
@@ -13934,6 +13949,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-macho-arm",
+ "bald-macho-atom-lookup",
  "bald-macho-core",
  "bald-macho-eh-prune",
  "bald-macho-ids",
@@ -14061,6 +14077,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-error",
+ "bald-macho-atom-lookup",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
@@ -14329,6 +14346,7 @@ version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
+ "bald-macho-atom-lookup",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-section-name",

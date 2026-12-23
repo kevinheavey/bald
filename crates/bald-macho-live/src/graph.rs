@@ -1,3 +1,4 @@
+use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
@@ -149,7 +150,7 @@ pub fn unwind_edges(par: &bald_par::Par, objects: &[MachoObject]) -> crate::Unwi
 /// here: every target is then marked live, so later references to the same
 /// name need not copy or walk that list again. Unreached atoms consume nothing.
 pub fn add_dependencies(
-    objects: &[MachoObject],
+    objects: &[AtomLookup<'_>],
     source: AtomId,
     definitions: &Taken<'_>,
     object_names: &ObjectNames,
@@ -189,7 +190,7 @@ fn add_compact_unwind_dependencies(
 }
 
 fn add_section_dependencies(
-    object: &MachoObject,
+    object: &AtomLookup<'_>,
     object_index: ObjectId,
     definitions: &Taken<'_>,
     object_names: &ObjectNames,
