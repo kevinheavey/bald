@@ -41,6 +41,12 @@ Needs Apple silicon and about 100 GB. Everything is kept in `$BREW_CORPUS`
 3. Boot it with `vm.py run golden --share DIR`, where `DIR/guest` is a copy of
    `guest/`, and run `guest/provision.sh` in it with `vm.py exec`. This puts
    the linker shim in place of the Command Line Tools' `ld`.
+   For formulae that need Xcode, first enlarge the disk (`tart set golden
+   --disk-size 100`, then `diskutil apfs resizeContainer` in the guest). Put
+   `tar -czf` of a licensed Xcode.app in `DIR` and unpack it to
+   `/Applications` in the guest: a plain copy through the share loses symbolic
+   links. `provision.sh` accepts its licence and installs the shim there too.
+   Xcode is selected only for the formulae that ask for it.
 4. Download `https://formulae.brew.sh/api/formula.json`.
 
 ## Running
@@ -52,5 +58,7 @@ Needs Apple silicon and about 100 GB. Everything is kept in `$BREW_CORPUS`
 ```
 
 A formula with a `done.json` is skipped, so delete its directory to run it
-again. The image has no Xcode, so formulae that need it fail before they link.
+again. `--core` names a homebrew-core checkout, which is read as text for the
+hosts of resources and patches; the API leaves them out. Use `caffeinate -i`
+for a long run. A guest is stopped if the host falls below 12 GB free.
 A `brew test` that uses the network usually fails, with either linker.

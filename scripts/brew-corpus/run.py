@@ -11,7 +11,7 @@ Results are untrusted data. The host stores the guest's archive without
 unpacking it, and reads only the JSON files, whose sizes are capped.
 Finished formulae are skipped, so a run can be resumed.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,9 +19,10 @@ HERE = Path(__file__).resolve().parent
 VM = [sys.executable, "-I", str(HERE / "vm.py")]
 MAX_ARCHIVE = 12 << 30
 MAX_JSON = 256 << 20
+MIN_FREE = 12 << 30
 
 
-def hosts(formulae, name):
+def hosts(formulae, name, core=None):
     """Download hosts of a formula and of everything it needs."""
     seen, queue, found = set(), [name], set()
     while queue:
@@ -35,6 +36,10 @@ def hosts(formulae, name):
             for url in f["urls"].values():
                 if host := urlsplit(url["url"]).hostname:
                     found.add(host)
+            # The API leaves out resources and patches.
+            source = core / f["ruby_source_path"] if core else None
+            if source and source.is_file() and not source.is_symlink():
+                found.update(re.findall(r'\burl\s+"https?://([A-Za-z0-9.-]+)/', source.read_text(errors="replace")))
     return found
 
 
@@ -69,6 +74,15 @@ def guest_archive(vm, names, target):
     return 0 if made.stdout[:64].decode(errors="replace") == digest.hexdigest() else "hash mismatch"
 
 
+def guard(vm, path, done, status):
+    """Stop a guest whose disk would fill the host's."""
+    while not done.wait(5):
+        if shutil.disk_usage(path).free < MIN_FREE:
+            status["stopped"] = "host disk low"
+            subprocess.run([*VM, "stop", vm], capture_output=True)
+            return
+
+
 def one(args, formulae, formula):
     dest = args.results / args.mode / formula
     if (dest / "done.json").exists():
@@ -80,9 +94,13 @@ def one(args, formulae, formula):
     shutil.copytree(HERE / "guest", share / "guest")
     subprocess.run(["cp", "-c", str(args.bald), str(share / "bald")], check=True)
     allow = dest / "allow.txt"
-    allow.write_text((HERE / "allow.txt").read_text() + "\n".join(sorted(hosts(formulae, formula) | set(args.host))) + "\n")
+    allow.write_text((HERE / "allow.txt").read_text() + "\n".join(sorted(hosts(formulae, formula, args.core) | set(args.host))) + "\n")
     start, status = time.time(), {}
     boot = None
+    done = threading.Event()
+    threading.Thread(target=guard, args=(vm, args.results, done, status), daemon=True).start()
+    # The Command Line Tools stay selected unless the formula asks for Xcode.
+    xcode = "xcode" if any(r["name"] == "xcode" for r in formulae[formula]["requirements"]) else ""
     try:
         subprocess.run([*VM, "delete", vm], capture_output=True)
         subprocess.run([*VM, "clone", args.golden, vm], check=True)
@@ -94,7 +112,7 @@ def one(args, formulae, formula):
         install = "cp '/Volumes/My Shared Files/input/guest/'* /opt/corpus/ && /opt/corpus/build.sh "
         try:
             status["build_exit"] = subprocess.run(
-                [*VM, "exec", vm, "/bin/bash", "-c", f"{install} '{formula}' {args.mode}"],
+                [*VM, "exec", vm, "/bin/bash", "-c", f"{install} '{formula}' {args.mode} {xcode}"],
                 stdin=subprocess.DEVNULL, capture_output=True, timeout=args.timeout).returncode
         except subprocess.TimeoutExpired:
             status["build_exit"] = "timeout"
@@ -110,6 +128,7 @@ def one(args, formulae, formula):
     except subprocess.CalledProcessError as e:
         status["error"] = str(e)
     finally:
+        done.set()
         subprocess.run([*VM, "stop", vm], capture_output=True)
         if boot:
             try:
@@ -131,6 +150,7 @@ def main():
     parser.add_argument("--results", type=Path, required=True); parser.add_argument("--formulae", type=Path, required=True, help="formula.json from formulae.brew.sh")
     parser.add_argument("--mode", choices=("capture", "bald"), default="capture")
     parser.add_argument("--timeout", type=int, default=5400); parser.add_argument("--host", action="append", default=[], help="extra allowed host")
+    parser.add_argument("--core", type=Path, help="homebrew-core checkout, read as text for resource hosts")
     parser.add_argument("--keep", action="store_true", help="leave the guest for inspection"); parser.add_argument("formula", nargs="+")
     args = parser.parse_args()
     args.results = args.results.resolve()
