@@ -214,7 +214,7 @@ fn classic_rebases(image: &Path) -> Vec<u64> {
 /// When two objects define the same weak data symbol, ld64.lld 23 keeps the
 /// first definition and drops the other copy with all of its relocations. With
 /// `-fixup_chains` the duplicated `_d1` fixup makes the link fail ("chained
-/// fixups at 0x4000 and 0x4000 are not separated by a nonzero 4-byte stride").
+/// fixups at 0x4000 and 0x4000 overlap or are not a multiple of 4 bytes apart").
 /// arm64 and x86_64 alike.
 #[test]
 fn dropped_weak_copy_contributes_no_fixups() {

@@ -31,6 +31,9 @@ structure Options where
   wraps : List String := []
   gc : Bool := true
   stackSize : Nat := 65536
+  /-- What stub libraries say the host supplies, and the exports that each name needs
+  in return. -/
+  stubs : Std.HashMap String (List String) := {}
   /-- The names that memory is exported by. -/
   memoryNames : List String := ["memory"]
   deriving Repr, Inhabited
@@ -58,6 +61,9 @@ structure Link where
   /-- The first file with each COMDAT group. The others drop their copies. -/
   groups : Std.HashMap String Nat
   chosen : Std.HashMap String Row
+  /-- The first reference to each name that is not weak. If nothing defines the
+  name, weak references to it get what this one imports. -/
+  wanted : Std.HashMap String Row := {}
   deriving Inhabited
 
 def Link.symbol? (l : Link) (r : Row) : Option Symbol := l.files[r.1]?.bind (·.symbols[r.2]?)
@@ -153,6 +159,7 @@ structure Loading where
   direct : List Nat := []
   groups : Std.HashMap String Nat := {}
   names : Std.HashMap String Known := {}
+  wanted : Std.HashMap String Row := {}
   /-- Archive members, and whether each has been loaded. -/
   members : Array (ObjectFile × Bool) := #[]
   deriving Inhabited
@@ -193,7 +200,9 @@ partial def loadFile (o : ObjectFile) : Load Unit := do
           else throw s!"duplicate symbol {sym.name} in {st.files[r.1]!.path} and {o.path}"
       if replace then
         set {st with names := st.names.insert sym.name {known with row := some (f, i)}}
-    else unless Symbol.weak sym do need sym.name
+    else unless Symbol.weak sym do
+      modify fun s => {s with wanted := s.wanted.insertIfNew sym.name (f, i)}
+      need sym.name
   modify fun s => {s with listed := s.listed.push f}
 end
 
@@ -218,17 +227,37 @@ def loadInput : Input → Load Unit
   | .archive _ members whole => for m in members do if whole then loadDirect (loadFile m) else offerMember m
   | .shared path .. => throw s!"{path}: shared modules are not supported"
 
+/-- Load and return the exports that a used stub needs. A weak reference is a
+use too, though it does not import the stub. -/
+partial def loadStubs (stubs : Std.HashMap String (List String)) (done : Std.HashSet String := {}) :
+    Load (List String) := do
+  let s ← get
+  let mut used : List String := []
+  for o in s.files do
+    for sym in o.symbols do
+      if sym.definition ≠ .undefined ∨ Symbol.isLocal sym then continue
+      if (s.names.getD sym.name {}).row.isSome then continue
+      let outer := (sym.import_.bind (o.module.imports[·]?)).map (·.name)
+      for name in sym.name :: outer.toList do
+        if stubs.contains name ∧ !done.contains name ∧ !used.contains name then used := name :: used
+  if used.isEmpty then return []
+  let exports := used.flatMap fun name => stubs.getD name []
+  exports.forM need
+  return exports ++ (← loadStubs stubs (done.insertMany used))
+
 def resolve (options : Options) (inputs : List Input) : Result Link := do
-  let ((), s) ← (do
+  let (stubbed, s) ← (do
     inputs.forM loadInput
     (options.undefined ++ options.exports ++ options.exportsIfDefined ++ options.entry.toList).forM need
     for w in options.wraps do
       if (← get).names.contains w then need ("__wrap_" ++ w)
     -- libc's destructors are looked up by name for command exports.
-    need "__wasm_call_dtors" : Load Unit).run {}
+    need "__wasm_call_dtors"
+    loadStubs options.stubs : Load (List String)).run {}
   let chosen := s.names.fold (fun c name k => match k.row with
     | some r => c.insert name r
     | none => c) {}
-  return {options, files := s.files, listed := s.listed.toList, direct := s.direct, groups := s.groups, chosen}
+  let options := {options with exports := options.exports ++ stubbed.filter (!options.exports.contains ·)}
+  return {options, files := s.files, listed := s.listed.toList, direct := s.direct, groups := s.groups, chosen, wanted := s.wanted}
 
 end WasmLink.Meaning

@@ -12,15 +12,9 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-error-core.workspace = true
 bstr.workspace = true
-bald-aarch64-encoding.workspace = true
-anyhow.workspace = true
 bald-arithmetic.workspace = true
 bald-error.workspace = true
 rustc-hash.workspace = true
 
 [lints]
 workspace = true
-
-[[bench]]
-name = "plan"
-harness = false

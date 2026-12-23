@@ -3,38 +3,80 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bstr::{BStr, BString, ByteSlice};
-pub mod delay;
 pub mod order;
 
 use bald_error::Diagnostic;
 use bald_error_core::ErrorKind;
 
-type DiagnosticResult<T> = std::result::Result<T, Diagnostic>;
+/// Why a table cannot be planned or encoded. Only [`Diagnostic::from`] formats
+/// it, which leaves the arithmetic below for the proofs in `verification/aeneas`.
+#[derive(Clone, Copy)]
+enum Fault {
+    Layout,
+    Width(u64),
+    Size(u64),
+    Buffer { length: usize, planned: usize },
+    Offset(&'static str, u64),
+    Range(&'static str),
+    End { field: &'static str, start: usize, end: usize, planned: usize },
+    Address(&'static str),
+    Rva(&'static str, u64),
+    Entry,
+    ImportName,
+    DllName,
+}
 
-#[cold]
-fn layout_overflow() -> Diagnostic {
-    Diagnostic::new(ErrorKind::InvalidInput, "PE import-table layout overflows u64")
+type Checked<T> = std::result::Result<T, Fault>;
+
+impl From<Fault> for Diagnostic {
+    #[cold]
+    fn from(fault: Fault) -> Self {
+        let message = match fault {
+            Fault::Layout => {
+                return Diagnostic::new(ErrorKind::InvalidInput, "PE import-table layout overflows u64");
+            }
+            Fault::Width(entry) => format!("invalid PE import thunk width {entry}"),
+            Fault::Size(size) => format!("PE import-table size {size:#x} exceeds usize"),
+            Fault::Buffer { length, planned } => {
+                format!("PE import-table buffer is {length} bytes, but the plan requires {planned}")
+            }
+            Fault::Offset(field, offset) => format!("PE import {field} offset {offset:#x} exceeds usize"),
+            Fault::Range(field) => format!("PE import {field} range overflows usize"),
+            Fault::End { field, start, end, planned } => {
+                format!("PE import {field} range {start:#x}..{end:#x} exceeds the {planned:#x}-byte table")
+            }
+            Fault::Address(field) => format!("PE import {field} RVA overflows u64"),
+            Fault::Rva(field, value) => format!("PE import {field} RVA {value:#x} exceeds u32"),
+            Fault::Entry => "PE import entry offset overflows u64".to_string(),
+            Fault::ImportName => "PE import name range overflows usize".to_string(),
+            Fault::DllName => "PE DLL name range overflows usize".to_string(),
+        };
+        Diagnostic::new(ErrorKind::InternalInvariant, message)
+    }
 }
 
 #[cold]
-fn invariant(message: impl Into<String>) -> Diagnostic {
-    Diagnostic::new(ErrorKind::InternalInvariant, message)
+fn invalid(fault: Fault) -> bald_error_core::Error {
+    bald_error::categorize(ErrorKind::InvalidInput, Diagnostic::from(fault))
 }
 
-fn align_up(value: u64, alignment: u64) -> DiagnosticResult<u64> {
-    bald_arithmetic::checked_align_up_pow2(value, alignment).ok_or_else(layout_overflow)
+#[cold]
+fn broken(fault: Fault) -> bald_error_core::Error {
+    bald_error::categorize(ErrorKind::InternalInvariant, Diagnostic::from(fault))
 }
 
-fn add(left: u64, right: u64) -> DiagnosticResult<u64> {
-    left.checked_add(right).ok_or_else(layout_overflow)
+fn align_up(value: u64, alignment: u64) -> Checked<u64> {
+    bald_arithmetic::checked_align_up_pow2(value, alignment).ok_or(Fault::Layout)
 }
 
-fn bytes_for<const EXTRA: u64>(count: usize, width: u64) -> DiagnosticResult<u64> {
-    u64::try_from(count)
-        .ok()
-        .and_then(|count| count.checked_add(EXTRA))
-        .and_then(|count| count.checked_mul(width))
-        .ok_or_else(layout_overflow)
+fn add(left: u64, right: u64) -> Checked<u64> {
+    left.checked_add(right).ok_or(Fault::Layout)
+}
+
+/// The size of `count + EXTRA` rows of `width` bytes.
+fn bytes_for<const EXTRA: u64>(count: usize, width: u64) -> Checked<u64> {
+    let rows = add(count as u64, EXTRA)?;
+    rows.checked_mul(width).ok_or(Fault::Layout)
 }
 use rustc_hash::FxHashMap;
 
@@ -55,11 +97,11 @@ enum ThunkWidth {
     Pe32Plus = 8,
 }
 impl ThunkWidth {
-    fn checked(entry: u64) -> DiagnosticResult<Self> {
+    fn checked(entry: u64) -> Checked<Self> {
         match entry {
             4 => Ok(Self::Pe32),
             8 => Ok(Self::Pe32Plus),
-            _ => Err(invariant(format!("invalid PE import thunk width {entry}"))),
+            _ => Err(Fault::Width(entry)),
         }
     }
 }
@@ -192,7 +234,9 @@ impl std::hash::Hash for DllKey<'_> {
         }
     }
 }
-fn group(needed: &[Needed], gnu: bool) -> Vec<(&BStr, Vec<&Needed>)> {
+/// Each DLL's imports, without regard to the case of its name. `gnu` keeps the
+/// given order rather than sorting by symbol.
+pub fn group(needed: &[Needed], gnu: bool) -> Vec<(&BStr, Vec<&Needed>)> {
     let mut indices = FxHashMap::default();
     let mut groups: Vec<(&BStr, Vec<&Needed>)> = Vec::new();
     for n in needed {
@@ -218,7 +262,7 @@ fn plan_at(
     ilt_off: u64,
     iat_off: u64,
     width: ThunkWidth,
-) -> DiagnosticResult<Idata> {
+) -> Checked<Idata> {
     let entry = width as u64;
     let mut ilt_cur = ilt_off;
     let mut iat_cur = iat_off;
@@ -278,14 +322,14 @@ fn plan_at(
 /// IATs contiguously (so the IAT data directory can span them), then the
 /// hint/name entries and DLL-name strings.
 pub fn plan(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata> {
-    plan_inner::<false>(needed, entry).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+    plan_inner::<false>(needed, entry).map_err(invalid)
 }
 
 pub fn plan_gnu(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata> {
-    plan_inner::<true>(needed, entry).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+    plan_inner::<true>(needed, entry).map_err(invalid)
 }
 
-fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResult<Idata> {
+fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> Checked<Idata> {
     let width = ThunkWidth::checked(entry)?;
     // GNU scripts retain the null descriptor and align its end even without imports.
     // Other personalities elide the empty directory.
@@ -330,7 +374,7 @@ pub fn plan_mixed(
     gnu: bool,
 ) -> bald_error_core::Result<Idata> {
     plan_mixed_inner(needed, dir_off, iat_off, body_off, entry, gnu)
-        .map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+        .map_err(invalid)
 }
 
 fn plan_mixed_inner(
@@ -340,7 +384,7 @@ fn plan_mixed_inner(
     body_off: u64,
     entry: u64,
     gnu: bool,
-) -> DiagnosticResult<Idata> {
+) -> Checked<Idata> {
     let width = ThunkWidth::checked(entry)?;
     let groups = group(needed, gnu);
     let dir_size = bytes_for::<1>(groups.len(), 20)?;
@@ -348,33 +392,36 @@ fn plan_mixed_inner(
 }
 
 pub fn write(idata: &Idata, rva: u64) -> bald_error_core::Result<Vec<u8>> {
-    write_inner(idata, rva).map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))
+    write_inner(idata, rva).map_err(broken)
 }
 
-fn planned_size(idata: &Idata) -> DiagnosticResult<usize> {
-    usize::try_from(idata.size).map_err(|_| invariant(format!("PE import-table size {:#x} exceeds usize", idata.size)))
+fn planned_size(idata: &Idata) -> Checked<usize> {
+    usize::try_from(idata.size).map_err(|_| Fault::Size(idata.size))
 }
 
-fn write_inner(idata: &Idata, rva: u64) -> DiagnosticResult<Vec<u8>> {
+fn write_inner(idata: &Idata, rva: u64) -> Checked<Vec<u8>> {
     let size = planned_size(idata)?;
-    let mut buf = vec![0u8; size];
-    visit_writes::<false>(idata, (rva, None), size, |write, _| apply_validated_write(&mut buf, write))?;
-    Ok(buf)
+    let mut fresh = Fresh(vec![0u8; size]);
+    visit_writes::<false, _>(idata, rva, (rva, size), size, &mut fresh)?;
+    Ok(fresh.0)
 }
 
 /// A table whose address tables are detached (`Idata::detach_iat`): the
 /// table at `rva`, and the address tables' block at `iat_rva`.
 pub fn write_detached(idata: &Idata, rva: u64, iat_rva: u64) -> bald_error_core::Result<(Vec<u8>, Vec<u8>)> {
-    let size =
-        planned_size(idata).map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))?;
-    let (mut table, mut iat) = (vec![0u8; size], vec![0u8; idata.iat_size as usize]);
-    visit_writes::<false>(idata, (rva, Some(iat_rva)), size, |write, in_iat| {
-        apply_validated_write(if in_iat { &mut iat } else { &mut table }, write)
-    })
-    .map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))?;
-    Ok((table, iat))
+    let mut apart = write_apart(idata, rva, iat_rva).map_err(broken)?;
+    Ok((std::mem::take(&mut apart.table), std::mem::take(&mut apart.iat)))
 }
 
+fn write_apart(idata: &Idata, rva: u64, iat_rva: u64) -> Checked<Apart> {
+    let size = planned_size(idata)?;
+    let iat_size = idata.iat_size as usize;
+    let mut apart = Apart { table: vec![0u8; size], iat: vec![0u8; iat_size] };
+    visit_writes::<false, _>(idata, rva, (iat_rva, iat_size), size, &mut apart)?;
+    Ok(apart)
+}
+
+#[derive(Clone, Copy)]
 enum ValidatedWrite<'a> {
     Zero(usize, usize),
     U16(usize, u16),
@@ -383,99 +430,202 @@ enum ValidatedWrite<'a> {
     Bytes(usize, &'a [u8]),
 }
 
-fn checked_range(offset: u64, width: usize, planned_size: usize, field: &str) -> DiagnosticResult<usize> {
-    let start = usize::try_from(offset)
-        .map_err(|_| invariant(format!("PE import {field} offset {offset:#x} exceeds usize")))?;
-    let range = bald_arithmetic::checked_range(start, width)
-        .ok_or_else(|| invariant(format!("PE import {field} range overflows usize")))?;
-    if range.end > planned_size {
-        return Err(invariant(format!(
-            "PE import {field} range {start:#x}..{end:#x} exceeds the {planned_size:#x}-byte table",
-            end = range.end,
-        )));
+/// Takes the writes of a table in order. `iat` marks those to the address
+/// tables, which may be a block of their own.
+trait Sink {
+    fn put(&mut self, write: ValidatedWrite<'_>, iat: bool);
+}
+
+struct Fresh(Vec<u8>);
+impl Sink for Fresh {
+    #[inline]
+    fn put(&mut self, write: ValidatedWrite<'_>, _: bool) {
+        apply_validated_write(&mut self.0, write);
+    }
+}
+
+struct Apart {
+    table: Vec<u8>,
+    iat: Vec<u8>,
+}
+impl Sink for Apart {
+    #[inline]
+    fn put(&mut self, write: ValidatedWrite<'_>, iat: bool) {
+        if iat {
+            apply_validated_write(&mut self.iat, write);
+        } else {
+            apply_validated_write(&mut self.table, write);
+        }
+    }
+}
+
+/// Finds out whether a table fits without writing any of it.
+struct Rehearsal;
+impl Sink for Rehearsal {
+    #[inline]
+    fn put(&mut self, _: ValidatedWrite<'_>, _: bool) {}
+}
+
+/// An output section that already has other contributions.
+impl Sink for [u8] {
+    #[inline]
+    fn put(&mut self, write: ValidatedWrite<'_>, _: bool) {
+        apply_validated_write(self, write);
+    }
+}
+
+fn checked_range(offset: u64, width: usize, planned: usize, field: &'static str) -> Checked<usize> {
+    let Ok(start) = usize::try_from(offset) else { return Err(Fault::Offset(field, offset)) };
+    let Some(end) = start.checked_add(width) else { return Err(Fault::Range(field)) };
+    if end > planned {
+        return Err(Fault::End { field, start, end, planned });
     }
     Ok(start)
 }
 
-fn encoded_rva(rva: u64, offset: u64, field: &str) -> DiagnosticResult<u32> {
-    let value = rva.checked_add(offset).ok_or_else(|| invariant(format!("PE import {field} RVA overflows u64")))?;
-    u32::try_from(value).map_err(|_| invariant(format!("PE import {field} RVA {value:#x} exceeds u32")))
+fn encoded_rva(rva: u64, offset: u64, field: &'static str) -> Checked<u32> {
+    let Some(value) = rva.checked_add(offset) else { return Err(Fault::Address(field)) };
+    let Ok(encoded) = u32::try_from(value) else { return Err(Fault::Rva(field, value)) };
+    Ok(encoded)
+}
+
+fn visit_overlay<S: Sink + ?Sized>(idata: &Idata, rva: u64, planned: usize, sink: &mut S) -> Checked<()> {
+    if idata.dlls.is_empty() {
+        return Ok(());
+    }
+    let null = add(idata.dir_off, bytes_for::<0>(idata.dlls.len(), 20)?)?;
+    sink.put(ValidatedWrite::Zero(checked_range(null, 20, planned, "null descriptor")?, 20), false);
+    visit_writes::<true, S>(idata, rva, (rva, planned), planned, sink)
 }
 
 // Fresh tables are zeroed; only overlays need explicit terminator writes.
-// `visit` takes each write and whether it is to the detached address tables.
-fn visit_writes<'a, const OVERLAY: bool>(
-    idata: &'a Idata,
-    (rva, iat_rva): (u64, Option<u64>),
-    planned_size: usize,
-    mut visit: impl FnMut(ValidatedWrite<'a>, bool),
-) -> DiagnosticResult<()> {
+// The address tables are at `iat_rva` in a block of `iat_size` bytes.
+fn visit_writes<const OVERLAY: bool, S: Sink + ?Sized>(
+    idata: &Idata,
+    rva: u64,
+    (iat_rva, iat_size): (u64, usize),
+    planned: usize,
+    sink: &mut S,
+) -> Checked<()> {
     let width = idata.entry_width();
-    let detached = iat_rva.is_some();
-    let (iat_rva, iat_size) = iat_rva.map_or((rva, planned_size), |iat_rva| (iat_rva, idata.iat_size as usize));
-    let mut visit = |write, iat| visit(write, iat && detached);
-    if OVERLAY && !idata.dlls.is_empty() {
-        let null = add(idata.dir_off, bytes_for::<0>(idata.dlls.len(), 20)?)?;
-        visit(ValidatedWrite::Zero(checked_range(null, 20, planned_size, "null descriptor")?, 20), false);
-    }
     for dll in &idata.dlls {
-        let descriptor = checked_range(dll.descriptor_off, 20, planned_size, "descriptor")?;
-        for write in [
-            ValidatedWrite::U32(descriptor, encoded_rva(rva, dll.ilt_off, "lookup table")?),
-            ValidatedWrite::U32(descriptor + 4, 0),
-            ValidatedWrite::U32(descriptor + 8, 0),
-            ValidatedWrite::U32(descriptor + 12, encoded_rva(rva, dll.name_rva_off, "DLL name")?),
-            ValidatedWrite::U32(descriptor + 16, encoded_rva(iat_rva, dll.iat_off, "address table")?),
-        ] {
-            visit(write, false);
-        }
+        visit_descriptor(dll, rva, iat_rva, planned, sink)?;
+        visit_imports::<OVERLAY, S>(dll, width, rva, iat_size, planned, sink)?;
+        visit_ends::<OVERLAY, S>(dll, width, planned, sink)?;
+    }
+    Ok(())
+}
 
-        for (import_index, import) in dll.imports.iter().enumerate() {
-            let entry_offset = u64::try_from(import_index)
-                .ok()
-                .and_then(|index| index.checked_mul(width))
-                .ok_or_else(|| invariant("PE import entry offset overflows u64"))?;
-            let ilt = checked_range(add(dll.ilt_off, entry_offset)?, width as usize, planned_size, "lookup entry")?;
-            let iat = checked_range(add(dll.iat_off, entry_offset)?, width as usize, iat_size, "address entry")?;
-            // The ordinal flag is the entry's top bit, 31 in a PE32 image.
-            let ordinal_flag = 1u64 << (width * 8 - 1);
-            let entry = if import.by_ordinal {
-                ordinal_flag | u64::from(import.hint)
-            } else {
-                u64::from(encoded_rva(rva, import.hint_name_off, "hint/name")?)
-            };
-            if width == 4 {
-                visit(ValidatedWrite::U32(ilt, entry as u32), false);
-                visit(ValidatedWrite::U32(iat, entry as u32), true);
-            } else {
-                visit(ValidatedWrite::U64(ilt, entry), false);
-                visit(ValidatedWrite::U64(iat, entry), true);
-            }
-            if !import.by_ordinal {
-                let width = import
-                    .name
-                    .len()
-                    .checked_add(3)
-                    .ok_or_else(|| invariant("PE import name range overflows usize"))?;
-                let offset = checked_range(import.hint_name_off, width, planned_size, "hint/name")?;
-                visit(ValidatedWrite::U16(offset, import.hint), false);
-                visit(ValidatedWrite::Bytes(offset + 2, import.name.as_bytes()), false);
-                if OVERLAY {
-                    visit(ValidatedWrite::Zero(offset + 2 + import.name.len(), 1), false);
-                }
-            }
+#[inline]
+fn visit_descriptor<S: Sink + ?Sized>(
+    dll: &DllPlan,
+    rva: u64,
+    iat_rva: u64,
+    planned: usize,
+    sink: &mut S,
+) -> Checked<()> {
+    let descriptor = checked_range(dll.descriptor_off, 20, planned, "descriptor")?;
+    let lookup = encoded_rva(rva, dll.ilt_off, "lookup table")?;
+    let name = encoded_rva(rva, dll.name_rva_off, "DLL name")?;
+    let address = encoded_rva(iat_rva, dll.iat_off, "address table")?;
+    sink.put(ValidatedWrite::U32(descriptor, lookup), false);
+    sink.put(ValidatedWrite::U32(descriptor + 4, 0), false);
+    sink.put(ValidatedWrite::U32(descriptor + 8, 0), false);
+    sink.put(ValidatedWrite::U32(descriptor + 12, name), false);
+    sink.put(ValidatedWrite::U32(descriptor + 16, address), false);
+    Ok(())
+}
+
+fn visit_imports<const OVERLAY: bool, S: Sink + ?Sized>(
+    dll: &DllPlan,
+    width: u64,
+    rva: u64,
+    iat_size: usize,
+    planned: usize,
+    sink: &mut S,
+) -> Checked<()> {
+    for (import_index, import) in dll.imports.iter().enumerate() {
+        let Some(entry_offset) = (import_index as u64).checked_mul(width) else { return Err(Fault::Entry) };
+        visit_entry(dll, import, entry_offset, width, rva, iat_size, planned, sink)?;
+        if !import.by_ordinal {
+            visit_hint_name::<OVERLAY, S>(import, planned, sink)?;
         }
-        let name_width = dll.name.len().checked_add(1).ok_or_else(|| invariant("PE DLL name range overflows usize"))?;
-        let name_offset = checked_range(dll.name_rva_off, name_width, planned_size, "DLL name")?;
-        visit(ValidatedWrite::Bytes(name_offset, dll.name.as_bytes()), false);
-        if OVERLAY {
-            visit(ValidatedWrite::Zero(name_offset + dll.name.len(), 1), false);
-            let end = bytes_for::<0>(dll.imports.len(), width)?;
-            for start in [dll.ilt_off, dll.iat_off] {
-                let offset = checked_range(add(start, end)?, width as usize, planned_size, "null thunk")?;
-                visit(ValidatedWrite::Zero(offset, width as usize), false);
-            }
-        }
+    }
+    Ok(())
+}
+
+/// One import's lookup and address table entries, which start out the same.
+#[inline]
+#[expect(clippy::too_many_arguments, reason = "the loop's state, split out for the proof")]
+fn visit_entry<S: Sink + ?Sized>(
+    dll: &DllPlan,
+    import: &ImportPlan,
+    entry_offset: u64,
+    width: u64,
+    rva: u64,
+    iat_size: usize,
+    planned: usize,
+    sink: &mut S,
+) -> Checked<()> {
+    let ilt = checked_range(add(dll.ilt_off, entry_offset)?, width as usize, planned, "lookup entry")?;
+    let iat = checked_range(add(dll.iat_off, entry_offset)?, width as usize, iat_size, "address entry")?;
+    if width == 4 {
+        // The ordinal flag is the entry's top bit, 31 in a PE32 image.
+        let entry = if import.by_ordinal {
+            (1u32 << 31) | u32::from(import.hint)
+        } else {
+            encoded_rva(rva, import.hint_name_off, "hint/name")?
+        };
+        sink.put(ValidatedWrite::U32(ilt, entry), false);
+        sink.put(ValidatedWrite::U32(iat, entry), true);
+    } else {
+        let entry = if import.by_ordinal {
+            (1u64 << 63) | u64::from(import.hint)
+        } else {
+            u64::from(encoded_rva(rva, import.hint_name_off, "hint/name")?)
+        };
+        sink.put(ValidatedWrite::U64(ilt, entry), false);
+        sink.put(ValidatedWrite::U64(iat, entry), true);
+    }
+    Ok(())
+}
+
+#[inline]
+fn visit_hint_name<const OVERLAY: bool, S: Sink + ?Sized>(
+    import: &ImportPlan,
+    planned: usize,
+    sink: &mut S,
+) -> Checked<()> {
+    let name: &[u8] = &import.name;
+    let Some(width) = name.len().checked_add(3) else { return Err(Fault::ImportName) };
+    let offset = checked_range(import.hint_name_off, width, planned, "hint/name")?;
+    sink.put(ValidatedWrite::U16(offset, import.hint), false);
+    sink.put(ValidatedWrite::Bytes(offset + 2, name), false);
+    if OVERLAY {
+        sink.put(ValidatedWrite::Zero(offset + 2 + name.len(), 1), false);
+    }
+    Ok(())
+}
+
+/// A DLL's name and the null entries that end its tables.
+#[inline]
+fn visit_ends<const OVERLAY: bool, S: Sink + ?Sized>(
+    dll: &DllPlan,
+    width: u64,
+    planned: usize,
+    sink: &mut S,
+) -> Checked<()> {
+    let name: &[u8] = &dll.name;
+    let Some(name_width) = name.len().checked_add(1) else { return Err(Fault::DllName) };
+    let offset = checked_range(dll.name_rva_off, name_width, planned, "DLL name")?;
+    sink.put(ValidatedWrite::Bytes(offset, name), false);
+    if OVERLAY {
+        sink.put(ValidatedWrite::Zero(offset + name.len(), 1), false);
+        let end = bytes_for::<0>(dll.imports.len(), width)?;
+        let lookup = checked_range(add(dll.ilt_off, end)?, width as usize, planned, "null thunk")?;
+        sink.put(ValidatedWrite::Zero(lookup, width as usize), false);
+        let address = checked_range(add(dll.iat_off, end)?, width as usize, planned, "null thunk")?;
+        sink.put(ValidatedWrite::Zero(address, width as usize), true);
     }
     Ok(())
 }
@@ -484,18 +634,10 @@ fn visit_writes<'a, const OVERLAY: bool>(
 fn apply_validated_write(buf: &mut [u8], write: ValidatedWrite<'_>) {
     match write {
         ValidatedWrite::Zero(offset, length) => buf[offset..offset + length].fill(0),
-        ValidatedWrite::U16(offset, value) => {
-            Le::put_at::<u16>(buf, offset, value);
-        }
-        ValidatedWrite::U32(offset, value) => {
-            Le::put_at::<u32>(buf, offset, value);
-        }
-        ValidatedWrite::U64(offset, value) => {
-            Le::put_at::<u64>(buf, offset, value);
-        }
-        ValidatedWrite::Bytes(offset, bytes) => {
-            buf[offset..offset + bytes.len()].copy_from_slice(bytes);
-        }
+        ValidatedWrite::U16(offset, value) => Le::put_at::<u16>(buf, offset, value),
+        ValidatedWrite::U32(offset, value) => Le::put_at::<u32>(buf, offset, value),
+        ValidatedWrite::U64(offset, value) => Le::put_at::<u64>(buf, offset, value),
+        ValidatedWrite::Bytes(offset, bytes) => buf[offset..offset + bytes.len()].copy_from_slice(bytes),
     }
 }
 
@@ -503,25 +645,16 @@ fn apply_validated_write(buf: &mut [u8], write: ValidatedWrite<'_>) {
 /// used for a mixed table, where traditional COFF contributions already
 /// occupy the surrounding bytes.
 pub fn write_into(idata: &Idata, rva: u64, buf: &mut [u8]) -> bald_error_core::Result<()> {
-    write_into_inner(idata, rva, buf)
-        .map_err(|diagnostic| bald_error::categorize(ErrorKind::InternalInvariant, diagnostic))
+    write_into_inner(idata, rva, buf).map_err(broken)
 }
 
-fn write_into_inner(idata: &Idata, rva: u64, buf: &mut [u8]) -> DiagnosticResult<()> {
-    let planned_size = planned_size(idata)?;
-    if buf.len() < planned_size {
-        return Err(invariant(format!(
-            "PE import-table buffer is {} bytes, but the plan requires {planned_size}",
-            buf.len()
-        )));
+fn write_into_inner(idata: &Idata, rva: u64, buf: &mut [u8]) -> Checked<()> {
+    let planned = planned_size(idata)?;
+    if buf.len() < planned {
+        return Err(Fault::Buffer { length: buf.len(), planned });
     }
-    // Mixed `.idata` may already contain traditional contributions, so compile
-    // every fallible offset/RVA first and mutate only after the whole plan is
-    // known to fit.
-    let mut writes = Vec::new();
-    visit_writes::<true>(idata, (rva, None), planned_size, |write, _| writes.push(write))?;
-    for write in writes {
-        apply_validated_write(buf, write);
-    }
-    Ok(())
+    // Mixed `.idata` may already contain traditional contributions, so mutate
+    // only after every offset and RVA of the plan is known to fit.
+    visit_overlay(idata, rva, planned, &mut Rehearsal)?;
+    visit_overlay(idata, rva, planned, buf)
 }

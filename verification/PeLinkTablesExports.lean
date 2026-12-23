@@ -97,7 +97,7 @@ theorem ordered_pairwise {test : α → α → Bool} {xs : List α}
       · exact h.1
       · exact trans _ _ _ h.1 ((List.pairwise_cons.mp rest).1 z hz)
 
-private theorem grouped_get (count : Nat) (rows : List (String × Nat)) (i : Nat) (hi : i < count) :
+theorem grouped_get (count : Nat) (rows : List (String × Nat)) (i : Nat) (hi : i < count) :
     (grouped count rows).getD i [] = (rows.filter fun r => decide (r.2 = i)).map (·.1) := by
   have size : (grouped count rows).size = count := by
     induction rows with

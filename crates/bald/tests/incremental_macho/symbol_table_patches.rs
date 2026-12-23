@@ -333,3 +333,21 @@ fn flat_namespace_thread_pointers_name_their_variable() {
     let slots = slots.split("Indirect symbols for").next().unwrap();
     assert!(slots.contains("_tv") && !slots.contains("LOCAL"), "{dump}");
 }
+
+/// An old local absolute symbol names no object, so a patch could not drop
+/// it: each one added another copy, and one the source lost stayed.
+#[test]
+fn local_absolute_symbols_are_not_duplicated_by_relinks() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let relink = |absolute: &str, value: u32| {
+        let source = format!("{absolute}.text\n.globl _f\n.p2align 2\n_f: mov w0, #{value}\nret\n");
+        link(&t, &[&t.cc_for("arm64-apple-macos11", "a.s", &source)], false);
+        named(&t, "_size")
+    };
+    for value in 1..4 {
+        assert_eq!(relink("_size = 64\n", value), 1, "{value}");
+    }
+    assert_eq!(relink("", 4), 0);
+}

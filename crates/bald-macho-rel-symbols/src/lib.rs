@@ -10,7 +10,7 @@ use bald_macho_names::diagnostic_symbol;
 use bald_macho_rel_strtab::Strtab;
 use bald_macho_rel_support::{OutSect, indr_target};
 use bald_macho_types::{
-    N_ABS, N_EXT, N_INDR, N_NO_DEAD_STRIP, N_PEXT, N_SECT, N_UNDF, N_WEAK_DEF, N_WEAK_REF, Nlist64,
+    N_ABS, N_ALT_ENTRY, N_EXT, N_INDR, N_NO_DEAD_STRIP, N_PEXT, N_SECT, N_UNDF, N_WEAK_DEF, N_WEAK_REF, Nlist64,
 };
 use bald_ragged_table::RaggedTable;
 
@@ -386,7 +386,9 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
             // final link may drop it.
             n_type: N_SECT,
             n_sect: sect,
-            n_desc: 0,
+            // An alternate entry never began an atom of its own: code before
+            // it may run into it.
+            n_desc: sym.n_desc & N_ALT_ENTRY,
             n_value: value,
         });
     }
@@ -468,6 +470,7 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
     // writes it; references keep naming it.
     let mut index = vec![0usize; globals.len()];
     if !keep_private_externs {
+        resolve_static_aliases(objects, globals, global_of, &mut merged);
         for (g, n) in merged.iter_mut().enumerate() {
             if n.n_type & (N_EXT | N_PEXT) == N_EXT | N_PEXT
                 && matches!(n.n_type_field(), N_SECT | N_ABS)
@@ -514,4 +517,43 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
     }
 
     Ok(SymbolPlan { strtab, syms, sym_map, kept_losers })
+}
+
+/// A later link finds an alias's target by its name, which a target turned
+/// static no longer offers, and an alias that itself turns static needs an
+/// address. Either becomes a second name for the target's definition. A weak
+/// target stays external, as another copy may yet replace it.
+fn resolve_static_aliases(
+    objects: &[MachoObject],
+    globals: &[Global],
+    global_of: &FxHashMap<&[u8], GlobalId>,
+    merged: &mut [Nlist64],
+) {
+    let aliases: Vec<usize> = (0..merged.len()).filter(|&g| merged[g].n_type_field() == N_INDR).collect();
+    for &alias in &aliases {
+        let mut target = Some(alias);
+        // An alias may name another; a cycle has no definition to find.
+        for _ in 0..aliases.len() {
+            target = target.and_then(|g| globals[g].def).and_then(|definition| {
+                let object = &objects[definition.object().index()];
+                let symbol = &object.symbols[definition.symbol().index()];
+                global_of.get(indr_target(object, symbol)).map(|id| id.index())
+            });
+            if target.is_none_or(|g| merged[g].n_type_field() != N_INDR) {
+                break;
+            }
+        }
+        let Some(target) = target.map(|g| merged[g]) else { continue };
+        if !matches!(target.n_type_field(), N_SECT | N_ABS)
+            || target.n_desc & N_WEAK_DEF != 0
+            || (target.n_type | merged[alias].n_type) & N_PEXT == 0
+        {
+            continue;
+        }
+        let symbol = &mut merged[alias];
+        symbol.n_type = target.n_type & !N_PEXT | symbol.n_type & N_PEXT;
+        symbol.n_sect = target.n_sect;
+        symbol.n_value = target.n_value;
+        symbol.n_desc = target.n_desc | symbol.n_desc & N_NO_DEAD_STRIP;
+    }
 }

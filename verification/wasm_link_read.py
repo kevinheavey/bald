@@ -602,7 +602,7 @@ def reloc(entry, count=1, section=2):
     return custom("reloc.CODE", uleb(section) + uleb(count) + entry)
 
 
-GOOD = HEADER + TYPES + FUNCTIONS + CODE + linking(F) + reloc(b"\0\4\0")
+GOOD = HEADER + TYPES + FUNCTIONS + CODE + linking(F, (9, text("wasm32"))) + reloc(b"\0\4\0")
 BODY = HEADER + TYPES + FUNCTIONS + CODE
 DATA = frame(11, b"\1\0\x41\0\x0b\2ab")
 BAD = {
@@ -624,7 +624,11 @@ BAD = {
     "expression": (HEADER + frame(11, b"\1\0\x20\0\x0b\2ab") + linking(), "unsupported constant instruction"),
     "open expression": (HEADER + frame(6, b"\1\x7f\0\x41\0") + linking(), "truncated"),
     "linking version": (BODY + custom("linking", b"\1"), "unsupported version 1"),
-    "subsection": (BODY + linking(F, (9, b"")), "unknown subsection 9"),
+    "subsection": (BODY + linking(F, (10, b"")), "unknown subsection 10"),
+    "architecture": (BODY + linking(F, (9, text("wasm16"))), "unknown architecture wasm16"),
+    "architecture bytes": (BODY + linking(F, (9, text("wasm32") + b"x")), "subsection 9"),
+    "architecture width": (BODY[:len(HEADER + TYPES + FUNCTIONS)] + frame(5, b"\1\0\1") + CODE
+                           + linking(F, (9, text("wasm64"))), "wasm64 does not match the memory"),
     "two subsections": (BODY + linking(F, F), "repeated subsection 8"),
     "two linking": (BODY + linking(F) + linking(F), "more than one linking"),
     "symbol index": (BODY + linking((8, b"\1\0\0\1" + text("f"))), "invalid definition"),

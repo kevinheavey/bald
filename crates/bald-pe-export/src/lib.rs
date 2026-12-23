@@ -38,15 +38,15 @@ pub struct Entry {
 }
 
 #[derive(Debug)]
-struct NamePlan {
-    name: Arc<[u8]>,
+struct NamePlan<N> {
+    name: N,
     name_off: u64,
     ordinal_index: u16,
 }
 
 #[derive(Clone, Debug)]
-struct FunctionPlan {
-    name: Arc<[u8]>,
+struct FunctionPlan<N> {
+    name: N,
     destination: Destination,
 }
 #[derive(Clone, Debug)]
@@ -56,8 +56,9 @@ enum Destination {
 }
 
 /// The offset layout of a planned `.edata`, RVA-independent until `write`.
+/// `N` holds an export's name.
 #[derive(Debug)]
-pub struct Edata {
+pub struct Edata<N = Arc<[u8]>> {
     pub size: u64,
     dir_off: u64,
     eat_off: u64,
@@ -66,10 +67,10 @@ pub struct Edata {
     base_ordinal: u16,
     /// One public name per occupied EAT slot; holes in a sparse explicit
     /// ordinal range remain `None` and serialize as zero RVAs.
-    functions: Vec<Option<FunctionPlan>>,
+    functions: Vec<Option<FunctionPlan<N>>>,
     /// Named exports only, sorted for the loader's binary search. NONAME
     /// exports still occupy `functions` but deliberately do not appear here.
-    names: Vec<NamePlan>,
+    names: Vec<NamePlan<N>>,
     dllname_off: u64,
     dllname: BString,
 }
@@ -215,92 +216,126 @@ pub fn write(ed: &Edata, rva: u64, rva_of: &FxHashMap<BString, u64>) -> bald_err
 }
 
 fn write_inner(ed: &Edata, rva: u64, rva_of: &FxHashMap<BString, u64>) -> DiagnosticResult<Vec<u8>> {
-    let function_count = u32::try_from(ed.functions.len()).map_err(|_| invariant("PE export count exceeds u32"))?;
-    let name_count = u32::try_from(ed.names.len()).map_err(|_| invariant("PE named-export count exceeds u32"))?;
-    let size = usize::try_from(ed.size)
-        .map_err(|_| invariant(format!("PE export-table size {:#x} exceeds usize", ed.size)))?;
+    encode(ed, rva, &addresses(ed, rva_of)?).map_err(Diagnostic::from)
+}
 
-    let range = |offset: u64, width: usize, field: &str| -> DiagnosticResult<usize> {
-        let start = usize::try_from(offset)
-            .map_err(|_| invariant(format!("PE export {field} offset {offset:#x} exceeds usize")))?;
-        let end =
-            start.checked_add(width).ok_or_else(|| invariant(format!("PE export {field} range overflows usize")))?;
-        if end > size {
-            return Err(invariant(format!(
-                "PE export {field} range {start:#x}..{end:#x} exceeds the {size:#x}-byte table"
-            )));
-        }
-        Ok(start)
+/// The RVA of each address-table row's target, zero for a hole or a forwarder.
+fn addresses(ed: &Edata, rva_of: &FxHashMap<BString, u64>) -> DiagnosticResult<Vec<u32>> {
+    let address = |function: &Option<FunctionPlan<Arc<[u8]>>>| {
+        let Some(FunctionPlan { name, destination: Destination::Local(target) }) = function else { return Ok(0) };
+        let key = target.as_deref().unwrap_or(name);
+        let rva = rva_of
+            .get(key.as_bstr())
+            .ok_or_else(|| invariant(format!("PE export `{}` has no resolved target RVA", name.as_bstr())))?;
+        u32::try_from(*rva)
+            .map_err(|_| invariant(format!("PE export `{}` target RVA exceeds u32", name.as_bstr())))
     };
-    let encoded_rva = |offset: u64, field: &str| -> DiagnosticResult<u32> {
-        let value = rva.checked_add(offset).ok_or_else(|| invariant(format!("PE export {field} RVA overflows u64")))?;
-        u32::try_from(value).map_err(|_| invariant(format!("PE export {field} RVA {value:#x} exceeds u32")))
-    };
+    ed.functions.iter().map(address).collect()
+}
 
-    let directory = range(ed.dir_off, 40, "directory")?;
-    let dllname_rva = encoded_rva(ed.dllname_off, "DLL name")?;
-    let eat_rva = encoded_rva(ed.eat_off, "address table")?;
-    let nameptr_rva = encoded_rva(ed.nameptr_off, "name-pointer table")?;
-    let ordinal_rva = encoded_rva(ed.ord_off, "ordinal table")?;
-    let eat_width =
-        ed.functions.len().checked_mul(4).ok_or_else(|| invariant("PE export-address table range overflows usize"))?;
-    let nameptr_width =
-        ed.names.len().checked_mul(4).ok_or_else(|| invariant("PE export-name table range overflows usize"))?;
-    let ordinal_width =
-        ed.names.len().checked_mul(2).ok_or_else(|| invariant("PE export-ordinal table range overflows usize"))?;
-    let eat = range(ed.eat_off, eat_width, "address table")?;
-    let nameptr = range(ed.nameptr_off, nameptr_width, "name-pointer table")?;
-    let ordinal = range(ed.ord_off, ordinal_width, "ordinal table")?;
+/// Why a planned table cannot be encoded. Only [`Diagnostic::from`] formats
+/// it, which leaves [`encode`] to the proof in `verification/aeneas`.
+#[derive(Clone, Copy)]
+enum Fault {
+    Functions,
+    Names,
+    Size(u64),
+    Offset(&'static str, u64),
+    Range(&'static str),
+    End { field: &'static str, start: usize, end: usize, size: usize },
+    Address(&'static str),
+    Rva(&'static str, u64),
+}
+
+impl From<Fault> for Diagnostic {
+    #[cold]
+    fn from(fault: Fault) -> Self {
+        invariant(match fault {
+            Fault::Functions => "PE export count exceeds u32".to_string(),
+            Fault::Names => "PE named-export count exceeds u32".to_string(),
+            Fault::Size(size) => format!("PE export-table size {size:#x} exceeds usize"),
+            Fault::Offset(field, offset) => format!("PE export {field} offset {offset:#x} exceeds usize"),
+            Fault::Range(field) => format!("PE export {field} range overflows usize"),
+            Fault::End { field, start, end, size } => {
+                format!("PE export {field} range {start:#x}..{end:#x} exceeds the {size:#x}-byte table")
+            }
+            Fault::Address(field) => format!("PE export {field} RVA overflows u64"),
+            Fault::Rva(field, value) => format!("PE export {field} RVA {value:#x} exceeds u32"),
+        })
+    }
+}
+
+/// The start of a field, if its `width` bytes are inside a table of `size` bytes.
+fn range(offset: u64, width: usize, size: usize, field: &'static str) -> Result<usize, Fault> {
+    let Ok(start) = usize::try_from(offset) else { return Err(Fault::Offset(field, offset)) };
+    let Some(end) = start.checked_add(width) else { return Err(Fault::Range(field)) };
+    if end > size {
+        return Err(Fault::End { field, start, end, size });
+    }
+    Ok(start)
+}
+
+/// The start of a table of `count` rows of `width` bytes.
+fn rows(offset: u64, count: usize, width: usize, size: usize, field: &'static str) -> Result<usize, Fault> {
+    let Some(width) = count.checked_mul(width) else { return Err(Fault::Range(field)) };
+    range(offset, width, size, field)
+}
+
+fn encoded_rva(rva: u64, offset: u64, field: &'static str) -> Result<u32, Fault> {
+    let Some(value) = rva.checked_add(offset) else { return Err(Fault::Address(field)) };
+    let Ok(encoded) = u32::try_from(value) else { return Err(Fault::Rva(field, value)) };
+    Ok(encoded)
+}
+
+/// Write `text`. The table is zeroed, so the byte after it ends it.
+fn put_string(buf: &mut [u8], offset: u64, text: &[u8], field: &'static str) -> Result<(), Fault> {
+    let Some(width) = text.len().checked_add(1) else { return Err(Fault::Range(field)) };
+    let at = range(offset, width, buf.len(), field)?;
+    buf[at..at + text.len()].copy_from_slice(text);
+    Ok(())
+}
+
+/// Serialize the table. `addresses` has the RVA of each function that is
+/// neither a hole nor a forwarder.
+fn encode<N: AsRef<[u8]>>(ed: &Edata<N>, rva: u64, addresses: &[u32]) -> Result<Vec<u8>, Fault> {
+    let Ok(function_count) = u32::try_from(ed.functions.len()) else { return Err(Fault::Functions) };
+    let Ok(name_count) = u32::try_from(ed.names.len()) else { return Err(Fault::Names) };
+    let Ok(size) = usize::try_from(ed.size) else { return Err(Fault::Size(ed.size)) };
+
+    let directory = range(ed.dir_off, 40, size, "directory")?;
+    let dllname_rva = encoded_rva(rva, ed.dllname_off, "DLL name")?;
+    let eat_rva = encoded_rva(rva, ed.eat_off, "address table")?;
+    let nameptr_rva = encoded_rva(rva, ed.nameptr_off, "name-pointer table")?;
+    let ordinal_rva = encoded_rva(rva, ed.ord_off, "ordinal table")?;
+    let eat = rows(ed.eat_off, ed.functions.len(), 4, size, "address table")?;
+    let nameptr = rows(ed.nameptr_off, ed.names.len(), 4, size, "name-pointer table")?;
+    let ordinal = rows(ed.ord_off, ed.names.len(), 2, size, "ordinal table")?;
 
     let mut buf = vec![0u8; size];
-    let put_string = |buf: &mut [u8], offset: u64, text: &[u8], field: &str| {
-        let width =
-            text.len().checked_add(1).ok_or_else(|| invariant(format!("PE export {field} range overflows usize")))?;
-        let at = range(offset, width, field)?;
-        buf[at..at + text.len()].copy_from_slice(text.as_bytes());
-        DiagnosticResult::Ok(())
-    };
-    let put16 = |b: &mut [u8], o: usize, v: u16| {
-        Le::put_at::<u16>(b, o, v);
-    };
-    let put32 = |b: &mut [u8], o: usize, v: u32| {
-        Le::put_at::<u32>(b, o, v);
-    };
-
     // IMAGE_EXPORT_DIRECTORY.
-    put32(&mut buf, directory + 12, dllname_rva); // Name
-    put32(&mut buf, directory + 16, u32::from(ed.base_ordinal)); // Base ordinal
-    put32(&mut buf, directory + 20, function_count); // NumberOfFunctions
-    put32(&mut buf, directory + 24, name_count); // NumberOfNames
-    put32(&mut buf, directory + 28, eat_rva); // AddressOfFunctions
-    put32(&mut buf, directory + 32, nameptr_rva); // AddressOfNames
-    put32(&mut buf, directory + 36, ordinal_rva); // AddressOfNameOrdinals
+    Le::put_at::<u32>(&mut buf[..], directory + 12, dllname_rva); // Name
+    Le::put_at::<u32>(&mut buf[..], directory + 16, u32::from(ed.base_ordinal)); // Base ordinal
+    Le::put_at::<u32>(&mut buf[..], directory + 20, function_count); // NumberOfFunctions
+    Le::put_at::<u32>(&mut buf[..], directory + 24, name_count); // NumberOfNames
+    Le::put_at::<u32>(&mut buf[..], directory + 28, eat_rva); // AddressOfFunctions
+    Le::put_at::<u32>(&mut buf[..], directory + 32, nameptr_rva); // AddressOfNames
+    Le::put_at::<u32>(&mut buf[..], directory + 36, ordinal_rva); // AddressOfNameOrdinals
 
     for (i, function) in ed.functions.iter().enumerate() {
-        let sym_rva = match function {
-            Some(FunctionPlan { destination: Destination::Forward { offset, .. }, .. }) => {
-                encoded_rva(*offset, "forwarder")?
+        let value = match function {
+            Some(FunctionPlan { destination: Destination::Forward { name, offset }, .. }) => {
+                put_string(&mut buf, *offset, name, "forwarder")?;
+                encoded_rva(rva, *offset, "forwarder")?
             }
-            Some(function @ FunctionPlan { destination: Destination::Local(target), .. }) => {
-                let key = target.as_deref().unwrap_or(&function.name);
-                u32::try_from(*rva_of.get(key.as_bstr()).ok_or_else(|| {
-                    invariant(format!("PE export `{}` has no resolved target RVA", function.name.as_bstr()))
-                })?)
-                .map_err(|_| invariant(format!("PE export `{}` target RVA exceeds u32", function.name.as_bstr())))?
-            }
+            Some(FunctionPlan { destination: Destination::Local(_), .. }) => addresses[i],
             None => 0,
         };
-        put32(&mut buf, eat + i * 4, sym_rva);
+        Le::put_at::<u32>(&mut buf[..], eat + i * 4, value);
     }
     for (i, name) in ed.names.iter().enumerate() {
-        put32(&mut buf, nameptr + i * 4, encoded_rva(name.name_off, "name")?);
-        put16(&mut buf, ordinal + i * 2, name.ordinal_index);
-        put_string(&mut buf, name.name_off, &name.name, "name")?;
-    }
-    for function in ed.functions.iter().flatten() {
-        if let Destination::Forward { name: forwarder, offset } = &function.destination {
-            put_string(&mut buf, *offset, forwarder, "forwarder")?;
-        }
+        Le::put_at::<u32>(&mut buf[..], nameptr + i * 4, encoded_rva(rva, name.name_off, "name")?);
+        Le::put_at::<u16>(&mut buf[..], ordinal + i * 2, name.ordinal_index);
+        put_string(&mut buf, name.name_off, name.name.as_ref(), "name")?;
     }
     put_string(&mut buf, ed.dllname_off, &ed.dllname, "DLL name")?;
     Ok(buf)

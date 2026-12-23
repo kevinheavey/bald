@@ -91,7 +91,10 @@ fn bin_sections(
                     output.flags & SECTION_TYPE,
                 );
             }
+            // One debug section must not make a later link drop other data.
+            let debug = output.flags & section.flags & bald_macho_types::S_ATTR_DEBUG;
             output.flags |= section.flags & !SECTION_TYPE;
+            output.flags = output.flags & !bald_macho_types::S_ATTR_DEBUG | debug;
             output.align_pow2 = output.align_pow2.max(section.align_pow2);
             // Literal sections may reuse the representative's already assigned
             // placement when both output identity and alignment agree.

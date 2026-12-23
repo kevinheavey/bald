@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pe_import::{Needed, delay};
+use bald_pe_delay_import as delay;
+use bald_pe_import::Needed;
 
 #[test]
 fn arm64_resolvers_have_shared_full_unwind_and_tracked_exception_rows() {

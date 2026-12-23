@@ -31,6 +31,11 @@ theorem little (l : List Std.U8) : (BitVec.fromLEBytes (l.map Std.U8.bv)).toNat 
 private theorem natCast {m n : Nat} (h : m = n) (x : BitVec m) : (x.cast h).toNat = x.toNat := by
   subst n; rfl
 
+theorem word16 (a : Std.Array Std.U8 2#usize) :
+    (core.num.U16.from_le_bytes a).val = unsigned a.val := by
+  change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp) : BitVec 16).toNat = _
+  rw [natCast,little]
+
 theorem word32 (a : Std.Array Std.U8 4#usize) :
     (core.num.U32.from_le_bytes a).val = unsigned a.val := by
   change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp) : BitVec 32).toNat = _
@@ -68,14 +73,20 @@ theorem middle (s : Slice Std.U8) (j k : Std.Usize) (order : j.val ≤ k.val)
   have le' : j ≤ k ∧ k ≤ s.length := ⟨order,le⟩
   simp only [core.slice.index.SliceIndexRangeUsizeSlice.index,le',and_self,ite_true]
 
-theorem four (s : Slice Std.U8) (h : s.val.length = 4) :
-    ∃ a : Std.Array Std.U8 4#usize,
-      core.array.TryFromArrayCopySlice.try_from 4#usize core.marker.CopyU8 s = ok (.Ok a) ∧
+/-- A slice of the right length becomes an array. -/
+theorem array {n : Std.Usize} (s : Slice Std.U8) (h : s.val.length = n.val) :
+    ∃ a : Std.Array Std.U8 n,
+      core.array.TryFromArrayCopySlice.try_from n core.marker.CopyU8 s = ok (.Ok a) ∧
       a.val = s.val := by
-  have h' : s.length = 4#usize := by simp [Slice.length,h]
+  have h' : s.length = n := h
   refine ⟨.from s.val (by simp [h]),?_,by simp⟩
   unfold core.array.TryFromArrayCopySlice.try_from
   exact dite_eq_left h'
+
+theorem four (s : Slice Std.U8) (h : s.val.length = 4) :
+    ∃ a : Std.Array Std.U8 4#usize,
+      core.array.TryFromArrayCopySlice.try_from 4#usize core.marker.CopyU8 s = ok (.Ok a) ∧
+      a.val = s.val := array s h
 
 private theorem pairs (xs ys : List Std.U8) (h : xs.length = ys.length) :
     List.allM (fun (x, y) => core.cmp.PartialEqU8.eq x y) (xs.zip ys) =

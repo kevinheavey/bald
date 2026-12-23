@@ -36,6 +36,12 @@ private theorem count (s : Std.I32) (n : Nat) (h : 0 ≤ s.val ∧ s.toNat < n) 
   rw [IScalar.hcast_val_eq,Int.emod_eq_of_lt h.1 hi]
   exact Nat.mod_eq_of_lt h.2
 
+theorem shlU16 (x : Std.U16) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 16) :
+    Std.U16.wrapping_shl x (IScalar.hcast .U32 s) = ⟨x.bv <<< s.toNat⟩ := by
+  apply (UScalar.eq_equiv_bv_eq _ _).mpr
+  change x.bv.shiftLeft _ = _
+  exact congrArg x.bv.shiftLeft (count s 16 h)
+
 theorem shlU32 (x : Std.U32) (s : Std.I32) (h : 0 ≤ s.val ∧ s.toNat < 32) :
     Std.U32.wrapping_shl x (IScalar.hcast .U32 s) = ⟨x.bv <<< s.toNat⟩ := by
   apply (UScalar.eq_equiv_bv_eq _ _).mpr
@@ -216,6 +222,11 @@ theorem minusSize (x y : Std.Usize) (h : y.val ≤ x.val) : ∃ z, x - y = ok z 
 
 theorem minus64 (x y : Std.U64) (h : y.val ≤ x.val) : ∃ z, x - y = ok z ∧
     Std.U64.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
+  obtain ⟨run,v⟩ := minus x y (by exact h)
+  exact ⟨_,run,rfl,v⟩
+
+theorem minus16 (x y : Std.U16) (h : y.val ≤ x.val) : ∃ z, x - y = ok z ∧
+    Std.U16.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
   obtain ⟨run,v⟩ := minus x y (by exact h)
   exact ⟨_,run,rfl,v⟩
 

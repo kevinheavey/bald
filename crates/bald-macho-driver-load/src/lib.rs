@@ -9,7 +9,9 @@ use bald_macho_driver_lto::run_lto;
 use bald_macho_driver_paths::{Search, find_framework, find_lib, macho_target_cputype, note_absent_reroots};
 use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
-use bald_macho_load_types::{ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState};
+use bald_macho_load_types::{
+    ArchiveMember, DylibKind, LoadRequest, LoadedInput, LoadedInputs, LoadedState, print_forced_loads,
+};
 use bald_macho_types as macho;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
@@ -82,17 +84,19 @@ pub fn load<'link>(
     if static_output(&request) {
         loaded.retain(|input| keep_static_input(input, diagnostics));
     }
-    let preceding = dylibs_preceding_members(&loaded);
+    let mut preceding_members = dylibs_preceding_members(&loaded);
     let mut state = partition_loaded_inputs(loaded);
-    let explicit_members = state.archive_members.len();
+    let mut explicit_members = state.archive_members.len();
     state.hidden_archives = hidden_archives(input_context, &request)?;
     let explicit_dylibs = state.dylibs.len();
     let mut foreign_objects = Vec::new();
     let arch = request.options.arch;
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);
 
-    let mut missing_autolinks =
-        add_autolinked_libraries(par, input_context, &mut state, &request, &paths, target, diagnostics)?;
+    let autolink = |state: &mut LoadedState<'link>| {
+        add_autolinked_libraries(par, input_context, state, &request, &paths, target, diagnostics)
+    };
+    let mut missing_autolinks = autolink(&mut state)?;
     phase("parse");
     let entries = if request.common.shared || request.options.bundle || request.common.relocatable {
         Vec::new()
@@ -116,8 +120,8 @@ pub fn load<'link>(
             roots.extend(bald_macho_flat_imports::undefined_names(&path.to_string_lossy(), data, target_cputype));
         }
     }
-    let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
-    {
+    loop {
+        let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
         run_lto(
             par,
             input_context,
@@ -161,15 +165,7 @@ pub fn load<'link>(
                     state.bitcode.len(),
                     state.bitcode_members.len(),
                 );
-                missing_autolinks.extend(add_autolinked_libraries(
-                    par,
-                    input_context,
-                    state,
-                    &request,
-                    &paths,
-                    target,
-                    diagnostics,
-                )?);
+                missing_autolinks.extend(autolink(state)?);
                 Ok(before
                     != (
                         state.objects.len(),
@@ -179,20 +175,24 @@ pub fn load<'link>(
                         state.bitcode_members.len(),
                     ))
             },
-        )
-    }?;
-    // LTO owns the joint native/IR closure. Native-only links retain
-    // read positions for interleaved inputs.
-    if native_only {
+        )?;
+        // LTO owns the joint native/IR closure. Native-only links retain
+        // read positions for interleaved inputs.
+        if !native_only {
+            break;
+        }
         let preceding = if state.archive_members.len() > explicit_members && !state.dylibs.is_empty() {
             // Auto-linked archives are registered after all command-line
             // libraries, including dylibs that follow the requesting object.
-            let mut preceding = preceding.unwrap_or_else(|| vec![0; explicit_members]);
+            let mut preceding = preceding_members.take().unwrap_or_else(|| vec![0; explicit_members]);
             preceding.resize(state.archive_members.len(), state.dylibs.len());
             Some(preceding)
         } else {
-            preceding
+            preceding_members.take()
         };
+        let positions: Vec<_> = (state.archive_members.iter().zip(preceding.iter().flatten()))
+            .map(|(member, &dylibs)| (member.data().as_ptr(), dylibs))
+            .collect();
         // The exporters are mapped beside the start of extraction, which
         // asks about them only once every member's definitions are numbered.
         let parsed = bald_par::Once::new();
@@ -235,8 +235,28 @@ pub fn load<'link>(
                 ),
             )
         };
-        let remaining = extract(objects, state.archive_members)?;
-        bald_macho_archive_tentative::load_overrides(par, objects, remaining, &mut extract)?;
+        let remaining = extract(objects, std::mem::take(&mut state.archive_members))?;
+        state.archive_members = bald_macho_archive_tentative::load_overrides(par, objects, remaining, &mut extract)?;
+        // The members just loaded may name libraries of their own. What
+        // those archives or force-loaded objects add is then resolved too.
+        let before =
+            (state.objects.len(), state.archive_members.len(), state.bitcode.len(), state.bitcode_members.len());
+        missing_autolinks.extend(autolink(&mut state)?);
+        if before
+            == (state.objects.len(), state.archive_members.len(), state.bitcode.len(), state.bitcode_members.len())
+        {
+            break;
+        }
+        explicit_members = before.1;
+        if !positions.is_empty() {
+            let positions: FxHashMap<_, _> = positions.into_iter().rev().collect();
+            preceding_members = Some(
+                state.archive_members[..explicit_members]
+                    .iter()
+                    .map(|member| positions[&member.data().as_ptr()])
+                    .collect(),
+            );
+        }
     }
     phase("extract");
     drop_foreign_objects(&mut state.objects, arch, target_cputype, &mut foreign_objects);
@@ -508,37 +528,6 @@ enum ArchiveLoad {
     Repeated,
 }
 
-/// `-why_load` for members loaded without a symbol, before those a symbol
-/// loads, as ld64.lld reports them while reading its command line.
-#[cold]
-fn print_forced_loads(inputs: &[bald_args_common::Input<'_>], loaded: &[LoadedInput<'_>]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut stdout = std::io::stdout().lock();
-    for (input, loaded) in inputs.iter().zip(loaded) {
-        let (objects, bitcode, whole) = match loaded {
-            LoadedInput::WholeArchive(objects) => (objects, &[][..], true),
-            LoadedInput::ObjcArchive(objects, _) => (objects, &[][..], false),
-            LoadedInput::ArchiveBitcode { forced, bitcode, whole, .. } => {
-                (forced, if *whole { &bitcode[..] } else { &[][..] }, *whole)
-            }
-            LoadedInput::Object(_) | LoadedInput::Dylib(..) | LoadedInput::Archive(_) | LoadedInput::Bitcode(..) => {
-                continue;
-            }
-        };
-        let reason = match (whole, input.whole_archive) {
-            (false, _) => "-ObjC",
-            (true, true) => "-force_load",
-            (true, false) => "-all_load",
-        };
-        let names =
-            objects.iter().map(|object| object.name.as_str()).chain(bitcode.iter().map(|(name, ..)| name.as_str()));
-        for name in names {
-            writeln!(stdout, "{reason} forced load of {name}")?;
-        }
-    }
-    stdout.flush()
-}
-
 fn load_resolved_inputs<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -792,8 +781,8 @@ fn add_loaded_input<'link>(state: &mut LoadedState<'link>, input: LoadedInput<'l
 
 /// Libraries named by inputs' `LC_LINKER_OPTION`s, as ld64 loads them:
 /// dylibs, and static archives such as Swift's compatibility libraries,
-/// whose members then join archive selection. An archive's members can
-/// name further libraries.
+/// whose members then join archive selection. Members loaded from an archive
+/// can name further libraries, so this runs again after extraction.
 fn add_autolinked_libraries<'link>(
     par: &bald_par::Par,
     input_context: &InputContext<'link>,
@@ -810,15 +799,13 @@ fn add_autolinked_libraries<'link>(
     if seen.is_empty() {
         seen.extend(paths.iter().map(|(path, _, _, _)| path.clone()));
     }
-    let options = |objects: &[macho_input::MachoObject<'link>], members: &[ArchiveMember<'link>]| {
-        objects
-            .iter()
-            .map(|object| object.linker_options.as_slice())
-            .chain(members.iter().map(ArchiveMember::linker_options))
-            .flat_map(|options| options.iter().cloned())
-            .collect::<Vec<Vec<String>>>()
+    // Only loaded objects count: an archive member no link needs names nothing.
+    let mut done = std::mem::take(&mut state.autolink_done);
+    let mut options = |objects: &[macho_input::MachoObject<'link>]| -> Vec<Vec<String>> {
+        let options = objects.iter().flat_map(|object| &object.linker_options);
+        options.filter(|&option| !done.contains(option) && done.insert(option.clone())).cloned().collect()
     };
-    let mut wanted = options(&state.objects, &state.archive_members);
+    let mut wanted = options(&state.objects);
     wanted.extend(std::mem::take(&mut state.extra_linker_options));
     let skip = |name: &str| (request.options.ignore_auto_link_options.iter()).any(|n| n == name);
     let mut missing = Vec::new();
@@ -826,7 +813,7 @@ fn add_autolinked_libraries<'link>(
     let first_dylib = *state.autolink_first.get_or_insert(old_dylibs);
     let mut dylib_options = std::mem::take(&mut state.autolink_options);
     while !wanted.is_empty() && !request.options.ignore_auto_link {
-        let (objects, members) = (state.objects.len(), state.archive_members.len());
+        let objects = state.objects.len();
         for option in std::mem::take(&mut wanted) {
             let mut words = option.iter();
             while let Some(flag) = words.next() {
@@ -886,7 +873,7 @@ fn add_autolinked_libraries<'link>(
                 add_loaded_input(state, loaded);
             }
         }
-        wanted = options(&state.objects[objects..], &state.archive_members[members..]);
+        wanted = options(&state.objects[objects..]);
     }
     // LLD sorts the original option names, frameworks before libraries;
     // the directory chosen by library search cannot change binding order.
@@ -895,6 +882,7 @@ fn add_autolinked_libraries<'link>(
     }
     state.autolink_options = dylib_options;
     state.autolink_seen = seen;
+    state.autolink_done = done;
     Ok(missing)
 }
 

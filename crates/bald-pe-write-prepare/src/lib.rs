@@ -66,7 +66,7 @@ pub struct Prepared<'a> {
     pub forced_imports: FxHashSet<&'a [u8]>,
     pub thunk_syms: Vec<BString>,
     pub idata_plan: import::Idata,
-    pub delay_plan: import::delay::Plan,
+    pub delay_plan: bald_pe_delay_import::Plan,
     pub delay_layout: Option<DelayLayout>,
     pub idata_section: Option<IdataSection>,
     pub export_requests: Vec<AssignedExport>,

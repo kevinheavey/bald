@@ -16866,6 +16866,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-delay-import"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-aarch64-encoding",
+ "bald-arithmetic",
+ "bald-binary-read",
+ "bald-error",
+ "bald-pe-import",
+ "bstr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-directory-merge"
 version = "3.0.0"
 dependencies = [
@@ -17612,6 +17626,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-fast-reloc"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-coff-types",
+ "bald-pe-write-plan",
+]
+
+[[package]]
 name = "bald-pe-frontend"
 version = "1.0.0"
 dependencies = [
@@ -17834,9 +17857,9 @@ dependencies = [
  "bald-pdb-model",
  "bald-pdb-uses",
  "bald-pe-arm64ec-names",
+ "bald-pe-delay-import",
  "bald-pe-export",
  "bald-pe-image-layout",
- "bald-pe-import",
  "bald-pe-pdb",
  "bald-pe-pdb-synthetic",
  "bald-pe-resolve-target",
@@ -17857,13 +17880,13 @@ name = "bald-pe-image-relocations"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
  "bald-error",
  "bald-output-bytes",
  "bald-par",
  "bald-parallel-write",
+ "bald-pe-fast-reloc",
  "bald-pe-gnu-reach",
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
@@ -17947,8 +17970,6 @@ dependencies = [
 name = "bald-pe-import"
 version = "5.0.0"
 dependencies = [
- "anyhow",
- "bald-aarch64-encoding",
  "bald-arithmetic",
  "bald-binary-read",
  "bald-error",
@@ -20138,6 +20159,7 @@ dependencies = [
  "bald-pe-coff-symtab",
  "bald-pe-debug-layout",
  "bald-pe-directory-merge",
+ "bald-pe-fast-reloc",
  "bald-pe-gnu-symbols",
  "bald-pe-guid",
  "bald-pe-guid-policy",
@@ -20236,6 +20258,7 @@ dependencies = [
  "bald-pe-arm64ec-imports",
  "bald-pe-arm64ec-order",
  "bald-pe-comdat",
+ "bald-pe-delay-import",
  "bald-pe-export",
  "bald-pe-export-request",
  "bald-pe-import",
@@ -20336,6 +20359,7 @@ dependencies = [
  "bald-pe-arm64ec-aliases",
  "bald-pe-arm64ec-imports",
  "bald-pe-common-chunks",
+ "bald-pe-delay-import",
  "bald-pe-export-request",
  "bald-pe-import",
  "bald-pe-names",
@@ -23722,6 +23746,7 @@ dependencies = [
 name = "bald-test-support-pe-prepared"
 version = "1.0.0"
 dependencies = [
+ "bald-pe-delay-import",
  "bald-pe-import",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",

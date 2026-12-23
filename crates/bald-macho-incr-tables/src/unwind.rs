@@ -99,7 +99,7 @@ pub fn rewrite(
                 .map(move |fde| Fde { offset: fde.offset + shift, ..fde })
         })
         .collect();
-    fde_offsets.sort_by_key(|fde| fde.address);
+    fde_offsets.sort_by_key(|fde| (fde.address, fde.length == 0));
     fde_offsets.dedup_by_key(|fde| fde.address);
     let arch = image.head.arch64();
     // The last slot has nothing after it to end its function, and past a

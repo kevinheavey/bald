@@ -152,6 +152,7 @@ pub fn rechain(
         let start = relink(
             &offsets,
             segment.arm64e,
+            segment.page_size,
             |offset| entries[&offset],
             |offset, value| overlay.write(file + offset, &value.to_le_bytes()),
         )?;
@@ -166,6 +167,7 @@ pub fn rechain(
 fn relink(
     offsets: &[u64],
     arm64e: bool,
+    page_size: u64,
     lookup: impl Fn(u64) -> u64,
     mut write: impl FnMut(u64, u64) -> Option<()>,
 ) -> Result<u16, &'static str> {
@@ -175,6 +177,10 @@ fn relink(
         let error = "a fixup chain cannot reach its next pointer";
         if offset % stride != 0 {
             return Err(error);
+        }
+        // As in a full link, which refuses these.
+        if offset + 8 > page_size || (next != 0 && next * stride < 8) {
+            return Err("a fixup overlaps another or straddles a page boundary");
         }
         let payload = lookup(offset);
         let value = if arm64e {
@@ -187,4 +193,14 @@ fn relink(
     let start = offsets.first().map_or(DYLD_CHAINED_PTR_START_NONE, |&offset| offset as u16);
 
     Ok(start)
+}
+
+#[test]
+fn relink_refuses_overlapping_and_straddling_pointers() {
+    let link = |offsets: &[u64], arm64e| relink(offsets, arm64e, 0x1000, |_| 0, |_, _| Some(()));
+    assert_eq!(link(&[], false), Ok(DYLD_CHAINED_PTR_START_NONE));
+    assert_eq!(link(&[0xfec, 0xff8], false), Ok(0xfec));
+    assert_eq!(link(&[0xff0, 0xff8], true), Ok(0xff0));
+    assert!(link(&[0xffc], false).is_err());
+    assert!(link(&[8, 12], false).is_err());
 }

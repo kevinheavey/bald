@@ -118,8 +118,9 @@ The suite replaced 83 Kani harnesses:
 - [SignedLeb](../verification/aeneas/SignedLeb.lean): signed LEB128 appends the
   shortest encoding that decodes to the value.
   [UlebField](../verification/aeneas/UlebField.lean): a padded unsigned field of
-  any length holds the value's low bits, and the result says whether any were
-  lost (Kani checked fields up to ten bytes).
+  any length holds the reference linkers' padded spelling of the value's low
+  bits, and the result says whether any were lost (Kani checked fields up to
+  ten bytes).
 - [ArchiveBrackets](../verification/aeneas/ArchiveBrackets.lean): one archive
   bracket from any state, in GNU and LLD order, with its group number, laziness
   and first error. `bald-args-brackets` keeps `src/arbitrary.rs` because the
@@ -269,7 +270,16 @@ The other formats are `pe` and `macho`.
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
 the byte arrays of the reference. `Puts out s action` says that a writer appends
 exactly the bytes `s` if memory suffices.
+[LinkFields](../verification/aeneas/LinkFields.lean) does the same for
+little-endian fields of any width: Rust's `from_le_bytes` reads what
+`CoreLink.field` and `CoreLink.signed` read, `to_le_bytes` is `CoreLink.putFixed`,
+and storing the bytes is `CoreLink.Patch.put`. The standard library calls that load
+and store such a field are in [StubBytes](../verification/aeneas/StubBytes.lean)
+and [LeFields](../verification/aeneas/LeFields.lean).
 
+- [FieldAccess](../verification/aeneas/FieldAccess.lean): the little-endian reads
+  and `put_at` of `bald-binary-read` do what `CoreLink.field` and
+  `CoreLink.Patch.put` do for 16, 32 and 64 bits.
 - [LebPut](../verification/aeneas/LebPut.lean): the LEB128 writers append what
   `CoreLink.putUnsigned` and `CoreLink.putSigned` produce.
 - [WasmValues](../verification/aeneas/WasmValues.lean): packed value and global
@@ -312,6 +322,43 @@ relocations store.
   would store there. The compact arm64 stub is refused exactly when one of its
   relocations is. The reference has no 32-bit ARM either, so the theorems for
   those stubs give the address that the instructions compute.
+
+For PE, `--format pe` reads [crates-aeneas-pe.toml](../scripts/crates-aeneas-pe.toml)
+and [crates-aeneas-pe-mutations.tsv](../scripts/crates-aeneas-pe-mutations.tsv).
+[PeBytes](../verification/aeneas/PeBytes.lean) turns a Rust buffer into the bytes
+and memory of the [PE reference](link-pe.md), whose loader then reads what Bald wrote:
+
+- [BaseBlocks](../verification/aeneas/BaseBlocks.lean): `.reloc` is byte for byte
+  what the reference writes for the same fields, for any number of them, and a
+  loader finds each field with its type. The only refusals are an address over
+  32 bits, a type over four bits and a block over 4 GiB. It starts from sorted
+  sites. The parallel sort in `build_reloc` is trusted, since the fork has no
+  model of it.
+- [ImportTables](../verification/aeneas/ImportTables.lean): a loader reads the
+  planned libraries, names, hints and ordinals back from the import table, and the same
+  names from the slots, in all three ways to write it: a new table, one whose
+  address tables are apart, and an overlay on a section with other contents. An overlay that fails
+  changes nothing, and one that succeeds changes only its own parts. No plan
+  makes the writers of new tables panic.
+- [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
+  name and each export's ordinal, names and address or forwarder back from
+  the export table.
+- [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
+  relocations that touch only their field writes the reference's value and
+  records its base relocation, or changes nothing and leaves the field to the full path. The short form
+  of loaded x64 fields is the one of their type. The callers choose the forms for DWARF, which
+  the theorem describes but does not cover. SECTION fields of absolute
+  symbols count `.reloc` once it exists.
+
+The theorems on imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
+strings have no zero byte, export names are sorted and distinct, and addresses fit. The
+planners fill hash maps that the fork cannot model, so their layouts are not
+proved, but an `example` in each file shows a plan that meets the conditions.
+The hash map lookup of an export's address in `addresses` is outside the theorem too.
+[PeParts](../verification/aeneas/PeParts.lean) has the argument they share: parts that are
+stored one after another and do not overlap are all there in the end.
+To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
+formats.
 
 ### WebAssembly inline operands
 

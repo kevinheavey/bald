@@ -127,7 +127,7 @@ fn deferred_section_sentinels_count_reloc_once() {
         2 => super::discard_rewritten(&mut sites, &mut ranges[..2]),
         _ => super::discard_rewritten(&mut sites, &mut ranges),
     }
-    super::finish_absolute_sections(&mut file, &sites, reloc);
+    bald_pe_fast_reloc::finish_absolute_sections(&mut file, &sites, reloc);
     assert!([file[1], file[2]] == final_value);
     assert!([file[4], file[5]] == final_value);
     assert!(file[0] == p && file[3] == q && file[6] == r);

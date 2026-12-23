@@ -319,8 +319,9 @@ fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> 
         })
         .collect();
     // A larger offset is later in section order. Sort it first at equal
-    // addresses so deduplication keeps each address's last FDE.
-    par.sort_unstable_by_key(&mut all, |fde| (fde.address, std::cmp::Reverse(fde.offset)));
+    // addresses so deduplication keeps each address's last FDE, and one of
+    // a function with code over an empty function's.
+    par.sort_unstable_by_key(&mut all, |fde| (fde.address, fde.length == 0, std::cmp::Reverse(fde.offset)));
     all.dedup_by_key(|fde| fde.address);
     all
 }

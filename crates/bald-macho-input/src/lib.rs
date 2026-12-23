@@ -135,12 +135,15 @@ impl MachoSection {
     pub fn compatible_type(&self, flags: u32) -> bool {
         let kind = flags & SECTION_TYPE;
         self.sect_type() == kind
-            // A -r output writes non-lazy pointers as plain relocated data,
-            // which is what a link makes of them anyway.
-            || matches!(
-                (self.sect_type(), kind),
-                (0, bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS) | (bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS, 0)
-            )
+            // A -r output writes indirect pointers and stubs as plain relocated
+            // data, which is what a link makes of them anyway.
+            || matches!((self.sect_type(), kind), (0, indirect) | (indirect, 0) if matches!(
+                indirect,
+                bald_macho_types::S_NON_LAZY_SYMBOL_POINTERS
+                    | bald_macho_types::S_LAZY_SYMBOL_POINTERS
+                    | bald_macho_types::S_SYMBOL_STUBS
+                    | bald_macho_types::S_THREAD_LOCAL_VARIABLE_POINTERS
+            ))
             || (self.in_segment(bald_macho_types::Segment::Text)
                 && self.is_section(bald_macho_types::SectionKind::EhFrame)
                 && matches!(self.sect_type(), 0 | 0xb)

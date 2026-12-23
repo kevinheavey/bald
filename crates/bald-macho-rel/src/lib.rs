@@ -57,11 +57,7 @@ pub fn hide_unexported(
                 object
                     .symbols
                     .iter()
-                    .filter(|symbol| {
-                        symbol.is_ext()
-                            && !symbol.is_stab()
-                            && (symbol.is_defined_sect() || symbol.is_absolute() || symbol.is_common())
-                    })
+                    .filter(|symbol| symbol.is_ext() && !symbol.is_stab() && is_definition(symbol))
                     .map(|symbol| object.sym_name(symbol))
             })
             .collect();
@@ -77,11 +73,7 @@ pub fn hide_unexported(
     let unexported = unexported.map(bald_symbol_pattern::bytes::PatternSet::new);
     for object in objects {
         let hidden: Vec<usize> = (object.symbols.iter().enumerate())
-            .filter(|(_, symbol)| {
-                symbol.is_ext()
-                    && !symbol.is_stab()
-                    && (symbol.is_defined_sect() || symbol.is_absolute() || symbol.is_common())
-            })
+            .filter(|(_, symbol)| symbol.is_ext() && !symbol.is_stab() && is_definition(symbol))
             .filter(|(_, symbol)| {
                 let name = object.sym_name(symbol);
                 !(exported.as_ref().is_none_or(|p| p.matches(name))
@@ -94,6 +86,13 @@ pub fn hide_unexported(
         }
     }
     Ok(())
+}
+
+fn is_definition(symbol: &bald_macho_types::Nlist64) -> bool {
+    symbol.is_defined_sect()
+        || symbol.is_absolute()
+        || symbol.is_common()
+        || symbol.n_type_field() == bald_macho_types::N_INDR
 }
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
@@ -142,8 +141,18 @@ pub fn build_reusing(
     )?;
     bald_macho_rel_debug::rebase(objects, &layout.place, &mut layout.out)?;
     pad_eh_frame_gaps(objects, &layout.place, &mut layout.out);
+    let atom_starts = |out: &[bald_macho_rel_support::OutSect]| {
+        let atoms = objects.iter().enumerate().flat_map(|(oi, object)| {
+            (0..object.sections.len()).map(move |si| bald_macho_ids::AtomId::from_indices_unchecked(oi, si))
+        });
+        atoms
+            .filter_map(|atom| layout.place.get(atom))
+            .map(|place| (layout.out_number[place.out_sec.index()], out[place.out_sec.index()].addr + place.offset))
+            .collect()
+    };
     bald_macho_rel_support::eh_frame::extern_eh_frame_pairs(
         arch,
+        &atom_starts,
         &mut layout.out,
         &layout.out_number,
         &mut syms,

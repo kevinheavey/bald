@@ -1,8 +1,9 @@
-import Straight
+import LinkBytes
 import BinaryWrite
 
 /-! A ULEB128 rewritten in place: every byte of the field is used, bits past
-its end are dropped, and the result says whether any were. -/
+its end are dropped, and the result says whether any were. The field holds
+the padded spelling that the reference linkers define. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_binary_write
 namespace UlebField
 set_option linter.unusedTactic false
@@ -56,6 +57,24 @@ private theorem digits_decode (n v : Nat) : decode (digits n v) = v % 2 ^ (7 * n
       split <;> omega
     rw [digits,decode,ih,low,Nat.mul_succ,Nat.add_comm (7 * n) 7,Nat.pow_add]
     exact (Nat.mod_mul (a := 128) ..).symm
+
+private theorem digits_padded (n v : Nat) :
+    (digits n v).map LinkBytes.raw = CoreLink.padded n (v % 2 ^ (7 * n)) := by
+  induction n generalizing v with
+  | zero => rfl
+  | succ n ih =>
+    have low : v % 2 ^ (7 * (n + 1)) % 128 = v % 128 :=
+      Nat.mod_mod_of_dvd _ (by rw [Nat.mul_succ,Nat.pow_add]; exact Nat.dvd_mul_left ..)
+    have high : v % 2 ^ (7 * (n + 1)) / 128 = v / 128 % 2 ^ (7 * n) := by
+      rw [Nat.mul_succ,Nat.add_comm (7 * n) 7,Nat.pow_add]
+      exact Nat.mod_mul_right_div_self ..
+    cases n with
+    | zero =>
+      simp only [digits,List.map_cons,List.map_nil,CoreLink.padded]
+      rw [LinkBytes.raw_ofNat _ (v % 2 ^ (7 * (0 + 1))) (by rw [group_val]; simp)]
+    | succ n =>
+      rw [digits,List.map_cons,ih,CoreLink.padded,low,high]
+      rw [LinkBytes.raw_ofNat _ (v % 128 + 128) (by rw [group_val]; simp)]
 
 abbrev Index := core.iter.adapters.enumerate.Enumerate (core.slice.iter.IterMut Std.U8)
 
@@ -145,10 +164,11 @@ private theorem fill (len : Std.Usize) (n : Nat) : ∀ (s : Slice Std.U8) (i : S
 
 theorem write_uleb128_fixed_field (field : Slice Std.U8) (v : Std.U64) (room : 7 * field.length ≤ Std.Usize.max) :
     ∃ r : Slice Std.U8, write_uleb128_fixed field v = ok (decide (v.val < 2 ^ (7 * field.length)),r) ∧
+      r.val.map LinkBytes.raw = CoreLink.padded field.length (v.val % 2 ^ (7 * field.length)) ∧
       r.val.length = field.val.length ∧ Continued r.val ∧ decode r.val = v.val % 2 ^ (7 * field.length) := by
   obtain ⟨t,done,data⟩ := fill (Slice.len field) field.length field 0#usize (fun e => e) v rfl (Nat.zero_add _)
   rw [show (0#usize).val = 0 from rfl,List.take_zero,List.nil_append] at data
-  refine ⟨t,?_,by rw [data,digits_length],data ▸ digits_continued _ _,by rw [data,digits_decode]⟩
+  refine ⟨t,?_,by rw [data,digits_padded],by rw [data,digits_length],data ▸ digits_continued _ _,by rw [data,digits_decode]⟩
   obtain ⟨bits,times,wrap,bv⟩ := Straight.timesSize 7#usize (Slice.len field) room
   have bv : bits.val = 7 * field.length := bv
   simp only [write_uleb128_fixed,core.slice.Slice.iter_mut,

@@ -71,7 +71,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
 | [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker |
 | **Bald's own code** | | |
-| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 lands the shared setup first |
+| [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48 is finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once |
 
 Stream 1 moves code the other streams edit, so it should land in small
@@ -438,7 +438,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 
 | Stream | Goal | Start with | Reference |
 | --- | --- | --- | --- |
-| 48 | Shared setup and lemmas | See below | |
+| 48 | Shared setup and lemmas (finished, see below) | | `CoreLink*` |
 | 49 | PE relocations | `bald-pe-write-reloc` | `PeLinkReloc*` |
 | 50 | PE imports, exports and base relocations | `bald-pe-write-exports`, `bald-pe-import`, `bald-pe-image-relocations` | `PeLinkTables*`, `PeLinkImage*` |
 | 51 | Mach-O relocations | `bald-macho-reloc`, `bald-macho-reloc-target` | `MachoLinkReloc*` |
@@ -452,14 +452,13 @@ A stream is finished when every function of its part that writes output bytes
 has a theorem, or a recorded reason why it cannot have one yet.
 
 The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-linkers)
-says how to add a format's catalog and import the reference's definitions, and
-how `scripts/setup-aeneas.sh`
+lists each format's catalog, how to import the reference's definitions, and the
+lemmas on byte arrays, little-endian fields and LEB128 numbers. `scripts/setup-aeneas.sh`
 [builds the fork](aeneas.md#building-the-tools-in-a-cloud-session) in a cloud session.
-Each format has its catalog.
 
-**Stream 48** owns the lemmas that two formats need, such as reading and writing
-little-endian fields, and changes to the fork. Kani proofs are also being moved to
-Lean outside this roadmap, so check recent commits before proving a crate.
+**Stream 48** is finished. Reopen it for another lemma that two formats need, or for
+a change to the fork. Kani proofs are also being moved to Lean outside this
+roadmap, so check recent commits before proving a crate.
 
 ### Streams 57 to 65: hunt for bugs in Bald
 

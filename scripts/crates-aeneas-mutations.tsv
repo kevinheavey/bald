@@ -142,3 +142,5 @@ IndexFirst	elf-replace-index	src/lib.rs	table.first_global.min(count)..count	0..
 IndexName	elf-replace-index	src/lib.rs	self.symbol as usize * SYMBOL_SIZE	0 * SYMBOL_SIZE	[98]	[97]	IndexRows	recorded
 IndexKey	elf-replace-index	src/lib.rs	(u128::from(table) << 32)	(u128::from(table) << 33)	[1, 2, 3]	[1, 4, 3]	LinkClosureRefines	key_order
 IndexMatch	elf-replace-index	src/lib.rs	|&row| row < start	|&row| row <= start	some (0, 0)	some (4, 5)	LinkClosureRefines	exact_matching
+FieldLast	binary-read	src/endian.rs	Some(T::from_bytes(raw, self))	Some(T::from_bytes(raw, Endian::Big))	some (some 1027)	some (some 772)	FieldAccess	read16_reference
+FieldStored	binary-read	src/endian.rs	b[at..at + T::SIZE].copy_from_slice(v	b[at + 1..at + 1 + T::SIZE].copy_from_slice(v	some [1, 6, 5, 4]	some [1, 2, 6, 5]	FieldAccess	put16_reference

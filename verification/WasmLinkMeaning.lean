@@ -237,15 +237,21 @@ def Link.referent (l : Link) (f i : Nat) : Result Referent := do
   let name := l.options.means s.name
   let missing : Result Referent :=
     if isMade s.kind name then .ok (.thing (.made name) 0)
-    else if Symbol.weak s then .ok .null
-    else match s.import_.bind (o.module.imports[·]?) with
+    -- One strong reference makes the weak ones count as strong too.
+    else match if Symbol.weak s then l.wanted[s.name]? else some (f, i) with
+    | none => .ok .null
+    | some r => do
+      let o ← must l.files[r.1]? "no such file"
+      let s ← must (l.symbol? r) "no such symbol"
+      match s.import_.bind (o.module.imports[·]?) with
       | some imp =>
-        if Symbol.explicit s ∨ l.options.allowUndefined then do
-          let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
-          .ok (.thing (.outside imp.module imp.name shape) 0)
-        else .error s!"undefined symbol {s.name} in {o.path}"
-      | none => if l.options.allowUndefined ∧ s.kind = .data then .ok .null
-        else .error s!"undefined symbol {s.name} in {o.path}"
+        require (Symbol.explicit s || l.options.allowUndefined || l.options.stubs.contains name)
+          s!"undefined symbol {s.name} in {o.path}"
+        let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
+        .ok (.thing (.outside imp.module imp.name shape) 0)
+      | none =>
+        require (l.options.allowUndefined && s.kind = .data) s!"undefined symbol {s.name} in {o.path}"
+        .ok .null
   if Symbol.isLocal s then
     require (l.defines (f, i)) s!"{o.path}: symbol {i} is in a discarded group"
     l.definition f s

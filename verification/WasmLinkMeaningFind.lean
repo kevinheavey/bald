@@ -1,4 +1,4 @@
-import WasmLinkMeaning
+import WasmLinkMeaningMemory
 
 /-! Find the number of each thing in a finished module by following it from
 its exports. Nothing depends on this being right, because `check` decides
@@ -56,7 +56,7 @@ partial def Link.reach (l : Link) (roots : List Thing) : List Nat :=
   go {} l.direct (l.destructors.toList ++ l.direct.flatMap run ++ roots)
 
 /-- Give numbers to the things that `t` leads to, knowing its own. -/
-def Link.expand (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat) : List (Thing × Nat) :=
+def Link.expand (l : Link) (out : Module) (memory : ByteArray) (im : Image) (t : Thing) (n : Nat) : List (Thing × Nat) :=
   let through (code : Bool) (f here : Nat) (input : Bytes) (fixups : List Fixup) (output : Bytes) :=
     match same code 0 input fixups output with
     | .error _ => []
@@ -84,7 +84,7 @@ def Link.expand (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat) : L
       let (info, bytes, fixups) ← l.segment? f s
       if Segment.strings info then none
       return through false f n (bytes.toList.drop p) fixups
-        ((List.range (bytes.size-p)).map fun i => byteAt out (n+i))).getD []
+        (readBytes memory n (bytes.size-p))).getD []
   | .slot t => ((entryAt out im.table n).map fun i => (t, i)).toList
   | .command t =>
     -- A call of the constructors comes first, if there is one.
@@ -107,21 +107,24 @@ def Link.expand (l : Link) (out : Module) (im : Image) (t : Thing) (n : Nat) : L
     else []
   | _ => []
 
-partial def Link.follow (l : Link) (out : Module) (im : Image) : List (Thing × Nat) → Image
+partial def Link.follow (l : Link) (out : Module) (memory : ByteArray) (im : Image) : List (Thing × Nat) → Image
   | [] => im
   | (t, n) :: rest =>
-    if im.place.contains t then l.follow out im rest else
-      l.follow out {im with place := im.place.insert t n} (l.expand out im t n ++ rest)
+    if im.place.contains t then l.follow out memory im rest else
+      -- Look through `im` first. Were it still in use, `insert` would copy it.
+      let more := l.expand out memory im t n
+      l.follow out memory {im with place := im.place.insert t n} (more ++ rest)
 
 def Link.find (l : Link) (out : Module) : Image := Id.run do
   let all := List.range l.files.size
   let roots (live : List Nat) := out.exports.toList.filterMap fun e =>
     (l.exportClaims live e).findSome? fun c => c.solve out 32 e.index
   let live := if l.options.gc then l.reach ((roots all).map (·.1)) else all
+  let memory := startMemory out
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
   for _ in [0:4] do
-    let found := l.follow out {im with place := {}} (roots live)
+    let found := l.follow out memory {im with place := {}} (roots live)
     let base (name : String) := (found.at (.made name)).bind fun n =>
       (defined? out isGlobal out.globals n).bind fun g => constant? g.init
     let next := {found with

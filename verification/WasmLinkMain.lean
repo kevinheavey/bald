@@ -12,6 +12,7 @@ def run (args : List String) : IO Unit := do
   let args := args.filter (!["--version", "-version", "-v", "-V"].contains ·)
   let s ← CoreLink.get (Settings.parse args)
   if s.inputs.isEmpty then throw (IO.userError "no input files")
+  let s ← s.takeStubs
   let inputs ← s.inputs.mapM s.load
   let (out, warnings) ← CoreLink.get ((if s.relocatable then Meaning.combine else Meaning.link) s inputs)
   for w in warnings do IO.eprintln s!"wasm-ld: warning: {w}"

@@ -898,7 +898,7 @@ pub fn write_delay_imports(
         helper.with_context(|| format!("undefined delay import helper {}", String::from_utf8_lossy(helper_name)))?;
     let helper_rva = if helper.absolute() { helper.rva.wrapping_sub(image_base) } else { helper.rva };
     let rva = |id: bald_pe_write_types::OutputSectionId, offset| prepared.outsecs[id.index()].rva + offset;
-    let output = bald_pe_import::delay::write(
+    let output = bald_pe_delay_import::write(
         &prepared.delay_plan,
         (rva(layout.data, 0), rva(layout.writable, layout.writable_off)),
         rva(layout.text, layout.text_off),

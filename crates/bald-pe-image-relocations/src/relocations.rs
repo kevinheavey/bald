@@ -1,8 +1,8 @@
 use anyhow::{Context, Result, bail};
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_error::implementation::integer_context as int_context;
 use bald_parallel_write::SharedMut;
+use bald_pe_fast_reloc::{Fast, apply_fast, loaded_amd64};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_refs::RelocationOptions;
 use bald_pe_relocation_routing::{discarded, maybe_write_range_thunk, target_section};
@@ -47,35 +47,6 @@ struct Plan {
     /// What the shared writer would add to the field, for the two forms
     /// DWARF is made of, when nothing else applies.
     fast: Fast,
-}
-/// A DWARF field's whole relocation: an addend to add, as the shared writer
-/// would (SECREL's section offset; ADDR64's address or, between debug
-/// sections, offset). Debug data is not loaded: its base relocations are
-/// discarded, so ADDR64 records none.
-/// Loaded fields of the ordinary AMD64 forms to a non-absolute target also
-/// apply here. A field that does not fit takes the full path for its diagnostic.
-#[derive(Clone, Copy)]
-enum Fast {
-    No,
-    Add32(u32),
-    Add64(u64),
-    /// Target RVA minus field width and the REL32_n trailing bytes.
-    Rel32(i64),
-    /// ADDR64 at this address, with a DIR64 base relocation.
-    Address64(u64),
-    /// ADDR32NB at this target RVA.
-    Rva32(u64),
-}
-fn loaded_amd64(kind: u16, rva: u64, image_base: u64) -> Fast {
-    match kind {
-        bald_coff_types::IMAGE_REL_AMD64_REL32..=bald_coff_types::IMAGE_REL_AMD64_REL32_5 => match u32::try_from(rva) {
-            Ok(rva) => Fast::Rel32(i64::from(rva) - 4 - i64::from(kind - bald_coff_types::IMAGE_REL_AMD64_REL32)),
-            Err(_) => Fast::No,
-        },
-        bald_coff_types::IMAGE_REL_AMD64_ADDR64 => Fast::Address64(rva.wrapping_add(image_base)),
-        bald_coff_types::IMAGE_REL_AMD64_ADDR32NB => Fast::Rva32(rva),
-        _ => Fast::No,
-    }
 }
 struct SectionJob {
     input: InputSectionRef,
@@ -555,57 +526,6 @@ fn apply_section(
     }
     Ok(())
 }
-/// Apply `fast` to the field at `at`, unless it is `Fast::No` or the field
-/// does not fit, which the full path then reports.
-#[inline]
-fn apply_fast(fast: Fast, file: &mut [u8], at: usize, site_rva: u64, base_relocations: &mut Vec<(u64, u16)>) -> bool {
-    match fast {
-        Fast::Add32(addend) => {
-            if let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
-                && let Some(value) = addend.checked_add_signed(i32::from_le_bytes(*field))
-            {
-                *field = value.to_le_bytes();
-                return true;
-            }
-        }
-        Fast::Add64(addend) => {
-            if let Some(field) = file.get_mut(at..at + 8) {
-                let value = u64::from_le_bytes(field.try_into().expect("eight bytes")).wrapping_add(addend);
-                field.copy_from_slice(&value.to_le_bytes());
-                return true;
-            }
-        }
-        Fast::Rel32(adjusted) => {
-            if site_rva <= u64::from(u32::MAX)
-                && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
-            {
-                let value = adjusted - site_rva as i64 + i64::from(i32::from_le_bytes(*field));
-                if let Ok(value) = i32::try_from(value) {
-                    *field = value.to_le_bytes();
-                    return true;
-                }
-            }
-        }
-        Fast::Address64(address) => {
-            if let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<8>) {
-                *field = u64::from_le_bytes(*field).wrapping_add(address).to_le_bytes();
-                base_relocations.push((site_rva, bald_pe_write_plan::IMAGE_REL_BASED_DIR64));
-                return true;
-            }
-        }
-        Fast::Rva32(target) => {
-            if target <= u64::from(u32::MAX)
-                && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
-                && let Ok(value) = u32::try_from(target as i64 + i64::from(i32::from_le_bytes(*field)))
-            {
-                *field = value.to_le_bytes();
-                return true;
-            }
-        }
-        Fast::No => {}
-    }
-    false
-}
 #[inline]
 fn section_job(
     object_index: usize,
@@ -718,16 +638,6 @@ pub fn entry_rva(
     Some(if target.absolute() { target.rva.wrapping_sub(image_base) & u64::from(u32::MAX) } else { target.rva })
 }
 
-/// Include the generated .reloc header in SECTION's absolute-symbol sentinel.
-pub fn finish_absolute_sections(file: &mut [u8], sites: &[usize], has_reloc: bool) {
-    if has_reloc {
-        for &at in sites {
-            let value = Le::get_at::<u16>(file, at);
-            Le::put_at::<u16>(file, at, value.wrapping_add(1));
-        }
-    }
-}
-
 /// A symbol's steps in the section being applied: up to two relocation
 /// types (code uses one, DWARF often two), stamped with the section's
 /// generation so a new section needs no clearing.
@@ -829,22 +739,4 @@ fn deferred_jobs_keep_object_identity_and_the_file_range() {
     assert_ne!(jobs[0].input, jobs[1].input);
     assert_eq!(jobs[0].file.len(), 16);
     assert_eq!(jobs[0].rva, 4096);
-}
-
-#[test]
-fn fast_relative_fields_include_the_trailing_byte_count() {
-    use bald_coff_types::IMAGE_REL_AMD64_REL32 as REL32;
-    let mut base = Vec::new();
-    for extra in 0..=5 {
-        let mut field = (-2i32).to_le_bytes();
-        let fast = loaded_amd64(REL32 + extra, 0x1020, 0);
-        assert!(apply_fast(fast, &mut field, 0, 0x1000, &mut base));
-        assert_eq!(i32::from_le_bytes(field), 0x20 - 4 - 2 - i32::from(extra));
-    }
-    let mut field = [0; 4];
-    for target in [u64::from(u32::MAX), u64::from(u32::MAX) + 1] {
-        assert!(!apply_fast(loaded_amd64(REL32, target, 0), &mut field, 0, 0, &mut base));
-    }
-    assert_eq!(field, [0; 4]);
-    assert!(base.is_empty());
 }

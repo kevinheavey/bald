@@ -18,7 +18,7 @@ pub fn merge(
     par: &bald_par::Par,
     (order_file, profiled, print_order): (Option<&[BytePattern]>, bool, bool),
     objects: &[MachoObject],
-    folds: &Folds,
+    (folds, offsets): (&Folds, &[(AtomId, u64)]),
     live: Option<&LiveSections>,
     (incremental, bounded): (bool, &[(&str, &str)]),
     header: &bald_macho_core::HeaderOptions,
@@ -136,6 +136,11 @@ pub fn merge(
     for (&atom, &representative) in folds {
         placements.set(atom, placements.get(representative));
     }
+    for &(atom, within) in offsets {
+        if let Some(place) = placements.get(atom) {
+            placements.set(atom, Some(Placement { offset: place.offset + within, ..place }));
+        }
+    }
     Ok(Plan { output, placements, symbol_order })
 }
 
@@ -249,7 +254,8 @@ fn renaming_one_input_onto_another_keeps_the_first_use_order() {
     let renames = [["__TEXT", "__TEXT", "__TEXT", "__text"].map(String::from)];
     let header = bald_macho_core::HeaderOptions { section_renames: &renames, ..Default::default() };
     bald_test_support_par::par(|par| {
-        let plan = merge(par, (None, false, false), &objects, &Folds::default(), None, (false, &[]), &header).unwrap();
+        let plan =
+            merge(par, (None, false, false), &objects, (&Folds::default(), &[]), None, (false, &[]), &header).unwrap();
         assert_eq!(plan.output.len(), 1);
         assert_eq!(plan.output[0].sectname, "__text");
         let parts = [0, 1, 3].into_iter().enumerate().map(|(i, at)| (AtomId::from_indices_unchecked(i, 0), at));
@@ -272,7 +278,7 @@ fn filtering_preserves_order_and_keeps_folded_placements() {
     let header = bald_macho_core::HeaderOptions::default();
     bald_test_support_par::par(|par| {
         for (order, text) in [(None, 0), (Some(&[][..]), 1)] {
-            let plan = merge(par, (order, false, false), &objects, &folds, None, (false, &[]), &header).unwrap();
+            let plan = merge(par, (order, false, false), &objects, (&folds, &[]), None, (false, &[]), &header).unwrap();
             assert_eq!(plan.output.len(), 2);
             assert_eq!(plan.output[text].parts, [(id(1), 0), (id(3), 3)]);
             assert_eq!(plan.output[1 - text].parts, [(id(0), 0)]);

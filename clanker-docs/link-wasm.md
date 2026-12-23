@@ -127,6 +127,8 @@ a data count section, which `memory.init` needs. `readLayout` lists the sections
 LLVM bitcode, unknown flags and relocation types, and relocations for anything but
 code, data and custom sections are errors. So are unknown `linking`
 subsections, which LLVM skips, because they could change what the link means.
+Subsection 9, which LLVM 24 added, says `wasm32` or `wasm64` and has to agree with the
+memory.
 
 [The test](../verification/wasm_link_read.py) compares:
 

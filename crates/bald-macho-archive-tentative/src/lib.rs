@@ -12,12 +12,13 @@ type Extract<'f, 'link> = dyn FnMut(&mut Vec<macho_input::MachoObject<'link>>, V
 /// for every name still only a common: the archive's first member defining
 /// it is loaded when that definition is data, not code or another common,
 /// and overrides the common. What the member needs is then resolved again.
+/// Returns the members still not loaded.
 pub fn load_overrides<'link>(
     par: &bald_par::Par,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     mut remaining: Vec<ArchiveMember<'link>>,
     extract: &mut Extract<'_, 'link>,
-) -> Result<()> {
+) -> Result<Vec<ArchiveMember<'link>>> {
     loop {
         // Commons are rare (C's -fcommon), so look for them first: without
         // any, no member is searched and no defined name is hashed.
@@ -29,7 +30,7 @@ pub fn load_overrides<'link>(
             .collect();
         let commons: FxHashSet<&[u8]> = commons.into_iter().flatten().collect();
         if commons.is_empty() {
-            return Ok(());
+            return Ok(remaining);
         }
         // Which commons each member defines, found in parallel; the ordered
         // pass below narrows them as members are chosen. A common no member
@@ -40,7 +41,7 @@ pub fn load_overrides<'link>(
             .collect();
         let mut wanted: FxHashSet<&[u8]> = offered.iter().flatten().copied().collect();
         if wanted.is_empty() {
-            return Ok(());
+            return Ok(remaining);
         }
         let defined: Vec<Vec<&[u8]>> = par
             .iter(objects.as_slice())
@@ -101,7 +102,7 @@ pub fn load_overrides<'link>(
             }
         }
         if chosen.is_empty() {
-            return Ok(());
+            return Ok(remaining);
         }
         let mut members: Vec<_> = remaining.into_iter().map(Some).collect();
         for index in chosen {

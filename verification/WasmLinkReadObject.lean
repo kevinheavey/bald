@@ -363,12 +363,18 @@ def decodeObject (path : String) (m : Module) (sections : Array Section) : Resul
     require (version == 2) s!"unsupported version {version}"
     let parts := (← frames.get (linking.data.extract start linking.data.size)).toList
     if let some id := repeated (parts.map (·.1)) ∅ then .error s!"repeated subsection {id}"
-    if let some id := (parts.map (·.1)).find? (![5, 6, 7, 8].contains ·) then .error s!"unknown subsection {id}"
+    if let some id := (parts.map (·.1)).find? (![5, 6, 7, 8, 9].contains ·) then .error s!"unknown subsection {id}"
     return parts
   let part {α} (id : UInt8) (absent : Array α) (g : Get α) : Result (Array α) :=
     match parts.lookup id with
     | some b => label s!"linking subsection {id}" (whole (vec g) b)
     | none => .ok absent
+  -- LLVM 24 states the size of addresses here too.
+  if let some b := parts.lookup 9 then label "linking subsection 9" do
+    let arch ← whole name b
+    let wide := m.memories.toList ++ m.imports.toList.filterMap fun i => match i.item with | .memory l => some l | _ => none
+    require (arch == "wasm32" || arch == "wasm64") s!"unknown architecture {arch}"
+    require (wide.all (·.wide == (arch == "wasm64"))) s!"{arch} does not match the memory"
   let relocs ← m.customs.foldlM (addRelocs t) {
     code := m.functions.map fun _ => #[], data := m.data.map fun _ => #[]
     custom := m.customs.map fun _ => #[] }

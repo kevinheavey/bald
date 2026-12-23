@@ -241,11 +241,11 @@ fn rejects_zero_or_unencodable_page_sizes() {
 
 #[test]
 fn rejects_page_counts_that_do_not_fit_the_format() {
-    let last = u64::from(u16::MAX) + 1;
+    let last = (u64::from(u16::MAX) + 1) * 8;
     let mut image = vec![0u8; last as usize + 8];
     let segments = [span(0, last + 8)];
     let mut fixups = [rebase(0, 0), rebase(last, 0)];
-    let error = build(&mut image, &segments, &mut fixups, &[], 1, false).unwrap_err();
+    let error = build(&mut image, &segments, &mut fixups, &[], 8, false).unwrap_err();
     assert!(error.message().contains("exceeding u16"), "{error}");
 }
 
@@ -275,13 +275,32 @@ fn rejects_reserved_page_start_values() {
 }
 
 #[test]
-fn rejects_duplicate_or_misaligned_chain_steps() {
+fn rejects_overlapping_or_misaligned_chain_steps() {
     let mut image = vec![0u8; 0x100];
     let segments = [span(0, 0x100)];
-    for second in [0, 6] {
+    for second in [0, 4, 10] {
         let mut fixups = [rebase(0, 1), rebase(second, 1)];
         let error = build(&mut image, &segments, &mut fixups, &[], 0x100, false).unwrap_err();
-        assert!(error.message().contains("nonzero 4-byte stride"), "{error}");
+        assert!(error.message().contains("overlap or are not a multiple of 4 bytes apart"), "{error}");
+    }
+}
+
+/// The macOS kernel applies each page's chain on its own and fails on a
+/// pointer that ends in the next page. A packed struct can place one there.
+#[test]
+fn rejects_a_pointer_across_a_page_boundary() {
+    let segments = [span(0, 0x2000)];
+    let link = |offsets: &[u64], arm64e| {
+        let mut image = vec![0u8; 0x2000];
+        let mut fixups: Vec<_> = offsets.iter().map(|&offset| rebase(offset, 1)).collect();
+        build(&mut image, &segments, &mut fixups, &[], 0x1000, arm64e)
+    };
+    for arm64e in [false, true] {
+        link(&[0xff0, 0xff8, 0x1000], arm64e).unwrap();
+        for across in [&[0xffc][..], &[0xff4, 0xffc]] {
+            let error = link(across, arm64e).unwrap_err();
+            assert!(error.message().contains("straddles a page boundary"), "{error}");
+        }
     }
 }
 

@@ -16,7 +16,8 @@ pub struct Plan {
     pub import_aliases: FxHashMap<NameId, NameId>,
     pub alias_common_targets: FxHashMap<NameId, NameId>,
     pub weak_imports: FxHashSet<NameId>,
-    /// Original undefined references, collected only for dead-strip dylib policy.
+    /// Original undefined references, collected in full only for dead-strip
+    /// dylib policy; otherwise just those to dylibs with weak imports.
     pub resolved_imports: Vec<NameId>,
     /// Weak names whose merged visibility is hidden: every copy is private
     /// extern or auto-hidden. They stay out of the exports.
@@ -398,14 +399,24 @@ pub fn import_facts(
         let weak = ids(&|word| referenced[word].load(Relaxed) & !strong[word].load(Relaxed)).into_iter().collect();
         (weak, ids(&|word| referenced[word].load(Relaxed)))
     } else {
-        // Ordinary links allocate no reference-history vector.
+        // Ordinary links allocate no reference-history vector, unless a dylib
+        // has weak imports: whether it loads weakly depends on every reference
+        // to it, also one from a weak copy that coalescing leaves out.
         let mut weak: FxHashSet<NameId> = references(true).collect();
+        let mut history = Vec::new();
         if !weak.is_empty() {
-            for name in references(false).collect::<Vec<_>>() {
-                weak.remove(&name);
+            let mut strong = references(false).collect::<Vec<_>>();
+            for name in &strong {
+                weak.remove(name);
+            }
+            let optional: FxHashSet<_> = weak.iter().filter_map(|name| import_ordinal.get(name)).collect();
+            if !optional.is_empty() {
+                strong.retain(|name| import_ordinal.get(name).is_some_and(|ordinal| optional.contains(ordinal)));
+                history = strong;
+                history.extend(&weak);
             }
         }
-        (weak, Vec::new())
+        (weak, history)
     };
     let weak_ordinals: FxHashSet<DylibOrdinal> = dylib_uses
         .iter()

@@ -17,7 +17,7 @@ private theorem required' {c : Bool} {e : String} {x : Result α} {out : α}
     (h : (do require c e; x) = .ok out) : c = true ∧ x = .ok out := by
   cases c <;> simp_all [require,Bind.bind,Except.bind]
 
-private theorem low_cast (n : Nat) (v : Int) : (low n v : Int) = v % ((2^n : Nat) : Int) :=
+theorem low_cast (n : Nat) (v : Int) : (low n v : Int) = v % ((2^n : Nat) : Int) :=
   Int.toNat_of_nonneg (Int.emod_nonneg _ (Int.natCast_ne_zero.mpr (Nat.pos_iff_ne_zero.mp (Nat.pow_pos (by decide)))))
 
 theorem low_lt (n : Nat) (v : Int) : low n v < 2^n := by

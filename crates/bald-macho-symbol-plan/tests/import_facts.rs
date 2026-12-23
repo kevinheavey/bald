@@ -55,7 +55,8 @@ fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
             assert_eq!(facts.resolved_imports, [optional, promoted, required, forced]);
             assert!(facts.resolved_imports.contains(&required));
         } else {
-            assert_eq!(facts.resolved_imports.capacity(), 0);
+            // Those to the dylib `_optional` may let load weakly, not `_forced`'s.
+            assert_eq!(facts.resolved_imports, [promoted, required, optional]);
         }
     }
     // Alias remapping recomputes strength through the original weak-only

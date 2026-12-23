@@ -169,6 +169,13 @@ fn main() {
 ERRORS = []
 
 
+STUBBED = """
+int print(int);
+__attribute__((weak)) int maybe(int);
+__attribute__((import_module("mod"), import_name("outer"))) int inner(int);
+__attribute__((export_name("start"))) int start(int x) { return print(x) + (maybe ? maybe(x) : 5) + inner(x); }
+"""
+
 RELATIVE_NULL = """
 .globaltype __table_base, i32, immutable
 .functype missing () -> ()
@@ -484,6 +491,31 @@ def relinked(work):
         ERRORS.append("no relink patched the old module")
 
 
+def stubs(work):
+    """Stub libraries, which name functions of the host as Emscripten does. A
+    function that is used needs exports in return, even if only weakly used."""
+    library = work / "host.so"
+    library.write_text("#STUB\n# A comment\nprint: helper,other\nmaybe: third\nunused: fourth\nouter:\n")
+    main = compile_(work, "main", STUBBED, "-O1")
+    parts = {name: compile_(work, name, f"int {name}(void) {{ return {i}; }}", "-O1")
+             for i, name in enumerate(("helper", "third", "fourth"))}
+    parts["other"] = compile_(work, "other", "int deeper(void); int other(void) { return deeper(); }", "-O1")
+    parts["deeper"] = compile_(work, "deeper", "int deeper(void) { return 7; }", "-O1")
+    archive = work / "parts.a"
+    run(AR, "rcs", archive, *parts.values())
+    outputs = link(work, "stubs", ["--no-entry", library, main, archive])
+    # Now another file needs the weak function, so the first one gets it too.
+    parts["deeper"] = compile_(work, "deeper", "int maybe(int); int deeper(void) { return maybe(1); }", "-O1")
+    strong = work / "strong.a"
+    run(AR, "rcs", strong, *parts.values())
+    link(work, "stubs-strong", ["--no-entry", library, main, strong])
+    for output in outputs:
+        if not verify(output, ["--no-entry", library, main, strong]).returncode:
+            ERRORS.append("accepted a missing function where the host has one")
+        if set(exported(output.read_bytes())) != {"memory", "start", "helper", "other", "third"}:
+            ERRORS.append(f"{output.name}: wrong exports")
+
+
 def damaged(work):
     objects = [compile_(work, "calls", CALLS, "-O1", "-ffreestanding", "-fno-inline"),
                compile_(work, "helpers", HELPERS, "-O1", "-ffreestanding")]
@@ -541,7 +573,7 @@ def main():
     if sys.argv[1:2] == ["--linker"]:
         return as_linker(sys.argv[2:])
     with tempfile.TemporaryDirectory() as root:
-        parts = [freestanding, resolution, relinked, damaged, wasi, rust]
+        parts = [freestanding, resolution, relinked, stubs, damaged, wasi, rust]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:
