@@ -178,7 +178,7 @@ impl Folds {
     /// that folded nothing left none; `Err` if what is there is another
     /// link's or unreadable.
     pub fn read(par: &bald_par::Par, cache: &Path, generation: &[u8; 16]) -> Result<Option<Self>, String> {
-        let file = match std::fs::File::open(path(cache)) {
+        let file = match bald_input_cache_io::open_regular::<false>(&path(cache)) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err("the fold record is unreadable".into()),

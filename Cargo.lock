@@ -4553,6 +4553,7 @@ dependencies = [
  "bald-elf-types",
  "bald-fast-relink-plan",
  "bald-input-cache-format",
+ "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-load",
  "bald-input-name",

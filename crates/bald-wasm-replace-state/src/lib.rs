@@ -411,7 +411,7 @@ fn moved(cache: &std::path::Path, sum: [u8; 8]) -> Option<(u64, u64)> {
 /// checksum, read from its two ends without decoding the rest.
 fn ends(cache: &std::path::Path) -> Option<((u64, u64), [u8; 8])> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(State::path(cache)).ok()?;
+    let mut file = bald_input_cache_io::open_regular::<false>(&State::path(cache)).ok()?;
     let (mut head, mut sum) = ([0; 24], [0; 8]);
     file.read_exact(&mut head).ok()?;
     file.seek(SeekFrom::End(-8)).ok()?;

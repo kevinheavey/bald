@@ -157,7 +157,7 @@ pub fn snapshot<'a>(cache: &'a Path, generation: &'a [u8; 16]) -> (Room, TableSn
 
 pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTables) {
     let read = || {
-        let record = std::fs::read(path(cache)).ok().filter(|record| record.len() == LEN)?;
+        let record = bald_input_cache_io::read_regular(&path(cache)).ok().filter(|record| record.len() == LEN)?;
         let (record, check) = record.split_at(LEN - 4);
         (bald_input_cache_check::blob_check(record).to_le_bytes() == *check).then_some(())?;
         let word = |at: usize| Le::read::<u64>(record, at);

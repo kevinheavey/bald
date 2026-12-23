@@ -190,6 +190,16 @@ pub fn read_regular(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Replace what the file at `path` holds, as `std::fs::write` does, but
+/// without waiting for a FIFO's reader.
+pub fn write_regular(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    std::io::Write::write_all(&mut options.open(path)?, bytes)
+}
+
 #[inline]
 pub fn write_at(file: &std::fs::File, bytes: &[u8], offset: u64) -> std::io::Result<usize> {
     #[cfg(unix)]

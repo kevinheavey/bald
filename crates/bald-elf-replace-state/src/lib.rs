@@ -409,7 +409,7 @@ impl State {
     pub fn blocks_in_place(path: &std::path::Path, generation: &[u8; 16], output_size: u64) -> bool {
         use std::io::Read as _;
         let mut header = [0; 32];
-        match std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut header)) {
+        match bald_input_cache_io::open_regular::<false>(path).and_then(|mut file| file.read_exact(&mut header)) {
             Ok(()) => !header.starts_with(MAGIC) || Self::identifies(&header, generation, output_size),
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
         }
@@ -473,7 +473,7 @@ impl State {
         generation: &[u8; 16],
         output_size: u64,
     ) -> Result<Option<(Self, std::num::NonZeroU128)>, String> {
-        let file = match std::fs::File::open(path) {
+        let file = match bald_input_cache_io::open_regular::<false>(path) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err("the re-placement state is unreadable".into()),

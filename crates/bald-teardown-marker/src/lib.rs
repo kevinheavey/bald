@@ -123,7 +123,7 @@ pub fn wait_up_to(cache: &Path, limit: Duration) -> Option<Duration> {
 fn wait_within(cache: &Path, limit: Option<Duration>) -> Option<Duration> {
     use std::io::Read as _;
     let path = path(cache);
-    let mut file = std::fs::File::open(&path).ok()?;
+    let mut file = bald_input_cache_io::open_regular::<false>(&path).ok()?;
     let mut mark = [0; 16];
     let read = file.read_exact(&mut mark).is_ok();
     let word = |at: usize| if read { u64::from_le_bytes(std::array::from_fn(|i| mark[at + i])) } else { 0 };

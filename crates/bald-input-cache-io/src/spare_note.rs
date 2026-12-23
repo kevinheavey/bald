@@ -42,7 +42,7 @@ pub fn noting_kept(output: &Path, kept: &Path, copy: impl FnOnce()) {
 /// Whether `output` is the one `recorded` (inode, device, size, mtime,
 /// ctime) but for the ctime its spare beside `cache` moved.
 pub fn moved_by_spare(cache: &Path, recorded: [u64; 5], output: &OutputStat) -> bool {
-    let Ok(bytes) = std::fs::read(spare_note(&side_file(cache, ".output.spare"))) else {
+    let Ok(bytes) = crate::read_regular(&spare_note(&side_file(cache, ".output.spare"))) else {
         return false;
     };
     let Ok(bytes) = <[u8; 48]>::try_from(bytes.as_slice()) else {

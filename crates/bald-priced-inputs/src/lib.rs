@@ -77,7 +77,7 @@ fn record(identity: [u64; 2], key: u64, total: u64) -> [u8; LEN] {
 }
 
 fn recorded(path: &Path, identity: [u64; 2], key: u64) -> Option<u64> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = bald_input_cache_io::read_regular(path).ok()?;
     let total = u64::from_le_bytes(bytes.get(32..40)?.try_into().ok()?);
     (bytes == record(identity, key, total)).then_some(total)
 }

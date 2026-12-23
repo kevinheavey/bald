@@ -35,7 +35,10 @@ impl Ledger {
 
     fn at(cache: Option<&Path>, full: Duration) -> Self {
         let path = cache.map(|cache| bald_input_cache_io::side_file(cache, ".patch-ledger"));
-        let bytes = path.as_deref().and_then(|path| std::fs::read(path).ok()).filter(|bytes| bytes.len() == 12);
+        let bytes = path
+            .as_deref()
+            .and_then(|path| bald_input_cache_io::read_regular(path).ok())
+            .filter(|bytes| bytes.len() == 12);
         let word = |at: usize| {
             bytes.as_deref().and_then(|bytes| bytes.get(at..at + 4)?.try_into().ok()).map_or(0, u32::from_le_bytes)
         };
@@ -54,7 +57,7 @@ impl Ledger {
     fn write(&self) {
         if let Some(path) = &self.path {
             let words = [self.balance.cast_unsigned(), self.pause, self.paused];
-            let _ = std::fs::write(path, words.map(u32::to_le_bytes).concat());
+            let _ = bald_input_cache_io::write_regular(path, &words.map(u32::to_le_bytes).concat());
         }
     }
 

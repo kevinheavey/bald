@@ -52,7 +52,7 @@ pub fn exchange(cache: CacheRead<'_>) -> Option<Record> {
         return certified;
     }
     let path = record_path(cache)?;
-    let previous = std::fs::read(&path).ok().and_then(|bytes| {
+    let previous = bald_input_cache_io::read_regular(&path).ok().and_then(|bytes| {
         let bytes: [u8; 16] = bytes.try_into().ok()?;
         let word = |at: usize| bytes[at..at + 8].try_into().map(u64::from_le_bytes);
         Some(Record { strict: word(0).ok()?, churn: word(8).ok()? })

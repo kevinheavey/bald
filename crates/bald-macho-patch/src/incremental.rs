@@ -122,7 +122,7 @@ pub fn keeping_state(
     changes: &ForeignChanges,
 ) -> Result<(), String> {
     let file = (request.cache.cache_path().filter(|_| changes.churn.is_none()))
-        .and_then(|cache| std::fs::File::open(bald_macho_incr_state::path_beside(cache)).ok())
+        .and_then(|cache| bald_input_cache_io::open_regular::<false>(&bald_macho_incr_state::path_beside(cache)).ok())
         .filter(bald_output_clone::hold);
     // SAFETY: a read-only view of a state file that is replaced by renaming
     // a new one over it, which leaves this mapping intact, or written in

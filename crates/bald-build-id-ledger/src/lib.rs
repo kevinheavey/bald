@@ -31,13 +31,13 @@ pub fn save(cache: &Path, len: usize, partials: &[DigestPartial]) {
     bytes.extend_from_slice(&(len as u64).to_le_bytes());
     bytes.extend(partials.iter().flatten().flatten());
     let path = path(cache);
-    if std::fs::write(&path, bytes).is_err() {
+    if bald_input_cache_io::write_regular(&path, &bytes).is_err() {
         let _ = std::fs::remove_file(path);
     }
 }
 
 fn load(cache: &Path) -> Option<(usize, Vec<DigestPartial>)> {
-    let bytes = std::fs::read(path(cache)).ok()?;
+    let bytes = bald_input_cache_io::read_regular(&path(cache)).ok()?;
     let (header, body) = bytes.split_at_checked(16)?;
     (header[..8] == *MAGIC).then_some(())?;
     let len = usize::try_from(u64::from_le_bytes(header[8..].try_into().ok()?)).ok()?;

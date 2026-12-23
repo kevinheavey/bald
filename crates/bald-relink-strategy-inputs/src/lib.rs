@@ -94,7 +94,11 @@ pub fn read(history: &Path, expected: u64, count: usize, output: &Path) -> Optio
         return None;
     }
     let mut data = Vec::with_capacity(HEADER_LEN + count * RECORD_LEN + 1);
-    std::fs::File::open(path(history)).ok()?.take((MAX_LEN + 1) as u64).read_to_end(&mut data).ok()?;
+    bald_input_cache_io::open_regular::<false>(&path(history))
+        .ok()?
+        .take((MAX_LEN + 1) as u64)
+        .read_to_end(&mut data)
+        .ok()?;
     if data.len() != HEADER_LEN + count * RECORD_LEN || data.get(..8)? != MAGIC || checksum(&data) != expected {
         return None;
     }

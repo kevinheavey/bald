@@ -91,7 +91,7 @@ pub fn save(cache: &Path, generation: &[u8; 16], notes: &[bald_input_note::Note<
 
 /// What the full link of `generation` read, if it is recorded.
 pub fn load(cache: &Path, generation: &[u8; 16]) -> Option<Records> {
-    let file = std::fs::File::open(path(cache)).ok()?;
+    let file = bald_input_cache_io::open_regular::<false>(&path(cache)).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > super::LIMIT {
         return None;

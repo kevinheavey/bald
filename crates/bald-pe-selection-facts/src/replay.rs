@@ -118,7 +118,7 @@ impl<'a> Recorded<'a> {
         if header(&path)?.0 != identity {
             return None;
         }
-        let bytes = self.storage.retain(std::fs::read(&path).ok()?).as_slice();
+        let bytes = self.storage.retain(bald_input_cache_io::read_regular(&path).ok()?).as_slice();
         let (recorded, count) = header(&path)?;
         // The file may have been rewritten since its header was read.
         if recorded != identity || bytes.get(..8)? != crate::MAGIC {
