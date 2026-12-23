@@ -267,7 +267,7 @@ pub fn empty_sets<'a, 'link: 'a>(
         let identifier = suffix.first().is_some_and(|byte| byte.is_ascii_alphabetic() || *byte == b'_')
             && suffix.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
         // Script definitions have values without synthesizing set boundaries.
-        (identifier && !script.symbols().iter().any(|&(assigned, _, _)| assigned == name)).then_some(suffix)
+        (identifier && !script.assigns(name)).then_some(suffix)
     };
     let mut found: Vec<&[u8]> = par
         .iter(files)
