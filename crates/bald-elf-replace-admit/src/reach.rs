@@ -49,10 +49,11 @@ fn reach(arch: Arch, kind: u32) -> Option<u64> {
             11..=13 => 14,
             _ => return None,
         },
-        // B16; B21.
+        // B16; B21; PCREL20_S2 (`pcaddi`).
         Arch::LoongArch64 | Arch::LoongArch32 => match kind {
             64 => 16,
             65 => 21,
+            103 => 20,
             _ => return None,
         },
         // DIR8WPN; IND12W.

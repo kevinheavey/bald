@@ -99,3 +99,19 @@ fn incremental_slots_keep_the_thunks_of_short_branches_in_reach() {
         }
     }
 }
+
+/// LoongArch's `pcaddi` reaches 2 MiB, which that room could use up.
+#[test]
+fn incremental_slots_keep_loongarch_pcaddi_in_reach() {
+    const TARGET: &str = "loongarch64-linux-gnu";
+    if !tools_available(&["clang"]) || !clang_targets(&[TARGET]) {
+        return;
+    }
+    let t = AsmLinks::new();
+    let source = ".section .text.a,\"ax\"\n.globl _start\n_start: .reloc ., R_LARCH_PCREL20_S2, f\n pcaddi $a0, 0\n\
+                  .space 0x160000\n.section .text.b,\"ax\"\nf: nop\n.space 64\n";
+    let object = t.path(&t.obj_for("pcaddi", TARGET, &[], source));
+    for flag in ["--no-incremental", "--incremental"] {
+        Command::new(t.bald("ld.bfd")).args([flag, "-o"]).arg(t.path("pcaddi")).arg(&object).checked_output();
+    }
+}
