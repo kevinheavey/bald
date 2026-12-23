@@ -925,10 +925,9 @@ Two sessions share what is left. **84a** has `rests`, `cut`, how equal sections 
 **84b** has the parallel scan, the grouped route, the removal of dead fragments, and `complete`.
 
 **Next**
-- Prove the fields of `Computed`. `rests` follows from `exact_rests` and `hashed_rests` once `dedup_frags`
-  translates. With the coming pin of the fork two errors are left there: its `&dyn Fn` argument, which needs a
-  rewrite such as a generic parameter, and `FragScan`, which the catalog entry has to include. The shard bases are
-  proved (`lay_shards_sound`).
+- Prove the fields of `Computed`. What is left of `rests` is the rest of `dedup_frags` and `finish_merge_dedup`: they
+  give `merge_shard` empty tables and separate results, and expand these. `merge_shard_sound` and `lay_shards_sound`
+  cover the loops. `dedup_frags` needs the closures of stream 75, and `FragScan` in the `include` of its entry.
 - `cut` needs that the bytes, flags and entry size of a part are those of the section that Bald reads. That is stream 79's claim.
 - Cover the removal of dead fragments, how `scan_merge_sections` finds whole sections that are equal, the grouped route, and `bucket` in
   `bald-layout-bin-merge-parts`, which sorts the fragments of a parallel scan.

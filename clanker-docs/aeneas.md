@@ -2201,7 +2201,7 @@ both overflow modes.
 ### Merged strings and constants
 
 These are in the `elf` catalog, as `merge-eligibility`, `layout-bin-merge-dedup`, `layout-bin-merge-parts` and `layout-bin-merge-finish`. The second translates
-functions of five crates together, since one table passes through all of them.
+functions of six crates together, since one table passes through all of them.
 
 - [MergeEligible](../verification/aeneas/MergeEligible.lean): exactly which sections Bald merges.
 - [MergeSplit](../verification/aeneas/MergeSplit.lean) and [MergeWide](../verification/aeneas/MergeWide.lean): `split`
@@ -2227,6 +2227,10 @@ functions of five crates together, since one table passes through all of them.
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
   aligned. An empty shard gets no place, so `Laid` says nothing about it.
+- [MergeShard](../verification/aeneas/MergeShard.lean): `merge_shard` goes through all sections of a shard. In the end the
+  table of each output name has every fragment where its result says. This holds for any table whose steps are
+  `Honest`. The two that Bald uses hold `hashbrown`'s table and lists of borrowed bytes, so they are modeled in Lean
+  (`exactMerge`, `hashedMerge`).
 - [MergeStage](../verification/aeneas/MergeStage.lean) reaches [stage 84](link-reference.md#the-stages-of-bald) from there. Its `Computed`
   lists what the callers of these functions still have to do right.
 

@@ -8148,6 +8148,7 @@ dependencies = [
  "bald-layout-bin-merge-grouped",
  "bald-layout-bin-merge-names",
  "bald-layout-bin-merge-scan",
+ "bald-layout-bin-merge-shard",
  "bald-layout-bin-names",
  "bald-layout-merge-types",
  "bald-merge-starts",
@@ -8257,6 +8258,16 @@ dependencies = [
  "hashbrown 0.15.5",
  "rustc-hash",
  "tempfile",
+]
+
+[[package]]
+name = "bald-layout-bin-merge-shard"
+version = "1.0.0"
+dependencies = [
+ "bald-layout-bin-merge-core",
+ "bald-layout-bin-merge-names",
+ "bald-layout-merge-types",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

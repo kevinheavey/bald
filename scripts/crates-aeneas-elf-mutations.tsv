@@ -362,6 +362,7 @@ MergeEnded	layout-bin-merge-dedup	merge-starts:src/lib.rs	out_off: out_off.wrapp
 MergeMoved	layout-bin-merge-dedup	src/lib.rs	& !DEDUP_OWNED) + bases[fragment.shard]));	& !DEDUP_OWNED) + bases[0]));	some [some 202, some 206, some 101, some 3100, some 204, some 205, none]	some [some 102, some 106, some 101, some 3100, some 104, some 105, none]	MergeStarts	ordered_starts_sound
 MergeKept	layout-bin-merge-dedup	src/lib.rs	first[class] = Some(id);	first[class] = None;	some [0, 1, 0, 1]	some [0, 1, 2, 3]	MergeClasses	first_kept_sound
 MergeNumbered	layout-bin-merge-dedup	src/lib.rs	table_of[representative.index()]	FragTableId(representative.index() as u32)	some ([0, 0, 1, 1], 2)	some ([0, 0, 1, 2], 2)	MergeClasses	number_tables_sound
+MergeShards	layout-bin-merge-dedup	layout-bin-merge-shard:src/lib.rs	let start = inputs.starts[table] + offset;	let start = offset;	some ([(0, 1), (0, 4)], [4], [4])	some ([(0, 1), (0, 1)], [4], [4])	MergeShard	merge_shard_sound
 MergeRebased	layout-bin-merge-dedup	src/lib.rs	(result & !DEDUP_OWNED) + bases[fragment.shard],	(result & !DEDUP_OWNED) + bases[0],	some (7, 25, 3, true)	some (7, 15, 3, true)	MergeExpand	rebased_sound
 MergeExactWord	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	owned: word >> 32 != 0	owned: word != 0	some (7, 5, 3, false)	some (7, 5, 3, true)	MergeExpand	exact_sound
 MergeProbed	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	&& slot.hash2 == hash2	&& (slot.hash2 == hash2 || align == 1)	some (2, true)	some (0, false)	MergeLongTable	get_or_insert_sound

@@ -3,7 +3,7 @@ import LayoutBinMergeDedup
 /-! Small sections through each part of the merge tables. -/
 open Aeneas Aeneas.Std Result ControlFlow
 open bald_layout_bin_merge_dedup
-open bald_layout_bin_merge_core bald_layout_bin_merge_core.long_table
+open bald_layout_bin_merge_core bald_layout_bin_merge_core.long_table bald_layout_bin_merge_shard
 namespace MergeTableCases
 
 /-- The hash of a string is its sum, in the bits that choose the shard. -/
@@ -73,6 +73,21 @@ def MergeNumbered : Option (List Nat × Nat) := got (do
   if h : l.length ≤ Std.Usize.max then do
     let (t,owners) ← number_tables (Slice.from l h)
     ok (t.val.map fun x : Std.U32 => x.val,owners.val.length)
+  else fail .panic)
+
+/-- Notes each step, and counts the fragments. -/
+def noted : SectionMerge (List (Nat × Nat)) := ⟨fun m slot own _ start _ top => do
+  let t ← top + UScalar.cast .U64 (Slice.len own.1)
+  ok (t,m ++ [(slot.val,start.val)])⟩
+
+/-- Shard 1 of two sections of one name: the steps, the end and the alignment. -/
+def MergeShards : Option (List (Nat × Nat) × List Nat × List Nat) := got (do
+  let s ← sorted
+  let l ← ids [0#usize,1#usize]
+  if h : l.length ≤ Std.Usize.max then do
+    let (ends,aligns,m) ← merge_shard noted 1#usize
+      ⟨Slice.from l h,slice [0#usize,3#usize],slice [s,s],slice [0#u32,0#u32],slice [1#u64,4#u64]⟩ (slice [0#u64]) (slice [1#u64]) []
+    ok (m,ends.val.map fun x : Std.U64 => x.val,aligns.val.map fun x : Std.U64 => x.val)
   else fail .panic)
 
 def MergeRebased : Option (Nat × Nat × Nat × Bool) := got (do

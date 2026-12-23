@@ -3,6 +3,7 @@
 use anyhow::Result;
 use bald_cardinality::Cardinality;
 use bald_layout_bin_merge_core::long_table::Table as LongTable;
+use bald_layout_bin_merge_shard::{ExactMerge, HashedMerge, ShardInputs, merge_shard};
 use bald_merge_starts::FragStarts;
 use hashbrown::HashTable;
 use rayon::prelude::*;
@@ -17,7 +18,6 @@ use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_merge_core::{
     DEDUP_OWNED, DedupEntry, DedupScans, ExactResult, LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, MergeInputId,
     OrderedFrag, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS, ScanSec, ScannedSections, ScannedSectionsAny,
-    dedup_fragment_slice, dedup_fragment_slice_long,
 };
 use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId, MergeNames, merge_names, same_name};
 use bald_layout_bin_merge_scan::{MergePipeline, scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
@@ -319,7 +319,10 @@ fn prescan_grouped<'link>(
         name_alloc: _,
         representative_bytes,
         sec_ni,
-    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| grouped.fragments(si))?;
+    } = {
+        let fragments: Vec<usize> = (0..n).map(|si| grouped.fragments(si)).collect();
+        merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?
+    };
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     let many_merge_frags = representative_frags >= 65_536;
     let unique_heavy = many_merge_frags && representative_bytes >= representative_frags as u64 * 96;
@@ -656,7 +659,10 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
         name_alloc,
         representative_bytes,
         sec_ni,
-    } = merge_names(par, storage, files, merge_inputs, naming, &representatives, &|si| scanned[si].frags.len())?;
+    } = {
+        let fragments: Vec<usize> = scanned.iter().map(|scan| scan.frags.len()).collect();
+        merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?
+    };
     let (frag_table_of, frag_table_sections) = number_tables(&representatives);
     let nnames = names.len();
     let representative_frags: usize = representative_frags_by_name.iter().sum();
@@ -758,52 +764,27 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
             let mut aligns = vec![1u64; nnames];
             let mut writes = many_merge_frags
                 .then(|| initial_table_capacity.iter().map(|&n| Vec::with_capacity(n)).collect::<Vec<_>>());
-            {
-                // Tables are created in first-representative order. Aliases have
-                // no fragments to deduplicate; do not revisit them in every shard.
-                for (table_id, &section) in frag_table_sections.iter().enumerate() {
-                    let si = section.index();
-                    let scan = &scanned[si];
-                    let own = (scan.shard(sh), scan.long);
-                    if own.0.is_empty() {
-                        continue;
-                    }
-                    let ni = sec_ni[si];
-                    let align = sec_align[si];
-                    aligns[ni.index()] = aligns[ni.index()].max(align);
-                    let data = merge_data[si];
-                    let local = &mut local[ni.index()];
-                    let output = writes.as_mut().map(|w| &mut w[ni.index()]);
-                    let start = result_start[table_id] + scan.offsets[sh] as usize;
-                    let range = start..start + own.0.len();
-                    if long_compare {
-                        let results = &results[range];
-                        let table = &mut long_tables[ni.index()];
-                        match (align == 1, hashed2) {
-                            (true, true) => dedup_fragment_slice_long::<false, true>(
-                                own, data, table, results, align, local, output,
-                            ),
-                            (true, false) => dedup_fragment_slice_long::<false, false>(
-                                own, data, table, results, align, local, output,
-                            ),
-                            (false, true) => {
-                                dedup_fragment_slice_long::<true, true>(own, data, table, results, align, local, output)
-                            }
-                            (false, false) => dedup_fragment_slice_long::<true, false>(
-                                own, data, table, results, align, local, output,
-                            ),
-                        }
-                    } else {
-                        let fragments = &exact[range];
-                        let table = &mut tables[ni.index()];
-                        if align == 1 {
-                            dedup_fragment_slice::<false>(own, data, table, fragments, align, local, output);
-                        } else {
-                            dedup_fragment_slice::<true>(own, data, table, fragments, align, local, output);
-                        }
-                    }
-                }
+            let inputs = ShardInputs {
+                tables: &frag_table_sections,
+                starts: &result_start,
+                scans: &scanned,
+                names: &sec_ni,
+                aligns: &sec_align,
             };
+            if long_compare {
+                let mut merge = HashedMerge {
+                    tables: &mut long_tables,
+                    data: &merge_data,
+                    results: &results,
+                    writes: writes.as_mut(),
+                    hashed2,
+                };
+                merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
+            } else {
+                let mut merge =
+                    ExactMerge { tables: &mut tables, data: &merge_data, results: &exact, writes: writes.as_mut() };
+                merge_shard(sh, inputs, &mut local, &mut aligns, &mut merge);
+            }
             ShardDedup { sizes: local, aligns, writes }
         })
         .collect();
@@ -865,7 +846,8 @@ fn dedup_frags<'link, const SHARDS: usize, const OFFSETS: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_layout_bin_merge_core::{FragScan, LongFrag, ORDER_LONG, order_entry};
+    use bald_layout_bin_merge_core::{FragScan, ORDER_LONG, order_entry};
+    use bald_layout_bin_merge_core::{LongFrag, dedup_fragment_slice};
 
     /// The scan of fragments given by shard and length.
     fn scan<'link, const OFFSETS: usize>(

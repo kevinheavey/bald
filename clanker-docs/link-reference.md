@@ -299,6 +299,7 @@ versions were wrong, and the same cases can come up in the proofs:
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
 into its strings or constants, equal places only for equal bytes, and room in the output section.
+Strings that share an output section with writable data become writable, as with GNU ld.
 [merged_of_computed](../verification/aeneas/MergeStage.lean) gets it from [the proofs about the code](aeneas.md#merged-strings-and-constants)
 and a list of what the callers of that code have to do, which is still assumed.
 [sited](../verification/aeneas/BaldStageSited.lean) proves that the parts of a target keep the form in which the
