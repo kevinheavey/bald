@@ -20600,6 +20600,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bald-test-support-pe-sections",
+ "bstr",
  "rustc-hash",
 ]
 

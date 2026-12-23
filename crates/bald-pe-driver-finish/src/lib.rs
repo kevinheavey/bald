@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use bald_coff as coff;
 use bald_input_file_name::of_path as native_name;
 use bald_input_load::{InputContext, mmap_input};
@@ -221,8 +221,12 @@ pub fn finish<'link>(
             if i386 { "with" } else { "without" },
         )));
     }
-    if let Some(expected) = pe_args.machine {
-        ensure!(machine == expected, "input machine {machine:#x} does not match /MACHINE {expected:#x}");
+    if let Some(expected) = pe_args.machine
+        && machine != expected
+    {
+        let first = objects.iter().find(|object| object.header.machine == machine);
+        let name = first.map_or(String::new(), |object| format!("{}: ", object.name));
+        bail!("{name}input machine {machine:#x} does not match /MACHINE {expected:#x}");
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
@@ -608,6 +612,7 @@ pub fn finish<'link>(
                         return Ok(Vec::new());
                     }
                     bald_pe_pdb::type_server_search_paths(types, &object.name, opts.type_server_dir.as_deref())
+                        .with_context(|| format!("{}: reading its .debug$T", object.name))
                 })
                 .collect()
         };

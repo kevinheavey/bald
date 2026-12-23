@@ -45,6 +45,7 @@ mod import_debug_coordinates;
 mod import_descriptor_edges;
 mod import_libraries_output_def;
 mod incremental_moves_and_shadows;
+mod link_error_locations;
 mod literal_export_tables;
 mod lld_link_aligncomm_skips_replaced_commons;
 mod lld_link_and_mingw_differential;

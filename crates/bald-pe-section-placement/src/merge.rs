@@ -60,9 +60,8 @@ pub(super) fn apply<'a>(
             .filter(|object| (bald_coff_types::SyntheticObject::CommandLine.is(&object.name)) == command_line)
         {
             for value in object.directive_arguments(DirectiveOption::Merge) {
-                let value = value.context("/MERGE requires source=destination")?;
-                let at = value.iter().position(|&c| c == b'=').context("/MERGE requires source=destination")?;
-                let (from, to) = (&value[..at], &value[at + 1..]);
+                let (from, to) = (value.and_then(|value| bstr::ByteSlice::split_once_str(value, "=")))
+                    .with_context(|| format!("{}: /MERGE requires source=destination", object.name))?;
                 ensure!(
                     !from.is_empty()
                         && !to.is_empty()
@@ -74,7 +73,8 @@ pub(super) fn apply<'a>(
                 );
                 ensure!(
                     !matches!(from, b".rsrc" | b".reloc") && !matches!(to, b".rsrc" | b".reloc"),
-                    "/MERGE cannot merge .rsrc or .reloc with any section"
+                    "{}: /MERGE cannot merge .rsrc or .reloc with any section",
+                    object.name
                 );
                 // As lld-link: the first destination stays, and another warns.
                 let previous = *rules.entry(from).or_insert(to);
