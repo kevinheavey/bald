@@ -61,9 +61,11 @@ impl<'a, 'link> Planner<'a, 'link> {
         let folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
         let mut deletions = Deletions::default();
         deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
-        let bald_layout_assign_state::Prepared { layout, .. } = bald_layout_assign_link_order::prepare(
+        // The layout this plans for repeats its warnings.
+        let held = self.diagnostics.held();
+        let prepared = bald_layout_assign_link_order::prepare(
             par,
-            self.diagnostics,
+            &held,
             self.storage,
             files,
             resolution,
@@ -71,7 +73,9 @@ impl<'a, 'link> Planner<'a, 'link> {
             shape,
             sections,
             (&deletions, &folded, folds),
-        )?;
+        );
+        let bald_layout_assign_state::Prepared { layout, .. } =
+            prepared.inspect_err(|_| self.diagnostics.report_failure(&held))?;
         let dynamic = layout.dyn_info.as_ref().filter(|info| info.layout.memtag_globals.is_none());
         let Some(dynamic) = dynamic else {
             return Ok(None);

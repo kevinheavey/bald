@@ -154,10 +154,32 @@ the reader of the search theorems. [It shows](../verification/SystemLinkNames.le
   `-Bsymbolic` has bound (`public_local`)
 - the version records are those of the version script (`versions`), and `name@` is hidden without a version (`hidden_global`).
 
+The same command checks what the [dynamic section](../verification/SystemLinkDirectory.lean) tells the loader:
+
+- which functions run at startup and exit, and in which order (`Directory.callbacks`). Each word of their arrays holds
+  the address of its function (`function_loaded`).
+- where the loader looks for libraries, with DT_RUNPATH or DT_RPATH (`directories`)
+- that each hash table finds the defined rows of a name and no others (`Directory.lookup`), and that the packed table
+  describes exactly the packed relocations (`packed`)
+- that a weak name reads as zero if no module defines it (`Names.weak_zero`).
+
+**Copied variables.** `SystemLinkRunMain copies --with=LIBRARY... ARGUMENT...` checks the variables of libraries that a program holds
+a copy of. [Each copy](../verification/SystemLinkCopy.lean) starts with the relocated bytes of the library (`Copied.loaded`), every module finds it under
+all names of the variable (`aliases`), and different variables do not overlap (`disjoint`).
+
 **Names left to the program.** A shared object can use names that no input defines. `SystemLinkRunMain opens --host=FILE ARGUMENT...`
 reads our output together with a program that opens it. [Each such name](../verification/SystemLinkHost.lean) is then found in the program or
 a library that it starts with, has the right type, and gives every reference its address (`Opened.binding`). Without `--host`,
-the names are plain requests without a version (`Opened.obligation`).
+the names are plain requests without a version (`Opened.obligation`). With `--indirect`, any of the files can
+have indirect functions (`OpenedIndirect.binding`).
+
+**Indirect functions.** `SystemLinkRunMain resolves LIMIT --with=LIBRARY... ARGUMENT...` reads our output with its libraries and
+[runs each resolver](../verification/LinkReferenceDynamicResolverExecution.lean) from the bytes of the files. [Then](../verification/SystemLinkResolver.lean):
+
+- the slot of each PLT entry holds what its resolver returned, in the state that the earlier ones left, and
+  later calls do not change it (`Ran.slot`). The same holds for functions of a library (`Ran.named`).
+- no resolver runs before the file's plain data has been relocated (`Ran.ordered`)
+- other modules find an indirect function with its resolver and size (`Ran.published`).
 
 **Programs that run the same way.** [`SystemLinkRunMain`](../verification/SystemLinkRunMain.lean) takes an exit
 status, the file of another linker, the libraries of both programs (`--with=` for ours) and the linker command:
@@ -444,9 +466,21 @@ compares each file with the current and neighboring versions of the inputs. It a
 jumps, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
 export, a library function, a resolver or a table entry.
 
+### Random histories
+
 [`check-relinked-elf.py`](../scripts/check-relinked-elf.py) lets the relink fuzzer use the comparison
 for [long random histories](../scripts/README.md#relink-fuzzing). It also compares the file
 from before each edit. If that prints something else than the current one, it has to be rejected.
+
+`--shuffle-sections` leaves the order of the pieces of a table open. An older file with another
+order prints something else and can still be right, so nothing is demanded of it in such links.
+`-z start-stop-gc` with `--gc-sections` is not checked.
+
+On 2026-12-23, 1,084 histories of 40 edits each ran on static, PIE and shared programs in the modes of
+GNU ld and LLD, with and without `--incremental`, and on probed programs with it. All links were accepted,
+and 14,860 older files were rejected, each for a difference and none as unsupported. Two histories first failed because
+the script demanded a rejection with `--shuffle-sections`, and pass without that demand. No bug in Bald was found. Shorter
+runs before had found a false rejection of `switch` tables, which the test above now covers.
 
 ### Static files of other machines
 

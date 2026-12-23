@@ -26,7 +26,7 @@ def options (args : List String) : Except String (Options × List String) := do
 
 /-- All addresses are in the reference load group's virtual space.
 The last column reads the resulting word after the entire history. -/
-def observe {j : Job} {main : Option Nat} {root : Mixed.Image} {ctx : Extended.Context}
+def observe {j : Extended.Object} {main : Option Nat} {root : Mixed.Image} {ctx : Extended.Context}
     (opts : Options) (g : Extended.Group j main root initial ctx) : IO Unit := do
   let r ← IO.ofExcept (check g opts.fuel opts.sites opts.cache)
   let stored := Relr.Elf.peek 8 r.demands.last.mem

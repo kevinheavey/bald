@@ -23,7 +23,6 @@ bald-script-dot-offset = 20
 # add the new CIE check to the existing CFI suite estimate.
 bald-eh-frame-read = 90
 bald-eh-frame-rewrite = 120
-bald-output-apply-i386 = 30
 # Local solver costs for unwind table checks.
 bald-arm-exidx = 45
 bald-layout-bin-sframe = 15
@@ -45,7 +44,6 @@ bald-elf-incr-endbr = 105
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 bald-macho-patch-saved = 55
-bald-pdb-msf-write = 90
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
 bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
@@ -92,8 +90,6 @@ bald-gc-unwind = 40
 bald-lld-lto-options = 15
 bald-macho-core = 40
 bald-macho-fat = 60
-bald-pe-pseudo-reloc = 45
-bald-pe-write-validate = 50
 bald-section-hints = 50
 bald-validate-slots = 10
 
@@ -150,7 +146,6 @@ gnu_low_must_fit_the_already_written_high = 10
 gnu_tails_terminate_without_a_shared_external = 10
 induction_keeps_every_unreachable_local_site = 10
 induction_preserves_checked_span_and_executable_count = 10
-legacy_mov_preserves_its_neighbors = 10
 library_bounds_decline_only_escaping_writable_placements = 5
 lld_low_uses_its_label_without_the_addend = 5
 module_header_preserves_every_field = 5
@@ -213,7 +208,6 @@ only_mapped_nonempty_tables_reach_the_planner = 25
 retiring_the_plan_only_changes_contributing_sections = 55
 explicit_padding_is_never_a_machine_default = 115
 # X86–X93 use local clean and fault runs until hosted timings are available.
-got32_branches_reach_the_target_after_loading = 15
 version_four_sizes_precede_the_scan_fields = 80
 cie_rewrite_changes_exactly_the_fde_encoding = 50
 
@@ -275,7 +269,6 @@ malformed_origin_never_dispatches_record_slots = 15
 materialized_members_only_pass_strong_references = 10
 named_gaps_require_the_complete_discarded_prefix = 10
 newly_armed_sources_reach_the_least_closed_set = 40
-only_reserved_ordinals_authorize_wrapping_fields = 50
 optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
 ordinary_amd64_rel32_writes_only_representable_displacements = 70

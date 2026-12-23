@@ -51,7 +51,7 @@ private theorem ready_shape (cs : List Runtime.Cell) :
   cases c with
   | mk p a => cases a <;> rfl
 
-private theorem batchStable {ctx : Context} (j : Job) (main : Option Nat) (os : List Mixed.Image)
+private theorem batchStable {ctx : Context} (j : Object) (main : Option Nat) (os : List Mixed.Image)
     (f g : Ifunc.Returns) (o : Mixed.Image) (cs : List Runtime.Cell)
     (h : batch j main os f ctx o = .ok cs) :
     ∃ ds, batch j main os g ctx o = .ok ds ∧ cs.map shape = ds.map shape := by

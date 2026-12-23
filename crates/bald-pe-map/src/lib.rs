@@ -71,11 +71,9 @@ pub fn pdb_names(
         .collect()
 }
 
-/// `member` of an `archive(member)` object name, given the input paths.
+/// `member` of an `archive(member)` object name, given the input paths. A
+/// `/wholearchive` member is an input itself, beside its archive.
 fn member_name<'n>(name: &'n str, inputs: &FxHashSet<String>) -> Option<&'n str> {
-    if inputs.contains(name) {
-        return None;
-    }
     let inner = name.strip_suffix(')')?;
     inner.match_indices('(').map(|(at, _)| at).find(|&at| inputs.contains(&name[..at])).map(|at| &inner[at + 1..])
 }
@@ -305,6 +303,8 @@ mod tests {
         assert_eq!(member_name("x(y).obj", &inputs), None);
         assert_eq!(member_name("dir(1)/lib.lib(c(2).obj)", &inputs), Some("c(2).obj"));
         assert_eq!(member_name("other.lib(c.obj)", &inputs), None);
+        let whole = ["w.lib(c.obj)", "w.lib"].into_iter().map(String::from).collect();
+        assert_eq!(member_name("w.lib(c.obj)", &whole), Some("c.obj"));
     }
 
     #[test]

@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 20 harnesses with 87 goals. Native
+goals. The current Kani catalog covers 18 harnesses with 78 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -456,11 +456,11 @@ baseline, individual faults and remaining gaps.
   [GotRange](../verification/aeneas/GotRange.lean) proofs, classifies plain
   GOTPCREL in a section of any size, at any offset. Only complete eligible
   loads and calls can go direct, and none can use an immediate.
-* [X40](../crates/bald-output-apply-x86-64/src/got/proofs.rs) checks
-  the cold write after a tentative LEA. A nine-byte window includes two
-  arbitrary preceding bytes, a register, the field and a trailing byte.
-  Either the LEA gets the exact signed displacement with neighbors intact
-  or the original MOV returns intact for the caller to finish (4ab99baeb1).
+* X40, now the [MovFallback](../verification/aeneas/MovFallback.lean) proof,
+  checks the cold write after a tentative LEA, at any offset of a section
+  of any size. Either the LEA gets the exact signed displacement and no
+  other byte changes, or the original MOV returns intact for the caller
+  to finish (4ab99baeb1).
 * X41, now the [GotScan](../verification/aeneas/GotScan.lean) proof, checks when the far scan
   can omit a slot for a legacy MOV, including unknown and absolute targets.
   Every accepted site remains directly writable under any net layout
@@ -661,14 +661,14 @@ does not unwind the entire linker over an unbounded input.
   independently decodes the instruction at any offset of a section of any
   size, for arbitrary relocation kinds and addends. It checks the GOT32X decision
   and the kind, offset and addend retained after rewriting.
-  [X89](../crates/bald-output-apply-i386/src/site/proofs.rs) follows a
-  complete GNU call or jump through the actual direct and slot writers.
-  It decodes the instruction after a symbolic 32-bit load bias, checks
+  X89, now the [Got32Write](../verification/aeneas/Got32Write.lean) proof,
+  follows a GNU call or jump through the direct writer and the slot's
+  field. It decodes the instruction after any load bias, checks
   both call padding policies and preserves the neighboring bytes.
-  It assumes an allocated, locally bound non-IFUNC site with a non-SIB
-  base, the resolved movement flag and an assigned slot for indirect
-  branches. The proof checks the address of that slot, excluding its
-  contents and the dynamic loader.
+  It assumes an allocated, locally bound non-IFUNC site, the resolved
+  movement flag and an assigned slot for indirect branches. The proof
+  checks the address of that slot, excluding its contents and the
+  dynamic loader.
 * X90–X91, now the [FramePair](../verification/aeneas/FramePair.lean) proof,
   compare the section count after splitting and the one-based ordinal
   with the 24-bit field limit for all machine-sized inputs. For any number
@@ -1397,8 +1397,8 @@ python3 scripts/kani-mutations.py --exact X97 X99 X101
 For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-output-apply-i386 bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X89 X92 X93
+python3 scripts/kani.py --parallel bald-eh-frame-read bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X92 X93
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 

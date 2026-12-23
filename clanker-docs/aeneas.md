@@ -41,6 +41,13 @@ wait for both groups. [The Lean scheduler](../scripts/aeneas-lean-parallel.py)
 starts the longest chains of local imports first and prints results in
 the order the caller requested.
 
+The patch proofs run beside all of that, because they take as long and
+share only the reference model. Six of their modules need 6 to 8 GB each,
+including mapped imports. The scheduler's `--heavy` option runs those one at a
+time; three at once ran out of memory on a 16 GB machine. With the global
+record proofs also compiled together, a local four-core `--reference` run took
+808 seconds and left at least 4.6 GB free.
+
 The generated modules stay out of Git.
 The [Lean pin](../lean-toolchain) is shared by the extracted proofs,
 standalone proofs and image probes. Run `elan toolchain install "$(cat lean-toolchain)"`
@@ -95,7 +102,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 253 Kani harnesses:
+The suite replaced 263 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -384,6 +391,21 @@ The suite replaced 253 Kani harnesses:
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
   checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
+- [MovFallback](../verification/aeneas/MovFallback.lean): an x86-64 `mov` through the GOT that
+  may be out of reach becomes exactly a `lea` or is given back unchanged, and skipping
+  that slow path changes nothing. It covers the forms without an assembler's promise.
+- [Got32Write](../verification/aeneas/Got32Write.lean): the bytes of every rewritten i386 GOT32X
+  instruction, at any offset of any section. A direct branch reaches its target wherever the
+  image is loaded, and an instruction that keeps its slot addresses the slot.
+- [ArmPieces](../verification/aeneas/ArmPieces.lean): the ranges of code in a BE8 image are cut
+  out, turned around and put back, for any number of ranges (Kani checked two). No other byte
+  changes. A model stands for the `Vec` of borrowed pieces, and what each worker does to its
+  piece is a hypothesis.
+- [PackedWord](../verification/aeneas/PackedWord.lean): the scan of eight bytes of packed Android
+  relocations finds what a reader of single bytes does, for every word.
+  [PackedRows](../verification/aeneas/PackedRows.lean): the encoder writes the shortest signed
+  LEB128 differences, from which a loader rebuilds every record, for any number of records in
+  either class (Kani checked two).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the
@@ -994,6 +1016,19 @@ Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
   exception records of exactly the functions that start in a range, from a table of any size.
 - [IndexingOnly](../verification/aeneas/IndexingOnly.lean): only a ThinLTO link that stops
   after indexing passes its list and side outputs to the backend.
+- [PseudoField](../verification/aeneas/PseudoField.lean): a 32-bit address may wrap only at the
+  relocations that the table for MinGW's runtime lists, and gets its base relocation there.
+- [HeaderWidths](../verification/aeneas/HeaderWidths.lean): only i386 refuses stack and heap
+  sizes, and only those over 32 bits.
+
+For PDB files, from `bald-pdb-msf-write`:
+
+- [PageRuns](../verification/aeneas/PageRuns.lean): a stream gets the first pages that no
+  free-page map uses, for any cursor and count.
+- [PageFormat](../verification/aeneas/PageFormat.lean): the page size is the first whose
+  directory fits and whose file, laid out by that allocator, is within LLVM's bound.
+- [PageMaps](../verification/aeneas/PageMaps.lean): both copies of the free-page map mark
+  exactly the file's pages as used. The parallel copying of the streams is not covered.
 
 The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
@@ -1020,6 +1055,7 @@ These parts of PE imports, exports and base relocations have no theorem:
   thunks into place.
 - MinGW's auto-import and pseudo-relocation tables (`bald-pe-auto-import-loader`,
   `bald-pe-pseudo-reloc`) are read by its runtime, which the reference does not describe.
+  `PseudoField` covers only the narrow fields of relocations that the table lists.
 
 #### Mach-O unwind tables and frames
 

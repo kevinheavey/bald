@@ -61,12 +61,13 @@ class Mutations(unittest.TestCase):
     def test_compositions_cover_distinct_harnesses_and_share_base(self):
         cases = runner["catalog"](runner["ROOT"])
         composed = [case for name, case in cases.items() if name.startswith("X")]
-        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 20)
+        self.assertEqual(len({(c.proof, c.harness) for c in composed}), 18)
         planner = runpy.run_path(str(Path(__file__).with_name("kani-changes.py")))
         selected = {"crates": planner["crates_with_proofs"](), "mutations": sorted(cases)}
         jobs = planner["matrix"](selected, cases)["include"]
         # A full sweep can need fewer runners as Lean takes over proofs.
         self.assertLessEqual(len(jobs), 18)
+        self.assertEqual(len(jobs), 11)
         for kind, names in selected.items():
             groups = [job["targets"].split() for job in jobs if job["kind"] == kind]
             self.assertCountEqual([name for group in groups for name in group], names)
@@ -417,7 +418,7 @@ class Mutations(unittest.TestCase):
             "OPT2": "crates", "OPT5": "crates", "OPT6": "crates", "RES9": "crates",
             "MAC4": "crates", "MAC6": "crates",
             "MEM10": "dense",
-            "PE5": "crates", "PE7": "crates", "PE8": "crates",
+            "PDB1": "crates", "PE3": "crates", "PE5": "crates", "PE7": "crates", "PE8": "crates",
             "PUB1": "crates", "PUB4": "crates",
             "WAS1": "wasm-reuse", "WAS4": "wasm-reuse", "WAS6": "wasm", "WAS7": "wasm-reuse",
         })

@@ -739,13 +739,12 @@ Two GNU definition files can also produce different results in the image and in 
 
 The writer harness runs the production header builder and writer on x86 PE32 and x86-64 PE32+, with GNU and native header layouts. It follows the DOS pointer and reads four consecutive fields at offset 72 from the optional header. The four values range independently over the full width of each format. The fixture uses a 512-byte image, no sections or custom DOS stub, and unwind six. All 1,806 checks passed (40 unreachable), with both probes reached.
 
-The width validator proof uses all four arbitrary 64-bit values, valid fixed alignments, and empty input lists. It calls production validation for i386, x86-64 and ARM64. An out-of-range i386 request must reach the invalid-invocation constructor, and every in-range i386 or 64-bit-machine request must return success. The constructor stub checks the rejection condition and ends that path. Exact diagnostic text, return status and output suppression are covered by the executable survey. Modeling the complete error object exceeded the available memory. At unwind eight, 31,989 checks passed (2,013 unreachable) and all three probes were reached.
+[HeaderWidths](../verification/aeneas/HeaderWidths.lean) proves in Lean that the validator refuses the first of the four sizes that needs more than 32 bits, and only for i386. Exact diagnostic text, return status and output suppression are covered by the executable survey.
 
 The executable survey compares 1,344 results against pinned lld-link, pinned LLVM MinGW and GNU ld 2.44. It covers both widths, named and automatic COFF and GNU PE selection, and named and explicit LLVM MinGW selection. It crosses repeated options with up to three definition files, checks the inventory spellings, and compares the four fields as well as GNU's emitted size statements. Another 192 cases enumerate all 16 combinations of oversized fields. The references retain the low 32 bits on PE32. Bald's established validation rejects an oversized value, names the first offending field in reserve/commit and stack/heap order, and leaves no output. PE32+ retains all bits.
 
 ```sh
-scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types
-cargo kani --tests -Z stubbing -p bald-pe-write-validate --harness only_pe32_rejects_a_stack_or_heap_size_that_exceeds_its_field
+scripts/check-crates-aeneas.py --format pe ~/aeneas pe-definition-types pe-write-validate
 cargo kani --tests -Z stubbing -p bald-pe-write-headers --harness stack_and_heap_sizes_reach_the_four_width_specific_header_fields
 python3 scripts/verify-pe-size-options.py --bald target/debug/bald --gnu-ld ld.bfd
 ```

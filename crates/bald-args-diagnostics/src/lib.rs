@@ -121,6 +121,8 @@ pub struct Diagnostics {
     /// silences, but not past `--fatal-warnings`.
     forced_output: AtomicBool,
     retained: Mutex<Option<Vec<RetainedDiagnostic>>>,
+    /// Retain messages without printing or counting them: see [`Self::held`].
+    held: bool,
     color: AtomicU8,
     quiet: AtomicBool,
     // Bit 0 enables demangling; bit 1 selects LLVM rather than GNU spelling.
@@ -146,6 +148,7 @@ impl Default for Diagnostics {
             error_dependencies: AtomicBool::new(false),
             forced_output: AtomicBool::new(false),
             retained: Mutex::new(None),
+            held: false,
             color: AtomicU8::new(ColorMode::Never as u8),
             quiet: AtomicBool::new(false),
             // ld and mold demangle symbol names in diagnostics by default.
@@ -183,12 +186,16 @@ impl Diagnostics {
     }
 
     pub fn replay_warning(&self, text: &str) {
+        self.replay(text, WarningDependency::Unknown);
+    }
+
+    fn replay(&self, text: &str, dependency: WarningDependency) {
         if let Some(text) = text.strip_prefix(RECOVERED_ERROR) {
-            self.recovered_error(format_args!("{text}"));
+            self.emit::<false, false>(format_args!("{text}"), dependency);
         } else if let Some(text) = text.strip_prefix(BFD_WARNING) {
-            self.bfd_warning(format_args!("{text}"), WarningDependency::Unknown);
+            self.bfd_warning(format_args!("{text}"), dependency);
         } else {
-            self.warn(format_args!("{text}"));
+            self.warn_with_dependency(format_args!("{text}"), dependency);
         }
     }
 
@@ -198,7 +205,7 @@ impl Diagnostics {
         if self.quiet.load(Ordering::Relaxed) && (!BFD || self.name_style.load(Ordering::Relaxed) & 2 != 0) {
             return;
         }
-        if warning {
+        if warning && !self.held {
             self.warnings.fetch_add(1, Ordering::Relaxed);
         }
         // `Arguments` is not `Send`: format outside the lock, and only when
@@ -214,6 +221,9 @@ impl Diagnostics {
                     messages.push(RetainedDiagnostic { text: message, dependency });
                 }
             });
+        }
+        if self.held {
+            return;
         }
         // lld prints a warning `--fatal-warnings` made an error as one.
         let warning = warning && !self.fatal.load(Ordering::Relaxed);
@@ -237,6 +247,39 @@ impl Diagnostics {
         let text = format!("{prefix}{what}\n");
         let text = bald_input_file_name::restore(text.as_bytes());
         let _ = std::io::Write::write_all(&mut std::io::stderr().lock(), &text);
+    }
+
+    /// The same policy for work that may be done over, such as a layout pass:
+    /// its messages wait in [`Self::take_retained_diagnostics`] for
+    /// [`Self::report`], or go unreported with a result nobody uses.
+    pub fn held(&self) -> Self {
+        let flag = |value: &AtomicBool| AtomicBool::new(value.load(Ordering::Relaxed));
+        Self {
+            fatal: flag(&self.fatal),
+            recoverable_errors: flag(&self.recoverable_errors),
+            error_dependencies: flag(&self.error_dependencies),
+            forced_output: flag(&self.forced_output),
+            retained: Mutex::new(Some(Vec::new())),
+            held: true,
+            color: AtomicU8::new(self.color.load(Ordering::Relaxed)),
+            quiet: flag(&self.quiet),
+            name_style: AtomicU8::new(self.name_style.load(Ordering::Relaxed)),
+            error_limit: AtomicUsize::new(self.error_limit()),
+            ..Self::default()
+        }
+    }
+
+    /// Report messages another value [`Self::held`] back.
+    pub fn report(&self, messages: Vec<RetainedDiagnostic>) {
+        for RetainedDiagnostic { text, dependency } in messages {
+            self.replay(&text, dependency);
+        }
+    }
+
+    /// Report everything about `held`'s work, which failed.
+    pub fn report_failure(&self, held: &Self) {
+        self.set_error_dependencies(held.error_dependencies());
+        self.report(held.take_retained_diagnostics());
     }
 
     /// Retain warnings for replay by a successful incremental link.

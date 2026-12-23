@@ -67,6 +67,18 @@ fun places hash same => do
 "bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).map fun r => if h : r.length ≤ Usize.max then Slice.from r h else Slice.new _)"
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
 "empty_rows" = "fun counts => ok (counts.val.map fun n => List.replicate n.val 0#usize)"
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"anyhow.__private.not" = "BoolInst.not"
+"Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+# A `Vec` of borrowed pieces, which gives each back when its borrow ends.
+"no_pieces" = "fun _ => ok (.new _, fun _ => ())"
+"keep_piece" = """
+fun pieces piece width =>
+    if h : pieces.val.length < Usize.max then
+      ok (.from (pieces.val ++ [(piece, width)]) (by simp; omega),
+        fun v => (.from v.val.dropLast (by have := v.property; simp; omega), (v.val.getLast?.map (·.1)).getD piece))
+    else fail .panic"""
 
 [bucket-sort]
 roots = ["crate::prefixes", "crate::advance"]
@@ -269,3 +281,33 @@ modules = { Straight = [], StubBytes = [], NameLookup = ["lookup_exact", "route_
 roots = ["crate::publish"]
 cases = "PublishCases"
 modules = { Straight = [], PublishOnce = ["uncreated", "unwritten", "exchanged", "ordinary", "irregular", "fallback"] }
+
+[output-apply-x86-64]
+roots = ["crate::got::rewrite_out_of_reach", "crate::got::needs_mov_fallback"]
+include = ["bald_x86_got_relax::_", "bald_output_apply_util::_", "bald_arithmetic::_"]
+cases = "MovFallbackCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], MovFallback = ["check_exact", "fast_path_agrees", "legacy_exact"] }
+
+[output-apply-i386]
+roots = ["crate::site::_::write", "crate::site::_::from_use", "crate::got32_field", "bald_elf_i386::got32_use"]
+include = ["bald_elf_i386::_", "bald_elf_types::_"]
+cases = "Got32WriteCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], Got32Write = ["write_exact", "branches_reach", "slot_exact"] }
+
+[arm-be8]
+roots = ["crate::split_code"]
+opaque = ["crate::no_pieces", "crate::keep_piece"]
+cases = "ArmPiecesCases"
+modules = { Straight = [], ArmPieces = ["split_exact", "turned", "restored", "every_range"] }
+
+[binary-write]
+roots = ["crate::write_sleb128", "crate::write_uleb128_fixed"]
+cases = "BinaryWriteCases"
+modules = { Straight = [], SignedLeb = ["write_sleb128_shortest"] }
+
+[android-relocs]
+uses = ["binary-write"]
+roots = ["crate::encode", "crate::scan_word"]
+include = ["bald_binary_read::_", "bald_binary_write::_"]
+cases = "PackedRelocsCases"
+modules = { StubBytes = [], PackedWord = ["scan_exact"], PackedRows = ["encode_exact", "partial_refused", "values_read_back", "rows_read_back"] }

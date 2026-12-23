@@ -111,7 +111,8 @@ def Image.versions (x : Image) : LinkReference.Dynamic.Versions where
 structure Names (x : Image) (o : Relr.Dynamic.Dso) : Prop where
   imports : ∀ r ∈ x.tables.rowOf.toList, (x.wantedSymbol r.1).defined = false →
     ∃ s ∈ o.symbols[r.2]?, s.defined = false ∧ s.name = (x.wantedSymbol r.1).name ∧
-      s.versionName = (x.wantedVersion r.1).map (·.2) ∧
+      s.versionName = (x.wantedVersion r.1).map (·.2) ∧ s.weak = (x.tables.rows[r.2]!.binding == 2) ∧
+      s.visibility = 0 ∧ s.bindLocal = false ∧
       o.vers.entries[r.2]? = some ((x.wantedVersion r.1).map fun (lib,n) => ⟨n,false,some lib⟩)
   exports : ∀ r ∈ x.tables.rowOf.toList, x.owns r.1 = true →
     ∃ s ∈ o.symbols[r.2]?, Relr.Dynamic.publicRow s = true ∧ s.name = (x.wantedSymbol r.1).name ∧
@@ -133,8 +134,15 @@ theorem import_version (at_ : x.tables.rowOf[k]? = some row) (out : (x.wantedSym
     o.vers.entries[row]? = some ((x.wantedVersion k).map fun (lib,n) => ⟨n,false,some lib⟩) ∧
     ∃ s, o.symbols[row]? = some s ∧ s.defined = false ∧ s.name = (x.wantedSymbol k).name ∧
       s.versionName = (x.wantedVersion k).map (·.2) := by
-  obtain ⟨s,hs,d,name,ver,entry⟩ := n.imports (k,row) (by simpa using at_) out
+  obtain ⟨s,hs,d,name,ver,_,_,_,entry⟩ := n.imports (k,row) (by simpa using at_) out
   exact ⟨entry,s,hs,d,name,ver⟩
+
+/-- Only a weak reference can stay without a definition. -/
+theorem import_binding (at_ : x.tables.rowOf[k]? = some row) (out : (x.wantedSymbol k).defined = false) :
+    ∃ s, o.symbols[row]? = some s ∧ s.defined = false ∧ s.visibility = 0 ∧ s.bindLocal = false ∧
+      s.weak = (x.tables.rows[row]!.binding == 2) := by
+  obtain ⟨s,hs,d,_,_,weak,vis,global,_⟩ := n.imports (k,row) (by simpa using at_) out
+  exact ⟨s,hs,d,vis,global,weak⟩
 
 /-- The version of a definition, whether a reference has to name it, and its record. -/
 theorem export_version (at_ : x.tables.rowOf[k]? = some row) (own : x.owns k = true) :
