@@ -504,6 +504,7 @@ pub fn scan_sections<A: RelocScan>(
         }
         let relas = cx.obj.relas_for(shndx)?;
         let mut section = arch.section(cx, shndx, relas)?;
+        let words = out.absolute.len();
         // Most links have no IFUNC: they get a copy of the loop without the
         // check, and the copy with it stays out of their way.
         if cx.has_ifuncs {
@@ -511,6 +512,9 @@ pub fn scan_sections<A: RelocScan>(
         } else {
             scan_relocations::<A, false>(arch, cx, shndx, relas, alloc, &mut section, out)?;
         }
+        // An empty section has no copy, whose bounds check would refuse its words.
+        let copied = cx.obj.sections[shndx].sh_size != 0 || out.absolute.len() == words;
+        anyhow::ensure!(copied, "{}: relocation of an address in empty section {shndx}", cx.obj.name);
     }
     Ok(())
 }
