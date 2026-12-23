@@ -914,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-z-loader"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-args-spelling",
  "bald-args-state",
@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-z-switches"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-args-state",
 ]
@@ -2206,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-check"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "twox-hash",
 ]
@@ -4874,7 +4874,7 @@ version = "2.1.0"
 
 [[package]]
 name = "bald-running-build-id"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-input-name",
  "bald-par",
@@ -6548,7 +6548,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-load-order-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-wasm-load-symbols",
  "bald-wasm-signature-variants",
