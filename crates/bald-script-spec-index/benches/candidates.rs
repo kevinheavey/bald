@@ -12,8 +12,7 @@ fn main() {
     let walk = fields[3] == "walk";
     let iterations: usize = args[2].parse().unwrap();
     let prefix = format!(".debug_{}symbol", if fields[2] == "long" { "x".repeat(240) } else { String::new() });
-    let mut index = SpecIndexBuilder::default();
-    for i in 0..count {
+    let pattern = |i: usize| {
         let name = format!(
             "{prefix}{}",
             if shape == "duplicate" {
@@ -24,14 +23,19 @@ fn main() {
                 i
             }
         );
-        let pattern = if shape == "wildcard" || shape == "mixed" && i % 8 == 0 {
+        if shape == "wildcard" || shape == "mixed" && i.is_multiple_of(8) {
             Pattern::Prefix(prefix.clone())
         } else if shape == "mixed" && i % 16 == 1 {
             Pattern::Any
         } else {
             Pattern::Exact(name.into())
-        };
-        index.add(SpecAt { ordinary: i % 2 == 0, priority: i, cmd_index: i as u32, item_index: i % 3 }, &[pattern]);
+        }
+    };
+    let patterns: Vec<_> = (0..count).map(pattern).collect();
+    let mut index = SpecIndexBuilder::default();
+    for (i, pattern) in patterns.iter().enumerate() {
+        let at = SpecAt { ordinary: i % 2 == 0, priority: i, cmd_index: i as u32, item_index: i % 3 };
+        index.add(at, std::slice::from_ref(pattern));
     }
     let index = index.finish();
     let queries: Vec<_> = (0..64usize)
