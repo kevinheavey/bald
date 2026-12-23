@@ -62,7 +62,7 @@ bald-arena-counter = { path = "crates/bald-arena-counter", version = "1.0.0" }
 bald-arena-stock = { path = "crates/bald-arena-stock", version = "3.0.0" }
 bald-args = { path = "crates/bald-args", version = "5.0.0" }
 bald-args-brackets = { path = "crates/bald-args-brackets", version = "2.3.0" }
-bald-args-build-elf = { path = "crates/bald-args-build-elf", version = "36.0.0" }
+bald-args-build-elf = { path = "crates/bald-args-build-elf", version = "37.0.0" }
 bald-args-build-id = { path = "crates/bald-args-build-id", version = "25.1.0" }
 bald-args-common = { path = "crates/bald-args-common", version = "3.0.0" }
 bald-args-defsym-lex = { path = "crates/bald-args-defsym-lex", version = "13.0.0" }
@@ -71,7 +71,7 @@ bald-args-diagnostics = { path = "crates/bald-args-diagnostics", version = "7.1.
 bald-args-output-mode = { path = "crates/bald-args-output-mode", version = "24.0.0" }
 bald-args-elf = { path = "crates/bald-args-elf", version = "25.0.0" }
 bald-args-elf-formats = { path = "crates/bald-args-elf-formats", version = "2.0.0" }
-bald-args-gnu-defaults = { path = "crates/bald-args-gnu-defaults", version = "5.0.0" }
+bald-args-gnu-defaults = { path = "crates/bald-args-gnu-defaults", version = "6.0.0" }
 bald-args-implicit-directives = { path = "crates/bald-args-implicit-directives", version = "24.0.0" }
 bald-args-incremental = { path = "crates/bald-args-incremental", version = "37.0.0" }
 bald-args-lto = { path = "crates/bald-args-lto", version = "35.0.0" }
@@ -111,7 +111,7 @@ bald-args-threads = { path = "crates/bald-args-threads", version = "2.0.0" }
 bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "24.0.0" }
 bald-args-targets = { path = "crates/bald-args-targets", version = "3.0.0" }
 bald-args-types = { path = "crates/bald-args-types", version = "37.0.0" }
-bald-args-values = { path = "crates/bald-args-values", version = "36.0.0" }
+bald-args-values = { path = "crates/bald-args-values", version = "37.0.0" }
 bald-args-z-loader = { path = "crates/bald-args-z-loader", version = "3.0.0" }
 bald-args-z-switches = { path = "crates/bald-args-z-switches", version = "5.0.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "2.1.0" }
@@ -188,7 +188,7 @@ bald-ctf-write = { path = "crates/bald-ctf-write", version = "1.0.0" }
 bald-debug-compress = { path = "crates/bald-debug-compress", version = "12.0.0" }
 bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.0.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
-bald-driver-options = { path = "crates/bald-driver-options", version = "5.0.0" }
+bald-driver-options = { path = "crates/bald-driver-options", version = "5.1.0" }
 bald-driver-option-bounds = { path = "crates/bald-driver-option-bounds", version = "2.0.0" }
 bald-driver-options-trie = { path = "crates/bald-driver-options-trie", version = "2.0.0" }
 bald-driver-reports = { path = "crates/bald-driver-reports", version = "8.0.0" }
@@ -913,7 +913,7 @@ bald-name-table = { path = "crates/bald-name-table", version = "1.1.0" }
 bald-native-argv = { path = "crates/bald-native-argv", version = "2.1.0" }
 bald-native-dispatch = { path = "crates/bald-native-dispatch", version = "1.0.0" }
 bald-native-process = { path = "crates/bald-native-process", version = "3.0.0" }
-bald-native-route = { path = "crates/bald-native-route", version = "12.0.0" }
+bald-native-route = { path = "crates/bald-native-route", version = "13.0.0" }
 bald-native-runtime = { path = "crates/bald-native-runtime", version = "1.0.0" }
 bald-native-types = { path = "crates/bald-native-types", version = "5.0.0" }
 bald-npm-build = { path = "crates/bald-npm-build", version = "0.1.0" }

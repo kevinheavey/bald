@@ -192,7 +192,7 @@ version = "2.3.0"
 
 [[package]]
 name = "bald-args-build-elf"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-gnu-defaults"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-args-spelling",
  "bald-elf-types",
@@ -892,7 +892,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-values"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "bald-driver-options"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-args-spelling",
  "bald-driver-option-bounds",
