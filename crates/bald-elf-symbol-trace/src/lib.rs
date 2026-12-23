@@ -1,10 +1,12 @@
 //! Symbol-use reports use the pre-materialization input order and summaries.
 //! Unselected members stay lazy; tracing never adds an extraction root.
+#![forbid(unsafe_code)]
 
 use bald_input_types::LazySym;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use std::collections::HashSet;
 mod chronology;
+mod plan;
 
 /// Buffer speculative LTO observations until the accepted pass is known.
 /// Errors emit their observations on scope exit; retries explicitly discard them.

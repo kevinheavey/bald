@@ -17,7 +17,7 @@ pub fn select_archive_ir<'link>(
     globs: Option<(&[String], usize)>,
     index_options: &[String],
     plugin_path: Option<&str>,
-    tracing: (&[String], Option<&mut bald_elf_reports::symbol_trace::Deferred>),
+    tracing: (&[String], Option<&mut bald_elf_symbol_trace::Deferred>),
     report: (
         bool,
         Option<&bald_args_diagnostics::Diagnostics>,
@@ -30,7 +30,7 @@ pub fn select_archive_ir<'link>(
     {
         if !trace.is_empty() {
             let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-            bald_elf_reports::symbol_trace::observe(
+            bald_elf_symbol_trace::observe(
                 par,
                 &raw,
                 &vec![true; raw.len()],
@@ -78,7 +78,7 @@ pub fn select_archive_ir<'link>(
     }
     if !trace.is_empty() {
         let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
-        bald_elf_reports::symbol_trace::observe(par, &raw, &selection.live, trace, &roots, &ir, trace_output);
+        bald_elf_symbol_trace::observe(par, &raw, &selection.live, trace, &roots, &ir, trace_output);
     }
     let mut extracted = vec![0; raw.len()];
     for (order, &member) in selection.order.iter().enumerate() {
