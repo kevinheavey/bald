@@ -412,8 +412,8 @@ class Mutations(unittest.TestCase):
         self.assertEqual(replays, {
             "ELF1": "relr", "ELF2": "relr", "ELF8": "relr",
             "DRV2": "crates", "DRV5": "crates", "DRV6": "crates", "ELF3": "crates", "ELF4": "crates", "ELF5": "crates", "ELF6": "crates", "ELF9": "crates", "ELF10": "crates",
-            "LAY1": "crates", "LAY7": "crates", "MEM6": "crates", "MEM9": "crates",
-            "OPT6": "crates",
+            "LAY1": "crates", "LAY7": "crates", "INIT9": "crates", "MEM6": "crates", "MEM9": "crates",
+            "OPT5": "crates", "OPT6": "crates",
             "MEM10": "dense",
             "PE5": "crates", "PE8": "crates",
             "PUB1": "crates",
@@ -422,7 +422,7 @@ class Mutations(unittest.TestCase):
         for key, theorem in (
             ("ELF1", "ordinaryLoader"), ("ELF2", "authLoader"), ("ELF8", "reservationRebound"),
             ("DRV6", "least_sufficient_bucket"), ("ELF3", "fits_branch_iff"), ("ELF9", "merge_eflags_consensus"),
-            ("LAY1", "remap_boundary_exact"), ("LAY7", "place_least"), ("MEM6", "read_uleb128_decodes"), ("MEM9", "partitioned"), ("OPT6", "scan_ranks_count"),
+            ("LAY1", "remap_boundary_exact"), ("LAY7", "place_least"), ("MEM6", "read_uleb128_decodes"), ("MEM9", "partitioned"), ("INIT9", "read_exact"), ("OPT5", "escaped_name_reads_back"), ("OPT6", "scan_ranks_count"),
             ("MEM10", "isolation"),
             ("WAS1", "resolve"), ("WAS4", "fresh"), ("WAS6", "ranges"), ("WAS7", "roundTrip"),
         ):

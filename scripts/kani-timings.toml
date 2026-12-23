@@ -115,11 +115,9 @@ bald-elf-replace-reach = 50
 bald-gc-unwind = 40
 bald-input-cache-merge-scan = 10
 bald-input-dedup = 10
-bald-input-file-name = 10
 bald-input-name = 50
 bald-input-patch-relocs = 15
 bald-lld-lto-options = 15
-bald-llvm-lto-types = 10
 bald-macho-core = 40
 bald-macho-fat = 60
 bald-pe-lto-support = 10
@@ -135,13 +133,11 @@ bald-elf-replace-first = 8
 bald-elf-replace-reloc-aarch64 = 8
 bald-elf-replace-reloc-riscv64 = 8
 bald-gc-edges = 8
-bald-input-facts = 8
 bald-layout-bin-chunks = 8
 bald-macho-chain-encoding = 8
 bald-pe-incr-place = 20
 bald-pe-write-types = 8
 
-bald-timing = 20
 
 # Hosted runs 49137010382 and 49150304998, mean suite time rounded
 # to five seconds. Use just the latter for the extended output patch
@@ -325,7 +321,6 @@ malformed_origin_never_dispatches_record_slots = 15
 materialized_members_only_pass_strong_references = 10
 named_gaps_require_the_complete_discarded_prefix = 10
 newly_armed_sources_reach_the_least_closed_set = 40
-only_a_complete_candidate_read_is_published = 20
 only_reserved_ordinals_authorize_wrapping_fields = 50
 optional_records_preserve_order_and_origin = 25
 ordered_rows_require_the_exact_module_and_symbol_counts = 65
@@ -372,7 +367,6 @@ three_pieces_tile_the_suffix_or_decline = 20
 three_runs_preserve_base_and_versioned_owners = 30
 torn_append_selects_the_latest_sealed_record = 40
 total_score_order = 5
-trace_name_round_trips = 20
 two_records_require_the_entire_wire_range = 15
 two_reserved_sites_have_one_writer_and_one_destination = 85
 two_runs_publish_each_hash_and_byte_once = 20

@@ -9,9 +9,6 @@
 unbiased_addend_iff_loaded_address_is_correct = 1
 relr_bitmap_emits_exactly_the_advertised_slots = 2
 
-[bald-timing]
-"proofs::trace_name_round_trips" = 3
-
 [bald-args-pe-options]
 mingw_version_components_survive_a_later_subsystem_name = 2
 relocation_conflict_precedes_incompatible_ordering_requests = 2

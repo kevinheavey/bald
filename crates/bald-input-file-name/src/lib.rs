@@ -10,14 +10,19 @@ pub fn encode(bytes: &[u8]) -> Cow<'_, str> {
     {
         return text.into();
     }
+    escape(bytes).into()
+}
+
+/// A NUL and two hex digits for each byte.
+fn escape(bytes: &[u8]) -> String {
+    const HEX: [u8; 16] = *b"0123456789abcdef";
     let mut text = String::with_capacity(1 + bytes.len() * 2);
     text.push('\0');
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    for byte in bytes {
-        text.push(HEX[(byte >> 4) as usize] as char);
-        text.push(HEX[(byte & 15) as usize] as char);
+    for &byte in bytes {
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 15)]));
     }
-    text.into()
+    text
 }
 
 pub fn decode(name: &str) -> Cow<'_, [u8]> {

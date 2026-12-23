@@ -1152,10 +1152,7 @@ diagnostic byte failed the corresponding assertions in separate runs.
   with symbolic copied flags, known totals and 16-bit sizes. Removing
   the existing-mask guard double counts bytes. Uses a one-slot dictionary
   and serial processing. Excludes linkonce and archive ordering.
-  INIT9 models the syscall writing exactly its returned prefix. Exercise
-  zero to three requested bytes and up to three short reads, interruptions,
-  EOFs or failures through the Unix loop. Replacing accumulated length
-  with the latest count fails at the next read. OS behavior remains native.
+  Lean has since replaced the proof of INIT9. OS behavior remains native.
   PE3 uses three reservations in a different order from their RVAs,
   arbitrary site queries and initial bytes. Check the narrowing decision,
   guarded stores and HIGHLOW records. A search by output offset instead
@@ -1437,20 +1434,14 @@ the fraction of all bugs ruled out.
 
 ## Optional refinements
 
-All six optional rows now have symbolic checks. For OPT5, the production
-writer streams the interior of a JSON string into a formatter. Kani passed
-four arbitrary Unicode scalars through the writer and an independent
-escape decoder. The sink has space for 24 characters, enough for four
-hexadecimal escapes. The three witnesses exercise that maximum, short
-escapes and all UTF-8 widths. Shifting the high hexadecimal digit by five
-instead of four failed the decoded character comparison. The proof took
-45 seconds on the shared four-core host.
+All six optional rows now have symbolic checks. Lean has since replaced the
+Kani proof of OPT5, which read four Unicode scalars back from the writer.
 
 The [trace test](../crates/bald-timing/tests/trace.rs) checks actual UTF-8
 serialization through the timer and output transaction. A JSON parser
 recovers all 1,112,064 Unicode scalar values in 1,086 batches as well as
-2,049 short names including the empty name. This complements the
-four-character proof, which reasons about scalars at the formatter boundary.
+2,049 short names including the empty name. This complements the Lean
+proof, which reasons about scalars at the formatter boundary.
 
 | ID | Tier | State | Production code | Kani evidence | Claim and completion test |
 | --- | --- | --- | --- | --- | --- |
@@ -1458,7 +1449,7 @@ four-character proof, which reasons about scalars at the formatter boundary.
 | OPT2 | B | Sufficient | [input-cache-merge-scan::encode_into](../crates/bald-input-cache-merge-scan/src/lib.rs#L58) | [two_section_layout](../crates/bald-input-cache-merge-scan/src/proofs.rs#L4) | For 17 offsets, encode an empty section and a one-fragment section in either order. Check all bytes, decode both IDs against the same wire layout and reject a 33-offset reader. |
 | OPT3 | B | Open | [pool-topology::distinct_core_mask](../crates/bald-pool-topology/src/lib.rs#L562) | — | For two sibling classes across a machine-word boundary, compare every selected bit to the capped list of lowest allowed members. Retain the six-CPU checks including malformed groups. |
 | OPT4 | B | Open | [pdb-index::compare](../crates/bald-pdb-index/src/index.rs#L73) | — | Check length precedence at the folded comparator's public caller and the first differing byte after a shared word prefix. Include unequal tails with one full word and retain the nine-byte case. |
-| OPT5 | B | Sufficient | [timing::json_escape](../crates/bald-timing/src/lib.rs#L335) | [trace_name_round_trips](../crates/bald-timing/src/proofs.rs#L53) | For four characters including a control character and a multibyte scalar, check trace string round-trip with an independent reader. Prefer the regular parser test unless trace validity becomes a release criterion. |
+| OPT5 | B | Lean | [timing::json_escape](../crates/bald-timing/src/lib.rs#L335) | [escaped_name_reads_back](../verification/aeneas/JsonName.lean#L201) | For a name of any length, what is written between the quotes reads back as the same characters with an independent JSON string reader. Only a failed write can end it early. |
 | OPT6 | B | Lean | [input-rank::scan_ranks](../crates/bald-input-rank/src/lib.rs#L17) | [scan_ranks_count](../verification/aeneas/InputRanks.lean#L137) | For any number of inputs with any groups and a base with room for one step each, every rank counts the ungrouped inputs and group starts so far. |
 
 ## Use other evidence
@@ -1766,7 +1757,7 @@ still exercise the platform primitives.
 | INIT6 | S | Open | [eh-frame::collect_parallel](../crates/bald-eh-frame/src/lib.rs#L245) | — | Two input sections and one filtered fragment. Compare the count pass with emitted slices, including a final parsed FDE that names a missing CIE. A failed pass must not expose fragments. A successful one must match the serial prefix order. |
 | INIT7 | S | Partial | [elf-replace-index::named](../crates/bald-elf-replace-index/src/lib.rs#L73) | [key_order](../verification/aeneas/LinkClosureRefines.lean#L61) · [exact_matching](../verification/aeneas/LinkClosureRefines.lean#L229) · [recorded](../verification/aeneas/IndexRows.lean#L256) | Check construction before lookup. Two tables with duplicate hashes and one empty table must initialize every slot with the correct owner and row before sorting. Compare the multiset to the input. |
 | INIT8 | S | Partial | [elf-replace-symtab::rewrite](../crates/bald-elf-replace-symtab/src/lib.rs#L111) | [live_owners_publish_the_winning_body_and_pin](../crates/bald-elf-replace-symtab/src/definition/proofs.rs#L9) | For three shares with deletions and a winner change, compare every retained symbol position with serial filtering. Verify there is no gap or double write when a share becomes empty. |
-| INIT9 | S | Sufficient | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L3) | [only_a_complete_candidate_read_is_published](../crates/bald-input-cache-io/src/read_proofs.rs#L3) | For up to three short reads, model rustix appending exactly the bytes returned to the vector. Check length changes, retryable errors, early EOF and failure. Only a complete read may return the expected byte vector. Retain OS integration tests. |
+| INIT9 | S | Lean | [input-cache-io::read_candidate_bytes](../crates/bald-input-cache-io/src/read_candidate.rs#L3) | [read_exact](../verification/aeneas/ExactRead.lean#L108) | For any number of short reads and interruptions, only a complete read returns the bytes, in order. Early EOF, another error and too many bytes return nothing. The proof takes from rustix that a read appends exactly the bytes it counts. Retain OS integration tests. |
 | INIT10 | S | Open | [layout-assign-symbols::collect_global_records](../crates/bald-layout-assign-symbols/src/lib.rs#L34) | — | Check an optional record for each of four globals in two chunks. Include discarded symbols and a worker reporting an error. Each run must yield one option per global, including on error, and a worker error must prevent publication. |
 | INIT11 | S | Open | [layout-bin-merge-dedup::dedup_frags](../crates/bald-layout-bin-merge-dedup/src/lib.rs#L614) | — | Use two representative scans, one alias and two shards. Track writes to representative results before expansion and compare the expanded offsets to serial deduplication. Include a collision with distinct strings. |
 | INIT12 | S | Open | [layout-bin-merge-grouped::scan](../crates/bald-layout-bin-merge-grouped/src/lib.rs#L110) | — | Check both scan and dedup for three groups and two shards. Each source fragment must have exactly one metadata row, then exactly one result from its assigned shard. Require a skipped or empty group to preserve the next group's base. |
