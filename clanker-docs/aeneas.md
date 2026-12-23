@@ -2040,6 +2040,36 @@ files without a linker script. They are not joined into the claim yet.
 only assume that they return. The records are `repr(C)`, and the models of `ehdr_bytes`, `phdr_bytes`
 and `shdr_bytes` state their layout. Rust tests compare it.
 
+### The ELF driver
+
+The driver of a fresh link does not run the [stages](link-reference.md#the-stages-of-bald) one after the other. It can mark
+live sections while it binds names and scan relocations while it places sections. It lays the image out again until
+sizes settle, and several threads write the file. It also has a route with one worker pool and one with two.
+These modules prove that every route gives what the stages give in their order:
+
+- [LinkSchedule](../verification/LinkSchedule.lean): a program as a table of words of calls, and all its executions, with any
+  interleaving of parallel work. If each word keeps the contract of its function, no call starts before the calls
+  that it needs.
+- [LinkRoutes](../verification/LinkRoutes.lean): the Rust functions that do the work (`Calls`), what each needs, and the
+  stages that they make up (`Stage`). `result` proves that a run of the driver returns what `Stage.link` returns, and
+  fails only if that fails or a call outside of the stages does. `possible` proves that each value a call takes exists by then.
+- [LinkRoutesMir](../verification/LinkRoutesMir.lean): the words and the contract of each function. `starts` and `driver`
+  apply the theorems to them. `exits` lists where the driver leaves the covered links.
+- [DriverPaths](../verification/aeneas/control/DriverPaths.lean): checks that these are the words of the compiled code, and that the
+  list of exits is complete. [DriverGraph](../verification/aeneas/control/DriverGraph.lean) reads them from the control flow.
+- [BaldDriver](../verification/aeneas/BaldDriver.lean): the same functions as `BaldStage.Stages`, so the join applies to the driver.
+
+`scripts/check-aeneas.sh --control` runs the check as `driver_routes`.
+
+* The check finds a site by the name of the called function, a closure by a piece of its source
+  ([driver.manifest](../verification/aeneas/control/driver.manifest)), and a result by following it to the test that looks at it.
+  So it has no block numbers or digests, and an edit that only moves code needs no change.
+* If the driver makes its calls in another way, the check prints the words that differ. Change the table if the new order is right.
+  The proofs in `LinkRoutesMir` then say whether it still respects what each call needs.
+* Without arguments, `DriverPaths` checks everything. With arguments, it checks the functions whose names contain one of them.
+* One thread writes the input sections and also the notes that Bald makes itself, which the claims give to the
+  headers. `Content` keeps the two apart.
+
 ## What connects the proofs to Rust
 
 * For [ordinary symbol binding](link-binding-mir.md) the functional

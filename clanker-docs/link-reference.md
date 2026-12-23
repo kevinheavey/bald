@@ -211,8 +211,10 @@ each stage and `Stages.link` runs them in order. [join](../verification/aeneas/B
 proves that the link is `Equivalent` if every claim holds and no two names in
 its inputs share a length and a hash (`Clear`). Bald compares the 64-bit hash of a name, with
 random keys for each link, and never the name itself. Streams
-[79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims. It is
-not proved yet that the driver runs these functions, which is part of stream 10.
+[79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
+
+[driver_equivalent](../verification/aeneas/BaldDriver.lean) replaces `Stages.link` by Bald's own driver, which
+mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result on every route.
 
 | Stream | Claim | What it says |
 | --- | --- | --- |
