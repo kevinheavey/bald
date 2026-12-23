@@ -107,7 +107,10 @@ pub fn layout<'a>(
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
         bald_pe_gnu_symbols::define_all(par, &mut symbols, objects, prepared, &imports, opts);
         let program = walk::run::<false>(prepared, objects, opts, &symbols, result.headers_size)?;
-        let mut changed = false;
+        let mut changed = !program.grown.is_empty();
+        for id in program.grown {
+            prepared.outsecs[id.index()].align = prepared.sect_align;
+        }
         for (kind, id, off, size) in program.tables {
             match kind {
                 0 => {
@@ -165,7 +168,11 @@ pub fn layout<'a>(
             let kept = prepared.order.contains(&id);
             if !kept {
                 // `ADDR` and the section's own dot read it.
-                prepared.outsecs[id.index()].rva = address.saturating_sub(opts.image.base);
+                let section = &mut prepared.outsecs[id.index()];
+                section.rva = address.saturating_sub(opts.image.base);
+                if section.align >= prepared.sect_align {
+                    section.rva = section.rva.next_multiple_of(prepared.sect_align);
+                }
             }
             kept
         });
@@ -238,6 +245,7 @@ pub fn write(
         return Ok(());
     }
     let program = walk::run::<true>(prepared, objects, opts, symbols, headers)?;
+    ensure!(program.grown.is_empty(), "PE script sections grew after layout");
     for (out, offset, bytes) in program.data {
         let out = &prepared.outsecs[out.index()];
         if out.raw_size() == 0 {
