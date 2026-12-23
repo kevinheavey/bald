@@ -257,8 +257,10 @@ class Mode:
         flags += [part for path in crate.get("opaque", []) for part in ("--opaque", path)]
         # Charon turns array indexing into calls only if one impl indexes slices.
         # A crate that does index with bald_id::id_indexes! fails as external.
-        flags += [part for trait in ("Index", "IndexMut") for part in (
-            "--exclude", f"bald_layout_merge_types::{{impl core::ops::index::{trait}<_> for _}}")]
+        # aho_corasick defines the same for its own index types.
+        flags += [part for owner in ("bald_layout_merge_types", "aho_corasick::util::primitives", "aho_corasick::util::search")
+                  for trait in ("Index", "IndexMut") for part in (
+                      "--exclude", f"{owner}::{{impl core::ops::index::{trait}<_> for _}}")]
         self.run(self.tree, self.tools["charon"], "cargo", "--preset=aeneas", "--sysroot", "default",
                  "--no-doc-comments", *flags, "--dest-file", cwd / f"{stem}.llbc", "--", "--locked",
                  "-p", f"bald-{name}", "--lib", "--no-default-features")

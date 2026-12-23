@@ -95,7 +95,7 @@ on a lemma that Lean gave up on, which its axiom report lists by name.
 [Straight](../verification/aeneas/Straight.lean) rewrites straight-line code
 to one bitvector expression in either overflow mode.
 
-The suite replaced 197 Kani harnesses:
+The suite replaced 207 Kani harnesses:
 
 - [ClassBucket](../verification/aeneas/ClassBucket.lean): the allocator's
   size classes, for any power-of-two limit from 2 KiB to 512 MiB.
@@ -455,6 +455,17 @@ The suite replaced 197 Kani harnesses:
   questions, and the sweep which finds a byte with two owners. Kani still checks
   the insertion of the first range into the ordered trees of `Taken`, which use
   operations that the fork does not model.
+- [OutputMode](../verification/aeneas/OutputMode.lean): the kind of output after any
+  number of `-shared`, `-pie`, `-no-pie` and `-r`. GNU ld refuses a conflict and keeps the
+  kind in force. LLD records every request and refuses at the end.
+  [UnresolvedPolicy](../verification/aeneas/UnresolvedPolicy.lean): which undefined
+  references are checked after any options that change it, for every kind of output.
+- [DuplicatePolicy](../verification/aeneas/DuplicatePolicy.lean): duplicate definitions
+  after any options, where LLD looks for `-z muldefs` apart from the long options.
+  [EntryName](../verification/aeneas/EntryName.lean): an option replaces any earlier entry
+  and keeps every byte of its operand (Kani checked names of four bytes).
+  [ReportPaths](../verification/aeneas/ReportPaths.lean): where a garbage collection report,
+  a time trace and a separate debug file go, for any names.
 
 Lean models only what the fork declares. If the caller of such a closure reads
 the captured variables afterwards, the generated Lean does not type-check.

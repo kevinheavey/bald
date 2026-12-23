@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 
 
 # None leaves that source of references alone. True requests an error.
@@ -170,14 +170,11 @@ def mode_policy_cases(work, drivers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="skip Kani and the build, and check this bald-elf binary")
+    parser.add_argument("--linker", type=Path, help="skip the build and check this bald-elf binary")
     supplied = parser.parse_args().linker
     references = {name: shutil.which(name) for name in ("ld.bfd", "ld.lld")}
     require(all(references.values()), "GNU ld.bfd and LLVM ld.lld must both be on PATH")
     if supplied is None:
-        verify_policy_harnesses(("unresolved_policy_base", "unresolved_policy_step", "gnu_unresolved_after_output_mode_changes",
-                                 "elf_unresolved_for_resolved_mode"),
-                                ("executable after shared with object-only reporting",))
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)
