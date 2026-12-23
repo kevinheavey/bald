@@ -7,8 +7,14 @@ use std::process::Command;
 
 #[test]
 fn nested_script_search_rejects_a_stale_winner_even_with_an_unchanged_script() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
-    let Some(validator) = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
+    let Some(validator) = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_VALIDATOR is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     let validator = fs::canonicalize(validator).unwrap();
     let temp = tempfile::tempdir().unwrap();

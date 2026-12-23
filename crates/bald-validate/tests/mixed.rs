@@ -245,7 +245,10 @@ fn controls(prior: &[Stage], current: &Stage) {
 
 #[test]
 fn mixed_replacements_check_each_prior_image_and_each_retired_range() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

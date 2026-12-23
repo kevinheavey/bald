@@ -16,7 +16,7 @@ const SCRIPT: &str = "SECTIONS { PROVIDE(s1 = 0x2000); \
 /// ordinary expression demand, or either unconditional assignment, resolves it.
 #[test]
 fn gnu_early_headers_preserve_ordered_provide_readiness() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("input.s", ".section .note.GNU-stack,\"\",@progbits\n");
     let native_reference = t.object("reference.s", ".section .refs,\"a\",@progbits\n.quad s2\n");
     let reference = std::env::var_os("BALD_REFERENCE_GNU_LD").unwrap_or_else(|| "/usr/bin/ld".into());

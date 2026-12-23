@@ -12,7 +12,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 /// FDE pointed at address zero.
 #[test]
 fn a_live_function_keeps_what_its_64_bit_records_name() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object(
         "o.s",
         ".section .text._start,\"ax\"\n.globl _start\n_start: nop\nret\n.Lend:\n\

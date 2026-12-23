@@ -47,7 +47,7 @@ fn text_symbol_order(exe: &Path) -> Vec<String> {
 /// output section, in the order of the lines. The bytes are gold's.
 #[test]
 fn section_ordering_file_orders_named_sections_last() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("so.s", ".globl _start\n.section .text.a,\"ax\"\n_start: .byte 0xa\n.section .text.b,\"ax\"\n.byte 0xb\n.section .text.c,\"ax\"\n.byte 0xc\n.section .text.d,\"ax\"\n.byte 0xd\n.section .data.x,\"aw\"\n.byte 1\n.section .data.y,\"aw\"\n.byte 2\n");
     let bytes = |exe: &Path, section: &str| {
         let dump = readelf_stdout(&["-x", section], exe);
@@ -100,13 +100,13 @@ _start:
         result => result.expect("clang"),
     };
     if !out.status.success() {
-        eprintln!("note: this assembler has no .cg_profile directive, skipping");
+        eprintln!("skipping: this assembler has no .cg_profile directive");
         return;
     }
     // Some assemblers accept the directive and emit nothing.
     let sections = readelf_stdout(&["-S", "-W"], &obj);
     if !sections.contains("call") {
-        eprintln!("note: assembler emitted no call-graph profile section, skipping");
+        eprintln!("skipping: assembler emitted no call-graph profile section");
         return;
     }
     t.objects.push(obj);
@@ -491,7 +491,7 @@ void _start(void) {
     match added {
         Ok(out) if out.status.success() => {}
         _ => {
-            eprintln!("note: gdb-add-index not available, index checked structurally only");
+            eprintln!("skipping: gdb-add-index not available, index checked structurally only");
             return;
         }
     }
@@ -643,7 +643,7 @@ fn separate_debug_file_is_a_debuglink_gdb_can_follow() {
             let text = String::from_utf8_lossy(&out.stdout);
             assert!(text.contains("sdf.c"), "gdb did not follow the debuglink:\n{text}");
         }
-        _ => eprintln!("note: gdb not available, debuglink followed only structurally"),
+        _ => eprintln!("skipping: gdb not available, debuglink followed only structurally"),
     }
 }
 
@@ -1163,7 +1163,7 @@ fn big_endian_debug_indexes_and_split_files_keep_their_byte_order_and_run() {
         ("sparc64-linux-gnu-", "/usr/sparc64-linux-gnu", ["qemu-sparc64-static", "qemu-sparc64"]),
         ("m68k-linux-gnu-", "/usr/m68k-linux-gnu", ["qemu-m68k-static", "qemu-m68k"]),
     ] {
-        let Some(t) = Cross::glibc::<false>(prefix, &qemus, sysroot, "skipping missing cross debug toolchain") else {
+        let Some(t) = Cross::glibc::<false>(prefix, &qemus, sysroot, "skipping: missing cross debug toolchain") else {
             continue;
         };
         t.write("helper.c", "__attribute__((noinline)) int helper(int x) { return x + 2; }\n");

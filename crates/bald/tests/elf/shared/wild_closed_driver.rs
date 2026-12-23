@@ -22,7 +22,7 @@ fn link_and_run(t: &TestDir, driver: &str, args: &[&str]) -> (Option<i32>, Strin
 /// must be the canonical PLT address the library sees too.
 #[test]
 fn wild_2469_function_address_matches_shared_library() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("lib.c", "void foo(void) {}\nvoid *addr_in_lib(void) { return (void *)&foo; }\n");
     checked(Command::new("cc").args(["-shared", "-fPIC", "lib.c", "-o", "libfoo.so"]).current_dir(t.dir.path()));
     t.write(
@@ -37,7 +37,7 @@ fn wild_2469_function_address_matches_shared_library() {
 /// shared one in a later directory.
 #[test]
 fn wild_2358_library_search_goes_directory_by_directory() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::create_dir_all(t.path("static")).unwrap();
     std::fs::create_dir_all(t.path("shared")).unwrap();
     let foo = cc_pic(&t, "foo_static.c", "int foo(void) { return 42; }\n");
@@ -58,7 +58,7 @@ fn wild_2358_library_search_goes_directory_by_directory() {
 /// crashed before `main`.
 #[test]
 fn wild_2240_large_tbss_does_not_overlap_init_array() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("main.c", "static __thread volatile unsigned char tls_zeros[0x22000];\nstatic volatile int constructor_ran;\n__attribute__((constructor)) static void init(void) { constructor_ran = 1; }\nint main(void) {\n  if (constructor_ran != 1) return 1;\n  if (tls_zeros[0] || tls_zeros[sizeof tls_zeros - 1]) return 2;\n  return 0;\n}\n");
     for mode in ["-pie", "-no-pie"] {
         assert_eq!(link_and_run(&t, "gcc", &["-O3", mode, "main.c"]).0, Some(0), "{mode}");
@@ -109,7 +109,7 @@ fn wild_2112_compressed_debug_link_with_gdb_scripts_section() {
 /// reported, not silently truncated.
 #[test]
 fn wild_1149_overflowing_pc32_relocation_is_reported() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("a.c", "char a[1u << 31];\nextern char b[];\nint main(void) { return a[1] + b[2]; }\n");
     t.write("b.c", "char b[1u << 31];\nextern char a[];\nint g(void) { return a[3] + b[4]; }\n");
     let out = with_bald("cc", &t).args(["-no-pie", "a.c", "b.c", "-o", "program"]).current_dir(t.dir.path()).output();
@@ -123,7 +123,7 @@ fn wild_1149_overflowing_pc32_relocation_is_reported() {
 /// the link.
 #[test]
 fn wild_1457_version_option_stops_the_link() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let out = with_bald_in_dir(&t, "cc", &["-Wl,--version"]);
     assert!(String::from_utf8_lossy(&out.stdout).contains("bald"));
 }
@@ -159,7 +159,7 @@ fn wild_1356_objcopy_only_keep_debug_accepts_note_layout() {
 /// DT_NEEDED, so the undefined reference must be reported.
 #[test]
 fn wild_1325_shlib_undefined_check_uses_soname() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("foo.c", "void foo(void) {}\n");
     t.write("bar.c", "void foo(void);\nvoid bar(void) { foo(); }\n");
     t.write("empty.c", "");
@@ -179,7 +179,7 @@ fn wild_1325_shlib_undefined_check_uses_soname() {
 /// Wild #1298: a C++ throw through a frame with a destructor aborted.
 #[test]
 fn wild_1298_exception_runs_destructors() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("throw.cc", "unsigned int d = 0;\nstruct S { S() { d++; } S(const S &) { d++; } ~S() { d--; } };\nvoid foo(int i) { if (i == 0) throw 3; S d; throw 3; }\nint main() { try { foo(1); } catch (...) {} if (d) __builtin_abort(); }\n");
     for mode in ["-no-pie", "-pie"] {
         assert_eq!(link_and_run(&t, "g++", &[mode, "throw.cc"]).0, Some(0), "{mode}");
@@ -190,7 +190,7 @@ fn wild_1298_exception_runs_destructors() {
 /// `.dynsym` instead of being allocated in `.bss`.
 #[test]
 fn wild_1679_common_symbols_are_defined_in_shared_library() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("one.c", "extern int data[];\nint data[100];\nint *address(void) { return data; }\n");
     t.write("two.c", "extern int data[];\nint data[10];\n");
     with_bald_in_dir(&t, "cc", &["-fcommon", "-fPIC", "-shared", "-Wl,-z,now", "one.c", "two.c", "-o", "libdata.so"]);
@@ -205,7 +205,7 @@ fn wild_1679_common_symbols_are_defined_in_shared_library() {
 /// version VERS_2.0, not a symbol literally named `foo@@VERS_2.0`.
 #[test]
 fn wild_968_default_symver_with_version_script() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("script.txt", "VERS_2.0 {\n};\n");
     t.write("symver.c", "void implementation(void) { __builtin_printf(\"new_foo called\\n\"); }\n__asm__(\".symver implementation,foo@@VERS_2.0\");\n");
     with_bald_in_dir(&t, "cc", &["symver.c", "-shared", "-fPIC", "-Wl,--version-script=script.txt", "-o", "libx.so"]);
@@ -219,7 +219,7 @@ fn wild_968_default_symver_with_version_script() {
 /// Wild #882: local-dynamic TLS in an executable read the wrong offset.
 #[test]
 fn wild_882_local_dynamic_tls_in_executable() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("t.c", "_Thread_local long foo = 42;\nint main(void) { __builtin_printf(\"%ld\\n\", foo); return 0; }\n");
     for mode in ["-no-pie", "-pie"] {
         let (code, stdout) = link_and_run(&t, "gcc", &[mode, "-fPIC", "-ftls-model=local-dynamic", "t.c"]);
@@ -231,7 +231,7 @@ fn wild_882_local_dynamic_tls_in_executable() {
 /// resolved to the wrong string.
 #[test]
 fn wild_24_merged_string_section_relocations() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("a.cc", "#include <iostream>\nusing namespace std;\nvoid bar();\nvoid foo() { cout << \"a\" << \":\" << \"b\" << \":\" << \"c\" << endl; }\nint main() { foo(); bar(); return 0; }\n");
     t.write("b.cc", "#include <iostream>\nusing namespace std;\nvoid bar() { cout << \"a2\" << \":\" << \"b2\" << \":\" << \"c2\" << endl; }\n");
     for mode in ["-no-pie", "-pie"] {
@@ -243,7 +243,7 @@ fn wild_24_merged_string_section_relocations() {
 /// Wild #296: an unreferenced ifunc with a static resolver failed to link.
 #[test]
 fn wild_296_unreferenced_ifunc() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("ifunc.c", "static int return10(void) { return 10; }\nint compute_value10(void) __attribute__((ifunc(\"resolve_compute_value10\")));\nstatic void *resolve_compute_value10(void) { return (void *)return10; }\n");
     t.write("main.c", "int main(void) { return 0; }\n");
     for mode in ["-pie", "-no-pie"] {
@@ -255,7 +255,7 @@ fn wild_296_unreferenced_ifunc() {
 /// insufficient `.rela.dyn` allocation; its value must equal `&bar`.
 #[test]
 fn wild_580_data_pointer_to_ifunc() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("ifunc.c", "void foo(void) {}\nint bar(void) __attribute__((ifunc(\"resolve_bar\")));\nvoid *resolve_bar(void) { return foo; }\nvoid *bar2 = bar;\nint main(void) { return (void *)bar == bar2 ? 0 : 1; }\n");
     for (mode, pic) in [("-pie", "-fPIC"), ("-no-pie", "-fno-pic")] {
         assert_eq!(link_and_run(&t, "gcc", &[mode, pic, "ifunc.c"]).0, Some(0), "{mode}");
@@ -266,7 +266,7 @@ fn wild_580_data_pointer_to_ifunc() {
 /// produced a crashing binary (or an internal error) instead of a diagnostic.
 #[test]
 fn wild_101_89_non_pic_code_in_pie_is_diagnosed_or_works() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "main.cc",
         "#include <iostream>\nint main(int argc, char *argv[]) { std::cout << \"hello: \" << argv[0] << std::endl; }\n",
@@ -290,7 +290,7 @@ fn wild_101_89_non_pic_code_in_pie_is_diagnosed_or_works() {
 /// RELRO, and run.
 #[test]
 fn wild_761_preinit_array_runs_and_is_in_relro() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("main.cc", "int exit_code;\n__attribute__((constructor)) void init() {}\n__attribute__((destructor)) void fini() {}\nextern \"C\" void preinit() { exit_code = 42; }\nint foo() { throw 12; }\nint main() { try { foo(); } catch (int) {} return exit_code; }\n");
     t.write("preinit.s", ".globl preinit\n.section .preinit_array,\"aw\",@preinit_array\n.p2align 3\n.quad preinit\n");
     let (code, _) = link_and_run(&t, "g++", &["-no-pie", "-Wl,-z,relro", "main.cc", "preinit.s"]);
@@ -314,7 +314,7 @@ fn wild_761_preinit_array_runs_and_is_in_relro() {
 /// Wild #729: a version script on a single line failed to parse.
 #[test]
 fn wild_729_single_line_version_script() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("one.map", "LLVM_21.0 { global: *; };");
     t.write("f.c", "int f(void) { return 1; }\n");
     with_bald_in_dir(&t, "cc", &["-shared", "-fPIC", "-Wl,--version-script=one.map", "f.c", "-o", "libf.so"]);
@@ -325,7 +325,7 @@ fn wild_729_single_line_version_script() {
 /// Wild #615: repeated `-rpath` options must all be kept, joined with ':'.
 #[test]
 fn wild_615_repeated_rpath_options_are_joined_with_colons() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("f.c", "int f(void) { return 1; }\n");
     with_bald_in_dir(
         &t,
@@ -339,7 +339,7 @@ fn wild_615_repeated_rpath_options_are_joined_with_colons() {
 /// Wild #578: `-L=dir` with a relative directory is relative to `--sysroot`.
 #[test]
 fn wild_578_sysroot_relative_library_directory() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::create_dir_all(t.path("root/foo/bar")).unwrap();
     let member = cc_object(&t, "a.c", "int fa(void) { return 3; }\n");
     let archive = t.archive("libfoo.a", &[&member], "crs");
@@ -353,7 +353,7 @@ fn wild_578_sysroot_relative_library_directory() {
 /// overflowed the GOT allocation.
 #[test]
 fn wild_448_call_once_with_mixed_tls_dialects() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let body = |name: &str, text: &str| {
         format!(
             "#include <iostream>\n#include <mutex>\nvoid {name}() {{ static std::once_flag flag; std::call_once(flag, []() {{ std::cout << \"{text}\\n\"; }}); }}\n"
@@ -401,7 +401,7 @@ fn wild_3124_gc_keeps_patchable_function_entries_of_live_code() {
 /// `--export-dynamic`, and so interposed a plugin's own definition.
 #[test]
 fn wild_2921_defsym_alias_is_not_exported() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("plugin.c", "int prov(void) { return 31; }\nint plugin_call(void) { return prov(); }\n");
     checked(Command::new("cc").args(["-fPIC", "-shared", "plugin.c", "-o", "plugin.so"]).current_dir(t.dir.path()));
     t.write("main.c", "#include <dlfcn.h>\nint w(void) { return 2; }\nint main(void) {\n  void *h = dlopen(\"./plugin.so\", RTLD_NOW);\n  if (!h) return 98;\n  int (*f)(void) = (int (*)(void))dlsym(h, \"plugin_call\");\n  return f ? f() : 99;\n}\n");
@@ -416,7 +416,7 @@ fn wild_2921_defsym_alias_is_not_exported() {
 /// personalities (GNU ld 2.44 binds the exact entry locally: PR 34958).
 #[test]
 fn wild_2920_exact_dynamic_list_entry_matches_symver_definition() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let flags = ["-O1", "-fPIC"];
     let compile = compiler(&t, "cc", &flags);
     let call = compile("call.c", "int f0(void);\nint call_f0(void) { return f0(); }\n");
@@ -456,7 +456,7 @@ fn wild_2920_exact_dynamic_list_entry_matches_symver_definition() {
 /// `.ctors` into `.init_array`; LLD leaves them all in `.ctors`.
 #[test]
 fn wild_2997_ctors_markers_stay_out_of_init_array() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     std::fs::create_dir_all(t.path("crt")).unwrap();
     let marker = |word: &str| {
         format!(
@@ -551,7 +551,7 @@ fn wild_3006_thinlto_backend_error_fails_the_link() {
 /// first.
 #[test]
 fn wild_2734_tlsdesc_thread_local_after_other_tls() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     compile_with(
         &t,
         "g++",
@@ -572,7 +572,7 @@ fn wild_2734_tlsdesc_thread_local_after_other_tls() {
 /// the TLS image, with compressed debug sections and in static links.
 #[test]
 fn wild_2616_2578_overaligned_tbss_after_tdata() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("t.c", "static __thread volatile long a = 0x1122334455667788;\nstatic __thread volatile _Alignas(256) unsigned char b[3];\nint main(void) { return a != 0x1122334455667788 || b[0] || b[2]; }\n");
     for args in
         [&["-g", "-Wl,--compress-debug-sections=zlib"][..], &["-g", "-Wl,--compress-debug-sections=zstd"], &["-static"]]
@@ -582,7 +582,7 @@ fn wild_2616_2578_overaligned_tbss_after_tdata() {
         if !probe.status.success() {
             let stderr = String::from_utf8_lossy(&probe.stderr);
             assert!(!stderr.contains("panicked"), "{args:?}: {stderr}");
-            eprintln!("skipping {args:?}: {stderr}");
+            eprintln!("skipping: {args:?}: {stderr}");
             continue;
         }
         assert_eq!(run(&t.path("program")).status.code(), Some(0), "{args:?}");
@@ -593,7 +593,7 @@ fn wild_2616_2578_overaligned_tbss_after_tdata() {
 /// library's object needs a copy relocation with the library's value.
 #[test]
 fn wild_2579_copy_relocation_for_data_reference() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let provider = cc_object(&t, "lib.s", ".data\n.globl v\n.type v,@object\n.size v, 4\nv:\n.long 7\n");
     checked(bald_ld().arg("-shared").input_output(&provider, t.path("librepro.so")));
     let main = cc_object(

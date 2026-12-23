@@ -12,7 +12,7 @@ fn native_tools_available() -> bool {
     if ["cc", "ld"].into_iter().all(|tool| Command::new(tool).arg("--version").output().is_ok()) {
         return true;
     }
-    eprintln!("skipping native ELF fixture: requires cc and GNU ld");
+    eprintln!("skipping: native ELF fixture: requires cc and GNU ld");
     false
 }
 

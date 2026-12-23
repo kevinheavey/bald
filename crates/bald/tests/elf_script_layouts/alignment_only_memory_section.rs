@@ -10,7 +10,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 /// each place in turn, and the link failed because no pass repeated the last.
 #[test]
 fn a_section_that_only_aligns_settles_in_one_memory_region() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("o.s", ".text\n.globl _start\n_start: ret\n.data\n.long 1\n");
     t.write(
         "script.ld",

@@ -75,7 +75,10 @@ fn gcc_pic_load_call_and_tail_jump() {
 
 #[test]
 fn unrelaxed_load_needs_an_exact_protected_slot() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let entry = assemble(dir, "entry.o", ENTRY);

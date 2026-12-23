@@ -99,7 +99,10 @@ fn setup(root: &Path, linker: std::ffi::OsString) -> (PathBuf, PathBuf) {
 // image can only be explained by authenticating a prior search table.
 #[test]
 fn retired_rows_follow_the_sealed_command_across_processes() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let (work, driver) = setup(root, linker);
@@ -190,7 +193,10 @@ fn packed_crt_keeps_one_function_address_through_two_moves() {
 }
 
 fn packed_moves(options: &str) {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let (work, driver) = setup(root, linker);
@@ -317,7 +323,10 @@ fn packed_moves(options: &str) {
 
 #[test]
 fn unchanged_caller_tracks_both_sizes_across_moves_and_restart() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let (work, driver) = setup(root, linker);
@@ -370,7 +379,10 @@ fn unchanged_caller_tracks_both_sizes_across_moves_and_restart() {
 
 #[test]
 fn first_size_reference_is_recorded_before_the_next_edit() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     let (work, driver) = setup(root, linker);

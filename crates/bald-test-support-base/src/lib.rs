@@ -17,6 +17,12 @@ pub fn skip<T>(reason: &str) -> Option<T> {
     None
 }
 
+/// Print a whole skip message. The skip census finds them by their first word.
+pub fn print_skip(message: &str) {
+    assert!(message.starts_with("skipping: "), "the skip census would miss {message:?}");
+    eprintln!("{message}");
+}
+
 /// The links a test runs inherit `.cargo/config.toml`'s `[env]`; a test binary
 /// started by hand has none, and its links would take production defaults.
 fn require_test_environment() {

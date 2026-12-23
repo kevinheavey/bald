@@ -11,7 +11,7 @@ use std::process::Command;
 
 #[test]
 fn a_dropped_as_needed_tls_definition_is_no_mismatch() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     for (source, name, text) in [("t.c", "libt.so", "__thread int x = 3;\n"), ("w.c", "libw.so", "int x = 21;\n")] {
         let object = t.obj(source, text, &["-fPIC"]);
         bald_ld()

@@ -43,7 +43,7 @@ fn link_and_run(dir: &Path, lld: bool, extra: &[&str], objects: &[&str], out: &s
 /// `201`.
 #[test]
 fn a34_ccflags_01_no_plt_dynamic_exe_keeps_local_ifunc_irelative() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("a.c"),
         "static int impl_b(int x){ return x + 200; }\n\

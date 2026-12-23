@@ -79,7 +79,10 @@ fn a_consistent_symbol_and_pointer_cannot_shorten_a_constructor_range() {
 
 #[test]
 fn lld_mode_hidden_bounds_and_absent_array_anchors() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     assemble(dir, "hooks.o", &source(2));
@@ -155,7 +158,10 @@ const int second __attribute__((section("plugins"),aligned(32)))=29;
 
 #[test]
 fn default_data_limits_respect_alignment_and_driver_padding() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     assemble(

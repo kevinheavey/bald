@@ -382,7 +382,10 @@ fn compiler_text_classes_priority_arrays_and_readonly_orphans() {
     use bald_validate::validate_invocation;
     use bald_validate_invocation::capture;
     use std::os::unix::process::CommandExt;
-    let Some(bald) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(bald) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let source = r#"
@@ -444,7 +447,10 @@ fn changing_only_the_static_command_changes_the_required_evidence() {
     use bald_validate::validate_invocation;
     use bald_validate_invocation::capture;
     use std::os::unix::process::CommandExt;
-    let Some(bald) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(bald) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     fs::write(

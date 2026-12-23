@@ -16,7 +16,7 @@ fn bald_ok(t: &TestDir, args: &[&str]) -> Output {
 
 #[test]
 fn globalaudit_and_unique_set_their_loader_flags() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("a.c", "int f(void) { return 1; }\n");
     cc(&t, &["-fPIC"], "a.c", "a.o");
     bald_ok(&t, &["-shared", "-z", "unique", "-z", "globalaudit", "a.o", "-o", "a.so"]);
@@ -27,7 +27,7 @@ fn globalaudit_and_unique_set_their_loader_flags() {
 
 #[test]
 fn relocatable_symbol_options() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("c.c", "int c;\n");
     cc(&t, &["-fcommon"], "c.c", "c.o");
     for (z, kind) in [("common", "COMMON"), ("nocommon", "OBJECT")] {
@@ -55,7 +55,7 @@ fn relocatable_symbol_options() {
 
 #[test]
 fn call_nop_pads_a_relaxed_got_call() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("g.c", "void f(void);\nvoid g(void) { f(); }\n");
     t.write("f.c", "void f(void) {}\n");
     cc(&t, &["-O1", "-fno-plt", "-fPIE", "-fcf-protection=none"], "g.c", "g.o");
@@ -87,7 +87,7 @@ fn call_nop_pads_a_relaxed_got_call() {
 
 #[test]
 fn x86_feature_properties_and_reports() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("a.c", "int f(void) { return 1; }\n");
     cc(&t, &["-fPIC", "-fcf-protection"], "a.c", "a.o");
     let notes = |args: &[&str]| {
@@ -121,7 +121,7 @@ fn x86_feature_properties_and_reports() {
 
 #[test]
 fn report_relative_reloc_names_each_relative_record() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("r.c", "static int y;\nint *q = &y;\n");
     cc(&t, &["-fPIC"], "r.c", "r.o");
     let output = bald_ok(&t, &["-shared", "-z", "report-relative-reloc", "r.o", "-o", "r.so"]);
@@ -136,7 +136,7 @@ fn noreloc_overflow_makes_a_pic_r_x86_64_32_relative() {
     // GNU ld's -z noreloc-overflow: a position-independent image's
     // R_X86_64_32 to its own data becomes R_X86_64_RELATIVE (with
     // DT_TEXTREL, rejected under -z text) instead of an error.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("r.c", "static int v;\nint *p(void) { return &v; }\n");
     cc(&t, &["-O2", "-fno-pic"], "r.c", "r.o");
     assert!(!bald(&t, &["-shared", "r.o", "-o", "r.so"]).status.success());
@@ -161,7 +161,7 @@ fn noreloc_overflow_makes_a_pic_r_x86_64_32_relative() {
 fn force_ibt_marks_the_output_and_names_inputs_without_ibt() {
     // As lld: the output is IBT with landing pads in its PLT, and each input
     // lacking IBT draws a warning, unless -z cet-report already reports it.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("n.c", "void ext(void);\nvoid g(void) { ext(); }\n");
     cc(&t, &["-fPIC", "-fcf-protection=none"], "n.c", "n.o");
     let link = |args: &[&str]| {

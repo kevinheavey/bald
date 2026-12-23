@@ -217,7 +217,7 @@ fn gnu_mode_shared_library_has_no_nameless_global_dynamic_symbol() {
                 ));
             }
         } else {
-            println!("{name}: {consumer} not installed; checked the dynamic symbol table only");
+            println!("skipping: {name}: {consumer} not installed; checked the dynamic symbol table only");
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

@@ -120,7 +120,7 @@ fn debug_map_names_the_source_and_an_absolute_object_path() {
 /// of the section, and the map once listed it as if it were.
 #[test]
 fn map_section_sizes_match_the_headers_of_an_incremental_link() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let sdk = Sdk::or_stand_in();
     let o = t.cc("grow.c", "int helper(int x){ return x*3; }\nint main(void){ return helper(2); }\n");
     let map = t.path("grow.map");

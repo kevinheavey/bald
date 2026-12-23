@@ -892,6 +892,7 @@ fn shared_tls_rejects_retargeted_slots_and_bad_resolver_bytes() {
 #[cfg(target_env = "gnu")]
 fn dynamic_module_pairs_and_helper_use_the_frozen_loader() {
     if !Path::new(INTERP).exists() {
+        eprintln!("skipping: needs the loader");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -1429,6 +1430,7 @@ fn weak_version_selection_distinguishes_the_driver_and_loader() {
 fn an_earlier_unversioned_definition_can_interpose_a_versioned_reference() {
     // Native GNU ld 2.44 rejects this explicit weak GOT reference.
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -1803,6 +1805,7 @@ fn a_transitive_version_is_required_even_when_an_earlier_definition_wins() {
 #[test]
 fn noncall_pc32_denotes_the_canonical_plt_address() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -1919,7 +1922,10 @@ fn ibt_got_stub_and_lazy_split_entry_must_both_be_intact() {
 
 #[test]
 fn retpoline_plt_checks_thunk_slot_and_push_index() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let a = Provider::build(dir, "a", 17);

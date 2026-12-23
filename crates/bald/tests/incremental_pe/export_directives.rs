@@ -71,7 +71,7 @@ fn changed_export_directives_patch_the_table_and_import_library() {
 /// using its import library writes that import library again.
 #[test]
 fn a_shared_cache_does_not_protect_another_links_inputs() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let dll = |exports: &str| {
         crate::support::assemble(
             &t,

@@ -7,7 +7,7 @@ use super::support::{MSVC, windows_cases};
 #[test]
 fn c_unwind_abi_catch_lib_panic() {
     if !has("clang") || !has("llvm-ar") {
-        eprintln!("requires clang and llvm-ar");
+        eprintln!("skipping: requires clang and llvm-ar");
         return;
     }
     for case in windows_cases() {

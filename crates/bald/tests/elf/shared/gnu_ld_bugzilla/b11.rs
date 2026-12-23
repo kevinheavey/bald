@@ -89,7 +89,7 @@ fn a_script_or_defsym_alias_stops_archive_extraction() {
 /// at the intended address.
 #[test]
 fn pr_12066_absolute_dot_assignments_inside_output_section_are_relative() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "code16.s",
@@ -187,7 +187,7 @@ fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
     if built.status.success() {
         plugins.push(lib32);
     } else {
-        eprintln!("skipping the 32-bit plugin: gcc -m32 -shared failed");
+        eprintln!("skipping: the 32-bit plugin: gcc -m32 -shared failed");
     }
     for plugin in plugins {
         let stderr = rejected(&ld(&["-plugin", plugin.to_str().unwrap()], &[&object], &t.path("out")));
@@ -205,7 +205,7 @@ fn pr_12247_unloadable_plugin_is_named_in_the_diagnostic() {
 /// function.
 #[test]
 fn pr_12253_eh_frame_hdr_sorted_with_mixed_fde_encodings() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let absptr = native_asm(
         &t,
         "absptr.s",
@@ -460,7 +460,7 @@ fn pr_12339_arm_plt_call_to_warning_symbol_runs() {
 /// ld-scripts/defined5).
 #[test]
 fn pr_12356_script_assignment_overrides_object_definition() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "defined5.s", "\t.globl\tdefined\n\t.data\n\t.byte 0\n\t.text\n\t.byte 0\ndefined:\n");
     let script = t.write(
         "defined5.t",
@@ -553,7 +553,7 @@ fn pr_12369_lto_optimized_out_ir_symbols_are_not_in_symtab() {
 /// each reported exactly once.
 #[test]
 fn pr_12380_failed_script_assert_is_reported_once() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "x.s", "\t.text\n\tnop\n");
     t.write("top.lds", "ASSERT(2 * 2 == 5, \"violation of the fundamental laws\");\n");
     t.write("inner.lds", "SECTIONS { .text : { *(.text) ASSERT(. == 99, \"dot is not 99\"); } }\n");
@@ -610,7 +610,7 @@ fn pr_12439_regular_archive_between_ir_objects() {
 /// name, get different IDs (sha1 and md5), and identical links the same ID.
 #[test]
 fn pr_12451_build_id_covers_section_contents() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let build_id = |object: &Path, style: &str, name: &str| -> String {
         let out = linked(t.path(name), &[format!("--build-id={style}").as_str()], &[object]);
         let notes = readelf_ok(&["-n"], &out);

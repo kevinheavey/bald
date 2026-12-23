@@ -72,7 +72,10 @@ fn linux_abi_note_is_retained_and_isa_requirements_accumulate() {
 
 #[test]
 fn build_id_and_abi_require_distinct_note_segments() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let input = ".globl _start\n_start: ret\n".to_string() + TAG + &isa(1);

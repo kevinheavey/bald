@@ -66,7 +66,10 @@ fn undefined_weak_offsets_use_the_gnu_thread_pointer_unless_a_winner_exists() {
 
 #[test]
 fn lld_zero_offset_is_not_selected_by_inspecting_the_output_field() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     let entry = assemble(dir, "entry.o", ENTRY);

@@ -210,6 +210,7 @@ const SORTED2: &str = ".section .data.a,\"aw\"\n.balign 8\n.byte 0x31\n\
 #[test]
 fn sort_none_patterns_stay_unsorted_under_sort_section() {
     if !elf_x86_64_host() || system_ld().is_none() {
+        eprintln!("skipping: needs GNU ld and an x86-64 host");
         return;
     }
     let mut t = TestDir::new();
@@ -246,6 +247,7 @@ const OVERLAID: &str = ".text\n.globl _start\n_start: mov $60,%eax; mov $7,%edi;
 #[test]
 fn overlay_group_effects_do_not_depend_on_emitted_members() {
     if !elf_x86_64_host() || system_ld().is_none() {
+        eprintln!("skipping: needs GNU ld and an x86-64 host");
         return;
     }
     let mut t = TestDir::new();

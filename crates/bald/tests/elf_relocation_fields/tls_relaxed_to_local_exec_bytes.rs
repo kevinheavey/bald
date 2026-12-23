@@ -21,7 +21,7 @@ fn start_bytes(t: &mut TestDir, flavor: &str) -> String {
 
 #[test]
 fn local_dynamic_to_local_exec_writes_gnu_ld_bytes() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "t.s",
         ".text\n.globl _start\n_start:\n leaq x@tlsld(%rip), %rdi\n call __tls_get_addr@PLT\n \
@@ -36,7 +36,7 @@ fn local_dynamic_to_local_exec_writes_gnu_ld_bytes() {
 
 #[test]
 fn general_dynamic_to_local_exec_adds_the_offset_with_lea() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "t.s",
         ".text\n.globl _start\n_start:\n .byte 0x66\n leaq x@tlsgd(%rip), %rdi\n .word 0x6666\n \

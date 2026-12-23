@@ -10,7 +10,7 @@ use std::{
 };
 
 fn provider(exports: &[&str]) -> Option<(P, PathBuf)> {
-    let t = P::with_tools_quiet()?;
+    let t = P::with_tools()?;
     let library = t.import_lib("provider", exports)?;
     Some((t, library))
 }
@@ -250,7 +250,7 @@ fn mingw_compiler_refptr_and_folded_sites_are_fixed_once() {
 
 #[test]
 fn lazy_iat_provider_and_alias_chain_receive_runtime_fixups() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let provider = t.cc(
         "iat.s",
         r"
@@ -345,7 +345,7 @@ fn auto_imported_data_runs_after_v2_runtime_fixup() {
 
 #[test]
 fn arm64_auto_import_supports_pointer_fields_and_rejects_split_instructions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // An ordinary COFF definition also models a traditional import library IAT.
     let root = t.cc_arm64(
         "arm.s",

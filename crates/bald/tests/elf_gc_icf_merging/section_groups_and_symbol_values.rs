@@ -16,7 +16,7 @@ fn link(image: &Path, objects: &[&Path], flags: &[&str]) {
 }
 #[test]
 fn non_comdat_groups_survive_partial_links_and_gc_keeps_all_members() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.add_source("a.s", ".section .text.part,\"axG\",@progbits,sig\n.globl _start\n_start: ret\n.section .data.part,\"awG\",@progbits,sig\n.globl kept\nkept: .quad 42\n");
     let b = t.add_source("b.s", ".section .text.part,\"axG\",@progbits,sig\n.local other\nother: ret\n.section .data.part,\"awG\",@progbits,sig\n.quad other\n");
     let partial = t.path("partial.o");
@@ -52,7 +52,7 @@ fn nonzero_section_symbol(object: &Path) {
 }
 #[test]
 fn section_symbol_values_survive_partial_and_retained_relocations() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let input = t.add_source("input.s", ".text\n.globl _start\n_start: ret\n.section .data.foo,\"aw\",@progbits\n.quad 0\n.section .data.ptr,\"aw\",@progbits\n.globl pointer\npointer: .quad .data.foo\n");
     nonzero_section_symbol(&input);
     let image = t.path("direct");
@@ -71,7 +71,7 @@ fn section_symbol_values_survive_partial_and_retained_relocations() {
 
 #[test]
 fn retained_gc_rechecks_group_membership_when_only_group_words_change() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let input = t.add_source("groups.s", ".section .text.start,\"axG\",@progbits,live_group,comdat\n.globl _start\n_start: ret\n.section .data.one,\"awG\",@progbits,live_group,comdat\n.globl one\none: .quad 1\n.section .data.two,\"awG\",@progbits,dead_group,comdat\n.globl two\ntwo: .quad 2\n");
     let image = t.path("cached");
     let cached = || {

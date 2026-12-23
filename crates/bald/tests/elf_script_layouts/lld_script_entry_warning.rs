@@ -5,7 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn a_scripted_executable_without_start_warns() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("t.s", ".data\n.quad 1\n.section .note.GNU-stack,\"\",@progbits\n");
     let script = t.write("t.lds", "SECTIONS { .data 0x10000 : { *(.data) } }");
     for (extra, warns) in [(None, true), (Some("-shared"), false)] {

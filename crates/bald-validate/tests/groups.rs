@@ -156,7 +156,10 @@ fn gnu_linkonce_competes_with_only_same_key_single_member_groups() {
 #[test]
 fn patchable_entries_root_code_only_without_link_order() {
     use std::os::unix::process::CommandExt;
-    let Some(ld) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(ld) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let opts = Options { gc_sections: true, ..Options::default() };

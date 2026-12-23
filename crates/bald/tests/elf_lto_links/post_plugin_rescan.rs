@@ -326,8 +326,8 @@ fn gnu_unneeded_as_needed_library_reference_does_not_keep_an_ir_callback() {
 fn gnu_conditional_library_callbacks_follow_the_original_ir_read_order() {
     skip_unless!(have(&["gcc", "ar", "readelf"]));
     let case = Case::optimized();
-    skip_unless!(have_gcc_lto(&case.dir), "skipping GNU callback chronology: GCC LTO unavailable");
-    skip_unless!(case.reference(), "skipping GNU callback chronology: GNU reference linker unavailable");
+    skip_unless!(have_gcc_lto(&case.dir), "skipping: GNU callback chronology: GCC LTO unavailable");
+    skip_unless!(case.reference(), "skipping: GNU callback chronology: GNU reference linker unavailable");
     eprintln!("running 23 GNU callback chronology cases against Bald and GNU");
     case.compile(&["-fPIC"], "l2.c", "#include <stdio.h>\nconst char *f1(void); const char *f6(void){return \"L2:f6\";} void use(void){puts(f1());} __attribute__((constructor)) static void c(void){puts(\"ctor L2\");puts(f1());}\n");
     case.shared("l2.o", "libL2.so");

@@ -18,7 +18,7 @@ fn symbol_size(image: &Path, name: &str) -> u64 {
 
 #[test]
 fn size_relocations_follow_deleted_instructions_for_local_and_resolved_definitions() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let functions = t.object(
         "functions.s",
         r#"
@@ -105,7 +105,7 @@ fn discarded_local_size_records_keep_size_expressions() {
 }
 
 fn check_discarded_local_records(check_size: bool) {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "retained.s",
         r#"

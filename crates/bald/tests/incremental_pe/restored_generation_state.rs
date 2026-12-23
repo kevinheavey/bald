@@ -69,7 +69,7 @@ fn restored_old_state_cannot_follow_a_new_full_record() {
 /// one the damage chose, and the link does not crash.
 #[test]
 fn a_damaged_replacing_state_is_not_read() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let compile = |name: &str, code: &str| {
         t.cc_flags("x86_64-pc-windows-msvc", &format!("{name}.c"), code, &["-O1", "-ffunction-sections"]);
     };

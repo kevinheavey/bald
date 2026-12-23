@@ -10,7 +10,7 @@ use std::process::Command;
 
 #[test]
 fn large_common_is_lbss_storage_in_both_personalities() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Store 7 in the block, read it back and exit with it.
     let object = t.object(
         "large.s",

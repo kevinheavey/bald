@@ -41,7 +41,10 @@ fn link(dir: &Path, linker: &Path, driver: &str, request: &str) -> (Invocation, 
 
 #[test]
 fn build_id_and_property_have_distinct_note_segments() {
-    let Some(path) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(path) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(path).unwrap();
     let temp = tempfile::tempdir().unwrap();
     assemble(
@@ -84,7 +87,10 @@ _start: ret
 
 #[test]
 fn fast_id_does_not_replace_input_byte_coverage() {
-    let Some(path) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(path) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(path).unwrap();
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

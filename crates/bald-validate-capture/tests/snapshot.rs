@@ -821,6 +821,7 @@ with open('alias','r+b') as f, mmap.mmap(f.fileno(),0) as m:
 #[test]
 fn unobservable_search_directory_is_not_an_ordinary_search_miss() {
     if !Path::new("/proc/version").exists() {
+        eprintln!("skipping: /proc/version is not available");
         return;
     }
     let source = tempfile::tempdir().unwrap();

@@ -60,6 +60,7 @@ fn payload(section: &[u8]) -> &[u8] {
 #[test]
 fn a34_attrs_11_merged_arch_strings_are_not_conflict_checked_like_lld() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     for lld in [false, true] {
@@ -77,6 +78,7 @@ fn a34_attrs_11_merged_arch_strings_are_not_conflict_checked_like_lld() {
 #[test]
 fn a34_attrs_12_lld_writes_integer_riscv_attributes_first() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     let attrs = [r#"arch, "rv64i2p1_a2p1""#, "unaligned_access, 1", "14, 1", "stack_align, 16"];
@@ -92,6 +94,7 @@ fn a34_attrs_12_lld_writes_integer_riscv_attributes_first() {
 #[test]
 fn a34_attrs_13_lld_stops_at_any_unknown_low_riscv_tag() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     let merged = merge(&[&[r#"arch, "rv64i2p1""#, "20, 1", "unaligned_access, 1"]], true).unwrap();

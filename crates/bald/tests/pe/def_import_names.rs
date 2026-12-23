@@ -621,7 +621,7 @@ fn gnu_style_double_equals_renames_the_export_as_gnu_ld_does() {
     let Some(t) = lld_tools_fixture() else { return };
     for arch in [X64, X86] {
         let Some(_) = gnu_ld(arch) else {
-            eprintln!("skipping {}: no GNU ld for {}", arch.tag, arch.emulation);
+            eprintln!("skipping: {}: no GNU ld for {}", arch.tag, arch.emulation);
             continue;
         };
         let object = library_object(&t, arch, "");

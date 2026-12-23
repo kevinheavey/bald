@@ -5,7 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn every_missing_version_script_name_is_reported() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.compile("a.c", "int foo(void) { return 1; }\n", &["-fPIC"]);
     let map = t.write("v.map", "V1 { global: foo; n1; n2; };\n");
     let script = format!("--version-script={}", map.display());

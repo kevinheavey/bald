@@ -40,7 +40,7 @@ fn pr_22589_aarch64_pc_relative_undefined_weak_is_null_in_a_fixed_executable() {
 /// personalities.
 #[test]
 fn pr_29284_empty_object_named_input_draws_a_warning() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "start.s", ".text\n.globl _start\n_start: ret\n");
     for name in ["empty.o", "empty.obj", "libempty.a", "libempty.so", "libempty.so.1.2", "empty.ld", "empty"] {
         t.write(name, b"");

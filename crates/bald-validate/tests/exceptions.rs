@@ -103,7 +103,10 @@ exec -a "$0" "$BALD_INTERNAL_TEST_GC_LINKER" "$@"
 
 #[test]
 fn direct_and_indirect_typed_handlers_are_live_only_for_reachable_code() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     for compiler in ["g++", "clang++"] {
         for mode in ["-fno-pie", "-fpic"] {
@@ -194,7 +197,10 @@ fn direct_and_indirect_typed_handlers_are_live_only_for_reachable_code() {
 
 #[test]
 fn split_c_cleanup_cannot_reuse_the_first_lsda() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let sources = [
@@ -247,7 +253,10 @@ void _start(void) {
 
 #[test]
 fn the_cold_path_has_its_own_typed_handler_table() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     compile(dir, "g++", "-fpic", "stub", STUB);
@@ -299,7 +308,10 @@ fn hosted_throw_typed_catch_and_catch_all_have_matching_metadata() {
     use bald_validate_frames::hosted::check_handler;
     use std::os::unix::fs::symlink;
 
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     symlink(fs::canonicalize(linker).unwrap(), dir.join("ld.bfd")).unwrap();
@@ -506,7 +518,10 @@ extern "C" void _Unwind_Resume(void*) { __builtin_trap(); }
 
 #[test]
 fn fixed_width_c_cleanup_fields_must_stay_inside_their_function() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let linker = fs::canonicalize(linker).unwrap();

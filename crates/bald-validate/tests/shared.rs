@@ -89,7 +89,10 @@ fn lookup_and_code_must_agree_with_the_same_input() {
 
 #[test]
 fn shared_archive_origins_have_no_implicit_entry() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let entry = ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n";
@@ -209,6 +212,7 @@ fn compile(dir: &Path, name: &str, source: &str, debug: bool) {
 #[test]
 fn standalone_gc_folding_debug_and_unwind() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -254,6 +258,7 @@ fn standalone_gc_folding_debug_and_unwind() {
 #[test]
 fn cpp_shared_comdat_strings_and_sorted_constructors() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -300,6 +305,7 @@ fn cpp_shared_comdat_strings_and_sorted_constructors() {
 #[test]
 fn versioned_preemption_and_symbolic_flags_follow_actual_calls() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -344,6 +350,7 @@ fn versioned_preemption_and_symbolic_flags_follow_actual_calls() {
 #[test]
 fn pie_absolute_constants_keep_their_value_without_a_loader_write() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -373,6 +380,7 @@ fn pie_absolute_constants_keep_their_value_without_a_loader_write() {
 #[test]
 fn weak_data_policy_controls_symbolic_writes_and_local_zero() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -409,7 +417,10 @@ fn weak_data_policy_controls_symbolic_writes_and_local_zero() {
 
 #[test]
 fn pic_address_of_an_undefined_weak_cannot_bind_to_zero() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     for visibility in [".hidden foo", ""] {
@@ -449,7 +460,10 @@ fn pic_address_of_an_undefined_weak_cannot_bind_to_zero() {
 
 #[test]
 fn shared_unqualified_call_uses_the_default_alias_in_both_drivers() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let aliases = r#"
@@ -504,6 +518,7 @@ fn safe_icf_keeps_exported_addresses_distinct_even_with_empty_addrsig() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none()
         || Command::new("clang").arg("--version").output().is_err()
     {
+        eprintln!("skipping: needs clang and $BALD_INTERNAL_TEST_GC_LINKER");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
@@ -522,6 +537,7 @@ fn safe_icf_keeps_exported_addresses_distinct_even_with_empty_addrsig() {
 #[test]
 fn shared_property_note_and_split_plt_are_checked_with_unwind_info() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();

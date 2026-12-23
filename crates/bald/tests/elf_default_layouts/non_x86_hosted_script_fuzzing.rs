@@ -69,7 +69,7 @@ fn ifunc_code_stays_out_of_the_data_segment(target: &str, qemu: &str, args: &[&s
     let sysroot = bald_test_support_base::cross::sysroot_path(&format!("/usr/{target}"));
     bald_test_support_host_tools::skip_unless!(
         available(qemu) && sysroot.exists(),
-        "skipping the run: needs {qemu} and {}",
+        "skipping: the run: needs {qemu} and {}",
         sysroot.display()
     );
     let run = Command::new(qemu).arg("-L").arg(&sysroot).arg(t.path("prog")).output().expect("run qemu");

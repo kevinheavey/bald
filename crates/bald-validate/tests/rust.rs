@@ -12,6 +12,7 @@ use std::process::Command;
 #[test]
 fn cargo_no_std_static_link() {
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     };
     let temp = tempfile::tempdir().unwrap();
@@ -126,6 +127,7 @@ pub extern "C" fn _start() -> ! {
 fn explicit_static_relro_requires_the_protected_range() {
     use std::os::unix::process::CommandExt;
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     };
     let temp = tempfile::tempdir().unwrap();

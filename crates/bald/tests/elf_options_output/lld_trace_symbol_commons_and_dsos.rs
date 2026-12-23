@@ -9,7 +9,7 @@ use bald_test_support_elf::elf_harness::bald_ld;
 
 #[test]
 fn trace_lines_follow_lld() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib = t.object(
         "l.s",
         ".globl libf, cmn\n.type libf,@function\nlibf: jmp nowhere@PLT\n.data\n.type cmn,@object\n.size cmn,4\ncmn: .long 1\n\

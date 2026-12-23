@@ -9,7 +9,7 @@ fn arm() -> Option<Cross> {
         "arm-linux-gnueabihf-",
         &["qemu-arm-static", "qemu-arm"],
         "/usr/arm-linux-gnueabihf",
-        "skipping ARM TLSDESC check: cross compiler, glibc or QEMU unavailable",
+        "skipping: ARM TLSDESC check: cross compiler, glibc or QEMU unavailable",
     )
 }
 
@@ -147,7 +147,7 @@ int main(void) {return 77;}
     t.cc(&["hwcap.c", "-o", "main"]);
     let (log, code) = t.run("main", &[]);
     if code == Some(77) {
-        eprintln!("skipping IFUNC argument bounds: glibc sys/ifunc.h lacks __ifunc_hwcap");
+        eprintln!("skipping: IFUNC argument bounds: glibc sys/ifunc.h lacks __ifunc_hwcap");
     } else {
         assert_eq!(code, Some(0), "{log}");
         assert_eq!(log, "IFUNC bounds\n");
@@ -238,7 +238,7 @@ fn s390_variant(mode: &str) {
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        "skipping s390x PLT check: cross compiler, glibc or QEMU unavailable",
+        "skipping: s390x PLT check: cross compiler, glibc or QEMU unavailable",
     ) else {
         return;
     };
@@ -444,7 +444,7 @@ fn powerpc() -> Option<Cross> {
         "powerpc64le-linux-gnu-",
         &["qemu-ppc64le-static", "qemu-ppc64le"],
         "/usr/powerpc64le-linux-gnu",
-        "skipping PowerPC64 glibc check: cross compiler, glibc or QEMU unavailable",
+        "skipping: PowerPC64 glibc check: cross compiler, glibc or QEMU unavailable",
     )
 }
 
@@ -575,7 +575,7 @@ int main(void) {
     t.cc(&args);
     let (log, code) = t.run("main", &[]);
     if code == Some(77) {
-        eprintln!("skipping PowerPC cache check: virtual CPU does not report cache geometry");
+        eprintln!("skipping: PowerPC cache check: virtual CPU does not report cache geometry");
     } else {
         assert_eq!(code, Some(0), "{log}");
         assert_eq!(log, "cache line verified\n");
@@ -602,7 +602,7 @@ fn i386_glibc() -> Option<Cross> {
         "i686-linux-gnu-",
         &["qemu-i386-static", "qemu-i386"],
         "/usr/i686-linux-gnu",
-        "skipping i386 glibc check: cross compiler, glibc or QEMU unavailable",
+        "skipping: i386 glibc check: cross compiler, glibc or QEMU unavailable",
     )
 }
 

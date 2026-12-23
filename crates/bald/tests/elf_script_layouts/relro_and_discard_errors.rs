@@ -27,7 +27,7 @@ const FREESTANDING: &str = ".text\n.globl _start\n_start: ret\n.data\n.byte 1\n"
 
 #[test]
 fn script_relro_region_without_contents_reserves_no_program_header() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("start.s", FREESTANDING);
     // GNU ld's default script shape, with nothing to protect between
     // DATA_SEGMENT_ALIGN and DATA_SEGMENT_RELRO_END.
@@ -44,7 +44,7 @@ fn script_relro_region_without_contents_reserves_no_program_header() {
 
 #[test]
 fn script_relro_end_before_data_segment_align_is_rejected() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("pic.s", ".text\n.globl f\nf: mov g@GOTPCREL(%rip), %rax\n ret\n.data\n.globl g\ng: .quad 1\n");
     for (script, flags) in [
@@ -64,7 +64,7 @@ fn script_relro_end_before_data_segment_align_is_rejected() {
 
 #[test]
 fn script_relro_region_holding_only_got_plt_head_emits_no_relro_segment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("start.s", FREESTANDING);
     let script = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } \
         . = DATA_SEGMENT_ALIGN(0x1000, 0x1000); \
@@ -77,7 +77,7 @@ fn script_relro_region_holding_only_got_plt_head_emits_no_relro_segment() {
 
 #[test]
 fn script_discarding_linker_made_plt_is_an_error() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("call.s", ".text\n.globl f\nf: call ext@PLT\n ret\n");
     let kept = "SECTIONS { .plt : { *(.plt) } .text : { *(.text) } }";
     let result = link(&t, &[&object], kept, &["-shared"]);
@@ -90,7 +90,7 @@ fn script_discarding_linker_made_plt_is_an_error() {
 
 #[test]
 fn weak_bounds_share_a_name_without_hiding_a_later_renamed_section() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object(
         "bounds.s",
         ".globl _start, item\n.weak __start_kept, __stop_kept, __start_moved\n\
@@ -110,7 +110,7 @@ fn weak_bounds_share_a_name_without_hiding_a_later_renamed_section() {
 
 #[test]
 fn start_stop_reference_to_section_merged_by_script_is_undefined() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let body = "_start: lea __start_mysec(%rip), %rax\n\
         test %rax,%rax\nsetne %dil\nmovzbl %dil,%edi\nmov $60,%eax\nsyscall\n\
         .section mysec,\"aw\"\n.globl item\nitem: .quad 1\n";

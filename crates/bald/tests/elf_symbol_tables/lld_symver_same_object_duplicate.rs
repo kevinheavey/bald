@@ -7,7 +7,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_default_and_a_hidden_version_with_two_bodies_are_duplicates() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.obj(
         "s.c",
         "int bar_a(void) { return 2; } __asm__(\".symver bar_a,bar@@V3\");\n\

@@ -20,7 +20,7 @@ fn main() -> anyhow::Result<()> {
     probe::run()?;
     let config = match Command::new("llvm-config").args(["--libdir", "--bindir"]).output() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("skipping plugin comparison, llvm-config missing");
+            eprintln!("skipping: plugin comparison, llvm-config missing");
             return Ok(());
         }
         result => result?,
@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
     let plugin = PathBuf::from(paths.next().unwrap()).join("LLVMgold.so");
     let assembler = PathBuf::from(paths.next().unwrap()).join("llvm-as");
     if !plugin.try_exists()? || !assembler.try_exists()? {
-        eprintln!("skipping plugin comparison, LLVMgold.so or llvm-as missing");
+        eprintln!("skipping: plugin comparison, LLVMgold.so or llvm-as missing");
         return Ok(());
     }
     let plugin = plugin.to_str().unwrap();

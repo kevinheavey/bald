@@ -9,9 +9,11 @@ use std::process::Command;
 #[test]
 fn archive_extraction_follows_the_driver_even_when_the_argv_otherwise_matches() {
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     };
     let Some(validator) = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_VALIDATOR is not set");
         return;
     };
     let linker = fs::canonicalize(linker).unwrap();

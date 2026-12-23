@@ -47,7 +47,7 @@ fn bald_lld(t: &P) -> Command {
 
 #[test]
 fn build_id_and_symbol_table_matrix_matches_lld() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (target, emulation, entry) in [
         ("x86_64-windows-gnu", "i386pep", "start"),
         ("i686-windows-gnu", "i386pe", "_start"),
@@ -98,7 +98,7 @@ fn build_id_and_symbol_table_matrix_matches_lld() {
 
 #[test]
 fn pdb_replaces_symtab_unless_strip_debug_requests_both() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc_flags("x86_64-windows-gnu", "main.c", "int start(void){return 42;}\n", &["-gcodeview"]);
     for flags in [vec![], vec!["-S"], vec!["-s"], vec!["--build-id=none"]] {
         for reference in [true, false] {
@@ -130,7 +130,7 @@ fn pdb_replaces_symtab_unless_strip_debug_requests_both() {
 
 #[test]
 fn mingw_build_id_is_deterministic_and_tracks_content_and_policy() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let image = t.path("identity.exe");
     let mut ids = Vec::new();
     for (value, flags) in [(42, vec![]), (42, vec![]), (43, vec![]), (43, vec!["--nxcompat"])] {

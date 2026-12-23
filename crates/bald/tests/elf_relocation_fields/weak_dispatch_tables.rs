@@ -12,7 +12,7 @@ use std::process::Command;
 #[test]
 fn branch_threading_preserves_dispatch_literals_and_their_retained_relocations() {
     use bald_test_support_base::elf_tools::{read_at_va, sym_addr};
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     for section in [".rodata,\"a\"", ".data,\"aw\"", ".text.table,\"ax\""] {
         let object = t.object(
             "chain-table.s",

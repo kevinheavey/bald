@@ -127,7 +127,7 @@ const EXIDX_CANTUNWIND: u32 = 1;
 /// unwound. arm-linux-gnueabihf-ld 2.42 gives `g` CANTUNWIND.
 #[test]
 fn gnu_mode_undescribed_code_at_section_start_is_cantunwind() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(
         dir.path(),
@@ -185,7 +185,7 @@ h:
 /// LLD 23 emits none with `bti c`.
 #[test]
 fn lld_mode_bti_plt_entries_only_where_lld_puts_them() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let lib = assemble(
         dir.path(),
@@ -247,7 +247,7 @@ _start:
 /// veneers, but that is the GNU personality.
 #[test]
 fn lld_mode_makes_no_sg_veneers_without_cmse_implib() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(
         dir.path(),
@@ -298,7 +298,7 @@ _start:
 /// and exceptions still propagate through `u` (and `p`).
 #[test]
 fn lld_mode_icf_keeps_the_unwind_entry_of_the_folded_class() {
-    skip_unless!(available("llvm-mc"), "skip: llvm-mc unavailable");
+    skip_unless!(available("llvm-mc"), "skipping: llvm-mc unavailable");
     let dir = tempfile::tempdir().unwrap();
     let obj = assemble(
         dir.path(),

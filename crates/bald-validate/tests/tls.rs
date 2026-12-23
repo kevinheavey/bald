@@ -233,6 +233,7 @@ fn local_dynamic_relaxation_checks_both_the_base_and_its_uses() {
 fn static_and_pie_local_exec_edits_preserve_the_tls_template() {
     use std::os::unix::process::CommandExt;
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     };
     let tmp = tempfile::tempdir().unwrap();

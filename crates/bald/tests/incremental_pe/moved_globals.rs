@@ -47,7 +47,7 @@ fn pointee(image: &Path, base: u64, narrow: bool) -> u32 {
 
 #[test]
 fn a_global_only_its_patch_uses_moves_between_its_objects() {
-    if P::with_tools_quiet().is_none() {
+    if P::with_tools().is_none() {
         return;
     }
     for &(triple, base) in TARGETS {

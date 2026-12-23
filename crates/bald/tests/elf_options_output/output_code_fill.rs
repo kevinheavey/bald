@@ -54,7 +54,7 @@ fn lld_non_x86_code_padding_is_the_target_trap() {
         ("armv7a-linux-gnueabihf", "arm.o", 8, [0xd4, 0xd4, 0xd4, 0xd4]),
     ] {
         if !compile(&t, "clang", &[&format!("--target={target}")], object) {
-            eprintln!("skipping {target}: clang cannot compile for it");
+            eprintln!("skipping: {target}: clang cannot compile for it");
             continue;
         }
         let out = format!("{object}.elf");

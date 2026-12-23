@@ -147,7 +147,7 @@ fn linkonce_sections_dedupe_against_single_member_comdat_groups() {
                     match Command::new("qemu-i386-static").arg(&exe).status() {
                         Ok(status) => status,
                         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                            eprintln!("skipping i386 execution: kernel and qemu unavailable");
+                            eprintln!("skipping: i386 execution: kernel and qemu unavailable");
                             continue;
                         }
                         Err(error) => panic!("run i386 image: {error}"),

@@ -323,7 +323,10 @@ fn history(h: &Harness<'_>, now: bool) {
 
 #[test]
 fn check_every_dynamic_history_stage() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     for (threads, now) in [("--threads=1", false), ("--threads=4", true)] {
         let temp = tempfile::tempdir().unwrap();
@@ -415,7 +418,10 @@ table:
 
 #[test]
 fn check_relative_and_imported_writes_in_one_history() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     for mode in [Mode::Rela, Mode::Relr] {
         let temp = tempfile::tempdir().unwrap();
@@ -425,7 +431,10 @@ fn check_relative_and_imported_writes_in_one_history() {
 
 #[test]
 fn retained_provider_before_first_import() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let h = Harness { linker: &linker, dir: dir.path(), threads: "--threads=1" };
@@ -570,7 +579,10 @@ fn packed_edits_match_fresh_images() {
     use bald_validate::validate_client_history;
     use bald_validate_invocation::Driver;
 
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     let tmp = tempfile::tempdir().unwrap();
     let h = Harness { linker: &linker, dir: tmp.path(), threads: "--threads=1" };

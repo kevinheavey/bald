@@ -16,7 +16,7 @@ type Node = (&'static str, Vec<Option<usize>>);
 
 fn oracle(code: &str, input: Value) -> Option<Value> {
     if Command::new("python3").arg("--version").output().is_err() {
-        eprintln!("skipping native CTF oracle: python3 unavailable");
+        eprintln!("skipping: native CTF oracle: python3 unavailable");
         return None;
     }
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/native_ctf_oracle.py");
@@ -47,7 +47,7 @@ print(json.dumps(result))
     assert!(!timed_out && out.status.success(), "CTF oracle: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
     let result: Value = serde_json::from_slice(&out.stdout).unwrap();
     if let Some(reason) = result.get("unavailable") {
-        eprintln!("skipping native CTF oracle: {reason}");
+        eprintln!("skipping: native CTF oracle: {reason}");
         return None;
     }
     Some(result)

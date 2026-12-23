@@ -44,7 +44,7 @@ fn exports(image: &Path) -> Vec<String> {
 
 #[test]
 fn input_edata_is_the_export_table_in_both_personalities() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("e", TRIPLE, EDATA);
     let dll = t.path("lld.dll");
     let output =
@@ -71,7 +71,7 @@ fn input_edata_is_the_export_table_in_both_personalities() {
 
 #[test]
 fn lnk_info_sections_are_discarded_in_lld_personalities() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = INFO.replace("\"dr\"", "\"dri\"");
     let object = t.assemble("i", TRIPLE, &source);
     let exe = t.path("i.exe");
@@ -85,7 +85,7 @@ fn lnk_info_sections_are_discarded_in_lld_personalities() {
 
 #[test]
 fn section_shared_data_keeps_bss_attributes() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble(
         "d",
         TRIPLE,
@@ -118,7 +118,7 @@ counter: .long 0
 
 #[test]
 fn executable_with_exports_gets_an_import_library() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let link = |name: &str, extra: &[&str]| {
         run(t
@@ -136,7 +136,7 @@ fn executable_with_exports_gets_an_import_library() {
 
 #[test]
 fn bare_input_names_are_searched_and_get_obj() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let sub = t.path("sub");
     std::fs::create_dir(&sub).unwrap();
@@ -163,7 +163,7 @@ fn bare_input_names_are_searched_and_get_obj() {
 
 #[test]
 fn bare_drectve_tokens_are_refused() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble(
         "bare",
         TRIPLE,
@@ -180,7 +180,7 @@ bar: ret
 
 #[test]
 fn link_precedes_and_underscore_link_follows_the_command_line() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     let exe = t.path("i.exe");
     let command = || {
@@ -202,7 +202,7 @@ fn link_precedes_and_underscore_link_follows_the_command_line() {
 
 #[test]
 fn librarian_mode_is_refused_clearly() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("i", TRIPLE, INFO);
     // `/lib` must come first, before the helper's `--no-fork`.
     t.as_lld_link();
@@ -216,7 +216,7 @@ fn librarian_mode_is_refused_clearly() {
 /// that CRT's thunk library, whose registration nothing references.
 #[test]
 fn infer_asan_libs_adds_the_runtime_for_the_crt() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let library = |name: &str, src: &str| {
         let object = t.cc(&format!("{name}.c"), src);
         t.llvm_lib(&format!("{name}.lib"), &[&object])
@@ -261,7 +261,7 @@ fn infer_asan_libs_adds_the_runtime_for_the_crt() {
 /// supplied library, and a `.idata$2` section that holds no import descriptors.
 #[test]
 fn link_exe_spellings_and_non_descriptor_idata() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = t.assemble(
         "main.obj",
         TRIPLE,
@@ -288,7 +288,7 @@ fn link_exe_spellings_and_non_descriptor_idata() {
 /// `/ENTRY` must identify the right function in the image.
 #[test]
 fn named_and_disabled_entry_requests_reach_the_pe_header() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("dll.obj", TRIPLE, ".text\n.globl first, second\nfirst: ret\nsecond: nop\nret\n");
     let cases: &[(&[&str], Option<&str>, Option<&str>)] = &[
         (&["/entry:first", "/ENTRY:second"], Some("second"), Some("second")),
@@ -336,7 +336,7 @@ fn named_and_disabled_entry_requests_reach_the_pe_header() {
 /// one as a module definition, as GNU ld does.
 #[test]
 fn positional_module_definition_is_refused_by_lld_link() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble("posdef", TRIPLE, ".text\n.globl f\nf: ret\n");
     let definition = t.path("posdef.def");
     std::fs::write(&definition, "LIBRARY named\nEXPORTS\n  f\n").unwrap();
@@ -357,7 +357,7 @@ fn positional_module_definition_is_refused_by_lld_link() {
 /// library supplies, so such a library defines a name first.
 #[test]
 fn command_line_default_libraries_follow_those_members_name() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call x\ncall y\nret\n");
     let x =
         t.assemble("x", TRIPLE, ".text\n.globl x\nx: ret\n.section .drectve,\"yn\"\n.ascii \" /defaultlib:named\"\n");
@@ -379,7 +379,7 @@ fn command_line_default_libraries_follow_those_members_name() {
 /// `/DEFAULTLIB`s can suppress one: it is never read.
 #[test]
 fn members_suppress_command_line_default_libraries_before_they_are_read() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call x\ncall y\nret\n");
     let x = t.assemble(
         "x",
@@ -401,7 +401,7 @@ fn members_suppress_command_line_default_libraries_before_they_are_read() {
 /// file name.
 #[test]
 fn directives_name_command_line_default_libraries_by_resolved_path() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     std::fs::create_dir_all(t.path("sub")).unwrap();
     std::fs::create_dir_all(t.path("lp")).unwrap();
     let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call x\ncall y\nret\n");
@@ -425,7 +425,7 @@ fn directives_name_command_line_default_libraries_by_resolved_path() {
 /// command line gives that library, not when a directive named its path.
 #[test]
 fn bare_default_libraries_read_beside_a_same_named_default_library() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     std::fs::create_dir_all(t.path("sub")).unwrap();
     std::fs::create_dir_all(t.path("lp")).unwrap();
     let other = t.path("sub/l1.lib");
@@ -444,7 +444,7 @@ fn bare_default_libraries_read_beside_a_same_named_default_library() {
 /// its own default libraries, even ones that do not exist.
 #[test]
 fn members_a_default_library_supersedes_request_nothing() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     std::fs::create_dir_all(t.path("sub")).unwrap();
     let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call s0\nret\n");
     let other = t.path("sub/l0.lib");

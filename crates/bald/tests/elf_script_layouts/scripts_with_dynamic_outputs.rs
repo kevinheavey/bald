@@ -444,7 +444,7 @@ fn repeated_layouts_give_each_warning_once() {
         [("aarch64-linux-gnu-as", "aarch64linux", ".xword"), ("loongarch64-linux-gnu-as", "elf64loongarch", ".dword")]
     {
         if std::process::Command::new(assembler).arg("--version").output().is_err() {
-            eprintln!("skipping {emulation}: no {assembler}");
+            eprintln!("skipping: {emulation}: no {assembler}");
             continue;
         }
         let case = BinCase::new();

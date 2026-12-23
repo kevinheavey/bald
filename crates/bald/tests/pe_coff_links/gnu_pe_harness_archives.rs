@@ -32,7 +32,7 @@ fn check_exit(t: &P, args: &[&str], expected: i32, why: &str) {
         all.extend(["-o", out]);
         link(t, linker, &all);
         let Some(code) = exit_code(t, out) else {
-            eprintln!("skipping run: no Wine");
+            eprintln!("skipping: run: no Wine");
             return;
         };
         assert_eq!(code, expected, "{out}: {why}");

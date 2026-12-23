@@ -197,7 +197,10 @@ fn dynamic_coverage_is_distinct_from_correct_static_fields() {
 
 #[test]
 fn incremental_pointer_history_rejects_stale_relocation_rows() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     // Same-size executable and data contributions. Change a pointer,
     // repeat the link, then move one aligned relocation site. A second,

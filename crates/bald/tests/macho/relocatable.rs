@@ -142,7 +142,7 @@ fn r_leaves_commons_and_undefined_symbols_alone() {
 /// links; the largest common copy determines its visibility in either order.
 #[test]
 fn r_preserves_common_visibility_and_maxima() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let mut definitions = Vec::new();
     for (count, alignment) in [(4, 32), (8, 64)] {
         for private in [false, true] {
@@ -185,7 +185,7 @@ fn r_preserves_common_visibility_and_maxima() {
 /// together stay hidden. A strong definition keeps its own visibility.
 #[test]
 fn r_merges_weak_visibility_in_both_orders() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let mut definitions = Vec::new();
     for (index, directive) in [
         ".weak_definition _value",

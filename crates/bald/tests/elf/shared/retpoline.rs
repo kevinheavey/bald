@@ -220,7 +220,7 @@ fn i386_iplt_stubs_run_through_the_retpoline_thunk() {
     assert!(disassemble(&exe, ".iplt").contains("lfence"));
     match run_status(&exe) {
         Some(code) => assert_eq!(code, 77),
-        None => eprintln!("skipping the run: the host does not execute i386 binaries"),
+        None => eprintln!("skipping: the run: the host does not execute i386 binaries"),
     }
 }
 

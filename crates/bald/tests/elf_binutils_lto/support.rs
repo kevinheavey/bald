@@ -67,7 +67,7 @@ impl Case {
         static GCC_PLUGIN: Once<Option<PathBuf>> = Once::new();
         let plugin = GCC_PLUGIN.get_or_init(gcc_plugin);
         let Some(plugin) = plugin.as_deref() else {
-            eprintln!("skipping {label}: native GCC, G++ and liblto_plugin.so are required");
+            eprintln!("skipping: {label}: native GCC, G++ and liblto_plugin.so are required");
             return None;
         };
         let dir = tempfile::tempdir().unwrap();

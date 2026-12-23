@@ -26,7 +26,10 @@ fn disagreement(result: Result<bald_validate_debug::Coverage, Error>, why: &str)
 
 #[test]
 fn gnu_debuglink_and_dwarf5_agree_with_the_checked_static_link() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     for compiler in ["gcc", "clang"] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
@@ -325,7 +328,10 @@ fn gc_link(dir: &std::path::Path, inputs: &[&str], sha1: bool) {
 #[test]
 fn optimized_units_with_inline_ranges_gc_and_compressed_debug() {
     use bald_validate_debug::{Request, verify};
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     for (rust, split) in [(false, false), (false, true), (true, false), (true, true)] {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
@@ -409,7 +415,10 @@ extern "C" int _start(int x) { return twice(x) - 1; }
 #[test]
 fn mixed_cpp_and_rust_skeletons_require_their_own_split_units() {
     use bald_validate_debug::{Request, verify};
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     symlink(fs::canonicalize(&linker).unwrap(), dir.join("ld.bfd")).unwrap();
@@ -482,7 +491,10 @@ extern "C" int _start(int x) { return adjust(twice(x)) - 1; }
 
 #[test]
 fn local_functions_share_one_line_sequence_but_keep_distinct_named_ranges() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     symlink(fs::canonicalize(linker).unwrap(), dir.join("ld.bfd")).unwrap();
@@ -532,7 +544,10 @@ int _start(int x) {return first(x)+second(x);}
 #[test]
 fn separated_pie_and_library_preserve_loaded_code_through_strip() {
     use bald_validate_debug::verify_dynamic;
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
     for (symbol, args) in [("_start", "-pie -e _start"), ("exported", "-shared -soname libtest.so")] {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();

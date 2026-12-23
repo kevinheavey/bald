@@ -409,7 +409,10 @@ fn weak_executable_branch_veneers_target_the_plt() {
 
 #[test]
 fn dense_branch_batches_split_before_exhausting_thunk_space() {
-    let Some(t) = tools().then(A::new) else { return };
+    let Some(t) = tools().then(A::new) else {
+        eprintln!("skipping: needs AArch64 tools");
+        return;
+    };
     let mut source = String::new();
     for i in 0..100 {
         source.push_str(&format!(".section .text.caller{i},\"ax\"\n.globl caller{i}\ncaller{i}: b target{i}\n"));
@@ -678,7 +681,7 @@ far2: add x0, x0, #12
         .into_iter()
         .find(|qemu| Command::new(qemu).arg("--version").output().is_ok())
     else {
-        eprintln!("skipping the run: qemu unavailable");
+        eprintln!("skipping: the run: qemu unavailable");
         return;
     };
     // `.ov1` computes 10 + 10, `.ov2` 10 + 12.

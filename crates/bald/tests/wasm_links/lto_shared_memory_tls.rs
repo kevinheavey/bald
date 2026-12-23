@@ -96,7 +96,7 @@ assert.equal(instance.exports.bump(),8); assert.equal(instance.exports.bump(),9)
                 .checked_output();
         }
     } else {
-        eprintln!("runtime verification unavailable: node missing; all link controls checked");
+        eprintln!("skipping: runtime verification unavailable: node missing; all link controls checked");
     }
 }
 

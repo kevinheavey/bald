@@ -11,6 +11,7 @@ use std::process::Command;
 fn debugger(image: &Path) {
     let gdb = std::env::var_os("BALD_TEST_GDB").unwrap_or_else(|| "gdb".into());
     if !Command::new(&gdb).arg("--version").output().is_ok_and(|out| out.status.success()) {
+        eprintln!("skipping: gdb is not available");
         return;
     }
     let out = Command::new(gdb)
@@ -35,7 +36,7 @@ fn debugger(image: &Path) {
 
 #[test]
 fn label_only_assembly_preserves_a_complete_mixed_gdb_index() {
-    let Some(mut t) = TestDir::with_tools_quiet(&["clang"]) else { return };
+    let Some(mut t) = TestDir::with_tools(&["clang"]) else { return };
     let c = t.compile(
         "indexed.c",
         "struct Indexed { long value; }; struct Indexed indexed = {42};",

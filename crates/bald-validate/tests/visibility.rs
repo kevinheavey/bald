@@ -42,6 +42,7 @@ fn lld_localized_hidden_winner_is_not_a_same_named_local() {
     use std::process::Command;
 
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     };
     let tmp = tempfile::tempdir().unwrap();

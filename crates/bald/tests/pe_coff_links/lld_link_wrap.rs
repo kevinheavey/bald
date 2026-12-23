@@ -129,7 +129,7 @@ fn imports_and_alternate_names_are_wrapped() {
     );
     assert_runs("alternatename", &link_both(&t, "alt", &["/wrap:foo"], &[&object]), 37);
     let Some(library) = t.import_lib("e", &["ext"]) else {
-        eprintln!("skipping the import case: llvm-dlltool missing");
+        eprintln!("skipping: the import case: llvm-dlltool missing");
         return;
     };
     let object = compile(

@@ -36,7 +36,7 @@ fn pr_33263_aarch64_bsymbolic_ifunc_through_got() {
 /// Checks each form is a clean error.
 #[test]
 fn pr_33265_recursively_included_linker_script_is_rejected() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let start = native_asm(&t, "start.s", ".globl _start\n_start: ret\n");
     t.write("libpr33265-1.a", "GROUP ( libpr33265-1.a )\n");
     t.write("libpr33265-2.a", "GROUP ( ./././././/libpr33265-2.a )\n");
@@ -57,7 +57,7 @@ fn pr_33265_recursively_included_linker_script_is_rejected() {
 /// Checks the mixed output section's sh_entsize is 0.
 #[test]
 fn pr_33291_mixed_merge_sections_get_no_entity_size() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let a = native_asm(
         &t,
         "a.s",
@@ -83,7 +83,7 @@ fn pr_33291_mixed_merge_sections_get_no_entity_size() {
 /// Checks no `1_needed` property is written.
 #[test]
 fn pr_33292_empty_1_needed_property_is_pruned() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gas(
         &t,
         "as",
@@ -128,7 +128,7 @@ fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
 /// personality, with and without IBT's second PLT.
 #[test]
 fn pr_33369_i386_plt_entry_size_is_sixteen() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(&t, "p.s", ".text\n.globl f\nf: call foo@PLT\n ret\n");
     let lld = bald_as(t.dir.path(), "ld.lld");
     for name in ["gnu", "lld"] {
@@ -188,7 +188,7 @@ fn pr_33386_arm_thumb_pie_keeps_first_instruction() {
 /// SFrame FDE is left at address 0 or duplicated.
 #[test]
 fn pr_33401_sframe_with_none_relocations_relinks() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     if !as_has_sframe(&t) {
         return;
     }
@@ -244,7 +244,7 @@ fn pr_33401_sframe_with_none_relocations_relinks() {
 /// Checks the link succeeds and the program reads the library's data.
 #[test]
 fn pr_33409_weak_alias_copy_with_indirect_extern_access() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let a = gcc_with(
         &t,
         &["-O2", "-mdirect-extern-access"],
@@ -348,7 +348,7 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
 /// Checks every dynamic relocation is relative (and a GOT load needs none).
 #[test]
 fn pr_33260_protected_definition_gets_relative_relocation() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let data = gas(
         &t,
         "as",
@@ -384,7 +384,7 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
 /// names the explicit local-exec model as a cause.
 #[test]
 fn pr_33408_local_exec_in_shared_object_names_the_explicit_model() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm64(
         &t,
         "a.s",

@@ -106,7 +106,7 @@ fn pr_16821_pe_script_symbols_above_4gib_keep_high_bits() {
 /// the order of their linked-to sections.
 #[test]
 fn pr_16833_link_order_and_plain_inputs_mix() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let ordered = native_asm(
         &t,
         "a.s",
@@ -427,7 +427,7 @@ fn pr_17369_phdr_segment_is_not_executable() {
 /// Checks the links succeed and keep no zero-length FDE.
 #[test]
 fn pr_17447_zero_address_range_fdes_are_dropped() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "z.s",
@@ -461,7 +461,7 @@ fn pr_17447_zero_address_range_fdes_are_dropped() {
 /// Checks the `-r` output keeps one FDE for the function, the first copy's.
 #[test]
 fn pr_17467_relocatable_link_drops_fdes_of_discarded_comdat_copies() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let mut objects = Vec::new();
     for n in [1, 2] {
         let offset = 8 * n + 8;
@@ -533,7 +533,7 @@ fn pr_17488_ppc64_oformat_binary() {
 /// Checks such a link writes the expected flat image.
 #[test]
 fn pr_17492_oformat_binary_with_gnu_symbol_types() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "i.s",
@@ -557,7 +557,7 @@ fn pr_17492_oformat_binary_with_gnu_symbol_types() {
 /// still calls the wrapper.
 #[test]
 fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let real_main = "\t.text\n\t.globl main\n\t.type main,@function\nmain:\n\txorl %eax,%eax\n\tret\n";
     let real = native_asm(&t, "1.s", real_main);
     let dwz = native_asm(

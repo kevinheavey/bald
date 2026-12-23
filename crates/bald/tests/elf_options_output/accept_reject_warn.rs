@@ -289,7 +289,7 @@ fn gnu_ignored_z_warning_uses_the_final_fatal_warning_policy() {
     let since = |reference: &PathBuf| bald_test_support_base::elf_tools::gnu_ld_since(reference, (2, 44));
     match bald_test_support_elf::elf_script::system_ld_path() {
         Some(reference) if since(&reference) => linkers.push(reference),
-        Some(_) => eprintln!("skipping the GNU reference: system ld predates 2.44"),
+        Some(_) => eprintln!("skipping: the GNU reference: system ld predates 2.44"),
         None => {}
     }
     let cases: &[(&[&str], bool)] = &[

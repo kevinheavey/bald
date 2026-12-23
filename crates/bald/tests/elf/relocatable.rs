@@ -58,7 +58,7 @@ fn gnu_extensions_claim_the_gnu_osabi() {
 /// always, but as ordinary sections, writing no SHT_GROUP and no SHF_GROUP.
 #[test]
 fn force_group_allocation_writes_no_groups() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("g1.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl a\na: call f\n");
     t.add_source("g2.s", ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\nf: ret\n.section .data.d,\"awG\",@progbits,f,comdat\n.quad 1\n.text\n.globl b\nb: call f\n");
     let script = t.write("force.ld", "FORCE_GROUP_ALLOCATION\n");
@@ -114,7 +114,7 @@ fn relocatable_output_keeps_merge_flags() {
 fn relocatable_output_drops_merge_flags_its_inputs_disagree_on() {
     // As in ld: a plain input joining mergeable strings, or merge inputs of
     // different entry sizes, leave a plain section (lld refuses the others).
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let sources = [
         ("m1.s", ".section .rodata.x,\"aMS\",@progbits,1\n.asciz \"hi\"\n"),
         ("m2.s", ".section .rodata.x,\"a\"\n.byte 1,2\n.section .rodata.y,\"aM\",@progbits,4\n.long 1\n"),
@@ -755,7 +755,7 @@ int main(void) {
 fn relocatable_output_over_an_old_file_is_deterministic() {
     // `-r` into an existing file once left that file's bytes in the padding
     // between sections, so the same link wrote different objects.
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.compile("a.c", "char text[3] = \"ab\";\nint f(int x) { return x + 1; }\nlong g = 5;\n", &["-O1", "-g"]);
     let link = |out: &str| {

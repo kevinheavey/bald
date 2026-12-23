@@ -56,7 +56,7 @@ fn pointer_source(offset: i64) -> String {
 
 #[test]
 fn implicit_pointer_addends_keep_the_literal_they_address() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("pointer.s", &pointer_source(4));
     let (image, _) = link(&t, &object, false);
     assert_eq!(pointer_target(&image), b"XYZ\0");
@@ -68,7 +68,7 @@ fn implicit_pointer_addends_keep_the_literal_they_address() {
 #[test]
 fn edited_implicit_addends_invalidate_retained_liveness() {
     for patched in [false, true] {
-        let Some(t) = Md::with_tools_quiet() else { return };
+        let Some(t) = Md::with_tools() else { return };
         let extra: &[&str] = if patched { &[] } else { &["-no_uuid"] };
         let object = t.cc("pointer.s", &pointer_source(4));
         let (image, _) = link_with(&t, &object, true, extra);
@@ -89,7 +89,7 @@ fn edited_implicit_addends_invalidate_retained_liveness() {
 
 #[test]
 fn negative_explicit_addends_keep_earlier_literal_atoms() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc("negative.s", ".text\n.globl _main\n_main:\n adrp x0,l_base+4@PAGE\n add x0,x0,l_base+4@PAGEOFF\n ldrb w0,[x0]\n ret\n.cstring\n.asciz \"XYZ\"\nl_base: .asciz \"abc\"\n.asciz \"def\"\n.subsections_via_symbols\n");
     // Older LLVM assemblers fail to mask a negative ADDEND's 24-bit value.
     // Start with their valid +4 record and change only that signed field.
@@ -124,7 +124,7 @@ fn negative_explicit_addends_keep_earlier_literal_atoms() {
 fn global_literal_labels_keep_the_literal_their_addend_reaches() {
     // arm64 resolves a non-weak global C string label plus an offset through
     // the later string, so -dead_strip must keep that string too.
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let source = pointer_source(4).replace("l_base", "_g").replace(".cstring\n", ".cstring\n.globl _g\n");
     let object = t.cc("global.s", &source);
     let (image, _) = link(&t, &object, false);
@@ -135,7 +135,7 @@ fn global_literal_labels_keep_the_literal_their_addend_reaches() {
 fn relocatable_links_keep_literals_a_label_offset_spans_unfolded() {
     // `-r` copies `l_base+4` as written: folding "XYZ" into the first
     // object's copy would leave the offset naming "def".
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let first = t.cc("first.s", ".cstring\n.asciz \"qq\"\n.asciz \"XYZ\"\n.subsections_via_symbols\n");
     let second = t.cc("pointer.s", &pointer_source(4));
     let merged = t.path("merged.o");

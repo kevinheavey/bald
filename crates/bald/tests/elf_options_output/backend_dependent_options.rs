@@ -257,7 +257,7 @@ fn a34_backendopts_01_non_pie_called_weak_function_data_word_stays_zero() {
                 ));
             }
         } else {
-            eprintln!("{arch}: no sysroot or {}; run-time half not run", target.qemu);
+            eprintln!("skipping: {arch}: no sysroot or {}; run-time half not run", target.qemu);
         }
     }
     eprintln!("ran under qemu: {ran:?}");
@@ -320,7 +320,7 @@ _start:
             failures.push(format!("with LD_PRELOAD defining wd = 7 the program exits {status}; GNU ld 2.44's exits 7"));
         }
     } else {
-        eprintln!("no ppc sysroot or qemu-ppc-static; run-time half not run");
+        eprintln!("skipping: no ppc sysroot or qemu-ppc-static; run-time half not run");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -388,7 +388,7 @@ fn a34_backendopts_03_sh4_mrelax_objects_link_and_run() {
                 failures.push(format!("ld {args:?}: program exits {status:?}; GNU ld 2.44's exits 5"));
             }
         } else {
-            eprintln!("no qemu-sh4-static; run-time half not run");
+            eprintln!("skipping: no qemu-sh4-static; run-time half not run");
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

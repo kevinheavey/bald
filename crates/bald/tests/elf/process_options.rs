@@ -199,7 +199,7 @@ fn repro_response_quoting_matches_the_replay() {
 
 #[test]
 fn repro_records_the_explicit_gnu_driver() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let input = t.object("bar.s", BAR);
     let root = t.dir.path();
     command_in(BALD, root)

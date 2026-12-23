@@ -17,8 +17,14 @@ fn run(cwd: &Path, command: &mut Command) {
 
 #[test]
 fn gcc_search_rejects_an_image_from_a_lower_priority_archive() {
-    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else { return };
-    let Some(validator) = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR") else { return };
+    let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
+        return;
+    };
+    let Some(validator) = std::env::var_os("BALD_INTERNAL_TEST_VALIDATOR") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_VALIDATOR is not set");
+        return;
+    };
     let linker = fs::canonicalize(linker).unwrap();
     let validator = fs::canonicalize(validator).unwrap();
     let temp = tempfile::tempdir().unwrap();

@@ -372,6 +372,7 @@ fn second
 #[test]
 fn reserved_fold_splits_and_rejoins_after_an_edit() {
     let Some(linker) = std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER") else {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     };
     for driver in ["ld.bfd", "ld.lld"] {

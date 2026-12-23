@@ -22,7 +22,7 @@ fn grows(body: &str, table: &str) -> String {
 
 /// Link, then patch in an edit that moves `grows` to the end of the file.
 fn patched() -> Option<TestDir> {
-    let mut t = TestDir::x86_64_quiet()?;
+    let mut t = TestDir::x86_64()?;
     let small = grows("", OLD);
     let inputs: Vec<PathBuf> = [("main.c", MAIN), ("grows.c", &small), ("other.c", OTHER)]
         .map(|(name, source)| t.obj(name, source, COMPILE))

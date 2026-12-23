@@ -3,7 +3,7 @@ use bald_test_support_base::elf_tools::available;
 
 #[test]
 fn lto_plugin_claim_and_codegen_share_one_isolated_session() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = t.write("session.c", include_str!("lto_session.c"));
     let plugin = t.path("session.so");
     Command::new("cc")

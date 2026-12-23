@@ -59,6 +59,7 @@ fn resolver(name: &str, value: u8) -> String {
 fn archive_winners_supply_both_runtime_resolvers_and_link_time_addresses() {
     // The .iplt/.igot layout is specific to Bald's static executable.
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -140,6 +141,7 @@ fn inactive_resolver_does_not_authorize_an_iplt_slot() {
 #[test]
 fn aliases_sharing_resolver_code_need_distinct_justified_entries() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -167,6 +169,7 @@ fn aliases_sharing_resolver_code_need_distinct_justified_entries() {
 #[test]
 fn one_checked_resolver_can_choose_two_implementations_at_runtime() {
     if std::env::var_os("BALD_INTERNAL_TEST_GC_LINKER").is_none() {
+        eprintln!("skipping: BALD_INTERNAL_TEST_GC_LINKER is not set");
         return;
     }
     let tmp = tempfile::tempdir().unwrap();

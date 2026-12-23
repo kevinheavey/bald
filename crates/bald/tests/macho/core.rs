@@ -724,7 +724,7 @@ fn weak_import_symbols_carry_weak_ref() {
 
 #[test]
 fn common_visibility_and_export_lists_match_ld64() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     for (target, arch) in [("arm64-apple-macos11", "arm64"), ("x86_64-apple-macos11", "x86_64")] {
         let object = t.compile(
             &["clang", "-target", target],
@@ -786,7 +786,7 @@ fn common_visibility_and_export_lists_match_ld64() {
 
 #[test]
 fn merged_commons_keep_public_visibility_in_either_order() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let private = t.cc("private.s", ".comm _value,4,2\n.private_extern _value\n");
     let public = t.cc("public.s", ".comm _value,8,3\n");
     for objects in [[private.as_path(), public.as_path()], [public.as_path(), private.as_path()]] {
@@ -811,7 +811,7 @@ fn merged_commons_keep_public_visibility_in_either_order() {
 /// (`AliasAtom` is `scopeGlobal`); only an export list hides it.
 #[test]
 fn common_aliases_are_global_unless_an_export_list_hides_them() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object =
         t.cc_with("aliases.c", "int visible; __attribute__((visibility(\"hidden\"))) int hidden;", &["-fcommon"]);
     for flags in [vec![], vec!["-exported_symbol", "_visible_alias"], vec!["-exported_symbol", "_visible_alias", "-x"]]
@@ -857,7 +857,7 @@ fn common_aliases_are_global_unless_an_export_list_hides_them() {
 
 #[test]
 fn hidden_archives_hide_common_and_absolute_definitions() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let member = t.cc_with("member.c", "int archive_common;\nasm(\".globl _archive_absolute\\n_archive_absolute = 23\");\nint archive_function(void){ return archive_common; }", &["-fcommon"]);
     let library = t.archive("libhidden.a", &[&member]);
     if !cfg!(target_os = "macos") {
