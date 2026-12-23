@@ -50,6 +50,16 @@ pub fn allocate(
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
     lld: bool,
 ) -> Result<()> {
+    let scripted_bss = !outsecs.by_command.is_empty();
+    if scripted_bss
+        && !lld
+        && outsecs.by_name.get(b".bss".as_slice()).is_none_or(|id| outsecs.secs[*id].script_index().is_none())
+    {
+        // GNU ld makes `.dynbss` before it knows whether anything needs it,
+        // and even an empty one decides where a script's `.bss` orphans go.
+        let id = outsecs.get_sec(b".dynbss", SHF_ALLOC | SHF_WRITE, SHT_NOBITS);
+        outsecs.secs[id].set_generated_alignment(1);
+    }
     if copies.is_empty() {
         return Ok(());
     }
@@ -130,7 +140,6 @@ pub fn allocate(
         }
     }
 
-    let scripted_bss = !outsecs.by_command.is_empty();
     let mut addresses = Vec::with_capacity(slots.len());
     for slot in &slots {
         let (name, ty): (&[u8], u32) = if slot.readonly {

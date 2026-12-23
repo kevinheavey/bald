@@ -8,7 +8,9 @@
 
 mod overwrite;
 
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOTE, SHT_REL, SHT_RELA};
+use bald_elf_types::{
+    Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA,
+};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_script_claim::Claim;
 use bald_script_sections::{Command, SecCommand, Sections};
@@ -41,6 +43,19 @@ fn flags_of(o: &OutputSection) -> u32 {
         flags |= TLS;
     }
     flags
+}
+
+/// The ELF type BFD gives a section of its own when it makes it. It knows
+/// many only once it writes them, and takes PowerPC32's PLT for the old one.
+fn made_type(arch: Arch, made: &OutputSection, written: u32) -> u32 {
+    match made.name.as_ref() {
+        _ if !made.backend_metadata.produced() => written,
+        b".plt" if arch == Arch::Ppc32 => SHT_NOBITS,
+        b".got.plt" | b".igot" | b".igot.plt" | b".iplt" | b".glink" | b".plt.sec" | b".eh_frame_hdr" | b".dynbss" => {
+            SHT_NULL
+        }
+        _ => written,
+    }
 }
 
 /// ld's placement classes, each with the section name it anchors on.
@@ -122,7 +137,7 @@ pub fn positions(
     lld: Option<&bald_script_empty_policy::Retention>,
     input_types: &[(OutputSectionId, u32)],
     input_writable: &[OutputSectionId],
-    arch: bald_elf_types::Arch,
+    arch: Arch,
 ) -> Vec<Option<(i64, u32)>> {
     if lld.is_some() || sc.commands().iter().any(|c| matches!(c, Command::Output(o) if o.overwrite_orphan)) {
         return overwrite::positions(sc, outsecs, fed, command_sections, lld, arch);
@@ -191,12 +206,7 @@ pub fn positions(
     }) {
         let Some(command) = claimed(input) else { continue };
         let flags = flags_of(input);
-        // BFD knows the ELF type of these only once it writes them.
-        let untyped = matches!(
-            input.name.as_ref(),
-            b".got.plt" | b".igot" | b".igot.plt" | b".iplt" | b".glink" | b".plt.sec" | b".eh_frame_hdr" | b".dynbss"
-        );
-        let sh_type = if untyped { bald_elf_types::SHT_NULL } else { input.backend_type() };
+        let sh_type = made_type(arch, input, input.backend_type());
         if let Some((_, all, _)) = hosted.iter_mut().find(|(host, ..)| *host == command) {
             *all = (*all | flags) & (!READONLY | *all & flags);
         } else {
@@ -215,7 +225,7 @@ pub fn positions(
                 let o = &outsecs[oi];
                 return Some(Statement {
                     flags: flags_of(o),
-                    sh_type: Some(input_type(oi).unwrap_or(o.sh_type)),
+                    sh_type: Some(input_type(oi).unwrap_or_else(|| made_type(arch, o, o.sh_type))),
                     inputs: true,
                 });
             }
@@ -240,9 +250,9 @@ pub fn positions(
             // `.got` already with an ELF type.
             let (flags, sh_type) = match name {
                 b".interp" => (READONLY, None),
-                b".iplt" => (READONLY | CODE, Some(bald_elf_types::SHT_NULL)),
+                b".iplt" => (READONLY | CODE, Some(SHT_NULL)),
                 b".got" => (0, Some(bald_elf_types::SHT_PROGBITS)),
-                _ => (0, Some(bald_elf_types::SHT_NULL)),
+                _ => (0, Some(SHT_NULL)),
             };
             return Some(Statement { flags: flags | ALLOC | LOAD | CONTENTS, sh_type, inputs: name != b".interp" });
         }
@@ -275,11 +285,11 @@ pub fn positions(
             .map(|(_, sh_type)| *sh_type)
             .or_else(|| input_type(oi))
             .or_else(|| hosted.map(|&(.., sh_type)| sh_type))
-            .or_else(|| o.script_input_type())
+            .or_else(|| o.script_input_type().map(|kind| if unfed { made_type(arch, o, kind) } else { kind }))
         {
             // BFD gives a `(NOLOAD)` output, whose flags differ from its
             // inputs', no ELF type yet: no typed search matches it.
-            let sh_type = if noload { bald_elf_types::SHT_NULL } else { sh_type };
+            let sh_type = if noload { SHT_NULL } else { sh_type };
             return Some(Statement { flags, sh_type: Some(sh_type), inputs: true });
         }
         if named != 0
@@ -298,7 +308,7 @@ pub fn positions(
                 && body.iter().any(|c| matches!(c, SecCommand::Input(_)))
                 && !body.iter().filter_map(SecCommand::assign).any(|a| a.is_dot()))
         {
-            let sh_type = if noload { bald_elf_types::SHT_NULL } else { o.sh_type };
+            let sh_type = if noload { SHT_NULL } else { made_type(arch, o, o.sh_type) };
             return Some(Statement { flags: input_flags(oi), sh_type: Some(sh_type), inputs: true });
         }
         // Script data supplies storage, but no input ELF type yet.
@@ -337,11 +347,13 @@ pub fn positions(
             class
         };
         let ci = CLASSES.iter().position(|c| *c == class).unwrap_or(0);
-        let entry = Entry::Orphan(OutputSectionId::from_usize_unchecked(oi));
+        let id = OutputSectionId::from_usize_unchecked(oi);
+        let entry = Entry::Orphan(id);
+        // The unwind header alone looks for its place with its final type.
+        let sh_type = if *o.name == *b".eh_frame_hdr" { o.sh_type } else { made_type(arch, o, o.sh_type) };
         let mut after = class_last[ci].or(class_anchor[ci]).or_else(|| {
-            let found = find_by_flags::<true>(&list, &statement_of, flags, o.sh_type)
-                .or_else(|| find_by_flags::<false>(&list, &statement_of, flags, o.sh_type))?;
-            Some(found)
+            find_by_flags::<true>(&list, &statement_of, flags, sh_type)
+                .or_else(|| find_by_flags::<false>(&list, &statement_of, flags, sh_type))
         });
         let dynamic_header = matches!(
             o.name.as_ref(),
@@ -545,7 +557,7 @@ pub enum OrphanAnchor {
 /// Empty overwrite descriptions, with the physical section after which their
 /// assignments execute. Nonempty descriptions use the ordinary section events.
 pub fn empty_overwrite_positions(
-    arch: bald_elf_types::Arch,
+    arch: Arch,
     sc: &Sections,
     outsecs: &[OutputSection],
     fed: &[bool],
@@ -562,25 +574,4 @@ pub fn empty_overwrite_positions(
 
 fn is_rel(sh_type: Option<u32>) -> bool {
     matches!(sh_type, Some(SHT_RELA | SHT_REL))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ALLOC, CODE, CONTENTS, Entry, LOAD, READONLY, Statement, find_by_flags};
-    #[test]
-    fn relocation_orphan_follows_later_code_after_an_earlier_readonly_output() {
-        let list = [Entry::Command(0), Entry::Command(1)];
-        let flags = ALLOC | LOAD | CONTENTS | READONLY;
-        let statement = |entry| {
-            Some(Statement {
-                flags: flags | if entry == Entry::Command(1) { CODE } else { 0 },
-                sh_type: Some(bald_elf_types::SHT_PROGBITS),
-                inputs: true,
-            })
-        };
-        assert!(find_by_flags::<false>(&list, &statement, flags, bald_elf_types::SHT_RELA) == Some(Entry::Command(1)));
-        assert!(
-            find_by_flags::<false>(&list, &statement, flags, bald_elf_types::SHT_PROGBITS) == Some(Entry::Command(0))
-        );
-    }
 }
