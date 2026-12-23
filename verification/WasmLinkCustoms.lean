@@ -211,6 +211,13 @@ def fingerprint (b : ByteArray) : List UInt8 :=
   let bytes (h : UInt64) := (List.range 8).map fun i => (h >>> (8*i).toUInt64).toUInt8
   bytes (hash 0xcbf29ce484222325) ++ bytes (hash 0x84222325cbf29ce4)
 
+/-- The `build_id` section, if there is to be one, for a file that is otherwise finished. -/
+def _root_.WasmLink.Settings.buildIdSection (s : Settings) (file : Result ByteArray) : Result (Array Custom) := do
+  match s.buildId with
+  | none => return #[]
+  | some (.bytes b) => return #[⟨"build_id", Codec.blob.put ⟨b.toArray⟩⟩]
+  | some .hash => return #[⟨"build_id", Codec.blob.put ⟨(fingerprint (← file)).toArray⟩⟩]
+
 /-- All custom sections, in wasm-ld's order. -/
 def Writer.customs (w : Writer) (m : Module) (groups : Array String) (joins : Array Join) : Result (Array Custom) := do
   let l := w.link
@@ -225,10 +232,6 @@ def Writer.customs (w : Writer) (m : Module) (groups : Array String) (joins : Ar
   let (features, _) := l.features s
   if !features.isEmpty ∧ wanted "target_features" (s.strip == .all) then
     out := out.push (← targetFeatures.custom "target_features" (features.map ('+', ·)))
-  let id ← match s.buildId with
-    | none => return out
-    | some (.bytes b) => pure b
-    | some .hash => return out.push ⟨"build_id", Codec.blob.put ⟨(fingerprint (← encode {m with customs := out})).toArray⟩⟩
-  return out.push ⟨"build_id", Codec.blob.put ⟨id.toArray⟩⟩
+  return out ++ (← s.buildIdSection (encode {m with customs := out}))
 
 end WasmLink.Meaning

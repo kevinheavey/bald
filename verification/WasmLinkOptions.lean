@@ -63,6 +63,8 @@ structure Settings where
   fatalWarnings : Bool := false
   whole : Bool := false
   lib : Bool := false
+  /-- The names of all options that were given. -/
+  given : List String := []
   deriving Inhabited
 
 namespace Settings
@@ -91,12 +93,14 @@ def number (s : String) : Result Nat :=
   | some n => .ok n
   | none => .error s!"malformed number {s}"
 
-/-- The bytes of `0x` and hexadecimal digits. -/
+/-- The bytes of `0x` and pairs of hexadecimal digits. The last may be alone. -/
 def hexBytes (s : String) : Result (List UInt8) := do
-  let digits := (s.drop 2).toString
-  require (s.startsWith "0x" && digits.length%2 == 0) s!"unknown --build-id style {s}"
-  let n ← number s
-  return (List.range (digits.length/2)).reverse.map fun i => (n/256^i).toUInt8
+  require (s.startsWith "0x") s!"unknown --build-id style {s}"
+  let rec go : List Char → Result (List UInt8)
+    | a :: b :: rest => return (← number ("0x" ++ .ofList [a, b])).toUInt8 :: (← go rest)
+    | [a] => return [(← number ("0x" ++ .ofList [a])).toUInt8]
+    | [] => .ok []
+  go (s.drop 2).toString.toList
 
 def flag? (s : Settings) : String → Option Settings
   | "no-entry" => some {s with options.entry := none}
@@ -179,6 +183,11 @@ def joined? (s : Settings) (name value : String) : Option (Result Settings) :=
     | v => return {s with buildId := some (.bytes (← hexBytes v))})
   | _ => none
 
+/-- Options that contradict each other. -/
+def conflicts (s : Settings) : Result Unit := do
+  require (!(s.importTable && s.exportTable)) "--import-table and --export-table may not be used together"
+  require (s.growableMemory || s.maxMemory.isNone) "--max-memory is incompatible with --no-growable-memory"
+
 /-- Letters that a value may follow directly. -/
 def letters : List Char := ['e', 'L', 'l', 'm', 'o', 'u', 'z']
 
@@ -187,6 +196,7 @@ def step (s : Settings) (arg : String) (rest : List String) : Result (Settings �
     return ({s with inputs := s.inputs ++ [if s.lib then .member arg else .file arg s.whole]}, rest)
   let body := (arg.drop (if arg.startsWith "--" then 2 else 1)).toString
   let name := (body.splitOn "=").head!
+  let s := {s with given := name :: s.given}
   if name.length < body.length then
     let v := (body.drop (name.length+1)).toString
     if let some r := s.joined? name v then return (← r, rest)
@@ -200,7 +210,8 @@ def step (s : Settings) (arg : String) (rest : List String) : Result (Settings �
   if body.startsWith "O" ∨ body.startsWith "lto-" then return (s, rest)
   if !arg.startsWith "--" then if let c :: _ := body.toList then
     if letters.contains c then if let some f := s.value? c.toString then
-      return (← f (body.drop 1).toString, rest)
+      let s ← f (body.drop 1).toString
+      return ({s with given := c.toString :: s.given}, rest)
   throw s!"unsupported option {arg}"
 
 def parseFrom (s : Settings) : Nat → List String → Result Settings
@@ -218,6 +229,7 @@ def memoryNames (s : Settings) : List String :=
 
 def parse (args : List String) : Result Settings := do
   let s ← ({} : Settings).parseFrom args.length args
+  s.conflicts
   return {s with options.memoryNames := s.memoryNames}
 
 end Settings

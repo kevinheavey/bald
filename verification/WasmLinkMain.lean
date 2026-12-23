@@ -1,4 +1,4 @@
-import WasmLinkFinish
+import WasmLinkCombineWrite
 
 /-! `WasmLinkMain ARGUMENTS...` links as `wasm-ld` does, with the same
 arguments. See clanker-docs/link-wasm.md. -/
@@ -13,7 +13,7 @@ def run (args : List String) : IO Unit := do
   let s ← CoreLink.get (Settings.parse args)
   if s.inputs.isEmpty then throw (IO.userError "no input files")
   let inputs ← s.inputs.mapM s.load
-  let (out, warnings) ← CoreLink.get (Meaning.link s inputs)
+  let (out, warnings) ← CoreLink.get ((if s.relocatable then Meaning.combine else Meaning.link) s inputs)
   for w in warnings do IO.eprintln s!"wasm-ld: warning: {w}"
   IO.FS.writeBinFile s.output out
   IO.setAccessRights s.output ⟨⟨true, true, true⟩, ⟨true, false, true⟩, ⟨true, false, true⟩⟩

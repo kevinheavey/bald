@@ -123,11 +123,13 @@ def Link.offers? (l : Link) (table : Bool) : Result (List Offered) := do
   let names := (l.required ++ extra).filter fun n => !l.options.memoryNames.contains n
   let (_, names) := names.foldl (fun (seen, out) n =>
     if seen.contains n then (seen, out) else (seen.insert n, n :: out)) ((∅ : Std.HashSet String), [])
-  names.reverse.mapM fun name => match l.offer? name with
-    | some o => .ok o
-    | none => .error (if l.options.entry = some name
-        then s!"entry symbol not defined (pass --no-entry to suppress): {name}"
-        else s!"symbol exported via --export not found: {name}")
+  -- An `export_name` is not a symbol, so options cannot ask for one.
+  let symbol (name : String) := l.chosen.contains name || l.absent name ||
+    [SymbolKind.func, .global, .data, .table].any (isMade · name)
+  for name in l.options.entry do
+    require (symbol name) s!"entry symbol not defined (pass --no-entry to suppress): {name}"
+  for name in l.options.exports do require (symbol name) s!"symbol exported via --export not found: {name}"
+  names.reverse.mapM fun name => must (l.offer? name) s!"cannot export {name}"
 
 /-- Everything that the kept parts of all files hold. -/
 def Link.everything (l : Link) : List Thing :=
@@ -178,14 +180,18 @@ def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
     l.reachFrom constructors found [.made "__wasm_call_ctors"]
   else return found
 
+/-- The symbols that a file has direct calls through. -/
+def called (o : ObjectFile) : Std.HashSet Nat :=
+  o.code.foldl (fun s fixups => fixups.foldl (fun (s : Std.HashSet Nat) fx =>
+    match fx.target with
+    | .symbol i => if (field? fx.kind).any (·.2 = .func) then s.insert i else s
+    | _ => s) s) {}
+
 /-- Calls that do not agree with the type of the function they reach. -/
 def Link.mismatches (l : Link) : List String :=
   (List.range l.files.size).flatMap fun f =>
     let o := l.files[f]!
-    let called := o.code.foldl (fun s fixups => fixups.foldl (fun (s : Std.HashSet Nat) fx =>
-      match fx.target with
-      | .symbol i => if (field? fx.kind).any (·.2 = .func) then s.insert i else s
-      | _ => s) s) {}
+    let called := called o
     (List.range o.symbols.size).filterMap fun i =>
       if !called.contains i then none else
       match l.referent f i, l.callee f i with

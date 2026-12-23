@@ -138,7 +138,7 @@ def Image.pointed (im : Image) : Claim → Result Nat
   | _ => .error "not a pointer"
 
 def Link.plan (l : Link) (s : Settings) : Result Plan := do
-  let offers ← l.offers? s.exportTable
+  let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && l.files.any (·.module.imports.any (isTable ·.item)))
   let r ← l.gather offers
   let rank : Std.HashMap Nat Nat := l.listed.zipIdx.foldl (fun m (f, i) => m.insert f i) {}
   /- Things of one kind in the order of the files. -/
