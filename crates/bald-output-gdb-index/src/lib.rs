@@ -253,12 +253,13 @@ fn prepare_in<'a>(
     // Unit range decoding and the symbol table are independent. Range work is
     // parallel per compilation unit; indexed collect and the final flatten
     // preserve the exact CU order used by the serialized table.
+    let tables = bald_output_gdb_units::Tables::of(cus.iter().copied());
     let (address_batches, plan) = par.join(
         |par| {
             par.iter(&cus)
                 .enumerate()
                 .map(|(i, unit)| -> Result<Vec<(u64, u64, u32)>> {
-                    let merged = bald_output_gdb_units::reuse::ranges(sections, unit, reuse)?;
+                    let merged = bald_output_gdb_units::reuse::ranges(sections, unit, &tables, reuse)?;
                     let cu = u32::try_from(i)
                         .map_err(|error| int_context(error, ".gdb_index compilation-unit index exceeds u32"))?;
                     Ok(merged.into_iter().map(|(low, high)| (low, high, cu)).collect())

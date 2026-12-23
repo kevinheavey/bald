@@ -98,7 +98,7 @@ type Rows = Vec<(u64, Option<SourceLine>)>;
 fn dwarf(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> gimli::Dwarf<Reader<'_>> {
     let endian = if big_endian { gimli::RunTimeEndian::Big } else { gimli::RunTimeEndian::Little };
     let slice = |index: usize| gimli::EndianSlice::new(&data[index], endian);
-    gimli::Dwarf {
+    let mut dwarf = gimli::Dwarf {
         debug_info: slice(0).into(),
         debug_abbrev: slice(1).into(),
         debug_line: slice(2).into(),
@@ -107,7 +107,9 @@ fn dwarf(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> gimli::Dwarf<Rea
         debug_str_offsets: slice(5).into(),
         debug_addr: slice(6).into(),
         ..Default::default()
-    }
+    };
+    dwarf.populate_abbreviations_cache(gimli::AbbreviationsCacheStrategy::Duplicates);
+    dwarf
 }
 
 /// Line `line` of the file with `index` in a unit's line table.

@@ -97,6 +97,8 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
         if matches!(section.sectname.as_str(), "__debug_info" | "__debug_types") {
             let abbrev = DebugAbbrev::new(abbrev.map_or(&[], |s| object.section_bytes(s)), LittleEndian);
             let explicit = explicit_fields(section);
+            // Units next to each other can share one large table.
+            let mut table = None;
             let mut apply = |unit: gimli::UnitHeader<EndianSlice<'_, LittleEndian>>| -> Result<()> {
                 let bytes = contribution(out, place, oi, si, section)?;
                 let unit_start = unit.offset().0;
@@ -104,8 +106,13 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
                 let abbrev_at =
                     unit_start + unit.format().initial_length_size() as usize + if unit.version() >= 5 { 4 } else { 2 };
                 patch(bytes, abbrev_at, width, base(object, oi, "__debug_abbrev", place))?;
-                let abbreviations = unit.abbreviations(&abbrev)?;
-                let mut entries = unit.entries_raw(&abbreviations, None)?;
+                let offset = unit.debug_abbrev_offset();
+                let known = table.take().filter(|&(at, _)| at == offset);
+                let (_, abbreviations) = &*table.insert(match known {
+                    Some(known) => known,
+                    None => (offset, unit.abbreviations(&abbrev)?),
+                });
+                let mut entries = unit.entries_raw(abbreviations, None)?;
                 while !entries.is_empty() {
                     let Some(abbreviation) = entries.read_abbreviation()? else {
                         continue;

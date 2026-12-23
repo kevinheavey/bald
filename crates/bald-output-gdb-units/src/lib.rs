@@ -1,10 +1,12 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::Endian;
 use bald_dwarf_read::{
-    DW_AT_ADDR_BASE, DW_AT_HIGH_PC, DW_AT_LOW_PC, DW_AT_RANGES, DW_AT_RNGLISTS_BASE, Reader, Value,
+    Abbrevs, DW_AT_ADDR_BASE, DW_AT_HIGH_PC, DW_AT_LOW_PC, DW_AT_RANGES, DW_AT_RNGLISTS_BASE, Reader, Value,
     parse_abbrevs_traced, short,
 };
 use bald_error::implementation::integer_context as int_context;
+use bald_par::Once;
+use rustc_hash::FxHashMap;
 pub mod pubnames;
 pub mod reuse;
 /// Everything the builder reads out of the image.
@@ -125,22 +127,71 @@ pub fn units<const DWARF4_TYPES: bool>(section: &[u8], endian: Endian) -> Result
     Ok(out)
 }
 
+/// The abbreviation tables that neighbouring units share, as all of a full
+/// LTO's do, by offset. Units of ordinary objects share none.
+pub fn shared_abbrevs<'a>(units: impl IntoIterator<Item = &'a Unit>) -> Vec<u64> {
+    let mut shared = Vec::new();
+    let mut last = None;
+    for unit in units {
+        if last == Some(unit.abbrev_offset) && shared.last() != last.as_ref() {
+            shared.push(unit.abbrev_offset);
+        }
+        last = Some(unit.abbrev_offset);
+    }
+    shared.sort_unstable();
+    shared.dedup();
+    shared
+}
+
+/// An abbreviation table, where it ends, and whether by a terminator.
+struct Table {
+    abbrevs: Abbrevs,
+    end: usize,
+    terminated: bool,
+}
+impl Table {
+    fn parse(section: &[u8], offset: u64) -> Result<Self> {
+        let mut read = (0, false);
+        let abbrevs = parse_abbrevs_traced(section, offset, |end, terminated| read = (end, terminated))?;
+        Ok(Self { abbrevs, end: read.0, terminated: read.1 })
+    }
+}
+
+/// Parses each table of [`shared_abbrevs`] once. A malformed one is `None`.
+#[derive(Default)]
+pub struct Tables(FxHashMap<u64, Once<Option<Table>>>);
+impl Tables {
+    pub fn of<'a>(units: impl IntoIterator<Item = &'a Unit>) -> Self {
+        Self(shared_abbrevs(units).into_iter().map(|offset| (offset, Once::new())).collect())
+    }
+    fn get(&self, section: &[u8], offset: u64) -> Option<&Table> {
+        self.0.get(&offset)?.get_or_init(|| Table::parse(section, offset).ok()).as_ref()
+    }
+}
+
 /// The address ranges one unit's code occupies.
 pub fn unit_ranges(sections: &DebugSections<'_>, unit: &Unit) -> Result<Vec<(u64, u64)>> {
-    decoded_ranges(sections, unit, &mut |_, _, _, _| {})
+    decoded_ranges(sections, unit, &Tables::default(), &mut |_, _, _, _| {})
 }
 fn decoded_ranges(
     sections: &DebugSections<'_>,
     unit: &Unit,
+    tables: &Tables,
     trace: &mut impl FnMut(u8, usize, usize, bool),
 ) -> Result<Vec<(u64, u64)>> {
-    let abbrevs = parse_abbrevs_traced(sections.abbrev, unit.abbrev_offset, |end, terminated| {
-        let start = unit.abbrev_offset as usize;
-        trace(0, start, end - start, true);
-        if !terminated {
-            trace(0, end, 1, false);
+    let own;
+    let table = match tables.get(sections.abbrev, unit.abbrev_offset) {
+        Some(table) => table,
+        None => {
+            own = Table::parse(sections.abbrev, unit.abbrev_offset)?;
+            &own
         }
-    })?;
+    };
+    let start = unit.abbrev_offset as usize;
+    trace(0, start, table.end - start, true);
+    if !table.terminated {
+        trace(0, table.end, 1, false);
+    }
     let unit_section =
         sections.info.get(..unit.end_offset).context("malformed DWARF: unit end is outside its section")?;
     let mut r = Reader::at(unit_section, unit.die_offset)?.with_endian(sections.endian);
@@ -148,7 +199,7 @@ fn decoded_ranges(
     if code == 0 {
         return Ok(Vec::new());
     }
-    let Some(attrs) = abbrevs.decls.get(&code) else {
+    let Some(attrs) = table.abbrevs.decls.get(&code) else {
         bail!("malformed DWARF: unit at {:#x} has no abbreviation {code}", unit.offset);
     };
     let mut low_pc: Option<Value> = None;

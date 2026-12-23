@@ -65,7 +65,7 @@ pub fn discover(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, 
         Endian::Little => RunTimeEndian::Little,
         Endian::Big => RunTimeEndian::Big,
     };
-    let dwarf = Dwarf::load(|id| -> Result<Read<'_>> {
+    let mut dwarf = Dwarf::load(|id| -> Result<Read<'_>> {
         let bytes = match id {
             gimli::SectionId::DebugInfo => sections.info,
             gimli::SectionId::DebugAbbrev => sections.abbrev,
@@ -78,6 +78,12 @@ pub fn discover(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, 
         };
         Ok(EndianSlice::new(bytes, endian))
     })?;
+    for offset in bald_output_gdb_units::shared_abbrevs(missing) {
+        let offset = gimli::DebugAbbrevOffset(usize::try_from(offset)?);
+        if let Ok(table) = dwarf.debug_abbrev.abbreviations(offset) {
+            dwarf.abbreviations_cache.set::<Read<'_>>(offset, std::sync::Arc::new(table));
+        }
+    }
     // Indexed collection preserves CU order and chooses the first unsupported
     // unit deterministically. Parent indices stay local to each batch.
     let parsed: Vec<_> = par.iter(missing).with_max_len(1).map(|unit| units::decode(&dwarf, unit)).collect();

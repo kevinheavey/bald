@@ -67,7 +67,7 @@ pub fn discover(par: &bald_par::Par, sections: &DebugSections<'_>, strings: &Str
         Endian::Little => RunTimeEndian::Little,
         Endian::Big => RunTimeEndian::Big,
     };
-    let dwarf = gimli::Dwarf::load(|id| -> Result<Read<'_>> {
+    let mut dwarf = gimli::Dwarf::load(|id| -> Result<Read<'_>> {
         let bytes = match id {
             gimli::SectionId::DebugInfo => sections.info,
             gimli::SectionId::DebugAbbrev => sections.abbrev,
@@ -81,6 +81,12 @@ pub fn discover(par: &bald_par::Par, sections: &DebugSections<'_>, strings: &Str
         Ok(EndianSlice::new(bytes, endian))
     })?;
     let units = units::<false>(sections.info, sections.endian)?;
+    for offset in bald_output_gdb_units::shared_abbrevs(units.iter().filter(|unit| unit.type_unit.is_none())) {
+        let offset = gimli::DebugAbbrevOffset(usize::try_from(offset)?);
+        if let Ok(table) = dwarf.debug_abbrev.abbreviations(offset) {
+            dwarf.abbreviations_cache.set::<Read<'_>>(offset, std::sync::Arc::new(table));
+        }
+    }
     Ok({
         par.iter(&units)
             .with_max_len(1)

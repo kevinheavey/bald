@@ -1,4 +1,4 @@
-use super::{DebugSections, Unit, decoded_ranges};
+use super::{DebugSections, Tables, Unit, decoded_ranges};
 use anyhow::Result;
 use bald_binary_read::endian::{ByteOrder, Endian, Le};
 use bald_relink_reuse::{Key, Session};
@@ -66,9 +66,10 @@ fn coalesce(mut ranges: Vec<(u64, u64)>, zero: bool, addr_size: u8) -> Vec<(u64,
 }
 /// Cached coordinates are CU-independent; the caller supplies its current CU
 /// table index. Only tables actually read by this unit join the manifest.
-pub fn ranges(s: &DebugSections<'_>, unit: &Unit, reuse: Option<&Session>) -> Result<Vec<(u64, u64)>> {
+pub fn ranges(s: &DebugSections<'_>, unit: &Unit, tables: &Tables, reuse: Option<&Session>) -> Result<Vec<(u64, u64)>> {
     let Some(session) = reuse else {
-        return Ok(coalesce(super::unit_ranges(s, unit)?, s.zero_is_mapped, unit.addr_size));
+        let ranges = decoded_ranges(s, unit, tables, &mut |_, _, _, _| {})?;
+        return Ok(coalesce(ranges, s.zero_is_mapped, unit.addr_size));
     };
     let mut key = Key::default();
     key.bytes(b"gdb-cu-ranges");
@@ -107,7 +108,7 @@ pub fn ranges(s: &DebugSections<'_>, unit: &Unit, reuse: Option<&Session>) -> Re
             spans.push((kind, at, len, present));
         }
     };
-    let ranges = coalesce(decoded_ranges(s, unit, &mut trace)?, s.zero_is_mapped, unit.addr_size);
+    let ranges = coalesce(decoded_ranges(s, unit, tables, &mut trace)?, s.zero_is_mapped, unit.addr_size);
     if let Some(bytes) = encode(s, dependencies, &ranges) {
         session.record(key, &bytes);
     }

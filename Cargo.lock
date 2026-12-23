@@ -16042,7 +16042,9 @@ dependencies = [
  "bald-binary-read",
  "bald-dwarf-read",
  "bald-error",
+ "bald-par",
  "bald-relink-reuse",
+ "rustc-hash",
  "twox-hash",
 ]
 
