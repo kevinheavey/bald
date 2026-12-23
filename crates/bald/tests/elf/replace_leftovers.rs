@@ -266,3 +266,16 @@ fn the_dynamic_table_follows_an_initializer_an_edit_adds_or_drops() {
         (printed(image), ["(INIT)", "(FINI)"].map(|tag| tags.contains(tag)))
     });
 }
+
+/// `--warn-backrefs` names the reference that extracts a member from an
+/// archive before it: an edit can make that another object's.
+#[test]
+fn an_edit_can_leave_a_backward_reference_to_warn_of() {
+    let uses = "int lazy(void); int g(void) { return lazy(); }";
+    let plain = "int g(void) { return 1; }";
+    let member = "int lazy(void) { return 0; }";
+    let late = "int lazy(void); int f(int x) { return x + lazy(); }";
+    let files = [("main.c", MAIN), ("g.c", uses), ("lazy.c", member), ("f.c", late)];
+    let edits = [("g.c", plain), ("f.c", "int f(int x) { return x; }"), ("f.c", late)];
+    compare((&["-O1"], &["-Wl,--warn-backrefs"]), &files, &edits, warnings);
+}
