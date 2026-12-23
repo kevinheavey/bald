@@ -3680,6 +3680,35 @@ fn rlib_steps_with(main: &str, steps: &[&[(&str, &str)]], after: &[&str]) -> Opt
     Some(verdicts)
 }
 
+/// A rebuilt rlib's members have new unit suffixes, which the map shows: a
+/// patch keeps the map's names, so such a relink writes a new map in full.
+#[test]
+fn maps_name_the_members_of_a_rebuilt_rlib() {
+    let Some(mut t) = Relink::with_clang(&["--incremental"]) else { return };
+    t.add("main.c", RLIB_MAIN, &["-O1"]);
+    let rlib = t.path("libdep-a8ad5cf6355cea55.rlib");
+    t.inputs.push(rlib.to_string_lossy().into_owned());
+    let map = format!("--Map={}", t.path("out.map").display());
+    let scratch_map = format!("--Map={}", t.path("scratch.map").display());
+    for (session, k, want) in
+        [("0000001", 1, Verdict::Full), ("0000002", 2, Verdict::Full), ("0000002", 3, Verdict::Patch)]
+    {
+        let source = format!("int k = {k};\nint dep(int x) {{ return x + k; }}\n");
+        let name = format!("dep-a8ad5cf6355cea55.1kq0wd8hd5c3dsdg5nb81w3ce.{session}.rcgu.c");
+        let object = t.compile(&name, &source, &["-O1"]);
+        let _ = std::fs::remove_file(&rlib);
+        if !pack_archive(&rlib, &[object]) {
+            eprintln!("skipping: llvm-ar unavailable");
+            return;
+        }
+        let log = t.link("out.wasm", &[&map]);
+        assert_eq!(verdict(&log), want, "{session} {k}: {}", String::from_utf8_lossy(&log.stderr));
+        assert_eq!(verdict(&t.link("scratch/out.wasm", &[&scratch_map])), Verdict::Full);
+        let read = |name| std::fs::read_to_string(t.path(name)).unwrap();
+        assert_eq!(read("out.map"), read("scratch.map"), "{session} {k}");
+    }
+}
+
 const RLIB_MAIN: &str = "int dep(int);\n__attribute__((export_name(\"t_a\"))) int t_a(void) { return dep(2); }\n";
 
 /// A member an in-place patch changed is known by its new bytes: rebuilt

@@ -208,6 +208,10 @@ fn patch_file(
                 if stable(member.name) != stable(&recorded.name) {
                     return Err("a changed archive's members were renamed or reordered".into());
                 }
+                // A patch keeps the map, which names members in full.
+                if patch.opts.map.is_some() && member_name(name, member.name) != member_name(name, &recorded.name) {
+                    return Err("a changed archive's members were renamed, and the map names them".into());
+                }
                 patch_member(patch, recorded, member.name, member.data)?;
             }
             Ok(())
