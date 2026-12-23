@@ -16,6 +16,7 @@ bald-error.workspace = true
 bald-lto-abi.workspace = true
 bald-resolve-bind-undefined.workspace = true
 bald-elf-error-policy.workspace = true
+bald-elf-reserved-symbols.workspace = true
 bald-script-gc-roots.workspace = true
 bald-resolve-wrap-metadata.workspace = true
 bald-resolve-wrappers.workspace = true

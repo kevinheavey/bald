@@ -23040,6 +23040,7 @@ dependencies = [
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-error-policy",
+ "bald-elf-reserved-symbols",
  "bald-error",
  "bald-input-storage",
  "bald-input-types",

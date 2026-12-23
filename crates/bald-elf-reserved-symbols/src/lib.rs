@@ -294,6 +294,40 @@ pub fn eh_frame_hdr(
     Ok(())
 }
 
+/// Refuse an object's own definition of a table's base symbol. LLD does so for
+/// the GOT's in every link; GNU ld makes the GOT and `.dynamic` before it reads
+/// a PIE's or library's first input, whose strong definition is then a second.
+pub fn check_table_bases(
+    mid: &bald_resolve_shards::ResolveMid<'_>,
+    files: &[bald_input_types::FileRef<'_>],
+    lld: bool,
+    gnu_dynamic: bool,
+) -> anyhow::Result<()> {
+    let ppc64 = files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_PPC64);
+    let names: &[&[u8]] = match (lld, ppc64) {
+        (true, true) => &[b".TOC."],
+        (true, false) => &[b"_GLOBAL_OFFSET_TABLE_"],
+        (false, _) if !gnu_dynamic => &[],
+        (false, true) => &[b"_DYNAMIC"],
+        (false, false) => &[b"_GLOBAL_OFFSET_TABLE_", b"_DYNAMIC"],
+    };
+    for &name in names {
+        let Some(bald_resolve_types::Definition::Section(origin)) = mid.lookup_def(name) else { continue };
+        let file = files[origin.file.index()];
+        let name = String::from_utf8_lossy(name);
+        if lld {
+            return Err(bald_error::resolution(format!(
+                "{} cannot redefine linker defined symbol '{name}'",
+                file.name
+            )));
+        }
+        if file.symbols[origin.sym.index()].binding() != bald_elf_types::STB_WEAK {
+            return Err(bald_error::resolution(format!("multiple definition of `{name}' in {}", file.name)));
+        }
+    }
+    Ok(())
+}
+
 /// GNU synthetic definitions that stay local in the static symbol table.
 pub fn local_symbol(name: &[u8]) -> bool {
     matches!(

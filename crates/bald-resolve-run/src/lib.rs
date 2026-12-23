@@ -360,6 +360,9 @@ pub fn resolve_finish<'link>(
         wrap,
         script: script_layout,
     } = *options;
+    if !relocatable {
+        bald_elf_reserved_symbols::check_table_bases(&mid, files, symbols.ld_lld, pic && !allow_multiple_definitions)?;
+    }
     let script_layout = script_layout.as_deref();
     // With no replacing SECTIONS script, define the standard image bounds.
     let standard_symbols = script_layout.is_none_or(|script| script.insert().is_some() || script.default_precedes);
