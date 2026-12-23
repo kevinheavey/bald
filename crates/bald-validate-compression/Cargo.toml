@@ -22,6 +22,7 @@ bald-validate-bindings = { path = "../bald-validate-bindings" }
 bald-validate-elf = { path = "../bald-validate-elf" }
 bald-validate-groups = { path = "../bald-validate-groups" }
 bald-validate-invocation = { path = "../bald-validate-invocation" }
+bald-validate-retired = { path = "../bald-validate-retired" }
 memchr.workspace = true
 miniz_oxide.workspace = true
 ruzstd.workspace = true

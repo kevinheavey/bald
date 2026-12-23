@@ -3707,6 +3707,7 @@ dependencies = [
  "bald-elf-replace-headers",
  "bald-elf-replace-image",
  "bald-elf-replace-object",
+ "bald-elf-replace-own",
  "bald-elf-replace-pads",
  "bald-elf-replace-plan",
  "bald-elf-replace-quiet",
@@ -24728,6 +24729,7 @@ dependencies = [
  "bald-validate-groups",
  "bald-validate-invocation",
  "bald-validate-placement",
+ "bald-validate-retired",
  "memchr",
  "miniz_oxide",
  "ruzstd",
@@ -25042,6 +25044,13 @@ dependencies = [
 
 [[package]]
 name = "bald-validate-reserve"
+version = "0.1.0"
+dependencies = [
+ "bald-validate-elf",
+]
+
+[[package]]
+name = "bald-validate-retired"
 version = "0.1.0"
 dependencies = [
  "bald-validate-elf",

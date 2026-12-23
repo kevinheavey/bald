@@ -4,6 +4,7 @@ mod replace_copies;
 mod replace_imports;
 mod replace_leftovers;
 mod replace_tls;
+mod replace_tools;
 
 use bald_elf64_view::Elf64View;
 use bald_test_support_base::bald_as;

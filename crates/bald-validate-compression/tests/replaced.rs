@@ -31,16 +31,17 @@ fn unit(abbrev: u32, body: &[u8]) -> Vec<u8> {
     unit
 }
 
-/// An emptied unit of `unit`'s length, naming the one-entry table at `stub`.
+/// An emptied unit of `unit`'s length, naming the table at `stub`.
 fn emptied(unit: &[u8], stub: u32) -> Vec<u8> {
     let mut empty = unit.to_vec();
     empty[6..10].copy_from_slice(&stub.to_le_bytes());
     empty[11] = 1;
     empty[12..].fill(0);
+    empty[12] = (unit.len() - 13) as u8;
     empty
 }
 
-const STUB: [u8; 6] = [1, 0x11, 0, 0, 0, 0];
+const STUB: [u8; 14] = [1, 0x11, 0, 0x80, 0x40, 0x09, 0, 0, 2, 0x11, 0, 0, 0, 0];
 
 /// An object whose unit's abbreviation offset is a field against its table.
 fn object<'a>(info: &'a [u8], abbrev: &'a [u8]) -> Elf<'a> {
@@ -96,8 +97,8 @@ fn an_edited_unit_is_appended_and_its_old_one_emptied() {
     assert!(refused(check(&info(&relocate(&old_a, 0), new_at), &abbrev, true), stale));
     // The appended unit must name its own appended table.
     assert!(refused(check(&info(&emptied(&old_a, stub_at), b_at), &abbrev, true), "missing DWARF contribution"));
-    // The emptied unit's table must be the one-entry stub.
-    let no_stub = [&old_abbrev[..], &b_abbrev, &[9; 6], &new_abbrev].concat();
+    // The emptied unit's table must be the stub.
+    let no_stub = [&old_abbrev[..], &b_abbrev, &[9; 14], &new_abbrev].concat();
     assert!(refused(check(&info(&emptied(&old_a, stub_at), new_at), &no_stub, true), stale));
     // Only a re-placing link may append and empty.
     assert!(refused(check(&info(&emptied(&old_a, stub_at), new_at), &abbrev, false), "changed DWARF bytes"));
