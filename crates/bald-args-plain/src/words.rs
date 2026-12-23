@@ -52,6 +52,7 @@ fn attached(name: &str) -> bool {
             | "--soname"
             | "-soname"
             | "--dependency-file"
+            | "--architecture"
             | "-Map"
             | "--Map"
     )
@@ -102,7 +103,7 @@ fn word<'arg>(
     if arg == "-z" {
         let Some(word) = next else { return 0 };
         // `-z text` also replaces an earlier `--warn-textrel`, which is not one of these words.
-        return if keyword::set(word, &mut link.z) { 2 } else { 0 };
+        return if keyword::set(word, link) { 2 } else { 0 };
     }
     if arg == "-m" {
         let Some(name) = next else { return 0 };

@@ -211,6 +211,11 @@ ChoiceSet	args	args-tables:src/choice.rs	if on { PackingFormat::Relr } else { Pa
 ChooseNext	args	args-plain:src/words.rs	!matches!(arg, "--build-id" | "--icf")	!matches!(arg, "--build-id")	some (0, false, false)	some (2, false, true)	CommandTaken	choose_none
 MapLast	args	args-tables:src/named.rs	common.print_map = false;	common.print_map &= true;	some false	some true	CommandNamed	set_named
 GroupMark	args	args-tables:src/settings.rs	link.z.flags.dt_flags_1 |= DF_1_GROUP;	link.z.flags.dt_flags_1 = DF_1_GROUP;	some (3, false, 4100)	some (3, false, 4)	CommandNamed	set_setting
+FeatureRow	args	args-tables:src/feature.rs	"shstk" => Self::ShadowStack	"shstk" => Self::LandingPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
+FeatureSet	args	args-tables:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.ibt_plt = true	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
+PageSize	args	args-tables:src/number.rs	digits(hex, 16)	digits(hex, 10)	some (2, false, some 4096)	some (2, false, some 1000)	CommandNumbers	number_ok
+StackSize	args	args-tables:src/keyword.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
+BaseAddress	args	args-tables:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact

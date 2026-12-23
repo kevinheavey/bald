@@ -20,7 +20,7 @@ def symbol (raw : String) : ResultOf SymbolName := do
     return ⟨xs,h.1,h.2.1,h.2.2⟩
   throw "invalid symbol name"
 
-private def number (s : String) : ResultOf Nat := do
+def numeral (s : String) : ResultOf Nat := do
   let hex := s.startsWith "0x" || s.startsWith "0X"
   let digits := if hex then (s.drop 2).toString else s
   if digits.isEmpty || (!hex && digits.length > 1 && digits.startsWith "0") then
@@ -34,6 +34,17 @@ private def number (s : String) : ResultOf Nat := do
     if value ≥ 2^64 then throw "assignment outside ELF64"
   return value
 
+/-- The name in `NAME=VALUE`, and the value if there is a `=`. -/
+def cut (raw : String) : String × Option String :=
+  let name := String.ofList (raw.toList.takeWhile (· != '='))
+  match raw.toList.dropWhile (· != '=') with
+  | [] => (name,none)
+  | _::value => (name,some (String.ofList value))
+
+/-- GNU ld and LLD read the addresses after -T and --section-start as hexadecimal. -/
+def hexadecimal (s : String) : ResultOf Nat :=
+  numeral (if s.startsWith "0x" || s.startsWith "0X" then s else "0x" ++ s)
+
 /-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. -/
 private def definition (raw : String) : ResultOf Definition := do
   let bad := fun {α : Type} => (invalid s!"expected NAME=VALUE, found {raw}" : ResultOf α)
@@ -41,9 +52,9 @@ private def definition (raw : String) : ResultOf Definition := do
   let value := value.trimAscii.toString
   let _ ← symbol name
   if value.isEmpty then bad
-  if value.front.isDigit then return ⟨name,none,← number value⟩
+  if value.front.isDigit then return ⟨name,none,← numeral value⟩
   let part := fun (sep : String) (sign : Int) => match value.splitOn sep with
-    | [target,n] => (number n.trimAscii.toString).toOption.map fun n =>
+    | [target,n] => (numeral n.trimAscii.toString).toOption.map fun n =>
       Definition.mk name (some target.trimAscii.toString) (sign*n)
     | _ => none
   let d := ((part "+" 1).or (part "-" (-1))).getD ⟨name,some value,0⟩
@@ -101,16 +112,18 @@ def State.add (s : State) (path : String) : State := s.addInput (.file path s.fl
 
 /-- Loader settings of -z. -/
 def keyword (s : State) (word : String) : ResultOf State := do
-  let name::value := word.splitOn "=" | invalid s!"unknown keyword -z {word}"
+  let (name,value) := cut word
   let s := s.link fun j => {j with given := j.given ++ ["-z " ++ name]}
-  if !value.isEmpty then
+  if let some value := value then
     match name with
     | "max-page-size" =>
-      let size ← number ("=".intercalate value)
+      let size ← numeral value
       unless 4096 ≤ size && size ≤ 2^30 && 2^size.log2 == size do invalid s!"invalid page size {size}"
       return s.loading ({· with pageSize := size})
     | "stack-size" =>
-      let stack ← number ("=".intercalate value)
+      let stack ← numeral value
+      -- GNU ld reads a signed number.
+      unless stack < 2^63 || s.job.options.flavor == some .lld do invalid s!"invalid stack size {stack}"
       return s.loading ({· with stack})
     | _ =>
       unless inertKeywordValues.contains name || inertKeywords.contains word do invalid s!"unknown keyword -z {word}"
@@ -280,9 +293,6 @@ def nullary (name : String) : Option (State → ResultOf State) :=
 def optionalValue := ["build-id","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
-/-- GNU ld and LLD read the addresses after -T and --section-start as hexadecimal. -/
-def hexadecimal (x : String) : ResultOf Nat := number (if x.toLower.startsWith "0x" then x else "0x"++x)
-
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
   if inertValue.contains name || optionalValue.contains name && name != "build-id" then some fun s _ => pure s else
@@ -317,7 +327,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "audit" => some fun s x => pure (s.tag 0x6ffffefc x)
   | "depaudit" => some fun s x => pure (s.tag 0x6ffffefb x)
   | "image-base" => some fun s x => do
-    let base ← number x
+    -- GNU ld reads it like -Ttext-segment.
+    let base ← if s.job.options.flavor == some .lld then numeral x else hexadecimal x
     return s.loading ({· with base})
   | "Ttext-segment" => some fun s x => do
     let base ← hexadecimal x
@@ -429,13 +440,6 @@ def shortNullary : List (String × String) :=
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
    ("-r","relocatable"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-w","w"),("-V","V"),("-g","g")]
-
-/-- The name in `NAME=VALUE`, and the value if there is a `=`. -/
-def cut (raw : String) : String × Option String :=
-  let name := String.ofList (raw.toList.takeWhile (· != '='))
-  match raw.toList.dropWhile (· != '=') with
-  | [] => (name,none)
-  | _::value => (name,some (String.ofList value))
 
 /-- A long name can follow one dash, except where GNU ld reads the
 first letter as a short option with an attached argument. -/

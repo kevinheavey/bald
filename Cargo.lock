@@ -1041,11 +1041,13 @@ dependencies = [
  "bald-args-elf",
  "bald-args-elf-formats",
  "bald-args-state",
+ "bald-args-targets",
  "bald-args-unresolved",
  "bald-args-values",
  "bald-args-z-loader",
  "bald-args-z-switches",
  "bald-elf-types",
+ "bald-layout-control",
 ]
 
 [[package]]

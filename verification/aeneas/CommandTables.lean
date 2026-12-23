@@ -8,6 +8,7 @@ open bald_args_tables.settings (Setting)
 open bald_args_tables.named (Named)
 open bald_args_tables (choice.folding choice.identity choice.packing choice.compression)
 open bald_args_tables.choice (Choice)
+open bald_args_tables.feature (Feature)
 namespace CommandTables
 
 /-- The options of `Setting::parse`. -/
@@ -43,7 +44,8 @@ def names : List (String × Named) :=
    ("-f",.Auxiliary),("--auxiliary",.Auxiliary),("--sysroot",.SystemRoot),
    ("--ignore-unresolved-symbol",.Overlooked),("--require-defined",.Required),("--keep-unique",.Unfolded),
    ("--wrap",.Wrapped),("-soname",.SharedName),("--soname",.SharedName),("-h",.SharedName),
-   ("--dependency-file",.Dependencies),("-Map",.Map),("--Map",.Map)]
+   ("--dependency-file",.Dependencies),("-Map",.Map),("--Map",.Map),
+   ("-A",.Architecture),("--architecture",.Architecture)]
 
 theorem parse_named (a : Str) : Named.parse a = ok (pick names a) := by
   simp only [Named.parse,core.str.traits.PartialEqStr.eq,bind_ok,
@@ -64,12 +66,24 @@ theorem parse_target (a : Str) : bald_args_tables.machine.target a = ok (pick ta
     targets,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite ok]
 
+/-- The words after `-z` that `Feature::parse` knows. -/
+def features : List (String × Feature) :=
+  [("ibt",.Landing),("ibtplt",.LandingPlt),("shstk",.ShadowStack),("separate-loadable-segments",.Separate .Loadable),
+   ("separate-code",.Separate .Code),("noseparate-code",.Separate .Off),("report-relative-reloc",.ReportRelative),
+   ("nomark-plt",.PlainPlt),("norewrite-endbr",.KeepEndbr),("nounique-symbol",.RepeatedLocals),
+   ("nomemory-seal",.Unsealed),("noextern-protected-data",.LocalProtected)]
+
+theorem parse_feature (a : Str) : Feature.parse a = ok (pick features a) := by
+  simp only [Feature.parse,core.str.traits.PartialEqStr.eq,bind_ok,
+    features,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite ok]
+
 /-- The long options that take a value after `=`. -/
 def attached : List String :=
   ["--output","--library","--library-path","--entry","--undefined","--rpath","-rpath",
    "--rpath-link","-rpath-link","--init","-init","--fini","-fini","--audit","--depaudit",
    "--filter","--auxiliary","--sysroot","--ignore-unresolved-symbol","--require-defined",
-   "--keep-unique","--wrap","--soname","-soname","--dependency-file","-Map","--Map"]
+   "--keep-unique","--wrap","--soname","-soname","--dependency-file","--architecture","-Map","--Map"]
 
 theorem attached_eq (a : Str) : bald_args_plain.words.attached a = ok (pick (attached.map (·,())) a).isSome := by
   simp only [bald_args_plain.words.attached,core.str.traits.PartialEqStr.eq,bind_ok,
@@ -91,17 +105,51 @@ def choices : List (String × List (String × Choice)) :=
      ("zlib-gabi",.Compression .Zlib),("zstd",.Compression .Zstd)]),
    ("--pack-dyn-relocs",[("none",.Packing false),("relr",.Packing true)])]
 
-/-- What `Choice::parse` makes of an option and its value. -/
-def choice (w x : String) : Option Choice := (choices.lookup w).bind (·.lookup x)
+/-- What `Choice::parse` makes of an option and its value. The reference reads `zstd`, but it cannot compress with it. -/
+def choice (w x : String) : Option Choice := if x = "zstd" then none else (choices.lookup w).bind (·.lookup x)
 
-theorem parse_choice (a x : Str) : Choice.parse a x = ok ((pick choices a).bind (pick · x)) := by
-  simp only [Choice.parse,choice.folding,choice.identity,choice.packing,choice.compression,
+theorem of_choice {w x : String} {c} (h : choice w x = some c) :
+    x ≠ "zstd" ∧ ∃ rows, choices.lookup w = some rows ∧ rows.lookup x = some c := by
+  unfold choice at h
+  split at h
+  · cases h
+  · rename_i other
+    exact ⟨other,Option.bind_eq_some_iff.mp h⟩
+
+/-- The options of `Choice::parse` that take an address. -/
+def bases : List String := ["--image-base","-Ttext-segment"]
+
+theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" ∨ a = str "-Ttext-segment" then do
+      let v ← bald_args_tables.number.address x
+      ok (v.map .Base)
+    else ok ((pick choices a).bind (pick · x)) := by
+  by_cases base : a = str "--image-base" ∨ a = str "-Ttext-segment"
+  · rw [ite_eq_left base]
+    have both : (a = str "--image-base") = True ∨ (a = str "--image-base") = False ∧ (a = str "-Ttext-segment") = True := by
+      by_cases one : a = str "--image-base"
+      · exact .inl (eq_true one)
+      · exact .inr ⟨eq_false one,eq_true (base.resolve_left one)⟩
+    unfold Choice.parse
+    simp only [core.str.traits.PartialEqStr.eq,bind_ok,toStr_str,decide_eq_true_eq]
+    rcases both with one | ⟨one,two⟩
+    · simp only [one,↓reduceIte]
+      congr 1
+      funext v
+      cases v <;> simp [core.option.Try.branch]
+    · simp only [one,two,↓reduceIte]
+      congr 1
+      funext v
+      cases v <;> simp [core.option.Try.branch]
+  rw [ite_eq_right base]
+  obtain ⟨n1,n2⟩ := not_or.mp base
+  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.identity,choice.packing,choice.compression,
     bald_args_values.hash_style,bald_args_values.orphans,bald_args_values.unresolved,
     core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str]
   repeat' split
   all_goals simp_all [core.option.Try.branch,pick]
 
 #print axioms attached_eq
+#print axioms parse_feature
 #print axioms parse_choice
 #print axioms parse_target
 #print axioms parse_setting

@@ -84,6 +84,14 @@ fn seen(state: &ParseState<'_>) -> String {
             z_state.packing_format.resolve(false).map(|p| (p.relr(), p.android())),
         ),
         (&common.args.map_file, common.empty_map_file, common.print_map),
+        (common.args.image_base, z_state.max_page_size, z_state.mark_plt, z_state.separate_code),
+        (
+            z_state.flags.stack_size,
+            z_state.flags.memory_seal,
+            z_state.flags.unique_locals,
+            z_state.flags.report_relative,
+        ),
+        format!("{:?}", z_state.flags.cet),
         (&common.args.dependency_file, common.information.no_standard_libraries, state.pe.no_default_libraries),
         (link.unresolved_diagnostics.action(false), link.unresolved_diagnostics.action(true)),
     );
@@ -182,7 +190,10 @@ fn both_routes_read_every_keyword_and_target_alike() {
         keep-text-section-prefix nokeep-text-section-prefix pack-relative-relocs nopack-relative-relocs global \
         globalaudit dynamic-undefined-weak nodynamic-undefined-weak start-stop-gc nostart-stop-gc unique nounique \
         initfirst interpose loadfltr nodefaultlib nodelete nodlopen nodump ibt force-ibt shstk ibtplt \
-        stack-size=0x10000 max-page-size=0x1000 common-page-size=4096 separate-code unknown";
+        stack-size=0x10000 stack-size=0 stack-size=9223372036854775808 stack-size=010 max-page-size=0x1000 max-page-size=0 \
+        max-page-size=3 max-page-size=0400 max-page-size= common-page-size=4096 separate-code noseparate-code \
+        separate-loadable-segments report-relative-reloc nomark-plt mark-plt norewrite-endbr nounique-symbol \
+        unique-symbol nomemory-seal noextern-protected-data retpolineplt unknown";
     let targets = "elf_x86_64 elf_amd64 elf32_x86_64 elf_i386 aarch64linux aarch64elf aarch64linuxb elf64lriscv elf64lppc \
         elf64loongarch armelf_linux_eabi armelf elf64_s390 m68kelf shlelf_linux shlelf elf32ppclinux elf32ppc \
         elf64_sparc elf_x86_64_fbsd gldelf_x86_64 unknown";
@@ -199,10 +210,11 @@ fn both_routes_read_every_keyword_and_target_alike() {
 
 #[test]
 fn both_routes_read_every_choice_alike() {
-    let options = "icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs";
+    let options = "icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
+        image-base Ttext-segment architecture";
     let values = "none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
         ignore-in-shared-libs sha1 tree md5 fast sha256 0x12 zlib zlib-gabi zlib-gnu zstd relr android android+relr \
-        None GNU Place ZLIB unknown";
+        None GNU Place ZLIB 0x400000 0X10 4096 0 00 +1 -1 ff 0x 0xg 10000000000000000 ffffffffffffffff unknown";
     for option in options.split(' ') {
         for value in values.split(' ').filter(|value| !value.is_empty()).chain([""]) {
             let joined = [format!("--{option}={value}"), format!("-{option}={value}"), format!("--{option}={value}=x")];

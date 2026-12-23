@@ -35,12 +35,20 @@ private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
     patterns := patterns ++ s.rules.map (·.pattern)
   return (versions,patterns)
 
-/-- GNU ld joins the audit libraries of several options, without repeats. LLD has no such option. -/
+/-- GNU ld joins the lists of several options, but leaves out one that stands in the earlier ones as a whole. -/
+def together (lists : List String) : String :=
+  let add := fun (all next : List String) =>
+    if (List.range (all.length+1)).any (next.isPrefixOf <| all.drop ·) then all else all ++ next
+  match lists.map (·.splitOn ":") with
+  | [] => ""
+  | x::xs => ":".intercalate (xs.foldl add x)
+
+/-- The audit libraries of all options in one tag. LLD has no such option. -/
 def auditors (tags : List (Nat × String)) : List (Nat × String) :=
   let isAudit := fun (n : Nat) => n == 0x6ffffefc || n == 0x6ffffefb
   let joined := fun (n : Nat) => match tags.filter (·.1 == n) with
     | [] => []
-    | xs => [(n,":".intercalate ((xs.flatMap (·.2.splitOn ":")).filter (!·.isEmpty)).eraseDups)]
+    | xs => [(n,together (xs.map (·.2)))]
   tags.filter (!isAudit ·.1) ++ joined 0x6ffffefc ++ joined 0x6ffffefb
 
 /-- `text` holds the placement scripts. -/
@@ -80,9 +88,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     needsEntry := j.explicitEntry
     init := SystemLink.named l.init, fini := SystemLink.named l.fini
     undefined := (j.options.forced ++ (script.elim [] fun (roots,_) => roots.externals)).map name
-    -- GNU ld drops repeated directories.
     -- LLD leaves out a path that is empty as a whole.
-    runpaths := (if j.options.flavor != some .lld then l.rpaths.eraseDups else if l.rpaths == [""] then [] else l.rpaths).map SystemLink.named
+    runpaths := (if j.options.flavor == some .lld then (if l.rpaths == [""] then [] else l.rpaths)
+      else if l.rpaths.isEmpty then [] else [together l.rpaths]).map SystemLink.named
     newTags := out.newDtags
     now := l.now
     relro := out.relro

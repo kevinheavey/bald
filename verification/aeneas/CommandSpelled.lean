@@ -5,104 +5,6 @@ The reference reads it like two words. Bald's driver splits it before `step`. -/
 open LinkReference.Command CommandWords CommandTables CommandOptions CommandLine CommandRead CommandSettings
 namespace CommandSpelled
 
-theorem cut_joined {n : String} (x : String) (plain : '=' ∉ n.toList) : cut (n ++ "=" ++ x) = (n,some x) := by
-  have before : ∀ c ∈ n.toList, (c != '=') = true := fun c m => by
-    simp only [bne_iff_ne,ne_eq]
-    rintro rfl
-    exact plain m
-  unfold cut
-  simp only [String.toList_append,show "=".toList = ['='] from rfl,List.append_assoc,
-    List.takeWhile_append_of_pos before,List.dropWhile_append_of_pos before]
-  simp
-
-/-- A long option with its value after `=`. -/
-theorem read_long {s : State} {w n : String} {f} (x : String) (rest : List String) (dash : w = "--" ++ n)
-    (plain : '=' ∉ n.toList) (long : ¬ n.length < 2) (v : optionalValue.contains n = false) (k : valued n = some f)
-    (h : longName w = some n) (c : cut n = (n,none)) :
-    parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
-  subst dash
-  have spelt : longName ("--" ++ n ++ "=" ++ x) = some (n ++ "=" ++ x) := by
-    unfold longName
-    rw [ite_eq_left (by simp [String.append_assoc])]
-    simp only [String.append_assoc,Option.some.injEq]
-    exact String.toList_inj.mp (by simp)
-  rw [read_valued x rest h c long v k,parse]
-  · simp only [spelt,cut_joined x plain,long,k]
-    simp
-  · intro e
-    have := congrArg List.length (congrArg String.toList e)
-    simp only [String.toList_append,List.length_append,show "=".toList = ['='] from rfl,List.length_cons] at this
-    omega
-
-/-- The same for a long option with one dash. -/
-theorem read_dash {s : State} {w n : String} {f} (x : String) (rest : List String) (dash : w = "-" ++ n)
-    (plain : '=' ∉ n.toList) (long : ¬ n.length < 2) (v : optionalValue.contains n = false) (k : valued n = some f)
-    (h : longName w = some n) (c : cut n = (n,none)) (first : n.startsWith "-" = false)
-    (free : (n.length < 2 || ["o","l"].any (n.startsWith ·)) = false) :
-    parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
-  subst dash
-  have spelt : longName ("-" ++ n ++ "=" ++ x) = some (n ++ "=" ++ x) := by
-    have text : (("-" ++ n ++ "=" ++ x).drop 1).toString = n ++ "=" ++ x := String.toList_inj.mp (by simp)
-    have two : ("-" ++ n ++ "=" ++ x).startsWith "--" = false := by
-      cases l : n.toList with
-      | nil => simp [← String.length_toList,l] at long
-      | cons d ds =>
-        have : d ≠ '-' := by
-          rintro rfl
-          simp only [String.startsWith_string_eq_false_iff,show "-".toList = ['-'] from rfl,l] at first
-          exact first ⟨ds,rfl⟩
-        simp only [String.startsWith_string_eq_false_iff,String.toList_append,l,show "-".toList = ['-'] from rfl,
-          show "--".toList = ['-','-'] from rfl]
-        rintro ⟨r,e⟩
-        simp only [List.cons_append,List.nil_append,List.cons.injEq,true_and] at e
-        exact this e.1.symm
-    have one : ("-" ++ n ++ "=" ++ x).startsWith "-" = true := by simp [String.append_assoc]
-    have size : ¬ ("-" ++ n ++ "=" ++ x).length < 3 := by
-      simp only [String.length_append,show "-".length = 1 from rfl,show "=".length = 1 from rfl]; omega
-    unfold longName
-    simp only [text,two,one,size,cut_joined x plain,free]
-    simp [k]
-  rw [read_valued x rest h c long v k,parse]
-  · simp only [spelt,cut_joined x plain,long,k]
-    simp
-  · intro e
-    have := congrArg List.length (congrArg String.toList e)
-    simp only [String.toList_append,List.length_append,show "=".toList = ['='] from rfl,show "-".toList = ['-'] from rfl,
-      show "--".toList = ['-','-'] from rfl,List.length_cons,List.length_nil,String.length_toList] at this
-    omega
-
-/-- A short option with its value in the same word. -/
-theorem read_attached {s : State} {w n : String} {d : Char} {f} (x : String) (rest : List String) (some_ : x ≠ "")
-    (letters : w.toList = ['-',d]) (h : longName (w ++ x) = none) (dash : d ≠ '-') (o : d ≠ 'O')
-    (c : shortNullary.lookup (w ++ x) = none) (b : short.lookup d = some n) (k : valued n = some f)
-    (h' : longName w = none) (c' : shortNullary.lookup w = none) :
-    parse s ((w ++ x)::rest) = parse s (w::x::rest) := by
-  have one : "-".toList = ['-'] := rfl
-  have two : "-O".toList = ['-','O'] := rfl
-  have l : w.startsWith "-" = true := by simp [letters,one]
-  have l' : (w ++ x).startsWith "-" = true := by simp [letters,one]
-  have z : w.startsWith "-O" = false := by simp [letters,two,o.symm]
-  have y : (w ++ x).startsWith "-O" = false := by simp [letters,two,o.symm]
-  have size : w.length = 2 := by rw [← String.length_toList,letters]; rfl
-  have more : 0 < x.length := by simpa [Nat.pos_iff_ne_zero] using some_
-  have ne : w ≠ "-" := by rintro rfl; simp [one] at letters
-  have ne' : w ++ x ≠ "-" := by
-    intro e
-    have := congrArg List.length (congrArg String.toList e)
-    simp [letters,one] at this
-  have rest_ : ((w ++ x).drop 2).toString = x := String.toList_inj.mp (by simp [letters])
-  rw [read_short_valued x rest h' (by simp only [l,beq_eq_false_iff_ne.mpr ne]; rfl) z (by omega) c'
-    (by simpa [letters] using b) k,parse]
-  · simp only [h,l',c,y,beq_eq_false_iff_ne.mpr ne',String.toList_append,letters,List.cons_append,
-      List.getElem?_cons_succ,List.getElem?_cons_zero,Option.bind_some,b,k,rest_,String.length_append,size,
-      show 2 + x.length > 2 by omega]
-    simp
-  · intro e
-    have := congrArg String.toList e
-    simp only [String.toList_append,letters,List.cons_append,List.nil_append,show "--".toList = ['-','-'] from rfl,
-      List.cons.injEq] at this
-    exact dash this.2.1
-
 /-- The options of `choices` that also take the value from the next word. LLD and gold only know
 `--icf=MODE`, and the value of `--build-id` is optional. -/
 def separate : List String :=
@@ -121,12 +23,14 @@ inductive Spelled : List String → List String → Prop
   | removal {w o raw ws} : removals.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | kind {w m raw ws} : kinds.lookup w = some m → Spelled raw ws → Spelled (w::raw) (w::ws)
   | value {w o x raw ws} : operands.lookup w = some o → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
-  | keyword {w k raw ws} : (w,k) ∈ keywords → Spelled raw ws → Spelled ("-z"::w::raw) ("-z"::w::ws)
+  | keyword {w k raw ws} : Keyword w k → Spelled raw ws → Spelled ("-z"::w::raw) ("-z"::w::ws)
   | machine {w target raw ws} : targets.lookup w = some target → Spelled raw ws → Spelled ("-m"::w::raw) ("-m"::w::ws)
   | setting {w o raw ws} : settings.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | named {w o x raw ws} : names.lookup w = some o → full o x = true → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
   | choice {w x c raw ws} : choice w x = some c → Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) ((w ++ "=" ++ x)::ws)
   | divided {w x c raw ws} : choice w x = some c → w ∈ separate → Spelled raw ws → Spelled (w::x::raw) ((w ++ "=" ++ x)::ws)
+  | base {w x n raw ws} : w ∈ bases → hexadecimal x = .ok n → Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) ((w ++ "=" ++ x)::ws)
+  | away {w x n raw ws} : w ∈ bases → hexadecimal x = .ok n → Spelled raw ws → Spelled (w::x::raw) ((w ++ "=" ++ x)::ws)
   | level {w raw ws} : w ∈ levels → Spelled raw ws → Spelled (w::raw) (w::ws)
   | plugin {x raw ws} : Spelled raw ws → Spelled ("-plugin"::x::raw) ("-plugin"::x::ws)
   | hint {x raw ws} : Spelled raw ws → Spelled (("-plugin-opt=" ++ x)::raw) (("-plugin-opt=" ++ x)::ws)
@@ -152,6 +56,8 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | named a f _ ih => exact .named a f ih
   | choice a _ ih => exact .choice a ih
   | divided a _ _ ih => exact .choice a ih
+  | base a n _ ih => exact .base a n ih
+  | away a n _ ih => exact .base a n ih
   | apart a f _ _ ih => exact .named a f ih
   | level a _ ih => exact .level a ih
   | plugin _ ih => exact .plugin ih
@@ -188,6 +94,8 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | setting a _ ih => intro s; obtain ⟨n,read⟩ := read_setting (lookup_mem a); rw [read,read,ih]
   | named a _ _ ih => intro s; obtain ⟨n,read⟩ := read_named (lookup_mem a); rw [read,read,funext ih]
   | choice a _ ih => intro s; obtain ⟨n,read⟩ := read_choice a; rw [read,read,funext ih]
+  | base a _ _ ih => intro s; obtain ⟨n,read⟩ := read_base a; rw [(read _ _ _).2,(read _ _ _).2,funext ih]
+  | away a _ _ ih => intro s; obtain ⟨n,read⟩ := read_base a; rw [(read _ _ _).1,(read _ _ _).2,funext ih]
   | divided o a _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_choice o
@@ -206,7 +114,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     simp only [attached,List.mem_cons,List.not_mem_nil,or_false] at a
     obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl := a
+      rfl | rfl | rfl | rfl | rfl | rfl := a
     · cases o
     · cases o
     · cases o
@@ -232,6 +140,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · in_long "soname"
     · in_dash "soname"
     · in_long "dependency-file"
+    · in_long "architecture"
     · in_dash "Map"
     · in_long "Map"
   | level a _ ih => intro s; rw [read_level a,read_level a,ih]
@@ -260,12 +169,78 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
 
+/-- `cut` takes a word apart. -/
+theorem of_cut {w n x : String} (h : cut w = (n,some x)) : w = n ++ "=" ++ x := by
+  have whole := List.takeWhile_append_dropWhile (p := (· != '=')) (l := w.toList)
+  unfold cut at h
+  cases rest : w.toList.dropWhile (· != '=') with
+  | nil => rw [rest] at h; cases h
+  | cons c v =>
+    rw [rest] at h whole
+    cases h
+    have : c = '=' := by
+      have := List.head_dropWhile_not (p := (· != '=')) (l := w.toList) (by rw [rest]; simp)
+      simpa [rest] using this
+    subst this
+    exact String.toList_inj.mp (by simpa using whole.symm)
+
+/-- What a word after `-z` with a number asks for. -/
+def sized (w : String) : Option Word := match cut w with
+  | (_,none) => none
+  | (key,some x) => match numeral x with
+    | .error _ => none
+    | .ok n =>
+      if key = "max-page-size" ∧ 4096 ≤ n ∧ n ≤ 2^30 ∧ 2^n.log2 = n then some (.page n)
+      else if key = "stack-size" ∧ n < 2^63 then some (.stack n) else none
+
+theorem of_sized {w k} (h : sized w = some k) : Keyword w k := by
+  unfold sized at h
+  split at h
+  · cases h
+  rename_i key x e
+  obtain rfl := of_cut e
+  split at h
+  · cases h
+  rename_i n read
+  split at h
+  · rename_i f
+    obtain ⟨rfl,a,b,c⟩ := f
+    cases h
+    exact .page read a b c
+  split at h
+  · rename_i f
+    obtain ⟨rfl,a⟩ := f
+    cases h
+    exact .stack read a
+  · cases h
+
+/-- The option in `bases` and its value, if the value is an address. -/
+def based? (w : String) : Option (String × String) := match cut w with
+  | (n,some x) => if n ∈ bases ∧ (hexadecimal x).toOption.isSome then some (n,x) else none
+  | _ => none
+
+theorem address_some {x : String} (h : (hexadecimal x).toOption.isSome = true) : ∃ n, hexadecimal x = .ok n := by
+  cases e : hexadecimal x with
+  | ok n => exact ⟨n,rfl⟩
+  | error _ => rw [e] at h; cases h
+
+theorem of_based {w p} (h : based? w = some p) : w = p.1 ++ "=" ++ p.2 ∧ p.1 ∈ bases ∧ ∃ n, hexadecimal p.2 = .ok n := by
+  unfold based? at h
+  split at h
+  · rename_i n x e
+    split at h
+    · rename_i f
+      cases h
+      exact ⟨of_cut e,f.1,address_some f.2⟩
+    · cases h
+  · cases h
+
 /-- The option in `choices` and its value, if the word is one of them. -/
 def paired (w : String) : Option (String × String) :=
-  (choices.flatMap fun r => r.2.map (r.1,·.1)).find? fun p => decide (p.1 ++ "=" ++ p.2 = w)
+  ((choices.flatMap fun r => r.2.map (r.1,·.1)).filter (·.2 ≠ "zstd")).find? fun p => decide (p.1 ++ "=" ++ p.2 = w)
 
 theorem of_paired {w n x} (h : paired w = some (n,x)) : w = n ++ "=" ++ x ∧ (choice n x).isSome = true := by
-  have all : ∀ p ∈ choices.flatMap fun r => r.2.map (r.1,·.1), (choice p.1 p.2).isSome = true := by decide +kernel
+  have all : ∀ p ∈ (choices.flatMap fun r => r.2.map (r.1,·.1)).filter (·.2 ≠ "zstd"), (choice p.1 p.2).isSome = true := by decide +kernel
   exact ⟨(by simpa using List.find?_some h : n ++ "=" ++ x = w).symm,all _ (List.mem_of_find?_eq_some h)⟩
 
 /-- The option and the value in a word, if `Spelled` splits it. -/
@@ -286,11 +261,12 @@ def spell : List String → Option (List String)
   | w::raw =>
     if isFile w || (scopes.lookup w).isSome || (sections.lookup w).isSome || (removals.lookup w).isSome ||
         (kinds.lookup w).isSome || (settings.lookup w).isSome || w ∈ levels || "-plugin-opt=".toList.isPrefixOf w.toList ||
-        (paired w).isSome then (spell raw).map (w::·)
+        (paired w).isSome || (based? w).isSome then (spell raw).map (w::·)
     else match raw with
       | x::rest =>
         if (operands.lookup w).isSome || (names.lookup w).any (full · x) || w = "-plugin" || w = "-m" ∧ (targets.lookup x).isSome ||
-            w = "-z" ∧ (keywords.lookup x).isSome then (spell rest).map fun ws => w::x::ws
+            w = "-z" ∧ ((keywords.lookup x).isSome ∨ (sized x).isSome) then (spell rest).map fun ws => w::x::ws
+        else if w ∈ bases ∧ (hexadecimal x).toOption.isSome then (spell rest).map fun ws => (w ++ "=" ++ x)::ws
         else if (choice w x).isSome ∧ w ∈ separate then (spell rest).map fun ws => (w ++ "=" ++ x)::ws
         else match parts w with
           | some (n,v) => (spell (x::rest)).map fun ws => n::v::ws
@@ -357,7 +333,7 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
       have rest := of_spell rest
       simp only [Bool.or_eq_true,decide_eq_true_eq] at one
-      obtain (((((((one | one) | one) | one) | one) | one) | one) | one) | one := one
+      obtain ((((((((one | one) | one) | one) | one) | one) | one) | one) | one) | one := one
       · exact .file one rest
       · obtain ⟨_,e⟩ := get one; exact .scope e rest
       · obtain ⟨_,e⟩ := get one; exact .kept e rest
@@ -370,6 +346,9 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
         obtain ⟨rfl,some_⟩ := of_paired e
         obtain ⟨_,look⟩ := get some_
         exact .choice look rest
+      · obtain ⟨p,e⟩ := get one
+        obtain ⟨rfl,named,_,read⟩ := of_based e
+        exact .base named read rest
     · split at h
       · rename_i x rest
         split at h
@@ -377,12 +356,18 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
           obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
           have rest := of_spell rest
           simp only [Bool.or_eq_true,decide_eq_true_eq] at two
-          obtain (((two | two) | rfl) | ⟨rfl,two⟩) | ⟨rfl,two⟩ := two
+          obtain (((two | two) | rfl) | ⟨rfl,two⟩) | ⟨rfl,two | two⟩ := two
           · obtain ⟨_,e⟩ := get two; exact .value e rest
           · obtain ⟨_,e,f⟩ := (Option.any_eq_true _ _).mp two; exact .named e f rest
           · exact .plugin rest
           · obtain ⟨_,e⟩ := get two; exact .machine e rest
-          · obtain ⟨_,e⟩ := get two; exact .keyword (lookup_mem e) rest
+          · obtain ⟨_,e⟩ := get two; exact .keyword (.listed (lookup_mem e)) rest
+          · obtain ⟨_,e⟩ := get two; exact .keyword (of_sized e) rest
+        split at h
+        · rename_i two
+          obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
+          obtain ⟨_,read⟩ := address_some two.2
+          exact .away two.1 read (of_spell rest)
         split at h
         · rename_i two
           obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h

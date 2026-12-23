@@ -49,13 +49,6 @@ theorem left_value {v : Value} {o : Option Str}
         simp [Value.Insts.CoreIterTraitsIteratorIteratorSharedArgStr.next,core.option.Option.take] at step
         rw [step.1]
 
-/-- `str` for the short words of this file, in a form that can be computed. -/
-def lit (w : String) : Str :=
-  if h : w.toByteArray.size ≤ 64 then toStr w (h.trans (by rw [U32.max_eq]; omega)) else toStr ""
-
-theorem str_lit {w : String} (h : w.toByteArray.size ≤ 64) : str w = lit w := by
-  rw [lit,dite_eq_left h,toStr_str]
-
 theorem plain_took {a : Str} {o o' : Option Str} {b b' : Bald σ} (h : Took a o.toList b o'.toList b') :
     plain Value.Insts.CoreIterTraitsIteratorIteratorSharedArgStr a ⟨o⟩ b.input b.stack b.common b.layout b.link
       b.dynamic b.macho b.optimization =
@@ -91,17 +84,24 @@ theorem pick_lit {α : Type} {rows : List (String × α)} (small : ∀ r ∈ row
 
 /-- `choose` does not know the word, nor what comes before its first `=`. -/
 def quiet (a : Str) : Bool := match once a with
-  | some p => !choices.any (p.1 = lit ·.1)
-  | none => !separate.any (a = lit ·)
+  | some p => !choices.any (p.1 = lit ·.1) && !bases.any (p.1 = lit ·)
+  | none => !separate.any (a = lit ·) && !bases.any (a = lit ·)
 
 theorem short_choices : ∀ r ∈ choices, r.1.toByteArray.size ≤ 64 ∧ ∀ v ∈ r.2, v.1.toByteArray.size ≤ 64 := by decide +kernel
 
-theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1)) = true) (b : Bald σ) :
+theorem based_lit (a : Str) : (a = str "--image-base" ∨ a = str "-Ttext-segment") ↔ bases.any (a = lit ·) = true := by
+  rw [str_lit (by decide +kernel),str_lit (by decide +kernel)]
+  simp [bases]
+
+theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n = lit ·)) = true) (b : Bald σ) :
     bald_args_tables.choice.set n v b.input b.common b.layout b.link = ok (false,b.input,b.common,b.layout,b.link) := by
+  simp only [Bool.and_eq_true,Bool.not_eq_true'] at h
+  obtain ⟨h,far⟩ := h
+  have far : ¬(n = str "--image-base" ∨ n = str "-Ttext-segment") := by rw [based_lit,far]; exact Bool.false_ne_true
   have none_ : pick choices n = none := by
     rw [← Option.not_isSome_iff_eq_none,pick_lit fun r m => (short_choices r m).1]
     simpa using h
-  simp only [bald_args_tables.choice.set,parse_choice,none_,Option.bind_none,bind_ok]
+  simp only [bald_args_tables.choice.set,parse_choice,far,↓reduceIte,none_,Option.bind_none,bind_ok]
 
 theorem choose_none {a : Str} (q : quiet a = true) (next : Option Str) (b : Bald σ) :
     choose a next b.input b.common b.layout b.link = ok (0#usize,b.input,b.common,b.layout,b.link) := by
@@ -122,7 +122,10 @@ theorem choose_none {a : Str} (q : quiet a = true) (next : Option Str) (b : Bald
       · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),h1]
       by_cases h2 : a = lit "--icf"
       · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--icf") (by decide +kernel),h2]
-      have q : (!choices.any (a = lit ·.1)) = true := by
+      simp only [Bool.and_eq_true] at q
+      obtain ⟨q,far⟩ := q
+      have q : (!choices.any (a = lit ·.1) && !bases.any (a = lit ·)) = true := by
+        refine Bool.and_eq_true_iff.mpr ⟨?_,far⟩
         simp only [separate,choices,List.any_cons,List.any_nil,Bool.not_eq_true',Bool.or_eq_false_iff,decide_eq_false_iff_not] at q ⊢
         exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,trivial⟩
       simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
@@ -331,8 +334,8 @@ theorem word_machine {x : Str} {b : Bald σ} {common optimization}
     Bool.false_eq_true,↓reduceIte,bind_ok,made]
   rfl
 
-theorem word_keyword {x : Str} {b : Bald σ} {z} (made : bald_args_tables.keyword.set x b.link.z = ok (true,z)) :
-    reading (lit "-z") (some x) b = ok (packed 2#usize {b with link := {b.link with z}}) := by
+theorem word_keyword {x : Str} {b : Bald σ} {link} (made : bald_args_tables.keyword.set x b.link = ok (true,link)) :
+    reading (lit "-z") (some x) b = ok (packed 2#usize {b with link}) := by
   have r1 : lit "-z" ≠ lit "-" := by decide +kernel
   have r2 : ([45#u8] : List Std.U8).isPrefixOf (lit "-z").val = true := by decide +kernel
   simp only [reading,word,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,dash,r1,r2,decide_false,decide_true,
@@ -404,29 +407,12 @@ theorem word_file {a : Str} {next : Option Str} {b : Bald σ} {i}
 
 /-! The text of a word and of its parts. -/
 
-theorem text_of_bytes {a : Str} {w : String} (h : a.val.map (fun b => b.val.toUInt8) = w.toByteArray.data.toList) :
-    Text a w := by
-  unfold Text alloc.string.String.Insts.CoreConvertFromShared0Str.from
-  have key : (⟨(a.val.map fun b => b.val.toUInt8).toArray⟩ : ByteArray) = w.toByteArray := by
-    apply ByteArray.ext
-    simp [h]
-  have valid : String.fromUTF8? w.toByteArray = some w := by
-    simp only [String.fromUTF8?,w.isValidUTF8,↓reduceDIte]
-    rfl
-  rw [key]
-  simp only [valid]
-
 theorem text_lit {w : String} (small : w.toByteArray.size ≤ 64) : Text (lit w) w := by
   rw [← str_lit small]
   exact text_str (small.trans (by rw [U32.max_eq]; omega))
 
 theorem known {a : Str} {w : String} (small : w.toByteArray.size ≤ 64) (t : Text a w) : a = lit w :=
   t.unique (text_lit small)
-
-theorem byte {b c : Std.U8} (h : b.val.toUInt8 = c.val.toUInt8) : b = c := by
-  have := congrArg UInt8.toNat h
-  simp only [Nat.toUInt8, UInt8.toNat_ofNat'] at this
-  scalar_tac
 
 /-- A word that starts with a short text, and the rest. -/
 theorem split_text {a : Str} {w x : String} (small : w.toByteArray.size ≤ 64) (t : Text a (w ++ x)) :
@@ -450,29 +436,31 @@ theorem not_after {n m : String} {a : Str} {r} (h : apart n m = true) (e : a.val
   simp only [apart,Bool.and_eq_true,Bool.not_eq_true',Bool.eq_false_iff,ne_eq,List.isPrefixOf_iff_prefix] at h k
   exact (List.prefix_or_prefix_of_prefix k ⟨r,e.symm⟩).elim h.1 h.2
 
-theorem quiet_of {w : String} {a : Str} {r} (far : choices.all (apart ·.1 w) = true) (e : a.val = (lit w).val ++ r) :
+theorem quiet_of {w : String} {a : Str} {r} (all : (choices.all (apart ·.1 w) && bases.all (apart · w)) = true)
+    (e : a.val = (lit w).val ++ r) :
     quiet a = true := by
-  have no {n : Str} {m : String} (row : ∃ v, (m,v) ∈ choices) (front : n.val <+: a.val) : n ≠ lit m := by
+  obtain ⟨far,away⟩ := Bool.and_eq_true_iff.mp all
+  have no {n : Str} {m : String} (row : (∃ v, (m,v) ∈ choices) ∨ m ∈ bases) (front : n.val <+: a.val) : n ≠ lit m := by
     rintro rfl
-    obtain ⟨v,row⟩ := row
-    have := not_after (List.all_eq_true.mp far _ row) e
+    have clear : apart m w = true := row.elim (fun ⟨v,row⟩ => List.all_eq_true.mp far (m,v) row) (List.all_eq_true.mp away m)
+    have := not_after clear e
     rw [after,ite_eq_left (List.isPrefixOf_iff_prefix.mpr front)] at this
     cases this
   unfold quiet
   cases o : once a with
   | none =>
-    simp only [Bool.not_eq_true',List.any_eq_false,decide_eq_true_eq]
+    simp only [Bool.and_eq_true,Bool.not_eq_true',List.any_eq_false,decide_eq_true_eq]
     have rows : ∀ m ∈ separate, (choices.lookup m).isSome = true := by decide +kernel
-    intro m k
+    refine ⟨fun m k => ?_,fun m k => no (.inr k) (List.prefix_refl _)⟩
     obtain ⟨v,look⟩ := Option.isSome_iff_exists.mp (rows m k)
-    exact no ⟨v,lookup_mem look⟩ (List.prefix_refl _)
+    exact no (.inl ⟨v,lookup_mem look⟩) (List.prefix_refl _)
   | some p =>
-    simp only [Bool.not_eq_true',List.any_eq_false,decide_eq_true_eq]
+    simp only [Bool.and_eq_true,Bool.not_eq_true',List.any_eq_false,decide_eq_true_eq]
     have cut := (once_eq a).2
     rw [o,CliText.partition] at cut
     split at cut
     · have front : p.1.val <+: a.val := (Prod.mk.inj (Option.some.inj cut)).1 ▸ List.takeWhile_prefix _
-      exact fun m k => no ⟨m.2,k⟩ front
+      exact ⟨fun m k => no (.inl ⟨m.2,k⟩) front,fun m k => no (.inr k) front⟩
     · cases cut
 
 theorem word_hint {a : Str} {w : String} (t : Text a ("-plugin-opt=" ++ w)) {next : Option Str} {b : Bald σ}
@@ -600,7 +588,8 @@ theorem long_word {a : Str} {w x : String} (fit : fits w = true) (t : Text a (w 
 /-- An option and its value in one word. -/
 theorem parted_long {a : Str} {w x : String} (m : w ∈ CommandTables.attached)
     (t : Text a (w ++ "=" ++ x)) : ∃ v, reaches a = true ∧ parted a = some (lit w,v) ∧ Text v x := by
-  have facts : ∀ w ∈ CommandTables.attached, fits w = true ∧ choices.all (apart ·.1 (w ++ "=")) = true ∧
+  have facts : ∀ w ∈ CommandTables.attached, fits w = true ∧
+      (choices.all (apart ·.1 (w ++ "=")) && bases.all (apart · (w ++ "="))) = true ∧
       apart "-L" (w ++ "=") = true ∧ apart "-l" (w ++ "=") = true := by
     decide +kernel
   obtain ⟨fit,far,a1,a2⟩ := facts w m
@@ -639,7 +628,7 @@ theorem parted_short {a : Str} {w x : String} (m : w ∈ ["-L","-l"]) (some_ : x
     have front : ([45#u8] : List Std.U8).isPrefixOf a.val = true := by rw [e,s]; rfl
     simp only [own_words,List.cons_append,List.nil_append,List.all_cons,List.all_nil,Bool.and_eq_true,Bool.and_true] at far
     obtain ⟨a1,a2,a3,a4,a5,a6,a7,a8⟩ := far
-    have others : ∀ w ∈ ["-L","-l"], choices.all (apart ·.1 w) = true := by decide +kernel
+    have others : ∀ w ∈ ["-L","-l"], (choices.all (apart ·.1 w) && bases.all (apart · w)) = true := by decide +kernel
     simp [reaches,quiet_of (others w m) e,early,own_words,one,no a1,no a2,no a3,no a4,no a5,no a6,no a7,not_after a8 e,front]
   · simp only [List.mem_cons,List.not_mem_nil,or_false] at m
     unfold parted
@@ -663,13 +652,31 @@ theorem parted_short {a : Str} {w x : String} (m : w ∈ ["-L","-l"]) (some_ : x
 theorem chosen_value {w x : String} {c : Choice} (h : choice w x = some c) {v : Str} (t : Text v x) {b : Bald σ} {input common layout link}
     (made : Choice.set c b.input b.common b.layout b.link = ok (input,common,layout,link)) :
     bald_args_tables.choice.set (lit w) v b.input b.common b.layout b.link = ok (true,input,common,layout,link) := by
-  obtain ⟨rows,option,value⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_,rows,option,value⟩ := of_choice h
   have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
   have small := short_choices _ (lookup_mem option)
   have found : (pick choices (lit w)).bind (pick · v) = some c := by
     rw [pick_text (fun r m => (short_choices r m).1.trans max) (text_lit small.1),option]
     exact (pick_text (fun r m => (small.2 r m).trans max) t).trans value
-  simp [bald_args_tables.choice.set,parse_choice,found,made]
+  have far : ¬(lit w = str "--image-base" ∨ lit w = str "-Ttext-segment") := by
+    have all : ∀ r ∈ choices, bases.any (lit r.1 = lit ·) = false := by decide +kernel
+    rw [based_lit,all _ (lookup_mem option)]
+    exact Bool.false_ne_true
+  simp only [bald_args_tables.choice.set,parse_choice,far,↓reduceIte,found,bind_ok,made]
+  rfl
+
+/-- `choice::set` for an address. -/
+theorem based_value {w x : String} {n : Nat} (h : w ∈ bases) (read : hexadecimal x = .ok n) {v : Str} (t : Text v x) (b : Bald σ) :
+    ∃ base : Std.U64, base.val = n ∧ ∀ {input common layout link},
+      Choice.set (.Base base) b.input b.common b.layout b.link = ok (input,common,layout,link) →
+      bald_args_tables.choice.set (lit w) v b.input b.common b.layout b.link = ok (true,input,common,layout,link) := by
+  obtain ⟨base,made,is⟩ := CommandNumbers.address_ok t read
+  refine ⟨base,is,fun set => ?_⟩
+  have near : lit w = str "--image-base" ∨ lit w = str "-Ttext-segment" := by
+    rw [based_lit,List.any_eq_true]
+    exact ⟨w,h,by simp⟩
+  simp only [bald_args_tables.choice.set,parse_choice,near,↓reduceIte,made,bind_ok,Option.map_some,set]
+  rfl
 
 /-! The loop. -/
 
@@ -758,7 +765,8 @@ theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugg
   replace e := congrArg (·.args) e
   exact ⟨less.inputs,less.dirs,less.forced,by simp only; omega,by
     have same : l.args.ignore_unresolved = b.link.args.ignore_unresolved := congrArg (·.ignore_unresolved) e
-    simp only [lengths,same]
+    have asked : l.args.target_options = b.link.args.target_options := congrArg (·.target_options) e
+    simp only [lengths,same,asked]
     exact less.names⟩
 
 theorem option_word {α : Type} {rows : List (String × α)} (small : ∀ r ∈ rows, r.1.toByteArray.size ≤ 64)
@@ -809,7 +817,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       (q6.trans p5) (q7.trans look) value (full_name f) want
   have fitting (w : String) (h : ∃ x c, choice w x = some c) : fits w = true := by
     obtain ⟨x,c,h⟩ := h
-    obtain ⟨rows,option,_⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_,rows,option,_⟩ := of_choice h
     have all : ∀ r ∈ choices, fits r.1 = true := by decide +kernel
     exact all (w,rows) (lookup_mem option)
   induction spelled with
@@ -905,11 +913,11 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
   | @keyword w _ _ _ row _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     rw [read_keyword row] at e
-    have less := r.less (Nat.le_add_right _ 2)
     have old := h.more
-    obtain ⟨z,made,same⟩ := CommandKeywords.set_keyword
-      (s := (noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ w]}) row value (carried% h h.switches (kept% old))
-    obtain ⟨b',run,rest⟩ := ih texts e same ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩
+    obtain ⟨z,made,same,spare⟩ := CommandKeywords.set_keyword
+      (s := (noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ (cut w).1]}) row value
+      (carried% h h.switches (kept% old)) (r.less (Nat.le_succ _))
+    obtain ⟨b',run,rest⟩ := ih texts e same spare
     exact ⟨b',reads_two (known (by decide +kernel) text ▸ word_keyword (b := b) made) run,rest⟩
   | machine row _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
@@ -982,6 +990,39 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     unfold choose
     rw [(once_eq _).1,cut]
     simp [chosen_value look value made]
+  | @base w x n' _ _ named read' _ ih =>
+    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    obtain ⟨n,read⟩ := read_base named
+    have from_ := noted_carries h n
+    rw [(read _ _ _).2,based_gnu from_.more.flavor read'] at e
+    have fit : ∀ w ∈ bases, fits w = true := by decide +kernel
+    obtain ⟨v,first,cut,value,_⟩ := long_word (fit w named) text
+    obtain ⟨base,is,chosen⟩ := based_value named read' value b
+    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (.Base base) from_ rfl
+    rw [is] at same
+    obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
+    refine ⟨b',reads_one (word_choice first ?_ (by simp)) run,rest⟩
+    unfold choose
+    rw [(once_eq _).1,cut]
+    simp [chosen made]
+  | @away w x n' _ _ named read' _ ih =>
+    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    obtain ⟨n,read⟩ := read_base named
+    have from_ := noted_carries h n
+    rw [(read _ _ _).2,based_gnu from_.more.flavor read'] at e
+    obtain ⟨base,is,chosen⟩ := based_value named read' value b
+    obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice (.Base base) from_ rfl
+    rw [is] at same
+    obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
+    have facts : ∀ w ∈ bases, early (lit w) = true ∧ once (lit w) = none ∧ lit w ≠ lit "--build-id" ∧
+        lit w ≠ lit "--icf" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
+    obtain ⟨first,cut,n1,n2,small⟩ := facts w named
+    rw [known small text]
+    refine ⟨b',reads_two (word_choice first ?_ (by simp)) run,rest⟩
+    unfold choose
+    rw [(once_eq _).1,cut]
+    simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
+      str_lit (w := "--icf") (by decide +kernel),n1,n2,chosen made]
   | @divided w x c _ _ look apart_ _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     obtain ⟨n,read⟩ := read_choice look

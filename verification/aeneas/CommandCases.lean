@@ -171,5 +171,10 @@ def ChoiceSet := line [toStr "--pack-dyn-relocs",toStr "relr"] (·.link.z.packin
 def ChooseNext := line [toStr "--icf",toStr "all"] (·.common.icf matches .Mode .All)
 def MapLast := seen [toStr "--print-map",toStr "-Map",word] (·.common.print_map)
 def GroupMark := line [toStr "-z",toStr "nodump",toStr "-Bgroup"] (·.link.z.flags.dt_flags_1.val)
+def FeatureRow := line [toStr "-z",toStr "shstk"] (·.link.z.flags.cet.shstk)
+def FeatureSet := FeatureRow
+def PageSize := line [toStr "-z",toStr "max-page-size=0x1000"] (·.link.z.max_page_size.map (·.val))
+def StackSize := line [toStr "-z",toStr "stack-size=16"] (·.link.z.flags.stack_size.map (·.val))
+def BaseAddress := line [toStr "--image-base=10"] (·.common.args.image_base.map (·.val))
 
 end CommandCases

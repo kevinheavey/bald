@@ -26,6 +26,14 @@ theorem plain_choice {c} {s t : State} (h : Plain s) (e : chose c s = .ok t) : P
     simp only [Plain,State.loading,State.link,State.undefined,State.missing,State.output',State.options,State.finishing] <;>
     exact h
 
+theorem plain_based {w x : String} {s t : State} (h : Plain s) (e : based w s x = .ok t) : Plain t := by
+  unfold based at e
+  split at e
+  all_goals
+    obtain ⟨_,_,e⟩ := then_ok e
+    cases e
+    exact h
+
 theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, parse s ws = .ok t → Plain s → Plain t := by
   have note {s : State} (h : Plain s) (n) : Plain (noted s n) := h
   induction covered with
@@ -100,10 +108,13 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     intro s t e h
     rw [read_keyword known] at e
     refine ih e ?_
-    have h : Plain ((noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ w]}) := h
+    have h : Plain ((noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ (cut w).1]}) := h
     simp only [keyed]
     generalize (noted s "z").link _ = u at h
-    rcases k with ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _,_⟩ | _ | _ | _ | _ | _ | _ | _ <;> exact h
+    cases k with
+    | switch o _ => cases o <;> exact h
+    | feature f => cases f <;> exact h
+    | _ => exact h
   | machine look _ ih =>
     intro s t e h
     rw [read_machine (lookup_mem look)] at e
@@ -131,6 +142,10 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
       split at c
       · exact (invalid_not c).elim
       · cases c; exact h
+    case Architecture =>
+      split at c
+      · cases c; exact h
+      · exact (invalid_not c).elim
     case Required =>
       obtain ⟨y,_,c⟩ := then_ok c
       cases c
@@ -146,6 +161,12 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [read] at e
     obtain ⟨u,made,e⟩ := then_ok e
     exact ih e (plain_choice (note h n) made)
+  | base named _ _ ih =>
+    intro s t e h
+    obtain ⟨n,read⟩ := read_base named
+    rw [(read _ _ _).2] at e
+    obtain ⟨u,made,e⟩ := then_ok e
+    exact ih e (plain_based (note h n) made)
   | level l _ ih => intro s t e h; rw [read_level l] at e; exact ih e h
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)

@@ -98,6 +98,8 @@ inductive Word
   | defs | undefs | muldefs | origin | noDelete | noOpen
   /-- Other bits of DT_FLAGS_1. -/
   | mark (bits : Nat)
+  | feature (f : bald_args_tables.feature.Feature)
+  | page (size : Nat) | stack (size : Nat)
 
 /-- The covered keywords of `-z`. The reference ignores those that only ask for what it always does. -/
 def keywords : List (String × Word) :=
@@ -111,7 +113,18 @@ def keywords : List (String × Word) :=
    ("nokeep-text-section-prefix",.switch .TextSectionPrefix false),("nostart-stop-gc",.switch .StartStopGc false),
    ("defs",.defs),("undefs",.undefs),("muldefs",.muldefs),("origin",.origin),("nodelete",.noDelete),
    ("nodlopen",.noOpen),("global",.mark 0x2),("loadfltr",.mark 0x10),("initfirst",.mark 0x20),("interpose",.mark 0x400),
-   ("nodefaultlib",.mark 0x800),("nodump",.mark 0x1000),("globalaudit",.mark 0x1000000)]
+   ("nodefaultlib",.mark 0x800),("nodump",.mark 0x1000),("globalaudit",.mark 0x1000000),
+   ("ibt",.feature .Landing),("ibtplt",.feature .LandingPlt),("shstk",.feature .ShadowStack),
+   ("separate-loadable-segments",.feature (.Separate .Loadable)),("separate-code",.feature (.Separate .Code)),
+   ("noseparate-code",.feature (.Separate .Off)),("report-relative-reloc",.feature .ReportRelative),
+   ("nomark-plt",.feature .PlainPlt),("norewrite-endbr",.feature .KeepEndbr),("nounique-symbol",.feature .RepeatedLocals),
+   ("nomemory-seal",.feature .Unsealed),("noextern-protected-data",.feature .LocalProtected)]
+
+/-- What the word after `-z` asks for. GNU ld reads the size of the stack as a signed number. -/
+inductive Keyword : String → Word → Prop
+  | listed {w k} : (w,k) ∈ keywords → Keyword w k
+  | page {x n} : numeral x = .ok n → 4096 ≤ n → n ≤ 2^30 → 2^n.log2 = n → Keyword ("max-page-size=" ++ x) (.page n)
+  | stack {x n} : numeral x = .ok n → n < 2^63 → Keyword ("stack-size=" ++ x) (.stack n)
 
 /-- All rows of `Switch::parse`. GNU ld has no `copyreloc`. -/
 def switches : List (String × Option (bald_args_z_switches.Switch × Bool)) :=
@@ -151,6 +164,11 @@ def told : Word → State → State
   | .noDelete, s => s.loader ({· with noDelete := true})
   | .noOpen, s => s.loader ({· with noOpen := true})
   | .mark bits, s => s.mark bits
+  | .feature .Landing, s => s.loading fun l => {l with properties := l.properties ||| 1}
+  | .feature .ShadowStack, s => s.loading fun l => {l with properties := l.properties ||| 2}
+  | .feature _, s => s
+  | .page size, s => s.loading ({· with pageSize := size})
+  | .stack size, s => s.loading ({· with stack := size})
 
 /-- What the covered `-z` keywords set. Without one for the stack, Bald keeps `none` and asks the inputs. -/
 def Switches (z : bald_args_state.ZOptions) (l : LinkReference.Command.Loading) : Prop :=
@@ -280,9 +298,16 @@ structure More (s : State) (b : Bald σ) : Prop where
   standard : s.job.systemDirs = !b.common.information.no_standard_libraries
   nearby : s.job.loading.nearby = b.dynamic.args.rpath_link.val
   report : s.job.loading.missing.report = warned b.link.unresolved_diagnostics.severity
+  properties : s.job.loading.properties =
+    (if b.link.z.flags.cet.ibt then 1 else 0) ||| (if b.link.z.flags.cet.shstk then 2 else 0)
+  /-- No covered word asks for this PLT, which rules out `-z ibt`. -/
+  retpoline : b.link.z.flags.cet.retpoline_plt = false
+  page : s.job.loading.pageSize = (b.link.z.max_page_size.map UScalar.val).getD 4096
+  stack : s.job.loading.stack = (b.link.z.flags.stack_size.map UScalar.val).getD 0
+  base : s.job.loading.base = b.common.args.image_base.map UScalar.val
 
 /-- The same facts about other states with equal settings. -/
-macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report)
+macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base)
 
 /-- Bald and the reference agree after the same words, for the driver that
 follows GNU ld. -/
@@ -313,14 +338,14 @@ macro "more " m:ident : tactic => `(tactic| (constructor <;> try first
   | exact ($m).flavor | exact ($m).exports | exact ($m).tags | exact ($m).binds | exact ($m).unique | exact ($m).strict
   | exact ($m).undefined | exact ($m).multiple | exact ($m).commons | exact ($m).packs | exact ($m).marks | exact ($m).origin
   | exact ($m).relax | exact ($m).machine | exact ($m).root | exact ($m).paths | exact ($m).init | exact ($m).fini | exact ($m).audit | exact ($m).depaudit
-  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report))
+  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base))
 
-/-- The lengths of Bald's lists of names. -/
+/-- The lengths of Bald's lists of names, and of its options for some targets. -/
 def lengths (b : Bald σ) : List Nat :=
   [b.common.args.rpath.val.length,b.dynamic.args.rpath_link.val.length,b.dynamic.args.audit.val.length,
    b.dynamic.args.depaudit.val.length,b.dynamic.args.filter.val.length,b.dynamic.args.auxiliary.val.length,
    b.link.args.ignore_unresolved.val.length,b.dynamic.args.require_defined.val.length,
-   b.layout.args.keep_unique.val.length,b.dynamic.args.wrap.val.length]
+   b.layout.args.keep_unique.val.length,b.dynamic.args.wrap.val.length,b.link.args.target_options.val.length]
 
 /-- Room for `k` more words. -/
 structure Spare (b : Bald σ) (k : Nat) : Prop where

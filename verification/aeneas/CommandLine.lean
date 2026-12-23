@@ -26,13 +26,15 @@ inductive Covered : List String → Prop
   | removal {w o ws} : removals.lookup w = some o → Covered ws → Covered (w::ws)
   | kind {w m ws} : kinds.lookup w = some m → Covered ws → Covered (w::ws)
   | value {w o x ws} : operands.lookup w = some o → Covered ws → Covered (w::x::ws)
-  | keyword {w k ws} : (w,k) ∈ keywords → Covered ws → Covered ("-z"::w::ws)
+  | keyword {w k ws} : Keyword w k → Covered ws → Covered ("-z"::w::ws)
   | machine {w target ws} : targets.lookup w = some target → Covered ws → Covered ("-m"::w::ws)
   | setting {w o ws} : settings.lookup w = some o → Covered ws → Covered (w::ws)
   /-- An empty -soname takes the other handlers, which warn about it. -/
   | named {w o x ws} : names.lookup w = some o → full o x = true → Covered ws → Covered (w::x::ws)
   /-- `Spelled` also covers the value in a word of its own. -/
   | choice {w x c ws} : choice w x = some c → Covered ws → Covered ((w ++ "=" ++ x)::ws)
+  /-- The address in a word of its own is in `Spelled` too. -/
+  | base {w x n ws} : w ∈ bases → hexadecimal x = .ok n → Covered ws → Covered ((w ++ "=" ++ x)::ws)
   | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
@@ -71,9 +73,10 @@ theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
   · rw [job]; exact h.finish
   · rw [job]; exact h.switches
   · rw [job,linker]; exact h.loader
-  · constructor <;> rw [job]
+  · constructor <;> try rw [job]
     exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
-      old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report]
+      old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
+      old.properties,old.retpoline,old.page,old.stack,old.base]
 
 theorem section_only {w : String} {o} (h : (w,o) ∈ sections) :
     scopes.lookup w = none := by
@@ -124,7 +127,8 @@ theorem named_only {w : String} {o} (h : (w,o) ∈ names) :
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
     | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   all_goals exact ⟨rfl,rfl,rfl,rfl,rfl⟩
 
 /-- Both programs leave out the same after one more option. -/

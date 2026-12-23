@@ -25,10 +25,10 @@ structure Default (b : Bald σ) : Prop where
 /-- Both start alike. -/
 theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) : Carries defaults b ∧ Spare b k := by
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
-  obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15⟩ := CommandStart.common
+  obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27⟩ := CommandStart.link
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
@@ -74,9 +74,14 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
     · rw [c15]; rfl
     · rw [y5]; rfl
     · rw [z21]; rfl
+    · rw [z22,z23]; rfl
+    · exact z24
+    · rw [z25]; rfl
+    · rw [z26]; rfl
+    · rw [c16]; rfl
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
-      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11] using short⟩
+      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27] using short⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]

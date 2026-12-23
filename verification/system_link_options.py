@@ -289,7 +289,7 @@ def unloaded(bench):
 def tags(bench):
     where = Path("tags")
     where.mkdir()
-    lib = compile_all("gcc", ["int f(void) { return 1; }"], ["-fPIC"], where)
+    lib = compile_all("gcc", ["int f(void) { return 1; }"], ["-fPIC", "-fcf-protection=none"], where)
     words = {"-F,one.so": ("FILTER", "one.so"), "-f,two.so": ("AUXILIARY", "two.so"), "--audit=three.so": ("AUDIT", "three.so"),
              "--depaudit=four.so": ("DEPAUDIT", "four.so"), "-z,global": ("FLAGS_1", "GLOBAL"), "-z,loadfltr": ("FLAGS_1", "LOADFLTR"),
              "-z,nodump": ("FLAGS_1", "NODUMP"), "-z,globalaudit": ("FLAGS_1", "GLOBAUDIT"), "-Bgroup": ("FLAGS_1", "GROUP")}
@@ -298,17 +298,24 @@ def tags(bench):
             bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, f"-Wl,{option}")
             require(any(t == tag and text in v for t, v in dynamic("tag.so")), (who, option, dynamic("tag.so")))
     # What several options of a kind leave.
-    several = {"-F,a,-F,b": ("FILTER", ["b"]), "-f,a,-f,b": ("AUXILIARY", ["a", "b"]), "--audit=a,--audit=b:a": ("AUDIT", ["a:b"]),
+    several = {"-F,a,-F,b": ("FILTER", ["b"]), "-f,a,-f,b": ("AUXILIARY", ["a", "b"]), "--audit=a,--audit=b:a": ("AUDIT", ["a:b:a"]),
                "-P,a,-P,b": ("DEPAUDIT", ["a:b"]), "-rpath,a,-rpath,b,-rpath,a": ("RUNPATH", ["a:b"]),
+               "-rpath,a:b:c,-rpath,b:c": ("RUNPATH", ["a:b:c"]), "-rpath,a::,-rpath=": ("RUNPATH", ["a::"]),
+               "-rpath,a:b,-rpath,b:a": ("RUNPATH", ["a:b:b:a"]), "--depaudit=a:b,--depaudit=b": ("DEPAUDIT", ["a:b"]),
                "-soname=a,-soname=b": ("SONAME", ["b"]), "-soname=a,-soname=": ("SONAME", ["a"]), "-soname=": ("SONAME", [])}
-    for who in ("reference", "gnu", "bald"):
+    # Bald by its own name takes several filters, like LLD.
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for linker in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        def link(option, linker=linker):
+            run(linker, *bench.argv("gcc", "-shared", "-nostdlib", *lib, f"-Wl,{option}", "-o", "tag.so"), timeout=180)
         for option, (tag, expect) in several.items():
-            bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, f"-Wl,{option}")
+            link(option)
             got = [v[v.index("[")+1:-1] for t, v in dynamic("tag.so") if t == tag]
-            require(got == expect, (who, option, got))
+            require(got == expect, (linker, option, got))
         # GNU ld ignores the last keyword, which is LLD's.
-        bench.link(who, Path("tag.so"), "gcc", "-shared", "-nostdlib", *lib, "-Wl,-z,force-ibt")
-        require("IBT" not in run("readelf", "-nW", "tag.so"), who)
+        link("-z,force-ibt")
+        require("IBT" not in run("readelf", "-nW", "tag.so"), linker)
     bench.link("reference", Path("tag.so"), "gcc", "-shared", *lib, "-Wl,-z,stack-size=0x200000,-z,ibt,-z,shstk")
     text = run("readelf", "-lnW", "tag.so")
     require(re.search(r"GNU_STACK\s+0x0+ 0x0+ 0x0+ 0x0+ 0x200000", text) and "IBT, SHSTK" in text, text)

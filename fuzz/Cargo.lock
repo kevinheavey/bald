@@ -470,6 +470,7 @@ dependencies = [
  "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-targets",
  "bald-args-values",
  "bald-driver-options",
@@ -498,6 +499,7 @@ dependencies = [
  "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
  "bald-balanced-order-types",
@@ -715,10 +717,9 @@ dependencies = [
  "bald-args-output-mode",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
- "bald-args-z-switches",
- "bald-elf-types",
 ]
 
 [[package]]
@@ -863,6 +864,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-tables"
+version = "1.0.0"
+dependencies = [
+ "bald-args-build-id",
+ "bald-args-common",
+ "bald-args-elf",
+ "bald-args-elf-formats",
+ "bald-args-state",
+ "bald-args-targets",
+ "bald-args-unresolved",
+ "bald-args-values",
+ "bald-args-z-loader",
+ "bald-args-z-switches",
+ "bald-elf-types",
+ "bald-layout-control",
+]
+
+[[package]]
 name = "bald-args-targets"
 version = "3.0.0"
 
@@ -917,6 +936,7 @@ dependencies = [
 name = "bald-args-z-loader"
 version = "3.0.0"
 dependencies = [
+ "bald-args-elf",
  "bald-args-spelling",
  "bald-args-state",
  "bald-elf-types",

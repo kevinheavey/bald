@@ -25,6 +25,8 @@ pub enum Named {
     /// Rules for make with every file that the link read.
     Dependencies,
     Map,
+    /// An a.out architecture, which means nothing for ELF.
+    Architecture,
 }
 
 /// GNU ld uses the last destination, but LLD prefers -M.
@@ -57,6 +59,7 @@ impl Named {
             "-soname" | "--soname" | "-h" => Self::SharedName,
             "--dependency-file" => Self::Dependencies,
             "-Map" | "--Map" => Self::Map,
+            "-A" | "--architecture" => Self::Architecture,
             _ => return None,
         })
     }
@@ -80,6 +83,7 @@ impl Named {
             Self::SharedName => "-soname",
             Self::Dependencies => "--dependency-file",
             Self::Map => "-Map",
+            Self::Architecture => "--architecture",
         }
     }
 
@@ -113,6 +117,7 @@ impl Named {
             Self::Dependencies if name.is_empty() && common.mode.lld() => common.args.dependency_file = None,
             Self::Dependencies => common.args.dependency_file = Some(name.into()),
             Self::Map => select_map_file(common, name),
+            Self::Architecture => {}
         }
     }
 }

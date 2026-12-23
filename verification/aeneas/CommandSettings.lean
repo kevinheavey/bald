@@ -122,6 +122,9 @@ def taken : Named → State → String → LinkObjects.ResultOf State
   | .Map, s, x => do
     if x.isEmpty then invalid "missing file name for -Map"
     return s.finishing ({· with map := some x})
+  | .Architecture, s, x => do
+    unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --architecture={x}"
+    return s
 
 local macro "apart " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ _ => read_valued (n := $n) _ _ (by decide +kernel)
   (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
@@ -134,7 +137,8 @@ theorem read_named {w : String} {o} (h : (w,o) ∈ names) :
   simp only [names,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · apart "rpath"
   · apart "rpath"
   · apart "rpath-link"
@@ -160,8 +164,10 @@ theorem read_named {w : String} {o} (h : (w,o) ∈ names) :
   · apart "dependency-file"
   · apart "Map"
   · apart "Map"
+  · letter "architecture"
+  · apart "architecture"
 
-/-- What the reference does for the options in `choices`. It has no zstd. -/
+/-- What the reference does for the options in `choices`. It cannot compress with zstd. -/
 def chose : Choice → State → LinkObjects.ResultOf State
   | .Folding mode, s => pure (s.finishing ({· with icf := folding (.Mode mode)}))
   | .Hash h, s => pure (s.output' ({· with hashStyle := style h}))
@@ -174,10 +180,9 @@ def chose : Choice → State → LinkObjects.ResultOf State
   | .Identity hash, s => pure (s.finishing ({· with buildId := hash.bind hashed}))
   | .Compression .None, s => pure (s.finishing ({· with compress := false}))
   | .Compression .Zlib, s => pure (s.finishing ({· with compress := true}))
-  | .Compression .Zstd, _ => do
-    let _ ← LinkFinish.compression "zstd"
-    invalid ""
+  | .Compression .Zstd, _ => invalid "zstd"
   | .Packing on, s => pure (s.output' ({· with packRelative := on}))
+  | .Base address, s => pure (s.loading ({· with base := some address.val}))
 
 /-- An option with its value after `=`. -/
 local macro "equal " raw:term ", " n:term ", " x:term : tactic => `(tactic| exact ⟨$n,fun _ _ =>
@@ -185,7 +190,7 @@ local macro "equal " raw:term ", " n:term ", " x:term : tactic => `(tactic| exac
 
 theorem read_choice {w x : String} {c} (h : choice w x = some c) :
     ∃ n, ∀ (s : State) (rest : List String), parse s ((w ++ "=" ++ x)::rest) = chose c (noted s n) >>= (parse · rest) := by
-  obtain ⟨rows,option,value⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨other,rows,option,value⟩ := of_choice h
   replace option := lookup_mem option
   replace value := lookup_mem value
   simp only [choices,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at option
@@ -219,12 +224,40 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
     · equal "compress-debug-sections=none", "compress-debug-sections", "none"
     · equal "compress-debug-sections=zlib", "compress-debug-sections", "zlib"
     · equal "compress-debug-sections=zlib-gabi", "compress-debug-sections", "zlib-gabi"
-    · equal "compress-debug-sections=zstd", "compress-debug-sections", "zstd"
+    · exact (other rfl).elim
   · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "pack-dyn-relocs=none", "pack-dyn-relocs", "none"
     · equal "pack-dyn-relocs=relr", "pack-dyn-relocs", "relr"
 
+/-- What the reference does for the options in `bases`. LLD's flavor reads a decimal number. -/
+def based (w : String) (s : State) (x : String) : LinkObjects.ResultOf State := do
+  let base ← if w == "--image-base" && s.job.options.flavor == some .lld then numeral x else hexadecimal x
+  return s.loading ({· with base := some base})
+
+theorem based_gnu {w x : String} {s : State} {n : Nat} (gnu : s.job.options.flavor = some .gnu) (read : hexadecimal x = .ok n) :
+    based w s x = .ok (s.loading ({· with base := some n})) := by
+  have other : (some LinkObjects.Flavor.gnu == some LinkObjects.Flavor.lld) = false := rfl
+  simp only [based,gnu,other,Bool.and_false,Bool.false_eq_true,↓reduceIte,read]
+  rfl
+
+theorem read_base {w : String} (h : w ∈ bases) : ∃ n, ∀ (s : State) (x : String) (rest : List String),
+    parse s (w::x::rest) = based w (noted s n) x >>= (parse · rest) ∧
+    parse s ((w ++ "=" ++ x)::rest) = based w (noted s n) x >>= (parse · rest) := by
+  simp only [bases,List.mem_cons,List.not_mem_nil,or_false] at h
+  obtain rfl | rfl := h
+  · refine ⟨"image-base",fun s x rest => ?_⟩
+    have one : parse s ("--image-base"::x::rest) = based "--image-base" (noted s "image-base") x >>= (parse · rest) :=
+      (read_valued (n := "image-base") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
+    exact ⟨one,(read_long (n := "image-base") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      (by decide +kernel) (by decide +kernel)).trans one⟩
+  · refine ⟨"Ttext-segment",fun s x rest => ?_⟩
+    have one : parse s ("-Ttext-segment"::x::rest) = based "-Ttext-segment" (noted s "Ttext-segment") x >>= (parse · rest) :=
+      (read_valued (n := "Ttext-segment") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
+    exact ⟨one,(read_dash (n := "Ttext-segment") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans one⟩
+
 #print axioms read_choice
+#print axioms read_base
 
 #print axioms read_setting
 #print axioms read_named

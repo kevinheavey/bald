@@ -1,4 +1,5 @@
-//! Options whose value is one of a few words.
+//! Options whose value is one of a few words, or an address.
+use crate::number::address;
 use bald_args_build_id::Selection;
 use bald_args_common::IcfArg;
 use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, Unresolved};
@@ -12,6 +13,8 @@ pub enum Choice {
     Undefined(Unresolved),
     Identity(Option<BuildIdHash>),
     Compression(DebugCompress),
+    /// The address of an executable that cannot move.
+    Base(u64),
     /// Whether to pack relative relocations.
     Packing(bool),
 }
@@ -57,6 +60,8 @@ impl Choice {
     /// `value` in the spelling that every linker takes. Other handlers see the rest.
     fn parse(option: &str, value: &str) -> Option<Self> {
         Some(match option {
+            // GNU ld reads both the same way.
+            "--image-base" | "-Ttext-segment" => Self::Base(address(value)?),
             "--icf" => Self::Folding(folding(value)?),
             "--hash-style" => Self::Hash(bald_args_values::hash_style(value)?),
             "--orphan-handling" => Self::Orphans(bald_args_values::orphans(value)?),
@@ -82,6 +87,7 @@ impl Choice {
             Self::Undefined(mode) => link.z.unresolved.set_mode(mode),
             Self::Identity(None) => layout.build_id = Selection::Disabled,
             Self::Identity(Some(hash)) => layout.build_id = Selection::Selected(BuildId::Hash(hash)),
+            Self::Base(address) => common.args.image_base = Some(address),
             Self::Compression(style) => layout.args.compress_debug = style,
             // Only LLD has this one.
             Self::Packing(on) => {

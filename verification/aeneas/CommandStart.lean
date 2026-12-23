@@ -25,7 +25,7 @@ theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.def
     c.args.strip_all = false ∧ c.args.strip_debug = false ∧ c.args.discard_locals = false ∧
     c.args.temporaries = .OutsideMerge ∧ c.icf = .Mode .None ∧ c.args.rpath.val = [] ∧ c.args.init = none ∧
     c.args.soname = none ∧ c.args.dependency_file = none ∧ c.args.map_file = none ∧ c.print_map = false ∧
-    c.information.no_standard_libraries = false := by
+    c.information.no_standard_libraries = false ∧ c.args.image_base = none := by
   simp [bald_args_state.CommonState.Insts.CoreDefaultDefault.default,std.path.PathBuf.Insts.CoreConvertFromShared0T.from,
     bald_args_common.CommonArgs.Insts.CoreDefaultDefault.default,
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,
@@ -72,7 +72,9 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
     x.z.unresolved = ⟨.Inherit,.Inherit⟩ ∧ x.z.multiple_definitions = .Reject ∧ x.args.fortran_common = none ∧
     x.z.pack_relative_relocs = false ∧ x.z.flags.dt_flags_1.val = 0 ∧ x.z.flags.dt_flags.val = 0 ∧
     x.args.sysroot = none ∧ x.args.fini = none ∧ x.args.ignore_unresolved.val = [] ∧ x.args.orphan_handling = .Place ∧
-    x.unresolved_diagnostics.severity = .Error := by
+    x.unresolved_diagnostics.severity = .Error ∧ x.z.flags.cet.ibt = false ∧ x.z.flags.cet.shstk = false ∧
+    x.z.flags.cet.retpoline_plt = false ∧ x.z.max_page_size = none ∧ x.z.flags.stack_size = none ∧
+    x.args.target_options.val = [] := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,

@@ -87,7 +87,8 @@ theorem undefined_carries {s : State} {b : Bald σ} (h : Carries s b) {refuse al
   exact carried% h h.switches (More.mk old.flavor old.exports old.tags old.binds old.unique old.strict same old.multiple old.commons
     old.packs old.marks old.origin old.relax old.machine old.root old.paths old.init old.fini old.audit
     old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed old.orphans
-    old.soname old.dependencies old.standard old.nearby old.report)
+    old.soname old.dependencies old.standard old.nearby old.report
+    old.properties old.retpoline old.page old.stack old.base)
 
 /-- The flag of a group. -/
 theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
@@ -99,7 +100,8 @@ theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
   carried% h h.switches (More.mk old.flavor old.exports old.tags old.binds old.unique old.strict old.undefined old.multiple
     old.commons old.packs marks old.origin old.relax old.machine old.root old.paths old.init old.fini
     old.audit old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed
-    old.orphans old.soname old.dependencies old.standard old.nearby old.report)
+    old.orphans old.soname old.dependencies old.standard old.nearby old.report
+    old.properties old.retpoline old.page old.stack old.base)
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Setting::set` keeps the two alike. -/
@@ -231,7 +233,7 @@ theorem set_named (o : Named) {s t : State} {b : Bald σ} {k : Nat} (h : Carries
   have less := r.less (Nat.le_succ k)
   have fits : ∀ n ∈ lengths b, n < U32.max := fun n m => by have := r.names n m; omega
   simp only [lengths,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at fits
-  obtain ⟨f1,f2,f3,f4,f5,f6,f7,f8,f9,f10⟩ := fits
+  obtain ⟨f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,_⟩ := fits
   cases o with
   | RunPath =>
     cases e
@@ -410,6 +412,12 @@ theorem set_named (o : Named) {s t : State} {b : Bald σ} {k : Nat} (h : Carries
       exact go (x := some x.val) (go (path_made x) rfl) rfl
     refine ⟨_,_,_,_,go made rfl,settled% h ?_ h.loader (kept% old),⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     simp only [State.finishing,State.link,finish,finishing,Option.map_some,named_text text]; rfl
+  | Architecture =>
+    simp only [taken] at e
+    split at e
+    · cases e
+      exact ⟨_,_,_,_,rfl,h,less⟩
+    · exact (invalid_not e).elim
   | Wrapped =>
     simp only [taken] at e
     split at e
@@ -494,6 +502,11 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
     | Zlib =>
       cases e
       exact ⟨_,_,_,_,rfl,settled% h (by simp only [State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  | Base address =>
+    cases e
+    refine ⟨_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    rfl
   | Packing on =>
     cases e
     cases on
