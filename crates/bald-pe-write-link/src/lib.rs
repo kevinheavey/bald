@@ -811,6 +811,11 @@ fn define_build_id<'a>(symbols: &mut symbols::Symbols<'a>, prepared: &bald_pe_wr
     };
     if known(name) {
         symbols.absolutes.remove(name);
+        // The object that defines it (the profile runtime does) reads the
+        // GUID too, not its own zeros.
+        if let Some((object, index)) = symbols.definitions.get(name).and_then(|own| own.source()) {
+            symbols.local_rvas[object][index] = bald_pe_write_plan::NO_RVA;
+        }
         let rva = prepared.outsecs[debug.out.index()].rva + debug.record_off + 4;
         symbols.replace_definition(name, bald_pe_write_plan::Def::synthetic(rva, debug.out));
     }
