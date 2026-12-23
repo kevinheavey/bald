@@ -6,7 +6,7 @@ all the constructor writes, and use the original entry address. -/
 namespace LinkReference.Dynamic.Compare.Chain.Startup
 open Relr.Dynamic Relr.Elf
 
-variable {j : Job} {b : ByteArray} {g : Group j b} {m : View g}
+variable {src : Source} {files : List Source} {g : Loaded src files} {m : View g}
     {c t : Cpu g} {root : Frame g} {xs : List Event} {n : Nat}
 
 def Fresh (c : Cpu g) (root : Frame g) :=
@@ -75,7 +75,7 @@ private theorem append (ys : List Event) (h : xs.filterMap Event.phase ≠ []) :
     rw [List.cons_append] at ne
     rw [List.cons_append,before,ite_eq_right (mt List.isEmpty_iff.mp ne),ih,List.cons_append]
 
-inductive Prefix (g : Group j b) : Cpu g → List Event → Cpu g → Prop where
+inductive Prefix (g : Loaded src files) : Cpu g → List Event → Cpu g → Prop where
   | ready {c : Cpu g} (done : remaining c = []) : Prefix g c [] c
   | more {c t u : Cpu g} {es rest : List Event} (busy : remaining c ≠ [])
       (one : ∀ h, step (live g h) c = .ok (.more es t))

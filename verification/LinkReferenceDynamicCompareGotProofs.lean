@@ -8,13 +8,13 @@ variable {j : Job} {b : ByteArray} {g : Group j b} {op : Operand} {v : Nat}
 
 /-- In a lazy stub the word might still point back into the resolver.
 In a GOT load (including a short stub), the word itself is the value. -/
-def Binding.readAt (g : Group j b) (o : Dso) (history : List Request) (e : Binding) : Option Nat :=
+def Binding.readAt {src : Source} {files : List Source} (g : Loaded src files) (o : Dso) (history : List Request) (e : Binding) : Option Nat :=
   let st := g.after o history
   if e.jump then
     (Lazy.invoke policy (scopeOf g.objects) o st e.request).1
   else some (peek 8 st.mem e.site)
 
-theorem readObjectAfter {o : Dso} {e : Binding} (inside : o ∈ g.objects)
+theorem readObjectAfter {src : Source} {files : List Source} {g : Loaded src files} {o : Dso} {e : Binding} (inside : o ∈ g.objects)
     (mem : e.request ∈ o.rs)
     (win : resolve (scopeOf g.objects) e.sym = some v) (history : List Request) :
     e.readAt g o history = some (v % 2^64) := by

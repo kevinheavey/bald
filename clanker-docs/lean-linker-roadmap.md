@@ -894,23 +894,27 @@ language library. The C++, Rust and TLS proofs depend on them.
 
 [`SystemLinkMemoryProofs`](../verification/SystemLinkMemoryProofs.lean) says what a planned
 image and the files compared with it [hold in memory](system-link.md#in-memory). It covers pointers, GOT words,
-PLT calls on x86-64, late binding, RELRO, constant data and thread-local GOT entries. About 700 theorems of the older
-command have not been ported. Most are about its `Job`, `TlsUse.Image`, `TlsStartup.Image` or `RuntimeCompare.Subject`.
+PLT calls on x86-64, late binding, RELRO, constant data and thread-local GOT entries.
+The interpreter of `Chain*` and its theorems hold for any program with a `Program` instance, and
+[`SystemLinkRun`](../verification/SystemLinkRun.lean) gives one for planned images.
+
+About 720 of the 1050 theorem declarations in `LinkReferenceDynamic*` still depend on `Job`, the older description of a
+link. The others do not mention it, but some are about functions that only the older command uses. No theorem has
+been dropped.
 
 **Next**
 - See what stream 1 landed last. It was moving the scripts that run `--compare-scope`,
   `--compare-code`, `--compare-exit` and `--compare-publication`.
 - Port the other proofs from profiles to a planned `SystemLink.Image`, one aspect at a time. Keep every
   theorem, above all those that two programs run the same way. Don't replace a proof with a test.
-  If one cannot be ported, ask before dropping it. A good order is:
-  1. Symbol search: tie `View.Choice.find` to the breadth-first search of `Relr.Dynamic.resolve`, and show that two
-     compared files with the same libraries find the same definitions (`CompareScopeProofs`, `Version*`, `Visibility*`,
-     `Host*`). It needs the exports in `Agreement`.
-  2. Programs that run the same way (`ExitProofs`, `Chain*`). Their interpreter reads code
-     and data through a small `View` of its own, so it can take memory from `View.memory` instead.
-  3. Thread-local accesses in code (`Tls*`, `RuntimeTls*`, `RuntimePrivate*`, `RuntimeStatic*`).
-  4. Unwinding, exceptions and class descriptors (`RuntimeRange*`, `RuntimeHandler*`, `Catch*`, `Rtti*`, `Search*`).
-  5. Selection of inputs, collection and archives. Many of these theorems use no profile, and
+  If one cannot be ported, ask before dropping it. First see how much of a module really uses `Job`. In `Chain*`
+  it was two lines, so replacing them by a parameter kept every proof. A good order is:
+  1. Symbol search: tie `View.Choice.find` to the breadth-first search of `Relr.Dynamic.resolve`, so that `Agree` in
+     `same_memory` follows from the libraries, and port `Version*`, `Visibility*` and `Host*`. `SameRun.found` has the
+     result for whole programs. The smaller interpreters in `CompareCode*` and `Exit*` need only their caller replaced.
+  2. Thread-local accesses in code (`Tls*`, `RuntimeTls*`, `RuntimePrivate*`, `RuntimeStatic*`).
+  3. Unwinding, exceptions and class descriptors (`RuntimeRange*`, `RuntimeHandler*`, `Catch*`, `Rtti*`, `Search*`).
+  4. Selection of inputs, collection and archives. Many of these theorems use no profile, and
      need the same statement about `SystemLinkResolve` and `SystemLinkLive`.
 - Move the audit of [clients of an incremental library](link-dynamic-history.md) in
   `LinkHistoryClientsElf.lean` off the old comparison of thread-local accesses, handlers and frames.

@@ -135,7 +135,29 @@ same byte. [The results](../verification/SystemLinkMemoryProofs.lean), after any
 - Two files that compare equal to one plan have the same value for each reference (`same_memory`), each with
   its own layout, load address and order of calls. This assumes that both loads choose the same definitions (`Agree`).
 
-What the loader's own code does, the program's writes and symbol search are not modelled here.
+What the loader's own code does, the program's writes and symbol search are not part of this model.
+
+**Programs that run the same way.** [`SystemLinkRunMain`](../verification/SystemLinkRunMain.lean) takes an exit
+status, the file of another linker, the libraries of both programs (`--with=` for ours) and the linker command:
+
+```sh
+SystemLinkRunMain 42 other/app --with=own/lib.so --against=other/lib.so -pie start.o own/lib.so
+```
+
+It compares the file with the plan, then [interprets](../verification/LinkReferenceDynamicChainStep.lean) both programs,
+with constructors, calls into libraries, loads and stores. `SameRun` then has these results, for every
+choice of which functions have been bound:
+
+- Each reference of the program and of its libraries finds the same definition in both by the loader's
+  breadth-first search, and its word holds that address (`SameRun.found`).
+- Both make the same calls, loads and stores and stop with the same status (`SameRun.exits`), and neither can
+  do anything else (`SameRun.unique`).
+- Each byte with a public name has the same value in both when the program starts (`SameRun.startup`) and
+  when it stops (`SameRun.final`).
+
+This covers freestanding programs with integer code whose own code is in one section. The interpreter
+rejects anything else. It takes the place of the code and the symbol that each call or load needs from the comparison.
+[The test](../verification/system_link_run.py) uses files from all four linkers.
 
 These choices are inputs to the theorem, not conclusions. Tests cover
 them by comparing programs with the other linkers:

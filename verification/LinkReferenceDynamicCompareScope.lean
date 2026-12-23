@@ -51,6 +51,12 @@ instance (a b) : Decidable (Same a b) := by
   unfold Same
   infer_instance
 
+/-- Two programs, each with its own libraries and layout, in which every reference of every
+file finds the same definition. -/
+structure Twin {src dst : Source} {files others : List Source} (left : Loaded src files) (right : Loaded dst others) : Prop where
+  ready : left.objects.all (bindNow left.objects) ∧ right.objects.all (bindNow right.objects)
+  same : Same left.objects right.objects
+
 structure Agreement (j : Job) (b : ByteArray) (libs : List InputFile)
     extends Independent j b libs where
   same : Same left.objects right.objects

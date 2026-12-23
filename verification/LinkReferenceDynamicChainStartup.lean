@@ -7,7 +7,7 @@ An interposed, versioned function can reside in another object. -/
 namespace LinkReference.Dynamic.Compare.Chain.Startup
 open Relr.Dynamic Relr.Elf
 
-variable {j : Job} {b : ByteArray} {g : Group j b}
+variable {src : Source} {files : List Source} {g : Loaded src files}
 
 structure Slot where
   owner : Name
@@ -33,7 +33,7 @@ structure Key where
   names : List Scope.Key
   deriving DecidableEq
 
-structure Launch (g : Group j b) where
+structure Launch (g : Loaded src files) where
   key : Key
   area : Region g
   pc : Nat
@@ -57,7 +57,7 @@ def body (root : Region g) (o : Member g) (addr : Nat) : Except String (Region g
       (number b (number b 40 8+64*s.idx+8) 8 &&& 7) == 6 &&
       Relr.Mapping.mapRange o.val.dir.ss b.size s.addr s.size == some s.off)
     | throw "startup target outside executable section"
-  return ⟨o,p,s.addr+s.size-p,false⟩
+  return ⟨o,p,s.addr+s.size-p,none⟩
 
 def address (a : Launch g) := a.area.file.val.src.bias + a.area.base + a.pc
 
