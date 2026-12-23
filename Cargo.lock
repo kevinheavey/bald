@@ -24760,6 +24760,7 @@ name = "bald-validate-capture"
 version = "0.1.0"
 dependencies = [
  "bald-validate-invocation",
+ "bald-validate-needed",
  "rustix",
  "serde",
  "serde_json",
@@ -24785,6 +24786,10 @@ dependencies = [
  "object",
  "tempfile",
 ]
+
+[[package]]
+name = "bald-validate-needed"
+version = "0.1.0"
 
 [[package]]
 name = "bald-validate-pdb"
