@@ -452,11 +452,12 @@ The suite replaced 377 Kani harnesses:
   [TableWrites](../verification/aeneas/TableWrites.lean): after a member's definitions have been
   written, the byte of a name again records the strongest loaded one, if each write stores what
   `Definition::promotion` returns.
-  [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions loads
-  the members that the reference loads as it goes through the archives and groups, in any queue
-  order, if they [agree with GNU ld's visits](link-resolve.md#proof-structure). Its steps are
-  written by hand after `serial_step` and `append_rows`, which do not translate, and it takes
-  the contents of the table and of the live flags as given.
+  [DrainRun](../verification/aeneas/DrainRun.lean): a drain that makes these decisions and
+  reports no contested name loads the members that the reference loads as it goes through the
+  archives and groups, in any queue order. Its steps are written by hand after `serial_step`,
+  `append_rows` and the claims of `Chosen`, which do not translate, and it takes the contents of
+  the table and of the live flags as given. It leaves out tentative definitions, and archives
+  with a name in two members.
   [SeedRun](../verification/aeneas/SeedRun.lean) starts it from the references of the named
   files that `keeps_seed` keeps.
   [LoadRanks](../verification/aeneas/LoadRanks.lean): `bald_resolve_load_order::ranks` gives

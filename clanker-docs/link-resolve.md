@@ -57,9 +57,15 @@ assume the site's role as a call or pointer and the supplied placement.
 * [Agrees.exact](../verification/LinkResolveArchives.lean) covers these
   repeated searches (`Links`). They load the members that another linker
   loaded in any order, if those agree with the order of the visits
-  (`Agrees`): one loaded member has each name that the named files leave
-  open, it is not in front of the file that wants the name, and the visits
-  reach a loaded provider before any member that was not loaded.
+  (`Agrees`): each member was loaded for a name that no other loaded file has
+  up to the end of its unit, and the visits reach a loaded provider before any
+  member that was not loaded. A unit is a group, or one file outside of a group.
+* [Uncontested.agrees](../verification/LinkResolveContest.lean) gets this from
+  Bald's rule for the first provider of a name (`ScanOrder::key`).
+  [Claims.exact](../verification/LinkResolveClaims.lean) gets it from a queue in
+  which each name of several archives has an owner, as in
+  `bald-resolve-extract-chosen`, if Bald reports no contested name. Both leave
+  out tentative (COMMON) definitions, and archives with a name in two members.
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
   `finish` makes these searches, if the group has no group in it. The step
   from the reference's list of stages to `Links` is not proved yet.
