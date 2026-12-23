@@ -101,7 +101,7 @@ theorem room (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
   have found : a.outputs[(g.place p.block.id).1]? = some a.outputs[(g.place p.block.id).1] :=
     List.getElem?_eq_getElem (length ▸ n)
   obtain ⟨flags,type,size,al⟩ := same _ _ _ here found
-  exact ⟨_,found,size ▸ inside,offset,al ▸ align,fun h => flags ▸ type ▸ kind h⟩
+  exact ⟨_,found,le_trans inside size,offset,al ▸ align,fun h => flags ▸ type ▸ kind h⟩
 
 theorem Room.base {all p o} (r : Room a g all p o) :
     g.base a p = ⟨p.block.id,o.addr.val + (g.place p.block.id).2,coordinate p (o.offset.val + (g.place p.block.id).2)⟩ := by
