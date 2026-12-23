@@ -166,7 +166,9 @@ fn imports_present(
         }
     }
     next.resize(next.len() + 20, 0);
-    let (out_rva, out_file) = if next.len() <= size as usize {
+    // GNU ld's directory covers all of .idata: only the old descriptors and
+    // their terminator are room for new ones.
+    let (out_rva, out_file) = if next.len() <= descriptors.len() + 20 {
         (u64::from(rva), headers.file_offset(u64::from(rva)).ok_or("missing import directory storage")?)
     } else {
         let output = state
