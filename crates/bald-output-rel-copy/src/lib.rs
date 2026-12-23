@@ -40,7 +40,8 @@ pub fn copy(
     let mut code: Vec<(usize, u64, u64)> = Vec::new();
     let mut contents = Vec::new();
     let mut unwind = Vec::new();
-    let mut pending = (out.len() >= 64 << 20 && rayon::current_num_threads() > 1).then(Vec::new);
+    let mut pending = (out.len() >= 64 << 20 && rayon::current_num_threads() > 1)
+        .then(|| Vec::with_capacity(bin.placements.iter().map(|rows| rows.len()).sum::<usize>() / 2));
     // GNU mode, and any link that deleted records, folds every byte after an
     // input's last record into that record. An LLD-mode link otherwise keeps
     // its inputs' bytes and only covers alignment gaps between inputs: four
