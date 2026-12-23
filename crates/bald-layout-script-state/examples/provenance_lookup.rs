@@ -37,6 +37,7 @@ fn main() {
         asserts: None,
         body: &FxHashMap::default(),
         outsecs: &[],
+        names: &Default::default(),
         placed: &[],
         regions: &[],
         prev: &FxHashMap::default(),

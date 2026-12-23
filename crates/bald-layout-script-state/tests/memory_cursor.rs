@@ -51,6 +51,7 @@ fn live_fields_use_current_cursor_and_final_fields_use_precomputed_values() {
             asserts: None,
             body: &Default::default(),
             outsecs: &[],
+            names: &Default::default(),
             placed: &[],
             regions: &regions,
             prev: &Default::default(),

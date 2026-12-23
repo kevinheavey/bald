@@ -10072,6 +10072,7 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-layout-section-init",
  "bald-script-expr",
  "bald-script-sections",
  "bald-script-symbol-types",

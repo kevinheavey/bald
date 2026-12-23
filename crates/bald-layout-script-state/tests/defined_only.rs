@@ -28,6 +28,7 @@ fn dso_definition_has_presence_without_numeric_value() {
         asserts: None,
         body: &Default::default(),
         outsecs: &[],
+        names: &Default::default(),
         placed: &[],
         regions: &[],
         prev: &Default::default(),

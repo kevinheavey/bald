@@ -45,6 +45,7 @@ fn first_layout_default_ignores_prior_pass_and_insert_source_facts() {
                 asserts: None,
                 body: &Default::default(),
                 outsecs: &[],
+                names: &Default::default(),
                 placed: &[],
                 regions: &[],
                 prev: &Default::default(),

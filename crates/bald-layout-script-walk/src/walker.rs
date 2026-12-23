@@ -637,8 +637,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             .and_then(|o| o.subalign.as_ref())
             .map(|e| self.subalign(e, self.outsecs[section].addr).and_then(|v| output_alignment(v, inputs.lld)))
             .transpose()?;
-        let adjusted = bald_layout_script_body_index::data::subalignment(plan, subalign);
-        let plan = adjusted.as_ref();
+        let plan = &*bald_layout_script_body_index::data::subalignment(plan, subalign);
         let section_address = self.outsecs[section].addr;
         let mut eval_error = None;
         let mut body_symbols = FxHashMap::default();
@@ -658,6 +657,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     body: &body_symbols,
                     asserts: Some(&self.effects.assertions),
                     outsecs: self.outsecs,
+                    names: &self.effects.names,
                     placed: &self.placed,
                     regions: &self.regions,
                     prev: inputs.previous_sections,

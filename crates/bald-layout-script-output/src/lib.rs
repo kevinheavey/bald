@@ -4,7 +4,7 @@ use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
 use bald_elf_types::SHT_NOBITS;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_script_empty::EmptySections;
+use bald_layout_script_empty::{EmptySections, names::SectionNames};
 use bald_layout_script_state::{LayoutEnv, ObjSym, ScriptSymbols, evaluate_memory_regions};
 use bald_layout_script_types::{ScriptDataSite, ScriptWrite};
 use bald_script_expr::DataCommandId;
@@ -24,7 +24,7 @@ pub struct FinalLayout<'a> {
     headers_size: u64,
     page: u64,
     regions: Vec<Region>,
-    placed: Vec<bool>,
+    placed: (Vec<bool>, SectionNames),
 }
 
 impl<'a> FinalLayout<'a> {
@@ -37,11 +37,11 @@ impl<'a> FinalLayout<'a> {
         page: u64,
         regions: Vec<Region>,
     ) -> Self {
-        Self { sc, outsecs, syms, objsyms, headers_size, page, regions, placed: vec![true; outsecs.len()] }
+        let placed = (vec![true; outsecs.len()], SectionNames::default());
+        Self { sc, outsecs, syms, objsyms, headers_size, page, regions, placed }
     }
 
-    /// Effects belong to one evaluation site. In particular, AT and FLAGS
-    /// share them within a header, but the next header starts fresh.
+    /// Effects belong to one evaluation site: AT and FLAGS of a header share them.
     #[inline]
     pub fn with_env<T>(
         &self,
@@ -64,7 +64,8 @@ impl<'a> FinalLayout<'a> {
             sym_sections: self.syms.sections,
             previous: None,
             outsecs: self.outsecs,
-            placed: &self.placed,
+            names: &self.placed.1,
+            placed: &self.placed.0,
             regions: &self.regions,
             prev: &FxHashMap::default(),
             objsyms: self.objsyms,
