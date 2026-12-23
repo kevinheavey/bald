@@ -94,7 +94,7 @@ jobs:
         if: matrix.suite == 'formats'
         run: |
           rustup target add wasm32-unknown-unknown wasm32-wasip1 wasm32-wasip1-threads wasm32-wasip2 wasm32v1-none \
-            x86_64-pc-windows-gnu aarch64-apple-darwin x86_64-apple-darwin
+            x86_64-pc-windows-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin
       - name: Install the Rust targets of the other machines
         if: matrix.suite == 'machines'
         run: |

@@ -55,6 +55,13 @@ symbol in the image except those that name whole sections. DWARF sections are ke
 `/debug` asks for a PDB file, which is not planned. It gives a warning and keeps unused sections, as
 LLD does by default then. `cargo` and `clang -g` ask for one, so an error would stop most debug builds.
 
+### Runtimes
+
+C++ and Rust programs link with MinGW's runtimes, static or shared, and with Microsoft's. The latter
+is tested with [other libraries of the same names](pe-link-programs.md#limits).
+Thread-local variables need nothing beyond `_tls_used`, the order of `.tls$` and `.CRT$XL` sections
+and section-relative relocations.
+
 ## What a successful link means
 
 `Plan.emit` returns bytes only together with a proof of `Facts`, so nothing is
@@ -156,7 +163,7 @@ out the directory, so that no exception was caught.
 
 The corpus covers C++ exceptions of GCC and Clang, those of Microsoft's ABI with
 their handlers in `vcruntime140.dll`, `__try`, and unwinding through every kind of frame.
-Programs that throw across a DLL need stream 35, and shared libstdc++ needs stream 37.
+Programs that throw across a DLL need stream 35.
 
 Clang calls the group of a weak function `F` `.weak.F.default.G`. `.pdata$F` then belongs
 to the code in `.text$F`. The audit found that `--gc-sections` dropped such rows.

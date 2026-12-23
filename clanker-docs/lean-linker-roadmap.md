@@ -347,7 +347,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 | 16 Runtime checker | `PeLinkRuntime*` | [Unwind records, TLS, load configuration and resources](pe-runtime.md) | Finished |
 | 17 Relocations | `PeLinkReloc*` | [The meaning of every type](pe-relocations.md) on x64, ARM64 and i386 | Finished. Every type Bald accepts is covered or listed with a reason, and agrees with LLD on examples |
 | 18 Tables | `PeLinkTables*` | [Writers and readers](link-pe.md#writing-tables) of import, delayed import, export, base relocation and exception tables, and import thunks. Other streams can use the readers | Finished |
-| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): 46 programs linked from the commands of `clang` and MinGW `gcc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
+| 19 Programs | `pe_link_programs*` | [The corpus](pe-link-programs.md): programs linked from the commands of `clang`, MinGW `gcc` and `rustc`, then run under Wine. Streams 32 and 35 to 39 add to it | Finished. CI compares LLD, GNU ld and Bald |
 
 ### WebAssembly: streams 20 to 25
 
@@ -414,7 +414,7 @@ its programs in the corpus link, run and pass in CI.
 | --- | --- | --- |
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
 | 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding |
-| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
+| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
 
@@ -422,10 +422,13 @@ its programs in the corpus link, run and pass in CI.
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
 rows and handlers that the inputs name. i386, which has no exception directory, belongs to 39.
 
+**Stream 37 is finished.** Programs link with [MinGW's runtimes, Microsoft's and Rust](pe-linker.md#runtimes),
+including thread-locals with initializers and destructors, and names in Rust's backtraces.
+
 **Stream 38 is finished.** [The PE linker](pe-linker.md#arm64) links the corpus's C and static C++
 programs for ARM64 in both styles, with stubs for branches that are too far, and they run
 under Wine and QEMU. Theorems say where branches, address pairs and stubs lead. The ARM64 DLLs
-of the corpus wait for 35, and shared libc++ for 37.
+of the corpus wait for 35.
 
 **Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
