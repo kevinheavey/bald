@@ -75,3 +75,27 @@ fn a_far_conditional_branch_does_not_shorten_other_branches() {
                   .section .text.c,\"ax\"\n.globl f\n.type f,@function\nf: li 3, 42\n blr\n beq _start\n blr\n";
     exits_with(PPC64, "before", source, &["--no-incremental"], 42);
 }
+
+/// An incremental link can give each `.text` section room to grow. After a
+/// large section that room put the thunks of its short branches out of reach.
+#[test]
+fn incremental_slots_keep_the_thunks_of_short_branches_in_reach() {
+    for (target, branch, distance) in
+        [(ARM, "beq.w f", 1 << 20), (PPC64, "beq f", 1 << 15), ("powerpc-linux-gnu", "beq f", 1 << 15)]
+    {
+        if !tools_available(&["clang"]) || !clang_targets(&[target]) {
+            continue;
+        }
+        let t = AsmLinks::new();
+        let thumb = if target == ARM { ".syntax unified\n.thumb\n.type f,%function\n" } else { "" };
+        let (before, after) = (distance * 3, (distance / 10 * 7) & !63);
+        let source = format!(
+            "{thumb}.section .text.b,\"ax\"\n.globl _start, f\nf: nop\n.space 60\n.section .text.a,\"ax\"\n\
+             .space {before}\n_start: {branch}\n nop\n.space {after}\n.section .text.c,\"ax\"\n nop\n"
+        );
+        let object = t.path(&t.obj_for("short", target, &[], &source));
+        for flag in ["--no-incremental", "--incremental"] {
+            Command::new(t.bald("ld.bfd")).args([flag, "-o"]).arg(t.path("short")).arg(&object).checked_output();
+        }
+    }
+}

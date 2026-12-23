@@ -1646,7 +1646,8 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   `cbz` or `b.cond` (±1 MiB), nor the short branches of the other
   architectures. An incremental link whose code uses one for
   another section, or tiny-model references, gives its `.text` sections no
-  slots to grow in once they could put a target out of reach.
+  slots to grow in once they could put a target out of reach. A section whose
+  slot could part a Thumb or PowerPC branch from its thunk does the same.
 - **GOT relaxation** (as lld and mold): `adrp`/`ldr` GOT loads of a defined,
   non-preemptible, non-IFUNC, non-absolute symbol become `adrp`/`add`; a
   target beyond ±4 GiB keeps its slot. `--no-relax` keeps every GOT load (GNU
