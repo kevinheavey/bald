@@ -171,9 +171,18 @@ pub fn archive_blob(path: &str, data: &[u8], recorded: impl Fn(&str) -> bool) ->
 
 /// Synthetic archive records carry only the membership proof. Ordinary
 /// object records retain all member fingerprints and output placements.
+/// A regular archive that a thin one nests has no proof: its members are
+/// recorded as the thin archive's, so a proof would count each of them as
+/// one the link did not select.
 pub fn archive_records<'a>(notes: &'a [Note<'_>]) -> Vec<Record<'a>> {
+    let mut nested = FxHashSet::default();
+    for note in notes {
+        thin::nested(note.data, &mut nested);
+    }
+    let file_name = |path: &'a str| path.rsplit('/').next().unwrap_or(path).as_bytes();
     notes
         .iter()
+        .filter(|note| !nested.contains(file_name(&note.path)))
         .filter(|note| {
             note.data.starts_with(bald_ar::THIN_MAGIC)
                 || members(note.data).is_some_and(|members| members.iter().any(|m| m.data.starts_with(b"\x7fELF")))
