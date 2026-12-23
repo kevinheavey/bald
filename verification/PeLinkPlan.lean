@@ -3,6 +3,7 @@ import PeLinkLive
 import PeLinkReloc
 import PeLinkImage
 import PeLinkTablesRelocations
+import PeLinkTablesExports
 import CoreLinkLayout
 
 /-! Where each input section goes, and what its relocated fields hold. The
@@ -46,12 +47,14 @@ structure Plan where
   parts : Array Part
   /-- The address of each part. -/
   index : HashMap Piece Nat
-  /-- The address of the entry point. -/
-  entry : Nat
+  /-- The address of the entry point, which a DLL can lack. -/
+  entry : Option Nat
   /-- Fields that the loader rebases, with IMAGE_REL_BASED_*, in order. -/
   rebased : List (Nat × Nat)
   /-- Address and size of the table of base relocations. -/
   relocations : Nat × Nat
+  /-- Address and size of the export directory. -/
+  exports : Nat × Nat := (0,0)
   deriving Inhabited
 
 /-! ## Names of output sections -/
@@ -108,7 +111,7 @@ def orderName (j : Job) (s : Section) : String :=
 /-- The order within an output section. Import tables work because each DLL's
 pieces are neighbors, in the same order in each table. -/
 private def sortKey (j : Job) (files : Array Loaded) (p : Piece) (s : Section) : String × String :=
-  (orderName j s,if s.name.startsWith ".idata" then
+  (orderName j s,if s.name.startsWith ".idata" || s.name.startsWith ".didat" then
     match files[p.1]! with
     | .object o => o.path
     | .import i => i.path
@@ -269,6 +272,33 @@ def named (name : String) : Option Nat := do
   let (f,n,p) ← spot x.resolved name
   return (← x.index[(f,n)]?)+p
 
+/-- Where the image starts, if it has an entry point. -/
+def start : Option String → Result (Option Nat)
+  | none => .ok none
+  | some name => match x.named name with
+    | some a => .ok (some a)
+    | none => .error s!"entry point {name} is not in the image"
+
+/-! ## Exports -/
+
+/-- What the image calls itself. -/
+def _root_.PeLink.Link.Job.name (j : Job) : String := CoreLink.named (j.module.getD (((System.FilePath.mk j.output).fileName).getD j.output))
+
+/-- What an export leads to. -/
+def aim (e : Offered) : Result ExportTarget :=
+  match e.forward with
+  | some s => .ok (.forward s)
+  | none => match x.named e.symbol with
+    | some a => .ok (.address a)
+    | none => .error s!"cannot export {e.symbol}, which is not in a section of the image"
+
+/-- One export with its address. -/
+def offer (e : Offered) : Result Export := do
+  let target ← x.aim e
+  return { ordinal := e.ordinal.getD 0, names := if e.nameless then [] else [e.name], target }
+
+def offers : Result (List Export) := x.job.exports.toList.mapM x.offer
+
 /-! ## Exception rows and directories -/
 
 def isUnwind (p : Part) : Bool := isRows x.job p.section_.name
@@ -373,6 +403,7 @@ def directories : List (Nat × Nat) :=
   let imports := x.extent fun n => n == ".idata$2" || n == ".idata$3"
   -- Without imports only the end of the table is left.
   let imports := if imports.2 ≤ 20 then (0,0) else imports
+  let delays := x.extent fun n => n == ".didat$2" || n == ".didat$3"
   let m := x.job.target
   let config := match spot x.resolved (m.decorate "_load_config_used") with
     | some (f,n,p) => match x.index[(f,n)]?, x.resolved.files[f]? with
@@ -380,8 +411,8 @@ def directories : List (Nat × Nat) :=
       | _, _ => (0,0)
     | none => (0,0)
   let tls := x.threads
-  [(0,0),imports,x.output ".rsrc",x.exceptions,(0,0),x.relocations,(0,0),(0,0),(0,0),tls,config,(0,0),
-   x.extent (·.startsWith ".idata$5"),(0,0),(0,0),(0,0)]
+  [x.exports,imports,x.output ".rsrc",x.exceptions,(0,0),x.relocations,(0,0),(0,0),(0,0),tls,config,(0,0),
+   x.extent (·.startsWith ".idata$5"),delays,(0,0),(0,0)]
 
 end Plan
 
@@ -402,6 +433,14 @@ def placeRelocations (x : Plan) : Result Plan :=
     let n := table.directory.2
     return { x with outputs := x.outputs.push ⟨".reloc",0x42000040,start,n,n⟩, relocations := (start,n) }
 
+/-- Add the section with the export directory, if anything is exported. -/
+def placeExports (x : Plan) : Result Plan :=
+  if x.job.exports.isEmpty then .ok x else do
+    require (!x.names.contains ".edata") "an input has an export directory of its own"
+    let start := up x.job.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
+    let n := Tables.exportSize ⟨x.job.name,← x.offers⟩
+    return { x with outputs := x.outputs.push ⟨".edata",0x40000040,start,n,n⟩, exports := (start,n) }
+
 /-- Debug information, and everything else. -/
 def apartFromDebug (gs : List Group) : List Group × List Group := gs.partition fun g => g.2.any (·.2.discardable)
 
@@ -410,10 +449,10 @@ def begin_ (p : Prepared) : Plan × List Group :=
   let j := p.job
   let groups := group j p.resolved.files (livePieces j p.resolved)
   let blank : Plan := { job := j, resolved := p.resolved, records := p.records, headerSize := 0, outputs := #[], names := #[], parts := #[]
-                        index := {}, entry := 0, rebased := [], relocations := (0,0) }
-  -- The headers are at address zero, and one more section holds base relocations.
+                        index := {}, entry := none, rebased := [], relocations := (0,0) }
+  -- The headers are at address zero, and two more sections hold exports and base relocations.
   let (first,rest) := groups.partition (·.1 == headers)
-  let count := (rest.filter fun g => g.2.any fun s => s.2.size != 0).length+1
+  let count := (rest.filter fun g => g.2.any fun s => s.2.size != 0).length+2
   let x := placeGroups j blank first
   let x := { x with headerSize := up j.fileAlign (0x40+24+optionalSize j.target+40*count) }
   let (last,main) := apartFromDebug rest
@@ -425,10 +464,11 @@ def loaded (p : Prepared) : Plan := (begin_ p).1
 /-- Decide where everything goes. Base relocations come after all that is
 loaded, and debug information last, so that neither moves what the other
 describes. -/
-def arrange (entry : String) (p : Prepared) : Result Plan := do
+def arrange (entry : Option String) (p : Prepared) : Result Plan := do
   let j := p.job
   let (x,last) := begin_ p
-  let some entryAt := x.named entry | throw s!"entry point {entry} is not in the image"
+  let entryAt ← x.start entry
+  let x ← placeExports x
   let rebased ← (if j.fixed then .ok [] else x.rebases)
   let x ← placeRelocations { x with entry := entryAt, rebased }
   if !(← x.corrections).isEmpty then

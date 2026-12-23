@@ -9,7 +9,7 @@ output is in DIR/CASE/LINKER, along with `links.json`. It lists the commands,
 to be run in that directory with the linker in place of the first word.
 
 The Lean linker, PeLinkMain, is tested when LEAN_PATH names the directory with
-the compiled modules, on every case that is not listed in LATER.
+the compiled modules, on every case.
 
 With --vary, LLD and Bald link programs of the corpus with random options. With
 LEAN_PATH too, PeLinkRuntimeReplay must accept the files.
@@ -65,14 +65,6 @@ BALD = ("bald", "incremental")
 # Those that take after LLD, and all.
 DRIVERS = ("lld", *BALD)
 EVERYONE = (*DRIVERS, "gnu")
-# What the Lean linker cannot link yet, by the stream of
-# clanker-docs/lean-linker-roadmap.md that adds it.
-LATER = {
-    35: ("bare-msvc-dll", "dll-gcc", "dll-clang", "dll-auto-import", "dll-direct", "dll-delayed", "dll-export-all",
-         "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang",
-         "bare-msvc-dll-arm64", "dll-arm64", "dll-auto-import-arm64", "dll-delayed-arm64", "cxx-dll-arm64"),
-    39: ("dll-i386",),
-}
 
 # GNU ld gives offsets in thread-local storage base relocations, which break
 # them if the image moves.
@@ -491,7 +483,7 @@ def main():
         return record(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bald", type=Path, help="a Bald executable (default: from BALD_DIR, or build bald-pe)")
-    parser.add_argument("--lean", type=Path, help="also test this linker, even on the cases in LATER")
+    parser.add_argument("--lean", type=Path, help="also test this linker")
     parser.add_argument("--only", default="", help="run the cases whose names contain this text")
     parser.add_argument("--keep", type=Path, help="work in this new directory and leave the files there")
     parser.add_argument("--vary", type=int, metavar="COUNT", help="instead link this many times with random options")
@@ -507,9 +499,6 @@ def main():
         work = [replace(case, name=f"{case.name}-{seed}", seed=seed, expect=(),
                         linkers=tuple(linker for linker in case.linkers if linker != "gnu"))
                 for seed in range(args.seed, args.seed + args.vary) for case in [random.Random(-seed).choice(work)]]
-    later = {name for names in LATER.values() for name in names}
-    if unknown := later - {c.name for c in cases()}:
-        sys.exit(f"LATER names no case: {', '.join(sorted(unknown))}")
     lean = args.lean
     if not lean and not args.vary and (built := os.environ.get("LEAN_PATH")):
         lean = Path(built, "PeLinkMain")
@@ -533,9 +522,9 @@ def main():
                 linkers[name].mkdir()
                 for called in ("ld", "ld.lld", "lld-link"):
                     (linkers[name] / called).symlink_to(path.resolve())
-        tested = [c for c in work if lean and (args.lean or c.name not in later)]
-        for case in tested:
-            case.linkers = ("lean", *case.linkers)
+        if lean:
+            for case in work:
+                case.linkers = ("lean", *case.linkers)
 
         libraries = Path(temporary) / "msvc"
         pe_msvc_libraries.build(libraries)
@@ -553,7 +542,7 @@ def main():
                     print(f"FAILED {name}: {error}", flush=True)
         if failed:
             sys.exit(f"{failed} of {len(work)} programs failed")
-        print(f"{len(work)} Windows programs behaved the same with every linker, {len(tested)} of them with Lean's")
+        print(f"{len(work)} Windows programs behaved the same with every linker{", Lean's too" if lean else ""}")
 
 
 if __name__ == "__main__":

@@ -320,6 +320,61 @@ theorem untouched {b : ByteArray} {v : View} (base : Nat) (found : String → Im
   · intro w hw
     exact away _ (writes_places v base found ▸ List.mem_map_of_mem hw)
 
+/-! ## Delayed imports -/
+
+private theorem rows_mem {one : Nat → α → Prop} {last : Nat → Prop} {stride : Nat} :
+    ∀ {xs : List α} {a : Nat}, Rows one last stride a xs → ∀ x ∈ xs, ∃ p, one p x
+  | _::_, a, h, x, hx => by
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨a,h.2.1⟩
+    · exact rows_mem h.2.2 x hx
+
+/-- Until it is first called, the slot of a function in a delayed DLL holds
+the address of code in the image, wherever the image is loaded. -/
+theorem delayed_exact {b : ByteArray} {v : View} (h : Sound b v) (base : Nat) (found : String → ImportName → Nat)
+    (allowed : v.fixed = true → base = v.base) {x : Import} (hx : x ∈ v.imports.toList) (later : x.delayed = true)
+    {s : Nat × ImportName} (hs : s ∈ x.slots.toList) :
+    ∃ stub, (v.mapped b).Allows (·.execute) stub 1 ∧
+      value (Store.read (v.loaded b base found) s.1 v.machine.width)%256^v.machine.width = (base+stub)%256^v.machine.width := by
+  have ready : Stubbed (v.mapped b) v.base v.machine.width s.1 := by
+    obtain ⟨now,late,all,_,first,second⟩ := h.imports
+    rw [all] at hx
+    rcases List.mem_append.mp hx with hx | hx
+    · unfold Listed at first
+      split at first
+      · rw [first] at hx; cases hx
+      · obtain ⟨_,row⟩ := rows_mem first x hx
+        rw [row.now] at later; cases later
+    · obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hx
+      unfold Listed at second
+      split at second
+      · rw [second] at hy; cases hy
+      · obtain ⟨_,row⟩ := rows_mem second y hy
+        obtain ⟨_,slot⟩ := rows_mem row.slots s hs
+        exact slot.2.1
+  obtain ⟨_,low,runs⟩ := ready
+  have mem : s.1 ∈ v.slots true :=
+    List.mem_flatMap.mpr ⟨x,List.mem_filter.mpr ⟨hx,by simp [later]⟩,List.mem_map_of_mem hs⟩
+  refine ⟨_,runs,?_⟩
+  cases fixed : v.fixed with
+  | false =>
+    have := rebase_exact h base found (h.delayed fixed _ mem)
+    dsimp only at this
+    generalize value (Store.read (v.loaded b base found) s.1 v.machine.width) = n at *
+    generalize (v.mapped b).number s.1 v.machine.width = k at *
+    generalize 256^v.machine.width = w at *
+    rw [show k+base = (base+(k-v.base))+v.base by omega] at this
+    have e : ((n : Int)+v.base)%w = (((base+(k-v.base) : Nat) : Int)+v.base)%w := by exact_mod_cast this
+    exact_mod_cast (Int.emod_add_cancel_right (v.base : Int)).mp e
+  | true =>
+    rw [untouched base found fun a ha => ?_,allowed fixed]
+    · congr 1; omega
+    · rcases List.mem_append.mp ha with ha | ha
+      · rw [(h.relocations.fixed fixed).1] at ha; cases ha
+      · have apart := h.slots
+        simp only [View.pointers,List.map_append] at apart
+        exact (List.pairwise_append.mp (List.pairwise_append.mp apart).1).2.2 _ (List.mem_map_of_mem ha) _ (List.mem_map_of_mem mem)
+
 /-! ## Finding an export by name -/
 
 /-- `GetProcAddress`: a binary search of the name table between two rows,

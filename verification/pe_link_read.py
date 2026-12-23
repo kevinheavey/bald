@@ -308,7 +308,7 @@ def damaged():
 
     cases = {
         "empty": (b"", "not a COFF object"),
-        "image": (b"MZ" + bytes(100), "not a COFF object"),
+        "image": (b"MZ" + bytes(100), "misplaced PE header"),
         "resource": (bytes([0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0]) + bytes(16), "resource"),
         "bitcode": (b"BC\xc0\xde" + bytes(20), "bitcode"),
         "gl": (record(b"", version=1) + bytes(60), "/GL"),

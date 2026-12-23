@@ -19,8 +19,8 @@ it must accept each file. With `PeLinkMeaningReplay` there, every link has to
 [preserve its inputs](pe-link-meaning.md) too, with or without `--vary`.
 
 [The Lean linker](pe-linker.md) is tested when `LEAN_PATH` names a directory with
-`PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `LATER` in the test lists the
-cases it cannot link yet, by the stream that adds them. `--lean PATH` runs them too.
+`PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `--lean PATH` tests another
+build of it.
 
 It takes about two minutes after the build, and CI runs it in the `formats`
 job. It needs Clang, the LLVM tools, MinGW-w64 with both thread models, the Rust targets

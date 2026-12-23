@@ -239,7 +239,7 @@ theorem field_exact (h : Facts x b v r) {p : Part} (hp : p ∈ x.parts.toList) (
 
 /-! ## The loaded program -/
 
-private theorem width_known (h : Facts x b v r) : v.machine.width = x.job.target.width := by rw [h.headed.machine]
+theorem width_known (h : Facts x b v r) : v.machine.width = x.job.target.width := by rw [h.headed.machine]
 
 theorem parts_apart (h : Facts x b v r) {p q : Part} (hp : p ∈ x.parts.toList) (hq : q ∈ x.parts.toList) :
     p = q ∨ p.address+p.section_.size ≤ q.address ∨ q.address+q.section_.size ≤ p.address :=
@@ -312,8 +312,9 @@ structure Runs (x : Plan) (mem : Nat → Nat) (at_ : Nat) (found : String → Im
   pointers : ∀ p ∈ x.parts.toList, x.isTable p = false → p.isSlots = false → ∀ fs, x.fields p = .ok fs →
     ∀ f ∈ fs, f.rebase.isSome = true →
       (value (Store.read mem (p.address+f.offset) f.width)+x.job.base)%256^f.width = (f.value+at_)%256^f.width
-  /-- The slot of each import record holds the address of what it names. -/
-  imports : ∀ i ∈ x.records.toList, ∃ a, x.index[(i.file,slotSection)]? = some a ∧
+  /-- The slot of each import record holds the address of what it names,
+  unless its DLL is delayed. -/
+  imports : ∀ i ∈ x.records.toList, x.job.delays i.source.library = false → ∃ a, x.index[(i.file,slotSection)]? = some a ∧
     value (Store.read mem a x.job.target.width) = found i.source.library i.source.source%256^x.job.target.width
 
 /-- Whatever passes the audit runs as `Runs` says, at any address that the
@@ -370,9 +371,10 @@ theorem runs (h : Facts x b v r) (at_ : Nat) (found : String → ImportName → 
       rw [wide] at value ⊢
       rw [value] at this
       exact this
-  · intro i hi
+  · intro i hi now
     have ok := h.imported i hi
     unfold Link.imports at ok
+    rw [now] at ok
     obtain ⟨a,ha,ok⟩ : ∃ a, x.index[(i.file,slotSection)]? = some a ∧ (v.imports.toList.any fun m =>
         m.library == i.source.library && m.delayed == false && m.slots.toList.contains (a,i.source.source)) = true := by
       cases c : x.index[(i.file,slotSection)]? with
@@ -385,6 +387,29 @@ theorem runs (h : Facts x b v r) (at_ : Nat) (found : String → ImportName → 
     have := import_exact h.sound at_ found hm now slot
     rw [width_known h,library] at this
     exact this
+
+/-- An import record of a delayed DLL has its slot in the delayed import
+directory. At first the slot holds the address of the linker's code that loads the DLL. -/
+theorem delay_exact (h : Facts x b v r) (at_ : Nat) (found : String → ImportName → Nat)
+    (allowed : x.job.fixed = true → at_ = x.job.base) {i : Record} (hi : i ∈ x.records.toList)
+    (late : x.job.delays i.source.library = true) :
+    ∃ a, x.index[(i.file,slotSection)]? = some a ∧
+      (∃ m ∈ v.imports.toList, m.library = i.source.library ∧ m.delayed = true ∧ (a,i.source.source) ∈ m.slots.toList) ∧
+      ∃ stub, (v.mapped b).Allows (·.execute) stub 1 ∧
+        value (Store.read (v.loaded b at_ found) a x.job.target.width)%256^x.job.target.width =
+          (at_+stub)%256^x.job.target.width := by
+  have ok := h.imported i hi
+  unfold Link.imports at ok
+  cases c : x.index[(i.file,slotSection)]? with
+  | none => rw [c] at ok; cases ok
+  | some a =>
+    rw [c,late,Option.any_some] at ok
+    obtain ⟨m,hm,ok⟩ := List.any_eq_true.mp ok
+    simp only [Bool.and_eq_true,beq_iff_eq,List.contains_iff_mem] at ok
+    obtain ⟨⟨library,later⟩,slot⟩ := ok
+    have := delayed_exact h.sound at_ found (by rw [h.headed.fixed,h.headed.base]; exact allowed) hm later slot
+    rw [width_known h] at this
+    exact ⟨a,rfl,⟨m,hm,library,later,slot⟩,this⟩
 
 /-! ## What the code finds there -/
 
@@ -575,6 +600,62 @@ theorem target_exact (h : Facts x b v r) {p : Part} {q : Fixup} {t : Reloc.Targe
             obtain ⟨to,hto,piece,address⟩ := h.indexed _ _ ha
             exact .inr ⟨n,to,hto,l,piece,rfl,by simp [address]⟩
         · cases ht
+    · cases ht
+
+/-! ## Exports -/
+
+/-- The address of a name is where the image has the section of the chosen definition. -/
+theorem named_exact (h : Facts x b v r) {name : String} {a : Nat} (e : x.named name = some a) :
+    ∃ d o s n, ∃ p ∈ x.parts.toList, x.resolved.named name = some d ∧ x.resolved.files[d.1]? = some (.object o) ∧
+      o.symbols[d.2]? = some s ∧ s.location = .inside n ∧ p.piece = (d.1,n) ∧ a = p.address+s.value := by
+  obtain ⟨⟨f,n,k⟩,hs,e⟩ := Option.bind_eq_some_iff.mp e
+  obtain ⟨c,hc,e⟩ := Option.bind_eq_some_iff.mp e
+  cases e
+  obtain ⟨⟨f',row⟩,hd,hs⟩ := Option.bind_eq_some_iff.mp hs
+  obtain ⟨l,hl,hs⟩ := Option.bind_eq_some_iff.mp hs
+  cases l with
+  | «import» => cases hs
+  | object o =>
+    obtain ⟨s,ho,hs⟩ := Option.bind_eq_some_iff.mp hs
+    cases hp : s.location with
+    | inside m =>
+      rw [hp] at hs
+      cases hs
+      obtain ⟨p,hp',piece,address⟩ := h.indexed _ _ hc
+      exact ⟨_,o,s,_,p,hp',hd,hl,ho,hp,piece,by rw [address]⟩
+    | _ => rw [hp] at hs; cases hs
+
+/-- `GetProcAddress` finds each name that is exported, at an entry for the
+symbol that was asked for: its address, or the export of another DLL. With
+`named_exact`, that is where the image has the symbol's definition. -/
+theorem offer_exact (h : Facts x b v r) {e : Offered} (he : e ∈ x.job.exports.toList) (has : e.nameless = false) :
+    ∃ targets names row place t, nameRow (names.map (·.1)) e.name names.length 0 names.length = some row ∧
+      names[row]? = some (e.name,place) ∧ targets[place]? = some (some t) ∧
+      Exported (v.mapped b) (v.directory 0) x.job.name v.exports.toList targets names ∧
+      e.ordinal.getD 0 = (v.mapped b).number ((v.directory 0).1+16) 4+place ∧
+      match e.forward with
+      | some s => t = .forward s
+      | none => ∃ a, x.named e.symbol = some a ∧ t = .address a := by
+  have some_ : x.job.exports.isEmpty = false := by
+    cases c : x.job.exports.isEmpty with
+    | false => rfl
+    | true => rw [Array.isEmpty_iff.mp c] at he; cases he
+  have offers := h.exports
+  simp only [Offers,some_,Bool.false_eq_true,ite_false] at offers
+  obtain ⟨y,hy,ok⟩ := (mapM_mem offers.2).2 e he
+  have sound := h.sound.exports
+  simp only [Exports,offers.1] at sound
+  obtain ⟨_,targets,names,table⟩ := sound
+  obtain ⟨t,ht,ok⟩ := bind_ok.mp ok
+  cases ok
+  obtain ⟨row,place,search,at_,target,ordinal⟩ := export_exact table hy (s := e.name) (by simp [has])
+  refine ⟨targets,names,row,place,t,search,at_,target,table,ordinal,?_⟩
+  unfold Plan.aim at ht
+  split at ht <;> rename_i hf
+  · rw [hf]; exact (Except.ok.inj ht).symm
+  · rw [hf]
+    split at ht <;> rename_i hn
+    · exact ⟨_,hn,(Except.ok.inj ht).symm⟩
     · cases ht
 
 /-! ## Layout and tables -/
