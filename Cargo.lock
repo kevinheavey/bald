@@ -23103,6 +23103,7 @@ dependencies = [
  "bald-error-core",
  "bald-native-argv",
  "bald-response-bytes",
+ "bald-test-support-alloc",
  "libc",
 ]
 
