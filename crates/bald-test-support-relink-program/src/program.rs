@@ -4,8 +4,8 @@
 //! very same text again.
 
 use bald_test_support_relink_cxx::{Host, PRELUDE, addresses};
-use bald_test_support_relink_dialect::text::{attrs, op, outside};
-use bald_test_support_relink_dialect::{Dialect, Vis, wasm};
+use bald_test_support_relink_dialect::text::{address, attrs, op, outside, switch, tiny};
+use bald_test_support_relink_dialect::{Dialect, Vis, elf, wasm};
 use bald_test_support_relink_rng::Rng;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,6 +69,11 @@ impl Unit {
             if self.data_sections { "-fdata-sections" } else { "-fno-data-sections" },
         ]
     }
+}
+
+/// Each name once, sorted.
+fn once<T: Ord>(names: impl Iterator<Item = T>) -> Vec<T> {
+    names.collect::<std::collections::BTreeSet<T>>().into_iter().collect()
 }
 
 #[derive(Clone, Debug)]
@@ -235,20 +240,12 @@ impl Program {
 
     /// Every defined function name, once each, sorted.
     pub fn func_names(&self) -> Vec<String> {
-        let mut names: Vec<String> =
-            self.units.iter().flat_map(|unit| unit.funcs.iter().map(|func| func.name.clone())).collect();
-        names.sort();
-        names.dedup();
-        names
+        once(self.units.iter().flat_map(|unit| &unit.funcs).map(|func| func.name.clone()))
     }
 
     /// Every defined global name, once each (an override has copies), sorted.
     pub(crate) fn global_names(&self) -> Vec<String> {
-        let mut names: Vec<String> =
-            self.units.iter().flat_map(|unit| unit.globals.iter().map(|global| global.name.clone())).collect();
-        names.sort();
-        names.dedup();
-        names
+        once(self.units.iter().flat_map(|unit| &unit.globals).map(|global| global.name.clone()))
     }
 
     /// Whether a strong definition of the global `name` exists anywhere.
@@ -313,20 +310,14 @@ impl Program {
     pub fn unit_source(&self, unit: &Unit, dialect: &Dialect) -> String {
         let mut text = format!("/* unit {} */\n", unit.id);
         if let Some(wasm) = dialect.wasm {
-            text.push_str(&wasm::before(wasm, unit.id, unit.funcs.len()));
+            let first = unit.funcs.first().map_or(0, |func| func.base);
+            text.push_str(&wasm::before(wasm, unit.id, unit.funcs.len(), first));
         }
         let own: Vec<&str> = unit.funcs.iter().map(|f| f.name.as_str()).collect();
-        let mut extern_funcs: Vec<&str> =
-            unit.funcs.iter().filter_map(|f| f.calls.as_deref()).filter(|name| !own.contains(name)).collect();
-        extern_funcs.sort();
-        extern_funcs.dedup();
-        for name in extern_funcs {
+        for name in once(unit.funcs.iter().filter_map(|f| f.calls.as_deref()).filter(|name| !own.contains(name))) {
             text.push_str(&format!("unsigned {name}(unsigned, int);\n"));
         }
-        let mut used: Vec<&str> = unit.funcs.iter().filter_map(|f| f.uses.as_deref()).collect();
-        used.sort();
-        used.dedup();
-        for name in used {
+        for name in once(unit.funcs.iter().filter_map(|f| f.uses.as_deref())) {
             if !unit.globals.iter().any(|g| g.name == name)
                 && let Some(global) = self.global(name)
             {
@@ -336,9 +327,7 @@ impl Program {
         if let Some(hook) = dialect.call_hook {
             text.push_str(&format!("unsigned {hook}(void);\n"));
         }
-        if dialect.cxx {
-            text.push_str(PRELUDE);
-        }
+        text.push_str(if dialect.cxx { PRELUDE } else { "" });
         for global in &unit.globals {
             text.push_str(&definition(global, dialect));
             if dialect.cxx && has_table(global) {
@@ -352,14 +341,9 @@ impl Program {
                 ));
             }
         }
-        if dialect.shapes {
-            text.push_str("extern volatile unsigned fuzz_tiny_sink;\n");
-        }
+        text.push_str(if dialect.shapes { "extern volatile unsigned fuzz_tiny_sink;\n" } else { "" });
         for func in unit.funcs.iter().filter(|func| dialect.shapes && has_tiny(func)) {
-            let body =
-                if func.ops.len() % 2 == 0 { String::new() } else { format!(" fuzz_tiny_sink += {}u; ", func.base) };
-            let attributes = "__attribute__((noinline, nocf_check))";
-            text.push_str(&format!("{attributes} void fuzz_tiny_{}(void) {{{body}}}\n", func.name));
+            text.push_str(&tiny(&func.name, func.base, func.ops.len()));
         }
         let table = dialect.table.filter(|_| unit.id.is_multiple_of(3));
         for (index, func) in unit.funcs.iter().enumerate() {
@@ -391,6 +375,9 @@ impl Program {
             if dialect.cxx {
                 text.push_str(&host(unit, func).definitions());
             }
+            if dialect.elf() {
+                text.push_str(&elf::before(unit.id, &func.name, func.base));
+            }
             text.push_str(&format!(
                 "{}__attribute__((noinline)) unsigned {}(unsigned x, int d) {{\n  unsigned a = x + {}u;\n",
                 attrs(func.weak, func.vis),
@@ -419,18 +406,13 @@ impl Program {
                 text.push_str(&format!("  a += {idle}() * 0u;\n"));
             }
             if dialect.shapes && has_switch(func) {
-                // Each case another kind of statement: a table of jumps,
-                // not one of values.
-                let k = func.base;
-                text.push_str(&format!(
-                    "  switch (a & 7u) {{\n  case 0: a += {k}u; break;\n  case 1: a ^= {k}u; break;\n  \
-                     case 2: a = a * {}u; break;\n  case 3: a -= x; break;\n  case 4: a = (a << 3) | (a >> 29); break;\n  \
-                     case 5: a += x * 3u; break;\n  case 6: a = ~a; break;\n  default: a -= {k}u; break;\n  }}\n",
-                    k | 1
-                ));
+                text.push_str(&switch(func.base));
             }
             if let Some(wasm) = dialect.wasm {
                 text.push_str(&wasm::body(wasm, unit.id, func.base));
+            }
+            if dialect.elf() {
+                text.push_str(&elf::body(func.base));
             }
             if dialect.cxx {
                 text.push_str(&host(unit, func).statements());
@@ -445,20 +427,11 @@ impl Program {
             if let Some(wasm) = dialect.wasm {
                 text.push_str(&wasm::after(wasm, id, name, func.base));
             }
+            if dialect.elf() {
+                text.push_str(&elf::after(id, name, func.base));
+            }
             if dialect.shapes && has_address(func) {
-                let kind = "unsigned (unsigned, int)";
-                text.push_str(&format!(
-                    "static __typeof__({kind}) fuzz_inner_{id}_{name} __attribute__((alias(\"{name}\")));\n"
-                ));
-                // Through code, or through a word the loader relocates.
-                let held = if func.base % 2 == 0 {
-                    format!("static __typeof__({kind}) *volatile const held = fuzz_inner_{id}_{name}; return held;")
-                } else {
-                    format!("return fuzz_inner_{id}_{name};")
-                };
-                text.push_str(&format!(
-                    "__attribute__((noinline)) __typeof__({kind}) *fuzz_addr_{id}_{name}(void) {{ {held} }}\n"
-                ));
+                text.push_str(&address(id, name, func.base));
             }
             if dialect.shapes && has_twin(func) {
                 text.push_str(&format!(
@@ -477,7 +450,10 @@ impl Program {
     pub fn hub_source(&self, dialect: &Dialect) -> String {
         let mut text = String::from("/* hub */\n");
         if dialect.wasm.is_some() {
-            text.push_str("extern \"C\" {\nunsigned fuzz_order;\n");
+            text.push_str("extern \"C\" {\n");
+        }
+        if dialect.wasm.is_some() || dialect.elf() {
+            text.push_str("unsigned fuzz_order;\n");
         }
         let funcs = self.func_names();
         // What only an archive's member defines, of every other one with
@@ -526,9 +502,7 @@ impl Program {
         for global in &tables {
             text.push_str(&format!("extern const void *const fuzz_at_{}[]{};\n", global.name, weak(&global.name)));
         }
-        if dialect.shapes {
-            text.push_str("volatile unsigned fuzz_tiny_sink;\n");
-        }
+        text.push_str(if dialect.shapes { "volatile unsigned fuzz_tiny_sink;\n" } else { "" });
         if let Some(hook) = dialect.data_hook {
             text.push_str(&format!("unsigned {hook}(const volatile void *);\n"));
         }
@@ -540,6 +514,13 @@ impl Program {
             let guard = |symbol: &str| if optional(&unit) { format!("if ({symbol}) ") } else { String::new() };
             for func in &unit.funcs {
                 let name = &func.name;
+                if dialect.elf() {
+                    let written = globals.iter().filter(|global| matches!(global.kind, Kind::Data | Kind::Bss));
+                    let names = written.map(|global| global.name.as_str());
+                    let (declared, asks) = elf::asked((id, name, func.base), weak, guard, names);
+                    text.push_str(&declared);
+                    checks.push_str(&asks);
+                }
                 if has_address(func) {
                     let get = format!("fuzz_addr_{id}_{name}");
                     text.push_str(&format!("__typeof__(unsigned (unsigned, int)) *{get}(void){weak};\n"));
@@ -589,7 +570,7 @@ impl Program {
             let walk = format!("for (volatile unsigned *m = __start_{table}; m < __stop_{table}; m++)");
             text.push_str(&format!("  {walk} h = h * 31u + *m;\n"));
         }
-        if dialect.wasm.is_some() {
+        if dialect.wasm.is_some() || dialect.elf() {
             text.push_str("  h = h * 31u + fuzz_order;\n");
         }
         text.push_str(if dialect.cxx { "  return h * 31u + fuzz_sink;\n}\n" } else { "  return h;\n}\n" });

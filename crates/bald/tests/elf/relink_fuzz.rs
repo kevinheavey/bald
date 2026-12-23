@@ -69,6 +69,9 @@ const COMMON_FLAGS: &[&str] = &[
     "--compress-debug-sections=zlib",
     "--no-relax",
     "-zstart-stop-gc",
+    "-Bsymbolic",
+    "--no-as-needed",
+    "-zrewrite-endbr",
 ];
 
 /// The catalog as LLD spells it: a link run as `ld` takes LLD's behaviour
@@ -89,6 +92,9 @@ const LLD_FLAGS: &[&str] = &[
     "--compress-debug-sections=zlib",
     "--no-relax",
     "-zstart-stop-gc",
+    "-Bsymbolic",
+    "--no-as-needed",
+    "-zrewrite-endbr",
 ];
 
 /// Linker script variants; 0 is none.
@@ -302,7 +308,7 @@ impl Format for Elf {
         let place = spec.program.units.first().map_or(0, |unit| unit.id % 3);
         command.args(spec.duplicates.filter(|_| place == 0)).arg(spec.hub).args(spec.objects);
         command.args(spec.duplicates.filter(|_| place == 1)).args(spec.archive);
-        command.args(spec.duplicates.filter(|_| place == 2));
+        command.args(spec.duplicates.filter(|_| place == 2)).arg("-lm");
         // LLD names an image's base version after the output as the command
         // spells it: the live and the scratch link spell it alike.
         let output = |command: &mut Command, name: &str| {
@@ -556,6 +562,75 @@ const SCENARIO: &[Edit] = &[
     Edit::BodyResize(0, 1),
     Edit::Racy(0, 0),
 ];
+
+/// Sizes of exported functions, weak and strong, change in place: names bound
+/// within a library keep its relinks from placing objects anew.
+const SIZES: &[Edit] = &[
+    Edit::LinkFlag(15),
+    Edit::LinkFlag(0),
+    Edit::BodyResize(0, 0),
+    Edit::ToggleWeak(0, 0),
+    Edit::BodyResize(0, 0),
+    Edit::BodyResize(0, 0),
+    Edit::BodyResize(1, 0),
+    Edit::ToggleWeak(1, 0),
+    Edit::BodyResize(1, 0),
+    Edit::BodyResize(1, 0),
+];
+
+/// A unit comes to read the data's bounds only after a patch has found that
+/// nothing does, and then the data grows. (Bases that are equal modulo 12, here
+/// and below, differ in nothing else.)
+const BOUNDS: &[Edit] = &[
+    Edit::LinkFlag(0),
+    Edit::Constructs(0, 0, 2),
+    Edit::BodyResize(1, 0),
+    Edit::Constructs(0, 0, 74),
+    Edit::AddGlobal(1),
+    Edit::GlobalResize(1, 0),
+    Edit::GlobalResize(1, 1),
+    Edit::AddGlobal(1),
+];
+
+/// A unit's destructor, and then its constructor, loses its priority, which
+/// put it ahead of the first unit's.
+const PRIORITIES: &[Edit] = &[
+    Edit::LinkFlag(0),
+    Edit::Constructs(0, 0, 52),
+    Edit::Constructs(1, 0, 16),
+    Edit::Constructs(1, 0, 52),
+    Edit::Constructs(0, 0, 49),
+    Edit::Constructs(1, 0, 37),
+    Edit::Constructs(1, 0, 49),
+];
+
+/// An edit brings the first use of a library, which stays needed without.
+const LIBRARIES: &[Edit] = &[
+    Edit::LinkFlag(0),
+    Edit::LinkFlag(16),
+    Edit::Constructs(1, 0, 19),
+    Edit::Constructs(1, 0, 67),
+    Edit::BodyResize(0, 0),
+    Edit::Constructs(1, 0, 19),
+];
+
+#[test]
+fn x86_64_histories_match_scratch_links() {
+    // Programs without the parts that keep these edits from patching (a
+    // common symbol, an archive's member, a section whose bounds are read).
+    for (shape, edits, seeds) in [
+        (Shape::Shared, SIZES, [103, 124]),
+        (Shape::Pie, BOUNDS, [104, 113]),
+        (Shape::Pie, PRIORITIES, [104, 113]),
+        (Shape::Pie, LIBRARIES, [104, 113]),
+    ] {
+        if let Some(elf) = host(shape) {
+            for seed in seeds {
+                eprintln!("{:?}", scenario(&elf, seed, edits));
+            }
+        }
+    }
+}
 
 #[test]
 fn x86_64_scenarios_match_scratch_links() {

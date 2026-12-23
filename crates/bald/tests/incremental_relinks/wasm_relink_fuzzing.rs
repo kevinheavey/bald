@@ -86,3 +86,23 @@ fn wasm_scenarios_match_scratch_links() {
         }
     }
 }
+
+/// Data whose address the host knows only by its export moves with it.
+const EXPORTED_DATA: &[Edit] = &[
+    Edit::LinkFlag(8),
+    Edit::Constructs(0, 0, 3),
+    Edit::Constructs(0, 0, 15),
+    Edit::Constructs(0, 0, 39),
+    Edit::Constructs(0, 0, 23),
+];
+
+#[test]
+fn wasm_exported_data_moves_match_scratch_links() {
+    for variant in [UNITS, RUST] {
+        if let Some(wasm) = Wasm::new(bald_executable(), variant) {
+            for seed in [201, 202, 203] {
+                eprintln!("{:?}", scenario(&wasm, seed, EXPORTED_DATA));
+            }
+        }
+    }
+}

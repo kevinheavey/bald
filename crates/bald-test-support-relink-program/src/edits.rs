@@ -12,6 +12,9 @@ use bald_test_support_relink_rng::Rng;
 pub enum Edit {
     /// A body constant changes; usually the same size.
     BodyConstant(usize, usize),
+    /// The constant that picks a function's constructs becomes the last
+    /// number, and they change with it.
+    Constructs(usize, usize, u32),
     /// A body gains or loses operations.
     BodyResize(usize, usize),
     /// A function of every unit gains an operation: the edit of a header
@@ -78,7 +81,7 @@ impl Edit {
     /// for unchanged-input checks on every format.
     pub fn random(rng: &mut Rng, link: LinkEdits) -> Edit {
         let (a, b) = (rng.below(64), rng.below(64));
-        let mut weights = [14, 8, 8, 3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 2, 2, 2, 3, 2, 2, 3, 4, 4, 0, 0, 0, 0, 3, 3];
+        let mut weights = [14, 8, 8, 3, 3, 3, 3, 3, 3, 4, 3, 3, 4, 2, 2, 2, 3, 2, 2, 3, 4, 4, 0, 0, 0, 0, 3, 3, 8];
         weights[22] = 6 * u32::from(link.flags > 0);
         weights[23] = 2 * u32::from(link.order);
         weights[24] = 2 * u32::from(link.scripts > 1);
@@ -111,7 +114,8 @@ impl Edit {
             24 => Edit::Script,
             25 => Edit::VersionScript,
             26 => Edit::Wide(a),
-            _ => Edit::MoveFunc(a, b),
+            27 => Edit::MoveFunc(a, b),
+            _ => Edit::Constructs(a, b, rng.range(1, 100)),
         }
     }
 }
@@ -139,6 +143,13 @@ pub fn apply(program: &mut Program, edit: Edit, rng: &mut Rng, dialect: &Dialect
                 func.ops[at].1 = small_constant(rng, func.ops[at].1);
             }
             format!("constant in {}", func.name)
+        }
+        Edit::Constructs(u, f, base) => {
+            let Some(func) = nth(&mut program.units[unit(u)].funcs, f) else {
+                return Some("no function".into());
+            };
+            func.base = base;
+            format!("{} has base {}", func.name, func.base)
         }
         Edit::BodyResize(u, f) => {
             let unit = &mut program.units[unit(u)];

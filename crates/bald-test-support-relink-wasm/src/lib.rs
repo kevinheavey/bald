@@ -80,6 +80,7 @@ const FLAGS: &[&str] = &[
     "--strip-debug",
     "--build-id=0x1234",
     "--no-merge-data-segments",
+    "--export-if-defined=fuzz_shown",
 ];
 
 /// Runs a module; see the script.
