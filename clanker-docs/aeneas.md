@@ -1126,6 +1126,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   header that Bald's writer makes, and program headers for both, the reference finds exactly one correct
   entry for each live function (`Frames.Audit.Indexed`). The reader knows only one CIE, that of GNU as for `zR`,
   and refuses a CIE that is directly followed by another or by the end. `Regular` states this.
+- [FrameLoads](../verification/aeneas/FrameLoads.lean) derives the program headers that `written` needs
+  from loads that keep clear of each other. [FrameStages](../verification/aeneas/FrameStages.lean) derives those from the
+  claims of stages 85 and 89.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

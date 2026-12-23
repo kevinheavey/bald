@@ -241,9 +241,9 @@ def Target.Uses (t : Target) (n : List Nat) : Prop :=
 structure Table (a : Addresses) (b : ByteArray) : Prop where
   loaded : (loads b).filter (·.segment.kind == 1) = a.loads
   tls : Tls.Audit.headerRows b = a.block.toList.map (fun h => (4,h))
-  /-- PT_GNU_EH_FRAME leads to the index of the unwind records. -/
-  index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (·.segment) =
-    a.index.toList.map fun s => ⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩
+  /-- PT_GNU_EH_FRAME leads to the index of the unwind records, which is read-only. -/
+  index : ((loads b).filter (·.segment.kind == 0x6474e550)).map (fun h => (h.segment,h.flags)) =
+    a.index.toList.map fun s => (⟨0x6474e550,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,4)
 
 /-- Stage 85. Addresses keep the output sections apart, inside segments
 that a loader accepts, and symbols get the values of their definitions. -/

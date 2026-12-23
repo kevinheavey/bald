@@ -111,7 +111,7 @@ theorem finished (arranged : Arranged d sizes s m b t g) (placed : Addressed d r
     (two.touches.keeps fun _ h => (input_free placed h).1).trans
       (three.touches.keeps fun _ h => (input_free placed h).2)
   exact ⟨one.fields b3 input (three.noted _),one.gaps b3 input,
-    fun x h i => two.index x h i b3 (three.touches.keeps fun _ => frame_free arranged placed) three.table three.bounded,
+    fun x h i => two.index x h i b3 (three.touches.keeps fun _ => frame_free arranged placed) three.table three.bounded three.size.2,
     ⟨_,three⟩⟩
 
 /-! ## The image -/

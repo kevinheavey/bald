@@ -339,8 +339,8 @@ inputs in tables or across a loop:
 - The layout reserves room for exactly these records and the header, at addresses that reach each other.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
-- The program headers lead to both sections, as `Loaded` in [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
-  states, and four zero bytes follow the records. Streams 85 and 89 prove the headers.
+- Read-only loads hold both sections, a read-only header names the search table, and four zero bytes follow the
+  records. [FrameLoads](../verification/aeneas/FrameLoads.lean) takes the rest from the claims of streams 85 and 89.
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 
@@ -885,8 +885,8 @@ the same library for a name.
 [FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
 cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
 [FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part of
-`sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`. Left: derive the hypotheses `Loaded` and the reach of
-the displacements from the plan, show that Bald keeps one CIE, prove the
+`sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`. Left: show that the loads of the plan hold
+both sections and that the displacements reach, show that Bald keeps one CIE, prove the
 rest of the claim (`touches`, `sizes` and `complete`), and replace the assumptions with proofs, starting
 with `write_run` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 
