@@ -347,7 +347,7 @@ CHECKS
 check_dynamic_images() {
     local cross=()
     local clang
-    clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     if [[ -n "${BALD_CROSS_SYSROOTS:-}" ]]; then
         cross=(--sysroots "$BALD_CROSS_SYSROOTS")
     fi
@@ -593,7 +593,7 @@ check_static_images() (
     histories=$!
     # Start the longest probes first, so that none is left running alone.
     export out linker
-    export clang="${CLANG:-$(command -v clang-22 || command -v clang)}"
+    export clang="${CLANG:-$(command -v clang-23 || command -v clang-22 || command -v clang)}"
     run_pool 2 <<'CHECKS'
     python3 verification/link_reference.py "$out/LinkReferenceMain" --bald "$linker"
     python3 verification/link_static_libc.py "$out/LinkReferenceMain" --bald "$linker" --clang "$clang"
