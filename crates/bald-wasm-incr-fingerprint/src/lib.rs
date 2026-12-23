@@ -192,6 +192,15 @@ pub fn slot(len: u64) -> u64 {
     }
 }
 
+#[test]
+fn slots_grow_at_the_expected_lengths() {
+    for (len, before, from) in
+        [(6, 32, 48), (17, 48, 64), (28, 64, 96), (49, 96, 128), (70, 128, 192), (113, 192, 256), (156, 256, 384)]
+    {
+        assert_eq!((slot(len - 1), slot(len)), (before, from));
+    }
+}
+
 /// A fixed chunk's bytes and relocations, all of which reach the output.
 pub fn content(object: &Object<'_>, chunk: &Chunk<'_>) -> u64 {
     let mut hash = probe_hash(chunk.bytes);

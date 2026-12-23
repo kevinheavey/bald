@@ -1,4 +1,7 @@
-use crate::BinOptions;
+//! Place input sections one at a time: small links, partial ones, and the
+//! options that the parallel binner leaves out.
+#![forbid(unsafe_code)]
+
 use anyhow::{Result, bail};
 use bald_arithmetic::Pow2Alignment;
 use bald_elf_types::{
@@ -15,13 +18,15 @@ use bald_layout_bin_names::{
 };
 use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
+use bald_layout_bin_types::options::BinOptions;
 use bald_layout_merge_types::MergeMapId;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 #[inline(always)]
-pub(super) fn bin<'link, const COMMON: bool>(
+pub fn bin<'link, const COMMON: bool>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -36,12 +41,47 @@ pub(super) fn bin<'link, const COMMON: bool>(
         bin_impl::<COMMON, false>(par, storage, files, discarded, opts, deletions)
     }
 }
-fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
+/// Sections from which their classification pays for being spread.
+const PARALLEL: usize = 1 << 14;
+
+/// What one input section asks of the output, in input order.
+enum Item<'o, 'link> {
+    Warning(LinkWarning<'link>),
+    Merge(usize),
+    Property(usize),
+    RiscvAttributes(usize),
+    EhFrame(usize),
+    Place(Place<'o, 'link>),
+}
+
+/// Receives a file's items in input order.
+type Sink<'s, 'o, 'link> = dyn FnMut(Item<'o, 'link>) -> Result<()> + 's;
+
+/// An input section to place in the output section it names.
+struct Place<'o, 'link> {
+    shndx: usize,
+    in_name: &'link [u8],
+    /// Maybe a script's.
+    name: &'o [u8],
+    rank: ContribRank,
+    unique: bool,
+    /// Placed after its file's other sections, beside the one it describes.
+    deferred: bool,
+    priority: bool,
+    /// The bit of its group in GNU ld's `.text`, if any.
+    text_group: u8,
+    flags: u64,
+    sh_type: u32,
+    entsize: u64,
+    geometry: (u64, Pow2Alignment),
+}
+
+fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
-    opts: BinOptions<'_>,
+    opts: BinOptions<'o>,
     deletions: &Deletions,
 ) -> Result<BinCore<'link>> {
     let strip_debug = opts.debug;
@@ -86,10 +126,11 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
     } else {
         0
     };
-    for (file_idx, obj) in files.iter().enumerate() {
+    // The headers and names of the sections are cold, and nothing here depends
+    // on the sections before: large links read them in parallel.
+    let classify = |file_idx: usize, sink: &mut Sink<'_, 'o, 'link>| -> Result<()> {
+        let obj = files[file_idx];
         let warnings = WarningSections::for_input(obj.name_flags.gnu_warnings(), opts.mode.lld());
-        let file_placements =
-            storage.with_arena(|arena| arena.slice(obj.sections.len(), Placement { out_sec: DROPPED, offset: 0 }));
         let comdat_mask = discarded[file_idx].as_deref();
         let mut group_member = vec![false; obj.sections.len()];
         if opts.mode.preserves_groups() {
@@ -129,7 +170,7 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             match disposition {
                 SectionDisposition::Placed => {}
                 SectionDisposition::LinkWarning(symbol) => {
-                    link_warnings.push(LinkWarning { symbol, text: obj.section_bytes(shndx)? });
+                    sink(Item::Warning(LinkWarning { symbol, text: obj.section_bytes(shndx)? }))?;
                     if !relocatable && !(opts.mode.shared() && shdr.sh_flags & SHF_EXCLUDE == 0) {
                         continue;
                     }
@@ -172,22 +213,19 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 && !bald_layout_bin_classify::inserted_host(naming.lld, script, in_name)
                 && is_mergeable(shdr, obj.section_bytes(shndx)?, obj.relocation_count(shndx) != 0)
             {
-                let id = MergeMapId::from_usize_unchecked(merge_inputs.len());
-                merge_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
-                file_placements[shndx] = Placement::merge(id);
+                sink(Item::Merge(shndx))?;
                 continue;
             }
             if is_gnu_property_section(in_name) {
-                property_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
+                sink(Item::Property(shndx))?;
                 continue;
             }
             if is_riscv_attributes_section(in_name, obj.e_machine) {
-                riscv_attribute_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
+                sink(Item::RiscvAttributes(shndx))?;
                 continue;
             }
             if !relocatable && is_eh_frame_section(in_name) {
-                file_placements[shndx] = Placement { out_sec: EH_FRAME_SEC, offset: 0 };
-                has_eh_frame = true;
+                sink(Item::EhFrame(shndx))?;
                 continue;
             }
             let mut name = if let Some(name) = ordered {
@@ -210,10 +248,11 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             } else {
                 orphan_output_name(obj.name, in_name, false, opts.mode.lld())
             };
+            let mut text_group = 0;
             if !relocatable && !opts.mode.lld() && script.is_none() && name == b".text" {
                 let group = bald_layout_default_names::text_group(in_name);
                 if group < 5 {
-                    gnu_text_groups |= 1u8 << group;
+                    text_group = 1u8 << group;
                 }
             }
             let mut rank = ContribRank::ORPHAN;
@@ -223,15 +262,11 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 name = into;
                 rank = ContribRank::named(r)?;
             }
+            let mut priority = false;
             if (!relocatable || opts.relocatable_merge_sections) && uses_default_init_priority(script, script_place) {
                 let init_name =
                     if !relocatable { name } else { orphan_output_name(obj.name, in_name, false, opts.mode.lld()) };
-                if bald_layout_bin_names::is_init_priority_output(init_name, opts.mode.lld()) {
-                    priority_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
-                }
-            }
-            if shdr.sh_flags & SHF_LINK_ORDER != 0 {
-                link_order_inputs.push(InputSectionId::from_usize_unchecked(file_idx, shndx));
+                priority = bald_layout_bin_names::is_init_priority_output(init_name, opts.mode.lld());
             }
             let orphan = || {
                 if script.is_some_and(|script| script.owns_addresses()) {
@@ -253,93 +288,167 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
             if !opts.mode.lld() && opts.unique.as_ref().is_some_and(|p| p.matches(in_name)) {
                 rank = ContribRank::ORPHAN;
             }
-            let linked = (deferred(&shndx) && rank.spec().is_none())
-                .then(|| file_placements.get(shdr.sh_link as usize)?.out_sec.output_section())
-                .flatten();
-            let idx = if !opts.mode.lld() && shdr.sh_flags & bald_layout_mbind::FLAG != 0 {
-                let command = rank.spec().and_then(|spec| bindings.command(spec, name));
-                let id = mbind.section(&mut outsecs, name, shdr, command, (unique, relocatable, linked))?;
-                bald_layout_mbind::name_marker(&mut outsecs, in_name, id);
-                id
-            } else if unique {
-                let unique_name = if opts.mode.lld() { name } else { in_name };
-                let id = outsecs.add_unique(unique_name, shdr.sh_flags, shdr.sh_type);
-                bald_layout_mbind::name_marker(&mut outsecs, unique_name, id);
-                id
-            } else if let Some(target) = linked {
-                *link_order_secs
-                    .entry((name, target))
-                    .or_insert_with(|| outsecs.add_another(name, shdr.sh_flags, shdr.sh_type))
-            } else {
-                match rank.spec().and_then(|spec| bindings.command(spec, name)) {
-                    Some(command) => outsecs.get_script_sec(name, shdr.sh_flags, shdr.sh_type, command),
-                    None if relocatable && !opts.mode.lld() => {
-                        partial_secs.section(&mut outsecs, name, shdr.sh_flags, shdr.sh_type)
-                    }
-                    None => match &orphan_classes {
-                        Some(classes) => {
-                            let (name, sh_type) = bald_layout_bin_names::FoldedSection::classify(
-                                name,
-                                || in_name,
-                                shdr.sh_type,
-                                opts.mode.lld(),
-                            )
-                            .parts();
-                            classes.section(&mut outsecs, name, shdr.sh_flags, sh_type, opts.mode.lld())
-                        }
-                        None if !opts.mode.lld() => outsecs.get_default_sec(name, shdr.sh_flags, shdr.sh_type),
-                        None => {
-                            let (name, sh_type) =
-                                bald_layout_bin_names::FoldedSection::classify(name, || in_name, shdr.sh_type, true)
-                                    .parts();
-                            outsecs.get_sec_for(name, shdr.sh_flags, sh_type, true)
-                        }
-                    },
-                }
-            };
-            let osec = &mut outsecs.secs[idx];
-            if (osec.flags ^ shdr.sh_flags) & bald_elf_types::SHF_TLS != 0 && osec.inputs.any() {
-                return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
-            }
-            bald_layout_bin_types::flags::add(
-                osec,
-                shdr.sh_flags,
-                shdr.sh_entsize,
-                obj.e_machine,
-                relocatable,
-                opts.mode.lld(),
-            );
-            if osec.sh_type == SHT_NOBITS && shdr.sh_type != SHT_NOBITS {
-                osec.sh_type = shdr.sh_type;
-            }
             let (sec_size, align) = obj.section_geometry(shndx);
             let sec_size = sec_size - deletions.total(InputSectionId::from_usize_unchecked(file_idx, shndx));
             let Some(align) = Pow2Alignment::new(align) else {
                 bail!("{}: section alignment {} is not a power of two", obj.name, align);
             };
-            osec.align = osec.align.max(align.get());
-            let advance = if opts.incremental && incremental_pad_eligible(shdr.sh_type, shdr.sh_flags, &osec.name) {
-                incremental_slot(sec_size)
-            } else {
-                sec_size
+            let place = Place {
+                shndx,
+                in_name,
+                name,
+                rank,
+                unique,
+                deferred: deferred(&shndx),
+                priority,
+                text_group,
+                flags: shdr.sh_flags,
+                sh_type: shdr.sh_type,
+                entsize: shdr.sh_entsize,
+                geometry: (sec_size, align),
             };
-            let (offset, end) = crate::place(osec.size, align, advance).map_err(anyhow::Error::msg)?;
-            file_placements[shndx] = Placement { out_sec: idx.into(), offset };
-            osec.size = end;
-            if script.is_some() {
-                contribs.push(Contrib {
-                    out_sec: idx,
-                    rank,
-                    name: in_name,
-                    section: InputSectionId::from_usize_unchecked(file_idx, shndx),
-                    align: align.get(),
-                    advance,
-                    sh_type: shdr.sh_type,
-                    merge: shdr.sh_flags & bald_elf_types::SHF_MERGE != 0,
+            sink(Item::Place(place))?;
+        }
+        Ok(())
+    };
+    let sections: usize = files.iter().map(|file| file.sections.len()).sum();
+    let classified = (sections >= PARALLEL && rayon::current_num_threads() > 1).then(|| {
+        let classified: Vec<_> = (par.into_iter(0..files.len()).with_max_len(4))
+            .map(|file_idx| {
+                let (mut items, mut unique) = (Vec::with_capacity(files[file_idx].sections.len() / 2), 0);
+                let result = classify(file_idx, &mut |item| {
+                    unique += usize::from(matches!(&item, Item::Place(place) if place.unique));
+                    items.push(item);
+                    Ok(())
                 });
+                (items, unique, result)
+            })
+            .collect();
+        // Moving a growing table of 370,000 group members took 20 ms.
+        outsecs.secs.reserve(classified.iter().map(|(_, unique, _)| unique).sum());
+        classified
+    });
+    let mut assign = |file_idx: usize, file_placements: &mut [Placement], item: Item<'o, 'link>| -> Result<()> {
+        let obj = files[file_idx];
+        let input = |shndx| InputSectionId::from_usize_unchecked(file_idx, shndx);
+        let place = match item {
+            Item::Warning(warning) => {
+                link_warnings.push(warning);
+                return Ok(());
+            }
+            Item::Merge(shndx) => {
+                file_placements[shndx] = Placement::merge(MergeMapId::from_usize_unchecked(merge_inputs.len()));
+                merge_inputs.push(input(shndx));
+                return Ok(());
+            }
+            Item::Property(shndx) => {
+                property_inputs.push(input(shndx));
+                return Ok(());
+            }
+            Item::RiscvAttributes(shndx) => {
+                riscv_attribute_inputs.push(input(shndx));
+                return Ok(());
+            }
+            Item::EhFrame(shndx) => {
+                file_placements[shndx] = Placement { out_sec: EH_FRAME_SEC, offset: 0 };
+                has_eh_frame = true;
+                return Ok(());
+            }
+            Item::Place(place) => place,
+        };
+        let Place { shndx, in_name, name, rank, unique, flags, sh_type, entsize, .. } = place;
+        let (sec_size, align) = place.geometry;
+        gnu_text_groups |= place.text_group;
+        if place.priority {
+            priority_inputs.push(input(shndx));
+        }
+        if flags & SHF_LINK_ORDER != 0 {
+            link_order_inputs.push(input(shndx));
+        }
+        let linked = (place.deferred && rank.spec().is_none())
+            .then(|| file_placements.get(obj.sections[shndx].sh_link as usize)?.out_sec.output_section())
+            .flatten();
+        let idx = if !opts.mode.lld() && flags & bald_layout_mbind::FLAG != 0 {
+            let command = rank.spec().and_then(|spec| bindings.command(spec, name));
+            let id = mbind.section(&mut outsecs, name, &obj.sections[shndx], command, (unique, relocatable, linked))?;
+            bald_layout_mbind::name_marker(&mut outsecs, in_name, id);
+            id
+        } else if unique {
+            let unique_name = if opts.mode.lld() { name } else { in_name };
+            let id = outsecs.add_unique(unique_name, flags, sh_type);
+            bald_layout_mbind::name_marker(&mut outsecs, unique_name, id);
+            id
+        } else if let Some(target) = linked {
+            *link_order_secs.entry((name, target)).or_insert_with(|| outsecs.add_another(name, flags, sh_type))
+        } else {
+            match rank.spec().and_then(|spec| bindings.command(spec, name)) {
+                Some(command) => outsecs.get_script_sec(name, flags, sh_type, command),
+                None if relocatable && !opts.mode.lld() => partial_secs.section(&mut outsecs, name, flags, sh_type),
+                None => match &orphan_classes {
+                    Some(classes) => {
+                        let (name, sh_type) =
+                            bald_layout_bin_names::FoldedSection::classify(name, || in_name, sh_type, opts.mode.lld())
+                                .parts();
+                        classes.section(&mut outsecs, name, flags, sh_type, opts.mode.lld())
+                    }
+                    None if !opts.mode.lld() => outsecs.get_default_sec(name, flags, sh_type),
+                    None => {
+                        let (name, sh_type) =
+                            bald_layout_bin_names::FoldedSection::classify(name, || in_name, sh_type, true).parts();
+                        outsecs.get_sec_for(name, flags, sh_type, true)
+                    }
+                },
+            }
+        };
+        let osec = &mut outsecs.secs[idx];
+        if (osec.flags ^ flags) & bald_elf_types::SHF_TLS != 0 && osec.inputs.any() {
+            return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
+        }
+        bald_layout_bin_types::flags::add(osec, flags, entsize, obj.e_machine, relocatable, opts.mode.lld());
+        if osec.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS {
+            osec.sh_type = sh_type;
+        }
+        osec.align = osec.align.max(align.get());
+        let advance = if opts.incremental && incremental_pad_eligible(sh_type, flags, &osec.name) {
+            incremental_slot(sec_size)
+        } else {
+            sec_size
+        };
+        let (offset, end) = crate::place(osec.size, align, advance).map_err(anyhow::Error::msg)?;
+        file_placements[shndx] = Placement { out_sec: idx.into(), offset };
+        osec.size = end;
+        if script.is_some() {
+            contribs.push(Contrib {
+                out_sec: idx,
+                rank,
+                name: in_name,
+                section: InputSectionId::from_usize_unchecked(file_idx, shndx),
+                align: align.get(),
+                advance,
+                sh_type,
+                merge: flags & bald_elf_types::SHF_MERGE != 0,
+            });
+        }
+        Ok(())
+    };
+    let mut run = |file_idx: usize, items: &mut dyn FnMut(&mut Sink<'_, 'o, 'link>) -> Result<()>| {
+        let file_placements = storage
+            .with_arena(|arena| arena.slice(files[file_idx].sections.len(), Placement { out_sec: DROPPED, offset: 0 }));
+        items(&mut |item| assign(file_idx, file_placements, item))?;
+        placements.push(file_placements);
+        anyhow::Ok(())
+    };
+    match classified {
+        None => (0..files.len()).try_for_each(|file_idx| run(file_idx, &mut |sink| classify(file_idx, sink)))?,
+        Some(classified) => {
+            for (file_idx, (items, _, result)) in classified.into_iter().enumerate() {
+                let (mut items, mut result) = (Some(items), Some(result));
+                run(file_idx, &mut |sink| {
+                    items.take().into_iter().flatten().try_for_each(&mut *sink)?;
+                    result.take().unwrap_or(Ok(()))
+                })?;
             }
         }
-        placements.push(file_placements);
     }
     let script_plans = match script {
         Some(sc) => apply_script_order(
@@ -377,4 +486,27 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
         gnu_text_groups,
         prescanned: None,
     })
+}
+
+/// Offset of an input (or a packed chunk) and the following section cursor.
+#[inline]
+pub fn place(cursor: u64, align: Pow2Alignment, advance: u64) -> Result<(u64, u64), &'static str> {
+    let offset = align.checked_align_up(cursor).ok_or("output section alignment overflows u64")?;
+    let end = offset.checked_add(advance).ok_or("output section size overflows u64")?;
+    Ok((offset, end))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Pow2Alignment, place};
+
+    #[test]
+    fn placement_checks_padding_and_size_separately() {
+        let align = Pow2Alignment::new(8).unwrap();
+        assert_eq!(place(3, align, 0), Ok((8, 8)));
+        assert_eq!(place(8, align, 13), Ok((8, 21)));
+        assert_eq!(place(u64::MAX - 7, align, 7), Ok((u64::MAX - 7, u64::MAX)));
+        assert_eq!(place(u64::MAX - 6, align, 0), Err("output section alignment overflows u64"));
+        assert_eq!(place(u64::MAX - 7, align, 8), Err("output section size overflows u64"));
+    }
 }

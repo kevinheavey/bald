@@ -20,7 +20,8 @@ wasm-ld --no-entry main.o -L lib -lhelpers -o out.wasm
 [the test](../verification/wasm_link_meaning.py). It links C, C++ and Rust programs
 and random archives with LLD and Bald, and includes Bald's incremental relinks. In a small
 module from each linker it then flips more than 800 single bits, and each of those must be
-rejected. For large programs, compile the checker
+rejected. So must valid modules with one wrong call, address, byte or export, modules from before an edit,
+and links of damaged objects. For large programs, compile the checker
 with `compile-lean.py --opt 2`. SQLite then takes two seconds, and a Rust program with
 7 MB of code about ten.
 
@@ -39,6 +40,8 @@ says that one choice of numbers (`Image`) explains the whole module:
 - A function's address is a table entry that holds that function, and no
   two functions share one.
 - Each export is what the inputs define by that name, and required ones exist.
+- Memory and the globals that hold addresses are as wide as `-m` and every input say. Code need not
+  depend on that, but the host sees the type of an exported memory or global.
 - Constructors of live files run once each, in order of priority, either
   through `__wasm_call_ctors` or in the wrapper of each exported command.
 - Symbols that the linker defines hold what programs rely on. For example,
@@ -58,8 +61,13 @@ so stripped output is no different.
 
 - Order, padding and the length of LEB128 fields. `Same` reads the
   output's own encoding, so `--compress-relocations` needs nothing special.
-- Things that the exports do not reach. They may be kept or removed.
-- `nop`s before the final `end` of a body. Bald leaves them as room for edits.
+- Things that the exports do not reach. They may be kept or removed, and are not checked if kept.
+  [A Bald test](../crates/bald/tests/incremental_relinks/wasm_room_layout.rs) requires that it keeps no unused function.
+- The size of memory, as long as everything fits, and its limit. `Starts` in `WasmLinkFinish` states both
+  for the Lean linker.
+- Zeros at the end of data. They may be in the module or left out, as memory starts as zero.
+- `nop`s before the final `end` of a body. Bald leaves them as room for edits, and `bald.room` sections
+  too. The same Bald test checks how much.
 - Whether a function's number has its body or a call that passes its arguments on to the body, which
   Bald leaves behind when an edit outgrows a function's place (`Runs`).
 - Whether equal strings share storage.

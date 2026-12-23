@@ -97,3 +97,5 @@ which the C programs do not produce.
 
 LLVM 18 reads the names in import format 3 from the wrong field, and does not
 read arm64e chains. The test checks those without it.
+
+[Long histories of incremental links](macho-relink-histories.md) also ran with the checker.

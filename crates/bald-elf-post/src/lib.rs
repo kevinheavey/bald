@@ -461,6 +461,10 @@ type IndexPages = (
     std::thread::JoinHandle<(std::fs::File, memmap2::MmapMut)>,
 );
 
+/// The finished image, still mapped, and the debug file its end is in
+/// already (`bald_output_split_map::Request::open`).
+pub type SplitImage<'a> = (bald_output_unmap::FinishedImage, &'a bald_output_split_map::Tail);
+
 /// Apply debug transformations which need the completed output image.
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn post_process_debug(
@@ -482,11 +486,14 @@ pub fn post_process_debug(
         input_pubs,
         build_id,
         (cache, stats, storage),
-        &[],
+        (&[], None),
     )
+    .map(drop)
 }
 
-/// Also accept original DWARF retained during compression.
+/// Also accept original DWARF retained during compression, and an image that
+/// was split as it was written. The caller joins the teardown of that image's
+/// mapping, which keeps the program from being executed.
 #[expect(clippy::too_many_arguments, reason = "post-processing inputs and the retained sections")]
 pub fn post_process_debug_with_sources(
     par: &bald_par::Par,
@@ -497,8 +504,8 @@ pub fn post_process_debug_with_sources(
     input_pubs: Option<&InputPubs<'_>>,
     build_id: Option<RetainedBuildId>,
     (cache, stats, storage): (bald_input_cache_state::CacheRead<'_>, bool, &LinkStorage),
-    inputs: &[IndexSource<'_>],
-) -> Result<()> {
+    (inputs, split): (&[IndexSource<'_>], Option<SplitImage<'_>>),
+) -> Result<Option<bald_output_unmap::PendingUnmap>> {
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfDebugIndex)
         .map(|session| (session, stats));
     let tombstones = [b".debug_ranges".as_slice(), b".debug_info", b".debug_addr", b".debug_rnglists"].map(|name| {
@@ -524,15 +531,16 @@ pub fn post_process_debug_with_sources(
             reuse,
             (storage, args.linking.ld_lld, inputs),
             tombstones,
-        );
+        )
+        .map(|()| None);
     }
     // Without `.debug_names` in the inputs there is nothing to merge: look
     // through a mapping before copying a large output to memory.
-    let (working, mapped) = match map_for_output(output) {
+    let (working, mapped) = match split.is_none().then(|| map_for_output(output)).flatten() {
         Some((file, image)) => (Some(file), Some(image)),
         None => (None, None),
     };
-    let mut image = match mapped.as_deref() {
+    let mut image = match split.as_ref().map(|(image, _)| &image.map[..image.len]).or(mapped.as_deref()) {
         Some(bytes) => Cow::Borrowed(bytes),
         None => Cow::Owned(
             std::fs::read(output)
@@ -546,9 +554,9 @@ pub fn post_process_debug_with_sources(
         image = Cow::Owned(merged);
         rewritten = true;
     }
-    let view = DebugImage { bytes: &image, sources: &[] };
-    if add_gdb_index
-        && let Some(index) = build_gdb_index(
+    let index = if add_gdb_index {
+        let view = DebugImage { bytes: &image, sources: inputs };
+        build_gdb_index(
             par,
             diagnostics,
             (&index_sources(par, view)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
@@ -559,9 +567,18 @@ pub fn post_process_debug_with_sources(
             tombstones,
         )?
         .map(|payload| payload.into_vec(par))
-    {
-        image = Cow::Owned(debug_split::add_section(&image, GDB_INDEX_REPLACES, b".gdb_index", &index)?);
-        rewritten = true;
+    } else {
+        None
+    };
+    // The index of a debug file goes there directly.
+    let mut added = None;
+    if let Some(index) = &index {
+        if separate_debug_file.is_some() {
+            added = Some(debug_split::Added { name: b".gdb_index", body: index, replaces: GDB_INDEX_REPLACES });
+        } else {
+            image = Cow::Owned(debug_split::add_section(&image, GDB_INDEX_REPLACES, b".gdb_index", index)?);
+            rewritten = true;
+        }
     }
     if rewritten && let Some(build_id) = build_id {
         let start = build_id.descriptor;
@@ -571,19 +588,33 @@ pub fn post_process_debug_with_sources(
     match separate_debug_file {
         Some(debug) => {
             let name = debug.file_name().map_or(&[][..], |n| n.as_encoded_bytes());
+            if let Some((finished, tail)) = &split {
+                let view = &finished.map[..finished.len];
+                let (side, program) = debug_split::split_against_in(Some(par), view, (name, added), view, true)?;
+                tail.finish(par, view, side.placed())
+                    .map_err(|error| io_msg(error, format!("cannot write {}", debug.display())))?;
+                tail.finish_program(par, &finished.file, view, program.placed())
+                    .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())))?;
+                drop((side, program, image));
+                return Ok(split.map(|(finished, _)| bald_output_unmap::discard_in_background(finished.map)));
+            }
             if let (Some(mut file), Some(original)) = (working, mapped.as_deref()) {
                 let parallel = (rayon::current_num_threads() > 1).then_some(par);
-                let (side, split) = debug_split::split_against_in(parallel, &image, name, original)?;
+                let (side, split) = debug_split::split_against_in(parallel, &image, (name, added), original, false)?;
                 let parts: Vec<_> = side.parts().collect();
                 bald_output_prepopulate::artifact::write(par, debug, &parts, output_transaction)
                     .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
+                drop(parts);
+                drop(side);
+                let split = split.into_owned();
                 drop(image);
                 drop(mapped);
                 return split
                     .write_program(&mut file)
+                    .map(|()| None)
                     .map_err(|error| io_msg(error, format!("cannot rewrite {}", output.display())));
             }
-            let (debug_bytes, program) = debug_split::split(&image, name)?;
+            let (debug_bytes, program) = debug_split::split_adding(&image, name, added)?;
             bald_output_io::write_artifact(par, debug, &debug_bytes, output_transaction)
                 .map_err(|e| context_error(e, format!("cannot write {}", debug.display())))?;
             std::fs::write(output, &program)
@@ -612,7 +643,7 @@ pub fn post_process_debug_with_sources(
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Borrow a large regular image from its working file. For a small image

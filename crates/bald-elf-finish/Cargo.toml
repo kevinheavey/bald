@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-split-map.workspace = true
 bald-memory-advice.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-elf-gc-report.workspace = true

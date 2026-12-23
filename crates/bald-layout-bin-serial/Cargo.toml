@@ -1,0 +1,39 @@
+[package]
+name = "bald-layout-bin-serial"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-arithmetic.workspace = true
+bald-elf-section-contracts.workspace = true
+bald-elf-types.workspace = true
+bald-input-policy.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-layout-bin-classify.workspace = true
+bald-layout-bin-names.workspace = true
+bald-layout-bin-script.workspace = true
+bald-layout-bin-types.workspace = true
+bald-layout-default-names.workspace = true
+bald-layout-input-placement.workspace = true
+bald-layout-mbind.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-partial-sections.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-script-flags.workspace = true
+bald-layout-script-types.workspace = true
+bald-layout-types.workspace = true
+bald-merge-eligibility.workspace = true
+bald-par.workspace = true
+bald-script-sections.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

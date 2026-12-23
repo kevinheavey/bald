@@ -729,6 +729,7 @@ pub fn write<'link>(
     let (data, compress, note_offsets) = (output.script_data, output.compress, output.note_offsets);
     let cached = output.compression_reuse && compress.is_none() && output.cache.read().loaded().is_some();
     let (mut file, mut output) = create_output(&output, layout.tables.total, !bin.script_plans.is_empty(), cached)?;
+    let folios = output.fault_large_folios(&file);
     // Hash native RELA tables in place before writing them at their final offsets.
     let defer = compress.is_some() && !arch.big_endian() && bald_output_rel_metadata::may_defer_tables(bin);
     // Before compression, the bytes and file offsets of a large debug
@@ -829,6 +830,7 @@ pub fn write<'link>(
     if arch.big_endian() {
         swap_tables(par, bin, &plan, &layout, &mut output)?;
     }
+    drop(folios);
     finish_build_id_with_tables(par, bin, &layout.payload.sections, note_offsets, &mut output, &pending)?;
     if let Some(recorder) = recorder {
         bald_output_rel_metadata::record_build_id(recorder, bin, &layout.payload.sections, note_offsets)?;

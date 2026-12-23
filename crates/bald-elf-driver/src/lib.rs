@@ -300,7 +300,7 @@ fn prepopulate_full_link(
         args.elf.output_kind.is_relocatable(),
         args.elf.layout.gc_sections,
         workers,
-        args.common.strip_debug || args.common.strip_all,
+        args.common.strip_debug || args.common.strip_all || bald_output_split_map::while_writing(args.elf).is_some(),
         !args.elf.layout.gc_sections
             && args.common.icf == bald_args_common::IcfArg::None
             && !args.elf.linking.incremental,

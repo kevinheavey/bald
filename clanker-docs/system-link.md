@@ -157,7 +157,8 @@ A PLT entry may use its own slot or a shared GOT word. If the slot is bound
 lazily, its first value must lead to the loader with that slot's relocation.
 GNU ld's code for lazy descriptors, which older versions of glibc use, is checked
 in the same way.
-`mov` and indirect calls through the GOT may have been relaxed. The libraries,
+Loads, calls and arithmetic through the GOT may have been relaxed, with the same registers.
+A variable copied from a library needs a copy relocation of the library's size. The libraries,
 name, search paths, interpreter, symbolic binding and processor features must agree.
 Each export must have its type, visibility, size and version, and the loader must find
 it in every hash table. `_init` and `_fini` must have the same pieces in the same order.

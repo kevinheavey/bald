@@ -1161,8 +1161,8 @@ Neither measures normal driver performance.
 The freestanding [AArch64](../bald-validate-aarch64),
 [RV64](../bald-validate-riscv64) and [i386 and ARM](../bald-validate-elf32)
 checks have their own input profiles, mutation tests and QEMU runs.
-The [Wasm checker](../bald-validate-wasm) validates static wasm32 and
-memory64 function links. Use the per-target instructions and entry points.
+Use the per-target instructions and entry points.
+[A Lean checker](../../clanker-docs/wasm-link-meaning.md) covers WebAssembly.
 The [Windows x64 checker](../bald-validate-pe) follows a compiled DLL,
 its import library, client EXE and PDB through fresh and incremental edits.
 It also checks static archive selection and a C++ gzip program that calls

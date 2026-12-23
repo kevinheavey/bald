@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-execution.workspace = true
+bald-memory-advice.workspace = true
+bald-large-folio-output.workspace = true
 bald-arithmetic.workspace = true
 bald-output-build.workspace = true
 bald-output-policy.workspace = true
