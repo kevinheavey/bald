@@ -1,5 +1,5 @@
 import DynInvocation
-import LinkReferenceDynamicGcOrdinary
+import LinkReferenceDynamicCollectedJob
 import LinkReferenceDynamicProgramRetention
 
 /-! Recover the object population and ordinary link job from command

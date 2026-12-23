@@ -7,7 +7,7 @@
 //! full link's `Export` roots, which name the cells of the table it wrote.
 
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE};
+use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_pe_export_request::{AssignedExport, ExportRequest, parse_export};
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::{ObjectOrigin, Resolved};
@@ -27,6 +27,10 @@ const DIRECTORY_EXPORT: usize = 0;
 /// exports decide whether a full link pulls it in.
 pub fn note(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<(), Decline> {
     for (index, object) in objects {
+        if let Some(name) = changed_kind(state, object) {
+            let name = String::from_utf8_lossy(name);
+            return Err(format!("{} moves the export `{name}` between code and data", object.name).into());
+        }
         let values: Vec<Vec<u8>> = bald_pe_incr_export_state::export_values(object).map(<[u8]>::to_vec).collect();
         let member = state.objects.get(*index).is_none_or(|o| o.origin == ObjectOrigin::ArchiveMember);
         let Some(exports) = state.exports.as_deref_mut() else {
@@ -49,6 +53,34 @@ pub fn note(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Result<()
         exports.changed = true;
     }
     Ok(())
+}
+
+/// An exported name `object` moves between code and data: the import library
+/// and definition file say which it is, and a patch does not write them.
+fn changed_kind<'a>(state: &State, object: &'a CoffObject<'_>) -> Option<&'a [u8]> {
+    const CODE: u32 = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE;
+    let roots = state.roots.as_ref()?;
+    let cells = state.exports.as_deref().and_then(|exports| exports.cells.as_deref()).unwrap_or_default();
+    let names = &state.new_names;
+    // GNU ld marks what it exports by itself, and by the symbol's type.
+    if names.gnu() && !names.exports_all {
+        return None;
+    }
+    object.symbols.iter().find_map(|symbol| {
+        if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
+            return None;
+        }
+        let name = object.symbol_name(symbol);
+        let key = name_key(name);
+        let Some(Resolved::Defined { out, .. }) = state.resolve_key(key) else { return None };
+        let (before, now) = if names.gnu() {
+            (!names.is_gnu_data(key), bald_coff_types::is_function_type(symbol.sym_type))
+        } else {
+            let section = object.sections.get(symbol.section_number as usize - 1)?;
+            (state.outputs.get(out as usize)?.chars & CODE != 0, section.characteristics & CODE != 0)
+        };
+        (before != now && (roots.address_cell(key) || cells.iter().any(|cell| cell.0 == key))).then_some(name)
+    })
 }
 
 pub struct Rebuilt {
@@ -142,6 +174,12 @@ pub fn rewrite(state: &mut State, headers: &Headers, image: &mut Image<'_>) -> R
         }
     };
     let at = headers.directory_at(DIRECTORY_EXPORT);
+    // Nothing uses the old table's place again: leave no removed name there.
+    if let (Some(old), Some(len)) = (image.read_u32(at), image.read_u32(at + 4))
+        && let Some(file) = state.file_offset(u64::from(old), u64::from(len))
+    {
+        image.fill(file, len as usize, 0)?;
+    }
     image.write(at, &rva.to_le_bytes())?;
     image.write(at + 4, &size.to_le_bytes())?;
     let machine = state.machine;

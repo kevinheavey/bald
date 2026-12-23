@@ -75,7 +75,7 @@ int main(void) {
 fn static_state_check(dlopen: bool) {
     skip_unless!(
         glibc_static_available(),
-        "skipping static glibc process state check: static development files unavailable"
+        "skipping: static glibc process state check: static development files unavailable"
     );
     let mut t = TestDir::new();
     let source = if dlopen {
@@ -122,7 +122,7 @@ fn tst_single_threaded_static_dlopen() {
 
 fn pthread_state(static_link: bool) {
     if static_link && !glibc_static_available() {
-        eprintln!("skipping static pthread state check: static glibc development files unavailable");
+        eprintln!("skipping: static pthread state check: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();
@@ -251,7 +251,7 @@ int main(void) {
 
 #[test]
 fn tst_getauxval_static() {
-    skip_unless!(glibc_static_available(), "skipping static getauxval: static glibc development files unavailable");
+    skip_unless!(glibc_static_available(), "skipping: static getauxval: static glibc development files unavailable");
     let mut t = TestDir::new();
     module(
         &mut t,

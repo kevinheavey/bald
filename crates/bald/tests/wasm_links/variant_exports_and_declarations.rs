@@ -230,16 +230,24 @@ fn self_relative_pointers_import_no_data() {
         format!(
             "\t.text\n\t.globl\tget\n\t.type\tget,@function\nget:\n\t.functype\tget () -> (i32)\n\ti32.const\t0\n\
              \ti32.load\tx\n\tend_function\n{binding}\t.section\t.data.x,\"\",@\n\t.globl\tx\n\t.p2align\t2\nx:\n\
-             \t.int32\twd+4-.\n\t.size\tx, 4\n"
+             \t.int32\twd+4-.\n\t.int32\t0\n\t.size\tx, 8\n"
         )
     };
     for (name, binding) in [("relative_weak", "\t.weak\twd\n"), ("relative_strong", "")] {
         let object = t.assembled(name, &source(binding), &[]);
         let flags = ["--export=get", "--unresolved-symbols=import-dynamic"];
-        let [bald, lld] = [BALD, LLD].map(|linker| {
-            let out = t.link(&[p(&object)], &flags, linker);
-            (listing(&out), execute(&out, "e.get()"))
-        });
-        assert_eq!(bald, lld, "{name}");
+        // R_WASM_MEMORY_ADDR_LOCREL_I32, then I64, which older assemblers do not write.
+        for kind in [23, 27] {
+            let mut bytes = std::fs::read(&object).unwrap();
+            let record = bytes.windows(10).position(|window| window == b"reloc.DATA").unwrap() + 10 + 2;
+            assert!(matches!(bytes[record], 23 | 27));
+            bytes[record] = kind;
+            std::fs::write(&object, bytes).unwrap();
+            let [bald, lld] = [BALD, LLD].map(|linker| {
+                let out = t.link(&[p(&object)], &flags, linker);
+                (listing(&out), execute(&out, "e.get()"))
+            });
+            assert_eq!(bald, lld, "{name} {kind}");
+        }
     }
 }

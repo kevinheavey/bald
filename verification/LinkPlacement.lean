@@ -78,7 +78,8 @@ private def replaced (b : ByteArray) (keys : List String) : Read Replacement := 
   if (← word b) != 0 then throw "unexpected replacement TLS"
   let _ ← many b (text b)
   let defs ← many b (do return Definition.mk (← text b) (← word b) (← word b) (← word b) (← word b))
-  for _ in [:4] do let _ ← many b (text b)
+  -- Undefined, weak, used, spare, ahead and behind.
+  for _ in [:6] do let _ ← many b (text b)
   let calls ← word b
   let _ ← take b (24*(calls-1))
   let _ ← word b -- owner
@@ -121,7 +122,7 @@ private def committed (cache b : ByteArray) (keys : List String) : ResultOf (Lis
 
 private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) :=
   if b.size = 0 then absent cache
-  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPS".toUTF8.data then
+  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPT".toUTF8.data then
     if current cache b then committed cache b keys else absent cache
   else .error "invalid replacement state"
 
@@ -331,7 +332,7 @@ or output size has exactly the effect of an absent side file. None of
 its counts, names or coordinates can influence the proposal. -/
 theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray)
     (size : 32 ≤ side.size)
-    (magic : (side.extract 0 8).data == "BALDERPS".toUTF8.data)
+    (magic : (side.extract 0 8).data == "BALDERPT".toUTF8.data)
     (stale : current cache side = false) :
     audit v j l b cache side = audit v j l b cache ByteArray.empty := by
   have ignored : replacements cache side = replacements cache ByteArray.empty := by

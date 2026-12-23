@@ -10,8 +10,8 @@ import tempfile
 from link_dynamic_needed import needed
 from link_dynamic_tls_use import compare_library
 from link_dynamic_objects import compile_c, link
-from link_libc import ARGS
-from link_reference_tools import compare_file, driver_arguments, require, run
+from link_libc import INTERP
+from link_reference_tools import compare_file, driver_arguments, hosted, require, run
 
 LOAD = """
 import ctypes as c
@@ -53,37 +53,35 @@ def shared(ref, bald, flavor):
             out = Path(f"{flavor}-{i}-{linker}.so").resolve()
             compare_library(ref, tool, out, options, flags=flags,
                             same=same if flavor == "ld.lld" else None)
-            if tool == ref:
-                run(ref, *flags, "--check", out, *options)
             libs = needed(out)
             require(libs == expected + ["ld-linux-x86-64.so.2"],
                     (tool, options, libs, expected))
             value = run("env", "-u", "LD_LIBRARY_PATH", sys.executable, "-c", LOAD, out)
             require(int(value) == (31 if expected[0] == "one.so" else 42), (libs, value))
     if flavor == "ld.bfd":
-        run(ref, "-o", "bad", "-shared", "-soname", "bad.so", "--as-needed",
-            "empty.o", "one.so", "code.o", failure="unresolved TLS import")
+        run(ref, "-o", "bad", "-shared", "-soname", "bad.so", "-z", "defs", "--as-needed",
+            "empty.o", "one.so", "code.o", INTERP, failure="undefined reference to `val'")
         require(not Path("bad").exists(), "used a discarded library")
 
 
 def pie(ref, flavor):
-    options = ["-rpath", "$ORIGIN", *ARGS, "--as-needed", "one.so", "entry.o", "code.o",
-               "unused.so", "two.so"]
+    options = hosted("-rpath", "$ORIGIN", "--as-needed", "one.so", "entry.o", "code.o", "unused.so", "two.so")
     out = Path(flavor+"-main").resolve()
     run(ref, "--flavor", flavor, "-o", out, *options)
-    run(ref, "--flavor", flavor, "--check", out, *options)
+    compare_file(ref, out, "--flavor", flavor, *options)
     gnu = flavor == "ld.bfd"
     other = "ld.lld" if gnu else "ld.bfd"
-    run(ref, "--flavor", other, "--check", out, *options, failure="uncaught exception")
+    compare_file(ref, out, "--flavor", other, *options, failure="link-reference: different libraries")
     expect = "two.so" if gnu else "one.so"
-    require(needed(out) == ["libc.so.6", expect, "ld-linux-x86-64.so.2"], needed(out))
+    require(needed(out) == [expect, "libc.so.6", "ld-linux-x86-64.so.2"], needed(out))
     driver = ["gcc", "-pie", "-Wl,-rpath,$ORIGIN,--as-needed"]
     files = ["one.so", "entry.o", "code.o", "unused.so", "two.so"]
     run(*driver, "-fuse-ld="+flavor[3:], "-o", "other", *files)
     # LLD acts as if the objects came first.
     objects_first = sorted(files, key=lambda s: not s.endswith(".o"))
     for order, good in [(files, gnu), (objects_first, not gnu)]:
-        compare_file(ref, "other", *driver_arguments(*driver, *order), failure=None if good else "link-reference: different libraries")
+        compare_file(ref, "other", *driver_arguments(*driver, *order),
+                     failure=None if good else "link-reference: different libraries")
     for image in [out, Path("other").resolve()]:
         p = subprocess.run([image], env={}, capture_output=True, timeout=10)
         require((p.returncode, p.stdout, p.stderr) == (42 if gnu else 31, b"", b""), p)
@@ -101,7 +99,7 @@ def main():
         for flavor in ["ld.bfd", "ld.lld"]:
             shared(ref, bald, flavor)
             pie(ref, flavor)
-        link(ref, "ordinary", [*ARGS, "--as-needed", "regular.o", "unused.so"])
+        link(ref, "ordinary", hosted("--as-needed", "regular.o", "unused.so"))
         require(needed("ordinary") == ["libc.so.6"], "kept an unused TLS provider")
     print("TLS dependencies passed GNU and LLD order, repeated providers and forced retention")
 

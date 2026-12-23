@@ -3,6 +3,7 @@ mod compare;
 mod model;
 use anyhow::{Context, Result, bail, ensure};
 use bald_test_support_fuzz::{Rng, root, run, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use model::{IMPORTS, Program};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
@@ -342,14 +343,10 @@ fn campaign() -> Result<bool> {
     }
     for tool in ["clang", "clang++", "llvm-dlltool"] {
         if which(tool).is_none() {
-            println!("skipping: {tool} unavailable");
-            return Ok(true);
+            nothing_checked(format!("{tool} not found"));
         }
     }
-    if !o.bald.is_file() {
-        println!("skipping: no Bald binary at {}", o.bald.display());
-        return Ok(true);
-    }
+    ensure!(o.bald.is_file(), "no Bald binary at {}", o.bald.display());
     let work = if let Some(w) = &o.work {
         std::path::absolute(w)?
     } else {
@@ -371,6 +368,7 @@ fn campaign() -> Result<bool> {
         "{}: {seeds} seeds, {} edits ({verdicts}), {} undone, {} generator failures, {} findings",
         o.arch, totals.steps, totals.invalid, totals.generator, totals.findings
     );
+    ensure!(totals.steps > 0, "no edit was checked");
     let ok = totals.findings == 0 && totals.generator == 0;
     if !ok {
         println!("findings in {}", work.join("findings").display());

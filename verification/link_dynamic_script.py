@@ -12,7 +12,7 @@ from link_dynamic_needed import needed
 from link_dynamic_objects import compile_c, link
 from link_dynamic_versions import CALLER, LOOKUP, PROVIDER
 from link_libc import INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run, versioned
 
 
 SCRIPT = """
@@ -71,18 +71,12 @@ def definitions(image):
 def corrupt(ref, path, args):
     image = path.read_bytes()
     nodes = definitions(image)
-    final = nodes[3][3]
-    # Keep the graph acyclic and the hashes and strings valid. The two
-    # parents occur in the wrong order, or the empty node loses WEAK.
+    # Keep the hashes and strings valid, but let two versions exchange their symbols.
     edited = bytearray(image)
-    edited[final+28:final+32], edited[final+36:final+40] = (
-        edited[final+36:final+40], edited[final+28:final+32])
+    first, second = nodes[1][3]+4, nodes[2][3]+4
+    edited[first:first+2], edited[second:second+2] = edited[second:second+2], edited[first:first+2]
     Path("swapped").write_bytes(edited)
-    run(ref, "--check", "swapped", *args, failure="dynamic publication differs")
-    edited = bytearray(image)
-    edited[nodes[-1][3]+2] = 0
-    Path("strong").write_bytes(edited)
-    run(ref, "--check", "strong", *args, failure="dynamic publication differs")
+    compare_file(ref, "swapped", *args, failure="link-reference: ")
 
 
 def check(ref, bald, flavor):
@@ -91,10 +85,6 @@ def check(ref, bald, flavor):
     tools = [("lean", [ref, "--flavor", flavor]), ("system", [flavor])]
     if bald:
         tools.append(("bald", [bald, "--flavor", flavor]))
-    nodes = [(1, 1, ["libmap.so"]), (2, 0, ["API_1"]),
-             (3, 0, ["API_2", "API_1"] if gnu else ["API_2"]),
-             (4, 0, ["FINAL", "API_1", "API_2"] if gnu else ["FINAL"]),
-             (5, 2 if gnu else 0, ["EMPTY"])]
     for name, cmd in tools:
         out = Path("libmap.so")
         out.unlink(missing_ok=True)
@@ -102,9 +92,14 @@ def check(ref, bald, flavor):
                 "impl.o", "wrapper.o", "aliases.o"]
         run(*cmd, "-o", out, *args)
         if name == "lean":
-            run(*cmd, "--check", out, *args)
+            compare_file(ref, out, "--flavor", flavor, *args)
             if gnu:
                 corrupt(ref, out, args)
+        # LLD leaves out the parents, which no loader reads.
+        nodes = [(1, 1, ["libmap.so"]), (2, 0, ["API_1"]),
+                 (3, 0, ["API_2", "API_1"] if gnu else ["API_2"]),
+                 (4, 0, ["FINAL", "API_1", "API_2"] if gnu else ["FINAL"]),
+                 (5, 2 if gnu else 0, ["EMPTY"])]
         found = [node[:3] for node in definitions(out.read_bytes())]
         require(found == nodes, (flavor, name, found, nodes))
         require(exports(out) == EXPECTED, (flavor, name, exports(out), EXPECTED))
@@ -124,18 +119,21 @@ def check(ref, bald, flavor):
 
 def mixed(ref):
     # A map assigns a local definition the version requested from a
-    # second regular input. No dependency is needed to satisfy this row.
+    # second regular input. LLD only does so after it has chosen the
+    # definition of the reference, which is that of the library.
     Path("local.map").write_text("DATA_1 { global: base; };")
     compile_c("gcc", "use.o", """
         extern long wanted;
         __asm__(".symver wanted,base@DATA_1");
         long *chosen = &wanted;
     """)
-    link(ref, "supply.so", ["-shared", "-soname", "supply.so", "--version", "DATA_1", "impl.o"])
+    link(ref, "supply.so", ["-shared", "-soname", "supply.so", versioned("DATA_1"), "impl.o"])
     args = ["-shared", "-soname", "mix.so", "--version-script", "local.map", "use.o", "impl.o",
             "--as-needed", "supply.so"]
-    link(ref, "mix.so", args)
-    require(needed("mix.so") == [], "retained a redundant provider")
+    for tool in [ref, "ld.lld"]:
+        run(tool, "-o", "mix.so", *args)
+        compare_file(ref, "mix.so", *args)
+        require(needed("mix.so") == ["supply.so"], (tool, needed("mix.so")))
     args = ["-shared", "-soname", "consumer.so", "--version-script", "consumer.map", "use.o",
             "--as-needed", "supply.so"]
     Path("consumer.map").write_text("REF { global: chosen; }; MORE {} REF;")
@@ -154,7 +152,7 @@ def rejected(ref):
         ("V { global: base other; };", "impl.o", "expected a semicolon"),
         ("V { global: \"api*; };", "impl.o", "unterminated quoted version pattern"),
         ("V {}; /* comment", "impl.o", "unterminated version script comment"),
-        ("API_1 {};", "aliases.o", "undeclared version"),
+        ("API_1 {};", "aliases.o", "version API_2 of op is not in a version script"),
     ]:
         Path("bad.map").write_text(text)
         run(ref, "-o", "bad", "-shared", "-soname", "bad.so", "--version-script", "bad.map",

@@ -18,8 +18,11 @@ impl Compiler {
     pub(super) fn inputs<'a>(&'a self, modules: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) -> Result<Inputs<'a>> {
         let modules: Vec<_> = modules
             .into_iter()
-            .map(|(identifier, bytes)| abi::ModuleInput { identifier: identifier.into(), bytes: bytes.into() })
-            .collect();
+            .map(|(identifier, bytes)| {
+                bald_llvm_irsymtab_check::check(bytes)?;
+                Ok(abi::ModuleInput { identifier: identifier.into(), bytes: bytes.into() })
+            })
+            .collect::<Result<_>>()?;
         let mut output = Output::default();
         // SAFETY: descriptors live through the call; Inputs retains the library
         // and the borrow of every bitcode buffer until LLVM releases them.

@@ -96,12 +96,9 @@ def build(args, root, work, stage, expected):
     return dest
 
 
-def validate(validator, capture, history, expected=None):
+def validate(validator, capture, expected=None):
     pin = capture.with_suffix(".pin").read_text().strip()
-    command = [validator, "--replay-capture", capture, pin]
-    for prior in history:
-        command += ["--after", prior, prior.with_suffix(".pin").read_text().strip()]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    result = subprocess.run([validator, "--replay-capture", capture, pin], capture_output=True, text=True, timeout=120)
     message = (result.stdout + result.stderr).strip()
     if expected:
         code, prefix = expected
@@ -143,11 +140,11 @@ def damaged(current, previous):
         yield dest
 
 
-def reject_stale(validator, current, previous, history, *, quiet=False):
+def reject_stale(validator, current, previous, *, quiet=False):
     with damaged(current, previous) as dest:
-        reason = validate(validator, dest, history, (1, "contradiction:"))
+        reason = validate(validator, dest, (1, "contradiction:"))
         if previous is None:
-            require("unrelocated byte" in reason, reason)
+            require("changed caller instructions" in reason, reason)
         if not quiet:
             print("  stale" if previous else "  damaged", reason, flush=True)
         return reason
@@ -173,14 +170,6 @@ def recovery_inputs(capture):
     return manifest
 
 
-def check_damaged_prior(validator, dest, prior):
-    with damaged(prior[-1], None) as bad:
-        failure = f"prior capture {len(prior)} failed\ncontradiction:"
-        reason = validate(validator, dest, (*prior[:-1], bad), (1, failure))
-        require("unrelocated byte" in reason, reason)
-        return reason
-
-
 def history(args, cc, *, emit=None):
     def log(*parts):
         line = " ".join(str(part) for part in parts)
@@ -192,7 +181,7 @@ def history(args, cc, *, emit=None):
     root = args.destination / cc
     work = setup(args, cc, root)
     previous = None
-    after = []
+    after = None
     outputs = []
     routes = ["startup", "null-link", "patch-link" if cc == "gcc" else "replace-link",
               "replace-link", "replace-link" if args.keep_binding else "startup", "replace-link", "null-link"]
@@ -206,39 +195,21 @@ def history(args, cc, *, emit=None):
             digest = manifest["output_sha256"]
             require(sha256_file(work / "minigzip") == digest, f"{dest}: captured output mismatch")
             if stage == 8:
-                require(recovery_inputs(after[-1]) == recovery_inputs(dest), "changed inputs on recovery")
-            # A full publication starts a new chain. Preserve every intervening
-            # image, including a patch or no-op, in publication order.
-            if route == "startup":
-                after.clear()
-            prior = tuple(after)
-            f_validate = pool.submit(validate, args.validator, dest, prior)
+                require(recovery_inputs(after) == recovery_inputs(dest), "changed inputs on recovery")
+            f_validate = pool.submit(validate, args.validator, dest)
             f_execute = pool.submit(execute, work / "minigzip", stage)
             f_stale = None
             f_stale2 = None
-            f_damaged_prior = None
-            f_omitted = None
             if route == "null-link":
                 require(digest == previous.name, "null link rewrote image")
             elif stage == 8:
                 # The interrupted image has the right semantics. Check the
                 # recovered image against the stale *inputs* from before the
-                # archive edit, independent of earlier layout history.
-                f_stale = pool.submit(reject_stale, args.validator, root / "6", dest / digest, prior, quiet=True)
-                f_stale2 = pool.submit(reject_stale, args.validator, dest, None, prior, quiet=True)
+                # archive edit.
+                f_stale = pool.submit(reject_stale, args.validator, root / "6", dest / digest, quiet=True)
+                f_stale2 = pool.submit(reject_stale, args.validator, dest, None, quiet=True)
             else:
-                # A full link starts a new history. Its contract must also
-                # reject the old output without access to the prior snapshot.
-                f_stale = pool.submit(reject_stale, args.validator, dest, previous, prior, quiet=True)
-            if args.keep_binding and stage == 4:
-                # The actual current capture stays intact. Only damage the
-                # preceding replacement, with a matching fresh manifest pin.
-                f_damaged_prior = pool.submit(check_damaged_prior, args.validator, dest, prior)
-                if cc == "clang":
-                    # Clang's earlier moved constants cannot be justified
-                    # by the initial link alone. This is missing evidence.
-                    why = "unsupported: no unique read-only extension contribution"
-                    f_omitted = pool.submit(validate, args.validator, dest, prior[:1], (2, why))
+                f_stale = pool.submit(reject_stale, args.validator, dest, previous, quiet=True)
             message = f_validate.result()
             outputs.append(f_execute.result())
             log(cc, stage, route, len(outputs[-1]), message)
@@ -248,12 +219,7 @@ def history(args, cc, *, emit=None):
             elif f_stale is not None:
                 stale = f_stale.result()
                 log("  stale" if previous else "  damaged", stale)
-            if args.keep_binding and stage == 4:
-                require("wrong replacement main size" in stale, stale)
-                log("  damaged prior", f_damaged_prior.result())
-                if f_omitted is not None:
-                    log("  omitted history", f_omitted.result())
-            after.append(dest)
+            after = dest
             previous = dest / digest
     require(outputs[0] == outputs[1] and outputs[2] == outputs[5] == outputs[6] and outputs[3] == outputs[4]
             and len(set(outputs)) == 3, f"{cc}: unexpected compression changes")

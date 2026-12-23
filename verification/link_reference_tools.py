@@ -37,11 +37,12 @@ def run(*args, source=None, failure=None, timeout=60):
 
 def same_run(ref, app, status, args, files, *options, failure=None):
     """Interpret a program from another linker beside the Lean linker's own link of `args`. Its libraries
-    are the shared objects of `args`, some after --runtime, and the program's own are `files`."""
-    own = [str(a) for a in args if str(a).endswith(".so")]
+    are the shared objects of `args` and of its -rpath-link directories, and the program's own are `files`."""
     command = [str(a) for a in args]
-    if "--runtime" in command:
-        command = command[:command.index("--runtime")]
+    own = [a for a in command if a.endswith(".so")]
+    for option, folder in zip(command, command[1:]):
+        if option == "-rpath-link":
+            own += [p for p in map(str, sorted(Path(folder).glob("*.so"))) if p not in own]
     now = "NOW" in subprocess.run(["readelf", "-dW", app], text=True, capture_output=True, check=True).stdout
     paths = [f"-rpath-link={Path(p).parent}" for p in own]
     return run(Path(ref).with_name("SystemLinkRunMain"), str(status), app, *(f"--with={p}" for p in own), *(f"--against={p}" for p in files),
@@ -58,6 +59,25 @@ def driver_arguments(*driver):
     require(len(rows) == 1, (driver, p.stderr))
     # GCC's own wrapper takes this one.
     return [a for a in rows[0][1:] if not a.startswith("-fuse-ld=")]
+
+
+def hosted(*args):
+    """The arguments for linking a program with glibc, as a compiler driver passes them.
+
+    `args` keep their order. They start with lazy binding and end before the driver's libraries, which
+    only become dependencies if something needs them."""
+    given = ["-z", "lazy", "--no-as-needed", *args, "--as-needed"]
+    full = driver_arguments("g++", "-pie", *(x for a in given for x in ("-Xlinker", str(a))))
+    if "-plugin" in full:
+        del full[full.index("-plugin")+1]
+    return [a for a in full if not a.startswith("-plugin")]
+
+
+def versioned(name):
+    """The option that gives each export without a version of its own this one."""
+    script = Path.cwd()/f"{name}.map"
+    script.write_text(f"{name} {{ global: *; }};\n")
+    return f"--version-script={script}"
 
 
 def original(path):
@@ -97,18 +117,9 @@ def unwind_linked(reference, path, *options, failure=None):
 def compare_linked(reference, path, refuse=False):
     """Compare a file with the plan for the command that made it.
 
-    If no command made it, it is a changed copy of the closest file that has one.
-    The older dynamic command takes options that no linker has. Its files are
-    compared when it writes them, and its `--check` reads the changed copies."""
+    If no command made it, it is a changed copy of the closest file that has one."""
     path = Path(path).resolve()
     folder, command = linked_by(path)
-    if Path(command[0]).name == "LinkReferenceDynamicMain":
-        if refuse:
-            i = command.index("-o")
-            args = [*command[1:i], "--check", path, *command[i+2:]]
-            p = subprocess.run([command[0], *args], cwd=folder, text=True, capture_output=True, timeout=300)
-            require(p.returncode == 1 and "uncaught exception" in p.stderr, (path, command, p))
-        return
     args = linker_arguments(command)
     tool = Path(reference).with_name("LinkReferenceCompare")
     p = subprocess.run([tool, path, *args], cwd=folder, text=True, capture_output=True, timeout=300)
@@ -148,16 +159,24 @@ def refuse_copies(tool, path, good, copies, args, reasons=None):
     """Check that the comparison refuses every changed copy, and for the given reasons."""
     copies = list(copies)
     found = verdicts(tool, path, good, copies, args)
+    accepted = [n for n, text in enumerate(found) if text is None]
+    require(not accepted, (path, "accepted changed copies", accepted, args))
     for n, (text, reason) in enumerate(zip(found, reasons or [""]*len(copies), strict=True)):
-        require(text is not None and reason in text, (path, args, n, reason, text))
+        require(reason in text, (path, n, reason, text, args))
+
+
+def refuse_flips(reference, path, args, positions, reasons=None):
+    """Check that `LinkReferenceCompare` refuses a file after a change to the lowest bit of any of these bytes."""
+    data = Path(path).read_bytes()
+    copies = []
+    for p in positions:
+        copies.append(bytearray(data))
+        copies[-1][p] ^= 1
+    refuse_copies(Path(reference).with_name("LinkReferenceCompare"), path, data, copies, args, reasons)
 
 
 def compare_file(reference, path, *args, failure=None):
-    """Compare a file with the plan of the linker command for the same arguments.
-
-    The old dynamic command, which other tests in these scripts still use,
-    takes a few options that no linker has. They do not affect the comparison.
-    """
+    """Compare a file with the plan of the linker command for the same arguments."""
     return run(Path(reference).with_name("LinkReferenceCompare"), path, *args, failure=failure)
 
 

@@ -1,6 +1,7 @@
 use super::{local_origin_matches, selected_origin_matches, write_addresses, zero_tagged_addresses};
 use bald_got_key::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, InputSymbolId, SymbolId};
+use bald_parallel_write::{SharedMut, image::ImageMut};
 use bald_resolve_types::Definition;
 
 fn entry(global: u32, offset: u64) -> (GotEntry, u64) {
@@ -13,7 +14,7 @@ fn fixed_words_preserve_prefix_and_full_tagged_pointer_bits() {
     let mut output = [0xa5; 32];
     let values = [0xff00_0000_0040_1010, 0x1234_5678_9abc_def0];
     assert!(
-        write_addresses(&mut output, &entries, |target| {
+        write_addresses(&mut ImageMut::new(&mut output), 0..32, &entries, |target| {
             let GotTarget::Global(g) = target else { panic!("global fixture") };
             Ok(values[g.index()])
         })
@@ -31,7 +32,10 @@ fn rare_kinds_gaps_and_overlaps_retain_generic_writer() {
         [vec![entry(0, 0), (GotEntry::TlsLdIndex, 8)], vec![entry(0, 0), entry(1, 16)], vec![entry(0, 0), entry(1, 0)]]
     {
         let mut output = [0xa5; 24];
-        assert!(!write_addresses(&mut output, &entries, |_| panic!("fallback must not resolve")).unwrap());
+        assert!(
+            !write_addresses(&mut ImageMut::new(&mut output), 0..24, &entries, |_| panic!("fallback must not resolve"))
+                .unwrap()
+        );
         assert_eq!(output, [0xa5; 24]);
     }
 }
@@ -40,8 +44,8 @@ fn rare_kinds_gaps_and_overlaps_retain_generic_writer() {
 fn malformed_ranges_fail_before_writing() {
     for entries in [vec![entry(0, 8)], vec![entry(0, u64::MAX - 7), entry(1, 0)]] {
         let mut output = [0xa5; 8];
-        assert!(write_addresses(&mut output, &entries, |_| Ok(3)).is_err());
-        assert!(super::address_slots(&mut output, entries[0].1, entries.len()).is_err());
+        assert!(write_addresses(&mut ImageMut::new(&mut output), 0..8, &entries, |_| Ok(3)).is_err());
+        assert!(super::address_slots(&mut ImageMut::new(&mut output), 0..8, entries[0].1, entries.len()).is_err());
         assert_eq!(output, [0xa5; 8]);
     }
 }
@@ -51,7 +55,7 @@ fn mixed_local_global_slots_share_fixed_word_writer() {
     let entries = [entry(0, 8), (GotEntry::Addr(GotTarget::Local(FileId::from_u32(1), SymbolId::from_u32(2))), 16)];
     let mut output = [0xa5; 32];
     assert!(
-        write_addresses(&mut output, &entries, |target| Ok(match target {
+        write_addresses(&mut ImageMut::new(&mut output), 0..32, &entries, |target| Ok(match target {
             GotTarget::Global(_) => 0,
             GotTarget::Local(file, symbol) => (file.get() as u64) << 32 | symbol.get() as u64,
         }))
@@ -73,19 +77,22 @@ fn tagged_local_zero_span_preserves_prefix_and_rejects_shape_or_origin_changes()
     ];
     let matches = |target, origin| local_origin_matches(target, origin, file, 3);
     let mut output = [0xa5; 32];
-    assert!(zero_tagged_addresses(&mut output, &entries, &ids, matches).unwrap());
+    assert!(zero_tagged_addresses(&mut ImageMut::new(&mut output), 0..32, &entries, &ids, matches).unwrap());
     assert_eq!(&output[..8], &[0xa5; 8]);
     assert_eq!(&output[8..24], &[0; 16]);
     assert_eq!(&output[24..], &[0xa5; 8]);
     let foreign = [ids[0], InputSymbolId::new(FileId::from_u32(4), ids[1].sym)];
     for origins in [&ids[..1], &ids[..0], &foreign[..], &[ids[1], ids[0]][..]] {
         let mut output = [0xa5; 32];
-        assert!(!zero_tagged_addresses(&mut output, &entries, origins, matches).unwrap());
+        assert!(!zero_tagged_addresses(&mut ImageMut::new(&mut output), 0..32, &entries, origins, matches).unwrap());
         assert_eq!(output, [0xa5; 32]);
     }
     for second in [(GotEntry::TlsLdIndex, 16), (entries[1].0, 24), (entries[1].0, 8), (entry(1, 16).0, 16)] {
         let mut output = [0xa5; 32];
-        assert!(!zero_tagged_addresses(&mut output, &[entries[0], second], &ids, matches).unwrap());
+        assert!(
+            !zero_tagged_addresses(&mut ImageMut::new(&mut output), 0..32, &[entries[0], second], &ids, matches)
+                .unwrap()
+        );
         assert_eq!(output, [0xa5; 32]);
     }
     assert!(!local_origin_matches(GotTarget::Local(file, ids[1].sym), ids[1], file, 2));
@@ -102,7 +109,7 @@ fn tagged_globals_follow_selected_definitions_and_aliases_fall_back_unchanged() 
     ] {
         let mut output = [0xa5; 32];
         assert_eq!(
-            zero_tagged_addresses(&mut output, &entries, &ids, |target, origin| {
+            zero_tagged_addresses(&mut ImageMut::new(&mut output), 0..32, &entries, &ids, |target, origin| {
                 let GotTarget::Global(global) = target else { return false };
                 selected_origin_matches(definitions[global.index()], origin)
             })
@@ -123,7 +130,24 @@ fn tagged_zero_span_rejects_ranges_before_writing() {
     for entries in [vec![entry(0, 8)], vec![entry(0, u64::MAX - 7), entry(1, 0)]] {
         let mut output = [0xa5; 8];
         let ids = vec![id; entries.len()];
-        assert!(zero_tagged_addresses(&mut output, &entries, &ids, |_, _| true).is_err());
+        assert!(zero_tagged_addresses(&mut ImageMut::new(&mut output), 0..8, &entries, &ids, |_, _| true).is_err());
         assert_eq!(output, [0xa5; 8]);
     }
+}
+
+/// A lazy TLSDESC plan keeps its resolver slot in `.got` after the entries,
+/// and the dynamic writer clears it while this one runs.
+#[test]
+fn entries_are_written_beside_the_lazy_tls_resolver_slot() {
+    let entries = [entry(0, 0), entry(1, 8)];
+    let mut image = [0xa5; 24];
+    let view = SharedMut::new(&mut image);
+    std::thread::scope(|scope| {
+        // SAFETY: the resolver's own slot.
+        scope.spawn(|| unsafe { view.range(16..24) }.fill(0));
+        // SAFETY: this arm writes only the entries.
+        let mut out = unsafe { ImageMut::from_shared(view) };
+        assert!(write_addresses(&mut out, 0..24, &entries, |_| Ok(3)).unwrap());
+    });
+    assert_eq!(image, [3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 }

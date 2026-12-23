@@ -304,6 +304,22 @@ impl MapSymbol {
             output: if data { data_output().to_owned() } else { String::new() },
         }
     }
+
+    /// The row for a data segment that no symbol names, such as retained
+    /// assembly data or a private profile record. It has no name of its own.
+    pub fn segment(object: &Object<'_>, di: usize, location: Location, output: &str) -> Self {
+        Self {
+            location,
+            tls_offset: None,
+            size: 0,
+            name: String::new(),
+            source: object.name.clone(),
+            input: object.data_names[di].to_owned(),
+            input_size: object.data[di].bytes.len() as u64,
+            input_offset: 0,
+            output: output.to_owned(),
+        }
+    }
 }
 pub fn map(
     par: &bald_par::Par,
@@ -441,7 +457,7 @@ pub fn map(
                         first.input_size,
                         member(source)
                     )?;
-                    for row in rows {
+                    for row in rows.into_iter().filter(|row| !row.name.is_empty()) {
                         let Location::Data { address, .. } = row.location else { unreachable!() };
                         let address = row.tls_offset.unwrap_or(address);
                         let file = offset(row);

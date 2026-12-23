@@ -1,9 +1,9 @@
 //! Compiler-generated instructions remain trusted. The input symbol
 //! decisions, module identities and externally observable definitions do not.
+use crate::Error::{self, Contradiction, Unsupported};
+use crate::native::{CODE, parse};
 use crate::{Mode, Producer};
-use bald_validate::Error::{self, Contradiction, Unsupported};
 use bald_validate_bitcode::{self as bitcode, Binding, Module, Stage};
-use bald_validate_elf::parse;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,10 +26,10 @@ impl<'a> Scope<'a> {
         let mut owners = BTreeMap::new();
         let mut start = false;
         for bytes in native {
-            let obj = parse(bytes).map_err(|e| Unsupported(e.to_string()))?;
+            let obj = parse(bytes)?;
             for s in obj.symbols.iter().filter(|s| s.bind != 0) {
                 // Hosted CRT definitions unrelated to any IR name are checked
-                // by the native validator. They cannot affect plugin decisions.
+                // with the native link. They cannot affect plugin decisions.
                 if hosted && s.name != b"_start" && !names.contains(s.name) {
                     continue;
                 }
@@ -39,7 +39,7 @@ impl<'a> Scope<'a> {
                 }
                 if s.section == 0 {
                     roots.insert(name);
-                } else if obj.sections.get(s.section).is_none_or(|sec| sec.flags & 6 != 6) {
+                } else if obj.sections.get(s.section).is_none_or(|sec| sec.flags & CODE != CODE) {
                     return Err(Unsupported("expected executable native definition".into()));
                 } else if name == "_start" {
                     start = true;
@@ -231,7 +231,7 @@ impl<'a> Scope<'a> {
             .filter_map(|(&name, &owner)| (owner == Owner::Dynamic).then_some(name))
             .collect::<BTreeSet<_>>();
         for (i, bytes) in objects.iter().enumerate() {
-            let object = parse(bytes).map_err(|e| Unsupported(format!("generated object {i}: {e}")))?;
+            let object = parse(bytes)?;
             if object.kind != 1 {
                 return Err(Unsupported("expected native compiler object".into()));
             }
@@ -248,7 +248,7 @@ impl<'a> Scope<'a> {
                         && object
                             .relas
                             .iter()
-                            .any(|r| r.symbol == row && r.kind == 4 && object.sections[r.section].flags & 6 == 6)
+                            .any(|r| r.symbol == row && r.kind == 4 && object.sections[r.section].flags & CODE == CODE)
                     {
                         external.remove(name);
                     }
@@ -266,7 +266,7 @@ impl<'a> Scope<'a> {
                     || s.vis != 0
                     || s.size == 0
                     || object.sections.get(s.section).is_none_or(|sec| {
-                        sec.flags & 6 != 6 || s.value.checked_add(s.size).is_none_or(|end| end > sec.size)
+                        sec.flags & CODE != CODE || s.value.checked_add(s.size).is_none_or(|end| end > sec.size)
                     })
                 {
                     return Err(Contradiction(format!("wrong native definition for {name}")));

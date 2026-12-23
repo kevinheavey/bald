@@ -29,3 +29,7 @@ bald-pe-arm64ec-import-layout.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-pe-export-request.workspace = true
+bald-test-support-pe-prepared = { path = "../bald-test-support-pe-prepared" }

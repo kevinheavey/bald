@@ -30,7 +30,7 @@ Each script's `--help` (or docstring) has its options.
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Run the checks AGENTS.md requires before a commit | `scripts/check-before-commit.sh [--test TARGET] [-p CRATE]` | The seven `check-*.py` scripts, then workspace clippy (any warning fails), stopping at the first failure. `--test` adds a `crates/bald/tests` target and `-p` a crate's tests, both in the `ci-test` profile. Rerun after rebasing: two changes that pass alone can together put a crate over its size limit. |
 | Free disk held by superseded builds | `uv run --script scripts/clean-stale-builds.py [--delete] -- cargo test --profile ci-test --workspace --no-run` | Cargo keeps every build of a crate in `target/<profile>/build/<package>/<hash>/` and never removes old ones; a long session can leave tens of GB. Runs the given Cargo command with JSON output and reports, or with `--delete` removes, the units in its profiles that it did not use and that were not built in the last `--keep-hours` (default 24). Skips a profile while another Cargo process holds its lock. A unit another command needs is rebuilt when that command next runs. |
-| Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report). `--full` adds differential, fuzz, soak, self-host and corpus runs. |
+| Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report); `BALD_SKIP_ALLOWLIST=FILE` makes a skip that no line of FILE matches an error. `--full` adds differential, fuzz, soak, self-host and corpus runs. |
 | Check ELF relinks with production defaults | `cargo test --locked -p bald --test incremental_elf -- --ignored production_defaults::` | Linux x86-64. The workspace CI linker shard runs these separately. Compiler subprocesses clear both test overrides, `BALD_CACHE` and `BALD_INCREMENTAL`. The tests check layout selection, cache reuse and output through adaptive backoff. |
 | Run the [Rust compiler corpus](#generated-rust-compiler-corpus) | `cargo test -p bald --test compiler_corpus -- --corpus FILE` | Lists and replays individual GCC and LLVM tests from a verified local bundle. Use `--list` without the bundle. |
 | Run [compiler execution tests](#compiler-execution-tests) | `uv run --script scripts/difftest-compiler-corpus.py WORK` | Runs 24 GCC C++ compatibility and four LLVM MultiSource programs through six ELF link configurations with the pinned LLD and Bald. Supports offline reruns and individual cases. |
@@ -111,7 +111,7 @@ Each script's `--help` (or docstring) has its options.
 | Check PE relocations | `scripts/verify-coff-relocs.py IMAGE MAP [ARCHIVE...]` | Link with `/lldmap:MAP /demangle:no`. |
 | Check relink crash recovery at every cache-write byte prefix | `BALD_TEST_LINKER=/path/to/bald cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes positional_cache_write_prefixes -- --ignored --nocapture` | Linux x86-64, dynamically linked Bald, `cc`, and COFF-capable Clang. Compares recovered ELF and PE/PDB outputs with clean links. |
 | Check the ELF mapped-commit threshold and crash recovery | `BALD_TEST_LINKER=/path/to/bald cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes elf_mapped_commit_boundary -- --ignored --nocapture` | Build with `cargo build --locked --profile ci-test --no-default-features -p bald -p bald-fast-relink-commit --features bald-fast-relink-commit/mapped-crash-test`. On Linux x86-64 with `cc`, checks the 63-file positional control and every byte prefix of three selected stores in a 64-file mapped commit. |
-| Validate ELF publications during cache commits | `TMPDIR=/dev/shm BALD_TEST_LINKER=/path/to/bald BALD_INTERNAL_TEST_VALIDATOR=/path/to/bald-validate cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes -- --ignored elf_ --nocapture` | Use the mapped-test build above and an executable non-OverlayFS temporary directory. Checks readers at each traced store, interrupted images, short writes, ENOSPC from `/dev/full`, restart and subsequent edits. |
+| Validate ELF publications during cache commits | `TMPDIR=/dev/shm BALD_TEST_LINKER=/path/to/bald BALD_INTERNAL_TEST_VALIDATOR=/path/to/LinkReferenceCompare cargo test --locked -p bald-test-support-drivers --test relink_crash_prefixes -- --ignored elf_ --nocapture` | Use the mapped-test build above, the checker from `scripts/build-link-checkers.sh` and an executable non-OverlayFS temporary directory. Checks readers at each traced store, interrupted images, short writes, ENOSPC from `/dev/full`, restart and subsequent edits. |
 | Check relinks against full links | `cargo test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture`, `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture` | Set `BALD_TEST_LINKER` to an absolute Bald path to override Cargo’s build. Set `BALD_RISCV_RELINK_FIRST_SEED`, `BALD_RISCV_RELINK_SEEDS`, and `BALD_RISCV_RELINK_CASES` to select cases. From a re-placed RISC-V image until the next full link, the test compares what the image and a scratch link print under `qemu-riscv64` rather than their bytes. The WebAssembly test uses the corresponding `BALD_WASM_RELINK_*` variables and accepts `BALD_WASM_RELINK_DIRECTORY` to keep outputs. Half its cases name units like rustc's codegen units (`*.rcgu.o`, always `--incremental`) so Bald re-places them; a re-placed image, until the next full link, must match the scratch link's imports, exports, target features, producers and function names (it may also name the dead functions it keeps) and `run()` result rather than its bytes. |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_` and `macho_relink_fuzz`; WebAssembly's are `--test incremental_relinks wasm_relink_fuzzing`) | See [Relink fuzzing](#relink-fuzzing). |
@@ -624,6 +624,24 @@ skip census for tests that passed after reporting a missing dependency.
 Use `uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip`
 after a focused run that requires every dependency.
 
+## Skips in CI
+
+A test or script that lacks what it needs prints `skipping: REASON`.
+`scripts/check-skip-messages.py` refuses other wordings and early returns that
+say nothing, because the census finds skips by that marker. A script that
+checked nothing at all exits 77, and `scripts/test-all.sh` ends by naming those
+stages.
+
+`.github/skips/` holds one file per CI job that names the skips its host cannot
+avoid, one regular expression per line with the reason above it. Another skip
+fails the job: install the missing tool, or add a line that says why the host
+cannot have it. macOS jobs only list their skips.
+
+An `#[ignore]` test or a fuzzer runs only where something names it.
+`scripts/check-test-runners.py` wants a row for each in
+`scripts/expectations/test-runners.tsv`: the script or workflow that runs it,
+or `manual:` and the reason.
+
 ## Compact cloud benchmark snapshot
 
 Run `bash scripts/setup-cloud-bench.sh --bench` on demand, including after
@@ -730,6 +748,12 @@ into a long run:
 BALD_RELINK_FUZZ_STEPS=40 BALD_RELINK_FUZZ_SECONDS=1800 BALD_RELINK_FUZZ_JOBS=8 \
   cargo test --profile ci-test -p bald --test elf_relink_fuzz -- --nocapture
 ```
+
+`--test elf_relink_fuzz_copies` relinks C++ programs whose objects share
+inline functions, classes and variables, for x86-64, AArch64 and RISC-V. The
+copies differ, so the program prints whose the link kept. It takes the
+variables up to `SECONDS`, and `KEEP`; with `STEPS` it prints how many edits
+were patched and why the others were not.
 
 The Mach-O tests, in `crates/bald-test-support-relink-macho`, cover arm64 and
 x86-64, plain C, C++ and units linked into a dylib. The C++ programs add

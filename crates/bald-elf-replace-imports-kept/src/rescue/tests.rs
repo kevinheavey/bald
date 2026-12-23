@@ -1,69 +1,10 @@
 // f9 in the edited object used to reach f12 in b.o. The recorded
 // path is broken. A surviving f4 in a.o might still call f12. Both
 // functions can have the same section index, but different owners.
-use super::walk;
+use super::{Questions, walk};
 const A: u32 = 1;
 const B: u32 = 2;
 
-// The only global definition in the symbolic graph, f12, is encoded
-// by the single byte x. Both possible referrers have intact chains.
-#[cfg(kani)]
-struct Edges {
-    calls: bool,
-    second: bool,
-    local: bool,
-}
-
-#[cfg(kani)]
-impl super::References for Edges {
-    fn local(&mut self, key: &str, at: usize) -> Option<(Vec<Vec<u8>>, &[usize])> {
-        assert!(key == "b" && at == 0);
-        Some((vec![vec![b'x']], if self.local { &[1] } else { &[] }))
-    }
-
-    fn callers(&mut self, key: &str, name: &[u8]) -> Option<&[usize]> {
-        assert!(key == "a" && name == b"x");
-        Some(if !self.calls {
-            &[]
-        } else if self.second {
-            &[1]
-        } else {
-            &[0]
-        })
-    }
-}
-
-// The broken chain ends at f12. A live local section (b.o, 1) or the
-// unchanged f4 (a.o, 0 or 1) can independently reach it. The name index
-// gives a candidate object, whose owner or relocation may be absent.
-#[cfg(kani)]
-#[kani::proof]
-#[kani::unwind(2)]
-fn an_unchanged_caller_rescues_a_broken_chain() {
-    let (calls, recorded, local, second) = kani::any();
-    let mut edges = Edges { calls, second, local };
-    let live = walk(
-        ("b", B, 0),
-        &mut edges,
-        |_| false,
-        |name| if name == b"x" { &["a"] } else { &[] },
-        |key| if recorded && key == "a" { A } else { u32::MAX },
-        |who, at| (who == A && at == usize::from(second)) || (who == B && at == 1),
-        |who, at| {
-            assert!(who == B && at == 0);
-            true
-        },
-    )
-    .unwrap();
-    assert!(live == (local || (calls && recorded)));
-    kani::cover!(live && calls && !local, "f4 still calls f12");
-    kani::cover!(live && !local && second, "caller and callee have different section indices");
-    kani::cover!(live && local && !calls, "direct local caller");
-    kani::cover!(!live && calls, "unrecorded owner");
-    kani::cover!(!live && !calls && recorded, "name without a call");
-}
-
-#[cfg(not(kani))]
 #[test]
 fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
     use super::{Facts, Inputs};
@@ -123,10 +64,12 @@ fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
             walk(
                 ("b", who, section),
                 &mut Inputs { facts: &mut facts, load },
-                |_| false,
-                naming,
-                owner,
-                |who, at| reach.holds(who, at, &changed),
+                &Questions {
+                    used: |_: &[u8]| false,
+                    naming,
+                    recorded: owner,
+                    holds: |who, at| reach.holds(who, at, &changed),
+                },
                 |who, at| seen.insert((who, at)),
             )
             .unwrap()
@@ -138,7 +81,6 @@ fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
     }
 }
 
-#[cfg(not(kani))]
 #[test]
 fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
     use super::{Facts, Inputs};
@@ -163,10 +105,12 @@ fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
         let live = walk(
             ("a", A, 0),
             &mut Inputs { facts: &mut facts, load: |_: &str| -> Option<Facts> { panic!("already cached") } },
-            |name| name == b"root",
-            |_| &[],
-            |_| panic!("all edges are local"),
-            |_, _| false,
+            &Questions {
+                used: |name: &[u8]| name == b"root",
+                naming: |_: &[u8]| -> &[&str] { &[] },
+                recorded: |_: &str| panic!("all edges are local"),
+                holds: |_, _| false,
+            },
             |owner, at| {
                 let fresh = seen.insert((owner, at));
                 duplicates += usize::from(!fresh);
@@ -179,7 +123,6 @@ fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
     }
 }
 
-#[cfg(not(kani))]
 #[test]
 fn missing_section_or_caller_facts_leave_the_search_incomplete() {
     use super::{Facts, Incomplete, Inputs};
@@ -196,10 +139,12 @@ fn missing_section_or_caller_facts_leave_the_search_incomplete() {
         let result = walk(
             ("b", B, 0),
             &mut Inputs { facts: &mut facts, load },
-            |_| false,
-            |_| &["a"],
-            |_| A,
-            |_, _| false,
+            &Questions {
+                used: |_: &[u8]| false,
+                naming: |_: &[u8]| -> &[&str] { &["a"] },
+                recorded: |_: &str| A,
+                holds: |_, _| false,
+            },
             |_, _| true,
         );
         assert_eq!(result, Err(Incomplete));

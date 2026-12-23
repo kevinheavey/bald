@@ -69,3 +69,42 @@ pub fn gnu_riscv_canonical(pic: bool, kind: u32) -> bool {
     matches!(kind, R_RISCV_HI20 | R_RISCV_RVC_LUI | R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL)
         || !pic && matches!(kind, R_RISCV_32 | R_RISCV_64)
 }
+
+/// A reference to an IFUNC from an allocated section.
+pub struct Reference {
+    pub machine: u16,
+    /// The low two bits of `e_flags`, which name the ELF ABI on ppc64.
+    pub abi: u32,
+    pub kind: u32,
+    pub lld: bool,
+    pub pic: bool,
+    /// The field is an absolute word of a pointer's size.
+    pub absolute: bool,
+    /// The section is writable.
+    pub writable: bool,
+}
+impl Reference {
+    /// Whether the IFUNC needs a canonical stub, whose address this reference gets.
+    pub fn needs_stub(&self) -> bool {
+        use bald_elf_types::{EM_ARM, EM_PPC64, EM_RISCV, EM_X86_64, R_X86_64_64, R_X86_64_PLT32};
+        const R_PPC64_GOT_PCREL34: u32 = 133;
+        let &Self { machine, abi, kind, lld, pic, absolute, writable } = self;
+        let direct = is_direct(machine, kind)
+            && match machine {
+                EM_ARM => lld,
+                EM_PPC64 => lld && abi == 2 || abi != 2 && !pic && !absolute,
+                _ => true,
+            };
+        // LLD's ELFv2 PC-relative GOT loads publish the stub, including the
+        // matching data word. ELFv1 TOC references and words share one descriptor.
+        let ppc64 = machine == EM_PPC64
+            && if abi == 2 { lld && kind == R_PPC64_GOT_PCREL34 } else { matches!(kind, 47..=50 | 63 | 64) };
+        // GNU's fixed x86-64 executable publishes an actually called IFUNC at
+        // its canonical PLT.
+        let called = !lld && !pic && machine == EM_X86_64 && kind == R_X86_64_PLT32;
+        // GNU can resolve writable full-width words in place. Read-only or
+        // narrow addresses need a canonical stub.
+        let in_place = !lld && !pic && machine == EM_X86_64 && kind == R_X86_64_64 && writable;
+        (direct || ppc64 || called) && !in_place && (lld || machine != EM_RISCV || gnu_riscv_canonical(pic, kind))
+    }
+}

@@ -6,7 +6,7 @@ use super::support::{Case, NO_CORE};
 fn arm64ec_import_export_static() {
     // The pinned upstream harness selects AArch64 MSVC for both DLLs.
     if !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     let case = Case::new("aarch64-pc-windows-msvc");

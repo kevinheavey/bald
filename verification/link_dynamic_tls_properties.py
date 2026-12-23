@@ -10,12 +10,14 @@ from link_dynamic import sections
 from link_dynamic_exceptions import TLS_CLIENT, TLS_LIB, compile_cpp
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build
-from link_libc import ARGS, INTERP
+from link_libc import INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
 from link_reference_properties import (ABI_NEEDED, FEATURE, NEEDED, NO_COPY, STACK_SIZE, USED,
                                        annotated, inspect, program_rows)
-from link_reference_tools import at, compare_linked, named_sections, refuse_linked, rela_entries, require, run
+from link_reference_tools import (
+    at, compare_linked, driver_arguments, hosted, named_sections, refuse_linked, rela_entries, require, run,
+)
 
 
 NOTE = ".note.gnu.property"
@@ -44,20 +46,35 @@ def check_note(path, bits):
     inspect(path, [(FEATURE, bits)] if bits else [])
 
 
+def startup():
+    """The properties that every program here has: some distributions' startup files need the baseline instructions."""
+    build("gcc", "bare.o", ["-fcf-protection=none"], "int main(void) { return 0; }")
+    run("gcc", "-fuse-ld=bfd", "-pie", "-o", "native/bare", "bare.o")
+    rows = [(NEEDED[-1], 1)] if NOTE in sections(Path("native/bare").read_bytes()) else []
+    inspect(Path("native/bare"), rows)
+    return rows
+
+
 def invalid_input(ref):
+    """An object without a readable note takes the protection from the whole output."""
     obj = Path("full.o").read_bytes()
     p, _ = sections(obj)[NOTE]
     [header] = named_sections(obj, NOTE)
-    for off in [p, p+4, p+8, p+12, p+16, p+20, p+28, header+48]:
+    args = ["-shared", "-soname", "bad.so", "bad.o", INTERP]
+    for off in [None, p, p+8, p+12, p+16, p+20, header+48]:
         bad = bytearray(obj)
-        bad[off] ^= 1
+        if off is not None:
+            bad[off] ^= 1
         Path("bad.o").write_bytes(bad)
-        run(ref, "-o", "invalid", "-shared", "-soname", "bad.so", "bad.o",
-            failure="uncaught exception")
-        require(not Path("invalid").exists(), "published damaged note")
+        if off == header+48:
+            run(ref, "-o", "invalid", *args, failure="invalid alignment of "+NOTE)
+            require(not Path("invalid").exists(), "published damaged note")
+            continue
+        link(ref, "note.so", args)
+        check_note(Path("note.so"), 3 if off is None else 0)
 
 
-def damaged(ref, data, opts, reference):
+def damaged(ref, data, native):
     sec = sections(data)
     note = sec[NOTE][0]
     cold = sec[".plt"][0]
@@ -80,14 +97,7 @@ def damaged(ref, data, opts, reference):
         # Nothing runs the padding after the last jump of a PLT entry.
         if off != cold+30:
             refuse_linked(ref, "bad")
-    if reference:
-        [header] = named_sections(data, NOTE)
-        for off in [header+48, *head, *body]:
-            bad = bytearray(data)
-            bad[off] ^= 1
-            Path("bad").write_bytes(bad)
-            run(ref, "--check", "bad", *opts, failure="uncaught exception")
-    else:
+    if native:
         # Replacing lit9 by lit11 selects the classic PLT stack rule.
         p, n = sec[".eh_frame"]
         index = data.index(bytes.fromhex("770880003f1a392a332422"), p, p+n)
@@ -113,7 +123,7 @@ def helpers(ref, cc, tools):
     state = ["-shared", "-soname", "state.so", "state.o"]
     plain = ["-shared", "-soname", "plain.so", "plain.o"]
     call = ["-shared", "-soname", "call.so", "-rpath", "$ORIGIN", "call.o", "plain.so"]
-    pie = [*ARGS, "-rpath", "$ORIGIN", "mix.o", "state.so", "call.so", "--runtime", "plain.so"]
+    pie = hosted("-rpath", "$ORIGIN", "-rpath-link", ".", "mix.o", "../unmarked.o", "state.so", "call.so")
     for tool, driver in tools:
         root = Path("." if tool == ref else "native")
         peers = [root / name for name in ("state.so", "call.so", "plain.so")]
@@ -142,10 +152,10 @@ def helpers(ref, cc, tools):
             refuse_linked(ref, "bad.so")
             if opts == plain:
                 continue
-            damaged(ref, data, opts, tool == ref)
+            damaged(ref, data, tool != ref)
 
 
-def providers(ref, cc, tools):
+def providers(ref, cc, tools, base):
     build(cc, "full.o", [FULL], LIB)
     build(cc, "indirect.o", [FULL, "-fno-plt"], LIB)
     build(cc, "ie.o", [FULL, "-ftls-model=initial-exec"], LIB)
@@ -162,27 +172,27 @@ def providers(ref, cc, tools):
     for name, bits, binding in cases:
         lib = Path(f"{Path(cc).name}-{name}-{binding}.so")
         client = lib.with_suffix(".client")
-        opts = ["-shared", "-soname", lib, "-z", binding, name+".o"]
+        opts = ["-shared", "-soname", lib, "-z", binding, name+".o", *([] if name in ("ie", "desc") else [INTERP])]
         link(ref, lib, opts)
-        pie = [*ARGS, "-rpath", "$ORIGIN", "--gc-sections", "main.o", lib]
+        pie = hosted("-rpath", "$ORIGIN", "--gc-sections", "main.o", "unmarked.o", lib)
         link(ref, client, pie)
-        check_note(client, 0)
+        inspect(client, base)
         execute(client, [42])
         for tool, driver in tools:
             if tool == ref:
                 path = lib
             else:
                 path = Path("native") / lib
-                loader = [] if name in ("ie", "desc") else [INTERP]
-                run(tool, "--eh-frame-hdr", "-o", path, *opts, *loader)
+                run(tool, "--eh-frame-hdr", "-o", path, *opts)
             data = path.read_bytes()
             check_note(path, bits)
             sec = sections(data)
-            require((".plt.sec" in sec) == (bool(bits & 1) and name not in ("ie", "desc", "indirect")),
+            # Our own entries always start with ENDBR64.
+            require((".plt.sec" in sec) == (bool(bits & 1 or tool == ref) and name not in ("ie", "desc", "indirect")),
                     ("incorrect PLT", cc, name, tool))
             compare_linked(ref, path)
             if name == "full" and binding == "lazy":
-                damaged(ref, data, opts, tool == ref)
+                damaged(ref, data, tool != ref)
             if tool != ref:
                 run("gcc", driver, "-pie", "-Wl,--gc-sections,-rpath,$ORIGIN/native",
                     "-o", "other", "main.o", "unmarked.o", path)
@@ -190,7 +200,7 @@ def providers(ref, cc, tools):
                 compare_linked(ref, "other")
 
 
-def limits(ref):
+def limits(ref, base):
     # An explicit zero still needs a descriptor. The marker consumes
     # eight bytes, so the next property begins immediately after it.
     large = (1 << 36) + 8192
@@ -225,16 +235,14 @@ def limits(ref):
     isa = [(NEEDED[-1], 1)]
     plain = annotated("collected", ".section .text.dead, \"ax\"\n.globl dead\n.hidden dead\ndead: ret",
                       sorted(rows+[(k, 1) for k in keys]+isa))
-    args = [*ARGS, "--gc-sections", "value.o", plain]
-    link(ref, "limit-client", args)
+    link(ref, "limit-client", hosted("--gc-sections", "value.o", plain, "unmarked.o"))
     # An unextracted archive member contributes neither code nor a note.
     for flags in ["rcs", "rcsT"]:
         archive = flags+"-unused.a"
         run("ar", flags, archive, plain)
-        unused = [*args[:-1], archive]
         dormant = Path(flags+"-dormant")
-        link(ref, dormant, unused)
-        inspect(dormant, [])
+        link(ref, dormant, hosted("--gc-sections", "value.o", "unmarked.o", archive))
+        inspect(dormant, base)
         execute(dormant, [42])
     run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/limit-client",
         "value.o", plain, "unmarked.o")
@@ -259,8 +267,7 @@ def requirements(ref):
         compare_linked(ref, path)
     build("gcc", "program.o", [FULL, "-fPIE"],
           "static __thread volatile int state = 42; int main(void) { return state; }")
-    args = [*ARGS, "--gc-sections", "program.o", *files]
-    link(ref, "program", args)
+    link(ref, "program", hosted("--gc-sections", "program.o", *files, "unmarked.o"))
     run("gcc", "-fuse-ld=bfd", "-pie", "-Wl,--gc-sections", "-o", "native/program",
         "program.o", *files, "unmarked.o")
     for path in [Path("program"), Path("native/program")]:
@@ -274,13 +281,13 @@ def collected(ref, tools):
     for protection, bits in [("branch", 1), ("none", 0)]:
         build("gcc", "dead.o", ["-fcf-protection="+protection, "-ffunction-sections"],
               '__attribute__((visibility("hidden"))) int dead(void) { return 9; }')
-        opts = ["-shared", "-soname", "collected.so", "--gc-sections", "dead.o", "full.o"]
+        opts = ["-shared", "-soname", "collected.so", "--gc-sections", "dead.o", "full.o", INTERP]
         for i, (tool, _) in enumerate(tools):
             path = Path(f"gc-{protection}-{i}.so")
             if tool == ref:
                 link(ref, path, opts)
             else:
-                run(tool, "--eh-frame-hdr", "-o", path, *opts, INTERP)
+                run(tool, "--eh-frame-hdr", "-o", path, *opts)
             check_note(path, bits)
             require("dead" not in run("readelf", "-Ws", path), "retained unused code")
             compare_linked(ref, path)
@@ -297,17 +304,16 @@ asm(".pushsection .eh_frame, \"a\", @progbits\n .balign 8\n .long 0\n .popsectio
     compile_cpp(cc, "caller.o", TLS_CLIENT, "-fPIE", FULL)
     lib = Path("tickets-"+Path(cc).name+".so")
     caller = lib.with_suffix(".client")
-    opts = ["-shared", "-soname", lib, "tickets.o"]
-    link(ref, lib, opts)
-    pie = [*ARGS, "-rpath", "$ORIGIN", "caller.o", "--as-needed", lib]
+    inputs = ["-nostartfiles", "-shared", "-Wl,-soname,"+lib.name, "tickets.o", "end.o"]
+    link(ref, lib, driver_arguments("g++", *inputs))
+    pie = hosted("-rpath", "$ORIGIN", "caller.o", "--as-needed", lib)
     link(ref, caller, pie)
     execute(caller, [42])
     for tool, driver in tools:
         path = lib
         if tool != ref:
             path = Path("native") / lib
-            run("g++", driver, "-nostartfiles", "-shared", "-Wl,-soname,"+lib.name,
-                "-o", path, "tickets.o", "end.o")
+            run("g++", driver, "-o", path, *inputs)
             run("g++", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native",
                 "-o", "control", "caller.o", "unmarked.o", path)
             execute(Path("control"), [42])
@@ -331,10 +337,11 @@ def main():
         if args.bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(tools[-1][0])
-        # Some distributions mark all CRT objects for IBT. Give each
-        # external PIE an unmarked input to model the reference startup.
+        # Some distributions mark all CRT objects for IBT. An unmarked
+        # input gives each PIE the same properties everywhere.
         build("gcc", "unmarked.o", ["-fcf-protection=none"], "")
-        limits(ref)
+        base = startup()
+        limits(ref, base)
         requirements(ref)
         for cc in ["gcc", args.clang]:
             folder = Path("mixed-"+Path(cc).name)
@@ -344,7 +351,7 @@ def main():
                 if args.bald:
                     Path("bin").symlink_to("../bin")
                 helpers(ref, cc, tools)
-            providers(ref, cc, tools)
+            providers(ref, cc, tools, base)
             if cc == "gcc":
                 collected(ref, tools)
             tickets(ref, "g++" if cc == "gcc" else cc, tools)

@@ -147,7 +147,7 @@ fn icf_relocation_targets_follow_overridden_weak_definitions() {
 
 #[test]
 fn icf_relocation_addends_are_constants_rather_than_atom_ids() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     // Addends 1 and 2 happen to name the two identical leading code atoms
     // when misread as section ordinals. They must remain distinct values.
     let mut source = String::from(".text\n.globl _p,_q\n_p:\nmov w0,#11\nret\n_q:\nmov w0,#11\nret\n");
@@ -172,7 +172,7 @@ fn icf_relocation_addends_are_constants_rather_than_atom_ids() {
 
 #[test]
 fn icf_relocation_absolute_symbols_compare_by_value() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let objects: Vec<_> = [("a", 11), ("b", 42), ("c", 11)]
         .into_iter()
         .map(|(name, value)| {
@@ -927,7 +927,7 @@ fn make_section_relative(path: &Path, name: &[u8], field: u64) {
 /// the functions holding them must not fold.
 #[test]
 fn icf_section_relative_pointers_compare_their_target_offsets() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = |name: &str, pad: usize| {
         let pad = "mov x0, #77\nret\n".repeat(pad);
         let path = t.compile(

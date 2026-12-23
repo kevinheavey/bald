@@ -77,7 +77,7 @@ fn pr_28138_lto_members_of_a_thin_archive() {
 /// inside `VERSION` are all ignored.
 #[test]
 fn pr_28198_hash_comments_in_linker_scripts() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".globl _start, foo\n_start: ret\nfoo: ret\n");
     let script = t.write(
         "a.lds",
@@ -210,7 +210,7 @@ fn pr_28410_riscv_region_check_after_align_relaxation() {
 /// `PT_GNU_PROPERTY` is accepted by name too.
 #[test]
 fn pr_28452_phdrs_accepts_pt_gnu_relro_by_name() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".globl _start\n.text\n_start: ret\n.data\n.quad 2\n");
     for relro in ["PT_GNU_RELRO", "1685382482"] {
         let script = t.write(
@@ -266,7 +266,7 @@ fn pr_28509_riscv_jal_against_preemptible_symbol_is_rejected() {
 /// diagnostic naming `.plt`.
 #[test]
 fn pr_28597_discarded_plt_is_a_diagnostic() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "pr28597.s", "\t.text\n\t.globl\tfoo\nfoo:\n\tjmp\tbar@PLT\n");
     let script = t.write(
         "pr28597.t",
@@ -284,7 +284,7 @@ fn pr_28597_discarded_plt_is_a_diagnostic() {
 /// Checks output file names that start with `-m` are taken as file names.
 #[test]
 fn pr_28619_output_name_starting_with_dash_m() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".globl _start\n_start: ret\n");
     for name in ["-main", "-mi386"] {
         gnu().current_dir(t.dir.path()).arg(&object).args(["-o", name]).checked_output();
@@ -297,7 +297,7 @@ fn pr_28619_output_name_starting_with_dash_m() {
 /// Checks the link succeeds and writes `gcov`.
 #[test]
 fn pr_28673_output_named_like_a_dash_l_library() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".globl _start\n_start: ret\n");
     let member = native_asm(&t, "g.s", ".globl g\ng: ret\n");
     checked(Command::new("ar").current_dir(t.dir.path()).arg("rcs").arg("libgcov.a").arg(&member));
@@ -338,7 +338,7 @@ fn pr_28695_load_alignment_covers_large_section_alignment() {
 /// the missing member.
 #[test]
 fn pr_28722_missing_thin_archive_member_is_named() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let x = native_asm(&t, "x.s", "\t.text\n\t.global foo\nfoo:\n\t.byte 0\n\t.data\n\t.dc.a bar\n");
     native_asm(&t, "bar.s", "\t.data\n\t.global bar\nbar:\n\t.byte 0\n");
     checked(Command::new("ar").current_dir(t.dir.path()).args(["rcsT", "libbar.a", "bar.o"]));
@@ -353,7 +353,7 @@ fn pr_28722_missing_thin_archive_member_is_named() {
 /// page between consecutive PT_LOADs.
 #[test]
 fn pr_28743_no_page_hole_before_relro() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     for size in [100, 3000, 4090, 4100, 8190] {
         let object = native_asm(
             &t,
@@ -536,7 +536,7 @@ fn pr_28827_ppc64_many_plt_call_stubs_after_eh_frame_editing() {
 /// section's `sh_type`.
 #[test]
 fn pr_28841_output_section_type_keyword() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n");
     let script = t.write(
         "types.t",

@@ -16,8 +16,9 @@ drop the build IDs of inputs. -/
 def idCarrier := ".note.bald.build-id"
 def idName := ".note.gnu.build-id"
 
+/-- Like GNU ld and LLD, without padding behind an ID of another size than a multiple of four. -/
 def idNote (n : Nat) : ByteArray :=
-  pad (.empty |> push 4 4 |> push 4 n |> push 4 3 |> push 4 0x554e47 |> (· ++ ⟨Array.replicate n 0⟩)) 4
+  .empty |> push 4 4 |> push 4 n |> push 4 3 |> push 4 0x554e47 |> (· ++ ⟨Array.replicate n 0⟩)
 
 def BuildId.size : BuildId → Nat
   | .sha1 => 20
@@ -31,6 +32,13 @@ def idObject (machine flags n : Nat) : Object :=
   {machine, flags, ident := 0,
    sections := #[{name := ascii idCarrier, kind := 7, flags := 2, align := 4, stride := 0, size := b.size, data := b}],
    symbols := #[default]}
+
+/-- The linker reads the note from this object. No relocation table is for it, and it has no names. -/
+def noteReads (b : ByteArray) (n : Nat) : Bool :=
+  match Objects.readInfoAs 8 1 b with
+  | .error _ => false
+  | .ok f => f.symbols.all (·.sect == 0) && (f.sections[1]?).any fun s => s.kind == 7 && s.flags == 2 && s.size == (idNote n).size && (tablesFor f s).isEmpty &&
+      (List.range s.size).all fun i => bytes b (s.start+i) == bytes (idNote n) i
 
 /-- Replace `new.size` bytes at `p`. -/
 def stamp (b : ByteArray) (p : Nat) (new : ByteArray) : ByteArray :=

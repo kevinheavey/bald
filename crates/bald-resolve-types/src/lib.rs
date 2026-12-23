@@ -749,15 +749,14 @@ impl<'link> Resolution<'link> {
     }
 
     /// An alias target whose address is assigned during layout.
-    pub fn aliased_layout_target(&self, mut name: &'link [u8]) -> Option<GlobalId> {
-        for _ in 0..self.linker_aliases.len() {
-            let &(_, target) = self.linker_aliases.iter().find(|(alias, _)| *alias == name)?;
+    pub fn aliased_layout_target(&self, name: &'link [u8]) -> Option<GlobalId> {
+        for target in bald_resolve_names::alias_targets(&self.linker_aliases, name) {
             let index = self.lookup_idx(target)?;
             match self.globals[index.index()].def {
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } | Definition::Dynamic { .. } => {
                     return Some(index);
                 }
-                Definition::LinkerDefined => name = target,
+                Definition::LinkerDefined => {}
                 Definition::Section(_)
                 | Definition::Absolute { .. }
                 | Definition::WeakUndef

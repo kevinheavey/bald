@@ -392,9 +392,17 @@ pub fn init_priority(in_name: &[u8], out_name: &[u8], lld: bool) -> InitPriority
         // LLD's legacy lists sort getPriority in descending order.
         return InitPriority(if matches!(out_name, b".ctors" | b".dtors") { !key } else { key });
     }
+    gnu_init_priority(in_name, out_name)
+}
+/// GNU ld's priority. Sections with a suffix that is no number compare by name,
+/// see `gnu_compare`.
+pub fn gnu_init_priority(in_name: &[u8], out_name: &[u8]) -> InitPriority {
     let suffixed = InitPriority(u32::MAX - 1);
     if in_name.len() > out_name.len() || in_name.starts_with(b".ctors.") || in_name.starts_with(b".dtors.") {
-        bald_layout_script_input_order::init_priority_of(in_name).map_or(suffixed, InitPriority::numbered)
+        match bald_layout_script_input_order::init_priority_of(in_name) {
+            Some(value) => InitPriority::numbered(value),
+            None => suffixed,
+        }
     } else {
         InitPriority::GNU_DEFAULT
     }

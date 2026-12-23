@@ -8,9 +8,11 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, sections
-from link_libc import ARGS
-from link_reference_tools import at, compare_linked, require, run
+from link_dynamic import frame_index, sections
+from link_libc_throw import changed_input
+from link_reference_tools import (
+    at, compare_file, compare_linked, hosted, refuse_flips, rela_entries, require, run, symbol_name,
+)
 
 
 SOURCE = """
@@ -68,28 +70,25 @@ def inspect(ref, obj, path, call):
     def target(pos):
         return at(data, pos + struct.unpack_from("<i", data, pos)[0])
 
-    require(data[frame+9:frame+14] == b"zPLR\0", "missing C++ augmentation")
-    pointer, info, addend = struct.unpack_from("<QQq", data, sec[".rela.dyn"][0])
-    require(at(data, pointer) == target(frame+19) == sec[".data"][0] and
-            info % 2**32 == 1 and addend == 0, "wrong indirect personality")
-    require(sec[".eh_frame_hdr"][1] == 28, "expected two indexed functions")
-    changes = [(".eh_frame", 18), (".eh_frame", 19), (".gcc_except_table", 0),
-               (".gcc_except_table", length-1), (".data", 0), (".rela.dyn", 0),
-               (".rela.dyn", 8), (".rela.dyn", 12), (".rela.dyn", 16),
-               (".gnu.version", 2*(info >> 32)), (".eh_frame_hdr", 24)]
-    pos = frame+32
+    # The compiler's startup files have an ordinary frame before those of the object.
+    cie = frame+frame_index(data, True)
+    [(row, pointer, idx)] = [(p, site, idx) for p, site, kind, idx, _ in rela_entries(data, sec, ".rela.dyn")
+                             if kind == 1 and symbol_name(data, sec, idx, True) == b"__gxx_personality_v0"]
+    require(at(data, pointer) == target(cie+19), "wrong indirect personality")
+    header, n = sec[".eh_frame_hdr"]
+    changes = [cie+18, cie+19, table, table+length-1, row, row+8, row+12, row+16,
+               sec[".gnu.version"][0]+2*idx, header+n-4]
+    pos = cie+32
     targets = []
-    for _ in range(2):
+    while pos < frame+size-4:
         require(data[pos+16] == 4, "missing LSDA pointer")
         targets.append(target(pos+17))
-        for delta in [4, 8, 12, 16, 17, 21]:
-            changes.append((".eh_frame", pos-frame+delta))
+        changes.extend(pos+delta for delta in [4, 8, 12, 16, 17, 21])
         pos += 4 + struct.unpack_from("<I", data, pos)[0]
-    require(pos == frame+size-4 and len(set(targets)) == 2 and
-            all(table <= i < table+length for i in targets), "invalid exception table extents")
+    require(len(targets) == len(set(targets)) == 2 and all(table <= i < table+length for i in targets),
+            "invalid exception table extents")
     require({data[i:i+2] for i in targets} == {b"\xff\xff", b"\xff\x9b"}, "wrong handlers")
-    for label, offset in changes:
-        damaged(ref, path, [*ARGS, obj], label, offset, "uncaught exception")
+    refuse_flips(ref, path, hosted(obj), changes)
 
 
 def invalid(ref, obj):
@@ -103,7 +102,7 @@ def invalid(ref, obj):
         (".eh_frame", 18, 0x1b), (".eh_frame", 32+16, 0),
         (".rela.eh_frame", 8, 1), (".rela.eh_frame", 24+16, 0xff),
         (".rela.eh_frame", 48, 0xff), (".rela.eh_frame", 48+16, 0xff),
-        (".rela"+PERSONALITY, 16, 1), (PERSONALITY, 0, 1), (".group", 0, 0),
+        (".rela"+PERSONALITY, 16, 1),
         (".gcc_except_table", 0, 0), (".gcc_except_table", 2, 4),
         (".gcc_except_table", 3, 0x7f), (".gcc_except_table", 6, 0x7f),
         (".gcc_except_table", 7, 1), (".gcc_except_table", length-1, 1),
@@ -112,40 +111,33 @@ def invalid(ref, obj):
         require(offset < size and data[off+offset] != value, (name, offset))
         changed = bytearray(data)
         changed[off+offset] = value
-        Path("bad.o").write_bytes(changed)
-        run(ref, "-o", "bad", *ARGS, "bad.o", failure="uncaught exception")
-        require(not Path("bad").exists(), "published invalid C++ image")
-    # A well-formed class reference can still lack a supported import.
-    typed = SOURCE.replace("catch (...)", "catch (const std::bad_array_new_length&)")
-    run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
-    require("_ZTISt20bad_array_new_length" in run("nm", "-u", "typed.o").split(), "missing RTTI")
-    run(ref, "-o", "bad", *ARGS, "typed.o", failure="invalid exception reference")
-    require(not Path("bad").exists(), "published unresolved class handler")
-
-    # Keep the indirection and its target consistent while replacing
-    # the supported const int* with an invalid pointee encoding.
-    typed = SOURCE.replace("catch (...)", "catch (const int*)")
-    run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
-    require("_ZTIPKi" in run("nm", "-u", "typed.o").split(), "missing pointer RTTI")
-    run(ref, "-o", "pointer", *ARGS, "typed.o")
-    run(ref, "--check", "pointer", *ARGS, "typed.o")
-    data = Path("typed.o").read_bytes()
-    Path("bad.o").write_bytes(data.replace(b"_ZTIPKi", b"_ZTIPKz"))
-    run(ref, "-o", "bad", *ARGS, "bad.o", failure="unsupported C++ type")
-    require(not Path("bad").exists(), "published invalid pointer handler")
+        changed_input(ref, "vector", changed, *hosted("bad.o"))
+    Path("bad").unlink(missing_ok=True)
+    # The type of a handler must exist, for a class and for a pointer.
+    for kind, name in [("const std::bad_array_new_length&", b"_ZTISt20bad_array_new_length"),
+                       ("const int*", b"_ZTIPKi")]:
+        unknown = name[:-1]+b"z"
+        typed = SOURCE.replace("catch (...)", f"catch ({kind})")
+        run("g++", *FLAGS, "-O1", "-c", "-x", "c++", "-", "-o", "typed.o", source=typed)
+        require(name.decode() in run("nm", "-u", "typed.o").split(), "missing RTTI")
+        run(ref, "-o", "typed", *hosted("typed.o"))
+        compare_file(ref, "typed", *hosted("typed.o"))
+        Path("bad.o").write_bytes(Path("typed.o").read_bytes().replace(name, unknown))
+        run(ref, "-o", "bad", *hosted("bad.o"), failure=f"undefined reference to `{unknown.decode()}'")
+        require(not Path("bad").exists(), "published an unresolved handler")
 
 
 def replay(ref, bald, name, flags, source, call):
     obj = Path(name+".o")
     run("g++", *FLAGS, *flags, "-c", "-x", "c++", "-", "-o", obj, source=source)
     out = Path(name)
-    run(ref, "-o", out, *ARGS, obj)
-    run(ref, "--check", out, *ARGS, obj)
+    run(ref, "-o", out, *hosted(obj))
+    compare_file(ref, out, *hosted(obj))
     execute(out)
     inspect(ref, obj, out, call)
     eager = Path(name+"-eager")
-    run(ref, "-o", eager, "-z", "now", *ARGS, obj)
-    run(ref, "--check", eager, "-z", "now", *ARGS, obj)
+    run(ref, "-o", eager, *hosted("-z", "now", obj))
+    compare_file(ref, eager, *hosted("-z", "now", obj))
     execute(eager)
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = Path(name+"-"+linker)

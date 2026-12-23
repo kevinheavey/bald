@@ -20,6 +20,9 @@ pub struct ArmedFdeGroup {
 #[derive(Default)]
 pub struct ArmedFdes {
     pub groups: Vec<ArmedFdeGroup>,
+    /// Whether the last group is the `__start_`/`__stop_` one, where all
+    /// referrers of a marker name the same range of sections.
+    pub start_stop: bool,
 }
 
 /// Every mode arms an FDE's LSDA and personality conditionally, as GNU ld
@@ -53,7 +56,7 @@ where
     };
     let groups: Vec<ArmedFdeGroup> =
         { par.iter(&pre.fde_groups).map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect() };
-    ArmedFdes { groups }
+    ArmedFdes { groups, start_stop: false }
 }
 
 /// SHF_LINK_ORDER sections (`__patchable_function_entries`, 32-bit ARM's

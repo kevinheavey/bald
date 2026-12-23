@@ -29,6 +29,27 @@ fn main() {
             bald_subprocess::notify_parent(fd).unwrap();
             std::process::exit(3);
         }
+        // After the release a build rewrites an input still mapped here.
+        #[cfg(target_os = "linux")]
+        Ok("rewritten") => {
+            bald_output_stage::cleanup::remove_working_files_on_interrupt();
+            let fd = bald_subprocess::fork_early_exit(out).unwrap();
+            let path = std::env::temp_dir().join(format!("bald-fork-input-{}", std::process::id()));
+            let file = std::fs::File::options().read(true).write(true).create_new(true).open(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            file.set_len(4096).unwrap();
+            // SAFETY: a fresh read-only mapping of an open file.
+            let input = unsafe {
+                let (read, shared) = (libc::PROT_READ, libc::MAP_SHARED);
+                libc::mmap(std::ptr::null_mut(), 4096, read, shared, std::os::fd::AsRawFd::as_raw_fd(&file), 0)
+            };
+            assert_ne!(input, libc::MAP_FAILED);
+            bald_subprocess::notify_parent(fd).unwrap();
+            file.set_len(0).unwrap();
+            // SAFETY: the address is mapped; the read faults on purpose.
+            std::hint::black_box(unsafe { input.cast::<u8>().read_volatile() });
+            std::process::exit(5);
+        }
         // Dropping the writer without reporting success still leaves the
         // parent responsible for reaping this child.
         Ok("drop") => {
@@ -106,10 +127,19 @@ fn main() {
     assert_eq!(run("alone"), Some(3), "a failed link fails when SIGCHLD is ignored");
     assert_eq!(run("threaded"), Some(4), "a process with other threads does not fork");
     assert_eq!(run("success"), Some(0), "the completion byte releases the parent before teardown");
+    // The released process is orphaned: adopt it to see how it ends.
+    #[cfg(target_os = "linux")]
+    {
+        use nix::sys::wait::{WaitStatus, wait};
+        // SAFETY: PR_SET_CHILD_SUBREAPER takes one integer.
+        assert_eq!(unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1 as libc::c_ulong) }, 0);
+        assert_eq!(run("rewritten"), Some(0), "the link succeeded");
+        assert!(matches!(wait(), Ok(WaitStatus::Exited(_, 1))), "a rewritten input ends the teardown without a signal");
+    }
     assert_eq!(run("drop"), Some(19), "closing the writer does not signal success");
     assert_eq!(run("signal"), Some(128 + libc::SIGKILL), "a signaled child reports the shell status");
     assert_eq!(run("lock"), Some(27), "the parent releases its copy of the recording lock");
-    println!("fork: {} checks passed", 6 + usize::from(cfg!(target_os = "linux")));
+    println!("fork: {} checks passed", 6 + 2 * usize::from(cfg!(target_os = "linux")));
 }
 
 #[cfg(not(unix))]

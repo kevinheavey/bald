@@ -69,7 +69,7 @@ fn entry(t: &P) -> PathBuf {
 
 #[test]
 fn interior_symbols_follow_folded_functions_and_their_strictest_alignment() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = entry(&t);
     for alignments in [(1, 64), (64, 1), (4, 128), (128, 4), (4, 8), (8, 4)] {
         let mut objects = vec![entry.clone()];
@@ -116,7 +116,7 @@ fn member(t: &P, i: usize, alignment: u32, associated: bool) -> PathBuf {
 
 #[test]
 fn relocation_equivalent_folds_respect_association_alignment_and_member_edits() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = entry(&t);
     let target = object(&t, "target", &[section(".data", &[0x2a], DATA, &[])], &[sym("target", 0, 1, 2)]);
     let refs = refs(&t, "equiv-refs");

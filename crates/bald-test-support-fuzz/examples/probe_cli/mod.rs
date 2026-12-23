@@ -1,6 +1,7 @@
 //! CLI and isolated work directories shared by the seeded probe harnesses.
 use anyhow::{Context, Result, bail, ensure};
 use bald_test_support_fuzz::{root, symlink, which};
+use bald_test_support_fuzz_jobs::nothing_checked;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -89,8 +90,7 @@ impl Options {
         });
         let missing = tools.iter().copied().filter(|t| which(t).is_none()).collect::<Vec<_>>();
         if !missing.is_empty() {
-            println!("skipping: {} not found", missing.join(", "));
-            std::process::exit(0);
+            nothing_checked(format!("{} not found", missing.join(", ")));
         }
         if o.bald.as_os_str().is_empty() {
             o.bald = ["ci-test", "release", "debug"]

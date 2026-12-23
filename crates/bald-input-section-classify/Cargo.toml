@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "9.0.0"
+version = "10.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -18,6 +18,7 @@ bald-error.workspace = true
 bald-input-name.workspace = true
 bald-input-policy.workspace = true
 bald-input-relocations.workspace = true
+bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-section-class.workspace = true
 bald-section-hints.workspace = true

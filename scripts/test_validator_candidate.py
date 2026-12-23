@@ -24,7 +24,7 @@ class Candidate(unittest.TestCase):
         env = patch.dict(os.environ, GITHUB_SHA="sha", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1", VALIDATION_JOB="success")
         env.start()
         self.addCleanup(env.stop)
-        self.manifest = dict(revision="sha", binaries={"bald-validate": "abc"}, attempt="1", run="12")
+        self.manifest = dict(revision="sha", binaries={"bald-elf": "abc"}, attempt="1", run="12")
         self.steps = dict.fromkeys(candidate.PROFILES, "success")
 
     def record(self, *, proof="success", original=None, digest=None):
@@ -36,7 +36,7 @@ class Candidate(unittest.TestCase):
 
     def test_acceptance_requires_matching_revision_binary_and_attempt(self):
         self.assertTrue(self.record()[1]["accepted"])
-        for change in (dict(revision="old"), dict(attempt="2"), dict(binaries={"bald-validate": "rebuilt"})):
+        for change in (dict(revision="old"), dict(attempt="2"), dict(binaries={"bald-elf": "rebuilt"})):
             ok, result = self.record(original=self.manifest | change)
             self.assertFalse(ok)
             self.assertEqual(result["candidate"], "changed")
@@ -69,7 +69,6 @@ class Candidate(unittest.TestCase):
             ok, result = self.record()
             self.assertFalse(ok)
             self.assertEqual(result["profiles"]["archives"], status)
-            self.assertEqual(result["scale"], "deferred")
 
     def test_regular_dispatch_does_not_claim_proofs(self):
         ok, result = self.record(proof=None)
@@ -161,11 +160,16 @@ class StandaloneAcceptance(unittest.TestCase):
         suites = re.search(r"^        suite: \[(.*)\]$", job, re.M)[1].split(", ")
         self.assertEqual(acceptance.THEOREM_JOBS, tuple(f"relr-theorem ({suite})" for suite in suites))
 
+    def test_required_linux_jobs_exist(self):
+        workflow = (Path(__file__).parents[1] / ".github/workflows/deep-validation.yml").read_text()
+        jobs = re.findall(r"^  ([\w-]+):$", workflow.split("\njobs:\n", 1)[1], re.M)
+        self.assertEqual(acceptance.LINUX_JOBS, tuple(jobs))
+
     def test_reject_unrelated_or_incomplete_runs(self):
         for record, changes in [
             (self.linux, [dict(head_sha="other"), dict(path="other"), dict(head_branch="other"),
                           dict(run_attempt=3), dict(id=33), dict(conclusion="failure")]),
-            (self.jobs, [dict(histories="skipped")]),
+            (self.jobs, [{"histories-pe": "skipped"}]),
             (self.kani, [dict(event="push"), dict(head_sha="other"), dict(status="in_progress")]),
             (self.shards, [{"crates (1)": "skipped"}, *({name: "failure"} for name in acceptance.THEOREM_JOBS)]),
             (self.report, [dict(validation_job="failure"), dict(candidate="missing"), dict(manifest_sha256="wrong")]),

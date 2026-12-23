@@ -5,7 +5,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn identical_code_in_different_outputs_stays_apart() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: call f1\ncall f2\ncall f3\nret\n\
@@ -30,7 +30,7 @@ fn identical_code_in_different_outputs_stays_apart() {
 /// section goes, and took all orphans for one output section.
 #[test]
 fn identical_orphans_of_a_script_fold_only_within_their_own_output() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: call f1\ncall f2\ncall f3\nret\n\
@@ -52,7 +52,7 @@ fn identical_orphans_of_a_script_fold_only_within_their_own_output() {
 /// An orphan can also join the output section a script puts others in.
 #[test]
 fn an_orphan_folds_with_the_code_an_insert_script_adds_to_its_output() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: call f1\ncall f2\nret\n\

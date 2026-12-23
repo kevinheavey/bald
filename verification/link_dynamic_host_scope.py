@@ -4,7 +4,7 @@ from pathlib import Path
 
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, require, run, versioned
 
 
 LOADER = """
@@ -37,6 +37,13 @@ def executable(name, *libs, extra=""):
     return Path(name)
 
 
+def opens(ref, app, args, *libraries, indirect=False, failure=None):
+    """Look up what the Lean linker's own link of `args` leaves to the program that opens it.
+    These are the libraries of both."""
+    return run(Path(ref).with_name("SystemLinkRunMain"), "opens", *(["--indirect"] if indirect else []), f"--host={app}",
+               *(f"--with={p}" for p in libraries), *args, failure=failure)
+
+
 def startup(ref, tools):
     def lib(name, code, *inputs):
         compile_c("gcc", name+".o", code)
@@ -44,13 +51,13 @@ def startup(ref, tools):
         link(ref, path, ["-rpath", "$ORIGIN", "-shared", "-soname", path, *inputs, name+".o"])
         return path
 
-    leaf = lib("leaf", SUPPLY, "--version", "FIRST")
+    leaf = lib("leaf", SUPPLY, versioned("FIRST"))
     wrong = lib("wrong", "int answer=42; long count=1;")
     middle = lib("middle", "int entry(void){return 1;}", leaf)
     nested = lib("nested", "int other(void){return 1;}", wrong)
     direct = executable("direct", leaf)
-    versioned = executable("versioned", leaf, extra="int answer(long); int call(void){return answer(1);}")
-    link(ref, "changed.so", ["-shared", "-soname", leaf, "--version", "NEXT", "leaf.o"])
+    needy = executable("versioned", leaf, extra="int answer(long); int call(void){return answer(1);}")
+    link(ref, "changed.so", ["-shared", "-soname", leaf, versioned("NEXT"), "leaf.o"])
     indirect = executable("indirect", middle)
     # A depth-two object with a conflicting type must lose to any
     # depth-one supplier, even when its parent is first on the list.
@@ -63,28 +70,25 @@ def startup(ref, tools):
         run("gcc", "-O2", "-fPIC", *flags, "-x", "c", "-c", "-o", "use.o", "-", source=USE)
         path = Path("use.so")
         opts = ["-shared", "-soname", "use.so", "use.o"]
-        cases = [(direct, [leaf]), (versioned, [leaf]), (indirect, [leaf, middle]), (breadth, [wrong, nested, leaf]),
+        cases = [(direct, [leaf]), (needy, [leaf]), (indirect, [leaf, middle]), (breadth, [wrong, nested, leaf]),
                  (override, [wrong])]
         for _, tool in tools:
             run(tool, "-o", path, *opts)
             for app, files in cases:
                 if tool == ref:
+                    compare_file(ref, path, *opts)
                     for order in [files, list(reversed(files))]:
-                        run(ref, "--check", path, "--host", app, *opts, "--runtime", *order)
+                        opens(ref, app, opts, *order)
                 execute(app, env=env)
             path.unlink()
-        args = ["--host", indirect, *opts, "--runtime", leaf, middle]
-        link(ref, path, args)
-        require("NEEDED" not in run("readelf", "-Wd", path), "host leaked into dependencies")
-        run(ref, "--repair", path, "-o", code+".fixed", *args)
-        require(path.read_bytes() == Path(code+".fixed").read_bytes(), "changed plugin repair")
         for app, files, reason in [(indirect, [middle], "dependency"), (direct, [wrong], "dependency"),
                                    (empty, [leaf], "incompatible host"), (bad, [leaf, wrong], "incompatible host"),
-                                   (versioned, ["changed.so"], "unmet host version"),
+                                   (needy, ["changed.so"], "unmet host version"),
                                    (direct, [leaf, leaf], "ambiguous dependency")]:
-            run(ref, "--check", path, "--host", app, *opts, "--runtime", *files, failure=reason)
-        path.unlink()
+            opens(ref, app, opts, *files, failure=reason)
         # One snapshot shared by the two closures is loaded once.
-        link(ref, path, ["--host", indirect, *opts, leaf, "--runtime", middle])
+        link(ref, path, [*opts, leaf])
+        require("NEEDED" in run("readelf", "-Wd", path), "missing dependency")
+        opens(ref, indirect, [*opts, leaf], leaf, middle)
         execute(indirect, env=env)
         path.unlink()

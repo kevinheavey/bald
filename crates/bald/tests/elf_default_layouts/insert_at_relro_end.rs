@@ -320,7 +320,7 @@ fn a34_insertrun3_07_gnu_insert_before_data_with_align_and_tbss_stays_writable()
         || !gcc.join("libgcc.a").exists()
         || !tools_available(&["clang", "qemu-riscv64-static"])
     {
-        eprintln!("skipping the run-time half: riscv64 cross glibc, clang or qemu-riscv64-static missing");
+        eprintln!("skipping: the run-time half: riscv64 cross glibc, clang or qemu-riscv64-static missing");
     } else {
         std::fs::write(
             dir.join("w.c"),
@@ -412,7 +412,7 @@ fn a34_insertrun3_08_gnu_insert_reflow_with_tbss_below_base_links() {
             "-Tbss=0x300000".into(),
         ]);
     } else {
-        eprintln!("skipping the dynamic case: /usr/lib/x86_64-linux-gnu/libc.so.6 missing");
+        eprintln!("skipping: the dynamic case: /usr/lib/x86_64-linux-gnu/libc.so.6 missing");
     }
     for args in &cases {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();

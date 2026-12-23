@@ -15,6 +15,18 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import NoReturn
+
+# The exit status of a check that could compare nothing here, as Automake
+# spells it: neither a pass nor a failure. scripts/test-all.sh reports the
+# stage as not run, and fails in CI unless the skip is on its list.
+NOTHING_CHECKED = 77
+
+
+def nothing_checked(reason: str) -> NoReturn:
+    """End a check that `reason` (a missing tool, another host) keeps from comparing anything."""
+    print(f"skipping: {reason}", flush=True)
+    sys.exit(NOTHING_CHECKED)
 
 
 def files_outside_target(directory: Path, pattern: str) -> list[Path]:

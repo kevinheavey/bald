@@ -42,7 +42,7 @@ fn unwind_of(image: &Path, rva: u64) -> Vec<u8> {
 
 #[test]
 fn a_kept_comdat_keeps_its_unwind_data() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let shared = "__attribute__((noinline)) int leaf(int);\n\
                   __attribute__((noinline)) inline int shared(void) { volatile int z[20]; z[3] = leaf(3); return z[3]; }\n";
     let a = |body: &str| format!("{shared}int ia(void) {{ {body} }}\n");
@@ -77,7 +77,7 @@ fn a_kept_comdat_keeps_its_unwind_data() {
 
 #[test]
 fn a_kept_thread_local_comdat_stays_in_the_tls_template() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let tls = r#"typedef unsigned long long u64;
 unsigned int _tls_index = 0;
 #pragma section(".tls", read, write)
@@ -164,7 +164,7 @@ fn an_unreferenced_comdat_copy_stays_when_its_last_other_definer_drops_it() {
 /// it keeps for another object must not be cleared with the rest.
 #[test]
 fn a_kept_inline_variable_keeps_its_value() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let gnu = "x86_64-w64-windows-gnu";
     let shared = "inline int first = 0x11223344; inline int second = 0x55667788;\n";
     let flags = ["-std=c++17"];

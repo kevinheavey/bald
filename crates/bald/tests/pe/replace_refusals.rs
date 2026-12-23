@@ -4,6 +4,7 @@ use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, assert_exit_in_prefix, has, header_field, hex, pe_data_directory, pe_section_bytes, read_at_rva, readobj, run,
     stderr, tools,
@@ -81,7 +82,7 @@ fn exception_records(exe: &Path) -> Vec<(u32, u32, u32)> {
 /// which by then hold other objects' records.
 #[test]
 fn second_patches_keep_other_objects_unwind_records() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let sink = cc(
         &t,
         "m.c",
@@ -120,7 +121,7 @@ fn second_patches_keep_other_objects_unwind_records() {
 /// using a reserved header; neither may overwrite existing headers.
 #[test]
 fn first_data_of_an_image_without_any_is_materialized() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = cc(&t, "m.c", "int f(int);int entry(void){return f(3)+f(4);}");
     let a = cc(&t, "a.c", "int f(int x){return x+1;}");
     link(&t, &[&main, &a]);
@@ -145,7 +146,7 @@ fn first_data_of_an_image_without_any_is_materialized() {
 /// to apply: the re-placing patch would drop them.
 #[test]
 fn changed_directives_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = cc(
         &t,
         "m.c",
@@ -265,7 +266,7 @@ fn members_left_unneeded_by_several_patches_link_in_full() {
 /// but every live entry must remain between its begin/end markers.
 #[test]
 fn grouped_table_entries_stay_between_their_markers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = cc(
         &t,
         "m.c",
@@ -322,7 +323,7 @@ fn grouped_table_entries_stay_between_their_markers() {
 /// to replace it) does not describe the output, and is not used.
 #[test]
 fn stale_re_placing_states_are_refused() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = cc(&t, "m.c", "int f(int);int entry(void){return f(3);}");
     let pad = cc(&t, "pad.c", "int pad(int x){volatile int k=x;for(int i=0;i<9;i++)k+=i*x;return k;}");
     let a = cc(&t, "a.c", "int f(int x){return x+1;}");
@@ -417,6 +418,93 @@ fn gnu_style_patches_flag_code_publics_as_functions() {
     assert!(lines[at + 1].starts_with("flags = function"), "{publics}");
 }
 
+/// The PDB of a MinGW link with LLD's rules, `ld.lld -m i386pep --pdb=`,
+/// has no `S_COFFGROUP`s and flags only publics with the COFF function type
+/// as functions, in a full link and after a patch, as LLD's does.
+#[test]
+fn lld_mingw_pdbs_stay_lld_ones_when_patched() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let dump = |command: &mut Command, name: &str, what: &str| {
+        let pdb = t.path(&format!("{name}.pdb"));
+        let out = command
+            .args(["-m", "i386pep", "-e", "entry", "-o"])
+            .arg(t.path(&format!("{name}.exe")))
+            .arg(format!("--pdb={}", pdb.display()))
+            .args([t.path("m.o"), t.path("a.o")])
+            .env_remove("BALD_CACHE")
+            .checked_output();
+        let text = Command::new("llvm-pdbutil").args(["dump", what]).arg(&pdb).checked_output();
+        (out, String::from_utf8_lossy(&text.stdout).into_owned())
+    };
+    let bald = |args: &[&str]| {
+        let mut command = Command::new(bald_executable());
+        command.args(["--flavor", "ld.lld", "--no-fork", "--stats"]).args(args);
+        command
+    };
+    let compile = |name: &str, src: &str| {
+        fs::write(t.path(&format!("{name}.c")), src).unwrap();
+        Command::new("clang")
+            .args(["--target=x86_64-w64-mingw32", "-g", "-gcodeview", "-O0", "-c", "-o"])
+            .arg(t.path(&format!("{name}.o")))
+            .arg(t.path(&format!("{name}.c")))
+            .checked_output();
+    };
+    let untyped = |publics: &str| {
+        let lines: Vec<&str> = publics.lines().map(str::trim).collect();
+        let at = lines.iter().position(|line| line.ends_with("`untyped`")).unwrap_or_else(|| panic!("{publics}"));
+        lines[at + 1].split(',').next().unwrap().to_owned()
+    };
+    compile("m", "int f(int);int entry(void){return f(3);}");
+    compile("a", "int f(int x){return x+1;}");
+    let (_, symbols) = dump(&mut bald(&["--incremental"]), "app", "-symbols");
+    assert!(symbols.contains("S_SECTION") && !symbols.contains("S_COFFGROUP"), "{symbols}");
+    compile("a", "int f(int x){return x+2;}\n__asm__(\".text\\n.globl untyped\\nuntyped: ret\\n\");");
+    let (out, publics) = dump(&mut bald(&["--incremental"]), "app", "-publics");
+    assert_patched(&out, "new untyped name");
+    assert_eq!(untyped(&publics), "flags = none");
+    let symbols = Command::new("llvm-pdbutil").args(["dump", "-symbols"]).arg(t.path("app.pdb")).checked_output();
+    assert!(!String::from_utf8_lossy(&symbols.stdout).contains("S_COFFGROUP"));
+    let lld = || reference_lld(Flavor::LdLld);
+    assert_eq!(untyped(&dump(&mut lld(), "lld", "-publics").1), "flags = none");
+    assert!(!dump(&mut lld(), "lld", "-symbols").1.contains("S_COFFGROUP"));
+}
+
+/// Whole section names, which an executable's headers cut to eight bytes,
+/// in the PDB's `S_SECTION`s, as lld-link writes them, and in a patched one.
+#[test]
+fn pdb_section_records_have_whole_names() {
+    let Some(t) = P::with_extra_tools(&["llvm-pdbutil"]) else { return };
+    let object = |value: u32| {
+        t.cc_flags(
+            X64,
+            "a.c",
+            &format!(
+                "#pragma section(\".longname1$a\", read)\n#pragma section(\".longname2\", read)\n\
+                 __declspec(allocate(\".longname1$a\")) const int p = 4;\n\
+                 __declspec(allocate(\".longname2\")) const int q = 5;\n\
+                 int entry(void) {{ return p + q + {value}; }}\n"
+            ),
+            &["-g", "-gcodeview", "-fms-extensions"],
+        )
+    };
+    let names = |exe: &str| {
+        let pdb = t.path(&format!("{exe}.pdb"));
+        let out = Command::new("llvm-pdbutil").args(["dump", "-symbols"]).arg(pdb).checked_output();
+        let mut names: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|line| line.contains("S_SECTION") && line.contains(".long"))
+            .map(|line| line.split('`').nth(1).unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = [".longname1", ".longname2"];
+    link_to(&t, "app", &[&object(1)], &["/debug"]);
+    assert_eq!(names("app"), expected);
+    assert_patched(&link_to(&t, "app", &[&object(200)], &["/debug"]), "edited code");
+    assert_eq!(names("app"), expected);
+}
+
 /// A patch that drops `.reloc` (its object's last absolute pointer goes)
 /// drops it from the PDB's section headers, section map and `* Linker *`
 /// sections too, as a full link leaves them.
@@ -450,7 +538,7 @@ fn patches_that_drop_reloc_drop_it_from_the_pdb() {
 /// object with a constructor keeps its entry in the list.
 #[test]
 fn gnu_style_members_with_constructors_link_in_full_when_unneeded() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let link = |inputs: &[&str]| {
         Command::new(bald_executable())
             .args(["--no-fork", "--stats", "-m", "i386pep", "--incremental"])
@@ -503,7 +591,7 @@ fn gnu_style_members_with_constructors_link_in_full_when_unneeded() {
 /// links in full rather than binding it to the default.
 #[test]
 fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let link = |out: &str, cache: Option<&str>| {
         let mut command = Command::new(bald_executable());
         command
@@ -534,7 +622,7 @@ fn gnu_style_strong_references_to_weak_defaults_link_in_full() {
 /// search, so the first reference to the name can load another one as well.
 #[test]
 fn references_to_a_library_name_defined_weakly_first_match_a_full_link() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let link = |out: &str, cache: Option<&str>| {
         let mut command = Command::new(bald_executable());
         command
@@ -566,7 +654,7 @@ fn references_to_a_library_name_defined_weakly_first_match_a_full_link() {
 /// object defines it, which a patch reading a changed object would bind to.
 #[test]
 fn gnu_defsym_aliases_an_object_defines_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let gnu = |out: &str, cache: bool| {
         let mut command = Command::new(bald_executable());
         command
@@ -626,7 +714,7 @@ fn returned_int(exe: &Path) -> u32 {
 /// header at it as GNU ld does.
 #[test]
 fn dlls_without_an_entry_point_are_patched() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let run = |args: &[&str], objects: &[PathBuf]| {
         Command::new(bald_executable())
             .args(["--no-fork", "--stats"])
@@ -676,7 +764,7 @@ fn dlls_without_an_entry_point_are_patched() {
 /// owns its new place, not the object whose old slot it took.
 #[test]
 fn weak_aliases_of_a_member_moved_by_the_same_patch_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let cc = |name: &str, src: &str| t.cc_flags(X64, name, src, &["-ffunction-sections"]);
     let main = cc("m.c", "int f(int);int k(int);int entry(void){return f(3)*k(2);}");
     let caller = |n: u32| cc("a.c", &format!("int g(int);int f(int x){{return g(x)*{n};}}"));
@@ -706,7 +794,7 @@ fn weak_aliases_of_a_member_moved_by_the_same_patch_link_in_full() {
 /// patched.
 #[test]
 fn new_references_to_local_imports_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let [main, a, c] = local_import_objects(&t);
     let import = "__declspec(dllimport) extern int val;";
     let inputs: [&Path; 3] = [&main, &a, &c];
@@ -776,7 +864,7 @@ fn imports_retire_after_their_last_caller_while_the_dll_is_used() {
 /// relinks too.
 #[test]
 fn relinks_print_the_full_links_warnings() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let [main, a, c] = local_import_objects(&t);
     let import = "__declspec(dllimport) extern int val;";
     let inputs: [&Path; 3] = [&main, &a, &c];
@@ -806,7 +894,7 @@ fn relinks_print_the_full_links_warnings() {
 /// rather than keep the pointer.
 #[test]
 fn local_imports_left_unreferenced_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = cc(&t, "m.c", "int val=42;int f(int);int entry(void){return f(1);}");
     let a = cc(&t, "a.c", "__declspec(dllimport) extern int val;int f(int x){return val+x;}");
     let inputs: [&Path; 2] = [&main, &a];
@@ -821,7 +909,7 @@ fn local_imports_left_unreferenced_link_in_full() {
 /// a patch that adds such a reference is patched, and prints nothing.
 #[test]
 fn ignored_local_import_warnings_stay_ignored_on_relinks() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let [main, a, c] = local_import_objects(&t);
     let import = "__declspec(dllimport) extern int val;";
     let inputs: [&Path; 3] = [&main, &a, &c];
@@ -842,7 +930,7 @@ fn ignored_local_import_warnings_stay_ignored_on_relinks() {
 /// repeated growth/shrink edits, then require unchanged reuse.
 #[test]
 fn local_import_pointers_follow_moving_definitions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = |pad: usize, val: i32| {
         let src = format!(
             "int pad[{pad}]={{1}};int val={val};int f(int);int g(int);\
@@ -887,7 +975,7 @@ fn local_import_pointers_follow_moving_definitions() {
 /// the full link recorded no such user.
 #[test]
 fn exporting_members_left_unneeded_by_a_patchs_new_user_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let main = cc(&t, "m.c", "int f(int);int h(int);int entry(void){return f(3)+h(1);}");
     let a = |body: &str| cc(&t, "a.c", &format!("int g(int);int f(int x){{{body}}}"));
     let c = |body: &str| cc(&t, "c.c", &format!("int g(int);int h(int x){{{body}}}"));
@@ -944,7 +1032,7 @@ fn sentinel(exe: &Path) -> (u16, usize) {
 /// is the full link's.
 #[test]
 fn section_sentinels_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry_source = |sentinel: bool| {
         format!(
             ".text\n.globl entry\nentry:\n call helper\n ret\n\
@@ -1009,7 +1097,7 @@ fn fids(exe: &Path) -> Vec<u32> {
 /// link's; one that keeps it is re-placed.
 #[test]
 fn guard_fids_of_uninstrumented_objects_need_function_definitions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let config = cc(
         &t,
         "config.s",
@@ -1119,7 +1207,7 @@ fn repeated_libraries_still_patch() {
 /// callers elsewhere are not patched with it.
 #[test]
 fn compiled_moved_functions_keep_their_callers_in_place() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let flags = ["-O0", "-g", "-gcodeview", "-fno-function-sections"];
     // `grow` with `n` more statements, each adding nothing.
     let body = |n: usize| {
@@ -1192,7 +1280,7 @@ fn every_moved_function_brings_its_callers_in_one_replay() {
 /// guard support has).
 #[test]
 fn discarded_initializer_copies_leave_the_crt_table_alone() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let runtime = cc(
         &t,
         "crt.c",
@@ -1268,7 +1356,7 @@ fn first_member_edits_keep_ordered_comdats() {
 /// full.
 #[test]
 fn guard_pointer_images_patch_other_objects() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let runtime = |n: u32| {
         cc(
             &t,
@@ -1311,7 +1399,7 @@ fn guard_pointer_images_patch_other_objects() {
 /// pointers where they were, and the edit patches.
 #[test]
 fn a_changed_crt_table_replays_unchanged_guard_pointers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let runtime = cc(
         &t,
         "crt.c",
@@ -1446,7 +1534,7 @@ fn a_grown_crt_table_moves_unchanged_entries_with_a_pdb() {
 /// a patch writes; a key the image lacks links in full.
 #[test]
 fn edits_may_add_failifmismatch_pairs_the_image_agrees_on() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let edited = |directives: &str, n: u32| {
         cc(
             &t,
@@ -1481,7 +1569,7 @@ fn edits_may_add_failifmismatch_pairs_the_image_agrees_on() {
 /// full link refuses. Editing a copy whose rule stays is still patched.
 #[test]
 fn a_shared_comdats_changed_rule_takes_a_full_link() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let copy = |name: &str, rule: &str, body: &str| {
         let comdat = if rule.is_empty() { String::new() } else { format!(",{rule},v") };
         let entry = if name == "a" { ".globl entry\nentry: call v\ncall mb\nret\n" } else { "" };

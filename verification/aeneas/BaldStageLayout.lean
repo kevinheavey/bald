@@ -133,6 +133,8 @@ structure Merged (s : Sections) (m : Match) (b : Binding σ) (t : Target) (g : P
   /-- The sections with a table are the divided ones. -/
   tabled : ∀ file sec p n, file < m.slots.length → s.placements file sec = some p → p.checked_merge_map = .ok (some n) →
     ∀ q ∈ g.parts t, q.block.id = m.section file sec → g.divided q.block.id
+  /-- No new entry has the number of the note for a build ID. -/
+  fresh : ∀ e ∈ g.entries, ∀ n, m.note = some n → e.serial ≠ 1 + LinkIndex.stride * n
   follows : ∀ x, t.runtime = some x → g.entries = [] ∨ Frames.Audit.Follows x (Named.store x.job g.stored) g.entries
   spots : ∀ p ∈ g.parts t, g.divided p.block.id → Spot s m b t.job.source.input g.entries p.block.id (g.place p.block.id)
   fits : ∀ p ∈ g.parts t, g.divided p.block.id → Fits s g (g.cut t).parts p
@@ -176,12 +178,12 @@ def Addresses.step (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
 
 /-- The file offset that the program header of a segment states. A segment
 without bytes in the file can share a page with the bytes of an earlier one. The loader
-maps the same page of the file for both. Otherwise it has the lowest offset
+maps the same page of the file for both, whatever alignment a section asks for. Otherwise it has the lowest offset
 that fits its address. -/
 def Addresses.start (a : Addresses) (s : bald_layout_placement.Segment) : Nat :=
   if s.filesz.val ≠ 0 then s.offset.val else
     match (a.segments.filter fun t => decide (t.filesz.val ≠ 0 ∧ t.vaddr.val < s.vaddr.val ∧
-        s.vaddr.val / a.step s * a.step s < t.vaddr.val + t.filesz.val)).getLast? with
+        s.vaddr.val / a.page * a.page < t.vaddr.val + t.filesz.val)).getLast? with
     | some t => t.offset.val + (s.vaddr.val - t.vaddr.val)
     | none => s.vaddr.val % a.step s
 
@@ -212,8 +214,7 @@ structure Carries (o : bald_layout_merge_types.OutputSection) (h : LinkReference
     (h.flags = 6 ∨ h.segment.filesz = 0 ∨ up (h.segment.vaddr + h.segment.filesz) ≤ o.addr.val)
 
 /-- A segment that a loader accepts. -/
-structure Sound (finish : Nat) (h : LinkReference.Program) : Prop where
-  file : h.segment.offset + h.segment.filesz ≤ finish
+structure Sound (h : LinkReference.Program) : Prop where
   room : h.segment.filesz ≤ h.segment.memsz
   low : h.segment.vaddr + h.segment.memsz < 2^47
   page : h.segment.offset % page = h.segment.vaddr % page
@@ -222,6 +223,15 @@ structure Sound (finish : Nat) (h : LinkReference.Program) : Prop where
   align : h.segment.offset % max 1 h.align = h.segment.vaddr % max 1 h.align
   /-- Only a script can choose another load address. -/
   physical : h.physical = h.segment.vaddr
+
+/-- A LOAD without file bytes gets the lowest offset that agrees with its
+address. This lies past the end of the file only if a zero-filled part needs
+more than a page. -/
+def Wide (a : Addresses) (t : Target) (g : Plan) (h : LinkReference.Program) : Prop :=
+  h.segment.filesz = 0 ∧ page < h.align ∧ h.segment.offset < h.align ∧ h.segment.offset < 2^64 ∧
+    ∃ p ∈ (g.cut t).parts, (∀ x ∈ g.aliases, x.part.block.id ≠ p.block.id) ∧
+      p.zeroFill = true ∧ 0 < p.size ∧ p.alignment = h.align ∧
+      ∃ o, a.outputs[(g.place p.block.id).1]? = some o ∧ Carries o h
 
 /-- The address of a definition. In a divided section it lies in the
 entry that contains it, or at the end of the last one. -/
@@ -249,8 +259,9 @@ structure Table (a : Addresses) (b : ByteArray) : Prop where
 that a loader accepts, and symbols get the values of their definitions. -/
 structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Sections) (a : Addresses)
     (t : Target) (g : Plan) : Prop where
+  /-- Bald pads `.bss` to a whole word. -/
   same : a.outputs.length = s.outputs.length ∧ ∀ (k : Nat) o o', s.outputs[k]? = some o → a.outputs[k]? = some o' →
-    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o'.size = o.size ∧ o'.align = o.align
+    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align
   aligned : ∀ p ∈ (g.cut t).parts, ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
     o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
   carried : ∀ p ∈ (g.cut t).parts, 0 < p.size → ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
@@ -259,7 +270,8 @@ structure Addressed (d : Demand) (raw : List ByteArray) (m : Match) (s : Section
     ∀ o o', a.outputs[(g.place p.block.id).1]? = some o → a.outputs[(g.place q.block.id).1]? = some o' →
       o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
   files : ∀ k i, Zone a k i → a.headers ≤ i ∧ i < a.finish ∧ ∀ n, n ≠ k → ¬Zone a n i
-  segments : ∀ h ∈ a.loads, Sound a.finish h
+  segments : ∀ h ∈ a.loads, Sound h
+  extent : ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish ∨ Wide a t g h
   /-- Only a script can choose another load address. -/
   thread : ∀ h ∈ a.tls, h.paddr = h.vaddr
   order : a.loads.Pairwise NextLoad

@@ -9,6 +9,7 @@
 use bald_wasm_object::object::{Chunk, Object, Symbol};
 use bald_wasm_replace_state::{Node, Root, Target, Witness};
 use hashbrown::{HashMap, HashSet};
+use std::cell::Cell;
 use std::collections::{BTreeMap, VecDeque};
 
 type Ref = (usize, usize);
@@ -19,6 +20,11 @@ type Way = (Root, Vec<(Ref, Node)>);
 /// Other ways to each import a witness set keeps, at most, and other
 /// referrers it notes of each symbol.
 const WAYS: usize = 8;
+
+/// Nodes that all of a link's witnesses may have. Each witness repeats its
+/// whole chain, so many targets at the end of long chains could take more
+/// memory than the link has. Such a link records none.
+const NODES: usize = 1 << 20;
 
 /// How a live symbol was first reached at least cost: as a root, or from
 /// the symbol whose chunk refers to it, with the referring symbol's index
@@ -294,6 +300,7 @@ pub fn find<'a>(
     live_data: &dyn Fn(usize, usize) -> bool,
     imports: &mut dyn Iterator<Item = (&str, &str)>,
 ) -> Option<Vec<Witness>> {
+    let left = Cell::new(NODES);
     let none = HashSet::new();
     let Explored { search, promoted, found, entries } = explore(objects, (active, resolve), roots, live_data, &none);
     let constructors = roots.1;
@@ -330,9 +337,11 @@ pub fn find<'a>(
         imports.chain(members).collect::<Vec<_>>()
     };
     let mut witnesses: Vec<Witness> = Vec::new();
+    // The witnesses of each target, which `targets` lists in one order.
+    let mut known: Vec<Vec<usize>> = vec![Vec::new(); imports.len() + members.len()];
     let mut fresh = Vec::new();
     // Keep each way: an import's last node is the reference to it.
-    let keep = |witnesses: &mut Vec<Witness>, target: &Target, (root, mut nodes): Way, fresh: &mut Vec<Vec<Ref>>| {
+    let mut keep = |at: usize, target: &Target, (root, mut nodes): Way, fresh: &mut Vec<Vec<Ref>>| {
         let refs = nodes.iter().map(|&(r, _)| r).collect();
         let import = match target {
             Target::Import { .. } => nodes.pop()?.1.via,
@@ -340,15 +349,16 @@ pub fn find<'a>(
         };
         let nodes = nodes.into_iter().map(|(_, node)| node).collect();
         let witness = Witness { target: target.clone(), root, nodes, import, broken: Vec::new() };
-        if !witnesses.contains(&witness) {
+        if !known[at].iter().any(|&i| witnesses[i] == witness) {
+            known[at].push(witnesses.len());
             witnesses.push(witness);
             fresh.push(refs);
         }
         Some(())
     };
-    for (target, end) in targets(&found, &promoted) {
-        for way in ways(objects, &search.reached, &entries, end?)? {
-            keep(&mut witnesses, &target, way, &mut fresh)?;
+    for (at, (target, end)) in targets(&found, &promoted).into_iter().enumerate() {
+        for way in ways(objects, &search.reached, &entries, end?, &left)? {
+            keep(at, &target, way, &mut fresh)?;
         }
     }
     let unit = |r: &Ref| !objects[r.0].name.ends_with(')');
@@ -364,9 +374,9 @@ pub fn find<'a>(
             break;
         }
         let other = explore(objects, (active, resolve), roots, live_data, &banned);
-        for (target, end) in targets(&other.found, &other.promoted) {
-            if let Some(way) = end.and_then(|end| chain(objects, &other.search.reached, end)) {
-                keep(&mut witnesses, &target, way, &mut fresh)?;
+        for (at, (target, end)) in targets(&other.found, &other.promoted).into_iter().enumerate() {
+            if let Some(way) = end.and_then(|end| chain(objects, &other.search.reached, end, &left)) {
+                keep(at, &target, way, &mut fresh)?;
             }
         }
     }
@@ -381,8 +391,9 @@ fn ways(
     reached: &Reached,
     entries: &HashMap<Ref, Vec<(Ref, usize)>>,
     end: Ref,
+    left: &Cell<usize>,
 ) -> Option<Vec<Way>> {
-    let (root, path) = chain(objects, reached, end)?;
+    let (root, path) = chain(objects, reached, end, left)?;
     let mut ways = vec![(root, path.clone())];
     let unit = |r: Ref| !objects[r.0].name.ends_with(')');
     for at in (1..path.len()).rev().filter(|&at| unit(path[at - 1].0)) {
@@ -391,7 +402,9 @@ fn ways(
             if ways.len() > WAYS {
                 break;
             }
-            let Some((root, mut way)) = chain(objects, reached, from) else { continue };
+            let Some((root, mut way)) = chain(objects, reached, from, left) else { continue };
+            let Some(rest) = left.get().checked_sub(path.len() - at) else { break };
+            left.set(rest);
             let mut rest = path[at..].to_vec();
             rest[0].1.via = name(objects, from, referring);
             way.extend(rest);
@@ -415,10 +428,12 @@ fn name(objects: &[Object<'_>], r: Ref, si: usize) -> String {
 }
 
 /// The chain of `reached` symbols from a root to `end`, each with its node.
-fn chain(objects: &[Object<'_>], reached: &Reached, end: Ref) -> Option<Way> {
+/// None if it needs more than the `left` nodes.
+fn chain(objects: &[Object<'_>], reached: &Reached, end: Ref, left: &Cell<usize>) -> Option<Way> {
     let (mut at, mut nodes) = (end, Vec::new());
     loop {
         let (_, from) = reached.get(&at)?;
+        left.set(left.get().checked_sub(1)?);
         let s = &objects[at.0].symbols[at.1];
         let unit = bald_input_name::stable_input_name(&objects[at.0].name).into_owned();
         let via = match from {

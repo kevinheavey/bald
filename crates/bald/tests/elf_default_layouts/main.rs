@@ -2,12 +2,14 @@
 
 mod aggregate_contributor_populations;
 mod compact_segments_and_orphans;
+mod data_order_in_a_large_link;
 mod default_script_insert;
 mod default_scripts_via_t;
 mod default_statement_bounds;
 mod early_header_provide_readiness;
 mod empty_insert_markers;
 mod empty_label_sections;
+mod empty_load_alignment;
 mod empty_output_logical_bounds;
 mod empty_text_start_bounds;
 mod glibc_script_verbose_sweep;
@@ -52,6 +54,7 @@ mod relro_coverage_of_linker_tables;
 mod relro_extents;
 mod relro_insert_alignment;
 mod removed_default_script_sections;
+mod reordered_padding_overflow;
 mod replaced_script_unwind_frames;
 mod section_start_bss_boundary_symbols;
 mod section_start_headers;

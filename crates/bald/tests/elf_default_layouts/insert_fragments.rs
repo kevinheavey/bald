@@ -47,7 +47,7 @@ const DLOPEN_MAIN: &str = "#include <stdio.h>\n#include <dlfcn.h>\n\
 /// `42`; the static-PIE program links and prints `42` as well.
 #[test]
 fn a34_insertrun_01_insert_before_first_builtin_section_stays_past_headers() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(dir.join("lib.ld"), "SECTIONS { tab_start = .; .tab : { KEEP(*(.tab)) } } INSERT BEFORE .hash;\n")
         .unwrap();
     let library = "extern const char tab_start[];\n\
@@ -99,7 +99,7 @@ fn a34_insertrun_01_insert_before_first_builtin_section_stays_past_headers() {
 /// the RELRO segment, so the program can fill the buffer and prints `1 7 3`.
 #[test]
 fn a34_insertrun_02_lld_static_insert_before_tdata_keeps_writable_section_off_relro_page() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("ins.ld"),
         "SECTIONS {\n  .wb : { KEEP(*(.wbuf)) }\n  .mytls : { . = ALIGN(16); KEEP(*(.mytd)) }\n} INSERT BEFORE .tdata;\n",
@@ -133,7 +133,7 @@ fn asm(dir: &Path, triple: &str, name: &str, source: &str) -> PathBuf {
 /// under qemu.
 #[test]
 fn a34_insertrun_03_gnu_insert_accepts_arm_rela_and_loongarch_iplt_statements() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     for (triple, qemu, source, anchor) in [
         (
             "armv7a-linux-gnueabihf",
@@ -179,7 +179,7 @@ fn a34_insertrun_03_gnu_insert_accepts_arm_rela_and_loongarch_iplt_statements() 
 /// prints `41 0 1`.
 #[test]
 fn a34_insertrun_04_lld_insert_nobits_segment_after_tbss_keeps_tls_image_page() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["gcc"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["gcc"]) else { return };
     std::fs::write(
         dir.join("ins.ld"),
         "SECTIONS { .a : { . = ALIGN(16); } } INSERT BEFORE .eh_frame_hdr;\n\
@@ -208,7 +208,7 @@ fn a34_insertrun_04_lld_insert_nobits_segment_after_tbss_keeps_tls_image_page() 
 /// qemu.
 #[test]
 fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     let script = write_fixture(dir.join("g.ld"), "SECTIONS { .xx : { LONG(1) } } INSERT BEFORE .got.plt;\n");
     for (triple, qemu, source) in [
         ("aarch64-linux-gnu", "qemu-aarch64-static", ".globl _start\n_start: mov x0, #7\n mov x8, #93\n svc #0\n"),
@@ -240,7 +240,7 @@ fn a34_insertrun_05_gnu_norelro_now_keeps_got_plt_insert_anchor() {
 /// the freestanding program below exits 7.
 #[test]
 fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     let obj = asm(
         &dir,
         "x86_64-linux-gnu",
@@ -270,7 +270,7 @@ fn a34_insertrun_06_lld_insert_after_eh_frame_hdr_without_fdes_links() {
 /// GNU's program faults too).
 #[test]
 fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let obj = asm(
         &dir,
         "armv7a-linux-gnueabihf",
@@ -300,7 +300,7 @@ fn a34_insertrun_07_gnu_arm_static_insert_after_got_stays_writable() {
 /// `.x_o`: `.ro_o .text .x_o .ins .data`.
 #[test]
 fn a34_insertrun_08_lld_insert_at_empty_plt_follows_the_code() {
-    let Some(dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "readelf"]) else { return };
+    let Some(dir) = ScratchDir::with_tools(&["llvm-mc", "readelf"]) else { return };
     let obj = asm(
         &dir,
         "x86_64-linux-gnu",

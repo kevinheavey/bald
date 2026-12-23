@@ -24,6 +24,7 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
 #[test]
 fn a34_panichunt_01_riscv_align_inside_deleted_tprel_add_does_not_panic() {
     if Command::new("llvm-mc").arg("--version").output().is_err() {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     let dir = scratch_dir();

@@ -270,7 +270,7 @@ fn linux_capture_leaves_distribution_files_to_the_host() {
         .map(Path::new)
         .find(|path| path.is_file())
     else {
-        eprintln!("skipping Linux capture: glibc start files unavailable");
+        eprintln!("skipping: Linux capture: glibc start files unavailable");
         return;
     };
     let temp = tempfile::tempdir().unwrap();

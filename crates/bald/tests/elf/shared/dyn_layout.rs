@@ -116,7 +116,7 @@ fn copies_of_one_library_address_share_one_copy_relocation() {
 fn init_and_fini_naming_undefined_symbols_leave_the_tags_out() {
     // GNU ld and lld write no DT_INIT/DT_FINI for an -init/-fini symbol
     // nothing defines, rather than falling back to .init/.fini.
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("a.c", "int f(void) { return 1; }\n");
     with_bald_in_dir(&t, "gcc", &["-shared", "-fPIC", "a.c", "-o", "l.so", "-Wl,-init,nosuch,-fini,nosuch2"]);
     let dynamic = readelf_stdout(&["-d"], &t.path("l.so"));
@@ -128,7 +128,7 @@ fn init_and_fini_naming_undefined_symbols_leave_the_tags_out() {
 
 #[test]
 fn init_array_entry_size_is_a_word() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "m.c",
         "static void c(void) {}\nvoid (*const ctor)(void) __attribute__((section(\".init_array\"), used)) = c;\n\

@@ -8,6 +8,22 @@ open Relr.Dynamic.Runtime (Entry Record)
 
 variable {x : Program} {root : Object} {i : Nat}
 
+/-- Excluding a library's relocation from application lookup requires
+an actual undefined ABI row, including its type and provider version. -/
+theorem external_row {y : Program} {o : Object} {i : Nat}
+    (ok : external y o i) :
+    ∃ s a, o.raw[i]? = some s ∧ s.shndx = 0 ∧ s.visibility = 0 ∧ s.value = 0 ∧ a ∈ y.abi ∧
+      a.name = s.name ∧ s.info = 0x10+a.kind ∧ a.provider ∈ o.dir.needed ∧
+      o.ver.entries[i]? = some (a.version.map fun v => ⟨v,false,some a.provider⟩) := by
+  unfold external at ok
+  cases h : o.raw[i]? with
+  | none => simp [h] at ok
+  | some s =>
+    simp only [h,Option.any_some,Bool.and_eq_true,beq_iff_eq,List.any_eq_true,
+      List.contains_iff_mem] at ok
+    obtain ⟨⟨⟨undef,vis⟩,val⟩,a,mem,⟨⟨name,ty⟩,dep⟩,ver⟩ := ok
+    exact ⟨s,a,rfl,undef,vis,val,mem,name,ty,dep,ver⟩
+
 theorem retained (c : Scope x root) :
     x.direct.filter (names x).contains = x.modules.map (·.name) ∧
     discover ⟨x.soname,x.direct⟩ (c.files.map (node x)) =

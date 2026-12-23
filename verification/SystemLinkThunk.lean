@@ -92,7 +92,7 @@ def needed (p : Plan) (near : Bool) (k : Key) (code : Nat) : Option Kind :=
   else if lost then none else some .distant
 
 /-- Send such calls of one file through new sections at its end. -/
-private def file (p : Plan) (near : Bool) (f : Nat) : ObjectFile × Nat := Id.run do
+def file (p : Plan) (near : Bool) (f : Nat) : ObjectFile × Nat := Id.run do
   let r := p.link.source
   let old := r.files[f]!
   let codes := (branches p.machine).1

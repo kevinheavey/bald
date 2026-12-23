@@ -166,7 +166,7 @@ fn driver_validation_leaves_coff_words_to_the_shared_handler() {
         (DriverMode::Mingw, Some(MingwLld)),
         (DriverMode::Elf { bfd_semantics: false }, Some(ElfLld)),
         (DriverMode::Elf { bfd_semantics: true }, None),
-        (DriverMode::Macho { pe_emulation: true }, None),
+        (DriverMode::Macho { pe_emulation: true, lld: true }, None),
         (DriverMode::Gnu, None),
         (DriverMode::Native, Some(ElfLld)),
     ] {

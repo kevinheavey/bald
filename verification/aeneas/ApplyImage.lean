@@ -1,0 +1,155 @@
+import ApplySection
+
+/-! A static executable that GNU ld's rules lay out, with no relaxation. The
+section's own state then follows from the linker's tables. -/
+open Aeneas Aeneas.Std Result bald_output_apply_x86_64_section bald_output_apply_x86_64_section.bald_output_apply_x86_64
+open LinkBytes
+set_option linter.unusedSimpArgs false
+
+namespace Apply
+variable {σ : Type} [Foreign σ] [ForeignCalls σ] {L : Type}
+
+/-- The state of the section is that of a static executable. -/
+structure Settled (S : Section (σ := σ)) : Prop where
+  shared : S.layout.shared = false
+  pie : S.layout.pie = false
+  gnu : S.layout.lld = false
+  unapplied : S.layout.unapplied = none
+  whole : bald_layout_placement.Deletions.is_empty S.layout.deletions = ok true
+  preempted : S.shared_dyn = none
+  routes : S.branch_routes = none
+  weak : S.weak_calls = false
+  tls : S.tls_offsets = false
+  live : S.debug = none
+  kept : S.deletions = none
+  flip : S.jump_flip = none
+  guard : S.values.val.length = S.symbol_flags.val.length
+
+/-- What the linker's tables say about the section and the output. -/
+structure Tables (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (layout : bald_output_apply_types.RelocationLayout (σ := σ))
+    (values : Slice bald_input_types.SymbolValue) (flags : Slice Std.U8) : Prop where
+  shared : layout.shared = false
+  pie : layout.pie = false
+  gnu : layout.lld = false
+  unapplied : layout.unapplied = none
+  alone : layout.dynamic = none
+  routes : layout.branch_routes = none
+  whole : bald_layout_placement.Deletions.is_empty layout.deletions = ok true
+  kept : bald_layout_placement.Deletions.section layout.deletions job.section = ok none
+  flip : std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.InputSectionId)
+    bald_input_types.InputSectionId.Insts.CoreCmpEq layout.x86_jump_flips job.section = ok none
+  header : (UScalar.cast .Usize job.section.section : Std.Usize).val < obj.sections.val.length
+  has_values : layout.values.val[(UScalar.cast .Usize job.section.file : Std.Usize).val]? = some values
+  has_flags : layout.symbol_flags.val[(UScalar.cast .Usize job.section.file : Std.Usize).val]? = some flags
+  guard : values.val.length ≤ flags.val.length
+  /-- These lookups return. Nothing here depends on what they find. -/
+  folded : ∃ b, bald_folded_sections.FoldedSections.is_empty layout.icf_folded = ok b
+  dtp : ∃ x, bald_output_apply_routing.tls.DtpRelocations.new layout.arch = ok x
+  tombstone : ∃ x, bald_output_apply_routing.discarded.tombstone obj job.section.section layout.dead_reloc layout.lld = ok x
+
+theorem new_settled (M : Bool) (job : bald_output_apply_types.Job) (obj : bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution (σ := σ))
+    (layout : bald_output_apply_types.RelocationLayout (σ := σ)) (src : Slice Std.U8) (base : Std.Usize)
+    {values : Slice bald_input_types.SymbolValue} {flags : Slice Std.U8} (t : Tables job obj layout values flags) :
+    ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ Settled S ∧ S.job = job ∧ S.layout = layout ∧ S.base = base ∧
+      S.values = values ∧ S.symbol_flags.val = flags.val.take values.val.length := by
+  have look {α : Type} (x : Slice α) (i : Std.Usize) {v : α} (h : x.val[i.val]? = some v) : Slice.index_usize x i = ok v := by
+    have : x[i]? = some v := h
+    simp only [Slice.index_usize, this]
+  have a : Slice.index_usize obj.sections (UScalar.cast .Usize job.section.section) = ok (obj.sections.val[(UScalar.cast .Usize job.section.section : Std.Usize).val]'t.header) :=
+    look _ _ (List.getElem?_eq_getElem t.header)
+  have b : Slice.index_usize layout.values (UScalar.cast .Usize job.section.file) = ok values := look _ _ t.has_values
+  have c : Slice.index_usize layout.symbol_flags (UScalar.cast .Usize job.section.file) = ok flags := look _ _ t.has_flags
+  have alloc : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; rfl
+  have cut : ∃ f : Slice Std.U8, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) flags { «end» := Slice.len values } = ok f ∧
+      f.val = flags.val.take values.val.length := by
+    have within : Slice.len values ≤ flags.length := t.guard
+    refine ⟨_, by simp only [core.slice.index.Slice.index, core.slice.index.SliceIndexRangeToUsizeSlice, core.slice.index.SliceIndexRangeToUsizeSlice.index, within, ite_true]; rfl, ?_⟩
+    simp [List.slice]
+  obtain ⟨f, cut, is⟩ := cut
+  obtain ⟨e, folded⟩ := t.folded
+  obtain ⟨g, dtp⟩ := t.dtp
+  obtain ⟨h, tomb⟩ := t.tombstone
+  have dynamic : find_dynamic layout = ok none := by
+    simp only [find_dynamic, t.alone, core.option.Option.as_ref, core.option.Try.branch, core.option.FromResidual.from_residual, bind_ok, bind_tc_ok]
+  have routes (x : Std.U64) : find_routes layout x = ok none := by
+    have exec : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by unfold bald_elf_types.SHF_EXECINSTR; rfl
+    simp only [find_routes, exec, lift, t.routes, core.option.Try.branch, core.option.FromResidual.from_residual, bind_ok, bind_tc_ok, ite_self]
+  have dead (x : Bool) : ∃ y, find_tombstone job obj layout x = ok y := by
+    cases x with
+    | false => exact ⟨none, by simp only [find_tombstone, Bool.false_eq_true, ite_false]⟩
+    | true =>
+      cases h <;> exact ⟨_, by simp only [find_tombstone, bald_input_types.InputSectionId.impl.section, tomb, lift, core.option.Try.branch,
+        core.option.FromResidual.from_residual, bind_ok, bind_tc_ok, ite_true]; rfl⟩
+  obtain ⟨y, dead⟩ := dead ((obj.sections.val[(UScalar.cast .Usize job.section.section : Std.Usize).val]'t.header).sh_flags &&& 2#u64 = 0#u64)
+  have some_ (α : Type) : core.option.Option.is_some (none : Option α) = false := rfl
+  have none_ (α : Type) : core.option.Option.is_none (none : Option α) = true := rfl
+  have made : ∃ S, Section.new M false job obj resolution layout src base = ok S ∧ S.shared_dyn = none ∧ S.branch_routes = none ∧ S.weak_calls = false ∧
+      S.tls_offsets = false ∧ S.debug = none ∧ S.deletions = none ∧ S.jump_flip = none ∧ S.job = job ∧ S.layout = layout ∧ S.base = base ∧
+      S.values = values ∧ S.symbol_flags = f := by
+    refine ⟨?S, ?_, ?_⟩
+    rotate_left 1
+    · simp only [Section.new, bald_input_types.InputSectionId.impl.file, bald_input_types.InputSectionId.impl.section, bald_input_types.FileId.index,
+        bald_input_types.SectionId.index, a, b, c, alloc, t.kept, t.flip, t.alone, some_, cut, dynamic, routes, dead, find_debug, dtp,
+        find_edit, untouched, none_, t.whole, folded, lift, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true, Bool.false_and]
+      rfl
+    · simp only [and_self]
+  obtain ⟨S, new, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := made
+  refine ⟨S, new, ⟨by rw [h9, t.shared], by rw [h9, t.pie], by rw [h9, t.gnu], by rw [h9, t.unapplied], by rw [h9, t.whole], h1, h2, h3, h4, h5, h6, h7, ?_⟩,
+    h8, h9, h10, h11, by rw [h12, is]⟩
+  rw [h11, h12, is, List.length_take, Nat.min_eq_left t.guard]
+
+#print axioms new_settled
+
+/-- An ordinary symbol of the input file, with its address in the linker's table. -/
+structure Plainly (look : Lookups L) (l : L) (S : Section (σ := σ)) (n : Std.U32) (w : Std.U64) : Prop where
+  value : S.values.val[n.val]? = some w
+  flag : ∃ f, S.symbol_flags.val[n.val]? = some f ∧ f &&& SPECIAL = 0#u8
+  own : look.merges l (UScalar.cast .Usize n) = ok false
+  nonzero : w ≠ 0#u64
+
+/-- In a static executable the section theorem's conditions on such a symbol's relocations are the reference's own ones. -/
+theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : Std.U32} {w : Std.U64} (M : Bool) (settled : Settled S)
+    (p : Plainly look l S n w) {r : bald_elf_abi.Rela} {t : Std.U32} {k : Std.Usize} (rec : Record S r t n k)
+    (m : SystemLink.Meaning) (symbol : m.symbol = w.val) (branch : m.branch = m.symbol) (thread : m.thread = S.layout.tp_addr.val)
+    (code : t.val ∈ plainCodes) {rule : SystemLink.Rule} (is : SystemLink.X86.rule t.val = some rule)
+    (address : Nat) (place : At (input S r t n k (UScalar.hcast .I64 w) r.r_addend).place address) {size : Nat}
+    (holds : rule.holds (SystemLink.reduce rule.fit (rule.value.compute m r.r_addend.val address)) = true) (room : k.val + rule.width ≤ size) :
+    let x : Known := ⟨r, t, n, k, UScalar.hcast .I64 w, r.r_addend, m, address, rule⟩
+    Agrees S size x ∧ Reads M look S x l l := by
+  obtain ⟨f, flag, free⟩ := p.flag
+  have inside : n.val < S.values.val.length := (List.getElem?_eq_some_iff.mp p.value).1
+  have value : (UScalar.hcast .I64 w : Std.I64) ≠ 0#i64 := by
+    intro h
+    apply p.nonzero
+    have h : w.bv.setWidth 64 = 0#64 := congrArg IScalar.bv h
+    exact (UScalar.eq_equiv_bv_eq _ _).mpr (by simpa using h)
+  have a : Slice.index_usize S.values (UScalar.cast .Usize n) = ok w := by simp [Slice.index_usize, number, p.value]
+  have b : Slice.index_usize S.symbol_flags (UScalar.cast .Usize n) = ok f := fetch _ _ _ (by rw [number]; exact flag)
+  have c : (f &&& bald_input_types.symbol_flags.MERGE != 0#u8) = false := by simp [ordinary (m := bald_input_types.symbol_flags.MERGE) free (by simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED, bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED, bald_input_types.symbol_flags.UNBOUND_IMPORT, bald_input_types.symbol_flags.RECOVER_DISCARDED])]
+  have e : (f &&& bald_input_types.symbol_flags.DEFERRED != 0#u8) = false := by simp [ordinary (m := bald_input_types.symbol_flags.DEFERRED) free (by simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED, bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED, bald_input_types.symbol_flags.UNBOUND_IMPORT, bald_input_types.symbol_flags.RECOVER_DISCARDED])]
+  have named : ∃ target, Named (input S r t n k (UScalar.hcast .I64 w) r.r_addend) target := by
+    have small : (UScalar.cast .Usize n : Std.Usize) ≤ UScalar.cast .Usize core.num.U32.MAX := by
+      have := n.hBounds
+      rw [UScalar.le_equiv, number, number]
+      simp [core.num.U32.MAX, U32.max, U32.rMax] at this ⊢; omega
+    have back : (UScalar.cast .U32 (UScalar.cast .Usize n : Std.Usize) : Std.U32) = n := by
+      apply (UScalar.eq_equiv _ _).mpr
+      rw [UScalar.cast_val_eq, number]; exact Nat.mod_eq_of_lt n.hBounds
+    refine ⟨⟨S.job.section.file, n⟩, S.job.section.file, n, rfl, ?_, rfl⟩
+    simp only [input, bald_input_types.SymbolId.from_usize_unchecked, lift, massert, small, back, bind_ok, bind_tc_ok, ite_true]
+  have fixed : Fixed (input S r t n k (UScalar.hcast .I64 w) r.r_addend) :=
+    ⟨settled.shared, settled.pie, settled.gnu, settled.unapplied, settled.preempted, settled.routes, value, named⟩
+  have at_ : At (UScalar.hcast .I64 w) m.symbol := by rw [symbol]; exact Is.unsigned w
+  refine ⟨⟨is, fun s => fixed_finds s _ m fixed at_ branch (by rw [thread]; exact Is.unsigned _) code, place, holds, room⟩, ?_⟩
+  refine .plain { rec with
+    kind := ?_, count := inside, live := .inl settled.live, own := p.own, value := ⟨w, w, ?_, p.nonzero, ?_, rfl⟩, nonzero := value,
+    addend := ?_, unedited := .inr ⟨.inl settled.kept, .inl settled.flip⟩ } fun _ => rfl
+  · rintro rfl; simp [plainCodes, bald_elf_types.R_X86_64_NONE] at code
+  · cases M <;> simp only [bald_output_apply_merge.symbol_value, bald_input_types.SymbolId.index, a, b, c, e, lift, uncurry,
+      bald_input_types.SymbolValue.get, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true]
+  · simp only [row.Section.tls_offset, settled.tls, ite_false, Bool.false_eq_true, bind_ok, bind_tc_ok]
+  · simp only [row.Section.moved_addend, settled.whole, bind_ok, bind_tc_ok, ite_true]
+
+#print axioms static_known
+
+end Apply

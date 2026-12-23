@@ -108,4 +108,51 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
   | .ok ((total,swept),table) => some ((total.val,swept.val),table.map (·.val))
   | _ => none
 
+/-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
+
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+private def symbol (section_ : Std.U16) : bald_elf_abi.Sym := ⟨0#u32,0#u8,0#u8,section_,0#u64,0#u64⟩
+
+private def file : bald_input_types.ObjectFile :=
+  ⟨toStr "",none,.new _,62#u16,false,false,0#u32,(),(),(),none,false,none,.new _,.new _,
+    .from [symbol 0#u16,symbol 3#u16,symbol 65535#u16,symbol 3#u16] (by simp; scalar_tac),.new _,
+    .from [0#u32,0#u32,70000#u32,0#u32] (by simp; scalar_tac),3#usize,(),.new _,(),0#usize,.new _,.new _,
+    Array.repeat 17#usize 0#u32,.new _,.new _,.new _,.new _,0#u64,(),0#u64,false,(),false,false,false,false,.new _,.new _,.new _,none⟩
+
+/-- The edge of a relocation against each symbol, and against one past the end. -/
+def SymbolEdges : Option (List (Option Nat)) :=
+  [0#u32,1#u32,2#u32,3#u32,4#u32].mapM fun s => match (bald_gc_section_scan.symbol_edge file s).match with
+    | .ok e => some (e.map (UScalar.val (ty := .U32)))
+    | _ => none
+
+/-! Edges 0 and 34 share a place in the table. -/
+
+private def filtered : List Std.U32 → bald_gc_section_scan.EdgeFilter → Result (List Bool)
+  | [],_ => ok []
+  | e :: es,f => do
+    let (new,f) ← bald_gc_section_scan.EdgeFilter.insert f e
+    let rest ← filtered es f
+    ok (new :: rest)
+
+/-- Whether the filter passes on each edge. -/
+def CollidingEdges : Option (List Bool) :=
+  match (bald_gc_section_scan.EdgeFilter.new 6#usize >>= filtered [0#u32,0#u32,1#u32,34#u32,0#u32]).match with
+  | .ok out => some out
+  | _ => none
+
+/-! A list as a sink. It keeps edges and drops the rest. -/
+
+private def list : bald_gc_section_scan.Sink (List Nat) :=
+  ⟨fun s e => ok (s ++ [UScalar.val (ty := .U32) e]),fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,fun s _ => ok s,
+    fun s _ => ok s⟩
+
+/-- Relocations of type 0 against symbol 1 and of type 1 against symbols 2, 2 and 3, in a loaded section. -/
+def ScannedRows : Option (List Nat) :=
+  let row (symbol kind : Nat) (h : symbol * 2^32 + kind < 2^64) : bald_elf_abi.Rela := ⟨0#u64,UScalar.ofNatCore (symbol * 2^32 + kind) h,0#i64⟩
+  let rows := [row 1 0 (by decide),row 2 1 (by decide),row 2 1 (by decide),row 3 1 (by decide)]
+  match (bald_gc_section_scan.scan_rows list file (.Full (.from rows (by simp [rows]; scalar_tac))) false []).match with
+  | .ok out => some out.2
+  | _ => none
+
 end GcClosureCases

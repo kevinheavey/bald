@@ -63,3 +63,20 @@ fn ordinal_only_exports_can_share_a_target() {
     b.noname = true;
     assert!(plan(&[a, b], "x.dll").is_ok());
 }
+
+#[test]
+fn rekey_changes_every_local_export_with_a_key() {
+    let mut exports: Vec<_> = (1..=60_000u16).map(|ordinal| entry(&format!("f{ordinal}"), ordinal)).collect();
+    exports[2].forwarder = Some("other.f3".into());
+    let mut edata = plan(&exports, "x.dll").unwrap();
+    let keys: FxHashMap<Vec<u8>, u64> = (2..=60_000u64).map(|at| (format!("f{at}").into_bytes(), at)).collect();
+    edata.rekey(|name| keys.get(name).map(|at| format!("key{at}").into_bytes().into()));
+    let mut addresses: FxHashMap<bstr::BString, u64> =
+        keys.values().map(|&at| (format!("key{at}").into(), 0x10_0000 + at)).collect();
+    addresses.insert("f1".into(), 0x10_0001);
+    let bytes = write(&edata, 0x1000, &addresses).unwrap();
+    for at in [1u16, 2, 4, 60_000] {
+        let cell = edata.cell_offset(at).unwrap() as usize;
+        assert_eq!(bytes[cell..cell + 4], (0x10_0000 + u32::from(at)).to_le_bytes());
+    }
+}

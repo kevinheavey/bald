@@ -34,6 +34,8 @@ layout-bin-names +parts FoldedSection<*>}::parts
 layout-section-init +compat bald_layout_section_init::compatibility
 layout-section-init +compatible bald_layout_section_init::compatible
 layout-section-init +defaultStatement bald_layout_section_init::default_statement
+layout-bin-chunks +placeSection ChunkLookup<*>}::place
+layout-bin-chunks +firstRun ChunkLookup<*>}::first_run
 layout-bin-chunks +find ChunkLookup<*>}::find
 layout-bin-chunks +firstMatch ChunkLookup<*>}::first_match
 layout-bin-chunks found first_match::{impl * for *::{closure}<*>}::call_mut
@@ -46,19 +48,13 @@ layout-bin-chunks firstChunk Chunk<*>}::first
 layout-bin-chunks chunkName Chunk<*>}::name
 layout-bin-chunks chunkType Chunk<*>}::sh_type
 layout-bin-classify +pack bald_layout_bin_classify::pack_section
-layout-bin-classify p1 pack_section::{impl * for *::{closure#1}<*>}::call
-layout-bin-classify p2 pack_section::{impl * for *::{closure#2}<*>}::call
-layout-bin-classify p3 pack_section::{impl * for *::{closure#3}<*>}::call
-layout-bin-classify p4 pack_section::{impl * for *::{closure#1}<*>}::call_mut
-layout-bin-classify p5 pack_section::{impl * for *::{closure#2}<*>}::call_mut
-layout-bin-classify p6 pack_section::{impl * for *::{closure#3}<*>}::call_mut
 layout-bin-classify p7 pack_section::{impl * for *::{closure}<*>}::call_once
 layout-bin-classify p8 pack_section::{impl * for *::{closure#1}<*>}::call_once
-layout-bin-classify p9 pack_section::{impl * for *::{closure#2}<*>}::call_once
-layout-bin-classify p10 pack_section::{impl * for *::{closure#3}<*>}::call_once
 layout-bin-serial bin bald_layout_bin_serial::bin
+layout-bin-serial +append bald_layout_bin_serial::append
 layout-bin-serial assign bin_impl::{impl * for *::{closure*}<*>}::call_mut @|= place.text_group
 layout-bin-order +place bald_layout_bin_order::lay_out
+layout-bin-order +assignAll bald_layout_bin_order::assign
 layout-bin-order +geometry bald_layout_bin_order::input_geometry
 layout-bin-order +reserved input_geometry::{impl * for *::{closure}<*>}::call_once
 layout-bin-order +advance bald_layout_bin_order::slot_advance

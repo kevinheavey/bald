@@ -9,8 +9,7 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_scope import execute
-from link_libc import ARGS
-from link_reference_tools import run as command
+from link_reference_tools import compare_file, hosted, require, run as command
 
 
 SOURCE = """
@@ -63,28 +62,36 @@ int main(void) {
 
 
 def lean_outputs(ref, obj, directory):
-    paths = []
+    """Check our own links in both flavors, and return the one like GNU ld."""
     client = directory / "client.o"
     command("gcc", "-fPIC", "-c", "-x", "c", "-", "-o", client,
             source="extern long bar; long *selected = &bar;")
     host, code = directory / "host", directory / "host.o"
     command("gcc", "-O2", "-fPIE", "-c", "-x", "c", "-", "-o", code, source=HOST)
-    command(ref, "-o", host, "-E", *ARGS, code)
+    command(ref, "-o", host, *hosted("-E", code))
+    tool = Path(ref).with_name("SystemLinkRunMain")
+    empty, other = directory / "empty", directory / "empty.o"
+    command("gcc", "-fPIE", "-c", "-x", "c", "-", "-o", other, source="int main(void) { return 0; }")
+    command(ref, "-o", empty, *hosted("-E", other))
     for flavor in ["ld.lld", "ld.bfd"]:
         script = directory / "lean.map"
         script.write_text(SCRIPT.replace(" B A;", " B;") if flavor == "ld.lld" else SCRIPT)
         path = directory / ("lean-"+flavor+".so")
         args = ["-z", "now", "-shared", "-soname", path.name, "--version-script", script, obj]
         command(ref, "--flavor", flavor, "-o", path, *args)
-        command(ref, "--flavor", flavor, "--check", path, *args)
+        compare_file(ref, path, "--flavor", flavor, *args)
         # The hidden global cannot satisfy a bare link-time request.
         # An open plugin can still get bar from the executable.
         plugin = directory / "plugin.so"
         request = ["-shared", "-soname", plugin.name, client, path]
         command(ref, "--flavor", flavor, "-o", directory / "bad.so", "-z", "defs", *request,
-                failure="unresolved import")
+                failure="undefined reference to `bar'")
         command(ref, "--flavor", flavor, "-o", plugin, *request)
-        command(ref, "--flavor", flavor, "--check", plugin, "--host", host, *request)
+        compare_file(ref, plugin, "--flavor", flavor, *request)
+        opened = command(tool, "opens", f"--host={host}", f"--with={path}", "--flavor", flavor, *request)
+        require("Found 1 names" in opened, opened)
+        command(tool, "opens", f"--host={empty}", f"--with={path}", "--flavor", flavor, *request,
+                failure="incompatible host definition")
         execute(host, env={"LD_LIBRARY_PATH": str(directory.resolve())})
         plugin.unlink()
         # Clearing just bit 15 leaves a legal global index but changes
@@ -95,11 +102,9 @@ def lean_outputs(ref, obj, directory):
         image[slot+1] = 0
         changed = directory / "changed.so"
         changed.write_bytes(image)
-        command(ref, "--flavor", flavor, "--check", changed, *args,
-                failure="dynamic publication differs")
+        compare_file(ref, changed, "--flavor", flavor, *args, failure="missing or ambiguous export `bar@")
         observe(path)
-        paths.append(path)
-    return paths
+    return path
 
 
 def run(linker, directory, ref):
@@ -121,10 +126,13 @@ def run(linker, directory, ref):
                         "-o", path, obj], check=True)
         observe(path)
         paths.append(path)
+    replays = [paths]
     if ref:
-        paths.extend(lean_outputs(ref, obj, directory))
-    subprocess.run(["lean", "-DwarningAsError=true", "--run",
-                    "verification/DynVersionReplay.lean", *paths], check=True)
+        # In LLD's flavor our own links also name the parents of versions, unlike LLD.
+        replays.append([*paths[:2], lean_outputs(ref, obj, directory)])
+    for files in replays:
+        subprocess.run(["lean", "-DwarningAsError=true", "--run",
+                        "verification/DynVersionReplay.lean", *files], check=True)
     print("Validated hidden globals, symbol aliases, weak flags and ordered version parents")
 
 

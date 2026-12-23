@@ -106,6 +106,8 @@ fn main() {
                     let category = match *info as u32 {
                         8 => 0,
                         37 => 3,
+                        // The table's one defined IFUNC.
+                        _ if info >> 32 == 3 => 2,
                         _ => 1,
                     };
                     (category, info >> 32, *site)

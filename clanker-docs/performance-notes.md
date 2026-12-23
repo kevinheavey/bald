@@ -6911,6 +6911,44 @@ link that runs while the attempt is decided (the full link prepares and
 recycles the output at its start, so that would have to wait for the
 verdict).
 
+### ruff over 387 commits, and with Cargo's own output paths (2026-12-23)
+
+The ruff series again at 4949afac8c, extended to 387 first-parent commits
+(2a2d684a..00c6fdada4). The arms' answers agreed at every step, and two
+copies of each Bald arm agreed within 0.4%.
+
+| arm | total over 387 relinks | median | CPU |
+|---|---:|---:|---:|
+| Bald default | 12.70 s | 13.5 ms | 103 s |
+| Bald `--no-incremental --cache=0` | 27.97 s | 72.1 ms | 366 s |
+| Wild | 29.46 s | 75.9 ms | 633 s |
+| Mold | 61.65 s | 158.5 ms | 1450 s |
+
+237 patches (12 ms), 86 re-placements (38 ms) and 64 full links (90 ms
+against 72 ms with `--no-incremental`). 29 of the full links follow a
+dependency or version bump, 34 are refusals (a median 24 ms lost, at most
+78 ms), and 1 is the first relink. Every one of them also spends about 12
+ms more in `write`.
+
+The script links every step to one output path. Cargo does not: a bump
+changes the unit's hash, so the binary moves to a new
+`build/ruff/<hash>/out/`. Replaying 34 steps with Cargo linking through
+Bald showed two things the script hides:
+
+- **Caches of old hashes stayed.** `bald-output-superseded` knew only
+  `<name>-<hash>` file names, so in the newer layout it removed nothing. A
+  hash linked incrementally takes about 480 MB (the output, the kept copy
+  and a 50 MB cache) against 158 MB. It now sweeps the package's other
+  units by the same rule: all but the last three used, and those used
+  within the hour, go.
+- **A bump costs two full links.** The first link at the new path prepares
+  no cache, so the next one links in full as well. Not changed: estimated
+  from the series' times, preparing a cache at once wherever another unit
+  has one saves 0.23 s of 12.81 s over the 387 commits, and writes about
+  320 MB more at each of the 29 bumps, most of which another bump
+  follows. Preparing only where the other unit's cache had been used
+  saves 0.13 s.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
@@ -8903,11 +8941,12 @@ Fastest of five, cache off. These searched a list per item:
 - `--print-gc-sections` wrote each line to standard error by itself.
 
 Growth is still worse than linear, and left alone because no real
-link has the shape: ICF of call chains thousands deep (12,000: 2.0 s, LLD
-9 s, Mold 0.8 s), thousands of `--section-start` options (8,000: 0.4 s),
+link has the shape: thousands of `--section-start` options (8,000: 0.4 s),
 and scripts with thousands of wildcard rules, memory regions or output
 sections that `ADDR` and `SIZEOF` name (8,000 of each: 0.3-0.7 s; LLD
-0.4-0.6 s).
+0.4-0.6 s). ICF of call chains thousands deep was on this list (12,000: 2.0 s,
+LLD 9 s, Mold 0.8 s) until `bald-icf-partition` learned to compare only the
+members a split affects (`peel`).
 
 `subprocess.run(timeout=...)` in Python polls with sleeps that double up to
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and

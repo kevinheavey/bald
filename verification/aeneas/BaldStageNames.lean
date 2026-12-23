@@ -124,12 +124,13 @@ def alive (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : 
   keptBy (Broken.rooted gc opt i ps start) (winners i).find Part.block ps
 
 /-- Stage 82. Bald keeps every section that the reference keeps, and the
-others that GNU ld keeps. Unwind records follow their functions, so they are
+others that GNU ld keeps. Like GNU ld it drops a follower of a lost section.
+The reference refuses the link if it keeps one. Unwind records follow their functions, so they are
 the business of stage 88. -/
 structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Match) (live : Nat → Nat → Bool)
     (i : Input) (ps : List Part) : Prop where
   kept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
-    ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false →
+    ∀ p ∈ alive d.request.gc opt i ps start, p.block.unwind = false → ¬Lost i ps p.block.id →
       ∀ file sec, file < m.slots.length → p.block.id = m.section file sec → live file sec = true
   extra : d.request.gc = true → ∀ start, (winners i).find (key opt.start.bytes) = some start →
     ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →

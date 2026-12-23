@@ -8404,6 +8404,7 @@ fn gnu_copy_of_a_top_level_dot_symbol_is_not_relocated() {
 fn lld_header_table_holds_the_settled_headers() {
     let Some(t) = TestDir::x86_64() else { return };
     if !available("clang") {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let source = ".globl _start\n.text\n_start: ret\n.section .data.rel.ro,\"aw\"\n.quad 6\n.data\n.quad 8\n";
@@ -9024,6 +9025,7 @@ fn lld_empty_linker_made_section_does_not_stretch_its_load() {
 fn lld_orphan_region_skips_discarded_empty_descriptions() {
     let Some(t) = TestDir::x86_64() else { return };
     if !available("clang") {
+        eprintln!("skipping: clang is not available");
         return;
     }
     let source = "\t.syntax unified\n\t.thumb\n\t.section .Reset,\"ax\",%progbits\n\t.globl Reset\n\

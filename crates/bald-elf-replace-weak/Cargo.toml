@@ -10,6 +10,11 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-replace.workspace = true
+bald-elf-replace-arch.workspace = true
+bald-elf-replace-inputs.workspace = true
+bald-elf-replace-object.workspace = true
+bald-elf-replace-old.workspace = true
+bald-input-cache-fingerprint.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-types.workspace = true

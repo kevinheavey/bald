@@ -9,7 +9,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn both_personalities_align_dot_to_the_next_section() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("next.s", ".text\n.globl _start\n_start: ret\n.section .d,\"aw\"\n.p2align 6\n.quad 1\n");
     let script = t.write(
         "next.ld",

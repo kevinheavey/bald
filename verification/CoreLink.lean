@@ -1,22 +1,10 @@
+import CoreLinkResult
 import RelrNumber
 
 /-! What the linkers for every format share. Nothing here may mention a
 format. The `PeLink`, `WasmLink` and `MachoLink` modules import this and
 never each other. `scripts/check-lean-formats.py` enforces both rules. -/
 namespace CoreLink
-
-abbrev Result := Except String
-
-def require (test : Bool) (reason : String) : Result Unit :=
-  if test then .ok () else .error reason
-
-/-- A successful computation succeeded at every step. -/
-theorem bind_ok {x : Result α} {f : α → Result β} {y : β} :
-    x >>= f = .ok y ↔ ∃ a, x = .ok a ∧ f a = .ok y := by
-  cases x <;> simp [Bind.bind,Except.bind]
-
-theorem require_ok {test : Bool} {reason : String} {u : Unit} : require test reason = .ok u ↔ test = true := by
-  cases test <;> simp [require]
 
 /-- Check a fact and keep its proof. -/
 def need (p : Prop) [Decidable p] (reason : String) : Result (PLift p) :=

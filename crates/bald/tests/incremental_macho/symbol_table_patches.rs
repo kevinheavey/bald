@@ -368,3 +368,42 @@ fn objects_gaining_debug_information_list_their_commons() {
         assert_eq!(commons("out"), commons("fresh/out"), "{flags:?}");
     }
 }
+
+/// An object `-r` wrote brings the debug-map groups of the objects it holds.
+/// A patch dropped only a group named by the changed object's own path, so it
+/// kept those beside the new ones: dsymutil read the stale copies.
+#[test]
+fn patches_replace_the_debug_maps_an_object_forwards() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let t = Md::new();
+    std::fs::create_dir(t.path("fresh")).unwrap();
+    let compile = |name: &str, source: &str| {
+        t.compile(&["clang", "-target", "arm64-apple-macos11"], name, source, &["-g", "-O1"])
+    };
+    let main = compile("m.c", "int fa(int), fb(int);\nint fm(int x) { return fa(x) + fb(x); }\n");
+    let second = compile("b.c", "int fb(int x) { return x * 3; }\n");
+    let partial = t.path("r.o");
+    let maps = |path| -> Vec<(u8, String, u64)> {
+        (symbols(&t, path).into_iter())
+            .filter(|symbol| [0x24, 0x66].contains(&symbol.n_type) && !symbol.name.is_empty())
+            .map(|symbol| (symbol.n_type, symbol.name, if symbol.n_type == 0x24 { 0 } else { symbol.n_value }))
+            .collect()
+    };
+    for source in ["int fa(int x) { return x; }\n", "int fc(void) { return 2; }\nint fa(int x) { return x + 1; }\n"] {
+        let first = compile("a.c", source);
+        let output = (bald_test_support_macho::macho::link_command().args(["-r", "-o"]))
+            .args([&partial, &first, &second])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        link(&t, &[&main, &partial], false);
+        link(&t, &[&main, &partial], true);
+        assert_eq!(maps("out"), maps("fresh/out"));
+        assert_eq!(maps("out").iter().filter(|(kind, ..)| *kind == 0x66).count(), 3, "{:?}", maps("out"));
+    }
+    // Without the object, its groups go too.
+    let whole = compile("c.c", "int fa(int x) { return x; }\nint fb(int x) { return x; }\n");
+    link(&t, &[&main, &whole], false);
+    link(&t, &[&main, &whole], true);
+    assert_eq!(maps("out"), maps("fresh/out"));
+}

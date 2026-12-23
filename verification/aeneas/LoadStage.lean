@@ -1,0 +1,776 @@
+import LoadLayout
+import LoadCounts
+import LoadGroups
+import BaldStages
+
+/-! The default layout in the terms of stage 85: Bald groups the sections into
+LOADs, gives them addresses and leaves out empty LOADs. Three translations
+have types of their own for the same Rust structures. -/
+open Aeneas Aeneas.Std Result
+open Relr.Dynamic Relr.Dynamic.Place
+namespace LoadStage
+set_option linter.unusedSimpArgs false
+
+namespace Seg
+abbrev Section := bald_layout_segments.bald_layout_merge_types.OutputSection
+abbrev Segment := bald_layout_segments.bald_layout_placement.Segment
+end Seg
+namespace Step
+abbrev Section := bald_layout_builtin_step.bald_layout_merge_types.OutputSection
+abbrev Segment := bald_layout_builtin_step.bald_layout_placement.Segment
+end Step
+namespace Out
+abbrev Section := bald_output_apply_types.bald_layout_merge_types.OutputSection
+abbrev Segment := bald_output_apply_types.bald_layout_placement.Segment
+end Out
+
+/-! ## The same structures -/
+
+def grouped (s : Step.Section) : Seg.Section :=
+  { «name» := s.name, flags := s.flags, sh_type := s.sh_type, script_command := s.script_command, align := s.align, size := s.size,
+    entsize := s.entsize, addr := s.addr, lma := s.lma, offset := s.offset, rank := s.rank, mbind_node := s.mbind_node,
+    inputs := s.inputs, script_name_primary := s.script_name_primary, backend_metadata := s.backend_metadata,
+    script_input_policy := s.script_input_policy }
+
+def staged (s : Step.Section) : Out.Section :=
+  { «name» := s.name, flags := s.flags, sh_type := s.sh_type, script_command := s.script_command, align := s.align, size := s.size,
+    entsize := s.entsize, addr := s.addr, lma := s.lma, offset := s.offset, rank := s.rank, mbind_node := s.mbind_node,
+    inputs := s.inputs, script_name_primary := s.script_name_primary, backend_metadata := s.backend_metadata,
+    script_input_policy := s.script_input_policy }
+
+def opened (g : Seg.Segment) : Step.Segment :=
+  { flags := g.flags, first := g.first, last := g.last, vaddr := g.vaddr, paddr := g.paddr, offset := g.offset,
+    filesz := g.filesz, memsz := g.memsz, align := g.align }
+
+def closed (g : Step.Segment) : Seg.Segment :=
+  { flags := g.flags, first := g.first, last := g.last, vaddr := g.vaddr, paddr := g.paddr, offset := g.offset,
+    filesz := g.filesz, memsz := g.memsz, align := g.align }
+
+def final (g : Seg.Segment) : Out.Segment :=
+  { flags := g.flags, first := g.first, last := g.last, vaddr := g.vaddr, paddr := g.paddr, offset := g.offset,
+    filesz := g.filesz, memsz := g.memsz, align := g.align }
+
+def over {α β : Type} (f : α → β) (s : Slice α) : Slice β :=
+  .from (s.val.map f) (by rw [List.length_map]; exact s.property)
+
+/-! ## What the default order gives -/
+
+def loaded (s : Step.Section) : Prop := SectionLoads.allocated (grouped s) = true
+
+/-- Facts about the sections of an ordinary link in their final order. -/
+structure Usual (ss : List Step.Section) : Prop where
+  aligns : ∀ s ∈ ss, valid s.align.val
+  /-- Sections without memory come last. -/
+  front : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → loaded s
+  /-- No section is both writable and executable. The reference refuses them too. -/
+  split : ∀ s ∈ ss, loaded s → SectionLoads.writable (grouped s) = true → s.flags &&& 4#u64 = 0#u64
+  zeros : ∀ s ∈ ss, loaded s → LoadPlace.zero s = true → SectionLoads.writable (grouped s) = true
+  /-- `.tbss` comes before `.bss`. -/
+  threads : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → loaded t → LoadPlace.zero s = true →
+    LoadPlace.overlay s = false → LoadPlace.overlay t = false
+
+/-- What stage 85 says about output sections and segments, for sections in
+their final order. `.tbss` has no memory of its own. -/
+structure Laid (before after : List Out.Section) (a : BaldStage.Addresses) (start : Nat) : Prop where
+  same : after.length = before.length ∧ ∀ (k : Nat) o o', before[k]? = some o → after[k]? = some o' →
+    o'.flags = o.flags ∧ o'.sh_type = o.sh_type ∧ o.size.val ≤ o'.size.val ∧ o'.align = o.align
+  aligned : ∀ o ∈ after, o.flags.val.testBit 1 → ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) →
+    o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
+  carried : ∀ o ∈ after, o.flags.val.testBit 1 → ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) → 0 < o.size.val →
+    ∃ h ∈ a.loads, BaldStage.Carries o h
+  apart : after.Pairwise fun o o' => o'.flags.val.testBit 1 → ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) →
+    ¬(o'.flags.val.testBit 10 ∧ o'.sh_type.val = 8) → o.addr.val + o.size.val ≤ o'.addr.val
+  files : ∀ o ∈ after, o.flags.val.testBit 1 → o.sh_type.val ≠ 8 → 0 < o.size.val →
+    start ≤ o.offset.val ∧ o.offset.val + o.size.val ≤ a.finish
+  separate : after.Pairwise fun o o' => o'.flags.val.testBit 1 → o.sh_type.val ≠ 8 → o'.sh_type.val ≠ 8 →
+    o.offset.val + o.size.val ≤ o'.offset.val
+  sound : ∀ h ∈ a.loads, BaldStage.Sound h
+  /-- The header writer chooses the file offset of a LOAD without file bytes. -/
+  extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
+  order : a.loads.Pairwise LinkReference.NextLoad
+
+/-- A LOAD lies in the loaded part of the file. One without file bytes can also state a place past
+it, if a section asks for more than a page. -/
+def Extent (after : List Out.Section) (a : BaldStage.Addresses) (h : LinkReference.Program) : Prop :=
+  h.segment.offset + h.segment.filesz ≤ a.finish ∨ (h.segment.filesz = 0 ∧ 4096 < h.align ∧ h.segment.offset < h.align ∧
+    h.segment.offset < 2^64 ∧ ∃ o ∈ after, o.align.val = h.align)
+
+/-- A segment with the file offset that the layout gave it. -/
+def direct (s : Out.Segment) : LinkReference.Program :=
+  ⟨⟨1,s.offset.val,s.vaddr.val,s.filesz.val,s.memsz.val⟩,s.flags.val,s.align.val,s.paddr.val⟩
+
+/-! ## Permissions -/
+
+theorem allocated_bit (s : Step.Section) : loaded s ↔ s.flags.val.testBit 1 = true := by
+  unfold loaded SectionLoads.allocated
+  rw [SectionStep.flag (grouped s).flags 2#u64 1 rfl]
+  rfl
+
+theorem overlay_bits (s : Step.Section) :
+    LoadPlace.overlay s = false ↔ ¬(s.flags.val.testBit 10 = true ∧ s.sh_type.val = 8) := by
+  have e : (s.sh_type = 8#u32) ↔ s.sh_type.val = 8 := by rw [UScalar.eq_equiv]; rfl
+  simp [LoadPlace.overlay,LoadPlace.zero,e]
+
+theorem zero_bits (s : Step.Section) : LoadPlace.zero s = true ↔ s.sh_type.val = 8 := by
+  have e : (s.sh_type = 8#u32) ↔ s.sh_type.val = 8 := by rw [UScalar.eq_equiv]; rfl
+  simp [LoadPlace.zero,e]
+
+theorem perm_access (s : Seg.Section) : (SectionLoads.perm s).val = BaldStage.access s.flags.val := by
+  have w : (s.flags &&& 1#u64 != 0#u64) = (s.flags.val &&& 1 == 1) := by
+    rw [SectionStep.flag s.flags 1#u64 0 rfl,Nat.testBit_zero,Nat.and_one_is_mod]; rfl
+  have x : (s.flags &&& 4#u64 != 0#u64) = (s.flags.val &&& 4 == 4) := by
+    rw [SectionStep.flag s.flags 4#u64 2 rfl,show 4 = 2^2 from rfl,Nat.and_two_pow]
+    cases s.flags.val.testBit 2 <;> rfl
+  unfold SectionLoads.perm SectionLoads.writable BaldStage.access
+  rw [w,x]
+  cases s.flags.val &&& 1 == 1 <;> cases s.flags.val &&& 4 == 4 <;> decide
+
+theorem perm_plain {ss : List Step.Section} (u : Usual ss) {s : Step.Section} (mem : s ∈ ss) (l : loaded s)
+    (w : SectionLoads.writable (grouped s) = true) : SectionLoads.perm (grouped s) = 6#u32 := by
+  have x : ((grouped s).flags &&& 4#u64 != 0#u64) = false := by
+    have := u.split s mem l w
+    simp [grouped,this]
+  unfold SectionLoads.perm
+  rw [w,x]
+  rfl
+
+/-- Every section of a LOAD needs exactly the permissions of the LOAD. -/
+theorem flags_exact {ss : List Step.Section} (u : Usual ss) {r : bald_layout_segments.Grouping} (ro : r.rosegment = true)
+    {g : Seg.Segment} (l : LoadGroups.Load r (ss.map grouped) g) {j : Nat} {x : Seg.Section}
+    (h : LoadGroups.Holds (ss.map grouped) g j x) : SectionLoads.perm x = g.flags := by
+  have fills : ∀ x ∈ ss.map grouped, SectionLoads.allocated x = true → SectionLoads.zeroFill x = true →
+      SectionLoads.writable x = true := by
+    intro x mem a z
+    obtain ⟨s,here,rfl⟩ := List.mem_map.mp mem
+    exact u.zeros s here a z
+  have plain {j x} (h : LoadGroups.Holds (ss.map grouped) g j x) (w : LoadGroups.writes g.flags) :
+      SectionLoads.perm x = 6#u32 := by
+    obtain ⟨s,here,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? h.2.2.1)
+    exact perm_plain u here h.2.2.2 ((l.apart fills _ _ h).mp w)
+  by_cases w : LoadGroups.writes g.flags
+  · rw [plain h w]
+    apply UScalar.eq_of_val_eq
+    apply Nat.eq_of_testBit_eq
+    intro b
+    rw [Bool.eq_iff_iff,l.flags b]
+    constructor
+    · exact fun on => ⟨j,x,h,by rw [plain h w]; exact on⟩
+    · rintro ⟨k,y,at_,on⟩
+      rw [plain at_ w] at on
+      exact on
+  · exact l.separate ro w j x h
+
+/-- Zero-filled memory is the end of its LOAD. -/
+theorem tail_zero {ss : List Step.Section} (u : Usual ss) {r : bald_layout_segments.Grouping} {g : Seg.Segment}
+    (l : LoadGroups.Load r (ss.map grouped) g) {i : Nat} {s : Step.Section} (low : g.first.val ≤ i) (at_ : ss[i]? = some s)
+    (z : LoadPlace.zero s = true) (o : LoadPlace.overlay s = false) :
+    ∀ n t, i + n ≤ g.last.val → ss[i + n]? = some t → LoadPlace.zero t = true ∧ LoadPlace.overlay t = false := by
+  have held {k t} (a : g.first.val ≤ k) (b : k ≤ g.last.val) (f : ss[k]? = some t) :
+      LoadGroups.Holds (ss.map grouped) g k (grouped t) := by
+    refine ⟨a,b,by simp [f],?_⟩
+    obtain ⟨e,h⟩ := l.ends
+    obtain ⟨e',f',is⟩ : ∃ e', ss[g.last.val]? = some e' ∧ grouped e' = e := by simpa using h.2.2.1
+    have alive : loaded e' := by unfold loaded; rw [is]; exact h.2.2.2
+    by_cases eq : k = g.last.val
+    · subst eq
+      obtain rfl := Option.some.inj (f.symm.trans f')
+      exact alive
+    · exact u.front k g.last.val t e' (by omega) f f' alive
+  intro n
+  induction n with
+  | zero =>
+    intro t _ f
+    obtain rfl := Option.some.inj (at_.symm.trans f)
+    exact ⟨z,o⟩
+  | succ n ih =>
+    intro t le f
+    have lt : i + n < ss.length := by have := (List.getElem?_eq_some_iff.mp f).1; omega
+    obtain ⟨x,fx⟩ : ∃ x, ss[i + n]? = some x := ⟨_,List.getElem?_eq_getElem lt⟩
+    obtain ⟨zx,ox⟩ := ih x (by omega) fx
+    have hx := held (by omega) (by omega) fx
+    have ht := held (by omega) le f
+    have tail : SectionLoads.zeroTail (grouped x) = true := by
+      have free : ¬ x.flags.val.testBit 10 = true := by
+        intro b; rw [LoadPlace.overlay,b,zx] at ox; cases ox
+      unfold SectionLoads.zeroTail SectionLoads.threadLocal
+      rw [SectionStep.flag (grouped x).flags 1024#u64 10 rfl]
+      have a : SectionLoads.zeroFill (grouped x) = true := zx
+      have b : (grouped x).flags.val.testBit 10 = false := Bool.eq_false_iff.mpr free
+      rw [a,b]; rfl
+    exact ⟨l.filed _ _ _ _ hx ht (by omega) (fun k _ _ no => by omega) tail,
+      u.threads _ _ x t (by omega) fx f ht.2.2.2 zx ox⟩
+
+/-! ## From one form to the other -/
+
+theorem up_le {x y p : Nat} (small : 4096 ∣ p) (pos : 0 < p) (h : Mir.up x p ≤ y) : LinkReference.up x ≤ y := by
+  obtain ⟨a,b,-⟩ := aligned x p pos
+  have d := Nat.dvd_trans small (Nat.dvd_of_mod_eq_zero b)
+  unfold LinkReference.up
+  omega
+
+theorem power {a : Nat} (h : valid a) : a &&& (a - 1) = 0 := by
+  have e := eq_of_beq (Bool.and_eq_true _ _ |>.mp h).1
+  rw [e,Nat.and_two_pow_sub_one_eq_mod,Nat.mod_self]
+
+theorem carries {ss ss' : List Step.Section} (u : Usual ss) {r : bald_layout_segments.Grouping} (ro : r.rosegment = true)
+    {rules : bald_layout_builtin_step.plain.Rules} {g : Seg.Segment} {g' : Step.Segment}
+    (l : LoadGroups.Load r (ss.map grouped) g) (m : LoadLayout.Mapped rules ss' (opened g) g')
+    (kinds : ∀ (k : Nat) (t : Step.Section), ss'[k]? = some t → ∃ s : Step.Section, ss[k]? = some s ∧ t.flags = s.flags ∧ t.sh_type = s.sh_type)
+    {k : Nat} {t : Step.Section} (low : g.first.val ≤ k) (high : k ≤ g.last.val) (at_ : ss'[k]? = some t) (alive : loaded t)
+    (own : LoadPlace.overlay t = false) : BaldStage.Carries (staged t) (direct (final (closed g'))) := by
+  obtain ⟨s,f,fl,ty⟩ := kinds k t at_
+  have alive' : loaded s := by rw [allocated_bit] at alive ⊢; rw [← fl]; exact alive
+  have held : LoadGroups.Holds (ss.map grouped) g k (grouped s) := ⟨low,high,by simp [f],alive'⟩
+  have fg : g'.flags = g.flags := by rw [m.same]; rfl
+  have perm := flags_exact u ro l held
+  have mem := m.memory k t low high at_ own
+  have zt : LoadPlace.zero t = LoadPlace.zero s := by unfold LoadPlace.zero; rw [ty]
+  have ot : LoadPlace.overlay t = LoadPlace.overlay s := by unfold LoadPlace.overlay; rw [fl,zt]
+  refine ⟨?_,mem.1,fun no => ?_,fun z => ?_⟩
+  · show g'.flags.val = BaldStage.access t.flags.val
+    rw [fg,← perm,perm_access,fl]; rfl
+  · have := m.stored k t low high at_ (by
+      cases h : LoadPlace.zero t
+      · rfl
+      · exact absurd ((zero_bits t).mp h) no)
+    exact this
+  · have z := (zero_bits t).mpr z
+    refine ⟨m.filled k t low high at_ z own fun j q lt le fq => ?_,mem.2,.inl ?_⟩
+    · obtain ⟨s₂,f₂,-,ty₂⟩ := kinds j q fq
+      have := (tail_zero u l low f (zt ▸ z) (ot ▸ own) (j - k) s₂ (by
+        have : j ≤ g.last.val := le
+        omega) (by rw [show k + (j - k) = j by omega]; exact f₂)).1
+      unfold LoadPlace.zero at this ⊢; rw [ty₂]; exact this
+    · show g'.flags.val = 6
+      rw [fg,← perm,perm_plain u (List.mem_of_getElem? f) alive' (u.zeros s (List.mem_of_getElem? f) alive' (zt ▸ z))]
+      rfl
+
+theorem sound {ss : List Step.Section} {rules : bald_layout_builtin_step.plain.Rules} (small : 4096 ∣ rules.pages.load.val) {g g' : Step.Segment} (m : LoadLayout.Mapped rules ss g g')
+    (flags : g.flags.val = 4 ∨ g.flags.val = 5 ∨ g.flags.val = 6) (low : g'.vaddr.val + g'.memsz.val < 2^47) :
+    BaldStage.Sound (direct (final (closed g'))) := by
+  have pos := valid_pos m.align.1
+  refine ⟨m.room,low,?_,?_,power m.align.1,?_,?_⟩
+  · exact LoadStart.coarser small m.page
+  · show g'.flags.val = 4 ∨ g'.flags.val = 5 ∨ g'.flags.val = 6
+    rw [m.same]; exact flags
+  · show g'.offset.val % max 1 g'.align.val = g'.vaddr.val % max 1 g'.align.val
+    rw [show max 1 g'.align.val = g'.align.val by omega]
+    exact m.align.2
+  · show g'.paddr.val = g'.vaddr.val
+    rw [m.same]
+
+/-! ## The program headers -/
+
+/-- The alignment in the headers is a page that the placement keeps. -/
+structure Paged (a : BaldStage.Addresses) (load : Nat) : Prop where
+  small : 4096 ∣ a.page
+  divides : a.page ∣ load
+  valid : valid a.page
+
+theorem two {n : Nat} (h : valid n) : ∃ k, n = 2 ^ k := ⟨_,eq_of_beq (Bool.and_eq_true _ _ |>.mp h).1⟩
+
+/-- The stated alignment is a power of two that both the page and the alignment of the segment divide. -/
+theorem step {a : BaldStage.Addresses} {load : Nat} (p : Paged a load) (s : Out.Segment) (h : s.align.val = 0 ∨ valid s.align.val) :
+    (∃ k, a.step s = 2 ^ k) ∧ a.page ∣ a.step s ∧ (a.step s = a.page ∨ a.step s = s.align.val) := by
+  obtain ⟨i,page⟩ := two p.valid
+  have large : 4096 ≤ a.page := Nat.le_of_dvd (page ▸ Nat.two_pow_pos i) p.small
+  have e : a.step s = max a.page s.align.val := by unfold BaldStage.Addresses.step; rw [ite_eq_right (by omega)]
+  rw [e]
+  rcases h with z | v
+  · rw [z,Nat.max_zero]; exact ⟨⟨i,page⟩,dvd_rfl,.inl rfl⟩
+  obtain ⟨j,own⟩ := two v
+  rcases Nat.le_total i j with le | le
+  · have := Nat.pow_le_pow_right (n := 2) (by decide) le
+    rw [page,own,Nat.max_eq_right this]
+    exact ⟨⟨j,rfl⟩,Nat.pow_dvd_pow 2 le,.inr rfl⟩
+  · have := Nat.pow_le_pow_right (n := 2) (by decide) le
+    rw [page,own,Nat.max_eq_left this]
+    exact ⟨⟨i,rfl⟩,dvd_rfl,.inl rfl⟩
+
+/-- No LOAD shares a page with an earlier one. So one without file bytes
+has the lowest offset that fits its address. -/
+theorem alone {a : BaldStage.Addresses} {load : Nat} (p : Paged a load) (pos : 0 < load) {s : Out.Segment} (e : s.filesz.val = 0)
+    (clear : ∀ t ∈ a.segments, t.vaddr.val < s.vaddr.val → Mir.up (t.vaddr.val + t.filesz.val) load ≤ s.vaddr.val) :
+    a.start s = s.vaddr.val % a.step s := by
+  unfold BaldStage.Addresses.start
+  rw [ite_eq_right (by omega),List.filter_eq_nil_iff.mpr]
+  · rfl
+  intro t mem h
+  obtain ⟨-,before,over⟩ := of_decide_eq_true h
+  have le := clear t mem before
+  obtain ⟨low,b,-⟩ := aligned (t.vaddr.val + t.filesz.val) load pos
+  obtain ⟨n,is⟩ := Nat.dvd_trans p.divides (Nat.dvd_of_mod_eq_zero b)
+  have : 0 < a.page := by obtain ⟨i,page⟩ := two p.valid; rw [page]; exact Nat.two_pow_pos i
+  rw [is] at le low
+  have : n ≤ s.vaddr.val / a.page := (Nat.le_div_iff_mul_le this).mpr (by rw [Nat.mul_comm]; exact le)
+  have := Nat.mul_le_mul_right a.page this
+  rw [Nat.mul_comm n] at this
+  omega
+
+theorem kept_start {a : BaldStage.Addresses} {s : Out.Segment} (h : s.filesz.val ≠ 0) : a.start s = s.offset.val := by
+  unfold BaldStage.Addresses.start
+  rw [ite_eq_left h]
+
+theorem carries_header (a : BaldStage.Addresses) {o : Out.Section} {s : Out.Segment} (c : BaldStage.Carries o (direct s))
+    (live : 0 < o.size.val) : BaldStage.Carries o (a.program s) := by
+  refine ⟨c.flags,c.start,fun no => ?_,c.zero⟩
+  obtain ⟨x,y⟩ := c.stored no
+  have low := c.start
+  have : s.filesz.val ≠ 0 := by
+    intro z
+    have x : o.addr.val + o.size.val ≤ s.vaddr.val + s.filesz.val := x
+    have low : s.vaddr.val ≤ o.addr.val := low
+    omega
+  refine ⟨x,?_⟩
+  show o.offset.val = a.start s + (o.addr.val - s.vaddr.val)
+  rw [kept_start this]
+  exact y
+
+theorem sound_header {a : BaldStage.Addresses} {load : Nat} (p : Paged a load) (pos : 0 < load) {s : Out.Segment}
+    (c : BaldStage.Sound (direct s)) (own : s.align.val = 0 ∨ valid s.align.val) (page : s.offset.val % load = s.vaddr.val % load)
+    (clear : ∀ t ∈ a.segments, t.vaddr.val < s.vaddr.val → Mir.up (t.vaddr.val + t.filesz.val) load ≤ s.vaddr.val) :
+    BaldStage.Sound (a.program s) := by
+  obtain ⟨⟨k,two_⟩,div,which⟩ := step p s own
+  have pos' : 0 < a.step s := two_ ▸ Nat.two_pow_pos k
+  have fits : a.start s % a.step s = s.vaddr.val % a.step s := by
+    by_cases e : s.filesz.val = 0
+    · rw [alone p pos e clear,Nat.mod_mod]
+    rw [kept_start e]
+    rcases which with w | w
+    · rw [w]
+      exact LoadStart.coarser p.divides page
+    · have := c.align
+      rw [w] at pos' ⊢
+      have m : max 1 s.align.val = s.align.val := by omega
+      simpa only [direct,m] using this
+  refine ⟨c.room,c.low,LoadStart.coarser (Nat.dvd_trans p.small div) fits,c.flags,?_,?_,c.physical⟩
+  · show a.step s &&& (a.step s - 1) = 0
+    rw [two_,Nat.and_two_pow_sub_one_eq_mod,Nat.mod_self]
+  · show a.start s % max 1 (a.step s) = s.vaddr.val % max 1 (a.step s)
+    rw [show max 1 (a.step s) = a.step s by omega]
+    exact fits
+
+theorem access_kind {f : Nat} (h : ¬(f &&& 1 = 1 ∧ f &&& 4 = 4)) :
+    BaldStage.access f = 4 ∨ BaldStage.access f = 5 ∨ BaldStage.access f = 6 := by
+  unfold BaldStage.access
+  by_cases a : f &&& 1 = 1 <;> by_cases b : f &&& 4 = 4 <;> simp_all
+
+theorem reached (l : List Seg.Segment) : ∀ n, n ≤ l.foldl LoadCounts.reach n ∧
+    ∀ g ∈ l, g.filesz.val ≠ 0 → UScalar.val (ty := .U64) g.offset + g.filesz.val ≤ l.foldl LoadCounts.reach n := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    intro n
+    have one : n ≤ LoadCounts.reach n a ∧ (a.filesz.val ≠ 0 → UScalar.val (ty := .U64) a.offset + a.filesz.val ≤ LoadCounts.reach n a) := by
+      unfold LoadCounts.reach
+      split
+      · exact ⟨le_rfl,fun no => absurd (by assumption) no⟩
+      · exact ⟨le_max_left _ _,fun _ => le_max_right _ _⟩
+    obtain ⟨low,each⟩ := ih (LoadCounts.reach n a)
+    refine ⟨le_trans one.1 low,fun g mem live => ?_⟩
+    rcases List.mem_cons.mp mem with rfl|mem
+    · exact le_trans (one.2 live) low
+    · exact each g mem live
+
+theorem ordered {outsecs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : List Step.Section}
+    (o : LoadBody.Ordered outsecs order ss) : SectionLoads.Ordered (over grouped outsecs) order (ss.map grouped) := by
+  have := congrArg (List.map (Option.map grouped)) o.row
+  simpa [SectionLoads.Ordered,over,LoadBody.number,Function.comp_def] using this
+
+/-! ## The headers -/
+
+/-- The LOADs before those of the sections: one for the headers if no section shares it. -/
+def Lead (rules : bald_layout_builtin_step.plain.Rules) (base size : Std.U64) (l : List Seg.Segment) : Prop :=
+  if rules.apart then ∃ h, bald_layout_builtin_step.plain.header_load base size = ok h ∧ l = [closed h] else l = []
+
+theorem header (base size : Std.U64) : bald_layout_builtin_step.plain.header_load base size = ok
+    { flags := 4#u32, first := 1#usize, last := 0#usize, vaddr := base, paddr := base, offset := 0#u64,
+      filesz := size, memsz := size, align := 0#u64 } := by
+  have four : bald_layout_builtin_step.bald_elf_types.PF_R = ok 4#u32 := by
+    simp (disch := decide) only [bald_layout_builtin_step.bald_elf_types.PF_R,Straight.shl]
+    rfl
+  simp only [bald_layout_builtin_step.plain.header_load,four,bind_ok]
+
+/-! ## The whole layout -/
+
+/-- A default layout: group the sections into LOADs, give them addresses and
+leave out empty LOADs. The headers can have a LOAD of their own. If this succeeds below 2^47, stage 85 holds for its
+output sections and program headers. -/
+theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layout_builtin_step.plain.Traits) (f : F)
+    (T : Step.Section → bald_layout_builtin_step.plain.Traits) (tests : LoadBody.Tests inst f T)
+    (outsecs : Slice Step.Section) (order : Slice LoadBody.Id) (ss : List Step.Section) (o : LoadBody.Ordered outsecs order ss)
+    (u : Usual ss) (r : bald_layout_segments.Grouping) (ins : r.inserted = false) (ro : r.rosegment = true)
+    (rules : bald_layout_builtin_step.plain.Rules) (fit : LoadPlace.Fit rules) (small : 4096 ∣ rules.pages.load.val)
+    (base headers : Std.U64) (c : bald_layout_builtin_step.plain.Cursor)
+    (heads : LoadLayout.Headers rules base c) (some_ : ss ≠ []) :
+    ∃ v res outs' segs' c', bald_layout_segments.default_segments (over grouped outsecs) order r = ok v ∧
+      bald_layout_builtin_step.plain.layout inst outsecs order (over opened (alloc.vec.Vec.deref v)) base c rules f =
+        ok (res,outs',segs',c') ∧
+      (res = .Ok () → c'.address.val < 2^47 → ∀ (w : alloc.vec.Vec Seg.Segment) lead,
+        Lead rules base c.offset lead → w.val = lead ++ segs'.val.map closed →
+        ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
+          LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧
+          ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
+            Laid (ss.map staged) (ss'.map staged) a c.offset.val ∧ (rules.separate = .Loadable → ∀ h ∈ a.loads, Extent (ss'.map staged) a h)) := by
+  obtain ⟨v,run₁,loads⟩ := LoadGroups.grouped r (over grouped outsecs) order (ss.map grouped) (ordered o) ins
+  have list : (over opened (alloc.vec.Vec.deref v)).val = v.val.map opened := by
+    simp [over,alloc.vec.Vec.deref]
+  have inside : ∀ g ∈ v.val, g.first.val ≤ g.last.val ∧ g.last.val < ss.length := by
+    intro g mem
+    obtain ⟨l,lt⟩ := loads.each g mem
+    obtain ⟨x,h⟩ := l.starts
+    exact ⟨h.2.1,by simpa using lt⟩
+  obtain ⟨res,outs',segs',c',run₂,spec⟩ := LoadLayout.laid inst f T tests outsecs order ss o rules fit u.aligns
+    (over opened (alloc.vec.Vec.deref v)) (by
+      rw [list]; intro g mem
+      obtain ⟨g₀,mem₀,rfl⟩ := List.mem_map.mp mem
+      exact inside g₀ mem₀) (by
+      rw [list]; exact List.pairwise_map.mpr (loads.order.imp fun h => h)) base c (fun _ => heads)
+  refine ⟨v,res,outs',segs',c',run₁,run₂,fun fine low w lead leads is => ?_⟩
+  obtain ⟨ss',o',others,L⟩ := spec fine
+  rw [list] at L
+  have spread := L.spread
+  have len : ss'.length = ss.length := spread.length
+  -- What placement keeps of each section.
+  have kinds (k : Nat) (t : Step.Section) (f : ss'[k]? = some t) : ∃ s : Step.Section, ss[k]? = some s ∧ t.flags = s.flags ∧
+      t.sh_type = s.sh_type ∧ s.size.val ≤ t.size.val ∧ t.align = s.align := by
+    by_cases h : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k
+    · obtain ⟨s,f₀,m,-⟩ := spread.back h f
+      exact ⟨s,f₀,by rw [m.same],by rw [m.same],m.size.1,by rw [m.same]⟩
+    · rw [spread.rest k h] at f
+      exact ⟨t,f,rfl,rfl,le_rfl,rfl⟩
+  have alive {k : Nat} {s t : Step.Section} (f : ss[k]? = some s) (f' : ss'[k]? = some t) : loaded t ↔ loaded s := by
+    obtain ⟨s₀,f₀,fl,-⟩ := kinds k t f'
+    obtain rfl := Option.some.inj (f.symm.trans f₀)
+    rw [allocated_bit,allocated_bit,fl]
+  -- The LOAD of each section, before and after placement.
+  have home {k : Nat} {t : Step.Section} (f' : ss'[k]? = some t) (l : loaded t) : ∃ (n : Nat) (g : Seg.Segment) (g' : Step.Segment), v.val[n]? = some g ∧
+      segs'.val[n]? = some g' ∧ g.first.val ≤ k ∧ k ≤ g.last.val := by
+    obtain ⟨s,f₀,-⟩ := kinds k t f'
+    have in_ := (List.getElem?_eq_some_iff.mp f₀).1
+    obtain ⟨g,mem,a,b⟩ := loads.every k (grouped s) (by simpa using in_) (by simp [f₀]) ((alive f₀ f').mp l)
+    obtain ⟨n,at_⟩ := List.mem_iff_getElem?.mp mem
+    have lt : n < segs'.val.length := by
+      rw [L.length,List.length_map]; exact (List.getElem?_eq_some_iff.mp at_).1
+    exact ⟨n,g,_,at_,List.getElem?_eq_getElem lt,a,b⟩
+  have covered {k : Nat} {t : Step.Section} (f' : ss'[k]? = some t) (l : loaded t) :
+      LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k := by
+    obtain ⟨n,g,-,at_,-,a,b⟩ := home f' l
+    exact ⟨n,opened g,by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp at_).1,by simp [at_],a,Nat.lt_succ_of_le b⟩
+  have origin {n : Nat} {g' : Step.Segment} (f : segs'.val[n]? = some g') : ∃ g : Seg.Segment, v.val[n]? = some g ∧ g ∈ v.val ∧
+      LoadLayout.Mapped rules ss' (opened g) g' ∧ g'.vaddr.val + g'.memsz.val ≤ c'.address.val ∧
+      g'.offset.val + g'.filesz.val ≤ c'.offset.val := by
+    have lt : n < v.val.length := by
+      have := (List.getElem?_eq_some_iff.mp f).1
+      rw [L.length,List.length_map] at this; exact this
+    have at_ := List.getElem?_eq_getElem lt
+    exact ⟨_,at_,List.getElem_mem lt,L.mapped n _ g' (by rw [List.length_map]; exact lt) (by simp [at_]) f⟩
+  have front {x : Seg.Segment} (mem : x ∈ lead) : rules.apart = true ∧ lead = [x] ∧
+      x = { flags := 4#u32, first := 1#usize, last := 0#usize, vaddr := base, paddr := base, offset := 0#u64,
+            filesz := c.offset, memsz := c.offset, align := 0#u64 } := by
+    unfold Lead at leads
+    split at leads
+    · rename_i own
+      obtain ⟨h,run,rfl⟩ := leads
+      rw [header] at run
+      simp only [Result.ok.injEq] at run
+      subst run
+      obtain rfl := List.mem_singleton.mp mem
+      exact ⟨own,rfl,rfl⟩
+    · subst leads; cases mem
+  -- Leaving out empty LOADs.
+  obtain ⟨v₂,finish,run₃,left_,ends⟩ := LoadCounts.pruned w (over grouped outs') order (ss'.map grouped) c'.offset headers (ordered o')
+    (by
+      rw [is]; intro x mem
+      rcases List.mem_append.mp mem with mem|mem
+      · rw [(front mem).2.2,List.length_map,len]
+        exact List.length_pos_iff.mpr some_
+      obtain ⟨g',mem',rfl⟩ := List.mem_map.mp mem
+      obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp mem'
+      obtain ⟨g,-,mg,m,-⟩ := origin f
+      have := (inside g mg).2
+      show g'.last.val < _
+      rw [m.same,List.length_map,len]; exact this)
+    (by
+      rw [is]; intro x mem
+      rcases List.mem_append.mp mem with mem|mem
+      · rw [(front mem).2.2]
+        simp only [UScalar.ofNatCore_val_eq,Nat.zero_add]
+        exact c.offset.hBounds |> fun h => by rw [Std.U64.max_eq]; have : c.offset.val < 2^64 := (by simpa using h); omega
+      obtain ⟨g',mem',rfl⟩ := List.mem_map.mp mem
+      obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp mem'
+      obtain ⟨g,-,-,-,-,q⟩ := origin f
+      show g'.offset.val + g'.filesz.val ≤ _
+      have := c'.offset.hBounds
+      rw [Std.U64.max_eq]
+      have : c'.offset.val < 2^64 := by simpa using this
+      omega)
+  refine ⟨v₂,finish,ss',run₃,o',others,fun a segs top paged => ?_⟩
+  have wide := valid_pos fit.load
+  have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
+    rw [left_,is] at mem
+    rcases List.mem_append.mp (List.mem_filter.mp mem).1 with mem|mem
+    · exact .inl mem
+    right
+    obtain ⟨g',mem',rfl⟩ := List.mem_map.mp mem
+    obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp mem'
+    exact ⟨n,g',f,rfl⟩
+  have reach {x : Seg.Segment} (mem : x ∈ v₂.val) (live : x.filesz.val ≠ 0) :
+      UScalar.val (ty := .U64) x.offset + x.filesz.val ≤ finish.val := by
+    rw [ends,← left_]
+    refine le_min ?_ ((reached v₂.val headers.val).2 _ mem live)
+    rcases kept mem with h|⟨n,g',f,rfl⟩
+    · rw [(front h).2.2]
+      have := L.later.2
+      simp only [UScalar.ofNatCore_val_eq,Nat.zero_add]
+      exact this
+    · obtain ⟨-,-,-,-,-,q⟩ := origin f
+      exact q
+  -- The LOAD of a section that has bytes stays.
+  have stays {k : Nat} {t : Step.Section} (f' : ss'[k]? = some t) (l : loaded t) (own : LoadPlace.overlay t = false)
+      (size : 0 < t.size.val) : ∃ g', closed g' ∈ v₂.val ∧ BaldStage.Carries (staged t) (direct (final (closed g'))) := by
+    obtain ⟨n,g,g',at_,f,a,b⟩ := home f' l
+    obtain ⟨g₀,at₀,mem,m,-⟩ := origin f
+    obtain rfl := Option.some.inj (at_.symm.trans at₀)
+    refine ⟨g',?_,carries u ro (loads.each g mem).1 m (fun k t f => ?_) a b f' l own⟩
+    · rw [left_,is]
+      refine List.mem_filter.mpr ⟨List.mem_append_right _ (List.mem_map_of_mem (List.mem_of_getElem? f)),?_⟩
+      unfold LoadCounts.kept
+      rw [Bool.or_eq_true]
+      right
+      rw [LoadCounts.maps_iff]
+      refine ⟨k,grouped t,?_,?_,by simp [f'],?_⟩
+      · show g'.first.val ≤ k
+        rw [m.same]; exact a
+      · show k ≤ g'.last.val
+        rw [m.same]; exact b
+      · unfold SectionLoads.owns SectionLoads.threadLocal
+        rw [SectionStep.flag (grouped t).flags 1024#u64 10 rfl]
+        have z : SectionLoads.zeroFill (grouped t) = LoadPlace.zero t := rfl
+        have s : (grouped t).size != 0#u64 := by
+          rw [bne_iff_ne]; intro e
+          have : t.size.val = 0 := congrArg UScalar.val e
+          omega
+        rw [z,s,Bool.and_comm (LoadPlace.zero t)]
+        have : ((grouped t).flags.val.testBit 10 && LoadPlace.zero t) = false := own
+        rw [this]; rfl
+    · obtain ⟨s,q,e,e',-⟩ := kinds k t f
+      exact ⟨s,q,e,e'⟩
+  -- LOADs share neither pages nor bytes of the file.
+  have clear : v₂.val.Pairwise fun x y => Mir.up (x.vaddr.val + x.memsz.val) rules.pages.load.val ≤ y.vaddr.val ∧
+      UScalar.val (ty := .U64) x.offset + x.filesz.val ≤ UScalar.val (ty := .U64) y.offset := by
+    rw [left_,is]
+    refine List.Pairwise.filter _ (List.pairwise_append.mpr ⟨?_,?_,?_⟩)
+    · unfold Lead at leads
+      split at leads
+      · obtain ⟨h,-,rfl⟩ := leads; exact List.pairwise_singleton _ _
+      · subst leads; exact .nil
+    · rw [List.pairwise_map,List.pairwise_iff_getElem]
+      intro i j a b lt
+      exact L.order i j _ _ lt (by rw [← L.length]; exact b) (List.getElem?_eq_getElem a) (List.getElem?_eq_getElem b)
+    · intro x hx y hy
+      obtain ⟨g',mem',rfl⟩ := List.mem_map.mp hy
+      obtain ⟨n,f⟩ := List.mem_iff_getElem?.mp mem'
+      obtain ⟨own,-,e⟩ := front hx
+      obtain ⟨p,q⟩ := L.heads own n g' (by rw [← L.length]; exact (List.getElem?_eq_some_iff.mp f).1) f
+      have line := heads.line.2
+      rw [e]
+      refine ⟨le_trans (LoadPlace.up_mono wide ?_) p,?_⟩
+      · show base.val + c.offset.val ≤ c.address.val
+        omega
+      · show 0 + c.offset.val ≤ g'.offset.val
+        omega
+  have before {x : Seg.Segment} (mem : x ∈ v₂.val) (t : Out.Segment) (at_ : t ∈ a.segments)
+      (lt : t.vaddr.val < (final x).vaddr.val) :
+      Mir.up (t.vaddr.val + t.filesz.val) rules.pages.load.val ≤ (final x).vaddr.val := by
+    rw [segs] at at_
+    obtain ⟨y,there,rfl⟩ := List.mem_map.mp at_
+    have room : y.filesz.val ≤ y.memsz.val := by
+      rcases kept there with h | ⟨n,g',f,rfl⟩
+      · rw [(front h).2.2]
+      · exact (origin f).choose_spec.2.2.1.room
+    have lt : y.vaddr.val < x.vaddr.val := lt
+    obtain ⟨i,hi,rfl⟩ := List.mem_iff_getElem.mp mem
+    obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp there
+    rcases Nat.lt_trichotomy i j with o | rfl | o
+    · have := (List.pairwise_iff_getElem.mp clear i j hi hj o).1
+      have := (aligned (v₂.val[i].vaddr.val + v₂.val[i].memsz.val) _ wide).1
+      omega
+    · omega
+    · refine le_trans (LoadPlace.up_mono wide ?_) (List.pairwise_iff_getElem.mp clear j i hj hi o).1
+      show v₂.val[j].vaddr.val + v₂.val[j].filesz.val ≤ _
+      omega
+  have parts {x : Out.Section} (mem : x ∈ ss'.map staged) : ∃ (k : Nat) (t : Step.Section), ss'[k]? = some t ∧ x = staged t := by
+    obtain ⟨t,mem',rfl⟩ := List.mem_map.mp mem
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem'
+    exact ⟨k,t,f,rfl⟩
+  have both {i j : Nat} {s t : Step.Section} (lt : i < j) (f : ss'[i]? = some s) (q : ss'[j]? = some t) (l : loaded t) :
+      LoadLayout.Covered (v.val.map opened) (v.val.map opened).length i ∧
+        LoadLayout.Covered (v.val.map opened) (v.val.map opened).length j := by
+    obtain ⟨s₀,f₀,-⟩ := kinds i s f
+    obtain ⟨t₀,q₀,-⟩ := kinds j t q
+    exact ⟨covered f ((alive f₀ f).mpr (u.front i j s₀ t₀ lt f₀ q₀ ((alive q₀ q).mp l))),covered q l⟩
+  have pairs (R : Out.Section → Out.Section → Prop)
+      (h : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → R (staged s) (staged t)) :
+      (ss'.map staged).Pairwise R := by
+    rw [List.pairwise_map,List.pairwise_iff_getElem]
+    exact fun i j a b lt => h i j _ _ lt (List.getElem?_eq_getElem a) (List.getElem?_eq_getElem b)
+  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun sep h mem => ?_⟩
+  rotate_right
+  · obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
+    replace seg : h ∈ v₂.val.map final := segs ▸ seg
+    obtain ⟨x,here,rfl⟩ := List.mem_map.mp seg
+    by_cases live : (final x).filesz.val = 0
+    swap
+    · left
+      show a.start (final x) + (final x).filesz.val ≤ a.finish
+      rw [kept_start live,top]
+      exact reach here live
+    have s : (final x).vaddr.val % rules.pages.load.val = 0 ∧ (((final x).align.val = 0 ∨ valid (final x).align.val) ∧
+        ((final x).align.val ≤ 1 ∨ (final x).align.val = rules.pages.load.val ∨ ∃ o ∈ ss'.map staged, o.align.val = (final x).align.val)) := by
+      rcases kept here with h|⟨n,g',f,rfl⟩
+      · rw [(front h).2.2]
+        exact ⟨heads.page,.inl rfl,.inl (Nat.zero_le _)⟩
+      · obtain ⟨g,-,-,m,-,-⟩ := origin f
+        refine ⟨m.whole sep,.inr m.align.1,?_⟩
+        rcases m.strict with e|e|⟨i,s,-,-,e,q⟩
+        · exact .inl (Nat.le_of_eq e)
+        · exact .inr (.inl (congrArg UScalar.val e))
+        · exact .inr (.inr ⟨_,List.mem_map_of_mem (List.mem_of_getElem? e),q⟩)
+    obtain ⟨on,own,from_⟩ := s
+    obtain ⟨⟨k,two_⟩,div,which⟩ := step paged (final x) own
+    have start : (a.program (final x)).segment.offset = (final x).vaddr.val % a.step (final x) := alone paged wide live (before here)
+    have zero {n : Nat} (d : n ∣ rules.pages.load.val) : (final x).vaddr.val % n = 0 :=
+      Nat.mod_eq_zero_of_dvd (Nat.dvd_trans d (Nat.dvd_of_mod_eq_zero on))
+    have low (d : a.step (final x) ∣ rules.pages.load.val) : Extent (ss'.map staged) a (a.program (final x)) := by
+      left
+      rw [start,zero d]
+      show 0 + (final x).filesz.val ≤ _
+      rw [live]
+      exact Nat.zero_le _
+    by_cases e : a.step (final x) = a.page
+    · exact low (e ▸ paged.divides)
+    have own' := which.resolve_left e
+    have large : 4096 ≤ a.page := by
+      obtain ⟨i,page⟩ := two paged.valid
+      exact Nat.le_of_dvd (page ▸ Nat.two_pow_pos i) paged.small
+    have more : a.page < a.step (final x) :=
+      Nat.lt_of_le_of_ne (Nat.le_of_dvd (two_ ▸ Nat.two_pow_pos k) div) (Ne.symm e)
+    rcases from_ with small_|same|⟨o,there,is⟩
+    · omega
+    · exact low (by rw [own',same])
+    have lt : (final x).vaddr.val % a.step (final x) < a.step (final x) := Nat.mod_lt _ (by omega)
+    refine .inr ⟨live,?_,?_,?_,o,there,is.trans own'.symm⟩
+    · show 4096 < a.step (final x)
+      omega
+    · rw [start]; exact lt
+    · rw [start]
+      have := (final x).vaddr.hBounds
+      have : (final x).vaddr.val < 2^64 := by simpa using this
+      exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) this
+  · intro k x x' f f'
+    obtain ⟨t,q,rfl⟩ : ∃ t, ss'[k]? = some t ∧ staged t = x' := by simpa using f'
+    obtain ⟨s,q₀,a,b,d,e⟩ := kinds k t q
+    have : x = staged s := by simpa [q₀] using f.symm
+    subst this
+    exact ⟨a,b,d,e⟩
+  · intro x mem l own
+    obtain ⟨k,t,f,rfl⟩ := parts mem
+    have l := (allocated_bit t).mpr l
+    have own := (overlay_bits t).mpr own
+    obtain ⟨s,f₀,m,at_,-⟩ := spread.back (covered f l) f
+    have pos := valid_pos (u.aligns s (List.mem_of_getElem? f₀))
+    have fin_ := (at_ own).2
+    refine ⟨?_,lt_of_le_of_lt fin_ low⟩
+    show t.addr.val % max 1 t.align.val = 0
+    rw [m.kinds.2.2,show max 1 s.align.val = s.align.val by omega]
+    exact m.at.1
+  · intro x mem l own size
+    obtain ⟨k,t,f,rfl⟩ := parts mem
+    obtain ⟨g',x,b⟩ := stays f ((allocated_bit t).mpr l) ((overlay_bits t).mpr own) size
+    exact ⟨_,List.mem_map_of_mem (segs ▸ List.mem_map_of_mem x),carries_header a b size⟩
+  · refine pairs _ fun i j s t lt f q l a b => ?_
+    obtain ⟨x,y⟩ := both lt f q ((allocated_bit t).mpr l)
+    exact (spread.ahead i j s t x y lt f q).1 ((overlay_bits s).mpr a) ((overlay_bits t).mpr b)
+  · intro x mem l no size
+    obtain ⟨k,t,f,rfl⟩ := parts mem
+    have l := (allocated_bit t).mpr l
+    have z : LoadPlace.zero t = false := Bool.eq_false_iff.mpr fun h => no ((zero_bits t).mp h)
+    obtain ⟨-,-,-,-,at_⟩ := spread.back (covered f l) f
+    obtain ⟨g',held,b⟩ := stays f l (by simp [LoadPlace.overlay,z]) size
+    have start : g'.vaddr.val ≤ t.addr.val := b.start
+    obtain ⟨e₁,e₂⟩ : t.addr.val + t.size.val ≤ g'.vaddr.val + g'.filesz.val ∧
+        t.offset.val = g'.offset.val + (t.addr.val - g'.vaddr.val) := b.stored no
+    have size : 0 < t.size.val := size
+    have top' : g'.offset.val + g'.filesz.val ≤ finish.val := reach held (by show g'.filesz.val ≠ 0; omega)
+    refine ⟨(at_ z).1,?_⟩
+    show t.offset.val + t.size.val ≤ a.finish
+    rw [top]
+    omega
+  · refine pairs _ fun i j s t lt f q l a b => ?_
+    obtain ⟨x,y⟩ := both lt f q ((allocated_bit t).mpr l)
+    have none_ {s : Step.Section} (h : s.sh_type.val ≠ 8) : LoadPlace.zero s = false :=
+      Bool.eq_false_iff.mpr fun z => h ((zero_bits s).mp z)
+    exact (spread.ahead i j s t x y lt f q).2 (none_ a) (none_ b)
+  · intro h mem
+    obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
+    replace seg : h ∈ v₂.val.map final := segs ▸ seg
+    obtain ⟨x,here,rfl⟩ := List.mem_map.mp seg
+    have whole := Nat.dvd_of_mod_eq_zero heads.page
+    suffices s : BaldStage.Sound (direct (final x)) ∧ ((final x).align.val = 0 ∨ valid (final x).align.val) ∧
+        (final x).offset.val % rules.pages.load.val = (final x).vaddr.val % rules.pages.load.val from
+      sound_header paged wide s.1 s.2.1 s.2.2 (before here)
+    rcases kept here with h|⟨n,g',f,rfl⟩
+    · have line := heads.line
+      have later := L.later.1
+      have whole : base.val % 4096 = 0 := Nat.mod_eq_zero_of_dvd (Nat.dvd_trans small (Nat.dvd_of_mod_eq_zero heads.page))
+      rw [(front h).2.2]
+      refine ⟨⟨le_rfl,?_,?_,.inl rfl,by simp [direct,final],?_,rfl⟩,.inl rfl,by
+        show 0 % rules.pages.load.val = base.val % rules.pages.load.val
+        rw [heads.page,Nat.zero_mod]⟩
+      · show base.val + c.offset.val < 2^47
+        omega
+      · show 0 % 4096 = base.val % 4096
+        omega
+      · show 0 % 1 = base.val % 1
+        omega
+    obtain ⟨g,-,mg,m,p,-⟩ := origin f
+    refine ⟨sound small m ?_ (lt_of_le_of_lt p low),.inr m.align.1,m.page⟩
+    obtain ⟨x,hx⟩ := (loads.each g mg).1.starts
+    show g.flags.val = 4 ∨ g.flags.val = 5 ∨ g.flags.val = 6
+    rw [← flags_exact u ro (loads.each g mg).1 hx,perm_access]
+    obtain ⟨s,here,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? hx.2.2.1)
+    apply access_kind
+    rintro ⟨a,b⟩
+    have w : SectionLoads.writable (grouped s) = true := by
+      unfold SectionLoads.writable
+      rw [SectionStep.flag (grouped s).flags 1#u64 0 rfl,Nat.testBit_zero]
+      rw [Nat.and_one_is_mod] at a
+      simpa using a
+    have := congrArg UScalar.val (u.split s here hx.2.2.2 w)
+    have : s.flags.val &&& 4 = 0 := by simpa using this
+    have b : s.flags.val &&& 4 = 4 := b
+    omega
+  · intro h mem live
+    obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
+    replace seg : h ∈ v₂.val.map final := segs ▸ seg
+    obtain ⟨x,here,rfl⟩ := List.mem_map.mp seg
+    show a.start (final x) + (final x).filesz.val ≤ a.finish
+    rw [kept_start live,top]
+    exact reach here live
+  · unfold BaldStage.Addresses.loads
+    rw [segs,List.map_map]
+    refine List.pairwise_map.mpr (clear.imp_of_mem fun {x y} hx hy h _ _ => ⟨.inl (up_le small wide h.1),?_⟩)
+    unfold Relr.Mapping.SeparateFiles
+    by_cases ex : (final x).filesz.val = 0
+    · exact .inr (.inl ex)
+    by_cases ey : (final y).filesz.val = 0
+    · exact .inr (.inr ey)
+    refine .inl (.inl ?_)
+    show a.start (final x) + (final x).filesz.val ≤ a.start (final y)
+    rw [kept_start ex,kept_start ey]
+    exact h.2
+
+#print axioms layout
+
+end LoadStage

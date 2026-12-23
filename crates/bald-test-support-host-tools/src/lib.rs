@@ -7,13 +7,19 @@ pub mod pe_fixtures;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-/// Skip this test when a prerequisite is missing. Some probes already
-/// explain the skip, so only print a message if the caller supplies one.
+/// For [`skip_unless`], whose callers need not depend on the base crate.
+pub fn print_skip(message: &str) {
+    bald_test_support_base::print_skip(message);
+}
+
+/// Skip this test when a prerequisite is missing, with the caller's reason
+/// ("skipping: ...") or else the prerequisite's own text.
 #[macro_export]
 macro_rules! skip_unless {
-    ($ready:expr $(, $($reason:tt)+)?) => {
+    ($ready:expr) => ($crate::skip_unless!($ready, "skipping: needs {}", stringify!($ready)));
+    ($ready:expr, $($reason:tt)+) => {
         if !$ready {
-            $(eprintln!($($reason)+);)?
+            $crate::print_skip(&format!($($reason)+));
             return;
         }
     };

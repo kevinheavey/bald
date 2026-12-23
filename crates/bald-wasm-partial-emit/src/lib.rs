@@ -616,6 +616,15 @@ pub fn emit(
     }
     bald_wasm_metadata::metadata::append(&mut out.bytes, objects, active, features, opts);
     if opts.print_map || opts.map.is_some() {
+        let named: hashbrown::HashSet<(usize, usize)> = (refs.iter())
+            .map(|r| (r.0, &objects[r.0].symbols[r.1]))
+            .filter(|(_, s)| s.kind == 1 && !s.undefined())
+            .map(|(oi, s)| (oi, s.index as usize))
+            .collect();
+        let unnamed = (objects.iter().enumerate())
+            .flat_map(|(oi, object)| (0..object.data.len()).map(move |di| (oi, di)))
+            .filter(|segment| !named.contains(segment))
+            .filter_map(|segment| data_ids.get(&segment).map(|&group| (segment, group)));
         let rows = refs
             .iter()
             .filter(|r| {
@@ -643,6 +652,12 @@ pub fn emit(
                     values.get(&r).and_then(|&i| data_layout.groups.get(i as usize)).map_or(".bss", |g| g.name.as_str())
                 })
             })
+            .chain(unnamed.map(|((oi, di), group)| {
+                let offset = data_layout.offsets.get(&(oi, di)).copied().unwrap_or(0) as u64;
+                let address = segment_addresses.get(&(oi, di)).copied().unwrap_or(offset);
+                let location = Location::Data { segment: Some(group), offset, address };
+                MapSymbol::segment(&objects[oi], di, location, &data_layout.groups[group as usize].name)
+            }))
             .collect();
         reports::map(par, opts, &out.bytes, counts[0], counts[2], rows)?;
     }

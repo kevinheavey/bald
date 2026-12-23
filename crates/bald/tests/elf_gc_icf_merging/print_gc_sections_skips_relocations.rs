@@ -5,7 +5,7 @@ use bald_test_support_base::elf_core::TestDir;
 
 #[test]
 fn relocation_sections_are_not_reported() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "t.s",
         ".globl _start\n.section .text._start,\"ax\",@progbits\n_start: ret\n\

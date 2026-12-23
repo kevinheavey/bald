@@ -68,7 +68,7 @@ fn gnu_pe_delay_loaded_call_writes_its_address_slot() {
     ok(uncached_in(bald_test_support_base::bald_executable(), dir).arg("--no-fork").args(&args));
 
     let Some(mut command) = pe_command(&t.path("a.exe")) else {
-        eprintln!("skipping run: no Wine");
+        eprintln!("skipping: run: no Wine");
         return;
     };
     command.current_dir(dir).env("WINEDLLOVERRIDES", "winedbg.exe=d");

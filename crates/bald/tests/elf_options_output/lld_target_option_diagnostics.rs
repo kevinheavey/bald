@@ -21,7 +21,7 @@ const START: &str = ".globl _start\n_start: ret\n";
 
 #[test]
 fn lld_takes_cet_report_and_zicfilp_policies_on_their_targets_only() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let x86 = llvm_mc_file(&t.path(""), "x86_64-linux-gnu", &[], "x86", START);
     let arm = llvm_mc_file(&t.path(""), "aarch64-linux-gnu", &[], "arm", START);
     let riscv = llvm_mc_file(&t.path(""), "riscv64-linux-gnu", &[], "riscv", START);
@@ -47,7 +47,7 @@ fn lld_takes_cet_report_and_zicfilp_policies_on_their_targets_only() {
 /// is shared): it warns and marks nothing.
 #[test]
 fn gnu_mode_ignores_force_ibt() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let x86 = llvm_mc_file(&t.path(""), "x86_64-linux-gnu", &[], "x86", START);
     let out = t.path("out");
     let (output, stderr) = link(None, &["-z", "force-ibt"], &x86, &out);
@@ -63,7 +63,7 @@ fn gnu_mode_ignores_force_ibt() {
 /// its target default while `-N` or `-n` turns paging off.
 #[test]
 fn lld_warns_about_page_sizes_without_paging() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let x86 = llvm_mc_file(&t.path(""), "x86_64-linux-gnu", &[], "x86", START);
     let out = t.path("out");
     let max = "-z max-page-size set, but paging disabled by omagic or nmagic";
@@ -87,7 +87,7 @@ fn lld_warns_about_page_sizes_without_paging() {
 /// library's. COMMON symbols and section definitions are kept silently.
 #[test]
 fn lld_warns_about_keep_unique_names_it_cannot_find() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let dir = t.path("");
     let lib = llvm_mc_file(&dir, "x86_64-linux-gnu", &[], "s", ".globl sfun\n.type sfun,@function\nsfun: ret\n");
     let so = t.path("libs.so");

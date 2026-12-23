@@ -11,7 +11,7 @@ import tempfile
 
 from link_dynamic import damaged, sections
 from link_dynamic_objects import compile_c, link
-from link_reference_tools import compare_file, require, run
+from link_reference_tools import compare_file, require, run, versioned
 
 
 CONSUMER = """
@@ -103,9 +103,10 @@ def check_got(ref, obj, path, args):
             fields.append(p-ranges[".text"][0])
         cursor += size
     require(len(fields) > 2 and set(targets) == set(slots), fields)
-    for label, delta in [(".got", 8), (".text", fields[0]-1), (".text", fields[-1]),
-                         (".rela.dyn", 24+8), (".rela.plt", 12)]:
-        damaged(ref, path, args, label, delta, "uncaught exception")
+    # The loader overwrites the slots, whose relocations give the values.
+    for label, delta in [(".text", fields[0]-1), (".text", fields[-1]),
+                         (".rela.dyn", 24), (".rela.dyn", 24+12), (".rela.plt", 12)]:
+        damaged(ref, path, args, label, delta, "link-reference: ")
 
 
 def shared(ref, tools, cc):
@@ -149,17 +150,17 @@ def program(ref, tools):
             for mode in [{}, {"LD_BIND_NOW": "1"}]:
                 p = subprocess.run([out], cwd="/", env=mode, capture_output=True, timeout=10)
                 require((p.returncode, p.stdout, p.stderr) == (42, b"", b""), p)
+    # An addend that does not belong to the end of the instruction gives it another address.
     source = Path("start.o").read_bytes()
-    code, _ = sections(source)[".text"]
     table, _ = sections(source)[".rela.text"]
-    for pos in [code+1, code+3, table+16, table+24+16]:
+    for pos, name in [(table+16, "cell"), (table+24+16, "scale_value")]:
         broken = bytearray(source)
         broken[pos] ^= 1
         Path("bad.o").write_bytes(broken)
-        run(ref, "-o", "bad", *args, "bad.o", "base.so", failure="GOTPCREL")
-    run("as", "--64", "-o", "wrong.o", "-", source=START.replace("*scale_value@", "*cell@"))
-    run(ref, "-o", "bad", *args, "wrong.o", "base.so", failure="expected indirect function")
-    require(not Path("bad").exists(), "published a rejected GOT operand")
+        flags = [*args, "bad.o", "base.so"]
+        run(ref, "-o", "bad", *flags)
+        run(ref.with_name("SystemLinkRunMain"), "operands", "bad", *flags,
+            failure=f"an instruction loads another address than that of {name}")
 
 
 def compare(ref, tools, cc):
@@ -191,7 +192,7 @@ def compare(ref, tools, cc):
             struct.pack_into("<i", bad, code+3, dest-code-7)
             Path("redirected").write_bytes(bad)
             compare_file(ref, "redirected", *args, failure="reference to `cell' differs")
-            damaged(ref, out, args, ".text", 1, "changed caller instructions", "file")
+            damaged(ref, out, args, ".text", 1, "changed caller instructions")
             dso = Path(f"shared-{name}-{binding}.so").resolve()
             args = [*flags, "-shared", "-soname", "client.so", "calls.o", "base.so"]
             run(tool, "-o", dso, *args)
@@ -213,7 +214,7 @@ def main():
             compile_c(cc, "base.o", BASE)
             compile_c(cc, "other.o", "long cell=10; long scale_value(long n){return 3*n;}")
             for name in ["base", "other"]:
-                link(ref, name+".so", ["-shared", "-soname", name+".so", "--version", "API", name+".o"])
+                link(ref, name+".so", ["-shared", "-soname", name+".so", versioned("API"), name+".o"])
             shared(ref, tools, cc)
             program(ref, tools)
             compare(ref, tools, cc)

@@ -31,6 +31,7 @@ bald-input-name.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 bald-resolve-types.workspace = true
+bald-resolve-walk.workspace = true
 bald-name-routes.workspace = true
 bald-par.workspace = true
 

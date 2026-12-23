@@ -28,7 +28,7 @@ fn link(t: &P, out: &str, inputs: &[&Path], extra: &[&str]) -> PathBuf {
 /// after `.text`.
 #[test]
 fn lld_link_standard_output_sections_follow_lld_creation_order() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "a",
@@ -51,7 +51,7 @@ fn lld_link_standard_output_sections_follow_lld_creation_order() {
 /// and 18 agree).
 #[test]
 fn lld_link_custom_output_sections_are_sorted_by_name() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "a",
@@ -69,7 +69,7 @@ fn lld_link_custom_output_sections_are_sorted_by_name() {
 /// holes" left when stripping discardable sections.
 #[test]
 fn lld_link_discardable_custom_sections_go_last() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "a",
@@ -86,7 +86,7 @@ fn lld_link_discardable_custom_sections_go_last() {
 /// section and protection covered alongside the ordinary section order.
 #[test]
 fn gnu_pe_builtin_layout_follows_the_default_script() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.assemble(
         "g",
         "x86_64-w64-windows-gnu",
@@ -119,7 +119,7 @@ fn time_date_stamp(image: &Path) -> u32 {
 /// driver, whose default is `--insert-timestamp`.
 #[test]
 fn lld_personalities_stamp_source_date_epoch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(&t, "a", ".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n");
     let image = t.path("a.exe");
     t.as_lld_link()
@@ -151,7 +151,7 @@ fn lld_personalities_stamp_source_date_epoch() {
 /// link.exe does.
 #[test]
 fn lld_link_header_size_skips_sections_removed_as_empty() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = x64(
         &t,
         "l1",
@@ -168,7 +168,7 @@ fn lld_link_header_size_skips_sections_removed_as_empty() {
 /// table keeps the import library's ordinal hint (LLD 23 and 18).
 #[test]
 fn lld_link_delay_import_hints_are_zero() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let def = write_fixture(t.path("d.def"), "LIBRARY d.dll\nEXPORTS\n f @7\n");
     let lib = t.path("d.lib");
     let status = std::process::Command::new("llvm-lib")

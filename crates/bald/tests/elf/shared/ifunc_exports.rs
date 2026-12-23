@@ -53,7 +53,7 @@ fn check_preemptible_ifunc(flags: &[&str]) {
 
 #[test]
 fn symbolic_functions_keeps_ifunc_data_words_symbolic() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let src = t.write("word.c", "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn;\n");
     let library = t.path("libword.so");
     with_bald("gcc", &t)
@@ -67,7 +67,7 @@ fn symbolic_functions_keeps_ifunc_data_words_symbolic() {
 
 #[test]
 fn symbolic_functions_splits_ifunc_got_and_data_binding() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let src = t.write("mixed.c", "static int impl(int x){return x*11;} static void *res(void){return impl;} int ifn(int) __attribute__((ifunc(\"res\"))); int (*ifn_dptr)(int)=ifn; int (*get(void))(int){return ifn;}\n");
     let library = t.path("libmixed.so");
     with_bald("gcc", &t)

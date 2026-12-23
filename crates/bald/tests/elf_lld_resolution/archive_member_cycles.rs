@@ -19,7 +19,8 @@ fn member(t: &AsmLinks, name: &str, strong: &[&str], weak: &[&str], needs: &[&st
 
 /// lld keeps the first weak definition that it reads. It reads a member's
 /// references depth first, so of members that need each other the one that
-/// something else needs comes first, wherever it is in the archive.
+/// something else needs comes first, wherever it is in the archive. Where only
+/// the entry asks for a member, all of them load after the last input.
 #[test]
 fn of_members_that_need_each_other_the_first_read_gives_the_weak_definition() {
     let Some(t) = AsmLinks::with_tools(&["clang", "ar", "nm", "readelf", "llvm-objcopy"]) else { return };
@@ -30,16 +31,22 @@ fn of_members_that_need_each_other_the_first_read_gives_the_weak_definition() {
         member(&t, "m2", &["s2"], &["u"], &["s3"]),
         member(&t, "m4", &["s4"], &["w"], &["s3"]),
     ];
-    let archive = t.archive("cycle.a", &members.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut members: Vec<_> = members.iter().map(String::as_str).collect();
+    let archive = t.archive("cycle.a", &members);
+    members.push(&start);
+    let whole = t.archive("whole.a", &members);
     let [lld, bald] = t.lld_pair(bald_test_support_lld::Flavor::LdLld);
-    for (linker, args) in [(&lld, vec![]), (&bald, vec![]), (&bald, vec!["--why-extract=why"])] {
-        t.link_ok(linker, &[&[start.as_str(), &archive, "-z", "notext"][..], &args].concat());
+    let linkers = [(&lld, vec![]), (&bald, vec![]), (&bald, vec!["--why-extract=why"])];
+    let inputs = [vec![start.as_str(), &archive], vec!["-m", "elf_x86_64", &whole]];
+    for ((linker, args), inputs) in linkers.iter().flat_map(|linker| inputs.iter().map(move |inputs| (linker, inputs)))
+    {
+        t.link_ok(linker, &[&inputs[..], &["-z", "notext"], args].concat());
         let (base, text) = (t.symbol_value("_start"), t.dump(".text"));
         let kept = ["w", "v", "u"].map(|name| {
             let at = (t.symbol_value(name) - base) as usize;
             String::from_utf8_lossy(&text[at..at + 4]).trim().to_owned()
         });
-        assert_eq!(kept, ["m4", "m3", "m0"], "{linker:?} {args:?}");
+        assert_eq!(kept, ["m4", "m3", "m0"], "{linker:?} {args:?} {inputs:?}");
     }
 }
 

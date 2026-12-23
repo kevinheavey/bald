@@ -65,7 +65,7 @@ fn partial_zero_fdes_follow_personality_and_keep_relinkable_cie_offsets() {
 
 #[test]
 fn partial_zero_pruning_preserves_relocation_computed_riscv_ranges() {
-    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["llvm-mc"]) else { return };
     let object = assemble(
         &t,
         "riscv64-linux-gnu",
@@ -88,7 +88,7 @@ fn partial_zero_pruning_preserves_relocation_computed_riscv_ranges() {
 
 #[test]
 fn partial_cie_compaction_keeps_later_personality_relocations() {
-    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["llvm-mc"]) else { return };
     let object = assemble(
         &t,
         "x86_64-linux-gnu",
@@ -253,7 +253,7 @@ fn table_source(length: u32, tail: &str) -> String {
 /// unless it ends in a terminator: that one ends the program's table.
 #[test]
 fn partial_table_padding_keeps_a_final_terminator() {
-    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["llvm-mc"]) else { return };
     for (name, length, tail, size, terminators) in [("short", 20, "", 0x30, 0), ("ended", 24, ".long 0\n", 0x34, 1)] {
         let object = assemble_named(&t, name, "x86_64-linux-gnu", &table_source(length, tail));
         for lld in [false, true] {
@@ -270,7 +270,7 @@ fn partial_table_padding_keeps_a_final_terminator() {
 /// frames aborted on its first throw. GNU ld drops all but the last input's.
 #[test]
 fn partial_gnu_table_keeps_only_the_last_inputs_terminator() {
-    let Some(t) = TestDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(t) = TestDir::with_tools(&["llvm-mc"]) else { return };
     let table = assemble_named(&t, "table", "x86_64-linux-gnu", &table_source(20, ""));
     let end = ".section .eh_frame,\"a\",@progbits\n.p2align 2\n.long 0\n";
     let end = assemble_named(&t, "end", "x86_64-linux-gnu", end);

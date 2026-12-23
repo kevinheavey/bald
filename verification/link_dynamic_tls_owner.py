@@ -14,7 +14,7 @@ from link_libc import INTERP
 from link_libc_throw import execute
 from link_reference_frame_audit import without_sections
 from link_reference_tools import (
-    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+    assemble, at, compare_linked, hosted, refuse_linked, rela_entries, require, run, symbol_name,
 )
 
 
@@ -111,20 +111,19 @@ def compare(ref, tools, model, flags, packed):
     build("gcc", "hooks.o", ["-ffunction-sections", *flags, *extra], SOURCE)
     build("gcc", "client.o", ["-fPIE"], CLIENT)
     lib = Path("hooks.so")
+    loader = [INTERP] if model in ("gd", "ld") else []
     opts = [*(["-z", "pack-relative-relocs"] if packed else []),
-            "-shared", "-soname", lib, "hooks.o"]
+            "-shared", "-soname", lib, "hooks.o", *loader]
     args = [*FLAGS, "client.o"]
     out = Path("client")
     original = Path("first.so")
     link(ref, original, opts)
-    original.write_bytes(without_sections(original.read_bytes()))
-    link(ref, out, [*args, original])
-    loader = [INTERP] if model in ("gd", "ld") else []
+    link(ref, out, hosted(*args, original))
     for tool in [ref, *tools]:
         if tool == ref:
             lib.write_bytes(original.read_bytes())
         else:
-            run(tool, "--eh-frame-hdr", "-o", lib, *opts, *loader)
+            run(tool, "--eh-frame-hdr", "-o", lib, *opts)
         data = lib.read_bytes()
         lib.write_bytes(without_sections(data))
         execute(out, [42])
@@ -149,10 +148,8 @@ def mixed(ref, tools, tag, flags, direct):
           "int value(void) {return state;} int other(void) {return last;}")
     build("gcc", "client.o", ["-fPIE"], CLIENT)
     objects = ["hooks.o", "reader.o"]
-    inputs = list(objects)
     if direct:
-        # Supply the prologue and epilogue to the native linkers.
-        # The reference writer emits these around the same call fragments.
+        # Calls from _init and _fini, between the prologues and epilogues that a C library supplies.
         parts = ""
         start = ""
         end = ""
@@ -161,19 +158,16 @@ def mixed(ref, tools, tag, flags, direct):
             parts += section + f'call {fn}\n'
             start += section + f'.globl _{name}\n.hidden _{name}\n_{name}:\nendbr64\nsub $8,%rsp\n'
             end += section + 'add $8,%rsp\nret\n'
-        objects.append(assemble("parts", parts))
-        inputs = [assemble("start", start), *objects, assemble("end", end)]
+        objects = [assemble("start", start), *objects, assemble("parts", parts), assemble("end", end)]
     args = [*FLAGS, "client.o"]
     lib = Path("mixed.so")
     original = Path("first.so")
-    opts = ["-shared", "-soname", lib]
-    link(ref, original, [*opts, *objects])
-    original.write_bytes(without_sections(original.read_bytes()))
+    opts = ["-shared", "-soname", lib, *objects, *([] if tag == "desc" else [INTERP])]
+    link(ref, original, opts)
     out = Path("client")
-    link(ref, out, [*args, original])
-    loader = [] if tag == "desc" else [INTERP]
+    link(ref, out, hosted(*args, original))
     for tool in tools:
-        run(tool, "--eh-frame-hdr", "-o", lib, *opts, *inputs, *loader)
+        run(tool, "--eh-frame-hdr", "-o", lib, *opts)
         data = lib.read_bytes()
         sec = sections(data)
         lib.write_bytes(without_sections(data))

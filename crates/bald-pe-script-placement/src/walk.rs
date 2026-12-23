@@ -28,6 +28,8 @@ pub struct Program<'a> {
     /// The import thunks' offset in `.text`, after all its input.
     pub import_thunks: Option<u64>,
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
+    /// Dropped sections that are no longer empty where they are now.
+    pub grown: Vec<OutputSectionId>,
 }
 pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
@@ -105,6 +107,7 @@ pub fn run<'a, const STRICT: bool>(
             tables: Vec::new(),
             sizes: FxHashMap::default(),
             import_thunks: None,
+            grown: Vec::new(),
         };
         let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
         let mut image_dot = opts.image.base + headers;
@@ -197,7 +200,9 @@ pub fn run<'a, const STRICT: bool>(
                         (None, Some(expr)) => Some(bald_script_expr::eval(expr, &env)?),
                         (None, None) => None,
                     };
-                    let minimum = if dropped { 1 } else { p.sect_align };
+                    // `layout` aligns a dropped section that is empty only then.
+                    let aligned = !dropped || section.align >= p.sect_align;
+                    let minimum = if aligned { p.sect_align } else { 1 };
                     let address = if repeated {
                         opts.image.base + section.rva
                     } else if let Some(value) = value {
@@ -449,11 +454,14 @@ pub fn run<'a, const STRICT: bool>(
                         size = base + last + p.thunk_size;
                     }
                     if dropped {
-                        ensure!(
-                            size == 0,
-                            "PE script section {} is empty only until symbols move",
-                            String::from_utf8_lossy(&section.name)
-                        );
+                        if size != 0 {
+                            ensure!(
+                                !aligned,
+                                "PE script section {} is empty only until symbols move",
+                                String::from_utf8_lossy(&section.name)
+                            );
+                            program.grown.push(id);
+                        }
                     } else {
                         program.sizes.insert(id, (size, alignment));
                     }

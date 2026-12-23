@@ -18,14 +18,14 @@ impl Case {
     pub(super) fn new(source: &str, tools: &[&str]) -> Option<Self> {
         static PLUGIN: Once<Option<PathBuf>> = Once::new();
         let Some(plugin) = PLUGIN.get_or_init(clang_llvmgold_path).as_deref() else {
-            eprintln!("skipping {source}: clang's LLVMgold.so is unavailable");
+            eprintln!("skipping: {source}: clang's LLVMgold.so is unavailable");
             return None;
         };
         for tool in tools {
             // LLVM 19's llvm-lto2 only handles options after a subcommand.
             let probe: &[&str] = if *tool == "llvm-lto2" { &["run", "--help"] } else { &["--version"] };
             if !Command::new(llvm_tool(plugin, tool)).args(probe).output().is_ok_and(|out| out.status.success()) {
-                eprintln!("skipping {source}: {tool} is unavailable");
+                eprintln!("skipping: {source}: {tool} is unavailable");
                 return None;
             }
         }
@@ -45,7 +45,7 @@ impl Case {
         let known = std::fs::read(self.plugin)
             .is_ok_and(|bytes| bytes.windows(name.len()).any(|window| window == name.as_bytes()));
         if !known {
-            eprintln!("skipping {}: {} has no {name} option", self.source.display(), self.plugin.display());
+            eprintln!("skipping: {}: {} has no {name} option", self.source.display(), self.plugin.display());
         }
         known
     }
@@ -56,7 +56,7 @@ impl Case {
             .output()
             .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "ON");
         if !enabled {
-            eprintln!("skipping {}: requires an assertions-enabled LLVM build", self.source());
+            eprintln!("skipping: {}: requires an assertions-enabled LLVM build", self.source());
         }
         enabled
     }
@@ -68,7 +68,7 @@ impl Case {
         if major.and_then(|value| value.parse::<u32>().ok()).is_some_and(|major| major >= minimum) {
             return true;
         }
-        eprintln!("skipping {}: requires LLVM {minimum} or later", self.source());
+        eprintln!("skipping: {}: requires LLVM {minimum} or later", self.source());
         false
     }
 
@@ -173,6 +173,8 @@ impl Case {
 }
 
 fn llvm_tool(plugin: &Path, program: &str) -> PathBuf {
+    // Ubuntu links /usr/lib/LLVMgold.so to the plugin in LLVM's own prefix.
+    let plugin = plugin.canonicalize().unwrap();
     let beside_plugin = plugin.parent().unwrap().join("../bin").join(program);
     if beside_plugin.is_file() { beside_plugin } else { program.into() }
 }

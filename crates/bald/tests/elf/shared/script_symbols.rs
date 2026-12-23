@@ -20,7 +20,7 @@ fn run_here(t: &TestDir, program: &str, args: &[&str]) -> String {
 /// to it (GNU ld PR 32443).
 #[test]
 fn section_relative_script_symbols_are_relocated() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("s.lds", SCRIPT);
     t.write(
         "l.c",
@@ -78,7 +78,7 @@ fn section_relative_script_symbols_are_relocated() {
 /// the library resolves it. GNU ld and lld both export it.
 #[test]
 fn defsym_absolute_is_exported_from_shared_library() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("l.c", "extern char absy[];\nchar *lib_abs(void) { return absy; }\n");
     t.write(
         "m.c",

@@ -98,11 +98,7 @@ impl Md {
     }
 
     pub fn with_tools() -> Option<Self> {
-        Self::with_tools_quiet().or_else(|| bald_test_support_base::skip("clang/llvm tools for Mach-O are missing"))
-    }
-
-    pub fn with_tools_quiet() -> Option<Self> {
-        have_tools().then(Self::new)
+        have_tools().then(Self::new).or_else(|| bald_test_support_base::skip("clang/llvm tools for Mach-O are missing"))
     }
 
     pub fn new() -> Self {

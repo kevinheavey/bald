@@ -178,7 +178,7 @@ fn unsupported_machines_are_refused_naming_the_supported_ones() {
             return;
         };
         if !compiled.status.success() {
-            eprintln!("skipping {target}: clang cannot assemble for it");
+            eprintln!("skipping: {target}: clang cannot assemble for it");
             continue;
         }
         let out = Command::new(env!("CARGO_BIN_EXE_bald"))

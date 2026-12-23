@@ -7,12 +7,12 @@ use super::support::{Case, GNU, gnu_tools, windows_cases};
 #[test]
 fn raw_dylib_whitespace() {
     if !gnu_tools() || !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     let dlltool = mingw_tool("x86_64", "dlltool");
     if !has(&dlltool) {
-        eprintln!("requires {dlltool}");
+        eprintln!("skipping: requires {dlltool}");
         return;
     }
     let case = Case::new(GNU);
@@ -41,12 +41,12 @@ fn main() {
 #[test]
 fn raw_dylib_inline_cross_dylib() {
     if !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     for case in windows_cases() {
         if case.target == GNU && !has(&mingw_tool("x86_64", "dlltool")) {
-            eprintln!("requires a MinGW dlltool for the GNU lane");
+            eprintln!("skipping: requires a MinGW dlltool for the GNU lane");
             continue;
         }
         case.source(
@@ -141,14 +141,14 @@ fn raw_dylib_cross_compilation() {
     use super::support::{GNU32, NO_CORE};
 
     if !has("llvm-objdump") || !has("llvm-readobj") {
-        eprintln!("requires llvm-objdump and llvm-readobj");
+        eprintln!("skipping: requires llvm-objdump and llvm-readobj");
         return;
     }
     for (target, expected, other) in [(GNU32, "coff-i386", "coff-x86-64"), (GNU, "coff-x86-64", "coff-i386")] {
         let case = Case::new(target);
         let arch = target.split('-').next().unwrap();
         if !has(&mingw_tool(arch, "dlltool")) {
-            eprintln!("requires a MinGW dlltool for {target}");
+            eprintln!("skipping: requires a MinGW dlltool for {target}");
             continue;
         }
         case.source(
@@ -171,11 +171,12 @@ pub fn call() {{ unsafe {{ imported(); }} }}
 #[test]
 fn raw_dylib_custom_dlltool() {
     if !gnu_tools() || !has("llvm-readobj") {
+        eprintln!("skipping: needs the COFF tools and llvm-readobj");
         return;
     }
     let dlltool = mingw_tool("x86_64", "dlltool");
     if !has(&dlltool) {
-        eprintln!("requires {dlltool}");
+        eprintln!("skipping: requires {dlltool}");
         return;
     }
     let case = Case::new(GNU);

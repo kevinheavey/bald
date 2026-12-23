@@ -122,7 +122,7 @@ const WORD_PROGRAM: &str = "#include <stdio.h>\n\
 /// LLD 23's export of the canonical IFUNC: `STT_FUNC` at its `.iplt` entry.
 fn assert_exported_word_ifunc_is_canonical(target: &Target, dir: &Path, bin: &Path) {
     let gcc = format!("{}-gcc", target.triple);
-    skip_unless!(available(&gcc), "skipping the gcc check: {gcc} is not available");
+    skip_unless!(available(&gcc), "skipping: the gcc check: {gcc} is not available");
     std::fs::write(dir.join("word.c"), WORD_PROGRAM).expect("write word.c");
     link_ok(
         uncached_in(&gcc, dir).arg(format!("-B{}/", bin.display())).args([

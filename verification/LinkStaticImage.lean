@@ -220,8 +220,10 @@ instance (t : Table) (b : ByteArray) : Decidable (t.Holds b) := by
 def targets (address : List Nat → Option Nat) (stubs : List StaticIfunc.Stub) : Option (List Target) :=
   stubs.mapM fun s => do return ⟨← address s.name,← address s.target⟩
 
-/-- One table of bindings and bases serves every stub. -/
-def indexedAddress (x : Placed) : List Nat → Option Nat :=
+/-- One table of bindings and bases serves every stub. Without `macro_inline`
+Lean compiles a function that returns a function with all their arguments, and
+would build the tables again for each name. -/
+@[macro_inline] def indexedAddress (x : Placed) : List Nat → Option Nat :=
   let index := winners x.job.source.input
   let bases := AddressIndex.build x.layout
   fun name => (index.find (key name)).map fun d =>

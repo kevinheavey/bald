@@ -22,10 +22,19 @@ const DEFINES: u32 = 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
 /// What a strong reference is not: a definition, or weak (bit 19).
 const NOT_ASKED: u32 = DEFINES | 1 << 19;
 
+/// A changed input: its strong references and definitions now, and what it
+/// defined in the image, where the link's own record may be older.
+pub struct Edited {
+    pub asks: Vec<Key>,
+    pub defines: Vec<Key>,
+    pub defined: Vec<Key>,
+}
+
 /// How each recorded input asks now: a changed one as it is (`current`, by
 /// stable key), one a patch placed as the patches recorded it, the rest as
 /// the link recorded them; and the stable key of a path.
-pub type Now<'n> = (&'n FxHashMap<&'n str, Vec<Key>>, &'n dyn Fn(&str) -> Option<Vec<Key>>, &'n dyn Fn(&str) -> String);
+pub type Now<'n> =
+    (&'n FxHashMap<&'n str, Edited>, &'n dyn Fn(&str) -> Option<Vec<Key>>, &'n (dyn Fn(&str) -> String + Sync));
 
 /// Fail if a name the edit asks for no longer (`dropped`) is defined by a
 /// recorded input loaded when asked (`lazy`) that a full link may no
@@ -41,26 +50,31 @@ pub fn dropped(
     let keys = |entry: &EntryView<'_>, wanted: fn(u32) -> bool| -> Vec<Key> {
         entry.meta.iter().filter(|m| wanted(m.flags)).map(|m| (m.len, m.h, m.c)).collect()
     };
-    let drops = |entry: &EntryView<'_>| {
+    let drops = |path: &[u8], entry: &EntryView<'_>| {
+        let edited = || current.get(stable(std::str::from_utf8(path).ok()?).as_str());
         entry.meta.iter().any(|m| m.flags & DEFINES != 0 && dropped.contains(&(m.len, m.h, m.c)))
+            || edited().is_some_and(|edited| edited.defined.iter().any(|name| dropped.contains(name)))
     };
-    if dropped.is_empty() || !par.iter(recorded).any(|&(path, entry)| drops(entry) && lazy(path)) {
+    if dropped.is_empty() || !par.iter(recorded).any(|&(path, entry)| lazy(path) && drops(path, entry)) {
         return Ok(());
     }
     let inputs: Vec<Input<'_>> = (recorded.iter())
         .filter_map(|&(path, entry)| {
             let key = std::str::from_utf8(path).ok()?;
             let stable_key = stable(key);
-            let asks = match current.get(stable_key.as_str()) {
-                Some(now) => now.clone(),
-                None => patched(&stable_key).unwrap_or_else(|| keys(entry, |flags| flags & NOT_ASKED == 0)),
+            let (asks, defines) = match current.get(stable_key.as_str()) {
+                Some(now) => (now.asks.clone(), now.defines.clone()),
+                None => (
+                    patched(&stable_key).unwrap_or_else(|| keys(entry, |flags| flags & NOT_ASKED == 0)),
+                    keys(entry, |flags| flags & DEFINES != 0),
+                ),
             };
-            Some(Input { key, lazy: lazy(path), defines: keys(entry, |flags| flags & DEFINES != 0), asks })
+            Some(Input { key, lazy: lazy(path), defines, asks })
         })
         .collect();
     let kept = kept(&inputs, &imported());
     let gone = |&(path, entry): &(&[u8], &EntryView<'_>)| {
-        drops(entry) && lazy(path) && std::str::from_utf8(path).is_ok_and(|key| !kept.contains(key))
+        lazy(path) && drops(path, entry) && std::str::from_utf8(path).is_ok_and(|key| !kept.contains(key))
     };
     if recorded.iter().any(gone) {
         return Err("the edit no longer asks for a name that may have had an input loaded".into());

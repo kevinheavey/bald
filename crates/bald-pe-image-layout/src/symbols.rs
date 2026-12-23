@@ -10,6 +10,8 @@ use bald_pe_write_prepare::Prepared;
 use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 pub struct Symbols<'a> {
     pub absolutes: FxHashMap<&'a [u8], u64>,
@@ -545,26 +547,47 @@ fn resolve_aliases<'a>(
         );
         return;
     }
-    loop {
-        let before = definitions.len();
-        for &(name, fallback) in &prepared.weak_aliases {
-            if name != b"__ImageBase"
-                && !definitions.contains_key(name)
-                && let Some(definition) = definitions.get(fallback).copied()
-            {
-                definitions.insert(name, definition);
-            }
+    let weak = prepared.weak_aliases.iter().filter(|(name, _)| *name != b"__ImageBase");
+    let directives =
+        prepared.directive_aliases.iter().filter(|(from, _)| !prepared.coff_weak_by_source.contains_key(from));
+    settle(weak.chain(directives), |name, fallback| {
+        if !definitions.contains_key(name)
+            && let Some(definition) = definitions.get(fallback).copied()
+        {
+            definitions.insert(name, definition);
+            return true;
         }
-        for &(from, to) in &prepared.directive_aliases {
-            if !definitions.contains_key(from)
-                && !prepared.coff_weak_by_source.contains_key(from)
-                && let Some(target) = definitions.get(to).copied()
-            {
-                definitions.insert(from, target);
-            }
+        false
+    });
+}
+
+/// Define aliases in order, pass after pass, until a pass defines none.
+/// `define` returns whether it did. Past a few passes, only the aliases of
+/// newly defined names are tried again, at their turns.
+fn settle<'a: 'b, 'b>(
+    aliases: impl Iterator<Item = &'b (&'a [u8], &'a [u8])> + Clone,
+    mut define: impl FnMut(&'a [u8], &'a [u8]) -> bool,
+) {
+    for _ in 0..4 {
+        let mut defined = false;
+        for &(name, fallback) in aliases.clone() {
+            defined |= define(name, fallback);
         }
-        if definitions.len() == before {
-            break;
+        if !defined {
+            return;
+        }
+    }
+    let aliases: Vec<_> = aliases.collect();
+    let mut dependents: FxHashMap<&[u8], Vec<usize>> = FxHashMap::default();
+    for (at, (_, fallback)) in aliases.iter().enumerate() {
+        dependents.entry(fallback).or_default().push(at);
+    }
+    let mut turns: BinaryHeap<_> = (0..aliases.len()).map(|at| Reverse((0, at))).collect();
+    while let Some(Reverse((pass, at))) = turns.pop() {
+        let &(name, fallback) = aliases[at];
+        if define(name, fallback) {
+            let dependents = dependents.get(name).into_iter().flatten();
+            turns.extend(dependents.map(|&next| Reverse((pass + usize::from(next <= at), next))));
         }
     }
 }
@@ -577,23 +600,20 @@ pub fn resolve_absolute_aliases<'a>(
     alternate: &[(&'a [u8], &'a [u8])],
     coff_weak: &FxHashMap<&'a [u8], &'a [u8]>,
 ) {
-    loop {
-        let before = definitions.len() + absolutes.len();
-        let eligible = alternate.iter().filter(|(name, _)| !coff_weak.contains_key(name));
-        for &(name, fallback) in weak.iter().chain(eligible) {
-            if name == b"__ImageBase" || definitions.contains_key(name) || absolutes.contains_key(name) {
-                continue;
-            }
-            if let Some(definition) = definitions.get(fallback).copied() {
-                definitions.insert(name, definition);
-            } else if let Some(value) = absolutes.get(fallback).copied() {
-                absolutes.insert(name, value);
-            }
+    let eligible = alternate.iter().filter(|(name, _)| !coff_weak.contains_key(name));
+    settle(weak.iter().chain(eligible), |name, fallback| {
+        if name == b"__ImageBase" || definitions.contains_key(name) || absolutes.contains_key(name) {
+            return false;
         }
-        if definitions.len() + absolutes.len() == before {
-            break;
+        if let Some(definition) = definitions.get(fallback).copied() {
+            definitions.insert(name, definition);
+        } else if let Some(value) = absolutes.get(fallback).copied() {
+            absolutes.insert(name, value);
+        } else {
+            return false;
         }
-    }
+        true
+    });
 }
 
 /// [`import_addresses`] for a count of distinct addresses before layout: in

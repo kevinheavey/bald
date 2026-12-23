@@ -70,7 +70,7 @@ int main(void) {
     def build_and_check_client(stage, target, source):
         dest = link_only(stage, target, "-Iapi", "-fPIE", "-pie", source, f"./{SONAME}")
         with ThreadPoolExecutor(max_workers=2) as subpool:
-            f_val = subpool.submit(shared.checks.validate, args.validator, dest, [])
+            f_val = subpool.submit(shared.checks.validate, args.validator, dest)
             f_run = subpool.submit(subprocess.run, [work / target], cwd=work, check=True, timeout=10, env=runtime)
             f_run.result()
             return f_val.result()
@@ -89,14 +89,14 @@ int main(void) {
 """)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        f_lib = pool.submit(shared.checks.validate, args.validator, capture, [])
-        f_reparent = pool.submit(shared.reject_reparented, args.validator, capture, version_map,
-                                 b"} XZ_5.2;", b"} XZ_5.0;", quiet=True)
+        f_lib = pool.submit(shared.checks.validate, args.validator, capture)
+        f_exports = pool.submit(shared.reject_unexported, args.validator, capture, version_map,
+                                 b"lzma_version_string", quiet=True)
         f_client = pool.submit(build_and_check_client, "client", "app", "client.c")
         f_compat = (pool.submit(build_and_check_client, "compat", "legacy", "compat.c")
                     if not args.generic else None)
         print("library", f_lib.result(), flush=True)
-        print("  changed ancestry", f_reparent.result(), flush=True)
+        print("  changed exports", f_exports.result(), flush=True)
         print("client", f_client.result(), flush=True)
         if f_compat is not None:
             print("compat", f_compat.result(), flush=True)

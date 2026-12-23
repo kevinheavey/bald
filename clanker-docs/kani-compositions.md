@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 5 harnesses with 24 goals. Native
+goals. Lean has taken over the last harness, so the Kani catalog is empty. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -330,7 +330,7 @@ whole-process execution remain outside the proof.
 ## Checking complete images over longer histories
 
 These x86-64 Linux runs exercise real linker processes and the
-[independent validator](../crates/bald-validate/README.md#checks). They
+[independent checker](system-link.md#comparing-other-linkers). They
 extend the examples beyond the bounds above. The symbolic coverage
 counts stay unchanged. Both the incremental and fresh images have to
 validate against the current objects at every stage.
@@ -346,8 +346,8 @@ validate against the current objects at every stage.
   a compensating addend and both signed 64-bit extremes. Ten image pairs
   agree byte for byte. A final null link recovers the initial image.
   Eight stale values and damage to either neighbor must fail.
-* [Packed relocations](../crates/bald-validate/tests/dynamic_history.rs)
-  crosses the 63-slot bitmap boundary, grows a second bitmap, shrinks to
+* Packed relocations, in a test of the [removed Rust validator](translation-validation.md),
+  crossed the 63-slot bitmap boundary, grows a second bitmap, shrinks to
   one word, empties the table and regrows it. The twelve stages require
   one full link, one null link and ten replacements. Fresh placement can
   change when the table disappears. The test compares symbol-relative
@@ -386,48 +386,7 @@ Induction therefore places no bound on the number of successful edits.
 The local checks below have explicit size and layout assumptions.
 They do not model arbitrary ELF parsing or prove that all edits succeed.
 
-X28–X36 now run through [Aeneas](aeneas.md) with overflow checks
-both enabled and disabled. The [first nine Rust edits](../scripts/validator-aeneas-mutations.tsv)
-preserve the original case IDs. Each one must change the result on a
-specific input and invalidate the named Lean proof. The
-[extraction script](../scripts/extract-aeneas-validators.py) selects the
-production items, projects TLS sections to the three fields that the
-checks read and gives each of the three TLS error strings a distinct
-code. It retains full section records for the history lookups.
-
-* [X28](../verification/aeneas/HistoryBounds.lean) characterizes
-  the file suffix after a terminal RELR table, including overflow
-  and the correspondence between file offsets and virtual addresses.
-  [X29 and X30](../verification/aeneas/HistoryTail.lean) check every
-  byte of an arbitrary suffix. A fresh slot requires nonzero active
-  length and a clear suffix of that length plus 64 KiB. Otherwise the
-  suffix has to match its predecessor at the current table boundary.
-  [Induction](../verification/aeneas/HistoryOrigins.lean) relates
-  each byte to its most recent active value or a clear allocation.
-  The caller supplies the verified active prefix and matching slot.
-* [X31](../verification/aeneas/HistoryTemplate.lean) gives the exact
-  ranges on either side of a moved TLS template.
-  [X32](../verification/aeneas/HistoryPreserve.lean) proves that a
-  successful check is equivalent to valid geometry, both images
-  covering the load and equality at **every** outside byte. Either
-  side can be empty. The native test moves the template four times
-  through a 16 KiB reserve.
-* [X33](../verification/aeneas/HistoryBounds.lean) gives the checked
-  interval after the active unwind rows, including an empty range at
-  EOF. [X34](../verification/aeneas/HistoryRetired.lean) accepts a
-  valid interval exactly when it is clear or the preceding image
-  agrees throughout and contains both section identities.
-* [X35](../verification/aeneas/HistoryData.lean) checks the first
-  matching section in an arbitrary predecessor list. A gap must fit
-  the current data. A nonzero gap needs the exact `.data` or `.rodata`
-  family and an identical range in the preceding slot. The native
-  tests cover duplicate keys, changed geometry and intervening clears.
-* [X36](../verification/aeneas/HistoryJump.lean) decodes a signed
-  x86-64 displacement, checks both address additions and compares
-  the results of the supplied old and new lookups under exact symbol
-  equality. [The routing proof](../verification/aeneas/HistoryRoute.lean)
-  connects the approved destination to a direct PLT32 call. Native
-  cases use real maps and reject a changed binding or stale destination.
+X28–X36 proved these checks of the [removed Rust validator](translation-validation.md) and were deleted with it.
 
 ### Properties from historical fixes
 
@@ -495,14 +454,7 @@ baseline, individual faults and remaining gaps.
   test inserts new keys in a 256-byte namespace.
   The split proof checks exemptions and every recovered byte for
   arbitrary names up to 16 bytes, including NUL.
-* [X48](../crates/bald-elf-replace-imports-kept/src/rescue/tests.rs)
-  starts after an edit breaks the recorded path to f12. The production
-  reverse walk must agree with reachability from the surviving roots
-  in two unchanged objects. The proof varies a reference from f4,
-  whether its owner is recorded and whether a live local section calls
-  f12. The caller can have section index zero or one. Kani starts with
-  one candidate object, decoded facts and intact parent chains.
-  A name match alone cannot keep f12 alive.
+* A [Lean proof](../verification/aeneas/BrokenChain.lean) of the ELF rescue walk replaced X48.
   A native test puts an unrecorded candidate before the caller and
   varies the call, root, local ancestor and return edge
   through the mapped parent table and rescue cache. Its 16 cases include
@@ -542,7 +494,7 @@ baseline, individual faults and remaining gaps.
 
 ## From bounded examples to arbitrary prefixes
 
-X48–X52 still exercise concrete combinations of stages. X53–X62 ask
+X49–X52 still exercise concrete combinations of stages. X55–X62 ask
 which results hold independently of the number of preceding items.
 Kani checks the empty state and the effect of one arbitrary step on
 a state satisfying the invariant, or checks an arbitrary item whose
@@ -550,21 +502,13 @@ result is independent of the others. Applying those results repeatedly
 uses the iteration and collection semantics described below. Kani
 does not unwind the entire linker over an unbounded input.
 
-* [X53–X54, ELF rescue](../crates/bald-elf-replace-imports-kept/src/rescue/induction.rs).
-  The initial worklist contains only the requested section. Each pending
-  caller has a path back to it. Given a real reverse edge, the next caller
-  either has an intact parent chain or goes onto the stack with its exact
-  object and section. A duplicate consumes no visit. A fresh pair consumes
-  one of the 256 visits or stops the search when none remain. Kani checks
-  the top entries, including a duplicate above a fresh caller, with two
-  representative keys, arbitrary owner and section numbers and any
-  remaining budget. Push and pop leave the lower stack untouched. This
-  argument assumes accurate edges, chain verdicts and first-visit answers.
-  The proof distinguishes an empty worklist from an exhausted budget.
-  A failed lookup or exhausted budget leaves the decision incomplete and
-  prevents re-placement. A native cyclic walk reaches a root at visit 256
-  and reports an incomplete search at 257. Executable tests also exercise
-  a renamed archive member and a caller beyond the visit limit.
+* ELF rescue (formerly X53–X54). [walk_exact](../verification/aeneas/BrokenChain.lean)
+  proves in Lean that the walk answers whether a section is kept, for any graph
+  of references. It gives up only at the 257th section or at an object that
+  cannot be read, and either prevents re-placement. A native cyclic walk
+  reaches a root at visit 256 and reports an incomplete search at 257.
+  Executable tests also exercise a renamed archive member and a caller
+  beyond the visit limit.
 * [X55–X56, RISC-V relaxation](../crates/bald-layout-relax/tests/proofs/lib.rs).
   The empty log deletes nothing. After any valid prefix, deleted bytes
   equal consumed bytes minus surviving bytes. Only the latest shortened
@@ -774,11 +718,11 @@ does not unwind the entire linker over an unbounded input.
   All three 64-byte headers have independent contents. Computing the maxima from
   input sections is outside this proof.
 
-* [X113](../crates/bald-macho-commands/src/proofs.rs) decodes 32-bit ARM and
-  64-bit ARM records emitted by `write_segment_with_sects` for initialized and
-  zerofill sections in reverse order. Vary the virtual base and file offset
-  independently. For representable extents and private tails, check segment
-  spans, addresses, offsets and visible sizes. Only diagnostics are stubbed.
+* X113, now the [MachoSegmentCommand](../verification/aeneas/MachoSegmentCommand.lean)
+  proof, covers a segment with any number of sections in any order, for 32-bit and 64-bit
+  images. `segment_exact` gives every byte of the command and its records. A record's size
+  leaves out the private tail. A number that needs more than 32 bits is refused in a 32-bit
+  image. `segment_reference` shows that the 64-bit bytes are those of the reference linker.
 
 * X115, now the [FinalSections](../verification/aeneas/FinalSections.lean) and
   [SectionNumbers](../verification/aeneas/SectionNumbers.lean) proofs, checks
@@ -861,39 +805,6 @@ does not unwind the entire linker over an unbounded input.
   status, whether the second claim mentions the defined name and native
   references independently for both names. It uses real IR claims with a
   two-slot set model for membership and removal.
-
-## Linux x86-64 validator
-
-[X133–X136](../crates/bald-validate-got/src/fields.rs) also run with
-`scripts/check-validators-aeneas.sh /path/to/aeneas`. The
-[decoder proof](../verification/aeneas/FieldDecode.lean) compares the
-extracted decoder and field width against the forward ABI expression
-over mathematical integers, reduced modulo 2⁶⁴ before checking the
-required sign or zero extension. It covers PC32/PLT32, PC64, absolute
-32/32S/64 and TLS TPOFF32/64 and DTPOFF32/64. It assumes a resolved
-target. [Byte round trips](../verification/aeneas/FieldObserved.lean)
-recover the original arbitrary payloads and the destination relative
-to the next instruction for a direct call with addend −4.
-[Partition by induction](../verification/aeneas/FieldSpans.lean) runs
-the extracted span calculation on any list of offsets and widths.
-Success means every byte belongs to exactly one relocation or untouched
-run. The two-field result includes adjacent fields and empty tails.
-The full caller, instruction parser and symbol resolution remain outside
-these proofs.
-
-[X137](../verification/aeneas/BucketSysv.lean) and
-[X138](../verification/aeneas/BucketHeader.lean) run in the same suite.
-They translate the complete [lookup validator](../crates/bald-validate-elf/src/hash.rs).
-Each proof starts with one bucket, fixed header fields and the symbol names
-`a` and `c`. The three u32 words for the head and links vary independently.
-SysV accepts exactly the two orders that visit both rows once and stop
-at zero. GNU additionally varies every bit of the 64-bit bloom word.
-The low probes at bits 6 and 8 and their shared probe at bit 24 are all
-required. Both chain words must match, with the terminal bit set only
-on the second. The [two edits](../scripts/validator-aeneas-mutations.tsv)
-admit a missing SysV row or an incomplete GNU probe pair.
-[Native tests](../crates/bald-validate-elf/tests/hash.rs) exercise more
-than one bucket, a later first row and the order of name lookups.
 
 ## Historical linker decisions across formats
 
@@ -1347,11 +1258,10 @@ scripts/check-spans-aeneas.sh /path/to/aeneas
 scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
 ```
 
-X108–X125 each cover one historical decision. Run X120 and X124 through Aeneas and the rest with
-Kani 0.68.0 from a committed revision.
+X108–X125 each cover one historical decision, now in Lean. For X113, X120 and X124, run
 
 ```sh
-python3 scripts/kani-mutations.py --exact X113
+scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-commands
 scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
@@ -1363,12 +1273,12 @@ python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas eh-frame-rea
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 
-For X48–X62, run the Kani and Lean checks, replay the faults and
+For X49–X62, run the Kani and Lean checks, replay the faults and
 exercise the native paths with
 
 ```sh
 python3 scripts/kani.py --parallel bald-elf-replace-imports-kept
-python3 scripts/kani-mutations.py --exact X48 X53 X54
+scripts/check-crates-aeneas.py --format relink /path/to/aeneas elf-replace-imports-kept
 scripts/check-wasm-symbols-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-elf-replace-imports-kept -p bald-layout-relax -p bald-pe-range-thunks -p bald-wasm-load-order -p bald-wasm-signature-variants -p bald-pdb-dbi
 cargo test --locked -p bald --test incremental_relinks --test riscv64 --test pe_arm64 --test wasm_links -- \
@@ -1410,8 +1320,6 @@ cargo test --locked -p bald-gc-closure --test closure
 python3 scripts/kani.py bald-dynamic bald-layout-veneer
 scripts/check-crates-aeneas.py --format pe /path/to/aeneas pdb-msf-write pdb-msf
 cargo test --locked -p bald-pdb-msf --test directory
-scripts/check-validators-aeneas.sh /path/to/aeneas
-cargo test --locked -p bald-validate-history -p bald-validate-placement -p bald-validate-got -p bald-validate-elf
 python3 scripts/check-composition-faults.py --check
 python3 scripts/check-composition-faults.py
 cargo test --locked -p bald-layout-dyn-info -p bald-dynamic --lib

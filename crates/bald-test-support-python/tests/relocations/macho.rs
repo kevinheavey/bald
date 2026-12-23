@@ -8,7 +8,7 @@ use super::{assert_checked, available, linker, llvm_tool, macho_sources::SOURCES
 fn check_macho(arch: &str) {
     let objdump = llvm_tool("LLVM_OBJDUMP", "llvm-objdump");
     if !available(OsStr::new("clang")) || !available(&objdump) {
-        eprintln!("skipping Mach-O relocation verification: requires clang and llvm-objdump");
+        eprintln!("skipping: Mach-O relocation verification: requires clang and llvm-objdump");
         return;
     }
     let bald = linker();

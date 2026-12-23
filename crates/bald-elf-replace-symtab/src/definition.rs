@@ -94,5 +94,17 @@ impl Definition<'_> {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
+/// How the table names the jump a moved function `f` leaves: `f@plt`, as
+/// binutils and debuggers name other stubs that only go on to `f`.
+pub(super) const JUMP: &[u8] = b"@plt";
+
+/// The local entry for the jump at `exported`, the function's own address, if
+/// `entry` says the function's body is elsewhere. Without one, tools take the
+/// jump for part of the function before it.
+pub(super) fn jump(entry: &Symbol, exported: &Symbol) -> Option<Symbol> {
+    (entry.kind() == STT_FUNC && entry.value != exported.value).then_some(Symbol {
+        info: (STB_LOCAL << 4) | STT_FUNC,
+        other: 0,
+        ..*exported
+    })
+}

@@ -348,14 +348,12 @@ pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -
             .collect()
     };
     if !weak.is_empty() {
+        let aliases = bald_macho_aliases::known(input.aliases, input.names);
         loop {
             let before = weak.len();
-            for (real, alias) in input.aliases {
-                if let Some(real) = input.names.find(real.as_bytes())
-                    && weak.contains(&real)
-                    && let Some(alias) = input.names.find(alias.as_bytes())
-                {
-                    weak.insert(alias);
+            for (real, alias) in &aliases {
+                if weak.contains(real) {
+                    weak.insert(*alias);
                 }
             }
             if weak.len() == before {
@@ -410,14 +408,12 @@ pub fn interposable_definitions(
         }
     }
     if !input.aliases.is_empty() {
+        let aliases = bald_macho_aliases::known(input.aliases, input.names);
         loop {
             let before = names.len();
-            for (real, alias) in input.aliases {
-                if let Some(real) = input.names.find(real.as_bytes())
-                    && names.contains(&real)
-                    && let Some(alias) = input.names.find(alias.as_bytes())
-                {
-                    names.insert(alias);
+            for (real, alias) in &aliases {
+                if names.contains(real) {
+                    names.insert(*alias);
                 }
             }
             if names.len() == before {

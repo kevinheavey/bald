@@ -207,7 +207,8 @@ pub fn rewrite(
                     if symbol.binding() == STB_LOCAL {
                         // Full links localize hidden globals. Retire their old
                         // entries too, rather than append a second definition.
-                        locals.contains(name) || globals.contains(name)
+                        // So does a jump's, which this patch names anew.
+                        locals.contains(name) || globals.contains(name) || name.ends_with(definition::JUMP)
                     } else {
                         globals.contains(name)
                     }
@@ -353,6 +354,10 @@ pub fn rewrite(
             }
             let offset = output.name(name)?;
             let (mut entry, exported) = definition.rows(offset, thunk_size, &section_of, tls_location)?;
+            if let Some(mut jump) = definition::jump(&entry, &exported).filter(|_| !bindings.discard_locals) {
+                jump.name = output.name(&[name, definition::JUMP].concat())?;
+                output.localized(jump);
+            }
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
             let form = match () {

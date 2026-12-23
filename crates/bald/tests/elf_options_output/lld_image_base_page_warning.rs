@@ -7,7 +7,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn an_unaligned_image_base_warns_as_in_lld() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("a.s", ".globl _start\n_start: ret\n");
     for (args, warns) in [
         (&["--image-base=0x123"][..], true),

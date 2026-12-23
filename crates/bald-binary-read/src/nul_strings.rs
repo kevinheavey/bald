@@ -1,6 +1,16 @@
 #[derive(Clone, Copy)]
 pub struct NulStrings<'a>(&'a [u8]);
 
+/// What an empty string table stands for: only the empty name, at zero.
+pub const EMPTY_NAMES: &[u8] = b"\0";
+
+/// Whether a table begins and ends with a NUL, as ELF requires, so that
+/// every offset inside it starts a terminated string.
+#[inline]
+pub fn nul_bounded(table: &[u8]) -> bool {
+    table.first().is_some_and(|&byte| byte == 0) && table.last().is_some_and(|&byte| byte == 0)
+}
+
 impl<'a> NulStrings<'a> {
     /// Non-empty data with a final NUL guarantees a terminator in every suffix.
     #[inline(never)]

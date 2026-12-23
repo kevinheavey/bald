@@ -3,7 +3,8 @@
 
 //! Direct observations across the plugin boundary. These check the
 //! recorded resolution, the actual binding and the consumer independently.
-use bald_validate_elf::{dynamic, parse_pie};
+use object::read::elf::{Dyn, ElfFile64};
+use object::{Endianness, Object, ObjectSymbol};
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -88,34 +89,18 @@ fn link(dir: &Path, flavor: &str, inputs: &[&str]) -> Link {
     args.extend_from_slice(inputs);
     run(dir, if gcc { "gcc" } else { "clang" }, &args);
     let data = fs::read(dir.join("app")).unwrap();
-    let image = parse_pie(&data).unwrap();
-    let mut tables = dynamic::read(&image, |name| {
-        matches!(
-            name,
-            b".dynstr"
-                | b".dynsym"
-                | b".dynamic"
-                | b".hash"
-                | b".gnu.hash"
-                | b".rela.dyn"
-                | b".rela.plt"
-                | b".got.plt"
-                | b".got"
-                | b".interp"
-                | b".gnu.version"
-                | b".gnu.version_r"
-        )
-    })
-    .unwrap();
-    let needed = tables
-        .tags
-        .take_needed()
-        .into_iter()
-        .map(|at| dynamic::string(tables.strings.data, at).unwrap().to_vec())
+    let image = ElfFile64::<Endianness>::parse(&data[..]).unwrap();
+    let table = image.elf_section_table();
+    let (rows, link) = table.dynamic(image.endian(), &data[..]).unwrap().unwrap();
+    let names = table.strings(image.endian(), &data[..], link).unwrap();
+    let needed = rows
+        .iter()
+        .filter(|row| row.d_tag(image.endian()) == u64::from(object::elf::DT_NEEDED))
+        .map(|row| names.get(row.d_val(image.endian()) as u32).unwrap().to_vec())
         .collect();
     let listing = run(dir, "readelf", &["--dyn-syms", "-W", "app"]);
     let version = listing.lines().any(|line| line.split_ascii_whitespace().nth(7) == Some("foo@V"));
-    let symbols = image.symbols.iter().filter(|s| s.section != 0).map(|s| s.name.to_vec()).collect();
+    let symbols = image.symbols().filter(|s| !s.is_undefined()).map(|s| s.name_bytes().unwrap().to_vec()).collect();
     let decisions = fs::read_to_string(dir.join("app.resolution.txt")).unwrap_or_default();
     let result =
         Command::new(dir.join("app")).env_clear().env("LD_LIBRARY_PATH", dir).status().unwrap().code().unwrap();

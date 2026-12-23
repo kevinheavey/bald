@@ -133,6 +133,7 @@ fn partial_entry_uses_the_driver_section_address_and_a_defined_global() {
 fn partial_entry_clears_the_thumb_bit_of_an_implicit_arm_start() {
     let assembler = "arm-linux-gnueabihf-as";
     if Command::new(assembler).arg("--version").output().is_err() {
+        eprintln!("skipping: {assembler} is not available");
         return;
     }
     let dir = &scratch_dir();

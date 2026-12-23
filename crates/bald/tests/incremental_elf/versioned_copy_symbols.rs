@@ -22,7 +22,7 @@ fn run(image: &Path) -> Vec<u8> {
 
 #[test]
 fn versioned_stderr_copy_is_reused_for_structural_edits() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.obj(
         "main.c",
         "#include <stdio.h>\nint value(int); int main(void) { printf(\"%d\\n\", value(2)); return 0; }",
@@ -52,7 +52,7 @@ fn versioned_stderr_copy_is_reused_for_structural_edits() {
 
 #[test]
 fn removing_the_last_copy_reference_requires_a_full_link() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.obj(
         "main.c",
         "#include <stdio.h>\nint value(void); int main(void) { printf(\"%d\\n\", value()); return 0; }",
@@ -75,7 +75,7 @@ fn removing_the_last_copy_reference_requires_a_full_link() {
 
 #[test]
 fn changed_default_version_of_copied_data_requires_a_full_link() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     std::fs::write(t.path("versions.map"), "V1 {}; V2 {} V1;").unwrap();
     let library = t.path("libcopy.so");
     let directory = t.path("");

@@ -19,6 +19,7 @@ pub type ModuleGetSymbolName = unsafe extern "C" fn(LtoModule, u32) -> *const c_
 pub type ModuleGetSymbolAttribute = unsafe extern "C" fn(LtoModule, u32) -> u32;
 pub type ModuleString = unsafe extern "C" fn(LtoModule) -> *const c_char;
 type Dispose = unsafe extern "C" fn(*mut c_void);
+type ParseInGenerator = unsafe extern "C" fn(*const c_void, usize, *const c_char, *mut c_void) -> LtoModule;
 pub type GetErrorMessage = unsafe extern "C" fn() -> *const c_char;
 
 pub struct Lib {
@@ -136,13 +137,14 @@ impl<'lib> Owned<'lib> {
         Ok(Self { raw, dispose, _lib: std::marker::PhantomData })
     }
 
-    /// Modules in libLTO's shared context, which a code generator can link.
-    pub fn shared_modules(lib: &'lib Lib, modules: &[&[u8]]) -> Result<Vec<Self>> {
-        type Create = unsafe extern "C" fn(*const c_void, usize) -> LtoModule;
-        let create = symbol!(lib.handle(), "lto_module_create_from_memory", Create);
+    /// Modules in this private-context code generator's own LLVM context,
+    /// which it can link. The borrow disposes them before their context.
+    pub fn modules(&self, lib: &'lib Lib, modules: &[&[u8]]) -> Result<Vec<Owned<'_>>> {
+        let parse = symbol!(lib.handle(), "lto_module_create_in_codegen_context", ParseInGenerator);
         let parse = |data: &&[u8]| {
-            // SAFETY: the slice is valid for this synchronous parse.
-            Self::module(lib, unsafe { create(data.as_ptr().cast(), data.len()) })
+            // SAFETY: the slice and path are valid for this synchronous parse,
+            // and `raw` is a live generator of `lib`.
+            Owned::module(lib, unsafe { parse(data.as_ptr().cast(), data.len(), c"".as_ptr(), self.raw) })
         };
         modules.iter().map(parse).collect()
     }
@@ -199,9 +201,8 @@ impl<'session> Module<'session> {
     /// Lazy metadata modules omit named metadata such as llvm.linker.options.
     /// Materialize it in a private codegen context, released with the module.
     pub fn parse_metadata_eager(lib: &'session Lib, data: &[u8]) -> Result<Self> {
-        type Parse = unsafe extern "C" fn(*const c_void, usize, *const c_char, *mut c_void) -> LtoModule;
         let operation = runtime::operation();
-        let parse = symbol!(lib.handle(), "lto_module_create_in_codegen_context", Parse);
+        let parse = symbol!(lib.handle(), "lto_module_create_in_codegen_context", ParseInGenerator);
         let context = Owned::generator(lib, Generator::PrivateContext)?;
         // SAFETY: the input and path outlive parsing; context remains owned here.
         let raw = unsafe { parse(data.as_ptr().cast(), data.len(), c"".as_ptr(), context.raw) };

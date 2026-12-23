@@ -76,7 +76,7 @@ fn check_creation(target: &str, emulation: &str) {
 
 #[test]
 fn sweep_exempt_metadata_does_not_mark_dependencies() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let obj = t.assemble("gc", "x86_64-windows-gnu",
         ".text\n.globl entry\nentry: ret\n.section .dead,\"dr\"\ndead: .long 23\n.section .rsrcx,\"dr\"\n.quad dead\n.section .idatax,\"dr\"\n.long 1\n.section .pdatax,\"dr\"\n.long 2\n.section .xdatax,\"dr\"\n.long 3\n");
     write_fixture(
@@ -94,7 +94,7 @@ fn sweep_exempt_metadata_does_not_mark_dependencies() {
 
 #[test]
 fn generated_tables_are_initialized_after_dot_reservations() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let obj = t.assemble("tables", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n.data\n.quad entry\n");
     write_fixture(
         t.path("script.ld"),
@@ -115,7 +115,7 @@ fn generated_tables_are_initialized_after_dot_reservations() {
 
 #[test]
 fn generated_tables_preserve_real_bss_input_permissions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let obj = t.assemble("mixed", "x86_64-windows-gnu", ".text\n.globl entry\nentry: ret\n.bss\n.space 8\n");
     for inputs in ["*(.bss) *(.edata)", "*(.edata) *(.bss)"] {
         write_fixture(
@@ -133,7 +133,7 @@ fn generated_tables_preserve_real_bss_input_permissions() {
 
 #[test]
 fn exception_table_is_sorted_in_place_when_exports_follow_other_input() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // `.pdata` lists `second` before `first`, so the link must sort it. The
     // script places the synthesized `.edata` after `.rdata` input, giving it
     // a non-zero offset inside its output section.
@@ -165,7 +165,7 @@ fn exception_table_is_sorted_in_place_when_exports_follow_other_input() {
 /// refuses a section of size zero.
 #[test]
 fn empty_script_sections_define_their_symbols_and_are_dropped() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let obj = t.assemble(
         "empty",
         "x86_64-windows-gnu",

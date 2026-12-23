@@ -139,7 +139,7 @@ def builds(args, driver, root, env, report):
                 stage.setdefault("observed_codegen_units", {})[name] = units
             if prior and path in captures:
                 row, = [r for r in stage["links"] if r["target"] == name]
-                row["stale_archive"] = graph.reject_old_input(args, prior, current, archive, "unrelocated byte")
+                row["stale_archive"] = graph.reject_old_input(args, prior, current, archive, "changed caller instructions")
             history[label] = current
             exercise(path, name, value)
         report["stages"].append(stage)

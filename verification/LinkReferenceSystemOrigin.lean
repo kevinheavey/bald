@@ -1,0 +1,254 @@
+import LinkReferenceSystem
+import SystemLinkOriginFiles
+
+/-! Follow the files of a command back to the disk. -/
+namespace LinkReference.System
+open CoreLink (Snapshot Disk Files)
+open SystemLink (Input ObjectFile)
+
+/-- These bytes have this name on the disk: a file, or a member of an archive. -/
+inductive OnDisk (disk : Files) (name : String) (b : ByteArray) : Prop where
+  | file (found : disk.read name = some b)
+  | member {path archive} {ms : Array CoreLink.Member} {m : CoreLink.Member} (found : disk.read path = some archive)
+      (load : (CoreLink.Archive.load path archive : Snapshot _).run disk = .ok ms) (listed : m ∈ ms) (is : m.path = name ∧ m.data = b)
+
+/-- An object of the link comes from the disk. -/
+def Opened (disk : Files) (r : Reader) (f : ObjectFile) : Prop :=
+  ∃ name hide b, OnDisk disk name b ∧ SystemLink.Finish.edit r.finish r.options name hide b = .ok f
+
+/-- A successful computation on a snapshot succeeded at every step. -/
+theorem snap_ok {α β : Type} {x : Snapshot α} {f : α → Snapshot β} {disk : Files} {y : β} :
+    (x >>= f).run disk = .ok y ↔ ∃ a, x.run disk = .ok a ∧ (f a).run disk = .ok y := CoreLink.bind_ok
+
+theorem lift_ok {α : Type} {x : CoreLink.Result α} {disk : Files} {y : α} : (Disk.lift x : Snapshot α).run disk = .ok y ↔ x = .ok y := by
+  cases x with
+  | ok => exact Iff.rfl
+  | error e =>
+    constructor
+    · intro h; change (Except.error e : CoreLink.Result α) = Except.ok y at h; cases h
+    · intro h; cases h
+
+theorem read_ok {path : String} {disk : Files} {b : ByteArray} (ok : (Disk.read path : Snapshot ByteArray).run disk = .ok b) :
+    disk.read path = some b := by
+  change (if disk.known path then match disk.read path with | some b => .ok b | none => .error _ else .error _ : CoreLink.Result ByteArray) = .ok b at ok
+  split at ok
+  · split at ok <;> cases ok; assumption
+  · cases ok
+
+private theorem snap_ext {α : Type} {x y : Snapshot α} (same : ∀ disk, x.run disk = y.run disk) : x = y := by
+  cases x; cases y
+  congr 1
+  exact funext same
+
+private instance : LawfulMonad Snapshot := LawfulMonad.mk' _
+  (id_map := fun x => snap_ext fun disk => by
+    change (x.run disk >>= fun v => Except.ok v) = x.run disk
+    cases x.run disk <;> rfl)
+  (pure_bind := fun _ _ => snap_ext fun _ => rfl)
+  (bind_assoc := fun x f g => snap_ext fun disk => by
+    change ((x.run disk >>= fun v => (f v).run disk) >>= fun v => (g v).run disk) = (x.run disk >>= fun v => ((f v).run disk >>= fun w => (g w).run disk))
+    cases x.run disk <;> rfl)
+
+private theorem snap_mapM {α β : Type} {xs : List α} {f : α → Snapshot β} {disk : Files} :
+    (xs.mapM f).run disk = xs.mapM fun x => (f x).run disk := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.mapM_cons,List.mapM_cons]
+    change ((f x).run disk >>= fun r => _) = _
+    congr 1
+    funext y
+    change ((xs.mapM f).run disk >>= fun ys => _) = _
+    rw [ih]
+    rfl
+
+private theorem archive_opened {r : Reader} {path : String} {b : ByteArray} {whole : Bool} {disk : Files} {x : Input}
+    (found : disk.read path = some b) (ok : (openArchive r path b whole : Snapshot Input).run disk = .ok x) :
+    ∀ f ∈ x.objects, Opened disk r f := by
+  unfold openArchive at ok
+  obtain ⟨ms,load,ok⟩ := snap_ok.mp ok
+  obtain ⟨fs,ran,ok⟩ := snap_ok.mp ok
+  cases Except.ok.inj ok
+  rw [snap_mapM] at ran
+  simp only [Input.objects]
+  intro f hf
+  obtain ⟨m,hm,read⟩ := SystemLink.list_mapM ran f (by simpa using hf)
+  exact ⟨m.path,_,m.data,.member found load (Array.mem_toList_iff.mp (List.mem_filter.mp hm).1) ⟨rfl,rfl⟩,lift_ok.mp read⟩
+
+private theorem go_member {f : ObjectFile} {xs : List Input} (mem : .object f ∈ xs) : f ∈ Input.objects.go xs := by
+  induction xs with
+  | nil => cases mem
+  | cons x xs ih =>
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact List.mem_append_left _ (List.mem_singleton.mpr rfl)
+    · exact List.mem_append_right _ (ih mem)
+
+private theorem go_objects : ∀ xs : List Input, Input.objects.go xs = xs.flatMap Input.objects
+  | [] => rfl
+  | x::xs => by simp only [Input.objects.go,List.flatMap_cons]; rw [go_objects xs]
+
+mutual
+private theorem input_opened {r : Reader} {disk : Files} : ∀ {a : ScriptSource.Argument} {x : Input},
+    (openInput r a : Snapshot Input).run disk = .ok x → ∀ f ∈ x.objects, Opened disk r f
+  | .group xs, x, ok => by
+    unfold openInput at ok
+    obtain ⟨ys,opened,ok⟩ := snap_ok.mp ok
+    cases Except.ok.inj ok
+    exact inputs_opened opened
+  | .lib xs, x, ok => by
+    unfold openInput at ok
+    obtain ⟨ys,opened,ok⟩ := snap_ok.mp ok
+    obtain ⟨fs,only,ok⟩ := snap_ok.mp ok
+    cases Except.ok.inj ok
+    intro f hf
+    simp only [Input.objects] at hf
+    rw [snap_mapM] at only
+    obtain ⟨y,hy,is⟩ := SystemLink.list_mapM only f hf
+    split at is
+    · cases Except.ok.inj is
+      exact inputs_opened opened f (go_member hy)
+    · cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from is)
+  | .file path mode, x, ok => by
+    unfold openInput at ok
+    obtain ⟨b,read,ok⟩ := snap_ok.mp ok
+    have found := read_ok read
+    obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+    split at ok
+    · split at ok
+      · by_cases fixed : mode.static = true
+        · simp only [fixed,ite_true] at ok
+          obtain ⟨_,failed,_⟩ := snap_ok.mp ok
+          cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
+        · simp only [fixed,Bool.false_eq_true,ite_false] at ok
+          obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+          cases Except.ok.inj ok
+          simp [Input.objects]
+      · obtain ⟨g,made,ok⟩ := snap_ok.mp ok
+        cases Except.ok.inj ok
+        intro f hf
+        cases List.mem_singleton.mp hf
+        exact ⟨path,_,b,.file found,lift_ok.mp made⟩
+    · split at ok
+      · exact archive_opened found ok
+      · cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from ok)
+private theorem inputs_opened {r : Reader} {disk : Files} : ∀ {xs : List ScriptSource.Argument} {ys : List Input},
+    (openInputs r xs : Snapshot (List Input)).run disk = .ok ys → ∀ f ∈ Input.objects.go ys, Opened disk r f
+  | [], ys, ok => by
+    unfold openInputs at ok
+    cases Except.ok.inj ok
+    simp [Input.objects.go]
+  | x::xs, ys, ok => by
+    unfold openInputs at ok
+    obtain ⟨y,one,ok⟩ := snap_ok.mp ok
+    obtain ⟨zs,rest,ok⟩ := snap_ok.mp ok
+    cases Except.ok.inj ok
+    intro f hf
+    rcases List.mem_append.mp hf with hf | hf
+    · exact input_opened one f hf
+    · exact inputs_opened rest f hf
+end
+
+/-- Reading an object with the options that change its names leaves its sections and bytes alone, unless
+--wrap or the hiding of an archive's names has rewritten the file first. -/
+theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
+    (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
+    ∃ c g, (fin.wrap.isEmpty = true → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections ∧ f.bytes = g.bytes := by
+  unfold SystemLink.Finish.edit at ok
+  have last : ∀ {c}, (SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
+      ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections ∧ f.bytes = g.bytes := by
+    intro c ok
+    cases read : ObjectFile.read name c with
+    | error => rw [read] at ok; cases ok
+    | ok g =>
+      rw [read] at ok
+      cases Except.ok.inj ok
+      refine ⟨g,rfl,?_⟩
+      unfold SystemLink.Resolved.plain
+      split <;> exact ⟨rfl,rfl⟩
+  dsimp only at ok
+  split at ok
+  · obtain ⟨_,none_,ok⟩ := CoreLink.bind_ok.mp ok
+    cases none_
+    obtain ⟨g,rest⟩ := last ok
+    exact ⟨_,g,fun _ _ => rfl,rest⟩
+  · rename_i special
+    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨g,rest⟩ := last ok
+    exact ⟨_,g,fun plain here => (special (by simp [plain,here])).elim,rest⟩
+
+/-- The inputs of a planned image, unless identical code folding has rewritten them. -/
+theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
+    (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none) :
+    ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧ ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f := by
+  unfold plan at ok
+  obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+  obtain ⟨⟨src,text⟩,_,ok⟩ := snap_ok.mp ok
+  obtain ⟨m,_,ok⟩ := snap_ok.mp ok
+  obtain ⟨o,_,ok⟩ := snap_ok.mp ok
+  obtain ⟨inputs,opened,ok⟩ := snap_ok.mp ok
+  by_cases none_ : inputs.isEmpty = true
+  · simp only [none_,ite_true] at ok
+    obtain ⟨_,failed,_⟩ := snap_ok.mp ok
+    cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
+  · simp only [none_,Bool.false_eq_true,ite_false] at ok
+    have ok := lift_ok.mp ok
+    simp only [whole] at ok
+    obtain ⟨⟨_,_⟩,same,ok⟩ := CoreLink.bind_ok.mp ok
+    cases same
+    -- Whether an object asks for an executable stack changes only an option.
+    split at ok
+    all_goals
+      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+      obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
+      have : y = x := by
+        dsimp only at ok
+        split at ok
+        all_goals
+          obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+          cases ok; rfl
+      subst this
+      exact ⟨o,_,inputs,made,fun f hf => inputs_opened opened f (go_objects inputs ▸ hf)⟩
+
+/-- A relocation of a section as the disk has it: a row of a relocation table in an object. -/
+structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where
+  name : String
+  hide : Bool
+  stored : ByteArray
+  there : OnDisk disk name stored
+  /-- The bytes that the linker reads. Only --wrap and the hiding of an archive's names change them. -/
+  file : ByteArray
+  same : r.finish.wrap.isEmpty = true → hide = false → file = stored
+  object : ObjectFile
+  info : Relr.Elf.Objects.FileInfo
+  reads : SystemLink.Reads name file info object
+  /-- The section that the relocation belongs to. -/
+  owner : SystemLink.Contribution
+  listed : owner ∈ object.sections
+  mem : q ∈ owner.relocs
+  tables : Array Relr.Elf.Objects.Section
+  of : ∀ t ∈ tables, t ∈ info.sections ∧ t.info = owner.index
+  row : SystemLink.InTables object.machine file info tables q
+
+/-- Each relocation that a section of the plan uses is one that the command read from the disk. The
+link only moved it, together with its unwind record or its entry in an old table of constructors. -/
+theorem uses_disk {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
+    (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none)
+    (machine : x.plan.options.machine = .x86) (dynamic : x.plan.options.alone = false) :
+    x.plan.Traced x.plan ∧ ∃ o, ∀ {i r rule k}, x.plan.Uses i r rule k → ∃ q : SystemLink.Reloc, q.Moved r ∧ Nonempty (Relocation disk ⟨j.finish,o⟩ q) := by
+  obtain ⟨o,_,inputs,made,opened⟩ := plan_inputs ok whole
+  refine ⟨SystemLink.prepare_traced made,o,fun {i r rule k} uses => ?_⟩
+  obtain ⟨a,at_,mem,_⟩ := uses.listed
+  obtain ⟨h⟩ := SystemLink.prepare_rooted made machine dynamic a (Array.mem_of_getElem? at_)
+  obtain ⟨from_⟩ := h.from_ mem
+  obtain ⟨g,hg,_,sections,_⟩ := h.comes.same h.listed from_.mem
+  refine ⟨from_.before,from_.moved,?_⟩
+  obtain ⟨name,hide,b,there,read⟩ := opened g hg
+  obtain ⟨c,raw,same,read,eq,_⟩ := Opened.reads read
+  obtain ⟨info,reads⟩ := SystemLink.ObjectFile.read_reads read
+  have listed : h.section_ ∈ raw.sections := eq ▸ sections ▸ h.listed
+  obtain ⟨n,at_⟩ := Array.mem_iff_getElem?.mp listed
+  obtain ⟨t,_,stored⟩ := reads.sections.2 n _ at_
+  exact ⟨⟨name,hide,b,there,c,same,raw,info,reads,h.section_,listed,from_.mem,_,
+    fun u hu => stored.index ▸ SystemLink.tables_listed hu,stored.relocs _ from_.mem⟩⟩
+
+end LinkReference.System

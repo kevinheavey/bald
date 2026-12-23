@@ -23,7 +23,7 @@ impl Fixture {
         if clang {
             Some(t)
         } else {
-            eprintln!("skip: aarch64 clang unavailable");
+            eprintln!("skipping: aarch64 clang unavailable");
             None
         }
     }
@@ -341,7 +341,7 @@ fn qemu_available() -> bool {
 
 #[test]
 fn relative_import_addresses_run_and_match_provider_addresses() {
-    skip_unless!(qemu_available(), "skip: AArch64 QEMU/sysroot unavailable");
+    skip_unless!(qemu_available(), "skipping: AArch64 QEMU/sysroot unavailable");
     let Some(t) = Fixture::new() else { return };
     let provider = t.compile(
         "provider",
@@ -390,7 +390,7 @@ fn relative_import_addresses_run_and_match_provider_addresses() {
 
 #[test]
 fn conditional_branches_honor_runtime_function_replacement() {
-    skip_unless!(qemu_available(), "skip: AArch64 QEMU/sysroot unavailable");
+    skip_unless!(qemu_available(), "skipping: AArch64 QEMU/sysroot unavailable");
     let Some(t) = Fixture::new() else { return };
     let replacement = t.compile("replacement", ".text\n.globl func\n.type func,@function\nfunc:mov w0,99\nret\n");
     let preload = t.library("libreplacement.so", &replacement);

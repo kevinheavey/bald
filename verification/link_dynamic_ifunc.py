@@ -15,7 +15,7 @@ from link_dynamic_scope import execute
 from link_dynamic_resolver_pages import protected_counter, protected_jump
 from link_dynamic_resolvers import invalid_returns, resolver_rows, trace
 from link_libc import INTERP
-from link_reference_tools import assemble, at, rela_entries, require, run, symbol_name
+from link_reference_tools import assemble, at, hosted, refuse_flips, rela_entries, require, run, symbol_name
 
 
 LIB = "dispatch.so"
@@ -105,11 +105,14 @@ def cross(ref, tools):
             require(data[7] == 3, "expected ELFOSABI_GNU")
             for delta in [4, 8, 16]:
                 damaged(ref, lib, args, ".dynsym", row-sections(data)[".dynsym"][0]+delta,
-                        "uncaught exception")
+                        "link-reference: ")
             bad = bytearray(data)
             struct.pack_into("<Q", bad, row+8, sections(data)[".data"][0])
             Path("bad.so").write_bytes(bad)
-            run(ref, "-o", "invalid", *PIE, "start.o", "bad.so", failure="invalid indirect provider")
+            client = [*PIE, "start.o", "bad.so"]
+            run(ref, "-o", "invalid", *client)
+            run(ref.with_name("SystemLinkRunMain"), "both", "invalid", "--with=bad.so", "--resolvers=1000", *client,
+                failure="incomplete eager resolver execution")
         for client, linker in tools:
             out = d/("app-"+client)
             build(linker, ref, out, [*PIE, "start.o", "--as-needed", lib])
@@ -117,11 +120,11 @@ def cross(ref, tools):
             execute(out, 71, {"LD_PRELOAD": str(Path("override.so").resolve())})
         for mode in ["lazy", "now"]:
             out = d/mode
-            args = ["-z", mode, "-z", "relro", *PIE, "--glibc", "client.o", lib]
+            args = hosted("-z", mode, "-z", "relro", "-rpath", "$ORIGIN", "client.o", lib)
             link(ref, out, args)
             execute(out)
             execute(out, 71, {"LD_PRELOAD": str(Path("override.so").resolve())})
-            rows = trace(ref, out, args)
+            rows = trace(ref, args, lib, libc=True)
             require(rows and all(pc >= 1 << 32 and v == word for _, _, pc, v, word in rows), rows)
             dump = run("readelf", "-rW", out)
             for kind in ["R_X86_64_COPY", "R_X86_64_GLOB_DAT", "R_X86_64_64", "CHOOSE_1"]:
@@ -129,16 +132,16 @@ def cross(ref, tools):
         app = d/"resolver-app"
         opts = [*PIE, "start.o", lib]
         link(ref, app, opts)
-        rows = trace(ref, app, opts)
+        rows = trace(ref, opts, lib)
         require(rows[-1][0] == "lazy" and rows[-1][3] == rows[-1][4], rows)
         # BFD can leave an R_NONE row in .rela.dyn alongside an IRELATIVE in .rela.plt.
         local = d/"private.so"
         build(tool, ref, local, ["-shared", "-soname", local.name, "local.o"])
         # BFD can return its IPLT entry for LEA while storing the selected address in data.
         observe(local, False, canonical=name != "bfd")
-        opts = [*PIE, "--glibc", "invoke.o", local]
+        opts = hosted("-rpath", "$ORIGIN", "invoke.o", local)
         link(ref, d/"local-app", opts)
-        require(trace(ref, d/"local-app", opts), "missing provider IRELATIVE")
+        require(trace(ref, opts, local, libc=True), "missing provider IRELATIVE")
         execute(d/"local-app")
 
 
@@ -178,7 +181,7 @@ def resolver_inputs(ref, clang):
             lib = Path(f"{tag}-{mode}.so")
             args = ["-z", mode, *DSO, obj]
             link(ref, lib, args)
-            rows = trace(ref, lib, args)
+            rows = trace(ref, args)
             require(len(rows) >= 2 and len({r[3] for r in rows}) == 1, rows)
             observe(lib, True)
             observe(lib, True, 43, preload)
@@ -205,28 +208,20 @@ def local_checks(ref):
         data = out.read_bytes()
         table = sections(data)
         require(".relr.dyn" in table, "no packed relative pointers")
-        rows = list(rela_entries(data, table, ".rela.dyn"))
-        deferred = [row for row in rows if row[2] == 37]
-        require(len(deferred) == 2 and rows[-2:] == deferred, rows)
-        got, pointer = deferred
-        rows = trace(ref, out, args)
-        require([(k, s, pc) for k, s, pc, _, _ in rows] ==
-                [("eager", a, r) for _, a, _, _, r in deferred], rows)
-        require(rows[0][3] == rows[1][3] and all(v == w for _, _, _, v, w in rows), rows)
-        trace(ref, out, args, fuel=1, failure="incomplete eager resolver execution")
-        require(got[3] == pointer[3] == 0 and got[4] == pointer[4], "resolver mismatch")
-        require(at(data, got[1]) == table[".got"][0], got)
-        require(pointer[1] == symbol_address(data, b"ptr"), pointer)
-        for pos, site, _, _, resolver in deferred:
-            for delta in (0, 8, 12, 16):
-                damaged(ref, out, args, ".rela.dyn", pos-table[".rela.dyn"][0]+delta,
-                        "uncaught exception")
-            damaged(ref, out, args, ".text", at(data, resolver)-table[".text"][0], "uncaught exception")
-        if name == "hidden":
-            start, n = table[".text"]
-            require(data[start+n-6:start+n-4] == b"\xff\x25", "missing indirect tail jump")
-            for delta in (n-6, n-4):
-                damaged(ref, out, args, ".text", delta, "uncaught exception")
+        # Every use goes through one entry of the PLT, whose slot the resolver fills.
+        [(pos, site, kind, index, resolver)] = rela_entries(data, table, ".rela.plt")
+        require(kind == 37 and index == 0 and ".rela.dyn" not in table, (kind, index))
+        rows = trace(ref, args)
+        require([(k, s, pc) for k, s, pc, _, _ in rows] == [("eager", site, resolver)], rows)
+        require(rows[0][3] == rows[0][4], rows)
+        trace(ref, args, fuel=1, failure="incomplete eager resolver execution")
+        stub, = struct.unpack_from("<Q", data, at(data, symbol_address(data, b"ptr")))
+        jump = at(data, stub)+4
+        require(data[jump:jump+2] == b"\xff\x25" and
+                stub+10+struct.unpack_from("<i", data, jump+2)[0] == site, (stub, site))
+        refuse_flips(ref, out, args, [
+            pos, pos+8, pos+16, at(data, resolver), jump+1, jump+2, at(data, symbol_address(data, b"ptr")),
+            at(data, symbol_address(data, b"call"))+1])
         repaired = Path(name+"-repair.so")
         run(ref, "--repair", previous, "-o", repaired, *args)
         require(repaired.read_bytes() == data, "IFUNC repair differs")
@@ -234,13 +229,16 @@ def local_checks(ref):
 
     # An executable binds its own definition through IRELATIVE even
     # when the regular request and resolver are in different files.
-    link(ref, "own", [*PIE, "--glibc", "invoke.o", "public.o"])
+    link(ref, "own", hosted("invoke.o", "public.o"))
     execute(Path("own"), 42, {"LD_PRELOAD": str(Path("override.so").resolve())})
 
-    assemble("invalid", ".data\n.globl answer\n.type answer,@gnu_indirect_function\nanswer: .quad 0")
-    run(ref, "-o", "invalid", *DSO, "invalid.o", failure="invalid GNU IFUNC resolver")
-    assemble("addend", ".data\n.hidden answer\n.globl slot\nslot: .quad answer+1")
-    run(ref, "-o", "invalid", *DSO, "bare.o", "addend.o", failure="invalid IFUNC pointer")
+    # Linkers accept a resolver in data, but no loader can run it.
+    assemble("invalid", ".data\n.hidden answer\n.globl answer, slot\n.type answer,@gnu_indirect_function\n"
+             "answer: .quad 0\nslot: .quad answer")
+    args = [*DSO, "invalid.o"]
+    run(ref, "-o", "invalid", *args)
+    run(ref.with_name("SystemLinkRunMain"), "both", "invalid", "--resolvers=1000", *args,
+        failure="incomplete eager resolver execution")
 
 
 def symbol_address(data, name):

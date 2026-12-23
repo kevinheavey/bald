@@ -7,7 +7,7 @@ use bald_test_support_dynamic::driver::with_bald_in_dir;
 /// both, as in ld.
 #[test]
 fn imports_only_collected_code_used_leave_the_dynamic_symbol_table() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("lib.c", "int libfn(int x) { return x + 1; }\n");
     t.write(
         "m.c",
@@ -43,7 +43,7 @@ fn imports_only_collected_code_used_leave_the_dynamic_symbol_table() {
 /// walks only the retained section, so LLD mode keeps only its name.
 #[test]
 fn names_kept_non_allocated_sections_use_stay_in_the_dynamic_symbol_table() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = ".data\n.globl foo\nfoo: .quad 1\n\
                   .section .extra,\"R\",@progbits\n.8byte retained\n\
                   .section .other,\"\",@progbits\n.8byte unretained\n\

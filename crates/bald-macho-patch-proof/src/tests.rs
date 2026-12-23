@@ -34,3 +34,24 @@ fn only_an_adopted_body_returns_its_remaining_range() {
     adopted.file.read_exact(&mut byte).unwrap();
     assert_eq!(byte, [9]);
 }
+
+#[test]
+fn near_windows_are_those_an_atom_can_overlap() {
+    // Overlapping, nested, touching and repeated-start windows.
+    let mut windows: Vec<(u64, u64)> =
+        (0..200u64).map(|i| (i * 7 % 150, [4, 1, 8, 11, 2][i as usize % 5])).chain([(400, 4)]).collect();
+    windows.sort_unstable();
+    windows.dedup();
+    let widest = windows.iter().map(|window| window.1).max().unwrap();
+    let overlapping = |windows: &[(u64, u64)], (start, end): (u64, u64)| -> Vec<(u64, u64)> {
+        windows.iter().copied().filter(|&(offset, width)| offset + width > start && offset < end).collect()
+    };
+    for start in 0..420 {
+        for end in start..420 {
+            let near = crate::near(&windows, widest, (start, end));
+            assert_eq!(overlapping(near, (start, end)), overlapping(&windows, (start, end)));
+            assert!(near.iter().all(|&(offset, _)| offset + widest > start && offset < end));
+        }
+    }
+    assert!(crate::near(&[], 0, (0, 9)).is_empty());
+}

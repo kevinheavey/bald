@@ -3,7 +3,8 @@ use bald_script_decls::MemoryRegion;
 use bald_script_env::BaseEnv;
 use bald_script_expr::Expr;
 use bald_script_operators::{BinOp, ConstantKind};
-use std::cell::RefCell;
+use rustc_hash::FxHashMap;
+use std::cell::{Cell, RefCell};
 
 // Each region query enters the general expression evaluator. Keep this
 // independent nesting bound small enough for the default Rust test stack.
@@ -42,8 +43,17 @@ pub struct FillEnv<'a> {
     pub pages: Pages<Option<u64>>,
     pub regions: &'a [MemoryRegion],
     pub aliases: &'a [(bald_script_name::Name, bald_script_name::Name)],
-    pub active: RefCell<Vec<(usize, bool)>>,
+    pub queries: Queries,
     pub missing_regions: Option<&'a RefCell<Vec<bald_script_name::Name>>>,
+}
+/// The region queries of one environment, as (region, whether its ORIGIN).
+#[derive(Default)]
+pub struct Queries {
+    active: RefCell<Vec<(usize, bool)>>,
+    /// Known values and how many nested queries each took, itself included.
+    known: RefCell<FxHashMap<(usize, bool), (u64, usize)>>,
+    /// The deepest nesting since the current query began.
+    deepest: Cell<usize>,
 }
 impl FillEnv<'_> {
     fn region<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
@@ -57,7 +67,7 @@ impl FillEnv<'_> {
             }
             return Some(if ORIGIN { 0 } else { u64::MAX });
         }
-        region_value(self.regions, self.aliases, &self.active, self, name, ORIGIN)
+        region_value(self.regions, self.aliases, &self.queries, self, name, ORIGIN)
     }
 }
 /// The ORIGIN (`origin`) or LENGTH of the last region named `name`, or
@@ -66,7 +76,7 @@ impl FillEnv<'_> {
 fn region_value(
     regions: &[MemoryRegion],
     aliases: &[(bald_script_name::Name, bald_script_name::Name)],
-    active: &RefCell<Vec<(usize, bool)>>,
+    queries: &Queries,
     env: &dyn bald_script_env::Env,
     name: &[u8],
     origin: bool,
@@ -74,12 +84,25 @@ fn region_value(
     let name = aliases.iter().find(|(alias, _)| alias == name).map_or(name, |(_, target)| target.as_bytes());
     let (index, region) = regions.iter().enumerate().rev().find(|(_, region)| region.name == name)?;
     let key = (index, origin);
-    if active.borrow().contains(&key) || active.borrow().len() >= REGION_QUERY_LIMIT {
+    let depth = queries.active.borrow().len();
+    if let Some(&(value, nested)) = queries.known.borrow().get(&key)
+        && depth + nested <= REGION_QUERY_LIMIT
+    {
+        queries.deepest.set(queries.deepest.get().max(depth + nested));
+        return Some(value);
+    }
+    if queries.active.borrow().contains(&key) || depth >= REGION_QUERY_LIMIT {
         return None;
     }
-    active.borrow_mut().push(key);
+    queries.active.borrow_mut().push(key);
+    let outer = queries.deepest.replace(depth + 1);
     let value = bald_script_expr::eval(if origin { &region.origin } else { &region.length }, env).ok();
-    active.borrow_mut().pop();
+    queries.active.borrow_mut().pop();
+    // A failure may be due to the active queries.
+    if let Some(value) = value {
+        queries.known.borrow_mut().insert(key, (value, queries.deepest.get() - depth));
+    }
+    queries.deepest.set(outer.max(queries.deepest.get()));
     value
 }
 impl BaseEnv for FillEnv<'_> {
@@ -258,8 +281,7 @@ pub fn resolve_types(
 ) -> bald_script_parse_state::Result<()> {
     let regions = sections.regions().to_vec();
     let aliases = sections.aliases().to_vec();
-    let env =
-        TypeEnv { active: RefCell::new(Vec::new()), lld: sections.lld, pages, regions: &regions, aliases: &aliases };
+    let env = TypeEnv { queries: Queries::default(), lld: sections.lld, pages, regions: &regions, aliases: &aliases };
     sections.resolve_types(|expression| -> bald_script_parse_state::Result<u32> {
         let value = bald_script_expr::eval(expression, &env).map_err(|error| error.to_string())?;
         Ok(value as u32)
@@ -277,12 +299,12 @@ pub fn type_preview(
     aliases: &[(bald_script_name::Name, bald_script_name::Name)],
 ) -> bald_script_parse_state::Result<(u32, bool)> {
     if lld {
-        let env = FillEnv { lld, pages, regions, aliases, active: RefCell::new(Vec::new()), missing_regions: None };
+        let env = FillEnv { lld, pages, regions, aliases, queries: Queries::default(), missing_regions: None };
         let value = evaluate(expression.clone(), &env)?;
         return Ok((value as u32, false));
     }
     let deferred = contains_late_values(expression);
-    let env = TypeEnv { active: RefCell::new(Vec::new()), lld, regions, aliases, pages: pages.preview(default_max) };
+    let env = TypeEnv { queries: Queries::default(), lld, regions, aliases, pages: pages.preview(default_max) };
     let value = bald_script_expr::eval(expression, &env)
         .map(|value| value as u32)
         .map_err(|error| bald_error::Diagnostic::from(error.to_string()));
@@ -306,7 +328,7 @@ fn contains_late_values(e: &Expr) -> bool {
 /// TYPE reads actual region values in both drivers, unlike GNU FILL's
 /// early placeholder values. The recursion guard is shared by nested regions.
 struct TypeEnv<'a> {
-    active: RefCell<Vec<(usize, bool)>>,
+    queries: Queries,
     lld: bool,
     pages: Pages<u64>,
     regions: &'a [MemoryRegion],
@@ -343,7 +365,7 @@ impl BaseEnv for TypeEnv<'_> {
 }
 impl TypeEnv<'_> {
     fn region<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
-        region_value(self.regions, self.aliases, &self.active, self, name, ORIGIN)
+        region_value(self.regions, self.aliases, &self.queries, self, name, ORIGIN)
     }
 }
 
@@ -354,4 +376,30 @@ fn page_defaults_and_limits() {
     let conflicting = Pages { max: Some(4096), common: Some(8192) };
     assert!(conflicting.resolve(4096).is_err());
     assert_eq!(conflicting.preview(4096), Pages { max: 8192, common: 4096 });
+}
+
+#[test]
+fn region_chains_that_read_each_region_twice() {
+    let read = |index: usize| Box::new(Expr::Origin(format!("r{index}").into()));
+    let regions: Vec<_> = (0..40)
+        .map(|index| {
+            let origin = match index {
+                0 => Expr::Num(1),
+                39 => Expr::Bin(BinOp::Add, read(39), read(0)),
+                _ => Expr::Bin(BinOp::Add, read(index - 1), read(index - 1)),
+            };
+            MemoryRegion { origin, ..MemoryRegion::implicit(format!("r{index}").into()) }
+        })
+        .collect();
+    let pages = Pages { max: 4096, common: 4096 };
+    let env = |lld| TypeEnv { queries: Queries::default(), lld, regions: &regions, aliases: &[], pages };
+    for lld in [false, true] {
+        for order in [[31, 32, 20, 39], [20, 32, 31, 39]] {
+            let env = env(lld);
+            for index in order {
+                let expected = (index < REGION_QUERY_LIMIT).then(|| 1 << index);
+                assert_eq!(bald_script_expr::eval(&read(index), &env).ok(), expected, "r{index}");
+            }
+        }
+    }
 }

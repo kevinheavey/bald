@@ -1,20 +1,20 @@
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
 use bald_cardinality::AtomicSketches;
-use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
+use bald_elf_types::STB_WEAK;
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
+use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
-use bald_resolve_binding::Displaced;
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
-use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
-use bald_resolve_shard_state::{InitializedGlobals, LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
+use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
-    Definition, Global, NSHARDS, RANK_STRONG, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE,
-    TLS_REFERENCE, merge_visibility, name_confirm, name_hash, shard_of_hash,
+    Definition, Global, NSHARDS, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
+    name_confirm, name_hash, shard_of_hash,
 };
+use bald_resolve_walk::region::{Clashes, Names, Region};
+use bald_resolve_walk::{Inputs, ShardNotes, walk_shard};
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
@@ -287,14 +287,6 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     }
     offsets
 }
-/// Record only the positional evidence selected by the binding transition.
-fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, event: Displaced, global: ShardGlobalId) {
-    history.push(match event {
-        Displaced::Demand(file) => UnrebasedPositionalHistory::Demand { global, file },
-        Displaced::WeakDefinition(file) => UnrebasedPositionalHistory::WeakDefinition { global, file },
-        Displaced::CommonDefinition => UnrebasedPositionalHistory::CommonDefinition { global },
-    });
-}
 /// Resolution state at the phase2/merge boundary. Every OBJECT-file
 /// definition is final here — the finish tail only refines undefined
 /// names into DSO imports, linker-defined values, or --defsym absolutes,
@@ -391,6 +383,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         demangle,
         def_sections,
     } = policy;
+    let definitions = bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def };
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, slots: file_globals, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
 
@@ -432,24 +425,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 (wrapped.confirm, wrapped.name.len() as u32)
             }
             OccName::Original { len, confirm } => (confirm, len as u32),
-        }
-    };
-    let name_of = |file_idx: usize, obj: &FileRef<'link>, occ: &Occ| -> (&'link [u8], u64) {
-        // Rebuild the name slice from the strtab (phase 1 stored only its
-        // length); --wrap renames live in the side list.
-        match occ.name() {
-            OccName::Wrapped { index } => {
-                let wrapped = &wrapped[file_idx][index];
-                debug_assert_eq!(wrapped.sym, occ.sym);
-                (wrapped.name, wrapped.confirm)
-            }
-            OccName::Original { len: 0, confirm } => (b"", confirm),
-            OccName::Original { len: name_len, confirm } => {
-                let sym = &obj.symbols[occ.sym as usize];
-                let start = sym.st_name as usize;
-                let name = &obj.strtab[start..start + name_len];
-                (name, confirm)
-            }
         }
     };
     // Number the shard's keyed names, then its unkeyed ones in the order
@@ -535,242 +510,32 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             rest = tail;
         }
     }
-    type Region<'r, 'link> = &'r mut [std::mem::MaybeUninit<Global<'link>>];
+    type Slots<'r, 'link> = &'r mut [std::mem::MaybeUninit<Global<'link>>];
     // A shard's names, its region of the table and of `def_sections`.
-    type Work<'r, 'link> = (((u32, u32, Shard), Region<'r, 'link>), &'r mut [u32]);
+    type Work<'r, 'link> = (((u32, u32, Shard), Slots<'r, 'link>), &'r mut [u32]);
+    let inputs = Inputs { files, discarded, policy: definitions };
+    let names = Names { files, per_file: &per_file, wrapped: &wrapped, word_bases, word_bits, slots: fg_out };
     let resolve_shard = |(s, (((_, _, mut map), region), sections)): (usize, Work<'_, 'link>)| {
         let base = bases[s];
         // The shard's map of unkeyed names, now by global.
         for entry in map.iter_mut() {
             entry.rebase(base);
         }
-        // Which globals the walk has initialized, at first occurrence.
-        let mut ready = InitializedGlobals::new(region.len());
-        let region_len = region.len();
-        let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
-        let mut unique_sources = None;
-        let mut saw_common = false;
-        let mut positional_history = Vec::new();
-        let mut tls_touched = Vec::new();
-        let mut undefined_types = UndefinedTypes::default();
-        let mut ahead = prefetch_ahead().then(|| bald_resolve_occ::Lookahead::new(files, &per_file, s));
-
-        for (file_idx, obj) in files.iter().enumerate() {
-            let (occs, offsets) = &per_file[file_idx];
-            let occurrences = &occs[offsets[s] as usize..offsets[s + 1] as usize];
-            if occurrences.is_empty() {
-                continue;
-            }
-            let comdat_mask = discarded[file_idx].as_deref();
-            let excludes = EXCLUDE && obj.section_features.has_excluded(lld_duplicates);
-            let (slots, fg) = fg_out[file_idx];
-            for occ in occurrences {
-                if let Some(ahead) = &mut ahead {
-                    ahead.step();
-                }
-                let sym_idx = occ.sym as usize;
-                let sym = &obj.symbols[sym_idx];
-                // This (file, symbol)'s name, and so its slot, belongs to this shard alone.
-                let slot = &slots[sym_idx - fg];
-                let (gidx, g) = {
-                    let local = match occ.keyed() {
-                        false => occ.local(),
-                        true => {
-                            let encoded = slot.load(Ordering::Relaxed);
-                            keyed_local(encoded, base, word_bases, word_bits)
-                        }
-                    };
-                    let gidx = ShardGlobalId::from_u32(local);
-                    slot.store(gidx.rebase(base).get(), Ordering::Relaxed);
-                    assert!(gidx.index() < region_len);
-                    let slot = &mut region[gidx.index()];
-                    let g = if ready.missing(gidx) {
-                        let (name, _) = name_of(file_idx, obj, occ);
-                        let global = slot.write(Global::undefined(name));
-                        ready.mark(gidx);
-                        global
-                    } else {
-                        // SAFETY: only this shard accesses the region. A set bit records a
-                        // completed write to this slot on an earlier visit.
-                        unsafe { slot.assume_init_mut() }
-                    };
-                    (gidx, g)
-                };
-                let name = g.name();
-                let excluded = excludes
-                    && obj.sym_real_section(sym_idx).is_some_and(|section| {
-                        obj.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-                    });
-                if sym.st_other & 0x80 != 0
-                    && matches!(obj.e_machine, bald_elf_types::EM_AARCH64 | bald_elf_types::EM_RISCV)
-                {
-                    g.variant_cc = true;
-                }
-
-                // Visibility is independent of binding strength. Even a
-                // weak declaration can constrain a strong definition,
-                // regardless of which one appears first.
-                let discarded_copy = excluded
-                    || comdat_mask.is_some_and(|mask| obj.sym_real_section(sym_idx).is_some_and(|x| mask[x.index()]));
-                let visibility = if lld_duplicates && matches!(occ.name(), OccName::Wrapped { .. }) {
-                    0
-                } else {
-                    sym.st_other & 0x3
-                };
-                // Incoming DEFAULT cannot relax an existing constraint,
-                // and is by far the common case. Keep both the Global
-                // load and the merge work off that hot path.
-                if visibility != 0
-                    && !(!lld_duplicates
-                        && !discarded_copy
-                        && (allow_multiple_def || same_absolute(files, g.def, obj, sym_idx, false))
-                        && g.rank == RANK_STRONG
-                        && !sym.is_undef()
-                        && !sym.is_common()
-                        && sym.binding() != STB_WEAK)
-                {
-                    g.visibility = merge_visibility(g.visibility, visibility);
-                }
-
-                if sym.is_undef() {
-                    bald_resolve_binding::observe_reference(
-                        lld_duplicates,
-                        &mut undefined_types,
-                        gidx,
-                        g,
-                        Declaration {
-                            file: FileId::from_usize_unchecked(file_idx),
-                            symbol_type: sym.sym_type(),
-                            weak: sym.binding() == STB_WEAK,
-                        },
-                        &mut tls_touched,
-                    );
-                    continue;
-                }
-
-                // A definition inside a discarded COMDAT group section does
-                // not exist for resolution purposes; the winning group's
-                // copy (identical by the ODR) defines the symbol instead.
-                if excluded && sym.binding() == STB_WEAK {
-                    if lld_duplicates || g.strong_ref().is_none() {
-                        g.lost_copy = bald_resolve_types::LostCopy::Weak;
-                    }
-                    continue;
-                }
-                if discarded_copy {
-                    // If the winning group does not define it too (an ODR
-                    // violation), this file's own references are left
-                    // pointing at nothing: count the lost definition as a
-                    // reference, so an unresolved name is an error rather
-                    // than a silent zero, as with ld, lld and mold. A
-                    // weak copy is only a weak reference: GNU ld and lld
-                    // bind other weak references to zero. Its own file's
-                    // references are still refused, as GNU ld refuses
-                    // them when the group lost to an LTO object that
-                    // internalized the name.
-                    if g.lost_copy == bald_resolve_types::LostCopy::None {
-                        g.lost_copy = bald_resolve_types::LostCopy::Strong;
-                    }
-                    if sym.binding() == STB_WEAK {
-                        g.lost_copy = bald_resolve_types::LostCopy::Weak;
-                    } else if (lld_duplicates || excluded) && g.strong_ref().is_none() {
-                        g.set_strong_ref(Some(StrongReference::File(FileId::from_usize_unchecked(file_idx))));
-                        g.set_unresolved_type(sym.sym_type());
-                    }
-                    if lld_duplicates && sym.binding() == bald_elf_types::STB_GNU_UNIQUE {
-                        g.lost_copy = bald_resolve_types::LostCopy::Unique;
-                    }
-                    if g.unresolved_type() == STT_NOTYPE {
-                        g.set_unresolved_type(sym.sym_type());
-                    }
-                    continue;
-                }
-
-                // Defined symbols can carry references too: overriding
-                // a weak definition must not change its addressing model.
-                // Ordinary definitions keep TLS bookkeeping off this path.
-                if sym.sym_type() == STT_TLS || g.tls & TLS_REFERENCE != 0 {
-                    record_tls_definition(files, obj, sym_idx, g, gidx, &mut tls_touched);
-                }
-                if sym.is_common() {
-                    saw_common = true;
-                    bald_resolve_binding::select_common_with_sections(
-                        g,
-                        sym.st_size,
-                        sym.st_value,
-                        sym.sym_type(),
-                        sections,
-                        gidx.index(),
-                        |old| record_displaced(&mut positional_history, old, gidx),
-                    );
-                    continue;
-                }
-
-                let source = InputSymbolId::from_usize_unchecked(file_idx, sym_idx);
-                let collision = bald_resolve_binding::select(
-                    g,
-                    source,
-                    sym.binding(),
-                    bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def },
-                    obj.origin.extraction_order() != 0,
-                    |previous| obj.origin.loaded_before(files[previous.file.index()].origin),
-                    |old| record_displaced(&mut positional_history, old, gidx),
-                );
-                // The symbol is at hand: note the section a selection took.
-                if let Some(slot) = sections.get_mut(gidx.index())
-                    && matches!(g.def, Definition::Section(selected) if selected == source)
-                {
-                    *slot = obj.sym_real_section(sym_idx).map_or(0, |section| section.get() + 1);
-                }
-                if let Some(bald_resolve_binding::Collision { previous_unique }) = collision {
-                    if (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
-                        // A `--just-symbols` address of a section symbol
-                        // yields to (or is overridden by) a real definition,
-                        // as in GNU ld, under ld.lld too (LLD #86047).
-                        || just_section(obj, sym_idx)
-                        || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
-                        || same_absolute(files, g.def, obj, sym_idx, lld_duplicates)
-                        || lld_duplicates && bald_resolve_shard_state::glibc_thunk_duplicate(obj, sym_idx)
-                    {
-                        continue; // keep the first definition, ignore the rest
-                    }
-                    let prev = if previous_unique && g.unique.is_lost() {
-                        g.unique.lost_file().map_or_else(
-                            || {
-                                unique_sources.get_or_insert_with(|| {
-                                    bald_resolve_shard_state::unique_sources(files, discarded, &per_file, &wrapped, s)
-                                })[name]
-                            },
-                            |file| files[file].name,
-                        )
-                    } else {
-                        g.def.section().map_or("<internal>", |r| files[r.file.index()].name)
-                    };
-                    let report = format!(
-                        "duplicate symbol: {}\n>>> defined in {}\n>>> defined in {}",
-                        bald_args_diagnostics::symbol_name(name, demangle, lld_duplicates),
-                        prev,
-                        obj.name
-                    );
-                    if let Some(diagnostics) = duplicate_warnings {
-                        let _ = bald_elf_error_policy::report(
-                            Some(diagnostics),
-                            lld_duplicates,
-                            anyhow::Error::msg(report),
-                        );
-                    } else {
-                        errors.push(bald_args_diagnostics::ResolveError::new(
-                            bald_args_diagnostics::ResolveErrorKind::Duplicate,
-                            report,
-                        ));
-                    }
-                }
-            }
-        }
-        let initialized = ready.count();
-        debug_assert_eq!(initialized, region_len);
-        // SAFETY: the walk initialized every global of the region.
-        let globals = unsafe { region[..initialized].assume_init_mut() };
+        let mut region = Region::<EXCLUDE>::new(names, s, base, lld_duplicates, region, prefetch_ahead());
+        let mut notes = ShardNotes::default();
+        let mut clashes = Clashes {
+            inputs: &inputs,
+            names,
+            shard: s,
+            real_bindings: &real_bindings,
+            demangle,
+            warnings: duplicate_warnings,
+            unique_sources: None,
+            errors: Vec::new(),
+        };
+        walk_shard(&inputs, &mut region, sections, &mut notes, &mut clashes);
+        let ShardNotes { undefined_types: _, mut tls_touched, positional_history, saw_common } = notes;
+        let globals = region.finish();
         let undefined = (globals.iter().enumerate())
             .filter(|(_, global)| global.rank == RANK_UNDEF)
             .map(|(index, _)| GlobalId::from_u32(base + index as u32))
@@ -787,7 +552,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         });
         ShardOut {
             map,
-            errors,
+            errors: clashes.errors,
             saw_common,
             positional_history: positional_history
                 .into_iter()
@@ -812,76 +577,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         .zip(bald_resolve_name_keys::table(storage))
         .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
     ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed, def_sections }
-}
-
-/// A second definition of an absolute symbol with the same value is not a
-/// duplicate: GNU ld ignores it as harmless, and lld does so for a non-zero
-/// value (its check reads a zero offset as "no offset"). Both keep the first.
-/// Only a strong/strong collision reaches this.
-#[cold]
-#[inline(never)]
-fn same_absolute(files: &[FileRef<'_>], previous: Definition, file: FileRef<'_>, symbol: usize, lld: bool) -> bool {
-    let Definition::Section(previous) = previous else {
-        return false;
-    };
-    let previous = &files[previous.file.index()].symbols[previous.sym.index()];
-    let symbol = &file.symbols[symbol];
-    previous.is_abs() && symbol.is_abs() && previous.st_value == symbol.st_value && !(lld && symbol.st_value == 0)
-}
-
-/// Only TLS definitions/references need this check. No extra table walk or
-/// type lookup is charged to an ordinary definition's resolution.
-#[cold]
-#[inline(never)]
-fn record_tls_definition(
-    files: &[FileRef<'_>],
-    file: FileRef<'_>,
-    symbol: usize,
-    global: &mut Global<'_>,
-    index: ShardGlobalId,
-    touched: &mut Vec<u32>,
-) {
-    // An earlier COMMON is TLS only if it was a TLS COMMON.
-    let plain_common =
-        matches!(global.def, Definition::Common { .. }) && global.tls & bald_resolve_types::TLS_COMMON == 0;
-    if file.symbols[symbol].is_common() {
-        if file.symbols[symbol].sym_type() == STT_TLS {
-            global.tls |= TLS_REFERENCE | bald_resolve_types::TLS_COMMON;
-            if plain_common {
-                global.tls |= TLS_PLAIN_REFERENCE;
-            }
-        } else {
-            global.tls |= TLS_PLAIN_REFERENCE;
-        }
-        touched.push(index.get());
-        return;
-    }
-    if file.symbol_is_tls(symbol) {
-        global.tls |= TLS_REFERENCE;
-        touched.push(index.get());
-        let plain = match global.def {
-            Definition::Section(previous) => !files[previous.file.index()].symbol_is_tls(previous.sym.index()),
-            Definition::Common { .. } => plain_common,
-            Definition::LinkerDefined
-            | Definition::Absolute { .. }
-            | Definition::WeakUndef
-            | Definition::DeferredUndef
-            | Definition::Dynamic { .. }
-            | Definition::DiscardedCommon { .. } => false,
-        };
-        if plain {
-            global.tls |= TLS_PLAIN_REFERENCE;
-        }
-    } else {
-        global.tls |= TLS_PLAIN_REFERENCE;
-    }
-}
-
-fn just_section(file: FileRef<'_>, symbol: usize) -> bool {
-    symbol
-        .checked_sub(file.first_global)
-        .and_then(|global| file.gsym_meta_all().get(global))
-        .is_some_and(|meta| meta.flags & bald_input_types::GsymMeta::JUST_SYMBOLS_SECTION != 0)
 }
 
 /// Reuse an extraction row when present. Only a key inside the
@@ -911,13 +606,6 @@ fn occurrence_key<'a, T>(
 #[inline(always)]
 fn encode_key(key: u32) -> u32 {
     key | KEYED
-}
-
-/// Phase 1 tagged the key and recorded it in this shard's bitmap.
-#[inline(always)]
-fn keyed_local(encoded: u32, base: u32, word_bases: &[u32], word_bits: &[u64]) -> u32 {
-    let key = (encoded & !KEYED) as usize;
-    bald_resolve_names::global_of_known_key(word_bases, word_bits, key) - base
 }
 
 /// A vacant hash entry follows all keys and the earlier distinct names.

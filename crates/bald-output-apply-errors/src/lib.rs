@@ -10,3 +10,13 @@ pub fn reloc_err(obj: &ObjectFile, rtype: u32, sym_idx: usize, what: &str) -> an
     };
     anyhow::anyhow!("{}: relocation {} against `{}` {}", obj.name, name, obj.sym_display_name(sym_idx), what)
 }
+
+#[cold]
+pub fn outside_section(obj: &ObjectFile<'_>, offset: u64, len: usize) -> anyhow::Error {
+    anyhow::anyhow!("{}: relocation offset {offset:#x} is outside its {len}-byte section", obj.name)
+}
+
+#[cold]
+pub fn bad_symbol(obj: &ObjectFile<'_>, symbol: usize) -> anyhow::Error {
+    anyhow::anyhow!("{}: relocation references bad symbol index {symbol}", obj.name)
+}

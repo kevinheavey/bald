@@ -484,8 +484,8 @@ impl TargetError {
         }
     }
 }
-/// Name lookup used by the relocation resolver. Kani instantiates it with
-/// bounded tables to check binding without unwinding the hash table allocator.
+/// Name lookup used by the relocation resolver. The Lean proof of
+/// `Bindings::target` holds for every table, so it needs no hash table.
 trait Names<T> {
     fn named(&self, name: &[u8]) -> Option<&T>;
 }
@@ -570,6 +570,7 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
                 address: import.address(),
                 got: import.address_slot().map(LinkedSlot::address),
                 import: Some(import.index()),
+                canonical: Some(import.address()).filter(|&address| address != 0),
                 ..Target::default()
             });
         }
@@ -585,6 +586,3 @@ impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: slots::Import
         Err(TargetError::Missing)
     }
 }
-
-#[cfg(kani)]
-mod proofs;

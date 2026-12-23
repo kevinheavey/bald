@@ -9,7 +9,7 @@ use bald_test_support_drivers::{CheckedCommand, uncached};
 
 #[test]
 fn a_later_weak_default_keeps_its_own_body() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let plain = t.obj("plain.c", "int bar(void) { return 3; }\n", &["-fPIC"]);
     let versioned = t.obj(
         "ver.c",

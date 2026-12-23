@@ -258,7 +258,7 @@ fn explicit_version_keeps_its_body_when_a_plain_definition_came_first() {
 
 #[test]
 fn multiple_version_dependencies_emit_complete_reversed_auxiliary_chains() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("versions.s", ".text\n.globl foo\n.type foo,@function\nfoo: ret\n");
     let script = t.write("versions.map", "V1 {}; V2 {}; V3 { foo; } V2 V1;");
     let flag = format!("--version-script={}", script.display());

@@ -286,7 +286,7 @@ fn cross_pie_hidden_metadata_uses_target_relocation_families() {
             .output()
             .unwrap();
         if !probe.status.success() {
-            eprintln!("skipping unavailable {target} assembler: {}", String::from_utf8_lossy(&probe.stderr));
+            eprintln!("skipping: unavailable {target} assembler: {}", String::from_utf8_lossy(&probe.stderr));
             continue;
         }
         case.write("dso.s", &format!("{header}.text\n.globl g\ng: {ret}\n"));

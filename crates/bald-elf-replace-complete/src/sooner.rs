@@ -52,6 +52,19 @@ impl<'a> TemplateChecked<'a> {
         Ok(())
     }
 
+    /// Tell whose copies of COMDAT groups the link keeps
+    /// ([`bald_elf_replace_winners::settle`]): whether objects were added.
+    #[inline]
+    pub fn settle(
+        &mut self,
+        par: &bald_par::Par,
+        image: &Image<'_>,
+        shelf: &'a Shelf<'_, '_, '_>,
+        collects: bool,
+    ) -> Result<bool, String> {
+        bald_elf_replace_winners::settle(par, image, shelf, &mut self.0, collects)
+    }
+
     #[inline]
     pub fn adopt<'link: 'a>(
         &mut self,

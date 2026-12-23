@@ -149,7 +149,7 @@ fn equal_to_scratch_retained(t: &P, object: &Path, extra: &[&str]) {
 
 #[test]
 fn null_touch_changed_input_and_side_output_recovery() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int entry(void){return 42;}");
     assert!(!null(&link(&t, &o, &[])));
     let image = read(&t, "app.exe");
@@ -187,7 +187,7 @@ fn null_touch_changed_input_and_side_output_recovery() {
 /// An import library keeps its time while its contents do.
 #[test]
 fn unchanged_relinks_renew_every_output_but_the_import_library() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "__declspec(dllexport) int entry(void){return 42;}");
     let map = format!("/map:{}", t.path("app.map").display());
     let modified = |name: &str| fs::metadata(t.path(name)).unwrap().modified().unwrap();
@@ -219,7 +219,7 @@ fn unchanged_relinks_renew_every_output_but_the_import_library() {
 /// relink made them again.
 #[test]
 fn an_unforked_link_with_a_large_input_can_restore_its_side_outputs() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // Large in names: a large section can be hashed as it is copied.
     let names: String = (0..700).map(|i| format!("int g{i}_{};", "x".repeat(8000))).collect();
     let o = t.cc("entry.c", &format!("{names}int entry(void){{return 42;}}"));
@@ -237,7 +237,7 @@ fn an_unforked_link_with_a_large_input_can_restore_its_side_outputs() {
 
 #[test]
 fn output_edits_that_restore_the_mtime_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int entry(void){return 42;}");
     assert!(!null(&link(&t, &o, &[])));
     assert!(null(&link(&t, &o, &[])));
@@ -267,7 +267,7 @@ fn output_edits_that_restore_the_mtime_link_in_full() {
 /// below.)
 #[test]
 fn an_output_with_another_hard_link_links_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int entry(void){return 42;}");
     assert!(!null(&link(&t, &o, &[])));
     assert!(null(&link(&t, &o, &[])));
@@ -284,7 +284,7 @@ fn an_output_with_another_hard_link_links_in_full() {
 /// `link.exe` does with an explicit REF.
 #[test]
 fn a_cargo_binary_dev_link_patches_despite_rustc_opt_ref() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let link = |object: &Path, cargo: bool| {
         let mut command = Command::new(bald_executable());
         command
@@ -375,7 +375,7 @@ fn a_rustc_output_patches_through_cargo_uplift() {
 
 #[test]
 fn missing_library_candidate_appearing_invalidates_null() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc(
         "entry.c",
         "#pragma comment(linker, \"/defaultlib:helper\")\nint value(void); int entry(void){return value();}",
@@ -397,7 +397,7 @@ fn missing_library_candidate_appearing_invalidates_null() {
 fn a_newer_winsysroot_toolset_invalidates_null() {
     // /winsysroot searches the highest MSVC version it finds, which the
     // command line does not name: installing a newer one must relink.
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int value(void); int entry(void){return value();}");
     let old = t.cc("old.c", "int value(void){return 30;}");
     let new = t.cc("new.c", "int value(void){return 40;}");
@@ -420,7 +420,7 @@ fn code_edit_patches_image_and_pdb_identically_to_full_link() {
 }
 
 fn fixed_size_edit(cc: fn(&P, &str, &str) -> PathBuf, args: &[&str], runs: bool) {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = cc(&t, "entry.c", "int entry(void){return 42;}");
     link(&t, &o, args);
     cc(&t, "entry.c", "int entry(void){return 43;}");
@@ -437,7 +437,7 @@ fn fixed_size_edit(cc: fn(&P, &str, &str) -> PathBuf, args: &[&str], runs: bool)
 #[cfg(unix)]
 #[test]
 fn fifos_beside_the_cache_hold_no_relink_state() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let mut value = 42;
     for suffix in [".pe-churn", ".pe-incr", ".pe-outputs", ".pe-patch", ".pe-hot", ".pe-warnings"] {
         let o = t.cc("entry.c", &format!("int entry(void){{return {value};}}"));
@@ -470,7 +470,7 @@ fn fifos_beside_the_cache_hold_no_relink_state() {
 #[test]
 fn file_scope_type_records_patch_or_rebuild_like_a_fresh_pdb() {
     // A file-scope S_UDT lives in the global records, referenced by its module.
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = |body: &str, fields: &str| {
         format!("typedef struct Pair {{ {fields} }} Pair;\nPair pair;\nint entry(void){{{body}}}\n")
     };
@@ -488,7 +488,7 @@ fn file_scope_type_records_patch_or_rebuild_like_a_fresh_pdb() {
 
 #[test]
 fn function_size_drift_without_debug_metadata_patches_within_slot() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int entry(int x){return x*3+7;}");
     link(&t, &o, &["/debug:none"]);
     t.cc("entry.c", "int entry(int x){return (x*3+7) ^ 19;}");
@@ -501,7 +501,7 @@ fn function_size_drift_without_debug_metadata_patches_within_slot() {
 
 #[test]
 fn corrupted_patch_and_replaced_pdb_force_safe_full_link() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int entry(void){return 42;}");
     link(&t, &o, &[]);
     let path = t.path("app.pdb");
@@ -523,7 +523,7 @@ fn corrupted_patch_and_replaced_pdb_force_safe_full_link() {
 
 #[test]
 fn null_and_patch_keep_dependency_reports() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.c", "int entry(void){return 42;}");
     let option = format!("--dependency-file={}", t.path("app.d").display());
     link(&t, &o, &[&option]);
@@ -542,7 +542,7 @@ fn arm64_fixed_size_edit_matches_fresh_pdb_and_image() {
 
 #[test]
 fn relocating_code_preserves_applied_addresses_and_rejects_target_changes() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = |value: i32, target: &str| {
         format!(
             ".text\n.globl entry\nentry:\n leaq {target}(%rip), %rcx\n .fill 32,1,0x90\n movl ${value},%eax\n retq\n.data\nfirst: .quad 10\nsecond: .quad 20\n"
@@ -560,7 +560,7 @@ fn relocating_code_preserves_applied_addresses_and_rejects_target_changes() {
 
 #[test]
 fn data_that_controls_load_config_header_requires_full_relink() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = |size| {
         format!(
             "struct Config {{ unsigned size; unsigned bytes[7]; }}; struct Config _load_config_used = {{ {size}, {{0}} }}; int entry(void){{return 0;}}"
@@ -605,7 +605,7 @@ fn codeview_edits_and_fallbacks_match_scratch() {
 
 #[test]
 fn moved_and_added_relocations_rebuild_base_relocation_table() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = t.cc("peer.c", "int peer(void){return 1;}");
     let extra = [peer.to_str().unwrap()];
     let compile = |padding, second| {
@@ -642,7 +642,7 @@ fn check_pdb_resize(t: &P, extra: &[&str], initial: usize, grown: usize, compile
 
 #[test]
 fn pdb_stream_growth_and_shrink_leave_no_stale_pages() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = t.cc("peer.c", "int peer(void){return 1;}");
     let extra = [peer.to_str().unwrap()];
     let compile = |fields: usize| {
@@ -658,7 +658,7 @@ fn pdb_stream_growth_and_shrink_leave_no_stale_pages() {
 
 #[test]
 fn unwind_code_growth_updates_sorted_exception_records() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = t.cc("peer.c", "int peer(void){return 1;}");
     let extra = [peer.to_str().unwrap()];
     let compile = |grow| {
@@ -732,7 +732,7 @@ fn fixed_codeview_lines_and_checksums_patch_without_rebuilding_pdb() {
 
 #[test]
 fn large_line_patch_crosses_pdb_pages_and_rejects_corrupt_predecessor() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let body = (0..700).map(|n| format!("v += {};\n", n % 7)).collect::<String>();
     let compile = |lines| {
         cv(&t, "entry.c", &format!("{}int entry(void){{volatile int v=0;\n{body}return v;}}\n", "\n".repeat(lines)))
@@ -760,7 +760,7 @@ fn large_line_patch_crosses_pdb_pages_and_rejects_corrupt_predecessor() {
 
 #[test]
 fn archive_member_edits_patch_while_selection_is_unchanged() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = |value: u32| t.cc("peer.c", &format!("int peer(void){{return {value};}}"));
     let unused = |value: u32| t.cc("unused.c", &format!("int unused(void){{return {value};}}"));
     let archive = t.llvm_ar("peer.lib", &[&peer(39), &unused(1)]);
@@ -796,7 +796,7 @@ fn archive_member_edits_patch_while_selection_is_unchanged() {
 
 #[test]
 fn a_selection_change_replays_unchanged_members_recorded_facts() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // A replayed member's directives come from where its record says its
     // directive section is; check mode compares them with a full parse.
     let peer = t.cc(
@@ -849,7 +849,7 @@ int other(void);int peer(void){return 39;}int peer2(void){return 0;}",
 /// working the selection out again, as a full link would lay it out.
 #[test]
 fn new_import_references_and_literals_keep_the_recorded_selection() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let Some(kernel32) = t.import_lib("kernel32", &["GetTickCount", "GetCurrentProcessId"]) else {
         return;
     };
@@ -886,7 +886,7 @@ fn new_import_references_and_literals_keep_the_recorded_selection() {
 
 #[test]
 fn exact_match_debug_comdats_remain_protected() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let compile = |checksum| {
         t.cc(
             "entry.s",
@@ -932,7 +932,7 @@ fn function_growth_repairs_pdb_sizes_and_reuses_slots() {
 
 #[test]
 fn unique_type_payload_edits_keep_indices_and_rebuild_hash_streams() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let compile = |kind, name| {
         cv(
             &t,
@@ -951,7 +951,7 @@ fn unique_type_payload_edits_keep_indices_and_rebuild_hash_streams() {
 
 #[test]
 fn growing_module_streams_repack_msf_pages() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let compile = |n| growth_entry(&t, X64, n);
     let extra = ["/pdbpagesize:512"];
     check_pdb_resize(&t, &extra, 1100, 1400, compile);
@@ -959,7 +959,7 @@ fn growing_module_streams_repack_msf_pages() {
 
 #[test]
 fn shared_type_payload_changes_fall_back() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let compile = |kind| {
         cv(
             &t,
@@ -981,7 +981,7 @@ fn shared_type_payload_changes_fall_back() {
 
 #[test]
 fn moved_calls_and_procedure_references_match_scratch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = t.cc("peer.c", "int peer(void){return 42;}");
     let extra = [peer.to_str().unwrap()];
     let compile = |n| {
@@ -1007,7 +1007,7 @@ fn moved_calls_and_procedure_references_match_scratch() {
 
 #[test]
 fn module_rebuild_and_direct_c13_edits_share_one_transaction() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = |name| {
         cv(
             &t,
@@ -1066,7 +1066,7 @@ fn additional_calls_reuse_retained_bindings_and_preserve_gc_edges() {
 
 #[test]
 fn new_local_type_graphs_grow_and_shrink_without_renumbering_other_modules() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let compile = |fields: usize| {
         let source = if fields == 0 {
             "int entry(void){volatile int value=42;return value;}".to_owned()
@@ -1094,7 +1094,7 @@ fn new_local_type_graphs_grow_and_shrink_without_renumbering_other_modules() {
 /// links in full, the image and PDB are a cacheless link's.
 #[test]
 fn export_and_visibility_edits_relink_to_a_full_links_outputs() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let exports = |image: &str| -> Vec<String> {
         readobj(&["--coff-exports"], &t.path(image))
             .lines()
@@ -1135,7 +1135,7 @@ fn export_and_visibility_edits_relink_to_a_full_links_outputs() {
 /// stale: edits link in full, and say why.
 #[test]
 fn reproducible_links_say_why_they_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("entry.c", "int entry(void){return 42;}");
     link(&t, &object, &["/brepro"]);
     t.cc("entry.c", "int entry(void){return 7;}");
@@ -1166,7 +1166,7 @@ fn new_types_reuse_prefixes_and_reindex_later_modules() {
 
 #[test]
 fn large_type_baselines_survive_repeated_reindexed_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let fields: String = (0..512).map(|i| format!("int field_{i};")).collect();
     let compile = |extra: &str| {
         cv(
@@ -1202,7 +1202,7 @@ fn large_type_baselines_survive_repeated_reindexed_patches() {
 
 #[test]
 fn acquiring_prefix_types_retires_other_modules_private_type_proofs() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = |kind: &str, result: usize| {
         cv(
             &t,
@@ -1291,7 +1291,7 @@ fn added_types_reindex_later_modules_and_restore_the_original_order() {
 
 #[test]
 fn new_inlinee_ids_repair_later_module_symbols_and_inlinee_lines() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let debug_o2 = ["-g", "-gcodeview", "-O2"];
     let compile = |call: bool| {
         t.cc_flags(
@@ -1325,7 +1325,7 @@ fn new_inlinee_ids_repair_later_module_symbols_and_inlinee_lines() {
 /// unchanged relink stays a null link, and a changed manifest reaches the image.
 #[test]
 fn merged_manifests_keep_null_links() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("entry.c", "int entry(void){return 42;}");
     let manifest = t.path("app.manifest");
     let write = |name: &str| {
@@ -1354,7 +1354,7 @@ fn merged_manifests_keep_null_links() {
 /// null-links or patches; elsewhere it links in full.
 #[test]
 fn deleted_outputs_are_restored_from_the_kept_copies() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = |value: u32| format!("int entry(void){{return {value};}}");
     let object = cv(&t, "entry.c", &source(42));
     link(&t, &object, &[]);
@@ -1378,7 +1378,7 @@ fn deleted_outputs_are_restored_from_the_kept_copies() {
 /// link. It keeps one stable name, so relinks still null-link and patch.
 #[test]
 fn rustc_temporary_symbols_object_keeps_relinks_incremental() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = |value: u32| cv(&t, "entry.c", &format!("int peer(void);int entry(void){{return peer()+{value};}}"));
     let object = entry(3);
     let symbols = |dir: &str| {
@@ -1440,7 +1440,7 @@ fn scratch_nopdb(t: &P, objects: &[&Path], cache: impl AsRef<std::ffi::OsStr>) {
 /// address becomes a jump, so callers in unchanged objects still reach it.
 #[test]
 fn re_placed_functions_keep_their_old_address_through_a_jump() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // The unchanged object takes helper's address: the pointer must still
     // reach it after it moves.
     let entry = t.cc_flags(
@@ -1505,7 +1505,7 @@ fn re_placed_functions_keep_their_old_address_through_a_jump() {
 /// directory. The loader then misaligns each thread's copy.
 #[test]
 fn patches_keep_the_tls_alignment_of_a_full_link() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     for (target, gnu) in [(X64, false), ("x86_64-w64-mingw32", true)] {
         let object = |name: &str, body: &str| {
             t.cc_flags(target, &format!("{name}{}.c", u8::from(gnu)), body, &["-O1", "-fno-emulated-tls"])
@@ -1811,7 +1811,7 @@ fn re_placed_shared_header_types_retire_once_no_module_uses_them() {
 /// `.reloc`; the next patch can recreate it in the spare section header.
 #[test]
 fn re_placing_away_the_last_base_relocation_drops_reloc() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = cv(&t, "entry.c", "int helper(void);int entry(void){return helper();}");
     let helper = |body: &str| cv(&t, "helper.c", body);
     let pointer = "int d=41;int*volatile p=&d;int helper(void){return *p+1;}";
@@ -1838,7 +1838,7 @@ fn re_placing_away_the_last_base_relocation_drops_reloc() {
 
 #[test]
 fn re_placing_refreshes_load_config_size_in_headers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let config = |size: u32, value: u32| {
         format!(
             "struct Config {{ unsigned size; unsigned bytes[7]; }}; struct Config _load_config_used = {{ {size}, {{0}} }};\
@@ -1872,7 +1872,7 @@ fn re_placing_refreshes_load_config_size_in_headers() {
 /// one asking for a library the link lacks links in full.
 #[test]
 fn a_member_newly_called_is_pulled_in() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let helper = t.cc("helper.s", ".text\n.globl helper\nhelper: movl $2,%eax\nretq\n");
     let helper = t.llvm_ar("helper.lib", &[&helper]);
     let spare = t.cc("spare.s", ".text\n.globl spare\nspare: retq\n");
@@ -1925,7 +1925,7 @@ fn string_literal(text: &str) -> String {
 /// no literal, so no debug record changes hands. A function's copy would.
 #[test]
 fn a_string_literal_another_object_keeps_using_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let function = |name: &str| comdat(name, ".text,\"xr\"", "movl $7,%eax\nretq");
     let first = |text: &str, f: &str| {
         t.cc("first.s", &format!(".text\n.globl first\nfirst: retq\n{}{}", string_literal(text), function(f)))
@@ -1955,7 +1955,7 @@ fn a_string_literal_another_object_keeps_using_patches() {
 /// image's, which stays.
 #[test]
 fn a_kept_string_literal_survives_its_providers_edit() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let first = |text: &str| t.cc("first.s", &format!(".text\n.globl first\nfirst: retq\n{}", string_literal(text)));
     let user = |pad: u32| {
         t.cc(
@@ -1984,7 +1984,7 @@ fn a_kept_string_literal_survives_its_providers_edit() {
 /// The changed member's copy takes the name over, as a full link's would.
 #[test]
 fn a_literal_a_changed_member_still_uses_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let first = |text: &str| {
         let body =
             format!(".text\n.globl first\nfirst: leaq \"??_C@_05{text}@\"(%rip),%rax\nretq\n{}", string_literal(text));
@@ -2017,7 +2017,7 @@ fn a_literal_a_changed_member_still_uses_patches() {
 /// no reserve holds it.
 #[test]
 fn a_large_static_table_grows_in_place() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let table = |len: u32, value: u32| {
         t.cc(
             "entry.s",
@@ -2038,7 +2038,7 @@ fn a_large_static_table_grows_in_place() {
 /// `memcpy_$fo$`), keeps no boundary: an object after it may grow.
 #[test]
 fn an_unreferenced_name_in_an_empty_section_keeps_no_boundary() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let marker = |t: &P| t.cc("marker.s", ".section .bss,\"bw\"\n.globl marker\nmarker:\n");
     let code = |t: &P, body: &str, bss: u32| {
         let source = format!(
@@ -2105,7 +2105,7 @@ fn first_resource(image: &Path) -> Vec<u8> {
 /// again and lays them out as a changed object's.
 #[test]
 fn a_changed_res_input_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.s", ".text\n.globl entry\nentry: movl $42,%eax\nretq\n");
     let res = t.path("app.res");
     fs::write(&res, resource_file(b"version 4.5.3")).unwrap();
@@ -2122,7 +2122,7 @@ fn a_changed_res_input_patches() {
 /// that return after an empty `.res` do not go beside the empty directory.
 #[test]
 fn resources_that_return_start_where_the_header_points() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let o = t.cc("entry.s", ".text\n.globl entry\nentry: movl $42,%eax\nretq\n");
     let res = t.path("app.res");
     let extra = [res.to_str().unwrap()];
@@ -2139,7 +2139,7 @@ fn resources_that_return_start_where_the_header_points() {
 /// Re-placing refuses COMDATs selected by contents and a damaged state.
 #[test]
 fn re_placing_refuses_content_comdats_and_damaged_state() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let code = |t: &P, value: u32, data: &str| {
         let source = format!(
             ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n.fill {value},1,0x90\n\
@@ -2194,7 +2194,7 @@ fn peer_library(t: &P, body: &str, other: &Path) -> PathBuf {
 /// link; an index change naming any other member still does.
 #[test]
 fn re_placed_archive_members_may_change_their_own_index_entries() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let unused = t.cc("unused.c", "int unused(void){return 1;}");
     let entry = cv(&t, "entry.c", "int peer(void);int entry(void){return peer()+2;}");
     let archive = peer_library(&t, "int peer(void){return 40;}", &unused);
@@ -2221,7 +2221,7 @@ fn re_placed_archive_members_may_change_their_own_index_entries() {
 /// would take it over in a full link: that links in full.
 #[test]
 fn unlinked_members_taking_over_names_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = t.cc("peer.c", "int peer(void){return 40;}");
     let later = t.cc("later.c", "int later(void){return 2;}");
     let first = t.llvm_ar("first.lib", &[&peer]);
@@ -2293,7 +2293,7 @@ fn import_inputs(t: &P, exports: &[&str]) -> Option<[PathBuf; 3]> {
 /// a jump.
 #[test]
 fn re_placed_objects_may_add_imports() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let exports = ["GetTickCount", "GetCurrentProcessId", "GetCurrentThreadId"];
     let Some(inputs) = import_inputs(&t, &exports) else { return };
     let extra = inputs.each_ref().map(|path| path.to_str().unwrap());
@@ -2364,7 +2364,7 @@ fn an_import_a_patch_adds_by_its_address_slot_gets_a_jump() {
 /// no patch rewrites: they reach it at its old address when it moves.
 #[test]
 fn a_moved_delay_load_helper_still_serves_its_thunks() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let Some(absent) = t.import_lib("absent", &["bound"]) else { return };
     let entry = cv(&t, "entry.c", "int bound(void);int entry(void){return bound();}");
     let extra = [entry.to_str().unwrap(), absent.to_str().unwrap(), "/delayload:absent.dll"];
@@ -2492,7 +2492,7 @@ fn pdb_publics(pdb: &Path) -> Vec<String> {
 /// initialized section goes to the reserve, which has file bytes.
 #[test]
 fn a_cold_member_initializing_a_zero_filled_global_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let other = t.cc("other.c", "int other(void){return 1;}");
     let lib = |body: &str| peer_library(&t, body, &other);
     let main = cv(
@@ -2513,7 +2513,7 @@ fn a_cold_member_initializing_a_zero_filled_global_patches() {
 /// the global's old address lies in, which has no file bytes.
 #[test]
 fn cold_members_moving_data_between_sections_keep_the_headers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let other = t.cc("other.c", "int other(void){return 1;}");
     let lib = |body: &str| peer_library(&t, body, &other);
     let entry = |decl: &str| {
@@ -2574,7 +2574,7 @@ fn first_edits_of_cold_members_re_place() {
 /// data when the linker replays its recorded relocations.
 #[test]
 fn unused_definitions_move_and_unchanged_users_follow_data() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = cv(&t, "entry.c", "int helper(void);int entry(void){return helper();}");
     let helper = |body: &str| cv(&t, "helper.c", body);
     let extra = [entry.to_str().unwrap()];
@@ -2608,7 +2608,7 @@ fn unused_definitions_move_and_unchanged_users_follow_data() {
 /// A cold member's first edit may drop a definition nothing else uses.
 #[test]
 fn cold_members_may_drop_unused_definitions() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = |body: &str| t.cc("peer.c", body);
     let entry = cv(&t, "entry.c", "int peer(void);int entry(void){return peer();}");
     let archive = t.llvm_ar("peer.lib", &[&peer("int spare(void){return 1;}int peer(void){return 41+spare();}")]);
@@ -2622,7 +2622,7 @@ fn cold_members_may_drop_unused_definitions() {
 /// laid out again in their old place.
 #[test]
 fn cold_members_keep_initializer_entries_in_place() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = |value: u32| {
         t.cc(
             "peer.c",
@@ -2650,7 +2650,7 @@ fn cold_members_keep_initializer_entries_in_place() {
 /// link leaves at the end of the initializer table, and runs.
 #[test]
 fn new_static_initializers_take_spare_entries() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // A stand-in for the CRT: the table between .CRT$XCA and .CRT$XCZ,
     // walked as _initterm walks it, null entries skipped.
     let entry = t.cc(
@@ -2687,7 +2687,7 @@ fn new_static_initializers_take_spare_entries() {
 /// changed object, and a table that grows moves to the reserve.
 #[test]
 fn guard_cf_tables_follow_re_placed_objects() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let config = t.cc(
         "cfg-config.s",
         r#"
@@ -2754,7 +2754,7 @@ _load_config_used:
 /// `b`, and the patched image runs.
 #[test]
 fn arm64_functions_re_place_through_a_branch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry =
         t.cc_arm64("entry.c", "int helper(void);int (*volatile const p)(void)=helper;int entry(void){return p()+1;}");
     let helper = |body: &str| t.cc_arm64("helper.c", body);
@@ -2776,7 +2776,7 @@ fn arm64_functions_re_place_through_a_branch() {
 /// A C++ member's dynamic initializer keeps its table entry on a first edit.
 #[test]
 fn cold_cpp_members_keep_dynamic_initializers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let peer = |value: u32| {
         t.cc_flags(
             X64,
@@ -2822,7 +2822,7 @@ fn reserve_helper(t: &P, statements: usize) -> PathBuf {
 /// it, and later edits do not use up the reserve.
 #[test]
 fn moved_sections_keep_their_new_slot() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = reserve_entry(&t);
     // About 100 KiB of code: past the reserve's minimum share several times
     // over if every edit moved it again.
@@ -2838,7 +2838,7 @@ fn moved_sections_keep_their_new_slot() {
 /// A reserve that runs out is twice as large at the next full link.
 #[test]
 fn reserves_that_run_out_grow() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = reserve_entry(&t);
     link_nopdb(&t, &[&entry, &reserve_helper(&t, 100)]);
     // Far past its slot and the reserve.
@@ -2865,7 +2865,7 @@ fn reserves_that_run_out_grow() {
 /// call's definer, and what that member needs in turn.
 #[test]
 fn patches_pull_in_new_members() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let linked = t.cc("linked.c", "int linked(void){return 40;}");
     let far = t.cc("far.c", "int far_helper(void){return 1;}");
     let near = t.cc("near.c", "int far_helper(void);int near(void){return 1+far_helper();}");
@@ -2882,7 +2882,7 @@ fn patches_pull_in_new_members() {
 /// do) keeps its old address, as a jump to its new place.
 #[test]
 fn names_moving_to_new_members_keep_their_address() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let first = |body: &str| t.cc("first.c", body);
     let second = t.cc("second.c", "int moved(void){return 41;}");
     let entry = t.cc(
@@ -2903,7 +2903,7 @@ fn names_moving_to_new_members_keep_their_address() {
 /// a COMDAT of the same name; the object keeps it.
 #[test]
 fn definitions_becoming_comdats_patch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let unit = |body: &str| t.cc_flags(X64, "unit.cpp", body, &["-O1"]);
     let object = unit(r#"extern "C" int f(){return 40;} extern "C" int g(){return 2;}"#);
     let entry = t.cc(
@@ -2925,7 +2925,7 @@ fn definitions_becoming_comdats_patch() {
 /// links in full, and the full link finds the name undefined.
 #[test]
 fn comdats_no_other_object_provides_link_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let unit = |body: &str| t.cc("unit.c", body);
     let object = unit("__declspec(selectany) int v=40;__declspec(selectany) int w=1;int f(void){return 2;}");
     let member = t.cc("member.c", "__declspec(selectany) int w=1;int p(void){return 0;}");
@@ -2963,7 +2963,7 @@ fn comdat_pair(t: &P, provider: &str) -> [PathBuf; 3] {
 /// rebuilt), so the next patch links in full.
 #[test]
 fn comdat_stand_ins_follow_their_providers() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let objects = comdat_pair(&t, "__declspec(selectany) int v=40;int fb(void){return 1;}");
     let refs = objects.each_ref().map(PathBuf::as_path);
     t.cc("a.c", "int fa(void){return 1;}");
@@ -2978,7 +2978,7 @@ fn comdat_stand_ins_follow_their_providers() {
 /// that copy where it is rather than freeing its gap for new contents.
 #[test]
 fn cold_members_given_up_comdats_keep_their_stand_ins() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc(
         "entry.c",
         "const char*fa(void);const char*fb(void);\
@@ -3002,7 +3002,7 @@ fn cold_members_given_up_comdats_keep_their_stand_ins() {
 /// provides it, so a patch may keep the old copy only when it is that one.
 #[test]
 fn a_given_up_comdat_keeps_its_old_copy_only_when_the_provider_s_is_the_same() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let objects = comdat_pair(&t, "__declspec(selectany) int v=50;int fb(void){return 1;}");
     let refs = objects.each_ref().map(PathBuf::as_path);
     assert_exit(&t, 42);
@@ -3016,7 +3016,7 @@ fn a_given_up_comdat_keeps_its_old_copy_only_when_the_provider_s_is_the_same() {
 /// like a plain definition when an archive member takes the name over.
 #[test]
 fn function_section_comdats_move_to_new_members() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let unit = |body: &str| t.cc_flags(X64, "unit.c", body, &["-O1", "-ffunction-sections"]);
     let object = unit("int g(void){return 2;}int k(void){return 1;}");
     let member = t.cc("member.c", "int g(void){return 5;}");
@@ -3037,7 +3037,7 @@ fn function_section_comdats_move_to_new_members() {
 /// unchanged objects using it need no change.
 #[test]
 fn used_data_moving_between_objects_keeps_its_address() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let objects = linked_units(
         &t,
         "extern int value;int fa(void);int fb(void);\
@@ -3056,7 +3056,7 @@ fn used_data_moving_between_objects_keeps_its_address() {
 /// out by patches, changes with it.
 #[test]
 fn names_patches_added_can_go() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let objects = linked_units(
         &t,
         "int fa(void);int fb(void);int entry(void){return fa()+fb();}",
@@ -3076,7 +3076,7 @@ fn names_patches_added_can_go() {
 /// A definition nothing uses that a patch moved may go in a later one.
 #[test]
 fn moved_unused_definitions_can_go_later() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let objects = [
         t.cc("entry.c", "int g(void);int entry(void){return g();}"),
         t.cc("a.c", "int f(int x){return x+1;}int g(void){return 2;}"),
@@ -3096,7 +3096,7 @@ fn moved_unused_definitions_can_go_later() {
 /// command line: the next link still patches.
 #[test]
 fn stats_and_no_fork_leave_the_link_patchable() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = |body: &str| t.cc("entry.c", body);
     let object = entry("int entry(void){return 1;}");
     let plain = Command::new(bald_executable())
@@ -3285,7 +3285,7 @@ fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
 /// `--no-incremental`.
 #[test]
 fn ld_lld_gc_sections_discards_unreferenced_sections_with_incremental() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // Bald run as MinGW's ld.lld: a symlink, or a copy where there are none.
     let ld_lld = t.path(&format!("ld.lld{}", std::env::consts::EXE_SUFFIX));
     #[cfg(unix)]
@@ -3315,7 +3315,7 @@ fn ld_lld_gc_sections_discards_unreferenced_sections_with_incremental() {
 /// relocated against its new place.
 #[test]
 fn data_moves_when_all_its_users_are_re_placed() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = |n: usize| {
         cv(
             &t,
@@ -3345,7 +3345,7 @@ fn data_moves_when_all_its_users_are_re_placed() {
 /// function that moved between them keeps its old address.
 #[test]
 fn codegen_units_coming_and_going_patch() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let unit = |name: &str, body: &str| {
         let object = t.cc(&format!("{name}.c"), body);
         let path = t.path(&format!("{name}.rcgu.o"));
@@ -3396,7 +3396,7 @@ fn codegen_units_coming_and_going_patch() {
 /// the members that define it now.
 #[test]
 fn members_leaving_their_archive_are_removed() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let first = |body: &str| t.cc("first.c", body);
     let second = t.cc("second.c", "int g(void){return 2;}");
     let entry = t.cc(
@@ -3491,7 +3491,7 @@ fn link_maps_patch_only_with_fixed_contribution_and_symbol_geometry() {
 /// map destination, even when the image itself has identical bytes.
 #[test]
 fn map_recovery_preserves_other_side_guards_and_binds_destination_paths() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = t.cc("entry.c", "int entry(void){return 42;}");
     let first = format!("/map:{}", t.path("first.map").display());
     let second = format!("/map:{}", t.path("second.map").display());
@@ -3527,7 +3527,7 @@ fn map_recovery_preserves_other_side_guards_and_binds_destination_paths() {
 
 #[test]
 fn image_base_aliases_survive_replacing_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     // A chain lld-link 23 applies: `base_alias` is referenced and sorts first.
     let aliases = t.cc("aliases.s", ".weak optional\n.set optional, __ImageBase\n.section .drectve,\"yn\"\n.ascii \" /alternatename:chosen=base_alias /alternatename:base_alias=optional /include:base_alias\"\n");
     let source = |offset: u32| {
@@ -3567,7 +3567,7 @@ fn check_alias_edit(t: &P, inputs: &[&Path], prefix: &str, edit: impl FnOnce() -
 /// scratch link, and restoring it links again.
 #[test]
 fn an_alternatename_chain_links_with_or_without_its_reference_across_relinks() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let aliases = t.cc(
         "aliases.s",
         ".section .drectve,\"yn\"\n.ascii \" /alternatename:chosen=base_alias /alternatename:base_alias=target\"\n",
@@ -3618,7 +3618,7 @@ fn a_reference_loading_an_alias_targets_member_keeps_the_chain() {
 /// defines must link in full rather than keep the member's definition.
 #[test]
 fn a_new_weak_alias_over_an_archive_member_links_in_full() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = cv(&t, "entry.c", "int chosen(void);int other(void);int entry(void){return chosen()+other();}");
     let member = cv(
         &t,
@@ -3660,7 +3660,7 @@ fn weak_alias_helper(t: &P, other: u32) -> PathBuf {
 /// re-places, and the member keeps the name, as a fresh link resolves it.
 #[test]
 fn a_weak_alias_an_archive_member_already_overrides_still_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = cv(
         &t,
         "entry.c",
@@ -3693,7 +3693,7 @@ fn a_weak_alias_an_archive_member_already_overrides_still_patches() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_hard_link_to_the_linker_keeps_its_patch_stores() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = cv(&t, "entry.c", "int chosen(void);int other(void);int entry(void){return chosen()+other();}");
     let member = cv(&t, "member.c", "int chosen(void){return 1;}");
     let archive = t.llvm_ar("chosen.lib", &[&member]);
@@ -3735,7 +3735,7 @@ fn coarse_times_prove_the_image_by_the_digest_it_was_written_with() {
 /// backend. A refusal there must still let the format try its own patch.
 #[test]
 fn shared_file_inspection_limit_still_tries_the_pe_backend() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let entry = t.cc("entry.c", "int f000(void); int entry(void){return f000();}");
     let objects: Vec<_> =
         (0..129).map(|i| t.cc(&format!("f{i:03}.c"), &format!("int f{i:03}(void){{return 42;}}"))).collect();
@@ -3758,7 +3758,7 @@ fn shared_file_inspection_limit_still_tries_the_pe_backend() {
 
 #[test]
 fn missing_nonmap_artifacts_replay_the_current_generation_after_pdb_patches() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let source = |value| {
         format!("__attribute__((noinline)) int helper(void){{return {value};}} int entry(void){{return helper();}}")
     };
@@ -3833,7 +3833,10 @@ fn edits_to_unselected_native_thin_members_keep_the_fast_path() {
 #[test]
 fn a_crash_before_the_commit_marker_forces_a_full_link() {
     use std::os::unix::process::ExitStatusExt as _;
-    let Some(mount) = tools().then(CoarseMount::new) else { return };
+    let Some(mount) = tools().then(CoarseMount::new) else {
+        eprintln!("skipping: needs PE tools");
+        return;
+    };
     for (coarse, replace) in [(false, false), (false, true), (true, false), (true, true)] {
         let t = match (&mount, coarse) {
             (_, false) => P { dir: tempfile::tempdir().unwrap() },
@@ -3967,7 +3970,7 @@ fn cyclic_type_graphs_patch_like_acyclic_ones() {
 /// incremental layout for the next attempt.
 #[test]
 fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object = |step: u32| {
         let call = if step % 2 == 1 { "call gc_unused" } else { "" };
         t.assemble(
@@ -4026,7 +4029,7 @@ fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
 /// links in full.
 #[test]
 fn rustc_definition_files_in_fresh_directories_keep_relinks_incremental() {
-    let Some(t) = P::with_tools_quiet() else { return };
+    let Some(t) = P::with_tools() else { return };
     let object =
         |value: u32| t.cc("lib.c", &format!("int value(void){{return {value};}}\nint other(void){{return 1;}}"));
     let link = |temporary: &str, definitions: &str, object: &Path| {

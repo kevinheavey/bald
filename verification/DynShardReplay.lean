@@ -102,7 +102,7 @@ private def verify (b : ByteArray) (chunks : List Chunk)
     let n := string name
     unless symbols.find? (fun r => r.1 == n) == some (n,s.idx,s.addr+off) do
       throw s!"symbol {name} expected at {s.addr+off}"
-  let files := if size == 0 then [chunks.flatten] else chunks
+  let files := if size == 0 then [chunks.flatten] else chunks.flatMap runs
   let data ← Flow.Input.find ss ".data" 1
   unless fits false 0 files && last false 0 files == data.size do
     throw s!"bad packed size {data.size}, expected {last false 0 files}"

@@ -202,6 +202,10 @@ pub fn apply<'a>(
                 let out = &mut plan.outsecs[id.index()];
                 out.size = cursor;
                 if output.readonly {
+                    // Space that no input or data fills is writable otherwise.
+                    if out.size != 0 && !out.has_raw && out.chars == 0 {
+                        out.chars = 0x40000000 | IMAGE_SCN_CNT_UNINITIALIZED_DATA;
+                    }
                     out.chars &= !0x80000000;
                 }
                 // BFD's PE NOLOAD debug sections retain their contents and lose

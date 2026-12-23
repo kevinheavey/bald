@@ -138,3 +138,31 @@ result = sorted(subprocess.check_output([sys.executable, script], text=True).str
     );
     assert_eq!(result, json!(["61 one", "61 two", "62 one"]));
 }
+
+#[test]
+#[ignore = "requires managed Python"]
+fn mutation_runs_verify_the_outputs_of_successful_links() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = evaluate(
+        r#"
+from pathlib import Path
+import contextlib, io, sys
+from unittest.mock import patch
+import fuzz_support as support
+root = Path(data["root"])
+command = [sys.executable, "-c", "import sys; open(sys.argv[2], 'w').close(); sys.exit(int(sys.argv[3]))",
+           "@IN@", "@OUT@", "0"]
+result = []
+with contextlib.redirect_stdout(io.StringIO()):
+    for problems, status in [(None, "0"), ([], "0"), ([("eh-frame", "copied bytes")], "0"),
+                             ([("reloc-target", "stray row")], "1"), ([("reloc-target", "stray row")], "0")]:
+        command[-1] = status
+        with patch.object(support.elf_verify, "check", return_value=problems):
+            linked = support.run_mutation(str(root), {}, command, b"a")
+        result.append([linked, sorted(path.read_text() for path in root.glob("crashes/MALFORMED_*.stderr"))])
+assert not (root / "out.bin").exists()
+"#,
+        json!({"root": temp.path()}),
+    );
+    assert_eq!(result, json!([[true, []], [true, []], [true, []], [false, []], [false, ["[reloc-target] stray row"]]]));
+}

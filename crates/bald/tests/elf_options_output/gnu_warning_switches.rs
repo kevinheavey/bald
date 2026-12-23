@@ -37,7 +37,7 @@ fn default_textrel_warning_is_x86_only() {
     let mut bad = Vec::new();
     for triple in ["aarch64-linux-gnu", "riscv64-linux-gnu"] {
         if !available(&format!("{triple}-gcc")) {
-            eprintln!("skipping {triple}: no cross compiler");
+            eprintln!("skipping: {triple}: no cross compiler");
             continue;
         }
         let object = cc(&t, triple, "table.c", source, &["-O2", "-fno-pic"]);

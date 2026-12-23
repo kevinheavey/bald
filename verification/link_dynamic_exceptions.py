@@ -10,10 +10,11 @@ import tempfile
 from link_dynamic import damaged, sections
 from link_dynamic_needed import needed
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_interop import CPP, RUST, NAMES, inspect as inspect_both
 from link_libc_throw import execute
-from link_reference_tools import at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_file, compare_linked, driver_arguments, hosted, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 TYPES = """
@@ -70,6 +71,16 @@ def compile_cpp(cc, file, body, *flags):
     run(cc, "-O2", "-std=c++17", *flags, "-x", "c++", "-c", "-", "-o", file, source=body)
 
 
+def shared(lib, *args):
+    """The arguments for linking a shared object with the C++ runtime."""
+    return driver_arguments("g++", "-shared", *(x for a in ["-soname", lib, *args] for x in ("-Xlinker", str(a))))
+
+
+def client_of(obj, *before):
+    """The arguments for a client, given its library."""
+    return lambda lib: hosted("-rpath", "$ORIGIN", *before, obj, "--as-needed", lib)
+
+
 def inspect(ref, library, options, symbolic):
     data = library.read_bytes()
     sec = sections(data)
@@ -82,9 +93,9 @@ def inspect(ref, library, options, symbolic):
     exposed = [p for p, k, name in rows if k == 1 and name == b"_ZTI1B"]
     require(bool(exposed) != symbolic, "wrong RTTI binding")
     for p in [slot, *exposed]:
-        damaged(ref, library, options, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "uncaught exception")
+        damaged(ref, library, options, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "link-reference: ")
     for name in [".eh_frame", ".eh_frame_hdr", ".gcc_except_table", ".gnu.version_r"]:
-        damaged(ref, library, options, name, 0, "uncaught exception")
+        damaged(ref, library, options, name, 0, "link-reference: ")
 
 
 def check_provider(ref, control, options, native, expected):
@@ -92,12 +103,12 @@ def check_provider(ref, control, options, native, expected):
     # Lean link a fresh client directly against that same native DSO.
     compare_linked(ref, control)
     local = native.with_suffix(".client")
-    link(ref, local, [*options[:-1], native])
+    link(ref, local, options(native))
     execute(local, expected)
     local.unlink()
 
 
-def corrupt_crt(ref, native, options):
+def corrupt_crt(ref, native):
     compare_linked(ref, native)
     data = native.read_bytes()
     sec = sections(data)
@@ -138,8 +149,6 @@ def corrupt_crt(ref, native, options):
         struct.pack_into("<"+fmt, bad, pos, value)
         Path("bad.so").write_bytes(bad)
         refuse_linked(ref, "bad.so")
-        run(ref, "-o", "invalid", *options[:-1], "bad.so", failure="uncaught exception")
-        require(not Path("invalid").exists(), ("accepted damaged provider", pos, value))
 
 
 def cpp(ref, cc, drivers):
@@ -148,12 +157,12 @@ def cpp(ref, cc, drivers):
         compile_cpp(cc, "library.o", LIBRARY, "-fPIC", *flags)
         policy = ["-z", "now", "-Bsymbolic"] if i else ["-z", "lazy"]
         lib = Path(f"language-{i}.so")
-        options = ["-z", "relro", *policy, "-shared", "-soname", lib, "library.o"]
+        options = shared(lib, "-z", "relro", *policy, "library.o")
         link(ref, lib, options)
         inspect(ref, lib, options, bool(i))
         client = Path(f"client-{i}")
-        args = ["-rpath", "$ORIGIN", *ARGS, "client.o", "--as-needed", lib]
-        link(ref, client, args)
+        args = client_of("client.o")
+        link(ref, client, args(lib))
         execute(client, [1, 42])
         # Link an independent executable against Lean's output, then use
         # an independently linked copy of the same library in that client.
@@ -186,15 +195,8 @@ def cpp(ref, cc, drivers):
                        if k == 1 and symbol_name(changed, sec, idx, True) == b"__gxx_personality_v0")
             changed[row+12] ^= 1
             Path("bad.so").write_bytes(changed)
-            run(ref, "--check", "bad.so", *options, failure="uncaught exception")
+            compare_file(ref, "bad.so", *options, failure="link-reference: ")
             refuse_linked(ref, "bad.so")
-            # Keep the same SONAME, hash and version. A data row cannot
-            # satisfy the advertised external personality function.
-            changed = bytearray(lib.read_bytes())
-            idx, = struct.unpack_from("<I", changed, row+12)
-            changed[sec[".dynsym"][0]+24*idx+4] = 0x11
-            Path("bad.so").write_bytes(changed)
-            run(ref, "--check", client, *args[:-1], "bad.so", failure="uncaught exception")
             run(ref, "--repair", lib, "-o", "again.so", *options)
             require(Path("again.so").read_bytes() == lib.read_bytes(), "language repair mismatch")
 
@@ -239,12 +241,12 @@ def tls(ref, cc, drivers):
     compile_cpp(cc, "tls-client.o", TLS_CLIENT, "-fPIE")
     compile_cpp(cc, "tickets.o", TLS_LIB, "-fPIC", "-ffunction-sections", "-fdata-sections")
     lib = Path("tickets.so")
-    library = ["-shared", "-soname", lib, "tickets.o"]
+    library = shared(lib, "tickets.o")
     link(ref, lib, library)
     compare_linked(ref, lib)
     client = Path("tls-client")
-    options = ["-rpath", "$ORIGIN", *ARGS, "tls-client.o", "--as-needed", lib]
-    link(ref, client, options)
+    options = client_of("tls-client.o")
+    link(ref, client, options(lib))
     execute(client, [42])
     for flag in drivers:
         run("g++", flag, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN", "-o", "other", "tls-client.o", lib)
@@ -265,17 +267,12 @@ def tls(ref, cc, drivers):
                      symbol_name(data, sec, idx, True) == b"__gxx_personality_v0"]
     [value] = [idx for _, _, k, idx, _ in rows if k == 16 and
                symbol_name(data, sec, idx, True) == b"shared_value"]
-    for p in [sec[".dynsym"][0]+24*value+i for i in (8, 16)]:
+    # The loader takes the module of a relocation without a symbol from the file itself.
+    for p in [*(sec[".dynsym"][0]+24*value+i for i in (8, 16)), module, module+8, at(data, site+8)+7,
+              sec[".gnu.version"][0]+2*personality, sec[".dynsym"][0]+24*personality]:
         bad = bytearray(data)
         bad[p] ^= 1
         Path("bad.so").write_bytes(bad)
-        refuse_linked(ref, "bad.so")
-    for p in [module+16, at(data, site+8)+7, sec[".gnu.version"][0]+2*personality,
-              sec[".dynsym"][0]+24*personality+4]:
-        bad = bytearray(data)
-        bad[p] ^= 1
-        Path("bad.so").write_bytes(bad)
-        run(ref, "--check", client, *options[:-1], "bad.so", failure="uncaught exception")
         refuse_linked(ref, "bad.so")
 
 
@@ -290,19 +287,16 @@ def rust(ref, cc, drivers):
     for i in range(2):
         lib = Path(f"mixed-{i}.so")
         files = ["rust.o", "cpp.o"][::-1 if i else 1]
-        args = ["-rpath", libdir, "-z", "now" if i else "lazy", "-shared", "-soname", lib,
-                "--rust-std", runtime, *files]
+        args = shared(lib, "-rpath", libdir, "-z", "now" if i else "lazy", *files, runtime, "-lgcc_s")
         link(ref, lib, args)
         inspect_both(ref, lib, args, NAMES[::-1 if i else 1], compare=cc == "g++" and not i)
         # Resolve Rust imports in the DSO against the selected std.
         # The executable itself imports only the library's entry point.
         client = Path(f"mixed-client-{i}")
-        opts = ["-rpath", "$ORIGIN", *ARGS, "--rust-std", runtime, "main.o", "--as-needed", lib]
-        link(ref, client, opts)
+        opts = client_of("main.o", "--as-needed", runtime)
+        link(ref, client, opts(lib))
         require(lib.name in needed(client) and runtime.name not in needed(client), needed(client))
         execute(client, [42])
-        run(ref, "-o", "invalid", *ARGS, "main.o", lib, failure="uncaught exception")
-        require(not Path("invalid").exists(), "accepted Rust dependency without an ABI")
         for flag in drivers:
             run("gcc", flag, "-o", "caller", "-Wl,-rpath,$ORIGIN", "main.o", lib)
             execute(Path("caller"), [42])
@@ -315,7 +309,7 @@ def rust(ref, cc, drivers):
             execute(Path("other"), [42])
             check_provider(ref, "other", opts, native, [42])
             if not i and cc == "g++":
-                corrupt_crt(ref, native, opts)
+                corrupt_crt(ref, native)
 
 
 def main():

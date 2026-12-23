@@ -29,7 +29,7 @@ impl Fixture {
         if ok {
             Some(fixture)
         } else {
-            eprintln!("skip: {arch} clang unavailable");
+            eprintln!("skipping: {arch} clang unavailable");
             None
         }
     }

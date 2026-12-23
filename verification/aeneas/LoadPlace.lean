@@ -1,0 +1,327 @@
+import LoadStart
+
+/-! One section of a LOAD in the default layout: its own bytes in memory and
+in the file, on the line that maps the one to the other. -/
+open Aeneas Aeneas.Std Result bald_layout_builtin_step
+open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Place.Extracted SectionStep LoadStart
+namespace LoadPlace
+set_option linter.unusedSimpArgs false
+
+abbrev Section := bald_layout_merge_types.OutputSection
+
+def zero (s : Section) : Bool := s.sh_type = 8#u32
+/-- `.tbss` has no memory of its own in the image. -/
+def overlay (s : Section) : Bool := s.flags.val.testBit 10 && zero s
+
+/-- The file cursor is at or below the mapping of the memory cursor. -/
+def Line (w : plain.Within) (c : plain.Cursor) : Prop :=
+  w.address.val ≤ c.address.val ∧ c.offset.val + w.address.val ≤ c.address.val + w.offset.val
+
+theorem header (s : Section) (n : Std.U64) (h : valid s.align.val) :
+    ∃ r, plain.lazy_header s n = ok r ∧ (r = 0#u64 ∨ r = n ∧ n.val ≤ s.size.val ∧ n.val % s.align.val = 0) := by
+  have one : max s.align.val 1 = s.align.val := by have := valid_pos h; omega
+  unfold plain.lazy_header
+  split
+  · split
+    · rename_i fits
+      have wide : (core.cmp.impls.OrdU64.max s.align 1#u64).val = s.align.val := by
+        have : (core.cmp.impls.OrdU64.max s.align 1#u64).val = max s.align.val 1 := by
+          simp only [core.cmp.impls.OrdU64.max]; split <;> scalar_tac
+        rw [this,one]
+      simp only [lift,bind_ok,core.num.U64.is_multiple_of,UScalar.is_multiple_of,wide]
+      split
+      · rename_i even
+        exact ⟨n,rfl,.inr ⟨rfl,by scalar_tac,by simpa using even⟩⟩
+      · exact ⟨_,rfl,.inl rfl⟩
+    · exact ⟨_,rfl,.inl rfl⟩
+  · exact ⟨_,rfl,.inl rfl⟩
+
+theorem words (s : Section) (address word : Std.U64) (h : valid s.align.val) (hw : valid word.val) :
+    ∃ r, plain.whole_words s address word = ok r ∧ ∀ n, r = some n → s.size.val ≤ n.val := by
+  unfold plain.whole_words
+  rcases raised address s.align h with ⟨a,up₁,_⟩|up₁
+  swap
+  · exact ⟨none,by simp only [up₁,bind_ok,halts,quits],by simp⟩
+  rcases sum a s.size with ⟨b,add,bv,_⟩|⟨add,_⟩
+  swap
+  · exact ⟨none,by simp only [up₁,bind_ok,goes,lift,add,halts,quits],by simp⟩
+  rcases raised b word hw with ⟨c,up₂,cv⟩|up₂
+  swap
+  · exact ⟨none,by simp only [up₁,bind_ok,goes,lift,add,up₂,halts,quits],by simp⟩
+  have high := (aligned b.val word.val (valid_pos hw)).1
+  obtain ⟨d,sub,wrap,dv⟩ := Straight.minus64 c a (by omega)
+  refine ⟨some d,by simp only [up₁,bind_ok,goes,lift,add,up₂,sub,wrap],?_⟩
+  rintro _ ⟨⟩
+  omega
+
+/-- What moving the cursors for a lazy GOT's header does. -/
+structure Reserved (n : Nat) (page : Nat) (w w' : plain.Within) (c c' : plain.Cursor) : Prop where
+  same : w' = { w with relro := w'.relro } ∧ c' = { c with address := c'.address, offset := c'.offset }
+  idle : n = 0 → w' = w ∧ c' = c
+  moved : c.address.val ≤ c'.address.val ∧ c'.offset.val + c.address.val = c.offset.val + c'.address.val
+  boundary : n ≠ 0 → w'.relro = false ∧ c'.address.val + n = Mir.up (c.address.val + n) page
+
+theorem reserved (n : Std.U64) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules)
+    (h : valid rules.pages.relro.val) :
+    ∃ r w' c', plain.reserve n w c rules = ok (r,w',c') ∧
+      ∀ e, r = some e → Reserved n.val rules.pages.relro.val w w' c c' := by
+  unfold plain.reserve
+  by_cases z : n = 0#u64
+  · subst z
+    simp only [ite_true]
+    refine ⟨_,_,_,rfl,fun _ _ => ⟨⟨rfl,rfl⟩,fun _ => ⟨rfl,rfl⟩,⟨le_rfl,rfl⟩,fun no => absurd rfl no⟩⟩
+  have some_ : n.val ≠ 0 := fun e => z (UScalar.eq_of_val_eq e)
+  obtain ⟨r,a,o,run,spec⟩ := lazy_got_boundary rules.pages c.address c.offset n h
+  simp only [z,ite_false]
+  obtain ⟨e,choice⟩ : ∃ e, (if core.option.Option.is_none c.relro_start = true then ok (w,true) else do
+      let b1 : Bool ← if w.relro = true then ok (decide (c.relro_end = c.address)) else ok false
+      ok (w,b1) : Result (plain.Within × Bool)) = ok (w,e) := by
+    split
+    · exact ⟨_,rfl⟩
+    · split <;> simp only [bind_ok] <;> exact ⟨_,rfl⟩
+  simp only [choice,bind_ok,run,uncurry_apply_pair]
+  cases r with
+  | Err m =>
+    exact ⟨none,w,{ c with address := a, offset := o },by simp [core.result.Result.ok,halts,quits],by simp⟩
+  | Ok u =>
+    refine ⟨some e,{ w with relro := false },{ c with address := a, offset := o },
+      by simp [core.result.Result.ok,goes],fun _ _ => ?_⟩
+    split at spec
+    · simp at spec
+    split at spec
+    · simp at spec
+    obtain ⟨-,stop,low,-,line⟩ := spec
+    exact ⟨⟨rfl,rfl⟩,fun e => absurd e some_,⟨low,line⟩,fun _ => ⟨rfl,stop⟩⟩
+
+theorem past (s : Section) (x : Std.U64) (h : valid s.align.val) :
+    ∃ r, plain.past_tbss s x = ok r ∧ ∀ v, r = some v → x.val ≤ v.val ∧ (overlay s = false → v = x) := by
+  have tls : (s.flags &&& 1024#u64 != 0#u64) = s.flags.val.testBit 10 := flag _ _ 10 rfl
+  unfold plain.past_tbss
+  simp only [tlsBit,bind_ok,lift,tls,bald_layout_merge_types.OutputSection.is_nobits,bald_elf_types.SHT_NOBITS]
+  unfold overlay zero
+  cases s.flags.val.testBit 10
+  · exact ⟨_,rfl,by rintro _ ⟨⟩; exact ⟨le_rfl,fun _ => rfl⟩⟩
+  · by_cases z : s.sh_type = 8#u32
+    · simp only [z,decide_true,ite_true]
+      rcases raised x s.align h with ⟨v,up,is⟩|up
+      · refine ⟨_,up,?_⟩
+        rintro _ ⟨⟩
+        exact ⟨by rw [is]; exact (aligned x.val s.align.val (valid_pos h)).1,by simp⟩
+      · exact ⟨_,up,by simp⟩
+    · simp only [z,decide_false,ite_true,Bool.false_eq_true,ite_false]
+      exact ⟨_,rfl,by rintro _ ⟨⟩; exact ⟨le_rfl,fun _ => rfl⟩⟩
+
+structure Fit (rules : plain.Rules) : Prop where
+  load : valid rules.pages.load.val
+  relro : valid rules.pages.relro.val
+  word : valid rules.word.val
+
+/-- Where a section goes. -/
+structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' : Section) (w w' : plain.Within)
+    (c c' : plain.Cursor) : Prop where
+  same : s' = { s with size := s'.size, addr := s'.addr, lma := s'.lma, offset := s'.offset }
+  size : s.size.val ≤ s'.size.val ∧ (bss = false → s'.size = s.size)
+  «at» : s'.addr.val % s.align.val = 0 ∧ s'.addr.val + s'.size.val < bound
+  line : w'.address = w.address ∧ w'.offset = w.offset ∧ Line w' c'
+  later : c.address.val ≤ c'.address.val ∧ c.offset.val ≤ c'.offset.val
+  memory : overlay s = false → c.address.val ≤ s'.addr.val ∧ s'.addr.val + s'.size.val ≤ c'.address.val
+  stored : zero s = false → c.offset.val ≤ UScalar.val (ty := .U64) s'.offset ∧
+    UScalar.val (ty := .U64) s'.offset + w.address.val = s'.addr.val + w.offset.val ∧
+    UScalar.val (ty := .U64) s'.offset + s'.size.val ≤ c'.offset.val
+  /-- The file image ends before zero-filled memory. -/
+  filled : zero s = true → overlay s = false → c'.offset.val + w.address.val ≤ s'.addr.val + w.offset.val
+  still : zero s = true → c'.offset = c.offset
+  /-- A section after a RELRO run starts on a new page, apart from the header of a lazy GOT. -/
+  leaves : overlay s = false → w.relro = true → (rules.relro && traits.relro) = false →
+    ∃ n ≤ s'.size.val, (n = 0 ∨ traits.lazy = true ∧ n = rules.lazy.val) ∧
+      Mir.up c.address.val rules.pages.relro.val ≤ s'.addr.val + n
+  runs : overlay s = false → 0 < s.size.val → (rules.relro && traits.relro) = true → w'.relro = true
+  keeps : w.relro = true → w'.relro = true ∨ Mir.up c.address.val rules.pages.relro.val ≤ c'.address.val
+
+theorem up_mono {x y p : Nat} (h : 0 < p) (le : x ≤ y) : Mir.up x p ≤ Mir.up y p :=
+  (aligned x p h).2.2 _ (le_trans le (aligned y p h).1) (aligned y p h).2.1
+
+theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules)
+    (fit : Fit rules) (align : valid s.align.val) (line : Line w c) (real : traits.lazy = true → zero s = false) :
+    ∃ r s' w' c', plain.place s bss traits w c rules = ok (r,s',w',c') ∧
+      (r = some () → Put rules bss traits s s' w w' c c') := by
+  obtain ⟨n,taken,nv⟩ : ∃ n, (if traits.lazy = true then plain.lazy_header s rules.lazy else ok 0#u64) = ok n ∧
+      (n.val = 0 ∨ traits.lazy = true ∧ n = rules.lazy ∧ n.val ≤ s.size.val ∧ n.val % s.align.val = 0) := by
+    cases traits.lazy
+    · exact ⟨_,rfl,.inl rfl⟩
+    · obtain ⟨r,run,is⟩ := header s rules.lazy align
+      refine ⟨r,run,?_⟩
+      rcases is with rfl|⟨rfl,b,d⟩
+      · exact .inl rfl
+      · exact .inr ⟨rfl,rfl,b,d⟩
+  have own : (if rules.relro = true then ok (traits,traits.relro) else ok (traits,false) : Result (plain.Traits × Bool)) =
+      ok (traits,rules.relro && traits.relro) := by cases rules.relro <;> rfl
+  obtain ⟨r,w₁,c₁,reserve,spec⟩ := reserved n w c rules fit.relro
+  simp only [plain.place,own,bind_ok,uncurry_apply_pair,taken,reserve]
+  cases r with
+  | none => exact ⟨none,s,w₁,c₁,by simp only [halts,quits,bind_ok],by simp⟩
+  | some e =>
+  have on := spec e rfl
+  simp only [goes,bind_ok]
+  obtain ⟨m,sized,mv⟩ : ∃ m, (if bss = true then do
+        let size1 ← plain.whole_words s c₁.address rules.word
+        ok (s,c₁,size1) else ok (s,c₁,some s.size) : Result (Section × plain.Cursor × Option Std.U64)) = ok (s,c₁,m) ∧
+      ∀ k, m = some k → s.size.val ≤ k.val ∧ (bss = false → k = s.size) := by
+    cases bss
+    · exact ⟨_,rfl,by rintro _ ⟨⟩; exact ⟨le_rfl,fun _ => rfl⟩⟩
+    · obtain ⟨m,run,is⟩ := words s c₁.address rules.word align fit.word
+      exact ⟨m,by simp only [ite_true,run,bind_ok],fun k e => ⟨is k e,by simp⟩⟩
+  simp only [sized,bind_ok,uncurry_apply_pair]
+  cases m with
+  | none => exact ⟨none,s,w₁,c₁,by simp only [halts,quits,bind_ok],by simp⟩
+  | some k =>
+  obtain ⟨grown,exact_⟩ := mv k rfl
+  simp only [goes,bind_ok]
+  generalize step : (Step.mk { s with size := k } bald_args_elf.Magic.Normal rules.pages.relro (rules.relro && traits.relro)
+    w₁.address w₁.offset c₁.address c₁.offset c₁.relro_start c₁.relro_end w₁.relro w₁.wrote w₁.tbss) = g
+  obtain ⟨o,t,ran,out⟩ := placed_exactly g false (by rw [← step]; exact fit.relro)
+  simp only [ran,bind_ok,uncurry_apply_pair]
+  by_cases yes : checked (config g) (cursors g) (input g false) = true
+  swap
+  · rw [ite_eq_right yes] at out
+    obtain ⟨rfl,rfl⟩ := out
+    simp only [halts,quits,bind_ok]
+    exact ⟨none,_,_,_,rfl,by simp⟩
+  rw [ite_eq_left yes] at out
+  obtain ⟨rfl,next,spot,sect,-,-,-⟩ := out
+  have wa : w₁.address = w.address := by rw [on.same.1]
+  have wo : w₁.offset = w.offset := by rw [on.same.1]
+  have coherent : Coherent (config g) (cursors g) := by
+    have := on.moved
+    have := line
+    subst step
+    refine ⟨?_,?_,limit c₁.address,limit c₁.offset⟩ <;> simp only [config,cursors,wa,wo] <;> unfold Line at line <;> omega
+  have bits : (input g false).tb = overlay s ∧ (input g false).nobits = zero s := by
+    subst step
+    exact ⟨tls_both _ _,rfl⟩
+  have free : extra (config g) (cursors g) (input g false) = 0 := by
+    subst step; simp [extra,Mir.gap,config,unpaged]
+  obtain ⟨safeAlign,-,safeEnd,safeStart,-,safeFile⟩ := placed coherent yes
+  obtain ⟨afterLine,⟨mv',mf'⟩,endV,endF⟩ := progress coherent yes
+  have leave := protection (c := config g) (s := cursors g) (x := input g false) yes
+  have va : t.section.addr.val = _ := congrArg Row.v spot
+  have fa : UScalar.val (ty := .U64) t.section.offset = _ := congrArg Row.f spot
+  have kept : zero s = true → t.offset.val = c₁.offset.val := fun z => by
+    have f := congrArg State.f next
+    simp only [advanceState,bits.1,bits.2,z,ite_true] at f
+    subst step
+    cases h : overlay s <;> simpa [h,Mir.restore,input,cursors] using f
+  have holds_ : t.previous_relro = if overlay s = true then w₁.relro else
+      Mir.nextRun (rules.relro && traits.relro) (k.val != 0) w₁.relro := by
+    have f := congrArg State.prev next
+    simp only [advanceState,bits.1] at f
+    subst step
+    cases h : overlay s <;> simpa [h,Mir.restore,input,cursors,run,Place.Input.live] using f
+  rw [← next] at afterLine mv' mf' endV endF
+  rw [free] at leave
+  have same : t.section = { s with size := k, addr := t.section.addr, lma := t.section.lma, offset := t.section.offset } := by
+    subst step; exact sect
+  rw [bits.1] at safeStart endV leave
+  rw [bits.2] at safeFile endF
+  subst step
+  simp only [row,config,cursors,input,wa,wo,Nat.add_zero] at *
+  rw [← va] at safeAlign safeEnd safeStart safeFile endV leave
+  rw [← fa] at safeFile endF
+  clear va fa next spot sect yes ran
+  have flat : overlay t.section = overlay s := by rw [same]; rfl
+  obtain ⟨p,go,far⟩ := past t.section t.address (by rw [same]; exact align)
+  rw [flat] at far
+  simp only [goes,bind_ok,go]
+  cases p with
+  | none =>
+    simp only [halts,quits,bind_ok]
+    exact ⟨none,_,_,_,rfl,by simp⟩
+  | some v =>
+  obtain ⟨beyond,still⟩ := far v rfl
+  simp only [goes,bind_ok]
+  obtain ⟨q,guarded⟩ : ∃ q, (if t.previous_relro = true then if t.relro_end = t.address then ok v else ok t.relro_end
+      else ok t.relro_end : Result Std.U64) = ok q := by
+    split
+    · split <;> exact ⟨_,rfl⟩
+    · exact ⟨_,rfl⟩
+  have small : n.val ≤ k.val := by rcases nv with z|⟨-,-,le,-⟩ <;> omega
+  obtain ⟨h,add,wrap,-⟩ := Straight.plus64 t.section.addr n (by have := safeEnd; unfold bound at this; rw [Std.U64.max_eq]; omega)
+  simp only [guarded,bind_ok,add,wrap,lift]
+  have result (start : Option Std.U64) (stop : Std.U64) :
+      Put rules bss traits s t.section w
+        { address := w.address, offset := w.offset, relro := t.previous_relro, wrote := t.wrote_writable, tbss := t.tbss_cursor }
+        c { address := v, offset := t.offset, relro_start := start, relro_end := stop } := by
+    have size : t.section.size = k := by rw [same]
+    have moved := on.moved
+    have page := valid_pos fit.relro
+    obtain ⟨low,line',-,-⟩ := afterLine
+    obtain ⟨low₁,line₁,-,-⟩ := coherent
+    simp only at low line' low₁ line₁
+    have lower : (n.val = 0 ∨ traits.lazy = true ∧ n = rules.lazy) := by
+      rcases nv with z|⟨a,b,-⟩
+      · exact .inl z
+      · exact .inr ⟨a,b⟩
+    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> try simp only [size]
+    · exact same
+    · exact ⟨grown,exact_⟩
+    · exact ⟨safeAlign,safeEnd⟩
+    · exact ⟨le_trans low beyond,by dsimp only; omega⟩
+    · exact ⟨by omega,by omega⟩
+    · exact fun own => ⟨le_trans moved.1 (safeStart own),by rw [← endV trivial own]; exact beyond⟩
+    · intro z
+      have a := safeFile z
+      have b := endF trivial z
+      exact ⟨by omega,a.2.2,by omega⟩
+    · intro z own
+      have a := safeStart own
+      have b := kept z
+      omega
+    · intro z
+      have : n.val = 0 := by
+        rcases nv with a|⟨a,-⟩
+        · exact a
+        · rw [real a] at z; cases z
+      obtain ⟨-,rfl⟩ := on.idle this
+      exact UScalar.eq_of_val_eq (kept z)
+    · intro own run no
+      refine ⟨n.val,small,lower.imp id (fun x => ⟨x.1,by rw [x.2]⟩),?_⟩
+      by_cases z : n.val = 0
+      · obtain ⟨rfl,rfl⟩ := on.idle z
+        rw [z]
+        exact leave own run no
+      · have b := (on.boundary z).2
+        have a := safeStart own
+        have := up_mono page (show c.address.val ≤ c.address.val + n.val by omega)
+        omega
+    · intro own live is
+      simp only [holds_,own,is,Mir.nextRun,Bool.false_eq_true,ite_false,ite_true]
+      have : (k.val != 0) = true := by simp only [bne_iff_ne]; omega
+      rw [this]; rfl
+    · intro run
+      by_cases z : n.val = 0
+      · obtain ⟨rfl,rfl⟩ := on.idle z
+        cases own : overlay s with
+        | true => exact .inl (by simp only [holds_,own,ite_true,run])
+        | false =>
+          cases is : (rules.relro && traits.relro) with
+          | true => exact .inl (by simp only [holds_,own,is,run,Mir.nextRun,Bool.false_eq_true,ite_false,ite_true]; split <;> rfl)
+          | false =>
+            have a := leave own run is
+            have b := endV trivial own
+            exact .inr (by omega)
+      · have own : overlay s = false := by
+          rcases nv with a|⟨a,-⟩
+          · exact absurd a z
+          · simp [overlay,real a]
+        have b := (on.boundary z).2
+        have a := safeStart own
+        have d := endV trivial own
+        have := up_mono page (show c.address.val ≤ c.address.val + n.val by omega)
+        exact .inr (by omega)
+  cases e
+  · exact ⟨_,_,_,_,rfl,fun _ => result _ _⟩
+  · exact ⟨_,_,_,_,rfl,fun _ => result _ _⟩
+
+#print axioms put
+
+end LoadPlace

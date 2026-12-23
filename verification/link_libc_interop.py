@@ -7,10 +7,13 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, frame_groups, sections
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
-from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
+from link_libc import INTERP
+from link_libc_unwind_compare import directory
+from link_reference_tools import (
+    compare_linked, hosted, refuse_copies, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 RUST = Path(__file__).with_suffix(".rs").resolve()
@@ -27,55 +30,62 @@ def execute(path):
 def inspect(ref, path, args, names, *, compare=False):
     data = path.read_bytes()
     sec = sections(data)
-    frame, _ = sec[".eh_frame"]
-    cies = frame_groups(data, True, 2)
-    slots = [frame+i+19+struct.unpack_from("<i", data, frame+i+19)[0] for i in cies]
-    pointers = [(p, site, symbol_name(data, sec, idx, True), addend)
-                for p, site, kind, idx, addend in rela_entries(data, sec, ".rela.dyn") if kind == 1]
-    require([(site, name, addend) for _, site, name, addend in pointers if name in NAMES] ==
-            [(site, name, 0) for site, name in zip(slots, names, strict=True)] and
-            slots[0] != slots[1], "missing, duplicate or crossed personalities")
+    # The first frame of each CIE with a personality, and the address of that CIE.
+    cies = {}
+    for pc, (_, fde, cie) in directory(data)[2].items():
+        if data[cie+9:cie+14] == b"zPLR\0":
+            address = pc-struct.unpack_from("<i", data, fde+8)[0]-8-fde+cie
+            cies.setdefault(cie, []).append((fde, address))
+    cies = [(cie, *min(cies[cie])) for cie in sorted(cies)]
+    slots = [address+19+struct.unpack_from("<i", data, cie+19)[0] for cie, _, address in cies]
+    pointers = {site: (p, symbol_name(data, sec, idx, True), addend)
+                for p, site, kind, idx, addend in rela_entries(data, sec, ".rela.dyn") if kind == 1}
+    require([pointers[site][1:] for site in slots] == [(name, 0) for name in names] and
+            sum(name in NAMES for _, name, _ in pointers.values()) == 2, "missing, duplicate or crossed personalities")
 
     if compare:
         compare_linked(ref, path)
 
+    copies = []
+
     def refuse(changed):
-        Path("crossed").write_bytes(changed)
-        run(ref, "--check", "crossed", *args, failure="uncaught exception")
+        copies.append(changed)
         if compare:
+            Path("crossed").write_bytes(changed)
             refuse_linked(ref, "crossed")
 
     # Both CIEs have the same format. A backlink to the earlier CIE
     # or a pointer to the other valid slot must still be rejected.
     buf = bytearray(data)
-    back = frame+cies[1]+32+4
-    struct.pack_into("<I", buf, back, back-frame-cies[0])
+    back = cies[1][1]+4
+    struct.pack_into("<I", buf, back, back-cies[0][0])
     refuse(buf)
-    for i, cie in enumerate(cies):
-        field = frame+cie+19
+    for i, (cie, fde, address) in enumerate(cies):
         buf = bytearray(data)
-        struct.pack_into("<i", buf, field, slots[1-i]-field)
+        struct.pack_into("<i", buf, cie+19, slots[1-i]-address-19)
         refuse(buf)
-        damaged(ref, path, args, ".eh_frame", cie+32+17, "uncaught exception")
+        buf = bytearray(data)
+        buf[fde+17] ^= 1
+        refuse(buf)
     # Swap the symbol indices while preserving the absolute requests
     # at both original sites.
-    p, q = [p+12 for p, _, name, _ in pointers if name in NAMES]
+    p, q = [pointers[site][0]+12 for site in slots]
     buf = bytearray(data)
     buf[p:p+4], buf[q:q+4] = buf[q:q+4], buf[p:p+4]
     refuse(buf)
+    refuse_copies(Path(ref).with_name("LinkReferenceCompare"), path, data, copies, args)
 
 
 def replay(ref, bald, clang, rustc, libdir, runtime):
     run(rustc, "--edition=2024", "--crate-type=lib", "-Copt-level=2", "-Cprefer-dynamic",
         "-Cpanic=unwind", "-Crelocation-model=pie", "--emit=obj", RUST, "-o", "rust.o")
-    base = ["-rpath", libdir, *ARGS, "--rust-std", runtime]
     for cc in ["g++", clang]:
         run(cc, "-std=c++17", "-O2", "-fPIE", "-c", "-x", "c++", "-", "-o", "cpp.o",
             source=CPP.read_text())
         for i, flags in enumerate([["-z", "lazy"], ["-z", "now", "-z", "pack-relative-relocs"]]):
             order = -1 if i else 1
             files = ["rust.o", "cpp.o"][::order]
-            args = [*flags, "-z", "relro", *base, *files]
+            args = hosted(*flags, "-z", "relro", "-rpath", libdir, *files, runtime, "-lgcc_s", INTERP)
             out = Path(f"pie-{Path(cc).name}-{i}")
             link(ref, out, args)
             execute(out)

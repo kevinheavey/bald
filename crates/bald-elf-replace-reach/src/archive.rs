@@ -57,11 +57,19 @@ fn reaches(positions: Option<&[usize]>, i: usize, j: usize) -> bool {
 pub struct SelectedOwner(std::num::NonZeroUsize);
 
 impl SelectedOwner {
-    pub fn positions(mask: &[bool]) -> impl Iterator<Item = Option<Self>> {
-        mask.iter().scan(0, |count, &live| {
-            *count += usize::from(live);
-            Some(std::num::NonZeroUsize::new(if live { *count } else { 0 }).map(Self))
-        })
+    /// The place of each selected input among them, and nothing for the others.
+    pub fn positions(mask: &[bool]) -> Vec<Option<Self>> {
+        let mut owners = Vec::with_capacity(mask.len());
+        let mut count = 0;
+        for &live in mask {
+            count += usize::from(live);
+            if let Some(rank) = std::num::NonZeroUsize::new(count).filter(|_| live) {
+                owners.push(Some(Self(rank)));
+            } else {
+                owners.push(None);
+            }
+        }
+        owners
     }
 
     pub fn index(self) -> usize {

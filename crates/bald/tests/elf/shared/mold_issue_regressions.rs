@@ -28,7 +28,7 @@ fn tool_available(tool: &str) -> bool {
 /// warning) never ran and the output kept LTO IR instead of machine code.
 #[test]
 fn mold_509_relocatable_gcc_lto_link_runs_whole_program_pass() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let flags = ["-O2", "-flto", "-Wsuggest-final-methods"];
     let object = compile_with(
         &t,
@@ -55,7 +55,7 @@ fn mold_509_relocatable_gcc_lto_link_runs_whole_program_pass() {
 /// output ("bad reloc symbol index") and Mold crashed relinking it.
 #[test]
 fn mold_957_relocatable_debug_relocations_name_valid_symbols() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = compile_with(&t, "gcc", &["-g"], "a.c", "int main() {\n    return 0;\n}\n");
     for lld in [false, true] {
         let partial = t.path("a2.o");
@@ -123,7 +123,7 @@ fn mold_1358_bitcode_inputs_without_a_plugin() {
 /// SHF_MERGE with an sh_entsize of 0.
 #[test]
 fn mold_1095_merge_sections_have_an_entry_size() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("p.c", "#include <stdio.h>\nstatic __thread int counter;\ndouble scale(double x) { return x * 3.25 + 1.5; }\nint main(void) { counter++; printf(\"%f %d\\n\", scale(2.0), counter); return 0; }\n");
     for lld in [false, true] {
         let program = t.path("p.out");
@@ -337,7 +337,7 @@ fn mold_1543_relocatable_link_keeps_symver_versions() {
 /// with a digest of the requested length.
 #[test]
 fn mold_1770_relocatable_link_writes_the_requested_build_id() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc_object(&t, "repro.c", "int repro_symbol(void) { return 0; }\n");
     for lld in [false, true] {
         for (style, digits) in [("--build-id", 40), ("--build-id=sha1", 40), ("--build-id=md5", 32)] {
@@ -359,7 +359,7 @@ fn mold_1770_relocatable_link_writes_the_requested_build_id() {
 /// SHF_GROUP, as in GNU ld's and LLD's output.
 #[test]
 fn mold_1769_relocatable_group_members_keep_shf_group() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc_object(
         &t,
         "repro.s",
@@ -399,7 +399,7 @@ fn mold_1769_relocatable_group_members_keep_shf_group() {
 /// 0x188 and p_vaddr 0x1188: not congruent modulo p_align.
 #[test]
 fn mold_1768_i386_overaligned_common_keeps_load_segments_congruent() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = compile_with(&t, "gcc", &["-m32"], "common.s", ".comm aligned_common,4,8192\n");
     let hex = |field: &str| u64::from_str_radix(field.trim_start_matches("0x"), 16).unwrap();
     for lld in [false, true] {
@@ -494,7 +494,7 @@ fn mold_1765_aarch64_tlsle_hi12_is_refused_in_shared_output() {
 /// relocation section whose sh_info is a section index carries the flag.
 #[test]
 fn mold_1797_rela_plt_has_the_info_link_flag() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("main.c", "#include <stdio.h>\nint main(void) { return puts(\"plt\") < 0; }\n");
     for lld in [false, true] {
         for mode in [&["-pie"][..], &["-no-pie"], &["-shared", "-fPIC"]] {
@@ -527,7 +527,7 @@ fn mold_1797_rela_plt_has_the_info_link_flag() {
 /// link succeeds, and the collected function leaves no symbol behind.
 #[test]
 fn mold_1796_retain_symbols_file_names_a_collected_function() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = compile_with(
         &t,
         "cc",
@@ -555,7 +555,7 @@ fn mold_1796_retain_symbols_file_names_a_collected_function() {
 /// LLD evaluate the expression and define an absolute symbol.
 #[test]
 fn mold_1792_defsym_accepts_signed_values() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = cc_pic(&t, "t.c", "int x;\n");
     for lld in [false, true] {
         for (expression, value) in [("-1", u64::MAX), ("+1", 1), ("0-1", u64::MAX), ("-0x10", u64::MAX - 15)] {
@@ -589,7 +589,7 @@ fn mold_1792_defsym_accepts_signed_values() {
 /// variable's offset; GNU ld and LLD refuse the link.
 #[test]
 fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let provider = compile_with(&t, "gcc", &["-fPIC"], "provider.c", "_Thread_local int tvar = 37;\n");
     let consumer = compile_with(
         &t,
@@ -623,7 +623,7 @@ fn mold_1789_local_exec_tls_against_a_library_variable_is_refused() {
 /// library's definition, which linking the original objects refuses.
 #[test]
 fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let flags = ["-O0", "-fPIC"];
     let compile = compiler(&t, "gcc", &flags);
     let reference = compile(
@@ -671,7 +671,7 @@ fn mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden() {
 /// of range", so both personalities must refuse the mix.
 #[test]
 fn mold_1788_merged_undefined_references_do_not_depend_on_order() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let flags = ["-O0", "-fPIC"];
     let compile = compiler(&t, "gcc", &flags);
     let strong = compile("strong.c", "extern int sig;\nint strong_read(void) { return sig; }\n");
@@ -732,7 +732,10 @@ fn mold_1765_gnu_personality_refuses_aarch64_tlsle_in_shared_output() {
 /// result. Bald's LLD personality must refuse the mix as its GNU one does.
 #[test]
 fn mold_1791_lld_personality_refuses_hard_and_soft_float_objects() {
-    let Some(t) = tool_available("arm-linux-gnueabihf-gcc").then(TestDir::new) else { return };
+    let Some(t) = tool_available("arm-linux-gnueabihf-gcc").then(TestDir::new) else {
+        eprintln!("skipping: arm-linux-gnueabihf-gcc is not available");
+        return;
+    };
     let provider = compile_with(
         &t,
         "arm-linux-gnueabihf-gcc",
@@ -764,7 +767,7 @@ fn mold_1791_lld_personality_refuses_hard_and_soft_float_objects() {
 /// names in `.symtab`, at the folded address.
 #[test]
 fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = compile_with(
         &t,
         "gcc",
@@ -804,7 +807,7 @@ fn mold_1762_icf_keeps_symtab_entries_of_folded_functions() {
 /// right here.
 #[test]
 fn mold_1103_gdb_index_lists_nested_types() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write("foo.hpp", "class Outer {\npublic:\n  class Inner {\n  public:\n    virtual ~Inner();\n    int x;\n  };\n  Inner* impl;\n  Outer();\n};\n");
     let compile = compiler(&t, "g++", &["-g", "-O0", "-ggnu-pubnames", "-fPIC"]);
     let foo =
@@ -820,6 +823,7 @@ fn mold_1103_gdb_index_lists_nested_types() {
     }
     // End to end: with the index, gdb finds the nested type's definition.
     if Command::new("gdb").arg("--version").output().is_err() {
+        eprintln!("skipping: gdb is not available");
         return;
     }
     let main = compile("main.cpp", "#include \"foo.hpp\"\nint main() {\n    Outer o;\n    return o.impl->x + 1;\n}\n");

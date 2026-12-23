@@ -12,7 +12,7 @@ use std::path::Path;
 
 #[test]
 fn the_output_keeps_only_its_own_debuglink() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let a = t.obj("a.c", "int helper(int x) { return x + 1; }\n", &["-g"]);
     let b = t.object(
         "b.s",
@@ -40,7 +40,7 @@ fn the_output_keeps_only_its_own_debuglink() {
 
 #[test]
 fn parallel_and_serial_debug_files_match_across_unaligned_sections() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     // Two borrowed pieces and an odd-sized first section exercise writes
     // starting between page boundaries in a file over the mapping cutoff.
     let input = t.object(
@@ -76,7 +76,7 @@ fn parallel_and_serial_debug_files_match_across_unaligned_sections() {
 /// The first debug section starts inside the program's last page.
 #[test]
 fn a_debug_file_written_with_the_program_matches_one_split_off_later() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let input = t.object(
         "large.s",
         ".text\n.globl _start\n.type _start,@function\n_start: ret\n.data\n.fill 5000,1,3\n\
@@ -114,7 +114,7 @@ fn a_debug_file_written_with_the_program_matches_one_split_off_later() {
 /// at that offset, and with it a hole as large as the program.
 #[test]
 fn a_note_after_the_code_does_not_keep_the_programs_extent() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let input = t.object(
         "note.s",
         ".text\n.globl _start\n_start: ret\n.fill 4000000,1,0x90\n\

@@ -11,6 +11,7 @@ import os, sys, random, struct, subprocess, tempfile, shutil
 
 
 from fuzz_support import bald_binary, run_mutations, mutation_settings
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = bald_binary(sys.argv, os.path.join(ROOT, "target", "release", "bald"))
@@ -136,9 +137,8 @@ def main():
     budget = mutation_settings(BALD, sys.argv)
     seeds, good = build_corpus()
     if not seeds:
-        print("skipping: no corpus could be built")
         shutil.rmtree(WORK, ignore_errors=True)
-        return
+        nothing_checked("no corpus could be built")
     sys.exit(run_mutations(seeds, mutate, BALD, MODES, WORK, budget, good=good, key_bytes=90))
 
 

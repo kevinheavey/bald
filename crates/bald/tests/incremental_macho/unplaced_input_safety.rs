@@ -230,3 +230,101 @@ fn archive_members_of_one_name_are_patched_apart() {
         }
     }
 }
+
+/// A definition that moves from an object before an archive to one after it
+/// leaves its name undefined where the archive is read, whose member then
+/// defines it.
+#[test]
+fn a_definition_moved_past_an_archive_selects_its_member() {
+    skip_unless!(tools());
+    let define = |name: &str, value: u32| {
+        format!(".globl {name}\n.weak_definition {name}\n.p2align 2\n{name}: mov w0, #{value}\nret\n")
+    };
+    let object = |body: &str| format!(".text\n{body}.subsections_via_symbols\n");
+    for incremental in [false, true] {
+        let t = Project::new();
+        t.compile("a", &object(".globl _a\n.p2align 2\n_a: bl _f\nbl _b\nbl _c\nret\n"));
+        t.compile("x", &object(&define("_f", 3)));
+        let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+        success(&command.current_dir(t.path()).args(["rcs", "libx.a", "x.o"]).output().unwrap());
+        let (b, c, f) = (define("_b", 1), define("_c", 2), define("_f", 4));
+        t.compile("b", &object(&format!("{b}{f}")));
+        t.compile("c", &object(&c));
+        for inputs in [["a.o", "b.o", "libx.a", "c.o"], ["a.o", "b.o", "c.o", "libx.a"]] {
+            t.compile("b", &object(&format!("{b}{f}")));
+            t.compile("c", &object(&c));
+            t.agrees(&inputs, incremental);
+            t.compile("b", &object(&b));
+            t.compile("c", &object(&format!("{c}{f}")));
+            if inputs[2] == "libx.a" {
+                t.agrees(&inputs, incremental);
+            } else if incremental {
+                // Still before the archive, it patches.
+                let output = t.link(&inputs, incremental, false);
+                success(&output);
+                let stats = String::from_utf8_lossy(&output.stderr);
+                assert!(stats.contains("patch-link"), "{stats}");
+            }
+        }
+    }
+}
+
+/// A reference loads the first member that defines its name, though a later
+/// strong definition then wins: what a link loads can depend on a weak or
+/// tentative copy that lost.
+#[test]
+fn copies_that_lost_decide_what_archives_load() {
+    skip_unless!(tools());
+    let object = |body: &str| format!("{body}.subsections_via_symbols\n");
+    let code = |name: &str| format!(".text\n.globl {name}\n.p2align 2\n{name}: ret\n");
+    let data = ".data\n.globl _x\n.p2align 3\n_x: .quad 1\n";
+    let weak = ".data\n.globl _x\n.weak_definition _x\n.p2align 3\n_x: .quad 2\n";
+    for copy in [weak, ".comm _x,8,3\n"] {
+        for incremental in [false, true] {
+            let t = Project::new();
+            let archive = |body: &str| {
+                t.compile("x", &object(&format!("{}{body}", code("_own"))));
+                let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+                success(&command.current_dir(t.path()).args(["rcs", "libx.a", "x.o"]).output().unwrap());
+            };
+            t.compile("a", &object(&format!("{}.data\n.p2align 3\n.quad _x\n", code("_a"))));
+            t.compile("c", &object(&format!("{}{data}", code("_c"))));
+            // The member's own copy goes: nothing loads it.
+            let inputs = ["a.o", "libx.a", "c.o"];
+            archive(copy);
+            t.agrees(&inputs, incremental);
+            archive("");
+            t.agrees(&inputs, incremental);
+            // An object's copy, which kept a member out, goes: the member
+            // then defines the name a second time.
+            let inputs = ["a.o", "b.o", "libx.a", "c.o"];
+            archive(data);
+            t.compile("b", &object(&format!("{}{copy}", code("_b"))));
+            t.agrees(&inputs, incremental);
+            t.compile("b", &object(&code("_b")));
+            for fresh in [false, true] {
+                assert!(!t.link(&inputs, incremental, fresh).status.success());
+            }
+        }
+    }
+}
+
+/// Other objects read a variable where it was. A function that takes its
+/// name leaves no branch there.
+#[test]
+fn a_variable_that_becomes_a_function_leaves_no_thunk() {
+    skip_unless!(tools());
+    let head = ".text\n.globl _b\n.p2align 2\n_b: ret\n";
+    for variable in [".globl _x\n.zerofill __DATA,__bss,_x,16,3\n", ".data\n.globl _x\n.p2align 3\n_x: .quad 1, 2\n"] {
+        let t = Project::new();
+        t.compile(
+            "a",
+            ".text\n.globl _a\n.p2align 2\n_a: adrp x0, _x@GOTPAGE\nldr x0, [x0, _x@GOTPAGEOFF]\nret\n\
+             .data\n.p2align 3\n.quad _x\n.subsections_via_symbols\n",
+        );
+        t.compile("b", &format!("{head}{variable}.subsections_via_symbols\n"));
+        t.agrees(&["a.o", "b.o"], true);
+        t.compile("b", &format!("{head}.globl _x\n.p2align 2\n_x: mov w0, #1\nret\n.subsections_via_symbols\n"));
+        t.agrees(&["a.o", "b.o"], true);
+    }
+}

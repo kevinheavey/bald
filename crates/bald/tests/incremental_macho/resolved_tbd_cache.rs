@@ -7,7 +7,7 @@ use std::process::Command;
 
 #[test]
 fn closed_rows_track_imports_roots_targets_directives_and_corruption() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     std::fs::create_dir(t.path("fresh")).unwrap();
     let unused = (0..6000).map(|i| format!("_unused_{i:05}")).collect::<Vec<_>>().join(", ");
     let write_stub = |directive: bool, external: bool| {

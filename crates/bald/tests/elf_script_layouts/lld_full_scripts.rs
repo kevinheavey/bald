@@ -41,7 +41,7 @@ fn run(exe: &Path, qemu: Option<&str>) -> (Option<i32>, String) {
 /// filesz 0x40 / memsz 0x48 and the program exits 0.
 #[test]
 fn a34_lldscriptrun_01_phdrs_empty_aligned_tdata_before_tbss_keeps_memsz_over_filesz() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     let obj = asm(
         dir,
         "x86_64-linux-gnu",
@@ -65,7 +65,7 @@ fn a34_lldscriptrun_01_phdrs_empty_aligned_tdata_before_tbss_keeps_memsz_over_fi
 /// 7.
 #[test]
 fn a34_lldscriptrun_02_provide_only_aligned_section_does_not_split_rodata_page() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc"]) else { return };
     let obj = asm(
         dir,
         "x86_64-linux-gnu",
@@ -96,7 +96,7 @@ fn a34_lldscriptrun_02_provide_only_aligned_section_does_not_split_rodata_page()
 /// *(.exit.text) }`) links and the program exits 7 under qemu-arm.
 #[test]
 fn a34_lldscriptrun_03_arm_exidx_of_discarded_exit_text_is_dropped() {
-    let Some(ref dir) = ScratchDir::with_tools_quiet(&["llvm-mc", "qemu-arm-static"]) else { return };
+    let Some(ref dir) = ScratchDir::with_tools(&["llvm-mc", "qemu-arm-static"]) else { return };
     let obj = asm(
         dir,
         "armv7a-linux-gnueabihf",

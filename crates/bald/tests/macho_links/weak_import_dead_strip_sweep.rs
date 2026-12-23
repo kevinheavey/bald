@@ -105,7 +105,7 @@ fn lto_dropped_references_still_count_for_dylib_use_and_weak_import() {
 /// that original reference into a demand for a same-named dylib export.
 #[test]
 fn dropped_ir_definitions_do_not_turn_internal_references_into_dylib_use() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let root = macho_sdk(&t);
     let reference = reference_lld_path(Flavor::Ld64Lld);
     let compiler = ["clang", "-target", "x86_64-apple-macos11"];

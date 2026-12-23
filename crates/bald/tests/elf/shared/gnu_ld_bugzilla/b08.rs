@@ -74,7 +74,7 @@ fn pr_7041_ppc64_pie_reports_undefined_symbols() {
 /// Checks explicitly named symbols take their own node's version.
 #[test]
 fn pr_7047_version_script_names_beat_earlier_wildcards() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc(
         &t,
         "v.s",
@@ -143,7 +143,7 @@ fn pr_7093_arm_relocatable_from_binary_input() {
 /// of `.dynsym` and is local in `.symtab`, and no dynamic relocation is left.
 #[test]
 fn pr_9679_weak_hidden_definition_hides_the_overriding_one() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let strong = gcc(&t, "strong.s", "\t.text\n\t.globl foo\n\t.type foo,@function\nfoo:\n\tmovl $1, %eax\n\tret\n");
     let weak = gcc(
         &t,
@@ -436,7 +436,7 @@ fn pr_10270_executable_ifunc_address_matches_shared_library() {
 /// Checks `.foo` ends exactly at 16K and `_foo_begin` is its start.
 #[test]
 fn pr_10317_section_address_from_its_own_size() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc(
         &t,
         "foo.s",
@@ -466,7 +466,7 @@ fn pr_10317_section_address_from_its_own_size() {
 /// program links and calls the first `foo`.
 #[test]
 fn pr_6996_linkonce_r_is_discarded_with_its_linkonce_t() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let first = gcc(
         &t,
         "first.s",

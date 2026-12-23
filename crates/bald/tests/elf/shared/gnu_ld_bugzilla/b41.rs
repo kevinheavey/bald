@@ -8,7 +8,7 @@ use super::*;
 /// Checks the symbol table of the output is intact and readable.
 #[test]
 fn pr_32787_noload_build_id_note_keeps_symtab_intact() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "start.s",
@@ -110,7 +110,7 @@ fn pr_32870_arm_thin_lto_with_save_temps() {
 /// Checks p_offset % p_align == p_vaddr % p_align for PT_TLS.
 #[test]
 fn pr_32896_tls_segment_offset_congruent_with_vaddr() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "t.s",
@@ -199,7 +199,7 @@ fn pr_32969_s390x_no_larl_to_misaligned_comdat_symbol() {
 /// PIE link does not produce a jump.
 #[test]
 fn pr_32991_i386_push_got32x_not_turned_into_jmp() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = asm32(
         &t,
         "c.s",
@@ -223,7 +223,7 @@ fn pr_32991_i386_push_got32x_not_turned_into_jmp() {
 /// Checks such an object links into a shared library with an `.sframe`.
 #[test]
 fn pr_33131_sframe_fre_at_function_end() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     if !as_has_sframe(&t) {
         return;
     }
@@ -351,7 +351,7 @@ fn pr_33223_ppc64_unknown_relocation_diagnosed() {
 /// Checks the `-r` output's SFrame header does not claim sorted FDEs.
 #[test]
 fn pr_32789_relocatable_sframe_not_marked_sorted() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     if !as_has_sframe(&t) {
         return;
     }
@@ -383,7 +383,7 @@ fn pr_32789_relocatable_sframe_not_marked_sorted() {
 /// both personalities.
 #[test]
 fn pr_32816_undefined_option_marks_as_needed_library_needed() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     t.write(
         "profiler.c",
         "#include <stdio.h>\nvoid ProfilerStart(const char *);\n\
@@ -416,7 +416,7 @@ fn pr_32816_undefined_option_marks_as_needed_library_needed() {
 /// Checks both forms pad `.padding` to the same end address.
 #[test]
 fn pr_32867_max_with_symbol_assigned_outside_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
     let object = native_asm(&t, "twodcl.s", source);
     for end in ["END_INSIDE", "END_OUTSIDE"] {
@@ -445,7 +445,7 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
 /// values. Symbols set from literals still make `. = e` an offset.
 #[test]
 fn pr_32867_location_symbol_is_an_address_in_a_section() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
     let object = native_asm(&t, "twodcl.s", source);
     let script = t.write(
@@ -478,7 +478,7 @@ fn pr_32867_location_symbol_is_an_address_in_a_section() {
 /// Checks the program binds to the shared library's definition.
 #[test]
 fn pr_32854_lto_prefers_default_versioned_shared_definition() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     gcc_lto(&t, "a.c", "extern int foo();\nint main() { return foo(); }\n");
     let body = "extern int printf(const char *, ...);\nint foo() {\n#ifdef SHARED\n  printf(\"PASS\\n\");\n  \
                 return 0;\n#else\n  printf(\"FAIL\\n\");\n  return 1;\n#endif\n}\n";

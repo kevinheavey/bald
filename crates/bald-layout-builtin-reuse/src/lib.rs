@@ -69,6 +69,16 @@ pub struct AddressSnapshot {
     pub headers_size: u64,
     pub relro: Option<(u64, u64)>,
 }
+
+/// Whether ld's RELRO segment would hold any part of these sections.
+pub fn has_ld_relro(outsecs: &[bald_layout_merge_types::OutputSection], now: bool) -> bool {
+    outsecs.iter().any(|section| {
+        section.flags & bald_elf_types::SHF_ALLOC != 0
+            && section.size != 0
+            && (bald_layout_builtin_segments::in_ld_relro(section, now)
+                || matches!(&section.name[..], b".eh_frame" | b".gcc_except_table" | b".exception_ranges"))
+    })
+}
 /// Fill section VMAs using the existing builtin policy, without touching inputs.
 /// The caller invokes this only for real addressed appended outputs and no MEMORY.
 #[cold]
@@ -79,7 +89,6 @@ pub fn positional_snapshot(
     order: &[bald_layout_merge_types::OutputSectionId],
     options: SnapshotOptions<'_>,
 ) -> anyhow::Result<AddressSnapshot> {
-    use bald_layout_builtin_segments::in_ld_relro;
     use bald_layout_control::SeparateCode;
     use bald_layout_placement::{ehdr_size, phdr_size};
     let SnapshotOptions {
@@ -141,14 +150,7 @@ pub fn positional_snapshot(
             headers_size,
         )
     };
-    let ld_relro = headerless
-        && relro
-        && outsecs.iter().any(|section| {
-            section.flags & bald_elf_types::SHF_ALLOC != 0
-                && section.size != 0
-                && (in_ld_relro(section, now)
-                    || matches!(&section.name[..], b".eh_frame" | b".gcc_except_table" | b".exception_ranges"))
-        });
+    let ld_relro = headerless && relro && has_ld_relro(outsecs, now);
     let separate = match (headerless, control.separate_code) {
         (_, None) if !lld && !execute_only && arch.is_x86_family() => SeparateCode::Code,
         (true, None) if arch.is_x86_family() => SeparateCode::Code,

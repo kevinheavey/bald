@@ -16,10 +16,13 @@ bald-script-expr.workspace = true
 bald-script-env.workspace = true
 bald-script-relro-types.workspace = true
 bald-script-sections.workspace = true
+rustc-hash.workspace = true
 
 [dev-dependencies]
 bald-script-env-methods = { workspace = true, features = ["probe"] }
 bald-script-parse = { path = "../bald-script-parse" }
+bald-script-decls = { path = "../bald-script-decls" }
+bald-script-operators = { path = "../bald-script-operators" }
 
 [lints]
 workspace = true

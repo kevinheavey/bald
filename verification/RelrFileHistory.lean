@@ -779,6 +779,24 @@ private def copyBytes (bytes : Array Nat) (o : Nat) : List Nat → Array Nat
   | [] => bytes
   | b :: bs => (copyBytes bytes (o+1) bs).setIfInBounds o b
 
+/-- The first byte first. The compiler lends `copyBytes` its array, so that each
+call would copy the whole of it. This one owns the array and changes it in place. -/
+private def copyForward (bytes : Array Nat) (o : Nat) : List Nat → Array Nat
+  | [] => bytes
+  | b :: bs => copyForward (bytes.setIfInBounds o b) (o+1) bs
+
+private theorem copy_set (bytes : Array Nat) (o k b : Nat) (bs : List Nat) (below : k < o) :
+    copyBytes (bytes.setIfInBounds k b) o bs = (copyBytes bytes o bs).setIfInBounds k b := by
+  induction bs generalizing o with
+  | nil => rfl
+  | cons c cs ih => rw [copyBytes,copyBytes,ih (o+1) (by omega),Array.setIfInBounds_comm _ _ (by omega)]
+
+@[csimp] private theorem copy_forward : copyBytes = copyForward := by
+  funext bytes o bs
+  induction bs generalizing bytes o with
+  | nil => rfl
+  | cons b bs ih => rw [copyForward,← ih,copy_set _ _ _ _ _ (by omega),copyBytes]
+
 private theorem copy_size (bytes : Array Nat) (o : Nat) (bs : List Nat) :
     (copyBytes bytes o bs).size = bytes.size := by
   induction bs generalizing o with

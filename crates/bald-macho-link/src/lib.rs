@@ -130,7 +130,7 @@ pub fn link<'link>(
         );
         aliases = selected.into_iter().map(|index| std::mem::take(&mut aliases[index])).collect();
         hidden_aliases
-            .extend(hidden_sources.into_iter().filter(|pair| aliases.contains(pair)).map(|(_, name)| name.into()));
+            .extend(bald_macho_aliases::kept(hidden_sources, &aliases).into_iter().map(|(_, name)| name.into()));
         if !hidden_aliases.is_empty() {
             hidden_aliases.extend_from_slice(opts.unexported_symbols.unwrap_or_default());
             effective.unexported_symbols = Some(&hidden_aliases);

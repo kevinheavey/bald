@@ -8,7 +8,7 @@ use std::process::Command;
 
 #[test]
 fn stats_skip_foreign_members() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.object("m.s", ".globl _start\n_start: call f\nret\n.section .note.GNU-stack,\"\",@progbits\n");
     let lib = t.object("l.s", ".globl f\nf: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     let other = t.object("u.s", ".globl g\ng: ret\n.section .note.GNU-stack,\"\",@progbits\n");

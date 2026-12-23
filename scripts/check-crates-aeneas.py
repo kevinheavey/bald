@@ -13,7 +13,7 @@ crate, must change the named observation as predicted and must leave the named
 theorem without a proof. The proofs that this theorem does not rest on are
 skipped there. With --format, the catalog is scripts/crates-aeneas-F.toml and
 the edits are in its own mutation file.
---shard I/N checks one of N parts of a catalog, with about as many edits in each.
+--shard I/N checks one of N parts of a catalog, which should take about as long.
 
 With --try, CRATE is one crate of the workspace and the other names are its
 functions. The script only translates them and lists what Aeneas rejects:
@@ -65,10 +65,14 @@ def catalog(form):
     if reader.fieldnames != FIELDS or len({row["case"] for row in rows}) != len(rows):
         raise ValueError(f"unexpected columns or duplicate cases in {mutations.name}")
     for i, (name, crate) in enumerate(crates.items()):
-        crate["models"] = models
+        # An entry can replace a shared model, or leave the item arbitrary.
+        own = models | crate.get("models", {})
+        crate["models"] = {item: body for item, body in own.items() if body != "arbitrary"}
         if not set(crate.setdefault("uses", [])) <= set(list(crates)[:i]):
             raise ValueError(f"{name} uses a crate without an earlier entry")
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels"} != {"roots", "cases", "modules"}:
+        # The proofs of a used crate import those of the crates it uses itself.
+        crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
@@ -87,13 +91,30 @@ def catalog(form):
     return crates, rows
 
 
-def shard(crates, rows, index, count):
-    """Part `index` of `count`: each crate, largest first, goes to the lightest part."""
-    weights = {name: 1 + sum(row["crate"] == name for row in rows) for name in crates}
-    parts = [set() for _ in range(count)]
-    for name in sorted(crates, key=lambda name: -weights[name]):
-        min(parts, key=lambda part: sum(weights[other] for other in part)).add(name)
-    return parts[index - 1]
+def shard(crates, rows, index, parts):
+    """Part `index` of the crates. `parts` has the weight of each part and the modules of
+    verification/ that it compiles first. Later catalogs of the same job continue from there."""
+    def size(path):
+        return path.stat().st_size
+    # In measured runs, an edit takes as long as about 10 KB of proofs, which Lean reads for
+    # each edit, or 100 KB of the modules that it reads once. So does translating a crate.
+    weights = {name: 10_000 * (1 + sum(row["crate"] == name for row in rows))
+               + sum(size(SRC / f"{module}.lean") for module in crate["modules"])
+               for name, crate in crates.items()}
+    needs = {name: {module: size(REFERENCE / f"{module}.lean") // 10 for module in references([crate])}
+             for name, crate in crates.items()}
+    chosen = set()
+
+    def extra(i, name):
+        return sum(size for module, size in needs[name].items() if module not in parts[i][1])
+    # Crates that share many of these modules come first, and stay together unless the parts
+    # get very uneven. The others then even out the parts, largest first.
+    for name in sorted(crates, key=lambda name: (-(sum(needs[name].values()) // 50_000), -weights[name])):
+        i = min(range(len(parts)), key=lambda i: parts[i][0] + 10 * extra(i, name))
+        parts[i] = parts[i][0] + weights[name] + extra(i, name), parts[i][1] | set(needs[name])
+        if i == index - 1:
+            chosen.add(name)
+    return chosen
 
 
 def shard_number(text):
@@ -154,6 +175,33 @@ def reads_code(module, generated, known):
     return known[module]
 
 
+def late_calls(text, types, functions):
+    """Give foreign functions a class of their own, before their first use, if
+    their signatures name translated types. Those follow the class for foreign types."""
+    axioms = {name: re.search(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)", text) for name in functions}
+    declared = set(re.findall(r"^(?:structure|inductive|def) ([\w.]+)", text, re.M))
+    if not all(axioms.values()) or not any(
+            word in declared for match in axioms.values() for word in re.findall(r"[\w.]+", match[1])):
+        return None
+    for match in axioms.values():
+        # Its documentation and attributes start after a blank line.
+        start = text.rindex("\n\n", 0, text.index(match[0]) + 1)
+        text = text[:start + 1] + text[text.index(match[0]) + len(match[0]):]
+    names = "|".join(map(re.escape, functions))
+    code = re.sub(r"/--.*?-/", lambda doc: " " * len(doc[0]), text, flags=re.S)
+    use = re.search(rf"(?<![\w.])(?:{names})(?![\w.])", code)
+    if not use:
+        raise ValueError("no use of the foreign functions")
+    at = text.rindex("\n\n", 0, use.start()) + 2
+    calls = [re.sub(r"[\w.]+", lambda word: f"Foreign.type{types.index(word[0])}" if word[0] in types else word[0],
+                    match[1].rstrip()) for match in axioms.values()]
+    fields = "".join(f"  function{i} :{call}\n" for i, call in enumerate(calls))
+    bodies = "".join(f"def {name} :{call} :=\n  ForeignCalls.function{i}\n\n"
+                     for i, (name, call) in enumerate(zip(functions, calls)))
+    return (f"{text[:at]}class ForeignCalls (model : outParam Type) [Foreign model] where\n{fields}"
+            f"variable [ForeignCalls σ]\n\n{bodies}{text[at:]}")
+
+
 def bind_foreign(path, types, functions):
     """Make undeclared foreign types and functions arbitrary parameters of the translation."""
     if not types and not functions:
@@ -172,11 +220,15 @@ def bind_foreign(path, types, functions):
         for i, name in enumerate(types):
             signature = re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", f"type{i}", signature)
         return signature
+    # Without foreign types, one class can stand at the first use.
+    calls = late_calls(text, types, functions) if types else None
+    if calls:
+        text, functions = calls, []
     for i, name in enumerate(functions):
         # A signature ends at the blank line before the next declaration.
-        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:\s*((?:.+\n)+)",
-                              lambda match: fields.append(f"  function{i} : {own(match[1])}")
-                              or f"\ndef {name} : {match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
+        text, count = re.subn(rf"\naxiom {re.escape(name)}\s*:(\s*(?:.+\n)+)",
+                              lambda match: fields.append(f"  function{i} :{own(match[1])}")
+                              or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
     parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
@@ -185,8 +237,60 @@ def bind_foreign(path, types, functions):
         start = re.search(r"^namespace .*\n", text, re.M).end()
     else:
         # The signatures can name the crate's own types, which come earlier.
-        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} : ") for name in functions)) + 1
+        start = text.rfind("\n/--", 0, min(text.index(f"\ndef {name} :") for name in functions)) + 1
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
+
+
+def bind_rest(path, models):
+    """Make every foreign item without a model an arbitrary parameter. The types that the
+    signatures name move to the front, so one class can hold all of the functions."""
+    text = path.read_text()
+    start = re.search(r"^namespace .*\n", text, re.M).end()
+    blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
+    end = text[text.rindex("\nend "):]
+    word = re.compile(r"[\w«»'][\w.«»']*")
+    declared = re.compile(r"^(axiom|def|abbrev|structure|inductive)\s+([\w.«»']+)(.*)", re.M | re.S)
+    names, words, fields, types, functions = {}, [], {}, [], []
+    for i, block in enumerate(blocks):
+        found = declared.search(block)
+        kind, name, rest = found.groups() if found else ("", "", "")
+        names[name] = i
+        # The name of a field or argument is not a use.
+        words.append(set(word.findall(re.sub(r"[\w«»']+\s*:(?!=)", ":", rest))))
+        if kind == "axiom" and name not in models:
+            rest = re.sub(r"\bType _", "Type", rest).strip()
+            item = types if re.search(r":\s+Type$", rest) else functions
+            field = f"{'type' if item is types else 'function'}{len(item)}"
+            item.append(f"  {field} {rest}\n")
+            fields[i] = name, field, item is types
+    if not fields:
+        return
+    front, todo = set(), [i for i, (_, _, is_type) in fields.items() if is_type]
+    for i, (name, _, is_type) in fields.items():
+        if not is_type:
+            todo += [names[other] for other in words[i] if other in names and other != name]
+    while todo:
+        i = todo.pop()
+        if i in front:
+            continue
+        if i in fields and not fields[i][2]:
+            raise ValueError(f"a signature in {path.name} needs {fields[i][0]}")
+        front.add(i)
+        todo += [names[other] for other in words[i] if other in names and names[other] != i]
+    # Longest names first, since a class cannot see the abbreviations for its own types.
+    own = sorted(((name, field) for name, field, is_type in fields.values() if is_type), key=lambda pair: -len(pair[0]))
+    for name, field in own:
+        types = [re.sub(rf"(?<![\w.]){re.escape(name)}(?![\w.])", field, line) for line in types]
+    for i, (name, field, is_type) in fields.items():
+        blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
+                     else f"def {name} := @Calls.{field} σ _ _\n")
+    foreign = ("class Foreign (model : outParam Type) where\n" + "".join(types)
+               + "variable {σ : Type} [Foreign σ]\n")
+    calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
+             + "variable [Calls σ]\n")
+    order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
+             + [block for i, block in enumerate(blocks) if i not in front])
+    path.write_text(text[:start] + "\n".join(order) + end)
 
 
 def bind_models(path, models):
@@ -197,6 +301,10 @@ def bind_models(path, models):
 
     def define(match):
         name, signature = match[1], match[2].replace("Type _", "Type")
+        # Lean cannot infer an implicit type that the rest does not mention, such as an allocator.
+        for binder in re.findall(r"\{\w+ : Type\} ?", signature):
+            if len(re.findall(rf"\b{re.split(r'[{ ]', binder)[1]}\b", signature)) == 1:
+                signature = signature.replace(binder, "")
         if name not in models:
             raise ValueError(f"no model of {name} in {path.name}")
         body = "by intros; exact fail .undef" if models[name] == "fail" else models[name]
@@ -212,6 +320,16 @@ def bind_models(path, models):
     text = re.sub(r"(^structure anyhow\.__private\.not\.Bool .*\n  not : Self → Result) Bool$",
                   r"\1 _root_.Bool", text, flags=re.M)
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
+
+
+def bind_zeroed(path, types):
+    """Give structures that Rust can allocate zeroed their value of zeros, for models of the allocation."""
+    text = path.read_text()
+    for name in types:
+        text, count = re.subn(rf"(\nstructure {re.escape(name)} where\n(?:.+\n)+)", r"\1deriving Inhabited\n", text)
+        if count != 1:
+            raise ValueError(f"expected one structure {name} in {path.name}")
+    path.write_text(text)
 
 
 def bind_parallel(path):
@@ -352,7 +470,11 @@ class Mode:
         module = generated_name(name)
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
+        if crate.get("zeroed"):
+            bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
+        if crate.get("arbitrary"):
+            bind_rest(cwd / f"{module}.lean", crate["models"])
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"])
         if FORBIDDEN.search((cwd / f"{module}.lean").read_text()):
@@ -412,6 +534,26 @@ class Mode:
         text = (SRC / f"{crate['cases']}.lean").read_text()
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
         self.lean(cwd, crate, "Observe", output=False)
+
+    def append_observation(self, cwd, crate, module, guards):
+        """Observe an edit after the proofs, as Lean takes longer to start than to do this. Return
+        the last line of the proofs, or nothing if the cases import more than the proofs do."""
+        cases = SRC / f"{crate['cases']}.lean"
+        seen, todo = set(), [module]
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                if (path := SRC / f"{name}.lean").exists():
+                    todo += imports(path)
+        if not set(imports(cases)) <= seen:
+            return None
+        path = cwd / f"{module}.lean"
+        text = path.read_text().rstrip("\n") + "\n"
+        # Its imports become empty lines.
+        body = re.sub(r"^(?:public |meta )*import .*$", "", cases.read_text(), flags=re.M)
+        path.write_text(f"{text}{body}\nopen {crate['cases']}\n{guards}")
+        return text.count("\n")
 
     def baseline(self, name, crate, rows, edited, pool):
         """Translate a crate as shipped. The returned job checks its proofs."""
@@ -508,7 +650,7 @@ class Mode:
         """Check that an edit breaks its theorem."""
         self.lean(cwd, crate, generated_name(name))
         case, module, theorem = row["case"], row["module"], row["theorem"]
-        self.observe(cwd, crate, f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n")
+        guards = f"#guard {case} == {row['mutant']} && {case} != {row['clean']}\n"
         # The job for the crate as shipped was submitted before this one.
         self.clean[name].result()
         unused = self.unused[name][f"{module}:{theorem}"]
@@ -516,6 +658,7 @@ class Mode:
             self.skip_unused(cwd, used, unused)
             self.lean(cwd, crate, used, flags=SKIPPING)
         skipped = self.skip_unused(cwd, module, unused)
+        last = self.append_observation(cwd, crate, module, guards)
         with self.shared.slots:
             done = subprocess.run([self.tools["lean"], f"{module}.lean"], cwd=cwd, text=True, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, env={**self.env, "LEAN_PATH": self.path(cwd, crate)})
@@ -526,6 +669,10 @@ class Mode:
         lost = report and set(re.split(r",\s*", report[1])) - {"propext", "Classical.choice", "Quot.sound"}
         # An edited proof can also find a skipped theorem, which is no failure.
         errors = {int(line) for line in re.findall(rf"^{module}\.lean:(\d+):\d+: error", done.stdout, re.M)}
+        # Names that the proofs open can disturb the observation. Alone, it has to succeed.
+        if last is None or any(line > last for line in errors):
+            self.observe(cwd, crate, guards)
+            errors = {line for line in errors if last is None or line <= last}
         if done.returncode <= 0 or not lost or errors <= skipped:
             raise ValueError(f"expected {case} to invalidate {module}.{theorem}\n{done.stdout}")
 
@@ -624,6 +771,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    parts = [(0, set())] * args.shard[1] if args.shard else []
 
     def run_all(home):
         failed = False
@@ -634,7 +782,7 @@ def main():
         return failed
 
     def run(home, out, crates, rows):
-        wanted = shard(crates, rows, *args.shard) if args.shard else set(args.crates or crates)
+        wanted = shard(crates, rows, args.shard[0], parts) if args.shard else set(args.crates or crates)
         # The proofs of a wanted crate import those of the crates it uses.
         needed = wanted | {used for name in wanted for used in crates[name]["uses"]}
         selected = {name: crate for name, crate in crates.items() if name in needed}

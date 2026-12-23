@@ -25,7 +25,6 @@ bald-macho-patch-snapshot.workspace = true
 bald-macho-read.workspace = true
 bald-macho-types.workspace = true
 bald-rustc-unit-name.workspace = true
-bald-symbol-pattern.workspace = true
 bald-macho-incr-retention.workspace = true
 rustc-hash.workspace = true
 

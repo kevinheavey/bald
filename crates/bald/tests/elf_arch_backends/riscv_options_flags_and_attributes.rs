@@ -41,7 +41,7 @@ fn link_ok(dir: &Path, flavor: &str, args: &[&str], inputs: &[&Path], out: &str)
 fn setup() -> Option<tempfile::TempDir> {
     let dir = tempfile::tempdir().unwrap();
     if compile(dir.path(), "probe", "rv64gc", ".text\nret\n").is_none() {
-        eprintln!("skip: clang's riscv64 assembler unavailable");
+        eprintln!("skipping: clang's riscv64 assembler unavailable");
         return None;
     }
     Some(dir)

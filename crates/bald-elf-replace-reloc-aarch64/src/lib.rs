@@ -29,6 +29,14 @@ pub fn is_call(kind: u32) -> bool {
     matches!(kind, R_AARCH64_CALL26 | R_AARCH64_JUMP26)
 }
 
+/// Whether a relocation of type `kind` has a link copy a shared library's
+/// variable into an executable: an address in code, whose page comes with
+/// its low bits, or a word of data the loader may not write (`fixed`).
+pub fn reads_directly(kind: u32, fixed: bool) -> bool {
+    matches!(kind, R_AARCH64_ADR_PREL_LO21 | R_AARCH64_ADR_PREL_PG_HI21 | R_AARCH64_ADR_PREL_PG_HI21_NC)
+        || fixed && kind == R_AARCH64_ABS64
+}
+
 /// An `adrp`/`ldr` load of a symbol's address from its GOT slot. A patch
 /// keeps the load: whether a full link relaxes it shows only in its layout.
 pub fn is_got_load(kind: u32) -> bool {

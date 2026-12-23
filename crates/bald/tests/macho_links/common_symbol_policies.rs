@@ -32,6 +32,27 @@ fn a_common_extracts_an_archive_data_definition() {
     }
 }
 
+/// Each archive's first member defining a common is asked, whatever its
+/// directory is called: `p (1)/code.a(code.o)` is not a member of `p `.
+#[test]
+fn archives_in_a_directory_with_parentheses_are_told_apart() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    let common = t.obj_for("common", TARGET, &[], ".comm _value,8,3\n");
+    let code = t.obj_for("code", TARGET, &[], ".text\n.globl _value\n_value: ret\n");
+    let data = t.obj_for("data", TARGET, &[], ".data\n.globl _value\n_value: .quad 123\n");
+    for directory in ["plain", "p (1)"] {
+        std::fs::create_dir(t.path(directory)).unwrap();
+        let [first, second] = [("code", &code), ("data", &data)].map(|(name, object)| {
+            let archive = format!("{directory}/{name}.a");
+            t.tool("llvm-ar", &["rcs", &archive, object]);
+            archive
+        });
+        t.link_ok(&t.bald("bald"), &[&MACOS[..], &["-dylib", &common, &first, &second]].concat());
+        let symbols = t.tool("llvm-readobj", &["--symbols", "out"]);
+        assert!(symbols.contains("Section: __data"), "{directory}: {symbols}");
+    }
+}
+
 #[test]
 fn commons_option_chooses_between_the_common_and_a_dylib_export() {
     let Some(t) = macho_tools().then(AsmLinks::new) else { return };

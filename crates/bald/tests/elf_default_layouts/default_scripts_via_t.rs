@@ -125,7 +125,7 @@ fn a34_defscriptt_01_builtin_bss_start_precedes_sbss_on_loongarch_and_ppc32() {
         let image = format!("{triple}.out");
         case.link(&["-static", "-o", &image, &obj]);
         if !available(qemu) {
-            eprintln!("skipping the run on {triple}: {qemu} not found");
+            eprintln!("skipping: the run on {triple}: {qemu} not found");
             continue;
         }
         assert_eq!(

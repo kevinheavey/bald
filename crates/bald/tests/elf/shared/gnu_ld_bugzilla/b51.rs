@@ -33,7 +33,7 @@ fn b51_section(out: &Path, name: &str) -> (String, u64) {
 /// section puts nothing in the segment to write to.
 #[test]
 fn phdrs_load_without_flags_takes_its_sections_permissions() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".text\n.globl _start\n_start: ret\n.section .rodata\n.long 1\n");
     let script = t.write(
         "s.ld",
@@ -55,7 +55,7 @@ fn phdrs_load_without_flags_takes_its_sections_permissions() {
 /// fabricated zeros.
 #[test]
 fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(
         &t,
         "a.s",
@@ -85,7 +85,7 @@ fn pr_12565_nonalloc_noload_section_keeps_its_contents() {
 /// silently (or move its load address).
 #[test]
 fn pr_11219_section_that_cannot_fit_its_segment_is_diagnosed() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = native_asm(&t, "a.s", ".section secA,\"aw\"\n.byte 1\n.section secB,\"aw\"\n.byte 2\n");
     let script = t.write("s.ld", "PHDRS { all PT_LOAD; }\nSECTIONS { secA 0 : AT(3) { *(secA) } :all\n secB ALIGN(2) : AT(4) { *(secB) } :all }\n");
     for (name, linker) in b51_linkers(&t) {

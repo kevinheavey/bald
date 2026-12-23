@@ -19,16 +19,20 @@ impl<F: Fn(&str) -> Option<Facts>> Inputs<'_, F> {
 
 /// The cache may grow when following a definition into a different object.
 /// Own the names across that lookup, but borrow each set of referring sections.
-pub(super) trait References {
-    fn local(&mut self, key: &str, at: usize) -> Option<(Vec<Vec<u8>>, &[usize])>;
-    fn callers(&mut self, key: &str, name: &[u8]) -> Option<&[usize]>;
+/// `K` tells the objects apart.
+pub(super) trait References<K> {
+    fn defined(&mut self, key: K, at: usize) -> Option<Vec<Vec<u8>>>;
+    fn local(&mut self, key: K, at: usize) -> Option<&[usize]>;
+    fn callers(&mut self, key: K, name: &[u8]) -> Option<&[usize]>;
 }
 
-impl<F: Fn(&str) -> Option<Facts>> References for Inputs<'_, F> {
-    fn local(&mut self, key: &str, at: usize) -> Option<(Vec<Vec<u8>>, &[usize])> {
-        let of = self.get(key)?;
-        let defined = of.defines.get(&at).cloned().unwrap_or_default();
-        Some((defined, of.referred.get(&at).map(Vec::as_slice).unwrap_or_default()))
+impl<F: Fn(&str) -> Option<Facts>> References<&str> for Inputs<'_, F> {
+    fn defined(&mut self, key: &str, at: usize) -> Option<Vec<Vec<u8>>> {
+        Some(self.get(key)?.defines.get(&at).cloned().unwrap_or_default())
+    }
+
+    fn local(&mut self, key: &str, at: usize) -> Option<&[usize]> {
+        Some(self.get(key)?.referred.get(&at).map(Vec::as_slice).unwrap_or_default())
     }
 
     fn callers(&mut self, key: &str, name: &[u8]) -> Option<&[usize]> {
@@ -36,13 +40,25 @@ impl<F: Fn(&str) -> Option<Facts>> References for Inputs<'_, F> {
     }
 }
 
-type Section<'a> = (&'a str, u32, usize);
+type Section<K> = (K, u32, usize);
+
+/// What a search asks of the link.
+pub(super) struct Questions<Used, Naming, Recorded, Holds> {
+    /// Whether a live section uses a name.
+    pub used: Used,
+    /// The unchanged objects that name it.
+    pub naming: Naming,
+    /// The owner of an object in the recorded chains.
+    pub recorded: Recorded,
+    /// Whether the recorded chain of a section is intact.
+    pub holds: Holds,
+}
 
 // Each pending caller has a path to the original section. An intact
 // chain to that caller closes the path. Otherwise keep the exact caller
 // for a later lookup. Charge the search only for previously unseen pairs.
-struct Frontier<'a> {
-    pending: Vec<Section<'a>>,
+struct Frontier<K> {
+    pending: Vec<Section<K>>,
     remaining: u16,
 }
 
@@ -50,12 +66,12 @@ struct Frontier<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Incomplete;
 
-impl<'a> Frontier<'a> {
-    fn new(start: Section<'a>) -> Self {
+impl<K: Copy + PartialEq> Frontier<K> {
+    fn new(start: Section<K>) -> Self {
         Self { pending: vec![start], remaining: 256 }
     }
 
-    fn next(&mut self, first: &mut impl FnMut(u32, usize) -> bool) -> Result<Option<Section<'a>>, Incomplete> {
+    fn next(&mut self, first: &mut impl FnMut(u32, usize) -> bool) -> Result<Option<Section<K>>, Incomplete> {
         while let Some(section @ (_, owner, at)) = self.pending.pop() {
             if first(owner, at) {
                 self.remaining = self.remaining.checked_sub(1).ok_or(Incomplete)?;
@@ -65,7 +81,7 @@ impl<'a> Frontier<'a> {
         Ok(None)
     }
 
-    fn follow(&mut self, caller: Section<'a>, holds: &impl Fn(u32, usize) -> bool) -> bool {
+    fn follow(&mut self, caller: Section<K>, holds: &impl Fn(u32, usize) -> bool) -> bool {
         let (_, owner, from) = caller;
         if holds(owner, from) {
             return true;
@@ -73,42 +89,91 @@ impl<'a> Frontier<'a> {
         self.pending.push(caller);
         false
     }
-}
 
-pub(super) fn walk<'a>(
-    start: Section<'a>,
-    inputs: &mut impl References,
-    used: impl Fn(&[u8]) -> bool,
-    naming: impl Fn(&[u8]) -> &'a [&'a str],
-    recorded: impl Fn(&str) -> u32,
-    holds: impl Fn(u32, usize) -> bool,
-    mut first: impl FnMut(u32, usize) -> bool,
-) -> Result<bool, Incomplete> {
-    let mut frontier = Frontier::new(start);
-    while let Some((key, owner, at)) = frontier.next(&mut first)? {
-        let (defined, local) = inputs.local(key, at).ok_or(Incomplete)?;
-        if defined.iter().any(|name| used(name)) {
-            return Ok(true);
+    /// Follow the sections `from` of one object, up to the first that holds.
+    fn follow_all(&mut self, (key, owner): (K, u32), from: &[usize], holds: &impl Fn(u32, usize) -> bool) -> bool {
+        for &at in from {
+            if self.follow((key, owner, at), holds) {
+                return true;
+            }
         }
-        for &from in local {
-            if frontier.follow((key, owner, from), &holds) {
+        false
+    }
+
+    /// Follow the sections of `others`, apart from `key`, that refer to `name`.
+    /// A name many objects use is asked of in a few, each user's chain first.
+    fn follow_name(
+        &mut self,
+        (key, name): (K, &[u8]),
+        others: &[K],
+        inputs: &mut impl References<K>,
+        recorded: &impl Fn(K) -> u32,
+        holds: &impl Fn(u32, usize) -> bool,
+    ) -> Result<bool, Incomplete> {
+        for &other in others {
+            let owner = recorded(other);
+            if owner == u32::MAX || other == key {
+                continue;
+            }
+            let users = inputs.callers(other, name).ok_or(Incomplete)?;
+            if self.follow_all((other, owner), users, holds) {
                 return Ok(true);
             }
         }
-        // A name many objects use is asked of in a few, each user's chain first.
+        Ok(false)
+    }
+
+    /// Follow what refers to one section, which itself did not hold.
+    fn expand<'n>(
+        &mut self,
+        (key, owner, at): Section<K>,
+        inputs: &mut impl References<K>,
+        ask: &Questions<
+            impl Fn(&[u8]) -> bool,
+            impl Fn(&[u8]) -> &'n [K],
+            impl Fn(K) -> u32,
+            impl Fn(u32, usize) -> bool,
+        >,
+    ) -> Result<bool, Incomplete>
+    where
+        K: 'n,
+    {
+        let defined = inputs.defined(key, at).ok_or(Incomplete)?;
+        if uses_any(&defined, &ask.used) {
+            return Ok(true);
+        }
+        let local = inputs.local(key, at).ok_or(Incomplete)?;
+        if self.follow_all((key, owner), local, &ask.holds) {
+            return Ok(true);
+        }
         for name in &defined {
-            for &other in naming(name) {
-                let other_owner = recorded(other);
-                if other_owner == u32::MAX || other == key {
-                    continue;
-                }
-                let users = inputs.callers(other, name).ok_or(Incomplete)?;
-                for &from in users {
-                    if frontier.follow((other, other_owner, from), &holds) {
-                        return Ok(true);
-                    }
-                }
+            if self.follow_name((key, name), (ask.naming)(name), inputs, &ask.recorded, &ask.holds)? {
+                return Ok(true);
             }
+        }
+        Ok(false)
+    }
+}
+
+fn uses_any(names: &[Vec<u8>], used: &impl Fn(&[u8]) -> bool) -> bool {
+    for name in names {
+        if used(name) {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn walk<'n, K: Copy + PartialEq + 'n>(
+    start: Section<K>,
+    inputs: &mut impl References<K>,
+    ask: &Questions<impl Fn(&[u8]) -> bool, impl Fn(&[u8]) -> &'n [K], impl Fn(K) -> u32, impl Fn(u32, usize) -> bool>,
+    mut first: impl FnMut(u32, usize) -> bool,
+) -> Result<bool, Incomplete> {
+    let mut frontier = Frontier::new(start);
+    while let Some(section) = frontier.next(&mut first)? {
+        if frontier.expand(section, inputs, ask)? {
+            return Ok(true);
         }
     }
     Ok(false)
@@ -116,6 +181,3 @@ pub(super) fn walk<'a>(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(kani)]
-mod induction;

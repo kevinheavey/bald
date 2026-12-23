@@ -2,6 +2,7 @@
 
 use nix::libc;
 use nix::unistd::{ForkResult, fork};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// End the process without running exit handlers or flushing copied buffers.
 /// Safe to call in a child between fork and exec, and after discarding the
@@ -27,6 +28,25 @@ pub fn reraise(signal: libc::c_int) {
     restore_default(signal);
     // SAFETY: raise is async-signal-safe and reports invalid signal numbers.
     unsafe { libc::raise(signal) };
+}
+
+/// Whether the caller was told of the finished link; see [`outlive_link`].
+static OUTLIVED: AtomicBool = AtomicBool::new(false);
+
+/// The caller has its output, and what this process still does is for a later
+/// link. The build may now rewrite an input this process has mapped, and
+/// reading past the new end raises SIGBUS: from here on, [`end_by`] it is a
+/// quiet exit instead of a core dump.
+pub fn outlive_link() {
+    OUTLIVED.store(true, Ordering::Relaxed);
+}
+
+/// Die of the signal being handled, once its cleanup is done.
+pub fn end_by(signal: libc::c_int) {
+    if signal == libc::SIGBUS && OUTLIVED.load(Ordering::Relaxed) {
+        exit_now(1);
+    }
+    reraise(signal);
 }
 
 /// Fork a worker whose status the parent can collect. A build tool may

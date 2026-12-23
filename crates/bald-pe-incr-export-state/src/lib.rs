@@ -156,6 +156,9 @@ pub struct NewNames {
     /// Generated code may hold their weak definitions inlined, which a new
     /// strong one replaces. A chance match only costs a full link.
     lto: Vec<u32>,
+    /// What the import library calls data, in an image linked by GNU ld's
+    /// rules: what has no function type, as its section does not decide.
+    gnu_data: Option<Vec<u64>>,
 }
 
 impl NewNames {
@@ -164,7 +167,34 @@ impl NewNames {
         let mut lto: Vec<u32> = gone.map(|key| key as u32).collect();
         lto.sort_unstable();
         lto.dedup();
-        Self { exports_all, lto }
+        Self { exports_all, lto, gnu_data: None }
+    }
+
+    /// Record the names `objects` define without a function type, for an
+    /// image linked by GNU ld's rules.
+    pub fn by_type(mut self, objects: &[bald_coff::CoffObject<'_>], key: impl Fn(&[u8]) -> u128) -> Self {
+        let mut data = Vec::new();
+        for object in objects.iter().filter(|_| self.exports_all) {
+            let names = object.symbols.iter().filter(|symbol| {
+                symbol.section_number > 0
+                    && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && !bald_coff_types::is_function_type(symbol.sym_type)
+            });
+            data.extend(names.map(|symbol| key(object.symbol_name(symbol)) as u64));
+        }
+        data.sort_unstable();
+        data.dedup();
+        self.gnu_data = Some(data);
+        self
+    }
+
+    pub fn gnu(&self) -> bool {
+        self.gnu_data.is_some()
+    }
+
+    /// Whether a name the image exports by GNU ld's rules is data.
+    pub fn is_gnu_data(&self, key: u128) -> bool {
+        self.gnu_data.as_ref().is_some_and(|data| data.binary_search(&(key as u64)).is_ok())
     }
 
     pub fn has_lto(&self) -> bool {
@@ -179,12 +209,22 @@ impl NewNames {
         put(out, usize::from(self.exports_all));
         put(out, self.lto.len());
         self.lto.iter().for_each(|hash| out.extend_from_slice(&hash.to_le_bytes()));
+        put(out, usize::from(self.gnu()));
+        if let Some(data) = &self.gnu_data {
+            put(out, data.len());
+            data.iter().for_each(|hash| out.extend_from_slice(&hash.to_le_bytes()));
+        }
     }
 
     pub fn decode(c: &mut Cursor<'_>) -> Option<Self> {
         let exports_all = c.num()? != 0;
         let lto = c.list::<4, _>(|c| Some(u32::from_le_bytes(c.array::<4>()?)))?;
-        lto.is_sorted().then_some(Self { exports_all, lto })
+        let gnu_data = match c.num()? {
+            0 => None,
+            _ => Some(c.list::<8, _>(|c| Some(u64::from_le_bytes(c.array::<8>()?)))?),
+        };
+        let sorted = lto.is_sorted() && gnu_data.iter().all(|data| data.is_sorted());
+        sorted.then_some(Self { exports_all, lto, gnu_data })
     }
 }
 
@@ -195,6 +235,12 @@ fn new_names_round_trip() {
     names.encode(&mut out);
     assert_eq!(NewNames::decode(&mut Cursor::new(&out)), Some(names.clone()));
     assert!(names.used_by_lto(3) && !names.used_by_lto(4));
+    assert!(!names.gnu());
+    let names = NewNames { gnu_data: Some(vec![2, 5]), ..names };
+    let mut out = Vec::new();
+    names.encode(&mut out);
+    assert_eq!(NewNames::decode(&mut Cursor::new(&out)), Some(names.clone()));
+    assert!(names.gnu() && names.is_gnu_data(5) && !names.is_gnu_data(4));
 }
 
 #[test]

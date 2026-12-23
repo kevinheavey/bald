@@ -1,7 +1,7 @@
 use bald_elf_replace_elf::{SECTION_SIZE, Section, Writes};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_state::State;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHN_LORESERVE, SHT_PROGBITS};
+use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHN_LORESERVE, SHT_PROGBITS};
 
 const AREA_NAMES: [&[u8]; 3] = [b".bald.text", b".bald.rodata", b".bald.data"];
 
@@ -197,8 +197,13 @@ pub fn rewrite(
     };
     let areas_moved = [state.eh_frame, state.eh_frame_hdr, state.rela_dyn, state.relr];
     let constants = areas_moved.iter().filter(within).map(|area| area.end()).max().unwrap_or(state.rodata.vaddr());
+    // The code starts its segment, so it is aligned as that is. The section
+    // follows debug information in the file, which `dwz` shrinks: it refuses
+    // a file whose loaded sections would move, but only if that breaks the
+    // alignment of one. At 16, it wrote programs that crashed.
+    let page = image.elf.segments.iter().filter(|s| s.kind == PT_LOAD).map(|s| s.align).max().unwrap_or(16);
     let extents = [
-        (state.code, state.code.vaddr(), SHF_ALLOC | SHF_EXECINSTR, 16),
+        (state.code, state.code.vaddr(), SHF_ALLOC | SHF_EXECINSTR, page.max(16)),
         (state.rodata, constants, SHF_ALLOC, 16),
         (state.data, state.data.vaddr(), SHF_ALLOC | SHF_WRITE, 8),
     ];

@@ -199,17 +199,19 @@ pub fn kill_at_bytes(name: &[u8]) -> Option<&[u8]> {
 /// fastcall spellings only.
 pub fn find_mangle<'a, I>(name: &str, i386: bool, gnu: bool, defined: I) -> Option<&'a [u8]>
 where
-    I: IntoIterator<Item = &'a [u8]>,
-    I::IntoIter: Clone,
+    I: IntoIterator<Item = &'a [u8], IntoIter: Clone>,
 {
     find_mangle_bytes(name.as_bytes(), i386, gnu, defined)
 }
 pub fn find_mangle_bytes<'a, I>(name: &[u8], i386: bool, gnu: bool, defined: I) -> Option<&'a [u8]>
 where
-    I: IntoIterator<Item = &'a [u8]>,
-    I::IntoIter: Clone,
+    I: IntoIterator<Item = &'a [u8], IntoIter: Clone>,
 {
     let defined = defined.into_iter();
+    find_mangle_by(name, i386, gnu, |prefix| defined.clone().find(|symbol| symbol.starts_with(prefix)))
+}
+/// [`find_mangle`], where `first` finds the first match of a prefix.
+pub fn find_mangle_by<T>(name: &[u8], i386: bool, gnu: bool, mut first: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
     if !i386 && gnu {
         return None;
     }
@@ -232,7 +234,7 @@ where
         prefix[..head.len()].copy_from_slice(head);
         prefix[head.len()..middle].copy_from_slice(body);
         prefix[middle..].copy_from_slice(tail);
-        defined.clone().find(|symbol| symbol.starts_with(prefix))
+        first(prefix)
     };
     if !i386 {
         return find(b"?", name, b"@@Y").or_else(|| find(b"?", name, b"@@3"));

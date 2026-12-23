@@ -175,7 +175,14 @@ pub fn plan_with_previous(
     let exports: Vec<Vec<Vec<u8>>> = (dylibs.iter_mut())
         .map(|dylib| {
             // Inlined libraries moved to separate load commands leave this set too.
-            dylib.thread_local_exports.retain(|name| dylib.exports.contains(name));
+            if dylib.thread_local_exports.len() <= 8 {
+                dylib.thread_local_exports.retain(|name| dylib.exports.contains(name));
+            } else {
+                let wanted: FxHashSet<&[u8]> = dylib.thread_local_exports.iter().map(Vec::as_slice).collect();
+                let exported: FxHashSet<&[u8]> =
+                    dylib.exports.iter().map(Vec::as_slice).filter(|name| wanted.contains(name)).collect();
+                dylib.thread_local_exports.retain(|name| exported.contains(name.as_slice()));
+            }
             dylib.thread_local_exports.sort_unstable();
             dylib.thread_local_exports.dedup();
             std::mem::take(&mut dylib.exports)
@@ -243,9 +250,10 @@ pub fn prefer_own_exports(dylibs: &mut [MachoDylib]) {
         .collect();
     for dylib in dylibs.iter_mut().filter(|dylib| !dylib.flat_inherited.is_empty()) {
         let own_count = dylib.own_exports.min(dylib.exports.len());
+        let own_here: FxHashSet<&[u8]> = dylib.exports[..own_count].iter().map(Vec::as_slice).collect();
         let flat: FxHashSet<&[u8]> = (dylib.flat_inherited.iter())
             .map(Vec::as_slice)
-            .filter(|name| own.contains(*name) && !dylib.exports[..own_count].iter().any(|own| own == name))
+            .filter(|name| own.contains(*name) && !own_here.contains(name))
             .collect();
         if flat.is_empty() {
             continue;
@@ -329,24 +337,16 @@ pub fn strip(
 ) -> Vec<Vec<u8>> {
     let dropped: Vec<bool> = (0..dylibs.len())
         .map(|index| {
-            let dylib_use = uses.get(index).copied().unwrap_or_default();
-            unused.contains(&index)
-                && (all || dylib_use.autolinked || dylibs[index].dead_strippable)
-                && !dylib_use.needed
-                && !dylib_use.reexport
-                && dylibs[index].install_name != "/usr/lib/libSystem.B.dylib"
+            let system = dylibs[index].install_name == "/usr/lib/libSystem.B.dylib";
+            let optional = all || dylibs[index].dead_strippable;
+            unused.contains(&index) && !system && drops(optional, uses.get(index).copied().unwrap_or_default())
         })
         .collect();
     if !dropped.contains(&true) {
         return Vec::new();
     }
     // Each kept dylib's new load-command index.
-    let mut renumbered = Vec::with_capacity(dropped.len());
-    let mut next = 0;
-    for &drop in &dropped {
-        renumbered.push((!drop).then_some(next));
-        next += usize::from(!drop);
-    }
+    let renumbered = renumber(&dropped);
     import_ordinal.retain(|&name, ordinal| {
         if ordinal.raw() <= 0 {
             return true;
@@ -364,17 +364,49 @@ pub fn strip(
         }
     });
     let mut removed_weak = Vec::new();
-    let mut kept = dropped.iter().map(|&drop| !drop);
-    dylibs.retain_mut(|dylib| {
-        let keep = kept.next() == Some(true);
-        if !keep {
+    for (dylib, &drop) in dylibs.iter_mut().zip(&dropped) {
+        if drop {
             removed_weak.append(&mut dylib.weak_exports);
         }
-        keep
-    });
-    let mut kept = dropped.iter().map(|&drop| !drop);
-    uses.retain(|_| kept.next() == Some(true));
+    }
+    keep(dylibs, &dropped);
+    keep(uses, &dropped);
     removed_weak
+}
+
+/// Whether a dylib that nothing uses goes. `optional` is set for all of them
+/// by `-dead_strip_dylibs`, and for one by its own flag.
+fn drops(optional: bool, dylib_use: DylibUse) -> bool {
+    (optional || dylib_use.autolinked) && !dylib_use.needed && !dylib_use.reexport
+}
+
+/// The place of each kept row once the others are gone.
+fn renumber(dropped: &[bool]) -> Vec<Option<usize>> {
+    let mut places = Vec::with_capacity(dropped.len());
+    let mut next = 0;
+    while places.len() < dropped.len() {
+        if dropped[places.len()] {
+            places.push(None);
+        } else {
+            places.push(Some(next));
+            next += 1;
+        }
+    }
+    places
+}
+
+/// Remove the dropped rows and keep the order of the others.
+fn keep<T>(rows: &mut Vec<T>, dropped: &[bool]) {
+    let mut kept = 0;
+    let mut index = 0;
+    while index < rows.len() && index < dropped.len() {
+        if !dropped[index] {
+            rows.swap(kept, index);
+            kept += 1;
+        }
+        index += 1;
+    }
+    rows.truncate(kept);
 }
 
 /// Load weakly each dylib everything imported from which is a weak import,

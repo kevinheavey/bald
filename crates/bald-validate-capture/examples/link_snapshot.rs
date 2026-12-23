@@ -88,9 +88,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 cmd.responses.len(),
                 saved.image.len()
             );
-            if !cmd.unchecked.is_empty() {
-                println!("inventory only, unchecked output options {:?}", cmd.unchecked);
-            }
         }
         _ => {
             return Err(concat!(

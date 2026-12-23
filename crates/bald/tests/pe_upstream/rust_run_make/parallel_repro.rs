@@ -6,7 +6,7 @@ use super::support::{Case, MSVC, has_rust_1_102, has_target, msvc_std};
 
 fn check_reproducibility(fixture: &str, source: &str, args: &[&str], link: bool) {
     if !has_target(MSVC) || link && !msvc_std() {
-        eprintln!("requires {MSVC} and an MSVC SDK for linked binaries");
+        eprintln!("skipping: requires {MSVC} and an MSVC SDK for linked binaries");
         return;
     }
     // These four rustc regressions persisted on the workspace's Rust 1.100.
@@ -15,7 +15,7 @@ fn check_reproducibility(fixture: &str, source: &str, args: &[&str], link: bool)
         "async-fn-issue-162202" | "generics-of-issue-163878" | "rpit-issue-162202" | "static-muts-lib-issue-162203"
     ) && !has_rust_1_102()
     {
-        eprintln!("{fixture} requires the upstream Rust 1.102 compiler");
+        eprintln!("skipping: {fixture} requires the upstream Rust 1.102 compiler");
         return;
     }
     let case = Case::new(MSVC);

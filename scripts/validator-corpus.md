@@ -1,19 +1,25 @@
-# Validator corpus and replay costs
+# Link checks on real programs, and their costs
 
 These Linux x86-64 harnesses keep the seven benchmark workloads separate from local
 probes. Keep raw records, snapshots and reports outside Git. They may include
 private build data. No command below downloads a corpus.
 
-The original Mold suite measures scalability separately from the Linux
-x86-64 V1 application checks. See the [exit criteria](../clanker-docs/translation-validation-plan.md#linux-x86-64-v1-exit-criteria)
-and [fresh Cargo build](#check-the-native-links-in-a-fresh-cargo-build)
-for the local campaign.
+The checkers are written in [Lean](../clanker-docs/system-link.md#comparing-other-linkers). `$validator` below is one of
+them. The scripts also expect the other one beside it:
+
+```sh
+scripts/build-link-checkers.sh target/lean-checkers
+validator="$PWD/target/lean-checkers/LinkReferenceCaptureMain"
+```
+
+They judge each link by its own command and inputs, never by an earlier link.
+
+The original Mold suite measures scalability separately from the smaller
+application checks. See the [fresh Cargo build](#check-the-native-links-in-a-fresh-cargo-build).
 
 Every completed report includes a `scorecard`. It counts pinned sequences and
 their constituent links separately. `--baseline previous.json` compares the
 same captures and fails on lost coverage, different pins or missing measurements.
-`--reduce-history` tries shorter predecessor lists and saves `reduced_argv`
-only if the same pinned output still fails with the same contradiction.
 
 ## Inventory a provisioned benchmark host
 
@@ -35,8 +41,7 @@ coverage.
 
 ## Link and validate the seven benchmark workloads
 
-See the [per-workload results](../clanker-docs/translation-validation-plan.md#original-mold-workload-results)
-for verified images, stale-input controls and remaining work.
+See the [earlier results and expected memory](../clanker-docs/translation-validation.md#the-seven-mold-workloads).
 
 Use a trusted prepared corpus from [the preparation script](prepare-large-cpp-corpus.py)
 and the [snapshot tool](../crates/bald-validate-capture/README.md).
@@ -77,10 +82,10 @@ The gate uses the [Mold comparison driver](../clanker-docs/BENCHMARKS.md)
 original response files byte for byte. The wrapper requests a cold link,
 disables forking and redirects output. Each observed input, including
 responses, must resolve to a file with its pinned digest in this workload.
-The Rust validator replays the sealed link without consulting the original
+The checker replays the sealed link without consulting the original
 filesystem. For the control, the harness changes a startup instruction in
 `Scrt1.o` or `crti.o`, pins the resulting inputs separately and requires
-a contradiction for an unrelocated byte. The output and build ID stay intact.
+a contradiction in that section. The output and build ID stay intact.
 
 Reports retain digests and diagnostics. Temporary snapshots disappear after
 the check. The miniature integration test below exercises the same gate
@@ -143,17 +148,14 @@ python3 scripts/validator-corpus.py --validator "$validator" --runs 5 \
     --capture app "$new_directory" "$(cat "$pin_file")" --json /tmp/costs.json
 ```
 
-Repeat `--capture` with distinct labels. Only the Rust verdict establishes
+Repeat `--capture` with distinct labels. Only the checker's verdict establishes
 semantic coverage. A contradiction, unsupported verdict, missing evidence,
 timeout, inconsistent exit or exceeded budget fails the command. The separate
 workload ledger stays unmeasured unless its pinned inputs were supplied.
 Use `--runs 0` to skip measurement.
 
-Some hosted replacements need [earlier checked images](../crates/bald-validate/README.md#hosted-gnu-replacements)
-to account for retired bytes. Supply their independently trusted pins
-with `--after NAME DIR SHA256` in chronological order for each affected
-capture. For example, to measure a second replacement after the first one,
-run the following command.
+To check a series of links in one process, name the last one and supply the
+earlier ones with `--after NAME DIR SHA256` in chronological order.
 
 ```sh
 python3 scripts/validator-corpus.py --validator "$validator" --runs 5 \
@@ -161,7 +163,7 @@ python3 scripts/validator-corpus.py --validator "$validator" --runs 5 \
     --after app "$first" "$first_pin" --json /tmp/history-costs.json
 ```
 
-All prior checks run inside the same timed validator process. The report
+All checks run inside the same timed process. The report
 records their pins and byte counts in the `history` array. The top-level
 `replay_bytes` includes the whole chain. Contribution counts refer to the
 requested image. A failing predecessor blocks that image and never counts
@@ -208,20 +210,8 @@ It then moves the dependency twice, restarts and restores the original
 body. Each replay includes all earlier captures since the last full link.
 Every image must run with the expected exit and pass replay after removal of
 the original objects and executable. Route diagnostics establish which code
-ran, independently of the Rust verdict. Seven re-pinned stale images must
-contradict current inputs. Other controls change the forwarding jump,
-retired code, CRT frame label and unwind search table independently.
-The validator must reject a writable
-`PT_GNU_RELRO` header on the cold image, including when the compiler adds
-`-z relro`. A capture without an explicit layout must remain unsupported
-and a false nonincremental claim must contradict the GOT size.
-
-The incremental command profile here uses the GNU driver, static inputs,
-`--incremental --eh-frame-hdr`, the driver’s default native plugin options,
-no section GC and an
-unstripped executable with the checked CRT marker pair. It checks packed
-text and the incremental GOT reserve. The history covers patches, fallback
-and re-placement on the three project programs only.
+ran, independently of the verdict. Seven re-pinned stale images must
+contradict current inputs.
 
 ## Capture a Rust panic probe, a Cargo CLI or the Bald self-link
 
@@ -230,9 +220,7 @@ the offline dependencies for the requested package. Build the validator and
 snapshot example first. Keep several GiB free for the full self-link. The
 first command builds a standalone Rust program with the standard library,
 runs its normal and caught-panic paths and checks that a destructor runs
-exactly once on each. It uses a literal build ID so that the
-`hosted_rust` test can check targeted changes to code, exception tables,
-unwind records, the personality function pointer and import versions.
+exactly once on each.
 
 ```sh
 python3 scripts/capture-validator-cargo.py --package validator-std --linker "$ld" \
@@ -307,7 +295,7 @@ in-place edits. If the default temporary directory uses OverlayFS, add
 `--output-dir /dev/shm` on a host with executable tmpfs and enough space.
 Only the temporary incremental outputs move there.
 
-The first build requests `bald-validate`, `link_snapshot`, `bald-bench`
+The first build requests `capture_lto`, `link_snapshot`, `bald-bench`
 and `bald-elf-equiv` together. Every native link, including both
 `serde_derive` and `bytemuck_derive`, needs a verified capture and
 independently pinned negative controls. The harness checks Cargo's
@@ -317,15 +305,14 @@ freshness flags against the observed links and published file digests.
 | --- | --- |
 | Cold | All native artifacts |
 | No change | None |
-| Change the placement witness diagnostic in the CLI | Only `bald-validate` |
-| Change a digest diagnostic in `bald-validate-capture` | Four Rust libraries, then `bald-validate` and `link_snapshot` |
-| Change the generated Serde type diagnostic | `serde_derive`, six Rust libraries, then `bald-bench`, `bald-validate` and `link_snapshot` |
+| Change the usage message of `capture_lto` | Only `capture_lto` |
+| Change a digest diagnostic in `bald-validate-capture` | Two Rust libraries, then `capture_lto` and `link_snapshot` |
+| Change the generated Serde type diagnostic | `serde_derive`, four Rust libraries, then `bald-bench`, `capture_lto` and `link_snapshot` |
 | Restore the derive source | Same rebuild, with the exact pre-macro image and archive digests |
 | Restart without changes | None |
 
-The CLI edit preserves the byte length of the Rust format string. A change
-in length can change the formatter specialization and the required archive
-members. This stage requires a replacement with just one changed object.
+That edit preserves the byte length of the string and changes just one object.
+It has to end in a patch or a replacement.
 
 The macro changes the expected type from `struct` to `record` in the
 generated deserializer. Passing JSON `null` to the benchmark plan reader
@@ -337,8 +324,7 @@ cached throughout both edits.
 The report separates Cargo's full links from Bald's incremental histories.
 The latter reuse the captured object and archive bytes under stable names
 and check the complete lookup sequence. Each consumer must report the
-current diagnostic when run. A full fallback clears the prior placement
-evidence. A null link must leave the image unchanged. The harness tests
+current diagnostic when run. A null link must leave the image unchanged. The harness tests
 each changed image against its predecessor. For the macro edit and its
 reversal it also substitutes one previous input at a time in the current
 Cargo links. These include the macro's code and compiler metadata,
@@ -368,8 +354,8 @@ python3 scripts/verify-validator-cargo-graph.py --commit-crash \
 ```
 
 The ten additional publications appear under `recovery`. Both applications
-start with the old archive. The CLI already contains its private edit.
-After publishing the CLI with the new archive, the harness interrupts
+start with the old archive. `capture_lto` already contains its private edit.
+After publishing it with the new archive, the harness interrupts
 `link_snapshot` just before Bald commits its cache. It requires SIGABRT,
 seals the changed image with the same driver and input observations, and
 validates it before another linker process can repair it. The next link
@@ -426,11 +412,7 @@ linked by both the original and the newly built linker.
 
 Add `--grow-leaf` to increase the version string by 32 bytes. Keep
 the same option on resume. Replay reads this choice from the pinned
-history. After a replacement, validation uses the initial incremental
-capture to recover the released read-only slot length. It checks the
-old bytes against the original contribution and checks the larger live
-copy using its own anchors, extent and bytes. The local positive case
-uses `bald-lto-build`.
+history. The local positive case uses `bald-lto-build`.
 
 For separate function addition and removal histories, introduce a
 non-inlined Rust helper on one side of the version edit. By default both
@@ -457,7 +439,6 @@ the images may pass individually while the campaign still fails. The
 report records a separate replacement decline reason when available.
 Supply the expected fallback option again on replay or resume.
 For frozen replay the history already records the function edit direction.
-A later dependency replacement takes its baseline from the full leaf.
 
 Each stage stores a sealed capture. The first incremental capture keeps an
 independent copy of all active inputs. Later snapshots share equal blobs
@@ -472,21 +453,11 @@ allows a full restart only with an explicit fast-relink decline and records
 the reason in the report.
 
 Keep the snapshots immutable. The `history.json` report retains pins,
-link routes, runtime checks and the separate Rust verdicts. The optional
+link routes, runtime checks and the separate verdicts. The optional
 `--stale-controls` checks each verified edit against its predecessor's
 image. Exit 2 indicates unsupported coverage. A failed runtime check,
 contradiction on a genuine image or missed control fails the campaign.
 Use `--runs N` to add wall-time and peak-RSS samples to each replay.
-
-For a Bald dependency replacement and a subsequent no-op, the harness
-appends `--after COLD_DIR COLD_SHA256` to `--replay-capture`, including for
-the stale dependency control. Rust checks the initial incremental link
-first to account for any retired atoms in the merged pool. The report
-includes the cold pin and counts both snapshots in replay bytes, time
-and peak memory. A growing or structural leaf replacement also supplies
-the cold capture while that baseline remains in use, including on the
-small CLI. A full fallback must stand alone. A dependency replacement
-after a full leaf uses the leaf as its baseline.
 
 ### Replay an existing history
 
@@ -494,7 +465,7 @@ Record the SHA-256 digest of `history.json` at collection time and retain
 it independently. To replay later, copy the original capture, that history
 and its sealed stage directories. Use the trusted digests for the history
 and original capture. The following command requires only the validator
-and Python harness. It never invokes Cargo, a linker or a saved executable.
+and the Python harness. It never invokes Cargo, a linker or a saved executable.
 
 ```sh
 python3 scripts/verify-validator-cargo-edits.py --package bald \
@@ -502,7 +473,7 @@ python3 scripts/verify-validator-cargo-edits.py --package bald \
     --validator "$validator" --replay-only "$history_pin" --json /tmp/replay.json
 ```
 
-Before running the Rust checker, replay verifies the history digest
+Before running the checker, replay verifies the history digest
 and all stage pins in the requested prefix. It also checks the transitions
 between incremental publications. The recorded command, driver and ordered
 lookups must stay fixed. Only `main.o` may change on the leaf edit and
@@ -518,54 +489,6 @@ and writes any requested report outside the captures. Use `--through` to replay 
 Adding `--stale-controls` creates temporary hard links beside the work
 directory and changes inode change times, so reserve that option for
 completed histories in a writable location.
-
-### Profile a continuous Linux replay
-
-For an incremental sequence with trusted pins, measure all stages in
-one validator process. Give the final capture first, followed by its
-predecessors in chronological order. For example, from the workspace root
-
-```sh
-cargo run --release --locked -p bald-validate --example profile_history -- \
-    "$work/restart" "$restart_pin" --after "$work/cold" "$cold_pin" \
-    --after "$work/noop" "$noop_pin" --after "$work/leaf" "$leaf_pin" \
-    --after "$work/dependency" "$dependency_pin" > profile.json
-```
-
-Use the history harness above to check the order and allowed input
-changes. The example checks the supplied captures and prints JSON only
-after the whole sequence passes. It separates loading from validation,
-drops each output image and retains inputs for checked reuse. Linux
-`VmHWM` is a cumulative process peak. The RSS samples after dropping the
-last inputs and then the history include allocator retention. They do
-not measure live Rust allocations. Run separately from linker timings.
-
-### Repeat the Bald self-link on a dedicated runner
-
-Build the three release tools above and the `profile_history` example.
-The [scale harness](verify-validator-scale.py) captures one application
-and uses it for three repetitions of both function addition and removal.
-Each trial checks a dependency edit, two stale images and restart before
-profiling the continuous replay. Summaries group observations by actual
-link route. Scratch usage counts retained filesystem blocks shared by
-hard links once per prefix. Temporary build peaks can be higher.
-
-```sh
-python3 scripts/verify-validator-scale.py --linker "$bald" --snapshot "$snapshot" \
-    --validator "$validator" --profiler target/release/examples/profile_history \
-    --scratch "$scratch" --json /tmp/scale.json
-```
-
-On OverlayFS keep the large build and sealed captures on `--scratch` and
-pass `--output-scratch /dev/shm` for the live image and incremental cache
-if that volume is executable and has enough space. Each trial uses a fresh
-directory there. The retained total includes both volumes, counting shared
-files once. Per-stage prefix sizes still count only the sealed captures.
-
-Use `--package bald-lto-build --repetitions 2` for a smaller rehearsal.
-The [weekly workflow](../.github/workflows/validator-scale.yml) requires
-the dedicated corpus runner and repository variable `BALD_VALIDATOR_SCALE`
-set to `true`. Scheduling budgets still need repeated measurements there.
 
 ## Follow a native archive through two Cargo binaries
 
@@ -703,7 +626,5 @@ stricter replacement assertion, which still fails on this case.
 
 The second history adds only `.file "entry.s"` to identify the entry
 object. Both edits then require replacement. The companion compares each
-image to a fresh BFD link, executes both and checks the published ELF with
-the Rust validator using saved inputs and preceding images. A jump to the
-losing definition must fail. After replacement, changing the retired archive
-marker byte in `.bald.rodata` must also fail.
+image to a fresh BFD link, executes both and checks the published file in Lean.
+A jump to the losing definition must fail.

@@ -45,7 +45,7 @@ fn loads(image: &std::path::Path) -> Vec<(u64, u64, u64)> {
 /// is where `.one` loads, and the link failed.
 #[test]
 fn a_member_loads_after_an_orphan_between_the_members() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("o.s", SOURCE);
     let script = "SECTIONS { . = 0x10000; .text : { *(.text) }
         OVERLAY 0x20000 : { .one { *(.one) } .two { *(.two) } } }";
@@ -61,7 +61,7 @@ fn a_member_loads_after_an_orphan_between_the_members() {
 /// runs or at its `AT`; `.text`'s load offset does not carry into it.
 #[test]
 fn an_omitted_first_member_does_not_pass_on_an_earlier_load_offset() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("o.s", SOURCE);
     for (at, load) in [("", 0x20000), ("AT(0x8000000)", 0x0800_0000)] {
         let script = format!(
@@ -81,7 +81,7 @@ fn an_omitted_first_member_does_not_pass_on_an_earlier_load_offset() {
 /// offset of `.data`; bald gave it none, so a flash image lost it.
 #[test]
 fn sections_after_an_empty_bss_keep_the_load_offset() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("o.s", &format!("{SOURCE}.data\n.long 7,7,7\n"));
     for (bss, after) in [
         (".bss : ALIGN(256) { bss = .; *(.bss) ebss = .; }", 0x20100),
@@ -107,7 +107,7 @@ fn sections_after_an_empty_bss_keep_the_load_offset() {
 /// directly: `/DISCARD/`, which is in no region, ends it in GNU ld.
 #[test]
 fn a_discard_ends_an_inherited_load_region() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.object("o.s", &format!("{SOURCE}.data\n.long 7,7,7\n"));
     for (discard, load) in [("", 0x1_000d), ("/DISCARD/ : { *(.none) }", 0x2_000c)] {
         let script = format!(

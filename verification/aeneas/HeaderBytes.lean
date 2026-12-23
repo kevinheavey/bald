@@ -3,13 +3,8 @@ import HeaderRows
 /-! `write_elf_headers` puts the ELF header and the program headers at the start of the file. -/
 open Aeneas Aeneas.Std Result
 namespace HeaderBytes
-open bald_output_program_headers HeaderRows
+open bald_output_program_headers FileParts HeaderRows
 set_option linter.unusedSimpArgs false
-
-/-- The little-endian bytes of a field. -/
-def little (n v : Nat) : List Std.U8 := (List.range n).map fun i => (⟨BitVec.ofNat 8 (v / 256 ^ i)⟩ : Std.U8)
-
-theorem little_length (n v : Nat) : (little n v).length = n := by simp [little]
 
 def ehdrBytes (h : bald_elf_abi.Ehdr) : List Std.U8 :=
   h.e_ident.val ++ little 2 h.e_type.val ++ little 2 h.e_machine.val ++ little 4 h.e_version.val ++ little 8 h.e_entry.val ++
@@ -176,25 +171,6 @@ theorem header {l : ElfHeaderLayout} (st : Static l) (shoff shnum : Std.U64) (so
 
 /-! ## Writing both tables -/
 
-theorem copied (s t : Slice Std.U8) (h : s.val.length = t.val.length) :
-    core.slice.Slice.copy_from_slice core.marker.CopyU8 s t = ok t := by
-  unfold core.slice.Slice.copy_from_slice
-  rw [ite_eq_left]
-  exact UScalar.eq_of_val_eq (by simpa using h)
-
-/-- The first bytes of a slice, and what comes back when they change. -/
-theorem front (out : Slice Std.U8) (n : Std.Usize) (h : n.val ≤ out.val.length) : ∃ s back,
-    core.slice.Slice.get_mut (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) out ⟨n⟩ = ok (some s,back) ∧
-      s.val = out.val.take n.val ∧ ∀ t : Slice Std.U8, t.val.length = n.val → (back (some t)).val = t.val ++ out.val.drop n.val := by
-  have h' : n ≤ out.length := by scalar_tac
-  refine ⟨_,_,by simp only [core.slice.Slice.get_mut,core.slice.index.SliceIndexRangeToUsizeSlice,
-    core.slice.index.SliceIndexRangeToUsizeSlice.get_mut,h',ite_true]; rfl,by simp [List.slice],?_⟩
-  intro t size
-  have size' : t.length = n := by scalar_tac
-  simp only [size',_root_.dite_true]
-  simp [List.setSlice!]
-  rw [Nat.min_eq_left (by omega),List.take_length,size]
-
 theorem cut (s : Slice Std.U8) (n : Std.Usize) (h : n.val ≤ s.val.length) : ∃ a b back,
     core.slice.Slice.split_at_mut s n = ok ((a,b),back) ∧ a.val.length = n.val ∧ b.val.length = s.val.length - n.val ∧
       ∀ x y : Slice Std.U8, x.val.length = n.val → y.val.length = s.val.length - n.val → (back (x,y)).val = x.val ++ y.val := by
@@ -229,7 +205,7 @@ theorem wrote {l : ElfHeaderLayout} (st : Static l) (par : bald_par.Par) (out : 
     (sections : 0 < shnum.val ∧ shnum.val < 2 ^ 32) (there : 0 < shoff.val) (space : 64 + 56 * l.phnum.val ≤ out.val.length) :
     ∃ (v : Slice Std.U8) (h : bald_elf_abi.Ehdr) (rows : List Phdr), write_elf_headers par out l shoff shnum = ok (.Ok (),v) ∧
       v.val = ehdrBytes h ++ rows.flatMap phdrBytes ++ out.val.drop (64 + 56 * l.phnum.val) ∧
-      Header l shoff shnum h ∧ Table l rows ∧ rows.length = l.phnum.val := by
+      Header l shoff shnum h ∧ Table l rows ∧ rows.length = l.phnum.val ∧ ∃ made, program_headers l = ok (.Ok made) ∧ made.val = rows := by
   obtain ⟨h,run1,good⟩ := header st shoff shnum some_ room sections there
   obtain ⟨rows,run2,table,size⟩ := headers st room planned
   obtain ⟨a,run3,va⟩ := ehdr_run h
@@ -246,7 +222,7 @@ theorem wrote {l : ElfHeaderLayout} (st : Static l) (par : bald_par.Par) (out : 
     have : (Slice.len (alloc.vec.Vec.deref rows)).val = l.phnum.val := by rw [Slice.len_val]; exact (congrArg List.length de).trans size
     rw [this]
     exact Nat.mod_eq_of_lt l.phnum.hBounds
-  refine ⟨v,h,rows.val,?_,by rw [vv,la,lb,va,vb],good,table,size⟩
+  refine ⟨v,h,rows.val,?_,by rw [vv,la,lb,va,vb],good,table,size,rows,run2,rfl⟩
   unfold write_elf_headers
   simp only [run1,run2,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,st.script]
   unfold write_headers

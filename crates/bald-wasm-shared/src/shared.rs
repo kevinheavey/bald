@@ -3,6 +3,7 @@ use bald_wasm_binary::binary::{Pointer, uint};
 
 type Checked<T> = Result<T, std::num::TryFromIntError>;
 
+#[derive(Clone, Copy)]
 pub enum Address {
     Absolute(u64),
     BasePlus { global: u32, offset: u64 },

@@ -9,7 +9,8 @@ import tempfile
 
 from dyn_namespace import simulate
 from link_dynamic_archives import PIE, inputs
-from link_reference_tools import assemble, check_link, require, run
+from link_dynamic_host_scope import opens
+from link_reference_tools import assemble, check_link, compare_file, require, run
 
 
 OPEN = """
@@ -62,9 +63,12 @@ mov $60,%eax
 syscall
 .size _start,.-_start
 """)
-    transitive = [*PIE, via, "wrap.so", "--runtime", name]
+    transitive = ["-rpath-link", ".", *PIE, via, "wrap.so"]
     link(ref, "indirect", *transitive)
     require(status("indirect") == 42, "startup dependency")
+    libraries = ["--with=wrap.so", f"--with={name}"]
+    runner = ref.with_name("SystemLinkRunMain")
+    run(runner, "both", "indirect", *libraries, *transitive)
     images = ["wrap.so", name, "lib-bare.so"]
     require(simulate(images, [["load", "wrap.so"]])[0]["event"] == "opened", images)
 
@@ -76,12 +80,13 @@ syscall
     require(status("caller") == status("indirect") == 127, "glibc startup admitted the PIE")
     for tool in [["ld.bfd"]] + ([[bald, "--flavor", "ld.bfd"]] if bald else []):
         run(*tool, "-o", "bad", *direct, failure="executable")
-    for args in (direct, transitive, [*PIE, "main-bare.o", "--as-needed", name]):
-        run(ref, "-o", "bad", *args, failure="executable dependency")
+    # Linkers do not read an indirect dependency, but no loader can open it.
+    run(runner, "both", "indirect", *libraries, *transitive, failure="incompatible dependency")
+    for args in (direct, [*PIE, "main-bare.o", "--as-needed", name]):
+        run(ref, "-o", "bad", *args, failure="found an executable")
         require(not Path("bad").exists(), "published a PIE as a dependency")
-    run(ref, "--check", "caller", *direct, failure="executable dependency")
-    run(ref, "--check", "indirect", *transitive, failure="executable dependency")
-    run(ref, "--repair", "indirect", "-o", "bad", *transitive, failure="executable dependency")
+    compare_file(ref, "caller", *direct, failure="found an executable")
+    run(ref, "--repair", "caller", "-o", "bad", *direct, failure="found an executable")
     require(not Path("bad").exists(), "repair admitted an executable dependency")
 
     started, = simulate(images, [["startup", name]])
@@ -94,7 +99,9 @@ syscall
         for key in ["frames", "handles", "permanent", "globals"]:
             require(record[key] == first[key], record)
     require(not closed["frames"], closed)
-    link(ref, "plugin.so", "--host", name, "-shared", "-soname", "plugin.so", wrapper)
+    plugin = ["-shared", "-soname", "plugin.so", wrapper]
+    link(ref, "plugin.so", *plugin)
+    require("Found 1 names" in opens(ref, name, plugin), "plugin of a PIE")
 
     # STT_GNU_IFUNC selects the mixed provider reader after the ordinary
     # reader rejects its type. The fallback must apply the same role check.
@@ -109,7 +116,7 @@ implementation: ret
 """)
     run("ld.bfd", *PIE, "-soname", name, "-E", "-o", name,
         "main-bare.o", "lib-bare.o", resolver)
-    run(ref, "-o", "bad", *direct, failure="executable dependency")
+    run(ref, "-o", "bad", *direct, failure="found an executable")
 
 
 def main():

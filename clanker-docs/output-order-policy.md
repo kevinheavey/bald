@@ -39,7 +39,13 @@ mode included; nothing here needs to grant it first (see
    - IRELATIVE (ifunc resolver) order. Resolvers can call back into the
      program, so one must find what it calls already bound. Resolvers the
      output defines follow LLD's symbol insertion order, since one may call
-     another. Imported IFUNCs bind after every other import;
+     another. Imported IFUNCs bind after every other import. A record that
+     binds a preemptible IFUNC the output itself defines (an absolute word or
+     a `GLOB_DAT` slot) runs its resolver at once, so these follow every
+     other symbolic record and precede IRELATIVE, in both modes and after an
+     incremental patch. GNU ld does the same. LLD sorts them by symbol, and
+     its library can then call the wrong function: here a program that works
+     comes before LLD's order (decided 2026-12-23, [dyn-order](dyn-order.md));
    - symbol interposition and lookup order;
    - section placement order within output sections. It sets code locality, and
      `--symbol-ordering-file`, `--call-graph-ordering-file`, linker scripts and
@@ -54,7 +60,8 @@ mode included; nothing here needs to grant it first (see
      including the order of same-address, same-sized function aliases, so
      symbolizers may print a different (equally correct) alias than with LLD;
    - GOT, PLT, `.got.plt` and IPLT slot numbering;
-   - dynamic-relocation order, except IRELATIVE, and except the relative
+   - dynamic-relocation order, except IRELATIVE and records that bind the
+     output's own IFUNCs, and except the relative
      relocations of an image made with a linker script, which ascend by
      address (`bald-output-dyn`'s `ordered`): Linux's `sorttable` edits an
      arm64 kernel's `.rela.dyn` on that assumption;

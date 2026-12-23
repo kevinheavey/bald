@@ -67,7 +67,7 @@ def controls(directory, flags, lib):
     baseline = (SRC / "lib.rs").read_text()
     for before, after in [
         ("mask[index] = true;", "mask[index] = false;"),
-        ("if !g.comdat {", "if g.comdat {"),
+        ("if g.comdat && seen", "if !g.comdat && seen"),
         ("elen == len", "elen != len"),
     ]:
         code = baseline

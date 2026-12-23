@@ -983,6 +983,14 @@ impl PassInputs<'_> {
     }
 }
 impl PassInputs<'_> {
+    /// Whether the first pass has no value yet for a symbol in `expression`.
+    pub fn reads_later(&self, expression: &bald_script_expr::Expr, values: &FxHashMap<Vec<u8>, u64>) -> bool {
+        let mut names = Vec::new();
+        if self.previous_symbols.is_none() {
+            expression.value_refs(&mut names);
+        }
+        names.iter().any(|&name| !values.contains_key(name))
+    }
     pub fn gnu_relro_adjusted(&self) -> bool {
         !self.lld && matches!(self.previous_relro_len, Some(bald_script_relro_types::RelroAdjustment::Start(..)))
     }

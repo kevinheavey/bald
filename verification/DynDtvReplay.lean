@@ -1,5 +1,5 @@
 import IndexedList
-import LinkReferenceDynamicDtv
+import DynDtvRuntime
 
 open Relr Relr.Dynamic Dtv Mapping Elf
 
@@ -23,12 +23,10 @@ private def provider (b : ByteArray) (gen : Nat) :
     sym.value+8 ≤ s.memsz) "invalid dynamic TLS provider"
   return (d.soname,⟨gen,align,Tls.template b s⟩,defs)
 
-private def consumer (b lib : ByteArray) (src : Option ByteArray) (name : NameBytes)
-    (image : Image) (defs : List DynSym) :
+private def consumer (b : ByteArray) (name : NameBytes) (defs : List DynSym) :
     Except String (List Group) := do
   let d ← readDir b
-  let deps := if src.isSome then [name,LinkReference.Dynamic.TlsUse.loader] else [name]
-  need (d.needed == deps && d.ts.lookup 30 == some 8 && d.ts.lookup 0x6ffffffb == some 1)
+  need (d.needed == [name] && d.ts.lookup 30 == some 8 && d.ts.lookup 0x6ffffffb == some 1)
     "expected a GD and TLSDESC consumer"
   let syms ← Tls.symbols b d
   let some t ← table b d.ss d.ts 7 8 9 24 | throw "missing dynamic TLS RELAs"
@@ -46,18 +44,6 @@ private def consumer (b lib : ByteArray) (src : Option ByteArray) (name : NameBy
     z.sym.name == bytesOf "baldtls_zero" && a.off == 8 && z.off == 16 &&
     d.ss.indexed.any fun (i,s) => Mapping.hit a.site s && z.site+32 ≤ s.vaddr+s.filesz &&
       (number b (number b 32 8 + i*56+4) 4).testBit 1) "bad TLS slots"
-  if let some obj := src then
-    -- The reference deliberately versions __tls_get_addr against the
-    -- interpreter. Audit the exact input and both physical slot pairs.
-    let x ← LinkReference.Dynamic.TlsUse.prepare d.soname [obj] [lib] true
-    let c ← LinkReference.Dynamic.TlsUse.audit x b
-    let [m] := x.modules | throw "expected one TLS provider"
-    need (m.file == lib && m.name == name && m.defs == defs && c.obj.raw == syms &&
-      m.defs.all (·.value < m.segment.memsz)) "mismatched DTV symbol tables"
-    need (m.segment.filesz ≤ m.segment.memsz && m.align == image.align &&
-      Tls.template m.file m.segment == image.data) "mismatched DTV template"
-    need (decide (LinkReference.Dynamic.TlsUse.Paired x a ∧ LinkReference.Dynamic.TlsUse.Paired x z))
-      "unpaired DTV instructions"
   return [a,z]
 
 private def checkWords (groups : List Group) (id gen bias : Nat) (slots : List (List Nat)) :
@@ -95,12 +81,12 @@ private def demand (mem : Store.File) (plans : List RuntimePlan) (w : World)
       cur := next
   return (cur,out.toList)
 
-private def runRound (src : Option ByteArray) (w : World) (i id : Nat) (prior : List Nat) (lib root : ByteArray)
+private def runRound (w : World) (i id : Nat) (prior : List Nat) (lib root : ByteArray)
     (lines : List (List Nat)) : Except String (World × List Nat) := do
   let [modid,bias] :: a :: b :: rows := lines | throw "bad round"
   let some gen := a[7]? | throw "no generation"
   let (name,m,defs) ← provider lib gen
-  let gs ← consumer root lib src name m defs
+  let gs ← consumer root name defs
   need (modid == id && rows.length == 4) "expected module ID reuse and four threads"
   let (mem,plans) ← checkWords gs id gen bias [a,b]
   let some loaded := load w id m | throw "non-monotone generation"
@@ -144,10 +130,7 @@ private def runRound (src : Option ByteArray) (w : World) (i id : Nat) (prior : 
   return (closed,tps)
 
 def main (args : List String) : IO Unit := do
-  let (dir,reference) ← match args with
-    | [dir] => pure (dir,false)
-    | ["--reference",dir] => pure (dir,true)
-    | _ => throw (IO.userError "expected [--reference] dynamic TLS directory")
+  let [dir] := args | throw (IO.userError "expected a dynamic TLS directory")
   let readFile := fun (name : String) => IO.FS.readBinFile (dir ++ "/" ++ name)
   let lines ← (← IO.FS.lines (dir ++ "/trace")).toList.mapM parseLine
   let [id,_] :: _ := lines | throw (IO.userError "missing module ID")
@@ -157,8 +140,7 @@ def main (args : List String) : IO Unit := do
   for i in [:3] do
     let lib ← readFile s!"dtv{i}.so"
     let root ← readFile s!"root{i}.so"
-    let src ← if reference then some <$> readFile s!"root{i}.so.o" else pure none
-    let replay := runRound src w i id prior lib
+    let replay := runRound w i id prior lib
     let batch := (lines.drop (7*i)).take 7
     let (next,tps) ← IO.ofExcept (replay root batch)
     let some a := batch[1]? | throw (IO.userError "missing slot")
@@ -179,8 +161,7 @@ def main (args : List String) : IO Unit := do
       if let .ok _ := replay root (batch.set 3 (row.set index 255)) then
         throw (IO.userError s!"accepted corrupt thread observation {index}")
     if i == 0 then
-      let more := if reference then ["gd-code","desc-code","version"] else []
-      for name in ["module","offset","desc","site"] ++ more do
+      for name in ["module","offset","desc","site"] do
         if let .ok _ := replay (← readFile name) batch then
           throw (IO.userError s!"accepted {name} mutation")
     w := next
@@ -188,5 +169,4 @@ def main (args : List String) : IO Unit := do
   for tp in prior do
     w := exitThread w tp
     unless (w.slot tp id).isNone do throw (IO.userError "thread exit retained a slot")
-  let label := if reference then "Lean-linked " else ""
-  IO.println s!"Verified {label}GD and dynamic TLSDESC across three module lifetimes and four persistent threads"
+  IO.println s!"Verified GD and dynamic TLSDESC across three module lifetimes and four persistent threads"

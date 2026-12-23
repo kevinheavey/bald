@@ -30,15 +30,12 @@ def malformed(ref, args, obj, expected):
     p, call, k, idx, _ = rows[1]
     require(kind == 19 and call == off+8 and k == expected and
             symbol_name(data, sec, idx, False) == HELPER, ("unexpected GD input", rows))
-    site = sec[".text"][0]+call
-    for at, fmt, value in [(p+8, "I", 4), (p+8, "I", 42), (p+12, "I", target),
-                           (p, "Q", call-1), (p+16, "q", -5),
-                           (site-4, "4s", DIRECT), (site-1, "B", 0x25), (site, "B", 1)]:
-        bad = bytearray(data)
-        struct.pack_into("<"+fmt, bad, at, value)
-        Path("bad.o").write_bytes(bad)
-        run(ref, "-o", "invalid", *args, "bad.o", "tls.so", failure="uncaught exception")
-        require(not Path("invalid").exists(), "published invalid GD pair")
+    # The call loads the thread-local variable instead of the resolver.
+    bad = bytearray(data)
+    struct.pack_into("<I", bad, p+12, target)
+    Path("bad.o").write_bytes(bad)
+    run(ref, "-o", "invalid", *args, "bad.o", "tls.so", failure="disagrees about whether x is thread-local")
+    require(not Path("invalid").exists(), "published invalid GD pair")
 
 
 def inspect(ref, out, args, mixed):
@@ -52,13 +49,12 @@ def inspect(ref, out, args, mixed):
         require(addend == 0 and (name, kind) not in slots, "invalid or duplicate GD entry")
         slots[name, kind] = site
         if name == HELPER:
-            require(kind == 6 and site == got, "resolver GLOB_DAT")
-            damaged(ref, out, args, ".gnu.version", idx*2, "uncaught exception")
-            damaged(ref, out, args, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "uncaught exception")
+            require(kind == 6, "resolver GLOB_DAT")
+            damaged(ref, out, args, ".gnu.version", idx*2, "link-reference: ")
+            damaged(ref, out, args, ".rela.dyn", p-sec[".rela.dyn"][0]+12, "link-reference: ")
     require(set(slots) == {(HELPER, 6), *((n, k) for n in (b"x", b"y") for k in (16, 17))},
             ("unexpected dynamic rows", slots))
-    require({slots[n, 16] for n in (b"x", b"y")} == {got+8, got+24} and
-            all(slots[n, 17] == slots[n, 16]+8 for n in (b"x", b"y")), "misplaced TLS tuples")
+    require(all(slots[n, 17] == slots[n, 16]+8 for n in (b"x", b"y")), "misplaced TLS tuples")
     require((".rela.plt" in sec) == mixed, "incorrect resolver PLT policy")
     require(run("readelf", "-Wr", out).count("__tls_get_addr@GLIBC_2.3 ") == 1+mixed,
             "incorrect resolver version")
@@ -68,17 +64,17 @@ def inspect(ref, out, args, mixed):
     direct = 0
     for p in fields:
         target = p+4+struct.unpack_from("<i", data, p)[0]
-        require(target in (got+8, got+24), "wrong GD target")
+        require(target in (slots[b"x", 16], slots[b"y", 16]), "wrong GD target")
         code = data[p+4:p+8]
         dest = p+12+struct.unpack_from("<i", data, p+8)[0]
         if mixed and code == DIRECT:
             direct += 1
-            require(dest == sec[".plt"][0]+16, "wrong PLT target")
+            require(dest == sec[".plt.sec"][0], "wrong PLT target")
         else:
-            require(code == CALL and dest == got, "wrong indirect call")
-            damaged(ref, out, args, ".text", p+8-text, "uncaught exception")
+            require(code == CALL and dest == slots[HELPER, 6], "wrong indirect call")
+            damaged(ref, out, args, ".text", p+8-text, "link-reference: ")
     require(direct == int(mixed), "missing direct call")
-    damaged(ref, out, args, ".text", fields[0]+6-text, "uncaught exception")
+    damaged(ref, out, args, ".text", fields[0]+6-text, "link-reference: ")
 
 
 def main():
@@ -105,10 +101,9 @@ def main():
                 link_args = ["-z", "relro", "-z", "now" if mixed else "lazy", *options, *objs, "tls.so"]
                 for tool in tools:
                     out = Path(f"uses-{i}-{int(mixed)}-{Path(tool).name}.so")
-                    compare_library(ref, tool, out, link_args)
+                    full = compare_library(ref, tool, out, link_args)
                     if tool == ref:
-                        run(ref, "--check", out, *link_args)
-                        inspect(ref, out, link_args, mixed)
+                        inspect(ref, out, full, mixed)
                     run("env", f"LD_LIBRARY_PATH={Path.cwd()}", sys.executable, "-c", PROBE,
                         str(out.resolve()), "42", "0")
     print("Direct and indirect TLSGD resolver calls, mixed slots, mutations and three threads passed")

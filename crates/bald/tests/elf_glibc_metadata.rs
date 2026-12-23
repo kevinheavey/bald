@@ -340,7 +340,7 @@ fn check_gnu2_tls() {
     let definitions = readelf_stdout(&["-WV"], &libc);
     skip_unless!(
         definitions.contains("GLIBC_ABI_GNU2_TLS"),
-        "skipping GNU2 ABI definition check: system glibc predates this version tag"
+        "skipping: GNU2 ABI definition check: system glibc predates this version tag"
     );
     version_definition(&libc, "GLIBC_ABI_GNU2_TLS", false);
 }
@@ -351,7 +351,7 @@ fn check_dt_x86_64_plt() {
     let defs = readelf_stdout(&["-WV"], &libc);
     skip_unless!(
         defs.contains("GLIBC_ABI_DT_X86_64_PLT"),
-        "skipping x86-64 PLT ABI definition check: system glibc predates this version tag"
+        "skipping: x86-64 PLT ABI definition check: system glibc predates this version tag"
     );
     version_definition(&libc, "GLIBC_ABI_DT_X86_64_PLT", false);
 }

@@ -28,7 +28,9 @@ structure Stages (σ : Type) [Foreign σ] where
   look : Lookup
   arguments : Files → List String → Option (Settings × List (Sequence.Tree Given))
   extract : Files → Settings → List (Sequence.Tree Given) → Option (List (ByteArray × bald_input_origin.Origin))
-  /-- The origin holds the archive and load rank, which the bytes do not show. -/
+  /-- The parser, and what its callers then add: the archive and load rank of
+  the file, which the bytes do not show. Rust sets them in
+  bald-input-expansion-units, bald-input-materialize and bald-elf-archive-prepare. -/
   parse : ByteArray × bald_input_origin.Origin → Option (Parsed σ)
   bind : Settings → List (Parsed σ) → Option (Binding σ)
   live : Settings → List (Parsed σ) → Binding σ → Option (Nat → Nat → Bool)
@@ -249,21 +251,21 @@ structure UnwindClaim (s : Stages σ) : Prop where
     Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
     (s.rewrite p o a old).isSome
 
-/-- Stage 89. -/
+/-- Stage 89. It writes only the header of the note for a build ID, whose value is zero until the end. -/
 structure HeaderClaim (s : Stages σ) : Prop where
   extent : ∀ files args d xs raw m p sizes o a t g,
     Placed s files args d xs raw m p sizes o a t g → ∃ n, s.extent p o a = some n ∧ a.finish ≤ n
   sound : ∀ files args d xs raw m p sizes o a t g n old new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    s.headers p o a old = some new → Headed m o a t g old new
+    Blank o a old → s.headers p o a old = some new → Headed m o a t g old new
   /-- The reference has to read the section headers of the image to find the build ID. -/
   identified : ∀ files args d xs raw m p sizes o a t g n old own new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    s.headers p o a old = some own → Headed m o a t g old own →
+    Blank o a old → s.headers p o a old = some own → Headed m o a t g old own →
     s.identify p.settings own = some new → LinkFinish.Extends own new
   complete : ∀ files args d xs raw m p sizes o a t g n old,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
-    ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
+    Blank o a old → ∃ own new, s.headers p o a old = some own ∧ s.identify p.settings own = some new
 
 /-- Every stream has proved its claim. -/
 structure Correct (s : Stages σ) : Prop where

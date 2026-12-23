@@ -6,7 +6,7 @@ use bald_test_support_base::elf_tools::readelf_stdout;
 
 #[test]
 fn merged_strings_are_not_padded_to_a_constants_alignment() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "p1.s",
         ".globl _start\n.text\n_start: ret\n\

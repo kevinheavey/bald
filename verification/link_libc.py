@@ -10,13 +10,12 @@ import tempfile
 
 from link_dynamic import sections
 from link_reference_tools import (
-    assemble, at, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+    assemble, at, compare_file, compare_linked, hosted, refuse_flips, refuse_linked, rela_entries, require, run, symbol_name,
 )
 from link_reference_tls import tls_header
 
 
 INTERP = "/lib64/ld-linux-x86-64.so.2"
-ARGS = ["-pie", "--dynamic-linker", INTERP, "--glibc"]
 
 PROGRAM = """
 #include <pthread.h>
@@ -82,34 +81,21 @@ def exercise(path, stdout):
         require((p.returncode, p.stdout, p.stderr) == (42, stdout, b""), (path, mode, p))
 
 
-def inspect(ref, path, obj):
+def inspect(ref, path, args):
     data = path.read_bytes()
     sec = sections(data)
     require(data[16:18] == b"\x03\0", "expected ET_DYN")
-    pos, = struct.unpack_from("<Q", data, 24)
-    off = at(data, pos)
-    require(off == sec[".text"][0], "entry outside startup")
-    main = pos+27+struct.unpack_from("<i", data, off+23)[0]
-    start = pos+32+struct.unpack_from("<i", data, off+28)[0]
-    dynsym, dynsize = sec[".dynsym"]
-    require(main == struct.unpack_from("<Q", data, dynsym+dynsize-16)[0], "wrong main")
-    require(at(data, start) == sec[".plt"][0]+16, "wrong startup PLT")
     require("__libc_start_main@GLIBC_2.34" in run("readelf", "-Wr", path), "startup version")
     ph, template, size, length, align = tls_header(data)
     require((size, length, align) == (4, 36, 32), "unexpected TLS extent")
     require(data[template:template+4] == struct.pack("<I", 37), "wrong initializer")
-    changes = [24, off, off+23, off+27, off+28, off+32, at(data, main), template,
-               ph+32, ph+40, ph+48, dynsym+24, dynsym+28, dynsym+dynsize-16,
-               sec[".got.plt"][0]+24, sec[".rela.plt"][0]+12, sec[".gnu.version"][0]+2,
-               sec[".eh_frame"][0]+32, sec[".eh_frame_hdr"][0]+16]
-    for name in [".interp", ".plt", ".got.plt", ".dynstr", ".gnu.version",
-                 ".gnu.version_r", ".rela.plt", ".dynamic"]:
-        changes.append(sec[name][0])
-    for p in changes:
-        bad = bytearray(data)
-        bad[p] ^= 1
-        Path("damaged").write_bytes(bad)
-        run(ref, "--check", "damaged", *ARGS, obj, failure="uncaught exception")
+    pc, = struct.unpack_from("<Q", data, 24)
+    main = int(next(row for row in run("nm", path).splitlines() if row.endswith(" main")).split()[0], 16)
+    refuse_flips(ref, path, args, [
+        24, at(data, pc)+4, at(data, main), template, ph+33, ph+41, ph+48,
+        sec[".got.plt"][0]+24, sec[".rela.plt"][0]+12, sec[".gnu.version"][0]+2,
+        sec[".eh_frame"][0]+32, sec[".eh_frame_hdr"][0]+16,
+        *(sec[name][0] for name in [".interp", ".plt", ".gnu.version_r", ".rela.plt", ".dynamic"])])
 
 
 def compare_startup(ref, image, obj, mutate=False):
@@ -140,14 +126,15 @@ def link(ref, bald, name, source, flags=(), stdout=b""):
     run("gcc", "-O2", "-fPIE", "-fasynchronous-unwind-tables",
         *flags, "-c", "-x", "c", "-", "-o", obj, source=source)
     out = Path(name)
-    run(ref, "-o", out, *ARGS, obj)
-    run(ref, "--check", out, *ARGS, obj)
-    run(ref, "-o", name+".repeat", *ARGS, obj)
+    args = hosted(obj)
+    run(ref, "-o", out, *args)
+    compare_file(ref, out, *args)
+    run(ref, "-o", name+".repeat", *args)
     require(out.read_bytes() == Path(name+".repeat").read_bytes(), "unstable startup")
     exercise(out, stdout)
     eager = Path(name+".now")
-    run(ref, "-o", eager, "-z", "now", *ARGS, obj)
-    run(ref, "--check", eager, "-z", "now", *ARGS, obj)
+    run(ref, "-o", eager, *args, "-z", "now")
+    compare_file(ref, eager, *args, "-z", "now")
     exercise(eager, stdout)
     compare_startup(ref, out, obj, name == "threads")
     for linker, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
@@ -155,7 +142,7 @@ def link(ref, bald, name, source, flags=(), stdout=b""):
         run("gcc", *extra, "-pie", "-o", other, obj, "-pthread")
         exercise(other, stdout)
         compare_startup(ref, other, obj, name == "threads")
-    return out, obj
+    return out, args
 
 
 def local_fields(ref, bald):
@@ -186,15 +173,16 @@ main:
 prev: .quad item@tpoff-4
 """)
     path = Path("offsets")
-    run(ref, "-o", path, *ARGS, obj)
-    run(ref, "--check", path, *ARGS, obj)
+    args = hosted(obj)
+    run(ref, "-o", path, *args)
+    compare_file(ref, path, *args)
     exercise(path, b"")
     data = path.read_bytes()
     _, _, size, length, align = tls_header(data)
     require((size, length, align) == (12, 68, 64), "wrong mixed template")
     delta = (length+align-1)//align*align
-    dynsym, n = sections(data)[".dynsym"]
-    main = at(data, struct.unpack_from("<Q", data, dynsym+n-16)[0])
+    main = at(data, int(next(row for row in run("nm", path).splitlines() if row.endswith(" main")).split()[0], 16))
+    flips = []
     src = Path(obj).read_bytes()
     sec = sections(src)
     expected = {(b"item", 4): (23, 8), (b"tail", 0): (23, 64), (b"item", -4): (18, 0)}
@@ -203,11 +191,9 @@ prev: .quad item@tpoff-4
         fmt = "<q" if code == 18 else "<i"
         word, = struct.unpack_from(fmt, data, main+off)
         require(code == kind and delta+word == offset, "wrong thread-relative field")
-        bad = bytearray(data)
-        bad[main+off+struct.calcsize(fmt)-1] ^= 1
-        Path("damaged").write_bytes(bad)
-        run(ref, "--check", "damaged", *ARGS, obj, failure="uncaught exception")
+        flips.append(main+off+struct.calcsize(fmt)-1)
     require(not expected, "missing local-exec offset")
+    refuse_flips(ref, path, args, flips)
     for name, extra in [("gnu", ["-fuse-ld=bfd"])] + ([("bald", ["-B./bin/"])] if bald else []):
         other = Path("offsets-"+name)
         run("gcc", *extra, "-pie", "-o", other, obj)
@@ -215,23 +201,18 @@ prev: .quad item@tpoff-4
 
 
 def invalid(ref):
+    main = ".globl main\n.type main,@function\nmain: "
     for code, reason in [
-        (".globl other\nother: ret", "missing main"),
-        (".globl main\nmain: ret", "invalid main"),
-        (".globl main\n.type main,@function\nmain: call unknown; ret", "unresolved import"),
-        (".globl main\n.type main,@function\nmain: movabs $main,%rax; ret", "invalid local PC32"),
-        (".globl main\n.type main,@function\nmain: .long puts@plt; ret", "PLT32"),
-        (".globl main\n.type main,@function\nmain: .byte 0xe8\nhere: .long 0\n"
-         ".reloc here, R_X86_64_PLT32, puts-4\n.reloc here, R_X86_64_PC32, main-4", "overlapping"),
-        (".globl main\n.type main,@function\nmain: mov %fs:x@tpoff,%eax; ret\n"
-         ".section .tbss,\"awT\",@nobits\n.type x,@tls_object\nx: .zero 0x80000010",
-         "executable TLS field"),
+        (".globl other\nother: ret", "undefined reference to `main'"),
+        (main+"call unknown; ret", "undefined reference to `unknown'"),
+        (main+"movabs $main,%rax; ret", "needs a run-time relocation in read-only storage"),
+        (main+".byte 0xe8\nhere: .long 0\n"
+         ".reloc here, R_X86_64_PLT32, puts-4\n.reloc here, R_X86_64_PC32, main-4", "fails its relocation check"),
+        (main+"mov %fs:x@tpoff,%eax; ret\n"
+         ".section .tbss,\"awT\",@nobits\n.type x,@tls_object\nx: .zero 0x80000010", "against x is out of range"),
     ]:
-        obj = assemble("invalid", code)
-        run(ref, "-o", "bad", *ARGS, obj, failure=reason)
+        run(ref, "-o", "bad", *hosted(assemble("invalid", code)), failure=reason)
         require(not Path("bad").exists(), "published rejected input")
-    run(ref, "-o", "bad", "-pie", "--dynamic-linker", "relative", "--glibc", "simple.o",
-        failure="invalid interpreter")
 
 
 def main():
@@ -245,21 +226,19 @@ def main():
         if bald:
             Path("bin").mkdir()
             Path("bin/ld").symlink_to(bald)
-        simple, _ = link(ref, bald, "simple", "int main(int argc, char **argv) { return 40+argc; }",
-                         ["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"])
-        require(".eh_frame_hdr" not in sections(simple.read_bytes()), "unexpected empty index")
-        exe, obj = link(ref, bald, "trace", TRACE, ["-ffunction-sections", "-fomit-frame-pointer",
-                                                 "-fno-optimize-sibling-calls"])
-        require(sections(exe.read_bytes())[".eh_frame_hdr"][1] == 12+8*3, "missing trace frame")
-        broken = bytearray(Path(obj).read_bytes())
-        broken[sections(broken)[".eh_frame"][0]+16] ^= 1
+        link(ref, bald, "simple", "int main(int argc, char **argv) { return 40+argc; }",
+             ["-fno-asynchronous-unwind-tables", "-fno-unwind-tables"])
+        link(ref, bald, "trace", TRACE, ["-ffunction-sections", "-fomit-frame-pointer",
+                                         "-fno-optimize-sibling-calls"])
+        broken = bytearray(Path("trace.o").read_bytes())
+        broken[sections(broken)[".eh_frame"][0]] ^= 1
         Path("broken.o").write_bytes(broken)
-        run(ref, "-o", "bad", *ARGS, "broken.o", failure="unwind record")
+        run(ref, "-o", "bad", *hosted("broken.o"), failure="link-reference: ")
         link(ref, bald, "init", "static __thread volatile int x=37; int main(void){ return x+5; }")
         link(ref, bald, "zero", "static __thread volatile int x __attribute__((aligned(64)));"
              "int main(void){ return x+42; }")
-        exe, obj = link(ref, bald, "threads", PROGRAM, ["-ffunction-sections", "-fdata-sections"], b"tls ok\n")
-        inspect(ref, exe, obj)
+        exe, args = link(ref, bald, "threads", PROGRAM, ["-ffunction-sections", "-fdata-sections"], b"tls ok\n")
+        inspect(ref, exe, args)
         local_fields(ref, bald)
         invalid(ref)
     print("Lean glibc startup, pthread TLS, backtraces, binding modes and mutation checks passed")

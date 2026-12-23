@@ -38,7 +38,12 @@ pub fn run_lto<'link>(
     let index_only = settings.adapter.index_only.enabled();
     settings.adapter.regular_object = index_only && request.options.object_path_lto.is_some();
     // An incremental link naming no ThinLTO cache keeps one beside its relink cache.
-    let wants_cache = request.incremental && request.options.lto_cache.is_none() && !settings.adapter.emit_llvm;
+    // A cached module skips the backend, and what it would report.
+    let reports = settings.adapter.debug_pass_manager
+        || (request.common.llvm_options.iter().chain(&settings.backend))
+            .any(|option| bald_lto_cache_dir::reports_modules(option));
+    let wants_cache =
+        request.incremental && request.options.lto_cache.is_none() && !settings.adapter.emit_llvm && !reports;
     let chosen_cache = bald_lto_cache_dir::beside(wants_cache && !index_only, input_context.cache_read().cache_path());
     if chosen_cache.is_some() && settings.adapter.cache_policy.is_none() {
         settings.adapter.cache_policy = Some(bald_lto_cache_dir::POLICY.to_owned());

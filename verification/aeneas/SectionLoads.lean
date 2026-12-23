@@ -1,5 +1,5 @@
 import LayoutSegments
-import Straight
+import LoopRun
 
 /-! How the sections of a default layout are grouped into LOADs, and what the final checks promise about their addresses. -/
 open Aeneas Aeneas.Std Result
@@ -13,21 +13,7 @@ abbrev Segment := bald_layout_placement.Segment
 
 /-! ## Loops -/
 
-/-- A loop that counts up to `n` keeps an invariant that each step keeps. -/
-theorem run {α β : Type} (body : α → Result (ControlFlow α β)) (n : Nat) (I : Nat → α → Prop) (Q : β → Prop)
-    (step : ∀ k a, I k a → (∃ b, body a = ok (.cont b) ∧ k < n ∧ I (k + 1) b) ∨ ∃ b, body a = ok (.done b) ∧ Q b) :
-    ∀ (k : Nat) (a : α), I k a → ∃ b, loop body a = ok b ∧ Q b := by
-  intro k
-  induction h : n - k using Nat.strong_induction_on generalizing k with
-  | _ m ih =>
-    intro a i
-    rcases step k a i with ⟨b,run,lt,next⟩ | ⟨b,run,q⟩
-    · obtain ⟨c,rest,q⟩ := ih (n - (k + 1)) (by omega) (k + 1) rfl b next
-      exact ⟨c,by rw [loop.eq_def]; simp only [run,bind_ok]; exact rest,q⟩
-    · exact ⟨b,by rw [loop.eq_def]; simp only [run,bind_ok],q⟩
-
-theorem up (i : Std.Usize) (h : i.val + 1 ≤ Std.Usize.max) : ∃ j, i + 1#usize = ok j ∧ Std.Usize.wrapping_add i 1#usize = j ∧ j.val = i.val + 1 :=
-  Straight.plusSize i 1#usize h
+export LoopRun (run up)
 
 theorem read {T : Type} {v : alloc.vec.Vec T} {i : Std.Usize} {x : T} (h : v.val[i.val]? = some x) :
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok x := by

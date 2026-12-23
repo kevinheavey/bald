@@ -1,4 +1,5 @@
-import PeLinkInput
+import CoreLinkResult
+import PeLinkMachine
 
 /-! What each COFF relocation means. A rule names a formula and the kind
 of field that holds its result, and `apply` computes the new field.

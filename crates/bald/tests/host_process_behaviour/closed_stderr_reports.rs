@@ -17,7 +17,7 @@ fn closed_pipe() -> std::io::PipeWriter {
 
 #[test]
 fn reports_to_a_closed_stderr_pipe_do_not_fail_the_link() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let main = t.compile("main.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n", &[]);
     let bin = t.path("bin");
     std::fs::create_dir_all(&bin).unwrap();

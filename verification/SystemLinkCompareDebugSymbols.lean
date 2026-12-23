@@ -151,6 +151,23 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
       let edge := hasPrefix s.name "__start_" || hasPrefix s.name "__stop_"
       must (near || copied || edge && used.contains s.name || (made || commons.contains s.name) && !(c.owners[s.name]?).any fun (i,t) => (c.moved at_ i t).isSome) part
         s!"`{text s.name}' differs from the inputs"
+  -- Storage for variables without a section is empty, aligned and not shared.
+  let shared := c.symbols.filter fun s => s.sect != 0 && commons.contains s.name && !expected.contains (rowOf s s.value) &&
+    (c.owners[s.name]?).any fun (_,t) => t.sect == common
+  for s in shared do
+    let mut align := 1
+    let mut size := 0
+    for u in c.units do
+      for t in u.object.symbols do
+        if t.sect == common && t.name == s.name then
+          align := max align t.value
+          size := max size t.size
+    let storage := s.kind == 6 || (c.file.rows[s.sect]?).any fun r => r.flags &&& 2 != 0
+    must (s.size == size && (s.kind == 6 || s.value % align == 0) && storage && c.contains s) part s!"`{text s.name}' has no storage of its own"
+  let variables := if shared.isEmpty then #[] else c.symbols.filter fun t => t.kind == 1 && t.sect != 0 && t.size != 0
+  for s in shared do
+    if let some t := variables.find? fun t => s.kind != 6 && t.name != s.name && s.value < t.value+t.size && t.value < s.value+s.size then
+      wrong part s!"`{text s.name}' and `{text t.name}' overlap"
   for (_,ts) in expected.toList do
     for s in ts do
       let optional := s.isLocal && (!want.locals || temporary s.name && !want.temporaries) || temporary s.name

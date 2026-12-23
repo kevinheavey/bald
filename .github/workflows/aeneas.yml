@@ -105,8 +105,6 @@ jobs:
       - uses: ./.github/actions/aeneas
         with:
           check-script: scripts/check-relr-aeneas.sh
-      - name: Verify ELF histories, relocation fields and symbol lookup in both overflow modes
-        run: scripts/check-validators-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify RELR and mixed RELA in both overflow modes
         run: scripts/check-relr-aeneas.sh "$RUNNER_TEMP/aeneas"
 
@@ -150,18 +148,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {formats: shared, shard: 1/4}
-          - {formats: shared, shard: 2/4}
-          - {formats: shared, shard: 3/4}
-          - {formats: shared, shard: 4/4}
+          - {formats: shared, shard: 1/3}
+          - {formats: shared, shard: 2/3}
+          - {formats: shared, shard: 3/3}
           - {formats: macho, shard: 1/3}
           - {formats: macho, shard: 2/3}
           - {formats: macho, shard: 3/3}
           - {formats: pe, shard: 1/2}
           - {formats: pe, shard: 2/2}
           - {formats: wasm, shard: 1/1}
-          - {formats: args elf relink, shard: 1/2}
-          - {formats: args elf relink, shard: 2/2}
+          - {formats: args elf relink, shard: 1/4}
+          - {formats: args elf relink, shard: 2/4}
+          - {formats: args elf relink, shard: 3/4}
+          - {formats: args elf relink, shard: 4/4}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:

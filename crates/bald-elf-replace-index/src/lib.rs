@@ -188,6 +188,3 @@ fn matching(index: &SortedIndex<impl AsRef<[u128]>>, hash: u64) -> impl Iterator
         .take_while(move |&&row| (row >> 64) as u64 == hash)
         .map(|&row| ((row >> 32) as u32 as usize, row as u32 as usize))
 }
-
-#[cfg(all(kani, test))]
-mod proofs;

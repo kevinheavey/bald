@@ -25,6 +25,7 @@ toolchain's lld-link (scripts/reference_lld.py).
 import hashlib, os, random, re, shutil, struct, subprocess, sys, tempfile
 
 from reference_lld import reference_lld
+from script_support import nothing_checked
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BALD = os.path.join(ROOT, "target", "release", "bald" + (".exe" if os.name == "nt" else ""))
@@ -553,9 +554,7 @@ def main():
                             "-o", os.devnull], input=b"int f(void){return 0;}",
                            capture_output=True)
     if probe.returncode != 0:
-        print("skipping: needs clang with the MSVC target")
-        print("skipping: this is a loud skip, not a pass: no PE links were compared")
-        return 0
+        nothing_checked("needs clang with the MSVC target")
 
     rng = random.Random(seed)
     root = tempfile.mkdtemp(prefix="bald-diffpe-")
@@ -595,7 +594,8 @@ def main():
 
     def run_semantic_locked(case):
         name, d, inputs, expected, checks = case
-        bald_exe, lld_exe = os.path.join(d, "bald.exe"), os.path.join(d, "lld.exe")
+        # The weak-strong cases share a directory and run at the same time.
+        bald_exe, lld_exe = os.path.join(d, f"bald-{name}.exe"), os.path.join(d, f"lld-{name}.exe")
         rb = subprocess.run([bald, "--no-fork", "-e", "mainCRTStartup", "-o", bald_exe, *inputs],
                             capture_output=True)
         rl = subprocess.run([reference_lld("lld-link"), "/entry:mainCRTStartup", "/subsystem:console",
@@ -646,7 +646,7 @@ def main():
         else:
             print(f"[semantic:{name}] ok")
     for name in semantic_skipped:
-        print(f"[semantic:{name}] skipped: required LLVM archive/import tool unavailable")
+        print(f"skipping: semantic case {name}: needs llvm-lib or llvm-dlltool")
     sys.stdout.flush()
 
     # Pre-generate all randomized programs sequentially so --seed stays bit-for-bit identical.
@@ -737,14 +737,15 @@ def main():
         where = "natively" if os.name == "nt" else "under Wine"
         print(f"runtime: {wine_passed}/{wine_runs} generated cases returned the expected result {where}")
     else:
-        print("runtime: skipped (Wine unavailable or --no-wine); structural comparison only")
-    if compared + semantic_compared == 0:
-        print("NOTHING WAS COMPARED — this is a loud skip, not a pass")
+        print("skipping: running the images: no Wine, or --no-wine")
+    too_few = 4 * skipped > iters
+    if too_few:
+        print("FAILED: too many random cases were skipped to call this a comparison")
     if not keep_inputs:
         shutil.rmtree(root, ignore_errors=True)
     else:
         print(f"inputs preserved in {root}")
-    return 1 if bad_runs else 0
+    return 1 if bad_runs or too_few else 0
 
 
 if __name__ == "__main__":

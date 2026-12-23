@@ -144,7 +144,7 @@ int main(void) { printf("%d\n", counter); return 0; }
 
 fn pie_layout(static_pie: bool, bss: bool) {
     if static_pie && !glibc_static_available() {
-        eprintln!("skipping static PIE: static glibc development files unavailable");
+        eprintln!("skipping: static PIE: static glibc development files unavailable");
         return;
     }
     let mut t = TestDir::new();

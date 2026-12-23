@@ -210,6 +210,8 @@ jobs:
         run: cargo check --locked --target aarch64-apple-darwin -p bald-lto
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Type check the Kani proofs
+        run: python3 scripts/check-kani-compile.py --profile dev
       - name: Stop compiler cache and report statistics
         id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}

@@ -101,27 +101,36 @@ pub fn plan_with_security_timed<'a>(
     };
     let folds = if icf.mode.enabled() {
         let unique = addrsig::constraints(par, objects, &comdat_info, &comdat_kept, icf)?;
+        let entry_thunks =
+            if discovery.arm64ec { bald_pe_arm64ec_thunks::folding_thunks(objects, &comdat_kept)? } else { Vec::new() };
         let key = icf.reuse.map(|_| {
-            bald_pe_section_reuse::key::<true>(
+            let mut policy = icf.policy();
+            for &(function, (thunk, value)) in &entry_thunks {
+                for input in [function, thunk] {
+                    policy.extend_from_slice(&(input.object().index() as u64).to_le_bytes());
+                    policy.extend_from_slice(&(input.section().index() as u64).to_le_bytes());
+                }
+                policy.extend_from_slice(&value.to_le_bytes());
+            }
+            bald_pe_section_reuse::key::<true>(par, objects, &comdat_info, &comdat_kept, unique.as_deref(), &policy)
+        });
+        bald_pe_section_reuse::folds(icf.reuse, key.unwrap_or_default(), objects, || {
+            icf::fold_reusing(
                 par,
                 objects,
                 &comdat_info,
                 &comdat_kept,
+                definitions,
                 unique.as_deref(),
-                &icf.policy(),
+                phase,
+                icf,
+                &entry_thunks,
             )
-        });
-        bald_pe_section_reuse::folds(icf.reuse, key.unwrap_or_default(), objects, || {
-            icf::fold_reusing(par, objects, &comdat_info, &comdat_kept, definitions, unique.as_deref(), phase, icf)
         })
     } else {
         drop(definitions);
         FxHashMap::default()
     };
-    let mut folds = folds;
-    if discovery.arm64ec {
-        bald_pe_arm64ec_thunks::unfold_distinct_thunks(objects, &comdat_kept, &mut folds)?;
-    }
     phase("pe-icf");
     if discovery.verbose {
         bald_pe_verbose::sections(objects, &comdat_info, (selected.as_deref(), &comdat_kept), &folds);

@@ -7,10 +7,12 @@ import struct
 import subprocess
 import tempfile
 
-from link_dynamic import damaged, frame_index, sections
+from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
-from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name, symbol_table_header
+from link_libc_unwind_compare import directory
+from link_reference_tools import (
+    compare_linked, hosted, refuse_flips, rela_entries, require, run, symbol_name, symbol_table_header, symbols,
+)
 
 
 INLINE = """
@@ -108,29 +110,28 @@ def expected(files):
 
 def inspect(ref, path, args, files):
     data = path.read_bytes()
-    frame_index(data, True)
     sec = sections(data)
-    hdr, size = sec[".eh_frame_hdr"]
-    entries = [(hdr+pc, hdr+fde) for pc, fde in
-               struct.iter_unpack("<ii", data[hdr+12:hdr+size])]
-    actual = sorted(struct.unpack_from("<IB", data, p+12) for _, p in entries)
+    start, = struct.unpack_from("<Q", data, 24)
+    # The entry of the startup files has unwind information too.
+    entries = {pc: fde for pc, (_, fde, _) in directory(data)[2].items() if pc != start}
+    actual = sorted(struct.unpack_from("<IB", data, p+12) for p in entries.values())
     want = expected(files)
     require(actual == want, (files, actual, want))
-    syms, length = sec[".dynsym"]
-    names = [symbol_name(data, sec, i, True) for i in range(length//24)]
-    require(names.count(b"_Z1fi") == 1 and b"__clang_call_terminate" not in names, names)
-    fn, = struct.unpack_from("<Q", data, syms+24*names.index(b"_Z1fi")+8)
-    fde, = [p for pc, p in entries if pc == fn]
+    names = [symbol_name(data, sec, i, True) for i in range(sec[".dynsym"][1]//24)]
+    require(b"__clang_call_terminate" not in names, names)
+    fde = entries[symbols(path)["_Z1fi"][0]]
     first = sections(Path(files[0]).read_bytes())[".text._Z1fi"][1]
     require(struct.unpack_from("<I", data, fde+12)[0] == first, "losing inline implementation")
-    damaged(ref, path, args, ".eh_frame", fde-sec[".eh_frame"][0]+17, "uncaught exception")
+    refuse_flips(ref, path, args, [fde+17])
 
 
-def malformed(ref, files):
+def duplicates(ref, files):
+    """A duplicate group is dropped whole, whatever it holds."""
     winner, loser, main = files
     original = Path(loser).read_bytes()
     data = bytearray(original)
     _, headers = symbol_table_header(data)
+    link(ref, Path("good"), hosted(winner, loser, main))
     # Swap whole LSDAs between two well-formed groups. The frame
     # relocations still associate each table with the original function.
     fields = []
@@ -140,18 +141,16 @@ def malformed(ref, files):
     a, b = fields
     data[a:a+4], data[b:b+4] = data[b:b+4], data[a:a+4]
     Path("crossed.o").write_bytes(data)
-    # Clang places the second group header after the first LSDA.
-    # Its crossed group therefore fails the earlier membership check.
-    reason = ("invalid group membership" if loser.startswith("clang")
-              else "inconsistent COMDAT frame and exception table")
-    run(ref, "-o", "bad", *ARGS, winner, "crossed.o", main, failure=reason)
+    link(ref, Path("crossed"), hosted(winner, "crossed.o", main))
     data = bytearray(original)
     sec = sections(data)
     start, size = sec[".symtab"]
     i, = [i for i in range(size//24) if symbol_name(data, sec, i, False) == b"_Z1fi"]
     data[start+i*24+4] = 0x12
     Path("strong.o").write_bytes(data)
-    run(ref, "-o", "bad", *ARGS, winner, "strong.o", main, failure="invalid inline function group")
+    link(ref, Path("strong"), hosted(winner, "strong.o", main))
+    require(Path("good").read_bytes() == Path("crossed").read_bytes() == Path("strong").read_bytes(),
+            "a dropped group changed the program")
 
 
 def main():
@@ -174,7 +173,7 @@ def main():
         for i, (a, b) in enumerate([("gcc", "gcc"), ("clang", "clang"),
                                     ("gcc", "clang"), ("clang", "gcc")]):
             files = [f"{a}-use.o", f"{b}-alt.o", f"{a}-main.o"]
-            options = ["-z", "now" if i % 2 else "lazy", "-z", "relro", *ARGS, *files]
+            options = hosted("-z", "now" if i % 2 else "lazy", "-z", "relro", *files)
             path = Path(f"inline-{i}")
             link(ref, path, options)
             inspect(ref, path, options, files)
@@ -184,7 +183,7 @@ def main():
                 execute(Path("other"))
                 compare_linked(ref, "other")
             if i < 2:
-                malformed(ref, files)
+                duplicates(ref, files)
     print("C++ inline functions, grouped frame elimination, destructor cleanup and termination passed")
 
 

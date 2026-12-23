@@ -11,7 +11,7 @@ fn rust_target(target: &str) -> Option<&'static str> {
     let triple = if target == GNU { "x86_64-pc-windows-gnu" } else { MSVC };
     let libdir = run(Command::new("rustc").args(["--target", triple, "--print", "target-libdir"]));
     if !std::path::Path::new(libdir.trim()).is_dir() {
-        eprintln!("skipping {triple}: rustc target libraries unavailable");
+        eprintln!("skipping: {triple}: rustc target libraries unavailable");
         return None;
     }
     Some(triple)

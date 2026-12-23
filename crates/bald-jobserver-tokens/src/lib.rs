@@ -3,12 +3,16 @@
 //! implements [`Jobserver`] over its pipe and Rayon's worker gate; the Loom
 //! test implements it over a byte queue and the gate's count contract.
 
+use std::cell::Cell;
 use std::io::ErrorKind;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Free tokens go back to the build after this long unleased: longer than
 /// the gaps between a link's parallel bursts, shorter than its serial phases.
 pub const IDLE_RETURN: Duration = Duration::from_millis(2);
+
+/// How long to wait for room in the pipe before giving tokens up.
+const FULL: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct State {
@@ -50,6 +54,7 @@ pub trait Jobserver: Sync {
     fn queued(&self) -> usize;
     fn read_token(&self) -> Result<Option<u8>, ErrorKind>;
     fn write_token(&self, token: u8) -> Result<(), ErrorKind>;
+    /// Wait until the pipe has room, or a while.
     fn wait_writable(&self);
 
     fn shutdown(&self, join: impl FnOnce()) {
@@ -116,13 +121,25 @@ pub trait Jobserver: Sync {
     }
 
     fn give_back(&self, tokens: &[u8]) {
-        send_tokens(tokens, &mut |token| self.write_token(token), &mut || self.wait_writable());
+        // Linux counts a pipe's room in whole pages, so one that was full may
+        // have none for tokens just taken from it. If the build reads nothing
+        // it has tens of thousands left, and does not miss these.
+        let waiting: Cell<Option<Instant>> = Cell::new(None);
+        let full = || waiting.get().is_some_and(|since| since.elapsed() > FULL);
+        send_tokens(
+            tokens,
+            &mut |token| self.write_token(token).map_err(|error| if full() { ErrorKind::TimedOut } else { error }),
+            &mut || {
+                waiting.set(waiting.get().or_else(|| Some(Instant::now())));
+                self.wait_writable();
+            },
+        );
     }
 }
 
 pub fn send_tokens(tokens: &[u8], write: &mut impl FnMut(u8) -> Result<(), ErrorKind>, wait: &mut impl FnMut()) {
     for &token in tokens {
-        // The pipe has room for every token the build issued.
+        // The pipe normally has room for every token the build issued.
         while let Err(error) = write(token) {
             if !matches!(error, ErrorKind::Interrupted | ErrorKind::WouldBlock) {
                 break;

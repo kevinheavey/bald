@@ -1,6 +1,6 @@
 import LinkReferenceReader
 import LinkReferenceDynamicArchives
-import LinkReferenceDynamicGcOrdinary
+import LinkReferenceDynamicCollectedJob
 import LinkDeltaDynamicIO
 
 /-! Links that leave work to a dynamic loader: shared objects and

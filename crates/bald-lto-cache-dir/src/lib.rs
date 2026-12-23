@@ -23,9 +23,41 @@ pub fn beside_as(wants: bool, relink_cache: Option<&Path>, suffix: &str) -> Opti
     Some(directory)
 }
 
+/// Whether an option makes the backend report on, or write a file for, each
+/// module it compiles: a module found in the cache skips the backend, so a
+/// link given one keeps no cache of its own. In the LLVM gold plugin's
+/// spelling; LLVM's own options start with a dash.
+pub fn reports_modules(option: &str) -> bool {
+    const REPORTS: &[&str] = &[
+        "dwo_dir=",
+        "opt-remarks-",
+        "debug-pass-manager",
+        "stats-file=",
+        "-pass-remarks",
+        "-print-",
+        "-debug-pass",
+        "-stats",
+        "-time-passes",
+        "-info-output-file",
+    ];
+    let option = if option.starts_with("--") { &option[1..] } else { option };
+    REPORTS.iter().any(|report| option.starts_with(report))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::beside;
+    use super::{beside, reports_modules};
+
+    #[test]
+    fn options_that_report_on_modules_are_told_from_code_generation() {
+        for option in ["-pass-remarks=inline", "--time-passes", "-info-output-file=f", "dwo_dir=d", "-print-after-all"]
+        {
+            assert!(reports_modules(option), "{option}");
+        }
+        for option in ["-inline-threshold=5", "-mattr=+avx2", "O2", "-function-sections"] {
+            assert!(!reports_modules(option), "{option}");
+        }
+    }
 
     #[test]
     fn only_a_link_that_wants_one_with_a_relink_cache_gets_a_directory() {

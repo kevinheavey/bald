@@ -6,7 +6,7 @@ use std::process::Command;
 
 #[test]
 fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let plain = t.object("plain.s", ".data\n.globl value\nvalue: .long 9\n");
     let dso = t.path("plain.so");
     output_ok(Command::new("ld").arg("-shared").arg(&plain).arg("-o").arg(&dso), "DSO");
@@ -24,7 +24,7 @@ fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
 
 #[test]
 fn lld_whole_archive_refuses_dynamic_members_but_lazy_search_warns() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object = t.object("lib.s", ".text\n.globl fun\nfun: ret\n");
     let dso = t.path("lib.so");
     output_ok(Command::new("ld").arg("-shared").arg(&object).arg("-o").arg(&dso), "DSO");

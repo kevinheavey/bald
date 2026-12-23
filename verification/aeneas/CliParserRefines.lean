@@ -31,7 +31,7 @@ def model : ParserDriver → Grammar × Target × Bool
   | .GnuPe .I386 => (.gnuPe, .pe32, false)
   | .GnuPe .Amd64 => (.gnuPe, .pe64, false)
   | .Elf bfdAlias => (.elf, .other, bfdAlias)
-  | .Macho pe => (.macho, if pe then .pe else .other, false)
+  | .Macho pe _ => (.macho, if pe then .pe else .other, false)
   | .Coff pe => (.coff, if pe then .pe else .other, false)
   | .Mingw => (.mingw, .pe, false)
 
@@ -45,7 +45,7 @@ theorem decisions (d : ParserDriver) :
     d.gnu_pe_i386 = ok (table g target) := by
   cases d with
   | GnuPe t => cases t <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
-  | Elf b | Macho b | Coff b => cases b <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+  | Elf b | Macho b _ | Coff b => cases b <;> exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
   | _ => exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 end CliDriver.Parser

@@ -18,4 +18,5 @@ bald-symbol-pattern.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-ragged-table.workspace = true
 tempfile.workspace = true

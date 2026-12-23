@@ -95,7 +95,7 @@ fn repeated_dso_imports_keep_each_error_origin_and_accept_late_providers() {
 /// it, as GNU ld does. (lld reports it either way.)
 #[test]
 fn forced_undefined_name_is_not_a_library_undefined_reference() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let lib_obj = t.obj("u-lib.s", ".text\n.globl lf\nlf: call s1@PLT\n ret\n", &["-fPIC"]);
     let main = t.object("u-main.s", ".globl _start\n_start: ret\n");
     let lib = t.path("libu.so");

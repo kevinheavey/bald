@@ -5,11 +5,11 @@ use bald_parallel_write::SharedMut;
 use bald_pe_fast_reloc::{Fast, apply_fast, loaded_amd64};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_refs::RelocationOptions;
+use bald_pe_reloc_field::RelocInput;
 use bald_pe_relocation_routing::{discarded, maybe_write_range_thunk, target_section};
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_target};
 use bald_pe_write_plan::Placement;
 use bald_pe_write_prepare::Prepared;
-use bald_pe_write_reloc::RelocInput;
 use bald_pe_write_types::{InputSectionRef, RelocationSite};
 use rayon::prelude::*;
 #[derive(Default)]
@@ -491,11 +491,11 @@ fn apply_section(
         };
         if opts.gnu
             && (0x0f..=0x14).contains(&input.rtype)
-            && bald_pe_write_reloc::gnu_extensions::apply(file, input, base_relocations, opts.fixed)?
+            && bald_pe_write_reloc::gnu_extensions::apply(file, &input, base_relocations, opts.fixed)?
         {
             continue;
         }
-        if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, input, base_relocations, || {
+        if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, &input, base_relocations, || {
             object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
                 && object
                     .weak_fallback_index(reloc.symbol)

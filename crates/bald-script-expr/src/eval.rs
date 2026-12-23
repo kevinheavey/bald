@@ -354,9 +354,10 @@ impl<'a> Evaluator<'a> {
             } else if (self.dot_assignment || self.sane && self.section.is_none())
                 && !self.command_line
                 && !env.defined(name)
+                && env.symbol_from_dot(name)
             {
-                // GNU's forward scalar keeps the value supplied by the
-                // preceding pass, without that later definition's section.
+                // GNU's forward `end = .;` keeps the preceding pass's value,
+                // without a section. An alias of an input symbol has one.
                 (None, SymbolOrigin::Ordinary)
             } else {
                 let section = env.symbol_section(name);

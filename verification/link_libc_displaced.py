@@ -8,11 +8,10 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import at, refuse_linked, require, run
+from link_reference_tools import at, hosted, refuse_copies, require, run, unwind_linked
 
 
 TYPES = """
@@ -64,10 +63,11 @@ def inspect(ref, out, options, sized):
     data = out.read_bytes()
     sec = sections(data)
     relocs = run("readelf", "-Wr", out)
+    copies = []
     delete = "_ZdlPvm@CXXABI_1.3.9" if sized else "_ZdlPv@GLIBCXX_3.4"
     require(delete+" " in relocs, ("wrong deleting destructor import", delete))
     for name, words in [(b"A", [2050]), (b"B", [2050, 3074]), (b"C", [2048]), (b"D", [2050])]:
-        _, addr, size = sym(data, sec, b"_ZTI1"+name, True)
+        _, addr, size = sym(data, sec, b"_ZTI1"+name, False)
         start = at(data, addr)
         require(size == 24+16*len(words) and
                 struct.unpack_from("<II", data, start+16) == (0, len(words)), ("bad VMI", name))
@@ -76,20 +76,19 @@ def inspect(ref, out, options, sized):
             require(struct.unpack_from("<Q", data, field)[0] == expected, ("wrong base row", name))
             changed = bytearray(data)
             changed[field+1] = 0
-            Path("bad").write_bytes(changed)
-            refuse_linked(ref, "bad")
+            copies.append(changed)
+    refuse_copies(Path(ref).with_name("LinkReferenceCompare"), out, data, copies, options)
 
 
 def malformed(ref, inputs):
     data = Path(inputs[0]).read_bytes()
     sec = sections(data)
-    for name, offset in [("A", 0), ("A", 4), ("B", 7), ("D", 1)]:
-        field = sec[".data.rel.ro._ZTI1"+name][0]+33
-        changed = bytearray(data)
-        changed[field] = offset
-        Path("damaged.o").write_bytes(changed)
-        run(ref, "-o", "invalid", *ARGS, "damaged.o", inputs[1], failure="unsupported base offsets")
-        require(not Path("invalid").exists(), ("published invalid base", name, offset))
+    changed = bytearray(data)
+    # The base would replace the vptr. A linker copies the row, but the runtime cannot convert the class.
+    changed[sec[".data.rel.ro._ZTI1A"][0]+33] = 0
+    Path("damaged.o").write_bytes(changed)
+    run(ref, "-o", "invalid", *hosted("damaged.o", inputs[1]))
+    unwind_linked(ref, "invalid", "--convert=_ZTI1A:_ZTI1X", failure="incomplete class graph")
 
 
 def duplicate(ref, bald, inputs):
@@ -100,7 +99,7 @@ def duplicate(ref, bald, inputs):
         "-o", "extra.o", source=TYPES+"void another_throw() { throw D{}; }")
     for i, pair in enumerate([[inputs[0], "extra.o"], ["extra.o", inputs[0]]]):
         objects = pair+[inputs[1]]
-        compare(ref, bald, Path(f"pair-{i}"), [*ARGS, *objects], objects, EXPECTED)
+        compare(ref, bald, Path(f"pair-{i}"), hosted(*objects), objects, EXPECTED)
     data = Path("extra.o").read_bytes()
     start, size = sections(data)[".strtab"]
     for name in [b"_ZN1DD5Ev", b"_ZN1DD0Ev", b"_ZN1DD1Ev"]:
@@ -108,9 +107,9 @@ def duplicate(ref, bald, inputs):
         damaged = bytearray(data)
         damaged[pos+4] = ord("Q")
         Path("wrong.o").write_bytes(damaged)
-        run(ref, "-o", "invalid", *ARGS, *inputs, "wrong.o",
-            failure="invalid deleting destructor group")
-        require(not Path("invalid").exists(), ("published mismatched destructor", name))
+        # Its destructors are another group now, or the group drops the renamed definition. Neither affects D.
+        link(ref, Path("renamed"), hosted(*inputs, "wrong.o"))
+        execute(Path("renamed"), EXPECTED)
 
 
 def main():
@@ -134,7 +133,7 @@ def main():
                     source=TYPES+code)
         for a, b in [("gcc", "clang"), ("clang", "gcc")]:
             inputs = [a+"-throw.o", b+"-catch.o"]
-            options = [*ARGS, "-z", "relro", *inputs]
+            options = hosted("-z", "relro", *inputs)
             out = Path("displaced-"+a)
             compare(ref, bald, out, options, inputs, EXPECTED)
             inspect(ref, out, options, a == "gcc")

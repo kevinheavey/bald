@@ -231,48 +231,33 @@ fn import_edges(
     edges
 }
 
-/// Undo the identical code folds of functions whose entry thunks differ, as
-/// lld-link's ICF compares them (after the thunks' own folds): x64 callers
-/// must reach each function through its own thunk. `kept` are the sections
-/// COMDAT selection and /OPT:REF kept.
-pub fn unfold_distinct_thunks<'a>(
-    objects: &'a [CoffObject<'a>],
+/// Each kept function's section with the section and offset of its entry
+/// thunk, in input order. lld-link's ICF compares the thunks of functions it
+/// would fold: x64 callers must reach each function through its own thunk.
+/// `kept` are the sections COMDAT selection and /OPT:REF kept.
+pub fn folding_thunks(
+    objects: &[CoffObject<'_>],
     kept: &[Vec<bool>],
-    folds: &mut FxHashMap<InputSectionRef, InputSectionRef>,
-) -> Result<()> {
-    if folds.is_empty() {
-        return Ok(());
-    }
+) -> Result<Vec<(InputSectionRef, (InputSectionRef, u32))>> {
     let (thunks, _) = entry_thunks(objects)?;
     if thunks.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let defined = selected_definitions(objects, external_names(objects, &thunks), |oi, si| {
         kept[oi].get(si).copied().filter(|&keep| keep)
     });
     let external = |name: &[u8]| defined.get(name).map(|&(s, value, _)| (s, value));
     let local = |s: InputSectionRef, value| kept[s.object().index()][s.section().index()].then_some((s, value));
-    let mut thunk_of = FxHashMap::default();
-    for pair in &thunks {
-        let [function, entry] = pair.targets(objects);
-        if let (Some((function, _)), Some(entry)) = (function.resolve(external, local), entry.resolve(external, local))
-        {
-            thunk_of.insert(function, entry);
-        }
-    }
-    // Two symbols at different offsets in the same folded section still
-    // denote different entry paths.
-    let class = |thunk: Option<&(InputSectionRef, u32)>| {
-        thunk.map(|&(input, value)| (folds.get(&input).copied().unwrap_or(input), value))
-    };
-    let distinct: Vec<InputSectionRef> = (folds.iter())
-        .filter(|(folded, representative)| class(thunk_of.get(*folded)) != class(thunk_of.get(*representative)))
-        .map(|(&folded, _)| folded)
+    let mut thunk_of: Vec<_> = (thunks.iter())
+        .filter_map(|pair| {
+            let [function, entry] = pair.targets(objects);
+            Some((function.resolve(external, local)?.0, entry.resolve(external, local)?))
+        })
         .collect();
-    for folded in distinct {
-        folds.remove(&folded);
-    }
-    Ok(())
+    // Objects that share an inline function repeat its pair.
+    thunk_of.sort_unstable();
+    thunk_of.dedup();
+    Ok(thunk_of)
 }
 
 /// Each name's definition COMDAT selection kept: its section, its offset

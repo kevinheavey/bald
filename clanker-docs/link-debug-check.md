@@ -39,7 +39,7 @@ place anything where the other linker did.
    It finds inputs that were already wrong.
 4. **Symbols.** Every row is a definition of the inputs or a name that linkers define, and none is missing.
 5. **Section headers, their names and unused space.**
-6. **Build ID.** Bald's is computed again, as [`bald-validate-build-id`](../crates/bald-validate-build-id/README.md) specifies.
+6. **Build ID.** Bald's is computed again.
    Those of GNU ld and LLD need the right length only, since their hashes are their own. Without a style, LLD 18 writes 8 bytes and LLD 23 writes 20.
    Other notes, such as those of Firefox and Crashpad, are compared with the inputs.
 7. **Separate debug file.** The program names it with its checksum. Its headers mirror the program, and
@@ -115,8 +115,8 @@ the compiler the right definitions to use.
 with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. For `-r`, it adds 60 random
 projects with archives, and a program with all that it needs from `libc.a`. For `--emit-relocs`, it links libraries and C++ programs too, and changes the first and last byte of
 each field of every record. It then damages files in every way that the
-tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
-program outside its loaded headers, padding and unwind table, two bits in each byte of its section headers, and every fifth byte of small
+tests of the [removed Rust validator](translation-validation.md) did, and changes every seventh byte of a small
+program outside its loaded headers, padding and unwind table, every bit of its section headers, and every fifth byte of small
 objects from `-r`. Each one has to fail with status 1. Three changes to section headers do no harm, and `harmless` in the test skips them:
 an alignment of 0 instead of 1, the name, place or write permission of an empty section, and a size that differs by zeros at the end.
 `scripts/check-relr-proof.sh --dynamic` runs it and the test of link-time optimization, which needs a Bald with the `lto` feature.

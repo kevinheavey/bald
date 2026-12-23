@@ -208,7 +208,7 @@ private theorem added (file : Slice Std.U8) (k : Std.Usize) (value : Std.U32) :
         U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE,core.option.FromResidual.from_residual]
 
 /-- The runtime can only fix a field that its table lists: one of an ordinary 32-bit address, on x64 or ARM64. -/
-def Listed (t : Table) (input : bald_pe_write_reloc.RelocInput) (site : Site) : Prop :=
+def Listed (t : Table) (input : bald_pe_reloc_field.RelocInput) (site : Site) : Prop :=
   input.target_absolute = false ∧ (input.machine.val = 0x8664 ∧ input.rtype.val = 2 ∨ input.machine.val = 0xaa64 ∧ input.rtype.val = 1) ∧
     ∃ e ∈ t.entries.val, e.input = site
 
@@ -216,7 +216,7 @@ def Listed (t : Table) (input : bald_pe_write_reloc.RelocInput) (site : Site) : 
 `HIGHLOW`. It is refused if the file has no such field. Nothing changes for any other relocation, which the caller then checks for
 overflow. `reserve` lists the sites in the order of the input. -/
 theorem narrow_exact (t : Table) (up : (t.entries.val.map fun e => rank e.input).Pairwise (· < ·)) (file : Slice Std.U8)
-    (input : bald_pe_write_reloc.RelocInput) (site : Site) (relocations : alloc.vec.Vec (Std.U64 × Std.U16))
+    (input : bald_pe_reloc_field.RelocInput) (site : Site) (relocations : alloc.vec.Vec (Std.U64 × Std.U16))
     (room : relocations.val.length < Std.Usize.max) :
     ∃ r file' relocations', Table.apply_narrow_address t file input site relocations = ok (r,file',relocations') ∧
       (¬ Listed t input site → r = .Ok false ∧ file' = file ∧ relocations' = relocations) ∧

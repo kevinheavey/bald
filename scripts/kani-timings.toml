@@ -11,9 +11,6 @@
 # both runs differed in the same direction by at least 40 seconds and
 # 15%, rounding the mean up to the next five seconds.
 
-# X106–X125. Rounded local Kani 0.68 estimates under concurrent load.
-# Include earlier harnesses when updating multi-proof suites.
-bald-macho-commands = 60
 # Hosted Actions runs 48637741967 and 48781625870. Adjust the five
 # refactored suites using local measurements. Mach-O
 # estimates use local Kani 0.68.0 timings. The new COFF, Wasm, SFrame
@@ -24,60 +21,29 @@ bald-input-format = 70
 # Scale 198 seconds in run 49757028071 by the local ratio (174 / 222)
 # with four workers and no preprocessing on the two lookups.
 # Follow-ups measured with Kani 0.68 on a shared four-core host.
-# X17 and X19 now exercise a preceding record and route emission, respectively.
-bald-elf-replace-imports-kept = 90
 # Includes X50 and the span and branch invariants, measured locally.
-# Rounded local timings for the slowest harness in each enlarged
-# suite. In parallel mode the other harnesses can run alongside it.
-bald-elf-incr-endbr = 105
 # Local estimates for the installation and page-boundary suites.
 # Two concurrent archive rollback and undo log checks.
 # Includes the scans, traversal and loader induction (X81, X100, X104–X105, X126–X127).
-bald-args-parse-a = 285
 # Scale the mean of runs 49621559645, 49626612068 and 49640437227
 # by the local time ratio after excluding backtrace formatting (143 / 362).
-bald-args-parse-macho = 120
 # Mean of 49661498055 and 49670538548, scaled by the local ratio with
 # splitter-only loop discovery and four workers (215 / 459).
 # Scale the mean of runs 49626612068, 49640437227 and 49653928728 by
 # the local time ratios after excluding backtrace formatting and tuning
 # worker counts (168 / 335, 100 / 195 and 144 / 228 respectively).
-bald-args-parse-b = 70
 # Mean of 49670538548, 49746684828 and 49751306657, scaled by the
 # local ratios for thread selection (209 / 411) and diagnostics
 # (median of three runs, 198 seconds against a 343-second baseline).
-bald-elf-replace-population = 80
-bald-macho-driver-ld64 = 72
 bald-macho-incr-state = 48
-
-# Median of runs 49653928728, 49661498055, 49670538548, 49746684828
-# and 49751306657 for estimates off by at least 45 seconds and 20%.
-bald-elf-replace-symtab = 55
 
 # Replace the 20-second default for short suites sharing an invocation
 # and for suites taking at least twice the default. Median individual
 # times from runs 49653928728, 49661498055 and 49670538548, rounded
 # to five seconds with a five-second minimum.
-bald-lld-lto-options = 15
-bald-macho-core = 40
-bald-macho-fat = 60
 bald-section-hints = 50
-bald-validate-slots = 10
-
-# Avoid assigning half a minute to each of the shortest suites.
-bald-elf-replace-first = 8
-
-
-# Hosted runs 49137010382 and 49150304998, mean suite time rounded
-# to five seconds.
-# Structural copies and file writes.
-bald-elf-replace-elf = 100
-# Mean of runs 49621559645, 49626612068 and 49640437227 scaled by
-# the local two-worker time ratio (348 / 644), rounded to five seconds.
-bald-wasm-compress = 50
 
 # Full runs 49557978264 and 49577038700.
-bald-args-macho = 110
 
 # Three PE name and placement proofs share one invocation.
 

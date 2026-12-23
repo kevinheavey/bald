@@ -1,0 +1,81 @@
+import ResolveComdat
+
+/-! Two files with a group of one signature, and a file that loses two groups. -/
+open Aeneas Aeneas.Std Result bald_resolve_comdat
+open bald_input_types (ObjectFile ComdatGroup)
+namespace ComdatWalkCases
+
+instance : Foreign Unit where
+  type0 := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 := Unit
+  type4 := Unit
+  type5 := Unit
+  type6 := Unit
+  type7 := Unit
+  type8 := Unit
+
+def list {α : Type} (xs : List α) (h : xs.length ≤ 100 := by decide) : Slice α := Slice.from xs (by scalar_tac)
+
+/-- A file with one COMDAT group in shard 0 and one ordinary group with the same signature. -/
+def file : ObjectFile (σ := Unit) where
+  «name» := toStr ""
+  cache_record := none
+  data := list []
+  e_machine := 62#u16
+  elf32 := false
+  big_endian := false
+  e_flags := 0#u32
+  origin := ⟨0#u32,0#u32,0#u32⟩
+  name_flags := ()
+  section_features := ()
+  common_storage := none
+  has_deplibs := false
+  attributes_section := none
+  sections := list []
+  shstrtab := list []
+  symbols := list []
+  strtab := list []
+  shndx_ext := list []
+  first_global := 0#usize
+  relas := ()
+  lazy_relas := list []
+  storage := ()
+  alloc_rela_count := 0#usize
+  comdat_groups := list [⟨7#u64,list [1#u32],3#u32,0#u8,false⟩,⟨7#u64,list [2#u32],3#u32,0#u8,true⟩]
+  comdat_order := list [0#u32,1#u32]
+  comdat_offsets := Array.make 17#usize [0#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32,2#u32]
+  comdat_bytes := list [5#u32,6#u32]
+  gsym_meta := list []
+  sec_name_lens := list []
+  sec_class := list []
+  copied_bytes := 0#u64
+  section_sizes := ()
+  merge_bytes := 0#u64
+  versioned_globals := false
+  symbol_features := ()
+  has_merge_symbol := false
+  may_have_link_order := false
+  unknown_alloc_type := false
+  nonalloc_relocations := false
+  link_order_sections := list []
+  version_codes := list []
+  place_hints := list []
+  decompressed := none
+
+/-- File, group and bytes of each loser when the second of three files is visited first. -/
+def LaterCopies : Option (List (Nat × Nat × Nat)) :=
+  match (walk_shard (list [file,file,file]) (list [1#usize,0#usize,2#usize]) 0#usize [] () (alloc.vec.Vec.new _)).match with
+  | .ok (_,_,lost) => some (lost.val.map fun l =>
+      (let f : Std.U32 := l.file; f.val,let g : Std.U32 := l.group; g.val,l.bytes.val))
+  | _ => none
+
+/-- The mask of file 1 and its bytes. It lost a group in each of two shards. -/
+def LostMembers : Option (Option (Option (List Bool) × Option Nat)) :=
+  let groups : Slice (ComdatGroup) := list [⟨7#u64,list [1#u32,3#u32],3#u32,0#u8,true⟩,⟨8#u64,list [2#u32],3#u32,1#u8,true⟩]
+  match (file_mask (list [⟨list [⟨0#u32,1#u32,0#u32⟩,⟨1#u32,5#u32,0#u32⟩]⟩,⟨list [⟨1#u32,7#u32,1#u32⟩]⟩]) 1#u32 groups 5#usize).match with
+  | .ok out => some (out.map fun (mask,bytes) => (mask.map (·.val),bytes.map (·.val)))
+  | _ => none
+
+end ComdatWalkCases

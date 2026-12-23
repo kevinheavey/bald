@@ -8,7 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=27db76b6fcccafac1480257709dac19aed77a82b
+pin=64645c1170636fbe3576c32b480cf0c16ce4a688
 if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
       $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
     echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
@@ -145,6 +145,34 @@ control_check() {
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
+
+# The routes of the ELF driver. Its sites are found by name, so these programs
+# have no digests. They need a directory of their own because the dispatch
+# check selects other functions of the same crate.
+driver_routes() (
+    mkdir "$out/driver"
+    cd "$out/driver"
+    export LEAN_PATH="$PWD:$out:$libs"
+    local manifest="$src/control/driver.manifest" crate
+    local -a packages=() args=()
+    mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
+    for crate in "${packages[@]}"; do args+=(-p "$crate"); done
+    frontend --ullbc --dest "$PWD" -- --locked --no-default-features --lib "${args[@]}"
+    printf '%s\n' "${packages[@]}" |
+        xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
+    cp "$v"/{LinkSchedule,LinkRoutes,LinkRoutesMir}.lean "$src"/control/Driver{Graph,Paths}.lean .
+    local -a modules=(LinkSchedule LinkRoutes LinkRoutesMir DriverGraph DriverPaths)
+    for crate in "${packages[@]}"; do modules+=("Control_${crate//-/_}"); done
+    if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
+        echo "Unexpected declaration in the driver proof" >&2
+        exit 1
+    fi
+    python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
+        --flag=-DwarningAsError=true "${modules[@]}" | tee driver.log
+    grep -Fxq "'LinkRoutes.driver' depends on axioms: [propext, Classical.choice, Quot.sound]" driver.log
+    grep -Fxq "'LinkRoutes.starts' depends on axioms: [propext, Classical.choice, Quot.sound]" driver.log
+    "$lean" -DwarningAsError=true --run DriverPaths.lean
+)
 
 translate() {
     local file=$1 package=$2
@@ -537,7 +565,8 @@ local_assignment() {
         --include bald_layout_merge_types::OutputSection --include bald_layout_merge_types::OutputSectionId \
         --include 'bald_layout_merge_types::_::from_u32' \
         --include 'bald_input_types::_::new' \
-        --include bald_layout_assign_symbols::section_sym_value \
+        --include bald_layout_assign_symbols::section_sym_value --include bald_layout_assign_symbols::last_fragment \
+        --include 'bald_layout_merge_types::_::index' --include bald_layout_merge_types::MergeMapId \
         --include bald_layout_placement::MERGE_SEC \
         --include bald_layout_merge_types::FragMap \
         --include bald_layout_merge_types::Fragment \
@@ -952,7 +981,8 @@ fresh_extract() (
         --opaque 'bald_output_apply_types::_::applied_symbolic_word::_::call_once' \
         --include bald_output_apply_types::_::size_in_place --include bald_elf_abi::Sym \
         --include bald_reloc_scan::GF_DYNAMIC --include bald_reloc_scan::GF_BASE_REL \
-        --include bald_reloc_scan::GF_STATIC_SIZE --include bald_resolve_types::_::visibility \
+        --include bald_reloc_scan::GF_STATIC_SIZE \
+        --include bald_reloc_scan::GF_INTERPOSABLE --include bald_resolve_types::_::visibility \
         --include bald_reloc::size_in_place --include bald_reloc::symbol_size \
         --include bald_resolve_types::_::is_defsym_alias \
         --include bald_layout_placement::Deletions --include bald_layout_placement::_::is_empty \
@@ -989,7 +1019,7 @@ fresh_extract() (
     cp "$src"/SiteValue/{TypesExternal,FunsExternal}.lean SiteValue/
     # The outer loop bypasses the x86-64 dispatcher at some PC32 and PLT32 sites.
     frontend --no-code-duplication --start-from crate::scalar --include bald_elf_types \
-        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply --lib --no-default-features
+        --dest-file "$PWD/scalar.llbc" -- --locked -p bald-output-apply-x86-64-section --lib --no-default-features
     mkdir Scalar
     "$aeneas" -backend lean -all-computable -sequential -no-progress-bar -abort-on-error \
         -split-files -impl-namespace -checks -strict-joins -dest Scalar scalar.llbc
@@ -1852,7 +1882,7 @@ fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
     archive_selection hash_index spans_proofs tls_layout provider_order
-    retention selection movement script_parser)
+    retention selection movement script_parser driver_routes)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else

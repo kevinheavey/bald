@@ -17,6 +17,7 @@ bald-script-expr.workspace = true
 bald-script-env.workspace = true
 bald-script-decls.workspace = true
 bald-script-operators.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

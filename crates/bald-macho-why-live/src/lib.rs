@@ -6,6 +6,9 @@ use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
 
+/// An object's path, and the name each of its atoms is known by.
+type Described<'a> = (String, Vec<Option<&'a [u8]>>);
+
 /// The report for `wanted`, given liveness that recorded parents. A name
 /// nothing defines, or whose definition is dead, reports nothing.
 pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -> String {
@@ -16,6 +19,8 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
     // Each `-why_live` value is a glob, as in LLD's `SymbolPatterns`; every
     // live symbol it matches is reported once, in pattern then input order.
     let mut reported = std::collections::HashSet::new();
+    // Each object's path and atom names, from its first line on.
+    let mut described: Vec<Option<Described>> = vec![None; objects.len()];
     for pattern in wanted {
         for (mut atom, name) in definitions(objects, live, pattern.as_bytes()) {
             if !reported.insert((atom, name)) {
@@ -23,11 +28,13 @@ pub fn report(objects: &[MachoObject], live: &LiveSections, wanted: &[String]) -
             }
             let mut depth = 0;
             loop {
-                let object = &objects[atom.object().index()];
-                let label = if depth == 0 { name } else { atom_name(object, atom).unwrap_or(name) };
+                let index = atom.object().index();
+                let (path, names) = described[index]
+                    .get_or_insert_with(|| (display_path(&objects[index].name), atom_names(&objects[index])));
+                let label = if depth == 0 { name } else { names[atom.section().index()].unwrap_or(name) };
                 // A format width tops out at u16::MAX; a chain can go deeper.
                 text.extend(std::iter::repeat_n(' ', depth * 2));
-                text.push_str(&format!("{} from {}\n", String::from_utf8_lossy(label), display_path(&object.name)));
+                text.extend([&String::from_utf8_lossy(label), " from ", path.as_str(), "\n"]);
                 depth += 1;
                 match live.parent(atom) {
                     Some(parent) if depth <= atoms => atom = parent,
@@ -58,21 +65,24 @@ fn definitions<'a>(objects: &'a [MachoObject], live: &LiveSections, pattern: &[u
     found
 }
 
-/// The name an atom is known by: its first external symbol, else its first
-/// named one.
-fn atom_name<'a>(object: &'a MachoObject, atom: AtomId) -> Option<&'a [u8]> {
-    let in_atom = |index: &usize| {
-        let symbol = &object.symbols[*index];
-        !symbol.is_stab()
-            && symbol.is_defined_sect()
-            && object.sym_sect[*index].index() == atom.section().index()
-            && !object.sym_name(symbol).is_empty()
-    };
-    let indices = || (0..object.symbols.len()).filter(in_atom);
-    indices()
-        .find(|&index| object.symbols[index].is_ext())
-        .or_else(|| indices().next())
-        .map(|index| object.sym_name(&object.symbols[index]))
+/// The name each atom is known by: its first external symbol, else its
+/// first named one.
+fn atom_names<'a>(object: &'a MachoObject) -> Vec<Option<&'a [u8]>> {
+    let mut names = vec![None; object.sections.len()];
+    for external in [true, false] {
+        for (symbol, section) in object.symbols.iter().zip(&object.sym_sect) {
+            let name = object.sym_name(symbol);
+            if !symbol.is_stab()
+                && symbol.is_defined_sect()
+                && symbol.is_ext() == external
+                && !name.is_empty()
+                && let Some(known) = names.get_mut(section.index())
+            {
+                known.get_or_insert(name);
+            }
+        }
+    }
+    names
 }
 
 /// A plain file's absolute path, as Apple `ld` prints it; an archive member

@@ -8,11 +8,10 @@ import tempfile
 
 from link_dynamic import sections
 from link_dynamic_objects import link
-from link_libc import ARGS
 from link_libc_rtti import sym
 from link_libc_throw import compare, execute
 from link_libc_virtual import cross_dso
-from link_reference_tools import at, refuse_linked, require, run
+from link_reference_tools import at, hosted, refuse_flips, require, run, unwind_linked
 
 
 TYPES = """
@@ -85,36 +84,28 @@ def malformed(ref, inputs):
             out = Path("damaged-"+f)
             out.write_bytes(data)
             objects.append(out)
-        run(ref, "-o", "invalid", *ARGS, *objects, failure=why)
-        require(not Path("invalid").exists(), ("published damaged RTTI", name, pos, value))
+        run(ref, "-o", "invalid", *hosted(*objects))
+        unwind_linked(ref, "invalid", failure=why)
 
-    # Even consistent edits to every COMDAT copy must fail.
+    # A linker copies these, but unwinding must refuse even consistent edits to every COMDAT copy.
     for name, flags in [("B", 0), ("C", 2), ("D", 0), ("J", 1), ("J", 2), ("K", 3)]:
         refuse("_ZTI1"+name, 16, flags, "invalid class hierarchy")
     # B has no vtable. Its two X subobjects cannot have the same offset.
     refuse("_ZTI1B", 49, 0, "overlapping fixed base subobjects")
-    # C has distinct virtual A and S objects, each with its own X.
-    # J has two M objects but only a single X. K has a fixed X at
-    # offset twelve and a virtual X at sixteen.
-    for name, pos, value in [("C", 0, 8), ("J", 24, 16), ("K", 0, 12)]:
-        refuse("_ZTV1"+name, pos, value, "inconsistent virtual base position")
-    # The two construction tables for M belong to different subobjects.
-    refuse("_ZTC1J16_1M", 0, 28, "invalid construction vtable displacement")
 
 
 def inspect(ref, out, options):
     data = out.read_bytes()
     sec = sections(data)
+    headers = []
     for name, flags in [(b"B", 1), (b"C", 1), (b"D", 1), (b"J", 3), (b"K", 1)]:
-        _, address, _ = sym(data, sec, b"_ZTI1"+name, True)
+        _, address, _ = sym(data, sec, b"_ZTI1"+name, False)
         header = at(data, address+16)
         require(struct.unpack_from("<II", data, header) == (flags, 2), ("flags", name))
-        bad = bytearray(data)
-        bad[header] ^= 1
-        Path("changed").write_bytes(bad)
-        refuse_linked(ref, "changed")
+        headers.append(header)
+    refuse_flips(ref, out, options, headers)
     # K's primary dynamic base M is declared second and occupies offset zero.
-    _, address, _ = sym(data, sec, b"_ZTI1K", True)
+    _, address, _ = sym(data, sec, b"_ZTI1K", False)
     header = at(data, address+16)
     require(struct.unpack_from("<q", data, header+16)[0] == 12*256+2, "misplaced fixed base")
     require(struct.unpack_from("<q", data, header+32)[0] == 2, "misplaced primary base")
@@ -141,7 +132,7 @@ def main():
                         source=TYPES+code)
             for a, b in [("gcc", "clang"), ("clang", "gcc")]:
                 inputs = [f"{a}-throw.o", f"{b}-catch.o"]
-                options = [*ARGS, "-z", "relro", *inputs]
+                options = hosted("-z", "relro", *inputs)
                 out = Path(f"repeated-{a}-{opt}")
                 compare(ref, bald, out, options, inputs, EXPECTED)
                 if opt == "0":

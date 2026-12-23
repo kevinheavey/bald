@@ -45,12 +45,12 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
     if s.defined then m.insert (s.name,s.tag) else m
   let show_ := fun (l : List Nat) => String.ofList (l.map Char.ofNat)
   let mut asked : HashSet Nat := {}
-  let mut defined : HashMap (List Nat) Nat := {}
+  let mut defined : HashMap (List Nat × Option (List Nat × List Nat)) Nat := {}
   for e in v.entries do if e.row != 0 then asked := asked.insert e.row
   for i in [1:n] do
     let some s := v.symbol b i | throw "invalid dynamic symbol"
     if s.defined then
-      defined := defined.insert s.name s.value
+      defined := defined.insert (s.name,s.version) s.value
       -- GNU ld also exports its own symbols, which have no type, and
       -- an absolute one for each version that the file defines.
       let name := show_ s.name
@@ -78,7 +78,9 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
   let mut storage : HashMap Nat (Option Nat) := {}
   for r in x.tables.rows do
     let .copy i := r.source | continue
-    let place := defined[letters r.name]?
+    let version := r.version.map fun (l,name) => (letters x.plan.link.source.libraries[l]!.soname,letters name)
+    -- LLD leaves out the versions of the other names.
+    let place := (defined.get? (letters r.name,version)).or (defined.get? (letters r.name,none))
     if place.isNone && r.binding == 2 then continue
     storage := storage.insertIfNew i place
     require (place.isSome && storage[i]? == some place) s!"missing copy of `{r.name}'"
@@ -136,6 +138,15 @@ def edge (x : Image) (v : View) (name : String) (a : Nat) (alone : Bool := false
   | _ => pure ()
   return []
 
+/-- The startup files of GCC walk these tables between symbols of their own, even if they are
+empty. So if one piece is there, all are, with the distances that they have in our link. -/
+def walked (x : Image) (sections : HashMap Nat Nat) : List (Nat × Nat) :=
+  [".tm_clone_table",".ctors",".dtors",".jcr"].flatMap fun name =>
+    let pieces := (piecesOf x name).1
+    match pieces.findSome? fun (i,off) => (sections[i]?).map (·,off) with
+    | some (base,off) => if off ≤ base then pieces.map fun (i,o) => (i,base-off+o) else []
+    | none => []
+
 /-- Names that only say what lies before or after them, once all sections and their addresses are known. `startup` are the bounds of the relocations that a static program applies itself. -/
 def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
   let empty := (arrays.filter fun a => !x.layout.has s!".{a.1}_array").map fun a => s!"__{a.1}_array"
@@ -159,5 +170,13 @@ def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (secti
       for (base,d) in sections do
         if d.size == 0 then continue
         require ((!before d || base+d.size ≤ a) && (!after d || a ≤ base)) s!"`{name}' leaves out a section"
+
+/-- A program can export the names of its own limits, which a library can use. They must not cut
+through a variable. An incremental link can have added some behind the end. -/
+def exported (v : View) (b : ByteArray) (n : Nat) (sections : Array (Nat × Contribution)) : Result Unit := do
+  for s in (List.range n).filterMap (v.symbol b) do
+    let some name := ["_edata","__bss_start","_end"].find? (letters · == s.name) | continue
+    require (!s.defined || sections.all fun (base,d) => !d.writes || d.tls || s.value ≤ base || base+d.size ≤ s.value)
+      s!"exported `{name}' cuts through a section"
 
 end SystemLink.Compare

@@ -20,6 +20,8 @@ pub struct PdbInput<'p> {
     pub page_size: Option<u32>,
     /// GNU ld's rule for public functions (`ModuleMetadata::code_publics`).
     pub code_publics: bool,
+    /// The PDB has `S_COFFGROUP`s, as lld-link's has outside its MinGW mode.
+    pub coff_groups: bool,
     /// The use-count tables (`bald_pdb_uses`) of the full link and patches.
     pub uses: Option<bald_pdb_uses::uses::UseTables<&'p [u8]>>,
     /// `/PDBSOURCEPATH`.
@@ -395,9 +397,8 @@ pub fn update(
         Some(base) => bald_pe_write_types::pdb_absolute_path(base, path),
         None => std::path::absolute(path).map_or_else(|_| path.to_owned(), |path| path.display().to_string()),
     };
-    let mut linker =
-        linker::edits(state, &numbers, objects, layouts, image, imported, &library, !pdb_input.code_publics);
-    linker::common(state, &numbers, bindings.common, &mut linker, !pdb_input.code_publics)?;
+    let mut linker = linker::edits(state, &numbers, objects, layouts, image, imported, &library, pdb_input.coff_groups);
+    linker::common(state, &numbers, bindings.common, &mut linker, pdb_input.coff_groups)?;
     phase("pe-replace-pdb-linker");
     let replacing = bald_pdb_incremental::incremental::Replacing {
         uses: pdb_input.uses,

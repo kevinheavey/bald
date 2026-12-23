@@ -562,6 +562,7 @@ pub fn gc_finish<'link>(par: &bald_par::Par, early: GcEarly<'link>, inputs: GcIn
     }
     if let Some(group) = start_stop_edges.filter(|group| !group.fdes.is_empty()) {
         fdes.groups.push(group);
+        fdes.start_stop = true;
         changed = true;
     }
     for section in late_roots {

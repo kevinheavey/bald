@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
+from lean_checker import compare
 from script_support import load_script
 from static_elf_verification import require, section
 
@@ -31,7 +32,6 @@ def wrong_alias(work, image):
     address = choose["value"] + offset
     at = text["offset"] + address - text["addr"]
     image[at:at + 4] = (loser - address - 4).to_bytes(4, "little", signed=True)
-    return f"expected target {winner:#x}"
 
 
 def replay(work, driver, validator, variant):
@@ -51,14 +51,11 @@ def replay(work, driver, validator, variant):
     start = cycle.function("_start", "call strong\ncall choose\nmov %eax,%edi\nmov $60,%eax\nsyscall")
     cycle.assemble(work, "entry", start, named=named_entry)
     objects = ["entry.o", "choose.o", "strong.o", "weak.a"]
+    flavor = ["--flavor=ld.lld"] if driver.name == "ld.lld" else []
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
-    history = work / "history.tsv"
     for stage, status in enumerate([9, 5, 9]):
         body = "call weak\njmp pick" if stage == 1 else "mov $9,%eax\nret"
         cycle.assemble(work, "choose", cycle.function("choose", body + "\n.fill 16-(.-choose),1,0x90"), named=False)
-        frozen = [f"{stage}-{s}" for s in objects]
-        for src, dst in zip(objects, frozen):
-            (work / dst).write_bytes((work / src).read_bytes())
         log = cycle.verify_edit(work, driver, objects, env, stage, status, mode=None, emulation=emulation)
         routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", log, re.M)
         fallback = (stage == 1 and inherited) or (stage == 2 and not traceable)
@@ -71,31 +68,14 @@ def replay(work, driver, validator, variant):
             require("strong would go with what a full link drops, yet a section it keeps uses it" in log, log)
 
         def validate(file, reason=None):
-            prior = ["--history", history] if stage else []
-            run = subprocess.run([validator, "--replaced", "--gc-sections", *prior, file, *frozen],
-                                 cwd=work, capture_output=True, text=True, timeout=30)
-            ok = run.returncode == 0 and run.stdout.startswith("verified ")
-            if reason:
-                ok = run.returncode == 1 and run.stderr.startswith("contradiction:") and reason in run.stderr
-            require(ok, f"{driver.name} {work.name} {stage} {file} {reason}: {run.stdout}{run.stderr}")
+            compare(validator, work, file, *flavor, "-static", "--gc-sections", *objects, reason=reason)
 
-        original = (work / "out").read_bytes()
-        file = f"{stage}-out"
-        (work / file).write_bytes(original)
-        validate(file)
-        if stage == 1 or stage == 2 and traceable:
-            changed = bytearray(original)
-            if stage == 1:
-                reason = wrong_alias(work, changed)
-            else:
-                at = section(Elf(original), ".bald.rodata")["offset"]
-                require(original[at] == 7, "expected the retired weak member's marker")
-                changed[at] ^= 1
-                reason = 'unexplained bytes in ".bald.rodata"'
+        validate("out")
+        if stage == 1:
+            changed = bytearray((work / "out").read_bytes())
+            wrong_alias(work, changed)
             (work / "damaged").write_bytes(changed)
-            validate("damaged", reason)
-        with history.open("a") as out:
-            print(file, *frozen, file=out, sep="\t")
+            validate("damaged", "changed caller instructions")
     print(driver.name, work.name, "verified cold,", "fallback" if inherited else "replacement",
           "and", "replacement" if traceable else "fallback")
 

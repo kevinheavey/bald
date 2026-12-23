@@ -362,9 +362,26 @@ fn literal(p: &mut Printer<'_, '_>, id: Id) {
 }
 
 /// The argument pack a pack expansion's pattern names, if any.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub(super) fn find_pack(p: &mut Printer<'_, '_>, id: Option<Id>) -> Option<Id> {
+    find_unseen_pack(p, id, &mut Seen::default())
+}
+
+/// The components a pack search has visited: substitutions share them, so a
+/// short name can reach one along exponentially many paths. The first few
+/// visits are not recorded, which is all most patterns take.
+#[derive(Default)]
+struct Seen {
+    visits: u32,
+    ids: std::collections::HashSet<Id>,
+}
+
+#[expect(clippy::wildcard_enum_match_arm)]
+fn find_unseen_pack(p: &mut Printer<'_, '_>, id: Option<Id>, seen: &mut Seen) -> Option<Id> {
     let id = id?;
+    seen.visits += 1;
+    if seen.visits > 64 && !seen.ids.insert(id) {
+        return None;
+    }
     match p.kind(id) {
         Kind::ParameterPack => p.left(id),
         Kind::TemplateParam => {
@@ -384,12 +401,12 @@ pub(super) fn find_pack(p: &mut Printer<'_, '_>, id: Option<Id>) -> Option<Id> {
         | Kind::UnnamedType
         | Kind::DefaultArg
         | Kind::Number => None,
-        Kind::ExtendedOperator | Kind::Ctor | Kind::Dtor => find_pack(p, p.left(id)),
+        Kind::ExtendedOperator | Kind::Ctor | Kind::Dtor => find_unseen_pack(p, p.left(id), seen),
         _ => {
             let left = p.left(id);
-            find_pack(p, left).or_else(|| {
+            find_unseen_pack(p, left, seen).or_else(|| {
                 let right = p.right(id);
-                find_pack(p, right)
+                find_unseen_pack(p, right, seen)
             })
         }
     }

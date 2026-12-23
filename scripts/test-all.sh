@@ -8,6 +8,10 @@
 # sweeps, fuzzers, the incremental soak, and the self-host build (bald links
 # bald, byte-identical to the reference link).
 # CI can run the release checks, workspace tests, and deep tests independently.
+#
+# BALD_SKIP_ALLOWLIST=FILE (.github/skips/) makes a skip an error unless a
+# regular expression in FILE matches its message: CI sets it, so a tool that
+# goes missing there, or a new test that needs one, fails the job.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 # Every redirect from /dev/null fails once something replaces it with a
@@ -67,6 +71,7 @@ esac
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
 FUZZ_SECS=${FUZZ_SECS:-20}
 # Each fuzzer's default seed unless FUZZ_SEED is set (to explore other cases).
+# CI sets it from the run, so that each run tries new cases.
 # FUZZ_JOBS (default: the core count) fuzzers run at once.
 fuzz_seed=(${FUZZ_SEED:+"$FUZZ_SEED"})
 
@@ -156,13 +161,50 @@ workspace_tests() {
 
     echo
     echo "== skip census =="
-    uv run --managed-python --script scripts/test-skip-census.py --not-before "$started"
+    local -a allowlist=()
+    [ -z "${BALD_SKIP_ALLOWLIST:-}" ] || allowlist=(--allowlist "$BALD_SKIP_ALLOWLIST")
+    local census_rc=0
+    uv run --managed-python --script scripts/test-skip-census.py --not-before "$started" \
+        ${allowlist[@]+"${allowlist[@]}"} || census_rc=$?
 
     if [ "$suite_rc" -ne 0 ]; then
         echo
         echo "SUITE FAILED (exit $suite_rc)"
+        return "$suite_rc"
     fi
-    return "$suite_rc"
+    return "$census_rc"
+}
+
+# Stages of the sweeps below that could check nothing on this host.
+stages_not_run=()
+# stage_passed LABEL LOG STATUS: whether a stage's exit status and output are
+# acceptable. A stage that can check nothing here says why and exits 77.
+stage_passed() {
+    local label=$1 log=$2 status=$3
+    if [ -n "${BALD_SKIP_ALLOWLIST:-}" ] &&
+        ! uv run --managed-python --script scripts/test-skip-census.py --log "$log" \
+            --allowlist "$BALD_SKIP_ALLOWLIST" >/dev/null; then
+        return 1
+    fi
+    if [ "$status" = 77 ]; then
+        stages_not_run+=("$label")
+        grep -q "^ *skipping: " "$log" || { echo "$label exited 77 without saying why"; return 1; }
+        return 0
+    fi
+    [ "$status" = 0 ]
+}
+# run_stage TITLE COMMAND...: one stage by itself.
+run_stage() {
+    local title=$1 log status=0 passed=0
+    shift
+    echo "== $title =="
+    log=$(mktemp)
+    "$@" 2>&1 | tee "$log"
+    status=${PIPESTATUS[0]}
+    stage_passed "$title" "$log" "$status" || passed=1
+    rm -f "$log"
+    echo
+    return "$passed"
 }
 
 linux_portability_tests() {
@@ -219,6 +261,8 @@ guard_titles=(
     "Re-export guard"
     "Git file-size guard"
     "CI pinning guard"
+    "Skip-message guard"
+    "Ignored-test and fuzzer guard"
 )
 guard_pids=()
 uv run --managed-python --no-project --with mypy==2.4.1 mypy --warn-unreachable \
@@ -239,6 +283,10 @@ guard_pids+=($!)
 uv run --managed-python --script scripts/check-git-size.py >"$guard_dir/7.log" 2>&1 &
 guard_pids+=($!)
 uv run --managed-python --script scripts/check-ci-pins.py >"$guard_dir/8.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-skip-messages.py >"$guard_dir/9.log" 2>&1 &
+guard_pids+=($!)
+uv run --managed-python --script scripts/check-test-runners.py >"$guard_dir/10.log" 2>&1 &
 guard_pids+=($!)
 
 guard_failed=0
@@ -420,33 +468,28 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
         echo
         echo "== ${diff_titles[$i]} =="
         cat "$diff_dir/$i.log"
-        if [ "$diff_rc" -ne 0 ]; then
-            diff_failed=$diff_rc
-        fi
+        stage_passed "${diff_titles[$i]}" "$diff_dir/$i.log" "$diff_rc" || diff_failed=1
     done
     rm -rf "$diff_dir"
     if [ "$diff_failed" -ne 0 ]; then
         exit "$diff_failed"
     fi
     echo
-    echo "== runtime differential sweep (5 program families, 5 seeds per target under qemu, vs GNU ld and LLD) =="
-    uv run --managed-python --script scripts/difftest-elf-runtime.py --seeds 5 || exit 1
-    echo
-    echo "== RISC-V relaxation limits (RV64 and RV32, 200 self-checking programs each) =="
+    run_stage "runtime differential sweep (5 program families, 5 seeds per target under qemu, vs GNU ld and LLD)" \
+        uv run --managed-python --script scripts/difftest-elf-runtime.py --seeds 5 || exit 1
     # Relaxation bugs need a rare layout: 5 seeds would find next to none.
-    uv run --managed-python --script scripts/difftest-elf-runtime.py --target riscv64,riscv32 --family relax \
+    run_stage "RISC-V relaxation limits (RV64 and RV32, 200 self-checking programs each)" \
+        uv run --managed-python --script scripts/difftest-elf-runtime.py --target riscv64,riscv32 --family relax \
         --seeds 200 || exit 1
-    echo
-    echo "== differential scale corpus (262k globals vs GNU ld) =="
-    uv run --managed-python --script scripts/difftest-scale.py || exit 1
-    echo
+    run_stage "differential scale corpus (262k globals vs GNU ld)" \
+        uv run --managed-python --script scripts/difftest-scale.py || exit 1
     # Short per-fuzzer budgets catch regressions; FUZZ_SECS sets soak duration.
-    echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer) =="
+    echo "== fuzz sweep (${FUZZ_SECS}s per fuzzer, ${FUZZ_SEED:+FUZZ_SEED=}${FUZZ_SEED:-default seeds}) =="
     source scripts/fuzz-runners.sh
     build_fuzz_runners || exit 1
     # Summaries print in this order once every fuzzer has finished.
     fuzz_report() {
-        local label=$1 log=$2 status=$3
+        local label=$1 log=$2 status=$3 command=$4
         printf '  %-24s %s\n' "$label" "$(tail -1 "$log")"
         case $label in
             fuzz-symbolized-*|fuzz-script-exact|fuzz-incremental-lua)
@@ -456,7 +499,11 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
             *)
                 grep -E "^(skipping|\[)" "$log" | head -3 | sed 's/^/      /' ;;
         esac
-        [ "$status" = 0 ]
+        stage_passed "$label" "$log" "$status" && return
+        # The cases it kept are lost with a CI runner.
+        echo "      status $status: $command"
+        tail -n 40 "$log" | cut -c1-400 | sed 's/^/      /'
+        return 1
     }
     for f in fuzz fuzz-semantic fuzz-relocatable fuzz-archive \
              fuzz-dso fuzz-text fuzz-text-semantic fuzz-symbol-options \
@@ -490,7 +537,8 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     for arch in x64 arm64; do
         fuzz_command fuzz-pe-relink-behavior
         fuzz_start "fuzz-pe-relink-behavior ($arch)" "${runner[@]}" \
-            --bald "$PWD/target/release/bald" --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS"
+            --bald "$PWD/target/release/bald" --arch "$arch" --seeds 1000 --steps 15 --seconds "$FUZZ_SECS" \
+            ${FUZZ_SEED:+--seed "$FUZZ_SEED"}
     done
     fuzz_fail=0
     fuzz_finish || fuzz_fail=1
@@ -510,13 +558,20 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
     echo
     echo "== execute-what-you-link corpus =="
     cat "$tail_dir/corpus.log"
+    tail_failed=0
+    stage_passed "incremental soak" "$tail_dir/soak.log" "$soak_rc" || tail_failed=1
+    stage_passed "execute-what-you-link corpus" "$tail_dir/corpus.log" "$corpus_rc" || tail_failed=1
     rm -rf "$tail_dir"
-    if [ "$soak_rc" -ne 0 ]; then exit "$soak_rc"; fi
-    if [ "$corpus_rc" -ne 0 ]; then exit "$corpus_rc"; fi
+    [ "$tail_failed" = 0 ] || exit 1
     echo
-    echo "== self-host =="
-    ./scripts/selfhost.sh || exit 1
+    run_stage "self-host" ./scripts/selfhost.sh || exit 1
 fi
 
 echo
-echo "ALL GREEN (skips above are visible, not hidden)"
+if [ "${#stages_not_run[@]}" -ne 0 ]; then
+    echo "${#stages_not_run[@]} STAGES CHECKED NOTHING on this host:"
+    printf '  %s\n' "${stages_not_run[@]}"
+    echo "Every other stage passed (their skips are listed above)"
+else
+    echo "ALL GREEN (skips above are visible, not hidden)"
+fi

@@ -1,7 +1,7 @@
 import Control_bald_arithmetic
 import Control_bald_layout_segments
 import Control_bald_output_apply_x86_64
-import Control_bald_output_patch
+import Control_bald_output_program_headers
 import DynTlsLayoutMir
 import Decision
 import ElfExpr
@@ -11,7 +11,7 @@ successful x86-64 offset paths. The scan itself has an independent functional
 proof in DynTlsRefines. The weak-base lookup and symbol resolution are
 inputs to the expressions checked here. -/
 open Aeneas.Control.Data Control_bald_arithmetic Control_bald_layout_segments
-open Control_bald_output_apply_x86_64 Control_bald_output_patch Control_bald_elf_types
+open Control_bald_output_apply_x86_64 Control_bald_output_program_headers Control_bald_elf_types
 open Observe Observe.Math ElfExpr Relr Relr.Dynamic.TlsLayout.Mir
 set_option maxHeartbeats 4000000
 set_option maxRecDepth 8192
@@ -31,10 +31,10 @@ def flag (t : Table) : Option Nat := do
 
 def header (t : Table) (h : Header) : Option (List Nat) := do
   let e ← trace t [("bald_elf_types::PT_TLS",← constant data_fn_ptTls .u32),
-    ("bald_elf_types::PF_R",← flag data_fn_pfR), ("_3.offset",h.offset), ("_3.vaddr",h.vaddr),
-    ("_3.paddr",h.paddr), ("_3.filesz",h.filesz), ("_3.memsz",h.memsz), ("_3.align",h.align)]
-    [(0,[4,5,6,7,8,9])]
-  let args ← fieldArgs t 0 "_0" "bald_elf_abi::Phdr"
+    ("bald_elf_types::PF_R",← flag data_fn_pfR), ("_2.offset",h.offset), ("_2.vaddr",h.vaddr),
+    ("_2.paddr",h.paddr), ("_2.filesz",h.filesz), ("_2.memsz",h.memsz), ("_2.align",h.align)]
+    [(2,[9,10,11,12,13,14])]
+  let args ← fieldArgs t 2 "_8" "bald_elf_abi::Phdr"
   return (← args.mapM (put e)).flatten
 
 theorem bytes (h : Header) : header data_fn_phdr h = some (programHeader h) := by rfl
@@ -49,17 +49,20 @@ def clip (t : Table) (hi : Nat) (s : Section) : Option Nat := do
 theorem fileEnd (hi : Nat) (s : Section) : clip data_fn_clip hi s = some (clippedEnd hi s) := by rfl
 
 def offset (tp : Bool) (symbol addend base : Nat) : Option Nat := do
-  let e ← trace data_fn_applyTls [("_11",symbol), ("_2.symbol",symbol), ("_2.addend",addend),
-    ("_2.thread_pointer",base), ("_15",base)]
-    ([(0,[5,6,7])] ++ if tp then [(2,[13,10]), (3,[14,9])] else [(15,[31,32,30]), (16,[33,9])])
-  e.lookup "_9"
+  let e ← if tp then
+      trace data_fn_tpOffset [("_3",symbol), ("_1.addend",addend), ("_1.thread_pointer",base)]
+        [(1,[5,2]), (2,[6,0])]
+    else
+      trace data_fn_dtpOffset [("_1.symbol",symbol), ("_1.addend",addend), ("_5",base)]
+        [(0,[3,4,2]), (2,[0])]
+  e.lookup "_0"
 
 theorem offsets (s a b : Nat) :
     offset true s a b = some (tpOff s a b) ∧ offset false s a b = some (dtpOff s a b) :=
   ⟨rfl, rfl⟩
 
 def localValue (t : Table) (symbol addend tp : Nat) : Option Nat := do
-  let e ← trace t [("_1.addend",addend)] [(1,[3,0])]
+  let e ← trace t [("_2",addend)] [(1,[4,0])]
   let e ← trace data_fn_localOffset [("_3",symbol), ("_1.thread_pointer",tp), ("_6",← e.lookup "_0")]
     [(1,[5,2]), (3,[0])]
   e.lookup "_0"
@@ -88,13 +91,25 @@ def subtract (t : Table) := writes t [
 
 theorem flags : flag data_fn_shfAlloc = some 2 ∧ flag data_fn_shfTls = some 1024 ∧
     flag data_fn_execFlag = some 4 ∧ compareOps data_fn_includeFile ∧ layoutOps data_fn_layout ∧
-    subtract data_fn_align ∧ writes data_fn_applyTls [
-      (5,"_16",.use (.copy "(*_2.layout).34" .bool)),
-      (6,"_17",.use (.copy "(*_2.layout).21" .bool)),
-      (9,"_19",.binary .and (.move "_20" .u64) (.read "bald_elf_types::SHF_EXECINSTR" .u64)),
-      (9,"_18",.binary .ne (.move "_19" .u64) (.int .u64 0)),
-      (10,"_15",.use (.copy "_7" .i64)), (19,"_39",.use (.copy "_9" .i64)),
-      (36,"_58",.use (.copy "_9" .i64)), (38,"_49",.use (.copy "_9" .i64))] := by
+    subtract data_fn_align ∧ writes data_fn_dtpBase [
+      (0,"_2",.use (.copy "(*_1.layout).34" .bool)),
+      (1,"_3",.use (.copy "(*_1.layout).21" .bool)),
+      (4,"_5",.binary .and (.move "_6" .u64) (.read "bald_elf_types::SHF_EXECINSTR" .u64)),
+      (4,"_4",.binary .ne (.move "_5" .u64) (.int .u64 0)),
+      (5,"_0",.use (.copy "_1.thread_pointer" .i64)),
+      (8,"_15",.use (.copy "_1.dynamic_thread_pointer" .i64))] ∧
+    writes data_fn_dtpOffset [
+      (1,"_5",.call "bald_output_apply_x86_64::tls::dtp_base" [.move "_6" .other])] ∧
+    writes data_fn_localOffset [
+      (2,"_7",.use (.copy "(*_1.layout).34" .bool)), (2,"_8",.use (.copy "_1.addend" .i64)),
+      (2,"_6",.call "bald_output_apply_x86_64::tls::tls_bias" [.move "_7" .bool,.move "_8" .i64])] ∧
+    writes data_fn_applyTls [
+      (2,"_0",.call "bald_output_apply_x86_64::tls::put_i32"
+        [.move "_4" .other,.move "_5" .other,.move "_6" .i64,.move "_8" .other]),
+      (5,"_19",.cast .u64 (.move "_20" .i64)),
+      (8,"_0",.call "bald_output_apply_x86_64::tls::put_i32"
+        [.move "_10" .other,.move "_11" .other,.move "_12" .i64,.move "_14" .other]),
+      (11,"_26",.cast .u64 (.move "_27" .i64))] := by
   decide +kernel
 
 end Tls
@@ -109,27 +124,29 @@ def main : IO Unit := do
     (fun b => includeFile 1 2 ⟨if b 2 then 2 else 0, if b 3 then 1 else 0, 0, 0,
       if b 1 then 1 else 0, 1, b 0, false⟩)
     [(6,"move _14 < move _15",true), (10,"const false",false)] {} [1,3,4,5]
-  decisions "DTP base" fn_applyTls 3
-    (fun b => [(5,bit (b 0)),(6,bit (b 1)),(9,bit (b 2))])
+  require fn_tpOffset [(0,"::tls_symbol")]
+  decisions "DTP base" fn_dtpBase 3
+    (fun b => [(0,bit (b 0)),(1,bit (b 1)),(4,bit (b 2))])
     (fun b => dtpBase (b 0) (b 1) (b 2) 1 0)
-    [(10,"copy _7",1),(13,"::weak_dtp_base",0)] {entry := 5, stop := [15]} [5,6,9]
+    [(5,"copy _1.thread_pointer",1),(8,"::weak_dtp_base",0)] {} [0,1,4]
   for (kind,n) in ["Tp32","Tp64","Dtp32","Dtp64"].zip widths do
     check "TLS offset source" fn_applyTls [[kind.startsWith "Tp"]]
-      [(1,"::tls_symbol",true),(5,".34",false)] [] {choices := [[(0,kind)]], stop := [2,6,12]}
+      [(1,"::tp_offset",true),(4,"::tp_offset",true),(7,"::dtp_offset",false),(10,"::dtp_offset",false)] []
+      {choices := [[(0,kind)]]}
     check "TLS store width" fn_applyTls [[n]]
-      [(19,"::put_i32",4),(38,"::put_i32",4),(36,"::write64_at_off",8)] []
-      {entry := 18, choices := [[(18,kind)]], stop := [20,37,39]}
+      [(2,"::put_i32",4),(8,"::put_i32",4),(5,"::write64_at_off",8),(11,"::write64_at_off",8)] []
+      {choices := [[(0,kind)]]}
   rejectChanges data_fn_layout Tls.layoutOps [
     (33,"_36",.binary .ge (.move "_37" .u64) (.move "_38" .u64)),
     (38,"_44",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::min" [.move "_45" .u64,.move "_46" .u64]),
     (18,"_87",.use (.copy "_18.memsz" .u64))]
   let h : Header := ⟨11,12,13,14,15,16⟩
   rejectChanges data_fn_phdr (fun t => Tls.header t h == some (programHeader h))
-    [(0,"_7",.use (.copy "_3.memsz" .u64))]
+    [(2,"_12",.use (.copy "_2.memsz" .u64))]
   rejectChanges data_fn_includeFile Tls.compareOps
     [(3,"_6",.binary .ne (.move "_7" .u64) (.int .u64 1))]
   rejectChanges data_fn_bias (fun t => Tls.localValue t 5 19 33 == some (relaxedLld 5 19 33))
-    [(1,"_0",.call "core::num::{i64}::wrapping_add" [.move "_3" .i64, .int .i64 8])]
+    [(1,"_0",.call "core::num::{i64}::wrapping_add" [.move "_4" .i64, .int .i64 8])]
   let s : Section := ⟨2,10,10,16,8,1,false,true⟩
   rejectChanges data_fn_clip (fun t => Tls.clip t 13 s == some (clippedEnd 13 s))
     [(1,"_6",.call "core::cmp::impls::{impl core::cmp::Ord for u64}::max" [.move "_7" .u64,.move "_8" .u64])]

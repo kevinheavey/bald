@@ -5,7 +5,7 @@ use super::support::{Case, MSVC, NO_CORE, windows_cases};
 #[test]
 fn dll_weak_definition() {
     if !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     let case = Case::new(MSVC);
@@ -46,7 +46,7 @@ fn assert_weak_exports(case: &Case) {
 #[test]
 fn symbol_visibility() {
     if !has("llvm-readobj") {
-        eprintln!("requires llvm-readobj");
+        eprintln!("skipping: requires llvm-readobj");
         return;
     }
     for case in windows_cases() {

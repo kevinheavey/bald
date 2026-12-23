@@ -185,7 +185,7 @@ fn orphan_error_ignores_got_sections_s390x_and_ppc64_never_make() {
     for (triple, script, source) in cases {
         let gcc = format!("{triple}-gcc");
         if !available(&gcc) {
-            eprintln!("skipping {triple}: {gcc} not installed");
+            eprintln!("skipping: {triple}: {gcc} not installed");
             continue;
         }
         let t = TestDir::new();

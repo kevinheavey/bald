@@ -73,11 +73,10 @@ pub struct ElfHeaderLayout<'a> {
 /// A LOAD with nothing in the file (NOBITS alone) still names a place in it. The loader maps the file page at that
 /// offset over the LOAD's first page, so where another LOAD's file bytes share that page it must be theirs: the same
 /// file page those bytes come from. Otherwise the lowest offset congruent to its address, as GNU ld gives: past the
-/// end, llvm-objcopy refuses the image.
-fn empty_load_offset(segments: &[Segment], seg: &Segment, p_align: u64) -> u64 {
-    let p_align = p_align.max(1);
-    let page = seg.vaddr & !(p_align - 1);
-    let mut at = seg.vaddr % p_align;
+/// end, llvm-objcopy refuses the image. A section can raise `p_align` beyond the page that the loader maps.
+fn empty_load_offset(segments: &[Segment], seg: &Segment, page: u64, p_align: u64) -> u64 {
+    let page = seg.vaddr & !(page.max(1) - 1);
+    let mut at = seg.vaddr % p_align.max(1);
     let mut nearest = 0;
     for other in segments {
         if other.filesz != 0
@@ -326,7 +325,11 @@ fn load_row(layout: &ElfHeaderLayout<'_>, seg: &Segment) -> Phdr {
     Phdr {
         p_type: PT_LOAD,
         p_flags: seg.flags,
-        p_offset: if seg.filesz == 0 { empty_load_offset(layout.segments, seg, p_align) } else { seg.offset },
+        p_offset: if seg.filesz == 0 {
+            empty_load_offset(layout.segments, seg, layout.load_align, p_align)
+        } else {
+            seg.offset
+        },
         p_vaddr: seg.vaddr,
         // Only a script's AT separates the two: firmware runs .data from
         // RAM and is flashed with it sitting in ROM.

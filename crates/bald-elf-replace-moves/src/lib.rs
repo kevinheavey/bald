@@ -158,7 +158,8 @@ pub fn adopt<'a>(
         }
     };
     if let Some(at) = at {
-        changed[at].old = whole(&changed[at].object)?;
+        let takes = std::mem::take(&mut changed[at].old.takes);
+        changed[at].old = Old { takes, ..whole(&changed[at].object)? };
         return Ok(());
     }
     let object = Object::parse_in(par, data, copies)?;

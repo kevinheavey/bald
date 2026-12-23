@@ -16,7 +16,7 @@ fn report(t: &TestDir, personality: &str) -> (String, String) {
 
 #[test]
 fn commons_are_reported_where_each_linker_reports_them() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source("m.s", ".comm c1,4,4\n.globl main\nmain: ret\n.section .note.GNU-stack,\"\",@progbits\n");
     t.add_source(
         "n.s",
@@ -43,7 +43,7 @@ fn commons_are_reported_where_each_linker_reports_them() {
 /// one's in no output. Bald dropped them all.
 #[test]
 fn a_file_owning_live_common_keeps_its_comment_under_gc() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let comment = |name: &str, size: u32| {
         format!(
             ".comm x,{size},4\n.section .comment,\"MS\",@progbits,1\n.asciz \"{name}\"\n.section .note.GNU-stack,\"\",@progbits\n"

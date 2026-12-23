@@ -179,9 +179,9 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   · cases optimization.opt_level <;> simp [core.option.Option.is_some_and,
       bald_args_build_elf.build_elf_args.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once]
   refine past ?_ fun held kept => ?_
-  · split
-    · rcases b.link.z.execstack with _ | _ | _ <;> simp [core.cmp.PartialEq.ne.trait_default,
-        core.cmp.PartialEq.ne.default,core.cmp.impls.PartialEqBool.eq]
+  · unfold bald_args_z_loader.stack_permission
+    split
+    · rcases b.link.z.execstack with _ | _ | _ <;> simp [core.cmp.impls.PartialEqBool.eq]
     · exact ⟨_,rfl⟩
   refine past ?_ fun header index => ?_
   · (repeat' split) <;> first | exact ⟨_,rfl⟩ | (cases kind <;> exact ⟨_,bind_ok _ _⟩)
@@ -199,10 +199,11 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   rotate_left
   · change held = _ ↔ _
     clear * - kept
+    unfold bald_args_z_loader.stack_permission at kept
     generalize b.link.z.execstack = asked at kept ⊢
     generalize b.link.z.flags.execstack_if_needed = needed at kept
     rcases asked with _ | _ | _ <;> cases needed <;>
-      simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,core.cmp.impls.PartialEqBool.eq] at kept <;>
+      simp [core.cmp.impls.PartialEqBool.eq] at kept <;>
       simp [← kept]
   · change relro = _
     clear * - protect normal order

@@ -55,6 +55,7 @@ fn merge(inputs: &[&[(u64, u64)]]) -> anyhow::Result<Attributes> {
 #[test]
 fn a34_attrs_01_wmmx_args_mismatch_is_refused() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert!(merge(&[&[(29, 1)], &[(6, 2)]]).is_err());
@@ -65,6 +66,7 @@ fn a34_attrs_01_wmmx_args_mismatch_is_refused() {
 #[test]
 fn a34_attrs_02_fp16_format_mismatch_is_refused() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert!(merge(&[&[(38, 1)], &[(38, 2)]]).is_err());
@@ -74,6 +76,7 @@ fn a34_attrs_02_fp16_format_mismatch_is_refused() {
 #[test]
 fn a34_attrs_03_pcs_config_keeps_the_first_platform() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(int(&merge(&[&[(13, 1)], &[(13, 3)]]).unwrap(), 13), 1);
@@ -83,6 +86,7 @@ fn a34_attrs_03_pcs_config_keeps_the_first_platform() {
 #[test]
 fn a34_attrs_04_forced_wide_enums_take_the_input_size() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(int(&merge(&[&[(26, 3)], &[(26, 1)]]).unwrap(), 26), 1);
@@ -92,6 +96,7 @@ fn a34_attrs_04_forced_wide_enums_take_the_input_size() {
 #[test]
 fn a34_attrs_05_virtualization_use_unions_the_bits() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(int(&merge(&[&[(68, 1)], &[(68, 2)]]).unwrap(), 68), 3);
@@ -100,6 +105,7 @@ fn a34_attrs_05_virtualization_use_unions_the_bits() {
 #[test]
 fn a34_attrs_06_legacy_mpextension_moves_to_the_current_tag() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     for inputs in [&[&[(70u64, 1u64)][..], &[(6, 2)]][..], &[&[(6, 2)], &[(70, 1)]]] {
@@ -111,6 +117,7 @@ fn a34_attrs_06_legacy_mpextension_moves_to_the_current_tag() {
 #[test]
 fn a34_attrs_07_dsp_extension_follows_the_architecture() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(int(&merge(&[&[(6, 2)], &[(6, 2), (46, 1)]]).unwrap(), 46), 0);
@@ -120,6 +127,7 @@ fn a34_attrs_07_dsp_extension_follows_the_architecture() {
 #[test]
 fn a34_attrs_08_div_use_follows_the_architecture() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(int(&merge(&[&[(6, 2), (44, 0)], &[(6, 10), (7, 82), (44, 1)]]).unwrap(), 44), 0);
@@ -129,6 +137,7 @@ fn a34_attrs_08_div_use_follows_the_architecture() {
 #[test]
 fn a34_attrs_09_sb_relative_data_conflicts_with_r9_use() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert!(merge(&[&[(6, 2)], &[(15, 2)]]).is_err());
@@ -138,6 +147,7 @@ fn a34_attrs_09_sb_relative_data_conflicts_with_r9_use() {
 #[test]
 fn a34_attrs_10_identical_inputs_are_still_merged() {
     if !available("llvm-mc") {
+        eprintln!("skipping: llvm-mc is not available");
         return;
     }
     assert_eq!(int(&merge(&[&[(27, 3)], &[(27, 3)]]).unwrap(), 27), 3);

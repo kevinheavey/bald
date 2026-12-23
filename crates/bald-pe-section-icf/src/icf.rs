@@ -1,6 +1,7 @@
 use crate::IcfOptions;
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
+use bald_pe_icf_types::Target;
 use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 use rustc_hash::FxHashMap;
@@ -14,6 +15,7 @@ pub fn fold_reusing<'a>(
     unique: Option<&[Vec<bool>]>,
     phase: &mut dyn FnMut(&str),
     options: IcfOptions<'_>,
+    entry_thunks: &[(InputSectionRef, (InputSectionRef, u32))],
 ) -> FxHashMap<InputSectionRef, InputSectionRef> {
     let Some(mut candidates) =
         bald_pe_icf_candidates::build_reusing(par, objects, roles, kept, unique, phase, options.reuse)
@@ -31,6 +33,16 @@ pub fn fold_reusing<'a>(
         options.command_absolute_values,
         options.imports,
     );
+    // An ARM64EC function folds with one whose entry thunk is the same, as
+    // its unwind data does: they are part of what the function is.
+    let bald_pe_icf_types::Candidates { ids, nodes, .. } = &mut candidates;
+    let id = |input: InputSectionRef| ids[input.object().index()][input.section().index()].get();
+    for &(function, (thunk, value)) in entry_thunks {
+        if let Some(function) = id(function) {
+            let thunk = id(thunk).map_or(Target::Section(thunk, value), |id| Target::Candidate(id, value));
+            nodes[function as usize].children.push(thunk);
+        }
+    }
     bald_pe_icf_refine::fold_reusing(
         par,
         &candidates.nodes,

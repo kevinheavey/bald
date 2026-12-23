@@ -1,25 +1,25 @@
 use anyhow::{Context as _, Result};
 use bald_coff::CoffObject;
-use bald_coff_types::{
-    IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386, IMAGE_REL_AMD64_ADDR32NB,
-    IMAGE_REL_AMD64_SECREL, IMAGE_REL_AMD64_SECTION, IMAGE_REL_ARM64_ADDR32NB, IMAGE_REL_ARM64_SECREL,
-    IMAGE_REL_ARM64_SECTION, IMAGE_REL_I386_DIR32NB, IMAGE_REL_I386_SECREL, IMAGE_REL_I386_SECTION, Reloc,
-};
-use bald_error::implementation::integer_context as int_context;
-use bald_output_field::Field;
+use bald_coff_types::Reloc;
 use bald_pe_names::names::NameMap;
+use bald_pe_output_field::Failure;
+use bald_pe_reloc_field::{RelocInput, debug};
 use bald_pe_write_plan::{Def, NO_RVA, OutSec, Placement, RelocTarget};
 use bald_pe_write_types::OutputSectionId;
 
 pub type Fallback<'a> = dyn Fn(usize, Reloc) -> Option<RelocTarget> + Sync + 'a;
 
-fn relocation_field<'a, const N: usize>(
-    debug: &'a mut [u8],
-    at: usize,
-    object_name: &str,
-    name: &str,
-) -> Result<Field<'a, N>> {
-    Field::at(debug, at).with_context(|| format!("{object_name}: debug {name} field is out of bounds"))
+#[cold]
+fn refused(failure: Failure, kind: debug::Kind, object: &str) -> anyhow::Error {
+    let name = match kind {
+        debug::Kind::Offset => "SECREL",
+        debug::Kind::Number => "SECTION",
+        debug::Kind::Rva => "ADDR32NB",
+    };
+    if let Failure::Outside(_) = failure {
+        return anyhow::anyhow!("{object}: debug {name} field is out of bounds");
+    }
+    anyhow::anyhow!("{object}: debug {name} relocation value exceeds 32 bits")
 }
 
 pub struct Context<'a, 'data> {
@@ -137,7 +137,6 @@ pub fn relocate(
         let Some(target) = target else {
             continue;
         };
-        let at = reloc.virtual_address as usize;
         let out = target.out().or_else(|| {
             (!target.absolute())
                 .then(|| bald_pe_write_plan::section_at_rva(context.output_sections, target.rva))
@@ -152,48 +151,29 @@ pub fn relocate(
                     .context("debug relocation target precedes its PE section")
             })
             .transpose()?;
-        match (machine, reloc.rtype) {
-            (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_SECREL)
-            | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_SECREL)
-            | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_SECREL) => {
-                // MSVC/LLD leave CodeView SECREL addends unchanged for absolutes.
-                let Some(section_offset) = section_offset else {
-                    continue;
-                };
-                let mut field = relocation_field::<4>(debug, at, &object.name, "SECREL")?;
-                let offset = u32::try_from(section_offset)
-                    .map_err(|error| int_context(error, "debug SECREL target offset exceeds 32 bits"))?;
-                field.write_le(field.read_le().wrapping_add(offset));
-            }
-            (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_SECTION)
-            | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_SECTION)
-            | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_SECTION) => {
-                // Absolute and header symbols use the same sentinel throughout
-                // this debug section. Find it once, only if a SECTION needs it.
-                let section_number = match output {
-                    Some(section) => section.number(),
-                    None => *absolute_number.get_or_insert_with(|| {
-                        context.output_sections.iter().map(OutSec::number).max().unwrap_or(0).wrapping_add(1)
-                    }),
-                };
-                let mut field = relocation_field::<2>(debug, at, &object.name, "SECTION")?;
-                field.write_le(field.read_le().wrapping_add(section_number));
-            }
-            (IMAGE_FILE_MACHINE_AMD64, IMAGE_REL_AMD64_ADDR32NB)
-            | (IMAGE_FILE_MACHINE_ARM64, IMAGE_REL_ARM64_ADDR32NB)
-            | (IMAGE_FILE_MACHINE_I386, IMAGE_REL_I386_DIR32NB) => {
-                let mut field = relocation_field::<4>(debug, at, &object.name, "ADDR32NB")?;
-                let addend = field.read_signed_le();
-                let value = if target.absolute() {
-                    field.read_le().wrapping_add(target.rva.wrapping_sub(context.image_base) as u32)
-                } else {
-                    u32::try_from(i128::from(target.rva) + i128::from(addend))
-                        .map_err(|error| int_context(error, "debug ADDR32NB relocation value exceeds 32 bits"))?
-                };
-                field.write_le(value);
-            }
-            _ => {}
-        }
+        let Some(kind) = debug::kind(machine, reloc.rtype) else {
+            continue;
+        };
+        // Absolute and header symbols use the same sentinel throughout
+        // this debug section. Find it once, only if a SECTION needs it.
+        let section_number = (kind == debug::Kind::Number).then(|| match output {
+            Some(section) => section.number(),
+            None => *absolute_number.get_or_insert_with(|| {
+                context.output_sections.iter().map(OutSec::number).max().unwrap_or(0).wrapping_add(1)
+            }),
+        });
+        let input = RelocInput {
+            target_absolute: target.absolute(),
+            machine,
+            field: reloc.virtual_address as usize,
+            rtype: reloc.rtype,
+            target_rva: target.rva,
+            target_section_offset: section_offset,
+            target_section_number: section_number,
+            site_rva: 0,
+            image_base: context.image_base,
+        };
+        debug::apply(debug, kind, &input).map_err(|failure| refused(failure, kind, &object.name))?;
     }
     Ok(())
 }

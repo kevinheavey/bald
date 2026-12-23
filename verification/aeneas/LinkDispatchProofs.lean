@@ -7,7 +7,7 @@ open LinkReference.Dispatch
 run_cmd do
   for thm in [``bald_output_apply_merge.symbol_value,
       ``Values.read, ``Values.ordinary, ``Values.merged, ``Values.absent, ``Values.fetch_eq,
-      ``bald_output_apply.scalar.write, ``bald_output_apply.scalar.handles,
+      ``bald_output_apply_x86_64_section.scalar.write, ``bald_output_apply_x86_64_section.scalar.handles,
       ``handles, ``scalarChecked, ``scalar_agrees,
       ``Direct.apply, ``Direct.basic.apply, ``Direct.basic.size,
       ``Direct.bald_output_apply_types.RelocationLayout.impl.size_in_place,

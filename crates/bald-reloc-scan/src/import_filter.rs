@@ -1,14 +1,10 @@
 /// Disabled scans leave the 1 KiB table uninitialized.
+#[derive(Default)]
 pub struct ImportFilter(Option<ImportKeys>);
 
 pub struct ImportKeys([u64; 128]);
 
 impl ImportFilter {
-    #[inline(always)]
-    pub fn off() -> Self {
-        Self(None)
-    }
-
     #[inline(always)]
     pub fn enable(&mut self) {
         self.0 = Some(ImportKeys([u64::MAX; 128]));

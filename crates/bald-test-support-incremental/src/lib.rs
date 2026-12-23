@@ -2,6 +2,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod crel;
+pub mod lean;
 pub mod loader_view;
 
 use std::ffi::OsString;

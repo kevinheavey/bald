@@ -12,7 +12,6 @@ use bald_layout_dyn_demand::{
     DemandState, RegularEvent, RegularSchedule,
     ranks::{DsoRanks, FileRanks, InputRanks},
 };
-use bald_layout_dyn_loader::defined_by;
 use bald_resolve_types::{
     Definition, DynamicSource, NSHARDS, NameIndex, PositionalHistory, Resolution, Shard, StrongReference, intern_extra,
 };

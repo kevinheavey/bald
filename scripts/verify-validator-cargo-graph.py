@@ -20,15 +20,15 @@ from validator_interrupt import interrupt
 cargo = load_script("verify-validator-cargo-build.py")
 edits = load_script("verify-validator-cargo-edits.py")
 ROOT = Path(__file__).resolve().parents[1]
-VALIDATOR = "bald-validate"
+LTO = "capture_lto"
 SNAPSHOT = "link_snapshot"
-CONSUMERS = {VALIDATOR, SNAPSHOT}
+CONSUMERS = {LTO, SNAPSHOT}
 BENCH = "bald-bench"
 APPS = CONSUMERS | {BENCH}
-BINS = {VALIDATOR, BENCH, "bald-elf-equiv"}
+BINS = {BENCH, "bald-elf-equiv"}
 DERIVE = "serde_derive"
 MACROS = {"bytemuck_derive", DERIVE}
-LIBRARIES = {"bald_validate", "bald_validate_capture", "bald_validate_slots", "bald_validate_replacement"}
+LIBRARIES = {"bald_validate_capture", "bald_validate_lto"}
 MACRO_LIBS = LIBRARIES | {"serde", "bald_bench_support"}
 MACRO_EDITS = ("macro", "restore")
 DERIVE_FILE = "serde_derive/src/de/struct_.rs"
@@ -40,7 +40,7 @@ CHANGES = {
     # Changing the format string length changes rustc's fmt::Arguments
     # specialization and can drop demand for a selected archive member.
     # Keep this a one-object replacement with the same archive dependencies.
-    "leaf": ("crates/bald-validate/src/main.rs", "cannot read placement witness", "cannot read unstripped binary"),
+    "leaf": ("crates/bald-validate-lto/examples/capture_lto.rs", "expected run DIR DRIVER", "requires run DIR DRIVER"),
     "dependency": ("crates/bald-validate-capture/src/lib.rs", "SHA-256 mismatch:", "SHA-256 conflict:"),
 }
 
@@ -61,7 +61,7 @@ def check_stage(label, programs, rebuilt_libs):
     def targets(kind):
         return {r["target"] for r in programs.values() if r["kind"] == kind}
 
-    require(targets("bin") == BINS and targets("example") == {SNAPSHOT}
+    require(targets("bin") == BINS and targets("example") == CONSUMERS
             and targets("proc-macro") == MACROS and targets("custom-build"), "incomplete graph")
     active = {path: r for path, r in programs.items() if not r["fresh"]}
     if label == "cold":
@@ -70,7 +70,7 @@ def check_stage(label, programs, rebuilt_libs):
         if label in MACRO_EDITS:
             wanted, libs = APPS | {DERIVE}, MACRO_LIBS
         else:
-            wanted = {"leaf": {VALIDATOR}, "dependency": CONSUMERS, "noop": set(), "restart": set()}[label]
+            wanted = {"leaf": {LTO}, "dependency": CONSUMERS, "noop": set(), "restart": set()}[label]
             libs = LIBRARIES if label == "dependency" else set()
         require({r["target"] for r in active.values()} == wanted and len(active) == len(wanted),
                 f"{label} unexpected native rebuilds {list(active)}")
@@ -81,7 +81,7 @@ def check_stage(label, programs, rebuilt_libs):
 def exercise(app, name, label, probe):
     def reject(argv, message):
         result = subprocess.run([app, *argv], capture_output=True, text=True, timeout=30)
-        require(result.returncode == {VALIDATOR: 3, SNAPSHOT: 1, BENCH: 2}[name] and message in result.stderr,
+        require(result.returncode == (2 if name == BENCH else 1) and message in result.stderr,
                 f"{label} {name} wrong diagnostic {result}")
 
     # JSON null reaches the generated Visitor::expecting. Use the right
@@ -91,13 +91,11 @@ def exercise(app, name, label, probe):
     if name == BENCH:
         reject(["confirm", path, "--estimate", "--blocks", "1"], f"invalid type: null, expected {kind} Plan")
         return
-    command = "--replay-capture" if name == VALIDATOR else "replay"
-    reject([command, probe, sha256_file(path)], f"invalid type: null, expected {kind} Manifest")
-    if name == VALIDATOR:
-        diagnostic = CHANGES["leaf"][1 if label in ("cold", "noop") else 2]
-        reject(["--replaced", "--stripped-from", probe / "absent", path, path], diagnostic)
+    reject(["replay", probe, sha256_file(path)], f"invalid type: null, expected {kind} Manifest")
+    if name == LTO:
+        reject([], CHANGES["leaf"][1 if label in ("cold", "noop") else 2])
     reason = "conflict" if label in ("dependency", *MACRO_EDITS, "restart") else "mismatch"
-    reject([command, probe, "0" * 64], f"SHA-256 {reason}:")
+    reject(["replay", probe, "0" * 64], f"SHA-256 {reason}:")
 
 
 def pinned(directory, pin):
@@ -109,7 +107,7 @@ def pinned(directory, pin):
 def affected_libraries(name):
     if name == BENCH:
         return {"bald_bench_support", "serde"}
-    return (LIBRARIES if name == VALIDATOR else {"bald_validate_capture"}) | {"serde"}
+    return (LIBRARIES if name == LTO else {"bald_validate_capture"}) | {"serde"}
 
 
 def check_archives(history, libraries, name):
@@ -175,15 +173,13 @@ def check_edit(args, label, row, old, current, archives):
     if label == "dependency" or (label in MACRO_EDITS and name in APPS):
         lib = "bald_bench_support" if name == BENCH else "bald_validate_capture"
         archive, = [p for p, (target, _) in archives.items() if target == lib]
-        reason = "missing aligned" if label == "dependency" else "unrelocated byte"
-        tasks.append(("stale_archive", reject_old_input, (args, old, current, archive, reason)))
+        tasks.append(("stale_archive", reject_old_input, (args, old, current, archive, "contradiction: ")))
     if label in MACRO_EDITS and name in (BENCH, DERIVE):
         obj = changed_object(old, current)
-        reason = "missing aligned" if name == DERIVE else "unrelocated byte"
-        tasks.append(("stale_object", reject_old_input, (args, old, current, obj, reason)))
+        tasks.append(("stale_object", reject_old_input, (args, old, current, obj, "contradiction: ")))
         row["changed_object"] = obj.name
     if name == DERIVE:
-        tasks.append(("stale_metadata", reject_old_input, (args, old, current, Path("rmeta.o"), "wrong .rustc metadata")))
+        tasks.append(("stale_metadata", reject_old_input, (args, old, current, Path("rmeta.o"), "changed contents of (.rustc)")))
 
     if len(tasks) == 1:
         key, fn, fn_args = tasks[0]
@@ -256,7 +252,7 @@ def check_delta(name, label, changed):
                 and any(p.startswith("serde_derive-") and "-cgu." in p and p.endswith(".rcgu.o") for p in changed),
                 f"unexpected derive inputs {changed}")
     elif label == "leaf":
-        require(name == VALIDATOR and len(changed) == 1 and "-cgu." in changed[0]
+        require(name == LTO and len(changed) == 1 and "-cgu." in changed[0]
                 and changed[0].endswith(".rcgu.o"), f"unexpected leaf inputs {changed}")
     elif label == "dependency" or label in MACRO_EDITS:
         expected = affected_libraries(name)
@@ -270,8 +266,8 @@ def check_delta(name, label, changed):
         require(not changed, f"{label} changed inputs {changed}")
 
 
-def reject_predecessor(args, before, current, after=None):
-    stale = edits.stale_control(args, before, current, after=after)
+def reject_predecessor(args, before, current):
+    stale = edits.stale_control(args, before, current)
     require(stale["status"] == "contradiction" and stale["diagnostic"].startswith("contradiction:"),
             f"stale image was not rejected by the checker {stale}")
     return stale["diagnostic"]
@@ -281,7 +277,7 @@ def publications(args, driver, output, name, stages, *, stable_name=None, interr
     """Replay a sequence of Cargo captures using one incremental output."""
     directory = args.work / name
     directory.mkdir()
-    first = previous = baseline = None
+    first = previous = None
     last_digest = previous_pin = None
     for label, (source, pin) in stages:
         original = pinned(source, pin)
@@ -315,8 +311,6 @@ def publications(args, driver, output, name, stages, *, stable_name=None, interr
             require(interrupted == saved, "recovery changed inputs or command")
         from concurrent.futures import ThreadPoolExecutor
 
-        if route == "startup":
-            baseline = None
         stale_args = None
         if label not in ("noop", "restart"):
             if label == "recovery":
@@ -324,16 +318,16 @@ def publications(args, driver, output, name, stages, *, stable_name=None, interr
                 # the image from before the edit is necessarily stale.
                 stale_args = (args, directory / "cold", dest)
             elif previous:
-                stale_args = (args, previous, dest, baseline)
+                stale_args = (args, previous, dest)
         if stale_args is not None and getattr(args, "runs", 0) == 0:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                row_fut = pool.submit(cargo.capture.survey.replay, name, dest, digest, args, after=baseline)
+                row_fut = pool.submit(cargo.capture.survey.replay, name, dest, digest, args)
                 stale_fut = pool.submit(reject_predecessor, *stale_args)
                 row = row_fut.result()
                 require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
                 stale_verdict = stale_fut.result()
         else:
-            row = cargo.capture.survey.replay(name, dest, digest, args, after=baseline)
+            row = cargo.capture.survey.replay(name, dest, digest, args)
             require(row["status"] == "verified" and not row["blockers"], f"{label} {row}")
             stale_verdict = reject_predecessor(*stale_args) if stale_args is not None else None
         row.update(stage=label, route=route, changed=changed, output_sha256=saved["output_sha256"],
@@ -344,8 +338,6 @@ def publications(args, driver, output, name, stages, *, stable_name=None, interr
             require(row["output_sha256"] == last_digest, "null link changed image")
         elif stale_verdict is not None:
             row["stale"] = stale_verdict
-        if route == "startup":
-            baseline = (dest, digest)
         previous, previous_pin, last_digest = dest, digest, row["output_sha256"]
         print(name, label, route, row["diagnostic"].splitlines()[0], flush=True)
         yield row
@@ -356,10 +348,12 @@ def incremental(args, driver, output, probe, name, stages):
     for row in publications(args, driver, output, name, stages.items()):
         label, route = row["stage"], row["route"]
         check_delta(name, label, row["changed"])
-        if label == "leaf" or label == "dependency" and name == SNAPSHOT:
+        if label == "leaf":
+            require(route in ("patch-link", "replace-link"), f"{name} leaf needs a fast relink: {route}")
+        if label == "dependency" and name == SNAPSHOT:
             detail = row.get("replacement") or row.get("fallback")
             require(route == "replace-link", f"{name} {label} needs a replacement: {route} ({detail})")
-        if label in MACRO_EDITS and name != VALIDATOR:
+        if label in MACRO_EDITS and name != LTO:
             require(route in ("patch-link", "replace-link"), f"{name} {label} needs a fast relink: {route}")
         exercise(output, name, label, probe)
         history.append(row)
@@ -375,7 +369,7 @@ def recover_consumers(args, driver, outputs, probe, histories):
     streams = {}
     for name in sorted(CONSUMERS):
         stages = histories[name]
-        old = stages["leaf" if name == VALIDATOR else "noop"]
+        old = stages["leaf" if name == LTO else "noop"]
         new = stages["dependency"]
         sequence = [("cold", old)]
         if name == SNAPSHOT:
@@ -396,7 +390,7 @@ def recover_consumers(args, driver, outputs, probe, histories):
         if name == SNAPSHOT and stage == "undo":
             require(row["route"] == "replace-link", "recovered cache failed the next replacement")
         current = stage not in ("cold", "undo", "restart")
-        label = "dependency" if current else ("leaf" if name == VALIDATOR else "cold")
+        label = "dependency" if current else ("leaf" if name == LTO else "cold")
         latest[name] = row["output_sha256"], label
         # The other application must still have the last *verified* bytes
         # and behavior, including at the mixed-version boundary.
@@ -407,7 +401,7 @@ def recover_consumers(args, driver, outputs, probe, histories):
 
     for name in sorted(CONSUMERS):
         advance(name, "cold")
-    advance(VALIDATOR, "dependency")
+    advance(LTO, "dependency")
     for stage in ("interrupted", "recovery", "noop"):
         advance(SNAPSHOT, stage)
     for stage in ("undo", "restart"):
@@ -475,8 +469,8 @@ def verify(args, outputs):
     (probe / "manifest.json").write_text("null")
     driver, env = cargo.setup(args.work, args)
     report = dict(driver_sha256=sha256_file(driver), validator_sha256=sha256_file(args.validator), stages=[])
-    targets = [word for package in sorted(BINS | {"bald-validate-capture"}) for word in ("-p", package)]
-    targets.extend(["--bins", "--example", SNAPSHOT])
+    targets = [word for package in sorted(BINS | {"bald-validate-capture", "bald-validate-lto"}) for word in ("-p", package)]
+    targets.extend(["--bins", "--example", SNAPSHOT, "--example", LTO])
     previous = before_edit = None
     histories = {name: {} for name in APPS | {DERIVE}}
     for label in ("cold", "noop", "leaf", "dependency", *MACRO_EDITS, "restart"):

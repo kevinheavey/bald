@@ -16,7 +16,7 @@ type Section = (String, String, u64, u64);
 
 /// The output's sections, in order.
 fn sections(script: &str) -> Option<Vec<Section>> {
-    let mut t = TestDir::x86_64_quiet()?;
+    let mut t = TestDir::x86_64()?;
     t.add_source("a.s", SOURCE);
     let script = t.write("s.ld", script);
     let (image, output) = t.link(&["-flavor", "ld.lld", "--defsym=__used=1", "-T", script.to_str().unwrap()]);

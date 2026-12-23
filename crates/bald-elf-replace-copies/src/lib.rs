@@ -202,35 +202,131 @@ pub struct ObjectIndex(pub usize);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LinkOrder(pub usize);
 
-/// Record the groups whose global definitions the image kept from this input.
+/// The global definitions that tell whose copy of a COMDAT group the image
+/// has: the signature's, or where that names no symbol (`_ZN1AC5Ev` of a
+/// constructor's two names), all the group's sections define. None for
+/// another group, or one that defines nothing.
+#[derive(Default)]
+pub struct Told<'a>(pub Vec<(&'a [u8], usize, Symbol)>);
+
+impl<'a> Told<'a> {
+    /// What tells each group of `object`.
+    pub fn of(object: &Object<'a>) -> Vec<Self> {
+        let mut told: Vec<Self> = object.groups.iter().map(|_| Self::default()).collect();
+        if told.is_empty() {
+            return told;
+        }
+        for (i, symbol) in object.symbols.iter().enumerate() {
+            let section = symbol.shndx as usize;
+            if symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section() {
+                continue;
+            }
+            let Some(group) = object.group_of.get(section).copied().flatten() else { continue };
+            let (name, signature, names) = (object.symbol_name(i), object.groups[group].signature, &mut told[group].0);
+            if !object.groups[group].comdat || names.first().is_some_and(|(first, ..)| *first == signature) {
+                continue;
+            }
+            if name == signature {
+                names.clear();
+            }
+            names.push((name, section, *symbol));
+        }
+        told
+    }
+
+    /// Whether `globals`, what an object had in the image, has any.
+    pub fn held(&self, globals: &FxHashMap<Vec<u8>, entry::Pinned>) -> bool {
+        self.0.iter().any(|(name, ..)| globals.contains_key(*name))
+    }
+
+    /// Where the image has another's copy, as `elsewhere` gives the
+    /// definitions it has of other objects: each name's, in the sections
+    /// of one copy. (A constructor's `C2` name can be from a group of its
+    /// own, whose signature is another.)
+    pub fn elsewhere(&self, elsewhere: impl Fn(&[u8]) -> Option<Symbol>) -> Option<Symbol> {
+        let (first, ..) = self.0.first()?;
+        let first = elsewhere(first)?;
+        let mut bases: Vec<(usize, u64)> = Vec::new();
+        for &(name, section, symbol) in &self.0 {
+            let base = elsewhere(name)?.value.wrapping_sub(symbol.value);
+            match bases.iter().find(|(of, _)| *of == section) {
+                Some(&(_, at)) if at != base => return None,
+                Some(_) => {}
+                None => bases.push((section, base)),
+            }
+        }
+        Some(first)
+    }
+}
+
+/// An object's place in the link, where it is known.
+pub type Place<'p, T> = &'p dyn Fn(ObjectIndex) -> Option<T>;
+
+/// Give each COMDAT group the `edited` objects have to the first of them and
+/// of the owner `kept_groups` has for it. The order they are listed in is
+/// not the link's: an archive member has no command-line place, and the full
+/// link's order, as the cache records it, tells two copies apart then.
+/// Keeping a copy without knowing it is the earliest would keep one a full
+/// link drops. A group an object the patch leaves alone holds (`elsewhere`)
+/// has none: every copy here is dropped, whatever their order.
+pub fn first_copies<'o, 'a: 'o>(
+    edited: impl Iterator<Item = (ObjectIndex, &'o Object<'a>)>,
+    elsewhere: &dyn Fn(ObjectIndex, usize) -> bool,
+    (order, recorded): (Place<'_, LinkOrder>, Place<'_, u64>),
+    kept_groups: &mut FxHashMap<&'a [u8], ObjectIndex>,
+) -> Result<(), &'static str> {
+    for (here, object) in edited {
+        for (at, group) in object.groups.iter().enumerate().filter(|(_, group)| group.comdat) {
+            if elsewhere(here, at) && !kept_groups.contains_key(group.signature) {
+                continue;
+            }
+            let owner = kept_groups.entry(group.signature).or_insert(here);
+            if *owner == here {
+                continue;
+            }
+            let earlier = match order(here).zip(order(*owner)) {
+                Some((here, there)) => here < there,
+                None => {
+                    let recorded = recorded(here).zip(recorded(*owner));
+                    let (here, there) = recorded.ok_or("unknown order of competing COMDAT copies")?;
+                    here < there
+                }
+            };
+            if earlier {
+                *owner = here;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Record the groups whose global definitions the image kept from this
+/// input, and give each other COMDAT group to `candidate`.
 pub fn record_groups<'a>(
     object: &Object<'a>,
     globals: &FxHashMap<Vec<u8>, entry::Pinned>,
+    told: &[Told<'a>],
     k: ObjectIndex,
     kept_groups: &mut FxHashMap<&'a [u8], ObjectIndex>,
-    mut candidate: impl FnMut(&[u8], usize, &Symbol),
+    mut candidate: impl FnMut(&[u8], &Told<'a>),
 ) {
     if object.groups.is_empty() {
         return;
     }
-    let mut held = vec![false; object.elf.sections.len()];
+    let mut held = vec![false; object.groups.len()];
     for (i, symbol) in object.symbols.iter().enumerate() {
-        let section = symbol.shndx as usize;
         if symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section() {
             continue;
         }
-        let Some(group) = object.group_of.get(section).copied().flatten() else { continue };
-        let name = object.symbol_name(i);
-        let group = &object.groups[group];
-        if globals.contains_key(name) {
-            held[section] = true;
-        } else if group.comdat && name == group.signature {
-            candidate(name, section, symbol);
+        if let Some(group) = object.group_of.get(symbol.shndx as usize).copied().flatten() {
+            held[group] |= globals.contains_key(object.symbol_name(i));
         }
     }
-    for group in object.groups.iter().filter(|group| group.comdat) {
-        if group.members.iter().any(|&member| held[member]) {
+    for ((group, told), held) in object.groups.iter().zip(told).zip(held).filter(|((group, _), _)| group.comdat) {
+        if held {
             kept_groups.entry(group.signature).or_insert(k);
+        } else {
+            candidate(group.signature, told);
         }
     }
 }

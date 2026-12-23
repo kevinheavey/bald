@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+pub mod offsets;
+
 /// Align `value` to a nonzero power of two.
 ///
 /// A malformed input's addresses or alignments can push this past

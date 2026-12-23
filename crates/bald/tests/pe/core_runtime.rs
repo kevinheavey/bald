@@ -569,7 +569,7 @@ fn mingw_images_keep_dwarf_and_a_symbol_table_as_gnu_ld_does() {
         let gxx = format!("{arch}-w64-mingw32-g++");
         let objdump = mingw_tool(arch, "objdump");
         if !available(&gxx) || !available(&objdump) {
-            eprintln!("skipping {arch}: mingw-w64 not installed");
+            eprintln!("skipping: {arch}: mingw-w64 not installed");
             continue;
         }
         let t = P::new();
@@ -700,7 +700,7 @@ fn mingw_header_defaults_are_gnu_lds() {
     for arch in ["x86_64", "i686"] {
         let gcc = format!("{arch}-w64-mingw32-gcc");
         if !available(&gcc) {
-            eprintln!("skipping {arch}: mingw-w64 not installed");
+            eprintln!("skipping: {arch}: mingw-w64 not installed");
             continue;
         }
         let t = P::new();
@@ -827,7 +827,7 @@ fn mingw_programs_see_their_arguments() {
     for arch in ["x86_64", "i686"] {
         let gcc = format!("{arch}-w64-mingw32-gcc");
         if !has(&gcc) {
-            eprintln!("skipping {arch}: mingw-w64 not installed");
+            eprintln!("skipping: {arch}: mingw-w64 not installed");
             continue;
         }
         let t = P::new();
@@ -867,7 +867,7 @@ fn gnu_ld_links_against_bald_import_libraries() {
     {
         let gcc = format!("{arch}-w64-mingw32-gcc");
         if !has(&gcc) {
-            eprintln!("skipping {arch}: mingw-w64 not installed");
+            eprintln!("skipping: {arch}: mingw-w64 not installed");
             continue;
         }
         let t = P::new();

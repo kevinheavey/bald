@@ -723,7 +723,7 @@ sym: .quad 42
         // ADRP at page offset 0xff8.
         let o = assemble(&t, "big.s", &src(8));
         let big = sym_addr(&link(&t, "unfixed", &[&o], &args, Some(1 << 16)), "big");
-        let org = (0xff8 - big) & 0xfff;
+        let org = 0xff8_u64.wrapping_sub(big) & 0xfff;
         let o = assemble(&t, "big.s", &src(if org < 4 { org + 0x1000 } else { org }));
         let args = [&args[..], &["--fix-cortex-a53-843419=adrp"]].concat();
         let exe = link(&t, name, &[&o], &args, Some(1 << 16));
@@ -783,5 +783,54 @@ value2: .quad 2
     assert_eq!(site + distance, sym_addr(&exe, "value2"));
     if let Some(status) = run(&exe) {
         assert_eq!(status, 42);
+    }
+}
+
+/// Stubs follow the last code, not a table behind it: a firmware script ends
+/// `.text` with `.fini_array` between symbols, and exit called the stub's
+/// instructions as a destructor. The aligned table after it stays aligned.
+#[test]
+fn erratum_stubs_stay_out_of_a_table_after_the_code() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let src = r#"
+        .text
+        .globl _start, table, end
+    _start:
+        mov x4, #0
+        ldr x5, [sp]
+        madd x0, x4, x4, x4
+        adr x1, table
+        adr x2, end
+        tst x1, #63
+        b.ne 2f
+    1:  ldr x3, [x1], #8
+        add x0, x0, x3
+        cmp x1, x2
+        b.ne 1b
+    2:  mov x8, #93
+        svc #0
+        .section .table, "a"
+        .balign 64
+    "#;
+    let script = "SECTIONS { . = 0x400000; .text : { *(.text) table = .; *(.table) end = .; } }";
+    let t = A::new();
+    let script = write_fixture(t.path("table.ld"), script);
+    let args = ["--fix-cortex-a53-835769", "-T", script.to_str().unwrap()];
+    let aligned = "SECTIONS { . = 0x400000; .text : { *(.text) *(.table) end = .; } }";
+    let aligned = write_fixture(t.path("aligned.ld"), aligned);
+    let scripted = src.replace("        .balign 64\n", "        .quad 40, 2\n").replace("tst x1, #63", "tst x1, #3");
+    let bounded = src.to_owned() + "table: .quad 40, 2\nend:\n";
+    for (name, src, args) in [
+        ("scripted", &scripted, &args[..]),
+        ("aligned", &bounded.replace("end:", ""), &[args[0], args[1], aligned.to_str().unwrap()]),
+    ] {
+        let o = assemble(&t, &format!("{name}.s"), src);
+        let exe = link(&t, name, &[&o], args, None);
+        let site = sym_addr(&exe, "_start") + 8;
+        let stub = assert_patched(&exe, site, 0x9b04_1080);
+        assert!(stub < sym_addr(&exe, "table"), "{name}: stub at {stub:#x}");
+        if let Some(status) = run(&exe) {
+            assert_eq!(status, 42, "{name}");
+        }
     }
 }

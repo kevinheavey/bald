@@ -119,6 +119,9 @@ impl<'s, 'a> Shows<'s, 'a> {
             for (global, _) in state.weak_copies(index).filter(|&(global, _)| state.weak_copy_counts(global).0 > 1) {
                 copies.entry(global).or_default().push(index);
             }
+            for global in crate::contested::copies(state, index) {
+                copies.entry(global).or_default().push(index);
+            }
             if any && state.atoms(index).any(|atom| runs.get(atom.out_sec as usize) == Some(&true)) {
                 ordered.push(index);
             }

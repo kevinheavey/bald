@@ -56,11 +56,67 @@ pub struct PatternSet<'a> {
     small: Option<&'a [BytePattern]>,
     exact: rustc_hash::FxHashSet<&'a [u8]>,
     globs: Vec<&'a BytePattern>,
+    indexed: Option<GlobIndex<'a>>,
+}
+
+/// Many wildcards, by a literal run each needs: only those whose run a name
+/// holds are matched against it.
+struct GlobIndex<'a> {
+    runs: aho_corasick::AhoCorasick,
+    globs: Vec<Vec<&'a BytePattern>>,
+}
+impl<'a> GlobIndex<'a> {
+    /// Fewer wildcards than this are quicker to try in turn.
+    const MIN: usize = 32;
+
+    /// Takes the wildcards with a run long enough to tell names apart.
+    fn take(patterns: &mut Vec<&'a BytePattern>) -> Option<Self> {
+        if patterns.len() < Self::MIN {
+            return None;
+        }
+        let mut at = rustc_hash::FxHashMap::default();
+        let mut runs = Vec::new();
+        let mut globs: Vec<Vec<&BytePattern>> = Vec::new();
+        for pattern in patterns.iter().copied() {
+            let run = literal_run(pattern.as_bytes());
+            if run.len() >= 3 {
+                let index = *at.entry(run).or_insert_with(|| {
+                    runs.push(run);
+                    globs.push(Vec::new());
+                    globs.len() - 1
+                });
+                globs[index].push(pattern);
+            }
+        }
+        let runs = aho_corasick::AhoCorasick::new(runs).ok()?;
+        patterns.retain(|pattern| literal_run(pattern.as_bytes()).len() < 3);
+        Some(Self { runs, globs })
+    }
+
+    fn matches(&self, name: &[u8]) -> bool {
+        // A run can recur in the name: try its wildcards once.
+        let mut tried = Vec::new();
+        self.runs.find_overlapping_iter(name).any(|found| {
+            let run = found.pattern().as_usize();
+            if tried.contains(&run) {
+                return false;
+            }
+            tried.push(run);
+            self.globs[run].iter().any(|pattern| pattern.matches(name))
+        })
+    }
+}
+
+/// The longest run of plain bytes before a wildcard's first class or escape.
+/// Any name it matches holds that run.
+fn literal_run(pattern: &[u8]) -> &[u8] {
+    let end = pattern.iter().position(|byte| matches!(byte, b'[' | b'\\')).unwrap_or(pattern.len());
+    pattern[..end].split(|byte| matches!(byte, b'*' | b'?')).max_by_key(|run| run.len()).unwrap_or_default()
 }
 impl<'a> PatternSet<'a> {
     pub fn new(patterns: &'a [BytePattern]) -> Self {
         if patterns.len() <= 8 {
-            return Self { small: Some(patterns), exact: Default::default(), globs: Vec::new() };
+            return Self { small: Some(patterns), exact: Default::default(), globs: Vec::new(), indexed: None };
         }
         let mut exact = rustc_hash::FxHashSet::default();
         let mut globs = Vec::new();
@@ -71,14 +127,17 @@ impl<'a> PatternSet<'a> {
                 exact.insert(pattern.as_bytes());
             }
         }
-        Self { small: None, exact, globs }
+        let indexed = GlobIndex::take(&mut globs);
+        Self { small: None, exact, globs, indexed }
     }
     #[inline]
     pub fn matches(&self, name: &[u8]) -> bool {
         if let Some(patterns) = self.small {
             return patterns.iter().any(|pattern| pattern.matches(name));
         }
-        self.exact.contains(name) || self.globs.iter().any(|pattern| pattern.matches(name))
+        self.exact.contains(name)
+            || self.globs.iter().any(|pattern| pattern.matches(name))
+            || self.indexed.as_ref().is_some_and(|globs| globs.matches(name))
     }
 }
 

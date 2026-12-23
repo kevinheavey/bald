@@ -18,7 +18,7 @@ fn b20_symbol_names(symbols: &str) -> Vec<&str> {
 /// Checks the overlapping VMAs are refused with "overlaps section".
 #[test]
 fn pr_18452_bss_overlapping_text_is_rejected() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object =
         gcc(&t, "t.s", "\t.text\n\t.globl main\nmain:\n\t.fill 16,1,0x90\n\t.bss\n\t.globl var2\nvar2:\n\t.space 32\n");
     t.write("t.ld", "SECTIONS {\n  .text 0x8000 : { *(.text) }\n  .bss 0x8008 : { *(.bss) }\n}\n");
@@ -130,7 +130,7 @@ fn pr_18668_aarch64_call_to_far_function_gets_veneer() {
 /// bar@@FOO as global symbols.
 #[test]
 fn pr_18735_relocatable_link_keeps_versioned_symbols() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc(
         &t,
         "pr18735.s",
@@ -205,7 +205,7 @@ fn pr_18878_ppc64le_far_call_to_savegpr_keeps_r12() {
 /// addresses.
 #[test]
 fn pr_18963_script_symbol_arithmetic_is_commutative() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc(&t, "data.s", "\n");
     let script = t.write(
         "pr18963.t",
@@ -233,7 +233,7 @@ fn pr_18963_script_symbol_arithmetic_is_commutative() {
 /// Checks the link through a relative runpath succeeds with `--sysroot`.
 #[test]
 fn pr_18992_relative_runpath_is_not_prefixed_with_sysroot() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     std::fs::create_dir(t.path("dir")).unwrap();
     std::fs::create_dir(t.path("sys")).unwrap();
     let a = gcc_pic(&t, "a.c", "void a(void) {}\n");
@@ -330,7 +330,7 @@ fn pr_19146_plugin_without_argument_is_a_missing_argument() {
 /// Checks they stay global in a --gc-sections link.
 #[test]
 fn pr_19152_gc_sections_keeps_linker_symbols_global() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let object = gcc(&t, "test.s", ".extern _start_ramcode\n.text\n.global init\ninit:\n call _start_ramcode\n");
     let exe = t.path("test");
     let args = ["-m", "elf_x86_64", "--defsym", "_start_ramcode=etext", "-e", "init", "--gc-sections"];
@@ -378,7 +378,7 @@ fn pr_19171_weak_hidden_start_symbol_in_shared_library() {
         let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
         let out = driver(&t, "gcc").args([bits, "m.c", "-L.", "-ldump", &rpath, "-o"]).arg(&exe).output().unwrap();
         if bits == "-m32" && !out.status.success() {
-            eprintln!("skipping i386 run: {}", String::from_utf8_lossy(&out.stderr));
+            eprintln!("skipping: i386 run: {}", String::from_utf8_lossy(&out.stderr));
             continue;
         }
         assert_success(&out);
@@ -394,7 +394,7 @@ fn pr_19171_weak_hidden_start_symbol_in_shared_library() {
 /// to the PC (x86-64) or the GOT (i386).
 #[test]
 fn pr_19175_got_load_of_script_symbol_relaxes_under_bsymbolic() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let script = "EXTERN(_start)\nENTRY(_start)\n\nSECTIONS\n{\n  .text :\n  {\n    _text = .;\n    *(.text*)\n  }\n\
                   }\n";
     let script = t.write("pr19175.t", script);
@@ -456,7 +456,7 @@ fn pr_19188_aarch64_tls_relaxation_without_tls_segment() {
 /// library the output does not need is not reported.
 #[test]
 fn pr_19249_as_needed_library_satisfies_shlib_undefined_check() {
-    let Some(t) = TestDir::x86_64_quiet() else { return };
+    let Some(t) = TestDir::x86_64() else { return };
     let y = gcc_pic(&t, "y.c", "int foo(void) { return 1; }\n");
     let x = gcc_pic(&t, "x.c", "int foo(void);\nint bar(void) { return foo(); }\n");
     let m = gcc_pic(&t, "m.c", "int bar(void);\nint baz(void) { return bar(); }\n");

@@ -41,7 +41,7 @@ impl Case {
         } else if target == "sparc64-linux-gnu" && available("sparc64-linux-gnu-ld") {
             (PathBuf::from("sparc64-linux-gnu-ld"), None)
         } else {
-            eprintln!("skipping {target} GNU reference: cross linker missing");
+            eprintln!("skipping: {target} GNU reference: cross linker missing");
             return false;
         };
         let mut command = Command::new(program);

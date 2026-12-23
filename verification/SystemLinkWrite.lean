@@ -76,7 +76,7 @@ def syntheticData (name : String) : Option ByteArray :=
   | ".interp" => x.plan.options.interp.map fun s => s.toUTF8.push 0
   | ".note.gnu.property" => some x.property
   | ".note.gnu.build-id" => x.plan.options.buildId.map fun n =>
-    join [le 4 4,le 4 n,le 4 3,plain "GNU",le 1 0,le (alignUp n 4) 0]
+    join [le 4 4,le 4 n,le 4 3,plain "GNU",le 1 0,le n 0]
   | ".gnu.hash" => some (x.tables.gnu x.machine)
   | ".hash" => some (x.tables.sysv x.machine)
   | ".dynsym" => some x.symbols

@@ -181,7 +181,8 @@ fn dynsym<'a>(
         .and_then(|bytes| {
             let elf32 = ehdr.e_ident[bald_elf_types::EI_WIDENED_ELF32] == bald_elf_types::ELFCLASS32;
             bald_dso_gnu_hash::GnuHash::parse(bytes, count, elf32)
-        });
+        })
+        .filter(|hash| !hash.crowded());
     Ok(Tables { syms, strtab, hash })
 }
 

@@ -107,7 +107,7 @@ pub fn symbol_values<const N: usize>(exe: &Path, names: [&str; N]) -> [Option<u6
 
 /// GNU ld for differential checks (layout baseline: binutils 2.44). An explicit
 /// reference avoids comparing layout policies from different binutils releases.
-/// A missing default ld skips tests; a broken explicit reference is an error.
+/// A missing default ld skips tests, visibly; a broken explicit reference is an error.
 pub fn system_ld() -> Option<&'static str> {
     static PICK: bald_par::Once<Option<String>> = bald_par::Once::new();
     PICK.get_or_init(|| {
@@ -115,7 +115,7 @@ pub fn system_ld() -> Option<&'static str> {
         let program = configured.as_deref().unwrap_or("ld");
         let ready = Command::new(program).arg("--version").output().is_ok_and(|output| output.status.success());
         assert!(configured.is_none() || ready, "BALD_REFERENCE_GNU_LD={program} is not executable");
-        ready.then(|| program.to_owned())
+        ready.then(|| program.to_owned()).or_else(|| bald_test_support_base::skip("no GNU ld to compare with"))
     })
     .as_deref()
 }

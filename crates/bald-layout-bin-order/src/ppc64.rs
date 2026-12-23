@@ -49,8 +49,7 @@ pub fn sort_toc(
         is_small(input)?;
     }
     inputs.sort_by_key(|&(offset, input)| (small[input.file().index()] != Some(true), offset, input));
-    super::lay_out_reordered(par, files, deletions, placements, &mut outsecs[section], &inputs, incremental);
-    Ok(())
+    super::lay_out_reordered(par, files, deletions, placements, &mut outsecs[section], &inputs, incremental)
 }
 
 /// A final contributor cannot violate a prefix made entirely of small inputs.

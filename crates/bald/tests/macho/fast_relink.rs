@@ -2427,7 +2427,7 @@ fn incremental_mixed_imports_keep_patching_until_the_last_strong_reference_goes(
 /// A forked teardown must record the input generation that produced the output.
 #[test]
 fn rapid_forked_relinks_do_not_record_new_inputs_against_old_outputs() {
-    let Some(t) = Md::with_tools_quiet() else { return };
+    let Some(t) = Md::with_tools() else { return };
     let object = t.cc(
         "pointer.s",
         ".section __TEXT,__text,regular,pure_instructions\n\

@@ -108,7 +108,7 @@ fn gnu_empty_later_overlay_member_symbols_are_at_the_overlay_address() {
 /// top of the `.bar` that follows it in flash, and the link was refused.
 #[test]
 fn gnu_overlay_with_an_empty_lead_ignores_the_previous_load_region() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     let object =
         t.object("o.s", ".section .a,\"aw\"\n.quad 5\n.section .b,\"aw\"\n.quad 5,6\n.section .bar,\"a\"\n.quad 6\n");
     t.write(

@@ -92,7 +92,10 @@ def Options.archive (o : Options) (name : String) (a : LinkReference.Archive) : 
 def Inputs.note (s : Inputs) (o : Options) : ResultOf (Option ByteArray) := do
   let some id := o.buildId | return none
   let some (machine,flags) := s.target | return none
-  return some (← LinkEdit.encode (idObject machine flags id.size))
+  need (id.size % 4 == 0) "--build-id needs a multiple of four bytes for this output"
+  let b ← LinkEdit.encode (idObject machine flags id.size)
+  need (machine != 62 || noteReads b id.size) "cannot read the build ID note back"
+  return some b
 
 /-! ## After the link -/
 

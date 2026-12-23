@@ -1,0 +1,22 @@
+# What `scripts/test-all.sh --deep-tests` may skip in deep-validation.yml: one
+# regular expression per line, matched against a skip's whole message. A skip
+# that no line matches fails the job (scripts/test-skip-census.py).
+
+# The validation image has no PowerPC cross compilers.
+skipping: ppc64le cross differential tools missing: powerpc64le-linux-gnu-.*
+skipping: ppc(64|64le)?: missing powerpc(64|64le)?-linux-gnu-.*
+# Ubuntu's cross glibcs have no static-PIE startup file.
+skipping: (arm|riscv64): no rcrt1\.o for static-pie: \d+ programs
+# Generated programs that GNU ld itself refuses. The script fails when a
+# target skips more than half of its programs.
+skipping: \w+: GNU ld refused the link: \d+ programs
+# Runs folded programs, so it needs a Mac.
+skipping: needs a macOS arm64 host .*
+skipping: not a macOS host with clang\+\+/llvm-objdump .*
+# Corpora that no job downloads.
+skipping: no Lua 5\.4 source .*
+skipping: selfhost: the musl reference objects are not on this machine.*
+skipping: W6 LLVM driver corpus or ld\.lld not present .*
+skipping: sqlite (amalgamation not present|source or uv-managed Python missing) .*
+# GCC refuses some generated TLS dialects.
+skipping: .* is not yet supported.*

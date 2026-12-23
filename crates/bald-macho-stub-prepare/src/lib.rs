@@ -91,6 +91,17 @@ fn own_plain_exports_of_merged_thread_locals(dylib: &MachoDylib) -> FxHashSet<Ve
         .collect()
 }
 
+/// Give `into` the exports of a private library it re-exports.
+pub fn absorb(into: &mut MachoDylib, nested: &mut MachoDylib) {
+    let strong = strong_own_exports(into, &nested.weak_exports);
+    nested.weak_exports.retain(|name| !strong.contains(name.as_slice()));
+    let strong = strong_own_exports(into, &nested.thread_local_exports);
+    nested.thread_local_exports.retain(|name| !strong.contains(name));
+    into.thread_local_exports.append(&mut nested.thread_local_exports);
+    into.exports.append(&mut nested.exports);
+    into.weak_exports.append(&mut nested.weak_exports);
+}
+
 /// Own strong exports outrank weak copies reexported by this library.
 pub fn strong_own_exports(dylib: &MachoDylib, candidates: &[Vec<u8>]) -> FxHashSet<Vec<u8>> {
     if candidates.is_empty() {

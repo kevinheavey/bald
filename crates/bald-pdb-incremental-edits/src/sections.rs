@@ -3,7 +3,9 @@
 //! full link writes them: the section-header stream, the DBI section map
 //! and the `* Linker *` module's `S_SECTION` records.
 
-use anyhow::{Context, Result, ensure};
+#[cfg(test)]
+use anyhow::Context as _;
+use anyhow::{Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{u16_at, u32_at};
 
@@ -91,16 +93,13 @@ pub fn added_sections(sections: Sections<'_>, seen: usize) -> Result<Vec<Vec<u8>
             let mut record = Vec::new();
             let number = u16::try_from(index + 1)?;
             let raw = &header[..header[..8].iter().position(|&byte| byte == 0).unwrap_or(8)];
-            let name = if raw.starts_with(b"/") {
-                sections
-                    .names
-                    .iter()
-                    .find(|(section, _)| *section == number)
-                    .map(|(_, name)| *name)
-                    .context("missing resolved PE section name")?
-            } else {
-                raw
-            };
+            // The header has a long name's string-table offset, or its start.
+            let resolved = sections
+                .names
+                .iter()
+                .find(|(section, name)| *section == number && (raw.starts_with(b"/") || name.starts_with(raw)));
+            ensure!(resolved.is_some() || !raw.starts_with(b"/"), "missing resolved PE section name");
+            let name = resolved.map_or(raw, |(_, name)| name);
             bald_pdb_linker::section_record(
                 &mut record,
                 number,
@@ -136,7 +135,7 @@ mod tests {
         image.extend_from_slice(&((names[0].1.len() + 5) as u32).to_le_bytes());
         image.extend_from_slice(names[0].1);
         image.push(0);
-        let env = bald_pdb_linker::Environment { cwd: "", exe: "", pdb: "", command: "" };
+        let env = bald_pdb_linker::Environment { cwd: "", exe: "", pdb: "", command: "", sections: &[] };
         let cold = bald_pdb_linker::symbols(0x8664, &env, &image, &[]).unwrap();
         assert!(cold.ends_with(&records[0]));
         assert!(super::added_sections(super::Sections { headers: &header, names: &[] }, 0).is_err());

@@ -48,7 +48,7 @@ fn checked(rows: &[Rela], compact: bool, machine: u16, symbols: usize) -> Result
         sections[3].sh_offset = 32;
         sections[3].sh_size = (bytes.len() - 32) as u64;
         let storage = LinkStorage::new();
-        parse(par, &storage, "bounds.o", &bytes, &sections, (symbols, Some(&sections[2])), 1)
+        parse(par, &storage, "bounds.o", &bytes, &sections, (symbols, Some(2)), 1)
             .map(|_| ())
             .map_err(|error| error.to_string())
     })

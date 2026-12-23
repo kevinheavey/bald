@@ -762,10 +762,14 @@ pub fn prepare(
             }
             let slot = reuse.map_or(need, |(changed, index)| old_atoms[changed][index].slot);
             // A personality routine finds each exception table through the
-            // unwind information: one that shrank may leave a gap.
+            // unwind information, and code has room after it: one that shrank
+            // may leave a gap. The runtime walks other sections whole, and
+            // Objective-C registers the selector each reference holds.
             if slot != size
                 && atom.sectname != "__gcc_except_tab"
-                && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags).exact()
+                && atom.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS == 0
+                && bald_macho_core::section_policy(&atom.segname, &atom.sectname, atom.flags)
+                    != bald_macho_types::SectionPolicy::Expandable
             {
                 return fail("a custom section would contain an internal gap");
             }
@@ -859,16 +863,19 @@ pub fn prepare(
             }
             return fail(format!("{} has a displaced address held by image metadata", global.name));
         }
-        let code = placements.get(AtomId::new(obj, sect)).is_some_and(|placement| {
-            out_secs[placement.out_sec.index()].flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0
-        });
+        let runs = |section: usize| {
+            (out_secs.get(section)).is_some_and(|out| out.flags & bald_macho_types::S_ATTR_PURE_INSTRUCTIONS != 0)
+        };
+        let code = placements.get(AtomId::new(obj, sect)).is_some_and(|placement| runs(placement.out_sec.index()));
         let room = if global.flags & GlobalState::THUNK != 0 {
             THUNK_SIZE
         } else {
-            // A linker-made definition has no atom to make room in.
+            // A linker-made definition has no atom to make room in, and one
+            // that was data, which others read, cannot hold a branch.
             (global.definer.into_iter())
                 .flat_map(|definer| state.atoms(definer.index()))
                 .find(|atom| atom.addr <= global.addr && global.addr < atom.addr + atom.slot)
+                .filter(|atom| runs(atom.out_sec as usize))
                 .map_or(0, |atom| atom.addr + atom.slot - global.addr)
         };
         if !code || room < THUNK_SIZE {

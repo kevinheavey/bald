@@ -9,7 +9,7 @@ use std::process::Command;
 
 #[test]
 fn overlay_members_follow_each_other_in_the_file() {
-    let Some(mut t) = TestDir::x86_64_quiet() else { return };
+    let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "a.s",
         ".globl _start\n_start: ret\n.section .fast,\"ax\"\n.quad 1\n.section .mydata,\"aw\"\n.quad 2, 3\n\
