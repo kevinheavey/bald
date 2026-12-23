@@ -1345,6 +1345,13 @@ fn include_discard_and_padding_options() {
         &[&exe, &library],
     );
     assert!(!file_has_u64(&image, A) && file_has_u64(&image, B));
+    // The name stays even if its member loads for an export.
+    let both = format!("unsigned long long kept = {B:#x}ull;\nint exported = 1;\n");
+    let both = t.cc_flags("x86_64-pc-windows-msvc", "both.c", &both, &["-fdata-sections"]);
+    let both = t.llvm_lib("both.lib", &[&both]);
+    let args = ["/entry:main", "/export:exported,DATA", "/includeoptional:kept"];
+    assert!(file_has_u64(&link("optional-export.exe", &args, &[&exe, &both]), B));
+    assert!(!file_has_u64(&link("export.exe", &args[..2], &[&exe, &both]), B));
     let image = link("glob.exe", &["/entry:main", "/includeglob:wanted_*"], &[&exe, &library]);
     assert!(file_has_u64(&image, A) && !file_has_u64(&image, B));
     // As in lld-link, the glob also roots a plain object's COMDAT definition

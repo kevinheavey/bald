@@ -587,6 +587,11 @@ pub fn extract<'a>(
                         .map_or(Checkpoint::Empty, Checkpoint::Lld);
                 }
                 missing_definers.extend(outcome.missed);
+                for id in outcome.optional {
+                    if let Some(name) = names.name(id) {
+                        optional_gc_roots.insert(name.to_vec());
+                    }
+                }
                 // Where lld-link would report a duplicate (LLD #31950), leave the
                 // member out and run the pass again: links it accepts never do.
                 let eager = (&objects[..eager_count], &summaries[..eager_count]);

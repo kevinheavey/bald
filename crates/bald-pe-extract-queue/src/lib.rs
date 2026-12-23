@@ -144,6 +144,8 @@ struct Selection {
     by_command_line: Vec<bool>,
     /// Members loaded for a name a command-line object defined meanwhile.
     suspects: Vec<(Member, usize)>,
+    /// See [`Outcome::optional`].
+    optional: FxHashSet<usize>,
     declared: Vec<Alternate>,
     anti_dependencies: FxHashSet<usize>,
     /// In an ARM64EC link, the ARM64EC spelling a read library offers of each
@@ -289,6 +291,9 @@ pub struct Outcome {
     /// with that name: lld-link reports a duplicate if neither is a COMDAT
     /// (LLD #31950), where link.exe, reading objects first, loads neither.
     pub suspects: Vec<(Member, usize)>,
+    /// The `/INCLUDEOPTIONAL` names fetched, which stay in the image. One
+    /// may also be an export's, whose member loads for both.
+    pub optional: FxHashSet<usize>,
     /// How many of `order` loaded before the entry point and the other late roots.
     pub stage_one: usize,
 }
@@ -503,6 +508,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             missed: Vec::new(),
             by_command_line: vec![false; symbol_count],
             suspects: Vec::new(),
+            optional: FxHashSet::default(),
             declared: Vec::new(),
             anti_dependencies: FxHashSet::default(),
             ec_functions: FxHashMap::default(),
@@ -676,8 +682,8 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         reference_optional(&mut queue, optional)?;
         drain(&mut queue, None)?;
     }
-    let Selection { order, state, missed, suspects, .. } = queue.selection;
-    Ok((Outcome { order, state, missed, suspects, stage_one }, checkpoint))
+    let Selection { order, state, missed, suspects, optional, .. } = queue.selection;
+    Ok((Outcome { order, state, missed, suspects, optional, stage_one }, checkpoint))
 }
 
 /// One fallback round's settings: fallbacks are set before the queue runs
@@ -714,6 +720,7 @@ fn fallback_round(
 fn reference_optional(queue: &mut Queue<'_>, optional: &[usize]) -> Result<()> {
     for &id in optional {
         if !queue.selection.state.is_defined(id) && queue.selection.provider(id).is_some() {
+            queue.selection.optional.insert(id);
             queue.reference(id)?;
         }
     }
@@ -761,12 +768,13 @@ fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>
 /// What differs between two walks' outcomes: the members selected and their
 /// order, the names missed and suspect, the first stage, and the end state.
 pub fn outcome_differs(a: &Outcome, b: &Outcome) -> Vec<&'static str> {
-    let Outcome { order, state, missed, suspects, stage_one } = a;
+    let Outcome { order, state, missed, suspects, optional, stage_one } = a;
     [
         ("order", *order != b.order),
         ("state", !state.same(&b.state)),
         ("missed", *missed != b.missed),
         ("suspects", *suspects != b.suspects),
+        ("optional roots", *optional != b.optional),
         ("stage one", *stage_one != b.stage_one),
     ]
     .into_iter()
