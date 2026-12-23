@@ -177,6 +177,8 @@ structure Request where
   defaults : List String := []
   /-- Names that are asked for when all that has been read. -/
   entry : List String := []
+  /-- After those, names that are asked for only if a library has them. -/
+  offered : List String := []
   /-- `/alternatename:` on the command line. -/
   alternates : List (String × String) := []
   /-- Names that can mean the same function under another calling convention. -/
@@ -340,6 +342,7 @@ def Resolved.run (q : Request) : Result Resolved := do
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
+  let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
   c.settle 1024 pool
 
 namespace Resolved

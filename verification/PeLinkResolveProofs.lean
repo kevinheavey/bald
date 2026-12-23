@@ -145,7 +145,8 @@ private theorem run_known {q : Request} {r : Resolved} (ok : Resolved.run q = .o
   obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok
-  exact settle_known (walk_known (walk_known (walk_known start one) two) three) ok
+  obtain ⟨⟨_,_⟩,four,ok⟩ := bind_ok.mp ok
+  exact settle_known (walk_known (walk_known (walk_known (walk_known start one) two) three) four) ok
 
 /-- Each symbol that a file needs from elsewhere, if its name is not left undefined, has a definition with its name in a file of the link. -/
 theorem Resolved.run_exact {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r)

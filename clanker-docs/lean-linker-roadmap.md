@@ -706,15 +706,11 @@ stream 69. The recorder keeps `bald-validate-invocation`, which
 
 #### Stream 72: PE files against their inputs
 
-**Now:** the [image checker](link-pe-image.md) sees only the finished file, so it cannot tell that a call goes to the
-wrong function. The Rust checker compares x64 files with their objects, archives and import libraries,
-and also reads the PDB.
+**Now:** [a proved checker](pe-link-meaning.md) compares files for all three machines with the inputs of their link.
+The corpus passes from both linkers, and a call to the wrong function fails. The Rust checker
+does this for x64 only, and also reads the PDB.
 
 **Next**
-- State what a PE link preserves and prove a checker for it, on the model of
-  [`WasmLinkMeaning`](wasm-link-meaning.md). Find the sections by following the
-  file from its entry point, exports and tables. `PeLinkAudit` has the matching statement for our own files.
-- Start with x64 programs of the [corpus](pe-link-programs.md) from LLD and Bald, then ARM64 and i386.
 - Add it to the [relink fuzzer](pe-relink-histories.md), which found bugs that the image checker cannot see.
 - Move the damaged files of `scripts/verify-validator-pe.py` and `verify-validator-pe-app.py`, then delete
   all but the PDB part. Make that a small crate of its own.

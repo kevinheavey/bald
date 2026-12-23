@@ -94,31 +94,40 @@ structure Named where
   name : String
   path : String
 
+/-- Choices that `gatherFrom` leaves to its caller. An entry point without a
+name asks for nothing. -/
+structure Rules (m : Type → Type) where
+  start : Job → List Input → Result (String × Nat)
+  directed : Job → Resolved → Result Job
+  read : String → ByteArray → Bool → m Input
+
 /-- `paths` are the files on the command line, `libraries` the others read so
 far, by path, and `names` the libraries asked for so far. -/
-def gatherFrom [Disk m] (inputs : List Input) (paths : List String) (j : Job) :
+def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List String) (j : Job) :
     Nat → List (String × Input) → List Named → m Gathered
   | 0, _, _ => Disk.fail "object files keep asking for more libraries"
   | fuel+1, libraries, names => do
-    let (entry,subsystem) ← Disk.lift (start j inputs)
+    let (entry,subsystem) ← Disk.lift (rules.start j inputs)
     let positions := names.foldl (init := {}) fun m n =>
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let r ← Disk.lift (Resolved.run {
       inputs, positions, libraries := libraries.map (·.2), includes := j.roots.toList, defaults := wantedDefaults j
-      entry := [entry], alternates := j.alternates.toList, automatic := j.automatic, target := j.target
+      entry := [entry].filter (· != ""), offered := [j.target.decorate "_load_config_used"], alternates := j.alternates.toList
+      automatic := j.automatic, target := j.target
       guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || name == entry) })
-    let k ← Disk.lift (directed j r)
+    let k ← Disk.lift (rules.directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)
     if news.isEmpty && k.entry == j.entry && k.subsystem == j.subsystem then
       return ⟨{ k with subsystem := some subsystem },entry,r⟩
     let unread := (news.map (·.path)).eraseDups.filter fun p => !paths.contains p && !libraries.any (·.1 == p)
-    let more ← unread.mapM fun p => do return (p,← readInput p (← Disk.read p))
+    let more ← unread.mapM fun p => do return (p,← rules.read p (← Disk.read p) false)
     -- Files that name a library are read again, now that it is there.
     let j := { j with entry := k.entry, subsystem := k.subsystem }
-    gatherFrom inputs paths j fuel (libraries ++ more) (names ++ news)
+    gatherFrom rules inputs paths j fuel (libraries ++ more) (names ++ news)
 
-def gather [Disk m] (j : Job) : m Gathered := do
+/-- Find and read everything that a job needs. `added` is the linker's own file. -/
+def gatherWith [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : Job) : m Gathered := do
   let files ← j.inputs.toList.mapM fun o => do
     let whole := match o with
       | .file _ w | .library _ _ w => w
@@ -129,11 +138,13 @@ def gather [Disk m] (j : Job) : m Gathered := do
     match if object path then none else done.findIdx? (·.1 == path) with
     | some i => done.modify i fun f => (path,f.2 || whole)
     | none => done.push (path,whole)
-  let inputs ← files.toList.mapM fun (p,whole) => do readInput p (← Disk.read p) whole
+  let inputs ← files.toList.mapM fun (p,whole) => do rules.read p (← Disk.read p) whole
   let machine := j.machine <|> (inputs.findSome? fun
     | .object o => o.machine
     | _ => none)
   let j ← Disk.lift (j.settle (machine.getD .x64))
-  gatherFrom (.object (linker j.style j.target) :: inputs) (files.toList.map (·.1)) j 64 [] []
+  gatherFrom rules (.object (added j.target) :: inputs) (files.toList.map (·.1)) j 64 [] []
+
+def gather [Disk m] (j : Job) : m Gathered := gatherWith ⟨start,directed,fun p b whole => readInput p b whole⟩ (linker j.style) j
 
 end PeLink.Link
