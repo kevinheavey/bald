@@ -276,7 +276,7 @@ bald-elf-ppc32 = { path = "crates/bald-elf-ppc32", version = "2.1.0" }
 bald-elf-ppc64 = { path = "crates/bald-elf-ppc64", version = "5.1.0" }
 bald-elf-ppc64-abi = { path = "crates/bald-elf-ppc64-abi", version = "1.0.0" }
 bald-elf-prepare = { path = "crates/bald-elf-prepare", version = "1.0.0" }
-bald-elf-property-read = { path = "crates/bald-elf-property-read", version = "2.0.0" }
+bald-elf-property-read = { path = "crates/bald-elf-property-read", version = "3.0.0" }
 bald-elf-provide-facts = { path = "crates/bald-elf-provide-facts", version = "1.0.0" }
 bald-elf-relink = { path = "crates/bald-elf-relink", version = "1.0.0" }
 bald-elf-reloc-names = { path = "crates/bald-elf-reloc-names", version = "3.2.0" }
