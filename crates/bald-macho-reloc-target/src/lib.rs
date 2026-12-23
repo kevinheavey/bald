@@ -5,6 +5,7 @@ use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameId, ObjectNames, diagnostic_symbol};
+use bald_macho_reloc_field::difference::Ends;
 use bald_macho_types::RelocationInfo;
 use bald_par::Once;
 use rustc_hash::FxHashMap;
@@ -168,16 +169,18 @@ pub fn section_in_addr(objects: &[MachoObject], oi: ObjectId, r: RelocationInfo)
 /// refuses it (LLD #139439).
 pub fn check_literal_target(objects: &[MachoObject], oi: ObjectId, r: RelocationInfo, target: i128) -> Result<()> {
     const LITERALS: [u32; 4] = [0x2, 0x3, 0x4, 0xe]; // C strings, 4, 8, 16 bytes
+    if r.is_extern() {
+        return Ok(());
+    }
     let object = &objects[oi.index()];
-    let section = InputSectionId::from_macho_ordinal(r.symbolnum())
-        .filter(|_| !r.is_extern())
-        .and_then(|id| object.sections.get(id.index()))
-        .filter(|section| LITERALS.contains(&section.sect_type()));
-    if let Some(section) = section {
-        let start = i128::from(section.addr);
-        if !(start..=start + i128::from(section.size)).contains(&target) {
-            bail!("{}:({}): offset is outside the section", object.name, section.sectname);
-        }
+    let Some(id) = InputSectionId::from_macho_ordinal(r.symbolnum()) else { return Ok(()) };
+    let Some(section) = object.sections.get(id.index()) else { return Ok(()) };
+    if !LITERALS.contains(&section.sect_type()) {
+        return Ok(());
+    }
+    let start = i128::from(section.addr);
+    if target < start || target > start + i128::from(section.size) {
+        bail!("{}:({}): offset is outside the section", object.name, section.sectname);
     }
     Ok(())
 }
@@ -246,32 +249,24 @@ pub fn own_reloc_target(context: &RelocTargetContext<'_>, oi: ObjectId, r: Reloc
     reloc_target(context, oi, r)
 }
 
-/// `to - from` for a SUBTRACTOR pair. In `__eh_frame` the `to` end names the
-/// copy defined in its own object: an FDE describes the code beside it (see
-/// `own_reloc_target`).
-///
-/// A section-based end resolves to its section's output address, while the
-/// assembler folded that end's in-object ADDRESS into the field, which holds
-/// `to_in - from_in + addend`; each such section's in-object address comes
-/// off here, so that adding the field gives the output difference.
+/// The ends of a SUBTRACTOR pair's `to - from`. In `__eh_frame` the `to` end
+/// names the copy defined in its own object: an FDE describes the code beside
+/// it (see `own_reloc_target`).
 #[inline]
-pub fn subtractor_span(
+pub fn difference_ends(
     target_context: &RelocTargetContext<'_>,
     oi: ObjectId,
     sec: &MachoSection,
     from: RelocationInfo,
     to: RelocationInfo,
-) -> Result<i128> {
-    let objects = target_context.objects;
-    let from_addr = reloc_target(target_context, oi, from)?;
-    let to_addr = if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
+) -> Result<Ends> {
+    let from_address = reloc_target(target_context, oi, from)?;
+    let to = if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
         own_reloc_target(target_context, oi, to)?
     } else {
         reloc_target(target_context, oi, to)?
     };
-    let to_in = i128::from(section_in_addr(objects, oi, to));
-    let from_in = i128::from(section_in_addr(objects, oi, from));
-    Ok(i128::from(to_addr) - i128::from(from_addr) - to_in + from_in)
+    Ok(Ends { to, from: from_address, from_input: section_in_addr(target_context.objects, oi, from) })
 }
 
 /// A GOT reference must name a symbol: the slot is the symbol's. One named
