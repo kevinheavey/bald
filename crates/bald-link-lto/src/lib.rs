@@ -321,6 +321,7 @@ fn claim_inputs<'link: 'names, 'names>(
         // 31956), so an unreferenced one is IR-only and LTO may drop it.
         // GCC lists no builtin (`malloc`) its IR calls, so there a wrapper
         // that calls `__real_` counts as used.
+        // LLD wraps an object's calls to its own definition too.
         let gnu = !symbol_options.extraction.ld_lld;
         let wrapper = storage.retain(format!("__wrap_{name}").into_bytes()).as_slice();
         let real = storage.retain(format!("__real_{name}").into_bytes()).as_slice();
@@ -333,6 +334,7 @@ fn claim_inputs<'link: 'names, 'names>(
             })
         };
         if native.references.contains(name.as_bytes())
+            || !gnu && native.defines(name.as_bytes(), true)
             || ir_reference(name.as_bytes())
             || (gnu || plugins.iter().any(|plugin| plugin.gcc))
                 && (native.references.contains(real) || ir_reference(real))
