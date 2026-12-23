@@ -81,9 +81,37 @@ what `load` puts together meets the claim, and `written_opens` that an `Image` o
 whole. [CacheHeadEncode](../verification/aeneas/CacheHeadEncode.lean),
 [CacheEncode](../verification/aeneas/CacheEncode.lean) and
 [CacheSeal](../verification/aeneas/CacheSeal.lean) prove what the header, an entry and
-its checksums are as written. No theorem joins them into an `Image` yet: the store puts the
-tables between them. That `load` calls these functions for each entry,
-the memory map, the casts of `bytemuck` and the hash function are assumed.
+its checksums are as written. The store then seals the entries, one after the other.
+[CacheWritten](../verification/aeneas/CacheWritten.lean) proves that this makes an `Image`
+of a file in which all else is in its place (`Filled`).
+
+These are assumed: that the store puts the tables where the entries say, that `load` calls
+these functions for each entry, the memory map, the casts of `bytemuck` and that the
+hash function returns.
+
+The notes are bytes in that claim. [NotesImage](../verification/aeneas/NotesImage.lean) says
+what they stand for: the files that a link read, the paths where it found nothing and
+its direct inputs. The bytes store at most one such manifest (`notes_unique`).
+[NotesWrite](../verification/aeneas/NotesWrite.lean) proves that the writer stores what it
+is given, in exactly the room that `cache_notes_encoded_len` makes, for any iterators.
+[NotesRead](../verification/aeneas/NotesRead.lean) proves that those notes read back
+(`notes_read`), and that notes which can be read to the end are the ones that the bytes
+store (`notes_said`). Its paths have to be UTF-8.
+
+Two of an entry's tables are packed. [CacheGc](../verification/aeneas/CacheGc.lean) proves
+that the reader of the GC table gives exactly the lists that its bytes store and refuses
+all other bytes (`gc_read`), and that the writer stores them (`gc_written`).
+[MergeScanBlob](../verification/aeneas/MergeScanBlob.lean) does this for merged sections.
+Both take from `bytemuck` that a cast keeps the bytes. For the patch,
+[PatchHead](../verification/aeneas/PatchHead.lean) proves this of its first 112 bytes.
+Its tables have no such theorem yet.
+
+A link takes the tables of an object from the entry with its path.
+[CacheLookup](../verification/aeneas/CacheLookup.lean) proves that this entry must have the
+size, time, stamp, symbol counts and symbol table hash that the link read
+(`belongs_exact`), and that every cached name must end inside the string table
+(`bounds_exact`). Then the checksum of the tables is compared. An entry for other bytes
+passes only if all of these agree: a file whose stamp did not change is taken to be the same.
 
 The checksums of an entry's names, tables and patch are compared when they are first
 used. Until 2026-12-23, a relink that places changed objects again used patches and

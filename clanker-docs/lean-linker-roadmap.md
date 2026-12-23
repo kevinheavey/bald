@@ -1022,8 +1022,8 @@ position-independent output, so static links don't need that crate.
 91 and 92 are about Bald's own checks and cache, so they do not wait for 79 to 90. Each starts by
 writing a Lean statement that [stream 11](#stream-11-incremental-equivalence) can use. For 92 it is
 [what a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache), proved for the header,
-entries and checksums. Still open are the notes, the packed tables inside an entry, the lookup of an
-input, and that the store writes an `Image`.
+entries, notes and checksums. Still open are the tables of the patch inside an entry, and
+that the store puts each table in its place (`Filled`).
 
 | Stream | Claim | Start with |
 | --- | --- | --- |
