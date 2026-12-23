@@ -71,7 +71,7 @@ theorem planned (ok : Correct s) {files args d xs raw m p n sizes o t}
     (unwind : s.unwind p = some sizes) (arrange : s.arrange p n sizes = some o) (chosen : Selects d t) :
     ∃ g, Planned d raw m p sizes o t g := by
   have knows := u.knows chosen
-  have scanned := ok.scan.sound files args d xs raw m p n u scan t knows
+  have scanned := chosen.scanned u.asks
   obtain ⟨stored,joined,place,whole⟩ :=
     ok.arrange.whole files args d xs raw m p n sizes o u linked scan unwind arrange t knows scanned
   obtain ⟨g,store,same,merged⟩ :=

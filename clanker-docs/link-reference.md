@@ -206,7 +206,7 @@ not proved yet that the driver runs these functions, which is part of stream 10.
 | 83 | `ArrangeClaim.whole` | `Arranged`: each part has room of its own in an output section, in the right order |
 | 84 | `ArrangeClaim.entries` | `Merged`: each entry of a divided section has its bytes in a pool |
 | 85 | `AssignClaim` | `Addressed`: segments that a loader accepts, and symbols at their definitions |
-| 86 | `ScanClaim` | `Scanned`: each live field has a target. A missing definition is refused |
+| 86 | `ScanClaim` | A missing definition is refused, and the scan accepts what the reference links |
 | 87 | `ApplyClaim` | `Applied`: each field has its final value |
 | 88 | `UnwindClaim` | `Unwound`: the index leads from each function to its record |
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
@@ -224,6 +224,10 @@ the reference links the command. 83 and 84 share the function `arrange`, so they
 * Rust passes on more than these records, for example the write plan for merged strings. A stage
   can compute the rest again from the inputs, so each claim also assumes that its inputs are
   the results of the earlier stages.
+* Later stages also need `Scanned`: each live field has a target, and thread-local fields lie inside
+  their parts. This is no claim about Bald, since the reference checks it while it selects the program.
+  [LinkReferenceTargets.lean](../verification/LinkReferenceTargets.lean) proves it for every program that
+  the reference can select, whatever values the linker gives to names such as `_end`.
 * The reference chooses names such as `_end` several times, with different
   options. Claims 81 and 82 hold for every choice in `Offers`.
 * The writers fill separate zones of one buffer. A claim about contents holds for
