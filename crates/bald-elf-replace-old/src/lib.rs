@@ -376,12 +376,6 @@ pub fn from_cache(
                 None => old.ranges.push((symbol.value, symbol.size.max(1), false)),
             }
         }
-        if input.index() < entry.first_global as usize {
-            if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
-                old.locals.push(name.to_vec());
-            }
-            continue;
-        }
         // A slot names the definition the name resolved to, which can be
         // another object's (a weak copy that lost): only its own count.
         // One in a section the link folded into another's is its own,
@@ -399,6 +393,15 @@ pub fn from_cache(
         let own = first.copied().or_else(|| {
             (rest.iter().map(|&(start, size, _)| (start, size))).chain(old.tls.iter().copied()).find(within)
         });
+        if input.index() < entry.first_global as usize {
+            if !matches!(symbol.kind(), STT_SECTION | bald_elf_types::STT_FILE) {
+                old.locals.push(name.to_vec());
+                if unchanged.is_none() && tls.is_none() && own.is_none() {
+                    old.merged.push((name.to_vec(), symbol.value));
+                }
+            }
+            continue;
+        }
         let shared = held.is_some() || folded(slot.index());
         // `GsymMeta::replace_flags` marks a weak section definition.
         let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta().get(at));

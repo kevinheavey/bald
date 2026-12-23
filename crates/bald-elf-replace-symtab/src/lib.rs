@@ -109,6 +109,29 @@ fn rebind(
     Ok(())
 }
 
+/// Drop the changed objects' names for constants merged with other
+/// objects': no range tells whose they are. Another object can name the same
+/// constant alike, so each name goes once for each object that had it.
+fn retire_merged(strings: &[u8], locals: &mut Vec<Symbol>, objects: &[(&Object<'_>, &Old)]) {
+    let mut merged: rustc_hash::FxHashMap<u64, Vec<&[u8]>> = rustc_hash::FxHashMap::default();
+    for (name, address) in objects.iter().flat_map(|(_, old)| &old.merged) {
+        merged.entry(*address).or_default().push(name);
+    }
+    if merged.is_empty() {
+        return;
+    }
+    locals.retain(|symbol| {
+        if !symbol.in_section() || matches!(symbol.kind(), STT_FILE | STT_SECTION | STT_TLS) {
+            return true;
+        }
+        let Some(names) = merged.get_mut(&symbol.value) else { return true };
+        let name = string(strings, symbol.name).unwrap_or_default();
+        let Some(at) = names.iter().position(|merged| *merged == name) else { return true };
+        names.swap_remove(at);
+        false
+    });
+}
+
 pub fn rewrite(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -305,6 +328,7 @@ pub fn rewrite(
     let kept = |symbols: &[Symbol], global: bool| retained::retained(par, symbols, global, spare, &keep);
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
     let mut locals = kept(were_local.get(1..).unwrap_or_default(), false)?;
+    retire_merged(strings, &mut locals, objects);
     let mut globals = kept(were_global, true)?;
     rebind(strings, &mut locals, &mut globals, bindings.called)?;
     let (mut defined, mut jumps) = (Vec::new(), Vec::new());

@@ -27,6 +27,9 @@ pub struct Old {
     pub globals: FxHashMap<Vec<u8>, Pinned>,
     /// Local image names owned by the previous placement.
     pub locals: Vec<Vec<u8>>,
+    /// Its local symbols that none of its ranges hold, by name and address:
+    /// those of constants merged with other objects'.
+    pub merged: Vec<(Vec<u8>, u64)>,
     /// Its .debug_info/.debug_aranges contributions: (section, offset, size).
     pub debug: Vec<(Vec<u8>, u64, u64)>,
     /// Unchanged objects' existing sections; patches only add sections to them.
