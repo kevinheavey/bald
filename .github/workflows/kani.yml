@@ -83,7 +83,8 @@ jobs:
           echo "work=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
   relr-theorem:
-    needs: plan
+    # Without `needs: plan`, so that a stale list there does not skip the proofs.
+    if: github.event.action != 'closed'
     strategy:
       fail-fast: false
       matrix:
