@@ -13,7 +13,9 @@ open Std
 def Symbol.weakReference (s : Symbol) : Bool := s.desc &&& 0x40 != 0
 def Symbol.weak (s : Symbol) : Bool := s.desc &&& 0x80 != 0
 def Symbol.kept (s : Symbol) : Bool := s.desc &&& 0x20 != 0
-def Symbol.resolver (s : Symbol) : Bool := !(s.location matches .undefined) && s.desc &&& 0x100 != 0
+def Symbol.resolver (s : Symbol) : Bool :=
+  -- An undefined or common symbol has other things in these bits, such as an alignment.
+  !(s.location matches .undefined | .common ..) && s.desc &&& 0x100 != 0
 
 /-- N_WEAK_DEF and N_WEAK_REF together: every user has its own copy, so
 the linker may hide it. -/
