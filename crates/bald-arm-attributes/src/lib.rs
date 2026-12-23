@@ -268,7 +268,9 @@ fn merge_for(
     } else if arch >= 4 && (matches!(profile, 0x41 | 0x52 | 0x53) || arch == 13) {
         0
     } else {
-        1
+        // GNU ld writes the tag only if some input names it: two ARMv6
+        // objects without it stay without it.
+        u64::from(out.contains_key(&TAG_DSP_EXTENSION) || input.contains_key(&TAG_DSP_EXTENSION))
     };
     // The CPU names follow the architecture: the input's (or none) when the
     // merge took its architecture, none when it took a third.
