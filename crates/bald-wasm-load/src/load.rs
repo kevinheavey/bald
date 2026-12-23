@@ -116,7 +116,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
         input_names.push(bald_input_file_name::of_path(path));
         let bytes = input.bytes.or_else(|error| {
             flush!()?;
-            Err(error)
+            Err(crate::heap::unopened(error, &opts.inputs[input_index + 1..], opts.diagnostics.error_limit))
         })?;
         // Archives replace this with their members, and loose native
         // objects keep it; anything else is opaque to a patch.

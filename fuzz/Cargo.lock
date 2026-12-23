@@ -6539,6 +6539,8 @@ dependencies = [
  "bald-ar",
  "bald-args-diagnostics",
  "bald-env",
+ "bald-error",
+ "bald-error-core",
  "bald-input-archive",
  "bald-input-cache-state",
  "bald-input-file-name",
@@ -6555,6 +6557,7 @@ dependencies = [
  "bald-wasm-lto",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "hashbrown 0.15.5",
 ]
 

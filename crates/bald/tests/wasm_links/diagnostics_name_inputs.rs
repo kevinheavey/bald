@@ -137,6 +137,24 @@ fn a_kind_mismatch_names_both_inputs() {
     }
 }
 
+/// Like wasm-ld, one failed link names every missing input or library.
+#[test]
+fn every_missing_input_is_reported_up_to_the_limit() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let start = compile(dir, "start", "void _start(void) {}", &[]);
+    let (a, b) = (dir.join("a.o"), dir.join("b.o"));
+    let inputs = [&a, &start, &b];
+    let stderr = refused(dir, &[], &inputs);
+    assert_mentions(&stderr, &["cannot open a.o: No such file", "cannot open b.o: No such file"]);
+    assert_eq!(stderr.matches("cannot open").count(), 2, "{stderr}");
+    let stderr = refused(dir, &["--error-limit=1"], &inputs);
+    assert_mentions(&stderr, &["cannot open a.o", "too many errors emitted"]);
+    assert!(!stderr.contains("b.o"), "{stderr}");
+    let stderr = refused(dir, &["-lone", "-ltwo"], &[&start]);
+    assert_mentions(&stderr, &["cannot find library one", "cannot find library two"]);
+}
+
 /// Stub-library dependencies come out of a hash table: every run must still
 /// report all of them, in the library's order.
 #[test]
