@@ -19,6 +19,8 @@ pub(crate) struct Around<'a, 'link> {
     /// looked up for every candidate in parallel before the ordered pass.
     providers: Vec<Option<(usize, &'a DsoSym<'link>)>>,
     regular_strong: Option<FxHashSet<&'link [u8]>>,
+    /// The names the script assigns, collected at the first question.
+    script_names: Option<FxHashSet<&'a [u8]>>,
 }
 
 impl<'a, 'link> Around<'a, 'link> {
@@ -41,7 +43,16 @@ impl<'a, 'link> Around<'a, 'link> {
         } else {
             names.iter().map(provider).collect()
         };
-        Self { par, inputs, marker_names, sections: None, output_names: None, providers, regular_strong: None }
+        Self {
+            par,
+            inputs,
+            marker_names,
+            sections: None,
+            output_names: None,
+            providers,
+            regular_strong: None,
+            script_names: None,
+        }
     }
 
     fn output_names(&mut self) -> &[&'link [u8]] {
@@ -97,7 +108,8 @@ impl<'link> Surroundings<'link> for Around<'_, 'link> {
     }
 
     fn assigned(&mut self, name: &'link [u8]) -> bool {
-        self.inputs.script_symbols.iter().any(|&(assigned, _, _)| assigned == name)
+        let symbols = self.inputs.script_symbols;
+        self.script_names.get_or_insert_with(|| symbols.iter().map(|&(name, ..)| name).collect()).contains(name)
     }
 
     fn library_needs(&mut self, name: &'link [u8]) -> bool {
