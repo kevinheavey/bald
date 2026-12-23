@@ -298,6 +298,41 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   section frames, memory types and address constants are written as the
   corresponding codecs write them, and the size field before a function body
   holds the shortest encoding.
+- [WasmTypeKeys](../verification/aeneas/WasmTypeKeys.lean): two function types
+  get the same key exactly when they are the same type with the same indices.
+  [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`
+  writes a function type as `funcType` does.
+- [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
+  table gives every type the index that the reference's `intern` and `mergeFile`
+  give it, and fails only past a million types.
+- [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
+  written as `tableType` writes them, and a file's moved type section as
+  `funcType.vec` writes the renamed types. When only used types are kept, each
+  one's bytes move to the index that the returned map gives.
+- [WasmSections](../verification/aeneas/WasmSections.lean): final and `-r` links
+  write the contents of their type, import, function, table, memory, tag,
+  global and export sections, their element segments of functions and the parts
+  of `dylink.0` with `bald-wasm-index-sections`. Each writer gives the bytes of
+  the reference's codec for the rows it receives, and an initializer keeps its
+  bytes apart from the indices that are replaced.
+- [WasmElements](../verification/aeneas/WasmElements.lean): a passive element
+  segment from an input is written as `elementEntry` writes it with the new type
+  and items. A segment of nullable functions that lists only functions is
+  written with bare indices, so its type becomes the one that is never null.
+
+The reference has only function types. Recursion groups, structs and
+arrays have no theorem. The reader of type sections (`InputTypes::read`) does not
+translate: Aeneas rejects closures over a generic `Reader`. The theorems start
+from the types that it returns.
+
+The `emit` functions of `bald-wasm-image-prefix`, `bald-wasm-image-sections` and
+`bald-wasm-partial-emit`, which choose the rows from objects and options, have no
+theorem. Aeneas stops on the first with "Not implemented", where it joins the two sides of
+a branch that hold shared borrows (`InterpJoin.ml`). On the other two, Charon needs
+more than 13 GB of memory and is killed. The theorems start from the rows. The
+[linker comparison](link-wasm.md#linking) and the proved
+[checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
+which orders and merges imports, writes no bytes.
 
 For Mach-O, `--format macho` reads [crates-aeneas-macho.toml](../scripts/crates-aeneas-macho.toml)
 and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations.tsv):

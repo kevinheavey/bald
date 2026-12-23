@@ -2,7 +2,7 @@
 //! metadata, static/dynamic selection, archive precedence, signature checks
 //! and malformed metadata.
 
-use crate::harness::{W, argv, dependency_names, execute_with, os};
+use crate::harness::{W, argv, dependency_names, dylink_subsections, execute_with, os};
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
@@ -65,6 +65,11 @@ fn runtime_search_path_metadata() {
     }
     let out = t.link(&[&obj], &["--pie"], BALD);
     assert!(dependency_names(&out, 5).is_empty());
+    // As in wasm-ld, the paths follow the export and import flags.
+    let source = "__attribute__((weak)) extern int maybe; __thread int own = 1; int *result(void){return &maybe + own;}";
+    let obj = t.obj("flags", source, &["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory"]);
+    let out = t.link(&[&obj], &["--shared", "--shared-memory", "--export=own", "--rpath=lib"], BALD);
+    assert_eq!(dylink_subsections(&out).into_iter().map(|(kind, _)| kind).collect::<Vec<_>>(), [1, 3, 4, 5]);
     let p = t.run(BALD, &["--rpath"]);
     assert!(!p.ok());
     assert!(p.stderr.contains("missing value"), "{}", p.stderr);

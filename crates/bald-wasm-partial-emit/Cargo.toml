@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 bald-binary-write.workspace = true
 bald-wasm-binary.workspace = true
+bald-wasm-index-sections.workspace = true
 bald-wasm-emit.workspace = true
 bald-wasm-metadata.workspace = true
 bald-wasm-object.workspace = true

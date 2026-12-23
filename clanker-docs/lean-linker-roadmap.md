@@ -446,7 +446,7 @@ Rules for these streams, besides [the ones above](#rules-for-these-streams):
 | 53 | **Finished.** Mach-O unwind info | `bald-macho-unwind-write`, `bald-macho-unwind-table` | `MachoLinkTablesUnwind`, `MachoLinkRuntime*` |
 | 54 | **Finished.** Mach-O stubs, thunks and signing | `bald-macho-stubs`, `bald-macho-thunks`, `bald-macho-sign` | `MachoLinkTablesStubs`, `MachoLinkTablesSign`, `MachoLinkRuntimeSha` |
 | 55 | Wasm relocations and number encoding | `bald-wasm-input-relocs`, `bald-wasm-code-relocs` | `WasmLinkReloc*`, `CoreLink*` |
-| 56 | Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
+| 56 | **Finished.** Wasm types, imports and index spaces | `bald-wasm-types`, `bald-wasm-imports` | `WasmLinkTables*`, `WasmLinkMeaning*` |
 
 A stream is finished when every function of its part that writes output bytes
 has a theorem, or a recorded reason why it cannot have one yet.
@@ -459,6 +459,13 @@ The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-lin
 lists each format's catalog, how to import the reference's definitions, and the
 lemmas on byte arrays, little-endian fields and LEB128 numbers. `scripts/setup-aeneas.sh`
 [builds the fork](aeneas.md#building-the-tools-in-a-cloud-session) in a cloud session.
+
+**Stream 56** is finished. [Its theorems](aeneas.md#crates-against-the-reference-linkers) cover value,
+table and memory types, the merged type table, and the contents of every section that
+numbers types, imports, functions, tables, memories, tags, globals or exports, with element
+segments and `dylink.0`. Not covered, with the reasons there: recursion groups, structs and
+arrays, which the reference lacks; the reader of type sections, whose closures Aeneas
+rejects; and the choice of rows in the `emit` functions, which the tools do not translate.
 
 **Stream 48** is finished. Reopen it for another lemma that two formats need, or for
 a change to the fork. Kani proofs are also being moved to Lean outside this

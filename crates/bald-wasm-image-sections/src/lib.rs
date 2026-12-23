@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{Pointer, name, section, uint};
+use bald_wasm_binary::binary::{Pointer, section, uint};
+use bald_wasm_index_sections as sections;
 use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use hashbrown::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,21 +125,15 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         let source = patcher.global(oi, gi);
         let chunk = source.chunk();
         let patched = source.patch(code_offsets)?;
-        let mut init = Vec::new();
-        let mut last = 0;
         let relocated: HashSet<_> = objects[oi].relocs(chunk).iter().map(|rel| rel.offset).collect();
+        let mut operands = Vec::new();
         for reference in &objects[oi].global_refs[gi] {
             if relocated.contains(&reference.start) {
                 continue;
             }
-            init.extend_from_slice(&patched[last..reference.start]);
-            if reference.kind == 6 {
-                bald_binary_write::write_sleb128(
-                    &mut init,
-                    i64::from(
-                        *source.type_map().get(reference.index as usize).context("invalid initializer type index")?,
-                    ),
-                );
+            let signed = reference.kind == 6;
+            let index = if signed {
+                *source.type_map().get(reference.index as usize).context("invalid initializer type index")?
             } else {
                 let si = objects[oi].initializer_symbol(reference)?;
                 let target = resolve((oi, si));
@@ -147,11 +142,12 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                 } else {
                     values[&target]
                 };
-                uint(&mut init, value.try_into()?);
-            }
-            last = reference.end;
+                value.try_into()?
+            };
+            operands.push(sections::Operand { start: reference.start, end: reference.end, signed, index });
         }
-        init.extend_from_slice(&patched[last..]);
+        let mut init = Vec::new();
+        sections::initializer(&mut init, &patched, operands.into_iter());
         globals.push((bald_wasm_value_types::remap_value(objects[oi].global_types[gi], source.type_map())?, init));
     }
     let mut got_rows: Vec<_> = got.iter().filter(|(r, _)| !dynamic_got.contains_key(r)).collect();
@@ -355,11 +351,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let output_global_count = global_imports.len() + globals.len();
     if !globals.is_empty() {
         p.clear();
-        uint(p, globals.len() as u32);
-        for (ty, init) in globals {
-            bald_wasm_value_types::write_global(p, ty);
-            p.extend(init);
-        }
+        sections::globals(p, globals.len() as u32, globals.iter().map(|(ty, init)| (*ty, init.as_slice())));
         section(output, 6, p);
     }
     let export_rank = |(name, kind, _): &(String, u8, u32)| {
@@ -394,12 +386,8 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     // As in wasm-ld, a module that exports nothing has no export section.
     if !export_rows.is_empty() {
         p.clear();
-        uint(p, export_rows.len() as u32);
-        for (n, k, i) in export_rows {
-            name(p, &n);
-            p.push(k);
-            uint(p, i);
-        }
+        let rows = export_rows.iter().map(|(name, kind, index)| (name.as_str(), *kind, *index));
+        sections::exports(p, export_rows.len() as u32, rows);
         section(output, 7, p);
     }
     // The start function runs whichever of them exist.
@@ -424,15 +412,11 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         }
         if !table_functions.is_empty() {
             let index = tables.indirect.unwrap();
-            uint(p, if index == 0 { 0 } else { 2 });
-            if index != 0 {
-                uint(p, index);
-            }
+            let mut offset = Vec::new();
             if opts.pic() {
-                p.push(0x23);
                 let table_base32 = global_imports.iter().position(|i| i.name == "__table_base32");
-                uint(
-                    p,
+                sections::global_value(
+                    &mut offset,
                     if memory64 && !table64 {
                         table_base32.context("wasm64 table32 PIC element segment requires __table_base32")? as u32
                     } else {
@@ -442,25 +426,14 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
                             .context("PIC element segment requires __table_base")? as u32
                     },
                 );
-                p.push(0x0b);
             } else {
-                Pointer::checked(opts.module.table_base, table64)?.expression(p);
+                Pointer::checked(opts.module.table_base, table64)?.expression(&mut offset);
             }
-            if index != 0 {
-                p.push(0);
-            }
-            uint(p, table_functions.len() as u32);
-            for f in table_functions {
-                uint(p, f.try_into()?);
-            }
+            let functions = table_functions.into_iter().map(u32::try_from).collect::<Result<Vec<_>, _>>()?;
+            sections::table_functions(p, index, &offset, functions.len() as u32, functions.into_iter());
         }
         if declare_functions {
-            uint(p, 3); // declarative function segment, no runtime table
-            p.push(0);
-            uint(p, imports.len() as u32 + function_layout.function_count);
-            for i in 0..imports.len() as u32 + function_layout.function_count {
-                uint(p, i);
-            }
+            sections::declared_functions(p, imports.len() as u32 + function_layout.function_count);
         }
         section(output, 9, p);
     }

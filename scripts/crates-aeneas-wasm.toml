@@ -11,7 +11,35 @@
 "anyhow.__private.must_use" = "ok"
 "anyhow.__private.not" = "BoolInst.not"
 "Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
 "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
+"core.mem.take" = "fun x => do let d ← defaultDefaultInst.default; ok (x, d)"
+"SharedABoxSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter" = "fun s => ok ⟨s, 0⟩"
+"core.ptr.non_null.NonNull" = "Unit"
+"allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator.allocate" = "fail"
+"allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator.deallocate" = "fail"
+
+# A hash table is the list of its insertions, latest first. Hashing never runs.
+"U8.Insts.CoreHashHash.hash" = "fail"
+"alloc.vec.Vec.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
 
 [binary-write]
 roots = ["crate::write_uleb128", "crate::write_sleb128"]
@@ -31,3 +59,24 @@ include = ["bald_binary_write::_", "bald_wasm_memory_policy::_"]
 uses = ["binary-write"]
 cases = "WasmByteCases"
 modules = { WasmBytes = ["uint_put", "sint_put", "blob_put", "name_put", "section_put", "memory_type_put", "expression_put", "uint_len_size", "uint_bytes_put"] }
+
+[wasm-types]
+roots = ["crate::types::Group::new", "crate::types::InputTypes::shifted_section", "crate::types::Types::intern", "crate::types::Types::intern_input", "crate::types::TypeGroups::flat_order", "crate::types::TypeGroups::retain_in_order", "crate::types::FlatOrder::register", "crate::types::FlatOrder::complete", "crate::table_type::TableType::write"]
+include = ["bald_wasm_value_types::_", "bald_wasm_rec_types::_", "bald_wasm_binary::_", "bald_binary_write::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary"]
+cases = "WasmTypeCases"
+modules = { WasmTypeKeys = ["key_inj"], WasmTypeGroups = ["value_put", "encode_group_put"], WasmTypeMerge = ["names_shifted", "group_new_holds", "write_key_put", "intern_stands", "intern_input_merges"], WasmTypeWriters = ["table_type_put", "shifted_section_put", "flat_order_ordered", "register_ordered", "complete_ordered", "retain_in_order_moves"] }
+
+[wasm-index-sections]
+roots = ["crate::types", "crate::imports", "crate::indices", "crate::tables", "crate::memory", "crate::tags", "crate::initializer", "crate::global_value", "crate::global", "crate::exports", "crate::globals", "crate::table_functions", "crate::declared_functions", "crate::dylink::sizes", "crate::dylink::names", "crate::dylink::exports", "crate::dylink::imports"]
+include = ["bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types"]
+cases = "WasmSectionCases"
+modules = { WasmSections = ["import_put", "types_put", "imports_put", "indices_put", "tables_put", "memory_put", "tags_put", "initializer_put", "global_value_put", "global_put", "globals_put", "exports_put", "table_functions_put", "declared_functions_put", "dylink_sizes_put", "dylink_names_put", "dylink_exports_put", "dylink_imports_put"] }
+
+[wasm-const-expr]
+roots = ["crate::_::write"]
+include = ["bald_wasm_value_types::_", "bald_wasm_binary::_", "bald_binary_write::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
+cases = "WasmElementCases"
+modules = { WasmElements = ["expression_put", "element_put"] }
