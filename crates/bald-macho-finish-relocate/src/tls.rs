@@ -49,8 +49,17 @@ pub fn check(
 }
 
 fn is_tlv(context: &RelocContext<'_>, definition: Option<Def>) -> bool {
-    matches!(definition, Some(Def::Section { obj, sect, .. })
-        if context.objects[obj.index()].sections[sect.index()].sect_type() == S_THREAD_LOCAL_VARIABLES)
+    match definition {
+        Some(Def::Section { obj, sect, .. }) => {
+            context.objects[obj.index()].sections[sect.index()].sect_type() == S_THREAD_LOCAL_VARIABLES
+        }
+        // What a patch knows of a definition in an unchanged object.
+        Some(Def::Common { addr }) => context.out_secs.iter().any(|section| {
+            section.flags & bald_macho_types::SECTION_TYPE == S_THREAD_LOCAL_VARIABLES
+                && addr.checked_sub(section.addr).is_some_and(|offset| offset < section.extent.allocated())
+        }),
+        _ => false,
+    }
 }
 
 fn check_section(

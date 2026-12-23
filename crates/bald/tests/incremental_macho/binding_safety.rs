@@ -638,3 +638,50 @@ fn a_definition_weak_no_longer_leaves_no_weak_lookups() {
         }
     }
 }
+
+/// An edit that treats a thread-local of an unchanged object as an ordinary
+/// variable would read its descriptor: a patch refuses it as a full link does.
+#[test]
+fn patched_code_cannot_use_a_thread_local_as_an_ordinary_variable() {
+    skip_unless!(have_tools());
+    for arch in ["arm64", "x86_64"] {
+        for chained in [false, true] {
+            let p = Project::with_entry(arch, chained, "");
+            p.object(
+                "v",
+                ".section __DATA,__thread_data,thread_local_regular\n_v$tlv$init: .quad 7\n\
+                 .section __DATA,__thread_vars,thread_local_variables\n.globl _v\n_v: \
+                 .quad __tlv_bootstrap\n.quad 0\n.quad _v$tlv$init\n",
+            );
+            let system = format!(
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ {arch}-macos ]\n\
+                 install-name: '/usr/lib/libSystem.B.dylib'\nexports:\n  - targets: [ {arch}-macos ]\n    \
+                 symbols: [ __tlv_bootstrap ]\n...\n"
+            );
+            std::fs::write(p.t.path("libSystem.tbd"), system).unwrap();
+            let code = |arm: &str, x86: &str| {
+                format!(".text\n.globl _user\n.p2align 2\n_user: {}\n", if arch == "arm64" { arm } else { x86 })
+            };
+            let thread_local =
+                code("adrp x0,_v@TLVPPAGE\nldr x0,[x0,_v@TLVPPAGEOFF]\nret", "movq _v@TLVP(%rip),%rdi\nretq");
+            let inputs = ["entry.o", "v.o", "user.o", "libSystem.tbd"];
+            for ordinary in [
+                code("adrp x0,_v@GOTPAGE\nldr x0,[x0,_v@GOTPAGEOFF]\nret", "movq _v@GOTPCREL(%rip),%rdi\nretq"),
+                code("adrp x0,_v@PAGE\nadd x0,x0,_v@PAGEOFF\nret", "leaq _v(%rip),%rdi\nretq"),
+                format!("{thread_local}.data\n.p2align 3\n.quad _v\n"),
+            ] {
+                p.object("user", &thread_local);
+                p.link(&inputs, false);
+                p.object("user", &ordinary);
+                for fresh in [true, false] {
+                    let (_, result) = p.try_link(&inputs, fresh);
+                    let stderr = String::from_utf8_lossy(&result.stderr);
+                    assert!(
+                        !result.status.success() && stderr.contains("requires that symbol _v not be thread-local"),
+                        "{arch}, chained={chained}, fresh={fresh}: {ordinary}{stderr}"
+                    );
+                }
+            }
+        }
+    }
+}
