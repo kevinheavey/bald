@@ -330,12 +330,16 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   address tables are apart, and an overlay on a section with other contents. An overlay that fails
   changes nothing, and one that succeeds changes only its own parts. No plan
   makes the writers of new tables panic.
+- [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
+  name and each export's ordinal, names and address or forwarder back from
+  the export table.
 
-The theorem assumes that the plan is sound: its parts are inside the table and do not overlap,
-strings have no zero byte, and addresses fit. The
-planner fills hash maps that the fork cannot model, so its layout is not
-proved, but an `example` in the file shows a plan that meets the conditions.
-[PeParts](../verification/aeneas/PeParts.lean) has the general argument: parts that are
+Both theorems assume that the plan is sound: its parts are inside the table and do not overlap,
+strings have no zero byte, export names are sorted and distinct, and addresses fit. The
+planners fill hash maps that the fork cannot model, so their layouts are not
+proved, but an `example` in each file shows a plan that meets the conditions.
+The hash map lookup of an export's address in `addresses` is outside the theorem too.
+[PeParts](../verification/aeneas/PeParts.lean) has the argument they share: parts that are
 stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
 formats.

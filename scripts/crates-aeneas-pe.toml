@@ -36,3 +36,9 @@ roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 cases = "ImportCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }
+
+[pe-export]
+roots = ["crate::encode"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
+cases = "ExportCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"] }
