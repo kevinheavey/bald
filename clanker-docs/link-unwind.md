@@ -346,123 +346,49 @@ through collection in both object orders.
 
 ### Comparing dynamic unwind tables
 
-Use `--compare-unwind FILE` with the inputs for an ordinary PIE or DSO.
-It also accepts an independent set of libraries after `--against`.
-For example, to compare a caller of a Rust library in two directories,
-run the following from their parent.
-
-```sh
-"$LEAN_PATH/LinkReferenceDynamicMain" --compare-unwind other/libcpp.so \
-  -shared -soname libcpp.so cpp.o lean/librust.so --against other/librust.so
-```
-
-The [comparison](../verification/LinkReferenceDynamicCompareUnwind.lean)
-locates the input text from the entry or exported labels. It requires
-the same instruction bytes outside resolved fields, consistent local
-references and the same sized functions at imported PLT and GOT targets.
-The text must preserve internal offsets. The frame and index positions,
-FDE order, load biases, stub addresses and provider layouts can differ.
-Every input frame must have an interpretable zR program. The checker
-matches each extra PLT frame to the stub instructions and their CFA
-rules. The [PLT proof](../verification/LinkReferenceDynamicPltCfa.lean)
-decodes the loaded frame and executes the expression. In a classic lazy
-stub it recovers the caller at RSP+8 before the push completes and
-RSP+16 from byte 11 onward, with RIP read from the word below that
-address. [Protected entries](#split-plt-frames) change the transition
-point and can have a separate frame for bound calls.
-
-The [proofs](../verification/LinkReferenceDynamicCompareUnwindProofs.lean)
-account for all hits and give the common rule at each offset of every
-source frame. They establish that the unwind bytes survive any history
-of eager and lazy binding. The [replay](../verification/link_dynamic_unwind.py)
-runs shared C++ and Rust code and freestanding PIEs with two direct or
-indirect calls. It removes section headers before loading and comparing
-the alternatives. These sectionless objects carry DT_HASH for an
-independent dynamic symbol count. Changes to stubs, code, provider
-bytes and frame programs fail, as do coordinated key and PC changes.
-
-### Comparing a glibc PIE
-
-For an executable linked with `--glibc`, supply the original inputs
-and options alongside an independently linked result. For example,
+Compare another linker's program or library with
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) and the command that
+made it. For example:
 
 ```sh
 echo 'int main(void) {return 42;}' | gcc -O2 -fPIE -fasynchronous-unwind-tables -x c -c -o main.o -
-gcc -pie -fuse-ld=bfd -o other main.o
-"$LEAN_PATH/LinkReferenceDynamicMain" --compare-unwind other -pie \
-  --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o
+gcc -pie -o other main.o
+"$LEAN_PATH/LinkReferenceCompare" other \
+  $(gcc -pie -o other main.o -### 2>&1 | grep collect2 | tail -1 | cut -d' ' -f3- | tr -d '"')
 python3 verification/link_libc_unwind_compare.py "$LEAN_PATH/LinkReferenceDynamicMain" --bald target/debug/bald-elf
 ```
 
-[This comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean)
-includes [startup callbacks](link-tls.md#comparing-startup-callbacks)
-and [entry and TLS checks](link-tls.md#comparing-tls-in-independently-linked-pies)
-on the same images. With TLS imports, `--against` can supply the
-candidate's direct libraries. It locates each retained input function
-separately, so functions can move relative to one another. When several
-local definitions have the same name, extent and fixed bytes, incoming
-PC-relative calls from uniquely identified functions can distinguish
-them. Every input frame still requires a separate destination. The
-checker verifies calls by their local code offset or symbolic relocation
-and version.
-The external binder supplies the implementation at a system ABI slot.
-For large static libraries the checker shares one placement and input
-code array across all callers and decodes each symbol table once per
-scan. The [array lookup proof](../verification/LinkReferenceDynamicRuntimePositions.lean)
-relates each checked byte to the original input list.
-
-For GOT loads of sized local data objects, the checker accepts a direct
-LEA to the same definition. It checks the storage permissions, original
-bytes or zero-fill and the destination of each relative pointer to a
-function. A pointer can also lead to a private function table in a
-single input RELRO section. [The proof](../verification/LinkReferenceDynamicRuntimeDataProofs.lean)
-establishes these values after relocation, before application writes.
-[The replay](../verification/link_libc_data_compare.py) changes initial
-bytes, redirects individual table entries and points both a symbol
-and its instruction at the wrong storage.
-
-The [physical walk](../verification/LinkReferenceDynamicRuntimeFrames.lean)
-checks each CIE, backlink, code extent and FDE boundary against the
-loaded GNU index. Every input frame needs a matching function range
-and a decodable CFA program. A [function without a declared size](link-tls.md#assembly-functions-without-size)
-can use its bounded input extent if the FDE covers that exact interval. Extra frames require [matching code](../verification/LinkReferenceDynamicRuntimeExtra.lean)
-at the startup entry, the lazy PLT or GOT stubs. A collected Rust
-staticlib can also have [private compiler helpers](#rust-panic-support-from-a-staticlib)
-retained by another linker. The
-[coverage proof](../verification/LinkReferenceDynamicRuntimeRangeProofs.lean)
-selects the same caller rule from loaded bytes at every offset, even
-if the two FDEs have different amounts of NOP padding. The
-[replay](../verification/link_libc_unwind_compare.py) runs backtraces
+The [unwind replay](../verification/link_libc_unwind_compare.py) runs backtraces
 after GC with and without section headers. It changes the register
-rules, retargets calls and moves an FDE and its index key together.
+rules, retargets calls, and moves an FDE and its index key together. It also changes
+the advance and the register that mark the end of the stack at the glibc entry point.
+The [exception replay](../verification/link_libc_exception_compare.py)
+runs real throws and catches after removing section headers. It must reject
+changed action records, landing pads, type requests and LSDA aliases.
+The [data replay](../verification/link_libc_data_compare.py) changes initial
+bytes, redirects table entries, and points a symbol and its instruction at the wrong
+storage.
 
-At the glibc entry point, either the CIE or the FDE can mark the
-return address undefined. With a regular CIE, the FDE must advance
-four bytes past ENDBR64 and mark RIP undefined. The replay changes
-the advance and the register separately and rejects both changes.
-
-For a zPLR frame the [handler comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
-follows the CIE's indirect personality request and the FDE's LSDA address.
-Each LSDA belongs to one input range. Its control bytes must match, including
-the landing pads, action links, zero catch-all fields and Rust exception
-specification. Only nonzero type indirections can move. The checker follows
-each one to a versioned import, a COPY destination or a
-[checked class descriptor](../verification/LinkReferenceDynamicRuntimeClasses.lean).
-It preserves weak interposition names and can handle both a direct LEA and
-a GOT load of a copied type. A sized assembly callee without a frame must
-retain its code and checked operands.
-
-[The proofs](../verification/LinkReferenceDynamicRuntimeHandlerProofs.lean)
-pair every input LSDA and select the same call site and CFA rule at
-each original PC offset. They cover arbitrary schedules of the decoded
-loader writes. The [resolver contract](../verification/LinkReferenceDynamicRuntimeClassProofs.lean)
+The audit of [clients of an incremental library](link-dynamic-history.md) uses
+[an older comparison](../verification/LinkReferenceDynamicRuntimeUnwind.lean) of a
+library with its fresh link. It pairs the functions, calls, frames,
+[handlers](../verification/LinkReferenceDynamicRuntimeHandlers.lean) and
+[data](../verification/LinkReferenceDynamicRuntimeDataProofs.lean) of both images.
+Its proofs show that both images select the same
+[call site and CFA rule](../verification/LinkReferenceDynamicRuntimeHandlerProofs.lean)
+at each offset, for any order of the loader's writes. The
+[resolver contract](../verification/LinkReferenceDynamicRuntimeClassProofs.lean)
 states how system ABI requests bind, including interposition and COPY.
-It leaves personality execution to the runtime. The
-[stripped-image replay](../verification/link_libc_exception_compare.py)
-runs real throws and catches after removing section headers. It rejects
-changed action records, landing pads, type requests and LSDA aliases in
-Lean, GNU ld and Bald output. The mixed Rust and C++ replay also tests
-crossed personalities.
+Personality execution is left to the runtime.
+
+For a library whose frames all use the plain `zR` form, the
+[ordinary comparison](../verification/LinkReferenceDynamicCompareUnwind.lean)
+also requires consistent local references and the same functions at imported PLT and GOT
+targets. The [PLT proof](../verification/LinkReferenceDynamicPltCfa.lean)
+decodes a lazy stub's frame. It recovers the caller at RSP+8 before the push completes and at
+RSP+16 from byte 11 onward, with RIP read from the word below that
+address. [Protected entries](#split-plt-frames) change the transition
+point and can have a separate frame for bound calls.
 
 ### Split PLT frames
 
@@ -672,7 +598,7 @@ index. A normal return, an exception, and an exception escaping a
 `noexcept` destructor exercise the different paths. The last reaches a
 handler registered with `std::set_terminate`. It compares all four
 compiler pairings with GNU ld and Bald and corrupts the losing groups
-and a retained FDE to check rejection. The `--compare-unwind` check
+and a retained FDE to check rejection. The older audit
 allows two differently sized destructor bodies with one weak name if
 their group signatures differ. When the final symbol names only one
 of them, the checker finds the other in the loaded index and verifies
@@ -895,7 +821,7 @@ of retained classes. For a match, the selected base rows lead from
 the thrown descriptor to the handler pointer in an ordinary or
 TLS-importing PIE. Object addresses and virtual offsets come from
 observations of the live object. [Independent images](../verification/LinkReferenceDynamicCatchCompare.lean)
-accepted by `--compare-unwind` agree on the conversion, including
+accepted by the older audit agree on the conversion, including
 the row indices of the selected path, after erasing ELF addresses.
 The selected path describes the conversion for one typed catch.
 
@@ -970,8 +896,6 @@ languages can unwind through the same shared object.
 echo 'extern "C" int answer() { try { throw 42; } catch (int n) { return n; } }' |
     g++ -O2 -fPIC -c -x c++ - -o answer.o
 "$ref" -o answer.so -shared -soname answer.so answer.o
-g++ -shared -Wl,-soname,answer.so -o other.so answer.o
-"$ref" --compare-unwind other.so -shared -soname answer.so answer.o
 echo 'extern int answer(void); int main(void) {return answer();}' |
     gcc -O2 -fPIE -c -x c - -o main.o
 "$ref" -o client -rpath '$ORIGIN' -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 --glibc main.o answer.so
@@ -987,13 +911,8 @@ descriptor graph proof assumes local winners. The [mixed loader](../verification
 checks a dependency's system ABI imports against their names, types,
 versions and providers before delegating them to the interpreter.
 
-Use `--compare-unwind` with the original inputs and SONAME. Both
-libraries must have a zero entry and no interpreter. The
-[comparison](../verification/LinkReferenceDynamicRuntimeHandlers.lean)
-checks the same per-function CFA, handler and interposition facts as
-the PIE path. It also runs the [shared TLS comparison](link-tls.md#comparing-shared-libraries-with-code-and-tls)
-on the same two files, including when the only private access serves
-a C++ constructor guard.
+[`LinkReferenceCompare`](system-link.md#comparing-other-linkers) takes the command that
+made another linker's library.
 
 [The replay](../verification/link_dynamic_exceptions.py) propagates C++
 exceptions in both directions across the library boundary, checks
@@ -1179,8 +1098,8 @@ of the write queue. Lean checks these replacements against the original
 list operations, including the order of weak definitions.
 `link_libc_rust_archives.py` exercises the bundled and shared cases,
 pthread isolation, C-unwind cleanup, lazy extraction, malformed indices
-and truncated members against GNU ld and Bald. It runs `--compare-unwind`
-on each independent executable. For an unresolved weak function, the
+and truncated members against GNU ld and Bald. It compares
+each independent executable with the plan. For an unresolved weak function, the
 [guard check](../verification/LinkReferenceDynamicRuntimeWeak.lean)
 follows the displacement from the end of the instruction, including
 any trailing immediate. The guard and call must request the same weak
@@ -1219,7 +1138,7 @@ listed in `LinkReferenceDynamicLibcInput`.
 panic through a destructor on two pthreads, and checks the caught payload.
 It checks the function, the dynamic dependencies, the frame index
 and the relative addend in explicit and packed relocation formats.
-It also runs `--compare-unwind` on GNU ld and Bald executables using
+It also compares GNU ld and Bald executables that use
 the same static library. Both the code and unwind metadata can move.
 
 GNU ld sometimes keeps extra hidden weak functions such as `__udivti3`

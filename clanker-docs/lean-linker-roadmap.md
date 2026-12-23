@@ -103,11 +103,12 @@ TLS provider, TLS consumer, glibc startup and language library.
 - Share symbol resolution, GC and section placement between static
   executables and the system link stages.
 - Base the `--compare` audits on a planned `SystemLink.Image` instead of a
-  profile, one aspect at a time. About 100 test scripts and the C++, Rust and TLS proofs
-  depend on the profiles. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
-  has replaced `--compare-plt`, `--compare-got`, `--compare-data` and
-  `--compare-pointers`. It also compares unwind tables and thread-local accesses.
-  Move the scripts that use `--compare-tls` and `--compare-unwind` to it.
+  profile, one aspect at a time. The C++, Rust and TLS proofs depend on the profiles, and so do
+  the test scripts that run `--compare-scope`, `--compare-code`, `--compare-exit` and
+  `--compare-publication`. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
+  has replaced the other modes. The audit of [clients of an incremental library](link-dynamic-history.md)
+  in `LinkHistoryClientsElf.lean` still uses the old comparison of thread-local
+  accesses, handlers and frames.
   [Streams 68 to 70](#streams-66-to-74-replace-the-rust-validators) edit this
   comparison too. Then remove each profile that no audit uses.
 - With the last startup audit, remove the synthesized glibc stub and the
