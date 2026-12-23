@@ -158,7 +158,12 @@ impl<'a> Image<'a> {
         Some((u16::try_from(index + 1).ok()?, u32::try_from(rva - header.rva).ok()?, header.characteristics))
     }
 
-    fn read(&self, rva: u64, len: usize) -> Option<Cow<'_, [u8]>> {
+    /// The address of `offset` in section `number`, as `place` gives them.
+    pub fn address(&self, number: u16, offset: u32) -> Option<u64> {
+        Some(self.sections.get(usize::from(number).checked_sub(1)?)?.rva + u64::from(offset))
+    }
+
+    pub fn read(&self, rva: u64, len: usize) -> Option<Cow<'_, [u8]>> {
         let header = self.sections.iter().rev().find(|h| h.rva <= rva && rva < h.rva + h.raw_size)?;
         let offset = rva - header.rva;
         if offset + len as u64 > header.raw_size {

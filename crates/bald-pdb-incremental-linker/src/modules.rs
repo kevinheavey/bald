@@ -161,7 +161,7 @@ pub fn existing_thunks(
 pub fn contributions(sc: &[u8], old: usize, edits: &LinkerEdits, dbi: &[u8]) -> Result<Vec<Contribution>> {
     let module = u16::try_from(module_count(dbi)? - 1)?;
     let removed: rustc_hash::FxHashSet<(u16, u32, u32)> =
-        edits.removed.iter().map(|c| (c.section, c.offset, c.size)).collect();
+        edits.removed.iter().chain(&edits.jumps_removed).map(|c| (c.section, c.offset, c.size)).collect();
     let mut out = Vec::new();
     for entry in sc.as_chunks::<28>().0 {
         if usize::from(u16_at(entry, 16)?) != old {

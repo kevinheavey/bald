@@ -14,6 +14,7 @@ use bald_macho_types::{N_ABS, N_EXT, N_PEXT, N_SECT, N_TYPE, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 
+pub mod islands;
 pub mod table;
 
 /// Where an old symbol lies against the changed objects' old atoms.

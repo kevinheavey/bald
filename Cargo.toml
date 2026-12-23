@@ -1044,6 +1044,7 @@ bald-pdb-globals = { path = "crates/bald-pdb-globals", version = "9.0.0" }
 bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "10.0.0" }
 bald-pdb-incremental-edits = { path = "crates/bald-pdb-incremental-edits", version = "7.0.0" }
 bald-pdb-incremental-frames = { path = "crates/bald-pdb-incremental-frames", version = "1.0.0" }
+bald-pdb-incremental-jumps = { path = "crates/bald-pdb-incremental-jumps", version = "1.0.0" }
 bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", version = "7.0.0" }
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "8.0.0" }
 bald-pdb-incremental-fresh = { path = "crates/bald-pdb-incremental-fresh", version = "4.0.0" }
