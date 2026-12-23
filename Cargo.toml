@@ -1519,6 +1519,7 @@ bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "16
 bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", version = "3.0.0" }
 bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline", version = "3.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "25.0.0" }
+bald-library-script = { path = "crates/bald-library-script", version = "1.0.0" }
 bald-version-codes = { path = "crates/bald-version-codes", version = "20.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "2.0.0" }
 bald-version-script-scope = { path = "crates/bald-version-script-scope", version = "1.0.0" }

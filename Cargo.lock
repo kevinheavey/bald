@@ -7156,6 +7156,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-error-core",
+ "bald-library-script",
  "bald-memory-advice",
  "bald-script",
  "bald-script-expr",
@@ -10710,6 +10711,10 @@ dependencies = [
  "bald-dynamic-library",
  "bald-par",
 ]
+
+[[package]]
+name = "bald-library-script"
+version = "1.0.0"
 
 [[package]]
 name = "bald-link-api"

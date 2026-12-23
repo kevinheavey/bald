@@ -2304,6 +2304,11 @@ calls it before its own loop, which then has nothing left to do for a covered li
   (`Opened.unique`). `tree` makes the groups from the numbers in Bald's list. `Search` says what the
   theorems need to know about the caller of `find`: its directories, and that its lookup reports exactly the
   files that exist.
+- `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
+  and `parse_with_memory_and_dirs` sends all others to the general parser. For every text that it accepts,
+  [ScriptLists](../verification/aeneas/ScriptLists.lean) gives the commands, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) shows that
+  `ScriptSource.resolve` reads the same names with the same `AS_NEEDED` and groups. The Rust test `library_scripts` compares it
+  with the general parser on 200,000 texts.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.

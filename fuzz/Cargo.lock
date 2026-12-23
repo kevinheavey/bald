@@ -2918,6 +2918,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-error-core",
+ "bald-library-script",
  "bald-memory-advice",
  "bald-script-expr",
  "bald-script-linker-made",
@@ -3422,6 +3423,10 @@ dependencies = [
  "bald-veneer-routes",
  "rustc-hash",
 ]
+
+[[package]]
+name = "bald-library-script"
+version = "1.0.0"
 
 [[package]]
 name = "bald-lld-lto-options"
