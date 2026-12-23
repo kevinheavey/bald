@@ -23,7 +23,7 @@ fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
             let key = std::str::from_utf8(key).ok().filter(|key| key.ends_with(".o"))?;
             (!placed.contains_key(bald_elf_replace_old::stable(key).as_str())).then_some(entry)
         })
-        .flat_map(|entry| entry.meta.iter().filter(defines).map(|m| m.c))
+        .flat_map(|entry| entry.meta().iter().filter(defines).map(|m| m.c))
         .collect();
     let objects = placed.values().filter(|o| !o.key.ends_with(')'));
     let names =
@@ -62,7 +62,7 @@ fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHash
             let key = bald_elf_replace_old::stable(std::str::from_utf8(key).ok().filter(|key| key.ends_with(".o"))?);
             (!keys.contains(key.as_str()) && !placed.contains_key(key.as_str()) && ahead(&key)).then_some(entry)
         })
-        .flat_map(|entry| entry.meta.iter().filter(|m| strong_reference(m)).map(|m| m.c))
+        .flat_map(|entry| entry.meta().iter().filter(|m| strong_reference(m)).map(|m| m.c))
         .collect();
     let unchanged = placed.values().filter(|o| !keys.contains(o.key.as_str()) && ahead(&o.key));
     let named = unchanged
@@ -118,7 +118,7 @@ pub fn transitions<'s>(
         let had: FxHashSet<u64> = match placed {
             Some(old) => old.spare.iter().map(|name| bald_input_name::name_confirm(shelf.keys, name)).collect(),
             None => (entry.into_iter())
-                .flat_map(|entry| entry.meta.iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c))
+                .flat_map(|entry| entry.meta().iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c))
                 .collect(),
         };
         for (i, symbol) in c.object.symbols.iter().enumerate() {
@@ -150,13 +150,13 @@ pub fn transitions<'s>(
             // A group's signature, or a weak definition in a group (an
             // archive member records which), names a definition, not a
             // demand, whether the object still defines it or not.
-            let grouped: FxHashSet<u64> = entry.sig.iter().map(|m| m.c).collect();
+            let grouped: FxHashSet<u64> = entry.sig().iter().map(|m| m.c).collect();
             // Nor is a definition in a section (bit 20 of a record a
             // patching link's cache keeps), which the link may have
             // collected or folded away.
             let demand = |m: &&bald_input_types::GsymMeta| strong_reference(m) && !grouped.contains(&m.c);
             risky.extend(
-                (entry.meta.iter()).filter(demand).filter(|m| !unchanged.contains(&m.c) && !asked(&m.c)).map(|m| m.c),
+                (entry.meta().iter()).filter(demand).filter(|m| !unchanged.contains(&m.c) && !asked(&m.c)).map(|m| m.c),
             );
         }
     }
@@ -191,7 +191,7 @@ pub fn transitions<'s>(
                 .into_iter()
                 .flat_map(|entry| {
                     entry
-                        .meta
+                        .meta()
                         .iter()
                         .filter(|meta| strong_reference(meta))
                         .map(|meta| (meta.len as usize, meta.h, meta.c))
@@ -264,7 +264,7 @@ fn unselected_defines(
     let mut selected: FxHashSet<String> = par.iter(&recorded).filter_map(member).collect();
     selected.extend(shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.clone()));
     selected.extend(changed.iter().map(|c| c.key.clone()));
-    let archives = recorded.iter().filter(|(_, entry)| entry.patch.starts_with(b"BELFAR"));
+    let archives = recorded.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
     for path in archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()) {
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;

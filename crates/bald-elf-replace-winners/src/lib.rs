@@ -286,7 +286,7 @@ impl<'s> Lost<'s> {
             return Lost::Placed(object);
         }
         let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key);
-        Lost::Recorded(entry.into_iter().flat_map(|entry| entry.meta.iter()).filter(defines).map(key_of).collect())
+        Lost::Recorded(entry.into_iter().flat_map(|entry| entry.meta().iter()).filter(defines).map(key_of).collect())
     }
     fn holds(&self, shelf: &Shelf<'_, '_, '_>, name: &[u8]) -> bool {
         match self {
@@ -342,7 +342,7 @@ fn owners(
             let first = if collects {
                 let offset = image.elf.offset_of(names[n].1);
                 let holds = |entry: &EntryView<'_>| {
-                    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch);
+                    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch());
                     offset.zip(blob).is_some_and(|(at, blob)| {
                         blob.jobs.values().any(|&(start, size)| start <= at && at < start + size.max(1))
                     })
@@ -376,7 +376,7 @@ fn definers<'n, 's>(
     let entries: Vec<_> = shelf.loaded.index.iter().collect();
     let mut found: Vec<(&[u8], &[u8], &EntryView<'_>)> = (par.into_iter(entries))
         .flat_map_iter(|(&key, entry)| {
-            let named = entry.meta.iter().filter(defines).filter_map(|meta| hashed.get(&key_of(meta)));
+            let named = entry.meta().iter().filter(defines).filter_map(|meta| hashed.get(&key_of(meta)));
             named.map(move |&name| (name, key, entry))
         })
         .collect();

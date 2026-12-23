@@ -203,7 +203,7 @@ impl<'t> Tables<'t> {
                 Some(object) => object.present.as_ref()?.iter().map(|&(i, _)| i as usize).collect(),
                 None => {
                     let entry = cache.index.get(key.as_bytes())?;
-                    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch)?;
+                    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
                     blob.jobs.keys().map(|i| i.index()).collect()
                 }
             };

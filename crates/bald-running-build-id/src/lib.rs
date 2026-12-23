@@ -5,6 +5,39 @@
 //! program it records), a copy, or a build cache restored on another
 //! machine changes its inode or its times and none of its code.
 
+/// Identity of the running bald binary: its build ID where it has one, and
+/// else its file's, including ctime (an in-place upgrade can preserve its
+/// inode, size and mtime). 0 when unavailable, which never matches a stored
+/// id.
+pub fn exe_identity() -> u64 {
+    static ID: bald_par::Once<u64> = bald_par::Once::new();
+    *ID.get_or_init(|| {
+        if let Some(built) = hash() {
+            return built;
+        }
+        // `current_exe`, not /proc/self/exe, which macOS lacks.
+        let Ok(file) = std::env::current_exe().and_then(std::fs::File::open) else {
+            return 0;
+        };
+        let Ok(m) = file.metadata() else {
+            return 0;
+        };
+        let mut h = 0xCBF2_9CE4_8422_2325u64;
+        #[cfg(unix)]
+        let identity = bald_input_name::metadata_identity(&m);
+        #[cfg(windows)]
+        let Some(identity) = bald_input_name::file_identity(&file, &m) else {
+            return 0;
+        };
+        for v in
+            [identity.size, identity.mtime_ns, identity.inode, identity.device, bald_input_name::change_time_ns(&m)]
+        {
+            h = (h ^ v).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        h | 1
+    })
+}
+
 /// A hash of the running program's `NT_GNU_BUILD_ID`, never zero; `None`
 /// where it has none or this system gives no way to its own headers.
 pub fn hash() -> Option<u64> {

@@ -584,6 +584,6 @@ fn previously_named(
     let confirm = bald_input_name::name_confirm(shelf.keys, name);
     // `key` is the stable form, a codegen unit's session dropped.
     bald_elf_replace_old::recorded(par, shelf.loaded, key).is_some_and(|entry| {
-        entry.meta.iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
+        entry.meta().iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
     })
 }

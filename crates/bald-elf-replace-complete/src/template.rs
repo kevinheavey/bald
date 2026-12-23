@@ -30,7 +30,9 @@ fn had<'a>(loaded: &'a Loaded<'_>, state: Option<&'a State>) -> impl Fn(&str) ->
     move |recorded: &str| {
         placed.get(stable(recorded).as_str()).copied().unwrap_or_else(|| {
             let entry = loaded.index.get(recorded.as_bytes());
-            entry.and_then(|entry| PatchBlobHeader::decode(entry.patch)).is_some_and(|header| header.tls_shape != none)
+            entry
+                .and_then(|entry| PatchBlobHeader::decode(entry.patch()))
+                .is_some_and(|header| header.tls_shape != none)
         })
     }
 }

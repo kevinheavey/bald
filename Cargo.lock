@@ -6240,7 +6240,6 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
- "bald-par",
  "bald-running-build-id",
  "bytemuck",
  "memmap2",
@@ -13900,12 +13899,12 @@ dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
  "bald-error-core",
- "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-load",
  "bald-macho-dylib",
  "bald-macho-types",
  "bald-output-side",
+ "bald-running-build-id",
  "bald-sha256",
 ]
 
@@ -21569,6 +21568,7 @@ dependencies = [
  "bald-relink-cost",
  "bald-relink-null",
  "bald-relink-strategy-inputs",
+ "bald-running-build-id",
  "bald-timing",
 ]
 
@@ -23340,6 +23340,8 @@ dependencies = [
 name = "bald-running-build-id"
 version = "1.0.0"
 dependencies = [
+ "bald-input-name",
+ "bald-par",
  "libc",
 ]
 

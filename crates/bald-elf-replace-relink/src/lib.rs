@@ -80,6 +80,14 @@ impl FinalImage {
     }
 }
 
+/// Refuse if the patch asked the cache for a record that is damaged on disk.
+/// Such a record reads as an empty one, which can look like an object that
+/// uses no name. So this has to follow every read of the cache and precede
+/// every write to the output or the cache.
+fn intact(loaded: &bald_input_cache_format::Loaded<'_>) -> Result<(), String> {
+    if loaded.reads_intact() { Ok(()) } else { Err("the relink cache is damaged".into()) }
+}
+
 pub struct Attempt<'a> {
     began: std::time::Instant,
     changes: ForeignChanges,
@@ -382,6 +390,7 @@ fn place(
         let (inputs, _) = changed_objects(par, loaded, &parsed, Some(s), &attempt.changes, (&[], &Default::default()))?;
         if let Some(quiet) = { bald_elf_replace_again::plan(par, &parsed, Some(s), &inputs, false, precomputed.take()) }
         {
+            intact(loaded)?;
             drop(parsed);
             drop(map);
             timer.phase("replace-inputs");
@@ -432,6 +441,7 @@ fn place(
     timer.phase("replace-inputs");
     if inputs.is_empty() && !replay {
         demand.unchanged()?;
+        intact(loaded)?;
         drop(parsed);
         drop(map);
         if let Some(mut state) = state {
@@ -465,6 +475,7 @@ fn place(
             precomputed,
         )
     } {
+        intact(loaded)?;
         // (The output is staged only with no mapping of it left.)
         drop((tables, parsed));
         drop(shelf);
@@ -539,6 +550,7 @@ fn place(
         attempt.property_options.verify_selected(par, &mut parsed, inputs, context, attempt.lld)?;
     }
     if replay && changed.is_empty() && matches!(&gc, complete::gc::Collection::Archive(s) if s.unchanged()) {
+        intact(loaded)?;
         commit(par, cache, &attempt.changes, &[], None);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("null-link");
@@ -792,6 +804,7 @@ fn place(
     let update = calls::finish(hidden_call_proof.into_inner(), empty)?;
     let old_id =
         patched.build_id.and_then(|(at, len)| Some((image.len(), image.get(at as usize..at as usize + len)?.to_vec())));
+    intact(loaded)?;
     let copies = patched.writes.prepare_copies(image, patched.length).map_err(|error| error.to_string())?;
     drop(map);
     if update.is_some() {

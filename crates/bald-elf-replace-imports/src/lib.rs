@@ -251,17 +251,17 @@ pub fn visibility(
     let mask = bald_input_types::GsymMeta::REFERENCE_VISIBILITY;
     let mut old: FxHashSet<_> = entry
         .into_iter()
-        .flat_map(|entry| entry.meta)
+        .flat_map(|entry| entry.meta())
         .filter(|m| m.flags & mask != 0)
         .map(|m| (m.h, m.c, m.len, ((m.flags & mask) >> 9) as u8))
         .collect();
-    let mut gone: FxHashSet<_> = entry.into_iter().flat_map(|entry| entry.meta).map(|m| (m.h, m.c, m.len)).collect();
+    let mut gone: FxHashSet<_> = entry.into_iter().flat_map(|entry| entry.meta()).map(|m| (m.h, m.c, m.len)).collect();
     let defined = bald_input_types::GsymMeta::DEFINITION_VISIBILITY;
-    let mut guarded: FxHashSet<_> = (entry.into_iter().flat_map(|entry| entry.meta))
+    let mut guarded: FxHashSet<_> = (entry.into_iter().flat_map(|entry| entry.meta()))
         .filter(|m| (m.flags & defined) >> 17 == 3)
         .map(|m| (m.h, m.c, m.len))
         .collect();
-    let mut lost: FxHashSet<_> = (entry.into_iter().flat_map(|entry| entry.meta))
+    let mut lost: FxHashSet<_> = (entry.into_iter().flat_map(|entry| entry.meta()))
         .filter(|m| matches!((m.flags & defined) >> 17, 1 | 2))
         .map(|m| (m.h, m.c, m.len))
         .collect();
@@ -450,7 +450,7 @@ impl Visibility {
         let hides = |m: &bald_input_types::GsymMeta| (m.flags & defined) >> 17 == 2 || (m.flags & referenced) >> 9 == 2;
         for (_, entry) in shelf.loaded.index.iter().filter(|(key, _)| current(key)) {
             hidden.extend(
-                entry.meta.iter().filter(|m| hides(m)).map(|m| (m.h, m.c, m.len)).filter(|h| referred.contains(h)),
+                entry.meta().iter().filter(|m| hides(m)).map(|m| (m.h, m.c, m.len)).filter(|h| referred.contains(h)),
             );
         }
         referred.retain(|hash| internal.contains(hash) || !hidden.contains(hash));
@@ -492,8 +492,9 @@ fn named_still(
         std::str::from_utf8(key).is_ok_and(|key| !edited.contains(bald_elf_replace_old::stable(key).as_str()))
     };
     let counts = |m: &bald_input_types::GsymMeta| exports || m.flags & 1 << 20 == 0;
-    let recorded = (shelf.loaded.index.iter())
-        .any(|(key, entry)| other(key) && entry.meta.iter().any(|m| counts(m) && hashes.contains(&(m.h, m.c, m.len))));
+    let recorded = (shelf.loaded.index.iter()).any(|(key, entry)| {
+        other(key) && entry.meta().iter().any(|m| counts(m) && hashes.contains(&(m.h, m.c, m.len)))
+    });
     let placed = (shelf.state.iter().flat_map(|state| &state.objects))
         .filter(|object| !edited.contains(object.key.as_str()))
         .any(|object| {

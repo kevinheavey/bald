@@ -341,12 +341,10 @@ pub fn rejects_ordinary_geometry(loaded: &bald_input_cache_format::Loaded<'_>, p
     if view.machine() != bald_elf_types::EM_X86_64 || view.section_count() > 64 {
         return false;
     }
-    let Some(entry) =
-        loaded.index.get(path.as_bytes()).filter(|entry| entry.patch.len() <= 1024 && entry.patch_intact())
-    else {
+    let Some(entry) = loaded.index.get(path.as_bytes()).filter(|entry| entry.unchecked_patch().len() <= 1024) else {
         return false;
     };
-    let Some(old) = decode_patch_blob(entry.patch) else {
+    let Some(old) = decode_patch_blob(entry.patch()) else {
         return false;
     };
     if old.arch != Arch::X86_64 || old.sechash.len() != view.section_count() {

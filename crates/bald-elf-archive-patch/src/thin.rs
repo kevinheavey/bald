@@ -157,7 +157,7 @@ pub(super) fn build(
         return None;
     }
     let entry = loaded.index.get(c.cache_path.as_bytes())?;
-    if !entry.patch_intact() || entry.patch != blob(&data)? {
+    if entry.patch() != blob(&data)? {
         return None;
     }
     Some(bald_input_cache_patch::PatchFile {
@@ -175,7 +175,7 @@ pub(super) fn build(
         note: c.fields,
         entry_mtime_off: bald_input_cache_format::CacheEntryRecord::mtime_field_offset(entry.entry_off)?,
         new_chash: hash,
-        new_patch_check: bald_input_cache_check::blob_check(entry.patch),
+        new_patch_check: bald_input_cache_check::blob_check(entry.patch()),
         additional_checks: Vec::new(),
         key_renames: Vec::new(),
         verified_time: time,

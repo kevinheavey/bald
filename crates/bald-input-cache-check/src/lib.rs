@@ -1,14 +1,19 @@
 //! Checksums that let a link cache damaged on disk be ignored rather than
 //! trusted.
 
-/// The checksum an entry keeps of the tables derived from its input and of
-/// the keys they were hashed with. None of them is rewritten in place.
-pub fn table_check(keys: &[u8], tables: [&[u8]; 5]) -> u32 {
-    table_check_seed(blob_check(keys), tables)
+/// The checksum of an entry's tables of names and section lengths, which a
+/// re-placing patch reads by themselves. None of them is rewritten in place.
+pub fn names_check(tables: [&[u8]; 3]) -> u32 {
+    chain(0, tables)
 }
 
-/// The same wire check, with immutable name-key material hashed once.
-pub fn table_check_seed(mut check: u32, tables: [&[u8]; 5]) -> u32 {
+/// The checksum of every table derived from an entry's input, and of the keys
+/// that its names were hashed with, from the checks of the names and the keys.
+pub fn table_check(names: u32, keys: u32, tables: [&[u8]; 2]) -> u32 {
+    chain(names ^ keys, tables)
+}
+
+fn chain<const N: usize>(mut check: u32, tables: [&[u8]; N]) -> u32 {
     for table in tables {
         check = check.rotate_left(5) ^ blob_check(table);
     }
@@ -56,7 +61,11 @@ fn fold(wide: u128) -> u32 {
 
 /// Bind ordered immutable descriptor fields without allocating a concatenation.
 pub fn fields_check<const N: usize>(fields: [&[u8]; N]) -> u32 {
-    fields.into_iter().fold(0x91e1_0da5, |check, field| check.rotate_left(7) ^ blob_check(field))
+    let mut check = 0x91e1_0da5u32;
+    for field in fields {
+        check = check.rotate_left(7) ^ blob_check(field);
+    }
+    check
 }
 
 /// `blob_check` of `blob`, mapped at file offset `blob_offset`, once
@@ -158,21 +167,26 @@ pub fn rewritten_file_check(old: &[u8], writes: &[(u64, Vec<u8>)], len: u64) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{blob_check, key_check, table_check, table_check_seed};
+    use super::{blob_check, key_check, names_check, table_check};
     #[test]
-    fn prehashed_keys_preserve_checks_and_keep_every_table_bound() {
+    fn table_checks_bind_the_keys_and_every_table() {
         let words = [0x0123456789abcdef, 0xfedcba9876543210];
-        let bytes = words.map(u64::to_le_bytes);
         let seed = key_check(&words);
-        assert_eq!(seed, blob_check(bytes.as_flattened()));
-        let tables: [&[u8]; 5] = [b"globals", b"signatures", b"lengths", b"gc", b"merges"];
-        assert_eq!(table_check(bytes.as_flattened(), tables), table_check_seed(seed, tables));
-        for i in 0..5 {
+        assert_eq!(seed, blob_check(words.map(u64::to_le_bytes).as_flattened()));
+        let (names, tables): ([&[u8]; 3], [&[u8]; 2]) = ([b"globals", b"signatures", b"lengths"], [b"gc", b"merges"]);
+        let check = |names, seed, tables| table_check(names_check(names), seed, tables);
+        for i in 0..3 {
+            let mut changed = names;
+            changed[i] = b"corrupt";
+            assert_ne!(names_check(changed), names_check(names));
+            assert_ne!(check(changed, seed, tables), check(names, seed, tables));
+        }
+        for i in 0..2 {
             let mut changed = tables;
             changed[i] = b"corrupt";
-            assert_ne!(table_check_seed(seed, changed), table_check_seed(seed, tables));
+            assert_ne!(check(names, seed, changed), check(names, seed, tables));
         }
-        assert_ne!(table_check_seed(seed ^ 1, tables), table_check_seed(seed, tables));
+        assert_ne!(check(names, seed ^ 1, tables), check(names, seed, tables));
     }
 
     #[test]

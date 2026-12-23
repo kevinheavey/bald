@@ -19,7 +19,7 @@ pub struct Ticket {
 impl Ticket {
     pub fn new(context: &InputContext<'_>, request: &[u8]) -> Option<Self> {
         let cache = context.cache_read().cache_path()?;
-        let identity = bald_input_cache_format::exe_identity();
+        let identity = bald_running_build_id::exe_identity();
         if identity == 0 {
             return None;
         }

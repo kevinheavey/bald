@@ -224,7 +224,7 @@ impl Search<'_, '_, '_> {
 
     /// The fields of the object `entry` records, as the full link placed it.
     fn recorded(&self, entry: &EntryView<'_>, wanted: &[(u32, usize)], found: &mut Found) -> Result<(), Miss> {
-        let records = Records::read(entry.patch).ok_or(Miss::Unreadable)?;
+        let records = Records::read(entry.patch()).ok_or(Miss::Unreadable)?;
         if records.apart() {
             return Err(Miss::Unrecorded);
         }
@@ -325,11 +325,11 @@ impl Search<'_, '_, '_> {
         let entries: Vec<_> = shelf.loaded.index.iter().collect();
         let said: Vec<(String, &EntryView<'_>, Result<Found, Miss>)> = (par.into_iter(entries))
             .filter_map(|(&key, entry)| {
-                let wanted: Vec<(u32, usize)> = (entry.meta.iter().zip(0..))
+                let wanted: Vec<(u32, usize)> = (entry.meta().iter().zip(0..))
                     .filter_map(|(meta, at)| Some((at, *self.named.get(&(meta.len, meta.h, meta.c))?)))
                     .collect();
                 // A record of some of its names may leave out one that moves.
-                let whole = entry.nsyms.saturating_sub(entry.first_global) as usize == entry.meta.len();
+                let whole = entry.nsyms.saturating_sub(entry.first_global) as usize == entry.meta().len();
                 if wanted.is_empty() && whole {
                     return None;
                 }
@@ -387,7 +387,7 @@ impl Search<'_, '_, '_> {
                 Some(entry) => {
                     // As the cache's offsets have it: with the padding a link trims.
                     let object = Object::parse(par, data).map_err(|_| Miss::Unreadable)?;
-                    let records = Records::read(entry.patch).ok_or(Miss::Unreadable)?;
+                    let records = Records::read(entry.patch()).ok_or(Miss::Unreadable)?;
                     let place = |section: usize| {
                         let job = records.jobs().find(|job| job.0 == section);
                         Ok(job.map(|(_, offset, size)| (offset, size, records.deleted(section))))

@@ -399,7 +399,7 @@ fn table_checks_bind_the_keys_installed_in_this_link() {
     use std::os::unix::fs::FileExt as _;
     let links = Links::new("installed-keys");
     links.full(20, Some(parsed(3, false)), false);
-    let old_seed = links.link(|handles| {
+    links.link(|handles| {
         let loaded = handles.recorder().read().loaded().unwrap();
         let entry = loaded.index.get(b"input.o".as_slice()).unwrap();
         assert!(entry.tables_intact(loaded.key_check));
@@ -411,12 +411,10 @@ fn table_checks_bind_the_keys_installed_in_this_link() {
         // A concurrent cache-key rewrite cannot change this link's installed
         // key generation. Its derived tables still match that private copy.
         assert!(entry.tables_intact(loaded.key_check));
-        loaded.key_check
     });
     links.link(|handles| {
-        let loaded = handles.recorder().read().loaded().unwrap();
-        assert_ne!(loaded.key_check, old_seed);
-        assert!(!loaded.index.get(b"input.o".as_slice()).unwrap().tables_intact(loaded.key_check));
+        // The next link refuses keys that the header was not sealed with.
+        assert!(handles.recorder().read().loaded().is_none());
     });
 }
 
