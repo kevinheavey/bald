@@ -189,6 +189,7 @@ theorem loaderSite (a : Arch) (k : Std.U32) :
       Discriminant.read_discriminant, bald_elf_types.Arch.read_discriminant]
   have x86 : (target a).is_x86_64 = ok (a == .X86_64) := by cases a <;> rfl'
   rw [show bald_elf_types.Arch.X86 = target .X86 from rfl,
+      show bald_elf_types.Arch.X86_64 = target .X86_64 from rfl,
       show bald_elf_types.Arch.Ppc32 = target .Ppc32 from rfl,
       show bald_elf_types.Arch.S390x = target .S390x from rfl]
   simp only [size, loaderWord, eqTarget, x32, x86, bind_ok, Bool.false_eq_true, ite_false, Mir.loader_type_site, bald_elf_types.R_386_PC32]

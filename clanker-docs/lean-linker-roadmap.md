@@ -101,7 +101,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
 | [111](#stream-111-unwinding-proofs) | Port its proofs about unwinding, exceptions and class descriptors | Finished |
 | [112](#stream-112-input-selection-proofs) | Port its proofs about input selection and collection | Now |
-| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Now |
+| [113](#stream-113-faults-that-other-streams-found) | Fix faults that streams 9 and 73 found | Finished |
 
 Stream 1 moves code the other streams edit, so it should land in small
 steps and leave behavior unchanged in each one. Streams 10 and 11 join
@@ -1093,23 +1093,20 @@ The modules, without `LinkReferenceDynamic` in front:
 
 ## Stream 113: faults that other streams found
 
-Streams 9 and 73 reported these on 2026-12-23 and left them. Reproduce each one first, since some may be
-fixed by now. Then fix it with a test, or record here why it stays.
+Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another one can add it here.
 
-In Bald:
-- An i386 PIE crashes when a library calls the program's own indirect function by address. LLD's crashes too.
-- Two x32 PIEs with a C++ library crash.
-- x32 programs at a fixed address cannot take the address of a library function. LLD refuses this too,
-  so find out what GNU ld does.
-- As `ld.lld`, Bald can pick another weak definition than LLD. When two archive members that need each other both
-  define a weak name, LLD keeps the one that it read first and Bald the one that comes first in the archives.
+**Finished.**
 
-In the Lean tools:
-- The `scan` case of `system_link_compare_debug` misses 17 single-bit changes to section headers. Reject each one, or
-  say why it does no harm.
-- `macho_link_fuzz.py` fails on seed 69 with a GOT relocation error. The fault may be in Bald or in Lean.
-
-**Done when** each fault is fixed and tested, or has a recorded reason to stay.
+- **i386.** As ld.lld, Bald gave a PIE's own indirect function an address that only works with the program's
+  `%ebx`, like LLD. [The stub](compatibility.md#32-bit-x86) now works for every caller.
+- **x32.** [Programs](compatibility.md#x32) at a fixed address and PIEs take a PLT entry or a copy for a library's names,
+  and a PIE's pointers to its own indirect functions are relocated. The C and C++ programs of `system_link_arch.py` and
+  `system_link_arch_languages.py` ran on a Debian kernel in QEMU.
+- **Archives.** As ld.lld, Bald keeps [the weak definition](output-order-policy.md#requirements) that LLD reads first. It also no
+  longer loads members that only need each other, which could end in a duplicate symbol.
+- **Section headers.** [The checker](link-debug-check.md) rejects every change of a bit but those that do no harm.
+- **Mach-O seed 69.** Bald refused a GOT load of `section$end$` in front of thread-local variables. That was fixed
+  before this stream began, and `tlv_got_refusal.rs` tests it.
 
 ## Not planned
 
