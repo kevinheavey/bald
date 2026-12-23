@@ -9972,3 +9972,35 @@ and last instruction find the same encoding, personality and LSDA as in a
 frame slack and the room at the sections' ends. The debug map holds no spare
 entry: its 1,024,000 symbols are each a function's symbol, its start and end
 stabs, or a file or static.
+
+## Hostile and unusual cold links in Mach-O and PE (4-core cloud machine, 2026-12-23)
+
+About 170 synthetic shapes, at sizes N and 4N under a 2.5 GB cap, against
+LLD 18, and every common option on one link of 60,000 to 100,000 functions.
+Before is a release build, after a `ci-test` build without LTO.
+
+| Link | Before | After | LLD |
+|---|---:|---:|---:|
+| PE, 1.9 GB of null `.data` | 1,923 MB | 22 MB | 52 MB |
+| PE `/debug`, 32 KB PDB claiming 1 GB | 1,047 MB | 22 MB | 54 MB |
+| PE, 20,000 `/merge` options | over 15 s | 0.13 s | 0.64 s |
+| PE (MinGW), 20,000 `--wrap` names | 5.6 s | 0.4 s | 0.2 s |
+| PE (MinGW), 160,000 auto-imports in one section | 8.7 s | 2.3 s | 1.1 s |
+| Mach-O, 2,500 `*x*` unexported globs, 80,000 functions | over 15 s | 0.12 s | 4.6 s |
+| Mach-O, 2,500 `a*x` exported globs, 80,000 functions | over 15 s | 1.0 s | 3.7 s |
+| Mach-O, `-why_live` of 20 names, chain of 12,000 | over 2,500 MB | 21 MB | 313 MB |
+
+- Zero-filled data that a default or `/merge` rule moved was zeroed again in
+  the output's fresh pages, which made each of them real. Only what lies in
+  trap-filled code needs it.
+- A PDB's streams may repeat blocks, so 32 KiB could claim gigabytes. A file
+  whose streams together exceed it is refused.
+- Lists of more than eight export globs search for all `*literal*` patterns at
+  once, and compare the literal bytes at both ends of any other pattern
+  before they run its matcher.
+- `-why_live` writes its report as it goes. A glob over a long call chain is
+  quadratic in output, here and in LLD.
+
+Left alone, as no real link has the shape: thousands of `-rpath` or
+`-allowable_client` options (20,000: 0.3-0.5 s), and GNU scripts for PE with
+as many exact section patterns as sections (20,000: 16 s; GNU ld 8 s).
