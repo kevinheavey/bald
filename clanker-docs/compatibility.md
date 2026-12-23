@@ -1742,7 +1742,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
   lld's, which only aligns that input. Under a linker script, islands and
   pads take their addresses from the final placement of the input they go
   with: the body, replayed around them (`. = ALIGN(4096)`), does not move
-  inputs by the inserted sizes.
+  inputs by the inserted sizes. In GNU mode the PLT entries of a BTI shared
+  library take 24 bytes with a `bti c`, as in executables, when a script,
+  `--section-start` or 64 MiB of code may put a veneer before a call; GNU ld
+  keeps 16-byte entries and adds a `bti c; b` stub after the PLT.
 - A `CLASS` whose members spill between far-apart `MEMORY` regions gets its
   thunks and erratum stubs after the spills settle. Room for the stubs can
   spill more members; the stubs are then planned again on that layout. Each

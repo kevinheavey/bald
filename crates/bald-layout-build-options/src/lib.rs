@@ -273,6 +273,7 @@ where
             // `-z ibtplt` is x86's; AArch64's pads follow the merged BTI bit.
             ibt_plt: opts.image.cet.ibt_plt && opts.target.arch.is_x86_family(),
             pac_plt: opts.image.cet.pac_plt && opts.target.arch.is_aarch64(),
+            sections_placed: !opts.script.section_start.is_empty(),
             retpoline_plt: opts.image.cet.retpoline_plt,
             memtag: (opts.image.memtag).dynamic_tags(opts.target.arch.is_aarch64()),
         },
