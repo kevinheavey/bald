@@ -202,11 +202,11 @@ pub fn parse_record<'a>(b: &'a [u8], refs: &mut Vec<Reference>) -> Result<Record
                         add_refs(b, refs, start + 4, 1, Type)?;
                         cstring_end(b, start + if intro_virtual(u16_at(b, start + 2)?) { 12 } else { 8 })?
                     }
-                    0x1404 | 0x1409 => {
+                    0x1404 | 0x1409 | 0x140a => {
                         add_refs(b, refs, start + 4, 1, Type)?;
                         start + 8
                     }
-                    0x140a => {
+                    0x140c => {
                         add_refs(b, refs, start + 4, 1, Type)?;
                         start + 12
                     }

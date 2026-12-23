@@ -632,8 +632,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     if !matches!(resumed, Some(Point::Fallback { .. })) {
         drain(&mut queue, Some(&Point::Deferred))?;
     }
-    // Fallbacks are set before the queue runs again, each round; a queued
-    // fetch still leaves its name undefined until the member loads.
+    // Fallbacks are set before the queue runs again, each round.
     let (stage_one, mut aliased, mut round) = match resumed {
         Some(Point::Fallback { stage_one, aliased, round }) => (stage_one, aliased, Some(round)),
         _ => {
@@ -707,6 +706,10 @@ fn fallback_round(
     let mut new = false;
     for (_, from, to) in sorted(&queue.selection.declared) {
         if !fallbacks || !queue.selection.state.referenced_undefined(from) || aliased.contains(&from) {
+            continue;
+        }
+        // A library read before the reference is about to define the name.
+        if queue.tasks.iter().any(|task| matches!(task, Task::Member(_, id) if *id == from)) {
             continue;
         }
         // Only to a fallback defined, available from a library read or

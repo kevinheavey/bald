@@ -70,7 +70,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [20 to 25](#webassembly-streams-20-to-25) | Parts of the WebAssembly linker | Finished |
 | [26 to 31](#mach-o-streams-26-to-31) | Parts of the Mach-O linker | Finished |
 | [32 to 34](#streams-32-to-34-basic-linkers) | A basic linker for each format | Finished |
-| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 40 and 47 are finished |
+| [35 to 47](#streams-35-to-47-features) | Features of each format | After the format's basic linker. 36, 38, 40 and 47 are finished |
 | **Bald's own code** | | |
 | [48 to 56](#streams-48-to-56-prove-balds-rust) | Prove Bald's PE, Wasm and Mach-O code against the reference | Now. 48, 50, 52 to 54 and 56 are finished |
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Now, all at once. 57, 58, 60, 61, 64 and 65 are finished |
@@ -416,13 +416,17 @@ its programs in the corpus link, run and pass in CI.
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles |
 | 36 Exceptions and unwinding | 41 Rust | 45 C++ and unwinding |
 | 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift |
-| 38 ARM64 | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
+| 38 ARM64 (finished) | 43 Shared modules and wasm64 | 47 x86-64 (finished) |
 | 39 i386 | | |
 
 **Stream 36 is finished** for x64. [The PE linker](pe-linker.md#exceptions) links programs with C++
 exceptions in both ABIs, `__try`, and every kind of frame, and theorems say that Windows finds the
-rows and handlers that the inputs name. ARM64 records belong to 38, and i386, which has no
-exception directory, to 39.
+rows and handlers that the inputs name. i386, which has no exception directory, belongs to 39.
+
+**Stream 38 is finished.** [The PE linker](pe-linker.md#arm64) links the corpus's C and static C++
+programs for ARM64 in both styles, with stubs for branches that are too far, and they run
+under Wine and QEMU. Theorems say where branches, address pairs and stubs lead. The ARM64 DLLs
+of the corpus wait for 35, and shared libc++ for 37.
 
 **Stream 40 is finished.** [C++ programs](link-wasm.md#c-and-exceptions) link with both encodings of exceptions and
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
@@ -634,22 +638,16 @@ freestanding static programs and refuses those with C library startup files.
 
 An incremental link may move a function, leave a jump at its old address and keep retired bytes.
 
-**Now:** the [history checkers](link-certificate.md) accept such files with recorded evidence, for a
-restricted set of programs. The general checkers reject them. After an edit that makes one
-function larger, so that Bald re-places it:
-
-- a static program fails `--audit` with `invalid unwind PC range`. The Rust validator accepts it.
-- a dynamic program fails `LinkReferenceCompare` with `relocated field is not in the file`.
+**Now:** `LinkReferenceCompare` accepts [moved functions](system-link.md#moved-functions) in dynamic
+programs and libraries from their current inputs alone. A static program still fails `--audit`
+with `invalid unwind PC range` after an edit that makes one function larger.
+The Rust validator accepts it. The [history checkers](link-certificate.md) accept such files with recorded evidence,
+for a restricted set of programs.
 
 To force a re-place on the first edit, set `BALD_INTERNAL_REPLACE_SPACING=0`.
 
 **Next**
-- Define when a moved function means the same: a jump at the old entry must lead to the current
-  body, function pointers must agree on one address, and retired code must not be reachable.
-- Accept inactive unwind rows and spare program headers that no loader or unwinder uses.
-- Judge a file from its current inputs alone if possible. The Rust validator needs the earlier links to explain
-  retired bytes. If a theorem shows that they cannot be observed, no history is needed.
-- Start with dynamic files. Take static ones after stream 69, or with `--audit` before it.
+- Take static files after stream 69, or with `--audit` before it.
 - Add the checker to the ELF [relink fuzzers](../scripts/README.md#relink-fuzzing).
 
 **Done when** long random histories pass, and every stale image with a visible difference fails.
@@ -818,7 +816,7 @@ Counts are from 2026-12-23. Count again with
 
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
-| 96 | Input reading, caches, memory and writes | `elf` | 59 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-io`, `input-cache-merge-scan`, `input-dedup`, `input-facts`, `input-file-name`, `input-name`, `input-patch-relocs`, `input-selection`, `llvm-lto-types`, `lto-assembly`, `lto-control`, `lto-index`, `output-build`, `output-record-copy`, `parallel-write`, `reproduce`, `section-hints`, `special-output`, `timing` |
+| 96 | Input reading, caches, memory and writes | `elf` | 54 | `archive-providers`, `atomic-write`, `input-cache-index`, `input-cache-merge-scan`, `input-dedup`, `input-name`, `input-patch-relocs`, `input-selection`, `lto-assembly`, `lto-control`, `lto-index`, `output-build`, `output-record-copy`, `parallel-write`, `reproduce`, `section-hints`, `special-output` |
 | 97 | Command-line state and shared options | `args` | 49 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
 | 98 | Option tables, response files and native commands | `args` | 47 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | ELF and Mach-O option parsing | `args` | 28 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |

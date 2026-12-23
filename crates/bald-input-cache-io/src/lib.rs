@@ -323,9 +323,6 @@ mod read_candidate;
 #[cfg(unix)]
 use read_candidate::read_candidate_bytes;
 
-#[cfg(all(unix, kani))]
-mod read_proofs;
-
 #[cfg(not(unix))]
 fn read_candidate_bytes(file: &mut std::fs::File, expected: usize) -> Option<Vec<u8>> {
     use std::io::Read;

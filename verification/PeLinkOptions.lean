@@ -214,6 +214,7 @@ private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Res
   | "m" => some <| match value with
     | "i386pep" => .ok {j with machine := some .x64}
     | "i386pe" => .ok {j with machine := some .i386}
+    | "arm64pe" => .ok {j with machine := some .arm64}
     | _ => .error s!"unsupported machine {value}"
   | "subsystem" => some (j.setSubsystem value ":")
   | "image-base" => some (j.setBase value)
@@ -305,6 +306,7 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
   | "machine", some v => some <| match v.toLower with
       | "x64" | "amd64" => .ok {j with machine := some .x64}
       | "x86" | "i386" => .ok {j with machine := some .i386}
+      | "arm64" => .ok {j with machine := some .arm64}
       | _ => .error s!"unsupported machine {v}"
   | "opt", some v => some <| (v.toLower.splitOn ",").foldlM (fun j w => match w with
       | "ref" => .ok {j with collect := true}
@@ -386,7 +388,7 @@ def directive (j : Job) (arg : String) : Result Job := do
     let k ← r
     return {k with
       out := j.out, entry := j.entry <|> k.entry, subsystem := j.subsystem <|> k.subsystem
-      inputs := j.inputs, searches := j.searches }
+      machine := j.machine, inputs := j.inputs, searches := j.searches }
   | none => throw s!"unsupported directive {name}{(value.map (":" ++ ·)).getD ""}"
 
 end PeLink.Link

@@ -683,6 +683,7 @@ pub fn extract<'a>(
                     state: &mut live_state,
                     claims: &archive_claims,
                     weak: coff_weak,
+                    eager: &summaries[..eager_count],
                     aliases: &alternate_names,
                     early: &order[..*stage_one].iter().copied().collect(),
                     entry: entry_member,

@@ -165,10 +165,13 @@ pub fn run<'a, const STRICT: bool>(
                     let Some(id) = p.script_outputs[command_index] else {
                         continue;
                     };
-                    // A section the image drops as empty that assigns
-                    // something still moves dot to its address, as in GNU ld.
+                    // A section the image drops as empty that has an address or
+                    // assigns something still moves dot there, as in GNU ld.
                     let dropped = !live[id.index()];
-                    if dropped && !output.body.iter().any(|body| matches!(body, SecCommand::Assign(_))) {
+                    if dropped
+                        && output.addr.is_none()
+                        && !output.body.iter().any(|body| matches!(body, SecCommand::Assign(_)))
+                    {
                         continue;
                     }
                     let section = &p.outsecs[id.index()];

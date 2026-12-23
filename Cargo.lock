@@ -18925,6 +18925,7 @@ dependencies = [
  "bald-coff-types",
  "bald-incremental-slots",
  "bald-par",
+ "bald-pe-section-plan",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-rayon",

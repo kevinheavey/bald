@@ -161,7 +161,7 @@ Loads, calls and arithmetic through the GOT may have been relaxed, with the same
 A variable copied from a library needs a copy relocation of the library's size. The libraries,
 name, search paths, interpreter, symbolic binding and processor features must agree.
 Each export must have its type, visibility, size and version, and the loader must find
-it in every hash table. `_init` and `_fini` must have the same pieces in the same order.
+it in every hash table. Its size can also be that of a jump left by a [moved function](#moved-functions). `_init` and `_fini` must have the same pieces in the same order.
 
 The loader may only write the relocated fields of a section, and no two sections
 may overlap. This matters for private storage, whose place is known only from
@@ -175,6 +175,9 @@ the references under test. The theorems say what a successful comparison means:
 - `loaded_byte`: the other bytes of a section are the input bytes in memory
   too, whichever functions have been bound.
 - `sections_apart`: compared sections do not share memory.
+- `moved_function`: a call to the old address of a moved function reaches the
+  function, with registers and memory unchanged.
+- `one_address`: everything that needs the address of a function gets the same one.
 - `frame_found`: an unwinder stopped anywhere in a function finds the function's
   frame record. The record has the input's bytes outside relocated fields, or
   the same instructions if GNU ld trimmed its padding.
@@ -197,6 +200,48 @@ thread-local access from GCC and Clang. It then damages
 calls, code, slots, relocations, permissions, search paths, unwind tables and
 thread-local requests, and
 expects each to be rejected.
+
+### Leftovers
+
+Nothing in the inputs leads to what an old link may have left in a file, so
+[these checks](../verification/SystemLinkCompareStale.lean) start from the file:
+
+- It may export only names that our link exports, and the untyped symbols that GNU ld adds.
+- A name or version that it asks for must be one of ours, weak, or defined by a library of the
+  command. An unused request for a library function does no harm while the library has it.
+- The loader calls the resolver of each IFUNC relocation, so each must be one of the inputs.
+- All of a section between `__start_` and `__stop_` symbols must be there, and nothing else.
+- Compared sections must be on the right side of `_etext`, `_edata`, `__bss_start` and `_end`.
+
+### Moved functions
+
+When an incremental link gives a function a new place, it leaves a jump at the old
+address. Pointers and the dynamic symbol keep the old address, so that nothing else has to change.
+[The comparison](../verification/SystemLinkCompareMoved.lean) needs only the current
+inputs for this, not the earlier links:
+
+- A reference to code may lead to `jmp` or `endbr64; jmp` instead, if nothing can write to
+  these bytes. The section is then compared where the jump leads. A chain of
+  jumps is refused, as Bald always updates the old one.
+- Everything that takes the address of a function must get the same one, old or new. Calls
+  may go to either.
+- The jump may not overlap a compared section or another jump. If a frame record covers it, that must
+  describe a function entry.
+- With indirect branch tracking, an old address that is taken needs ENDBR64. A PLT
+  entry needs it only if its address is taken, since Bald adds entries without it for direct calls.
+
+If the function itself starts with a jump, its unwind record or the bytes around it
+tell the two apart.
+
+Retired code and unwind records need no evidence. Every reference is followed, so
+nothing leads to old code, and `frame_found` holds for each compared function
+whatever else the search table lists. `dladdr` and backtraces can name a moved
+function differently, which is not compared.
+
+[The test](../verification/system_link_compare_moved.py) edits programs and libraries through Bald, and
+compares each file with the current and neighboring versions of the inputs. It also damages the
+jumps, changes one of two equal pointers, and compares files from all four linkers with inputs that have lost an
+export, a library function, a resolver or a table entry.
 
 ## Language runtimes
 

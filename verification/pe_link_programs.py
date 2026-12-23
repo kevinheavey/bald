@@ -17,6 +17,7 @@ LEAN_PATH too, PeLinkRuntimeReplay must accept the files.
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 import json
 import os
@@ -31,6 +32,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = Path(__file__).resolve().with_suffix("")
 sys.path.insert(0, str(ROOT / "scripts"))
+import arm64_windows  # noqa: E402
 from reference_lld import reference_lld_dir  # noqa: E402
 
 GCC = "x86_64-w64-mingw32-gcc"
@@ -43,8 +45,13 @@ CLANGXX = "clang++ --target=x86_64-w64-mingw32 -fuse-ld=lld"
 CLANG32 = "clang --target=i686-w64-mingw32 -fuse-ld=lld"
 MSVC = "clang --target=x86_64-pc-windows-msvc -fuse-ld=lld -nostdlib"
 MSVC32 = MSVC.replace("x86_64", "i686")
+# LLVM-MinGW, which scripts/arm64_windows.py fetches, and Ubuntu's Clang.
+ARM = "aarch64-w64-mingw32-clang -fuse-ld=lld"
+ARMXX = "aarch64-w64-mingw32-clang++ -fuse-ld=lld"
+ARMMSVC = "clang --target=aarch64-pc-windows-msvc -fuse-ld=lld -nostdlib"
 WINDRES = "x86_64-w64-mingw32-windres"
-DLLTOOL = "llvm-dlltool -m i386:x86-64"
+ARMWINDRES = "aarch64-w64-mingw32-windres"
+DLLTOOL = "llvm-dlltool -m"
 # The names in a DLL do not have the size of the arguments.
 DLLTOOL32 = "llvm-dlltool -m i386 -k"
 # GNU ld for the target that -m names.
@@ -59,9 +66,11 @@ EVERYONE = (*DRIVERS, "gnu")
 # clanker-docs/lean-linker-roadmap.md that adds it.
 LATER = {
     35: ("bare-msvc-dll", "dll-gcc", "dll-clang", "dll-auto-import", "dll-direct", "dll-delayed", "dll-export-all",
-         "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang"),
+         "dll-definitions", "dll-rebased", "cxx-dll-gcc", "cxx-dll-clang",
+         "bare-msvc-dll-arm64", "dll-arm64", "dll-auto-import-arm64", "dll-delayed-arm64", "cxx-dll-arm64"),
     # Data of the shared libstdc++, imported by address.
-    37: ("cxx-gcc", "cxx-optimized", "cxx-clang", "cxx-sections", "cxx-threads-shared"),
+    37: ("cxx-gcc", "cxx-optimized", "cxx-clang", "cxx-sections", "cxx-threads-shared",
+         "cxx-shared-arm64"),
     39: ("dll-i386", "cxx-i386"),
 }
 
@@ -99,6 +108,15 @@ class Case:
     # Picks random options for each link, if given.
     seed: int | None = None
 
+    @property
+    def arm64(self):
+        return self.name.endswith("-arm64")
+
+
+def supported(compiler):
+    """GNU ld has no ARM64 target here."""
+    return DRIVERS if compiler in (ARM, ARMXX) else EVERYONE
+
 
 def cases():
 
@@ -112,20 +130,23 @@ def cases():
                7, expect=answer)
     yield Case("bare-gcc", bare(GCC, "o"), [f"{GCC} -nostdlib -Wl,-e,start ../bare.o ../more.o -lkernel32 -o out.exe"],
                7, expect=answer)
-    # The other command line, with short import records and .drectve options.
-    kernel = [f"{DLLTOOL} -d S/kernel32.def -l kernel32.lib"]
-    yield Case("bare-msvc", kernel + bare(MSVC, "obj"),
-               [f"{MSVC} -Wl,-entry:start,-subsystem:console ../bare.obj ../more.obj ../kernel32.lib -o out.exe"],
+    yield Case("bare-arm64", bare(ARM, "o"), [f"{ARM} -nostdlib -Wl,-e,start ../bare.o ../more.o -lkernel32 -o out.exe"],
                7, linkers=DRIVERS, expect=answer)
+    # The other command line, with short import records and .drectve options.
+    for suffix, cc, machine in ("", MSVC, "i386:x86-64"), ("-arm64", ARMMSVC, "arm64"):
+        kernel = [f"{DLLTOOL} {machine} -d S/kernel32.def -l kernel32.lib"]
+        yield Case(f"bare-msvc{suffix}", kernel + bare(cc, "obj"),
+                   [f"{cc} -Wl,-entry:start,-subsystem:console ../bare.obj ../more.obj ../kernel32.lib -o out.exe"],
+                   7, linkers=DRIVERS, expect=answer)
+        yield Case(f"bare-msvc-dll{suffix}", kernel + [f"{cc} -c S/bare_dll.c -o dll.obj", f"{cc} -c S/bare_user.c -o user.obj"],
+                   [f"{cc} -shared -Wl,-entry:attach ../dll.obj ../kernel32.lib -o shared.dll",
+                    f"{cc} -Wl,-entry:start,-subsystem:console ../user.obj shared.lib ../kernel32.lib -o out.exe"],
+                   linkers=DRIVERS, expect=("attach", "level 3", "raised 7", "raised 21"))
     yield Case("bare-i386", bare(CLANG32, "o"),
                [f"{CLANG32} -nostdlib -Wl,-e,_start ../bare.o ../more.o -lkernel32 -o out.exe"], 7, expect=answer)
     yield Case("bare-i386-msvc", [f"{DLLTOOL32} -d S/kernel32-i386.def -l kernel32.lib"] + bare(MSVC32, "obj"),
                [f"{MSVC32} -Wl,-entry:start,-subsystem:console ../bare.obj ../more.obj ../kernel32.lib -o out.exe"],
                7, linkers=DRIVERS, expect=answer)
-    yield Case("bare-msvc-dll", kernel + [f"{MSVC} -c S/bare_dll.c -o dll.obj", f"{MSVC} -c S/bare_user.c -o user.obj"],
-               [f"{MSVC} -shared -Wl,-entry:attach ../dll.obj ../kernel32.lib -o shared.dll",
-                f"{MSVC} -Wl,-entry:start,-subsystem:console ../user.obj shared.lib ../kernel32.lib -o out.exe"],
-               linkers=DRIVERS, expect=("attach", "level 3", "raised 7", "raised 21"))
 
     # The C runtime.
     hello = [("gcc", GCC, "", ""), ("clang", CLANG, "", ""), ("optimized", GCC, "-O2", "-s"),
@@ -133,32 +154,35 @@ def cases():
              ("debug", CLANG, "-g", ""), ("fixed", GCC, "", "-Wl,--disable-dynamicbase,--image-base,0x400000"),
              ("i386", GCC32, "-O1", ""), ("i386-clang", CLANG32, "", ""),
              ("i386-collected", GCC32, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -s -static"),
-             ("i386-fixed", CLANG32, "-g", "-Wl,--disable-dynamicbase,--image-base,0x10000000")]
+             ("i386-fixed", CLANG32, "-g", "-Wl,--disable-dynamicbase,--image-base,0x10000000"),
+             ("arm64", ARM, "", ""), ("optimized-arm64", ARM, "-O2", "-s"),
+             ("collected-arm64", ARM, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -static"),
+             ("debug-arm64", ARM, "-g", ""), ("fixed-arm64", ARM, "", "-Wl,--disable-dynamicbase,--image-base,0x400000")]
     for name, cc, compile_, link in hello:
         yield Case(f"hello-{name}", [f"{cc} {compile_} -c S/hello.c -o hello.o"],
-                   [f"{cc} {link} ../hello.o -lm -o out.exe"], 42, ["out.exe", "a", "b c"],
+                   [f"{cc} {link} ../hello.o -lm -o out.exe"], 42, ["out.exe", "a", "b c"], linkers=supported(cc),
                    expect=("before", "3 arguments, last b c", "-3 0 2 5 9", "1.414214 1.000e+20 text 1234567890123",
                            "99999 0", "a word", "1 1", "out.exe", "leaving", "after"))
-    for name, cc in ("", GCC), ("-i386", GCC32):
-        yield Case(f"wide-console{name}", [f"{cc} -municode -c S/wide.c -o wide.o"], [f"{cc} -municode ../wide.o -o out.exe"],
-                   run=["out.exe", "\u03b1\u03b2"], expect=("2 0", "subsystem 3"))
-        yield Case(f"wide-window{name}", [f"{cc} -municode -DGUI -c S/wide.c -o wide.o"],
-                   [f"{cc} -municode -mwindows ../wide.o -o out.exe"], run=["out.exe", "word"],
+    for suffix, cc in ("", GCC), ("-i386", GCC32), ("-arm64", ARM):
+        yield Case(f"wide-console{suffix}", [f"{cc} -municode -c S/wide.c -o wide.o"], [f"{cc} -municode ../wide.o -o out.exe"],
+                   run=["out.exe", "\u03b1\u03b2"], linkers=supported(cc), expect=("2 0", "subsystem 3"))
+        yield Case(f"wide-window{suffix}", [f"{cc} -municode -DGUI -c S/wide.c -o wide.o"],
+                   [f"{cc} -municode -mwindows ../wide.o -o out.exe"], run=["out.exe", "word"], linkers=supported(cc),
                    expect=("1 1 word", "subsystem 2"))
 
     # Symbol resolution over objects and archives.
     parts = ["main", "strong", "weak", "deep", "unused"]
-    for name, cc in ("gcc", GCC), ("clang", CLANG), ("i386", GCC32):
+    for name, cc in ("gcc", GCC), ("clang", CLANG), ("i386", GCC32), ("arm64", ARM):
         compile_ = [f"{cc} -fcommon -c S/{'parts' if p == 'main' else 'parts_' + p}.c -o {p}.o" for p in parts]
         yield Case(f"archives-{name}", compile_ + ["llvm-ar rcs libone.a weak.o unused.o", "llvm-ar rcs libtwo.a deep.o"],
                    [f"{cc} ../main.o ../strong.o -L.. -Wl,--start-group -lone -ltwo -Wl,--end-group -o out.exe"],
-                   expect=("1 4", "100", "absent", "101 1", "116"))
+                   linkers=supported(cc), expect=("1 4", "100", "absent", "101 1", "116"))
 
     # Libraries. An import library is made by the linker under test.
-    def library(name, cc, use="", link="", make="", linkers=EVERYONE, expect=()):
+    def library(name, cc, use="", link="", make="", linkers=None, expect=()):
         return Case(name, [f"{cc} -DBUILDING -c S/library.c -o library.o", f"{cc} {use} -c S/user.c -o user.o"],
                     [f"{cc} -shared ../library.o {make} -Wl,--out-implib,liblibrary.dll.a -o library.dll",
-                     f"{cc} ../user.o {link or '-L. -llibrary'} -o out.exe"], linkers=linkers, expect=expect)
+                     f"{cc} ../user.o {link or '-L. -llibrary'} -o out.exe"], linkers=linkers or supported(cc), expect=expect)
 
     shared = ("attach 10", "15", "116 1", "library 3 6", "41", "1")
     yield library("dll-gcc", GCC, expect=shared)
@@ -166,8 +190,11 @@ def cases():
     yield library("dll-auto-import", GCC, "-DPLAIN", expect=shared)
     yield library("dll-direct", GCC, link="library.dll", expect=shared)
     yield library("dll-i386", GCC32, expect=shared)
-    yield library("dll-delayed", CLANG, "-DDELAYED", "-L. -llibrary -Wl,--delayload=library.dll -ldelayimp",
-                  linkers=DRIVERS, expect=("loaded 0", "attach 10", "15", "loaded 1", "41", "1"))
+    yield library("dll-arm64", ARM, expect=shared)
+    yield library("dll-auto-import-arm64", ARM, "-DPLAIN", expect=shared)
+    for name, cc in ("dll-delayed", CLANG), ("dll-delayed-arm64", ARM):
+        yield library(name, cc, "-DDELAYED", "-L. -llibrary -Wl,--delayload=library.dll -ldelayimp",
+                      linkers=DRIVERS, expect=("loaded 0", "attach 10", "15", "loaded 1", "41", "1"))
     # Without dllexport or a list, MinGW linkers export every definition.
     yield Case("dll-export-all", [f"{GCC} -DPLAIN -c S/library.c -o library.o", f"{GCC} -c S/user.c -o user.o"],
                [f"{GCC} -shared ../library.o -Wl,--out-implib,liblibrary.dll.a -o library.dll",
@@ -181,16 +208,18 @@ def cases():
                + [f"{GCC} ../plugins.o -o out.exe"], 42, expect=("11 22", "21 42", "1 1"))
 
     # Other tables the loader reads.
-    for name, cc in ("", CLANG), ("-i386", CLANG32):
-        yield Case(f"threads{name}", [f"{cc} -c S/threads.c -o threads.o", f"{cc} -c S/threads_other.c -o other.o"],
-                   [f"{cc} ../threads.o ../other.o -o out.exe"],
+    for suffix, clang, cc, windres in [("", CLANG, GCC, WINDRES), ("-i386", CLANG32, GCC32, WINDRES.replace("x86_64", "i686")),
+                                       ("-arm64", ARM, ARM, ARMWINDRES)]:
+        yield Case(f"threads{suffix}", [f"{clang} -c S/threads.c -o threads.o", f"{clang} -c S/threads_other.c -o other.o"],
+                   [f"{clang} ../threads.o ../other.o -o out.exe"], linkers=supported(clang),
                    expect=("8142 1", "9142 1", "10142 1", "50 0 21", "1"))
-    yield Case("structured", [f"{CLANG} -fms-extensions -O1 -c S/seh.c -o seh.o"], [f"{CLANG} ../seh.o -o out.exe"],
-               expect=("filter c0000005", "unwind 0", "unwind 1", "unwind 2", "caught c0000005", "filter e0000001",
-                       "outer e0000001", "row 1 1"))
-    for name, cc, windres in ("", GCC, WINDRES), ("-i386", GCC32, WINDRES.replace("x86_64", "i686")):
-        yield Case(f"resources{name}", [f"{windres} S/resource.rc resource.o", f"{cc} -c S/resource.c -o main.o"],
-                   [f"{cc} ../main.o ../resource.o -o out.exe"], expect=("seven12", "by name", "a string", "1"))
+        if cc != GCC32:
+            yield Case(f"structured{suffix}", [f"{clang} -fms-extensions -O1 -c S/seh.c -o seh.o"], [f"{clang} ../seh.o -o out.exe"],
+                       linkers=supported(clang), expect=("filter c0000005", "unwind 0", "unwind 1", "unwind 2", "caught c0000005",
+                                                         "filter e0000001", "outer e0000001", "row 1 1"))
+        yield Case(f"resources{suffix}", [f"{windres} S/resource.rc resource.o", f"{cc} -c S/resource.c -o main.o"],
+                   [f"{cc} ../main.o ../resource.o -o out.exe"], linkers=supported(cc),
+                   expect=("seven12", "by name", "a string", "1"))
 
     # Exceptions and unwinding.
     yield Case("frames", [f"{CLANG} -fms-extensions -O1 -c S/frames.c -o frames.o", f"{GCC} -O2 -c S/frames_more.c -o more.o"],
@@ -201,16 +230,19 @@ def cases():
               "leave first member", "partial p", "kept 1.5", "same 1", "terminated")
     # Clang and GCC mark the shared parts of the C++ library differently.
     for name, cc, compile_, link in [("gcc", GXX, "-O2", ""), ("clang", CLANGXX, "-O2", ""), ("i386", GXX32, "-O2", ""),
-                                     ("sections", GXX, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -s")]:
+                                     ("sections", GXX, "-O2 -ffunction-sections -fdata-sections", "-Wl,--gc-sections -s"),
+                                     ("arm64", ARMXX, "-O2", "")]:
         yield Case(f"throws-{name}", [f"{cc} {compile_} -c S/{s}.cc -o {s}.o" for s in ("throws", "throws_more")],
-                   [f"{GXX32 if name == 'i386' else GXX} -static {link} ../throws.o ../throws_more.o -o out.exe"], 6, expect=throws)
+                   [f"{GXX if cc == CLANGXX else cc} -static {link} ../throws.o ../throws_more.o -o out.exe"], 6,
+                   linkers=supported(cc), expect=throws)
     # Microsoft's ABI. Merging must not hide the rows or add others.
     for name, link in [("", ""), ("-unused", ",-opt:noref"), ("-merged", ",-merge:.pdata=.rdata,-safeseh"),
-                       ("-swallowed", ",-merge:.rdata=.pdata")]:
+                       ("-swallowed", ",-merge:.rdata=.pdata"), ("-arm64", ""), ("-merged-arm64", ",-merge:.pdata=.rdata")]:
+        cc, machine = (ARMMSVC, "arm64") if name.endswith("-arm64") else (MSVC, "i386:x86-64")
         yield Case(f"cxx-msvc{name}",
-                   [f"{DLLTOOL} -d S/{d}.def -l {d}.lib" for d in ("kernel32", "vcruntime140")]
-                   + [f"{MSVC} -O1 -fexceptions -c S/cxx_msvc.cc -o main.obj"],
-                   [f"{MSVC} -Wl,-entry:start,-subsystem:console{link} ../main.obj ../kernel32.lib ../vcruntime140.lib -o out.exe"],
+                   [f"{DLLTOOL} {machine} -d S/{d}.def -l {d}.lib" for d in ("kernel32", "vcruntime140")]
+                   + [f"{cc} -O1 -fexceptions -c S/cxx_msvc.cc -o main.obj"],
+                   [f"{cc} -Wl,-entry:start,-subsystem:console{link} ../main.obj ../kernel32.lib ../vcruntime140.lib -o out.exe"],
                    4, linkers=DRIVERS,
                    expect=("inner 40", "leave 1", "caught 42", "kind 2", "derived 40", "again 5", "filter 9", "finally 1",
                            "except 9"))
@@ -221,20 +253,22 @@ def cases():
     for name, cc, compile_, link in [
             ("gcc", GXX, "", ""), ("optimized", GXX, "-O2", ""), ("static", GXX, "-O2", "-static"),
             ("clang", CLANGXX, "-O1", ""), ("i386", GXX32, "-O1", ""), ("i386-static", GXX32, "-O1", "-static"),
+            ("arm64", ARMXX, "-O2", "-static"), ("collected-arm64", ARMXX, "-ffunction-sections -fdata-sections",
+                                                 "-static -Wl,--gc-sections -s"), ("shared-arm64", ARMXX, "", ""),
             ("sections", GXX, "-ffunction-sections -fdata-sections", "-Wl,--gc-sections -s")]:
         yield Case(f"cxx-{name}", [f"{cc} {compile_} -c S/{s}.cc -o {s}.o" for s in ("objects", "objects_main")],
                    [f"{cc} {link} ../objects.o ../objects_main.o -o out.exe"], 3, expect=objects,
                    # libstdc++'s headers name a function that its i386 library
                    # misspells. Only GNU ld ignores a name without relocations.
-                   linkers=(*BALD, "gnu") if "i386" in name else EVERYONE)
-    for name, cc in ("gcc", GXX), ("clang", CLANGXX):
+                   linkers=(*BALD, "gnu") if "i386" in name else supported(cc))
+    for name, cc in ("gcc", GXX), ("clang", CLANGXX), ("arm64", ARMXX):
         yield Case(f"cxx-dll-{name}", [f"{cc} -DBUILDING -c S/objects.cc -o objects.o",
                                       f"{cc} -DAPART -c S/objects_main.cc -o main.o"],
                    [f"{cc} -shared ../objects.o -Wl,--out-implib,libobjects.dll.a -o objects.dll",
-                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, expect=objects)
-    for name, link in ("shared", ""), ("static", "-static"):
-        yield Case(f"cxx-threads-{name}", [f"{POSIX} -O1 -c S/workers.cc -o workers.o"],
-                   [f"{POSIX} {link} ../workers.o -o out.exe"], expect=("10 unset 4", "moved"))
+                    f"{cc} ../main.o -L. -lobjects -o out.exe"], 3, linkers=supported(cc), expect=objects)
+    for name, cc, link in ("shared", POSIX, ""), ("static", POSIX, "-static"), ("static-arm64", ARMXX, "-static"):
+        yield Case(f"cxx-threads-{name}", [f"{cc} -O1 -c S/workers.cc -o workers.o"],
+                   [f"{cc} {link} ../workers.o -o out.exe"], linkers=supported(cc), expect=("10 unset 4", "moved"))
 
 
 def execute(command, where, env=None, timeout=60):
@@ -282,6 +316,8 @@ def program(linker, command, linkers):
 def runtime(command):
     """Where a program finds the DLLs of its compiler's own libraries."""
     paths = [Path(w[2:]).resolve() for w in command if w.startswith("-L/")]
+    # LLVM-MinGW keeps them beside the directory of its libraries.
+    paths += [p.parent / "bin" for p in paths if "aarch64" in str(p)]
     return ";".join("Z:" + str(p).replace("/", "\\") for p in paths if p.is_dir())
 
 
@@ -375,6 +411,9 @@ def main():
         lean = Path(built, "PeLinkMain")
         if not lean.is_file():
             sys.exit(f"missing Lean linker: {lean}")
+    if any(c.arm64 for c in work):
+        # Last, so that its other commands do not hide Ubuntu's.
+        os.environ["PATH"] += f"{os.pathsep}{arm64_windows.llvm_mingw()}"
     used = {words(c)[0] for case in work for c in case.compile + case.link}
     if missing := [t for t in sorted(used | {"wine", "wineserver"} | set(GNU.values())) if not shutil.which(t)]:
         sys.exit(f"missing tools: {', '.join(missing)}")
@@ -394,23 +433,18 @@ def main():
         for case in tested:
             case.linkers = ("lean", *case.linkers)
 
-        # A private Wine, without the parts that would ask to be downloaded.
-        wine = {**os.environ, "WINEPREFIX": str(Path(temporary) / "wine"), "WINEDEBUG": "-all", "LC_ALL": "C.UTF-8",
-                "WINEDLLOVERRIDES": "mscoree,mshtml,winemenubuilder.exe="}
-        wine.pop("DISPLAY", None)
-        try:
-            subprocess.run(["wineboot", "-i"], env=wine, check=True, timeout=300,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            failed = 0
-            with ThreadPoolExecutor(args.jobs) as pool:
-                jobs = [(c.name, pool.submit(check, c, root, linkers, wine)) for c in work]
-                for name, job in jobs:
-                    if error := job.exception():
-                        failed += 1
-                        print(f"FAILED {name}: {error}", flush=True)
-        finally:
-            subprocess.run(["wineserver", "-k"], env=wine)
-            subprocess.run(["wineserver", "-w"], env=wine, timeout=60)
+        failed = 0
+        with ExitStack() as started, ThreadPoolExecutor(args.jobs) as pool:
+            # A Wine for each machine that is needed.
+            wines = {arm64: started.enter_context(arm64_windows.running(Path(temporary, f"wine-{arm64}"), arm64))
+                     for arm64 in sorted({c.arm64 for c in work})}
+            for env in wines.values():
+                env["LC_ALL"] = "C.UTF-8"
+            jobs = [(c.name, pool.submit(check, c, root, linkers, wines[c.arm64])) for c in work]
+            for name, job in jobs:
+                if error := job.exception():
+                    failed += 1
+                    print(f"FAILED {name}: {error}", flush=True)
         if failed:
             sys.exit(f"{failed} of {len(work)} programs failed")
         print(f"{len(work)} Windows programs behaved the same with every linker, {len(tested)} of them with Lean's")

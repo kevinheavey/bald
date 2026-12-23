@@ -27,7 +27,10 @@ pub(super) struct Candidates<'a, 'data> {
     pub index: &'a [Option<(usize, u64)>],
     pub state: &'a mut IdState,
     pub claims: &'a FxHashSet<usize>,
+    /// The weak names of all objects read.
     pub weak: &'a FxHashSet<usize>,
+    /// The command line's objects.
+    pub eager: &'a [Arc<ArchiveSymbols>],
     pub aliases: &'a [(&'a [u8], &'a [u8])],
     /// The members loaded before the late roots, and the entry point's.
     pub early: &'a FxHashSet<Member>,
@@ -74,6 +77,10 @@ fn native(
     if options.gnu { prefix } else { root }
 }
 
+fn weak_names(object: &ArchiveSymbols) -> &[usize] {
+    object.weak_ids.get().map_or(&[], Vec::as_slice)
+}
+
 pub(super) fn activate(
     roots: &[Root<'_>],
     options: ExportRoots<'_>,
@@ -82,7 +89,7 @@ pub(super) fn activate(
     (active, late): (&mut Ordered, &mut FxHashMap<Member, Vec<usize>>),
     pending: &mut bool,
 ) -> Result<bool> {
-    let Candidates { names, index, state, claims, weak, aliases, early, entry } = candidates;
+    let Candidates { names, index, state, claims, weak, eager, aliases, early, entry } = candidates;
     let aliases: FxHashSet<_> = aliases.iter().map(|&(from, _)| names.intern(from)).collect();
     *pending = false;
     let mut added = false;
@@ -103,7 +110,9 @@ pub(super) fn activate(
             pending,
             &mut symbol,
         );
-        if weak.contains(&id) {
+        // An object that another pass or an LTO round read may not be selected
+        // now: its weak names then ask for it again.
+        if weak.contains(&id) && (state.is_defined(id) || eager.iter().any(|object| weak_names(object).contains(&id))) {
             continue;
         }
         let provider = index.get(id).copied().flatten();
@@ -116,7 +125,14 @@ pub(super) fn activate(
                 continue;
             }
         }
-        if provider.is_some() {
+        if provider.is_none() {
+            // No lazy provider: let an export activate a directive alias in
+            // this same round, after every export's native root was queued.
+            state.reference(id)?;
+            missing.insert(id);
+        }
+        // An alias's fallback may have to come from a library, in another pass.
+        if provider.is_some() || aliases.contains(&id) {
             added |= match late_by {
                 None => active.insert(id),
                 Some(by) => {
@@ -128,11 +144,6 @@ pub(super) fn activate(
                     new
                 }
             };
-        } else {
-            // No lazy provider: let an export activate a directive alias in
-            // this same round, after every export's native root was queued.
-            state.reference(id)?;
-            missing.insert(id);
         }
     }
     Ok(added)

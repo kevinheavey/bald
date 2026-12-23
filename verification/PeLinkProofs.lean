@@ -11,7 +11,7 @@ open CoreLink CoreLink.Patch Relr
 
 /-! ## Bytes of the file -/
 
-private theorem bytes_get (b : ByteArray) (p : Nat) : Elf.bytes b p = (b.data[p]?.map (·.toNat)).getD 0 := by
+theorem bytes_get (b : ByteArray) (p : Nat) : Elf.bytes b p = (b.data[p]?.map (·.toNat)).getD 0 := by
   unfold Elf.bytes
   by_cases h : p < b.size
   · simp [h,ByteArray.get]
@@ -121,7 +121,7 @@ theorem mapM_mem {f : α → Result β} : ∀ {l : List α} {ys : List β}, l.ma
       · obtain ⟨z,hz,e⟩ := forth c hc
         exact ⟨z,List.mem_cons_of_mem _ hz,e⟩
 
-private theorem label_ok {name : String} {r : Result α} {a : α} (h : label name r = .ok a) : r = .ok a := by
+theorem label_ok {name : String} {r : Result α} {a : α} (h : label name r = .ok a) : r = .ok a := by
   cases r <;> simp_all [label,Except.mapError]
 
 /-- Fields come from the relocations of the input, and none is missed. -/
@@ -452,6 +452,74 @@ theorem relative_wraps {mem : Nat → Nat} {at_ : Nat} {found : String → Impor
   simp only [Reloc.Rule.value,Reloc.Formula.compute,Reloc.Field.read,Except.ok.injEq,w,show 8*4 = 32 from rfl] at hu
   simp only [Reloc.low] at hr
   rw [value]
+  omega
+
+/-- A field that is relative to the place or to a page does not depend on the base. -/
+theorem steady_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
+    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
+    {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Rule}
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule k) (relative : k.formula ≠ .address)
+    {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
+    k.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend (Elf.number p.section_.data q.offset k.field.width) =
+      .ok (value (Store.read mem (p.address+q.offset) k.field.width)) := by
+  obtain ⟨f,hf,offset,width,base,ok⟩ := relocated e hq hk ht
+  have fixed : f.rebase = none := by
+    unfold Part.rebase at base
+    split at base
+    · exact (Except.ok.inj base).symm
+    · unfold Reloc.Rule.rebase at base
+      rw [ite_eq_left (.inl relative)] at base
+      exact (Except.ok.inj base).symm
+  have value := h.values p hp own still fs e f hf fixed
+  rw [offset,width] at value
+  rw [value]; exact ok
+
+/-- An ARM64 branch reaches S + A. -/
+theorem branch_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
+    {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
+    {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Field}
+    (kind : k = .branch26 ∨ k = .branch19 ∨ k = .branch14)
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative 0,k⟩)
+    {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
+    ((at_+(p.address+q.offset) : Nat) : Int)+k.read (value (Store.read mem (p.address+q.offset) 4)) =
+      at_+t.rva+(k.read (Elf.number p.section_.data q.offset 4)+q.addend) := by
+  have ok := steady_exact h hp own still e hq hk (by simp) ht
+  have w : k.width = 4 := by rcases kind with rfl | rfl | rfl <;> rfl
+  have reach := Reloc.branch_reaches kind ok
+  rw [w] at reach
+  simp only at reach
+  omega
+
+/-- ADRP with an ADD, a load or a store that refer to the same place form
+its address, S + A. -/
+theorem page_exact (h : Facts x b v r) {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat}
+    (runs : Runs x mem at_ found) (whole : at_%4096 = 0)
+    {p s : Part} (hp : p ∈ x.parts.toList) (hs : s ∈ x.parts.toList)
+    (ownP : x.isTable p = false) (stillP : p.isSlots = false) (ownS : x.isTable s = false) (stillS : s.isSlots = false)
+    {fs gs : List Plan.Field} (ep : x.fields p = .ok fs) (es : x.fields s = .ok gs)
+    {q u : Fixup} (hq : q ∈ p.section_.fixups.toList) (hu : u ∈ s.section_.fixups.toList) {k : Reloc.Field}
+    (kind : k = .add ∨ k = .access)
+    (kq : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.page,.adr⟩)
+    (ku : Reloc.entry x.dialect x.job.target u.kind = .rule ⟨.pageOffset,k⟩)
+    {t : Reloc.Target} (tq : x.target p q = .ok (some t)) (tu : x.target s u = .ok (some t)) (moves : t.absolute = false)
+    (same : Reloc.Field.read .adr (Elf.number p.section_.data q.offset 4)+q.addend =
+      k.read (Elf.number s.section_.data u.offset 4)+u.addend) :
+    ((at_+(p.address+q.offset) : Nat) : Int)/4096*4096+
+        Reloc.Field.read .adr (value (Store.read mem (p.address+q.offset) 4))*4096+
+        k.read (value (Store.read mem (s.address+u.offset) 4)) =
+      at_+t.rva+(k.read (Elf.number s.section_.data u.offset 4)+u.addend) := by
+  have high := steady_exact runs hp ownP stillP ep hq kq (by simp) tq
+  have part := steady_exact runs hs ownS stillS es hu ku (by simp) tu
+  have w : k.width = 4 := by rcases kind with rfl | rfl <;> rfl
+  have base : x.job.base%4096 = 0 := by
+    have := h.sound.placed.base.1
+    rw [h.headed.base] at this
+    omega
+  rw [w] at part
+  have pair := Reloc.page_pair kind base moves same high part
+  simp only at pair
+  have : (Reloc.Field.adr).width = 4 := rfl
+  rw [this] at pair
   omega
 
 /-- A pointer to a place in the image holds its address there: S + A at
