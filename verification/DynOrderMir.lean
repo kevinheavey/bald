@@ -10,10 +10,9 @@ def ifunc (ty shndx : Nat) := (if ty == 10 then shndx != 0 else false)
 
 def authenticated (isAarch64 : Bool) (irel : Nat) := if isAarch64 then 1044 else irel
 
-def category (kind relative irel auth : Nat) (lld defined : Bool) : Nat :=
+def category (kind relative irel auth : Nat) (defined : Bool) : Nat :=
   if kind == irel then 3
   else if kind == auth then 3
-  else if lld then (if kind == relative then 0 else 1)
   else if defined then 2
   else if kind == relative then 0 else 1
 
@@ -21,11 +20,11 @@ def rest (lld combine : Bool) (symbol offset : Nat) : Nat × Nat :=
   (if lld then (if combine then (symbol, offset) else (0, 0)) else (0, 0))
 
 /-- The key returned by the closure, before the choice of sort mode. -/
-def full (relative irel auth : Nat) (lld : Bool) (syms : List (Nat × Nat))
+def full (relative irel auth : Nat) (syms : List (Nat × Nat))
     (width info site : Nat) : Nat × Nat × Nat :=
   let (sym,k) := parts width info
   let defined := syms[sym]?.any fun s => ifunc s.1 s.2
-  (category k relative irel auth lld defined,sym,site)
+  (category k relative irel auth defined,sym,site)
 
 def usable (lld combine : Bool) (key : Nat × Nat × Nat) :=
   (key.1, rest lld combine key.2.1 key.2.2)

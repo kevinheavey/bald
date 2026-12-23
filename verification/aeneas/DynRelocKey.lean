@@ -39,7 +39,7 @@ theorem classify (t : LayoutOf N) (syms : Slice Sym) (n : Nat) :
 
 def fields (c : Policy) (width info offset : Nat) : Nat × Nat × Nat :=
   let (sym,k) := Mir.parts width info
-  (Mir.category k c.relative.val c.irelative.val c.auth_irelative.val c.lld
+  (Mir.category k c.relative.val c.irelative.val c.auth_irelative.val
     (isResolver c.symbols sym),sym,offset)
 
 abbrev keyCall (t : LayoutOf N) (c : Policy) :=
@@ -115,7 +115,7 @@ theorem staged (t : LayoutOf N) (c : Policy) (a : Std.Array Std.U8 N)
     let bs := a.val.map UScalar.val
     (do let k ← keyCall t c a
         ok (observe k)) =
-      ok (Mir.full c.relative.val c.irelative.val c.auth_irelative.val c.lld
+      ok (Mir.full c.relative.val c.irelative.val c.auth_irelative.val
         (c.symbols.val.map symbolView) w.val
         (value ((bs.drop w.val).take w.val)) (value (bs.take w.val))) := by
   dsimp only

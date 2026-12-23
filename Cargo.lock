@@ -4813,6 +4813,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-stage"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-arch",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-types",
+]
+
+[[package]]
 name = "bald-elf-replace-state"
 version = "9.0.0"
 dependencies = [
@@ -4858,6 +4868,7 @@ dependencies = [
  "bald-elf-replace-plan",
  "bald-elf-replace-relr",
  "bald-elf-replace-spans",
+ "bald-elf-replace-stage",
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-replace-unwind",

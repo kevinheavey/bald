@@ -66,7 +66,7 @@ fn record_widths_byte_orders_and_symbol_categories_match_the_ordering_contract()
                     let offset = (index * 43 % 97) * 8;
                     let category = if kind == irelative || arch.is_aarch64() && kind == 1044 {
                         3
-                    } else if !lld && symbol == 1 {
+                    } else if symbol == 1 {
                         2
                     } else if kind == relative {
                         0

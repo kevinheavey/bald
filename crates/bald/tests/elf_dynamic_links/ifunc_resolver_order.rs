@@ -199,6 +199,54 @@ fn lld_resolvers_observe_previously_bound_symbols() {
     }
 }
 
+/// glibc runs a library's own IFUNC resolver when it applies a record that
+/// binds the symbol, so every word a resolver may read has its record before
+/// that one: `pick` reads `where` and `seen` through the GOT. LLD sorts
+/// these by symbol instead, and such a library picks the wrong function.
+#[test]
+#[cfg(target_os = "linux")]
+fn own_ifunc_records_follow_every_other_symbolic_record() {
+    let source = "static int one(void){return 42;} static int two(void){return 4;}\nint flag=1; extern int *where, seen; int seen=1;\n\
+         static void *pick(void){return where && *where && seen==1 ? (void*)one : (void*)two;}\n\
+         int chosen(void) __attribute__((ifunc(\"pick\"))); int (*volatile first)(void)=chosen; int *where=&flag;\n\
+         int answer(void){int (*volatile slot)(void)=chosen; return first()==42 ? slot() : 5;}\n";
+    let host = cfg!(target_arch = "x86_64");
+    for target in ["x86_64", "i386", "aarch64", "arm", "riscv64", "powerpc64le", "s390x", "loongarch64"] {
+        let dir = tempfile::tempdir().unwrap();
+        let triple = if target == "arm" { "arm-linux-gnueabihf".into() } else { format!("{target}-linux-gnu") };
+        let obj = object(dir.path(), &triple, "own", source);
+        for flavor in ["ld.lld", "ld.bfd"] {
+            for extra in [&[][..], &["-z", "nocombreloc"], &["-z", "pack-relative-relocs"]] {
+                let lib = dir.path().join("libown.so");
+                let mut link = Command::new(bald_bfd_executable());
+                if target == "i386" {
+                    link.args(["-flavor", flavor, "-m", "elf_i386"]);
+                } else {
+                    link.args(["-flavor", flavor]);
+                }
+                output(link.args(["--no-fork", "-shared", "-o"]).arg(&lib).args(extra).arg(&obj));
+                let relocs = output(Command::new("readelf").arg("-rW").arg(&lib));
+                let table = relocs.split("Relocation section").find(|t| t.contains(".dyn'")).unwrap();
+                let rows: Vec<_> = table.lines().filter(|line| line.contains(" R_")).collect();
+                let bound = rows.iter().position(|row| row.contains(" chosen")).unwrap();
+                let context = format!("{target} {flavor} {extra:?}: {relocs}");
+                assert_eq!(rows.len() - bound, 2, "{context}");
+                assert!(rows[bound..].iter().all(|row| row.contains(" chosen")), "{context}");
+                for name in [" where", " seen", " flag"] {
+                    assert!(rows[..bound].iter().any(|row| row.contains(name)), "{name}: {context}");
+                }
+                if host && target == "x86_64" {
+                    let main = dir.path().join("main.c");
+                    std::fs::write(&main, "int answer(void); int main(void){return answer();}").unwrap();
+                    let exe = dir.path().join("main");
+                    output(Command::new("cc").arg(&main).arg(&lib).arg("-o").arg(&exe));
+                    assert_eq!(Command::new(exe).status().unwrap().code(), Some(42), "{context}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 #[cfg(target_os = "linux")]
 fn riscv_direct_preemptible_ifunc_address_is_refused_in_a_library() {

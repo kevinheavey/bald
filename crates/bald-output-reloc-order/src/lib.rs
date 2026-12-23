@@ -83,11 +83,10 @@ where
         let (symbol, kind) = if width == 4 { (info >> 8, info as u32 & 255) } else { (info >> 32, info as u32) };
         let category = if kind == order.irelative || kind == order.auth_irelative {
             Category::Irelative
-        } else if !order.lld
-            && order
-                .symbols
-                .get(symbol as usize)
-                .is_some_and(|sym| sym.sym_type() == STT_GNU_IFUNC && sym.st_shndx != SHN_UNDEF)
+        } else if order
+            .symbols
+            .get(symbol as usize)
+            .is_some_and(|sym| sym.sym_type() == STT_GNU_IFUNC && sym.st_shndx != SHN_UNDEF)
         {
             Category::Ifunc
         } else if kind == order.relative {
