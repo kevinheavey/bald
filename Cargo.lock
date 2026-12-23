@@ -9867,7 +9867,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-segments"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -14409,7 +14409,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-types"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -16144,7 +16144,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pauth-data"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-pauth",
@@ -20625,7 +20625,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relative-report"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-arch-dynamic",
@@ -20980,7 +20980,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-aarch64"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-got-relax",
@@ -21007,7 +21007,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-amdgpu"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-eh-field",
@@ -21023,7 +21023,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-arm"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -21069,7 +21069,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-eh-x86-64"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-eh-field",
@@ -21084,7 +21084,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc-scan-i386"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -26074,7 +26074,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-rec-types"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -26448,7 +26448,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-type-check"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-rec-types",
@@ -26457,7 +26457,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",

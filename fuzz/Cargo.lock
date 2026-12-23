@@ -6620,7 +6620,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-rec-types"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -6984,7 +6984,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-type-check"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-rec-types",
@@ -6993,7 +6993,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-types"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
