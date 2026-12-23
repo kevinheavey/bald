@@ -118,8 +118,9 @@ The suite replaced 77 Kani harnesses:
 - [SignedLeb](../verification/aeneas/SignedLeb.lean): signed LEB128 appends the
   shortest encoding that decodes to the value.
   [UlebField](../verification/aeneas/UlebField.lean): a padded unsigned field of
-  any length holds the value's low bits, and the result says whether any were
-  lost (Kani checked fields up to ten bytes).
+  any length holds the reference linkers' padded spelling of the value's low
+  bits, and the result says whether any were lost (Kani checked fields up to
+  ten bytes).
 - [ArchiveBrackets](../verification/aeneas/ArchiveBrackets.lean): one archive
   bracket from any state, in GNU and LLD order, with its group number, laziness
   and first error. `bald-args-brackets` keeps `src/arbitrary.rs` because the
@@ -259,7 +260,16 @@ The other formats are `pe` and `macho`.
 [LinkBytes](../verification/aeneas/LinkBytes.lean) relates Rust's byte vectors to
 the byte arrays of the reference. `Puts out s action` says that a writer appends
 exactly the bytes `s` if memory suffices.
+[LinkFields](../verification/aeneas/LinkFields.lean) does the same for
+little-endian fields of any width: Rust's `from_le_bytes` reads what
+`CoreLink.field` and `CoreLink.signed` read, `to_le_bytes` is `CoreLink.putFixed`,
+and storing the bytes is `CoreLink.Patch.put`. The standard library calls that load
+and store such a field are in [StubBytes](../verification/aeneas/StubBytes.lean)
+and [LeFields](../verification/aeneas/LeFields.lean).
 
+- [FieldAccess](../verification/aeneas/FieldAccess.lean): the little-endian reads
+  and `put_at` of `bald-binary-read` do what `CoreLink.field` and
+  `CoreLink.Patch.put` do for 16, 32 and 64 bits.
 - [LebPut](../verification/aeneas/LebPut.lean): the LEB128 writers append what
   `CoreLink.putUnsigned` and `CoreLink.putSigned` produce.
 - [WasmValues](../verification/aeneas/WasmValues.lean): packed value and global

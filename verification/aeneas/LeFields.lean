@@ -1,6 +1,6 @@
 import StubBytes
 
-/-! Write little-endian 32-bit fields into a slice and read them back. The
+/-! Write little-endian fields into a slice and read them back. The
 generated `ByteOrder::put_at` differs only in its namespace between crates, so
 these lemmas speak about the standard library calls in its body. -/
 open Aeneas Aeneas.Std Result
@@ -17,12 +17,29 @@ theorem bytes_val (v : Std.U32) : (bytes v).val = v.bv.toLEBytes.map (@UScalar.m
 theorem bytes_length (v : Std.U32) : (bytes v).val.length = 4 := by
   rw [bytes_val]; simp
 
-theorem bytes_value (v : Std.U32) : Stub.unsigned (bytes v).val = v.val := by
-  rw [bytes_val,← Stub.little]
-  have same : (v.bv.toLEBytes.map (@UScalar.mk .U8)).map Std.U8.bv = v.bv.toLEBytes := by
+/-- The bytes of an integer of any width have its unsigned value. -/
+theorem value {w : Nat} (whole : w % 8 = 0) (b : BitVec w) :
+    Stub.unsigned (b.toLEBytes.map (@UScalar.mk .U8)) = b.toNat := by
+  rw [← Stub.little]
+  have same : (b.toLEBytes.map (@UScalar.mk .U8)).map Std.U8.bv = b.toLEBytes := by
     rw [List.map_map]; exact List.map_id _
-  rw [same,BitVec.fromLEBytes_toLEBytes (by decide)]
+  rw [same,BitVec.fromLEBytes_toLEBytes whole]
   simp
+
+theorem bytes_value (v : Std.U32) : Stub.unsigned (bytes v).val = v.val := by
+  rw [bytes_val]; exact value (by decide) v.bv
+
+theorem value16 (v : Std.U16) : Stub.unsigned (core.num.U16.to_le_bytes v).val = v.val := by
+  rw [show (core.num.U16.to_le_bytes v).val = v.bv.toLEBytes.map (@UScalar.mk .U8) by simp [core.num.U16.to_le_bytes]]
+  exact value (by decide) v.bv
+
+theorem value32 (v : Std.U32) : Stub.unsigned (core.num.U32.to_le_bytes v).val = v.val := by
+  rw [show (core.num.U32.to_le_bytes v).val = v.bv.toLEBytes.map (@UScalar.mk .U8) by simp [core.num.U32.to_le_bytes]]
+  exact value (by decide) v.bv
+
+theorem value64 (v : Std.U64) : Stub.unsigned (core.num.U64.to_le_bytes v).val = v.val := by
+  rw [show (core.num.U64.to_le_bytes v).val = v.bv.toLEBytes.map (@UScalar.mk .U8) by simp [core.num.U64.to_le_bytes]]
+  exact value (by decide) v.bv
 
 /-- Store the four bytes of `v` at `k`. -/
 def set (l : List Std.U8) (k : Nat) (v : Std.U32) : List Std.U8 := l.setSlice! k (bytes v).val
@@ -69,24 +86,33 @@ theorem set_other (l : List Std.U8) (j i : Nat) (v : Std.U32) (room : j + 4 ≤ 
   · rw [List.getElem?_append_right (by simp; omega),List.getElem?_drop]
     congr 1; simp; omega
 
-/-- What `ByteOrder::put_at` does once its trait arguments are known. -/
+/-- What `ByteOrder::put_at` does with `n` bytes once its trait arguments
+are known. -/
+theorem store (out data : Slice Std.U8) (k n : Std.Usize) (size : data.val.length = n.val)
+    (room : k.val + n.val ≤ out.val.length) :
+    ∃ m a back r, k + n = ok m ∧ Std.Usize.wrapping_add k n = m ∧
+      core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out
+        {start := k, «end» := m} = ok (a,back) ∧
+      core.slice.Slice.copy_from_slice core.marker.CopyU8 a data = ok data ∧
+      back data = r ∧ r.val = out.val.setSlice! k.val data.val := by
+  have top : out.val.length ≤ Std.Usize.max := out.property
+  obtain ⟨m,add,wadd,is⟩ := Straight.plusSize k n (by omega)
+  obtain ⟨⟨a,back⟩,cut,_,len,put⟩ := Straight.result
+    (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec ⟨k,m⟩ out
+      (by change k.val ≤ m.val; omega) (by change m.val ≤ out.val.length; omega))
+  obtain ⟨c,copy,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 a data (by
+    change a.val.length = data.val.length
+    have : a.val.length = m.val - k.val := len
+    omega))
+  subst same
+  exact ⟨m,a,back,_,add,wadd,cut,copy,rfl,by rw [put,Slice.setSlice!_val]⟩
+
 theorem put (out : Slice Std.U8) (k : Std.Usize) (v : Std.U32) (room : k.val + 4 ≤ out.val.length) :
     ∃ n a back r, k + 4#usize = ok n ∧ Std.Usize.wrapping_add k 4#usize = n ∧
       core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out
         {start := k, «end» := n} = ok (a,back) ∧
       core.slice.Slice.copy_from_slice core.marker.CopyU8 a (bytes v) = ok (bytes v) ∧
-      back (bytes v) = r ∧ r.val = set out.val k.val v := by
-  have top : out.val.length ≤ Std.Usize.max := out.property
-  obtain ⟨n,add,wadd,is⟩ := Straight.plusSize k 4#usize (by change k.val + 4 ≤ _; omega)
-  have is' : n.val = k.val + 4 := is
-  obtain ⟨⟨a,back⟩,cut,_,len,put⟩ := Straight.result
-    (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec ⟨k,n⟩ out
-      (by change k.val ≤ n.val; omega) (by change n.val ≤ out.val.length; omega))
-  obtain ⟨c,copy,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 a (bytes v) (by
-    change a.val.length = (bytes v).val.length
-    have : a.val.length = n.val - k.val := len
-    rw [bytes_length]; omega))
-  subst same
-  exact ⟨n,a,back,_,add,wadd,cut,copy,rfl,by rw [put,Slice.setSlice!_val]; rfl⟩
+      back (bytes v) = r ∧ r.val = set out.val k.val v :=
+  store out (bytes v) k 4#usize (bytes_length v) room
 
 end LeFields

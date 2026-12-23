@@ -62,7 +62,7 @@ modules = { Straight = [], InputRanks = ["scan_ranks_count", "place_least"] }
 [binary-write]
 roots = ["crate::write_sleb128", "crate::write_uleb128_fixed"]
 cases = "BinaryWriteCases"
-modules = { Straight = [], SignedLeb = ["write_sleb128_shortest"], UlebField = ["write_uleb128_fixed_field"] }
+modules = { Straight = [], LinkBytes = [], SignedLeb = ["write_sleb128_shortest"], UlebField = ["write_uleb128_fixed_field"] }
 
 [args-brackets]
 roots = ["crate::InputGroups::advance", "crate::InputGroups::lazy", "crate::InputGroups::group", "crate::InputGroups::operand_group", "crate::InputGroups::lld_error"]
@@ -212,3 +212,8 @@ modules = { TermNames = ["colors"] }
 roots = ["crate::transition", "crate::exact", "crate::lookup"]
 cases = "TrieCases"
 modules = { IteratorStream = [], CliText = [], Straight = [], CliTrieEdge = [], CliTrieExact = [], CliTrieChoice = [], CliTrieLookup = ["recognize"], CliTriePolicy = ["exactWins"] }
+
+[binary-read]
+roots = ["crate::endian::Endian::read16", "crate::endian::Endian::read32", "crate::endian::Endian::read64", "crate::endian::ByteOrder::put_at"]
+cases = "FieldAccessCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], FieldAccess = ["read16_reference", "read32_reference", "read64_reference", "put16_reference", "put32_reference", "put64_reference"] }

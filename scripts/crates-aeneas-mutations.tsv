@@ -132,3 +132,5 @@ TermLast	args-diagnostics	src/terminal.rs	b"linux"	b"lynx"	some true	some false	
 TermPrefix	args-diagnostics	src/terminal.rs	starts_with(b"vt100")	ends_with(b"vt100")	some true	some false	TermNames	colors
 TermSuffix	args-diagnostics	src/terminal.rs	ends_with(b"color")	starts_with(b"color")	some true	some false	TermNames	colors
 DRV2	driver-options-trie	src/lib.rs	short & !node.2	short	some (1, 0)	some (1, 1)	CliTrieLookup	recognize
+FieldLast	binary-read	src/endian.rs	Some(T::from_bytes(raw, self))	Some(T::from_bytes(raw, Endian::Big))	some (some 1027)	some (some 772)	FieldAccess	read16_reference
+FieldStored	binary-read	src/endian.rs	b[at..at + T::SIZE].copy_from_slice(v	b[at + 1..at + 1 + T::SIZE].copy_from_slice(v	some [1, 6, 5, 4]	some [1, 2, 6, 5]	FieldAccess	put16_reference
