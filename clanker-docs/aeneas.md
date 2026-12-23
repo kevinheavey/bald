@@ -1930,8 +1930,10 @@ therefore in a small crate, `bald-args-plain`, whose only entry point is `step`.
   reference at its default. `options` therefore uses constants for definitions and for those finishing options that
   neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
-  like two words. Bald splits them before `step`. `clang_spelled` and `clang_pie_spelled` show that the whole
-  commands that Clang 18 runs on Ubuntu for `clang -static main.o` and `clang main.o` are covered. GCC also passes `-plugin` and `-plugin-opt`, which are not.
+  like two words. Bald splits them before `step`. `clang_spelled`, `clang_pie_spelled` and `rust_debug_spelled`
+  show that the whole commands that Clang 18 runs on Ubuntu for `clang -static main.o`, `clang main.o` and
+  `rustc main.rs` are covered. GCC also passes `-plugin` and `-plugin-opt`, and `rustc -O` passes `-O1`, which are
+  not.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.

@@ -27,7 +27,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5,l6⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6⟩ := CommandStart.link
   obtain ⟨y,y0,y1⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
   obtain rfl : i = b.input := by simpa using i0.symm.trans d.input
@@ -38,7 +38,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain rfl : m = b.macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
   refine ⟨⟨⟨i1,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,c1,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,z3,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp [z6]; rfl⟩,l6,nofun⟩,⟨?_,?_,?_,?_⟩,?_,?_⟩
   · simp [i2,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rw [i9]
@@ -122,6 +122,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
       elf.linking.static_mode = b.layout.static_mode ∧
       List.Forall₂ Symbol elf.dynamic.undefined.val t.job.options.forced ∧
       elf.layout.now = t.job.loading.now ∧ elf.linking.z_flags.no_copy_reloc = !t.job.loading.copies ∧
+      (elf.layout.execstack = some true ↔ t.job.loading.executableStack = true) ∧
       (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] →
         elf.layout.relro = t.job.loading.output.relro) ∧
       elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧
@@ -132,9 +133,9 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   obtain ⟨r,r0⟩ := packing h.elf.2.2 b.link.z.pack_relative_relocs
   obtain ⟨x,y,z,x0,y0,z0⟩ := packed r
   have forced := h.forced
-  obtain ⟨now,relro_,copies⟩ := h.switches
+  obtain ⟨now,relro_,copies,stack⟩ := h.switches
   obtain ⟨given,path⟩ := h.loader
-  rw [← h.gc,← h.header,← now,← relro_,← copies]
+  rw [← h.gc,← h.header,← now,← relro_,← copies,← stack]
   unfold bald_args_build_elf.build_elf_args
   let handed (elf : bald_args_elf.ElfArgs (σ := σ)) := elf.output_kind = kind ∧
     elf.layout.gc_sections = b.layout.args.gc_sections ∧
@@ -143,6 +144,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
     elf.linking.static_mode = b.layout.static_mode ∧
     List.Forall₂ Symbol elf.dynamic.undefined.val t.job.options.forced ∧ elf.layout.now = b.link.z.now ∧
     elf.linking.z_flags.no_copy_reloc = b.link.z.flags.no_copy_reloc ∧
+    (elf.layout.execstack = some true ↔ b.link.z.execstack = some true) ∧
     (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] → elf.layout.relro = b.link.z.relro) ∧
     elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧
     ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x
@@ -176,7 +178,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   refine past ?_ fun optimize _ => ?_
   · cases optimization.opt_level <;> simp [core.option.Option.is_some_and,
       bald_args_build_elf.build_elf_args.closure_1.Insts.CoreOpsFunctionFnOnceTupleU8Bool.call_once]
-  refine past ?_ fun stack _ => ?_
+  refine past ?_ fun held kept => ?_
   · split
     · rcases b.link.z.execstack with _ | _ | _ <;> simp [core.cmp.PartialEq.ne.trait_default,
         core.cmp.PartialEq.ne.default,core.cmp.impls.PartialEqBool.eq]
@@ -193,8 +195,15 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   · cases script.script_sections <;> simp [core.option.Option.map,
       P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once,alloc.rcs.arc.Arc.new]
   simp only [lift,bind_ok]
-  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,fun normal order => ?_,given,path⟩
+  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,?_,fun normal order => ?_,given,path⟩
   rotate_left
+  · change held = _ ↔ _
+    clear * - kept
+    generalize b.link.z.execstack = asked at kept ⊢
+    generalize b.link.z.flags.execstack_if_needed = needed at kept
+    rcases asked with _ | _ | _ <;> cases needed <;>
+      simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,core.cmp.impls.PartialEqBool.eq] at kept <;>
+      simp [← kept]
   · change relro = _
     clear * - protect normal order
     cases e : b.link.z.relro <;>

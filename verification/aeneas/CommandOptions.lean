@@ -55,7 +55,7 @@ def finishing (a : bald_args_common.CommonArgs) (id : bald_args_build_id.Selecti
 /-- The covered keywords of `-z`, and what Bald makes of them. -/
 def keywords : List (String × bald_args_z_switches.Switch × Bool) :=
   [("now",.Now,true),("lazy",.Now,false),("relro",.Relro,true),("norelro",.Relro,false),
-   ("nocopyreloc",.CopyRelocs,false)]
+   ("nocopyreloc",.CopyRelocs,false),("execstack",.ExecutableStack,true),("noexecstack",.ExecutableStack,false)]
 
 /-- All rows of `Switch::parse`. GNU ld has no `copyreloc`. -/
 def switches : List (String × Option (bald_args_z_switches.Switch × Bool)) :=
@@ -70,7 +70,8 @@ def switches : List (String × Option (bald_args_z_switches.Switch × Bool)) :=
    ("dynamic-undefined-weak",some (.DynamicUndefinedWeak,true)),
    ("nodynamic-undefined-weak",some (.DynamicUndefinedWeak,false)),
    ("rel",some (.ImplicitAddends,true)),("rela",some (.ImplicitAddends,false)),
-   ("start-stop-gc",some (.StartStopGc,true)),("nostart-stop-gc",some (.StartStopGc,false))]
+   ("start-stop-gc",some (.StartStopGc,true)),("nostart-stop-gc",some (.StartStopGc,false)),
+   ("execstack",some (.ExecutableStack,true)),("noexecstack",some (.ExecutableStack,false))]
 
 theorem parse_switch (a : Str) :
     bald_args_z_switches.Switch.parse a false = ok (pick switches a).join := by
@@ -85,11 +86,13 @@ def told (k : bald_args_z_switches.Switch × Bool) (l : LinkReference.Command.Lo
   | (.Now,on) => {l with now := on}
   | (.Relro,on) => {l with output := {l.output with relro := on}}
   | (.CopyRelocs,on) => {l with copies := on}
+  | (.ExecutableStack,on) => {l with executableStack := on}
   | _ => l
 
-/-- What the covered `-z` keywords set. -/
+/-- What the covered `-z` keywords set. Without one for the stack, Bald keeps `none` and asks the inputs. -/
 def Switches (z : bald_args_state.ZOptions) (l : LinkReference.Command.Loading) : Prop :=
-  z.now = l.now ∧ z.relro = l.output.relro ∧ z.flags.no_copy_reloc = !l.copies
+  z.now = l.now ∧ z.relro = l.output.relro ∧ z.flags.no_copy_reloc = !l.copies ∧
+    (z.execstack = some true ↔ l.executableStack = true)
 
 /-- Whether the command names a dynamic linker, and which. -/
 def Loader (a : bald_args_elf.LayoutArgs (σ := σ)) (l : LinkReference.Command.Loading) : Prop :=
@@ -103,14 +106,16 @@ theorem told_loader {a : bald_args_elf.LayoutArgs (σ := σ)} {k l} (h : Loader 
 theorem set_switch {w k} (m : (w,k) ∈ keywords) {z : bald_args_state.ZOptions} {l}
     (h : Switches z l) : ∃ z', bald_args_z_switches.Switch.set k.1 z k.2 = ok z' ∧ Switches z' (told k l) ∧
       z'.packing_format = z.packing_format := by
-  obtain ⟨now,relro,copies⟩ := h
+  obtain ⟨now,relro,copies,stack⟩ := h
   simp only [keywords,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at m
-  obtain ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ := m
-  · exact ⟨_,rfl,⟨rfl,relro,copies⟩,rfl⟩
-  · exact ⟨_,rfl,⟨rfl,relro,copies⟩,rfl⟩
-  · exact ⟨_,rfl,⟨now,rfl,copies⟩,rfl⟩
-  · exact ⟨_,rfl,⟨now,rfl,copies⟩,rfl⟩
-  · exact ⟨_,rfl,⟨now,relro,rfl⟩,rfl⟩
+  obtain ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ := m
+  · exact ⟨_,rfl,⟨rfl,relro,copies,stack⟩,rfl⟩
+  · exact ⟨_,rfl,⟨rfl,relro,copies,stack⟩,rfl⟩
+  · exact ⟨_,rfl,⟨now,rfl,copies,stack⟩,rfl⟩
+  · exact ⟨_,rfl,⟨now,rfl,copies,stack⟩,rfl⟩
+  · exact ⟨_,rfl,⟨now,relro,rfl,stack⟩,rfl⟩
+  · exact ⟨_,rfl,⟨now,relro,copies,by simp [told]⟩,rfl⟩
+  · exact ⟨_,rfl,⟨now,relro,copies,by simp [told]⟩,rfl⟩
 
 /-- Bald and the reference agree after the same words, for the driver that
 follows GNU ld. -/

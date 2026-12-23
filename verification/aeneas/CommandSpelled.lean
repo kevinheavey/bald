@@ -235,8 +235,71 @@ theorem clang_pie_spelled : ∃ words, Spelled clang_pie words := ⟨_,
   .file (by decide +kernel) <|
   .nil⟩
 
+/-- What it runs for `rustc main.rs`, with shorter paths and three of the libraries of `std`. -/
+def rust_debug : List String :=
+  ["-z","relro","--hash-style=gnu","--build-id","--eh-frame-hdr","-m","elf_x86_64","-pie","-dynamic-linker",
+   "/lib64/ld-linux-x86-64.so.2","-o","main","/lib/x86_64-linux-gnu/Scrt1.o","/lib/x86_64-linux-gnu/crti.o",
+   "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtbeginS.o","-L/tmp/rustc/raw-dylibs",
+   "-L/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib","-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13",
+   "-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64","-L/lib/x86_64-linux-gnu","-L/lib/../lib64",
+   "-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib64","-L/lib","-L/usr/lib","/tmp/rustc/symbols.o",
+   "main.0.rcgu.o","main.1.rcgu.o","--as-needed","-Bstatic",
+   "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd.rlib",
+   "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcore.rlib",
+   "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcompiler_builtins.rlib","-Bdynamic","-lgcc_s","-lutil",
+   "-lrt","-lpthread","-lm","-ldl","-lc","--eh-frame-hdr","-z","noexecstack","--gc-sections","-z","relro","-z",
+   "now","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtendS.o","/lib/x86_64-linux-gnu/crtn.o"]
+
+theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := ⟨_,
+  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
+  .kept rfl <|
+  .kept rfl <|
+  .kept rfl <|
+  .machine <|
+  .kind rfl <|
+  .value rfl <|
+  .value rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  joined (w := "-L") (x := "/tmp/rustc/raw-dylibs") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .scope rfl <|
+  .kind rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .kind rfl <|
+  joined (w := "-l") (x := "gcc_s") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "util") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "rt") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "pthread") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "m") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "dl") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .kept rfl <|
+  .keyword (k := (.ExecutableStack,false)) (by simp [keywords]) <|
+  .kept rfl <|
+  .keyword (k := (.Relro,true)) (by simp [keywords]) <|
+  .keyword (k := (.Now,true)) (by simp [keywords]) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .nil⟩
+
 #print axioms covered
 #print axioms same_line
 #print axioms clang_spelled
 #print axioms clang_pie_spelled
+#print axioms rust_debug_spelled
 end CommandSpelled

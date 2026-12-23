@@ -29,5 +29,6 @@ def SwitchCombine := after [toStr "nocombreloc"] true (·.flags.no_combreloc)
 def SwitchRela := after [toStr "rel",toStr "rela"] true (·.flags.dynamic_rela)
 def SwitchCopy := (after [toStr "copyreloc"] true (·.flags.no_copy_reloc),after [toStr "copyreloc"] false (·.flags.no_copy_reloc))
 def SwitchRelro := after [toStr "norelro"] true (·.relro_explicit)
+def SwitchStack := after [toStr "execstack",toStr "noexecstack"] true (fun z => (z.execstack,z.flags.nognustack))
 
 end OptionSwitchCases

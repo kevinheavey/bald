@@ -21,7 +21,8 @@ def table : List (Str × Switch × Bool × Bool) := [
   (toStr "pack-relative-relocs",.RelativeRelocs,true,false),(toStr "nopack-relative-relocs",.RelativeRelocs,false,false),
   (toStr "dynamic-undefined-weak",.DynamicUndefinedWeak,true,false),(toStr "nodynamic-undefined-weak",.DynamicUndefinedWeak,false,false),
   (toStr "rel",.ImplicitAddends,true,false),(toStr "rela",.ImplicitAddends,false,false),
-  (toStr "start-stop-gc",.StartStopGc,true,false),(toStr "nostart-stop-gc",.StartStopGc,false,false)]
+  (toStr "start-stop-gc",.StartStopGc,true,false),(toStr "nostart-stop-gc",.StartStopGc,false,false),
+  (toStr "execstack",.ExecutableStack,true,false),(toStr "noexecstack",.ExecutableStack,false,false)]
 
 private theorem first {β : Type} (k : Str) (r : Str × Switch × Bool × Bool) (rs) (f : Str × Switch × Bool × Bool → Option β) :
     ((r :: rs).find? fun r => decide (k = r.1)).bind f = if k = r.1 then f r else (rs.find? fun r => decide (k = r.1)).bind f := by
@@ -48,18 +49,20 @@ def get (z : ZOptions) : Switch → Option Bool
   | .DynamicUndefinedWeak => z.flags.symbols.dynamic_undefined_weak
   | .ImplicitAddends => z.flags.dynamic_rela.map (!·)
   | .StartStopGc => some z.flags.symbols.start_stop_gc
+  | .ExecutableStack => z.execstack
 
 /-- Everything but these settings. -/
 def rest (z : ZOptions) : ZOptions := { z with
   now := false, relro := false, relro_explicit := false, no_section_headers := false, keep_text_section_prefix := false,
-  pack_relative_relocs := false, flags := { z.flags with
-    no_combreloc := false, no_copy_reloc := false, notext := none, dynamic_rela := none, symbols := { z.flags.symbols with
+  pack_relative_relocs := false, execstack := none, flags := { z.flags with
+    no_combreloc := false, no_copy_reloc := false, notext := none, dynamic_rela := none, nognustack := false, symbols := { z.flags.symbols with
       dynamic_undefined_weak := none, start_stop_gc := false } } }
 
 theorem one (s : Switch) (z : ZOptions) (on : Bool) : ∃ z', s.set z on = ok z' ∧
     (∀ t, get z' t = if s = t then some on else get z t) ∧ z'.relro_explicit = (z.relro_explicit || decide (s = .Relro)) ∧
+      z'.flags.nognustack = (z.flags.nognustack && decide (s ≠ .ExecutableStack)) ∧
       rest z' = rest z := by
-  cases s <;> refine ⟨_,rfl,fun t => ?_,by simp,rfl⟩ <;> cases t <;> simp [get]
+  cases s <;> refine ⟨_,rfl,fun t => ?_,by simp,by simp,rfl⟩ <;> cases t <;> simp [get]
 
 /-- After any switches in any order the last one of each setting counts, and nothing else has changed. -/
 theorem history (switches : List (Switch × Bool)) (z : ZOptions) :
@@ -69,7 +72,7 @@ theorem history (switches : List (Switch × Bool)) (z : ZOptions) :
   | nil => exact ⟨z,rfl,fun t => by simp,rfl⟩
   | append_singleton switches s ih =>
     obtain ⟨m,run,is,same⟩ := ih
-    obtain ⟨z',step,now,_,same'⟩ := one s.1 m s.2
+    obtain ⟨z',step,now,_,_,same'⟩ := one s.1 m s.2
     refine ⟨z',?_,fun t => ?_,same'.trans same⟩
     · rw [List.foldlM_append,run]
       simp [step]

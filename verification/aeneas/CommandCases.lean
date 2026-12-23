@@ -96,6 +96,14 @@ def keyed (word : Std.Str) : Option (Bool × Bool × Bool) :=
 
 def KeywordLast := keyed (toStr "lazy")
 def RelroOff := keyed (toStr "norelro")
+/-- Whether `-z` with this keyword leaves an executable stack, if one was asked for before. -/
+def StackKeyword := match (do
+    let link ← bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default
+    match ← bald_args_z_switches.Switch.parse (toStr "noexecstack") false with
+    | some (switch,on) => switch.set {link.z with execstack := some true} on
+    | none => fail .panic).match with
+  | .ok z => z.execstack
+  | _ => none
 def Settled := match (do bald_args_output_mode.OutputMode.resolve (← start).common.mode false).match with
   | .ok (.Ok .Executable) => true
   | _ => false
