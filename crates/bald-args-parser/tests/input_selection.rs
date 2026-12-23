@@ -140,3 +140,23 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
     }
     assert!(disagreements.is_empty(), "{}", disagreements.join("\n"));
 }
+
+#[test]
+fn a_single_dash_names_a_file() {
+    for program in ["ld.bfd", "ld", "ld.lld", "ld64.lld", "lld-link", "bald"] {
+        let selected = ParserDriver::select(Some(program.as_ref()), &[], false, None);
+        let words = ["first.o", "-", "last.o"];
+        let parsed = parse_options(
+            &Diagnostics::default(),
+            (None, Default::default(), selected),
+            Default::default(),
+            None,
+            None,
+            None,
+            (&words, bald_args_parse_macho::dylib_versions::Target::Options, None),
+        );
+        let Ok(ControlFlow::Continue(state)) = parsed else { panic!("{program}") };
+        let files: Vec<_> = state.input.inputs.iter().filter_map(|input| input.kind.file_path()).collect();
+        assert_eq!(files, words, "{program}");
+    }
+}
