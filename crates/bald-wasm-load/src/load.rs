@@ -29,11 +29,20 @@ pub struct Loaded<'ctx, 'a> {
     pub objects: Vec<bald_wasm_object::object::Object<'a>>,
     pub shared_definitions: hashbrown::HashMap<String, usize>,
     pub stubs: hashbrown::HashMap<String, Vec<String>>,
+    /// Each stub library's file, symbols and their dependencies, as listed.
+    pub stub_requirements: Vec<(String, String, Vec<String>)>,
     /// Every input as the link read it, for a patch snapshot.
     pub files: Vec<InputFile<'a>>,
     /// Lazy archive members that are neither Wasm nor bitcode, which
     /// wasm-ld skips with a warning.
     pub skipped_members: Vec<String>,
+}
+
+/// Warn about the archive members a link leaves out: neither Wasm nor bitcode.
+pub fn warn_skipped(diagnostics: &bald_args_diagnostics::Diagnostics, members: &[String]) {
+    for member in members {
+        diagnostics.warn(format_args!("archive member '{member}' is neither Wasm object file nor LLVM bitcode"));
+    }
 }
 
 pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Result<Loaded<'ctx, 'a>> {
@@ -50,6 +59,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
     // Lookup-only maps: input/library order decides winners, not iteration.
     let mut shared_definitions = HashMap::new();
     let mut stubs = HashMap::<String, Vec<String>>::new();
+    let mut stub_requirements = Vec::new();
     // The symbols a stub library listed: its dependencies are the first one's.
     let mut listed = HashSet::<String>::new();
     let mut preloaded = crate::heap::preload(par, context, opts, environment);
@@ -128,12 +138,16 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             {
                 // As in wasm-ld, a symbol without a colon has no dependencies.
                 let (symbol, deps) = line.split_once(':').unwrap_or((line, ""));
-                own.insert(
-                    symbol.trim_matches(' ').to_owned(),
-                    // Empty leading/interior slots are mandatory dependencies;
-                    // an empty list or one trailing delimiter adds no slot.
-                    deps.split_terminator(',').map(|name| name.trim_matches(' ')).map(str::to_owned).collect(),
-                );
+                let symbol = symbol.trim_matches(' ').to_owned();
+                // Empty leading/interior slots are mandatory dependencies;
+                // an empty list or one trailing delimiter adds no slot.
+                let deps: Vec<_> =
+                    deps.split_terminator(',').map(|name| name.trim_matches(' ')).map(str::to_owned).collect();
+                if !deps.is_empty() && !listed.contains(&symbol) {
+                    let file = bald_input_file_name::of_path(path).into_owned();
+                    stub_requirements.push((file, symbol.clone(), deps.clone()));
+                }
+                own.insert(symbol, deps);
             }
             stubs.extend(own.into_iter().filter(|(symbol, _): &(String, _)| listed.insert(symbol.clone())));
             continue;
@@ -273,7 +287,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
                     if *whole {
                         positions.add_bitcode(&objects, &lazy, &mut lto, member.name, member.data, opts)?;
                     } else {
-                        let metadata = lto.metadata(member.data, opts)?;
+                        let metadata = lto.metadata(member.name, member.data, opts)?;
                         positions.push_lazy(
                             &objects,
                             &mut lazy,
@@ -299,7 +313,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
             if bald_llvm_lto::is_bitcode(bytes) {
                 flush!()?;
                 note_inputs!(bytes);
-                let metadata = lto.metadata(bytes, opts)?;
+                let metadata = lto.metadata(name, bytes, opts)?;
                 positions.push_lazy(&objects, &mut lazy, crate::archive::Lazy::bitcode(name, bytes, metadata)?);
             } else {
                 if let Some(file) = files.last_mut() {
@@ -354,6 +368,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: LoadedInputs<'ctx, 'a>) -> Resu
         objects,
         shared_definitions,
         stubs,
+        stub_requirements,
         files,
         skipped_members,
     })

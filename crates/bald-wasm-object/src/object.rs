@@ -232,6 +232,9 @@ pub struct Object<'a> {
     pub direct_calls: bald_par::Once<Vec<bool>>,
     pub initializer_symbols: bald_par::Once<hashbrown::HashMap<(u8, u32), usize>>,
     pub name: String,
+    /// For a compiled LTO object, the bitcode file each of its symbols came
+    /// from, where one did (see [`Object::origin`]).
+    pub origins: hashbrown::HashMap<&'a str, String>,
     pub memory64: bool,
     pub type_info: crate::types::InputTypes,
     pub imports: Vec<Import<'a>>,
@@ -278,6 +281,12 @@ pub struct Object<'a> {
     pub debug_names: crate::debug_names::DebugNames<'a>,
 }
 impl<'a> Object<'a> {
+    /// The file to name in a diagnostic about `symbol`: this object, or the
+    /// bitcode file the symbol was compiled from.
+    pub fn origin(&self, symbol: &str) -> &str {
+        self.origins.get(symbol).map_or(&self.name, String::as_str)
+    }
+
     pub fn symbol_rank(&self, object: usize, symbol: usize) -> (usize, usize) {
         match self.symbol_ranks.get(symbol).copied() {
             Some(rank) if rank != usize::MAX => (0, rank * 2 + 1),

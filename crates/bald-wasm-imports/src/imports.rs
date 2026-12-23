@@ -255,7 +255,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         }
         (referrers.into_iter())
             .map(|oi| {
-                let message = format!("{}: undefined symbol: {name}", member(&objects[oi].name));
+                let file = objects[oi].origin(objects[r.0].symbols[r.1].name);
+                let message = format!("{}: undefined symbol: {name}", member(file));
                 (oi, message)
             })
             .collect::<Vec<_>>()

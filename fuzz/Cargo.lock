@@ -5758,7 +5758,6 @@ name = "bald-wasm-archive"
 version = "6.0.0"
 dependencies = [
  "anyhow",
- "bald-input-archive",
  "bald-llvm-wasm-metadata",
  "bald-par",
  "bald-rayon",
@@ -6536,6 +6535,7 @@ dependencies = [
  "anyhow",
  "bald-alloc-pages",
  "bald-ar",
+ "bald-args-diagnostics",
  "bald-env",
  "bald-input-archive",
  "bald-input-cache-state",
@@ -7196,6 +7196,7 @@ dependencies = [
  "bald-wasm-names",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "bald-wasm-resolution",
  "bald-wasm-variants",
  "hashbrown 0.15.5",
@@ -7331,6 +7332,7 @@ name = "bald-wasm-variants"
 version = "9.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-error",
  "bald-input-archive",
  "bald-wasm-binary",

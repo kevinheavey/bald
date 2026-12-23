@@ -1,0 +1,161 @@
+//! Failed links must name the inputs and symbols at fault, report each
+//! error once, and say the same thing in every run.
+
+use crate::support::{archive, compile, link, setup_with_ar};
+use bald_test_support_drivers::{CheckedCommand, write_fixture};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Link in `dir` with inputs named relative to it, expecting failure.
+fn refused(dir: &Path, args: &[&str], inputs: &[&PathBuf]) -> String {
+    let inputs: Vec<_> = inputs.iter().map(|path| (*path).clone()).collect();
+    let output = link(false, args, &inputs, &dir.join("out.wasm"));
+    let stderr = String::from_utf8_lossy(&output.stderr).replace(&format!("{}/", dir.display()), "");
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    stderr
+}
+
+#[track_caller]
+fn assert_mentions(stderr: &str, texts: &[&str]) {
+    for text in texts {
+        assert!(stderr.contains(text), "no {text:?} in:\n{stderr}");
+    }
+}
+
+#[test]
+fn an_unwritable_output_names_itself_and_not_a_temporary_file() {
+    let Some(t) = setup_with_ar() else { return };
+    let object = compile(t.path(), "start", "void _start(void) {}", &[]);
+    let output = link(false, &[], &[object], &t.path().join("missing/out.wasm"));
+    let stderr = String::from_utf8_lossy(&output.stderr).replace(&*t.path().to_string_lossy(), "DIR");
+    assert!(!output.status.success());
+    assert_mentions(&stderr, &["cannot create output file DIR/missing/out.wasm: No such file or directory"]);
+    assert!(!stderr.contains(".tmp"), "{stderr}");
+}
+
+#[test]
+fn inputs_that_are_not_objects_say_so() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let start = compile(dir, "start", "void _start(void) {}", &[]);
+    for (name, bytes) in [("empty.o", &b""[..]), ("text.o", b"hello\n")] {
+        let stderr = refused(dir, &[], &[&start, &write_fixture(dir.join(name), bytes)]);
+        assert_mentions(&stderr, &[&format!("{name}: expected a WebAssembly relocatable object")]);
+    }
+    // A linked module, which exports its memory.
+    let module = dir.join("module.wasm");
+    assert!(link(false, &[], std::slice::from_ref(&start), &module).status.success());
+    let stderr = refused(dir, &[], &[&start, &module]);
+    assert_mentions(&stderr, &["module.wasm: missing linking metadata: final modules are not object files"]);
+    // A member's name appears once.
+    let bytes = std::fs::read(&start).unwrap();
+    let cut = write_fixture(dir.join("cut.o"), &bytes[..bytes.len() / 2]);
+    let library = dir.join("libcut.a");
+    // No symbol table, which `llvm-ar` cannot make for a cut object.
+    Command::new("llvm-ar").arg("rcS").args([&library, &cut]).checked_output();
+    let stderr = refused(dir, &["--whole-archive"], &[&start, &library]);
+    assert_eq!(stderr.matches("libcut.a(cut.o)").count(), 1, "{stderr}");
+}
+
+#[test]
+fn bitcode_errors_name_the_bitcode_file() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let lto = |name, source| compile(dir, name, source, &["-flto"]);
+    let start = lto("start", "extern int first(void), second(void); void _start(void) { first(); }");
+    let user = lto("user", "extern int second(void); int first(void) { return second(); }");
+    let stderr = refused(dir, &[], &[&start, &user]);
+    assert_mentions(&stderr, &["user.o: undefined symbol: second"]);
+    assert!(!stderr.contains("<LTO"), "{stderr}");
+
+    let native = compile(dir, "native", "int first(void) { return 1; } int second(void) { return 2; }", &[]);
+    let copy = lto("copy", "int first(void) { return 1; } int second(void) { return 2; }");
+    let stderr = refused(dir, &[], &[&start, &copy, &native]);
+    assert_mentions(
+        &stderr,
+        &["duplicate symbol first in copy.o and native.o", "duplicate symbol second in copy.o and native.o"],
+    );
+    let stderr = refused(dir, &[], &[&start, &native, &copy, &user]);
+    assert_mentions(&stderr, &["duplicate symbol first in copy.o and user.o", "in native.o and copy.o"]);
+
+    let wrong = compile(dir, "x86", "int first(void) { return 1; }", &["-flto", "--target=x86_64-linux-gnu"]);
+    assert_mentions(&refused(dir, &[], &[&start, &wrong]), &["x86.o: LTO requires a WebAssembly target triple"]);
+    let wide = compile(dir, "wide", "int first(void) { return 1; }", &["-flto", "--target=wasm64"]);
+    assert_mentions(&refused(dir, &[], &[&start, &wide]), &["wide.o: must specify -mwasm64"]);
+    assert_mentions(&refused(dir, &["-mwasm64"], &[&wide, &user]), &["memory width mismatch in user.o"]);
+    let broken = write_fixture(dir.join("broken.o"), b"BC\xc0\xde1234");
+    assert_mentions(&refused(dir, &[], &[&broken]), &["broken.o: "]);
+}
+
+#[test]
+fn every_duplicate_symbol_is_reported_up_to_the_limit() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let source = "int one(void) { return 1; } int two(void) { return 2; } int three = 3;";
+    let (a, b) = (compile(dir, "a", source, &[]), compile(dir, "b", source, &[]));
+    for mode in ["--no-entry", "-r"] {
+        let stderr = refused(dir, &[mode], &[&a, &b]);
+        for name in ["one", "two", "three"] {
+            assert_eq!(stderr.matches(&format!("duplicate symbol {name} in a.o and b.o")).count(), 1, "{stderr}");
+        }
+        let stderr = refused(dir, &[mode, "--error-limit=1"], &[&a, &b]);
+        assert_eq!(stderr.matches("duplicate symbol").count(), 1, "{stderr}");
+        assert_mentions(&stderr, &["too many errors emitted"]);
+    }
+}
+
+#[test]
+fn a_kind_mismatch_names_both_inputs() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let data = compile(dir, "data", "extern int shared; void _start(void) { shared = 1; }", &[]);
+    let function = compile(dir, "function", "int shared(void) { return 1; }", &[]);
+    let library = archive(dir, "libfunction.a", std::slice::from_ref(&function));
+    for (args, second, name) in [
+        (&[][..], &function, "function.o"),
+        (&["-r"], &function, "function.o"),
+        (&[], &library, "libfunction.a(function.o)"),
+    ] {
+        let stderr = refused(dir, args, &[&data, second]);
+        assert_mentions(
+            &stderr,
+            &[
+                "symbol kind mismatch for shared\n>>> defined as data in data.o\n",
+                &format!(">>> defined as a function in {name}"),
+            ],
+        );
+    }
+}
+
+/// Stub-library dependencies come out of a hash table: every run must still
+/// report all of them, in the library's order.
+#[test]
+fn missing_stub_dependencies_are_all_reported_in_order() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    let object =
+        compile(dir, "uses", "void f1(void), f2(void), f3(void); void _start(void) { f1(); f2(); f3(); }", &[]);
+    let stub = write_fixture(dir.join("stub.so"), "#STUB\nf3: m3, m4\nf1: m1\nunused: m1\nf2: m2\n");
+    let expected = [("m3", "f3"), ("m4", "f3"), ("m1", "f1"), ("m2", "f2")]
+        .map(|(name, by)| format!("stub.so: undefined symbol: {name}. Required by {by}"))
+        .join("\n");
+    for _ in 0..8 {
+        assert_mentions(&refused(dir, &[], &[&object, &stub]), &[&expected]);
+    }
+}
+
+/// A duplicate among definitions of a name with several signatures was
+/// reported by its mangled name.
+#[test]
+fn a_duplicate_signature_variant_is_demangled() {
+    let Some(t) = setup_with_ar() else { return };
+    let dir = t.path();
+    // `late(int)`, whose mangled name does not tell its result type.
+    let value = compile(dir, "value", "int _Z4latei(int x) { return x; }", &[]);
+    let [a, b] = ["a", "b"].map(|name| compile(dir, name, "void _Z4latei(int x) {}", &[]));
+    let inputs = [&value, &a, &b];
+    let stderr = refused(dir, &["--no-entry"], &inputs);
+    assert_mentions(&stderr, &["duplicate symbol late(int) in a.o and b.o"]);
+    let stderr = refused(dir, &["--no-entry", "--no-demangle"], &inputs);
+    assert_mentions(&stderr, &["duplicate symbol _Z4latei in a.o and b.o"]);
+}

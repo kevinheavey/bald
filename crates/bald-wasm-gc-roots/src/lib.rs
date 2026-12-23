@@ -9,10 +9,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use bald_wasm_binary::Ref;
 use bald_wasm_gc_types::{LiveInputs, Prepared, SelectionState};
 use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
-use bald_wasm_resolution::link::resolve;
+use bald_wasm_resolution::link::{kind_mismatch, resolve, type_mismatch};
 use bald_wasm_select::select::{add_export, add_function_export};
 use bald_wasm_signature_stubs::{function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
+
+/// Report the stub-library dependencies nothing defines, in the libraries'
+/// order, each with its library and a symbol this link uses that needs it.
+#[cold]
+fn missing_dependencies(
+    mut missing: BTreeSet<String>,
+    requirements: &[(String, String, Vec<String>)],
+    objects: &[Object<'_>],
+) -> Vec<String> {
+    let used = |symbol: &str| {
+        let refers = |o: &Object<'_>| {
+            o.symbols.iter().any(|s| s.undefined() && s.name == symbol) || o.imports.iter().any(|i| i.name == symbol)
+        };
+        objects.iter().any(refers) || missing.contains(symbol)
+    };
+    let mut errors = Vec::new();
+    let mut named = BTreeSet::new();
+    for (file, symbol, dependencies) in requirements.iter().filter(|(_, symbol, _)| used(symbol)) {
+        for name in dependencies.iter().filter(|name| missing.contains(*name)) {
+            errors.push(format!("{file}: undefined symbol: {name}. Required by {symbol}"));
+            named.insert(name);
+        }
+    }
+    missing.retain(|name| !named.contains(name));
+    errors.extend(missing.iter().map(|name| format!("undefined symbol: {name}. Required by a stub library symbol")));
+    errors
+}
 
 pub fn prepare<'ctx, 'a>(
     par: &bald_par::Par,
@@ -32,6 +59,7 @@ pub fn prepare<'ctx, 'a>(
         suppressed_exports,
         timer,
         ir_references,
+        stub_requirements,
     } = input;
     let memory64 = opts.memory64.unwrap_or(false);
     for (_, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
@@ -181,7 +209,10 @@ pub fn prepare<'ctx, 'a>(
             {
                 let (oi, ti) = resolve(&objects, &defs, (i, si));
                 let target = &objects[oi].symbols[ti];
-                ensure!(target.kind == 1 && !target.undefined(), "symbol kind mismatch for {}", s.name);
+                if target.kind != 1 {
+                    return Err(kind_mismatch(&objects, (i, si), (oi, ti)));
+                }
+                ensure!(!target.undefined(), "symbol kind mismatch for {}", s.name);
             }
             if !s.local() && s.name == "__wasm_call_ctors" {
                 if !(s.undefined() || s.weak() || opts.allow_multiple_definition) {
@@ -200,18 +231,16 @@ pub fn prepare<'ctx, 'a>(
             }
             let target = resolution_cache.resolve((i, si), || resolve(&objects, &defs, (i, si)));
             let other = &objects[target.0].symbols[target.1];
-            ensure!(s.kind == other.kind, "symbol kind mismatch for {}", s.name);
+            if s.kind != other.kind {
+                return Err(kind_mismatch(&objects, (i, si), target));
+            }
+            let mismatch = |what| type_mismatch(&objects, what, (i, si), target);
             if s.kind == 5 {
-                ensure!(
-                    o.table_types[s.index as usize].compatible(
-                        &objects[target.0].table_types[other.index as usize],
-                        s.name,
-                        &o.type_info,
-                        &objects[target.0].type_info
-                    ),
-                    "table type mismatch for {}",
-                    s.name
-                );
+                let table = &objects[target.0].table_types[other.index as usize];
+                let types = &objects[target.0].type_info;
+                if !o.table_types[s.index as usize].compatible(table, s.name, &o.type_info, types) {
+                    return Err(mismatch("table type"));
+                }
             }
             if s.kind == 4 {
                 let ty = |object: &Object, index: usize| {
@@ -221,15 +250,13 @@ pub fn prepare<'ctx, 'a>(
                         object.tags[index - object.tag_imports.len()]
                     }
                 };
-                ensure!(
-                    o.type_info.equivalent(
-                        ty(o, s.index as usize),
-                        &objects[target.0].type_info,
-                        ty(&objects[target.0], other.index as usize)
-                    ),
-                    "tag type mismatch for {}",
-                    s.name
-                );
+                if !o.type_info.equivalent(
+                    ty(o, s.index as usize),
+                    &objects[target.0].type_info,
+                    ty(&objects[target.0], other.index as usize),
+                ) {
+                    return Err(mismatch("tag type"));
+                }
             }
             if s.kind == 2 {
                 let ty = |object: &Object, index: usize| {
@@ -239,16 +266,14 @@ pub fn prepare<'ctx, 'a>(
                         object.global_types[index - object.globals.len()]
                     }
                 };
-                ensure!(
-                    bald_wasm_types::types::same_value(
-                        ty(o, s.index as usize),
-                        &o.type_info,
-                        ty(&objects[target.0], other.index as usize),
-                        &objects[target.0].type_info
-                    ),
-                    "global type mismatch for {}",
-                    s.name
-                );
+                if !bald_wasm_types::types::same_value(
+                    ty(o, s.index as usize),
+                    &o.type_info,
+                    ty(&objects[target.0], other.index as usize),
+                    &objects[target.0].type_info,
+                ) {
+                    return Err(mismatch("global type"));
+                }
             }
         }
     }
@@ -356,6 +381,7 @@ pub fn prepare<'ctx, 'a>(
     // Built at the first missing export: the requested exports, and whether
     // each undefined name has only weak references to a function.
     let mut missing: Option<(HashSet<&str>, HashMap<&str, bool>)> = None;
+    let mut missing_stubs = BTreeSet::new();
     for name in roots {
         if name == "__wasm_call_dtors"
             && !opts.exports.contains(&name)
@@ -388,9 +414,8 @@ pub fn prepare<'ctx, 'a>(
             // The other roots are stub-library dependencies, which wasm-ld
             // requires whatever the unresolved-symbol policy.
             if !(opts.module.entry.as_deref() == Some(name.as_str()) || requested.contains(name.as_str())) {
-                return Err(bald_error::resolution(format!(
-                    "undefined symbol: {name}. Required by a stub library symbol"
-                )));
+                missing_stubs.insert(name);
+                continue;
             }
             let entry = opts.module.entry.as_deref() == Some(name.as_str()) && !entry_exported;
             // wasm-ld 18 defines a weak undefined function in a final non-PIC
@@ -434,6 +459,10 @@ pub fn prepare<'ctx, 'a>(
                 add_export(&mut exports, export, r)?;
             }
         }
+    }
+    if !missing_stubs.is_empty() {
+        let errors = missing_dependencies(missing_stubs, stub_requirements, &objects);
+        return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
     }
     if opts.multithreaded() && opts.export_all {
         runtime_exports.extend(runtime);

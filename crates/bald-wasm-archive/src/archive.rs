@@ -1,6 +1,5 @@
 //! Read only linking symbols until archive reachability selects a member.
 use anyhow::{Context, Result, bail, ensure};
-use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::Reader;
 pub mod pending;
 use bald_llvm_wasm_metadata::wasm_metadata::Metadata;
@@ -68,13 +67,13 @@ impl<'a> Lazy<'a> {
     }
 
     /// Check the target during the linking-symbol scan, even for members
-    /// never selected for full parsing.
+    /// never selected for full parsing. The caller names the member in errors.
     pub fn read(name: &'a str, bytes: &'a [u8], expected: Option<bool>) -> Result<Self> {
         let mut width = MemberWidth { expected, memory64: false };
         let mut definitions = Vec::new();
         let mut found = false;
-        for payload in Sections::new(bytes).with_context(|| member(name).into_owned())? {
-            let payload = payload.with_context(|| member(name).into_owned())?;
+        for payload in Sections::new(bytes)? {
+            let payload = payload?;
             width.section(payload.id(), payload.data())?;
             if let Some(s) = payload.custom() {
                 width.custom(s.name(), s.data())?;
@@ -137,7 +136,7 @@ impl<'a> Lazy<'a> {
                 }
             }
         }
-        ensure!(found, "{}: archive member lacks linking metadata", member(name));
+        ensure!(found, "archive member lacks linking metadata");
         ensure!(width.matches(), "memory width mismatch");
         Ok(Self { name, bytes, providers: Providers::Native(definitions) })
     }

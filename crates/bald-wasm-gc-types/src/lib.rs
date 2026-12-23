@@ -20,6 +20,8 @@ pub struct LiveInputs<'ctx, 'a> {
     /// Where wasm-ld first meets each name IR refers to (see
     /// `bald_wasm_archive_resolve::archive_resolve::Resolved`).
     pub ir_references: &'ctx hashbrown::HashMap<String, usize>,
+    /// Each stub library's file, symbols and their dependencies, as listed.
+    pub stub_requirements: &'ctx [(String, String, Vec<String>)],
 }
 
 /// Selected inputs and bindings carried through garbage collection.

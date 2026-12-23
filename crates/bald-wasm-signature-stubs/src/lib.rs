@@ -159,7 +159,9 @@ pub fn recover_signature_mismatches<'a>(
             return Ok(());
         }
         let other = &objects[target.0].symbols[target.1];
-        ensure!(s.kind == other.kind, "symbol kind mismatch for {}", s.name);
+        if s.kind != other.kind {
+            return Err(bald_wasm_resolution::link::kind_mismatch(objects, (i, si), target));
+        }
         bald_wasm_resolution::link::check_data_tls(objects, (i, si), target)?;
         if s.kind == 0 && !same_function_type(objects, (i, si), target)? {
             // --wrap renames the wrapped definition, whose body its __real_
