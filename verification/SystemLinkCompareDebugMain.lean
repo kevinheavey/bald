@@ -100,6 +100,7 @@ def run (args : List String) : Go Unit := do
   let ⟨c,x⟩ ← pull (check r.linker f p)
   IO.println s!"Placed {x.placed.at_.size} sections with {x.placed.references} references, {x.symbols} symbols and {x.notes} notes."
   IO.println s!"Compared {x.compared.joined.foldl (· + ·.fields.length) 0} fields in {x.compared.joined.size} debug sections, and {x.compared.pools.size} string tables."
+  if let some m := x.retained then IO.println s!"Matched {m.count} retained relocations, and {m.unwind} of the unwind table."
   let d := x.dwarf
   let s ← pull (c.surveyed d (← findSplits o d) c.dead.isEmpty)
   IO.println s!"Found {s.functions} functions of {s.units} units, and {s.gone} that are not in the program."

@@ -31,7 +31,7 @@ place anything where the other linker did.
 
 1. **Places.** Symbols and debug information say where each input section is. This counts only if the section's contents are there,
    no two sections overlap, and calls between them lead to the same places.
-2. **Debug sections.** Each is the inputs' sections in order. Every byte is an input byte or part of a relocated field, and each field
+2. **Debug sections.** Each is the inputs' sections in order. Bald as LLD has an order of its own, which the addresses of the code show. Every byte is an input byte or part of a relocated field, and each field
    holds the place of its target. Merged strings can have any order, but none may be missing or new. By `Joined.byte_exact`
    this covers every byte outside the fields. Only sections that the program lacks may have a tombstone.
 3. **What the debug information says.** Units cover their functions, their ranges are code, `.debug_aranges` agrees with them,
@@ -68,6 +68,25 @@ Bald as `ld.lld` differs from LLD when two members that need each other both def
 definition of the member that it read first, and Bald the one that comes first in the archives.
 The checker reports this as wrong.
 
+## Records of `--emit-relocs`
+
+A tool that moves code reads these, so each has to say where a field is and what it stands for.
+
+1. Every relocation of an input section in the program or its debug information needs one record at its new place,
+   with the same type and target. None may be extra or repeated. Two names of one address are different targets.
+   A nameless target is a place, whichever local symbol or section the record counts from.
+2. If the linker rewrote an instruction, the record can keep the old type or describe the new instruction. The call
+   after a thread-local access can go away with it.
+3. The bytes at that place have to be what the record says. In a program that can be anywhere, the record of
+   the dynamic linker has to agree.
+4. Records of the unwind table are found by the function's address, since linkers share its common parts.
+
+Some of LLD's habits are accepted from LLD only. It repeats the records of a shared part, gives those of an unused one the start of the
+table, writes a record without a target for a section that `--gc-sections` drops, and with this option keeps no records of the unwind table.
+GNU ld leaves empty records of type 0. `--emit-relocs` with `--strip-all` is unsupported.
+
+The Lean linker itself writes no records for the unwind table, and the checker reports that as wrong.
+
 ## What is not checked
 
 - Program headers and `.eh_frame`, which [streams 68 to 70](lean-linker-roadmap.md) check.
@@ -81,7 +100,8 @@ The checker reports this as wrong.
 
 [`system_link_compare_debug.py`](../verification/system_link_compare_debug.py) links C and C++ programs from GCC and Clang
 with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. For `-r`, it adds 60 random
-projects with archives, and a program with all that it needs from `libc.a`. It then damages files in every way that the
+projects with archives, and a program with all that it needs from `libc.a`. For `--emit-relocs`, it links libraries and C++ programs too, and changes the first and last byte of
+each field of every record. It then damages files in every way that the
 tests of `bald-validate-build-id` and `bald-validate-debug` do, and changes every seventh byte of a small
 program outside its loaded headers, padding and unwind table, and every fifth byte of small objects from `-r`. Each one has to fail with status 1.
 `scripts/check-relr-proof.sh --dynamic` runs it.
