@@ -71,9 +71,5 @@ layout-script-input-order cmp30 compare_sections::{impl * for *::{closure}<*>}::
 layout-script-input-order cmp31 compare_sections::{promoted_const#1}
 layout-script-input-order cmp32 compare_sections::{promoted_const}
 layout-script-input-order +treeOrder bald_layout_script_input_order::tree_order
-layout-script-order +rank rank::section_rank
-layout-script-order +rankBase section_rank::{promoted_const}
 incremental-slots +checked bald_incremental_slots::checked_incremental_slot
 incremental-slots +reserve bald_incremental_slots::incremental_slot_of
-elf-types +shfWrite bald_elf_types::SHF_WRITE
-elf-types +shtNoBits bald_elf_types::SHT_NOBITS

@@ -583,6 +583,14 @@ The suite replaced 377 Kani harnesses:
   end. The class does not matter in the sections that GNU ld's own script writes. So a link has one section for each key, in the
   order in which its inputs bring the keys (`order_exact`). [HintedNames](../verification/aeneas/HintedNames.lean) has the same
   lookup for LLD mode, where only the name counts.
+  [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
+  output section, which is also the rank of the dynamic merge proofs.
+  [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final
+  order for x86-64 without a linker script. Sections without memory come last and `.tbss` comes before other zero-filled data
+  (`Final`). `lld_order` covers the sorts of LLD mode. In GNU mode `sort_exact` covers the main sort, and does not cover where
+  `bald-layout-gnu-notes` moves notes. It assumes that no `.plt.got` or `.plt.sec` is without memory or zero-filled, because GNU
+  ld puts those names beside `.plt`. Both take from the inputs that zero-filled data is writable and that nothing is both writable
+  and code. They say nothing about `--section-start`, `--section-ordering-file` and headerless images.
 - [InitPriorities](../verification/aeneas/InitPriorities.lean) and
   [ConstructorSort](../verification/aeneas/ConstructorSort.lean): in GNU mode Bald reads the priority of a
   constructor section as the reference does, and sorts by priority, then name, then input order. A

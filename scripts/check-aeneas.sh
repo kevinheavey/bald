@@ -139,7 +139,7 @@ control_check() {
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Allocation Retention Planner \
         Tables Imports Writer Layout Hash Emit Plt Tls GotFlow FlowSlots Flow Placement PlacementScript \
-        Records Headers Wire WireSwap MergeRank MergeLookup MergePacking BackendRoutes AuthPaths \
+        Records Headers Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences Scatter ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |

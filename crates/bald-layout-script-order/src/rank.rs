@@ -19,98 +19,127 @@ pub fn section_rank(name: &[u8], flags: u64, sh_type: u32) -> u32 {
     let w = flags & SHF_WRITE != 0;
     let x = flags & SHF_EXECINSTR != 0;
     match (w, x) {
-        (false, false) => match name {
-            // Loader metadata: read early by the dynamic loader, kept in the
-            // first R segment alongside the ELF and program headers, before
-            // .text (ranks 3–14).
-            b".interp" => 3,
-            n if n.starts_with(b".note") => 4,
-            b".hash" | b".gnu.hash" => 5,
-            b".dynsym" => 6,
-            b".dynstr" => 7,
-            n if n.starts_with(b".gnu.version") => 8,
-            // REL targets (i386, 32-bit ARM, MIPS) name theirs `.rel.*`.
-            b".rela.dyn" | b".rela.plt" | b".relr.dyn" | b".relr.auth.dyn" | b".rel.dyn" | b".rel.plt" => 13,
-            // `-z rodynamic`: after the rest of the loader's tables, where
-            // mold puts it.
-            b".dynamic" | b".got" => 14,
-            // x86-64 medium/large-model read-only data: ahead of the text,
-            // away from the small-model window the code, .rodata, .data and
-            // .bss share, as lld places it (just before its .rodata, which
-            // leads the text there).
-            b".lrodata" => 15,
-            // Read-only *program* data: placed in its own R segment AFTER
-            // .text (ranks 27–29, between .fini=26 and the writable data), which
-            // is the conventional linker layout. Merging .rodata into the
-            // leading metadata run (before .text) is legal but confuses debug
-            // tooling — valgrind reports "Can't make sense of .rodata section
-            // mapping" because it can't match .rodata to a post-text R segment.
-            b".eh_frame_hdr" | b".eh_frame" => 29,
-            n if n == b".rodata" || n.starts_with(b".rodata.") => 27,
-            n if n.starts_with(b".gcc_except_table") => 28,
-            // Any other read-only alloc section is program data, not loader
-            // metadata: place it in the post-text R segment too (matching GNU
-            // ld's orphan placement) rather than before .text.
-            _ => 27,
-        },
-        (false, true) => match name {
-            b".init" => 20,
-            // ppc64's PLT code is `.glink`.
-            b".plt" | b".glink" => 21,
-            b".text" => 22,
-            b".fini" => 26,
-            _ => 24,
-        },
-        (true, _) => {
-            // TLS sections must be contiguous (they form the PT_TLS template
-            // image): .tdata directly followed by .tbss. The template is
-            // read-only once loaded, so it leads the RELRO run, as in ld
-            // and lld.
-            if flags & SHF_TLS != 0 {
-                if sh_type == SHT_NOBITS { 30 } else { 29 }
-            } else if sh_type == SHT_NOBITS {
-                // Large-model zero data goes after all small data, as in
-                // GNU ld and lld.
-                match name {
-                    // Keep the zero-filled RELRO tail ahead of writable data.
-                    b".data.rel.ro" | b".bss.rel.ro" => 34,
-                    b".lbss" => 42,
-                    _ => 40,
-                }
+        (false, false) => read_only_rank(name),
+        (false, true) => code_rank(name),
+        // TLS sections must be contiguous (they form the PT_TLS template
+        // image): .tdata directly followed by .tbss. The template is
+        // read-only once loaded, so it leads the RELRO run, as in ld
+        // and lld.
+        (true, _) if flags & SHF_TLS != 0 => {
+            if sh_type == SHT_NOBITS {
+                30
             } else {
-                match name {
-                    // The RELRO sections must stay contiguous and lead the
-                    // writable segment: the RELRO region spans from the first
-                    // to the last of them, so a stray one after .got.plt/.data
-                    // (e.g. .preinit_array landing in the default bucket) would
-                    // drag .got.plt into RELRO and, under lazy binding, make the
-                    // loader's first PLT write fault on a now-read-only page.
-                    b".preinit_array" => 31,
-                    b".init_array" => 32,
-                    b".fini_array" => 33,
-                    b".ctors" | b".dtors" | b".jcr" => 33,
-                    b".dynamic" => 34,
-                    b".data.rel.ro" | b".bss.rel.ro" => 34,
-                    b".got" => 34, // writable in dynamic executables
-                    // ppc64's TOC data, reached from r2 = .got + 0x8000 with a
-                    // 16-bit displacement: it must follow .got (the name
-                    // sorts right after it within the rank).
-                    b".toc" => 34,
-                    // ppc32 `-fPIC` code's address tables: filled by the
-                    // loader, then read-only, as in GNU ld's RELRO.
-                    b".got2" => 34,
-                    // ppc64's `.plt` is its `.got.plt` (SPARC's, code too,
-                    // is not).
-                    b".got.plt" => 35,
-                    b".plt" | b".iplt" if !x => 35,
-                    b".data" => 36,
-                    // Large-model data: after .bss, outside the small-model
-                    // window, as lld places it (in a LOAD of its own, since
-                    // it follows NOBITS).
-                    b".ldata" => 41,
-                    _ => 37,
-                }
+                29
             }
         }
+        (true, _) if sh_type == SHT_NOBITS => zero_rank(name),
+        (true, _) => data_rank(name, x),
+    }
+}
+
+fn read_only_rank(name: &[u8]) -> u32 {
+    match name {
+        // Loader metadata: read early by the dynamic loader, kept in the
+        // first R segment alongside the ELF and program headers, before
+        // .text (ranks 3–14).
+        b".interp" => 3,
+        b".hash" | b".gnu.hash" => 5,
+        b".dynsym" => 6,
+        b".dynstr" => 7,
+        // REL targets (i386, 32-bit ARM, MIPS) name theirs `.rel.*`.
+        b".rela.dyn" | b".rela.plt" | b".relr.dyn" | b".relr.auth.dyn" | b".rel.dyn" | b".rel.plt" => 13,
+        // `-z rodynamic`: after the rest of the loader's tables, where
+        // mold puts it.
+        b".dynamic" | b".got" => 14,
+        // x86-64 medium/large-model read-only data: ahead of the text,
+        // away from the small-model window the code, .rodata, .data and
+        // .bss share, as lld places it (just before its .rodata, which
+        // leads the text there).
+        b".lrodata" => 15,
+        // Read-only *program* data: placed in its own R segment AFTER
+        // .text (ranks 27–29, between .fini=26 and the writable data), which
+        // is the conventional linker layout. Merging .rodata into the
+        // leading metadata run (before .text) is legal but confuses debug
+        // tooling — valgrind reports "Can't make sense of .rodata section
+        // mapping" because it can't match .rodata to a post-text R segment.
+        b".eh_frame_hdr" | b".eh_frame" => 29,
+        _ => read_only_family(name),
+    }
+}
+
+fn read_only_family(name: &[u8]) -> u32 {
+    if name.starts_with(b".note") {
+        4
+    } else if name.starts_with(b".gnu.version") {
+        8
+    } else if name.starts_with(b".gcc_except_table") {
+        28
+    } else {
+        // Any other read-only alloc section is program data, not loader
+        // metadata: place it in the post-text R segment too (matching GNU
+        // ld's orphan placement) rather than before .text.
+        27
+    }
+}
+
+fn code_rank(name: &[u8]) -> u32 {
+    match name {
+        b".init" => 20,
+        // ppc64's PLT code is `.glink`.
+        b".plt" | b".glink" => 21,
+        b".text" => 22,
+        b".fini" => 26,
+        _ => 24,
+    }
+}
+
+/// Large-model zero data goes after all small data, as in GNU ld and lld.
+fn zero_rank(name: &[u8]) -> u32 {
+    match name {
+        // Keep the zero-filled RELRO tail ahead of writable data.
+        b".data.rel.ro" | b".bss.rel.ro" => 34,
+        b".lbss" => 42,
+        _ => 40,
+    }
+}
+
+fn data_rank(name: &[u8], x: bool) -> u32 {
+    match name {
+        // The RELRO sections must stay contiguous and lead the
+        // writable segment: the RELRO region spans from the first
+        // to the last of them, so a stray one after .got.plt/.data
+        // (e.g. .preinit_array landing in the default bucket) would
+        // drag .got.plt into RELRO and, under lazy binding, make the
+        // loader's first PLT write fault on a now-read-only page.
+        b".preinit_array" => 31,
+        b".init_array" => 32,
+        b".fini_array" => 33,
+        b".ctors" | b".dtors" | b".jcr" => 33,
+        b".dynamic" => 34,
+        b".data.rel.ro" | b".bss.rel.ro" => 34,
+        b".got" => 34, // writable in dynamic executables
+        // ppc64's TOC data, reached from r2 = .got + 0x8000 with a
+        // 16-bit displacement: it must follow .got (the name
+        // sorts right after it within the rank).
+        b".toc" => 34,
+        // ppc32 `-fPIC` code's address tables: filled by the
+        // loader, then read-only, as in GNU ld's RELRO.
+        b".got2" => 34,
+        // ppc64's `.plt` is its `.got.plt` (SPARC's, code too,
+        // is not).
+        b".got.plt" => 35,
+        b".plt" | b".iplt" => {
+            if x {
+                37
+            } else {
+                35
+            }
+        }
+        b".data" => 36,
+        // Large-model data: after .bss, outside the small-model
+        // window, as lld places it (in a LOAD of its own, since
+        // it follows NOBITS).
+        b".ldata" => 41,
+        _ => 37,
     }
 }

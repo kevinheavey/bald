@@ -329,6 +329,8 @@ LldAdded	layout-bin-hinted	layout-script-types:src/lib.rs	if index == added {	if
 GnuOrphan	layout-bin-hinted	layout-script-types:src/lib.rs	&& section.script_index().is_none()	&& section.script_index().is_some()	some [0, 1, 1]	some [0, 1, 2]	OutputLookup	get_exact
 GnuStatement	layout-bin-hinted	layout-script-types:src/lib.rs	|| DEFAULT && bald_layout_section_init::default_statement(name))	|| DEFAULT && !bald_layout_section_init::default_statement(name))	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	get_exact
 GnuEmpty	layout-bin-hinted	layout-section-init:src/lib.rs	(left_type == SHT_NOBITS) == (right_type == SHT_NOBITS)	(left_type == SHT_NOBITS) != (right_type == SHT_NOBITS)	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	compatible_exact
+MemoryFirst	layout-builtin-order	layout-default-names:src/lib.rs	None => rank * 4,	None => rank % 4,	some [1, 0]	some [0, 1]	SectionKeys	lld_key
+LargeZeros	layout-script-order	src/rank.rs	b".lbss" => 42,	b".lbss" => 33,	some 42	some 33	RankBands	bands
 AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
 AppendKind	layout-bin-serial	src/lib.rs	output.sh_type == SHT_NOBITS && sh_type != SHT_NOBITS	output.sh_type != SHT_NOBITS && sh_type == SHT_NOBITS	some (some 8, 11, 4, 1)	some (some 8, 11, 4, 8)	SectionAppend	append_exact
 AppendSize	layout-bin-serial	arithmetic:src/offsets.rs	offset.checked_add(advance)	Some(offset.wrapping_add(advance))	some (none, 5, 4, 1)	some (some 8, 7, 4, 1)	SectionAppend	append_exact

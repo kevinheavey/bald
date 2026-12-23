@@ -228,43 +228,67 @@ pub fn small_name(name: &[u8], machine: u16, shared: bool, lld: bool) -> Option<
 pub fn discarded(name: &[u8], machine: u16) -> bool {
     name == b".gnu_debuglink" || machine == bald_elf_types::EM_PPC && name == b".fixup"
 }
+/// A section's rank in quarters, which leave room for the small data and
+/// PLT sections that a target puts between two ranks.
 #[inline(always)]
 pub fn small_rank(name: &[u8], machine: u16, lld: bool, rank: u32) -> u32 {
-    if !lld && matches!(machine, bald_elf_types::EM_386 | bald_elf_types::EM_X86_64) {
-        match name {
-            b".plt.got" => return 21 * 4 + 1,
-            b".plt.sec" => return 21 * 4 + 2,
-            _ => {}
-        }
+    let own = match machine {
+        bald_elf_types::EM_RISCV if lld => lld_small_data(name),
+        _ if lld => None,
+        bald_elf_types::EM_386 | bald_elf_types::EM_X86_64 => plt_parts(name),
+        bald_elf_types::EM_PPC64 => ppc64_small_data(name),
+        _ if small_target(machine) => small_data(name),
+        _ => None,
+    };
+    match own {
+        Some(own) => own,
+        None if !lld && rank == 34 && foreign_table(name, machine) => 37 * 4,
+        None => rank * 4,
     }
-    if !lld
-        && rank == 34
-        && ((name == b".toc" && machine != bald_elf_types::EM_PPC64)
-            || (name == b".got2" && machine != bald_elf_types::EM_PPC))
-    {
-        return 37 * 4;
-    }
-    if !lld && machine == bald_elf_types::EM_PPC64 && name == b".tocbss" {
-        return 35 * 4 + 2;
-    }
-    if lld && machine == bald_elf_types::EM_RISCV {
-        match name {
-            b".sdata" => return 39 * 4,
-            b".sbss" => return 39 * 4 + 1,
-            _ => {}
-        }
-    }
-    if !lld && small_target(machine) {
-        match name {
-            b".sdata" if machine == bald_elf_types::EM_PPC64 => return 35 * 4 + 1,
-            b".sdata" => return 37 * 4 + 1,
-            b".sbss" if machine == bald_elf_types::EM_PPC64 => return 35 * 4 + 3,
-            b".sbss" => return 39 * 4,
-            _ => {}
-        }
-    }
-    rank * 4
 }
+
+fn plt_parts(name: &[u8]) -> Option<u32> {
+    match name {
+        b".plt.got" => Some(21 * 4 + 1),
+        b".plt.sec" => Some(21 * 4 + 2),
+        _ => None,
+    }
+}
+
+fn lld_small_data(name: &[u8]) -> Option<u32> {
+    match name {
+        b".sdata" => Some(39 * 4),
+        b".sbss" => Some(39 * 4 + 1),
+        _ => None,
+    }
+}
+
+fn small_data(name: &[u8]) -> Option<u32> {
+    match name {
+        b".sdata" => Some(37 * 4 + 1),
+        b".sbss" => Some(39 * 4),
+        _ => None,
+    }
+}
+
+fn ppc64_small_data(name: &[u8]) -> Option<u32> {
+    match name {
+        b".sdata" => Some(35 * 4 + 1),
+        b".tocbss" => Some(35 * 4 + 2),
+        b".sbss" => Some(35 * 4 + 3),
+        _ => None,
+    }
+}
+
+/// A table that only another PowerPC target keeps beside its GOT.
+fn foreign_table(name: &[u8], machine: u16) -> bool {
+    match name {
+        b".toc" => machine != bald_elf_types::EM_PPC64,
+        b".got2" => machine != bald_elf_types::EM_PPC,
+        _ => false,
+    }
+}
+
 /// Output kind and driver occupy one byte in core options.
 #[repr(u8)]
 #[derive(Clone, Copy)]
