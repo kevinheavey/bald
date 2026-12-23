@@ -57,6 +57,8 @@ structure Image where
 
 def Image.at (im : Image) (t : Thing) : Option Nat := im.place[t]?
 
+def Image.places (im : Image) (p : Nat × Nat) : Bool := (im.at (.data p.1 p.2 0)).isSome
+
 /-! ## What symbols mean -/
 
 /-- Whether a segment's contents are strings, which may share storage. -/
@@ -110,14 +112,14 @@ def madeData : List String :=
 def sharedNames : List String := [threadName, "__wasm_init_memory", "__tls_size", "__tls_align", flagName]
 def tableName : String := "__indirect_function_table"
 
-def Options.madeGlobals (o : Options) : List String := if o.movable then ["__tls_base"] else Meaning.madeGlobals
+def Options.madeGlobals (o : Options) : List String := if o.movable then ["__tls_base", "__tls_size", "__tls_align"] else Meaning.madeGlobals
 
 /-- A loader's modules have no stack or heap of their own. -/
 def Options.madeData (o : Options) : List String :=
   match o.output with
   | .program => Meaning.madeData
-  | .pie => ["__dso_handle", "__wasm_first_page_end", "__data_end", "__rodata_start", "__rodata_end"]
-  | .library => ["__dso_handle", "__wasm_first_page_end"]
+  | .pie => ["__dso_handle", "__wasm_first_page_end", "__data_end", "__rodata_start", "__rodata_end", flagName]
+  | .library => ["__dso_handle", "__wasm_first_page_end", flagName]
 
 /-- Globals that a loader supplies. -/
 def loaderGlobals : List String := ["__stack_pointer", "__memory_base", "__table_base"]
@@ -125,6 +127,9 @@ def loaderGlobals : List String := ["__stack_pointer", "__memory_base", "__table
 /-- Names that the linker always has a definition for. -/
 def Options.madeNames (o : Options) : List String :=
   madeFunctions ++ o.madeGlobals ++ o.madeData ++ [tableName]
+
+/-- The section that `__start_x` or `__stop_x` bounds. -/
+def boundOf (name : String) : String := (name.drop (if name.startsWith "__start_" then 8 else 7)).toString
 
 /-- Names that the linker may define if no input does. -/
 def isMade (o : Options) : SymbolKind → String → Bool
@@ -134,9 +139,16 @@ def isMade (o : Options) : SymbolKind → String → Bool
   | .table, n => n == tableName
   | _, _ => false
 
-/-- Names that the linker defines in this link if no input does. -/
+/-- Segments with a given name, in the order that programs walk them. -/
+def Link.section_ (l : Link) (name : String) : List (Nat × Nat) :=
+  l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
+    fun (s, i) => if s.name = name ∧ l.keeps f (.data i) then some (f, i) else none
+
+/-- Names that the linker defines in this link if no input does. The bounds of a section that no input has are
+left to a loader, if there is one. -/
 def Link.makes (l : Link) (k : SymbolKind) (name : String) : Bool :=
-  isMade l.options k name && (l.options.shared || !sharedNames.contains name)
+  isMade l.options k name && (l.options.shared || !sharedNames.contains name) &&
+    (!l.options.movable || l.options.madeData.contains name || k != .data || !(l.section_ (boundOf name)).isEmpty)
 
 /-- The meaning of a definition in file `f`. -/
 def Link.definition (l : Link) (f : Nat) (s : Symbol) : Result Referent :=
@@ -249,7 +261,11 @@ def Options.shows (o : Options) (s : Symbol) : Bool :=
 loader then supplies both modules with one of them. -/
 def Link.replaceable (l : Link) (name : String) : Option Symbol :=
   if l.options.output != .library then none else
-    (l.chosen[name]?.bind l.symbol?).filter fun s => !Symbol.hidden s && l.options.shows s
+    l.chosen[name]?.bind fun r => (l.symbol? r).filter fun s => !Symbol.hidden s && l.options.shows s &&
+      -- Without shared memory, no loader can supply a thread-local of the module's own.
+      match s.definition with
+      | .data segment _ _ => l.options.shared || !l.threadLocal (.data r.1 segment 0)
+      | _ => true
 
 /-- What uses of a definition that is not data go to. As in wasm-ld, only a weak one leaves
 the choice to the loader. -/
@@ -365,6 +381,14 @@ def Link.address (l : Link) (f i : Nat) (near : Bool := false) : Result Referent
     require (s.kind = .data) s!"{s.name} has no address"
     l.referent f i
 
+/-- A bound of a section that has nothing in the module may be left to the loader too. -/
+def Link.vacated (l : Link) (im : Image) : Thing → Thing
+  | .made name =>
+    let there := l.options.loaderAddress .data name
+    if l.options.movable ∧ !l.options.madeData.contains name ∧ im.at (.made name) = none ∧ (im.at there).isSome ∧
+        (l.section_ (boundOf name)).all (!im.places ·) then there else .made name
+  | t => t
+
 /-- The claim that a relocation record in file `f` makes about a field
 of data at address `here`, or of code. An absent weak symbol has address zero whatever the addend. -/
 def Link.claim (l : Link) (im : Image) (f : Nat) (here : Option Nat) (fx : Fixup) : Result Claim := do
@@ -383,6 +407,7 @@ def Link.claim (l : Link) (im : Image) (f : Nat) (here : Option Nat) (fx : Fixup
     let s ← must (l.symbol? (f, i)) "no such symbol"
     if s.kind = .global then named i .global else match ← l.address f i with
       | .thing t offset => .ok (
+        let t := l.vacated im t
         if t.isLoaderAddress then .thing t 0
         else if l.options.shared ∧ l.threadLocal t then .threadPointer t offset
         else .loaded t offset)
@@ -399,7 +424,6 @@ def Link.claim (l : Link) (im : Image) (f : Nat) (here : Option Nat) (fx : Fixup
   -- A module at a fixed address has zero in `__memory_base`.
   | .fromBase, .symbol i => pointer role i .data 0
   | .fromThread, .symbol i =>
-    require (!l.options.movable) "thread-local data in a module without a fixed address"
     pointer role i .data im.threadBase
   | .fromHere, .symbol i => pointer role i .data ((← must here "code cannot refer to its own address")+fx.offset)
 where
@@ -421,7 +445,7 @@ where
         require (!t.isLoaderAddress) s!"relative address of {s.name}, which another module supplies"
       else if l.options.movable || t.isLoaderAddress then
         let here ← must here s!"relocation of type {fx.kind} cannot be used against symbol `{s.name}`; recompile with -fPIC"
-        return .stored (here+fx.offset) t (offset+fx.addend)
+        return .stored (here+fx.offset) (l.vacated im t) (offset+fx.addend)
       -- Each thread has its own copy in shared memory, so only the offset is fixed.
       let own := l.threadLocal t
       if !l.options.shared then return .thing t (offset+fx.addend-base)
@@ -463,20 +487,40 @@ def StartsAt (out : Module) (n value : Nat) (mutable : Bool) : Prop :=
   ∃ g, defined? out isGlobal out.globals n = some g ∧
     g.type = ⟨pointerType out, mutable⟩ ∧ constant? g.init = some value
 
-/-- Global `n` is as wide as an address and can change, and holds this value in the first thread before any export runs. -/
-def Varies (out : Module) (n value : Nat) : Prop :=
-  ∃ g, defined? out isGlobal out.globals n = some g ∧ g.type = ⟨pointerType out, true⟩ ∧ firstValue? out n = some value
+/-- Global `n` is as wide as an address and can change. -/
+def Changes (out : Module) (n : Nat) : Prop :=
+  ∃ g, defined? out isGlobal out.globals n = some g ∧ g.type = ⟨pointerType out, true⟩
 
 /-- What function `n` does with the address of a new thread's block. -/
 def setup? (out : Module) (im : Image) (n : Nat) : Option Work := do
   let boot ← boot? out
   let (type, body) ← functionAt out n
   if type ≠ ⟨[pointerType out], []⟩ then none
-  Work.run out (fun relative => if relative then im.threadSize else 0) (← ops? body) {drops := boot.first.drops}
+  Work.run out ⟨(startup out).global? out, fun base => if base = .argument then some im.threadSize else none⟩ (← inlined? out body)
+    {locals := [(0, ⟨.argument, 0⟩)], drops := boot.first.drops}
 
-/-- Byte `i` of a new block, if the code stores one. -/
+/-- The function that sets up a new thread, if the module has it. -/
+def setup (out : Module) (im : Image) : Option Work := (im.at (.made threadName)).bind (setup? out im)
+
+/-- What a module does before the program in it, or in a new thread, runs. -/
+structure Preparation extends Startup where
+  thread : Option Work
+
+def preparation (out : Module) (im : Image) : Preparation := {startup out with thread := setup out im}
+
+/-- The size and value of what the module stores at an address before the program needs it. That is up to each thread
+in a thread-local block, and to the relocator elsewhere. -/
+def Preparation.storedAt? (p : Preparation) (out : Module) (im : Image) (here : Nat) : Option (Nat × Address) :=
+  if sharedMemory out = true ∧ im.threadBase ≤ here ∧ here < im.threadBase+im.threadSize then
+    p.thread.bind fun e => (e.fields.lookup ⟨.argument, here-im.threadBase⟩).map (addressSize out, ·)
+  else p.stored? here
+
+def storedAt? (out : Module) (im : Image) (here : Nat) : Option (Nat × Address) :=
+  (preparation out im).storedAt? out im here
+
+/-- Byte `i` of a new block, before addresses are stored in it. -/
 def Work.byte? (e : Work) (i : Nat) : Option UInt8 :=
-  e.stores.findSome? fun s => if s.start.relative then s.write.byte? i else none
+  e.stores.findSome? fun s => if s.start.base = .argument then s.write.byte? i else none
 
 /-- Function `n` only traps. -/
 def Traps (out : Module) (n : Nat) (type : FuncType) : Prop :=
@@ -486,7 +530,7 @@ def Traps (out : Module) (n : Nat) (type : FuncType) : Prop :=
 def Claim.Holds (out : Module) (im : Image) (bits value : Nat) : Claim → Prop
   | .thing t offset => ∃ n, im.at t = some n ∧ (value : Int) = ((n : Int)+offset) % 2^bits
   | .number n => (value : Int) = n % 2^bits
-  | .storable here n => match (startup out).stored? here with
+  | .storable here n => match storedAt? out im here with
     | some a => a = (bits/8, .from (addressBits out) .fixed n)
     | none => (value : Int) = n % 2^bits
   | .type t => typeAt out value = some t
@@ -494,10 +538,12 @@ def Claim.Holds (out : Module) (im : Image) (bits value : Nat) : Claim → Prop
   | .fixedPointer n => HoldsAddress out value ⟨.fixed, n⟩
   | .loaded t offset => ∃ n, im.at t = some n ∧ HoldsAddress out value (addressOf out t n offset)
   | .stored here t offset => ∃ n, im.at t = some n ∧
-      (startup out).stored? here = some (bits/8, addressOf out t n offset)
-  | .threadPointer t offset => ∃ n, im.at t = some n ∧ im.threadBase ≤ n+offset ∧ Varies out value (n+offset) ∧
-      ∀ k, im.at (.made threadName) = some k →
-        (setup? out im k).bind (·.sets.lookup value) = some ⟨true, n+offset-im.threadBase⟩
+      storedAt? out im here = some (bits/8, addressOf out t n offset)
+  -- A loader, which `dylink.0` is for, has every thread call `__wasm_init_tls`, even the first.
+  | .threadPointer t offset => ∃ n, im.at t = some n ∧ im.threadBase ≤ n+offset ∧ Changes out value ∧
+      (firstValue? out value = some ⟨homeBase out, n+offset⟩ ∨ (dylink? out).isSome = true ∧ (im.at (.made threadName)).isSome = true) ∧
+      ((im.at (.made threadName)).isSome = true →
+        (setup out im).bind (·.sets.lookup value) = some ⟨.argument, n+offset-im.threadBase⟩)
   | .threadOffset t offset => ∃ n, im.at t = some n ∧ im.threadBase ≤ n+offset ∧
       StartsAt out value (n+offset-im.threadBase) false
   | .trap t => Traps out value t
@@ -637,10 +683,9 @@ def Link.required (l : Link) : List String :=
   l.rows.flatMap fun r => match l.symbol? r with
     | none => []
     | some s =>
-      let own := l.defines r && (Symbol.isLocal s || l.chosen[s.name]? == some r)
-      if !own ∨ s.kind = .section_ then []
-      else if Symbol.exported s ∨
-          !Symbol.isLocal s ∧ (l.options.exportAll ∨ l.options.exportDynamic ∧ !Symbol.hidden s) then
+      -- The compiler can flag a `static` one that is `used`, but it has no name outside its file.
+      if !l.defines r ∨ Symbol.isLocal s ∨ l.chosen[s.name]? ≠ some r then []
+      else if Symbol.exported s ∨ l.options.exportAll ∨ l.options.exportDynamic ∧ !Symbol.hidden s then
         l.namesOf r s
       else []
 
@@ -674,11 +719,6 @@ def Link.readOnly (l : Link) : Thing → Bool
 def Link.stack (l : Link) (im : Image) : Option Span :=
   im.stackTop.map fun top => ⟨none, top-l.options.stackSize, l.options.stackSize, false⟩
 
-/-- Segments with a given name, in the order that programs walk them. -/
-def Link.section_ (l : Link) (name : String) : List (Nat × Nat) :=
-  l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
-    fun (s, i) => if s.name = name ∧ l.keeps f (.data i) then some (f, i) else none
-
 /-- Whether a segment's flags keep it for as long as its file is live. -/
 def Link.flagged (l : Link) (p : Nat × Nat) : Bool :=
   (l.files[p.1]?.bind (·.segments[p.2]?)).any fun s => s.flags &&& 4 ≠ 0
@@ -696,8 +736,6 @@ def Link.retains (l : Link) (live : List Nat) (p : Nat × Nat) : Bool :=
       | .data segment _ _ => segment = p.2 && l.pins (p.1, i)
       | _ => false
 
-def Image.places (im : Image) (p : Nat × Nat) : Bool := (im.at (.data p.1 p.2 0)).isSome
-
 /-- `Walk` places segments one after another from `a`, padded only as their
 alignment needs, and ends at `b`. -/
 inductive Walk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → Prop where
@@ -712,12 +750,28 @@ def Link.Bounds (l : Link) (im : Image) (name : String) (a b : Nat) : Prop :=
   (∀ p ∈ l.section_ name, l.retains im.live p = true → im.places p = true) ∧
     Walk l im a ((l.section_ name).filter im.places) b
 
+/-- The address in the output that code may store to for the sake of a field. -/
+def Claim.at? : Claim → Option Nat
+  | .stored a _ _ | .storable a _ => some a
+  | _ => none
+
+/-- Whether code may store to an address for the sake of a field. -/
+def Link.StoredIn (l : Link) (im : Image) (a : Nat) : Prop :=
+  ∃ f s p n info bytes fixups fx c, im.at (.data f s p) = some n ∧
+    l.segment? f s = some (info, bytes, fixups) ∧ fx ∈ fixups ∧
+    l.claim im f (some n) fx = .ok c ∧ c.at? = some a
+
 /-- Function `n` gives a new thread its own thread-locals, as they are in the first thread at the
-start. The caller has room for `threadSize` bytes, aligned to `threadAlign`. -/
-def SetsUp (out : Module) (im : Image) (n : Nat) : Prop :=
+start, and the addresses that they hold. The caller has room for `threadSize` bytes, aligned to `threadAlign`. -/
+def Link.SetsUp (l : Link) (out : Module) (im : Image) (n : Nat) : Prop :=
   ∃ e, setup? out im n = some e ∧
-    (0 < im.threadSize → ∃ g, im.at (.made "__tls_base") = some g ∧ e.sets.lookup g = some ⟨true, 0⟩) ∧
+    (0 < im.threadSize → ∃ g, im.at (.made "__tls_base") = some g ∧ e.sets.lookup g = some ⟨.argument, 0⟩) ∧
+    (∀ f ∈ e.fields, l.StoredIn im (im.threadBase+f.1.offset)) ∧
     ∀ i < im.threadSize, e.byte? i = some (byteAt out (im.threadBase+i))
+
+/-- Running function `n` runs `m`. -/
+def Leads (out : Module) (n m : Nat) : Prop :=
+  n = m ∨ ∃ type body code, functionAt out n = some (type, body) ∧ ops? body = some code ∧ .call m ∈ code
 
 /-- A symbol of the linker's own holds what programs rely on. -/
 def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Prop :=
@@ -728,13 +782,16 @@ def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) :
       top%16 = 0 ∧ l.options.stackSize ≤ top ∧ top ≤ memorySize out
   | "__memory_base" => StartsAt out n 0 false
   | "__table_base" => StartsAt out n im.tableBase false
-  | "__tls_base" => if l.options.shared then Varies out n im.threadBase else
-      StartsAt out n im.threadBase false ∨ StartsAt out n im.threadBase true
+  | "__tls_base" =>
+      if l.options.shared then
+        Changes out n ∧ (im.threadSize = 0 ∨ firstValue? out n = some ⟨homeBase out, im.threadBase⟩)
+      else if l.options.movable then im.threadSize = 0 ∨ HoldsAddress out n ⟨.memory, im.threadBase⟩
+      else StartsAt out n im.threadBase false ∨ StartsAt out n im.threadBase true
   | "__tls_size" => StartsAt out n im.threadSize false
   | "__tls_align" => StartsAt out n im.threadAlign false
-  | "__wasm_init_tls" => SetsUp out im n
-  | "__wasm_init_memory" => out.start = some n
-  | "__wasm_init_memory_flag" => (boot? out).map (·.flag) = some (some n)
+  | "__wasm_init_tls" => l.SetsUp out im n
+  | "__wasm_init_memory" => ∃ start, out.start = some start ∧ Leads out start n
+  | "__wasm_init_memory_flag" => (boot? out).map (·.flag) = some (some ⟨homeBase out, n⟩)
   | "__indirect_function_table" => n = im.table
   -- Allocators use the memory from here on, or up to here.
   | "__heap_base" => n ≤ memorySize out ∧ (∀ top, im.stackTop = some top → top ≤ n) ∧
@@ -839,17 +896,6 @@ def Based (out : Module) : Prop :=
   ∀ s ∈ out.elements, ∀ i e, s.placement = .active i e →
     (value? out e).map (·.base) = some (if isMovable out then .table else .fixed)
 
-/-- The addresses in the output that the relocator may store to for the sake of a field. -/
-def Claim.at? : Claim → Option Nat
-  | .stored a _ _ | .storable a _ => some a
-  | _ => none
-
-/-- Whether the relocator may store to an address for the sake of a field. -/
-def Link.StoredIn (l : Link) (im : Image) (a : Nat) : Prop :=
-  ∃ f s p n info bytes fixups fx c, im.at (.data f s p) = some n ∧
-    l.segment? f s = some (info, bytes, fixups) ∧ fx ∈ fixups ∧
-    l.claim im f (some n) fx = .ok c ∧ c.at? = some a
-
 /-- Nothing that is placed has any of `size` bytes from address `a`. -/
 def Link.Free (l : Link) (im : Image) (a size : Nat) : Prop :=
   ∀ t n x, im.at t = some n → l.span? t n = some x → a+size ≤ x.start ∨ x.start+x.size ≤ a
@@ -858,14 +904,17 @@ def Link.Free (l : Link) (im : Image) (a size : Nat) : Prop :=
 memory to zero as `writes` says. -/
 structure Loads (l : Link) (out : Module) (im : Image) : Prop where
   start : ∃ e, (startup out).start = some e ∧ ∀ n ∈ e.globals, (importsOf out isGlobal).size ≤ n ∧
-    (∀ f i, im.at (.global f i) ≠ some n) ∧ ∀ name ∈ madeGlobals, im.at (.made name) ≠ some n
+    (∀ f i, im.at (.global f i) ≠ some n) ∧
+    -- Each thread has the same `__tls_base` if memory is not shared.
+    ∀ name ∈ madeGlobals, name ≠ "__tls_base" → im.at (.made name) ≠ some n
   zeros : ∀ e, (startup out).start = some e → ∀ r ∈ e.zeros, r.1+r.2 ≤ memorySize out
   relocator : ∀ e, (startup out).loaded = some e → ∀ a s, e.stores[a]? = some s → l.StoredIn im a ∨
     a+s.1 ≤ memorySize out ∧ l.Free im a s.1
+
 /-- Globals that code of the linker's own sets, at the start or in a new thread. -/
 def touched (out : Module) (im : Image) : List Nat :=
   (((boot? out).map (·.first.sets)).getD [] ++
-    ((im.at (.made threadName)).bind fun n => (setup? out im n).map (·.sets)).getD []).map (·.1)
+    ((setup out im).map (·.sets)).getD []).map (·.1)
 
 /-- Whether a thing is a variable that only the program may change. -/
 def Thing.variable : Thing → Bool
@@ -879,8 +928,8 @@ structure Link.Begins (l : Link) (out : Module) (im : Image) : Prop where
   nothing else uses keeps other threads from doing it again. -/
   boot : l.options.shared = true → ∃ b, boot? out = some b ∧ (∀ d ∈ out.data, ∀ i e, d.placement ≠ .active i e) ∧
     match b.flag with
-    | some a => im.at (.made flagName) = some a
-    | none => b.first.stores = [] ∧ b.first.sets = []
+    | some a => im.at (.made flagName) = some a.offset
+    | none => b.first.stores = []
   shared : (memory? out).map (·.shared) = some l.options.shared
   untouched : ∀ g ∈ touched out im, ∀ t, im.at t = some g → t.variable = false
   /-- An imported memory can hold anything where the module does not write. A loader clears its part for it. -/
@@ -888,10 +937,18 @@ structure Link.Begins (l : Link) (out : Module) (im : Image) : Prop where
     l.span? t n = some x → x.size = 0 ∨ ∃ w ∈ writes out, w.start ≤ x.start ∧ x.start+x.size ≤ w.start+w.size
   /-- Thread-locals are in the block, and stay aligned in the copies of other threads. -/
   block : ∀ t n x, im.at t = some n → l.threadLocal t = true → l.span? t n = some x →
-    im.threadBase ≤ x.start ∧ (l.options.shared = true → x.start+x.size ≤ im.threadBase+im.threadSize ∧
+    im.threadBase ≤ x.start ∧ x.start+x.size ≤ im.threadBase+im.threadSize ∧ (l.options.shared = true →
       -- An allocator takes only powers of two.
       im.threadAlign = 2^im.threadAlign.log2 ∧
       ∀ a, l.alignment? t = some a → im.threadBase % a = 0 ∧ im.threadAlign % a = 0)
+
+/-- `--export-all` exports these parts of wasm-ld's start-up code too. Nothing can rely on them. -/
+def Link.Internal (l : Link) (e : Export) : Prop :=
+  l.options.exportAll = true ∧ e.space = .func ∧ l.exported e.name = [] ∧
+    e.name ∈ ["__wasm_apply_global_relocs", "__wasm_apply_global_tls_relocs", "__wasm_apply_tls_relocs", "__wasm_start"]
+
+instance (l : Link) (e : Export) : Decidable (l.Internal e) :=
+  decidable_of_iff (l.options.exportAll = true ∧ e.space = .func ∧ (l.exported e.name).isEmpty = true ∧ _) (by rw [List.isEmpty_iff]; rfl)
 
 /-- A finished module does what the loaded files say. -/
 structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
@@ -913,7 +970,7 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
   /-- Each export is what the inputs mean by that name. -/
   exports : ∀ e ∈ out.exports,
     (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
-    (e.space = .func ∧ e.name = relocator ∧ (startup out).loaded.isSome = true) ∨
+    (e.space = .func ∧ e.name = relocator ∧ (startup out).loaded.isSome = true) ∨ l.Internal e ∨
       ∃ c ∈ l.exportClaims (l.wrapsCommands im.live) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
   /-- Code without a relocation for them uses memory 0 and table 0. -/

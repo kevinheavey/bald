@@ -83,6 +83,9 @@ structure ObjectFile where
   features : List (Char × String)
   deriving Inhabited
 
+/-- WASM_SYMBOL_TLS, which `dylink.0` gives an exported thread-local. -/
+def threadLocalExport : Nat := 0x100
+
 /-- A shared module's `dylink.0` facts, for input and output alike. -/
 structure Dylink where
   memorySize : Nat

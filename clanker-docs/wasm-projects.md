@@ -23,13 +23,12 @@ Then for the file of each linker:
 
 - [`WasmLinkValidMain`](link-wasm.md#checking-validity) and Node have to accept it.
 - [`WasmLinkMeaningReplay`](wasm-link-meaning.md) has to find that it preserves its inputs. It cannot judge
-  shared modules or `-r`. The script expects its refusal there. It also expects one of wasm-ld's `em-threads`, which
+  `-r`. The script expects its refusal there. It also expects one of wasm-ld's `em-threads`, which
   [leaves an offset where an address belongs](wasm-link-meaning.md#behavior-worth-knowing).
 - With `--no-incremental`, Bald's sections have to be the same bytes as LLD's.
 - Programs run in Node, print what they should, and print the same.
 
-Without `WasmLinkMain` in `LEAN_PATH`, the script leaves the Lean linker out. It also does that for shared
-modules and shared memory, which Lean does not support yet.
+Without `WasmLinkMain` in `LEAN_PATH`, the script leaves the Lean linker out.
 
 ## What is in it
 
@@ -73,7 +72,9 @@ built takes 10 minutes on four cores. The last one, with all fixes, found nothin
   [`llvm.rs`](../crates/bald-itanium-demangle/tests/llvm.rs). Ten names still differ: GCC writes
   `srSt` in them, which LLVM leaves mangled.
 - **The Lean linker** links the C++ projects (`wasi-libraries`, `wasi-wabt`, `wasi-partial`, `em-libraries` and
-  `em-libraries-js`) in all variants. Nothing was wrong. The slowest link takes 13 seconds. The others have not been tried.
+  `em-libraries-js`) and those with threads or shared modules in all variants. The slowest link takes 13 seconds. It did
+  not export `__start_em_asm`, imported no table where LLD does, and refused a `static` function marked `used`. Now nothing
+  is wrong. The other projects have not been tried.
 - **The checkers** took minutes or too much memory for large programs, refused stub libraries, and did not
   know subsection 9 of `linking`. Now the slowest file, Boa
   with `--no-gc-sections` (190 MB), takes 40 seconds.

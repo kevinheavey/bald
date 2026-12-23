@@ -32,6 +32,8 @@ structure Reached where
   pointers : Array Claim := #[]
   /-- Whether data holds addresses that are not known until the module is loaded. -/
   stores : Bool := false
+  /-- Whether thread-locals do, which each thread has to store in its own. -/
+  threadStores : Bool := false
   /-- The same for an address that differs between threads. -/
   threadPointers : Array Claim := #[]
   deriving Inhabited
@@ -110,9 +112,11 @@ partial def Link.reachFrom (l : Link) (constructors : Std.HashMap Nat (List Thin
     if let some f := t.file? then if !r.live.contains f then
       r := {r with live := f :: r.live}
       next := constructors.getD f [] ++ next
+    let own := l.options.shared && l.threadLocal t
     for c in ← l.claims t do
       let (r', more) := r.claim c
-      r := r'
+      let stored := c matches .stored ..
+      r := if own then {r' with stores := r.stores, threadStores := r.threadStores || stored} else r'
       next := more ++ next
     l.reachFrom constructors r (next ++ work)
 
@@ -194,10 +198,11 @@ def Link.retained (l : Link) : List Thing :=
   l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
     fun (s, i) => if s.flags &&& 4 ≠ 0 ∧ l.keeps f (.data i) then some (.data f i 0) else none
 
-/-- Objects from before table symbols call through table 0,
-and import it without a symbol. -/
-def Link.oldTable (l : Link) : Bool :=
-  l.files.any fun o => o.symbols.all (·.kind != .table) && o.module.imports.any fun i => isTable i.item
+/-- Whether the table stays though no code that is used calls through it. Objects from before table symbols
+call through table 0, and import it without a symbol. Newer ones can flag the symbol as `used`. -/
+def Link.keepsTable (l : Link) : Bool :=
+  l.files.any fun o => o.symbols.any (fun s => s.kind == .table && Symbol.noStrip s) ||
+    o.symbols.all (·.kind != .table) && o.module.imports.any fun i => isTable i.item
 
 def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
   let constructors ← l.constructorsOf
@@ -213,7 +218,7 @@ def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
       r := r'
       work := work ++ more.map fun | .command t => t | t => t
   work := work ++ l.retained ++ if l.options.gc then [] else l.everything
-  if l.oldTable then work := work ++ [.made tableName]
+  if l.keepsTable then work := work ++ [.made tableName]
   -- A module without these two would have a fixed address.
   if l.options.movable then
     work := work ++ ["__memory_base", "__table_base"].map fun n => .outside "env" n (.global (l.options.pointer false))
@@ -239,14 +244,16 @@ def isIdentifier (name : String) : Bool :=
   let letter (c : Char) := c.isAlpha || c == '_'
   name.toList.head?.any letter && name.toList.all fun c => letter c || c.isDigit
 
-/-- `--export-all` also exports the bounds of the sections that were kept. -/
+/-- `--export-all` also exports the bounds of the sections that were kept. `--export-if-defined` can ask for
+some of them, and Emscripten reads JavaScript from there. -/
 def Link.offerBounds (l : Link) (offers : List Offered) (r : Reached) : List Offered × Reached :=
   let sections := r.things.foldl (fun names t => match t with
     | .data f s _ => match l.segment? f s with
       | some (info, _) => if isIdentifier info.name ∧ !names.contains info.name then names.push info.name else names
       | none => names
     | _ => names) #[]
-  let bounds := (sections.toList.flatMap fun x => ["__start_" ++ x, "__stop_" ++ x]).filter (!l.chosen.contains ·)
+  let bounds := (sections.toList.flatMap fun x => ["__start_" ++ x, "__stop_" ++ x]).filter fun n =>
+    !l.chosen.contains n && (l.options.exportAll || l.options.exportsIfDefined.contains n)
   (offers ++ (bounds.filter fun n => offers.all (·.name != n)).map fun n => ⟨n, .global, .thing (.made n) 0⟩,
     bounds.foldl (fun r n => if r.seen.contains (.made n) then r else
       {r with seen := r.seen.insert (.made n), things := r.things.push (.made n)}) r)

@@ -16,7 +16,7 @@ inductive Source where
   /-- A thing: an input function, the constructors or a wrapper. -/
   | thing (t : Thing)
   | trap (type : FuncType)
-  /-- Work out the module's own addresses when it starts. -/
+  /-- Work out the module's own addresses when it starts, if `__wasm_init_memory` does not. -/
   | start
   /-- Store addresses in data once other modules are there. -/
   | relocator
@@ -113,6 +113,12 @@ def _root_.WasmLink.Settings.dataStart (s : Settings) : Result Nat := do
 /-- The most memory that wasm-ld lets a program ask for. -/
 def Options.mostMemory (o : Options) : Nat := if o.wide then 2^34 else 2^32
 
+/-- The limit of memory if no option gives one. Shared memory always has one, and a module that a loader places must
+accept the loader's, however large that is. -/
+def _root_.WasmLink.Settings.usualLimit (s : Settings) (min : Nat) : Option Nat :=
+  if s.options.shared ∧ s.options.movable then some (s.options.mostMemory/pageSize)
+  else if s.growableMemory ∧ !s.options.shared then none else some min
+
 def pages (most : Nat) (what : String) (n : Nat) : Result Nat := do
   require (n%pageSize == 0) s!"{what} must be aligned to the page size ({pageSize} bytes)"
   require (n ≤ most) s!"{what} too large, cannot be greater than {most}"
@@ -136,8 +142,7 @@ def _root_.WasmLink.Settings.memoryLimits (s : Settings) (used : Nat) : Result L
       let p ← pages most "maximum memory" n
       require (min ≤ p) s!"maximum memory too small, {min*pageSize} bytes needed"
       pure (some p)
-    -- Shared memory always has a limit.
-    | none => pure (if s.growableMemory ∧ !s.options.shared then none else some min)
+    | none => pure (s.usualLimit min)
   return ⟨min, max, s.options.shared, s.options.wide, none⟩
 
 /-! ## The whole plan -/
@@ -165,7 +170,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   let offers ← l.offers? (s.exportTable || s.options.exportAll && !s.importTable && !s.options.movable && l.files.any (·.module.imports.any (isTable ·.item)))
     ((l.features s).1.contains "mutable-globals")
   let r ← l.gather offers
-  let (offers, r) := if s.options.exportAll then l.offerBounds offers r else (offers, r)
+  let (offers, r) := l.offerBounds offers r
   let movable := s.options.movable
   /- A loader has the only table for functions. As in wasm-ld, no table is imported for nothing. -/
   let needsTable := r.seen.contains (.made tableName) || !r.trapSlots.isEmpty || r.things.any fun
@@ -297,7 +302,10 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   for c in r.threadPointers do
     let a := (← image.pointed l.options c).offset
     if !pointers.contains a then pointers := pointers.push a
-  let functions := functions ++ (if constants.any (·.base != .fixed) then #[.start] else #[]) ++
+  let base := movable && !s.options.shared && r.seen.contains (.made "__tls_base")
+  require (!r.threadStores || r.seen.contains (.made threadName))
+    "a thread-local holds an address that only __wasm_init_tls can store, and nothing uses that: --export it"
+  let functions := functions ++ (if !boots && constants.any (·.base != .fixed) || base then #[.start] else #[]) ++
     if r.stores then #[.relocator] else #[]
   let wideTable := l.wideTable r.things
   require (!movable || wideTable == s.options.wide) "code for a 32-bit table in a module that a loader is to place"

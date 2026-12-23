@@ -452,7 +452,7 @@ its programs in the corpus link, run and pass in CI.
 | --- | --- | --- |
 | 35 DLLs, exports and import libraries | 40 C++ and exceptions (finished) | 44 Dylibs and bundles (finished) |
 | 36 Exceptions and unwinding | 41 Rust (finished) | 45 C++ and unwinding (finished) |
-| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory | 46 Thread-locals, Objective-C and Swift (finished) |
+| 37 Thread-locals, the MinGW and MSVC runtimes, C++ and Rust (finished) | 42 Threads and shared memory (finished) | 46 Thread-locals, Objective-C and Swift (finished) |
 | 38 ARM64 (finished) | 43 Shared modules and wasm64 (finished) | 47 x86-64 (finished) |
 | 39 i386 | | |
 
@@ -472,10 +472,9 @@ of the corpus wait for 35.
 with those that go through JavaScript. Theorems say that code throws and catches by the right tag. Real projects from
 wasi-sdk and Emscripten [link too](wasm-projects.md), with threads as well.
 
-**Stream 42** has the corpus's programs. [The WebAssembly linker](link-wasm.md) takes `--shared-memory` for wasm32 and
-wasm64. [Theorems](wasm-link-meaning.md#start-up-and-threads) say what the start function and `__wasm_init_tls` do in each
-thread. The checker accepts what LLD and Bald make of threaded programs, and fuzzers use it. Left are shared
-memory and thread-locals in modules that a loader places.
+**Stream 42 is finished.** [The WebAssembly linker](link-wasm.md) takes `--shared-memory` for wasm32 and
+wasm64, also in modules that a loader places. [Theorems](wasm-link-meaning.md#start-up-and-threads) say what the start function and `__wasm_init_tls` do in each
+thread. The checker accepts what Bald makes of threaded programs, and finds mistakes in some of LLD's. Fuzzers use it.
 
 **Stream 43 is finished.** [The WebAssembly linker](link-wasm.md#shared-modules) makes shared libraries and
 position-independent programs, for wasm32 and wasm64. The theorem covers what a module does with the addresses that a
