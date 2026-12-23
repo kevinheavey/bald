@@ -185,6 +185,33 @@ fn gc_sections_icf_and_emit_relocs() {
     assert!(text.iter().all(|line| line.split_whitespace().last() == Some("0")));
 }
 
+/// `f@GOTPLT` loads a function's address from a GOT slot, like `f@GOT`.
+#[test]
+fn gotplt_literals_reach_functions_in_and_outside_the_library() {
+    let Some(t) = setup() else {
+        return;
+    };
+    let call = |name: &str, callee: &str| {
+        format!(
+            "\t.globl {name}\n{name}:\n\tmov.l r12,@-r15\n\tmova 1f,r0\n\tmov.l 1f,r12\n\tadd r0,r12\n\
+             \tmov.l 2f,r0\n\tmov.l @(r0,r12),r1\n\tjmp @r1\n\tmov.l @r15+,r12\n\
+             \t.align 2\n1:\t.long _GLOBAL_OFFSET_TABLE_\n2:\t.long {callee}@GOTPLT\n"
+        )
+    };
+    t.write("lib.s", &format!("\t.text\n{}{}", call("call_own", "own"), call("call_main", "from_main")));
+    t.write("own.c", "int own(void) { return 5; }\n");
+    t.write(
+        "main.c",
+        "#include <stdio.h>\nint call_own(void), call_main(void);\nint from_main(void) { return 6; }\n\
+         int main(void) { printf(\"%d %d\\n\", call_own(), call_main()); return 0; }\n",
+    );
+    t.cc(&["-fPIC", "-shared", "lib.s", "own.c", "-o", "libplt.so"]);
+    t.cc(&["-Wl,--export-dynamic", "main.c", "-L.", "-lplt", "-o", "shared"]);
+    t.expect("shared", "5 6\n");
+    t.cc(&["-static", "main.c", "lib.s", "own.c", "-o", "static"]);
+    t.expect("static", "5 6\n");
+}
+
 #[test]
 fn unsupported_forms_are_refused_by_name() {
     let Some(t) = setup() else {

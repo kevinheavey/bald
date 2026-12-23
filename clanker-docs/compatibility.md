@@ -2118,8 +2118,9 @@ word width, as in mold; `R_LARCH_64` in allocated sections is refused and
   `GOTPC`, `TLS_GD_32`, `TLS_LD_32`, `TLS_LDO_32`, `TLS_IE_32`, `TLS_LE_32`,
   `NONE`, and the branches and literal loads `-mrelax` objects mark
   (`R_SH_IND12W`, whose addend already omits the CPU's four-byte PC bias,
-  and `DIR8W*`). Others (`R_SH_GOTPLT32`) are refused, as is `TLS_LE_32` in
-  shared libraries. Nothing is relaxed.
+  and `DIR8W*`). `R_SH_GOTPLT32` names the address slot, as `GOT32` does.
+  Others are refused, as is `TLS_LE_32` in shared libraries. Nothing is
+  relaxed.
 - **Import addresses.** Non-PIE executables use canonical PLT entries and
   copies. In a PIE, import addresses are symbolic text relocations, which
   the toolchain's own `Scrt1.o` needs, so SH-4 defaults to `-z notext` in
