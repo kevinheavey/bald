@@ -753,7 +753,12 @@ pub fn load<'link>(
                         no_default_excludes: pe_args.no_default_excludes,
                     },
                 },
-                (&imports, pe_args.force_unresolved || request.noinhibit_exec || request.ignore_ir_undefined),
+                bald_pe_lto_policy::Unresolved {
+                    imports: &imports,
+                    allowed: pe_args.force_unresolved || request.noinhibit_exec || request.ignore_ir_undefined,
+                    demangle: !pe_args.no_demangle && request.diagnostics.demangles(),
+                    error_limit: (request.diagnostics.error_limit(), gnu || request.ld_lld || pe_args.lld_mingw),
+                },
             )? {
                 if !lto.gnu_ld() && native_before_lto.is_none() {
                     native_before_lto = Some(

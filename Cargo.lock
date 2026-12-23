@@ -17806,6 +17806,7 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-input-policy",
  "bald-pe-library-machine",
+ "bald-pe-lto-policy",
  "bald-pe-msvc-inputs",
  "bald-pe-selection-facts",
  "bald-pe-write-plan",
@@ -18485,6 +18486,7 @@ dependencies = [
  "bald-error",
  "bald-par",
  "bald-pe-arm64ec-names",
+ "bald-pe-locations",
  "bald-pe-names",
  "bald-pe-resolve-target",
  "bald-pe-section-symbols",
@@ -18517,6 +18519,7 @@ dependencies = [
  "bald-pe-delay-import",
  "bald-pe-export",
  "bald-pe-image-layout",
+ "bald-pe-locations",
  "bald-pe-pdb",
  "bald-pe-pdb-synthetic",
  "bald-pe-resolve-target",
@@ -18548,7 +18551,7 @@ dependencies = [
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
  "bald-pe-incr-refs",
- "bald-pe-names",
+ "bald-pe-locations",
  "bald-pe-pseudo-reloc",
  "bald-pe-reloc-field",
  "bald-pe-relocation-routing",
@@ -20008,6 +20011,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-locations"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff",
+ "bald-coff-types",
+ "bald-error",
+ "bald-pe-names",
+ "bald-source-lines",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-lto-policy"
 version = "10.0.0"
 dependencies = [
@@ -20015,8 +20031,9 @@ dependencies = [
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
- "bald-error",
  "bald-pe-comdat",
+ "bald-pe-locations",
+ "bald-pe-names",
  "bald-pe-warning",
  "rustc-hash",
 ]
@@ -20735,9 +20752,11 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-error",
+ "bald-error-core",
  "bald-par",
  "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",
+ "bald-pe-locations",
  "bald-pe-names",
  "bald-pe-resolve-target",
  "bald-pe-warning",
@@ -20995,6 +21014,7 @@ dependencies = [
  "bald-pe-export",
  "bald-pe-export-request",
  "bald-pe-import",
+ "bald-pe-names",
  "bald-pe-range-thunks",
  "bald-pe-script-plan",
  "bald-pe-section-discovery",
@@ -24117,6 +24137,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-source-lines"
+version = "1.0.0"
+dependencies = [
+ "gimli",
+]
+
+[[package]]
 name = "bald-special-output"
 version = "5.0.0"
 dependencies = [
@@ -24600,6 +24627,7 @@ version = "1.0.0"
 dependencies = [
  "bald-pe-delay-import",
  "bald-pe-import",
+ "bald-pe-names",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
@@ -24906,7 +24934,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-sections",
- "gimli",
+ "bald-source-lines",
  "rustc-hash",
 ]
 

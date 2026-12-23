@@ -482,7 +482,7 @@ pub fn finish<'link>(
         short_section_names: pe_args.short_section_names,
         dos_stub: pe_args.stub.as_deref().map(bald_pe_option_files::dos_stub).transpose()?,
         print_symbol_order: pe_args.print_symbol_order.clone(),
-        error_limit: (diagnostics.error_limit(), pe_args.lld_mingw),
+        error_limit: (diagnostics.error_limit(), !lld || ld_lld || pe_args.lld_mingw),
         pdb_streams: pe_args
             .pdb_streams
             .iter()
@@ -538,7 +538,7 @@ pub fn finish<'link>(
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
             bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
         }),
-        no_map_demangle: pe_args.no_demangle,
+        no_map_demangle: pe_args.no_demangle || !diagnostics.demangles(),
         lld_map: request.print_map || !lld_map_files.is_empty(),
         msvc_map: !msvc_map_files.is_empty(),
         map_exports: pe_args.map_exports,

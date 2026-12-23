@@ -247,7 +247,7 @@ fn categorize_anyhow(default_kind: ErrorKind, source: anyhow::Error) -> Error {
 
 /// The first category in `source`'s chain: a boundary marker or a
 /// [`Diagnostic`]'s own kind.
-fn category_in(source: &anyhow::Error) -> Option<ErrorKind> {
+pub fn category_in(source: &anyhow::Error) -> Option<ErrorKind> {
     source.chain().find_map(|cause| {
         bald_error_core::marker_kind(cause).or_else(|| cause.downcast_ref::<Diagnostic>().map(Diagnostic::kind))
     })

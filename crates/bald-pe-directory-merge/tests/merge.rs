@@ -89,7 +89,9 @@ fn native_merge_preserves_traditional_directory_coordinates_and_reserved_null() 
 }
 
 fn fixture(count: usize, shape: MergeShape) -> Prepared<'static> {
-    Prepared { demangle: true, ..merge_fixture(count, shape) }
+    let mut prepared = merge_fixture(count, shape);
+    prepared.spelling.demangle = true;
+    prepared
 }
 
 type Merged = (Vec<(usize, u64, bool)>, Vec<usize>, Vec<u64>, Vec<Option<(usize, u64)>>);

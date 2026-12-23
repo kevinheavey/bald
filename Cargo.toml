@@ -1527,10 +1527,12 @@ bald-resolve-extract-onepass = { path = "crates/bald-resolve-extract-onepass", v
 bald-resolve-extract-pipeline = { path = "crates/bald-resolve-extract-pipeline", version = "3.0.0" }
 bald-elf-gc-report = { path = "crates/bald-elf-gc-report", version = "26.0.0" }
 bald-library-script = { path = "crates/bald-library-script", version = "1.0.0" }
+bald-pe-locations = { path = "crates/bald-pe-locations", version = "1.0.0" }
 bald-version-codes = { path = "crates/bald-version-codes", version = "20.0.0" }
 bald-version-script-quoted = { path = "crates/bald-version-script-quoted", version = "2.0.0" }
 bald-version-script-scope = { path = "crates/bald-version-script-scope", version = "1.0.0" }
 bald-script-bytes = { path = "crates/bald-script-bytes", version = "1.0.0" }
+bald-source-lines = { path = "crates/bald-source-lines", version = "1.0.0" }
 bald-version-wildcards = { path = "crates/bald-version-wildcards", version = "2.2.0" }
 bald-vfs-overlay = { path = "crates/bald-vfs-overlay", version = "1.0.1" }
 bald-wasm-archive = { path = "crates/bald-wasm-archive", version = "6.0.0" }

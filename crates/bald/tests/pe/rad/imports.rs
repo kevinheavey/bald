@@ -27,7 +27,10 @@ fn missing_import_names_the_required_library_kind() {
     for (name, import) in [("__imp_missing_dependency", true), ("missing_ordinary", false)] {
         let root = reference(&t, name);
         let error = run_err(console(&t, "unresolved.exe").arg(root));
-        assert!(error.contains(&format!("undefined symbol `{name}` referenced by ")), "{error}");
+        assert!(
+            error.contains(&format!("undefined symbol `{name}`")) && error.contains(">>> referenced by "),
+            "{error}"
+        );
         assert_eq!(error.contains("link the import library"), import, "{error}");
     }
 }

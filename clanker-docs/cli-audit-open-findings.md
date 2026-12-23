@@ -38,8 +38,6 @@ not only a fix.
 
 - GNU `INPUT(=lib/x.a)` with `--sysroot=$S` joins as a path (`$S/lib/x.a`);
   GNU ld joins the bytes (`$Slib/x.a`).
-- lld-link and ld.lld MinGW never demangle undefined-symbol names, so
-  `/demangle` does nothing. Fixing it changes wording in several tests.
 - wasm-ld accepts unknown `-mllvm` options without bitcode, `-mllvm -O2`,
   and separate-value forms such as `--lto-O 2`; rejects `-0` for
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above

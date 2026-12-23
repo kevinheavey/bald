@@ -161,7 +161,7 @@ pub fn resolve_target(
         && context.null_weak.contains(o.symbol_name(sym))
         && !context.unresolved.contains(o.symbol_name(sym))
     {
-        return Err(bald_error::resolution(bald_pe_names::undefined_symbol(o.symbol_name(sym), None, false, false)));
+        return Err(bald_error::resolution(bald_pe_names::undefined_symbol(o.symbol_name(sym), "", PLAIN)));
     }
     if resolved.is_err()
         && discarded_local == DiscardedLocal::Ignore
@@ -176,6 +176,9 @@ pub fn resolve_target(
     }
     resolved
 }
+
+/// How this crate's errors spell a name.
+const PLAIN: bald_pe_names::Spelling = bald_pe_names::Spelling { i386: false, gnu: false, demangle: false };
 
 /// Resolve a symbol by name, as an undefined reference to it resolves:
 /// the image base, a definition, an absolute value, an import's slot or
@@ -230,5 +233,5 @@ pub fn resolve_name(
         };
         name = next;
     }
-    Err(bald_error::resolution(bald_pe_names::undefined_symbol(original, None, false, false)))
+    Err(bald_error::resolution(bald_pe_names::undefined_symbol(original, "", PLAIN)))
 }

@@ -514,7 +514,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         par: &bald_par::Par,
         objects: &[ParsedCoff<'link>],
         roots: bald_pe_driver_lto_roots::Roots<'_>,
-        unresolved: (&[bald_coff_archive::ShortImport], bool),
+        unresolved: bald_pe_lto_policy::Unresolved<'_>,
     ) -> Result<Option<Vec<&'link [u8]>>> {
         if self.session.is_none() {
             return Ok(None);
@@ -561,7 +561,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         ensure!(added || repeats < 8, "the archive members selected keep changing after LTO code generation");
         self.selected_native.push(native_ids);
         let mut undefined = Vec::new();
-        if roots.filter.lld && !unresolved.1 {
+        if roots.filter.lld && !unresolved.allowed {
             let mut weak_undefined = rustc_hash::FxHashSet::default();
             for key in &self.selected {
                 weak_undefined.extend(
@@ -576,7 +576,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             undefined = bald_pe_lto_policy::undefined_with_weak(
                 &objects.iter().map(Arc::as_ref).collect::<Vec<_>>(),
                 &self.summaries.keys().copied().collect(),
-                unresolved.0,
+                unresolved.imports,
                 &weak_undefined,
             )?;
         }
@@ -664,7 +664,13 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         self.comdats.native.clear();
         self.comdats.duplicates.clear();
         let machine = self.inputs[&self.selected[0]].machine;
-        ensure!(objects.iter().all(|o| o.header.machine == machine), "incompatible machine types in PE LTO link");
+        if let Some(object) = objects.iter().find(|object| object.header.machine != machine) {
+            bail!(
+                "{}: machine {:#06x} does not match the LTO inputs' {machine:#06x}",
+                object.name,
+                object.header.machine
+            );
+        }
         let modules: Vec<_> = self.selected.iter().map(|key| &self.inputs[key].bitcode).collect();
         let session = self.session.as_ref().unwrap();
         if !self.wrap.visible.is_empty() {
@@ -800,7 +806,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             generated.push(includes);
         }
         ensure!(generated.iter().all(|object| coff::is_coff(object)), "libLTO did not produce a supported COFF object");
-        bald_pe_lto_policy::undefined_after_codegen(&undefined, &generated)?;
+        bald_pe_lto_policy::undefined_after_codegen(&undefined, &generated, (&unresolved, machine))?;
         Ok(Some(
             generated
                 .into_iter()
