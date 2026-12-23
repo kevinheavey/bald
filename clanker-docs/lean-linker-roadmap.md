@@ -37,11 +37,20 @@ This is the only roadmap for the Lean linker. To start a session, say
    another stream's feature is missing, use a small fixture and carry on.
 5. When an item lands, delete it here in the same commit and put lasting
    detail in the feature document. A stream is finished when its
-   **Done when** programs link, run and are tested in CI.
+   **Done when** programs pass locally, the work is pushed and a CI job
+   will run their tests.
 
 Push small, tested commits directly to `main` unless your session was told
 to use a branch. If `main` moves, rebase, rerun the checks and push
 normally. Never force-push. Streams 12 and up [have more rules](#rules-for-these-streams).
+
+**Don't wait for CI.** A full run takes an hour or two. Run the tests and proofs that your
+change affects locally, push, and take the next item. Where a stream says that
+something passes in CI, a passing local run and a CI job that includes it are enough.
+Only streams 13 and 107 start or follow the proof workflows (`aeneas.yml` and `kani.yml`).
+If something can't run locally, such as a Mach-O program on a Mac, start only the workflow
+for it and carry on while it runs. If a run is all that is left, say in your final
+report what is unconfirmed, and finish.
 
 ## Streams at a glance
 
@@ -333,6 +342,8 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` job in
 - Run the check with CI's version of Node and all of its packages, since some tests do less without them.
 - Add the packages that tests ask for to the CI job. It has Clang, the pinned LLD,
   MinGW, Wine, WASI libraries, Node and Rust targets. `macho-programs.yml` runs Mach-O programs on a Mac.
+- Merge on local results. Keep at most one `kani.yml` run going on `main`, shared with
+  stream 107, and don't hold up merges for it.
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
 
@@ -852,8 +863,10 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
   message, unless their session was told to push to `main`. Find them as
   [stream 13](#stream-13-integration) does. Merge several finished branches at a time, run the
   affected proof suites on the result, then push it to `main`.
+- Merge on local results, and never hold up a merge for CI.
 - Get every proof job passing on `main` and keep it so. Pushes to `main` don't start the
-  workflows. They run nightly, so also start them by hand after merges and repairs
+  workflows. They run nightly. In between, keep at most one run of each going on `main`, covering
+  everything merged since the last. When it ends, repair what failed and start the next
   (`gh api -X POST repos/kevinheavey/bald/actions/workflows/aeneas.yml/dispatches -f ref=main`),
   and find the commit behind a failure. An `aeneas.yml` run replaces one still waiting on `main`.
 - Return a broken branch to its stream with the error. Repair a proof on `main` yourself if a
