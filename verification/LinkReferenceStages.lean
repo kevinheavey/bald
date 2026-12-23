@@ -526,7 +526,8 @@ private theorem Each.snoc {α β : Type} {P : α → β → Prop} {as : List α}
 
 /-- The files that a command of the reference selects are those that the
 searches of its units load, in the same order. Each unit has the files of one
-stage. The numbers of the files last for the whole command. -/
+stage. The numbers of the files last for the whole command. This is for the
+`.reference` reading, not `.runtime`. -/
 theorem command_links {opt : LinkOptions} (mode : opt.archiveMode = .gnu) {gc : Bool} {stages : List Stage} {r : Request}
     (run : Processes opt gc [] stages r) (flat : ∀ s ∈ stages, Flat s) {files : List ByteArray} (members : r.members = .ok files) {i parts absolute}
     (decoded : decodeWith r.regular files opt .reference = .ok (i,parts,absolute)) :

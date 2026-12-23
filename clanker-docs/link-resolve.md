@@ -73,7 +73,9 @@ assume the site's role as a call or pointer and the supplied placement.
   not change which members are loaded.
   [command_links](../verification/LinkReferenceStages.lean) joins the stages:
   the files that the reference selects for a command in GNU ld's order are
-  those that `Links` loads, if no group is in another.
+  those that `Links` loads, if no group is in another. This is for files read
+  as `.reference`. A command with unwind tables or thread-local data reads
+  them as `.runtime`, and that is not proved yet.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before
