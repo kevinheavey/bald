@@ -8998,6 +8998,29 @@ peak memory, cache off):
 50 ms, so timings taken around it cluster at 7.6, 15.7, 31.8, 64 and
 114 ms. Use `timeout 60 COMMAND` instead.
 
+## Memory and Wasm shapes (4-core cloud VM, 2026-12-23)
+
+Small or odd inputs under a 2,500 MB cap, at sizes N and 4N, against LLD.
+Peak RSS (or CPU time) of the baseline release build and of a `ci-test`
+build with the fixes:
+
+| Link | Before | After |
+|---|---:|---:|
+| Wasm `-r`, 200 MB of objects, mostly debug sections | 1,097 MB | 592 MB |
+| The same, `--no-gc-sections` | 864 MB | 505 MB |
+| Wasm, 358 KB archive, `--threads=1000` | 2,053 MB | 33 MB |
+| Wasm, 200 long Itanium names to demangle | 416 MB | 17 MB |
+| LLD mode, chain of 2,000 `PROVIDE`s | 3.06 s | 0.02 s |
+
+- A buffer that grows at the end of a thread's allocator chunk is extended in
+  place. Its space has to go back to the chunk when it is freed: the next
+  growing buffer carves and never looks at the free lists. This costs a static
+  C++ link at most 0.35% more instructions.
+- An explicit `--threads` is a limit for Wasm archive workers. They get
+  64 KiB of input each, since every one takes a 2 MiB chunk.
+- wasm-ld itself aborts or runs out of memory on most objects that declare
+  billions of items, where Bald reports a truncated section.
+
 ## Unusual shapes in relinks and other formats (Ryzen 9 7950X3D, 2026-12-23)
 
 The ELF shapes above again, each as a relink with nothing changed and after
