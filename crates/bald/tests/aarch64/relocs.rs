@@ -704,3 +704,53 @@ fn table_between_two_objects_keeps_its_bounds_after_an_edit() {
         std::fs::remove_file(&exe).unwrap();
     }
 }
+
+/// Assembly may split code over sections, of one object or of two, and run
+/// on from one into the next. Slots parted them, and a patch moved the
+/// second away: the program ran into the filler between them.
+#[test]
+fn code_that_runs_on_into_the_next_section_stays_next_to_it() {
+    skip_unless!(tools(), "skipping: tools unavailable");
+    let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) else { return };
+    let t = A::new();
+    // Without the note an edit links in full.
+    let object = |name: &str, source: &str| {
+        let source = format!("{source}\n.section .note.GNU-stack,\"\",%progbits\n");
+        clang_object(&t.path(name), &source, &["-target", "aarch64-linux-gnu"])
+    };
+    let first = |nops: usize| {
+        let nops = " nop\n".repeat(nops);
+        format!(".text\n.globl _start\n_start: .cfi_startproc\n{nops} mov w0, #40\n.cfi_endproc\n")
+    };
+    let second = |section: &str, nops: usize| {
+        let nops = " nop\n".repeat(nops);
+        format!(
+            "{section}\n.globl part\n.type part, %function\npart: .cfi_startproc\n{nops} add w0, w0, #2\n\
+             mov x8, #93\n svc #0\n ret\n.cfi_endproc\n.size part, .-part\n"
+        )
+    };
+    let (exe, cache) = (t.path("runs-on"), t.path("cache"));
+    for linker in both_linkers(&t) {
+        for (split, options) in [(false, &[][..]), (false, &["--emit-relocs"]), (true, &[]), (true, &["--emit-relocs"])]
+        {
+            for (before, after) in [(0, 0), (0, 0), (40, 0), (40, 60), (1, 200), (1, 1)] {
+                let objects = if split {
+                    vec![object("a.s", &first(before)), object("b.s", &second(".text", after))]
+                } else {
+                    let source = first(before) + &second(".section .text.part,\"ax\"", after);
+                    vec![object("whole.s", &source)]
+                };
+                uncached(&linker)
+                    .env("BALD_CACHE", &cache)
+                    .args(["--no-fork", "--incremental", "--eh-frame-hdr", "-o"])
+                    .arg(&exe)
+                    .args(options)
+                    .args(&objects)
+                    .checked_output();
+                let status = Command::new(qemu).arg(&exe).status().unwrap();
+                assert_eq!(status.code(), Some(42), "{split} {options:?} {before} {after}: {status:?}");
+            }
+            std::fs::remove_file(&exe).unwrap();
+        }
+    }
+}

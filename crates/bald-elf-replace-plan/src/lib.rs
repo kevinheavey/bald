@@ -569,6 +569,9 @@ pub fn plan(
     for (_, old) in objects {
         for &(start, size, executable) in old.replaced() {
             if !reused(start, size) {
+                if executable && bald_elf_replace_notes::runs_into(&image.elf, start) {
+                    return Err("the code before a moved function runs on into it".into());
+                }
                 plan.freed.push((start, size, executable));
             }
         }

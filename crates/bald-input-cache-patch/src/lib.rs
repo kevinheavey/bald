@@ -449,6 +449,7 @@ pub fn build_patch_file(
         || fp.secs.len() != pb.sechash.len()
         || fp.shdr_hash != pb.shdr_hash
         || fp.strtab_hash != pb.strtab_hash
+        || cached.incremental && bald_elf64_view::runs_on::any(&data)
     {
         return None;
     }

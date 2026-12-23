@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod runs_on;
 pub mod uncopied;
 
 use std::fmt;
