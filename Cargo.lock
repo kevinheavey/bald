@@ -22894,6 +22894,7 @@ dependencies = [
  "bald-resolve-occ",
  "bald-resolve-shard-state",
  "bald-resolve-types",
+ "bald-resolve-walk",
  "bald-test-support-par",
  "bald-wrap-rename",
  "bytemuck",
@@ -22946,6 +22947,23 @@ dependencies = [
  "bald-resolve-names",
  "bald-version-script",
  "bytemuck",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-walk"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-elf-error-policy",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-resolve-binding",
+ "bald-resolve-names",
+ "bald-resolve-occ",
+ "bald-resolve-shard-state",
+ "bald-resolve-types",
  "rustc-hash",
 ]
 

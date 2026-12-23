@@ -28,7 +28,9 @@ structure Stages (σ : Type) [Foreign σ] where
   look : Lookup
   arguments : Files → List String → Option (Settings × List (Sequence.Tree Given))
   extract : Files → Settings → List (Sequence.Tree Given) → Option (List (ByteArray × bald_input_origin.Origin))
-  /-- The origin holds the archive and load rank, which the bytes do not show. -/
+  /-- The parser, and what its callers then add: the archive and load rank of
+  the file, which the bytes do not show. Rust sets them in
+  bald-input-expansion-units, bald-input-materialize and bald-elf-archive-prepare. -/
   parse : ByteArray × bald_input_origin.Origin → Option (Parsed σ)
   bind : Settings → List (Parsed σ) → Option (Binding σ)
   live : Settings → List (Parsed σ) → Binding σ → Option (Nat → Nat → Bool)

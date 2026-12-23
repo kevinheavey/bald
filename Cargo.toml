@@ -1381,6 +1381,7 @@ bald-resolve-shards = { path = "crates/bald-resolve-shards", version = "11.0.0" 
 bald-resolve-symver = { path = "crates/bald-resolve-symver", version = "21.0.0" }
 bald-resolve-tls = { path = "crates/bald-resolve-tls", version = "18.0.0" }
 bald-resolve-types = { path = "crates/bald-resolve-types", version = "20.0.0" }
+bald-resolve-walk = { path = "crates/bald-resolve-walk", version = "1.0.0" }
 bald-resolve-wrap-metadata = { path = "crates/bald-resolve-wrap-metadata", version = "18.0.0" }
 bald-resolve-wrappers = { path = "crates/bald-resolve-wrappers", version = "18.0.0" }
 bald-response = { path = "crates/bald-response", version = "2.0.0" }

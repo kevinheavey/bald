@@ -5,30 +5,30 @@ only on which definitions there are: the strong one, else the largest
 tentative size, else the weak definition that was loaded first. -/
 open Aeneas Aeneas.Std Result
 set_option linter.unusedSimpArgs false
-namespace bald_resolve_shards
+namespace bald_resolve_walk
 open bald_input_types (ObjectFile InputSymbolId)
 open bald_resolve_types (Definition)
 variable {σ : Type} [Foreign σ]
 
 /-- One symbol with the name. -/
-structure Occurrence (σ : Type) [Foreign σ] where
+structure Visit (σ : Type) [Foreign σ] where
   source : InputSymbolId
   file : ObjectFile (σ := σ)
   sym : bald_elf_abi.Sym
   gone : Bool
 
-namespace Occurrence
-def live (o : Occurrence σ) : Bool := o.sym.st_shndx.val != 0 && !o.gone
-def tentative (o : Occurrence σ) : Bool := o.live && o.sym.st_shndx.val == 0xfff2
-def weak (o : Occurrence σ) : Bool := o.live && o.sym.st_shndx.val != 0xfff2 && o.sym.st_info.val / 16 == 2
-def strong (o : Occurrence σ) : Bool := o.live && o.sym.st_shndx.val != 0xfff2 && o.sym.st_info.val / 16 != 2
-end Occurrence
+namespace Visit
+def live (o : Visit σ) : Bool := o.sym.st_shndx.val != 0 && !o.gone
+def tentative (o : Visit σ) : Bool := o.live && o.sym.st_shndx.val == 0xfff2
+def weak (o : Visit σ) : Bool := o.live && o.sym.st_shndx.val != 0xfff2 && o.sym.st_info.val / 16 == 2
+def strong (o : Visit σ) : Bool := o.live && o.sym.st_shndx.val != 0xfff2 && o.sym.st_info.val / 16 != 2
+end Visit
 
 /-- The global while nothing defines it. -/
 def start : Choice := ⟨0,.WeakUndef⟩
 
 /-- The steps of a walk, with whether any of them reported a collision. -/
-inductive Steps (files : Slice (ObjectFile (σ := σ))) : List (Occurrence σ) → Choice → Bool → Prop
+inductive Steps (files : Slice (ObjectFile (σ := σ))) : List (Visit σ) → Choice → Bool → Prop
   | nil : Steps files [] start false
   | snoc {os o c next hit clash} : Steps files os c clash →
       Step files (show Std.U32 from o.source.file).val o.file o.sym o.gone (show Std.U32 from o.source.sym).val c next hit →
@@ -38,7 +38,7 @@ inductive Steps (files : Slice (ObjectFile (σ := σ))) : List (Occurrence σ) �
 def largest (xs : List Nat) : Nat := xs.foldl max 0
 
 /-- The result of a walk. `turn` numbers the files in the order in which they were loaded. -/
-def Settled (turn : Occurrence σ → Nat) (os : List (Occurrence σ)) (c : Choice) : Prop :=
+def Settled (turn : Visit σ → Nat) (os : List (Visit σ)) (c : Choice) : Prop :=
   match os.filter (·.strong) with
   | s :: _ => c = ⟨3,.Section s.source⟩
   | [] =>
@@ -89,7 +89,7 @@ private theorem rounded {raw align : Std.U64} (h : Rounds raw align) (power : �
     subst round
     exact UScalar.eq_of_val_eq (value.1.trans is.symm)
 
-private theorem kept_ (turn : Occurrence σ → Nat) (rest : List (Occurrence σ)) (x : Occurrence σ) :
+private theorem kept_ (turn : Visit σ → Nat) (rest : List (Visit σ)) (x : Visit σ) :
     rest.foldl (fun old new => if turn new < turn old then new else old) x ∈ x :: rest := by
   induction rest generalizing x with
   | nil => simp
@@ -103,8 +103,8 @@ private theorem kept_ (turn : Occurrence σ → Nat) (rest : List (Occurrence σ
 
 /-- Any walk settles as `Settled` says, if the load order that Bald asks for is
 that of `turn`, and reports a collision exactly for a second strong definition. -/
-theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Occurrence σ → Nat)
-    {os : List (Occurrence σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
+theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Visit σ → Nat)
+    {os : List (Visit σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
     (own : ∀ o ∈ os, files.val[(show Std.U32 from o.source.file).val]? = some o.file)
     (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, p.weak = true → o.weak = true →
       bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p)))
@@ -116,21 +116,21 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Occurrence σ �
     have ih := ih (fun o m => own o (List.mem_append_left _ m))
       (fun b x a e => order b x (a ++ [o]) (by simp [e])) (fun o m => powers o (List.mem_append_left _ m))
     obtain ⟨so,report⟩ := ih
-    have adds (p : Occurrence σ → Bool) : (os ++ [o]).filter p = os.filter p ++ if p o then [o] else [] := by
+    have adds (p : Visit σ → Bool) : (os ++ [o]).filter p = os.filter p ++ if p o then [o] else [] := by
       by_cases h : p o <;> simp [h]
     cases step with
     | keep why =>
-      have dead : o.live = false := by rcases why with w | w <;> simp [Occurrence.live,w]
-      have a : o.strong = false := by simp [Occurrence.strong,dead]
-      have b : o.tentative = false := by simp [Occurrence.tentative,dead]
-      have d : o.weak = false := by simp [Occurrence.weak,dead]
+      have dead : o.live = false := by rcases why with w | w <;> simp [Visit.live,w]
+      have a : o.strong = false := by simp [Visit.strong,dead]
+      have b : o.tentative = false := by simp [Visit.tentative,dead]
+      have d : o.weak = false := by simp [Visit.weak,dead]
       simp only [Settled,adds,a,b,d,Bool.false_eq_true,ite_false,List.append_nil,Bool.or_false]
       exact ⟨so,report⟩
     | @tentative align common live rounds =>
-      have alive : o.live = true := by simp [Occurrence.live,common,live]
-      have a : o.strong = false := by simp [Occurrence.strong,common]
-      have b : o.tentative = true := by simp [Occurrence.tentative,alive,common]
-      have d : o.weak = false := by simp [Occurrence.weak,common]
+      have alive : o.live = true := by simp [Visit.live,common,live]
+      have a : o.strong = false := by simp [Visit.strong,common]
+      have b : o.tentative = true := by simp [Visit.tentative,alive,common]
+      have d : o.weak = false := by simp [Visit.weak,common]
       have same (r : c.rank ≠ 3) := rounded (rounds r) (powers o (by simp) b)
       refine ⟨?_,by simpa [adds,a] using report⟩
       simp only [Settled,adds,a,b,d,Bool.false_eq_true,ite_false,ite_true,List.append_nil] at so ⊢
@@ -161,11 +161,11 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Occurrence σ �
         have e2 : source.sym = o.source.sym := UScalar.eq_of_val_eq sym
         cases source; cases hs : o.source; simp_all
       subst source_
-      have alive : o.live = true := by simp [Occurrence.live,present,live]
-      have b : o.tentative = false := by simp [Occurrence.tentative,plain]
+      have alive : o.live = true := by simp [Visit.live,present,live]
+      have b : o.tentative = false := by simp [Visit.tentative,plain]
       by_cases w : o.sym.st_info.val / 16 = 2
-      · have a : o.strong = false := by simp [Occurrence.strong,w]
-        have d : o.weak = true := by simp [Occurrence.weak,alive,plain,w]
+      · have a : o.strong = false := by simp [Visit.strong,w]
+        have d : o.weak = true := by simp [Visit.weak,alive,plain,w]
         have flag : (o.sym.st_info.val / 16 == 2) = true := by simp [w]
         rw [flag] at *
         have silent : (define c o.source true earlier).2 = false := by unfold define; split <;> simp
@@ -199,7 +199,7 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Occurrence σ �
               rw [so,← ran]
               simp only [List.cons_append,List.foldl_append,List.foldl_cons,List.foldl_nil,now,define]
               by_cases t : turn o < turn old <;> simp [t]
-      · have a : o.strong = true := by simp [Occurrence.strong,alive,plain,w]
+      · have a : o.strong = true := by simp [Visit.strong,alive,plain,w]
         have flag : (o.sym.st_info.val / 16 == 2) = false := by simp [w]
         rw [flag] at *
         cases eq : os.filter (·.strong) with
@@ -221,4 +221,4 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Occurrence σ �
           exact report
 
 #print axioms settled
-end bald_resolve_shards
+end bald_resolve_walk
