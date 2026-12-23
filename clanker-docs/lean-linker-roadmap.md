@@ -1033,16 +1033,17 @@ older command uses. No theorem has been dropped.
 **Next**
 - The older command only links and checks its own output now: `LinkReferenceCompare` and `SystemLinkRunMain` have
   replaced its `--compare` modes.
-- Find a planned counterpart for the captured commands of `Capture*`, `Program*` and `Publication*`. A captured graph is a list of recorded
-  commands with two sets of outputs, which the [policy for incremental links](link-dynamic-history.md) already replays. What it lacks
-  is the origin of each relocation in an input, and the run of the Rust retention loop, whose proof (`ProgramRetention`) is stream 112's.
-- Compare these with the planned theorems, since none is in the tables yet: `Dtv.lean` (`dynamicAddress`, `firstDynamic`),
-  `descriptorStub`, `loadedName`, `sameType`, `classPointer`, `materialized`, `conditionalType`, `selectedType`, `entry`, `invokes`,
-  `startupAt`, `publishedRequest`, `bindingMode`, `guardWord`, `unsizedEntry`, `unsizedExtent`, `dispatchTls` and those of `ImportProofs`.
-  Those of `TlsScopeProofs` and `TlsCrtProofs` stay. `PieExportProofs` and `Selection.publishedTLS` are stream 112's.
+- Every theorem of the captured commands (`Capture*`, `Program*`, `Publication*`) and of the list that used to be here has a row in the table now.
+  Those of `TlsScopeProofs` and `TlsCrtProofs` stay. A script has found every theorem that depends on `Job` in a table, apart from fields of
+  structures. What the rows say comes from reading both statements.
+- `link_dynamic_publication_graph.py` and `link_dynamic_publication.py` still run the older audits, which also run the Rust loop that keeps
+  libraries. [`system_link_graph.py`](../verification/system_link_graph.py) takes the same graphs without that loop. Give the loop's
+  use bits to `Choosing.executed` before deleting the older ones.
 - The comparison of libraries no longer depends on a profile. What still does is in `RuntimeAgreed`, `RuntimeBindings`,
   `RuntimeScope` and `RuntimeProviders`.
-- Once stream 112 is finished, port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
+- `ImportProofs.importedAddress` is about a rewrite that the linker does not make. The older command turns `lea` of an imported name into a
+  load from the GOT. A planned program copies the variable or takes the address of a PLT entry instead, like the other linkers. Ask Kevin before deleting it.
+- Port what is left and remove each profile. For vtables, `RuntimeVtable*`, start from
   `Points` in [`SystemLinkSight`](../verification/SystemLinkSight.lean), which says what a pointer in any compared file holds.
   With the last startup audit, remove the synthesized glibc stub and the fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 
@@ -1117,6 +1118,34 @@ This is what replaces each old theorem. The old names are in `LinkReference.Dyna
 | `RuntimeCompare.Application.chosen`, `requested`, `gotField`, `gotWord`, `bothGot` | `Compare.Programs.same_import`, `Compare.same_memory` |
 | `RuntimeCompare.Application.copied`, `copyField`, `copiedBytes` | `Compare.Programs.same_copy`, `Copied.loaded` |
 | `Publication.MixedPair.copies`, `executions`, `bindings` | `Compare.Both.same_copy`, `Compare.SameResolvers`, `Compare.Both.same_lookup` |
+| `Publication.Capture.occurrence`, `inputFiles`, `selection` | `Request.Chooses.why`, `Settles`, `Request.Chooses.come` |
+| `Publication.Capture.ordinal` | `Choosing.History.order`, `Choosing.libraries_ordered` |
+| `Publication.Capture.live` | `Live.select_exact`, `prepare_sections`, `prepare_rooted` |
+| `Publication.Capture.origin`, `Publication.provenance` | `uses_disk` in `LinkReference.System`, `InputRow.x86`, `Plan.Traced.cause` |
+| `Publication.Capture.actual`, `retained`, `Publication.predicted` | `Choosing.executed`, `needed_chosen`, `Graph.Checked.sameNeeded` |
+| `Publication.Capture.joint`, `complete`, `Publication.records` | `request_caused`, `Compare.OnlyAsked.cause`, `Compare.write_listed`, `Graph.Checked.asked` |
+| `Publication.Capture.Graph.outputs`, `Graph.member` | the same in `LinkReference.System.Graph` |
+| `Publication.Program.loaderFlags` | `Facts.directory`, and for other linkers `Compare.manners` |
+| `Publication.Program.routed`, `origin`, `path`, `delivered`, `joint` | `field_loaded`, `pointer_loaded`, `Compare.SameLoads.same_address`, `Operands.Kept.loaded` |
+| `Publication.Program.literal`, `sameByte`, `Publication.coverage` | `section_loaded`, `Compare.Agreement.section_loaded` |
+| `Publication.Program.protectedPages`, `placement` | `relro_stable`, `Facts.symbols` with `section_loaded` |
+| `Publication.Program.published`, `accounted`, `distinct` | `Facts.symbols`, `published_exact`, `Facts.numbered` |
+| `Publication.Program.searchable`, `versions` | `Directory.lookup`, `Names.import_version`, `export_version` |
+| `Publication.provider`, `Publication.loaded` | `Names.import_version`, `Compare.Programs.same_import`, `Compare.SameLoads.same_address` |
+| `Publication.MixedPair.transfer`, `eagerExecution`, `lazyExecution` | `Copied.loaded`, `Ran.slot`, `Compare.SameResolvers` |
+| `TlsUse.dynamicAddress`, `firstDynamic` | `Thread.Both.reach` with `Thread.dynamic_address`, `Thread.first_dynamic` |
+| `RuntimeCompare.descriptorStub` | `Unwinding.DescriptorStub.enters` |
+| `RuntimeCompare.Unwind.loadedName`, `sameType`, `classPointer` | `Unwinding.ClassAt.loadedName`, `Unwinding.sameType`, `Sight.Points.loaded` |
+| `RuntimeCompare.materialized`, `conditionalType`, `selectedType`, `Unwind.guardWord` | `Operands.Kept.loaded`, `Direct.loaded`, `Kept.moves`, `selected` |
+| `RuntimeCompare.entry`, `invokes` (startup code), `startupAt` | `Facts.start` with `Operands.Kept.loaded` and `Direct.loaded` |
+| `RuntimeCompare.unsizedEntry`, `unsizedExtent` | `Facts.attributes`, `Compare.sections_apart`, `Compare.same_code` |
+| `entry` (a call), `dispatchTls` | `call_loaded`, `call_goes` |
+| `publishedRequest`, `bindingMode` | `Directory.late`, `Directory.binding_mode` |
+| `TlsStartup.service`, `rustData`, `typeAgreement` | `Names.import_version` and `import_binding`, `Compare.Programs.same_import`, `Sight.Points.agree` |
+| `Compare.fetchAfter` | `constant_loaded`, `section_loaded` |
+| `inScope` | `Compare.Both.libs`, where the file itself is the root of each search |
+| `RuntimeCompare.encoding`, `Shared.sameNamed` | `Compare.found_kept`, `Compare.equivalent` |
+| `SharedLanguage.external` | `external_row` in `LinkReference.Dynamic.TlsUse.Dependencies` |
 
 **Done when** no profile remains and each of its theorems holds for planned images.
 

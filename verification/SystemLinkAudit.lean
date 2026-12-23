@@ -687,6 +687,8 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   own writable place. -/
   planned : ∀ e ∈ (x.entries ++ x.jumps).toList, v.sites[e.site]? = some e
   once : v.entries.length = x.entries.size+x.jumps.size ∧ v.sites.size = v.entries.length
+  /-- It performs no others. -/
+  accounted : ∀ e ∈ v.entries, x.sites[e.site]? = some e
   writable : ∀ e ∈ v.entries, v.allows 2 e.site (v.written b e) = true
   /-- Each loader-bound name asks for its own library and version. -/
   symbols : ∀ r ∈ x.tables.rowOf.toList, v.symbol b r.2 = some (x.wantedSymbol r.1)
@@ -773,6 +775,8 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let jumps ← need _ "PLT"
     let planned ← need _ "dynamic relocation"
     let once ← need _ "relocation count"
+    let sites := x.sites
+    let accounted ← need (∀ e ∈ v.entries, sites[e.site]? = some e) "loader request"
     let writable ← need _ "relocation site"
     let symbols ← need _ "dynamic symbol"
     let attributes ← need _ "symbol attribute"
@@ -800,7 +804,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let alone ← need _ "startup relocation"
     return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,headers.down,apart.down,copied.down,located.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
       anchors.down,stream.down,thread.down,threadLocal.down,
-      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,numbered.down,owners.down,
+      words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,accounted.down,writable.down,symbols.down,attributes.down,lookups.down,numbered.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),
       fun s hs no => (View.read_sound seen).1.beside (quiet.down s hs no),
       fun s hs => (View.read_sound seen).1.beside (cleared.down s hs),imports.down,exports.down,stubs.down,reach.down,resolver.down,alone.down⟩⟩

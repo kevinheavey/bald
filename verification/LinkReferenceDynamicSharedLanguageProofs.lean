@@ -13,22 +13,6 @@ open TlsUse.Runtime (Trace)
 variable {x : TlsStartup.Image} {b : ByteArray} {c : TlsStartup.Certificate x b true}
   {cfg : Config}
 
-/-- Excluding a library's relocation from application lookup requires
-an actual undefined ABI row, including its type and provider version. -/
-theorem external {y : TlsUse.Image} {o : Relr.Dynamic.Mixed.Image} {i : Nat}
-    (ok : TlsUse.Dependencies.external y o i) :
-    ∃ s a, o.raw[i]? = some s ∧ s.shndx = 0 ∧ s.visibility = 0 ∧ s.value = 0 ∧ a ∈ y.abi ∧
-      a.name = s.name ∧ s.info = 0x10+a.kind ∧ a.provider ∈ o.dir.needed ∧
-      o.ver.entries[i]? = some (a.version.map fun v => ⟨v,false,some a.provider⟩) := by
-  unfold TlsUse.Dependencies.external at ok
-  cases h : o.raw[i]? with
-  | none => simp [h] at ok
-  | some s =>
-    simp only [h,Option.any_some,Bool.and_eq_true,beq_iff_eq,List.any_eq_true,
-      List.contains_iff_mem] at ok
-    obtain ⟨⟨⟨undef,vis⟩,val⟩,a,mem,⟨⟨name,ty⟩,dep⟩,ver⟩ := ok
-    exact ⟨s,a,rfl,undef,vis,val,mem,name,ty,dep,ver⟩
-
 theorem linked (ok : link x = .ok b) :
     x.consumer.layout.Present b ∧ ∃ cert, audit x b = .ok cert ∧
       x.consumer.job.startup = none ∧ number b 24 8 = 0 ∧

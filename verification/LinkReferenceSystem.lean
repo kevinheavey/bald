@@ -128,7 +128,7 @@ def openArchive [Disk m] (r : Reader) (path : String) (b : ByteArray) (whole : B
   return .archive files.toArray whole
 
 mutual
-private def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input
+def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input
   | .group xs => return .group (← openInputs r xs)
   | .lib xs => do
     let files ← (← openInputs r xs).mapM fun
@@ -146,7 +146,7 @@ private def openInput [Disk m] (r : Reader) : ScriptSource.Argument → m Input
       return .object (← r.object path false b)
     if CoreLink.Archive.recognizes b then return ← openArchive r path b mode.whole
     Disk.fail s!"{path}: unknown file format"
-private def openInputs [Disk m] (r : Reader) : List ScriptSource.Argument → m (List Input)
+def openInputs [Disk m] (r : Reader) : List ScriptSource.Argument → m (List Input)
   | [] => return []
   | x::xs => return (← openInput r x)::(← openInputs r xs)
 end
@@ -188,7 +188,7 @@ def suits [Disk m] (j : Job) : m Bool := do
   return false
 
 /-- The machine that `-m` or a script names, or else that of the first file. -/
-private def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
+def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
   if let some n := src.machine then return (SystemLink.Machine.ofCode n).getD .x86
   for (path,_) in ScriptSource.filesOf src.files do
     if let some b := (← objects path).head? then

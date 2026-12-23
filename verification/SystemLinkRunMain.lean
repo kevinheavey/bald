@@ -1,5 +1,7 @@
 import LinkReferenceUnfold
 import SystemLinkBoth
+import SystemLinkDescriptorStub
+import SystemLinkOperands
 import SystemLinkPltFrames
 import SystemLinkPrograms
 import SystemLinkTlsProvider
@@ -119,7 +121,17 @@ def checkPlt (path : String) (args : List String) : IO Unit := do
   let ⟨v,_⟩ ← IO.ofExcept (SystemLink.Unwinding.sight (SystemLink.Atoms.of x) a)
   let frames ← IO.ofExcept (SystemLink.Unwinding.pltFrames v)
   let late := frames.countP fun f => f.2.1 matches .late _
-  IO.println s!"Checked {frames.length} records for the PLT, {late} of them for late binding."
+  let stub ← IO.ofExcept (SystemLink.Unwinding.descriptorStub v)
+  IO.println s!"Checked {frames.length} records for the PLT, {late} of them for late binding.{if stub.isSome then " TLS descriptors bind late too." else ""}"
+
+/-- Check the instructions in a file of another linker that take an address from the GOT. -/
+def checkOperands (path : String) (args : List String) : IO Unit := do
+  let s ← interpret args
+  let (x,_) ← System.plan s.job.unfolded
+  let a ← IO.ofExcept (run x (← IO.FS.readBinFile path) ⟨s.job.folding,false⟩)
+  let ⟨v,_⟩ ← IO.ofExcept (SystemLink.Unwinding.sight (SystemLink.Atoms.of x) a)
+  let all ← IO.ofExcept (SystemLink.Operands.all v)
+  IO.println s!"Checked {all.countP fun o => o.2.2.2.isKept} loads from the GOT and {all.countP fun o => o.2.2.2.isDirect} that no longer need it, of {all.length}."
 
 /-- Compare the thread-local variables that a shared object exports with those of our link of the same command. -/
 def checkSupply (path : String) (args : List String) : IO Unit := do
@@ -151,11 +163,12 @@ def main (args : List String) : IO UInt32 := do
     | "copies"::rest => LinkReference.Command.checkCopies rest; return 0
     | "both"::path::rest => LinkReference.Command.checkBoth path rest; return 0
     | "plt"::path::rest => LinkReference.Command.checkPlt path rest; return 0
+    | "operands"::path::rest => LinkReference.Command.checkOperands path rest; return 0
     | "supply"::path::rest => LinkReference.Command.checkSupply path rest; return 0
     | "programs"::path::rest => LinkReference.Command.checkPrograms path rest; return 0
     | "loads"::path::rest => LinkReference.Command.loadBoth path rest; return 0
     | _ => pure ()
-    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain programs FILE [--with=LIBRARY]... [--against=LIBRARY]... LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
+    let status::path::rest := args | throw (IO.userError "usage: SystemLinkRunMain STATUS FILE [--with=LIBRARY]... [--against=LIBRARY]... [--leaf] [--max-steps=N] [LINKER ARGUMENT]..., SystemLinkRunMain names LINKER ARGUMENT..., SystemLinkRunMain supply FILE LINKER ARGUMENT..., SystemLinkRunMain programs FILE [--with=LIBRARY]... [--against=LIBRARY]... LINKER ARGUMENT..., SystemLinkRunMain plt FILE LINKER ARGUMENT..., SystemLinkRunMain operands FILE LINKER ARGUMENT..., SystemLinkRunMain both FILE [--with=LIBRARY]... [--libc] [--resolvers=LIMIT] LINKER ARGUMENT..., SystemLinkRunMain copies [--with=LIBRARY]... [--libc] LINKER ARGUMENT..., SystemLinkRunMain resolves LIMIT [--with=LIBRARY]... [--call=SITE]... [--uncached] [--libc] LINKER ARGUMENT..., SystemLinkRunMain opens [--indirect] [--host=FILE] [--with=LIBRARY]... LINKER ARGUMENT... or SystemLinkRunMain loads FILE [--with=LIBRARY]... LINKER ARGUMENT...")
     let some status := status.toNat? | throw (IO.userError "expected an exit status")
     unless status < 256 do throw (IO.userError "exit status must fit in one byte")
     LinkReference.Command.runBoth status path rest

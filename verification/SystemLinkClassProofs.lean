@@ -70,6 +70,34 @@ theorem ClassAt.loadedClass {c : Class m} {a t : Nat} (h : ClassAt s c a t) (ok 
   refine ⟨by omega,by omega,?_⟩
   exact (Sight.Still.part (i := 0) ⟨off,quiet⟩ (Nat.le_of_eq (Nat.zero_add _))).trans eq
 
+/-- The bytes at an address up to the first zero. -/
+def nameAt (mem : File) (a n : Nat) : Name := (read mem a n).takeWhile (· != 0)
+
+/-- The bytes that a descriptor points to are the rest of its symbol's name, with every template argument. -/
+theorem ClassAt.loadedName {c : Class m} {a t : Nat} (h : ClassAt s c a t) :
+    letters "_ZTI" ++ nameAt (s.mem l history) t (spelled x c.key).length = named x c.key := by
+  obtain ⟨p,off,quiet,eq⟩ := h.text
+  unfold nameAt
+  have whole : read (s.mem l history) t (spelled x c.key).length = spelled x c.key :=
+    (Sight.Still.part (i := 0) ⟨off,quiet⟩ (Nat.le_of_eq (Nat.zero_add _))).trans eq
+  rw [whole,spelled,List.takeWhile_append_of_pos (fun n hn => by
+    have : n ≠ 0 := fun z => c.spelling.2 (z ▸ List.mem_of_mem_drop hn)
+    simpa using this)]
+  simp only [List.takeWhile_cons,bne_self_eq_false,Bool.false_eq_true,ite_false,List.append_nil,← c.spelling.1]
+  exact List.take_append_drop 4 _
+
+/-- In two files, wherever they are loaded, two descriptors have the same name exactly if they are the same class. -/
+theorem sameType {two : ByteArray} {t : Sight m two} {k : View.Loader} {after : List Call} {c d : Class m} {a e u v : Nat}
+    (left : ClassAt s c a u) (right : ClassAt t d e v) (one : c ∈ g.classes) (other : d ∈ g.classes) :
+    nameAt (s.mem l history) u (spelled x c.key).length = nameAt (t.mem k after) v (spelled x d.key).length ↔ c = d := by
+  constructor
+  · intro same
+    refine g.same one other ?_
+    rw [← left.loadedName (l := l) (history := history),← right.loadedName (l := k) (history := after),same]
+  · rintro rfl
+    refine List.append_cancel_left (as := letters "_ZTI") ?_
+    rw [left.loadedName,right.loadedName]
+
 /-- Everything needed to walk the graph of classes in memory. -/
 theorem loadedClasses (all : g.In s) (ok : s.Meets l address) (chosen : Chosen g s l.bias address) :
     LinkReference.Dynamic.Rtti.Loaded (g.entries s) (pointers s (s.mem l history) l.bias) (s.mem l history) l.bias := by

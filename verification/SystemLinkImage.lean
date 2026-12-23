@@ -174,6 +174,8 @@ def entries : Array Entry := x.plan.actions.map x.entry
 def explicit : Array Entry := x.entries.filter fun e => !x.packed e
 def compact : List Nat := Relr.Refinement.production x.machine.word ((x.entries.filter x.packed).map (·.site)).toList
 def jumps : Array Entry := x.plan.jumps.map x.entry
+/-- All of them by the place that they write. -/
+def sites : HashMap Nat Entry := (x.entries++x.jumps).foldl (fun m e => m.insert e.site e) {}
 
 /-- The value of a dynamic symbol. -/
 def value (r : Row) : Nat :=

@@ -62,6 +62,12 @@ structure Directory (x : Image) (o : Dso) : Prop where
   /-- An older libc, which would ignore the packed table, refuses the file. -/
   capable : packs x.plan = true → ∀ l ∈ x.plan.link.source.libraries.toList, l.versions.contains "GLIBC_ABI_DT_RELR" = true →
     (letters l.soname,letters "GLIBC_ABI_DT_RELR") ∈ o.vers.requirements
+  /-- Whether the loader binds every function at the start is what the command says. -/
+  mode : Lazy.eager ⟨false,false,true⟩ o.dir.ts = x.plan.options.now
+  /-- Row `n` of the table for the PLT is about entry `n`, whose code passes this number to the loader. -/
+  late : x.machine = .x86 → ∀ s ∈ x.plan.calls.toList.zipIdx, ∃ table ∈ o.dir.ts.lookup 23,
+    ∃ p ∈ mapRange o.dir.ss o.src.bytes.size (table+24*s.2) 24, number o.src.bytes p 8 = x.jumpSlot s.2 ∧
+      number o.src.bytes (p+8) 8 = ((x.tables.rowOf[s.1]?).getD 0)*2^32+7 ∧ number o.src.bytes (p+16) 8 = 0
   /-- The file has one property note, where its headers say, with exactly these rows. -/
   noted : ∃ s, LinkReference.PropertyAudit.program (properties x.plan) o.src.bytes = .ok s
 
@@ -78,10 +84,12 @@ def directory (x : Image) (o : Dso) : Result (PLift (Directory x o)) := do
   let found ← need _ "public symbols"
   let packed ← need _ "packed relocations"
   let capable ← need _ "loader version"
+  let mode ← need _ "binding mode"
+  let late ← need _ "PLT relocation"
   let noted ← match noted : LinkReference.PropertyAudit.program (properties x.plan) o.src.bytes with
     | .ok s => pure (PLift.up ⟨s,noted⟩)
     | .error e => throw e
-  return ⟨⟨arrays.down,functions.down,init.down,fini.down,path.down,sysv.down,gnu.down,found.down,packed.down,capable.down,noted.down⟩⟩
+  return ⟨⟨arrays.down,functions.down,init.down,fini.down,path.down,sysv.down,gnu.down,found.down,packed.down,capable.down,mode.down,late.down,noted.down⟩⟩
 where
   need (p : Prop) [Decidable p] (what : String) : Result (PLift p) := CoreLink.need p s!"unexpected {what}"
 
@@ -114,6 +122,14 @@ theorem callbacks (memory : File) :
   have fini := d.array_read (name := ".fini_array") (tag := 26) (size := 28) (by decide) memory
   simp [Lifecycle.callbacks,pre,init,fini,Lifecycle.direct,d.init,d.fini]
   rfl
+
+/-- A command with `-z now` makes a file whose functions are all bound at the start, and any other command leaves them
+to the first call, unless the user of the loader asks for more. -/
+theorem binding_mode (p : Lazy.Policy) : Lazy.eager p o.dir.ts = (p.now || x.plan.options.now) := by
+  have h := d.mode
+  unfold Lazy.eager at h ⊢
+  simp only [Bool.false_or] at h
+  rw [Bool.or_assoc,Bool.or_assoc,← Bool.or_assoc (o.dir.ts.lookup 24).isSome,h]
 
 /-- The directories of the command, in the tag that it chose, decide where the loader looks for each library. -/
 theorem directories {e : Search.Entry} {s : Search.Space} {file : List Nat} {parents : Search.Paths} {f : Search.Opened}

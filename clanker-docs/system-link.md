@@ -238,6 +238,16 @@ With `--leaf`, all calls must be to functions that call nothing. `SameCalls` the
 a function of the same module, name, version and code.
 [The test](../verification/system_link_run.py) uses files from all four linkers.
 
+**Instructions that use the GOT.** `SystemLinkRunMain operands FILE ARGUMENT...` looks at each such instruction of the inputs in the file of
+another linker. [Either it is still there](../verification/SystemLinkOperands.lean) and takes the address that the loader finds for its symbol
+(`Kept.loaded`), or it is a `lea` with the same address (`Direct.loaded`). A conditional move keeps its condition (`Kept.moves`).
+A call, or a comparison with the address in the instruction, is counted but not followed.
+
+**First use of thread-local storage.** A thread's first access through a pair in the GOT or a descriptor
+[makes a block](../verification/SystemLinkTlsFirst.lean) with the bytes of the library's file (`first_dynamic`). If GNU ld lets old loaders fill in
+descriptors late, [its code](../verification/SystemLinkDescriptorStub.lean) passes them the second word of the GOT and changes no register
+(`DescriptorStub.enters`). `SystemLinkRunMain plt` checks this code together with the unwind records of the PLT.
+
 **Unwinding.** [`SystemLinkUnwindMain`](../verification/SystemLinkUnwindMain.lean) takes a file of another linker and
 the linker command, compares the file with the plan and then looks for the unwind information of the inputs, both there and
 in our own link:
@@ -306,6 +316,31 @@ These results start at the command line and hold for every image that `prepare` 
   its GOT entry is zero ([`Names.weak_zero`](../verification/SystemLinkDirectory.lean)).
 - **Exports.** The file defines its exports and copies of library data, and nothing else. A program publishes only
   what a library mentions or an option asks for.
+
+### Where each relocation comes from
+
+Nothing in the output is without a cause:
+
+- [Each GOT entry, PLT entry, copy and dynamic relocation](../verification/SystemLinkOrigin.lean) of a plan has a relocation of an input
+  section that asks for it (`Plan.Traced.cause`), or it is for an indirect function that the file exports. The loader finds no other relocation
+  in the finished file (`request_caused`). This holds for every machine.
+- For a dynamic x86-64 link without code folding, [that section is one of an input object](../verification/SystemLinkOriginFiles.lean), and the
+  relocation has only moved together with an unwind record or an old table of constructors.
+- [The object](../verification/LinkReferenceSystemOrigin.lean) is a file that the command read, or a member of an archive, and the relocation is
+  a row of a relocation table in its bytes (`uses_disk`).
+
+In the file of another linker, the loader also writes in an input section only where a relocation of that section is
+([`write_listed`](../verification/SystemLinkOriginBoth.lean)), and looks up only names that a relocation of the inputs asks for, with the same
+library and version (`OnlyAsked`).
+
+[`LinkReferenceSystemGraphMain`](../verification/LinkReferenceSystemGraphMain.lean) checks this for a program and all its libraries. It takes a
+JSON list of the recorded commands with the files that they read, providers first, and links each command itself with its own earlier outputs
+and once more with those of the other linker. Both lead to the same choice of libraries, the programs load alike, and no library may come
+from outside the list:
+
+```sh
+python3 verification/system_link_graph.py "$LEAN_PATH/LinkReferenceSystemGraphMain" --linker target/debug/bald-elf
+```
 
 ## Comparing other linkers
 
