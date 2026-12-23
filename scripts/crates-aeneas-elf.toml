@@ -1029,7 +1029,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["writte
 roots = ["crate::_::cie", "crate::_::fde"]
 include = ["bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize"]
 cases = "FrameCollectCases"
-modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"] }
+modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], FrameOnce = ["once"] }
 
 [output-eh-reloc]
 uses = ["eh-frame-hdr", "eh-frame"]

@@ -374,10 +374,6 @@ are about single functions. Stream 84 should remove the last of these:
   a scan of its own section, and each row is the result of its fragment, moved by the base of its shard. This also covers
   the parallel scan of a large section (`bald-layout-bin-merge-parts`) and the grouped route (`bald-layout-bin-merge-grouped`).
 
-**Assumptions about unwind records.** `image` in
-[FrameImage](../verification/aeneas/FrameImage.lean) assumes these of the Rust around the
-functions it proves. Aeneas does not translate the first two functions, which hold borrows of the
-
 **Assumptions about unwind records.** The theorems in
 [FrameImage](../verification/aeneas/FrameImage.lean) assume these of the Rust around the
 functions that they prove. Aeneas does not translate that code, which holds borrows of the
@@ -980,17 +976,12 @@ These parts have no proof about Rust yet:
 - **Fields of `Addressed` without a theorem.** `linked`, `entry` (`bald-layout-assign-finish`),
   `placed` and `compact`.
 
-**Stream 88 so far.** [Proved](aeneas.md#small-crates-from-one-catalog): how the code address and size of
-an FDE are read, and every byte of a narrow `.eh_frame_hdr` for a sorted table. Left: which records
-are kept and where they go, their relocated fields, the sorted table itself, the rewriting of absolute
-encodings, and the stage statement.
-
 **Stream 88 so far.** Its claim, `UnwindClaim` in [BaldStages](../verification/aeneas/BaldStages.lean), is not proved.
 [FrameImage](../verification/aeneas/FrameImage.lean) proves that the bytes of `.eh_frame` and `.eh_frame_hdr` hold the
 cells of the reference's encoder, under the [assumptions about unwind records](#stream-10-rust-equivalence).
 [FrameIndexed](../verification/aeneas/FrameIndexed.lean) derives `Frames.Audit.Indexed` from these cells, the main part of
 `sound`. [FrameCovers](../verification/aeneas/FrameCovers.lean) proves `covers`. Left: show that the loads of the plan hold
-both sections and that the displacements reach, show that Bald keeps one CIE, prove the
+both sections and that the displacements reach, prove the
 rest of the claim (`touches`, `sizes` and `complete`), and replace the assumptions with proofs, starting
 with `write_run` and `parse_records`. Bald only rewrites absolute encodings (`bald-eh-frame-rewrite`) in position-independent output, so static links don't need that crate.
 

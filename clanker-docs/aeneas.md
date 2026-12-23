@@ -1223,6 +1223,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   without loops.
 - [FrameCollect](../verification/aeneas/FrameCollect.lean): the steps of the collector for small links
   keep records without gaps, number the CIEs, and give each FDE an earlier CIE.
+- [FrameOnce](../verification/aeneas/FrameOnce.lean): if all inputs have the same CIE, these steps keep it once,
+  before all of the FDEs.
 - [FrameImage](../verification/aeneas/FrameImage.lean) joins these. By `image`, if the reference
   encodes some CIEs with their live FDEs, and Bald keeps that order, its `.eh_frame` and `.eh_frame_hdr` hold every
   cell that the reference writes. Bald keeps the order of the inputs, where the FDEs of a shared CIE are
