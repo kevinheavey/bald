@@ -972,6 +972,34 @@ fn a_link_that_discards_locals_lists_none_of_a_replaced_object() {
     assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]));
 }
 
+/// `-z unique-symbol` numbers the locals of a name over all the objects,
+/// which an edit of one may number again.
+#[test]
+fn numbered_local_symbols_keep_their_numbers_after_an_edit() {
+    let Some((mut t, main)) = replacement_main() else { return };
+    let helper = "static int __attribute__((noinline)) helper(int x)";
+    let b = |body: &str| {
+        format!(
+            "int other(int); {helper} {{ {body} return x * 7 + 2; }}\n\
+             int value(int x) {{ return helper(x) + other(x); }} const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let other = t.pie("c.c", &format!("{helper} {{ return x + 9; }}\nint other(int x) {{ return helper(x); }}\n"));
+    let inputs = [main, t.pie("b.c", &b("")), other];
+    let helpers = |t: &TestDir, image: &str| {
+        let mut command = pie_command(t, image, &["-Wl,-z,unique-symbol"], &inputs);
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"));
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["-sW"], &t.path(image));
+        let names = symbols.lines().filter_map(|line| line.split_whitespace().nth(7));
+        let mut names: Vec<_> = names.filter(|name| name.starts_with("helper")).map(str::to_owned).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(helpers(&t, "out"), ["helper.0", "helper.1"]);
+    t.pie("b.c", &b("for (int i = 0; i < x; i++) __asm__ volatile(\"nop\");"));
+    assert_eq!(helpers(&t, "out"), helpers(&t, "fresh"));
+}
+
 #[test]
 fn repeated_hidden_global_replacements_keep_one_current_definition() {
     let Some(mut t) = TestDir::x86_64() else { return };
