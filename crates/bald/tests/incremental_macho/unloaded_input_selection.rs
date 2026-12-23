@@ -768,3 +768,23 @@ fn a_new_reference_can_change_which_weak_copy_is_read_first() {
         t.agrees(&["anchor.o", "libunused.a", "user.o"], true);
     }
 }
+
+/// An object that starts to define a name takes it from the archive member
+/// that supplied it, which then does not load, also where the same edit
+/// changes the member.
+#[test]
+fn a_name_defined_outside_an_edited_member_unloads_it() {
+    let Some(t) = have_arm64_clang().then(Project::new) else { return };
+    let copy = |hidden: &str| format!(".globl _w\n{hidden}.weak_definition _w\n.p2align 3\n_w: .quad 6\n");
+    let anchor = ".data\n.p2align 3\n.globl _anchor\n_anchor: .quad _w\n";
+    for (held, added) in
+        [(copy(".private_extern _w\n"), ".globl _w\n.p2align 3\n_w: .quad 7\n".to_owned()), (copy(""), copy(""))]
+    {
+        for (value, extra) in [(1, ""), (2, &*added)] {
+            t.compile("unused", "arm64", &format!(".data\n.globl _member\n.p2align 3\n_member: .quad {value}\n{held}"));
+            t.archive();
+            t.compile("anchor", "arm64", &format!("{anchor}{extra}.subsections_via_symbols\n"));
+            t.agrees(&["anchor.o", "libunused.a"], true);
+        }
+    }
+}
