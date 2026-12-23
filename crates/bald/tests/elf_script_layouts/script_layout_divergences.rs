@@ -426,3 +426,16 @@ fn lld_version_scripts_classify_versioned_names_before_trimming_in_every_link() 
         check(&linker, t.dir.path(), &[&object]);
     }
 }
+
+/// `.data`'s load address lies below `.text`'s in the same LOAD and does not
+/// hold there, as in LLD. The empty `.bss` after it has the address behind the
+/// one `.data` asked for, which must not become the LOAD's `p_paddr`.
+#[test]
+fn lld_empty_section_does_not_lower_its_segments_load_address() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let object = t.object("low.s", ".text\n.globl _start\n_start: ret\n.balign 4\n.data\n.zero 0x20\n.bss\n");
+    let script = "PHDRS { all PT_LOAD; } SECTIONS { . = 0x100000; .text : AT(0x3000000) { *(.text) } :all\n\
+        .data : AT(0x200000) { *(.data) } :all .bss : { *(.bss) } :all }\n";
+    let image = link(&t, "ld.lld", script, &[&object], &[]);
+    assert_eq!(phdrs(&image, "LOAD"), [(0x100000, 0x3000000, 0x24, 0x24)]);
+}
