@@ -118,3 +118,32 @@ fn a_losing_wrapped_definition_needs_no_wrapper() {
         }
     }
 }
+
+/// A reference that `--wrap` redirects has the visibility of the wrapper, not
+/// of the wrapped name: the loader still gives the address of a missing
+/// wrapper when the first reference to the wrapped function was hidden.
+#[test]
+fn a_hidden_reference_does_not_hide_the_missing_wrapper() {
+    let Some(t) = W::new() else { return };
+    let pic = &["-fPIC", "-fvisibility=default"][..];
+    let hidden = t.obj(
+        "wrap_hidden",
+        "__attribute__((visibility(\"hidden\"))) void f(int*); int g(void){int x=5; f(&x); return x;}",
+        pic,
+    );
+    let weak = t.obj(
+        "wrap_weak_address",
+        "__attribute__((weak)) void f(int*); int h(void){int x=5; if(!f) return -1; f(&x); return x;}",
+        pic,
+    );
+    for inputs in [[&hidden, &weak], [&weak, &hidden]] {
+        let [bald, lld] = [BALD, LLD].map(|linker| {
+            let out = t.path(&format!("wrap_hidden_{linker:?}.wasm"));
+            let flags = ["--no-entry", "--unresolved-symbols=import-dynamic", "--wrap=f", "--export=g", "--export=h"];
+            t.run_ok(linker, &[&flags[..], &[p(inputs[0]), p(inputs[1]), "-o", p(&out)]].concat());
+            listing(&out)
+        });
+        assert!(lld.0.contains(&"GOT.func.__wrap_f:global".to_owned()), "{lld:?}");
+        assert_eq!(bald, lld);
+    }
+}

@@ -253,15 +253,17 @@ pub fn apply<'a>(
         let real = storage.retain(format!("__real_{name}")).as_str();
         let original_rank = objects[original.0].symbol_ranks.get(original.1).copied().unwrap_or(usize::MAX);
         let wrapper = storage.retain(wrapper).as_str();
+        let visibility = objects[target.0].symbols[target.1].flags & 4;
         // The link makes these functions and binds them by name, so __real_
         // of one is a reference to that name, not an alias of the reference.
         let made = matches!(name.as_str(), "__wasm_call_ctors" | "__wasm_init_tls" | "__wasm_apply_data_relocs");
         if made && !relocatable && objects[original.0].symbols[original.1].undefined() {
-            actions.insert(real, (Some(storage.retain(name.clone()).as_str()), original_rank));
+            let hidden = objects[original.0].symbols[original.1].flags & 4;
+            actions.insert(real, (Some((storage.retain(name.clone()).as_str(), hidden)), original_rank));
             renames.insert(name.as_str(), wrapper);
             targets.push((wrapper, target));
             let rank = objects[target.0].symbol_ranks.get(target.1).copied().unwrap_or(usize::MAX);
-            actions.insert(name.as_str(), (Some(wrapper), rank));
+            actions.insert(name.as_str(), (Some((wrapper, visibility)), rank));
             continue;
         }
         // As in wasm-ld, a later --wrap's __real_ mapping overrides an earlier wrap of that name.
@@ -289,7 +291,7 @@ pub fn apply<'a>(
         }
         actions.insert(
             name.as_str(),
-            (Some(wrapper), objects[target.0].symbol_ranks.get(target.1).copied().unwrap_or(usize::MAX)),
+            (Some((wrapper, visibility)), objects[target.0].symbol_ranks.get(target.1).copied().unwrap_or(usize::MAX)),
         );
         renames.insert(name.as_str(), wrapper);
         if !split {
@@ -315,8 +317,10 @@ pub fn apply<'a>(
                 && !kept.contains(&(i, si))
                 && let Some(&(wrapper, rank)) = actions.get(s.name)
             {
-                if let Some(wrapper) = wrapper {
+                if let Some((wrapper, visibility)) = wrapper {
                     if s.undefined() {
+                        // Nor does its visibility apply to the wrapper.
+                        s.flags = s.flags & !4 | visibility;
                         object.redirected_imports.push(si);
                     }
                     s.name = wrapper;
