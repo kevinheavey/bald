@@ -21,9 +21,6 @@ if [[ -n "$mode" && "$OSTYPE" == linux* && "${BALD_TEST_SUBREAPER:-}" != 1 ]]; t
     exec python3 scripts/test-subreaper.py bash scripts/check-relr-proof.sh "$@"
 fi
 scripts/check-lean-version.sh
-# Some probes run outside the checkout, beyond the reach of elan's project pin.
-lean_prefix=$(lean --print-prefix)
-export PATH="$lean_prefix/bin:$PATH"
 # Keep a partial run visible when external artifacts have not been supplied.
 sources=(BALD_LINUX_BINFMT BALD_GLIBC_TLS_SOURCE BALD_GLIBC_WAIT_SOURCE)
 if [[ -n "$mode" ]]; then
@@ -40,6 +37,19 @@ out=$(mktemp -d)
 # Join outstanding checks even on an early exit, before removing their inputs.
 trap 'wait; rm -r -- "$out"' EXIT
 export LEAN_PATH="$out"
+
+# Some probes run outside the checkout, beyond the reach of elan's project pin.
+# Lean's own Clang stays out: it knows only x86 and has no headers, and leanc
+# finds it without PATH.
+lean_bin=$(lean --print-prefix)/bin
+mkdir "$out/commands"
+for command in "$lean_bin"/*; do
+    [[ ${command##*/} == clang ]] || ln -s "$command" "$out/commands/"
+done
+path=:$PATH:
+path=${path//":$lean_bin:"/:}
+path=${path#:}
+export PATH="$out/commands:${path%:}"
 
 dynamic_replays=()
 if [[ $mode == --images || $mode == --dynamic ]]; then

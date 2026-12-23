@@ -173,8 +173,6 @@ jobs:
       - name: Compare larger Mach-O programs
         if: matrix.suite == 'formats'
         run: |
-          # Lean brings a Clang without headers, which must not come first.
-          export PATH="/usr/bin:$PATH"
           scripts/difftest-macho-apps.py "$RUNNER_TEMP/macho-apps" lua-x86_64 liblua-x86_64 ninja-x86_64 \
             --variant plain --variant icf --variant dead --bald target/debug/bald-macho
 
