@@ -26,6 +26,7 @@ mod gnu_archive_scan_order;
 mod gnu_delay_load_readonly_idata;
 mod gnu_i386_implib_names;
 mod gnu_member_order_sweep;
+mod gnu_partial_links;
 mod gnu_pe_fixup_implib_and_image_base;
 mod gnu_pe_harness_archives;
 mod gnu_pe_harness_sections;

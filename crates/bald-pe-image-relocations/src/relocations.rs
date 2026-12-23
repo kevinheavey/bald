@@ -277,6 +277,15 @@ fn apply_section(
             {
                 return Ok(Step::Skip);
             }
+            // `ld -r` leaves a section symbol without a section for each COMDAT
+            // copy it drops, which GNU ld binds to zero.
+            Err(_) if opts.mingw && bald_pe_resolve_target::dropped_by_partial_link(symbol) => {
+                return Ok(if dwarf || object.section_name_at(si) == b".eh_frame" {
+                    Step::Discarded { unloaded: true }
+                } else {
+                    Step::Skip
+                });
+            }
             // Debug information about code COMDAT selection or GC dropped
             // names address zero, as in GNU ld.
             Err(_) if dwarf && symbol.section_number > 0 => {

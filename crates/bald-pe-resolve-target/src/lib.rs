@@ -28,6 +28,14 @@ pub fn ignored_local(symbol: &bald_coff_types::Symbol, placements: &[Placement])
         && placements.get(symbol.section_number as usize - 1).is_some_and(Placement::discarded)
 }
 
+/// The section symbol GNU `ld -r` leaves of a COMDAT copy it dropped: local,
+/// with a section definition, but in no section.
+pub fn dropped_by_partial_link(symbol: &Symbol) -> bool {
+    symbol.section_number == 0
+        && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
+        && symbol.aux_count != 0
+}
+
 /// Symbols COFF deliberately does not enter into the linker symbol table.
 /// A discarded COMDAT's external can still bind to its winner, and LLD and
 /// GNU ld take an external of a REMOVE section as undefined; the other
