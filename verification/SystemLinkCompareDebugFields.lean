@@ -233,11 +233,24 @@ def Context.lacks (c : Context) (k : Key) (inside : Nat) : Bool := (do
   return !c.file.rows.any fun r => r.allocated && r.kind != 8 && r.flags &&& 5 == 0 && r.size ≥ size &&
     (List.range (r.size-size+1)).any fun p => (List.range size).all fun q => c.file.bytes.get! (r.start+p+q) == d.data.get! (first+q)).getD false
 
-/-- Check every field and byte. Sections that debug information calls gone, although
+/-- The section of the program that a relocation counts from. -/
+def Context.holder (c : Context) (i : Nat) (u : Input) (r : Reloc) : Option Key := do
+  let s ← u.object.symbols[r.sym]?
+  let (j,t) ← if s.isLocal then some (i,s) else c.owners[s.name]?
+  guard (t.sect != 0 && t.sect < 0x100000000)
+  match c.dead[(j,t.sect-1)]? with
+  | some other => other
+  | none => some (j,t.sect-1)
+
+/-- Check every field and byte. LLD calls a folded function gone, except in line tables, if an equal
+one is in its place. Sections that debug information calls gone, although
 they are part of our own link, are an error. -/
 def Context.fields (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) : Check Compared := do
   let part := "debug information"
   let mut out : Compared := {}
+  let crowds := c.crowds at_
+  let shares := fun (k : Key) => (at_[k]?).any crowds.contains
+  let mut hidden : Std.HashSet Key := {}
   let mut fields : Array (Array (Nat × Nat × Aim)) := sheet.data.map fun _ => #[]
   for h : i in [:c.units.size] do
     let u := c.units[i]
@@ -255,9 +268,13 @@ def Context.fields (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) :
         let targets := match act with
           | .pcrel _ => targets.map (Aim.less · (base+r.offset))
           | _ => targets
-        let target ← match targets.find? fun t => decide (t.Is width v) with
-          | some t => pure t
-          | none => match extra with
+        let folded := (c.holder i u r).filter fun k => s.name != ascii ".debug_line" && shares k && (tombstones width).contains v
+        let target ← match targets.find? fun t => decide (t.Is width v), folded with
+          | some t, _ => pure t
+          | none, some k =>
+            hidden := hidden.insert k
+            pure Aim.gone
+          | none, none => match extra with
             | some (k,inside,after) =>
               -- A merged constant, which can be anywhere.
               if (c.section? k).any solid then wrong part s!"{where_} names a place without known contents"
@@ -269,6 +286,8 @@ def Context.fields (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) :
         if let (.gone,some (k,_,_)) := (target,extra) then
           must (!(c.section? k).any solid || !c.kept k) part s!"{where_} says that {c.label k} is not in the program"
         fields := fields.modify o (·.push (base+r.offset,width,target))
+  for (a,ks) in crowds.toList do
+    must (ks.any (!hidden.contains ·)) part s!"no function at {a} is in the program"
   for h : o in [:sheet.own.outputs.size] do
     let own := sheet.own.outputs[o]
     let some data := sheet.data[o]? | continue

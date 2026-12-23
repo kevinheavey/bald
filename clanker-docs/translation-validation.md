@@ -61,7 +61,6 @@ Each such program still works.
 
 **Partly lost.**
 
-- With `--icf`, symbol tables and `--emit-relocs` records are not checked.
 - The LTO check no longer reads the sizes and limits of the native output. The Lean comparison covers its content.
 - The Rust validator could compare an image with the one before it, to explain old bytes. Lean judges
   each link alone, so it accepts any old bytes that nothing reaches.
