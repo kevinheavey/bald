@@ -511,10 +511,10 @@ def tries(work, path):
     own = [(name, uleb({"regular": 0, "threadLocal": 1}[kind] | (4 if weak == "weak" else 0))+uleb(int(value, 16)))
            for name, weak, kind, value in dump(path)["export"]]
     stub, code = (next(int(r[2], 16) for r in dump(path)["section"] if r[1] == name) for name in ("__stubs", "__text"))
-    extra = [("_again", b"\x08\x01_printf\0", ["-", "reexport", "0", "_printf"]),
-             ("_own", b"\x0c\x01\0", ["weak", "reexport", "0", "_own"]),
+    extra = [("_again", b"\x08\x01_printf\0", ["-", "reexport", "0", "_printf", "-"]),
+             ("_own", b"\x0c\x01\0", ["weak", "reexport", "0", "_own", "-"]),
              # A thread-local, as Bald and Apple's linker write it.
-             ("_each", b"\x09\x01\0", ["-", "reexport", "0", "_each"]),
+             ("_each", b"\x09\x01\0", ["-", "reexport", "0", "_each", "thread"]),
              ("_choose", b"\x10"+uleb(stub)+uleb(code), ["-", "resolver", hex(stub), hex(code)]),
              ("_fixed", b"\x02"+uleb(0x1234), ["-", "absolute", "0x1234"])]
 

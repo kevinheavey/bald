@@ -901,6 +901,9 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
         if (c.v.symbol c.b i).any fun s => !s.defined && s.version == want.version then
           require ((raw i).any fun p => weak (bytes c.b (p+4)/16) == weak x.tables.rows[row]!.binding)
             s!"different binding of {describe c k}"
+          let index := (c.v.tags.lookup 0x6ffffff0).bind fun t => c.v.offset c.b (t+2*i) 2
+          require (weak x.tables.rows[row]!.binding || !(index.any fun p => c.v.optional.contains (number c.b p 2)))
+            s!"optional version of {describe c k}"
       continue
     let found := (c.rows.getD want.name []).filterMap fun i => ((c.v.symbol c.b i).filter fun s =>
       s.defined && s.tag == want.tag).map (i,·)

@@ -8,7 +8,7 @@ import tempfile
 
 from link_libc import ARGS
 from link_libc_rust import SOURCE, execute
-from link_reference_tools import at, require, run
+from link_reference_tools import at, compare_linked, require, run
 
 
 HOST = Path(__file__).with_suffix(".c").resolve()
@@ -90,7 +90,7 @@ def compare(ref, replay, bald, rustc, runtime):
     for flags in [["-fuse-ld=bfd"]] + ([["-B./bin/"]] if bald else []):
         run("gcc", *flags, "-pie", "-Wl,-rpath,"+str(libdir), "-o", "other", obj, runtime, "-lgcc_s")
         execute(Path("other"), False)
-        run(ref, "--compare-unwind", "other", *args)
+        compare_linked(ref, "other")
     return count
 
 

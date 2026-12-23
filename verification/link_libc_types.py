@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic import damaged, sections
 from link_libc import ARGS
 from link_libc_cxx import FLAGS, SOURCE
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import at, compare_linked, rela_entries, require, run, symbol_name
 
 
 RANGE = b"_ZTISt12out_of_range"
@@ -85,8 +85,8 @@ def replay(ref, bald, name, second, flags):
     src = SOURCE.replace("catch (...)", "catch (const std::out_of_range&)")
     names = [RANGE]
     if second:
-        clause, symbol_name = second
-        names.append(symbol_name)
+        clause, second_name = second
+        names.append(second_name)
         src = src.replace("return v.at(i);", "if (i == 2) std::__throw_bad_alloc(); return v.at(i);")
         src = src.replace("return cleaned;\n    }",
                           "return cleaned;\n    } catch ("+clause+") { return cleaned+2; }")
@@ -107,7 +107,7 @@ def replay(ref, bald, name, second, flags):
         other = Path(name+"-"+linker)
         run("g++", *extra, "-pie", "-o", other, obj)
         exercise(other, bool(second))
-        run(ref, "--compare-unwind", other, *ARGS, obj)
+        compare_linked(ref, other)
 
 
 def main():

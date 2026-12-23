@@ -10,7 +10,7 @@ from link_dynamic import damaged, frame_index, sections
 from link_dynamic_objects import link
 from link_libc import ARGS
 from link_libc_types import exercise
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, rela_entries, require, run, symbol_name
 
 
 DRIVER = """
@@ -132,7 +132,7 @@ def programs(ref, bald):
         for option in ["-fuse-ld=bfd"] + (["-B./bin/"] if bald else []):
             run("g++", "-pie", option, "-o", "other", *objects)
             exercise(Path("other"), True)
-            run(ref, "--compare-unwind", "other", *ARGS, *objects)
+            compare_linked(ref, "other")
 
 
 def main():

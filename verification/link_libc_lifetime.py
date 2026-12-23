@@ -12,7 +12,7 @@ from link_dynamic_objects import compile_c, link
 from link_dynamic_relr import PACK, decode
 from link_libc import ARGS
 from link_reference_frame_audit import without_sections
-from link_reference_tools import at, named_sections, rela_entries, require, run
+from link_reference_tools import at, compare_linked, named_sections, refuse_linked, rela_entries, require, run
 
 
 HEADER = """
@@ -132,7 +132,7 @@ def inspect(ref, path, args, packed):
 
 
 def compare(ref, args, clang):
-    run(ref, "--compare-unwind", "other", *args)
+    compare_linked(ref, "other")
     data = Path("other").read_bytes()
     sec = sections(data)
     rows = [(p, site, addend) for p, site, kind, _, addend in
@@ -145,7 +145,7 @@ def compare(ref, args, clang):
         bad = bytearray(data)
         bad[p] ^= 8
         Path("changed").write_bytes(bad)
-        run(ref, "--compare-unwind", "changed", *args, failure=message)
+        refuse_linked(ref, "changed")
 
     # The handle, registration variable and any remaining GOT copy.
     for p in pointers:
@@ -207,7 +207,7 @@ def main():
                 run("g++", driver, "-pie", "-Wl,--hash-style=both", "only.o", "-o", "native")
                 data = without_sections(Path("native").read_bytes())
                 Path("stripped").write_bytes(data)
-                run(ref, "--compare-unwind", "stripped", *ARGS, "only.o")
+                compare_linked(ref, "stripped")
                 bad = bytearray(data)
                 image = Path("native").read_bytes()
                 [slot] = [p+16 for p, site, kind, _, addend in
@@ -217,8 +217,7 @@ def main():
                 # comparison reaches the application's registration sites.
                 bad[slot] ^= 8
                 Path("stripped").write_bytes(bad)
-                run(ref, "--compare-unwind", "stripped", *ARGS, "only.o",
-                    failure="different startup callbacks")
+                refuse_linked(ref, "stripped")
         compile_c("gcc", "conflict.o", "void *__dso_handle;")
         run(ref, "-o", "bad", *options, "conflict.o", failure="invalid __dso_handle declaration")
     print("C++ TLS retry, pthread and process destruction order, RELA and RELR handles passed")

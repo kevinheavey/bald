@@ -388,3 +388,19 @@ pools); work on threads of its own (`bald-macho-finish-emit`,
 `bald-relink-strategy`, `bald-input`'s large-stack expansion); and one
 test helper (`bald-jobserver-unix`). `grep -rn "Par::enter\|Par::install\|Par::broadcast\|spawn_on" crates --include=*.rs`
 lists them; each carries an `#[expect(.., reason = "a root: ..")]`.
+
+## Waiting on a channel or thread for queued work
+
+The type checker does not see a plain `recv` or `join` that waits for work
+in a pool. One such wait hung Mach-O links; a review for others found one
+in PE links that could:
+
+- A worker must not block on a job it queued itself. Rayon may wake nobody
+  for a job pushed to the pusher's own queue and leaves it to the pusher.
+  Claim the job and run it when no worker has started it
+  (`bald-output-clone`'s `Pending`), or call `par.yield_local()` before
+  blocking (`bald-macho-write`'s `next_gathered`).
+- A job must not block on another job of the same pool: a worker that waits
+  for part of the second may take the first, which then waits for work below
+  it on its own stack. Wait on a thread outside the pool, before entering it
+  (`bald-pe-write-record`'s `archives`).

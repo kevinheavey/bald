@@ -68,19 +68,19 @@ theorem store_read {bytes p n memory a} (ha : a < memory.data.size) :
         rw [ite_eq_right (by omega)]
 
 /-- What `byteAt` finds in one segment. -/
-def segmentByte (a : Nat) (d : Data) : Option UInt8 :=
+def segmentByte (m : Module) (a : Nat) (d : Data) : Option UInt8 :=
   match d.placement with
-  | .active 0 e => (constant? e).bind fun p => if p ≤ a then d.bytes[a-p]? else none
+  | .active 0 e => (origin? m e).bind fun p => if p ≤ a then d.bytes[a-p]? else none
   | _ => none
 
-def storeSegment (memory : ByteArray) (d : Data) : ByteArray :=
+def storeSegment (m : Module) (memory : ByteArray) (d : Data) : ByteArray :=
   match d.placement with
-  | .active 0 e => match constant? e with
+  | .active 0 e => match origin? m e with
     | some p => store d.bytes p d.bytes.size memory
     | none => memory
   | _ => memory
 
-theorem storeSegment_size {memory d} : (storeSegment memory d).data.size = memory.data.size := by
+theorem storeSegment_size {memory d} : (storeSegment m memory d).data.size = memory.data.size := by
   unfold storeSegment
   split
   · split
@@ -89,7 +89,7 @@ theorem storeSegment_size {memory d} : (storeSegment memory d).data.size = memor
   · rfl
 
 theorem storeSegment_read {memory d a} (ha : a < memory.data.size) :
-    ((storeSegment memory d).data[a]?).getD 0 = (segmentByte a d).getD ((memory.data[a]?).getD 0) := by
+    ((storeSegment m memory d).data[a]?).getD 0 = (segmentByte m a d).getD ((memory.data[a]?).getD 0) := by
   unfold storeSegment segmentByte
   split
   · split
@@ -106,19 +106,19 @@ theorem storeSegment_read {memory d a} (ha : a < memory.data.size) :
 
 /-- The whole memory of a module when it starts. -/
 def startMemory (m : Module) : ByteArray :=
-  m.data.toList.foldl storeSegment (zeros (memorySize m) (.emptyWithCapacity (memorySize m)))
+  m.data.toList.foldl (storeSegment m) (zeros (memorySize m) (.emptyWithCapacity (memorySize m)))
 
 theorem foldl_read {segments : List Data} {memory : ByteArray} {a} (ha : a < memory.data.size) :
-    ((segments.foldl storeSegment memory).data[a]?).getD 0 =
-      (segments.reverse.findSome? (segmentByte a)).getD ((memory.data[a]?).getD 0) := by
+    ((segments.foldl (storeSegment m) memory).data[a]?).getD 0 =
+      (segments.reverse.findSome? (segmentByte m a)).getD ((memory.data[a]?).getD 0) := by
   induction segments generalizing memory with
   | nil => rfl
   | cons d rest ih =>
     rw [List.foldl_cons, ih (by rwa [storeSegment_size]), storeSegment_read ha, List.reverse_cons,
       List.findSome?_append]
-    cases rest.reverse.findSome? (segmentByte a) with
+    cases rest.reverse.findSome? (segmentByte m a) with
     | some b => rfl
-    | none => cases h : segmentByte a d <;> simp [h]
+    | none => cases h : segmentByte m a d <;> simp [h]
 
 theorem startMemory_read {m a} (ha : a < memorySize m) : readByte (startMemory m) a = byteAt m a := by
   have hz : a < (zeros (memorySize m) (.emptyWithCapacity (memorySize m))).data.size := by

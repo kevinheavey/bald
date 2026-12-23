@@ -116,7 +116,7 @@ def flags (x : Output) (externals : List OutputSymbol) (pointers : List Pointer)
   let o := x.job.options
   let bit := fun (test : Bool) (value : Nat) => if test then value else 0
   bit (!o.lookup && o.dynamic.isEmpty) 1+4+0x80+
-    bit (externals.any (·.desc &&& 0x80 != 0) || !x.replacing.isEmpty) 0x8000+
+    bit (externals.any (·.desc &&& 0x80 != 0) || x.reexports.any (·.weak) || !x.replacing.isEmpty) 0x8000+
     bit (pointers.any fun p => p.word matches .bind .weak ..) 0x10000+
     bit (o.kind == .library && x.plan.dependencies.all (·.loading != .reexport)) 0x100000+
     bit (o.kind == .program) 0x200000+bit o.strippable 0x400000+

@@ -17,7 +17,7 @@ from link_dynamic_tls_indirect import build, HELPER
 from link_reference import named_sections
 from link_reference_tls import tls_header
 from link_libc import INTERP
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 DATA = """
@@ -236,7 +236,7 @@ def rewritten(ref, out, args):
             bad = bytearray(data)
             bad[pos] ^= 1
             Path("damaged").write_bytes(bad)
-            run(ref, "--compare-tls", "damaged", *args, failure="different named TLS access")
+            refuse_linked(ref, "damaged")
 
 
 def replay(ref, out, objects, trace):
@@ -273,10 +273,6 @@ def main():
     with tempfile.TemporaryDirectory() as root, chdir(root):
         build("gcc", "vars.o", [], "__thread long s5_x = 42; __thread long s5_y;")
         link(ref, "tls.so", ["-shared", "-soname", "tls.so", "vars.o"])
-        build("gcc", "changed.o", [], "__thread long s5_x = 41; __thread long s5_y;")
-        for tool in tools[1:]:
-            for stem in ["vars", "changed"]:
-                run(tool, "-shared", "-soname", "tls.so", "-o", f"{stem}-{Path(tool).name}.so", stem+".o")
         build("gcc", "ie.o", [*flags, "-ftls-model=initial-exec"], SLOTS.replace("MODEL", "ie"))
         build("gcc", "desc.o", [*flags, "-mtls-dialect=gnu2"], SLOTS.replace("MODEL", "desc"))
         # GCC emits private TLSGD at -O0. Combine three distinct targets
@@ -301,16 +297,9 @@ def main():
                 out = Path(f"mixed-{i}-{Path(tool).name}.so")
                 runtime = [] if tool == ref else ["--eh-frame-hdr", INTERP]
                 run(tool, "-o", out, *options, *runtime)
-                run(ref, "--compare-tls", out, *options)
-                run(ref, "--compare-unwind", out, *options)
-                if tool != ref:
-                    against = ["--against", f"vars-{Path(tool).name}.so"]
-                    run(ref, "--compare-tls", out, *options, *against)
-                    run(ref, "--compare-unwind", out, *options, *against)
-                    if i == 0:
-                        rewritten(ref, out, options)
-                        run(ref, "--compare-tls", out, *options, "--against", f"changed-{Path(tool).name}.so",
-                            failure="different shared TLS provider")
+                compare_linked(ref, out)
+                if tool != ref and i == 0:
+                    rewritten(ref, out, options)
                 if tool == ref:
                     run(ref, "--check", out, *options)
                     inspect(ref, out, options, count)

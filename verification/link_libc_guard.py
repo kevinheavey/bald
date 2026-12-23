@@ -13,7 +13,7 @@ from link_dynamic_tls_compare import evidence
 from link_dynamic_tls_indirect import build
 from link_libc import ARGS, exercise
 from link_libc_throw import execute
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 FLAGS = ["-D_FORTIFY_SOURCE=3", "-fstack-protector-strong", "-fcf-protection=full"]
@@ -93,7 +93,7 @@ def expected_calls(obj):
 
 
 def inspect(ref, path, args, kind, copy):
-    run(ref, "--compare-unwind", path, *args)
+    compare_linked(ref, path)
     data = path.read_bytes()
     sec = sections(data)
     syms, rows = evidence(data)
@@ -116,7 +116,7 @@ def inspect(ref, path, args, kind, copy):
     changed = bytearray(data)
     changed[i:i+2] = data[j:j+2]
     Path("changed").write_bytes(changed)
-    run(ref, "--compare-unwind", "changed", *args, failure="changed runtime control transfer")
+    refuse_linked(ref, "changed")
 
     # Both the saved guard and the check on return use the TCB,
     # even if the application's own TLS accesses are relaxed.
@@ -128,7 +128,7 @@ def inspect(ref, path, args, kind, copy):
         changed = bytearray(data)
         changed[site+5] ^= 1
         Path("changed").write_bytes(changed)
-        run(ref, "--compare-unwind", "changed", *args, failure="different ")
+        refuse_linked(ref, "changed")
 
 
 def memory(ref, cc, drivers):
@@ -147,7 +147,7 @@ def memory(ref, cc, drivers):
         exercise(out, b"zzzz")
         names = run("readelf", "--dyn-syms", "-W", out)
         require(all(name.decode()+"@GLIBC_2.3.4 " in names for name in calls), names)
-        run(ref, "--compare-unwind", out, *opts)
+        compare_linked(ref, out)
 
 
 def shared(ref, cc, drivers, flags, kind):
@@ -171,8 +171,7 @@ def shared(ref, cc, drivers, flags, kind):
         run("gcc", driver, "-pie", "-pthread", "-Wl,-rpath,$ORIGIN/native", "client.o", native,
             "unmarked.o", "-o", "control")
         execute(Path("control"), [42])
-        for mode in ["--compare-tls", "--compare-unwind"]:
-            run(ref, mode, "control", *args, "--against", native)
+        compare_linked(ref, "control")
 
 
 def exceptions(ref, cc, drivers, flags, kind):

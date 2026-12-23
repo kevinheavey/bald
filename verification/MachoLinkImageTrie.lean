@@ -22,13 +22,12 @@ private def terminal (b : ByteArray) (base stop p : Nat) : Result (Terminal × B
   let weak := bit flags 2
   require (flags < 32) s!"unknown export flags {flags}"
   if bit flags 3 then
-    -- Apple's linker also says that it is a thread-local.
     require (flags%4 ≤ 1 ∧ !bit flags 4) s!"a re-export with flags {flags}"
     let (library,p) ← uleb b stop p
     require (library ≠ 0) "a re-export from no library"
     let (name,p) ← string b stop p
     -- An empty name stands for the export's own.
-    return (⟨.reexport (library-1) (letters name),weak⟩,name.isEmpty,p)
+    return (⟨.reexport (library-1) (letters name) (flags%4 == 1),weak⟩,name.isEmpty,p)
   let (value,p) ← uleb b stop p
   if bit flags 4 then
     require (flags%4 = 0) s!"a resolver with flags {flags}"
@@ -60,7 +59,7 @@ private def rawNode (b : ByteArray) (base start stop : Nat) (path : List UInt8) 
     let (t,same,q) ← terminal b base stop p
     require (q = p+size) s!"the export at {p} has size {q-p} and not {size}"
     match same, t.target with
-    | true, .reexport library _ => pure (some { t with target := .reexport library (letters path) })
+    | true, .reexport library _ thread => pure (some { t with target := .reexport library (letters path) thread })
     | _, _ => pure (some t)
   let count ← byte b stop (p+size)
   return ⟨own,← edges b start stop count (p+size+1)⟩

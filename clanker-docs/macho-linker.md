@@ -20,9 +20,10 @@ Run the last command where `clang` is the system's. Lean's own Clang has no head
 | Module | Step |
 | --- | --- |
 | `MachoLinkOptions` | Read the command line, export lists and the options inside objects |
+| `MachoLinkResolver` | Give each symbol with a resolver a stub, a helper and a pointer, as ordinary code and data of its object |
 | `MachoLinkInputs` | Find and read files, choose archive members, and repeat while objects ask for more libraries |
 | `MachoLinkFrames` | Give every reference of an unwind record in `__eh_frame` a relocation |
-| `MachoLinkResolve` | Choose one definition for each name |
+| `MachoLinkResolve` | Choose one definition for each name, and follow aliases |
 | `MachoLinkLive` | Divide sections into pieces and find those that something needs |
 | `MachoLinkPlan` | Decide which symbols need a stub, a GOT cell or an import. Report undefined ones |
 | `MachoLinkLayout` | Give every piece an address |
@@ -46,6 +47,7 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 - dyld fills in exactly the pointers that the relocations and cells ask for.
   Other fields hold their numbers, and no two fields share a byte.
 - Each thunk is in a section of code and jumps to its symbol or the symbol's stub.
+- An alias means the same as its target.
 - The symbol table, export trie, function starts and unwind table match the inputs.
 - The file has a signature exactly if the command or the machine asks for one.
 
@@ -59,6 +61,8 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 | `call_exact` | An arm64 call names its symbol, the symbol's stub, or a thunk that jumps there |
 | `load_exact` | An x86-64 `movq` from a cell that became `leaq` puts the symbol's address in the register |
 | `byte_exact`, `pieces_apart` | Other input bytes arrive in memory unchanged, and neither pieces nor thunks overlap |
+| `alias_exact` | Any file's use of an alias reaches the address of its target |
+| `reexport_exact` | dyld finds the names that a dylib passes on from another library, and the name there |
 | `live_exact` | A piece is in the image if and only if a chain of references leads to it from a root |
 | `unwind_exact` | From every address in a function the unwinder finds its record: the encoding, personality function, exception table, and any DWARF program |
 
@@ -101,6 +105,16 @@ layout is enough. In that layout a call takes a thunk only if it needs one. Smal
   its top bit in C++ type information.
 - **Weak definitions.** Only visible ones are shared between images. A strong
   definition that replaces a library's weak one is announced to dyld.
+- **Passing on symbols.** A dylib exports a library's symbol if `-exported_symbol` or
+  `-reexported_symbols_list` names it, or through an alias. Programs and bundles do not, as in Bald.
+  LLD does it for programs too. A listed name that no library has is an error unless it is a pattern.
+- **Aliases** come from `-alias`, `-alias_list` or an object's `N_INDR` symbol. No other name is ever
+  bound, so an alias has the same stub and pointer as its target. It is global even if the target is
+  hidden, as in Bald, while an alias in LLD is hidden with its target. A missing target is an error, where Bald only warns.
+- **Resolvers** (`.symbol_resolver`) are called by dyld when another image binds the name. Within the
+  image, the name is a stub that calls the resolver the first time. Its address there is the stub's, so it
+  differs from the one other images see. Bald refuses such symbols, and LLD links
+  them wrongly: it calls the resolver as if it were the function.
 - **Atomic output.** The linker writes a new file and renames it. macOS remembers
   the signature of a file it has run, so changing one in place would break it.
 
@@ -110,7 +124,7 @@ These are errors:
 
 - Objective-C (stream 46) and arm64e.
 - Unwind records with absolute pointers or 64-bit lengths, which Clang does not write.
-- Aliases, symbols with a resolver and LTO.
+- LTO, and weak aliases in objects.
 - Branches beyond 128 MB inside or past a function that is itself larger than about 100 MB, or with an addend.
 - Unknown options.
 
@@ -124,8 +138,8 @@ These only make the output larger or harder to debug:
 ## Tests
 
 `macho_link_basic.py` links the C, C++ and Rust programs of [the corpus](macho-programs.md) for both
-machines, runs those that Linux can, and compares the names in every image, and how each function
-unwinds, with LLD's. It checks options, errors, and that equal
+machines and runs those that Linux can. It compares the names in every image, its export trie, and how each function
+unwinds, with LLD's, or with Bald's where LLD cannot link the program. It checks options, errors, and that equal
 inputs give equal files. `MachoLinkAuditReplay` changes one byte of an image at a time, signs
 it again, and runs the audit. The test allows it to miss only changes to bytes that nothing
 reads, such as padding after names and the UUID.

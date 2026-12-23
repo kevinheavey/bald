@@ -15,7 +15,7 @@ from link_libc import ARGS
 from link_libc_rust_objects import RELAY, SOURCE, execute, inspect
 from link_libc_throw import execute as status
 from link_reference_tls import tls_header
-from link_reference_tools import rela_entries, require, run, symbol_name
+from link_reference_tools import compare_linked, refuse_linked, rela_entries, require, run, symbol_name
 
 
 THREAD = """
@@ -65,7 +65,7 @@ def standalone(ref, cc, drivers, rustc):
         run("gcc", driver, "-pie", "-pthread", "-Wl,--gc-sections", "client.o", "state.a",
             "-o", "other")
         status(Path("other"), [42])
-        run(ref, "--compare-unwind", "other", *args)
+        compare_linked(ref, "other")
 
 
 def panics(ref, cc, drivers, rustc, runtime):
@@ -87,7 +87,7 @@ def panics(ref, cc, drivers, rustc, runtime):
             run("gcc", option, "-pie", "-Wl,-rpath,"+str(runtime.parent), "-o", "other",
                 "-Wl,--no-as-needed", runtime, *inputs, "-lgcc_s")
             execute(Path("other"))
-            run(ref, "--compare-unwind", "other", *args)
+            compare_linked(ref, "other")
         if kind == "rlib":
             require("lib.rmeta" in run("ar", "t", name), "expected Rust metadata")
             image = bytearray(Path(name).read_bytes())
@@ -132,7 +132,7 @@ def chain(ref, cc, drivers):
         run("gcc", driver, "-pie", "start.a", "-o", "native")
         status(Path("native"), [42])
         preempt(Path("native"))
-        run(ref, "--compare-unwind", "native", *ARGS, "start.a")
+        compare_linked(ref, "native")
         data = bytearray(Path("native").read_bytes())
         sec = sections(data)
         rows = list(rela_entries(data, sec, ".rela.dyn"))
@@ -142,7 +142,7 @@ def chain(ref, cc, drivers):
                    symbol_name(data, sec, i, True) == b"__libc_start_main"]
         struct.pack_into("<I", data, guard+12, start)
         Path("changed").write_bytes(data)
-        run(ref, "--compare-unwind", "changed", *ARGS, "start.a", failure="changed runtime control transfer")
+        refuse_linked(ref, "changed")
 
 
 def main():

@@ -667,13 +667,13 @@ where
         // states: record the rest while the PDB is written.
         let recorded = (record && !defer).then(|| {
             scope.spawn(|| {
+                let archives = bald_pe_write_record::archives(opts);
                 #[expect(clippy::disallowed_methods, reason = "a root: the inputs are recorded on a thread of its own")]
                 let inputs = bald_par::Par::enter(|par| {
                     bald_pe_write_record::record_inputs(
                         par,
-                        objects,
-                        imports,
-                        opts,
+                        archives,
+                        (objects, imports, opts),
                         (&prepared, &symbols, &import_addresses),
                         (&interiors, &tls_alignments, &security, sentinels),
                         &file,
@@ -724,11 +724,11 @@ where
     let recording: Recording<PendingRecord<'a>> = if defer {
         let pending = move |par: &bald_par::Par, opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
             let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
+            // Sent before this job runs, or by none.
             let inputs = bald_pe_write_record::record_inputs(
                 par,
-                objects,
-                imports,
-                opts,
+                bald_pe_write_record::archives(opts),
+                (objects, imports, opts),
                 (&prepared, &symbols, &import_addresses),
                 (&interiors, &tls_alignments, &security, sentinels),
                 file,

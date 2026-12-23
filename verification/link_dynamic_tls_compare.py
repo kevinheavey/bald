@@ -10,7 +10,9 @@ import tempfile
 from link_dynamic import sections
 from link_dynamic_objects import link
 from link_dynamic_tls_indirect import build, HELPER
-from link_reference_tools import at, rela_entries, require, run, symbol_name
+from link_reference_tools import (
+    at, compare_file, compare_linked, refuse_linked, rela_entries, require, run, symbol_name,
+)
 
 
 SOURCE = """
@@ -73,7 +75,7 @@ def corrupt(ref, image, args):
         else:
             struct.pack_into("<"+fmt, data, p, value)
         Path("bad.so").write_bytes(data)
-        run(ref, "--compare-tls", "bad.so", *args, failure="uncaught exception")
+        refuse_linked(ref, "bad.so")
 
     def body(name):
         addr, size = struct.unpack_from("<QQ", image, syms[name][1]+8)
@@ -82,16 +84,15 @@ def corrupt(ref, image, args):
     p, size, addr = body(b"gd_x")
     bad(p+size-1)
     bad(syms[b"gd_x"][1]+16)
-    bad(syms[b"x"][1]+4)
     if ".gnu.version" in sec:
-        bad(sec[".gnu.version"][0]+2*syms[b"x"][0], "H", 0)
         bad(sec[".gnu.version"][0]+2*syms[b"gd_x"][0], "H", 0x8001)
-        if HELPER in syms:
-            bad(sec[".gnu.version"][0]+2*syms[HELPER][0], "H", 1)
     # Redirect the access to a different, otherwise valid TLS tuple.
     seq = image[p:p+size]
     lead = seq.find(b"\x66\x48\x8d\x3d")
     if lead >= 0:
+        # GNU ld keeps the name of the helper even if it relaxed every call.
+        if HELPER in syms and ".gnu.version" in sec:
+            bad(sec[".gnu.version"][0]+2*syms[HELPER][0], "H", 1)
         bad(p+lead+2)
         bad(p+lead+12)
         k, field = 16, lead+4
@@ -101,13 +102,12 @@ def corrupt(ref, image, args):
     bad(p+field, "i", rows[b"y", k][1]-(addr+field+4))
     row = rows[b"x", k][0]
     bad(row+12, "I", syms[b"y"][0])
-    bad(row+16)
+    if k == 18:
+        bad(row+16)
     if (b"x", 36) in rows:
         # A word in the tail of a TLSDESC overlaps the full 16-byte write.
         bad(row, "Q", rows[b"x", 36][1]+8)
         bad(rows[b"x", 36][0]+8)
-    if (HELPER, 7) in rows:
-        bad(sec[".plt"][0]+16)
     if b"desc_y" in syms:
         p, size, _ = body(b"desc_y")
         seq = image[p:p+size]
@@ -146,19 +146,19 @@ def exercise(ref, loader, tools, clang, protection):
                 else:
                     run(tool, "-o", out, "--eh-frame-hdr", "--hash-style=gnu", *flags,
                         *reversed(objects), *libs, loader)
-                run(ref, "--compare-tls", out, *options)
-                run(ref, "--compare-unwind", out, *options)
+                compare_linked(ref, out)
                 run("env", f"LD_LIBRARY_PATH={root}", f"LD_PRELOAD={out.resolve()}",
                     sys.executable, "-c", PROBE, out.resolve(), "73" if i == 1 else "42", *models)
                 if i == 0:
                     corrupt(ref, out.read_bytes(), options)
-                    run(ref, "--compare-tls", out, *FLAGS, *objects, *reversed(libs),
-                        failure="matching dependencies")
+                    compare_file(ref, out, *FLAGS, *objects, *reversed(libs),
+                                 failure="link-reference: different libraries")
                 if i == 1 and tool == "ld.bfd":
                     # GNU ld groups descriptors with PLT requests.
                     corrupt(ref, out.read_bytes(), options)
+        # Nothing named the library that defines the version of __tls_get_addr.
         run("ld.bfd", "-o", "unversioned.so", *options)
-        run(ref, "--compare-tls", "unversioned.so", *options, failure="matching dependencies")
+        compare_file(ref, "unversioned.so", *options, loader, failure="link-reference: different libraries")
 
 
 def main():

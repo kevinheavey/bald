@@ -15,7 +15,7 @@ theorem Preserves.function {l : Link} {out im f i n} (h : Preserves l out im)
       typeAt o.module g.type = some type ∧ Runs out type n m ∧ functionAt out m = some (type, body) ∧
       Same true 0 g.body.toList fixups.toList body values ∧
       ∀ p ∈ values, ∃ c format role, field? p.1.kind = some (format, role) ∧
-        l.claim im f 0 p.1 = .ok c ∧ c.Holds out im format.bits p.2 := by
+        l.claim im f none p.1 = .ok c ∧ c.Holds out im format.bits p.2 := by
   obtain ⟨o, g, type, fixups, m, body, ho, _, hg, hx, ht, hr, hb, values, hs, hv⟩ := h.placed _ _ hn
   exact ⟨o, g, type, fixups, m, body, values, ho, hg, hx, ht, hr, hb, hs, hv⟩
 
@@ -111,12 +111,34 @@ theorem tag_injective {l : Link} {out im t u n} (h : Preserves l out im)
     cases hs.symm.trans hs'
     rfl
 
-/-- The table entry at a function's address holds that function. -/
+/-- The table entry at a function's address holds that function. The address counts from
+`__table_base` if a loader places the module. -/
 theorem pointer_exact {l : Link} {out im t p} (h : Preserves l out im)
     (hp : im.at (.slot t) = some p) :
-    0 < p ∧ ∃ n, entryAt out im.table p = some n ∧ im.at t = some n ∧ l.Placed out im n t := by
+    (0 < p ∨ isMovable out = true) ∧ ∃ n, entryAt out im.table p = some n ∧ im.at t = some n ∧ l.Placed out im n t := by
   obtain ⟨h0, n, hn, he⟩ := h.placed _ _ hp
   exact ⟨h0, n, he, hn, h.placed _ _ hn⟩
+
+/-- The first instruction of code that uses an address through a global gets the address
+of the definition that was chosen, or the global that the loader fills in with it. -/
+theorem global_exact {l : Link} {out im f i n t s offset} {fx : Fixup} (h : Preserves l out im)
+    (hn : im.at (.func f i) = some n) (hk : field? fx.kind = some (format, .global))
+    (hs : fx.target = .symbol s) (hd : (l.symbol? (f, s)).any (·.kind != .global) = true)
+    (ht : l.address f s = .ok (.thing t offset)) (own : t.isLoaderAddress = false) :
+    ∃ input fixups type k body values, Same true 0 input fixups body values ∧
+      Runs out type n k ∧ functionAt out k = some (type, body) ∧
+      ∀ value, (fx, value) ∈ values →
+        ∃ m, im.at t = some m ∧ HoldsAddress out value (addressOf out t m offset) := by
+  obtain ⟨o, g, type, fixups, k, body, values, _, _, _, _, hr, hb, hsame, hv⟩ := h.function hn
+  refine ⟨_, _, type, k, body, values, hsame, hr, hb, fun value hm => ?_⟩
+  obtain ⟨c, format', role, hf, hc, hh⟩ := hv _ hm
+  simp only [hk, Option.some.injEq, Prod.mk.injEq] at hf
+  obtain ⟨rfl, rfl⟩ := hf
+  obtain ⟨sym, hy, hd⟩ := (Option.any_eq_true _ _).mp hd
+  simp only [bne_iff_ne, ne_eq] at hd
+  simp only [Link.claim, hk, must, hs, hy, hd, ht, own, bind, Except.bind, ite_false, Bool.false_eq_true] at hc
+  cases hc
+  exact hh
 
 /-- Pointers to different functions differ. -/
 theorem pointer_injective {l : Link} {out im t u p} (h : Preserves l out im)

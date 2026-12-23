@@ -10,13 +10,12 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import subprocess
 import tempfile
 
 from link_reference_bsd import library
-from link_reference_tools import require, run
+from link_reference_tools import driver_arguments, require, run
 
 SORT = r"""
 #include <errno.h>
@@ -224,14 +223,7 @@ class Bench:
         self.linkers["lld"] = lld
 
     def argv(self, *driver):
-        """The arguments the compiler driver would pass to its linker."""
-        p = subprocess.run([*driver, "-###"], text=True, capture_output=True)
-        require(p.returncode == 0, (driver, p.stderr))
-        # GCC escapes characters such as $ and ? even inside its quotes.
-        rows = [shlex.split(re.sub(r'\\([^\\"])', r"\1", row)) for row in p.stderr.splitlines() if row.startswith((" ", '"', "/"))]
-        rows = [row for row in rows if row and re.fullmatch(r"(.*/)?(collect2|([\w-]+-)?ld(\.\w+)?)", row[0])]
-        require(len(rows) == 1, (driver, p.stderr))
-        return rows[0][1:]
+        return driver_arguments(*driver)
 
     def link(self, who, out, *driver, failure=None):
         argv = self.argv(*driver, "-o", str(out))
