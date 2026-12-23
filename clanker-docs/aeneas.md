@@ -113,6 +113,8 @@ more things keep a catalog short:
   for the shipped one. Cargo itself takes one second or more for each of its two
   runs, because it reads all 1,600 packages of the workspace. An edit in another crate than
   the translated one still goes through Cargo.
+- `--format A --format B` checks catalogs in turn with one build of the workspace,
+  which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
   other.
 
