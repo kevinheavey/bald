@@ -148,9 +148,19 @@ lazily, its first value must lead to the loader with that slot's relocation.
 `mov` and indirect calls through the GOT may have been relaxed. The libraries,
 name, search paths, interpreter, symbolic binding and GNU properties must agree.
 
-`same_value` proves that a reference found this way loads the same address as
-our own GOT entry, whatever the loader chooses, as long as both loads find one
-definition for one name, library and version.
+The loader may only write the relocated fields of a section, and no two sections
+may overlap. This matters for private storage, whose place is known only from
+the references under test. The theorems say what a successful comparison means:
+
+- `same_value`: a reference has the same value as our own pointer or GOT entry
+  for the symbol, whatever the loader chooses, as long as both loads find one
+  definition for one name, library and version.
+- `loaded_byte`: the other bytes of a section are the input bytes in memory
+  too, whichever functions have been bound.
+- `sections_apart`: compared sections do not share memory.
+
+To compare a program together with its libraries, compare each file with its own
+command.
 
 Not compared:
 

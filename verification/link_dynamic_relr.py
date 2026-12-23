@@ -95,7 +95,7 @@ def pointers(ref, name, tool):
     if tool == ref:
         require(sec[".relr.dyn"][1] == 32, "unexpected packed size")
         # Exercise the modeled loader on the entire dense stream as well as glibc.
-        run(ref, "--compare-data", path, *args)
+        compare_file(ref, path, *args)
         damaged(ref, path, args, ".data", 0, "dynamic publication differs")
         damaged(ref, path, args, ".relr.dyn", 0, "malformed RELR")
         damaged(ref, path, args, ".relr.dyn", 9, "dynamic publication differs")

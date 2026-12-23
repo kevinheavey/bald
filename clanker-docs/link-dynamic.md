@@ -1010,25 +1010,21 @@ semantics of the supplied machine code are tested experimentally.
 
 ## Compare bindings across layouts
 
-`--compare-data FILE` compares a shared object's initialized writable
-contribution with a fresh Lean link after relocation. For example,
-using the count library above, run
+`LinkReferenceCompare` [compares another linker's file](system-link.md#comparing-other-linkers)
+with a plan of the linker command: code, data, pointers, GOT references and PLT
+calls. For example, using the count library above, run
 
 ```sh
 ld.bfd -shared -soname libptr.so -o other.so ptr.o libcount.so
-"$ref" --compare-data other.so -shared -soname libptr.so ptr.o libcount.so
+"$(dirname "$ref")/LinkReferenceCompare" other.so -shared -soname libptr.so ptr.o libcount.so
 ```
 
-[The reader](../verification/LinkReferenceDynamicData.lean) locates
-the contribution using its exported names, sizes, versions and offsets.
-It needs at least one data export. The two images share library
-snapshots and model biases. Each has its own dynamic symbol order,
-relocation tables and load addresses. The [data theorem](../verification/LinkReferenceDynamicDataProofs.lean)
-gives equal loaded bytes after any two modeled call histories, because
-lazy binding can only patch disjoint jump slots. This describes loader
-writes. The program can still modify its own data.
-The replay accepts changes to pointer bytes that RELA overwrites and
-rejects changes to addends and unrelocated data.
+It replaced the modes `--compare-plt`, `--compare-got`, `--compare-data` and
+`--compare-pointers` of this command. The captured checks below and
+`--compare-scope`, `--compare-code` and `--compare-publication` still use the
+older readers of [data](../verification/LinkReferenceDynamicData.lean),
+[pointers](../verification/LinkReferenceDynamicComparePointers.lean) and
+[calls](../verification/LinkReferenceDynamicCompareGot.lean).
 
 The [captured command check](dyn-proof.md#checking-lean-and-bald-together)
 also follows the original Bald arguments, archive groups, provider
@@ -1037,13 +1033,6 @@ physical RELA row it identifies the originating input and compares the
 loaded pointer in both images, accounting for different data addresses,
 symbol slots, version indices and relocation order. Every byte outside
 those pointer fields must agree after loading.
-
-`LinkReferenceCompare` [compares GOT references and PLT calls](system-link.md#comparing-other-linkers)
-with a plan of the linker command. It replaced the modes `--compare-plt` and
-`--compare-got` of this command. The older
-[decoder](../verification/LinkReferenceDynamicCompareGot.lean) and its
-[theorem for independent call histories](../verification/LinkReferenceDynamicAgreement.lean)
-remain, because `--compare-data`, `--compare-scope` and `--compare-code` use them.
 
 For eagerly bound TLS callers, [`--compare-tls`](link-tls.md#comparing-dynamic-tls)
 also accepts reordered functions and the x86-64 GD and descriptor
@@ -1183,44 +1172,6 @@ a replacement library whose implementation changes with no name change.
 ```sh
 python3 verification/link_dynamic_mixed_publication.py "$ref" --bald target/debug/bald-elf
 ```
-
-### Pointer tables across layouts
-
-Use `--compare-pointers` for shared objects whose corresponding pointers
-can have different numeric values. To try this with the count library
-and pointer object above, build the second provider in a new directory.
-
-```sh
-mkdir -p ptr-alt
-echo 'COUNT_1 { global: count; };' > ptr-alt/count.map
-ld.bfd -shared -soname libcount.so --version-script ptr-alt/count.map -o ptr-alt/libcount.so count.o
-ld.bfd -shared -soname libptr.so -o ptr-alt/libptr.so ptr.o ptr-alt/libcount.so
-"$ref" --compare-pointers ptr-alt/libptr.so -shared -soname libptr.so ptr.o libcount.so --against ptr-alt/libcount.so
-python3 verification/link_dynamic_pointers.py "$ref" --bald target/debug/bald-elf
-```
-
-The [reader](../verification/LinkReferenceDynamicComparePointers.lean)
-checks the graph and bindings as in `--compare-scope`. Supply each
-alternative dependency after `--against`. Omit that list when the
-library has no dependencies. At least one pointer must appear in .data
-or .data.rel.ro. Every such contribution and each target contribution
-of a local pointer must have an export that fixes its placement.
-Local addends must fall inside the target contribution.
-
-The [proof](../verification/LinkReferenceDynamicComparePointersProofs.lean)
-identifies each RELA or RELR pointer by its target contribution and
-offset. Each symbolic pointer must select the same provider and version
-with the same addend at the same field. An unresolved weak symbol
-contributes zero. All remaining bytes in the compared contributions
-match and remain outside loader writes. These guarantees hold after
-independent histories of lazy binding, before program writes. They
-cover the pointers themselves and do not establish equality of the
-objects or functions reached through them.
-
-The [replay](../verification/link_dynamic_pointers.py) checks all four
-linkers. It exchanges two versions of the same symbol without changing
-the set of lookups. It also substitutes an integer that equals a pointer
-at bias zero. Both changes fail the comparison.
 
 ### Exit status from bound calls
 

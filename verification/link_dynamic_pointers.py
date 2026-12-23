@@ -3,6 +3,7 @@
 import argparse
 from contextlib import chdir
 from pathlib import Path
+import struct
 import sys
 import tempfile
 
@@ -11,7 +12,8 @@ from link_dynamic_code import address, build
 from link_dynamic_objects import link
 from link_dynamic_relr import DENSE, PACK, PLAIN
 from link_dynamic_versions import PROVIDER
-from link_reference_tools import assemble, at, rela_entries, require, run
+from link_reference_tools import assemble, at, compare_file, rela_entries, require, run
+from system_link_compare import address as section_address
 
 
 ROOT = """
@@ -71,7 +73,6 @@ assert (list(a),list(b)) == before
 API = "libapi.so"
 LIB = "librefs.so"
 LINK = ["-rpath", "$ORIGIN", "-shared", "-soname", LIB, "root.o"]
-REJECT = "different data, pointer target or placement"
 
 
 def image(ref, name, tool, flags):
@@ -99,7 +100,7 @@ def changed(ref, path, args, packed):
         Path("changed").write_bytes(raw)
         # All requesters, names, versions, addends and providers are unchanged.
         run(ref, "--compare-scope", "changed", *args)
-        run(ref, "--compare-pointers", "changed", *args, failure=None if accepted else REJECT)
+        compare_file(ref, "changed", *args[:args.index("--against")], failure=None if accepted else "root.o:")
 
     # Exchange the two versioned import sites without changing the set of lookups.
     test(entries[base+32], entries[base+40])
@@ -113,8 +114,8 @@ def changed(ref, path, args, packed):
 
 
 def coincident(ref):
-    # At bias zero the second word agrees even if it is a constant.
-    # Changing the load address makes the missing relocation observable.
+    # At load address zero the second word agrees even if it is a constant.
+    # Any other address shows whether a relocation is missing or added.
     body = """
 .data
 .balign 8
@@ -133,8 +134,7 @@ cell: .quad 42
     b = Path("one.so")
     link(ref, b, [*args, one])
     for source, other in [(one, a), (both, b)]:
-        run(ref, "--compare-data", other, *args, source)
-        run(ref, "--compare-pointers", other, *args, source, failure=REJECT)
+        compare_file(ref, other, *args, source, failure="both.o:" if source == both else "one.o:")
 
 
 def test(ref, tools):
@@ -148,22 +148,56 @@ def test(ref, tools):
             other = image(ref, name+"-"+flags[1], tool, flags)
             opposite = PLAIN if flags == PACK else PACK
             args = [*opposite, *LINK, base/API, "--against", other/API]
-            run(ref, "--compare-pointers", other/LIB, *args)
+            compare_file(ref, other/LIB, *opposite, *LINK, base/API)
+            compare_file(ref, other/API, "-shared", "-soname", API, "--version-script=api.map", "provider.o")
             if tool == ref:
                 changed(ref, other/LIB, args, flags == PACK)
             standalone = ["-shared", "-soname", "dense.so", "dense.o"]
             build(tool, ref, other/"dense.so", [*flags, *standalone])
-            run(ref, "--compare-pointers", other/"dense.so", *opposite, *standalone)
+            compare_file(ref, other/"dense.so", *opposite, *standalone)
     coincident(ref)
-    plain = assemble("empty", ".data\n.globl x\n.type x,@object\nx: .quad 1\n.size x,8")
-    args = ["-shared", "-soname", "empty.so", plain]
-    link(ref, "empty.so", args)
-    run(ref, "--compare-pointers", "empty.so", *args, failure="expected data pointers")
-    # The BSS target requires an independent anchor in the dynamic symbol table.
+    # Only pointers lead to the private storage. It still has to be a place
+    # of its own.
     obj = assemble("private", ROOT.replace(".globl storage", ".globl storage\n.hidden storage"))
     args = [*LINK[:-1], obj, base/API]
     link(ref, "private.so", args)
-    run(ref, "--compare-pointers", "private.so", *args, "--against", base/API, failure=REJECT)
+    compare_file(ref, "private.so", *args)
+    data = bytearray(Path("private.so").read_bytes())
+    storage = section_address(data, ".bss")[0]
+    delta = storage-section_address(data, ".data")[0]
+    moved = 0
+    for p, _, kind, _, addend in rela_entries(data, sections(data), ".rela.dyn"):
+        if kind == 8 and storage <= addend < storage+16:
+            struct.pack_into("<q", data, p+16, addend-delta)
+            moved += 1
+    require(moved == 2, moved)
+    Path("moved.so").write_bytes(data)
+    compare_file(ref, "moved.so", *args, failure="private.o:(.bss)")
+    # Both storage sections are zero, so only their places tell them apart.
+    pair = assemble("pair", """
+.data
+.balign 8
+.globl table
+.type table,@object
+table: .quad first,second
+.size table,.-table
+.section .bss.first,"aw",@nobits
+.balign 16
+first: .zero 16
+.section .bss.second,"aw",@nobits
+.balign 16
+second: .zero 16
+""")
+    args = ["-shared", "-soname", "pair.so", pair]
+    for tool in [ref, *(tool for _, tool in tools[1:])]:
+        run(tool, "-o", "pair.so", *args)
+        compare_file(ref, "pair.so", *args)
+        data = bytearray(Path("pair.so").read_bytes())
+        rows = [(p, a) for p, _, kind, _, a in rela_entries(data, sections(data), ".rela.dyn") if kind == 8]
+        require(len(rows) == 2 and abs(rows[0][1]-rows[1][1]) == 16, rows)
+        struct.pack_into("<q", data, rows[1][0]+16, rows[0][1])
+        Path("joined.so").write_bytes(data)
+        compare_file(ref, "joined.so", *args, failure="sections overlap")
 
 
 def main():

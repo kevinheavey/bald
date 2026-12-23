@@ -1,10 +1,9 @@
 import LinkReferenceDynamicLink
-import LinkReferenceDynamicData
 import LinkReferenceDynamicProgram
 import LinkReferenceDynamicChainRun
 import LinkReferenceDynamicPublicationPair
 import LinkReferenceDynamicResolverIO
-import LinkReferenceDynamicComparePointers
+import LinkReferenceDynamicCompareScope
 import LinkReferenceDynamicCompareUnwind
 import LinkReferenceDynamicTlsCompare
 import LinkReferenceDynamicRuntimeHandlers
@@ -73,8 +72,6 @@ private def ordinary (r : Request) (j : Job) (b : ByteArray) : IO Unit := do
   match r.mode with
   | "--compare-publication" => discard <| IO.ofExcept (Publication.Program.check j b libs)
   | "--compare-unwind" => discard <| IO.ofExcept (Compare.Unwind.compare j b libs)
-  | "--compare-data" => discard <| IO.ofExcept (Compare.compareWith j b Compare.observeData)
-  | "--compare-pointers" => discard <| IO.ofExcept (Compare.Pointers.compare j b r.against)
   | "--compare-scope" => discard <| IO.ofExcept (Compare.Scope.compare j b r.against)
   | "--compare-exit" => compareExit j b r.against r.status r.limit
   | "--compare-code" => discard <| IO.ofExcept (Compare.Code.compare j b r.against)

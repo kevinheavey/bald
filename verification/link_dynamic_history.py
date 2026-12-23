@@ -9,7 +9,7 @@ import tempfile
 
 from dyn_incremental import assemble, corrupt, link, live_manifest, provider
 from link_dynamic import observe
-from link_reference_tools import require, run
+from link_reference_tools import compare_file, require, run
 
 
 def revision(work, reference, i, expected, libraries=()):
@@ -19,7 +19,7 @@ def revision(work, reference, i, expected, libraries=()):
     run(reference, "--check", cold, *args)
     route, log = link(work, True, libraries)
     require(route == expected, f"{work.name}/{i}: expected {expected}, got {route}\n{log}")
-    run(reference, "--compare-data", work / "warm", *args)
+    compare_file(reference, work / "warm", *args)
     shutil.copyfile(work / "warm", work / f"{i}.warm")
     with (work / "routes").open("a") as out:
         print(route, i, file=out)
@@ -54,8 +54,8 @@ print(x.value, c.addressof(x) % 64, lib.answer())
 x.value += 1
 print(c.c_long.in_dll(lib, 'count').value)""", f"{count} 0 {answer}\n{count+1}")
     # A previous self-consistent publication has stale data after the reversion.
-    run(reference, "--compare-data", work / "4.warm", "-z", "now", "-shared", "-soname", "app.so",
-        work / "main.o", failure="dynamic observations differ")
+    compare_file(reference, work / "4.warm", "-z", "now", "-shared", "-soname", "app.so",
+        work / "main.o", failure="changed ")
     corrupt(work, 3, "wrong-hash", ".gnu.hash", 28, 2)
     corrupt(work, 3, "wrong-code", ".text", 1, 1)
     corrupt(work, 4, "wrong-data", ".data", 0, 1)

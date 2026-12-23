@@ -101,8 +101,9 @@ TLS provider, TLS consumer, glibc startup and language library.
 - Base the `--compare` audits on a planned `SystemLink.Image` instead of a
   profile, one aspect at a time. About 100 test scripts and the C++, Rust and TLS proofs
   depend on the profiles. [`LinkReferenceCompare`](system-link.md#comparing-other-linkers)
-  has replaced `--compare-got` and `--compare-plt`. Next is `--compare-data`, then
-  thread-local accesses and unwind tables. Then remove each profile that no audit uses.
+  has replaced `--compare-plt`, `--compare-got`, `--compare-data` and
+  `--compare-pointers`. It skips thread-local accesses and unwind tables, so
+  `--compare-tls` and `--compare-unwind` are next. Then remove each profile that no audit uses.
 - With the last startup audit, remove the synthesized glibc stub and the
   fixed import list in `LinkReferenceDynamicLibcInput.lean`.
 - Move the remaining tests off `LinkReferenceMain` and `LinkReferenceDynamicMain`

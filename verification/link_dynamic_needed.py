@@ -10,7 +10,7 @@ import tempfile
 from link_dynamic_objects import compile_c, link
 from link_dynamic_scope import execute
 from link_libc import ARGS, INTERP
-from link_reference_tools import assemble, require, run
+from link_reference_tools import assemble, compare_file, require, run
 
 
 CHECK = """
@@ -83,7 +83,7 @@ def shared(ref, bald, flavor):
                 # The alternate is a valid shared object, with the wrong
                 # retained dependency for the other policy.
                 other = "ld.lld" if gnu else "ld.bfd"
-                run(ref, "--flavor", other, "--compare-data", out, *args, failure="dependencies differ")
+                compare_file(ref, out, "--flavor", other, *args, failure="different libraries")
     # A dropped occurrence cannot satisfy a later regular import in GNU mode.
     if gnu:
         run(ref, "-o", "bad", "-z", "defs", *options, "empty.o", "number.so", "pick.o", failure="unresolved import")

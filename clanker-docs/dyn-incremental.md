@@ -70,7 +70,7 @@ normalized warm and cold observations at every revision.
 histories against the [Lean shared-object linker](link-dynamic.md). Each
 revision gets a new Lean image. Each glibc load uses a new process.
 Both linkers request eager binding. The Bald output, cache and placement
-records persist across edits. At each step `--compare-data` locates the
+records persist across edits. At each step [`LinkReferenceCompare`](system-link.md#comparing-other-linkers) locates the
 exported data in both images and compares its bytes after applying
 relocations.
 
