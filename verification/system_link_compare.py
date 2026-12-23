@@ -425,6 +425,47 @@ def empty(bench, check, clang, where):
     refuse_copies(check.tool, where/"lld", good, copies, ["--flavor=ld.lld", *args], ["missing frame", "unsorted search table"])
 
 
+def members(bench, check, where):
+    """The constructors of archive members have LLD's order, or Bald's, and no other."""
+    def compile_(name, code):
+        run("gcc", "-O1", "-fno-pie", "-c", "-xc", "-", "-o", str(where/f"{name}.o"), source="extern int seen[], count;\n"+code)
+    start = "__attribute__((constructor)) static void run_%s(void) { seen[count++] = %d; }\n"
+    order = "int seen[4], count; int two(void);\n"+start % ("main", 1)
+    compile_("main", order+"""int printf(const char *, ...);
+int main(void) { for (int i = 0; i < count; i++) printf("%d", seen[i]); return !two(); }""")
+    for shared in (False, True):
+        # Bald keeps LLD's order if two members define a name weakly, as inline functions of C++ do.
+        weak = "__attribute__((weak)) int common(void) { return 7; }\n" if shared else ""
+        compile_("one", weak+start % ("one", 3)+"int one(void) { return 5; }")
+        compile_("two", weak+start % ("two", 2)+"int one(void); int two(void) { return one(); }")
+        archive = where/f"lib{shared}.a"
+        run("ar", "rcs", str(archive), *(str(where/f"{n}.o") for n in ("one", "two")))
+        for who, wanted in (("lld", "123"), ("bald", "123" if shared else "132")):
+            args = bench.argv("gcc", "-no-pie", str(where/"main.o"), str(archive), "-o", str(where/who))
+            driver = where/f"{who}-{shared}"
+            driver.mkdir()
+            (driver/"ld.lld").symlink_to(shutil.which(bench.linkers[who]) or bench.linkers[who])
+            run(driver/"ld.lld", *args)
+            require(run(where/who) == wanted, (who, shared, "another order of constructors"))
+            flavor = ["--flavor=ld.lld", *args]
+            check(where/who, flavor)
+            good = (where/who).read_bytes()
+            (_, at), size = address(good, ".init_array"), sections(good)[".init_array"][1]
+            words = [good[p:p+8] for p in range(at, at+size, 8)]
+            require(len(words) == 4, (who, "expected the array of the startup files and three constructors"))
+            named = dict(zip(wanted, words[1:]))
+            copies = {}
+            for digits in ("123", "132", "213", "231", "312", "321"):
+                bad = bytearray(good)
+                bad[at+8:at+32] = b"".join(named[d] for d in digits)
+                copies[digits] = bad
+            allowed = {"123"} if shared else {"123", "132"}
+            for digits in allowed:
+                (where/"other").write_bytes(copies.pop(digits))
+                check(where/"other", flavor)
+            refuse_copies(check.tool, where/who, good, list(copies.values()), flavor)
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -636,6 +677,7 @@ def main():
                 pool.submit(folds, bench, check, options.clang, folder("folds")),
                 pool.submit(kept, bench, check, options.clang, folder("kept")),
                 pool.submit(empty, bench, check, options.clang, folder("empty")),
+                pool.submit(members, bench, check, folder("members")),
                 pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(rust, bench, check, folder("rust"))]
         special = len(jobs)

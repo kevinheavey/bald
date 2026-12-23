@@ -74,6 +74,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkComparePlain` | The same for [static files of other machines](#static-files-of-other-machines) |
 | `SystemLinkSight`, `SystemLinkUnwindInput`, `SystemLinkUnwindFile`, `SystemLinkClasses`, `SystemLinkUnwindBoth` | Find the [unwind information](#in-memory) of the inputs in both files |
 | `SystemLinkCompareNear`, `SystemLinkCompareFold` | Its searches in ordered tables, and which sections `--icf` may join |
+| `SystemLinkCompareOrder` | Bald's order of archive members in LLD's mode |
 | `SystemLinkCompareStarts` | The addresses that `-Ttext` and `--section-start` give to sections |
 | `SystemLinkFinish` | Hand the placement to the [output stage](link-output.md), for symbols, debug information and related options |
 
@@ -411,6 +412,10 @@ outside relocated fields. Each reference must reach
 With `--eh-frame-hdr`, each compared function must also have its frame record in the
 search table. Its exception table and personality routine are references like any
 others. Records that a linker makes for its PLT must describe the code there.
+
+Constructors, and tables between `__start_` and `__stop_`, must have the order of our link. With `--flavor=ld.lld` they can also
+have [Bald's order of archive members](../verification/SystemLinkCompareOrder.lean), which [differs from LLD's](output-order-policy.md#requirements).
+A file must have one of the two throughout. The command compares with Bald's only after LLD's has failed, and then reports both errors.
 
 Our linker does not support `-Ttext`, `-Tdata`, `-Tbss` and `--section-start`, but [the comparison](../verification/SystemLinkCompareStarts.lean) does.
 The section headers must give the section that address, and it must hold the input sections that were compared.

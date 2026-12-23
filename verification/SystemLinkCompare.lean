@@ -3,6 +3,7 @@ import SystemLinkCompareStatic
 import SystemLinkCompareNear
 import SystemLinkCompareFold
 import SystemLinkCompareStarts
+import SystemLinkCompareOrder
 import LinkReferenceCfa
 import LinkTlsForms
 import CoreLinkTasks
@@ -248,6 +249,8 @@ structure Context where
   records : Option (HashSet Nat)
   /-- The processor features that all inputs share, found once. -/
   features : {n : Nat // n = SystemLink.features x.plan}
+  /-- How Bald sorts the files, to try that order instead of our own. -/
+  ranks : Array Nat
 
 /-- Look only at the writes nearby. -/
 def Context.still (c : Context) (a n flags : Nat) : Option (PLift (Fixed c.v (SystemLink.Compare.writes c.v c.b) a n flags)) :=
@@ -975,6 +978,21 @@ private def Context.pieces (c : Context) (symbol : String) (s : OutputSection) (
     require (idle (next.2-from_) ((List.range (next.2-from_)).map fun n => bytes c.b (p+n))) s!"different code in {symbol}"
   return s.pieces.toList.map fun (i,off) => (i,at_+off)
 
+/-- The pieces of a section that starts at `at_`. -/
+private def Context.arranged (c : Context) (s : OutputSection) (at_ : Nat) : Array (Nat × Nat) :=
+  (if c.ranks.isEmpty then s.pieces else rearranged c.x.plan c.ranks s).map fun (i,off) => (i,at_+off)
+
+/-- The same for pieces that a name leads to. -/
+private def Context.resorted (c : Context) (found : List (Nat × Nat)) : List (Nat × Nat) :=
+  match found with
+  | [] | [_] => found
+  | (i,base)::_ => ((do
+    guard !c.ranks.isEmpty
+    let s ← c.x.layout.sections.find? (·.pieces.any (·.1 == i))
+    let (_,off) ← s.pieces.find? (·.1 == i)
+    guard (off ≤ base && s.pieces.size == found.length)
+    return (c.arranged s (base-off)).toList) : Option _).getD found
+
 /-- In a static program, no tag leads to all of a function with several pieces. -/
 private def Context.joined (c : Context) (i base : Nat) : Result (List (Nat × Nat)) := do
   if c.startup.isNone || ![".init",".fini"].contains (origin c.x i).name then return [(i,base)]
@@ -996,7 +1014,7 @@ private def Context.note (c : Context) (r : Report c.x c.v c.b c.table) (s : Ste
     if let some known := r.edges[name]? then
       require (known == a) s!"two addresses for `{name}'"
       return (r,[])
-    let sections ← edge c.x c.v name a c.startup.isSome
+    let sections := c.resorted (← edge c.x c.v name a c.startup.isSome)
     -- `arrange` finds the order of a table later.
     let later := c.freedom.shuffles && (tableStart name).isSome && sections.length > 1
     return ({r with edges := r.edges.insert name a},if later then [] else sections)
@@ -1200,7 +1218,7 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let some at_ := c.v.tags.lookup tag | throw s!"missing {name}"
     require (c.v.tags.lookup size == some (x.layout.size name)) s!"{name} has a different size"
     let s := x.layout.sections[x.layout.at_[name]!]!
-    out := out ++ s.pieces.map (section_ at_)
+    out := out ++ (c.arranged s at_).map (section_ 0)
   for (name,tag,symbol) in [(".init",12,x.plan.options.init),(".fini",13,x.plan.options.fini)] do
     require ((x.dynamic.lookup tag).isSome == (c.v.tags.lookup tag).isSome) s!"missing or unexpected {symbol}"
     let some i := x.layout.at_[name]? | continue
@@ -1430,7 +1448,7 @@ private def Context.find (c : Context) (fuel : Nat) (r : Report c.x c.v c.b c.ta
         if let .ok r := follow c fuel [(i,at_)] r then return r
   throw s!"{c.x.plan.link.source.files[a.file]!.path}:({d.name}) has to be kept, but is not in the file"
 
-def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b freedom.folds) := do
+private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Array Nat) : Result (Agreement x b freedom.folds) := do
   require (x.machine == .x86) "comparisons need an x86-64 file"
   let startup ← startup b
   match seen : View.read b x.machine startup with
@@ -1463,7 +1481,7 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
     let sorted ← need _ "unsorted search table"
     let spans := ((writes v b).mergeSort fun s t => s.1 ≤ t.1).toArray
     let ordered ← need _ "overlapping relocations"
-    let c : Context := ⟨freedom,x,v,b,atoms,rows,spans,ordered.down,fun w hw => by simpa [spans] using hw,table,sorted.down,frames,startup,records,⟨_,rfl⟩⟩
+    let c : Context := ⟨freedom,x,v,b,atoms,rows,spans,ordered.down,fun w hw => by simpa [spans] using hw,table,sorted.down,frames,startup,records,⟨_,rfl⟩,ranks⟩
     c.whole
     let seeds ← c.seeds
     -- Each frame record can name its header once more, and two symbols each output section.
@@ -1524,6 +1542,17 @@ def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreemen
 def Agree (w v : View) (own b : ByteArray) (c d : View.Choice) : Prop :=
   ∀ i j s t, w.symbol own i = some s → v.symbol b j = some t → s.name = t.name → s.version = t.version →
     c.find i = d.find j ∧ c.module i = d.module j ∧ c.block i = d.block j ∧ c.thread i = d.thread j
+
+/-- Compare a file with the plan. In LLD's mode, sections of archive members may also have Bald's order. -/
+def run (x : Image) (b : ByteArray) (freedom : Freedom := {}) : Result (Agreement x b freedom.folds) :=
+  match compared x b freedom #[] with
+  | .ok a => .ok a
+  | .error e =>
+    let ranks := Bald.ranks x.plan
+    if ranks.isEmpty || e.startsWith "unsupported" then .error e else
+      match compared x b freedom ranks with
+      | .ok a => .ok a
+      | .error other => .error (if other.startsWith "unsupported" || other == e then other else s!"{e}, or with Bald's order of archive members: {other}")
 
 /-- Whatever the loader chooses, a reference followed in the other file has
 the same value as a word of ours that stands for the same symbol. -/

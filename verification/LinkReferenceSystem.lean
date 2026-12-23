@@ -215,6 +215,13 @@ private partial def asksForStack : Input → Bool
   | .group xs => xs.any asksForStack
   | .shared .. | .behind _ => false
 
+/-- The objects of the command and of its archives, and whether only a reference loads them. -/
+private partial def listed : Input → List (String × Bool)
+  | .object f => [(f.path,false)]
+  | .archive files whole => files.toList.map (·.path,!whole)
+  | .group xs => xs.flatMap listed
+  | .shared .. | .behind _ => []
+
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
   -- A comparison writes nothing.
@@ -233,7 +240,8 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let decided := o.lazy || j.given.any fun a => ["-z execstack","-z noexecstack"].contains a
     let asks := !decided && inputs.any asksForStack
     let asks ← if asks then (·.files.any (·.execStack)) <$> SystemLink.select o inputs else pure false
-    let o := {o with execStack := o.execStack || asks}
+    let o := {o with execStack := o.execStack || asks,
+                     inputs := if o.lazy && j.finish.loadedOnly then inputs.flatMap listed else []}
     let x ← SystemLink.prepare o inputs
     let missing ← if o.report then (·.overlooked o) <$> SystemLink.select o inputs else pure []
     let warnings := missing.map fun name => s!"undefined reference to `{name}'"
