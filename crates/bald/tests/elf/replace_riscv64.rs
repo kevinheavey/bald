@@ -736,9 +736,18 @@ fn a64_objects_that_read_a_librarys_variable_directly_are_re_placed() {
         A64.compile(&t, "a.c", &source("a", ""), &flags),
         A64.compile(&t, "b.c", &source("b", ""), &flags),
     ];
-    A64.link(&t, false, "out", &["-no-pie"], &inputs);
-    for extra in ["x = x * 3 + 1; x ^= x >> 3;", "x = x * 5 + 1; x ^= x >> 2; sink(b + 1); x += b[2];"] {
-        A64.compile(&t, "b.c", &source("b", extra), &flags);
-        A64.relink(&t, false, &["-no-pie"], &inputs);
+    // The last edit adds an import. Of the loader the program uses the guard
+    // alone, whose version LLD marks weak where only weak references need it.
+    let edits = ["", "x = x * 3 + 1; x ^= x >> 3;", "x = x * 5 + 1; sink(b + 1); x += b[2];", "x += atoi(b);"];
+    for lld in [false, true] {
+        for (i, extra) in edits.iter().enumerate() {
+            A64.compile(&t, "b.c", &format!("int atoi(const char *);\n{}", source("b", extra)), &flags);
+            if i == 0 {
+                A64.link(&t, lld, "out", &["-no-pie"], &inputs);
+            } else {
+                A64.relink(&t, lld, &["-no-pie"], &inputs);
+            }
+        }
+        std::fs::remove_file(t.path("out")).unwrap();
     }
 }
