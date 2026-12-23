@@ -8252,7 +8252,6 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
- "bald-section-hints",
  "bytemuck",
  "rustc-hash",
 ]
@@ -8602,6 +8601,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-bin-classify",
+ "bald-layout-bin-hinted",
  "bald-layout-bin-names",
  "bald-layout-bin-script",
  "bald-layout-bin-types",
@@ -8613,11 +8613,13 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-flags",
  "bald-layout-script-types",
+ "bald-layout-section-init",
  "bald-layout-types",
  "bald-merge-eligibility",
  "bald-par",
  "bald-rayon",
  "bald-script-sections",
+ "bald-section-hints",
  "rustc-hash",
 ]
 

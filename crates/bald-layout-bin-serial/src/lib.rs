@@ -2,6 +2,8 @@
 //! options that the parallel binner leaves out.
 #![forbid(unsafe_code)]
 
+pub mod runs;
+
 use anyhow::{Result, bail};
 use bald_arithmetic::{Pow2Alignment, offsets::place};
 use bald_elf_types::{

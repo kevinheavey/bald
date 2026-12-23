@@ -249,6 +249,11 @@ pub struct OutputSection {
     pub body: Vec<SecCommand>,
 }
 impl OutputSection {
+    /// LLD emits descriptions containing ordinary assignments even without inputs.
+    pub fn retains_empty_header(&self) -> bool {
+        self.overlay_lead || self.body.iter().any(|item| matches!(item, SecCommand::Assign(a) if !a.provide))
+    }
+
     /// `.name ALIGN(n) :` only rounds `.` up, so it is an alignment
     /// rather than a placement, and a layout that does not own addresses can
     /// still honor it.

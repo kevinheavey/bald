@@ -624,6 +624,12 @@ The suite replaced 379 Kani harnesses:
   the next one starts. The section has the strictest alignment and all permissions that its inputs ask for, and is zero-filled
   only if each input is. The Lean relation `Filled` stands for the serial loop. The closures around the two calls in `bin_impl`,
   which read the headers and handle scripts, groups and `-r`, are not translated.
+  [RunLookup](../verification/aeneas/RunLookup.lean) and [RunLoop](../verification/aeneas/RunLoop.lean): the serial loop of
+  `bald-layout-bin-core` stores the runs that each file packed in parallel, and it remembers the last section of recent names.
+  The tables of names change no answer, and the runs of a section are packed in order (`gnu_runs`, `lld_runs`).
+  [RunMembers](../verification/aeneas/RunMembers.lean) opens the runs: every section of a file gets the place that packing it
+  alone would give (`runs_open`). Parallel and serial binning therefore give each output section the same inputs at the same
+  offsets (`binners_agree`), if the runs of each file keep to `Runs` and to the order of the keys.
   [RankBands](../verification/aeneas/RankBands.lean) and [RankNames](../verification/aeneas/RankNames.lean): the rank of every
   output section, which is also the rank of the dynamic merge proofs.
   [SectionKeys](../verification/aeneas/SectionKeys.lean) and [SectionOrder](../verification/aeneas/SectionOrder.lean): the final

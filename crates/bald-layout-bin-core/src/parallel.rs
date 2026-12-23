@@ -9,19 +9,13 @@ use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
 use bald_layout_bin_merge_scan::{scan_merge_sections_dispatch, scan_merge_sections_dispatch_pipelined};
 use bald_layout_bin_names::{decompressed_debug_name, incremental_pad_eligible, incremental_slot};
 use bald_layout_bin_script::{Contrib, apply_script_order};
+use bald_layout_bin_serial::Misfit;
+use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, store_run};
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use rayon::prelude::*;
-const SEC_CACHE_BITS: u32 = 6;
-const SEC_CACHE_SLOTS: usize = 1 << SEC_CACHE_BITS;
-
-#[inline]
-fn cache_slot(address: usize) -> usize {
-    const MULTIPLIER: usize = (0x9E37_79B9_7F4A_7C15u64 >> (u64::BITS - usize::BITS)) as usize;
-    address.wrapping_mul(MULTIPLIER) >> (usize::BITS - SEC_CACHE_BITS)
-}
 
 #[expect(clippy::too_many_arguments, reason = "the parallel phase boundary has eight independent narrow inputs")]
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -102,64 +96,39 @@ pub(super) fn bin<'link>(
     let mut placed_flags = 0;
     let mut fold_chunks = |scripted: bool| -> Result<()> {
         let mut hinted = bald_layout_bin_hinted::HintedSections::new();
-        let mut sec_cache = [(0usize, 0usize, OutputSectionId::from_u32(0), (0u64, 0u32)); SEC_CACHE_SLOTS];
+        let mut recent = Recent::new();
         for (fi, fb) in file_bins.iter().enumerate() {
             let chunks = fb.chunks.as_slice();
             let places = storage.with_arena(|arena| arena.slice_zeroed::<(OutputSectionId, u64)>(chunks.len()));
             for (ci, c) in chunks.iter().enumerate() {
                 let (name, sh_type) = (c.name(), c.sh_type());
-                let key = (name.as_ptr() as usize, name.len());
-                let slot = cache_slot(key.0);
-                let e = &mut sec_cache[slot];
-                let idx = if !scripted
-                    && opts.mode.lld()
-                    && let Some(name) = bald_section_hints::HintedName::from_output(name)
-                {
-                    hinted.section(&mut outsecs, name, c.first_flags, sh_type)
-                } else if scripted && let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec, name)) {
-                    outsecs.get_script_sec(name, c.first_flags, sh_type, command)
-                } else if (e.0, e.1) == key && {
-                    let previous = &outsecs.secs[e.2];
-                    if scripted {
-                        // An orphan's flags and type choose its section or change that section's type.
-                        e.3 == (c.first_flags, sh_type)
-                    } else if opts.mode.lld() {
-                        previous.sh_type == sh_type
+                let idx = if !scripted {
+                    if opts.mode.lld() {
+                        lld_section((&mut hinted, &mut recent), &mut outsecs, name, c.first_flags, sh_type)
                     } else {
-                        bald_layout_section_init::same_class(
-                            previous.flags,
-                            previous.sh_type,
-                            c.first_flags,
-                            sh_type,
-                            false,
-                        ) || bald_layout_section_init::default_statement(name)
+                        gnu_section(&mut recent, &mut outsecs, name, c.first_flags, sh_type)
                     }
-                } {
-                    e.2
+                } else if let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec, name)) {
+                    outsecs.get_script_sec(name, c.first_flags, sh_type, command)
+                } else if let Some(last) = recent.get(name)
+                    // An orphan's flags and type choose its section or change that section's type.
+                    && (last.flags, last.sh_type) == (c.first_flags, sh_type)
+                {
+                    last.id
                 } else {
-                    let idx = match &orphan_classes {
-                        Some(classes) => classes.section(&mut outsecs, name, c.first_flags, sh_type, opts.mode.lld()),
-                        None if outsecs.append_descriptions => outsecs.get_default_sec(name, c.first_flags, sh_type),
-                        None if !opts.mode.lld()
-                            && bald_layout_section_init::default_statement(name)
-                            && outsecs.by_name.contains_key(name) =>
-                        {
-                            outsecs.by_name[name]
-                        }
-                        None => outsecs.get_sec_for(name, c.first_flags, sh_type, opts.mode.lld()),
-                    };
-                    *e = (key.0, key.1, idx, (c.first_flags, sh_type));
-                    idx
+                    let classes = orphan_classes.as_ref().expect("a linker script has classes of orphans");
+                    let id = classes.section(&mut outsecs, name, c.first_flags, sh_type, opts.mode.lld());
+                    recent.set(name, Last { id, flags: c.first_flags, sh_type });
+                    id
                 };
                 let osec = &mut outsecs.secs[idx];
-                if (osec.flags ^ c.first_flags) & bald_elf_types::SHF_TLS != 0 && osec.inputs.any() {
-                    return Err(bald_elf_section_contracts::tls_mismatch(&osec.name));
-                }
-                osec.inputs.add_ordinary();
                 placed_flags |= c.wx;
-                osec.flags |= c.wx & !SHF_MERGE;
-                let offset =
-                    bald_layout_bin_serial::append(osec, sh_type, c.align, c.size).map_err(anyhow::Error::msg)?;
+                let run = Run { first_flags: c.first_flags, flags: c.wx, sh_type, align: c.align, size: c.size };
+                let offset = match store_run(osec, run) {
+                    Ok(offset) => offset,
+                    Err(Misfit::Threads) => return Err(bald_elf_section_contracts::tls_mismatch(&osec.name)),
+                    Err(Misfit::Size(error)) => return Err(anyhow::Error::msg(error)),
+                };
                 places[ci] = (idx, offset);
             }
             chunk_places.push(places);
@@ -383,23 +352,4 @@ pub(super) fn bin<'link>(
         gnu_text_groups,
         prescanned,
     })
-}
-
-#[test]
-fn common_outputs_cannot_evict_each_other_at_any_load_address() {
-    let names: &[&[u8]] =
-        &[b".text", b".rodata", b".data", b".bss", b".tdata", b".tbss", b".data.rel.ro", b".gcc_except_table"];
-    for (i, &name) in names.iter().enumerate() {
-        let output = bald_layout_bin_names::output_name(name);
-        assert_eq!(output, name);
-        for &other in &names[..i] {
-            let previous = bald_layout_bin_names::output_name(other);
-            // Multiplication wraps, so the hash of the distance is the
-            // difference of the hashes. Dropping low bits can add one
-            // slot of carry. Neither result may be zero modulo the table.
-            let distance = output.as_ptr().addr().wrapping_sub(previous.as_ptr().addr());
-            let delta = cache_slot(distance);
-            assert!((1..SEC_CACHE_SLOTS - 1).contains(&delta), "{name:?} and {other:?}");
-        }
-    }
 }

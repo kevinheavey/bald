@@ -482,7 +482,7 @@ pub fn drop_empty_sections(
                 || o.inputs.boundary()
                 || script.is_some_and(|sc| {
                     bald_layout_script_types::output_description(sc, o)
-                        .is_some_and(bald_layout_script_types::retains_empty_header)
+                        .is_some_and(bald_script_sections::OutputSection::retains_empty_header)
                 }))
         {
             return true;

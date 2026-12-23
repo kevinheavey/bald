@@ -461,16 +461,22 @@ impl OutSecs {
     #[inline(always)]
     pub fn get_default_sec(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
         if self.append_descriptions
-            && bald_layout_default_names::named_by_default_script(name)
-            && self.by_name.get(name).is_some_and(|&i| self.secs[i].script_index().is_some())
+            && let Some(index) = self.appended_sec(name, flags, sh_type)
         {
-            let old = self.by_name[name];
-            self.secs[old].script_name_primary = false;
-            let index = self.add_unique(name, flags, array_type(name, sh_type));
-            *self.by_name.get_mut(name).unwrap() = index;
             return index;
         }
         self.get_or_add::<true>(name, flags, sh_type)
+    }
+    /// The default script's own section of a name that an INSERT script describes too.
+    fn appended_sec(&mut self, name: &[u8], flags: u64, sh_type: u32) -> Option<OutputSectionId> {
+        let old = self.primary_section(name)?;
+        if !bald_layout_default_names::named_by_default_script(name) || self.secs[old].script_index().is_none() {
+            return None;
+        }
+        self.secs[old].script_name_primary = false;
+        let index = self.add_unique(name, flags, array_type(name, sh_type));
+        *self.by_name.get_mut(name).unwrap() = index;
+        Some(index)
     }
     #[inline(always)]
     fn get_or_add<const DEFAULT: bool>(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
@@ -990,10 +996,4 @@ pub fn update_output(
     if lld {
         lld_empty_header(plan, outsecs, made, script, (order, by_command));
     }
-}
-
-/// LLD emits descriptions containing ordinary assignments even without inputs.
-pub fn retains_empty_header(description: &bald_script_sections::OutputSection) -> bool {
-    description.overlay_lead
-        || description.body.iter().any(|item| matches!(item, bald_script_sections::SecCommand::Assign(a) if !a.provide))
 }

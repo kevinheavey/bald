@@ -33,7 +33,7 @@ structure Flagged (lld : Bool) (old new : OutputSection) (flags : Std.U64) : Pro
 
 private theorem shift (k : Std.I32) (h : 0 ≤ k.val ∧ k.toNat < 64) : 1#u64 <<< k = ok ⟨1#64 <<< k.toNat⟩ := Straight.shl _ _ h
 
-private theorem flag_values : bald_elf_types.SHF_ALLOC = ok 2#u64 ∧ bald_elf_types.SHF_WRITE = ok 1#u64 ∧ bald_elf_types.SHF_EXECINSTR = ok 4#u64 ∧
+theorem flag_values : bald_elf_types.SHF_ALLOC = ok 2#u64 ∧ bald_elf_types.SHF_WRITE = ok 1#u64 ∧ bald_elf_types.SHF_EXECINSTR = ok 4#u64 ∧
     bald_elf_types.SHF_TLS = ok 1024#u64 ∧ bald_elf_types.SHF_MERGE = ok 16#u64 ∧ bald_elf_types.SHF_STRINGS = ok 32#u64 := by
   refine ⟨?_,?_,?_,?_,?_,?_⟩
   · unfold bald_elf_types.SHF_ALLOC; rw [shift _ (by decide)]; rfl
@@ -46,7 +46,7 @@ private theorem flag_values : bald_elf_types.SHF_ALLOC = ok 2#u64 ∧ bald_elf_t
 private theorem dropped (x : BitVec 64) (m : BitVec 64) (h : m &&& ~~~48#64 = 0#64) : (x ||| m) &&& ~~~48#64 = x &&& ~~~48#64 := by
   rw [BitVec.and_comm,BitVec.and_or_distrib_left,BitVec.and_comm _ m,h,BitVec.or_zero,BitVec.and_comm]
 
-private theorem branch {α : Type} {P : Result α → Prop} {c : Prop} [Decidable c] {x y : Result α} (yes : c → P x) (no : ¬c → P y) :
+theorem branch {α : Type} {P : Result α → Prop} {c : Prop} [Decidable c] {x y : Result α} (yes : c → P x) (no : ¬c → P y) :
     P (if c then x else y) := by
   split
   · exact yes ‹_›
@@ -131,6 +131,8 @@ theorem add_exact (lld : Bool) (old : OutputSection) (f es : Std.U64) :
 structure Item where
   called : Slice Std.U8
   flags : Std.U64
+  /-- The flags that the lookup sees: for a run of sections, those of the first one. -/
+  look : Std.U64
   kind : Std.U32
   /-- The type that the lookup sees. LLD mode gives `.ctors` the type of `.init_array`. -/
   seen : Std.U32
@@ -153,48 +155,48 @@ structure Took (lld : Bool) (old new : OutputSection) (x : Item) (offset : Std.U
   kind : new.sh_type = if old.sh_type = 8#u32 then x.kind else old.sh_type
   flags : lasting new.flags = lasting old.flags ||| lasting (x.flags &&& gain lld)
 
-private def Settles (lld : Bool) (old : OutputSection) (x : Item) (k : Result ((core.result.Result Std.U64 Misfit) × OutputSection)) : Prop :=
+def Settles (lld : Bool) (old : OutputSection) (x : Item) (k : Result ((core.result.Result Std.U64 Misfit) × OutputSection)) : Prop :=
   ∃ r new, k = ok (r,new) ∧ ∀ offset, r = .Ok offset → Took lld old new x offset
+
+/-- The end of both ways to store an input. -/
+theorem settles {lld : Bool} {old mid : OutputSection} {x : Item} (h : Flagged lld old mid x.flags) : Settles lld old x (do
+    let (r,output2) ← append mid x.kind x.align x.room
+    let r1 ← core.result.Result.map_err P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit r Misfit.Size.constructor
+    ok (r1,output2)) := by
+  obtain ⟨flags,i,shape⟩ := h
+  obtain ⟨r,new,second,value⟩ := SectionAppend.append_exact mid x.kind x.align x.room x.power
+  rw [second]
+  split at value
+  · obtain ⟨offset,rfl,done_⟩ := value
+    refine ⟨.Ok offset,new,by simp [core.result.Result.map_err],?_⟩
+    rintro _ h; cases h
+    have mid_ : mid.size = old.size ∧ mid.align = old.align ∧ mid.sh_type = old.sh_type ∧ mid.name = old.name ∧
+      mid.script_command = old.script_command := by rw [shape]; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+    refine ⟨by rw [done_.rest]; exact mid_.2.2.2.1,by rw [done_.rest]; exact mid_.2.2.2.2,by rw [done_.start,mid_.1],done_.size,
+      by rw [done_.align,mid_.2.1],by rw [done_.kind,mid_.2.2.1],?_⟩
+    rw [show new.flags = mid.flags by rw [done_.rest]]
+    exact flags
+  · obtain ⟨e,rfl⟩ := value
+    exact ⟨.Err (.Size e),new,by simp [core.result.Result.map_err,P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit.call_once,
+      Misfit.Size.constructor],fun _ h => by cases h⟩
 
 /-- Bald refuses to mix thread-local and other data, and a section of 2^64 bytes. -/
 theorem store_exact (lld : Bool) (old : OutputSection) (x : Item) : ∃ r new, store old x.stored 62#u16 false lld = ok (r,new) ∧
     ∀ offset, r = .Ok offset → Took lld old new x offset := by
   obtain ⟨_,_,_,t,_,_⟩ := flag_values
-  obtain ⟨mid,first,⟨flags,i,shape⟩⟩ := add_exact lld old x.flags x.entsize
-  obtain ⟨r,new,second,value⟩ := SectionAppend.append_exact mid x.kind x.align x.room x.power
-  have rest : Settles lld old x (do
-      let output1 ← bald_layout_bin_types.flags.add old x.stored.flags x.stored.entsize 62#u16 false lld
-      let (r,output2) ← append output1 x.stored.sh_type x.stored.align x.stored.advance
-      let r1 ← core.result.Result.map_err P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit r Misfit.Size.constructor
-      ok (r1,output2)) := by
-    have open_ : ∀ k : Result ((core.result.Result Std.U64 Misfit) × OutputSection), k = (do
-        let (r,output2) ← (ok (r,new) : Result ((core.result.Result Std.U64 Str) × OutputSection))
-        let r1 ← core.result.Result.map_err P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit r Misfit.Size.constructor
-        ok (r1,output2)) → Settles lld old x k := by
-      rintro _ rfl
-      split at value
-      · obtain ⟨offset,rfl,done_⟩ := value
-        refine ⟨.Ok offset,new,by simp [core.result.Result.map_err],?_⟩
-        rintro _ h; cases h
-        have mid_ : mid.size = old.size ∧ mid.align = old.align ∧ mid.sh_type = old.sh_type ∧ mid.name = old.name ∧
-          mid.script_command = old.script_command := by rw [shape]; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
-        refine ⟨by rw [done_.rest]; exact mid_.2.2.2.1,by rw [done_.rest]; exact mid_.2.2.2.2,by rw [done_.start,mid_.1],done_.size,
-          by rw [done_.align,mid_.2.1],by rw [done_.kind,mid_.2.2.1],?_⟩
-        rw [show new.flags = mid.flags by rw [done_.rest]]
-        exact flags
-      · obtain ⟨e,rfl⟩ := value
-        exact ⟨.Err (.Size e),new,by simp [core.result.Result.map_err,P.Insts.CoreOpsFunctionFnOnceTupleSharedStaticStrMisfit.call_once,
-          Misfit.Size.constructor],fun _ h => by cases h⟩
-    exact open_ _ ((Straight.pass first _).trans (by
-      rw [show append mid x.stored.sh_type x.stored.align x.stored.advance = ok (r,new) from second]))
+  obtain ⟨mid,first,flagged⟩ := add_exact lld old x.flags x.entsize
+  have rest := settles flagged
   unfold store
   simp only [t,lift,bind_ok]
   change Settles lld old x _
-  refine branch (fun _ => ?_) fun _ => rest
-  unfold bald_output_section_bits.HostedInputs.any
-  simp only [lift,bind_ok]
-  exact branch
-    (fun _ => ⟨_,_,rfl,fun _ h => by cases h⟩) fun _ => rest
+  refine branch (fun _ => ?_) fun _ => ?_
+  · unfold bald_output_section_bits.HostedInputs.any
+    simp only [lift,bind_ok]
+    refine branch (fun _ => ⟨_,_,rfl,fun _ h => by cases h⟩) fun _ => ?_
+    rw [show Item.stored x = ⟨x.flags,x.kind,x.entsize,x.align,x.room⟩ from rfl]
+    simp only [first,bind_ok]; exact rest
+  · rw [show Item.stored x = ⟨x.flags,x.kind,x.entsize,x.align,x.room⟩ from rfl]
+    simp only [first,bind_ok]; exact rest
 
 /-! # One section -/
 

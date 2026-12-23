@@ -345,6 +345,9 @@ GnuStatement	layout-bin-serial	layout-script-types:src/lib.rs	|| DEFAULT && bald
 GnuEmpty	layout-bin-serial	layout-section-init:src/lib.rs	(left_type == SHT_NOBITS) == (right_type == SHT_NOBITS)	(left_type == SHT_NOBITS) != (right_type == SHT_NOBITS)	some [0, 1, 1]	some [0, 0, 0]	OutputLookup	compatible_exact
 StoreFlags	layout-bin-serial	layout-bin-types:src/flags.rs	osec.flags |= flags & (SHF_ALLOC | SHF_WRITE	osec.flags = flags & (SHF_ALLOC | SHF_WRITE	some 3	some 1	StoreInput	add_exact
 LldType	layout-bin-serial	layout-section-init:src/lld.rs	if section.sh_type != sh_type {	if section.sh_type == sh_type {	some [1]	some [8]	StoreLld	lld_rule
+RunFlags	layout-bin-serial	src/runs.rs	output.flags |= run.flags & !SHF_MERGE;	output.flags ^= run.flags & !SHF_MERGE;	some 3	some 1	RunLoop	run_took
+RunType	layout-bin-serial	src/runs.rs	.sh_type == sh_type	.sh_type != sh_type	some [1]	some [8]	RunLookup	lld_same
+RunClass	layout-bin-serial	src/runs.rs	same_class(section.flags, section.sh_type, flags, sh_type, false) || default_statement(name)	!same_class(section.flags, section.sh_type, flags, sh_type, false) || default_statement(name)	some [0, 1]	some [0, 0]	RunLookup	gnu_same
 MemoryFirst	layout-builtin-order	layout-default-names:src/lib.rs	None => rank * 4,	None => rank % 4,	some [1, 0]	some [0, 1]	SectionKeys	lld_key
 LargeZeros	layout-script-order	src/rank.rs	b".lbss" => 42,	b".lbss" => 33,	some 42	some 33	RankBands	bands
 AppendAlign	layout-bin-serial	src/lib.rs	output.align.max(align.get())	output.align.min(align.get())	some (some 8, 11, 8, 1)	some (some 8, 11, 4, 1)	SectionAppend	append_exact
