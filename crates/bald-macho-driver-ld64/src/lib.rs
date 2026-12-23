@@ -224,7 +224,7 @@ pub fn apply(
     // As lld: ld64 ignores -no_pie for arm64, which is always PIE, and a
     // dylib or bundle is position-independent whatever is asked.
     let no_pie = args.no_pie && executable && arch != Some(Arch::Arm64);
-    if args.no_pie && executable && arch == Some(Arch::Arm64) {
+    if args.no_pie && arch == Some(Arch::Arm64) {
         diagnostics.warn(format_args!("-no_pie ignored for arm64"));
     }
     if args.preload && args.fixup_chains == Some(true) {

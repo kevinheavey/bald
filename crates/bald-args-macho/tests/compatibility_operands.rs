@@ -3,7 +3,7 @@ use bald_args_macho::{obsolete, option_policy};
 #[test]
 fn ignored_options_consume_the_operand_count_in_the_macho_grammar() {
     // ld64 warnings still own their operands, including values that happen to
-    // look like another switch. The generic syntax leaves five names to GNU.
+    // look like another switch. The generic syntax leaves six names to GNU.
     let grammar = include_str!("../../bald-driver-options/src/macho.txt");
     let mut collisions = Vec::new();
     for line in grammar.lines().filter(|line| !line.starts_with('#')) {
@@ -27,5 +27,5 @@ fn ignored_options_consume_the_operand_count_in_the_macho_grammar() {
         }
     }
     collisions.sort_unstable();
-    assert_eq!(collisions, ["-A", "-X", "-Y", "-b", "-m"]);
+    assert_eq!(collisions, ["-A", "-M", "-X", "-Y", "-b", "-m"]);
 }

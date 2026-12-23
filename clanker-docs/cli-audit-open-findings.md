@@ -43,7 +43,6 @@ not only a fix.
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above
   4096. Mach-O also accepts unknown `-mllvm` options without bitcode.
 - MinGW ignores `-plugin-opt=O4`.
-- Mach-O `--cs-profile-generate` is ignored for bitcode instead of refused.
 - `--use-blx` does nothing.
 - ld.lld mode accepts GNU-only `-m` emulation names.
 - GNU PE mode accepts ELF-only options without a warning.
@@ -100,8 +99,7 @@ not only a fix.
 - GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
   and the "static version" hint after `-Bstatic -lX`; aarch64 undefined
   references name `$d` as the function.
-- Mach-O: `-v` lists no search paths; no deprecation warning for
-  `-no_dead_strip_inits_and_terms`; no "cannot export hidden symbol" for
+- Mach-O: `-v` lists no search paths; no "cannot export hidden symbol" for
   `-hidden-l`; the `-application_extension` warning names the install name;
   only the first unmatched `-sub_library`/`-sub_umbrella` is reported; a
   wrong-architecture `-bundle_loader` is an error where a wrong-architecture

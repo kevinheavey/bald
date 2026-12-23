@@ -33,6 +33,9 @@ pub fn run_lto<'link>(
     if state.bitcode.is_empty() && state.bitcode_members.is_empty() {
         return Ok(());
     }
+    if let Some(option) = request.options.cs_profile {
+        anyhow::bail!("{option} is not supported for Mach-O LTO by bald: PGO is not driven by the linker");
+    }
     Session::require_support()?;
     let mut settings = settings::settings(request.options)?;
     let index_only = settings.adapter.index_only.enabled();
