@@ -67,14 +67,13 @@ assume the site's role as a call or pointer and the supplied placement.
   `bald-resolve-extract-chosen`, if Bald reports no contested name. Both leave
   out tentative (COMMON) definitions, and archives with a name in two members.
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
-  `finish` makes these searches, if the group has no group in it. The step
-  from the reference's list of stages to `Links` is not proved yet. The
+  `finish` makes these searches, if the group has no group in it. The
   reference reads the files again for each stage and numbers them anew.
-  [Passes.pairs](../verification/LinkResolveAlike.lean) and
-  [index_same](../verification/LinkReferenceRenumber.lean) say that this does
-  not change which members are loaded, and
-  [stage_passes](../verification/LinkReferenceStages.lean) says it for one
-  stage with a group.
+  [index_same](../verification/LinkReferenceRenumber.lean) says that this does
+  not change which members are loaded.
+  [command_links](../verification/LinkReferenceStages.lean) joins the stages:
+  the files that the reference selects for a command in GNU ld's order are
+  those that `Links` loads, if no group is in another.
 * [losers_exact](../verification/LinkResolveCorrect.lean) says a section is
   masked exactly when it belongs to a group preceded by another group of
   the same signature. Every member of a losing group is removed before

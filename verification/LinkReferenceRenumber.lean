@@ -7,7 +7,7 @@ read under two numbers looks the same to the choice of archive members. -/
 namespace LinkObjects
 open LinkResolve Relr.Elf Relr.Elf.Objects
 
-private theorem public_key {xs : List Nat} (small : ∀ b ∈ xs, b < 256) : Public (key xs) = true := by
+theorem public_key {xs : List Nat} (small : ∀ b ∈ xs, b < 256) : Public (key xs) = true := by
   by_cases nil : xs = []
   · subst nil; rfl
   · have := external_key small nil
