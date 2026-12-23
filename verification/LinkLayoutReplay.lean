@@ -26,7 +26,7 @@ private def fields : List String → Option (List Field)
 
 private def probe (fs : List Field) (b j : String) : Option Probe := do
   let _::call::_::_::ptr::rel::_ := fs | none
-  return ⟨call.file-1, call.place-1, ptr.file, ptr.place, rel.file, rel.place, ptr.target,
+  return ⟨call.file-1, call.place-1, ptr.file, ptr.place, rel.file, rel.place, ptr.target, call.target,
     ← b.toNat?, ← j.toNat?⟩
 
 private def probes (fs : List Field) : List String → Option (List Probe)

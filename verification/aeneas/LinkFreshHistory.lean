@@ -3,7 +3,7 @@ import LinkHistoryOperands
 
 /-! For each checked native publication, the two translated Rust writers
 produce the physical field at *each* placement from a single extraction
-order. A retained public entry changes only the winning target's address.
+order. The jump of a moved function changes only where its calls go.
 The queue also accounts for every byte that the writer can observe. -/
 open Aeneas Aeneas.Std Result
 open LinkLayout LinkResolve LinkRepair.Extracted LinkReference LinkReference.Extracted

@@ -150,8 +150,8 @@ def inspect(path, value, *, weak=False, alternate=False, gc=False, setting=None)
         require(raw == expected.to_bytes(width, "little", signed=width == 4), f"{kind} mismatch at {place:#x}")
         sites.extend((kind, offset, place, target, addend))
 
-    # A retained public entry may jump to a moved body. Require a single
-    # executable near jump to that exact body and agreement across callers.
+    # A call may go to a jump that a moved body left. Require a single executable
+    # near jump to that exact body. All pointers agree on the body or on that jump.
     canonical = None
     entries = []
     for i in range(2):
@@ -164,20 +164,21 @@ def inspect(path, value, *, weak=False, alternate=False, gc=False, setting=None)
         pointer = mapped(elf, ptr, 8, 6)
         delta = mapped(elf, base, 4, 6)
         target = int.from_bytes(pointer, "little")
-        if target != body:
-            jump = mapped(elf, target, 5, 5)
-            require(jump[0] == 0xe9 and target + 5 + int.from_bytes(jump[1:], "little", signed=True) == body,
-                    f"probe{i} invalid entry thunk")
-        entries.extend((body, file_offset(target) if target != body else 0))
+        require(direct[0] == 0xe8, f"probe{i} call")
+        callee = site + 5 + int.from_bytes(direct[1:], "little", signed=True)
+        if callee != body:
+            jump = mapped(elf, callee, 5, 5)
+            require(jump[0] == 0xe9 and callee + 5 + int.from_bytes(jump[1:], "little", signed=True) == body,
+                    f"probe{i} stale call or invalid entry thunk")
+        entries.extend((body, file_offset(callee) if callee != body else 0))
         if not other:
             require(canonical in (None, target), "callers disagree on function pointer identity")
             canonical = target
-        require(direct[0] == 0xe8 and site + 5 + int.from_bytes(direct[1:], "little", signed=True) == target,
-                f"probe{i} stale call")
+        require(target in (body, callee), f"probe{i} stale pointer")
         require(base + int.from_bytes(delta, "little", signed=True) == target, f"probe{i} stale offset")
         expected.extend([73 if other else value] * 3)
         record("plt32", address("_start") + i * 8 + 1, site, -4)
-        record("plt32", site + 1, target, -4)
+        record("plt32", site + 1, callee, -4)
         record("pc32", site + 10, ptr, -4)
         record("pc32", site + 20, base, -4)
         record("abs64", ptr, target)

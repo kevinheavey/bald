@@ -239,8 +239,8 @@ theorem thunk_prior {j : Job} {b : ByteArray} {w : Forward.Thunk}
   refine ⟨ok.1,?_⟩
   intro a mem free
   rw [← source] at mem ⊢
-  have other : a.key ≠ some Forward.name := by
-    intro named
+  have other : ¬(a.key = some Forward.name ∧ a.kind = .plt32) := by
+    intro ⟨named,_⟩
     exact free _ (by simp [named]) ask
   have here := Forward.member (j := j) e.before b w mem
   simp only [Forward.field, ite_eq_right other] at here
