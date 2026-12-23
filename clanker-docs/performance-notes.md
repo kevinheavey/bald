@@ -9009,13 +9009,7 @@ build with the fixes:
 | Wasm `-r`, 200 MB of objects, mostly debug sections | 1,097 MB | 592 MB |
 | The same, `--no-gc-sections` | 864 MB | 505 MB |
 | Wasm, 358 KB archive, `--threads=1000` | 2,053 MB | 33 MB |
-| Wasm, 200 long Itanium names to demangle | 416 MB | 17 MB |
-| LLD mode, chain of 2,000 `PROVIDE`s | 3.06 s | 0.02 s |
 
-- A buffer that grows at the end of a thread's allocator chunk is extended in
-  place. Its space has to go back to the chunk when it is freed: the next
-  growing buffer carves and never looks at the free lists. This costs a static
-  C++ link at most 0.35% more instructions.
 - An explicit `--threads` is a limit for Wasm archive workers. They get
   64 KiB of input each, since every one takes a 2 MiB chunk.
 - wasm-ld itself aborts or runs out of memory on most objects that declare
@@ -10030,8 +10024,6 @@ Before is a release build, after a `ci-test` build without LTO.
 | PE, 20,000 `/merge` options | over 15 s | 0.13 s | 0.64 s |
 | PE (MinGW), 20,000 `--wrap` names | 5.6 s | 0.4 s | 0.2 s |
 | PE (MinGW), 160,000 auto-imports in one section | 8.7 s | 2.3 s | 1.1 s |
-| Mach-O, 2,500 `*x*` unexported globs, 80,000 functions | over 15 s | 0.12 s | 4.6 s |
-| Mach-O, 2,500 `a*x` exported globs, 80,000 functions | over 15 s | 1.0 s | 3.7 s |
 | Mach-O, `-why_live` of 20 names, chain of 12,000 | over 2,500 MB | 21 MB | 313 MB |
 
 - Zero-filled data that a default or `/merge` rule moved was zeroed again in
@@ -10039,9 +10031,6 @@ Before is a release build, after a `ci-test` build without LTO.
   trap-filled code needs it.
 - A PDB's streams may repeat blocks, so 32 KiB could claim gigabytes. A file
   whose streams together exceed it is refused.
-- Lists of more than eight export globs search for all `*literal*` patterns at
-  once, and compare the literal bytes at both ends of any other pattern
-  before they run its matcher.
 - `-why_live` writes its report as it goes. A glob over a long call chain is
   quadratic in output, here and in LLD.
 
