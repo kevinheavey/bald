@@ -1,8 +1,10 @@
+//! PE delay-load import tables, load thunks and resolver code.
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bstr::{BString, ByteSlice};
 mod arm64;
-use super::{Needed, group};
+use bald_pe_import::{Needed, group};
 use anyhow::{Context, Result, ensure};
 use rustc_hash::FxHashMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +36,10 @@ pub struct Dll {
     imports: Vec<Import>,
 }
 struct Import {
-    entry: super::ImportPlan,
+    name: BString,
+    hint: u16,
+    by_ordinal: bool,
+    hint_name_off: u64,
     thunk: u64,
 }
 pub fn plan<const ARM64: bool, const I386: bool>(needed: &[Needed]) -> Result<Plan> {
@@ -89,12 +94,10 @@ pub fn plan_for(needed: &[Needed], machine: Machine, guard_cf: bool) -> Result<P
             load_thunks.insert(needed.symbol.clone(), thunk);
             text_size += if i386 { 10 } else { 12 };
             entries.push(Import {
-                entry: super::ImportPlan {
-                    name: needed.name.clone(),
-                    hint: needed.hint,
-                    by_ordinal: needed.by_ordinal,
-                    hint_name_off: name_off,
-                },
+                name: needed.name.clone(),
+                hint: needed.hint,
+                by_ordinal: needed.by_ordinal,
+                hint_name_off: name_off,
                 thunk,
             });
         }
@@ -181,8 +184,8 @@ impl Plan {
         let mut out = Vec::new();
         for dll in &self.dlls {
             out.push((format!("__tailMerge_{}", dll.name.to_ascii_lowercase().as_bstr()), dll.resolver));
-            for import in dll.imports.iter().filter(|i| !i.entry.by_ordinal) {
-                out.push((format!("__imp___load_{}", import.entry.name), import.thunk));
+            for import in dll.imports.iter().filter(|i| !i.by_ordinal) {
+                out.push((format!("__imp___load_{}", import.name), import.thunk));
             }
         }
         out
@@ -277,14 +280,14 @@ pub fn write(
                 data[copy..copy + word].copy_from_slice(&ptr.to_le_bytes()[..word]);
                 base_relocations.push((data_rva + copy as u64, if plan.machine == Machine::I386 { 3 } else { 10 }));
             }
-            let lookup = if import.entry.by_ordinal {
-                1u64 << (word * 8 - 1) | u64::from(import.entry.hint)
+            let lookup = if import.by_ordinal {
+                1u64 << (word * 8 - 1) | u64::from(import.hint)
             } else {
-                let at = import.entry.hint_name_off as usize;
+                let at = import.hint_name_off as usize;
                 // As LLD's `HintNameChunk(extName, 0)`: delay-load names carry no hint.
                 data[at..at + 2].fill(0);
-                data[at + 2..at + 2 + import.entry.name.len()].copy_from_slice(import.entry.name.as_slice());
-                data_rva + import.entry.hint_name_off
+                data[at + 2..at + 2 + import.name.len()].copy_from_slice(import.name.as_slice());
+                data_rva + import.hint_name_off
             };
             let int = dll.int as usize + i * word;
             data[int..int + word].copy_from_slice(&lookup.to_le_bytes()[..word]);

@@ -1,4 +1,5 @@
-use bald_pe_import::{Needed, delay};
+use bald_pe_delay_import as delay;
+use bald_pe_import::Needed;
 
 /// LLD's `DelayLoadContents::create` writes every delay-import hint as 0,
 /// whatever the import library's ordinal hint.

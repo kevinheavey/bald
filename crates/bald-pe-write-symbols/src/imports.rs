@@ -16,7 +16,7 @@ pub struct ImportPlan<'a> {
     pub forced_imports: FxHashSet<&'a [u8]>,
     pub thunk_syms: Vec<BString>,
     pub idata: import::Idata,
-    pub delay: import::delay::Plan,
+    pub delay: bald_pe_delay_import::Plan,
     pub mixed_out: Option<OutputSectionId>,
 }
 
@@ -163,14 +163,14 @@ pub fn plan<'a>(
     }
     // A PE32 image's lookup and address entries are 4 bytes.
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    let mut delay = import::delay::plan_for(
+    let mut delay = bald_pe_delay_import::plan_for(
         &delayed,
         if machine == IMAGE_FILE_MACHINE_ARM64 {
-            import::delay::Machine::Arm64
+            bald_pe_delay_import::Machine::Arm64
         } else if i386 {
-            import::delay::Machine::I386
+            bald_pe_delay_import::Machine::I386
         } else {
-            import::delay::Machine::Amd64
+            bald_pe_delay_import::Machine::Amd64
         },
         guard_cf,
     )?;

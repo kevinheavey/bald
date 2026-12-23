@@ -33,6 +33,7 @@ bald-pdb-model.workspace = true
 bald-coff-archive.workspace = true
 bald-pe-export.workspace = true
 bald-pe-write-exports.workspace = true
+bald-pe-delay-import.workspace = true
 bald-pe-import.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-validate.workspace = true

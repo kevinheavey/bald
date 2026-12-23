@@ -32,6 +32,7 @@ anyhow.workspace = true
 rustc-hash.workspace = true
 bald-coff.workspace = true
 bald-coff-archive.workspace = true
+bald-pe-delay-import.workspace = true
 bald-pe-import.workspace = true
 bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true

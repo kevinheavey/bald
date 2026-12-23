@@ -1,4 +1,5 @@
-use bald_pe_import::{Needed, delay};
+use bald_pe_delay_import as delay;
+use bald_pe_import::Needed;
 
 #[test]
 fn every_guarded_delay_thunk_has_its_own_aligned_call_target() {
@@ -25,5 +26,5 @@ fn every_guarded_delay_thunk_has_its_own_aligned_call_target() {
 
 #[test]
 fn contradictory_machine_flags_are_rejected_before_planning() {
-    assert!(bald_pe_import::delay::plan_with_guard(&[], true, true, false).is_err());
+    assert!(delay::plan_with_guard(&[], true, true, false).is_err());
 }

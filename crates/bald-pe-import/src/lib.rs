@@ -3,7 +3,6 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bstr::{BStr, BString, ByteSlice};
-pub mod delay;
 pub mod order;
 
 use bald_error::Diagnostic;
@@ -192,7 +191,9 @@ impl std::hash::Hash for DllKey<'_> {
         }
     }
 }
-fn group(needed: &[Needed], gnu: bool) -> Vec<(&BStr, Vec<&Needed>)> {
+/// Each DLL's imports, without regard to the case of its name. `gnu` keeps the
+/// given order rather than sorting by symbol.
+pub fn group(needed: &[Needed], gnu: bool) -> Vec<(&BStr, Vec<&Needed>)> {
     let mut indices = FxHashMap::default();
     let mut groups: Vec<(&BStr, Vec<&Needed>)> = Vec::new();
     for n in needed {

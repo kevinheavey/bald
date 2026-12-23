@@ -1,6 +1,7 @@
 //! Grouping DLLs by their first provider matches a global stable sort of
 //! every import by provider key, byte for byte in each table.
-use bald_pe_import::{Needed, delay, order};
+use bald_pe_delay_import as delay;
+use bald_pe_import::{Needed, order};
 
 #[test]
 fn grouping_matches_global_provider_order_for_spelling_ties_and_table_bytes() {

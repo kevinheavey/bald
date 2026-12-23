@@ -1,4 +1,5 @@
-use bald_pe_import::{Needed, delay, plan, plan_mixed, write};
+use bald_pe_delay_import as delay;
+use bald_pe_import::{Needed, plan, plan_mixed, write};
 use std::{hint::black_box, time::Instant};
 
 fn main() {
