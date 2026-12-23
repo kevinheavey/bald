@@ -415,14 +415,16 @@ def empty(bench, check, clang, where):
     header, = [p for p in range(64, 64+56*struct.unpack_from("<H", good, 56)[0], 56) if struct.unpack_from("<I", good, p)[0] == 0x6474e550]
     table, size = (struct.unpack_from("<Q", good, header+at)[0] for at in (8, 32))
     count, = struct.unpack_from("<I", good, table+8)
-    require(size > 12+8*count, ("LLD has filled its table", size, count))
-    copies = []
     # Room for one row less than the count, and a count that includes the space behind the rows.
-    for at, form, value in ((header+32, "<Q", 4+8*count), (table+8, "<I", (size-12)//8)):
+    changes = [(header+32, "<Q", 4+8*count, "missing frame")]
+    if size > 12+8*count:  # LLD 23 leaves no space.
+        changes.append((table+8, "<I", (size-12)//8, "unsorted search table"))
+    copies = []
+    for at, form, value, _ in changes:
         bad = bytearray(good)
         struct.pack_into(form, bad, at, value)
         copies.append(bad)
-    refuse_copies(check.tool, where/"lld", good, copies, ["--flavor=ld.lld", *args], ["missing frame", "unsorted search table"])
+    refuse_copies(check.tool, where/"lld", good, copies, ["--flavor=ld.lld", *args], [change[3] for change in changes])
 
 
 def members(bench, check, where):
