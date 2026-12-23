@@ -14,6 +14,7 @@ from pathlib import Path
 from link_dynamic_host import HOST, USE
 from link_libc import INTERP
 from link_reference_tools import assemble, require, run
+from system_link import driver_arguments
 
 START = """
 .globl _start
@@ -206,6 +207,29 @@ def directory(ref):
         run(ref.with_name("SystemLinkRunMain"), "names", "-shared", *flags, "hooks.o")
 
 
+def properties(ref):
+    """GNU properties, which GNU ld merges in the same way."""
+    files = {
+        # Type, size and value: a stack request, no copies, processor features, instruction sets needed and used.
+        "one": [(1, 8, 0x100000), (0xc0000002, 4, 3), (0xc0008002, 4, 3), (0xc0010002, 4, 1)],
+        "two": [(1, 8, 0x200000), (2, 0, 0), (0xc0000002, 4, 1), (0xc0008002, 4, 5), (0xc0010002, 4, 6)],
+        "features": [(0xc0000002, 4, 3)],
+        "none": [],
+    }
+    for name, rows in files.items():
+        body = "".join(f".long {k:#x}, {n}\n" + {0: "", 4: f".long {v}, 0\n", 8: f".quad {v}\n"}[n] for k, n, v in rows)
+        note = f'.section .note.gnu.property,"a",@note\n.p2align 3\n.long 4, 2f-1f, 5\n.asciz "GNU"\n1: {body}2:\n' if rows else ""
+        run("as", "-mx86-used-note=no", "-o", name+".o", "-", source=f".text\n.globl {name}\n{name}: ret\n{note}")
+    for names in [["one", "two"], ["one", "two", "none"], ["one", "features"], ["two"], ["none"]]:
+        command = ["-shared", *(n+".o" for n in names)]
+        run(ref.with_name("SystemLinkRunMain"), "names", *command)
+        seen = []
+        for link in (ref, "ld.bfd"):
+            run(link, *command, "-o", "noted.so")
+            seen.append(re.findall("Properties: .*", run("readelf", "-nW", "noted.so")))
+        require(seen[0] == seen[1] and bool(seen[0]) == (names != ["none"]), (names, seen))
+
+
 def copies(ref, tools):
     """Library variables in a program at a fixed address."""
     compile_c("shared", SHARED)
@@ -217,6 +241,126 @@ def copies(ref, tools):
         run(ref, *command, "-o", "copies")
         p = subprocess.run(["./copies"], timeout=5, check=False)
         require(p.returncode == 42, (name, p))
+
+
+# With libc, a startup and an exit function, and a copy of `v` in a program at a fixed address.
+PROGRAM = """
+#include <stdio.h>
+#include <stdlib.h>
+extern int v[3];
+int get(void);
+__attribute__((constructor)) static void first(void) { v[1] = 3; }
+__attribute__((destructor)) static void last(void) { puts("bye"); }
+static int compare(const void *a, const void *b) { return *(int *)a - *(int *)b; }
+int main(void) {
+    int q[3] = {3, 1, 2};
+    qsort(q, 3, sizeof q[0], compare);
+    printf("%d %d %d\\n", q[0], v[1], get());
+    return 0;
+}
+"""
+
+
+def suppliers(ref, tools):
+    """Libraries that only supply thread-local variables."""
+    compile_c("storage", "__thread int first = 3, second[4] = {1, 2}; __thread long zero[3]; __thread char last = 'x';")
+    compile_c("other-storage", "__thread int first = 4, second[4] = {1, 2}; __thread long zero[3]; __thread char last = 'x';")
+    command = ["-shared", "--hash-style=both", "storage.o"]
+    for _, link in tools:
+        run(link, *command, "-o", "storage.so")
+        text = run(ref.with_name("SystemLinkRunMain"), "supply", "storage.so", *command)
+        require("the same 4 " in text, text)
+    run(tools[0][1], *command[:-1], "other-storage.o", "-o", "storage.so")
+    run(ref.with_name("SystemLinkRunMain"), "supply", "storage.so", *command, failure="changed contents")
+
+
+def pairs(ref, tools):
+    """Programs of each linker beside the Lean linker's own, with the same libraries."""
+    tool = ref.with_name("SystemLinkRunMain")
+    # GNU ld would not publish other names of the copied variable.
+    compile_c("single", "int v[3] = {1, 2, 3}; int get(void) { return v[0]; }")
+    run("gcc", "-shared", "-Wl,-soname,shared.so,--hash-style=both", "single.o", "-o", "shared.so", "-nostdlib")
+    for flag, link in [("-fPIE", "-pie"), ("-fno-pie", "-no-pie")]:
+        run("gcc", "-O1", flag, "-x", "c", "-c", "-o", "program.o", "-", source=PROGRAM)
+        for mode in ["now", "lazy"]:
+            command = driver_arguments("gcc", link, f"-Wl,-z,{mode}", "program.o", "./shared.so", "-o", "program")
+            at = command.index("-o")
+            args = command[:at] + command[at+2:]
+            for name, path in tools:
+                run(path, *command)
+                text = run(tool, "both", "program", "--with=shared.so", "--libc", *args)
+                records = run(tool, "plt", "program", *args)
+                require(("Checked 0" in records) == (name == "lld" or name == "lean"), (name, records))
+                # The start files have a function in each array, too.
+                require("1 copies, 4 startup" in text, (name, text))
+    run(tools[0][1], *command, "--no-as-needed", "extra.so")
+    run(tool, "both", "program", "--with=shared.so", "--with=extra.so", "--libc", *args, failure="librar")
+
+
+# Startup functions, an imported one among them, variables and thread-local variables, some of them local.
+OUTER = """
+int inner(int);
+int data[3] = {1, 2, 3};
+int zeros[5];
+__thread int counter = 4;
+static __thread int state = START;
+static __thread int other = 5;
+void hook(void);
+__attribute__((section(".init_array"), used)) static void (*const entry)(void) = hook;
+__attribute__((constructor(101))) static void add(void) { state += 6; }
+__attribute__((constructor(102))) static void twice(void) { state *= 6; }
+__attribute__((destructor)) static void last(void) { other += 1; }
+int outer(void) { return inner(state); }
+int spare(void) { return other; }
+"""
+INNER = "int calls; void hook(void) { calls++; } int inner(int n) { return n+calls-1; }"
+CLIENT = """
+extern int data[3], zeros[5];
+extern __thread int counter;
+int outer(void), spare(void);
+int main(void) { return outer()+data[1]+zeros[4]+counter+spare()-11; }
+"""
+
+
+def replacements(ref, tools):
+    """Programs that each linker makes with libraries of its own, beside the Lean linker's."""
+    tool = ref.with_name("SystemLinkRunMain")
+    compile_c("inner", INNER)
+    compile_c("outer", OUTER.replace("START", "1"))
+    # Another exit function, another order, other contents of a variable, and another first value of a thread-local variable.
+    wrong = {"callback": ("last(void) { other += 1", "final(void) { other += 2", "functions of their own"), "order": ("constructor(101)", "constructor(104)", "functions of their own"),
+             "data": ("{1, 2, 3}", "{1, 2, 4}", ""), "thread": ("counter = 4", "counter = 6", "thread-local import"),
+             "hidden": ("other = 5", "other = 6", "thread-local")}
+    for name, (old, now, _) in wrong.items():
+        compile_c("outer-"+name, OUTER.replace("START", "1").replace(old, now))
+
+    def libraries_in(folder, link, outer="outer.o"):
+        folder.mkdir(exist_ok=True)
+        run(link, "-shared", "-soname", "inner.so", "--hash-style=both", "inner.o", "-o", folder/"inner.so")
+        run(link, "-shared", "-soname", "outer.so", "--hash-style=both", "-rpath", "$ORIGIN", outer, folder/"inner.so", INTERP, "-o", folder/"outer.so")
+        return [folder/"outer.so", folder/"inner.so"]
+
+    own = libraries_in(Path("ours"), ref)
+    for pie, link, copied in [("-fPIC", "-pie", 0), ("-fno-pie", "-no-pie", 2)]:
+        run("gcc", "-O1", pie, "-x", "c", "-c", "-o", "client.o", "-", source=CLIENT)
+        for name, path in tools:
+            theirs = libraries_in(Path("of-"+name), path)
+
+            def arguments(folder):
+                command = driver_arguments("gcc", link, "-Wl,-rpath,$ORIGIN", f"-Wl,-rpath-link,{folder}", "client.o", f"{folder}/outer.so", "-o", f"{folder}/client")
+                at = command.index("-o")
+                return command, command[:at] + command[at+2:]
+
+            command, _ = arguments(f"of-{name}")
+            run(path, *command)
+            p = subprocess.run([f"of-{name}/client"], timeout=5, check=False)
+            require(p.returncode == 42, (name, p))
+            _, args = arguments("ours")
+            text = run(tool, "programs", f"of-{name}/client", *(f"--with={f}" for f in own), *(f"--against={f}" for f in theirs), *args)
+            require("load 2 libraries" in text and f" {copied} copies" in text, (name, text))
+            for bad, (_, _, reason) in wrong.items():
+                others = libraries_in(Path("bad"), path, f"outer-{bad}.o")
+                run(tool, "programs", f"of-{name}/client", *(f"--with={f}" for f in own), *(f"--against={f}" for f in others), *args, failure=reason or ("another variable" if copied else "other data"))
 
 
 def hosts(ref):
@@ -267,6 +411,11 @@ def resolvers(ref, tools):
         # Only GNU ld and ours put `chosen` after all plain data. The others have `flag` later.
         require(p.returncode == 42 or p.returncode == 4 and name not in ("bfd", "lean"), (name, p))
         require(lines("1000", "--with=resolve.so", *program, "resolve.so") == ["eager"]*2, name)
+        text = run(tool, "both", name, "--with=resolve.so", "--resolvers=1000", *program, "resolve.so")
+        require("2 resolvers" in text, (name, text))
+        run(link, *program, "resolve.o", "-o", name)
+        text = run(tool, "both", name, "--resolvers=1000", *program, "resolve.o")
+        require("2 resolvers" in text, (name, text))
     # A call to `chosen` itself waits, unless the loader binds everything at the start.
     assemble("begin", START.replace("wrapper", "chosen"))
     for mode, last in [("lazy", "lazy"), ("now", "eager")]:
@@ -289,7 +438,11 @@ def test(ref, tools):
     compile_c("cells", "long cells[] = {1, 1};")
     names(ref, tools)
     directory(ref)
+    properties(ref)
     copies(ref, tools)
+    pairs(ref, tools)
+    replacements(ref, tools)
+    suppliers(ref, tools)
     hosts(ref)
     resolvers(ref, tools)
     compile_c("store", STORE)

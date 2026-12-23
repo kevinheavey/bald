@@ -16,7 +16,8 @@ python3 verification/pe_link_programs.py --lean PATH --only bare
 `--vary COUNT --seed N` links COUNT times with random options that must not change
 what a program does, and leaves out GNU ld. If `LEAN_PATH` holds the [runtime checker](pe-runtime.md),
 it must accept each file. With `PeLinkMeaningReplay` there, every link has to
-[preserve its inputs](pe-link-meaning.md) too, with or without `--vary`.
+[preserve its inputs](pe-link-meaning.md) too, with or without `--vary`. The exception is a random
+`--export-all-symbols`: the checker does not know all the names that each linker leaves out.
 
 [The Lean linker](pe-linker.md) is tested when `LEAN_PATH` names a directory with
 `PeLinkMain`, as it does in `scripts/check-lean-formats.py`. `--lean PATH` tests another

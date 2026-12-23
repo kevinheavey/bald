@@ -12,6 +12,19 @@ inductive Model where
   | gd | ie | desc
   deriving DecidableEq, Repr
 
+/-- GNU ld can place descriptors in DT_JMPREL. The reference emits
+them in DT_RELA. Both contain the same 16-byte request. -/
+def RowsAt (m : Model) (p i : Nat) (plt : Bool) (rs : List Record) :=
+  match m with
+  | .gd => Record.mk p 16 i 0 false ∈ rs ∧ Record.mk (p+8) 17 i 0 false ∈ rs
+  | .ie => Record.mk p 18 i 0 false ∈ rs
+  | .desc => Record.mk p 36 i 0 plt ∈ rs
+
+abbrev HasRows (m : Model) (p i : Nat) (rs : List Record) := RowsAt m p i false rs
+
+instance (m p i plt rs) : Decidable (RowsAt m p i plt rs) := by
+  cases m <;> unfold RowsAt <;> infer_instance
+
 structure Slot where
   name : Name
   model : Model

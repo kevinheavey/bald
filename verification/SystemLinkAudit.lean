@@ -568,6 +568,7 @@ structure Facts (x : Image) (b : ByteArray) (v : View) : Prop where
   start : v.start = x.entryPoint
   interp : v.interp = x.plan.options.interp.map fun s => (s.toUTF8.push 0).toList.map UInt8.toNat
   /-- Different contents never share memory. -/
+  headers : v.segments = v.access.map (·.1)
   apart : CoreLink.Layout.separate 0 x.spans = true
   /-- Input bits outside relocated fields are copied, and zero-filled
   storage starts out as zero. -/
@@ -717,6 +718,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let kind ← need _ "kind"
     let start ← need _ "entry point"
     let interp ← need _ "interpreter"
+    let headers ← need _ "program header"
     let apart ← need _ "overlap"
     let copied ← need _ "contents"
     let access ← need _ "permission"
@@ -763,7 +765,7 @@ def Image.audit (x : Image) (b : ByteArray) : Result (PLift (Sound x b)) :=
     let reach ← need _ "PLT distance"
     let resolver ← need _ "lazy binding"
     let alone ← need _ "startup relocation"
-    return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
+    return ⟨v,seen,⟨(View.read_sound seen).2,kind.down,start.down,interp.down,headers.down,apart.down,copied.down,access.down,physical.down,script.down,literal.down,relro.down,sealed.down,fields.down,inside.down,labels.down,
       anchors.down,stream.down,thread.down,threadLocal.down,
       words.down,narrow.down,near.down,slots.down,threads.down,descriptors.down,erratum.down,unwind.down,indexed.down,jumps.down,planned.down,once.down,writable.down,symbols.down,attributes.down,lookups.down,numbered.down,owners.down,
       needed.down,hashed.down,directory.down,fun s hs => (View.read_sound seen).1.beside (constant.down s hs),

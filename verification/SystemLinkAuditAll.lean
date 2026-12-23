@@ -1,9 +1,11 @@
 import SystemLinkMachineProofs
-import SystemLinkCopy
-import SystemLinkDirectory
+import SystemLinkBoth
+import SystemLinkPltFrames
+import SystemLinkPrograms
 import SystemLinkScope
 import SystemLinkScriptProofs
 import SystemLinkTlsCompareProofs
+import SystemLinkTlsProvider
 import SystemLinkTlsForms
 import SystemLinkTlsScope
 import SystemLinkUnwindBoth

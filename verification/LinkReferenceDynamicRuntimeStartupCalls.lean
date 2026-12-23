@@ -55,6 +55,8 @@ def Transfer (s : Scan x b) (ref : Bool) (p : Nat) : Request → Prop
 instance (s : Scan x b) (ref p a) : Decidable (Transfer s ref p a) := by
   cases a <;> unfold Transfer <;> infer_instance
 
+def _root_.LinkReference.Dynamic.RuntimeCompare.Crt.view (s : Scan x b) : Crt.View := ⟨s.obj,s.rows⟩
+
 def fields (s : Scan x b) (tag : Nat) := (Crt.trace (Crt.view s) tag).fields
 
 def planned (x : Subject) (tag : Nat) :=

@@ -12,16 +12,6 @@ use bald_resolve_types as resolve;
 use rayon::iter::ParallelIterator;
 use std::io::Write as _;
 
-/// GNU's leading static switch also selects static executable output, unless
-/// a shared output or explicit interpreter policy selects dynamic output.
-pub fn static_output(args: &bald_args_elf::LinkArgs<'_, '_>) -> bool {
-    args.elf.linking.static_mode
-        && !args.elf.linking.ld_lld
-        && !args.common.shared
-        && !args.elf.layout.dynamic_linker_given
-        && !args.elf.layout.dynamic_linker.is_empty()
-}
-
 /// Each global's name, address, type, size, visibility and source section class.
 fn parse_just_symbols(path: &str, data: &[u8], lld: bool) -> Result<Vec<JustSymbol>> {
     use bald_elf_abi::{Ehdr, Shdr, Sym};
@@ -579,7 +569,7 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     let (inputs, lib_dirs) = (&args.common.inputs, &args.common.lib_dirs);
     // LLD's -static is positional, just like -Bstatic. Keep the leading
     // switch separately for plugin policy and GNU's static-output selection.
-    let static_mode = static_output(args);
+    let static_mode = bald_args_output_mode::static_output(args);
     let events = if args.elf.linking.ld_lld { &args.elf.script.format_events[..] } else { &[] };
     let expanded = bald_input::expand_inputs_priced(
         par,

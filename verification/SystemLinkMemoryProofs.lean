@@ -68,6 +68,53 @@ theorem data_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {i j : Na
   rw [extract_get (Mapping.mapRange_sound at_).2 lt,input] at same
   exact bytes_get same
 
+/-- Zero-filled storage starts out as zero, except where the loader writes. For thread-local storage this is
+about each thread's copy, which the loader makes. -/
+theorem zero_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {i j : Nat} (hi : i < x.plan.atoms.size)
+    (empty : (x.plan.atoms[i]!).data.zero = true) (plain : (x.plan.atoms[i]!).data.tls = false) (lt : j < (x.plan.atoms[i]!).data.size)
+    (away : ∀ w ∈ v.writes b, x.layout.atoms[i]!+j < w.1 ∨ w.1+w.2 ≤ x.layout.atoms[i]!+j) (history : List Call) :
+    v.memory b l history (l.bias+x.layout.atoms[i]!+j) = 0 := by
+  have zeros := h.copied i (List.mem_range.mpr hi)
+  simp only [empty,plain,Bool.false_and,Bool.false_eq_true,ite_false,Bool.true_or,ite_true] at zeros
+  unfold View.zeros at zeros
+  rcases Bool.or_eq_true_iff.mp zeros with bss | stored
+  · obtain ⟨⟨s,_,_⟩,mem,ok⟩ := List.any_eq_true.mp bss
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+    have hs : s ∈ v.segments := by rw [h.headers]; exact List.mem_map.mpr ⟨_,mem,rfl⟩
+    rw [Nat.add_assoc,View.untouched usual away]
+    unfold View.mapped Mapping.loadedByte
+    simp only [Nat.le_add_right,ite_true,Nat.add_sub_cancel_left]
+    cases found : v.segments.find? (Mapping.resident (x.layout.atoms[i]!+j)) with
+    | none => rfl
+    | some t =>
+      have here := List.find?_some found
+      have row := List.all_eq_true.mp r.layout s hs
+      simp only [ok.1.1,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at row
+      have other := row.2 t (List.mem_of_find?_eq_some found)
+      simp only [Mapping.resident,decide_eq_true_eq] at here
+      have same : s = t := by
+        rcases other with a | a | ⟨a,_⟩
+        · exact absurd here.1 a
+        · exact a
+        · omega
+      subst same
+      simp only [Option.bind_eq_bind,Option.bind_some,Option.pure_def,Option.getD_some]
+      rw [ite_eq_right (by omega)]
+  · split at stored
+    · rename_i p at_
+      rw [View.memory_loads usual r.layout history _ _ p j at_ lt away]
+      have fits := (Mapping.mapRange_sound at_).2
+      have size : (b.extract p (p+(x.plan.atoms[i]!).data.size)).data.size = (x.plan.atoms[i]!).data.size := by
+        simp only [ByteArray.data_extract,Array.size_extract]
+        have : b.data.size = b.size := rfl
+        omega
+      have zero := Array.all_eq_true.mp stored j (by omega)
+      have byte := extract_get (d := b) fits lt
+      rw [Array.getElem?_eq_getElem (by omega),eq_of_beq zero] at byte
+      exact bytes_get byte.symm
+    · simp only [beq_iff_eq] at stored
+      omega
+
 private theorem peek_file (usual : v.Usual) {a n p : Nat} (ok : Mapping.layoutOk v.segments b.size = true) (at_ : v.offset b a n = some p)
     (away : ∀ w ∈ v.writes b, w.1+w.2 ≤ a ∨ a+n ≤ w.1) (history : List Call) :
     peek n (v.memory b l history) (l.bias+a) = number b p n := by

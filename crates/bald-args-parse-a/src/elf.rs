@@ -3,7 +3,6 @@ use super::{
     apply_section_start, load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address,
     parse_u64, parse_unresolved,
 };
-use bald_args_build_id::Request;
 use bald_args_elf::ElfOnlyOption;
 use bald_layout_control::ShortSection;
 pub(super) struct State<'state, 'arg> {
@@ -133,8 +132,6 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
             let value = &s["--spare-dynamic-tags=".len()..];
             linking.spare_dynamic_tags = Some(spare_tags(value));
         }
-        // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
-        "--build-id" => state.elf_layout.build_id.apply(Request::DefaultStyle, state.common.mode.lld()),
         "--allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(true),
         "--no-allow-shlib-undefined" => state.elf_link.z.unresolved.set_allow_shlib_undefined(false),
         s if s.starts_with("--orphan-handling=") => {
@@ -198,7 +195,6 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
         "--warn-once" | "--warn-constructors" | "--no-warn-constructors" => {}
         // A compiler-driver option mold also accepts when it leaks through.
         "-nodefaultlibs" => {}
-        "--no-build-id" => state.elf_layout.build_id.apply(Request::Disable, state.common.mode.lld()),
         "--no-warn-textrel" | "--no-warn-shared-textrel" => reports.warn_textrel = Some(false),
         "--warn-rwx-segments" => {
             reports.warn_rwx_segments = true;

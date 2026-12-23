@@ -133,7 +133,7 @@ def test(ref, tools):
             alt = d/name
             alt.mkdir()
             build(tool, ref, alt/API, ["--hash-style="+other, *DSO, lib])
-            build(tool, ref, alt/"app", ["--hash-style="+style, *PIE, start, alt/API])
+            build(tool, ref, alt/"app", ["--hash-style="+style, "-z", "relro", *PIE, start, alt/API])
             inspect(alt/API, other)
             inspect(alt/"app", style)
             compare(ref, alt/"app", flags, alt/API)

@@ -18,7 +18,7 @@ def assign (r : Resolved) (d : Definition) : Result Resolved := do
       let some (file,s) := owner | throw s!"--defsym {d.name}: no object defines {t}"
       pure (file,{s with name := d.name, binding := 1, visibility := 0, value := ((s.value+d.value)%2^64).toNat})
   let r := if file < r.files.size then r else
-    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,false,.empty,#[]⟩
+    {r with files := r.files.push ⟨"--defsym",r.machine,0,#[default],#[default],[],[],3,[],false,.empty,#[]⟩
             names := r.names.push #[none], dropped := r.dropped.push {}}
   let n := r.files[file]!.symbols.size
   return {r with

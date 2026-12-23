@@ -132,6 +132,9 @@ finds its bytes in a range for merged entries. Entries can share bytes
 only as the reference allows. -/
 structure Merged (s : Sections) (m : Match) (b : Binding σ) (t : Target) (g : Plan) : Prop where
   divides : g.entries = [] ∨ Entities.Divides (Named.store t.job g.stored) g.entries
+  /-- The sections with a table are the divided ones. -/
+  tabled : ∀ file sec p n, file < m.slots.length → s.placements file sec = some p → p.checked_merge_map = .ok (some n) →
+    ∀ q ∈ g.parts t, q.block.id = m.section file sec → g.divided q.block.id
   follows : ∀ x, t.runtime = some x → g.entries = [] ∨ Frames.Audit.Follows x (Named.store x.job g.stored) g.entries
   spots : ∀ p ∈ g.parts t, g.divided p.block.id → Spot s m b t.job.source.input g.entries p.block.id (g.place p.block.id)
   fits : ∀ p ∈ g.parts t, g.divided p.block.id → Fits s g (g.cut t).parts p

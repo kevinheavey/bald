@@ -12,7 +12,7 @@
 This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
 It keeps the 104-property baseline unchanged. The bounds below are part of
 each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. The current Kani catalog covers 15 harnesses with 66 goals. Native
+goals. The current Kani catalog covers 8 harnesses with 33 goals. Native
 tests exercise larger interfaces that the verifier does not model.
 
 ## Relative relocations
@@ -231,37 +231,31 @@ a specific fixture. It does not cover arbitrary program or section headers.
 
 ## Preview and publication
 
-[Publication](../crates/bald-elf-incr-endbr/tests/kani/publication.rs) and
-[preview](../crates/bald-output-patch/tests/fields.rs) meet at a one-file
-plan for an eight-byte absolute field at byte 193 of a 202-byte x86-64
-image. An unchanged field contributes no section. A changed field has one
-little-endian write. A pending route blocks preview. The consumer starts
-with arbitrary old data, covering the result of a previous successful edit.
-It compares an arbitrary file byte and any subrange of the ten-byte data
-window against wide arithmetic, with eight or nine expected reads to
-exercise linear and indexed access. The proof supplies the parsed data
-range and restricts validation to the pending-route check and one field.
-The index and the match list each hold at most one entry. The proof
-asserts that bound at the two sort calls, checks pushes against reserved
-capacity and rejects dispatch to other modes. It calls the production
-preview and validated write helper. Diagnostics, resource cleanup and
-filesystem transactions are outside the symbolic check.
+[Publication](../crates/bald-elf-incr-endbr/tests/kani/publication.rs) ends
+in a one-file plan. An unchanged field contributes no section, a changed
+field has one little-endian write, and a pending route blocks the plan.
 
-The native test parses the image, validates the complete plan, checks all
-66 read windows in each mode and commits twice. It then tries a no-op
-and a blocked edit. Dropping the indexed field failed the byte comparison.
+X13 and X25, now the [PreviewRead](../verification/aeneas/PreviewRead.lean)
+proof, read the image that a checked plan leaves without writing it. The
+proof covers any list of operations of every kind, any range and image,
+and reads with or without the index. Each byte of a read is what the
+operations before it leave: a window keeps its old bytes, a contribution
+gives the others, slack outside executable sections is zero, and a later
+write wins. A range past the image is refused. The operations have the
+form that plan validation gives them. What a search of the index finds
+is a hypothesis that [RangeTree](../verification/aeneas/RangeTree.lean)
+proves of any entries. Instructions that fill the slack of executable
+sections, the pending-route check and code rewrites are not covered.
+[LinkFieldWrite](../verification/aeneas/LinkFieldWrite.lean),
+[CopyWindow](../verification/aeneas/CopyWindow.lean) and the
+[patch program](link-observer-build.md#validated-field-writes) cover the
+writer.
 
-[X25](../crates/bald-output-patch/tests/disjoint/mod.rs) adds a second,
-disjoint operation. The 23-byte fixture queues the window before the field
-even though the field comes first in the image. The first eight window
-bytes are protected and the final four must come from the new input.
-An arbitrary byte of every nonempty read must match both the applied
-image and the independent expected bytes. The proof supplies a validated
-fixed window. Its two sorts assert a bound of two entries and compare
-and swap those entries. The native case validates the actual plan and
-commits three edits, including a field retarget with the same value.
-It checks all 300 subranges at both read thresholds after each edit
-and refuses an overlap and a pending route.
+The [native tests](../crates/bald-output-patch/tests/fields.rs) parse the
+image, validate the complete plan, check every read window in both modes
+and commit successive edits, one of them a no-op. They then try a blocked
+edit and an overlap. Dropping either operation from the index failed the
+byte comparison.
 
 ## Branch reach after inserting a thunk
 
@@ -362,17 +356,14 @@ validate against the current objects at every stage.
 
 ## Rollback and retry
 
-X22 and X23 cover a Mach-O archive with one unlinked member, fixed
-names and arbitrary 64-bit content and symbol digests. X23 checks each
-call to `Saved::edit` that builds the two undo records. It preserves the
-earlier record on the second call. X22 starts with those records, rolls
-back two edits to the same member, then accepts a content-only retry.
-It checks the member against the last committed name and digests after
-rollback and the expected new state after retry. The caller supplies
-the refusal decision. The model reserves log capacity and omits final
-snapshot destruction. A native test also compares serialized snapshots
-with fresh records across an earlier commit, a refusal and a retry,
-including linked section data and an unlinked member rename.
+X22 and X23 are now the
+[MachoSavedRecords](../verification/aeneas/MachoSavedRecords.lean) proof. X23 is
+`saved_exact`: an edit saves the name, content and section hashes of every member. X22 is
+`undo_exact`: after any number of edits of any files, a refusal gives the records as
+they were before the first. An accepted patch keeps the edited snapshot, and nothing of
+the log. A native test also compares serialized snapshots with fresh records across an
+earlier commit, a refusal and a retry, including linked section data and an unlinked
+member rename.
 
 X24 carries a six-byte ELF image through two accepted edits of a
 four-byte relocation separated by a stale preimage. Any nonempty proper
@@ -679,14 +670,14 @@ does not unwind the entire linker over an unbounded input.
 
 ### DWARF version 4 frame records
 
-* [X92](../crates/bald-eh-frame-read/src/proofs.rs) checks every prefix of a
-  20-byte version 4 `zR` CIE after record framing. Both layout bytes are
-  arbitrary. The proof checks GNU acceptance, the exact FDE encoding, the LLD
-  rejection policy and the error category on short inputs. The alignment factors
-  use one byte each and the return register uses one or two bytes. A companion
-  harness with a v4 input checks the ordinary and replacement readers on nine
-  arbitrary continuation bytes and any final byte of a signed data alignment
-  factor. Only 0 and 0x7f may terminate it.
+* X92, now the [CieRead](../verification/aeneas/CieRead.lean) proof, checks
+  the reader on any record against a short reader of byte lists: every
+  version, letter and personality encoding, both word sizes, the GNU and LLD
+  policies, and the kind and offset of every error. In a version 4 `zR`
+  record with numbers of any width, the layout bytes come before the
+  alignment factors. GNU refuses other sizes than the target's, and LLD
+  refuses the version. The scanner agrees with any answer of the replacement
+  reader, including one after a padded signed data alignment factor.
 * [X93](../crates/bald-eh-frame-rewrite/src/cie_proofs.rs) checks the rewriter
   on complete 20-byte `zR` records for versions 1, 3 and 4, both byte orders, 4-
   and 8-byte words and every encoding byte. It checks whether conversion
@@ -707,18 +698,13 @@ does not unwind the entire linker over an unbounded input.
   either source of the alignment request and only needs the definition
   lookup when no reference requested alignment. Data extent, options and
   membership are inputs. Page selection follows these checks.
-* [X97](../crates/bald-arm-exidx/src/proofs.rs) checks the merge decision and
-  successor state from an empty prefix or any prior description, varying the new
-  32-bit word, external reference and merge flag. The writer check starts with
-  three sorted code boundaries and an end marker after tie resolution. It
-  computes which rows must survive, assigns spare rows in address order and
-  decodes every output position from the ARM exception index writer. It checks
-  the function address, descriptor, terminal row and bytes after the reservation
-  for both byte orders, GNU and LLD policies, merging on or off and every
-  sufficient reservation up to four rows. Each target must fit the signed 31-bit
-  displacement from every slot. The proof includes inline descriptions and
-  CANTUNWIND, excluding external unwind records, relocation tracking and range
-  collection.
+* X97, now the [ExidxRows](../verification/aeneas/ExidxRows.lean) and
+  [ExidxBytes](../verification/aeneas/ExidxBytes.lean) proofs, checks the
+  merge decision, which rows survive for any number of entries and reserved
+  slots, and the words that reach each slot. It covers both byte orders, GNU
+  and LLD policies, merging on or off, inline descriptions, CANTUNWIND and
+  external unwind records. A row that a signed 31-bit displacement cannot
+  reach is refused. It excludes relocation tracking and range collection.
 
 ### SFrame input selection and placement
 
@@ -735,16 +721,13 @@ does not unwind the entire linker over an unbounded input.
 
 ### Mach-O string offsets and PE function padding
 
-* [X101](../crates/bald-macho-linkedit/src/proofs.rs) computes the
-  end of nine independently sized streams (0–16 bytes each) and checks
-  the first eight-byte boundary at or above both that end and a 32-bit
-  reservation. It checks all ten output ranges and slice identities,
-  the optional signature's offset and size, and the final file and
-  segment sizes. The start, caller-written string length and reservation
-  span their full types. Signing uses the fallback name `a.out`.
-  The shared payload size conversion is also checked for every `usize`,
-  including the first length above 32 bits. The proof substitutes
-  diagnostic formatting and backtrace handling.
+* X101, now the [MachoLinkeditPlace](../verification/aeneas/MachoLinkeditPlace.lean) proof, covers
+  nine streams of any size, any start and any reservation. `place_exact` puts the string
+  table at the first eight-byte boundary at or above both the streams' end and the
+  reservation, and the signature at the next sixteen-byte boundary behind the strings.
+  It refuses exactly if that offset exceeds 32 bits. `pieces_exact` pairs each stream with its
+  own offset. Native tests check the signature's size and the file's.
+
 ### Further historical replays
 
 * X107 checked the real redirect
@@ -1374,18 +1357,11 @@ scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
 scripts/check-wasm-width-aeneas.sh /path/to/aeneas
 ```
 
-For X97 and X101, run
-
-```sh
-python3 scripts/kani.py --parallel bald-arm-exidx bald-macho-linkedit
-python3 scripts/kani-mutations.py --exact X97 X101
-```
-
 For X88–X93, run
 
 ```sh
-python3 scripts/kani.py --parallel bald-eh-frame-read bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact X92 X93
+python3 scripts/kani.py --parallel bald-eh-frame-rewrite
+python3 scripts/kani-mutations.py --exact X93
 python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
 ```
 
@@ -1429,7 +1405,7 @@ scripts/check-relr-aeneas.sh /path/to/aeneas
 cargo test --locked -p bald-elf-relr
 python3 scripts/kani.py bald-output-dyn-relocs
 python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
-python3 scripts/kani.py bald-macho-patch-saved bald-elf-incr-endbr-scalar
+python3 scripts/kani.py bald-elf-incr-endbr-scalar
 cargo test --locked -p bald-macho-patch-saved --lib
 python3 scripts/kani.py bald-elf-replace-imports-kept
 cargo test --locked -p bald-gc-closure --test closure

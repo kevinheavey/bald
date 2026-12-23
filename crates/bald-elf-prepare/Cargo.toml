@@ -42,6 +42,7 @@ bald-elf-needed.workspace = true
 bald-args-diagnostics.workspace = true
 bald-output-prepopulate.workspace = true
 bald-args-elf.workspace = true
+bald-args-output-mode.workspace = true
 bald-script-targets.workspace = true
 anyhow.workspace = true
 bald-arm-cmse.workspace = true

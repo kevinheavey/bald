@@ -2,6 +2,16 @@
 //! conflicts only after the last option capable of clearing a request.
 use bald_args_elf::OutputKind;
 
+/// GNU's leading static switch also selects static executable output, unless
+/// a shared output or explicit interpreter policy selects dynamic output.
+pub fn static_output(args: &bald_args_elf::LinkArgs<'_, '_>) -> bool {
+    args.elf.linking.static_mode
+        && !args.elf.linking.ld_lld
+        && !args.common.shared
+        && !args.elf.layout.dynamic_linker_given
+        && !args.elf.layout.dynamic_linker.is_empty()
+}
+
 #[derive(Clone, Copy)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 enum Gnu {

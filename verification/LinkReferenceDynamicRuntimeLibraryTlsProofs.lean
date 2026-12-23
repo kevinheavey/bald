@@ -1,4 +1,4 @@
-import LinkReferenceDynamicRuntimeBindings
+import LinkReferenceDynamicRuntimeLibraryTls
 
 /-! Compare private dependency records in either direction, including
 the byte supplied from the file or the zero-filled tail. -/
@@ -80,9 +80,5 @@ theorem preserved {a b} (check : Covers a b) : Preserved a b := by
   obtain ⟨r,hr,eq,rows⟩ := check _ ok
   obtain ⟨y,hy,same⟩ := rows _ row own
   exact ⟨r,(physical hr).1,(physical hr).2,eq.1,eq,y,hy,same,sameByte eq same.1⟩
-
-theorem both {z : Subject} {b : ByteArray} {p : Pair z b} (c : Agreement p) :
-    Preserved c.left.libs c.right.libs ∧ Preserved c.right.libs c.left.libs :=
-  ⟨preserved c.privateTls.1,preserved c.privateTls.2⟩
 
 end LinkReference.Dynamic.RuntimeCompare.Application.PrivateTls

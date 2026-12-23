@@ -31,7 +31,7 @@ def binding (s : Site) (d : Runtime.Entry) (w : Option Runtime.Entry) : Binding 
 def imported (o : Object) (r : Record) :=
   [1,6,7].contains r.kind && (Runtime.atIndex o r.index).any (!·.sym.defined)
 
-variable {x y : TlsUse.Image} {a b : Object}
+variable {x y : TlsUse.Dependencies.Program} {a b : Object}
 
 /-- The system driver can add four weak CRT hooks to an ordinary
 DSO. Exempt only unresolved slots with the matching init, fini,

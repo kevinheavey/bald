@@ -157,3 +157,21 @@ include = ["bald_macho_incr_slots_state::selector_refs::_", "{impl core::iter::t
 roots = ["crate::selector_edits"]
 cases = "MachoDeltaCases"
 modules = { MachoSelectorDelta = ["edits_exact"] }
+
+[macho-incr-chain-pages]
+uses = ["macho-chain-encoding"]
+include = ["bald_binary_read::_", "bald_macho_chain_encoding::_"]
+roots = ["crate::SegmentStarts::chains", "{impl core::iter::traits::iterator::Iterator for crate::PageChains<_>}::next", "crate::grow::grow"]
+cases = "MachoPagesCases"
+modules = { StubBytes = [], MachoPageChains = ["shifted_exact", "chains_exact"], MachoPageRecord = ["grown_exact"], MachoPageDirectory = ["directory_exact", "first_after_exact", "put_directory_exact"], MachoPageGrow = ["zeros_exact", "replaced_exact", "grow_exact"], MachoPageKept = ["pages_kept"] }
+
+[macho-patch-saved]
+include = ["bald_macho_patch_snapshot::_"]
+roots = ["crate::saved", "crate::undo"]
+cases = "MachoSavedCases"
+modules = { Straight = [], MachoSavedRecords = ["saved_exact", "undo_exact"] }
+
+[macho-linkedit]
+roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]
+cases = "MachoLinkeditCases"
+modules = { Straight = [], MachoLinkeditPlace = ["place_exact", "pieces_exact"], MachoLinkeditPlan = ["plan_exact", "tile_exact"] }

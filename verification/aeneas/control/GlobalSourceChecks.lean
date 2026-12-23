@@ -33,17 +33,17 @@ def changes : IO Unit := do
     (411,"_238",.use (.copy "_235" .u64)), (445,"_292",.construct "bald_resolve_types::Definition" (some 4) []),
     (445,"_294",.use (.int .usize 0)), (445,"_297",.other "&mut (*_4)")]
   rejectChanges data_fn_general overrides [
-    (259,"_610",.use (.int .usize 0)), (274,"_632",.binary .and (.move "_633" .u64) (.move "_634" .u64)),
-    (276,"_648",.use (.copy "_622" .u64)), (377,"_803",.use (.copy "_797" .u64)),
-    (378,"_803",.use (.copy "_796" .u64)), (579,"_468",.use (.copy "_448" .u64)),
-    (590,"_489",.use (.copy "(*_487).size" .u64))]
+    (259,"_617",.use (.int .usize 0)), (274,"_639",.binary .and (.move "_640" .u64) (.move "_641" .u64)),
+    (276,"_655",.use (.copy "_629" .u64)), (377,"_810",.use (.copy "_804" .u64)),
+    (378,"_810",.use (.copy "_803" .u64)), (582,"_475",.use (.copy "_455" .u64)),
+    (593,"_496",.use (.copy "(*_494).size" .u64))]
   rejectChanges data_fn_isCopy isCopy [(0,"_4",.other "&(*(*_3)).address")]
 
 def counts : IO (List Nat) := do
   return [← sensitive data_fn_general 12 lookup, ← sensitive data_fn_placed 4 placed,
     ← sensitive data_fn_pair 0 pair, ← sensitive data_fn_dropped 0 dropped,
     ← sensitive data_fn_discard 0 (constant "DROPPED"), ← sensitive data_fn_eh 0 (constant "EH_FRAME_SEC"),
-    ← sensitive data_fn_general 615 sources, ← sensitive data_fn_general 591 overrides,
+    ← sensitive data_fn_general 618 sources, ← sensitive data_fn_general 594 overrides,
     ← sensitive data_fn_thumb 0 thumb, ← sensitive data_fn_stub 0 stub, ← sensitive data_fn_isCopy 0 isCopy]
 
 end GlobalEffects.Inputs

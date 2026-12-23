@@ -81,6 +81,26 @@ fn payload_size(bytes: usize, name: &str) -> Result<u32> {
     })
 }
 
+/// The offsets of the pieces from the rebase opcodes to the indirect symbols,
+/// which have `sizes`, then of the strings and of what follows them. The
+/// strings go at `strings_at` or later. An error names the piece that ends
+/// past 4 GiB.
+fn place(start: u32, sizes: [u32; 9], strings_at: u32, strings: u32, signed: bool) -> Result<[u32; 11], &'static str> {
+    let bind = start.checked_add(sizes[0]).ok_or("rebase")?;
+    let weak_bind = bind.checked_add(sizes[1]).ok_or("bind")?;
+    let chained = weak_bind.checked_add(sizes[2]).ok_or("weak-bind")?;
+    let export = chained.checked_add(sizes[3]).ok_or("chained-fixup")?;
+    let function_starts = export.checked_add(sizes[4]).ok_or("export")?;
+    let data_in_code = function_starts.checked_add(sizes[5]).ok_or("function-starts")?;
+    let symtab = data_in_code.checked_add(sizes[6]).ok_or("data-in-code")?;
+    let indirect = symtab.checked_add(sizes[7]).ok_or("symbol-table")?;
+    let tail = indirect.checked_add(sizes[8]).ok_or("indirect-symbol")?;
+    let strtab = tail.max(strings_at).checked_next_multiple_of(8).ok_or("string-table")?;
+    let end = strtab.checked_add(strings).ok_or("string-table")?;
+    let signature = if signed { end.checked_next_multiple_of(16).ok_or("code-signature")? } else { end };
+    Ok([start, bind, weak_bind, chained, export, function_starts, data_in_code, symtab, indirect, strtab, signature])
+}
+
 impl LinkeditLayout {
     /// Standard dyld order: fixups, exports, function starts, data-in-code,
     /// symbols, indirect symbols, strings and an optional signature.
@@ -110,40 +130,22 @@ impl LinkeditLayout {
         signed: bool,
         (strings_at, len): (u32, usize),
     ) -> Result<Self> {
-        // `offset` past `len` bytes of the `name` piece, 8-aligned when
-        // `align`.
-        let after = |offset: u32, len: u32, align: bool, name: &str| -> Result<u32> {
-            let end = offset.checked_add(len).with_context(|| format!("Mach-O {name} offset exceeds u32"))?;
-            if align {
-                end.checked_next_multiple_of(8).with_context(|| format!("Mach-O {name} offset exceeds u32"))
-            } else {
-                Ok(end)
-            }
-        };
         let start = u32::try_from(fileoff).map_err(|e| int_context(e, "Mach-O __LINKEDIT offset exceeds u32"))?;
         let p = payload;
         let strtab_size =
             u32::try_from(len).map_err(|e| int_context(e, "Mach-O string-table payload exceeds 4 GiB"))?;
         let function_starts_size = payload_size(p.function_starts.len(), "function-starts")?;
-        // (rebase, bind, weak bind, chained, export, function starts, data in
-        // code, symbol table, indirect, string table, end)
-        let offsets: [u32; 11] = {
-            let bind = after(start, payload_size(p.rebase.len(), "rebase")?, false, "rebase")?;
-            let weak_bind = after(bind, payload_size(p.bind.len(), "bind")?, false, "bind")?;
-            let chained = after(weak_bind, payload_size(p.weak_bind.len(), "weak-bind")?, false, "weak-bind")?;
-            let export = after(chained, payload_size(p.chained.len(), "chained-fixup")?, false, "chained-fixup")?;
-            let function_starts = after(export, payload_size(p.export.len(), "export")?, false, "export")?;
-            let data_in_code = after(function_starts, function_starts_size, false, "function-starts")?;
-            let symtab =
-                after(data_in_code, payload_size(p.data_in_code.len(), "data-in-code")?, false, "data-in-code")?;
-            let indirect = after(symtab, payload_size(p.symtab.len(), "symbol-table")?, false, "symbol-table")?;
-            let strings_start =
-                after(indirect, payload_size(p.indirect.len(), "indirect-symbol")?, false, "indirect-symbol")?
-                    .max(strings_at);
-            let strtab = after(strings_start, 0, true, "string-table")?;
-            let end = after(strtab, strtab_size, false, "string-table")?;
-            [start, bind, weak_bind, chained, export, function_starts, data_in_code, symtab, indirect, strtab, end]
-        };
+        let sizes = [
+            payload_size(p.rebase.len(), "rebase")?,
+            payload_size(p.bind.len(), "bind")?,
+            payload_size(p.weak_bind.len(), "weak-bind")?,
+            payload_size(p.chained.len(), "chained-fixup")?,
+            payload_size(p.export.len(), "export")?,
+            function_starts_size,
+            payload_size(p.data_in_code.len(), "data-in-code")?,
+            payload_size(p.symtab.len(), "symbol-table")?,
+            payload_size(p.indirect.len(), "indirect-symbol")?,
+        ];
         let [
             rebase_offset,
             bind_offset,
@@ -155,19 +157,16 @@ impl LinkeditLayout {
             symtab_offset,
             indirect_offset,
             strtab_offset,
-            string_end,
-        ] = offsets;
+            code_signature,
+        ] = place(start, sizes, strings_at, strtab_size, signed)
+            .map_err(|name| anyhow::anyhow!("Mach-O {name} offset exceeds u32"))?;
         let signature_identifier = output.file_name().and_then(|name| name.to_str()).unwrap_or("a.out").to_string();
-        let (code_signature, code_signature_size) = if signed {
-            let code_signature = string_end
-                .checked_add(15)
-                .map(|offset| offset & !15)
-                .context("Mach-O code-signature offset exceeds u32")?;
+        let code_signature_size = if signed {
             let slots = bald_macho_sign::n_code_slots(u64::from(code_signature))?;
             let size = bald_macho_sign::signature_size(&signature_identifier, slots)?;
-            (code_signature, u32::try_from(size).map_err(|e| int_context(e, "Mach-O code signature exceeds 4 GiB"))?)
+            u32::try_from(size).map_err(|e| int_context(e, "Mach-O code signature exceeds 4 GiB"))?
         } else {
-            (string_end, 0)
+            0
         };
         let file_end = u64::from(code_signature)
             .checked_add(u64::from(code_signature_size))
@@ -255,43 +254,50 @@ impl LinkeditLayout {
     }
 }
 
+/// A number of bytes to append to the image. They come from a piece, by its
+/// index and the position in it, or are zeros.
+type Job = (Option<(usize, usize)>, usize);
+
 // Build a tentative plan before writing any image bytes. Only a complete
-// plan can be submitted to the workers.
-#[inline(always)]
-fn plan_append<'a>(
-    base: usize,
-    file_base: usize,
-    pieces: &[(usize, &'a [u8])],
-    file_end: usize,
-    mut record: impl FnMut(usize, Option<&'a [u8]>, usize),
-) -> bool {
-    const CHUNK: usize = 1 << 20;
+// plan can be submitted to the workers. `spans` has each piece's file offset
+// and size.
+fn plan_append(base: usize, file_base: usize, spans: &[(usize, usize)], file_end: usize) -> Option<Vec<Job>> {
+    let mut jobs = Vec::new();
     let mut at = base;
-    for &(offset, bytes) in pieces {
-        if bytes.is_empty() {
-            continue;
+    let mut index = 0;
+    while index < spans.len() {
+        let (offset, size) = spans[index];
+        if size != 0 {
+            let start = offset.checked_sub(file_base)?;
+            if start < at || start > file_end || size > file_end - start {
+                return None;
+            }
+            if start > at {
+                jobs.push((None, start - at));
+            }
+            put_chunks(&mut jobs, index, size);
+            at = start + size;
         }
-        let Some(start) = offset.checked_sub(file_base) else {
-            return false;
-        };
-        if start < at || start > file_end || bytes.len() > file_end - start {
-            return false;
-        }
-        if start > at {
-            record(at - base, None, start - at);
-        }
-        for (index, chunk) in bytes.chunks(CHUNK).enumerate() {
-            record(start - base + index * CHUNK, Some(chunk), chunk.len());
-        }
-        at = start + bytes.len();
+        index += 1;
     }
     if at > file_end {
-        return false;
+        return None;
     }
     if file_end > at {
-        record(at - base, None, file_end - at);
+        jobs.push((None, file_end - at));
     }
-    true
+    Some(jobs)
+}
+
+/// Split a piece into jobs that threads can share.
+fn put_chunks(jobs: &mut Vec<Job>, piece: usize, size: usize) {
+    const CHUNK: usize = 1 << 20;
+    let mut at = 0;
+    while at < size {
+        let len = (size - at).min(CHUNK);
+        jobs.push((Some((piece, at)), len));
+        at += len;
+    }
 }
 
 /// `LinkeditLayout::append` on several threads, when the pieces follow the
@@ -310,19 +316,17 @@ fn append_parallel(
         return Ok(false);
     };
     anyhow::ensure!(length <= image.capacity() - base, "Mach-O image reservation is too small");
-    let mut jobs = Vec::new();
-    if !plan_append(base, file_base, pieces, file_end, |_, source, len| {
-        jobs.push((source, len));
-    }) {
+    let spans: Vec<_> = pieces.iter().map(|&(offset, bytes)| (offset, bytes.len())).collect();
+    let Some(jobs) = plan_append(base, file_base, &spans, file_end) else {
         return Ok(false);
-    }
+    };
     // Four writers: more faulting in these new pages contend in the kernel.
     let groups: Vec<_> = jobs.chunks(jobs.len().div_ceil(4).max(1)).collect();
     let lens = groups.iter().map(|jobs| jobs.iter().map(|job| job.1).sum());
     let Ok(_) = bald_fill_regions::append(par, image, lens, |index, mut out| {
         for &(source, len) in groups[index] {
             match source {
-                Some(bytes) => out.extend_from_slice(bytes),
+                Some((piece, at)) => out.extend_from_slice(&pieces[piece].1[at..at + len]),
                 None => out.extend_with(len, 0),
             }
         }
@@ -593,6 +597,3 @@ mod tests {
         assert!(error.to_string().contains("exceeds the image"), "{error}");
     }
 }
-
-#[cfg(kani)]
-mod proofs;

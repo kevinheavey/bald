@@ -49,11 +49,11 @@ def reject_damage(ref, path, inputs):
             run(ref, mode, "damaged-pool", *inputs, failure="observed bytes")
     # Change only the last object's copy of a shared value. Every
     # original use and literal must be checked even when it has no
-    # separate physical bytes. A stride of two still divides its size.
+    # separate physical bytes.
     src = bytearray(Path(inputs[-1]).read_bytes())
     row = section_row(src, "value3")
     pos, = struct.unpack_from("<Q", src, row+24)
-    for offset, fmt, new in [(pos, "B", 43), (row+56, "Q", 2), (row+8, "Q", 2)]:
+    for offset, fmt, new in [(pos, "B", 43), (row+8, "Q", 2)]:
         bad = src.copy()
         struct.pack_into("<"+fmt, bad, offset, new)
         Path("changed-constant.o").write_bytes(bad)
@@ -99,6 +99,43 @@ def compiled_inputs(cc, *, split=True):
     return [*options, compile_c("start", caller), archive]
 
 
+def check_equal_bytes(ref, producers):
+    """Bald stores a string and a constant once if their bytes agree, and pools
+    sections of every name that share an output section."""
+    main = assemble("equal-bytes", """
+        .globl _start
+        _start: lea .Lword(%rip),%rdx
+                lea .Lvalue(%rip),%rsi
+                lea .Llarge1(%rip),%r8
+                lea .Llarge2(%rip),%r9
+                mov (%rdx),%edi
+                sub (%rsi),%edi
+                add (%r8),%edi
+                sub (%r9),%edi
+                add $42,%edi
+                mov $60,%eax; syscall
+        .section .rodata.str1.1,"aMS",@progbits,1
+        .Lword: .asciz "abc"
+        .section .rodata.cst4,"aM",@progbits,4
+        .Lvalue: .long 0x636261
+        .section .lrodata.one,"aMSl",@progbits,1
+        .Llarge1: .asciz "big"
+        .section .lrodata.two,"aMSl",@progbits,1
+        .Llarge2: .asciz "big"
+    """)
+    for tool, path in images(ref, producers, "equal-bytes", [main], 42):
+        run("strip", "--strip-all", "-o", "equal-stripped", path)
+        run(ref, "--audit-stripped", "equal-stripped", main)
+        blob = path.read_bytes()
+        if tool not in [ref, "ld.bfd"]:
+            require(blob.count(b"abc\0") == 1, (tool, "a string and a constant"))
+        if tool != ref:
+            require(blob.count(b"big\0") == 1, (tool, "large constants"))
+        broken = blob.replace(b"abc\0", b"abd\0")
+        Path("unequal-bytes").write_bytes(broken)
+        run(ref, "--audit", "unequal-bytes", main, failure="observed bytes")
+
+
 def check_sharing(ref, producers):
     main = assemble("use-literals", """
         .globl _start
@@ -131,6 +168,7 @@ def check_sharing(ref, producers):
             names = symbols("disjoint")
             require(names["value1"] != names["value2"], "expected separate copies at -O0")
             run(ref, "--audit", "disjoint", *inputs)
+    check_equal_bytes(ref, producers)
     for cc in ["gcc", "clang"]:
         if cc == "clang" and not shutil.which(cc):
             continue

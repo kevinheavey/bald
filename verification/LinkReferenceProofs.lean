@@ -102,6 +102,7 @@ import LinkReferenceArchPropertyProofs
 import LinkReferenceNoteProofs
 import LinkReferenceExtended
 import LinkReferenceEntityRows
+import LinkReferenceEntityCuts
 import LinkReferenceExports
 import LinkReferenceWinnerRow
 import LinkReferenceAbsolute
@@ -340,6 +341,7 @@ run_cmd do
       ``Entities.expanded, ``Entities.same_files, ``Entities.winner, ``Entities.selected, ``Entities.moved, ``Entities.read,
       ``Entities.literal_byte, ``Entities.original, ``Entities.target_entry, ``Entities.relocated,
       ``Entities.unchanged, ``Entities.packed_cases, ``Entities.unmarked_layout, ``Entities.resolved,
+      ``Entities.divides_cuts, ``Entities.entry_unique, ``Entities.entry_sites, ``Entities.entry_eligible,
       ``Entities.link_correct, ``Entities.check_iff, ``Entities.checked_image, ``Entities.unmarked_apart, ``Entities.audited,
       ``SectionBounds.Absent.roundtrip, ``SectionBounds.Absent.decoded,
       ``SectionBounds.Absent.missing, ``SectionBounds.Absent.undefined,
@@ -354,7 +356,7 @@ run_cmd do
       ``Boundaries.linked, ``Boundaries.checked_image, ``Boundaries.accepted, ``Boundaries.audited,
       ``placed_apart, ``Intervals.separated, ``apart_exact, ``LinkLayout.checkFields_iff, ``LinkLayout.sorted_decision,
       ``Sharing.placed_sharing, ``Sharing.containsFields_iff,
-      ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.zero_bytes, ``Sharing.physical_field, ``Sharing.loaded,
+      ``Sharing.verify_iff, ``Sharing.overlap, ``Sharing.same_bytes, ``Sharing.physical_field, ``Sharing.loaded,
       ``Sharing.merged_bytes, ``Sharing.normalized, ``Sharing.agrees, ``Sharing.audited,
       ``row_binding, ``lookup_image, ``assignment_wins, ``published_label, ``published_global, ``external_origin, ``winner_label, ``winner_row, ``part_unique,
       ``Winning.found, ``symbol_address, ``local_address, ``local_origin, ``local_winner, ``section_target, ``retains_target,

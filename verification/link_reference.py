@@ -16,6 +16,7 @@ from link_reference_slots import (
     check_eager_symbols, check_packed_symbols, check_single_globals, check_zero_slots,
     eager_symbols, packed_symbols, single_globals, zero_slots,
 )
+from link_reference_spared import check_spared
 from link_reference_static import check_static
 from link_reference_extended import check_extended
 from link_reference_bss_load import check_bss_load
@@ -1908,6 +1909,7 @@ def main():
             check_narrow(ref, producers)
             check_readonly_zero(ref, producers)
             check_defining(ref, bald)
+            check_spared(ref, bald)
             check_indexed_slots(ref, bald)
             check_partition(ref, bald)
 

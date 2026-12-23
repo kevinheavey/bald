@@ -56,6 +56,10 @@ On 23 December 2026, on four cores:
 | The nine other generators that take `--checker`, 5 minutes each | 11,884 | Nothing |
 | Again, 2 minutes each | 5,116 | Clashing absolute symbols |
 | `pe_link_programs.py --vary`, programs run under Wine | 1,760 | Nothing. One program hung once, but not in 400 more runs |
+| Last, after all the fixes: `fuzz-options-pe`, 45 minutes on four cores | 94,099 | Nothing |
+| The nine others, 5 minutes each | 12,554 | Nothing |
+| `--vary`, now with ARM64 programs and the [meaning checker](pe-link-meaning.md) | 400 programs | Nothing in Bald. The script and the checker needed fixes |
+| `--export-all-symbols` added to the programs of MinGW, comparing the exports with LLD's and GNU ld's, by a script not kept | 148 | Nothing |
 
 ## Bugs found in Bald
 

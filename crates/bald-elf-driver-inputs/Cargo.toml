@@ -25,6 +25,7 @@ bald-llvm-deplibs.workspace = true
 bald-resolve-extract.workspace = true
 bald-input-libsearch.workspace = true
 bald-args-elf.workspace = true
+bald-args-output-mode.workspace = true
 bald-parallel-write.workspace = true
 bald-performance-policy.workspace = true
 bald-input-cache-state.workspace = true

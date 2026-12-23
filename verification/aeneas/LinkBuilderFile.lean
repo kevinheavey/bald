@@ -92,13 +92,13 @@ def last : Env V :=
    ("_71",.vector),("_72",.no),("_77",.defer),("_78",.no),("_79",.no)] ++ loaded
 
 def finish (c : Code) : Option Unit := do
-  let tail ← machine.path c {env := last} 60 63 (casesOf "_561" 64 449)
+  let tail ← machine.path c {env := last} 60 63 (casesOf "_565" 64 449)
   let calls : List V := [.exhausted,.endAt]
-  tail.check [("_561",.endAt)] calls
-  let syms ← machine.path c tail 64 66 (branch "_758" 67 229)
-  syms.check [("_758",.no)] calls
-  let frames ← machine.path c syms 229 229 (branch "_1033" 230 389)
-  frames.check [("_1033",.no)] calls
+  tail.check [("_565",.endAt)] calls
+  let syms ← machine.path c tail 64 66 (branch "_762" 67 229)
+  syms.check [("_762",.no)] calls
+  let frames ← machine.path c syms 229 229 (branch "_1037" 230 389)
+  frames.check [("_1037",.no)] calls
   let file ← machine.path c frames 389 416 (.jump 1021)
   let result ← machine.path c file 1021 1021 .ret
   result.check [("_0",.done)] (calls ++ [.vector,.name,.bytes,.len])

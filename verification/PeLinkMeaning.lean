@@ -753,6 +753,7 @@ structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms :
 
 /-- Libraries whose definitions no DLL exports on its own. -/
 def runtimeLibraries : List String :=
+  ["builtins","profile"].flatMap (fun n => ["-x86_64","-i386","-aarch64","-arm"].map (s!"libclang_rt.{n}" ++ ·)) ++
   "libc++ libc++abi libclang_rt.builtins libclang_rt.profile libcygwin libflang_rt.runtime libg2c libgcc libgcc_s libgcj libmingw32 \
    libmingwex libmsvcrt libmsvcrt-os libmsys-2.0 libobjc libpthread libstdc++ libsupc++ libucrt libucrtapp libucrtbase libunwind \
    libwinpthread libgcc_eh libmoldname libkernel32".splitOn " "
@@ -834,11 +835,11 @@ def Directed (x : Output) (im : Image) (i : Nat) (name : String) : Prop :=
 instance (x : Output) (im : Image) (i : Nat) (name : String) : Decidable (l.Directed x im i name) := by
   unfold Directed; split <;> infer_instance
 
-/-- IMAGE_DLLCHARACTERISTICS_* that do something. High entropy says where to move an image that can move, and only
-programs are aware of terminal servers. GNU ld does not set the latter. -/
+/-- IMAGE_DLLCHARACTERISTICS_* that do something. High entropy says where to move an image that can move, only
+programs are aware of terminal servers, and 0x400 is about the handlers of i386. GNU ld does not set the latter. -/
 def protections (p : Nat) : Nat :=
   -- `Handled` says when i386 programs with safe handlers must not have 0x400.
-  p-(if l.options.machine = .i386 && l.options.job.safe then p &&& 0x400 else 0)-(if p &&& 0x40 = 0 then p &&& 0x20 else 0)-(if l.options.library || l.options.job.style == .gnu then p &&& 0x8000 else 0)
+  p-(if l.options.machine != .i386 || l.options.job.safe then p &&& 0x400 else 0)-(if p &&& 0x40 = 0 then p &&& 0x20 else 0)-(if l.options.library || l.options.job.style == .gnu then p &&& 0x8000 else 0)
 
 /-- GNU ld makes up an address for each DLL. -/
 def Base (found : Nat) : Prop :=

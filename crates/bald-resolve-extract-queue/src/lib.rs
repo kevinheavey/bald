@@ -72,7 +72,7 @@ const _: [(); 24] = [(); std::mem::size_of::<ReadDefinition<'_>>()];
 
 /// A queued reference, already resolved to its extraction-table entry.
 /// Names absent from the table can never extract a member and are not queued.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct QueueEntry<'table> {
     pub entry: EntryRef<'table>,
     /// The member the reference extracts; for a common, the member whose

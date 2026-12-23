@@ -815,8 +815,10 @@ pub fn prepare<'link>(
             }
         }
     }
-    // An `.eh_frame` without records exists for the code that names a place in it.
-    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0) {
+    // An `.eh_frame` without records stays only for code that names a place in it.
+    if let Some(eh) = eh_sec.filter(|&eh| outsecs[eh].size == 0)
+        && bald_layout_unwind::referenced(files, &placements)?
+    {
         named.resize(outsecs.len(), false);
         named[eh.index()] = true;
     }

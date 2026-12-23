@@ -33,6 +33,19 @@ def run(*args, source=None, failure=None, timeout=60):
     return p.stdout
 
 
+def same_run(ref, app, status, args, files, *options, failure=None):
+    """Interpret a program from another linker beside the Lean linker's own link of `args`. Its libraries
+    are the shared objects of `args`, some after --runtime, and the program's own are `files`."""
+    own = [str(a) for a in args if str(a).endswith(".so")]
+    command = [str(a) for a in args]
+    if "--runtime" in command:
+        command = command[:command.index("--runtime")]
+    now = "NOW" in subprocess.run(["readelf", "-dW", app], text=True, capture_output=True, check=True).stdout
+    paths = [f"-rpath-link={Path(p).parent}" for p in own]
+    return run(Path(ref).with_name("SystemLinkRunMain"), str(status), app, *(f"--with={p}" for p in own), *(f"--against={p}" for p in files),
+               *options, *paths, *command, "-z", "now" if now else "lazy", failure=failure)
+
+
 def driver_arguments(*driver):
     """The arguments that a compiler driver passes to its linker."""
     p = subprocess.run([*driver, "-###"], text=True, capture_output=True)
@@ -125,11 +138,6 @@ def check_link(reference, path, *args, failure=None):
     if Path(reference).name == "LinkReferenceLinker":
         return compare_file(reference, path, *args, failure=failure)
     return run(reference, "--check", path, *args, failure=failure)
-
-
-def compare_runs(reference, *args, flavor=(), failure=None):
-    """Compare what two programs do until they exit. Only the older dynamic command can."""
-    return run(Path(reference).with_name("LinkReferenceDynamicMain"), *flavor, "--compare-exit", *args, failure=failure)
 
 
 def assemble(name, source):
