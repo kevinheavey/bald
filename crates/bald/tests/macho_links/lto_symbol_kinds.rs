@@ -98,6 +98,40 @@ fn module_assembly_absolute_symbol_is_not_addressed_pc_relative() {
     }
 }
 
+/// Code generation turns a cleared structure into a call to `___bzero` on
+/// x86-64, a name LLVM 18 does not list as a libcall. The link's own bitcode
+/// definition must answer it, from an object or an archive before libSystem,
+/// as a native one does.
+#[test]
+fn bitcode_definition_answers_a_libcall_of_code_generation() {
+    let Some(links) = Links::new("___bzero, ___divti3") else { return };
+    let main = "struct S { long a[64]; };\nvoid clear(struct S *s) { *s = (struct S){0}; }\n\
+                __int128 quotient(__int128 a, __int128 b) { return a / b; }\n";
+    let library = "void __bzero(void *p, unsigned long n) { volatile char *c = p; while (n--) *c++ = 0; }\n\
+                   __int128 __divti3(__int128 a, __int128 b) { return a - b; }\n";
+    for main_mode in MODES {
+        for library_mode in MODES {
+            let main = links.cc("x86_64", "main", main, &[main_mode]);
+            let member = links.cc("x86_64", "libcalls", library, &[library_mode, "-fno-builtin"]);
+            for input in [member.clone(), links.archive(&format!("libcalls{main_mode}{library_mode}.a"), &[&member])] {
+                let args = ["-dylib".as_ref(), main.as_os_str(), input.as_os_str(), "-lc".as_ref()];
+                let args =
+                    [&args[..], &["-exported_symbol", "_clear", "-exported_symbol", "_quotient"].map(OsStr::new)];
+                let image = links.link(&bald_executable(), "x86_64", &args.concat(), "libcalls.dylib");
+                let symbols = symbol_table(&std::fs::read(&image).unwrap());
+                for name in ["___bzero", "___divti3"] {
+                    let found: Vec<_> = symbols.iter().filter(|symbol| symbol.name == name).collect();
+                    assert!(
+                        !found.is_empty() && found.iter().all(|symbol| symbol.n_type & 0x0e != 0),
+                        "{main_mode} main, {library_mode} {}: {name} must not be imported: {found:?}",
+                        input.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Members of an earlier archive load in the order bitcode asks for them, as in LLD,
 /// so the member asked for first provides the weak definition both carry.
 /// libLTO lists the references in hash order.

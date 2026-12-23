@@ -102,8 +102,9 @@ pub fn run_lto<'link>(
     // Cache category metadata only for ObjC in this immutable arena/libLTO session.
     let mut objc_members: Option<Box<FxHashMap<(usize, usize), u8>>> = request.options.objc_load.then(Default::default);
     let mut native_visible = FxHashSet::default();
-    // libLTO's C API does not know codegen's libcalls: keep what an earlier
-    // round's generated code referenced, which can name a bitcode member.
+    // LLVM does not name every libcall its code generation adds (`___bzero`;
+    // libLTO's C API names none): keep what an earlier round's generated code
+    // referenced and only bitcode defines.
     let mut generated_references = std::collections::BTreeSet::new();
     loop {
         select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
@@ -236,6 +237,7 @@ pub fn run_lto<'link>(
             let mut visible =
                 preserve.iter().map(|name| Ok(std::str::from_utf8(name)?.to_owned())).collect::<Result<Vec<_>>>()?;
             visible.extend(commons);
+            visible.extend(generated_references.iter().cloned());
             let visible_names: FxHashSet<_> = visible.iter().map(String::as_bytes).collect();
             let mut interposable = Vec::new();
             for module in &state.bitcode {
@@ -280,7 +282,7 @@ pub fn run_lto<'link>(
                 )?,
                 // Keep native definitions external for final arbitration.
                 None => {
-                    let keep = visible.iter().chain(&native).chain(&generated_references);
+                    let keep = visible.iter().chain(&native);
                     compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())?
                 }
             }
@@ -367,22 +369,57 @@ pub fn run_lto<'link>(
         let generated_end = state.objects.len();
         // Include internalized IR providers so generated references retain archive precedence.
         select_bitcode_archive_members(par, state, roots, &lto, objc_members.as_deref_mut(), request, dylib_exports)?;
-        if state.objects.len() == generated_end && state.bitcode.len() == bitcode_count {
+        let selected = state.objects.len() != generated_end || state.bitcode.len() != bitcode_count;
+        let mut dropped = dropped_definitions(state, native_count..generated_end, &lto)?;
+        // Kept already and still not emitted: another round would not help.
+        dropped.retain(|name| !generated_references.contains(name));
+        if !selected && dropped.is_empty() {
             break;
         }
-        // Reoptimize with newly selected native inputs; replace only generated objects.
-        for object in state.objects.drain(native_count..generated_end) {
-            for symbol in
-                object.symbols.iter().filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
-            {
-                generated_references.insert(std::str::from_utf8(object.sym_name(symbol))?.to_owned());
-            }
-        }
+        // Reoptimize with newly selected inputs, or with the definitions the
+        // generated code needs; replace only generated objects.
+        generated_references.extend(dropped);
+        state.objects.drain(native_count..generated_end);
         state.lto_objects.clear();
     }
     phase("lto");
     Ok(())
 }
+
+/// The names `generated` objects refer to that no object defines, though
+/// bitcode does: LTO dropped the definition before code generation called it.
+fn dropped_definitions(
+    state: &LoadedState<'_>,
+    generated: std::ops::Range<usize>,
+    lto: &Session,
+) -> Result<Vec<String>> {
+    let undefined: FxHashSet<&[u8]> =
+        state.objects[generated].iter().flat_map(|object| external_names(object, true)).collect();
+    let mut dropped = FxHashSet::<&[u8]>::default();
+    for module in &state.bitcode {
+        for (name, flags) in &module.metadata(lto)?.symbols {
+            if !matches!(flags & 0x700, 0x400 | 0x500) && flags & 0x3800 != 0x800 {
+                dropped.extend(undefined.get(name.as_slice()));
+            }
+        }
+    }
+    if !dropped.is_empty() {
+        for name in state.objects.iter().flat_map(|object| external_names(object, false)) {
+            dropped.remove(name);
+        }
+    }
+    dropped.into_iter().map(|name| Ok(std::str::from_utf8(name)?.to_owned())).collect()
+}
+
+/// The external names `object` refers to, or those it defines.
+fn external_names<'a>(object: &'a macho_input::MachoObject<'_>, undefined: bool) -> impl Iterator<Item = &'a [u8]> {
+    let symbols = object
+        .symbols
+        .iter()
+        .filter(move |symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef() == undefined);
+    symbols.map(|symbol| object.sym_name(symbol))
+}
+
 fn select_bitcode_archive_members<'link>(
     par: &bald_par::Par,
     state: &mut LoadedState<'link>,
