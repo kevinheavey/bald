@@ -75,6 +75,8 @@ inductive Spelled : List String → List String → Prop
   | removal {w o raw ws} : removals.lookup w = some o → Spelled raw ws → Spelled (w::raw) (w::ws)
   | kind {w m raw ws} : kinds.lookup w = some m → Spelled raw ws → Spelled (w::raw) (w::ws)
   | value {w o x raw ws} : operands.lookup w = some o → Spelled raw ws → Spelled (w::x::raw) (w::x::ws)
+  | relro {raw ws} : Spelled raw ws → Spelled ("-z"::"relro"::raw) ("-z"::"relro"::ws)
+  | machine {raw ws} : Spelled raw ws → Spelled ("-m"::"elf_x86_64"::raw) ("-m"::"elf_x86_64"::ws)
   | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library"] →
       Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
   /-- A name such as `-undefined` is a long option with one dash. -/
@@ -90,6 +92,8 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | removal a _ ih => exact .removal a ih
   | kind a _ ih => exact .kind a ih
   | value a _ ih => exact .value a ih
+  | relro _ ih => exact .relro ih
+  | machine _ ih => exact .machine ih
   | long a _ _ ih => exact .value a ih
   | short a _ _ _ _ ih => exact .value a ih
 
@@ -115,6 +119,8 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | removal a _ ih => intro s; obtain ⟨n,read⟩ := read_removal (lookup_mem a); rw [read,read,ih]
   | kind a _ ih => intro s; obtain ⟨n,read⟩ := read_kind (lookup_mem a); rw [read,read,ih]
   | value a _ ih => intro s; obtain ⟨n,read⟩ := read_value (lookup_mem a); rw [read,read,funext ih]
+  | relro _ ih => intro s; rw [read_relro,read_relro,ih]
+  | machine _ ih => intro s; rw [read_machine,read_machine,ih]
   | long o a _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_value (lookup_mem o)
@@ -141,6 +147,51 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
 
+/-- What Clang 18 runs on Ubuntu for `clang -static main.o`. -/
+def clang : List String :=
+  ["-z","relro","--hash-style=gnu","--build-id","--eh-frame-hdr","-m","elf_x86_64","-static","-o","a.out",
+   "/lib/x86_64-linux-gnu/crt1.o","/lib/x86_64-linux-gnu/crti.o",
+   "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtbeginT.o","-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13",
+   "-L/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64","-L/lib/x86_64-linux-gnu","-L/lib/../lib64",
+   "-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib64","-L/lib","-L/usr/lib","main.o","--start-group","-lgcc",
+   "-lgcc_eh","-lc","--end-group","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtend.o",
+   "/lib/x86_64-linux-gnu/crtn.o"]
+
+private theorem joined {j w x o raw ws} (e : j = w ++ x) (a : operands.lookup w = some o)
+    (b : w ∈ ["-u","-o","-e","-L","-l"]) (c : x ≠ "") (d : longName (w ++ x) = none) (h : Spelled raw ws) :
+    Spelled (j::raw) (w::x::ws) := e ▸ .short a b c d h
+
+/-- The theorems cover it. -/
+theorem clang_spelled : ∃ words, Spelled clang words := ⟨_,
+  .relro <|
+  .kept rfl <|
+  .kept rfl <|
+  .kept rfl <|
+  .machine <|
+  .kind rfl <|
+  .value rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/../../../../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/x86_64-linux-gnu") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib/../lib64") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-L") (x := "/usr/lib") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .scope rfl <|
+  joined (w := "-l") (x := "gcc") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "gcc_eh") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  joined (w := "-l") (x := "c") (by decide +kernel) rfl (by decide) (by decide) (by decide +kernel) <|
+  .scope rfl <|
+  .file (by decide +kernel) <|
+  .file (by decide +kernel) <|
+  .nil⟩
+
 #print axioms covered
 #print axioms same_line
+#print axioms clang_spelled
 end CommandSpelled

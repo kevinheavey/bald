@@ -6,8 +6,10 @@ namespace CommandPlain
 
 /-- The job is the first one, up to what covered lines set. -/
 def Plain (s : State) : Prop :=
-  s.dynamicLinker = true ∧ s.job.loading = defaults.job.loading ∧ (∃ strip discard, s.job.finish = {strip,discard}) ∧
-  s.job.machine = none ∧ s.job.sysroot = defaults.job.sysroot ∧ s.job.systemDirs = defaults.job.systemDirs ∧
+  s.dynamicLinker = true ∧
+  (∃ hashStyle, s.job.loading = {defaults.job.loading with output := {defaults.job.loading.output with hashStyle}}) ∧
+  (∃ strip discard buildId, s.job.finish = {strip,discard,buildId}) ∧
+  (s.job.machine = none ∨ s.job.machine = some 62) ∧ s.job.sysroot = defaults.job.sysroot ∧ s.job.systemDirs = defaults.job.systemDirs ∧
   s.job.options.definitions = [] ∧ (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start)
 
 theorem plain_changed {o} {s t : State} (h : Plain s) (e : changed o s = .ok t) : Plain t := by
@@ -57,14 +59,19 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     obtain ⟨n,read⟩ := read_section (lookup_mem look)
     rw [read] at e
     refine ih e ?_
-    obtain ⟨_ | _,on⟩ := o <;> exact h
+    obtain ⟨a,⟨hash,loading⟩,⟨strip,discard,id,finish⟩,c⟩ := h
+    rcases o with on | on | on | (_ | _ | _)
+    · exact ⟨a,⟨_,loading⟩,⟨_,_,_,finish⟩,c⟩
+    · exact ⟨a,⟨_,loading⟩,⟨_,_,_,finish⟩,c⟩
+    · exact ⟨a,⟨_,loading⟩,⟨_,_,_,by simp only [kept,State.finishing,State.link,noted,finish]; rfl⟩,c⟩
+    all_goals exact ⟨a,⟨_,by simp only [kept,State.output',State.loading,State.link,noted,loading]; rfl⟩,⟨_,_,_,finish⟩,c⟩
   | @removal w o _ look _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_removal (lookup_mem look)
     rw [read] at e
     refine ih e ?_
-    obtain ⟨a,b,⟨strip,discard,finish⟩,c⟩ := h
-    cases o <;> exact ⟨a,b,⟨_,_,by simp only [gone,State.finishing,State.link,noted,finish]; rfl⟩,c⟩
+    obtain ⟨a,b,⟨strip,discard,id,finish⟩,c⟩ := h
+    cases o <;> exact ⟨a,b,⟨_,_,_,by simp only [gone,State.finishing,State.link,noted,finish]; rfl⟩,c⟩
   | @kind w m _ look _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_kind (lookup_mem look)
@@ -89,13 +96,23 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     · obtain ⟨y,_,c⟩ := then_ok c
       cases c
       exact h
+  | relro _ ih =>
+    intro s t e h
+    rw [read_relro] at e
+    refine ih e ?_
+    obtain ⟨a,⟨hash,loading⟩,b⟩ := h
+    exact ⟨a,⟨_,by simp only [relro,State.output',State.loading,State.link,noted,loading]; rfl⟩,b⟩
+  | machine _ ih =>
+    intro s t e h
+    rw [read_machine] at e
+    exact ih e ⟨h.1,h.2.1,h.2.2.1,.inr rfl,h.2.2.2.2⟩
 
-theorem start_plain : Plain defaults := ⟨rfl,rfl,⟨_,_,rfl⟩,rfl,rfl,rfl,rfl,fun _ => rfl⟩
+theorem start_plain : Plain defaults := ⟨rfl,⟨_,rfl⟩,⟨_,_,_,rfl⟩,.inl rfl,rfl,rfl,rfl,fun _ => rfl⟩
 
 /-- Then the last step of the reference changes nothing. It refuses a PIE, for which a command has to
 name a dynamic linker or refuse one. -/
 theorem finish_plain {s t : State} (h : Plain s) (e : s.finish = .ok t) : t.job = s.job ∧ s.job.kind ≠ .pie := by
-  obtain ⟨link,loading,⟨strip,discard,finish⟩,_⟩ := h
+  obtain ⟨link,⟨hash,loading⟩,⟨strip,discard,id,finish⟩,_⟩ := h
   have settled : s.job.finish.settle = .ok s.job.finish := by rw [finish]; rfl
   have quiet : s.job.loading.missing.fatal = false ∧ s.job.loading.interpreter = none := by rw [loading]; exact ⟨rfl,rfl⟩
   have whole : s.job.finish.relocatable = false := by rw [finish]

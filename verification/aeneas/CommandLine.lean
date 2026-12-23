@@ -20,6 +20,9 @@ inductive Covered : List String → Prop
   | removal {w o ws} : removals.lookup w = some o → Covered ws → Covered (w::ws)
   | kind {w m ws} : kinds.lookup w = some m → Covered ws → Covered (w::ws)
   | value {w o x ws} : operands.lookup w = some o → Covered ws → Covered (w::x::ws)
+  /-- Both defaults of x86-64 on Linux, which a compiler still names. -/
+  | relro {ws} : Covered ws → Covered ("-z"::"relro"::ws)
+  | machine {ws} : Covered ws → Covered ("-m"::"elf_x86_64"::ws)
 
 /-- What Bald's loop does with such words: `push_file` for a file, and `step`,
 which takes the words after an option from the same iterator, for the rest. -/
@@ -29,6 +32,12 @@ inductive Run : List Str → Bald σ → Bald σ → Prop
         into.into a = ok (.Borrowed a) → bald_args_state.InputState.push_file into b.input a = ok i) →
       Run args {b with input := i} b' → Run (a::args) b b'
   | option {a args b args' m b'} : Took a args b args' m → Run args' m b' → Run (a::args) b b'
+  /-- What `z_option` and `emulation` of `bald-args-parse-b` do is an assumption. The second changes
+  only state that is not in `Bald`. -/
+  | relro {a x args b b'} : Text a "-z" → Text x "relro" →
+      Run args {b with link := {b.link with z := {b.link.z with relro := true, relro_explicit := true}}} b' →
+      Run (a::x::args) b b'
+  | machine {a x args b b'} : Text a "-m" → Text x "elf_x86_64" → Run args b b' → Run (a::x::args) b b'
 
 theorem _root_.CommandOptions.Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Spare b n := by
   refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_⟩
@@ -84,7 +93,7 @@ theorem value_only {w : String} {o} (h : (w,o) ∈ operands) : scopes.lookup w =
 
 theorem section_only {w : String} {o} (h : (w,o) ∈ sections) : scopes.lookup w = none := by
   simp only [sections,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   all_goals rfl
 
 theorem removal_only {w : String} {o} (h : (w,o) ∈ removals) :
@@ -123,6 +132,12 @@ theorem runs {ws : List String} (covered : Covered ws) : ∀ {args : List Str} {
       pick_text (fun r m => (short_words.2.2.1 r m).trans max) h,
       pick_text (fun r m => (short_words.2.2.2.1 r m).trans max) h,
       pick_text (fun r m => (short_words.2.2.2.2 r m).trans max) h⟩
+  have apart {b : Bald σ} {s : State} (h : Inputs s b.input b.stack) (t : State) (inputs : t.job.inputs = s.job.inputs)
+      (rest : t.groups = s.groups ∧ t.flags = s.flags ∧ t.saved = s.saved ∧ t.lib = s.lib) : Inputs t b.input b.stack := by
+    obtain ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9⟩ := h
+    obtain ⟨groups,flags,saved,lib⟩ := rest
+    exact ⟨a1,flags ▸ a2,a3,saved ▸ a4,a5,lib ▸ a6,lib ▸ a7,by rw [groups,lib]; exact a8,
+      by rw [inputs,groups,lib]; exact a9⟩
   induction covered with
   | nil =>
     rintro args s t b ⟨⟩ e h r
@@ -159,11 +174,14 @@ theorem runs {ws : List String} (covered : Covered ws) : ∀ {args : List Str} {
     have h := noted_carries h n
     have less := r.less (Nat.le_succ _)
     have same : Carries (kept (noted s n) o) {b with layout := section_ b.layout o} := by
-      obtain ⟨_ | _,on⟩ := o
-      · exact ⟨⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
-          h.inputs.matched,h.inputs.depth,h.inputs.items⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,rfl,h.header,h.finish⟩
-      · exact ⟨⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
-          h.inputs.matched,h.inputs.depth,h.inputs.items⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,rfl,h.finish⟩
+      rcases o with on | on | on | (_ | _ | _)
+      · exact ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,rfl,h.header,h.finish⟩
+      · exact ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,rfl,h.finish⟩
+      · have f := h.finish
+        refine ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,?_⟩
+        simp only [kept,State.finishing,State.link,f]
+        cases on <;> rfl
+      all_goals exact ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish⟩
     obtain ⟨b',run,rest⟩ := ih texts e same ⟨less.inputs,less.dirs,less.forced⟩
     exact ⟨b',.option (took_section ((picks text).1.trans (section_only (lookup_mem look)))
       ((picks text).2.1.trans look)) run,rest⟩
@@ -202,6 +220,21 @@ theorem runs {ws : List String} (covered : Covered ws) : ∀ {args : List Str} {
       (q2.trans p2) (q3.trans p3) (q5.trans p5) (q4.trans look) value want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     exact ⟨b',.option took run,rest⟩
+  | relro _ ih =>
+    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rw [read_relro] at e
+    have less := r.less (Nat.le_add_right _ 2)
+    obtain ⟨b',run,rest⟩ := ih (b := {b with link := {b.link with z := {b.link.z with relro := true, relro_explicit := true}}})
+      texts e ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish⟩
+      ⟨less.inputs,less.dirs,less.forced⟩
+    exact ⟨b',.relro text value run,rest⟩
+  | machine _ ih =>
+    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rw [read_machine] at e
+    obtain ⟨b',run,rest⟩ := ih (b := b) texts e
+      ⟨apart h.inputs _ rfl ⟨rfl,rfl,rfl,rfl⟩,h.elf,h.kind,h.output,h.entry,h.dirs,h.forced,h.gc,h.header,h.finish⟩
+      (r.less (Nat.le_add_right _ 2))
+    exact ⟨b',.machine text value run,rest⟩
 
 #print axioms runs
 end CommandLine

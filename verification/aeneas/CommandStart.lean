@@ -44,7 +44,7 @@ theorem layout {l : bald_symbol_list.SymbolList}
     (names : bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default = ok l) :
     ∃ x, bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default = ok x ∧
     x.args.gc_sections = false ∧ x.args.eh_frame_hdr = false ∧ x.static_mode = false ∧
-    x.eh_frame_hdr_explicit = false := by
+    x.eh_frame_hdr_explicit = false ∧ x.build_id = .Disabled := by
   have text : alloc.string.String.Insts.CoreConvertFromShared0Str.from (toStr "/lib64/ld-linux-x86-64.so.2") =
       ok "/lib64/ld-linux-x86-64.so.2" := by
     rw [toStr_str]

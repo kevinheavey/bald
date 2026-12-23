@@ -100,18 +100,31 @@ theorem read_scope {w : String} {o} (h : (w,o) ∈ scopes) :
   · long "end-lib"
 
 /-- What the reference does for the options in `sections`. -/
-def kept (s : State) : Bool × Bool → State
-  | (false,on) => s.link ({· with gc := on})
-  | (true,on) => s.link ({· with frameHeader := on})
+def kept (s : State) : _root_.CommandOptions.Section → State
+  | .collect on => s.link ({· with gc := on})
+  | .index on => s.link ({· with frameHeader := on})
+  | .identity on => s.finishing ({· with buildId := if on then some .sha1 else none})
+  | .hash .Sysv => s.output' ({· with hashStyle := .sysv})
+  | .hash .Gnu => s.output' ({· with hashStyle := .gnu})
+  | .hash .Both => s.output' ({· with hashStyle := .both})
+
+/-- The option of the goal, with its value after `=`. -/
+local macro "equal " raw:term ", " n:term ", " x:term : tactic => `(tactic| exact ⟨$n,fun _ _ =>
+  read_joined (raw := $raw) (n := $n) (x := $x) _ (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
 
 theorem read_section {w : String} {o} (h : (w,o) ∈ sections) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (kept (noted s n) o) rest := by
   simp only [sections,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · long "gc-sections"
   · long "no-gc-sections"
   · long "eh-frame-hdr"
   · long "no-eh-frame-hdr"
+  · long "build-id"
+  · long "no-build-id"
+  · equal "hash-style=sysv", "hash-style", "sysv"
+  · equal "hash-style=gnu", "hash-style", "gnu"
+  · equal "hash-style=both", "hash-style", "both"
 
 /-- What the reference does for the options in `removals`. -/
 def gone (s : State) : Removal → State
@@ -180,5 +193,37 @@ theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
   · apart "library-path"
   · joined "library"
   · apart "library"
+
+theorem alone : "relro".splitOn "=" = ["relro"] := by
+  have step (i k : String.Pos.Raw) (no : i.atEnd "relro" = false) (c : (i.get "relro" == String.Pos.Raw.get "=" 0) = false)
+      (e : (i.unoffsetBy 0).next "relro" = k) :
+      String.splitOnAux "relro" "=" 0 i 0 [] = String.splitOnAux "relro" "=" 0 k 0 [] := by
+    rw [String.splitOnAux,ite_eq_right (by simp [no]),ite_eq_right (by simp [c]),e]
+  rw [String.splitOn,ite_eq_right (by decide),
+    step 0 ⟨1⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
+    step ⟨1⟩ ⟨2⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
+    step ⟨2⟩ ⟨3⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
+    step ⟨3⟩ ⟨4⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
+    step ⟨4⟩ ⟨5⟩ (by decide +kernel) (by decide +kernel) (by decide +kernel),
+    String.splitOnAux,ite_eq_left (by decide +kernel)]
+  decide +kernel
+
+/-- What the reference does for `-z relro`. -/
+def relro (s : State) : State := (s.link fun j => {j with given := j.given ++ ["-z " ++ "relro"]}).output' ({· with relro := true})
+
+theorem read_relro (s : State) (rest : List String) :
+    parse s ("-z"::"relro"::rest) = parse (relro (noted s "z")) rest := by
+  refine (read_short_valued (n := "z") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    rfl (by decide +kernel) rfl).trans ?_
+  simp only [apply,keyword,alone]
+  rfl
+
+theorem read_machine (s : State) (rest : List String) : parse s ("-m"::"elf_x86_64"::rest) =
+    parse ((noted s "m").link ({· with machine := some 62})) rest := by
+  refine (read_short_valued (n := "m") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    rfl (by decide +kernel) rfl).trans ?_
+  have known : emulations.lookup "elf_x86_64" = some 62 := by decide +kernel
+  simp only [apply,known]
+  rfl
 
 end CommandRead

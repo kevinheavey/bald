@@ -130,6 +130,17 @@ theorem read_short_valued {s : State} {w n : String} {f : State → String → L
   · rintro rfl
     exact absurd h (by decide +kernel)
 
+/-- A long option with its value after `=`. -/
+theorem read_joined {s : State} {w raw n x : String} {f : State → String → LinkObjects.ResultOf State} (rest : List String)
+    (h : longName w = some raw) (c : cut raw = (n,some x)) (long : ¬ n.length < 2) (k : valued n = some f) :
+    parse s (w::rest) = apply s n (f · x) >>= (parse · rest) := by
+  rw [parse]
+  · simp only [h,c,long,k]
+    simp
+  · rintro rfl
+    obtain rfl : raw = "" := by simpa using ((show longName "--" = some "" by decide +kernel).symm.trans h).symm
+    exact nomatch (show cut "" = ("",none) by decide +kernel).symm.trans c
+
 /-- A word that is not an option names a file. -/
 def isFile (w : String) : Bool := !w.startsWith "-" || w == "-"
 

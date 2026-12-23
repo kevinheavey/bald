@@ -34,8 +34,18 @@ def Symbol (v : alloc.vec.Vec Std.U8) (n : LinkObjects.SymbolName) : Prop := v.v
 def Start (e : bald_args_common.EntryPoint) (j : Job) : Prop :=
   if j.explicitEntry then ∃ x, e = .CommandLine x ∧ symbol x = .ok j.options.start else e = .DriverDefault
 
-/-- What Bald's options ask to leave out of the file. -/
-def finishing (a : bald_args_common.CommonArgs) : LinkFinish.Options where
+/-- The build ID that Bald writes. The reference has no name for SHA-256. -/
+def identity : bald_args_build_id.Selection → Option LinkFinish.BuildId
+  | .Selected (.Hash .Sha1) => some .sha1
+  | .Selected (.Hash .Md5) => some .md5
+  | .Selected (.Hash .Fast) => some .fast
+  | .Selected (.Uuid _) => some .uuid
+  | .Selected (.Hex b) => some (.bytes ⟨(b.val.map (·.val.toUInt8)).toArray⟩)
+  | .Selected (.Hash .Sha256) | .Disabled | .IgnoredStyle | .Invalid _ => none
+
+/-- What Bald's options ask to leave out of the file, and its build ID. -/
+def finishing (a : bald_args_common.CommonArgs) (id : bald_args_build_id.Selection) : LinkFinish.Options where
+  buildId := identity id
   strip := if a.strip_all then .all else if a.strip_debug then .debug else .nothing
   discard := if a.discard_locals then .all else match a.temporaries with
     | .OutsideMerge => .merged
@@ -54,7 +64,7 @@ structure Carries (s : State) (b : Bald σ) : Prop where
   forced : List.Forall₂ Symbol b.dynamic.args.undefined.val s.job.options.forced
   gc : b.layout.args.gc_sections = s.job.gc
   header : b.layout.args.eh_frame_hdr = s.job.frameHeader
-  finish : s.job.finish = finishing b.common.args
+  finish : s.job.finish = finishing b.common.args b.layout.build_id
 
 /-- Room for `k` more words. -/
 structure Spare (b : Bald σ) (k : Nat) : Prop where
@@ -81,15 +91,21 @@ theorem took_scope {a : Str} {ws : List Str} {b : Bald σ} {o i stack} (p : pick
   simp only [bald_args_plain.step,parse_scope,p,bind_ok,c]
   rfl
 
-/-- The options that keep or drop unused sections, and that add an index of
-the unwind records. -/
-def sections : List (String × Bool × Bool) :=
-  [("--gc-sections",false,true),("--no-gc-sections",false,false),
-   ("--eh-frame-hdr",true,true),("--no-eh-frame-hdr",true,false)]
+inductive Section | collect (on : Bool) | index (on : Bool) | identity (on : Bool) | hash (s : bald_args_elf.HashStyle)
 
-def section_ (l : bald_args_state.ElfLayoutState (σ := σ)) : Bool × Bool → bald_args_state.ElfLayoutState (σ := σ)
-  | (false,on) => {l with args := {l.args with gc_sections := on}}
-  | (true,on) => {l with args := {l.args with eh_frame_hdr := on}, eh_frame_hdr_explicit := true}
+/-- The options that keep or drop unused sections, and that add an index of
+the unwind records, a build ID or hash tables. -/
+def sections : List (String × Section) :=
+  [("--gc-sections",.collect true),("--no-gc-sections",.collect false),
+   ("--eh-frame-hdr",.index true),("--no-eh-frame-hdr",.index false),
+   ("--build-id",.identity true),("--no-build-id",.identity false),
+   ("--hash-style=sysv",.hash .Sysv),("--hash-style=gnu",.hash .Gnu),("--hash-style=both",.hash .Both)]
+
+def section_ (l : bald_args_state.ElfLayoutState (σ := σ)) : Section → bald_args_state.ElfLayoutState (σ := σ)
+  | .collect on => {l with args := {l.args with gc_sections := on}}
+  | .index on => {l with args := {l.args with eh_frame_hdr := on}, eh_frame_hdr_explicit := true}
+  | .identity on => {l with build_id := if on then .Selected (.Hash .Sha1) else .Disabled}
+  | .hash s => {l with args := {l.args with hash_style := s}}
 
 theorem select_sections_eq (l : bald_args_state.ElfLayoutState (σ := σ)) (a : Str) :
     bald_args_plain.select_sections l a =
@@ -104,7 +120,23 @@ theorem select_sections_eq (l : bald_args_state.ElfLayoutState (σ := σ)) (a : 
   · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_left h3,decide_eq_true h3]; rfl
   by_cases h4 : a = str "--no-eh-frame-hdr"
   · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_left h4,decide_eq_false h3]; rfl
-  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4]; rfl
+  by_cases h5 : a = str "--build-id"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4,ite_eq_left h5,
+      bald_args_build_id.Selection.apply,bind_ok]; rfl
+  by_cases h6 : a = str "--no-build-id"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4,ite_eq_right h5,ite_eq_left h6,
+      bald_args_build_id.Selection.apply,bind_ok]; rfl
+  by_cases h7 : a = str "--hash-style=sysv"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4,ite_eq_right h5,ite_eq_right h6,
+      ite_eq_left h7]; rfl
+  by_cases h8 : a = str "--hash-style=gnu"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4,ite_eq_right h5,ite_eq_right h6,
+      ite_eq_right h7,ite_eq_left h8]; rfl
+  by_cases h9 : a = str "--hash-style=both"
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4,ite_eq_right h5,ite_eq_right h6,
+      ite_eq_right h7,ite_eq_right h8,ite_eq_left h9]; rfl
+  · simp only [ite_eq_right h1,ite_eq_right h2,ite_eq_right h3,ite_eq_right h4,ite_eq_right h5,ite_eq_right h6,
+      ite_eq_right h7,ite_eq_right h8,ite_eq_right h9]; rfl
 
 theorem took_section {a : Str} {ws : List Str} {b : Bald σ} {o} (n : pick scopes a = none)
     (p : pick sections a = some o) : Took a ws b ws {b with layout := section_ b.layout o} := by

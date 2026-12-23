@@ -1778,7 +1778,7 @@ The entry `args` of the `elf` catalog proves part of stream 90's
 [claim](link-reference.md#the-stages-of-bald), that Bald reads a command as the reference does.
 `parse_options` and the handlers `bald-args-parse-a` to `-c` are not translated. They reach the state of every
 format, and Charon alone writes 2 to 7 GB for each handler. The options that name inputs, search directories,
-the output, its kind, the entry, forced names, kept sections and stripping are therefore in a small crate,
+the output, its kind, the entry, forced names, kept sections, stripping and the build ID are therefore in a small crate,
 `bald-args-plain`, whose only entry point is `step`.
 
 - [CommandWords](../verification/aeneas/CommandWords.lean): each word selects the same option as in Rust, and
@@ -1796,14 +1796,16 @@ the output, its kind, the entry, forced names, kept sections and stripping are t
   archives alone, even after `-Bdynamic`, if the reference makes a static executable.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): covered words leave every other option of the
   reference at its default. `options` therefore uses constants for definitions and for those finishing options that
-  do not leave out symbols, such as `--build-id`. It does not say what Bald's code does with them.
+  neither leave out symbols nor choose the build ID. It does not say what Bald's code does with them.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
-  like two words. Bald splits them before `step`.
+  like two words. Bald splits them before `step`. `clang_spelled` shows that the whole command that Clang 18 runs for
+  `clang -static main.o` on Ubuntu is covered. GCC also passes `-plugin` and `-plugin-opt`, which are not.
 - [LibraryReference](../verification/aeneas/LibraryReference.lean) in the entry `input-selection`: `find` gives the
   library that the reference gives, for `-lNAME` and `-l:FILE`. If that is not a shared library, a search
   for archives alone gives the same file. The reference refuses a shared library in a static executable.
 
-The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
+The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds` and `operands`. `-z relro` and
+`-m elf_x86_64` are covered too, but `Run` assumes what Bald's handlers do with them. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what
 connects the theorems to a whole command.
 
 * Kernel reduction cannot compare a Rust `str` with a literal. `pick_text` moves the question to a table of Lean strings.

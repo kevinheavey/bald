@@ -273,6 +273,8 @@ start at the functions that read one option. Stream 90 should remove all of thes
 - It splits a joined value such as `-L/usr/lib` as the reference does.
   [CliJoinedRoute](../verification/aeneas/CliJoinedRoute.lean) proves this for three long options.
 - Both programs expand response files to the same words, and nothing in the environment adds options.
+- `z_option` only turns RELRO on for `-z relro`, and `emulation` changes nothing that the theorems use for
+  `-m elf_x86_64`.
 - `bald-args` changes nothing between `step` and `build_elf_args` and copies `mode.shared()`. The driver starts at `_start`.
 - A path is its bytes, an `Arc` is its value, and a file exists if opening it finds one.
 
@@ -803,8 +805,9 @@ the same library for a name.
   start by moving its choice of files and groups into pure functions.
 - Prove that `parse_options` gives each covered word to `step` or `push_file`. The function is too
   large to translate, so split off the choice of a handler.
-- Cover the other options of `LinkReferenceOptions`, 110 of its 148 long names: first `-m`, `-z`, `--build-id`,
-  `--defsym`, `--hash-style` and `--dynamic-linker`, which compilers pass. Then state `ArgumentsClaim` for all.
+- Cover the other options of `LinkReferenceOptions`, 107 of its 148 long names: first other values of
+  `-m`, `-z` and `--build-id=`, then `--defsym`, `--dynamic-linker` and GCC's `-plugin`. `-z` and `-m` first need
+  their handlers in `bald-args-plain`. Then state `ArgumentsClaim` for all.
 
 ### Parts of an incremental link
 

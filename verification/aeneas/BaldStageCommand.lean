@@ -26,7 +26,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
-  obtain ⟨l,l0,l1,l2,l3,l4⟩ := CommandStart.layout names
+  obtain ⟨l,l0,l1,l2,l3,l4,l5⟩ := CommandStart.layout names
   obtain ⟨z,z0,z1,z2⟩ := CommandStart.link
   obtain ⟨y,y0,y1⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
@@ -51,7 +51,7 @@ theorem starts {b : Bald σ} (d : Default b) {k : Nat} (short : k ≤ U32.max) :
   · exact c3
   · rw [i8]; exact .nil
   · rw [y1]; exact .nil
-  · simp only [finishing,c4,c5,c6,c7]; rfl
+  · simp only [finishing,c4,c5,c6,c7,l5]; rfl
   · simpa [i7] using short
   · simpa [d.stack] using short
   · simpa [i9] using short
@@ -246,7 +246,7 @@ open CoreLink (Files Snapshot)
 
 /-- Bald's options as the later stages see them. The driver turns the first
 state of the entry into `_start`. No covered word defines a name, so `defined` is a constant here: the theorem
-does not say what Bald's code does with it. Of the options in `finish` it covers those that leave out symbols. -/
+does not say what Bald's code does with it. Of the options in `finish` it covers those that leave out symbols and `--build-id`. -/
 def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   entry := match b.common.args.entry with
     | .CommandLine x => x.toUTF8.data.toList.map UInt8.toNat
@@ -255,7 +255,7 @@ def settings (b : Bald σ) (words : List String) : BaldStage.Settings where
   defined := []
   gc := b.layout.args.gc_sections
   index := b.layout.args.eh_frame_hdr
-  finish := finishing b.common.args
+  finish := finishing b.common.args b.layout.build_id
   words := words
 
 theorem symbol_bytes {x : String} {n : LinkObjects.SymbolName} (h : symbol x = .ok n) :

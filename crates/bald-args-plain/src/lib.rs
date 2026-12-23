@@ -3,7 +3,9 @@
 pub mod link_mode;
 
 use bald_args_brackets::Bracket;
+use bald_args_build_id::Request as BuildId;
 use bald_args_common::{InputKind, Temporaries};
+use bald_args_elf::HashStyle;
 use bald_args_macho::MachoArgs;
 use bald_args_state::{
     CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, SavedInputState, operand::Operand,
@@ -106,7 +108,8 @@ pub fn step<'arg>(
     Ok(Step::Handled)
 }
 
-/// Section garbage collection and the unwind table's search index.
+/// Section garbage collection, the unwind table's search index, and the build ID
+/// and symbol hash tables that compilers ask for.
 fn select_sections(layout: &mut ElfLayoutState, arg: &str) -> bool {
     match arg {
         "--gc-sections" => layout.args.gc_sections = true,
@@ -115,6 +118,12 @@ fn select_sections(layout: &mut ElfLayoutState, arg: &str) -> bool {
             layout.args.eh_frame_hdr = arg == "--eh-frame-hdr";
             layout.eh_frame_hdr_explicit = true;
         }
+        // Both GNU ld and the pinned LLD 23 reference default to SHA-1.
+        "--build-id" => layout.build_id.apply(BuildId::DefaultStyle, false),
+        "--no-build-id" => layout.build_id.apply(BuildId::Disable, false),
+        "--hash-style=sysv" => layout.args.hash_style = HashStyle::Sysv,
+        "--hash-style=gnu" => layout.args.hash_style = HashStyle::Gnu,
+        "--hash-style=both" => layout.args.hash_style = HashStyle::Both,
         _ => return false,
     }
     true
