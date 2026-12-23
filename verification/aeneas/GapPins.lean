@@ -33,7 +33,7 @@ theorem split {T : Type} (f : T → Nat) (k : Nat) (l : List T) (sorted : l.Pair
 def start (s : SectionState) (outputs : List OutputState) : Nat :=
   (outputs[s.out.val]?).elim 0 fun o => o.rva.val + s.off.val
 
-theorem eligible_exact (s : SectionState) (pinned : Slice Pinned) (sorted : Option (Slice Std.U64)) (outputs : Slice OutputState)
+theorem eligible_exact {σ : Type} [Foreign σ] (s : SectionState) (pinned : Slice Pinned) (sorted : Option (Slice Std.U64)) (outputs : Slice OutputState)
     (fits : start s outputs.val + s.capacity.val ≤ Std.U64.max)
     (copy : ∀ v ∈ sorted, v.val.Pairwise (·.val ≤ ·.val) ∧ ∀ x, x ∈ v.val ↔ ∃ p ∈ pinned.val, p.rva = x) :
     FreeGap.eligible s pinned sorted outputs =

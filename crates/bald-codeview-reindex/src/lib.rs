@@ -42,7 +42,7 @@ fn rewrite_references(
     Ok(())
 }
 
-#[cfg(any(test, kani))]
+#[cfg(test)]
 fn inverse(mapping: &[Vec<u32>; 2], counts: [usize; 2]) -> Result<[Vec<u32>; 2], &'static str> {
     let mut inverse = [vec![0; counts[0]], vec![0; counts[1]]];
     for space in 0..2 {
@@ -65,28 +65,39 @@ fn validate_unique(mapping: &[Vec<u32>; 2], counts: [usize; 2], scratch: &mut [V
 
 #[inline(always)]
 fn check_indices(mapping: &[Vec<u32>; 2], counts: [usize; 2], scratch: &mut [Vec<u32>; 2]) -> Result<(), &'static str> {
-    for space in 0..2 {
-        if mapping[space].is_empty() {
-            continue;
-        }
-        let words = counts[space].div_ceil(32);
-        if scratch[space].len() < words {
-            scratch[space].resize(words, 0);
-        }
-        scratch[space][..words].fill(0);
-        for &value in &mapping[space] {
-            let at = value.checked_sub(FIRST).ok_or("invalid baseline index")? as usize;
-            if at >= counts[space] {
-                return Err("baseline index out of range");
-            }
-            let bit = 1u32 << (at % 32);
-            let slot = &mut scratch[space][at / 32];
-            if *slot & bit != 0 {
-                return Err("baseline type identities merged");
-            }
-            *slot |= bit;
-        }
+    check_space(&mapping[0], counts[0], &mut scratch[0])?;
+    check_space(&mapping[1], counts[1], &mut scratch[1])
+}
+
+#[inline(always)]
+fn check_space(mapping: &[u32], count: usize, scratch: &mut Vec<u32>) -> Result<(), &'static str> {
+    if mapping.is_empty() {
+        return Ok(());
     }
+    let words = count.div_ceil(32);
+    if scratch.len() < words {
+        scratch.resize(words, 0);
+    }
+    scratch[..words].fill(0);
+    for &value in mapping {
+        claim(scratch, count, value)?;
+    }
+    Ok(())
+}
+
+/// Set the bit of an index, which no other may have set.
+#[inline(always)]
+fn claim(bits: &mut [u32], count: usize, value: u32) -> Result<(), &'static str> {
+    let at = value.checked_sub(FIRST).ok_or("invalid baseline index")? as usize;
+    if at >= count {
+        return Err("baseline index out of range");
+    }
+    let bit = 1u32 << (at % 32);
+    let slot = &mut bits[at / 32];
+    if *slot & bit != 0 {
+        return Err("baseline type identities merged");
+    }
+    *slot |= bit;
     Ok(())
 }
 
@@ -261,6 +272,3 @@ mod tests {
         );
     }
 }
-
-#[cfg(kani)]
-mod proofs;

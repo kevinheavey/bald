@@ -97,3 +97,29 @@ PseudoAbsolute	pe-pseudo-reloc	src/lib.rs	if input.target_absolute	if input.targ
 WidthEdge	pe-write-validate	src/lib.rs	if value > u64::from(u32::MAX) {	if value > u64::from(u32::MAX) + 1 {	some (some 4294967296)	some none	HeaderWidths	wide_exact
 WidthMachine	pe-write-validate	src/lib.rs	if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {	if opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_I386 {	(some (some 4294967297), some none)	(some none, some (some 4294967297))	HeaderWidths	wide_exact
 WidthField	pe-write-validate	src/lib.rs	("/STACK commit", opts.stack_commit)	("/STACK commit", opts.stack_reserve)	some (some 4294967298)	some (some 4294967297)	HeaderWidths	wide_exact
+HeaderStack	pe-write-headers	src/lib.rs	put32(file, opt + 76, narrow(image.stack_commit)?);	put32(file, opt + 76, narrow(image.stack_reserve)?);	some [11, 12, 13, 14]	some [11, 11, 13, 14]	HeaderParts	memory_run
+HeaderHeap	pe-write-headers	src/lib.rs	put64(file, opt + 88, image.heap_reserve);	put64(file, opt + 88, image.heap_commit);	some [11, 12, 13, 14]	some [11, 12, 14, 14]	HeaderParts	memory_run
+HeaderVersion	pe-write-headers	src/lib.rs	put16(file, opt + 48, image.subsystem_version.0);	put16(file, opt + 48, image.version.0);	some [6, 1, 2, 3, 10, 4, 3]	some [6, 1, 2, 3, 2, 4, 3]	HeaderFields	options_run
+HeaderFlags	pe-write-headers	src/lib.rs	if image.nx_compat { 0x0100 }	if image.nx_compat { 0x0200 }	some [34, 320]	some [34, 576]	HeaderFields	options_run
+HeaderReloc	pe-write-headers	src/lib.rs	put_directory(file, dd + 5 * 8, encoded.reloc);	put_directory(file, dd + 4 * 8, encoded.reloc);	some [18446744073709551615, 20480, 12]	some [51539628032, 4294967295, 4294967295]	HeaderParts	directories_run
+HeaderPlace	pe-write-headers	src/lib.rs	stub.len().next_multiple_of(8)	stub.len().next_multiple_of(16)	some [72, 17744]	some [80, 0]	HeaderEncode	offset_run
+FlagsSize	pe-write-headers	src/lib.rs	size as usize >= offset + 2	size as usize >= offset	some (true, [])	some (false, [(55, 1), (56, 2)])	LoadFlags	flags_exact
+FlagsPlace	pe-write-headers	src/lib.rs	if pe32 { 0x36 } else { 0x4e }	if pe32 { 0x36 } else { 0x4c }	some (false, [(79, 1), (80, 2)])	some (false, [(77, 1), (78, 2)])	LoadFlags	flags_exact
+IndexStale	codeview-reindex	src/lib.rs	scratch[..words].fill(0);	scratch[..words / 2].fill(0);	some true	some false	IndexCheck	check_exact
+IndexRange	codeview-reindex	src/lib.rs	if at >= count {	if at > count {	some false	some true	IndexCheck	check_exact
+IndexWord	codeview-reindex	src/lib.rs	1u32 << (at % 32)	1u32 << (at % 31)	some true	some false	IndexCheck	check_exact
+RefSpace	codeview-reindex	src/lib.rs	mapping[usize::from(r.space == Space::Id)]	mapping[usize::from(r.space == Space::Type)]	some (some [4105, 4103])	some none	ReferenceRewrite	rewrite_exact
+RefTwice	codeview-reindex	src/lib.rs	bald_binary_read::read_u32_le(record, at)	bald_binary_read::read_u32_le(out, at)	some (some [4097, 4096])	some (some [4105, 4096])	ReferenceRewrite	rewrite_exact
+RefGone	codeview-reindex	src/lib.rs	return Err("baseline dependency disappeared");	continue;	some none	some (some [4096, 4097])	ReferenceRewrite	rewrite_exact
+OrderedAlign	pe-incr-ordered-state	src/lib.rs	|| alignment > 8192	|| alignment > 16384	some none	some (some 1)	OrderedDecode	finish_run
+OrderedSum	pe-incr-ordered-state	src/lib.rs	offset.checked_add(len).is_none()	offset.checked_add(len >> 1).is_none()	some none	some (some 1)	OrderedDecode	finish_run
+OrderedKind	pe-incr-ordered-state	src/lib.rs	|| group(&name) != Some(id)	|| group(&name) == Some(id)	some none	some (some 1)	OrderedDecode	finish_run
+OrderedEnd	pe-incr-ordered-state	src/lib.rs	c.is_done().then_some(rows)	Some(rows)	some none	some (some 1)	OrderedDecode	rows_run
+OrderedCount	pe-incr-ordered-state	src/lib.rs	for _ in 0..c.count::<48>()? {	for _ in 0..c.count::<64>()? {	some (some 1)	some none	OrderedDecode	decode_exact
+OrderedTwice	pe-incr-ordered-state	src/lib.rs	all(|w| w[0].0 < w[1].0)	all(|w| w[0].0 <= w[1].0)	some none	some (some 1)	OrderedRows	checked_run
+OrderedField	pe-incr-ordered-state	src/lib.rs	[row.owner, row.ordinal, row.output, row.alignment]	[row.ordinal, row.owner, row.output, row.alignment]	some [1, 0, 0, 0, 2, 0, 0, 0]	some [2, 0, 0, 0, 1, 0, 0, 0]	OrderedRows	encode_exact
+TakePad	pe-incr-gaps	src/lib.rs	let start = base.next_multiple_of(align);	let start = base;	some (none, [(8, 16)], 0)	some (some (16, 8), [], 0)	GapTake	take_exact
+TakeRest	pe-incr-gaps	src/lib.rs	off: start + capacity - rva	off: base + capacity - rva	some (some (16, 16), [(32, 16)], 1)	some (some (16, 16), [(24, 16)], 1)	GapTake	take_exact
+TakeGrow	pe-incr-gaps	src/lib.rs	{ size / 4 }	{ size / 2 }	some (some (0, 320), [(320, 80)], 1)	some (some (0, 384), [(384, 16)], 1)	GapTake	take_exact
+TakeSmall	pe-incr-gaps	src/lib.rs	if size < 256	if size <= 256	some (some (0, 320), [(320, 80)], 1)	some (some (0, 256), [(256, 144)], 1)	GapTake	take_exact
+TakeExact	pe-incr-gaps	src/lib.rs	if start + capacity < end {	if start + capacity <= end {	some (some (0, 32), [], 0)	some (some (0, 32), [(32, 0)], 1)	GapTake	take_exact

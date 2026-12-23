@@ -687,9 +687,6 @@ fn move_requires_a_callbacks_reflow_only() {
     assert!(MovableOwners::prove(active, Vec::new()).unwrap().is_empty());
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[test]
 fn only_strict_nonreserved_owner_directories_can_be_written() {
     let owner = |id| Owner { id, groups: ActiveGroups::from_mask(3).unwrap(), shapes: [[0; 16]; 2] }.base().unwrap();

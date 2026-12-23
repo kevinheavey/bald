@@ -1125,12 +1125,25 @@ Smaller PE rules, which replaced Kani proofs with fixed sizes or a few inputs:
   and [CommonArena](../verification/aeneas/CommonArena.lean): incremental links refuse a gap
   exactly when a pinned address is in it, reuse a slot exactly when it still fits, and keep common symbols
   aligned, inside the arena and apart from each other.
+- [GapTake](../verification/aeneas/GapTake.lean): a section gets the first gap, in order of size,
+  that holds it at the next aligned address, a quarter more room from 256 bytes on, and the
+  rest of the gap goes back in order. This is for the sorted list of up to 64 gaps, not for the tree
+  that replaces a longer one.
 - [UnwindRows](../verification/aeneas/UnwindRows.lean): an incremental link reads back the
   exception records of exactly the functions that start in a range, from a table of any size.
 - [IndexingOnly](../verification/aeneas/IndexingOnly.lean): only a ThinLTO link that stops
   after indexing passes its list and side outputs to the backend.
 - [PseudoField](../verification/aeneas/PseudoField.lean): a 32-bit address may wrap only at the
   relocations that the table for MinGW's runtime lists, and gets its base relocation there.
+- [HeaderWrites](../verification/aeneas/HeaderWrites.lean): if the PE header writer succeeds, every
+  field of the options and every data directory is where the format puts it, for any sections
+  and DOS program. The theorem does not say what the section headers and the totals of
+  code and data hold. [LoadFlags](../verification/aeneas/LoadFlags.lean): `/DEPENDENTLOADFLAG`
+  changes only its field.
+- [OrderedDecode](../verification/aeneas/OrderedDecode.lean): an incremental link accepts saved
+  TLS and CRT rows exactly when the bytes are the number and the encoding of valid rows, and then gets
+  those rows. [OrderedRows](../verification/aeneas/OrderedRows.lean) proves that the writer
+  stores that encoding for each row. The digest and the length around each block are not covered.
 - [HeaderWidths](../verification/aeneas/HeaderWidths.lean): only i386 refuses stack and heap
   sizes, and only those over 32 bits.
 
@@ -1142,6 +1155,14 @@ For PDB files, from `bald-pdb-msf-write`:
   directory fits and whose file, laid out by that allocator, is within LLVM's bound.
 - [PageMaps](../verification/aeneas/PageMaps.lean): both copies of the free-page map mark
   exactly the file's pages as used. The parallel copying of the streams is not covered.
+
+For CodeView type records, from `bald-codeview-reindex`:
+
+- [IndexCheck](../verification/aeneas/IndexCheck.lean): the tables of kept types pass exactly when every
+  old index is in range and no two entries of a table name the same one, for tables of any size.
+- [ReferenceRewrite](../verification/aeneas/ReferenceRewrite.lean): every reference of a record gets
+  its new index, counted from the old record, and all other bytes stay as they were. The record is
+  refused if a type is gone or a reference lies outside it.
 
 The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
 strings have no zero byte, export names are sorted and distinct, and addresses fit. The
