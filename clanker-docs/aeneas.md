@@ -334,6 +334,8 @@ The suite replaced 168 Kani harnesses:
   [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
 - [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
   bytes in the destination, however the [chunks](#parallel-code) are scheduled.
+- [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
+  all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [PhaseJoin](../verification/aeneas/PhaseJoin.lean): `bald_join::join` returns the same results
   on one worker as on several, for jobs whose own results do not depend on the schedule. Its serial
   path catches panics, which does not translate, so a model of `serial_with` stands for that.

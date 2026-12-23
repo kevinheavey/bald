@@ -29,6 +29,7 @@
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.Insts.CoreConvertTryFromNonZeroU64NonZeroU64InnerTryFromIntError.try_from" = "fun x => ok (if h : x.inner.val.val < 2 ^ 32 then .Ok ⟨⟨UScalar.ofNatCore x.inner.val.val h, x.inner.property⟩⟩ else .Err ())"
 "core.num.nonzero.NonZeroU32NonZeroU32Inner.MAX" = "ok ⟨⟨4294967295#u32, by decide⟩⟩"
 "core.result.Result.map_or" = "fun r u f => match r with | .Ok x => opsfunctionFnOnceFTupleTUInst.call_once f x | .Err _ => ok u"
+"core.iter.adapters.filter.Filter.Insts.CoreIterTraitsIteratorIterator.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorFilter traitsiteratorIteratorInst opsfunctionFnMutPTupleSharedClause0_ItemBoolInst) opsfunctionFnMutFoldPairAccInst i acc f"
 "serial_with" = "fun t a b => do let (x, t) ← coreopsfunctionFnOnceT3TupleMut0TXInst.call_once a t; let (y, t) ← coreopsfunctionFnOnceT4TupleMut0TYInst.call_once b t; ok ((x, y), t)"
 
 [bucket-sort]
@@ -84,6 +85,25 @@ roots = ["crate::par_copy"]
 parallel = true
 cases = "DynSymbolsCopyCases"
 modules = { Straight = [], DynSymbolsCopy = ["copied"] }
+
+[resolve-dso-types]
+roots = ["crate::defined_types"]
+include = ["bald_elf_types::_", "bald_input_types::_", "bald_elf_abi::_"]
+types = [
+    "bald_input_decompress.sections.Overrides",
+    "bald_input_facts.section_sizes.SectionSizes",
+    "bald_input_facts.symbol_features.SymbolFeatures",
+    "bald_input_origin.Origin",
+    "bald_input_relocations.lazy.LazyRelocations",
+    "bald_input_relocations.RelaTables",
+    "bald_input_storage.LinkStorage",
+    "bald_section_class.SectionClass",
+    "bald_section_class.features.NameFlags",
+    "bald_section_class.features.SectionFeatures",
+]
+parallel = true
+cases = "DefinedTypesCases"
+modules = { Straight = [], DefinedTypes = ["all_types"] }
 
 [ragged-table]
 roots = ["crate::RaggedSet::into_sorted_positions"]
