@@ -365,16 +365,16 @@ structure Labelled (w : Work) (a : Addresses) : Prop where
     x.offset.val = o.offset.val ∧ x.size.val = o.size.val ∧ x.sh_type.val = 7 ∧ x.flags.val &&& 2 ≠ 0 ∧
     x.«name».val.map (·.val.toUInt8) = ".note.gnu.build-id".toUTF8.data.toList ∧
     ∀ y ∈ w.tail.emit_relocs.val, SectionRows.number y.section ≠ SectionRows.number id
-  /-- No other section that is loaded has a name that ends in the same way. -/
+  /-- No other section that is loaded has this name. Bald drops the build IDs of inputs. -/
   alone : ∀ v, w.notes.build_id = some v → ∀ id ∈ w.tail.order.val, ∀ x, w.tail.outsecs.val[SectionRows.number id]? = some x →
     x.flags.val &&& 2 ≠ 0 → ∀ m, (∀ i < m, ∃ y, x.«name».val[i]? = some y ∧ y.val ≠ 0) →
-      ((x.«name».val.take m).map (·.val.toUInt8) = ".note.gnu.build-id".toUTF8.data.toList ∨
-        (x.«name».val.take m).map (·.val.toUInt8) = ".note.bald.build-id".toUTF8.data.toList) →
+      (x.«name».val.take m).map (·.val.toUInt8) = ".note.gnu.build-id".toUTF8.data.toList →
       SectionRows.number id = NoteBytes.number v.section
 
 /-- The reference finds the build ID behind the header of the note. -/
 theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w s a n) (size : old.val.length = n) (left : Left w s a old.val new.val)
-    (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a) (v) (some_ : w.notes.build_id = some v) :
+    (ends : Ends w n) (wired : Wired w n) (within : Within w n) (label : Labelled w a)
+    (blank : Blank s a (bytesOf old)) (v) (some_ : w.notes.build_id = some v) :
     ∃ x o, LinkFinish.Image.read (bytesOf new) = .ok x ∧ a.outputs[NoteBytes.number v.section]? = some o ∧
       x.identity = some (o.offset.val + 16,v.value.val) := by
   have low : 64 ≤ w.plan.shoff.val := by
@@ -439,7 +439,7 @@ theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w 
   refine ⟨x,o,read,out,?_⟩
   have start_ : (LinkFinish.rowOf (bytesOf new) (j+1) nm).start = o.offset.val := by rw [facts.2.2.1,ro]; exact eo
   rw [← start_]
-  refine LinkFinish.identified (k := j+1) file at_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine LinkFinish.identified (k := j+1) file at_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · unfold LinkFinish.Row.allocated
     rw [facts.2.1,rf]
     simpa using ef
@@ -468,9 +468,7 @@ theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w 
       rw [there2] at there3; cases there3
       have hit := label.alone v some_ _ (List.getElem_mem lt') _ there2 (rf2 ▸ flag) m2 letters2 (by
         rw [← text2,← nm_]
-        rcases named with h | h
-        · exact .inr (congrArg (fun b : ByteArray => b.data.toList) h)
-        · exact .inl (congrArg (fun b : ByteArray => b.data.toList) h))
+        exact congrArg (fun b : ByteArray => b.data.toList) named)
       have both : SectionRows.number w.tail.order.val[j'] = SectionRows.number w.tail.order.val[j] := hit.trans same.symm
       have := (List.Nodup.getElem_inj_iff label.distinct (i := j') (j := j) (hi := by simpa using lt') (hj := by simpa using jlt)).mp (by simpa using both)
       omega
@@ -479,9 +477,23 @@ theorem identified {w : Work} {s a n} {old new : Slice Std.U8} (set : Settled w 
   · rw [facts.2.2.2.1,rz,es]; omega
   · rw [start_,R.format]
     unfold NoteBytes.idHead at head_
+    exact head_.append.1.append.1.append.1.number (by omega)
+  · rw [start_,R.format]
+    unfold NoteBytes.idHead at head_
     have two := head_.append.1.append.1.append.2
     rw [FileParts.little_length] at two
     exact two.number (by omega)
+  · -- The room behind the header is still empty.
+    rw [start_,facts.2.2.2.1,rz,es]
+    intro i lo hi
+    obtain ⟨note_,_,_,here⟩ := set.identity v some_
+    obtain ⟨o',out',_,_,et,ef'⟩ := set.sections _ _ zt
+    rw [out] at out'; cases out'
+    have zero := blank _ note_ i ⟨o,out,by rw [et]; exact (here z zt).1,by rw [ef']; exact (here z zt).2.1,by omega,by omega⟩
+    have is := left.note v some_ o out (i-o.offset.val) (by omega)
+    rw [ite_eq_right (by omega),show o.offset.val + (i-o.offset.val) = i by omega] at is
+    have same : (bytesOf new).data[i]? = (bytesOf old).data[i]? := by rw [byte,byte,is]
+    exact LinkFinish.bytes_zero (same.trans zero)
 
 #print axioms readable
 #print axioms identified

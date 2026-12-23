@@ -300,6 +300,9 @@ versions were wrong, and the same cases can come up in the proofs:
 * The reference padded the note for an ID such as `0xabcd` to a multiple of four bytes, so 83 could not give it
   room in Bald's section. Bald, GNU ld and LLD do not pad it, and now the reference does not either. A static
   link with such an ID uses the stages of `SystemLink`, so the claims are not about it.
+* An input can have a loaded section `.note.bald.build-id`, the name under which the reference links its own note.
+  The ID went over the input's note. The reference's note now has a longer name than any of these, and in Bald's
+  file only `.note.gnu.build-id` counts. If a script joins notes, the last one with an ID of zeros is the linker's.
 
 [merged_of_tables](../verification/aeneas/BaldStageEntries.lean) proves `Merged` for every target
 from one assumption. `MergeTables` says what Bald's tables contain: rows that cut each merged section
