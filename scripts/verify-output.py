@@ -22,6 +22,9 @@ that GNU ld's moving of symbols out of removed sections also breaks
 BALD_VERIFY_SKIP is a comma-separated list of further rules to ignore,
 BALD_VERIFY_LOG names a file that gets one JSON line per checked output, and
 BALD_VERIFY_KEEP names a directory that keeps a copy of each rejected output.
+BALD_VERIFY_MACHO_LEAN names the directory of the proven Mach-O checkers
+(macho_lean_checkers.py says how to build it), which then also read each
+64-bit program, dylib and bundle.
 """
 
 import json
@@ -31,6 +34,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import elf_verify  # noqa: E402
+import macho_lean_checkers  # noqa: E402
 import macho_verify  # noqa: E402
 import pe_verify  # noqa: E402
 from linker_args import flavor_of, output_path  # noqa: E402
@@ -61,6 +65,9 @@ def verify(path, command=None):
             problems = checker.check(path)
             if problems is not None:
                 break
+        lean = os.environ.get("BALD_VERIFY_MACHO_LEAN")
+        if lean and problems is not None and macho_lean_checkers.readable(path):
+            problems += [("lean", message) for message in macho_lean_checkers.Checkers(lean).refusals(path)]
     except OSError as e:
         print(f"verify-output: cannot read {path}: {e}", file=sys.stderr)
         return 2

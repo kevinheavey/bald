@@ -19,7 +19,10 @@ variant must match the default link. Mach-O only needs clang's Apple
 targets: libSystem is a stub written into the work directory.
 
     uv run --script scripts/difftest-macho-runtime.py [--start N] [--count N]
-        [--jobs N] [--bald PATH] [--cpp | --eh] [--work DIR]
+        [--jobs N] [--bald PATH] [--cpp | --eh] [--work DIR] [--checkers DIR]
+
+With --checkers, the proven checkers in DIR (scripts/macho_lean_checkers.py)
+also read each of bald's images and compare it with ld64.lld's.
 
 Results go to WORK/results.jsonl, one line per seed; a seed with a
 difference keeps its work directory. Where ld64.lld refuses a link, bald's
@@ -39,6 +42,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import macho_dyld_emulator  # noqa: E402
+import macho_lean_checkers  # noqa: E402
 import macho_runtime_asm  # noqa: E402
 import macho_runtime_c  # noqa: E402
 import macho_runtime_cpp  # noqa: E402
@@ -51,11 +55,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # What scripts/macho_dyld_emulator.py implements or maps as data.
 LIBSYSTEM = """--- !tapi-tbd
 tbd-version: 4
-targets: [ arm64-macos, x86_64-macos ]
+targets: [ TARGETS ]
 install-name: '/usr/lib/libSystem.B.dylib'
 current-version: 1319
 exports:
-  - targets: [ arm64-macos, x86_64-macos ]
+  - targets: [ TARGETS ]
     symbols: [ _printf, _sprintf, _puts, _putchar, _malloc, _calloc, _free, _memcpy, _memmove, _memset,
                _bzero, ___bzero, _strlen, _strcmp, _strcpy, _abs, _exit, _abort, _atexit, _write,
                ___chkstk_darwin, _dlopen, _dlsym, ___stack_chk_fail, ___stack_chk_guard, _ext_data_arr,
@@ -67,7 +71,8 @@ exports:
     weak-symbols: [ ___cxa_pure_virtual ]
     thread-local-symbols: [ _errno_tlv ]
 ...
-"""
+""".replace('TARGETS', 'arm64-macos, x86_64-macos, arm64-ios, arm64-ios-simulator, x86_64-ios-simulator,'
+            ' arm64-maccatalyst, x86_64-maccatalyst')
 
 OPTION_POOL = [
     ['-no_data_const'], ['-data_const'], ['-rename_segment', '__DATA', '__MYDATA'],
@@ -76,7 +81,7 @@ OPTION_POOL = [
     ['-no_deduplicate'], ['-deduplicate'], ['-no_dead_strip_inits_and_terms', '-dead_strip'], ['-export_dynamic'],
     ['-ignore_optimization_hints'], ['-bind_at_load'], ['-no_compact_unwind'], ['-fixup_chains'], ['-init_offsets'],
     ['-sectalign', '__DATA', '__data', '0x4000'], ['-max_default_common_align', '0x2'], ['-commons', 'use_dylibs'],
-    ['-headerpad_max_install_names'], ['-stack_size', '0x1000000'], ['-pagezero_size', '0x1000'],
+    ['-headerpad_max_install_names'], ['-stack_size', '0x1000000'], ['-pagezero_size', '0x4000'],
     ['-no_function_starts'], ['-unaligned_pointers', 'suppress'], ['-no_weak_imports'],
     ['-sectcreate', '__DATA', '__blob', 'order.txt'], ['-dead_strip'], ['-no_fixup_chains'], ['--icf=safe'],
     ['-no_uuid'], ['-merge_zero_fill_sections'], ['-order_file', 'order.txt'], ['-keep_private_externs'],
@@ -85,13 +90,22 @@ OPTION_POOL = [
 
 
 class Linkers:
-    def __init__(self, bald, lld, sdk):
-        self.bald, self.lld, self.sdk = bald, lld, sdk
+    def __init__(self, bald, lld, sdk, checkers=None):
+        self.bald, self.lld, self.sdk, self.checkers = bald, lld, sdk, checkers
 
 
 def sh(cmd, cwd):
     p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     return p.returncode, p.stdout.decode('latin1', 'replace')
+
+
+def write_sdk(work):
+    sdk = os.path.join(work, 'sdk')
+    os.makedirs(os.path.join(sdk, 'usr', 'lib'), exist_ok=True)
+    for name in ('libSystem.tbd', 'libSystem.B.tbd'):
+        with open(os.path.join(sdk, 'usr', 'lib', name), 'w') as f:
+            f.write(LIBSYSTEM)
+    return sdk
 
 
 def link(linker, sdk, arch, objs, out, extra, cwd, plat='13.0'):
@@ -227,6 +241,7 @@ def one(seed, work, linkers, cpp, eh):
                 continue
             objs_v = ['rel.o']
         res = {}
+        images = {}
         for lname, linker in (('bald', bald), ('lld', lld)):
             exe = '%s.%s' % (vname, lname)
             dylibs = []
@@ -266,7 +281,17 @@ def one(seed, work, linkers, cpp, eh):
                 res[lname] = dict(link_error='\n'.join(x for x in out.splitlines() if 'warning' not in x)[:600])
                 continue
             res[lname] = macho_dyld_emulator.run(arch, os.path.join(wd, exe), dylibs)
+            images[lname] = [os.path.join(wd, exe)] + dylibs
         results[vname] = (res, extra)
+        if linkers.checkers:
+            # A damaged image can still behave, and an image can be wrong
+            # about something that this program does not use.
+            for image in images.get('bald', []):
+                for message in linkers.checkers.refusals(image):
+                    diffs.append(dict(variant=vname, kind='checker', image=image, msg=message, extra=extra, plat=plat))
+            for ours, theirs in zip(images.get('bald', []), images.get('lld', [])):
+                for message in linkers.checkers.differences(ours, theirs, extra or ()):
+                    diffs.append(dict(variant=vname, kind='view', image=ours, msg=message, extra=extra, plat=plat))
         b, l = res.get('bald'), res.get('lld')
         if b and 'out' in b:
             bad = [ln for ln in b['out'].splitlines()
@@ -291,14 +316,14 @@ def one(seed, work, linkers, cpp, eh):
         if vname in ('dylib', 'ar', 'flat', 'dsd', 'reexp'):
             continue
         b = without_zabs(res.get('bald'))
-        if vname in ('icf', 'combo') and b and 'out' in b and base and 'out' in base:
+        if (vname in ('icf', 'combo') or '-deduplicate' in extra) and b and 'out' in b and base and 'out' in base:
             # Folded functions may share an address, which `twin` lines print.
             strip = lambda o: '\n'.join(x for x in o.split('\n') if not x.startswith('twin'))
             if strip(b['out']) == strip(base['out']) and b.get('exit') == base.get('exit'):
                 continue
         if vname.startswith('ropt') and b and 'link_error' in b and 'link_error' in res.get('lld', {}):
             continue
-        already = any(d['variant'] == vname and d.get('kind') != 'selfcheck' for d in diffs)
+        already = any(d['variant'] == vname and d.get('kind') not in ('selfcheck', 'checker', 'view') for d in diffs)
         if base and b and 'error' not in base and b != base and not already:
             diffs.append(dict(variant=vname, kind='vs-def', extra=extra, bald=b, lld_def=base))
     status = dict(seed=seed, arch=arch, opt=opt, cflags=cflags, status='diff' if diffs else 'ok', diffs=diffs)
@@ -324,6 +349,8 @@ def main():
     parser.add_argument('--bald', default=os.path.join(ROOT, 'target', 'release', 'bald'))
     parser.add_argument('--cpp', action='store_true', help='generate C++ programs instead of C')
     parser.add_argument('--eh', action='store_true', help='generate C++ programs that throw exceptions')
+    parser.add_argument('--checkers', metavar='DIR', help='also check each image with the Lean checkers in DIR '
+                        '(see scripts/macho_lean_checkers.py)')
     parser.add_argument('--work', help='work directory (default: a new temporary one)')
     args = parser.parse_args()
     if not os.path.exists(args.bald):
@@ -334,12 +361,9 @@ def main():
         print('skipping: needs clang with Apple targets; no Mach-O programs were run')
         return 0
     work = args.work or tempfile.mkdtemp(prefix='bald-macho-runtime-')
-    sdk = os.path.join(work, 'sdk')
-    os.makedirs(os.path.join(sdk, 'usr', 'lib'), exist_ok=True)
-    for name in ('libSystem.tbd', 'libSystem.B.tbd'):
-        with open(os.path.join(sdk, 'usr', 'lib', name), 'w') as f:
-            f.write(LIBSYSTEM)
-    linkers = Linkers(os.path.abspath(args.bald), reference_lld('ld64.lld'), sdk)
+    sdk = write_sdk(work)
+    linkers = Linkers(os.path.abspath(args.bald), reference_lld('ld64.lld'), sdk,
+                      macho_lean_checkers.Checkers(args.checkers) if args.checkers else None)
     jobs = [(seed, work, linkers, args.cpp or args.eh, args.eh) for seed in range(args.start, args.start + args.count)]
     counts = {}
     with open(os.path.join(work, 'results.jsonl'), 'a') as log, ProcessPoolExecutor(args.jobs) as pool:
@@ -350,7 +374,7 @@ def main():
             counts[kind] = counts.get(kind, 0) + 1
             detail = ''
             if kind == 'diff':
-                detail = ' '.join('%s/%s' % (d['variant'], d.get('kind', '')) for d in status['diffs'])
+                detail = ' '.join(sorted({'%s/%s' % (d['variant'], d.get('kind', '')) for d in status['diffs']}))
             elif kind in ('exc', 'cc-fail', 'emu-error'):
                 detail = (status.get('msg') or status.get('err') or '')[-300:]
             print(status['seed'], kind, status.get('arch', ''), status.get('opt', ''), detail, flush=True)

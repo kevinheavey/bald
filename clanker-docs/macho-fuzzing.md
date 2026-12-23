@@ -1,0 +1,47 @@
+# Fuzzing Mach-O links with the proven checkers
+
+Four kinds of generated or unusual links go through the proven checkers of
+[images](macho-image-check.md) and [runtime tables](macho-runtime.md).
+Neither needs macOS. [scripts/macho_lean_checkers.py](../scripts/macho_lean_checkers.py)
+says how to build the checkers into a directory, called `DIR` here.
+
+| Command | What it links |
+| --- | --- |
+| `uv run --script scripts/fuzz-macho-options.py --checkers DIR` | Generated C, C++ and assembly under random options, compared with `ld64.lld` |
+| `uv run --script scripts/difftest-macho-runtime.py --checkers DIR [--cpp] [--eh]` | Generated programs in about twenty fixed variants, compared with `ld64.lld` |
+| `BALD_INTERNAL_VERIFY_OUTPUT=$PWD/scripts/verify-output.py BALD_VERIFY_MACHO_LEAN=DIR cargo test ...` | Whatever a test links |
+| The same variables with `fuzz-symbolized-macho` | Generated objects that define and use the same few names |
+
+## The options fuzzer
+
+Each seed makes a program and splits its objects between the command line,
+file lists, archives (plain, thin, forced, hidden, `-ObjC`), a dylib and
+`-r`. The link is a program, a program with a dylib, a dylib, or a bundle,
+some with `-bundle_loader`. It is for macOS, Mac Catalyst, iOS or its
+simulator. The options set export lists, aliases, order files, stripping,
+ICF, names, places and sizes of sections and segments, kinds of fixups, and
+the smaller load commands.
+
+[macho_runtime_rare.py](../scripts/macho_runtime_rare.py) adds what compilers
+seldom write: literal pools, pointer sections, `section$start` names,
+pointers next to a page's end, odd zero-filled sections, aligned
+thread-locals, terminators, absolute names, weak imports, selector stubs and,
+rarely, 128 MiB of code between a branch and its target.
+
+A seed passes if the checkers accept Bald's image, both images tell dyld the
+same, both programs behave alike in the emulator, and both linkers agree on
+whether to link at all.
+
+## Known differences
+
+Often `ld64.lld` is wrong or differs from ld64. `EXPECTED` in the fuzzer and
+`differences` in `macho_lean_checkers.py` list these cases, with reasons.
+Images that the checkers refuse from `ld64.lld` are not compared. Three
+effects can hide a bug in Bald:
+
+- With `-dead_strip`, only what Bald lacks is reported, since the linkers keep
+  different data that nothing uses.
+- Programs whose constructors ran in another order are not compared.
+- Runtime tables are checked only in images up to 4 MiB, since the checker
+  hashes 700 KiB a second.
+
