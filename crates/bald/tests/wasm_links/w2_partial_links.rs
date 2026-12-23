@@ -471,3 +471,18 @@ fn partial_indirect_table_imports_and_symbols_match_lld() {
         assert!(std::fs::read(bald).unwrap() == std::fs::read(lld).unwrap(), "{names:?}");
     }
 }
+
+/// wasm-ld splits mergeable strings under `-r` too, and refuses a segment
+/// that does not end in a null, unless `-O0` leaves the strings alone. Bald
+/// wrote the segment with its flag, for the final link to refuse.
+#[test]
+fn unterminated_strings_are_refused_in_partial_links() {
+    let Some(t) = W::new() else { return };
+    let object = t.asm("unterminated", ".section .rodata.str,\"S\",@\n.globl s\ns:\n.ascii \"abc\"\n.size s, 3\n");
+    for linker in [BALD, LLD] {
+        let out = t.try_link(linker, std::slice::from_ref(&object), &["-r"], &t.path("unterminated.wasm"));
+        assert!(!out.ok(), "{linker:?} linked");
+        assert!(out.stderr.contains("terminated"), "{linker:?}: {}", out.stderr);
+        t.link(std::slice::from_ref(&object), &["-r", "-O0"], linker);
+    }
+}

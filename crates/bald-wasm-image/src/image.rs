@@ -114,16 +114,8 @@ pub fn image(
     let function_ids = native.ids();
     let (tls_base, tls_size) = tls_layout.bounds();
     let memory64 = memory_type.memory64();
-    // As in wasm-ld, live TLS needs atomics and bulk-memory, with or
-    // without shared memory; cooperative threading needs no atomics.
-    if opts.diagnostics.check_features && tls_layout.present() {
-        let missing: Vec<_> = ["bulk-memory", "atomics"]
-            .into_iter()
-            .filter(|&feature| !(opts.cooperative_threading() && feature == "atomics"))
-            .filter(|feature| !features.contains(*feature))
-            .map(|feature| format!("'{feature}' feature must be used in order to use thread-local storage"))
-            .collect();
-        ensure!(missing.is_empty(), "{}", missing.join("\n"));
+    if tls_layout.present() {
+        bald_wasm_features::features::check_tls(opts, &features)?;
     }
     let import_order = bald_wasm_import_names::type_import_order::interleave(
         opts,

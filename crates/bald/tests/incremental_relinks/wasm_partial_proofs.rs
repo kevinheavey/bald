@@ -18,6 +18,8 @@ fn link_order(dir: &Path, wide: bool, fresh: bool, padding_first: bool) -> Strin
                 "--incremental",
                 "--stats",
                 "-r",
+                // The TLS fixtures name no features.
+                "--no-check-features",
                 if wide { "-mwasm64" } else { "-mwasm32" },
                 if padding_first { "padding.o" } else { "target.o" },
                 if padding_first { "target.o" } else { "padding.o" },
