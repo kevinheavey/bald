@@ -317,6 +317,11 @@ fn prepass_file<'link, const COMMON: bool>(
             }
             continue;
         }
+        // GC may still drop this section: `pack_file` refuses the survivors.
+        if naming.lld && shdr.sh_flags & SHF_LINK_ORDER != 0 && excluded_final_metadata(obj, shndx, true).is_err() {
+            link_order_secs.push(SectionId::from_usize_unchecked(shndx));
+            continue;
+        }
         let class = match walk.decide::<COMMON>(obj, shndx, &mut stack_exec, &mut script_names, &mut warning_secs)? {
             Decision::Skip => continue,
             Decision::Merge => PreSec::Merge,
@@ -539,6 +544,13 @@ pub fn pack_file<'link>(
 ) -> Result<&'link mut FileBin<'link>> {
     let Packing { storage, script, fragment, deletions, incremental } = *packing;
     let PreFile { active, names, naming, .. } = pre;
+    if naming.lld {
+        for section in pre.link_order_secs {
+            if !comdat_mask.is_some_and(|mask| mask[section.index()]) {
+                excluded_final_metadata(obj, section.index(), true)?;
+            }
+        }
+    }
     let (classes, fb) = allocate_bin(storage, obj.sections.len(), Some(&pre));
     // Few sections per file merge or are special: lists of exactly those,
     // not section-count buffers, which spread a file's pages out.
